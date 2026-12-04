@@ -74,27 +74,8 @@ type engine struct {
 	unstored *telem.AlignmentCounter
 	// stored holds the keys that held a segment when recovery ended.
 	stored set.Set[ChannelKey]
-	// cover holds the dead segments whose files wait until the log covers the record
-	// that took them out of the state, so no crash cuts that record while the file is
-	// gone, and until no read may use them. Every entry below covered is covered. Its
-	// lock is never held while waiting on the owner of the state or across an unlink.
-	// The push of the owner takes it to append and free, which do no I/O, so the owner
-	// never waits on a read or an unlink.
-	cover struct {
-		sync.Mutex
-		covered uint64
-		dead    []state.Dead
-		// advanced is closed and replaced each time covered rises.
-		advanced chan struct{}
-		// reads holds the publish counts that reads registered, in rising order, and
-		// held counts the reads that froze each segment.
-		reads []readCount
-		held  map[uint64]int
-		// unlinking counts the segments of each key that free took and whose unlink has
-		// not ended. unlinked is closed and replaced each time an unlink ends.
-		unlinking map[ChannelKey]int
-		unlinked  chan struct{}
-	}
+	// cover holds the dead segments until their files may go.
+	cover cover
 	// deletes asks Run to remove the files of the keys with a live delete intent.
 	deletes  chan struct{}
 	shutdown sync.Once
@@ -131,11 +112,8 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 			New: func() any { return segment.NewReader() },
 		},
 		readsChecked: o.readsChecked,
+		cover:        newCover(),
 	}
-	e.cover.advanced = make(chan struct{})
-	e.cover.unlinking = map[ChannelKey]int{}
-	e.cover.held = map[uint64]int{}
-	e.cover.unlinked = make(chan struct{})
 	e.handles.m = make(map[ChannelKey]map[uint64]*segmentHandles)
 	if snapshot == nil {
 		if snapshot, err = e.create(o, r); err != nil {
@@ -469,9 +447,7 @@ func (e *engine) close() error {
 		e.closeErr = errors.Join(
 			logErr,
 			e.state.Close(),
-			e.waitUnlinks(context.Background(), func() bool {
-				return len(e.cover.unlinking) > 0
-			}),
+			e.cover.waitAll(context.Background()),
 			e.closeAllHandles(),
 		)
 	})
@@ -571,8 +547,11 @@ func (e *engine) cut(name string, size int64) error {
 }
 
 // reader returns a segment reader from the pool, with no block held from an earlier
-// read.
+// read, or nil, which reads as stored, when reads are not checked.
 func (e *engine) reader() *segment.Reader {
+	if !e.readsChecked {
+		return nil
+	}
 	rd, ok := e.readers.Get().(*segment.Reader)
 	if !ok {
 		panic("cesium: the segment reader pool holds another type")
@@ -581,8 +560,15 @@ func (e *engine) reader() *segment.Reader {
 	return rd
 }
 
-// committed returns the identity, block layout, and committed part of seg, a segment
-// of key.
+// giveReader gives rd, a reader that reader returned, back to the pool.
+func (e *engine) giveReader(rd *segment.Reader) {
+	if rd != nil {
+		e.readers.Put(rd)
+	}
+}
+
+// committed returns the identity, block layout, and committed part of seg, a segment of
+// key.
 func (e *engine) committed(key ChannelKey, seg state.Segment) segment.Committed {
 	return segment.Committed{
 		DB:       e.db,

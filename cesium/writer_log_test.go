@@ -431,6 +431,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			conflict := SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("reaches the claim of another writer")),
+				matchHeld(idx, (12*telem.SecondTS).SpanRange(1)),
 			)
 			Expect(w.Commit(ctx, nil)).Error().To(conflict)
 			Expect(read(ctx, data).Len()).To(BeZero())
@@ -794,8 +795,35 @@ var _ = Describe("Delete on the pointer log", func() {
 		Expect(fs.counts()).To(HaveEach(1))
 	})
 
-	It("Should leave the directory of a deleted key when Run stops while the unlinks "+
-		"of its Drop are in flight, and list it in Keys at the next Open", func(
+	It("Should remove the directory of a deleted key once the unlinks of its Drop "+
+		"end", func(ctx SpecContext) {
+		fs := newRemoveCountFS(xfs.NewMem())
+		DeferCleanup(fs.freeRemoves)
+		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+		clock := GenerateChannelKey()
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key: clock, IsIndex: true, DataType: telem.TimestampT,
+		})).To(Succeed())
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{clock},
+			Clock:    clock,
+			Start:    10 * telem.SecondTS,
+		}))
+		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(10)))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+		fs.arm()
+		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
+		Eventually(fs.c.entered).Should(BeClosed())
+		dir := strconv.Itoa(int(clock))
+		Expect(fs.Exists(dir)).To(BeTrue())
+		fs.freeRemoves()
+		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
+		Expect(fs.counts()).To(HaveEach(1))
+	})
+
+	It("Should remove the directory of a deleted key before Close returns when Run "+
+		"stops while the unlinks of its Drop are in flight", func(
 		ctx SpecContext,
 	) {
 		fs := newRemoveCountFS(xfs.NewMem())
@@ -825,9 +853,9 @@ var _ = Describe("Delete on the pointer log", func() {
 		Eventually(ran).Should(Receive(Succeed()))
 		Expect(db.Close()).To(Succeed())
 		Expect(fs.counts()).To(HaveEach(1))
-		Expect(fs.Exists(strconv.Itoa(int(clock)))).To(BeTrue())
+		Expect(fs.Exists(strconv.Itoa(int(clock)))).To(BeFalse())
 		db = DeferClose(openDBOnFS(ctx, fs, cesium.WithPointerLog()))
-		Expect(db.Keys()).To(ContainElement(HaveField("Key", clock)))
+		Expect(db.Keys()).ToNot(ContainElement(HaveField("Key", clock)))
 	})
 })
 

@@ -52,8 +52,12 @@ func NewReader() *Reader {
 // reads a block that fails its check once more before it decides. A block that fails
 // twice returns an error that wraps place.ErrCorrupt and names the key, the segment,
 // and the stream offset of the block. The bytes must lie in s. A read of a file that is
-// shorter than s.Length returns an error that wraps place.ErrCorrupt.
+// shorter than s.Length returns an error that wraps place.ErrCorrupt. A nil Reader
+// reads as Committed.ReadStored does, and checks nothing.
 func (rd *Reader) Read(r io.ReaderAt, s Committed, p []byte, off int64) error {
+	if rd == nil {
+		return s.ReadStored(r, p, off)
+	}
 	for len(p) > 0 {
 		start := off - off%BlockSize
 		end := min(start+BlockSize, s.Length)
@@ -74,6 +78,16 @@ func (rd *Reader) Read(r io.ReaderAt, s Committed, p []byte, off int64) error {
 		p, off = p[n:], off+int64(n)
 	}
 	return nil
+}
+
+// Stamp returns the little-endian int64 at stream offset off of s in r, a stamp of a
+// clock segment, which it reads as Read does.
+func (rd *Reader) Stamp(r io.ReaderAt, s Committed, off int64) (int64, error) {
+	var b [8]byte
+	if err := rd.Read(r, s, b[:], off); err != nil {
+		return 0, err
+	}
+	return int64(binary.LittleEndian.Uint64(b[:])), nil
 }
 
 // hold makes rd hold the checked block of s from stream offset start to end.

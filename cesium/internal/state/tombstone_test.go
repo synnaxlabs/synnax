@@ -11,14 +11,23 @@ package state_test
 
 import (
 	"context"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// clockError returns the ClockError that err wraps, or a zero one.
+func clockError(err error) state.ClockError {
+	ce, _ := errors.AsType[state.ClockError](err)
+	return ce
+}
 
 // cutOf returns a cut of segment 3 of key 6 in sample() at sample index i, whose stamps
 // are 10, 20, and 30 at offsets 0, 4, and 8, with stamp.
@@ -266,87 +275,279 @@ var _ = Describe("Tombstone", func() {
 		}, "cuts its right end"),
 	)
 
-	It("Should claim a delete range and give the durable pointers at its ends",
-		func() {
+	It("Should claim the range of each key of a delete, and give the durable "+
+		"pointers at the ends of the range of each key with data in it", func() {
+		run(s)
+		d := MustSucceed(s.BeginDelete([]uint32{6, 5}, 15, 25))
+		Expect(d.Keys).To(HaveLen(2))
+		six, five := d.Keys[0], d.Keys[1]
+		Expect(six.Key).To(Equal(uint32(6)))
+		Expect(six.Left.Segment.ID).To(Equal(uint64(3)))
+		Expect(six.Left.Pointer).To(Equal(pointer(1, 0, 10, 30, 0, 12, 3)))
+		Expect(six.Right).To(Equal(six.Left))
+		Expect(five.Key).To(Equal(uint32(5)))
+		Expect(five.Left.Segment.ID).To(Equal(uint64(2)))
+		Expect(five.Left.Pointer).To(Equal(pointer(1, 0, 10, 30, 0, 24, 3)))
+		Expect(five.Right).To(Equal(five.Left))
+		Expect(d.Release()).To(Succeed())
+		d = MustSucceed(s.BeginDelete([]uint32{6}, 0, 100))
+		Expect(d.Keys).To(Equal([]state.Ends{{Key: 6}}))
+		Expect(d.Release()).To(Succeed())
+		d = MustSucceed(s.BeginDelete([]uint32{6, 7}, 100, 200))
+		Expect(d.Keys).To(BeEmpty())
+		Expect(d.Release()).To(Succeed())
+	})
+
+	It("Should refuse a delete that reaches the claim of a writer or another delete, "+
+		"and claim none of its keys", func() {
+		run(s)
+		MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+			Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+			Clock: 5,
+			Start: 40,
+		}))
+		Expect(s.BeginDelete([]uint32{6}, 35, 45)).Error().To(SatisfyAll(
+			held(
+				6,
+				telem.TimeRange{Start: 40, End: telem.TimeStampMax},
+				telem.TimeRange{Start: 40, End: 45},
+				false,
+				BeNil(),
+			),
+			MatchError(
+				ContainSubstring("reaches the claim of another writer from 40"),
+			),
+		))
+		d := MustSucceed(s.BeginDelete([]uint32{6}, 35, 40))
+		Expect(s.BeginDelete([]uint32{5, 6}, 39, 40)).Error().To(SatisfyAll(
+			held(
+				6,
+				telem.TimeRange{Start: 35, End: 40},
+				telem.TimeRange{Start: 39, End: 40},
+				false,
+			),
+			MatchError(ContainSubstring("reaches the claim of a delete from 35")),
+		))
+		Expect(MustSucceed(s.BeginDelete([]uint32{5}, 39, 40)).Release()).
+			To(Succeed())
+		Expect(d.Release()).To(Succeed())
+		Expect(MustSucceed(s.BeginDelete([]uint32{6}, 39, 40)).Release()).
+			To(Succeed())
+	})
+
+	It("Should release a delete that claims no key once the state stops", func() {
+		run(s)
+		d := MustSucceed(s.BeginDelete([]uint32{7}, 0, 100))
+		Expect(s.Close()).To(Succeed())
+		Expect(d.Release()).To(Succeed())
+	})
+
+	Describe("The log of a delete", func() {
+		BeforeEach(func() {
+			a.s, a.seq = s, sample().Sequence
 			run(s)
-			d := MustSucceed(s.BeginDelete(6, 15, 25))
-			Expect(d.Empty).To(BeFalse())
-			Expect(d.Left).ToNot(BeNil())
-			Expect(d.Left.Segment.ID).To(Equal(uint64(3)))
-			Expect(d.Left.Pointer).To(Equal(pointer(1, 0, 10, 30, 0, 12, 3)))
-			Expect(d.Right).To(Equal(d.Left))
-			Expect(d.Check(&log.Tombstone{
-				Key: 6, Start: 15, End: 25,
-				Left: cutOf(1, 10), Right: cutOf(2, 30),
-			})).To(Succeed())
-			Expect(d.Check(&log.Tombstone{Key: 6, Start: 15, End: 100})).
-				To(refused())
-			Expect(d.Release()).To(Succeed())
-			d = MustSucceed(s.BeginDelete(6, 0, 100))
-			Expect(d.Left).To(BeNil())
-			Expect(d.Right).To(BeNil())
-			Expect(d.Release()).To(Succeed())
-			Expect(MustSucceed(s.BeginDelete(6, 100, 200)).Empty).To(BeTrue())
 		})
 
-	It("Should refuse a delete that reaches the claim of a writer or another delete",
-		func() {
-			run(s)
-			MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
-				Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
-				Clock: 5,
-				Start: 40,
-			}))
-			Expect(s.BeginDelete(6, 35, 45)).Error().To(SatisfyAll(
-				conflict(),
-				MatchError(
-					ContainSubstring("reaches the claim of another writer from 40"),
-				),
-			))
-			d := MustSucceed(s.BeginDelete(6, 35, 40))
-			Expect(s.BeginDelete(6, 39, 40)).Error().To(SatisfyAll(
-				conflict(),
-				MatchError(ContainSubstring("reaches the claim of a delete from 35")),
-			))
-			Expect(d.Release()).To(Succeed())
-			Expect(MustSucceed(s.BeginDelete(6, 39, 40)).Release()).To(Succeed())
+		// both returns the Tombstones of first and second from 0 to 35, in order.
+		both := func(first, second uint32) []*log.Tombstone {
+			return []*log.Tombstone{
+				{Key: first, Start: 0, End: 35},
+				{Key: second, Start: 0, End: 35},
+			}
+		}
+
+		// released expects a new delete of keys from 0 to 35 to claim them.
+		released := func(keys ...uint32) {
+			GinkgoHelper()
+			Expect(MustSucceed(s.BeginDelete(keys, 0, 35)).Release()).To(Succeed())
+		}
+
+		It("Should log the Tombstones in one entry, apply them, and release the "+
+			"claims once the entry is durable", func() {
+			d := MustSucceed(s.BeginDelete([]uint32{6, 5}, 0, 35))
+			Expect(d.Log(both(6, 5))).To(Succeed())
+			Expect(a.tombstones()).To(Equal([][]log.Tombstone{{
+				{Key: 6, Start: 0, End: 35},
+				{Key: 5, Start: 0, End: 35},
+			}}))
+			Expect(segments(s.Channel(6))).
+				To(HaveEach(HaveField("Pointers", BeEmpty())))
+			Expect(a.seals()).
+				To(Equal([]log.Seal{{Segment: 3, Length: 12, TailCRC: 3}}))
+			Expect(segments(s.Channel(5))).To(HaveExactElements(HaveField("ID",
+				uint64(4))))
+			released(6, 5)
 		})
+
+		It("Should check each Tombstone after the ones before it, and refuse a "+
+			"clock range that a later key uses, with nothing logged", func() {
+			d := MustSucceed(s.BeginDelete([]uint32{5, 6}, 0, 35))
+			Expect(d.Log(both(5, 6))).To(SatisfyAll(
+				refused(),
+				MatchError(ContainSubstring("tombstone of clock 5 from 0 to 35, "+
+					"which key 6 uses from 10 to 30")),
+				WithTransform(clockError, SatisfyAll(
+					HaveField("Clock", uint32(5)),
+					HaveField("Key", uint32(6)),
+				)),
+			))
+			Expect(a.tombstones()).To(BeEmpty())
+			Expect(segments(s.Channel(6))).To(HaveLen(1))
+			released(5, 6)
+		})
+
+		DescribeTable("Should refuse a Tombstone of a key that went since the "+
+			"delete began, with nothing logged", func(gone []log.Record) {
+			d := MustSucceed(s.BeginDelete([]uint32{6}, 0, 35))
+			Expect(a.durable(gone)).To(Succeed())
+			Expect(d.Log([]*log.Tombstone{{Key: 6, Start: 0, End: 35}})).To(SatisfyAll(
+				MatchError(channel.ErrNotFound),
+				MatchError(ContainSubstring("channel <6>")),
+			))
+			Expect(a.tombstones()).To(BeEmpty())
+		},
+			Entry("with a delete intent", []log.Record{&log.Intent{Key: 6}}),
+			Entry("with a Drop", []log.Record{
+				&log.Intent{Key: 6},
+				&log.Drop{Key: 6},
+			}),
+		)
+
+		It("Should end a delete with no Tombstone at once", func() {
+			d := MustSucceed(s.BeginDelete([]uint32{6, 5}, 0, 35))
+			Expect(d.Log(nil)).To(Succeed())
+			Expect(a.tombstones()).To(BeEmpty())
+			released(6, 5)
+		})
+
+		It("Should end a delete whose entry the log refuses with the error of the "+
+			"log, and release its claims", func() {
+			a.refuse(errors.New("log is full"))
+			d := MustSucceed(s.BeginDelete([]uint32{6, 5}, 0, 35))
+			Expect(d.Log(both(6, 5))).To(MatchError("log is full"))
+			Expect(segments(s.Channel(6))).To(HaveLen(1))
+			released(6, 5)
+		})
+	})
 
 	It(
-		"Should refuse a commit and a writer start that reach a delete in flight, until "+
-			"its release",
+		"Should refuse a commit that reaches a delete in flight, until its release",
 		func() {
 			a = &appended{}
 			s = MustSucceed(state.Open(config(a), sample()))
 			a.s, a.seq = s, sample().Sequence
 			run(s)
-			d := MustSucceed(s.BeginDelete(6, 100, 200))
+			d := MustSucceed(s.BeginDelete([]uint32{6}, 100, 200))
 			w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
 				Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
 				Clock: 5,
 				Start: 300,
 			}))
-			held, ok := MustSucceed2(w.Held(6))
+			seg, ok := MustSucceed2(w.Held(6))
 			Expect(ok).To(BeTrue(), "the writer takes over open segment 3")
 			n := MustSucceed(w.NewAlignment())
-			backfill := commit(1, n, 0, 150, 150, slot(held.ID, held.Length+4))
+			backfill := commit(1, n, 0, 150, 150, slot(seg.ID, seg.Length+4))
 			Expect(w.Commit(backfill)).To(SatisfyAll(
-				conflict(),
-				MatchError(ContainSubstring("reaches the claim of a delete from 100")),
-			))
-			Expect(s.OpenWriter(context.Background(), state.WriterConfig{
-				Keys:    []state.WriterKey{{Key: 6, DataType: 4}},
-				Clock:   5,
-				Start:   150,
-				Bounded: true,
-			})).Error().To(SatisfyAll(
-				conflict(),
+				held(
+					6,
+					telem.TimeRange{Start: 100, End: 200},
+					telem.TimeRange{Start: 150, End: 151},
+					true,
+				),
 				MatchError(ContainSubstring("reaches the claim of a delete from 100")),
 			))
 			Expect(d.Release()).To(Succeed())
 			Expect(w.Commit(backfill)).To(Succeed())
 		},
 	)
+
+	Describe("A writer open that reaches a delete in flight", func() {
+		type opened struct {
+			W   *state.Writer
+			Err error
+		}
+		var d *state.Delete
+		BeforeEach(func() {
+			run(s)
+			d = MustSucceed(s.BeginDelete([]uint32{6}, 100, 200))
+		})
+
+		// open opens a writer of key 6 from start in the background.
+		open := func(
+			ctx context.Context,
+			start telem.TimeStamp,
+			bounded bool,
+		) chan opened {
+			ch := make(chan opened, 1)
+			go func() {
+				w, err := s.OpenWriter(ctx, state.WriterConfig{
+					Keys:    []state.WriterKey{{Key: 6, DataType: 4}},
+					Clock:   5,
+					Start:   start,
+					Bounded: bounded,
+				})
+				ch <- opened{W: w, Err: err}
+			}()
+			return ch
+		}
+
+		// release releases d, and returns the writer that ch then gets.
+		release := func(ch chan opened) *state.Writer {
+			GinkgoHelper()
+			Consistently(ch, 50*time.Millisecond).ShouldNot(Receive())
+			Expect(d.Release()).To(Succeed())
+			var o opened
+			Eventually(ch).Should(Receive(&o))
+			Expect(o.Err).ToNot(HaveOccurred())
+			return o.W
+		}
+
+		It("Should make a bounded writer that starts in the range wait until the "+
+			"release, and open one that starts before the range at once", func() {
+			before := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+				Keys:    []state.WriterKey{{Key: 6, DataType: 4}},
+				Clock:   5,
+				Start:   50,
+				Bounded: true,
+			}))
+			Expect(before.Close()).To(Succeed())
+			Expect(release(open(context.Background(), 150, true)).Close()).
+				To(Succeed())
+		})
+
+		It("Should make a writer that is not bounded and starts before the range wait "+
+			"until the release", func() {
+			Expect(release(open(context.Background(), 50, false)).Close()).
+				To(Succeed())
+		})
+
+		It(
+			"Should return the error of ctx when ctx ends during the wait, and "+
+				"leave no claim",
+			func() {
+				ctx, cancel := context.WithCancel(context.Background())
+				ch := open(ctx, 150, true)
+				Consistently(ch, 50*time.Millisecond).ShouldNot(Receive())
+				cancel()
+				Eventually(
+					ch,
+				).Should(Receive(HaveField("Err", MatchError(context.Canceled))))
+				Expect(d.Release()).To(Succeed())
+				Expect(MustSucceed(s.BeginDelete([]uint32{6}, 100, 200)).Release()).
+					To(Succeed())
+			},
+		)
+
+		It("Should end the wait when the state closes", func() {
+			ch := open(context.Background(), 150, true)
+			Consistently(ch, 50*time.Millisecond).ShouldNot(Receive())
+			Expect(s.Close()).To(Succeed())
+			Eventually(ch).Should(Receive(HaveField(
+				"Err",
+				MatchError(ContainSubstring("state is closed")),
+			)))
+		})
+	})
 
 	It("Should log no Seal of a segment that a writer sealed in view when a Tombstone "+
 		"cuts its durable pointers, and apply the writer's Seal after its commit",
@@ -360,10 +561,10 @@ var _ = Describe("Tombstone", func() {
 				Clock: 5,
 				Start: 40,
 			}))
-			held, ok := MustSucceed2(w.Held(6))
+			seg, ok := MustSucceed2(w.Held(6))
 			Expect(ok).To(BeTrue(), "the writer takes over open segment 3")
 			n := MustSucceed(w.NewAlignment())
-			c := commit(1, n, 0, 40, 40, slot(held.ID, held.Length+4))
+			c := commit(1, n, 0, 40, 40, slot(seg.ID, seg.Length+4))
 			Expect(w.Commit(c)).To(Succeed())
 			seal := MustSucceed(w.Seal(6))
 			Expect(a.durable([]log.Record{
@@ -380,8 +581,9 @@ var _ = Describe("Tombstone", func() {
 			Expect(a.takeDead(s)).To(BeEmpty())
 		})
 
-	It("Should log the Seal of a segment that a Tombstone empties once the writer "+
-		"that sealed it in view closes with its Seal not logged", func() {
+	It("Should log no Seal of a segment that a Tombstone empties after the writer "+
+		"that sealed it in view closes with its Seal not logged, and bury it at the "+
+		"next restart", func() {
 		a = &appended{}
 		s = MustSucceed(state.Open(config(a), sample()))
 		run(s)
@@ -395,8 +597,13 @@ var _ = Describe("Tombstone", func() {
 		Expect(s.Durable(10, []log.Record{
 			&log.Tombstone{Key: 6, Start: 0, End: 35},
 		})).To(Succeed())
-		MustSucceed(s.Snapshot())
-		Expect(a.seals()).To(Equal([]log.Seal{{Segment: 3, Length: 12, TailCRC: 3}}))
+		snap := MustSucceed(s.Snapshot())
+		Expect(a.seals()).To(BeEmpty())
+		b := &appended{}
+		next := MustSucceed(state.Open(config(b), snap))
+		Expect(next.Replay(11, []log.Record{&log.Restart{}})).To(Succeed())
+		run(next)
+		Expect(b.takeDead(next)).To(HaveExactElements(deadSegment(3, 6, 11)))
 	})
 
 	It("Should apply a durable tombstone to what readers see", func() {

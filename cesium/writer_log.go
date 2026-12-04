@@ -200,6 +200,7 @@ func (w *logWriter) openState(
 		stateCfg.Start = telem.NewTimeStamp(db.clock.Now())
 	}
 	stateCfg.Bounded = cfg.Bounded
+	stateCfg.Holder = cfg.Holder
 	st, err := db.engine.state.OpenWriter(ctx, stateCfg)
 	if err != nil {
 		return err
@@ -678,11 +679,9 @@ func (w *logWriter) endStretch(
 }
 
 // sync syncs every segment with unsynced bytes, then logs the records since the last
-// sync and waits until they are durable. A failed sync takes the samples that no
-// durable record covers out of view, and logs only the Seals of each segment at its
-// durable length. After an entry that the log refuses, it takes those samples back too,
-// but logs no Seals: each segment stays open in the durable view until the next
-// restart.
+// sync and waits until they are durable. A failed segment sync, or an entry that the
+// log refuses, takes the samples that no durable record covers out of view, and logs
+// the Seal of each segment at its durable length, in the delete reserve.
 func (w *logWriter) sync() error {
 	handles := slices.Clone(w.sealed)
 	for _, lk := range w.keys {
@@ -692,12 +691,8 @@ func (w *logWriter) sync() error {
 	}
 	err := w.e.budget.Sync(handles)
 	if err != nil {
-		seals, takeErr := w.st.TakeBack()
 		w.entry.Reset()
-		for i := range seals {
-			w.entry.Add(&seals[i])
-		}
-		err = errors.Join(err, takeErr)
+		err = errors.Join(err, w.takeBack())
 	} else {
 		for _, lk := range w.keys {
 			lk.dirty = false
@@ -710,14 +705,24 @@ func (w *logWriter) sync() error {
 		flushErr = errors.Join(flushErr, w.st.TakeBackUnknown())
 	default:
 		// The log took none of the entry, so the clock write goes back.
-		_, takeErr := w.st.TakeBack()
-		flushErr = errors.Join(flushErr, takeErr)
+		flushErr = errors.Join(flushErr, w.takeBack(), w.flush())
 	}
 	err = errors.Join(err, flushErr)
 	for _, h := range w.sealed {
 		err = errors.Join(err, h.Close())
 	}
 	w.sealed = w.sealed[:0]
+	return err
+}
+
+// takeBack takes back the samples of w that no durable record covers, and adds the
+// Seals of their segments to the entry, which may use the delete reserve, since a full
+// log refuses a fenced Seal.
+func (w *logWriter) takeBack() error {
+	seals, err := w.st.TakeBack()
+	for i := range seals {
+		w.entry.AddDeleteSeal(&seals[i])
+	}
 	return err
 }
 

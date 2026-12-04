@@ -22,27 +22,30 @@ import (
 // stream offset from starts, in s, a variable-density segment in r. buf is scratch
 // space of at least 16 bytes. SeekFrom walks the sample lengths to the end of the block
 // of from, reads the trailers of a logarithmic number of blocks, then walks the sample
-// lengths of at most one block and the tail. It checks no checksum, and returns an
+// lengths of at most one block and the tail. It reads the lengths as Read does. Unless
+// rd is nil, it also checks each trailer that it reads against the trailer's own
+// checksum, and reads a trailer that fails once more before it decides. It returns an
 // error that wraps place.ErrCorrupt when a trailer or a length does not fit the
-// segment.
-func (s *Committed) SeekFrom(
+// segment, or fails its check twice.
+func (rd *Reader) SeekFrom(
 	r io.ReaderAt,
+	s Committed,
 	buf []byte,
 	from int64,
 	k uint32,
 ) (int64, error) {
 	end := min((from/BlockSize+1)*BlockSize, s.Length)
-	x, n, err := s.walkTo(r, buf, from, 0, k, end)
+	x, n, err := s.walkTo(rd, r, buf, from, 0, k, end)
 	if err != nil || n == k {
 		return x, err
 	}
 	full := s.Length / BlockSize
 	b := x / BlockSize
 	if b >= full {
-		return s.walk(r, buf, x, n, k)
+		return s.walk(rd, r, buf, x, n, k)
 	}
 	// x is the first start of block b, so the trailer of b holds its position.
-	fp, off, err := s.trailerAt(r, buf, b)
+	fp, off, err := s.trailerAt(rd, r, buf, b)
 	if err != nil {
 		return 0, err
 	}
@@ -51,16 +54,17 @@ func (s *Committed) SeekFrom(
 			"sample at %d, not at %d", b, off, x%BlockSize)
 	}
 	pos := fp + k - n
-	bx, bp, err := s.seekBlock(r, buf, pos, full)
+	bx, bp, err := s.seekBlock(rd, r, buf, pos, full)
 	if err != nil {
 		return 0, err
 	}
-	return s.walk(r, buf, bx, bp, pos)
+	return s.walk(rd, r, buf, bx, bp, pos)
 }
 
 // seekBlock returns the stream offset and position of a sample that starts at or before
 // the sample at pos, in the last block of the n full blocks where such a sample starts.
 func (s *Committed) seekBlock(
+	rd *Reader,
 	r io.ReaderAt,
 	buf []byte,
 	pos uint32,
@@ -71,7 +75,7 @@ func (s *Committed) seekBlock(
 		lo, hi := int64(0), n
 		for lo < hi {
 			mid := lo + (hi-lo)/2
-			firstPos, _, err := s.trailerAt(r, buf, mid)
+			firstPos, _, err := s.trailerAt(rd, r, buf, mid)
 			if err != nil {
 				return 0, err
 			}
@@ -91,7 +95,7 @@ func (s *Committed) seekBlock(
 		return 0, 0, errors.Wrap(place.ErrCorrupt, "segment block 0 counts samples "+
 			"before it")
 	}
-	fp, off, err := s.trailerAt(r, buf, after-1)
+	fp, off, err := s.trailerAt(rd, r, buf, after-1)
 	if err != nil || off != noStart {
 		return (after-1)*BlockSize + int64(off), fp, err
 	}
@@ -104,7 +108,7 @@ func (s *Committed) seekBlock(
 	if run == 0 {
 		return 0, 0, errors.Wrap(place.ErrCorrupt, "segment block 0 starts no sample")
 	}
-	fp, off, err = s.trailerAt(r, buf, run-1)
+	fp, off, err = s.trailerAt(rd, r, buf, run-1)
 	if err == nil && off == noStart {
 		err = errors.Wrapf(place.ErrCorrupt, "segment block %d starts no sample, but "+
 			"the block after it counts more", run-1)
@@ -112,14 +116,24 @@ func (s *Committed) seekBlock(
 	return (run-1)*BlockSize + int64(off), fp, err
 }
 
-// trailerAt reads first_pos and first_off of the trailer of full block b.
+// trailerAt reads first_pos and first_off of the trailer of full block b. Unless rd is
+// nil, it checks the trailer, and reads it once more when the first read fails.
 func (s *Committed) trailerAt(
+	rd *Reader,
 	r io.ReaderAt,
 	buf []byte,
 	b int64,
 ) (firstPos, firstOff uint32, err error) {
 	at := s.FileOffset((b+1)*BlockSize) - variableTrailer
-	if _, err = r.ReadAt(buf[:8], at); err != nil {
+	t := buf[:variableTrailer]
+	err = s.readTrailer(rd, r, t, at)
+	if err != nil && rd != nil {
+		if err = s.readTrailer(rd, r, t, at); errors.Is(err, place.ErrCorrupt) {
+			err = errors.Wrapf(err, "trailer of segment block %d of segment %d of key "+
+				"%d fails two reads", b, s.ID, s.Key)
+		}
+	}
+	if err != nil {
 		return 0, 0, errors.Wrapf(err, "read of the trailer of segment block %d", b)
 	}
 	firstPos = binary.LittleEndian.Uint32(buf)
@@ -131,15 +145,32 @@ func (s *Committed) trailerAt(
 	return firstPos, firstOff, nil
 }
 
+// readTrailer reads the trailer at file offset at into t, and checks it unless rd is
+// nil.
+func (s *Committed) readTrailer(rd *Reader, r io.ReaderAt, t []byte, at int64) error {
+	if _, err := r.ReadAt(t, at); err != nil {
+		return corruptIfShort(err)
+	}
+	if rd != nil && s.place(at).Sum(t[:12]) != binary.LittleEndian.Uint32(t[12:]) {
+		return errors.Wrapf(
+			place.ErrCorrupt,
+			"trailer at file offset %d fails its check",
+			at,
+		)
+	}
+	return nil
+}
+
 // walk returns the stream offset of the sample at pos, from the sample at position p
 // that starts at stream offset x.
 func (s *Committed) walk(
+	rd *Reader,
 	r io.ReaderAt,
 	buf []byte,
 	x int64,
 	p, pos uint32,
 ) (int64, error) {
-	x, _, err := s.walkTo(r, buf, x, p, pos, math.MaxInt64)
+	x, _, err := s.walkTo(rd, r, buf, x, p, pos, math.MaxInt64)
 	return x, err
 }
 
@@ -147,6 +178,7 @@ func (s *Committed) walk(
 // offset x, to the sample at pos or to the first start at or past end, whichever comes
 // first. It returns the stream offset and the position of that start.
 func (s *Committed) walkTo(
+	rd *Reader,
 	r io.ReaderAt,
 	buf []byte,
 	x int64,
@@ -170,7 +202,7 @@ func (s *Committed) walkTo(
 		}
 		if x+lengthSize > hi {
 			n := min(int64(len(buf)), s.Length-x)
-			if err := s.ReadStored(r, buf[:n], x); err != nil {
+			if err := rd.Read(r, *s, buf[:n], x); err != nil {
 				return 0, 0, err
 			}
 			lo, hi = x, x+n

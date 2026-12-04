@@ -23,7 +23,12 @@ import (
 var _ = Describe("Seek", func() {
 	for fsName, makeFS := range fstestutil.FileSystems {
 		Context(fsName, func() {
-			var h *segment.Handle
+			var (
+				h    *segment.Handle
+				tail uint32
+				// unchecked is a nil reader, which checks nothing.
+				unchecked *segment.Reader
+			)
 			// write writes the samples of sizes to a new variable-density segment, and
 			// returns the stream and the stream offset where each sample starts.
 			write := func(sizes ...int) ([]byte, []int64) {
@@ -34,12 +39,16 @@ var _ = Describe("Seek", func() {
 				stream, starts := samples(sizes...)
 				w := segment.NewWriter(h, varCfg)
 				Expect(w.Write(stream)).To(Succeed())
-				w.Commit()
+				_, tail = w.Commit()
 				return stream, starts
 			}
-			// committed returns the committed part of a segment that holds stream.
-			committed := func(stream []byte) *segment.Committed {
-				return &segment.Committed{Config: varCfg, Length: int64(len(stream))}
+			// committed returns the committed part of the segment that holds stream.
+			committed := func(stream []byte) segment.Committed {
+				return segment.Committed{
+					Config:  varCfg,
+					Length:  int64(len(stream)),
+					TailCRC: tail,
+				}
 			}
 
 			DescribeTable(
@@ -48,7 +57,7 @@ var _ = Describe("Seek", func() {
 					stream, starts := write(sizes...)
 					buf := make([]byte, bufSize)
 					for pos := range uint32(len(starts)) {
-						Expect(committed(stream).SeekFrom(h, buf, 0, pos)).
+						Expect(unchecked.SeekFrom(h, committed(stream), buf, 0, pos)).
 							To(Equal(starts[pos]), "position %d", pos)
 					}
 				},
@@ -79,8 +88,9 @@ var _ = Describe("Seek", func() {
 							if k < 0 || i+k >= n {
 								continue
 							}
-							Expect(committed(stream).SeekFrom(
+							Expect(unchecked.SeekFrom(
 								h,
+								committed(stream),
 								buf,
 								starts[i],
 								uint32(k),
@@ -111,7 +121,7 @@ var _ = Describe("Seek", func() {
 					r := &countingReader{ReaderAt: h}
 					buf := make([]byte, segment.BlockSize)
 					Expect(
-						committed(stream).SeekFrom(r, buf, starts[11], 130),
+						unchecked.SeekFrom(r, committed(stream), buf, starts[11], 130),
 					).
 						To(Equal(starts[141]))
 					Expect(r.reads).To(BeNumerically("<=", 12))
@@ -128,8 +138,9 @@ var _ = Describe("Seek", func() {
 					).
 						To(Equal(4))
 					Expect(
-						committed(stream).SeekFrom(
+						unchecked.SeekFrom(
 							h,
+							committed(stream),
 							make([]byte, 16),
 							0,
 							150,
@@ -176,8 +187,9 @@ var _ = Describe("Seek", func() {
 						).To(Equal(4))
 					}
 					Expect(
-						committed(stream).SeekFrom(
+						unchecked.SeekFrom(
 							h,
+							committed(stream),
 							make([]byte, 16),
 							starts[2],
 							10,
@@ -206,13 +218,78 @@ var _ = Describe("Seek", func() {
 				),
 			)
 
+			DescribeTable("Should find each sample start with checks, as with none",
+				func(sizes []int) {
+					stream, starts := write(sizes...)
+					rd := segment.NewReader()
+					buf := make([]byte, 16)
+					for pos := range uint32(len(starts)) {
+						Expect(rd.SeekFrom(h, committed(stream), buf, 0, pos)).
+							To(Equal(starts[pos]), "position %d", pos)
+					}
+				},
+				Entry("a sample over a whole block", []int{70_000, 10, 200_000, 9}),
+				Entry("one block per sample", repeat(segment.BlockSize-4, 6)),
+			)
+
+			// The walk from sample 0 ends at sample 2, the first start of block 1, so
+			// the seek reads the trailer of block 1 first.
+			It("Should read a trailer that fails its check once again", func() {
+				stream, starts := write(repeat(segment.BlockSize/2-4, 20)...)
+				at := varCfg.FileOffset(2*segment.BlockSize) - 16
+				bad := &flipReader{ReaderAt: h, at: at, left: 1}
+				Expect(segment.NewReader().SeekFrom(
+					bad,
+					committed(stream),
+					make([]byte, 16),
+					0,
+					15,
+				)).To(Equal(starts[15]))
+			})
+
+			It("Should refuse a trailer that fails its check on two reads", func() {
+				stream, _ := write(repeat(segment.BlockSize/2-4, 20)...)
+				at := varCfg.FileOffset(2*segment.BlockSize) - 16
+				bad := &flipReader{ReaderAt: h, at: at, left: -1}
+				Expect(segment.NewReader().SeekFrom(
+					bad,
+					committed(stream),
+					make([]byte, 16),
+					0,
+					15,
+				)).Error().To(SatisfyAll(
+					MatchError(place.ErrCorrupt),
+					MatchError(ContainSubstring(
+						"trailer of segment block 1 of segment 3 of key 0 "+
+							"fails two reads",
+					)),
+				))
+				Expect(bad.reads).To(Equal(2))
+			})
+
+			It("Should refuse a sample length in a block that fails its check", func() {
+				stream, _ := write(5, 5, 5)
+				bad := &flipReader{ReaderAt: h, at: 1, left: -1}
+				Expect(segment.NewReader().SeekFrom(
+					bad,
+					committed(stream),
+					make([]byte, 16),
+					0,
+					2,
+				)).Error().To(SatisfyAll(
+					MatchError(place.ErrCorrupt),
+					MatchError(ContainSubstring("fails two reads")),
+				))
+			})
+
 			It("Should refuse a sample length that runs past the segment", func() {
 				stream, starts := write(5, 5, 5)
 				Expect(
 					h.WriteAt(binary.LittleEndian.AppendUint32(nil, 1<<20), starts[1]),
 				).
 					To(Equal(4))
-				Expect(committed(stream).SeekFrom(h, make([]byte, 16), 0, 2)).
+				buf := make([]byte, 16)
+				Expect(unchecked.SeekFrom(h, committed(stream), buf, 0, 2)).
 					Error().To(And(
 					MatchError(place.ErrCorrupt),
 					MatchError(ContainSubstring("sample 2 at stream offset")),
