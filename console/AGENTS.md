@@ -59,7 +59,10 @@ conditions it alone owns, like whether its content is editable.
 once in `app/command` and runs through `Shortcut.useCommand` in an active
 `Shortcut.Area`. Each tab's content mounts in an area that is active only while the tab
 is focused (`feature/panel/Mosaic.tsx`), with the tab's handlers in `TabCommands`. The
-top modal's area wins over the page. Never gate a handler on focus yourself.
+top modal's area wins over the page. A part that owns a key only while it has the focus,
+such as a tree or the search palette, passes its element as the area's `focus`: it then
+wins over every area outside it (`platform/tree/Tree.tsx`). Never gate a handler on
+focus yourself.
 
 **Everything else mounts as high in the tree as its dependencies allow, inside a named
 `SideEffect` component.** Never a bare hook call in a component that draws — that is

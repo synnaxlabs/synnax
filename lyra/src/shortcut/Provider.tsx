@@ -23,6 +23,7 @@ import {
   AreaContext,
   type AreaContextValue,
   isActive,
+  isFocused,
   type Node,
 } from "@/shortcut/Area";
 import { type Binding, type Chord, eventChords, format, parse } from "@/shortcut/chord";
@@ -68,8 +69,11 @@ interface Handler {
   run: RefObject<() => void>;
 }
 
-// The deeper area wins, then the area mounted later, then the handler provided later.
+// An area that holds the focus wins, then the deeper area, then the area mounted
+// later, then the handler provided later.
 const outranks = (a: Handler, b: Handler): boolean => {
+  const focused = isFocused(a.node);
+  if (focused !== isFocused(b.node)) return focused;
   if (a.node.depth !== b.node.depth) return a.node.depth > b.node.depth;
   if (a.node !== b.node) return a.node.mounted.current > b.node.mounted.current;
   return a.order > b.order;
@@ -153,6 +157,7 @@ export const Provider = ({
       parent: null,
       depth: 0,
       active: { current: true },
+      focus: null,
       mounted: { current: 0 },
     },
     next: () => ++order.current,

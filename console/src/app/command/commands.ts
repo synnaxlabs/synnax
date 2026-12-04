@@ -35,6 +35,7 @@ import { Theme } from "@/feature/theme";
 import { User } from "@/feature/user";
 import { Version } from "@/feature/version";
 import { Modals } from "@/platform/modals";
+import { Tree } from "@/platform/tree";
 import { Window } from "@/platform/window";
 import { Session } from "@/session";
 
@@ -67,6 +68,7 @@ export const COMMANDS: Command.Command[] = [
   ...Vis.COMMANDS,
   ...Window.COMMANDS,
   ...Modals.COMMANDS,
+  ...Tree.COMMANDS,
 ];
 
 // Browsers act on these before the page sees them, so the page binds none of them.
