@@ -354,6 +354,7 @@ var _ = Describe("Metrics", func() {
 			svc = MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
 				Status:             statusSvc,
 				Channel:            channelSvc,
+				Calculation:        calcSvc,
 				Group:              groupSvc,
 				Framer:             framerSvc,
 				HostKey:            dist.Identity.HostKey,
@@ -406,6 +407,7 @@ var _ = Describe("Metrics", func() {
 				ticks := make(chan time.Time)
 				svc := MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
 					Channel:            channelSvc,
+					Calculation:        calcSvc,
 					Group:              groupSvc,
 					Framer:             framerSvc,
 					HostKey:            dist.Identity.HostKey,
