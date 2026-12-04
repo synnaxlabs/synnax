@@ -409,6 +409,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		Expect(iter.Value().Get(data).Series).To(BeEmpty())
 		Expect(iter.Error()).To(Succeed())
 	})
+
 	It("Should seek the first and the last range in bounds that SetBounds sets after "+
 		"the open", func(ctx SpecContext) {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
@@ -434,11 +435,10 @@ var _ = Describe("Reads on the pointer log", func() {
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Close()).To(Succeed())
 		}
-		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{data},
 		}))
-		DeferCleanup(func() { Expect(iter.Close()).To(Succeed()) })
 		iter.SetBounds((20 * telem.SecondTS).Range(22 * telem.SecondTS))
 		Expect(iter.SeekFirst()).To(BeTrue())
 		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
