@@ -40,6 +40,13 @@ const CHARACTERS = new Set(["`", "\\", "[", "]", ",", "=", "-", ".", "'", ";", "
 const LETTER_OR_DIGIT = /^[A-Z0-9]$/;
 const FUNCTION_KEY = /^F([1-9]|1\d|2[0-4])$/;
 
+// Each time the bar shows, Tauri gives macOS the submenus with these ids to fill: the
+// Window menu with the open windows, and the Help menu with a search field.
+const ROLE_IDS = {
+  window: "__tauri_window_menu__",
+  help: "__tauri_help_menu__",
+} as const;
+
 /**
  * @returns the binding as an accelerator, such as "Cmd+Shift+P", or null when a menu
  * cannot show it. A menu shows one chord with Command or Control, or a function key.
@@ -121,15 +128,14 @@ export const createNativeMenu = async ({
   const toNative = async (item: Item): Promise<MenuItem | PredefinedMenuItemOptions> =>
     isCommand(item) ? await createItem(item) : { item: item.native };
   const submenus = await Promise.all(
-    LAYOUT.map(async ({ name, items, role }) => {
-      const submenu = await Submenu.new({
-        text: name,
-        items: await Promise.all(items.map(toNative)),
-      });
-      if (role === "window") await submenu.setAsWindowsMenuForNSApp();
-      if (role === "help") await submenu.setAsHelpMenuForNSApp();
-      return submenu;
-    }),
+    LAYOUT.map(
+      async ({ name, items, role }) =>
+        await Submenu.new({
+          id: role == null ? undefined : ROLE_IDS[role],
+          text: name,
+          items: await Promise.all(items.map(toNative)),
+        }),
+    ),
   );
   const menu = await Menu.new({ items: submenus });
   return {

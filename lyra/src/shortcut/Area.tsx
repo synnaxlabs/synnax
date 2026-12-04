@@ -40,11 +40,15 @@ export interface Node {
   name: RefObject<string | undefined>;
 }
 
-/** Registers a handler for a command in an area, returning the unregister. */
+/**
+ * Registers a handler for a command in an area, and the handler a key runs, returning
+ * the unregister.
+ */
 export type Provide = (
   command: string,
   node: Node,
   handler: RefObject<() => void>,
+  onKey: RefObject<() => void>,
 ) => destructor.Destructor;
 
 export interface AreaContextValue {
@@ -183,10 +187,19 @@ export const useKeysActive = (): (() => boolean) => {
 
 /**
  * Runs handler when a key bound to the command is pressed, or when the command runs
- * from {@link useContext}, while the enclosing area is the one that wins it.
+ * from {@link useContext}, while the enclosing area is the one that wins it. onKey runs
+ * in place of handler for a key, such as a key that acts only while a person holds it.
  */
-export const useCommand = (command: string, handler: () => void): void => {
+export const useCommand = (
+  command: string,
+  handler: () => void,
+  onKey: () => void = handler,
+): void => {
   const { node, provide } = useAreaContext();
   const handlerRef = useSyncedRef(handler);
-  useEffect(() => provide(command, node, handlerRef), [command, node, provide]);
+  const onKeyRef = useSyncedRef(onKey);
+  useEffect(
+    () => provide(command, node, handlerRef, onKeyRef),
+    [command, node, provide],
+  );
 };

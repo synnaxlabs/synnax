@@ -36,6 +36,7 @@ import { createConsoleWrapper } from "@/testutil";
 // What the Console asked Tauri to build: a menu, a submenu, or an item.
 interface Native {
   kind: string;
+  id?: string;
   text?: string;
   enabled?: boolean;
   accelerator?: string | null;
@@ -44,6 +45,7 @@ interface Native {
 }
 
 interface Options {
+  id?: string;
   text?: string;
   enabled?: boolean;
   accelerator?: string;
@@ -64,6 +66,7 @@ const mockMenus = (): { app: () => Native | undefined; created: () => Native[] }
         const handler = args.handler as Channel<string>;
         byRid.set(rid, {
           kind: args.kind as string,
+          id: options.id,
           text: options.text,
           enabled: options.enabled,
           accelerator: options.accelerator ?? null,
@@ -165,6 +168,15 @@ describe("Menu.Bar", () => {
       ({ kind, text }) => kind === "Submenu" && text === "Edit",
     );
     expect(edit?.items).toContain("Copy");
+  });
+
+  it("should give macOS the Window and Help menus to fill", async () => {
+    const { created } = await renderWindow();
+    const submenu = (text: string) =>
+      created().find((n) => n.kind === "Submenu" && n.text === text);
+    // Tauri hands the submenus with these ids to macOS each time the bar shows.
+    expect(submenu("Window")?.id).toEqual("__tauri_window_menu__");
+    expect(submenu("Help")?.id).toEqual("__tauri_help_menu__");
   });
 
   it("should show the keys that run a command beside its item", async () => {
