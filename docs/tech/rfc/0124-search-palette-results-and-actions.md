@@ -117,8 +117,8 @@ platform/palette/List.tsx
   (`platform/search/ListItem.tsx` on `main`). The pane's Enter button calls the same
   handler. Nothing registers actions, in render or in an effect.
 - **The pane owns the other keys**: only the highlighted result mounts a pane. Its
-  action bar binds Cmd+Enter, Alt+Enter, Cmd+E, and Cmd+K in one key map, as
-  `feature/schematic/ArrangeKeys.ts` does: priority 1, act on the press, and call
+  action bar binds Cmd+Enter, Alt+Enter, Cmd+E, and Cmd+K in one key map at priority 1
+  that acts on the press, as `feature/schematic/Keys.ts` does. It calls
   `stopPropagation` on the press and the release. The buttons show their keys with
   `triggerIndicator` and bind nothing. A Lyra button `trigger` does not work here: it
   clicks on the release at priority 0, so the global Cmd+E (`app/triggers/use.ts`)

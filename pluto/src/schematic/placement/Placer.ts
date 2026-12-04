@@ -13,13 +13,13 @@ import { box, xy } from "@synnaxlabs/x";
 import { type InternalNode, useReactFlowStoreApi } from "@xyflow/react";
 import { type Ref, useEffect, useImperativeHandle, useRef } from "react";
 
-import { Placement } from "@/schematic/placement";
+import { type Land, useRegistry } from "@/schematic/placement/placement";
 import { useDispatch } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
 import { Diagram } from "@/vis/diagram";
 
-/** GAP is the space, in diagram pixels, between a node and one placed beside it. */
-const GAP = 24;
+/** GAP is the space between a node and one placed beside it: one major grid step. */
+const GAP = Diagram.snap.MAJOR_GRID;
 
 export interface PlacerHandle {
   /** @returns the shift that puts a copy of the nodes to their right, on the grid. */
@@ -56,7 +56,7 @@ interface Landed {
  */
 export const Placer = ({ ref, onLand }: PlacerProps): null => {
   const key = Scope.use();
-  const registry = Placement.useRegistry();
+  const registry = useRegistry();
   const { nodesStore, viewportStore } = useReactFlowStoreApi();
   const { beginTransaction } = useDispatch();
   const { snap } = Diagram.useContext();
@@ -157,7 +157,7 @@ export const Placer = ({ ref, onLand }: PlacerProps): null => {
       }
     };
 
-    const land: Placement.Land = (node) => {
+    const land: Land = (node) => {
       const tx = beginTransaction({ key });
       tx.add(schematic.setNode({ node: { ...node, position: box.center(view()) } }));
       landings.push({ key: node.key, tx });

@@ -25,12 +25,12 @@ const MAX = 32767;
 const GAP = 16;
 
 /**
- * The lines draw between the symbols under them and the symbols over them. LINES marks
- * their place in a stack of symbols.
+ * The lines draw between the symbols under them and the symbols over them. LINES_LAYER
+ * marks their place in a stack of symbols.
  */
-export const LINES = null;
+export const LINES_LAYER = null;
 
-/** Layer is a place in a stack of symbols: the key of a symbol, or LINES. */
+/** Layer is a place in a stack of symbols: the key of a symbol, or LINES_LAYER. */
 export type Layer = string | null;
 
 // Items that draw at one value. A null value is not placed yet.
@@ -130,9 +130,9 @@ export const appliesTo = (config: ElementConfig): boolean =>
 const isStacked = (n: schematic.Node): boolean => appliesTo(n.config);
 
 /**
- * @returns the keys of the symbols from the bottom up, with LINES between the symbols
- * under the lines and the symbols over them. Symbols at one level keep the order of the
- * nodes, as they draw. Group boxes and junctions are not in the stack.
+ * @returns the keys of the symbols from the bottom up, with LINES_LAYER between the
+ * symbols under the lines and the symbols over them. Symbols at one level keep the
+ * order of the nodes, as they draw. Group boxes and junctions are not in the stack.
  */
 export const stackOf = (nodes: readonly schematic.Node[]): Layer[] => {
   const sorted = nodes
@@ -142,7 +142,7 @@ export const stackOf = (nodes: readonly schematic.Node[]): Layer[] => {
     .map(({ n }) => n);
   return [
     ...sorted.filter((n) => n.zIndex < 0).map((n) => n.key),
-    LINES,
+    LINES_LAYER,
     ...sorted.filter((n) => n.zIndex >= 0).map((n) => n.key),
   ];
 };
@@ -171,7 +171,7 @@ const settleStack = (
   current: ReadonlyMap<string, number>,
   moved: ReadonlySet<string>,
 ): Map<string, number> => {
-  const at = stack.indexOf(LINES);
+  const at = stack.indexOf(LINES_LAYER);
   const under = levelsOf(symbolsOf(stack.slice(0, at)), current, moved);
   const over = levelsOf(symbolsOf(stack.slice(at + 1)), current, moved);
   return new Map([...settle(under, UNDER, current), ...settle(over, OVER, current)]);
@@ -228,7 +228,7 @@ const stepPast = ({
     if (k != null && moving.has(k)) continue;
     const unit: Layer[] =
       k == null
-        ? [LINES]
+        ? [LINES_LAYER]
         : unitOf(k, parentOf, scope).filter((u) => index.has(u) && !moving.has(u));
     if (!unit.some(overlaps)) continue;
     const at = unit.map((u) => index.get(u) ?? 0);
@@ -276,7 +276,7 @@ const symbolActions = (
 
 export interface RestackParams {
   nodes: readonly schematic.Node[];
-  /** stack is the new order of the symbols from the bottom up, with LINES. */
+  /** stack is the new order of the symbols from the bottom up, with LINES_LAYER. */
   stack: Layer[];
   /** moved holds the symbols that change their place in the stack. */
   moved: ReadonlySet<string>;
@@ -408,7 +408,7 @@ export const stackNew = (
   const kinds = new Map(
     current.nodes.map((n) => [n.key, isStacked(n) ? kindOf(n) : 0]),
   );
-  const lines = stack.indexOf(LINES);
+  const lines = stack.indexOf(LINES_LAYER);
   // Added symbols keep the order they had, as in a paste.
   const sorted = [...added.values()].sort((a, b) => a.zIndex - b.zIndex);
   for (const node of sorted) {

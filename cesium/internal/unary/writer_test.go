@@ -1089,133 +1089,137 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					))
 				})
 				Describe("Auto file switch", func() {
+					writeAcrossFileSwitch := func(ctx SpecContext) {
+						GinkgoHelper()
+						w1 := MustSucceed(
+							indexDB.OpenWriter(
+								ctx,
+								unary.WriterConfig{
+									Start: 10 * telem.SecondTS,
+								},
+							),
+						)
+						w2 := MustSucceed(
+							dataDB.OpenWriter(
+								ctx,
+								unary.WriterConfig{
+									Start: 10 * telem.SecondTS,
+								},
+							),
+						)
+
+						By("Writing telemetry")
+						MustSucceed2(
+							w1.WriteUnless(
+								telem.NewSeriesSecondsTSV(
+									10,
+									11,
+									13,
+									14,
+									15,
+									16,
+									17,
+								),
+								nil,
+							),
+						)
+						MustSucceed2(
+							w2.WriteUnless(
+								telem.NewSeriesV[int64](
+									100,
+									101,
+									103,
+									104,
+									105,
+									106,
+									107,
+								),
+								nil,
+							),
+						)
+
+						By(
+							"Asserting that both writers have still written to one file",
+						)
+						l := filterDataFiles(MustSucceed(indexFS.List("")))
+						Expect(l).To(HaveLen(1))
+						Expect(
+							l[0].Size(),
+						).To(Equal(int64(7 * telem.Int64T.Density())))
+
+						l = filterDataFiles(MustSucceed(indexFS.List("")))
+						Expect(l).To(HaveLen(1))
+						Expect(
+							l[0].Size(),
+						).To(Equal(int64(7 * telem.Int64T.Density())))
+
+						By("Committing the data")
+						Expect(w1.Commit(ctx)).To(Equal(17*telem.SecondTS + 1))
+						Expect(w2.Commit(ctx)).To(Equal(17*telem.SecondTS + 1))
+
+						By("Writing more telemetry")
+						MustSucceed2(
+							w1.WriteUnless(
+								telem.NewSeriesSecondsTSV(23, 29, 31, 37, 41, 43),
+								nil,
+							),
+						)
+						MustSucceed2(
+							w2.WriteUnless(
+								telem.NewSeriesV[int64](
+									203,
+									209,
+									301,
+									307,
+									401,
+									403,
+								),
+								nil,
+							),
+						)
+
+						By(
+							"Asserting that the second writer is now writing to a different file",
+						)
+						l = filterDataFiles(MustSucceed(indexFS.List("")))
+						Expect(l).To(HaveLen(1))
+						Expect(
+							l[0].Size(),
+						).To(Equal(int64(13 * telem.Int64T.Density())))
+
+						l = filterDataFiles(MustSucceed(dataFS.List("")))
+						Expect(l).To(HaveLen(2))
+						Expect(
+							[]int64{l[0].Size(), l[1].Size()},
+						).To(ConsistOf(int64(7*telem.Int64T.Density()), int64(6*telem.Int64T.Density())))
+
+						By("Committing the data")
+						Expect(w1.Commit(ctx)).To(Equal(43*telem.SecondTS + 1))
+						Expect(w2.Commit(ctx)).To(Equal(43*telem.SecondTS + 1))
+
+						By("Writing more telemetry")
+						MustSucceed2(
+							w1.WriteUnless(telem.NewSeriesSecondsTSV(47, 53), nil),
+						)
+
+						By(
+							"Asserting that the first writer is now writing to a different file",
+						)
+						l = filterDataFiles(MustSucceed(indexFS.List("")))
+						Expect(l).To(HaveLen(2))
+						Expect(
+							[]int64{l[0].Size(), l[1].Size()},
+						).To(ConsistOf(int64(13*telem.Int64T.Density()), int64(2*telem.Int64T.Density())))
+
+						Expect(w1.Commit(ctx)).To(Equal(53*telem.SecondTS + 1))
+
+						Expect(w1.Close()).To(Succeed())
+						Expect(w2.Close()).To(Succeed())
+					}
 					Specify(
 						"File cutoff on commit with no preset end",
 						func(ctx SpecContext) {
-							w1 := MustSucceed(
-								indexDB.OpenWriter(
-									ctx,
-									unary.WriterConfig{
-										Start: 10 * telem.SecondTS,
-									},
-								),
-							)
-							w2 := MustSucceed(
-								dataDB.OpenWriter(
-									ctx,
-									unary.WriterConfig{
-										Start: 10 * telem.SecondTS,
-									},
-								),
-							)
-
-							By("Writing telemetry")
-							MustSucceed2(
-								w1.WriteUnless(
-									telem.NewSeriesSecondsTSV(
-										10,
-										11,
-										13,
-										14,
-										15,
-										16,
-										17,
-									),
-									nil,
-								),
-							)
-							MustSucceed2(
-								w2.WriteUnless(
-									telem.NewSeriesV[int64](
-										100,
-										101,
-										103,
-										104,
-										105,
-										106,
-										107,
-									),
-									nil,
-								),
-							)
-
-							By(
-								"Asserting that both writers have still written to one file",
-							)
-							l := filterDataFiles(MustSucceed(indexFS.List("")))
-							Expect(l).To(HaveLen(1))
-							Expect(
-								l[0].Size(),
-							).To(Equal(int64(7 * telem.Int64T.Density())))
-
-							l = filterDataFiles(MustSucceed(indexFS.List("")))
-							Expect(l).To(HaveLen(1))
-							Expect(
-								l[0].Size(),
-							).To(Equal(int64(7 * telem.Int64T.Density())))
-
-							By("Committing the data")
-							Expect(w1.Commit(ctx)).To(Equal(17*telem.SecondTS + 1))
-							Expect(w2.Commit(ctx)).To(Equal(17*telem.SecondTS + 1))
-
-							By("Writing more telemetry")
-							MustSucceed2(
-								w1.WriteUnless(
-									telem.NewSeriesSecondsTSV(23, 29, 31, 37, 41, 43),
-									nil,
-								),
-							)
-							MustSucceed2(
-								w2.WriteUnless(
-									telem.NewSeriesV[int64](
-										203,
-										209,
-										301,
-										307,
-										401,
-										403,
-									),
-									nil,
-								),
-							)
-
-							By(
-								"Asserting that the second writer is now writing to a different file",
-							)
-							l = filterDataFiles(MustSucceed(indexFS.List("")))
-							Expect(l).To(HaveLen(1))
-							Expect(
-								l[0].Size(),
-							).To(Equal(int64(13 * telem.Int64T.Density())))
-
-							l = filterDataFiles(MustSucceed(dataFS.List("")))
-							Expect(l).To(HaveLen(2))
-							Expect(
-								[]int64{l[0].Size(), l[1].Size()},
-							).To(ConsistOf(int64(7*telem.Int64T.Density()), int64(6*telem.Int64T.Density())))
-
-							By("Committing the data")
-							Expect(w1.Commit(ctx)).To(Equal(43*telem.SecondTS + 1))
-							Expect(w2.Commit(ctx)).To(Equal(43*telem.SecondTS + 1))
-
-							By("Writing more telemetry")
-							MustSucceed2(
-								w1.WriteUnless(telem.NewSeriesSecondsTSV(47, 53), nil),
-							)
-
-							By(
-								"Asserting that the first writer is now writing to a different file",
-							)
-							l = filterDataFiles(MustSucceed(indexFS.List("")))
-							Expect(l).To(HaveLen(2))
-							Expect(
-								[]int64{l[0].Size(), l[1].Size()},
-							).To(ConsistOf(int64(13*telem.Int64T.Density()), int64(2*telem.Int64T.Density())))
-
-							Expect(w1.Commit(ctx)).To(Equal(53*telem.SecondTS + 1))
-
-							Expect(w1.Close()).To(Succeed())
-							Expect(w2.Close()).To(Succeed())
+							writeAcrossFileSwitch(ctx)
 
 							By("Asserting that the data is correct", func() {
 								i := MustSucceed(dataDB.OpenIterator(
@@ -1243,130 +1247,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					Specify(
 						"Special case where the file exceeds limit by 1",
 						func(ctx SpecContext) {
-							w1 := MustSucceed(
-								indexDB.OpenWriter(
-									ctx,
-									unary.WriterConfig{
-										Start: 10 * telem.SecondTS,
-									},
-								),
-							)
-							w2 := MustSucceed(
-								dataDB.OpenWriter(
-									ctx,
-									unary.WriterConfig{
-										Start: 10 * telem.SecondTS,
-									},
-								),
-							)
-
-							By("Writing telemetry")
-							MustSucceed2(
-								w1.WriteUnless(
-									telem.NewSeriesSecondsTSV(
-										10,
-										11,
-										13,
-										14,
-										15,
-										16,
-										17,
-									),
-									nil,
-								),
-							)
-							MustSucceed2(
-								w2.WriteUnless(
-									telem.NewSeriesV[int64](
-										100,
-										101,
-										103,
-										104,
-										105,
-										106,
-										107,
-									),
-									nil,
-								),
-							)
-
-							By(
-								"Asserting that both writers have still written to one file",
-							)
-							l := filterDataFiles(MustSucceed(indexFS.List("")))
-							Expect(l).To(HaveLen(1))
-							Expect(
-								l[0].Size(),
-							).To(Equal(int64(7 * telem.Int64T.Density())))
-
-							l = filterDataFiles(MustSucceed(indexFS.List("")))
-							Expect(l).To(HaveLen(1))
-							Expect(
-								l[0].Size(),
-							).To(Equal(int64(7 * telem.Int64T.Density())))
-
-							By("Committing the data")
-							Expect(w1.Commit(ctx)).To(Equal(17*telem.SecondTS + 1))
-							Expect(w2.Commit(ctx)).To(Equal(17*telem.SecondTS + 1))
-
-							By("Writing more telemetry")
-							MustSucceed2(
-								w1.WriteUnless(
-									telem.NewSeriesSecondsTSV(23, 29, 31, 37, 41, 43),
-									nil,
-								),
-							)
-							MustSucceed2(
-								w2.WriteUnless(
-									telem.NewSeriesV[int64](
-										203,
-										209,
-										301,
-										307,
-										401,
-										403,
-									),
-									nil,
-								),
-							)
-
-							By(
-								"Asserting that the second writer is now writing to a different file",
-							)
-							l = filterDataFiles(MustSucceed(indexFS.List("")))
-							Expect(l).To(HaveLen(1))
-							Expect(
-								l[0].Size(),
-							).To(Equal(int64(13 * telem.Int64T.Density())))
-
-							l = filterDataFiles(MustSucceed(dataFS.List("")))
-							Expect(l).To(HaveLen(2))
-							Expect(
-								[]int64{l[0].Size(), l[1].Size()},
-							).To(ConsistOf(int64(7*telem.Int64T.Density()), int64(6*telem.Int64T.Density())))
-
-							By("Committing the data")
-							Expect(w1.Commit(ctx)).To(Equal(43*telem.SecondTS + 1))
-							Expect(w2.Commit(ctx)).To(Equal(43*telem.SecondTS + 1))
-
-							By("Writing more telemetry")
-							MustSucceed2(
-								w1.WriteUnless(telem.NewSeriesSecondsTSV(47, 53), nil),
-							)
-
-							By(
-								"Asserting that the first writer is now writing to a different file",
-							)
-							l = filterDataFiles(MustSucceed(indexFS.List("")))
-							Expect(l).To(HaveLen(2))
-							Expect(
-								[]int64{l[0].Size(), l[1].Size()},
-							).To(ConsistOf(int64(13*telem.Int64T.Density()), int64(2*telem.Int64T.Density())))
-
-							Expect(w1.Commit(ctx)).To(Equal(53*telem.SecondTS + 1))
-
-							Expect(w1.Close()).To(Succeed())
-							Expect(w2.Close()).To(Succeed())
+							writeAcrossFileSwitch(ctx)
 
 							By("Asserting that the data is correct", func() {
 								i := MustSucceed(dataDB.OpenIterator(

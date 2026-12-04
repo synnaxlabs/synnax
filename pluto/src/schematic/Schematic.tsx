@@ -36,11 +36,10 @@ import { Gesture } from "@/schematic/gesture";
 import { Group } from "@/schematic/group";
 import { canDropHaulItem, filterHaulItems } from "@/schematic/haul";
 import { Keys } from "@/schematic/Keys";
-import type { Menu } from "@/schematic/menu";
-import { Context, OpenContext } from "@/schematic/menu/context";
-import { targetOf } from "@/schematic/menu/target";
+import { useLock } from "@/schematic/lock";
+import { Menu } from "@/schematic/menu";
 import { Node } from "@/schematic/node";
-import { Placer, type PlacerHandle } from "@/schematic/Placer";
+import { Placement } from "@/schematic/placement";
 import { port } from "@/schematic/port";
 import {
   useAllConfigs,
@@ -122,19 +121,6 @@ const [SelectContext, useSelectContext] = context.create<(keys: string[]) => str
 export const useSelect = (): ((keys: string[]) => string[]) =>
   useSelectContext("Schematic.useSelect");
 
-// The symbols and groups among the keys that act alone. Only nodes take a lock.
-const lockUnitsOf = (
-  keys: readonly string[],
-  parentOf: Map<string, string>,
-  lines: readonly Group.Line[],
-): string[] => {
-  const lineKeys = new Set(lines.map((l) => l.key));
-  return Group.unitsOf(keys, parentOf, lines).filter((k) => !lineKeys.has(k));
-};
-
-const isLocked = (units: readonly string[], pinned: ReadonlySet<string>): boolean =>
-  units.length > 0 && units.every((k) => pinned.has(k));
-
 /** Convert puts tees at the shared connection points of a schematic a person edits. */
 const Convert = (): null => {
   useConvert();
@@ -194,6 +180,8 @@ export const Schematic = ({
   };
 
   // A drag on a member moves what it belongs to, and a group box refits to its members.
+  // The retarget reads the selection and the focused group, which the dispatch
+  // preprocess cannot see.
   const handleNodesChange = (changes: BaseDiagram.NodeChange[]) =>
     dispatch(
       Gesture.nodeChangesToActions(
@@ -308,7 +296,7 @@ export const Schematic = ({
   });
   const { onCopy, onCut, onPaste, copy, cut, paste } = clipboard;
 
-  const placerRef = useRef<PlacerHandle>(null);
+  const placerRef = useRef<Placement.PlacerHandle>(null);
   const handlePlace = (key: string) => {
     onSelectionChange?.([key], { placed: true });
     focusCanvas();
@@ -325,8 +313,13 @@ export const Schematic = ({
   // it yet. A locked selection does not group, as its menu offers no Group.
   const handleGroup = () => {
     const current = selectedRef.current ?? [];
-    const units = lockUnitsOf(current, parentOfRef.current, edgesRef.current);
-    if (isLocked(units, pinnedRef.current)) return;
+    const locked = Group.isLocked({
+      keys: current,
+      parentOf: parentOfRef.current,
+      lines: edgesRef.current,
+      pinned: pinnedRef.current,
+    });
+    if (locked) return;
     const selection = group(current);
     if (selection == null) return;
     const held = new Set(selection);
@@ -456,31 +449,13 @@ export const Schematic = ({
     select([]);
   };
 
-  // Locks the keys, or unlocks them when a lock holds all of them.
-  const toggleLock = (keys: readonly string[]) => {
-    const units = lockUnitsOf(keys, parentOfRef.current, edgesRef.current);
-    const value = !isLocked(units, pinnedRef.current);
-    const nodeByKey = new Map(nodesRef.current.map((n) => [n.key, n]));
-    const actions = units.flatMap((key) => {
-      const node = nodeByKey.get(key);
-      if (node == null || node.locked === value) return [];
-      return [schematic.set({ path: ["nodes", key, "locked"], value })];
-    });
-    if (actions.length > 0) dispatch(actions);
-  };
-  const handleToggleLock = () => toggleLock(selectedRef.current ?? []);
-
-  const handleUnlockAll = () => {
-    const actions = nodesRef.current
-      .filter((n) => n.locked)
-      .map((n) => schematic.set({ path: ["nodes", n.key, "locked"], value: false }));
-    if (actions.length > 0) dispatch(actions);
-  };
+  const lock = useLock();
+  const handleToggleLock = () => lock.toggle(selectedRef.current ?? []);
 
   const contextMenu = LyraMenu.useContextMenu();
   const [opened, setOpened] = useState<Opened | null>(null);
   const targetOfSelection = (keys: string[]): Menu.Target =>
-    targetOf({
+    Menu.targetOf({
       selected: keys,
       configs: configsRef.current,
       parentOf: parentOfRef.current,
@@ -599,18 +574,18 @@ export const Schematic = ({
     remove: handleDeleteSelected,
     locked:
       editable === true &&
-      isLocked(lockUnitsOf(opened?.keys ?? [], parentOf, edges), pinned),
-    toggleLock: () => toggleLock(opened?.keys ?? []),
-    unlockAll: handleUnlockAll,
+      Group.isLocked({ keys: opened?.keys ?? [], parentOf, lines: edges, pinned }),
+    toggleLock: () => lock.toggle(opened?.keys ?? []),
+    unlockAll: lock.unlockAll,
   };
 
   const renderMenu = (): ReactElement => (
     <LyraMenu.Menu gap="small">
-      <Context value={menuContext}>
+      <Menu.Context value={menuContext}>
         {opened?.items}
         {opened?.items != null && <LyraMenu.Divider />}
         {menu}
-      </Context>
+      </Menu.Context>
     </LyraMenu.Menu>
   );
   const handleSelect = (keys: string[]) => select(keys);
@@ -656,7 +631,7 @@ export const Schematic = ({
           {...dropProps}
           {...props}
         >
-          <Placer ref={placerRef} onLand={handlePlace} />
+          <Placement.Placer ref={placerRef} onLand={handlePlace} />
           <Keys
             onSelectAll={handleSelectAll}
             onDuplicate={duplicating.duplicate}
@@ -679,7 +654,7 @@ export const Schematic = ({
             onClick={handleSelectionClick}
           />
           <SelectContext value={handleSelect}>
-            <OpenContext value={openMenu}>{children}</OpenContext>
+            <Menu.OpenContext value={openMenu}>{children}</Menu.OpenContext>
           </SelectContext>
           {editable && <Convert />}
           {!editable &&

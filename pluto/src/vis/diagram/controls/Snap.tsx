@@ -17,7 +17,7 @@ import type { ReactElement } from "react";
 
 import { useContext } from "@/vis/diagram/Context";
 import { snap } from "@/vis/diagram/snap";
-import { SNAP_TRIGGER } from "@/vis/diagram/useTriggers";
+import { SNAP_TRIGGER } from "@/vis/diagram/triggers";
 
 export interface ToggleSnapProps extends Omit<
   Button.ToggleProps,

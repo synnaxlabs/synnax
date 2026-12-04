@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Arc, Code as PCode } from "@synnaxlabs/pluto";
+import { Arc } from "@synnaxlabs/pluto";
+import { act, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -23,32 +24,41 @@ interface BoxProps {
 
 /** A pane of a fixed height, which the preview shrinks to fit. */
 const Box = ({ height, lines }: BoxProps): ReactElement => (
-  <PCode.Provider>
-    <div style={{ display: "flex", flexDirection: "column", height }}>
-      <Code.Preview code={CODE} language={Arc.NAME} lines={lines} />
-    </div>
-  </PCode.Provider>
+  <div style={{ display: "flex", flexDirection: "column", height }}>
+    <Code.Preview code={CODE} language={Arc.NAME} lines={lines} />
+  </div>
 );
 
 const nextFrame = async (): Promise<void> =>
   await new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
+/** Renders the box and waits for Monaco to render the code, its last update. */
+const renderWithMonaco = async (box: ReactElement) => {
+  const result = await renderWithConsole(box);
+  await waitFor(
+    () => expect(result.container.querySelector("pre span")).not.toBeNull(),
+    { timeout: 10_000 },
+  );
+  return result;
+};
+
 describe("Code.Preview", () => {
   it("should show the line count when the height of its box cuts the code", async () => {
-    const { findByText } = await renderWithConsole(<Box height="10rem" />);
+    const { findByText } = await renderWithMonaco(<Box height="10rem" />);
     expect(await findByText("30 lines")).toBeTruthy();
   });
 
   it("should show the line count when its line limit cuts the code", async () => {
-    const { findByText } = await renderWithConsole(<Box height="200rem" lines={12} />);
+    const { findByText } = await renderWithMonaco(<Box height="200rem" lines={12} />);
     expect(await findByText("30 lines")).toBeTruthy();
   });
 
   it("should show no line count when the code fits", async () => {
-    const { container, queryByText } = await renderWithConsole(<Box height="200rem" />);
-    await nextFrame();
-    await nextFrame();
-    expect(container.querySelector("pre")).not.toBeNull();
+    const { queryByText } = await renderWithMonaco(<Box height="200rem" />);
+    await act(async () => {
+      await nextFrame();
+      await nextFrame();
+    });
     expect(queryByText("30 lines")).toBeNull();
   });
 });

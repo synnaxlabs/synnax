@@ -137,7 +137,7 @@ const losing = <V extends Schematic.Node.Variant>(
     if (config.variant !== "symbol")
       return settingsLost ? [{ key, config, lost: null }] : [];
     const orphans = schematic.orphans(config, spec.states, spec.commands);
-    const kept = Schematic.Node.slotsOf(
+    const kept = Schematic.Node.slotChannelsOf(
       Schematic.Node.changeConfig(config, input, spec),
       spec,
     );
