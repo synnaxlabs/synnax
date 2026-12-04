@@ -12,7 +12,9 @@ package cesium_test
 import (
 	"context"
 	"math/rand/v2"
+	"os"
 	"strconv"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -20,6 +22,7 @@ import (
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -232,6 +235,55 @@ var _ = Describe("Delete on the pointer log", func() {
 		Expect(fs.Exists(dir)).To(BeTrue())
 		Expect(iter.SeekFirst()).To(BeTrue())
 		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
+	})
+
+	Describe("A read that holds the files of a deleted key at Close", func() {
+		var (
+			iter *cesium.Iterator
+			dir  string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			write(ctx, 10, 11)
+			iter = MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Bounds:   telem.TimeRangeMax,
+				Channels: []cesium.ChannelKey{data},
+			}))
+			Expect(iter.SeekFirst()).To(BeTrue())
+			deleteKeys(db, data)
+			stopRun()
+			Expect(db.Close()).To(Succeed())
+			dir = strconv.FormatUint(uint64(data), 10)
+			Expect(fs.Exists(dir)).To(BeTrue())
+		})
+
+		It("Should leave the files to the next Open, and remove no file when the read "+
+			"closes after it", func(ctx SpecContext) {
+			db = mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+			Expect(fs.Exists(dir)).To(BeFalse())
+			Expect(db.Keys()).To(ConsistOf(HaveField("Key", idx)))
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key: data, Index: idx, DataType: telem.Int64T,
+			})).To(Succeed())
+			write(ctx, 20, 21)
+			Expect(iter.Close()).To(Succeed())
+			Consistently(fs.Exists).
+				WithArguments(dir).
+				WithTimeout(300 * time.Millisecond).
+				Should(BeTrue())
+			read := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+			Expect(read.Get(data).Series).To(HaveLen(1))
+			Expect(read.Get(data).Series[0]).To(MatchSeriesDataV[int64](20, 21))
+		})
+
+		It("Should keep at the next Open a directory of the key that holds a file "+
+			"other than a segment", func(ctx SpecContext) {
+			Expect(iter.Close()).To(Succeed())
+			f := MustSucceed(fs.Open(dir+"/note", os.O_CREATE|os.O_WRONLY))
+			Expect(f.Close()).To(Succeed())
+			db = mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+			Expect(fs.Exists(dir + "/note")).To(BeTrue())
+			Expect(db.Keys()).To(ContainElement(HaveField("Key", data)))
+		})
 	})
 
 	It("Should refuse a channel of a deleted key until a read that holds its segments "+
