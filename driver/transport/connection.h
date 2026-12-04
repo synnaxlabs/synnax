@@ -177,8 +177,8 @@ public:
     /// cannot be reached does not fail, since each turn opens it again.
     /// @param settings how the device opens. Every task on the device must use the same
     /// settings.
-    /// @param cfg how a new connection opens and reports. A report of a connection
-    /// that comes after a report of a newer connection to the device is dropped.
+    /// @param cfg how a new connection opens and reports. A report of a connection that
+    /// comes after a report of a newer connection to the device is dropped.
     /// @returns CONFIG_ERROR when another task has the device open with other settings,
     /// and the error of an open that reopening cannot fix.
     std::pair<std::shared_ptr<Connection>, x::errors::Error> acquire(

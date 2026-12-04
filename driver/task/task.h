@@ -191,6 +191,7 @@ public:
     void clear() {
         std::lock_guard lock(this->mu);
         this->statuses.clear();
+        this->device_statuses.clear();
     }
 };
 

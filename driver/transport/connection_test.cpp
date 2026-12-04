@@ -223,8 +223,8 @@ TEST(Connections, ReportReleasedByLastTask) {
     EXPECT_EQ(reports.snapshot(), (Got{{Reach::REACHED, ""}, {Reach::RELEASED, ""}}));
 }
 
-/// @brief it should send the reports of a released connection before the reports of
-/// the next connection to its device.
+/// @brief it should send the reports of a released connection before the reports of the
+/// next connection to its device.
 TEST(Connections, OrderReportsOfSuccessiveConnections) {
     const auto device = std::make_shared<Device>();
     std::mutex mu;
