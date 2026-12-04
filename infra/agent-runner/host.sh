@@ -10,8 +10,8 @@
 # included in the file licenses/APL.txt.
 
 # Host settings that every seat must have. An SSM association runs this script as root
-# on each seat at each apply that changes it, so each step must be safe to run again.
-# SSM runs it with sh, so it must be POSIX sh.
+# on each seat at each apply that changes it and every 30 minutes, so each step must be
+# safe to run again. SSM runs it with sh, so it must be POSIX sh.
 
 set -eu
 

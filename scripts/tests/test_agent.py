@@ -526,6 +526,32 @@ class TestMain:
         )
 
     @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_log_a_run_with_a_string_message_and_an_unknown_tool_result(
+        self, repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Should count a system event that holds its message as a string, and a
+        tool result for a call it did not see, instead of failing the run."""
+        result = {"type": "tool_result", "tool_use_id": "t9", "is_error": True}
+        events: list[dict[str, Any]] = [
+            {"type": "system", "subtype": "init", "tools": ["Read"]},
+            {"type": "system", "subtype": "status", "message": "secret"},
+            {"type": "user", "message": {"content": [result]}},
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "num_turns": 1,
+                "duration_ms": 1000,
+                "result": "done",
+            },
+        ]
+        assert main([*stream_agent(tmp_path, events), "--output", "report"]) == 0
+        assert capsys.readouterr().err == (
+            "Claude Code ended with success after 1 turns and 1 s. Tools: none. Denied:"
+            " none. API errors: none. Final message: 4 characters.\n"
+        )
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
     def test_should_open_nothing_in_a_dry_run(
         self, repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
