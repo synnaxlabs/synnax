@@ -1366,7 +1366,11 @@ describe("Schematic tab content", () => {
       return { ...rendered, gap, shown: Number(gap.value) };
     };
 
-    const dragGap = (gap: HTMLElement, dx: number): (() => void) => {
+    const dragGap = (
+      gap: HTMLElement,
+      dx: number,
+      { altKey = false } = {},
+    ): (() => void) => {
       const handle = gap
         .closest(".lyra-input__container")
         ?.querySelector<HTMLElement>(".lyra-input__drag-btn");
@@ -1377,6 +1381,7 @@ describe("Schematic tab content", () => {
         isPrimary: true,
         clientX: x,
         clientY: 0,
+        altKey,
       });
       fireEvent.pointerDown(handle, at(0));
       fireEvent.pointerMove(handle, at(dx));
@@ -1418,13 +1423,25 @@ describe("Schematic tab content", () => {
 
     it("should change the gap by pixels on a drag while Alt is held", async () => {
       const { key, gap, shown } = await renderPair();
-      fireEvent.keyDown(document.body, { code: "AltLeft", altKey: true });
-      const release = dragGap(gap, DRAG);
+      fireEvent.keyDown(document.body, { key: "Alt", code: "AltLeft", altKey: true });
+      const release = dragGap(gap, DRAG, { altKey: true });
       await waitFor(() => expect(gap.value).toBe(String(shown + 10)));
       release();
-      fireEvent.keyUp(document.body, { code: "AltLeft" });
+      fireEvent.keyUp(document.body, { key: "Alt", code: "AltLeft" });
       await waitFor(async () =>
         expect((await positionsOf(key)).b).toEqual({ x: 200 + 10, y: 0 }),
+      );
+    });
+
+    it("should snap the gap when Alt was let go outside the window", async () => {
+      const { key, gap, shown } = await renderPair();
+      // The key up goes to another window, so the page never sees it.
+      fireEvent.keyDown(document.body, { key: "Alt", code: "AltLeft", altKey: true });
+      const release = dragGap(gap, DRAG);
+      await waitFor(() => expect(gap.value).toBe(String(shown + 12)));
+      release();
+      await waitFor(async () =>
+        expect((await positionsOf(key)).b).toEqual({ x: 200 + 12, y: 0 }),
       );
     });
   });
