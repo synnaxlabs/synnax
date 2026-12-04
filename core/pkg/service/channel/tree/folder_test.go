@@ -266,7 +266,8 @@ var _ = Describe("Folder edits", Ordered, func() {
 				_, err := rename(ctx, g, UniqueChannelName(), impact.ApplyOptions{
 					Token: deleted.Token,
 				})
-				MustBeOk(errors.AsType[impact.PlanChangedError](err))
+				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+				Expect(changed.Plan.Token).ToNot(Equal(deleted.Token))
 				Expect(retrieve(ctx, g).Name).To(Equal(g.Name))
 			},
 		)
@@ -462,7 +463,8 @@ var _ = Describe("Folder edits", Ordered, func() {
 			_, err := move(ctx, []group.Key{a.Key}, &b.Key, impact.ApplyOptions{
 				Token: both.Token,
 			})
-			MustBeOk(errors.AsType[impact.PlanChangedError](err))
+			changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+			Expect(changed.Plan.Token).ToNot(Equal(both.Token))
 			Expect(retrieve(ctx, a).Parent).To(BeNil())
 		})
 
