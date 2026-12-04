@@ -682,20 +682,7 @@ func (w *Writer) TakeBackUnknown() error {
 func (s *State) takeBack(w *Writer, unknown bool) []log.Seal {
 	seals := make([]log.Seal, 0, len(w.held))
 	for _, seg := range w.held {
-		if !seg.dur.created && unknown {
-			seg.vis = Segment{
-				ID:       seg.vis.ID,
-				Clock:    seg.vis.Clock,
-				Version:  seg.vis.Version,
-				DataType: seg.vis.DataType,
-				Sealed:   true,
-			}
-			seg.holder = nil
-			delete(w.held, seg.key)
-			s.core.channels[seg.key].publish()
-			continue
-		}
-		if !seg.dur.created {
+		if !seg.dur.created && !unknown {
 			delete(w.held, seg.key)
 			s.discard(seg)
 			continue
@@ -704,8 +691,8 @@ func (s *State) takeBack(w *Writer, unknown bool) []log.Seal {
 		seg.vis.Length, seg.vis.TailCRC = seg.dur.length, seg.dur.tailCRC
 		ch := s.core.channels[seg.key]
 		ch.respan()
-		ch.checkViews()
 		seals = append(seals, s.sealVisible(w, seg))
+		ch.checkViews()
 		ch.publish()
 	}
 	sortSeals(seals)
