@@ -19,7 +19,7 @@ import (
 )
 
 // ErrCorrupt is the error of bytes that fail their checksum, or that pass it and break
-// the format of their file.
+// the format of their file, and of a file that the database names but cannot find.
 var ErrCorrupt = errors.New("corrupt")
 
 const (

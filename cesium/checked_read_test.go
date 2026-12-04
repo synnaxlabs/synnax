@@ -27,8 +27,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// flip flips the low bit of the byte at file offset off of the one segment of key.
-func flip(fs xfs.FS, key cesium.ChannelKey, off int64) {
+// segmentFile returns the name in fs of the one segment file of key.
+func segmentFile(fs xfs.FS, key cesium.ChannelKey) string {
 	GinkgoHelper()
 	dir := strconv.FormatUint(uint64(key), 10)
 	var segs []string
@@ -38,7 +38,13 @@ func flip(fs xfs.FS, key cesium.ChannelKey, off int64) {
 		}
 	}
 	Expect(segs).To(HaveLen(1))
-	f := MustSucceed(fs.Open(dir+"/"+segs[0], os.O_RDWR))
+	return dir + "/" + segs[0]
+}
+
+// flip flips the low bit of the byte at file offset off of the one segment of key.
+func flip(fs xfs.FS, key cesium.ChannelKey, off int64) {
+	GinkgoHelper()
+	f := MustSucceed(fs.Open(segmentFile(fs, key), os.O_RDWR))
 	b := make([]byte, 1)
 	MustSucceed(f.ReadAt(b, off))
 	b[0] ^= 1
@@ -202,20 +208,11 @@ var _ = Describe("Reads on the pointer log of a segment whose file is missing", 
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Close()).To(Succeed())
-			dir := strconv.FormatUint(uint64(data), 10)
-			var segs []string
-			for _, e := range MustSucceed(fs.List(dir)) {
-				if strings.HasSuffix(e.Name(), ".seg") {
-					segs = append(segs, e.Name())
-				}
-			}
-			Expect(segs).To(HaveLen(1))
-			Expect(fs.Remove(dir + "/" + segs[0])).To(Succeed())
+			name := segmentFile(fs, data)
+			Expect(fs.Remove(name)).To(Succeed())
 			Expect(db.Read(ctx, telem.TimeRangeMax, data)).Error().To(SatisfyAll(
 				MatchError(place.ErrCorrupt),
-				MatchError(ContainSubstring(
-					"segment file "+dir+"/"+segs[0]+" is missing",
-				)),
+				MatchError(ContainSubstring("segment file "+name+" is missing")),
 			))
 			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx)).Get(idx).Series).
 				To(HaveLen(1), "another key reads on")
