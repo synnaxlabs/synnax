@@ -15,8 +15,6 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp/internal/keyset"
-	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
 )
 
@@ -295,7 +293,11 @@ func keptBy[K Key, E Entry[K]](
 	if len(probes) == 0 && raw == nil && eval == nil {
 		return nil
 	}
-	reader, gorpCtx := wrapReader[K, E](snap, nil), newContext(ctx, snap)
+	var (
+		reader  = wrapReader[K, E](snap, nil)
+		gorpCtx = newContext(ctx, snap)
+		checks  = Filter[K, E]{raw: raw, eval: eval}
+	)
 	return func(k K) (bool, error) {
 		for _, contains := range probes {
 			if !contains(k) {
@@ -305,29 +307,9 @@ func keptBy[K Key, E Entry[K]](
 		if raw == nil && eval == nil {
 			return true, nil
 		}
-		encoded := reader.keyCodec.Encode(k)
-		value, closer, err := reader.snap.Get(encoded)
-		if errors.Is(err, query.ErrNotFound) {
-			return false, nil
-		}
-		if err != nil {
-			return false, err
-		}
-		ok := true
-		if raw != nil {
-			ok, err = raw(encoded, value)
-		}
 		var e E
-		if ok && err == nil {
-			err = reader.snap.Decode(value, &e)
-		}
-		if ok && err == nil && eval != nil {
-			ok, err = eval(gorpCtx, &e, encoded, value)
-		}
-		if err = errors.Combine(err, closer.Close()); err != nil {
-			return false, err
-		}
-		return ok, nil
+		found, match, err := checks.read(gorpCtx, reader, k, nil, &e)
+		return found && match, err
 	}
 }
 
