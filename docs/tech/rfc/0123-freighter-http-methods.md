@@ -15,10 +15,8 @@ response sends `Cache-Control: no-store`.
 
 ## 1 Motivation
 
-Every unary request is a `POST` today. The Go router binds each unary route on `POST`
-(`freighter/go/http/router.go:218`), and the Go, TypeScript, and Python clients send
-`POST` (`freighter/go/http/unary_client.go:148`, `freighter/ts/src/http.ts:268`,
-`freighter/py/freighter/http.py:292`). Every error is a `400`
+Every unary request is a `POST` today: the Go router binds each route on `POST`
+(`freighter/go/http/router.go:218`), and every client sends it. Every error is a `400`
 (`freighter/go/http/unary_server.go:182`). So:
 
 - **Retries are blind**: A transport cannot tell a safe read from a create. RFC 9110
@@ -28,8 +26,7 @@ Every unary request is a `POST` today. The Go router binds each unary route on `
 - **Errors hide their class**: A client cannot tell "not found" from "bad request"
   without decoding the body, against RFC 9205 §4.6 ("the most applicable status code").
 - **Idempotency keys need the split**: RFC 0122 (PR #9213) puts its `Idempotency-Key` on
-  writes. With every write on `POST` and every read on a safe method, the key is for
-  `POST` alone.
+  `POST` writes only.
 
 ## 2 Principles
 
@@ -80,13 +77,11 @@ actions. RFC 9205 does not require resource URLs; its §4.4 limits on fixed path
 to IETF protocols deployed on servers they do not own.
 
 Resource URLs (`PATCH /channels/{key}`) would make the other methods correct, at the
-cost of path parameters in Freighter and every client, and a bulk form for each write.
-That is a route schema in Oracle, its own RFC, which takes the method too. Until then,
-the read/write split carries the motivation of §1.
+cost of path parameters in every client and a bulk form for each write. That belongs in
+a route schema RFC in Oracle.
 
-A dispatch is an action list in our own format. RFC 5789 allows that, but needs a
-registered media type and `Accept-Patch` (§2.2, §3.1), and JSON Merge Patch (RFC 7396)
-cannot state an action sequence. This is one more reason dispatch stays `POST`.
+A dispatch is an action list in our own format. `PATCH` would also need a registered
+media type and `Accept-Patch` (RFC 5789 §2.2, §3.1).
 
 ### 3.2 How a route declares its method
 
@@ -104,14 +99,20 @@ shape (RFC 9205 §4.16).
 
 - **Go router**: `NewUnaryServer` binds with `app.Add(methods, path, handler)` and
   replaces the `GET`-or-`POST` branch in `BindTo` (`router.go:145`). Fiber v3.7.0
-  defines `fiber.MethodQuery`.
+  defines `fiber.MethodQuery`. On `GET` and `HEAD`, the unary server skips the
+  `Content-Type` check and decodes the zero value of the request.
 - **Go client**: Sends the target's method. Only tests use it.
 - **TypeScript**: Sends the target's method in uppercase, because fetch normalizes only
   `DELETE`, `GET`, `HEAD`, `OPTIONS`, `POST`, and `PUT`. Fetch allows any token method,
-  and a body on all but `GET` and `HEAD`, so a `GET` sends no body.
+  and a body on all but `GET` and `HEAD`, so a `GET` sends no body and no
+  `Content-Type`.
 - **Python**: Sends the target's method. urllib3 2.8 accepts any method. Freighter sets
   `Retry(read=False)`: `GET` is in urllib3's default retry set, and a resent read after
   a timeout runs the query twice. A read timeout stays `Timeout`.
+- **Error decoding**: The TypeScript and Python clients send the problem-details
+  `Accept`, decode `application/problem+json` on every non-2xx status, and strip the tag
+  prefix from `type` to look up the Freighter error. Today TypeScript decodes only a
+  `400` (`freighter/ts/src/http.ts:427`).
 - **C++ and gRPC**: No change. The C++ client and the Driver use gRPC
   (`client/cpp/transport.h:34`), which sends every call as an HTTP/2 `POST`.
 
@@ -190,8 +191,8 @@ breaks. Phase 6 merges in the N+1 cycle, after release N ships.
 | 1     | Declare an HTTP method on each Freighter route | `freighter/go/http`, `core/pkg/transport/http`                    | -          |
 | 2     | Bind Core reads on QUERY and GET               | `freighter/go/http`, `core/pkg/transport/http`, `core/pkg/server` | 1          |
 | 3     | Send problem details for negotiated errors     | `freighter/go/http`, `core/pkg/transport/http`                    | 1          |
-| 4     | Send QUERY reads from the TS client            | `freighter/ts/src`, `client/ts/src`                               | 2, 3       |
-| 5     | Send QUERY reads from the Py client            | `freighter/py/freighter`, `client/py/synnax`                      | 2, 3       |
+| 4     | Send QUERY reads and decode problems in TS     | `freighter/ts/src`, `client/ts/src`                               | 2, 3       |
+| 5     | Send QUERY reads and decode problems in Python | `freighter/py/freighter`, `client/py/synnax`                      | 2, 3       |
 | 6     | Remove the legacy Freighter HTTP error body    | `freighter/go/http`                                               | 4, 5       |
 
 Phase 2 sets `Cache-Control`, `Accept-Query`, and the CORS settings. Phase 3 uses the
