@@ -10,20 +10,15 @@
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { Device } from "@/feature/device";
 import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 
-vi.mock("@/flags", async (importOriginal) => {
-  const { FLAGS } = await importOriginal<{ FLAGS: object }>();
-  return { FLAGS: { ...FLAGS, typedModbusServers: true } };
-});
-
 const client = createTestClient();
 
-describe("Device.useConnectModal with typed Modbus servers", () => {
+describe("Device.useConnectModal with Modbus servers", () => {
   it("should create a typed Modbus server from the picker", async () => {
     const rack = await createRunningRack(client, "modbus");
     const host = `${uniqueName("gateway")}.local`;
