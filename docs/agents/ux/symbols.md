@@ -52,6 +52,23 @@
 - Arrange › has Align › for two or more items that can move, Space evenly › for three or
   more, then Rotate right and Rotate left. Rotate turns the selection around its center
   when two or more items can move. Otherwise it turns each item in place.
+- Arrange › then has Flip horizontal and Flip vertical for a symbol that can flip, and
+  after a divider Bring to front, Bring forward, Send backward, and Send to back. A line
+  shows only the order items. A locked symbol and the members of a locked group do not
+  flip or move in the order.
+- Order: a symbol at level 0 or above draws over the lines and the group boxes, and one
+  at -2 or below draws under them. Group boxes stay at -1. Front and back go to the top
+  of the stack or under the lines. Forward and backward pass only the next symbol,
+  group, or the lines that the selection overlaps. A group moves as one unit.
+- A line rank sets which line bridges over the other where two lines cross. A new symbol
+  lands over the lines, on top of the symbols of its kind. An order change writes only
+  the items that move, and renumbers a neighbor only when no level is free between them.
+- A flip draws the symbol mirrored, and its text stays readable. One symbol flips in
+  place, and its lines move to the connection points that trade places. Two or more
+  symbols also trade places across the center of the selection, and each group box stays
+  around its members. A flip is one undo step.
+- Order and flip keys: ] to the front, [ to the back, ⌥] forward, ⌥[ backward, ⇧H flip
+  horizontal, ⇧V flip vertical. They act only while the canvas has the focus.
 - Select connected and Select same kind (⌥⌘A) are on the symbol and line menus, never on
   a group or the canvas. The first click of Select connected adds the line through its
   junctions, and the next click adds the system: each pipe and symbol joined to it.
