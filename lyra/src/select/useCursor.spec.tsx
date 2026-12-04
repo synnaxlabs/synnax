@@ -522,6 +522,54 @@ describe("Select.useCursor", () => {
     expect(click).toHaveBeenCalledExactlyOnceWith("alpha");
   });
 
+  const focusButton = (expanded?: boolean): HTMLButtonElement => {
+    const button = document.createElement("button");
+    if (expanded != null) button.setAttribute("aria-expanded", String(expanded));
+    document.body.append(button);
+    onTestFinished(() => button.remove());
+    button.focus();
+    return button;
+  };
+
+  const renderCursor = (click: (key: string) => void) =>
+    renderHook(() =>
+      Select.useCursor({
+        order: { getOrder, subscribe, scrollTo: vi.fn(), click },
+        keysActive: true,
+      }),
+    );
+
+  const hoverFirst = (): void => {
+    fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" });
+    fireEvent.keyUp(window, { key: "ArrowDown", code: "ArrowDown" });
+  };
+
+  it("should leave Enter to a focused button when nothing is hovered", () => {
+    const click = vi.fn();
+    renderCursor(click);
+    const button = focusButton();
+    expect(fireEvent.keyDown(button, { key: "Enter", code: "Enter" })).toBe(true);
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it("should leave Enter to a focused button that did not open the options", () => {
+    const click = vi.fn();
+    renderCursor(click);
+    hoverFirst();
+    const button = focusButton(false);
+    expect(fireEvent.keyDown(button, { key: "Enter", code: "Enter" })).toBe(true);
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it("should click the hover on Enter from the button that opened the options", () => {
+    const click = vi.fn();
+    renderCursor(click);
+    hoverFirst();
+    const button = focusButton(true);
+    expect(fireEvent.keyDown(button, { key: "Enter", code: "Enter" })).toBe(false);
+    expect(click).toHaveBeenCalledExactlyOnceWith("alpha");
+  });
+
   it("should not re-render when the options change around its target", () => {
     let notify = (): void => {};
     const listen = (listener: () => void) => {
