@@ -138,7 +138,9 @@ const noValidateHealthCheckZ = sharedHealthCheckZ.extend({
   validateResponse: z.literal(false),
 });
 
-const baseResponseZ = z.object({ pointer: json.pointerZ });
+const baseResponseZ = z.object({
+  pointer: json.pointerZ.min(1, "JSON pointer is required"),
+});
 
 const stringResponseValueZ = baseResponseZ.extend({
   expectedValueType: z.literal("string"),

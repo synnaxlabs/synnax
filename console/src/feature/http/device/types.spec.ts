@@ -429,6 +429,16 @@ describe("HTTP Device Properties", () => {
       expect(result.success).toBe(false);
     });
 
+    it("should reject validateResponse true with an empty pointer", () => {
+      const result = HTTP.Device.healthCheckZ.safeParse({
+        method: "GET",
+        path: "/health",
+        validateResponse: true,
+        response: { pointer: "", expectedValueType: "string", expectedValue: "ok" },
+      });
+      expect(result.success).toBe(false);
+    });
+
     it("should default a missing validateResponse to false without a response", () => {
       const result = HTTP.Device.propertiesZ.parse({
         ...HTTP.Device.ZERO_PROPERTIES,
