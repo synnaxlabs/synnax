@@ -40,15 +40,15 @@ type referenceStream struct {
 	// out holds the frames of the changes for the goroutine that sends the stream.
 	out chan StreamerResponse
 	// queue holds the changes of the commits that wait to be sent. It is nil until the
-	// stream first wants the channel. full closes when a commit finds queue full, and
-	// closed closes when the stream sends nothing more.
+	// stream first wants the channel, and never changes after. full closes when a
+	// commit finds queue full, and closed closes when the stream sends nothing more.
 	queue     chan []signals.ReferenceChange
 	full      chan struct{}
 	fullOnce  sync.Once
 	closed    chan struct{}
 	closeOnce sync.Once
-	// mu guards queue and disconnect. disconnect is nil while the stream does not want
-	// the channel.
+	// mu guards disconnect and the creation of queue. disconnect is nil while the
+	// stream does not want the channel.
 	mu         sync.Mutex
 	disconnect observe.Disconnect
 }

@@ -41,6 +41,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // change makes a change to a readable and a denied record in one commit.
@@ -503,6 +504,65 @@ var _ = Describe("Change channels", func() {
 			keys := channel.Keys{ch.Key()}
 			Expect(client.Send(apiframer.StreamerRequest{Keys: keys})).To(Succeed())
 			Eventually(sendsAfterWrite, 10*time.Second).Should(BeTrue())
+		})
+
+		It("Should send the changes once a keys update first holds the channel", func(
+			ctx SpecContext,
+		) {
+			shown, proj := setup(ctx)
+			find(ctx, "sy_reference_change")
+			readsShown := svcframer.ResourceIDs(channel.Keys{shown.Key()})
+			u := newUser(ctx, append(readsShown, grants...)...)
+			var server apiframer.StreamerStream
+			client, server = freightertestutil.NewStreams[
+				apiframer.StreamerRequest,
+				apiframer.StreamerResponse,
+			](ctx)
+			done := make(chan error, 1)
+			go func() { done <- apiSvc.Stream(subjectCtx(ctx, u.ResourceID()), server) }()
+			DeferCleanup(func() {
+				Expect(client.CloseSend()).To(Succeed())
+				Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
+			})
+			Expect(client.Send(apiframer.StreamerRequest{
+				Keys: channel.Keys{shown.Key()},
+			})).To(Succeed())
+			Expect(MustSucceed(client.Receive()).Frame.Empty()).To(BeTrue())
+			Expect(client.Send(apiframer.StreamerRequest{
+				Keys:         channel.Keys{shown.Key(), ch.Key()},
+				AckRequested: true,
+			})).To(Succeed())
+			Expect(MustSucceed(client.Receive()).Ack).To(BeTrue())
+			createSchematic(ctx, valueSchematic("first-want", proj, shown.Key()))
+			res := MustSucceed(client.Receive())
+			var sent []string
+			for _, series := range res.Frame.Get(ch.Key()).Series {
+				for sample := range series.Samples() {
+					sent = append(sent, string(sample))
+				}
+			}
+			Expect(sent).To(Equal([]string{shown.ResourceID().String()}))
+		})
+
+		It("Should return the open error of a stream that holds the channel", func(
+			ctx SpecContext,
+		) {
+			find(ctx, "sy_reference_change")
+			u := newUser(ctx, grants...)
+			c, server := freightertestutil.NewStreams[
+				apiframer.StreamerRequest,
+				apiframer.StreamerResponse,
+			](ctx)
+			done := make(chan error, 1)
+			go func() { done <- apiSvc.Stream(subjectCtx(ctx, u.ResourceID()), server) }()
+			// The keep-alive fails the open of the streamer after the stream starts to
+			// read the reference changes.
+			Expect(c.Send(apiframer.StreamerRequest{
+				Keys:      channel.Keys{ch.Key()},
+				KeepAlive: telem.Millisecond,
+			})).To(Succeed())
+			Eventually(done).WithTimeout(5 * time.Second).
+				Should(Receive(MatchError(validate.ErrValidation)))
 		})
 
 		It("Should fail a stream that falls behind the reference changes", func(
