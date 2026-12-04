@@ -17,5 +17,12 @@ export const List = (props: Palette.ListProps<Command.Command>): ReactElement =>
   <Command.List commands={COMMANDS} {...props} />
 );
 
-/** Provides the window's commands, so their keys work. Mount one per window. */
-export const Handlers = (): ReactElement => <Command.Handlers commands={COMMANDS} />;
+/**
+ * Provides the window's commands, so their keys and menu items work. Mount one per
+ * window.
+ */
+export const Handlers = ({
+  menu,
+}: Pick<Command.HandlersProps, "menu">): ReactElement => (
+  <Command.Handlers commands={COMMANDS} menu={menu} />
+);

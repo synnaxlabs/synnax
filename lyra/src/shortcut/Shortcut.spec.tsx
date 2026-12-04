@@ -1001,6 +1001,31 @@ describe("Shortcut", () => {
       expect(result.current.commandOf(Shortcut.parse("Mod+W"))).toBe("window.close");
     });
 
+    it("should call a change handler when an area starts or stops providing", () => {
+      const onChange = vi.fn();
+      let stop: (() => void) | undefined;
+      const Probe = (): null => {
+        const { onChange: subscribe } = Shortcut.useContext();
+        stop ??= subscribe(onChange);
+        return null;
+      };
+      const tree = (provides: boolean): ReactElement => (
+        <Shortcut.Provider bindings={{ "palette.open": ["Mod+P"] }} os="Windows">
+          <Probe />
+          {provides && <Provides command="palette.open" handler={vi.fn()} />}
+        </Shortcut.Provider>
+      );
+      const { rerender } = render(tree(false));
+      expect(onChange).not.toHaveBeenCalled();
+      rerender(tree(true));
+      expect(onChange).toHaveBeenCalledOnce();
+      rerender(tree(false));
+      expect(onChange).toHaveBeenCalledTimes(2);
+      stop?.();
+      rerender(tree(true));
+      expect(onChange).toHaveBeenCalledTimes(2);
+    });
+
     it("should name no command for a binding that no active area provides", () => {
       const { context } = setup(false);
       expect(context.commandOf(Shortcut.parse("Mod+P"))).toBeUndefined();

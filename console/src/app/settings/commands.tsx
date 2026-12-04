@@ -11,7 +11,7 @@ import { license } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access } from "@synnaxlabs/pluto";
 
-import { LICENSE_SECTION, useOpen } from "@/app/settings/tab";
+import { KEYBOARD_SECTION, LICENSE_SECTION, useOpen } from "@/app/settings/tab";
 import { Command } from "@/platform/command";
 
 const OpenCommand = Command.create({
@@ -33,4 +33,13 @@ const ShowLicenseCommand = Command.create({
   useOnSelect: useOpenLicense,
 });
 
-export const COMMANDS = [OpenCommand, ShowLicenseCommand];
+const useOpenKeyboard = (): (() => void) => useOpen(KEYBOARD_SECTION);
+
+const OpenKeyboardCommand = Command.create({
+  key: "open_keyboard_settings",
+  name: "Change keyboard shortcuts",
+  icon: <Icon.Keyboard.Command />,
+  useOnSelect: useOpenKeyboard,
+});
+
+export const COMMANDS = [OpenCommand, OpenKeyboardCommand, ShowLicenseCommand];

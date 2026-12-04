@@ -132,6 +132,7 @@ const browserProject = ({
     // fails the specs that are running.
     optimizeDeps: {
       include: [
+        "@tauri-apps/api/menu",
         "@tauri-apps/plugin-deep-link",
         "@tauri-apps/plugin-dialog",
         "@tauri-apps/plugin-fs",

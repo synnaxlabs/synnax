@@ -24,8 +24,6 @@ mod updater;
 use tauri::Manager;
 
 use tauri_plugin_prevent_default::Flags;
-use tauri_plugin_prevent_default::KeyboardShortcut;
-use tauri_plugin_prevent_default::ModifierKey::MetaKey;
 
 fn main() {
     // WebKitGTK's DMABUF renderer draws a black window when the WebKitGTK bundled in an
@@ -37,7 +35,6 @@ fn main() {
     }
     let prevent = tauri_plugin_prevent_default::Builder::new()
         .with_flags(Flags::all().difference(Flags::FOCUS_MOVE))
-        .shortcut(KeyboardShortcut::with_modifiers("W", &[MetaKey]))
         .build();
     let builder = tauri::Builder::default();
     #[cfg(not(feature = "desktop"))]
