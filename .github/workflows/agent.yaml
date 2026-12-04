@@ -88,7 +88,8 @@ on:
         description: "URL of the PR the agent opened, pushed to, or commented on"
         value: ${{ jobs.run.outputs.pr-url }}
       report:
-        description: "The agent's final message, for output report"
+        description:
+          "For output report, the agent's report.md, or else its final message"
         value: ${{ jobs.run.outputs.report }}
     secrets:
       CLAUDE_CODE_APP_PRIVATE_KEY:
