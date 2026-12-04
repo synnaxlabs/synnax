@@ -319,6 +319,40 @@ describe("Notifications.useForward", () => {
       expect(await screen.findByText(next.message)).toBeTruthy();
     });
 
+    it("should not notify a later write of a problem while a place shows it", async () => {
+      const owner = await createOwner();
+      let shown = false;
+      const statesInPlace: PlaceCheck = vi.fn(
+        async ({ key }) => key === owner.key && shown,
+      );
+      await renderForward(client, { channel: { ...STATE, statesInPlace } });
+      const [first] = await write({ owner, variant: "error" });
+      expect(await screen.findByText(first.message)).toBeTruthy();
+      shown = true;
+      const [second] = await write({ owner, variant: "error" });
+      await settleWrites(client);
+      await act(async () => {
+        await statesInPlace.mock.results.at(-1)?.value;
+      });
+      shown = false;
+      const [third] = await write({ owner, variant: "error" });
+      await settleWrites(client);
+      expect(statesInPlace).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText(second.message)).toBeNull();
+      expect(screen.queryByText(third.message)).toBeNull();
+    });
+
+    it("should notify a later write of a problem while no place shows it", async () => {
+      const owner = await createOwner();
+      const statesInPlace: PlaceCheck = vi.fn(async () => false);
+      await renderForward(client, { channel: { ...STATE, statesInPlace } });
+      const [first] = await write({ owner, variant: "error" });
+      expect(await screen.findByText(first.message)).toBeTruthy();
+      const [second] = await write({ owner, variant: "error" });
+      expect(await screen.findByText(second.message)).toBeTruthy();
+      expect(statesInPlace).toHaveBeenCalledTimes(2);
+    });
+
     it("should check the place only of a thing in use", async () => {
       const used = await createOwner();
       const unused = await createOwner();
