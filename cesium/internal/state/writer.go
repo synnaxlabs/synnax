@@ -496,11 +496,6 @@ func (*refusedRequest) fail(error) {}
 
 func (r *refusedRequest) run(s *State) {
 	for _, rec := range r.records {
-		if seal, ok := rec.(*log.Seal); ok {
-			delete(s.sealing, seal.Segment)
-		}
-	}
-	for _, rec := range r.records {
 		if _, ok := rec.(*log.Reserve); ok {
 			s.core.reserved = s.core.limits
 			s.blocks = s.refusedBlocks
@@ -727,10 +722,10 @@ func (r *takeBackRequest) run(s *State) {
 }
 
 // TakeBack takes the samples that no durable record covers out of the visible view of
-// every segment that w holds, seals each at its durable length, and returns their
-// Seals, which the caller logs. A segment with no durable Create leaves the state for
-// OnDead instead. A writer calls it after a failed sync, with no entry of its own in
-// the log queue.
+// every segment that w holds, or sealed with a Seal that is not durable, seals each at
+// its durable length, and returns their Seals, which the caller logs. A segment with no
+// durable Create leaves the state for OnDead instead. A writer calls it after a failed
+// segment sync or a refused entry, with no entry of its own in the log queue.
 func (w *Writer) TakeBack() ([]log.Seal, error) {
 	r := &takeBackRequest{w: w}
 	if err := w.call(r); err != nil {
@@ -749,6 +744,36 @@ func (w *Writer) TakeBackUnknown() error {
 
 func (s *State) takeBack(w *Writer, unknown bool) []log.Seal {
 	seals := make([]log.Seal, 0, len(w.held))
+	for id, sealer := range s.sealing {
+		if sealer != w {
+			continue
+		}
+		seg := s.core.segments[id]
+		ch := s.core.channels[seg.key]
+		gone := seg.vis.Length > seg.dur.length
+		if !seg.dur.created && !unknown {
+			delete(s.sealing, id)
+			s.discard(seg)
+		} else {
+			seg.vis.Pointers, seg.visSpan = slices.Clone(seg.dur.pointers), seg.dur.span
+			seg.vis.Length, seg.vis.TailCRC = seg.dur.length, seg.dur.tailCRC
+			// Published Channels share the sealed views, so the new view goes in a new
+			// array.
+			ch.split()
+			ch.respan()
+			seals = append(seals, log.Seal{
+				Segment: id,
+				Length:  seg.dur.length,
+				TailCRC: seg.dur.tailCRC,
+			})
+			ch.checkViews()
+		}
+		if gone {
+			ch.cut()
+		} else {
+			ch.publish()
+		}
+	}
 	for _, seg := range w.held {
 		ch := s.core.channels[seg.key]
 		// Visible data that is not durable is a suffix of vis, so samples leave when
@@ -811,7 +836,6 @@ func (r *switchRequest) run(s *State) {
 		var e log.Entry
 		for i := range seals {
 			e.Add(&seals[i])
-			s.sealing[seals[i].Segment] = nil
 		}
 		s.cfg.Append(&e)
 	}
