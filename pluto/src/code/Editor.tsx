@@ -395,11 +395,16 @@ const use = ({
     editorRef.current = editor;
     setEditor(editor);
 
-    // Mod+Enter submits the form around the editor, as it does from any field.
-    const submitDispose = monaco.editor.addKeybindingRule({
-      keybinding: monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter,
-      command: "-editor.action.insertLineAfter",
-    });
+    // The page owns Mod+Enter (submit) and the palette keys. A rule with no command
+    // leaves a key unbound in Monaco, so it reaches the page as it does from any field.
+    const { KeyMod, KeyCode } = monaco;
+    const pageKeyDisposes = [
+      KeyMod.CtrlCmd | KeyCode.Enter,
+      KeyMod.CtrlCmd | KeyCode.KeyP,
+      KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.KeyP,
+    ].map((keybinding) =>
+      monaco.editor.addKeybindingRule({ keybinding, command: null }),
+    );
 
     const contentDispose = editor.onDidChangeModelContent((e) => {
       if (suppressChange.current) return;
@@ -425,7 +430,7 @@ const use = ({
     );
 
     return () => {
-      submitDispose.dispose();
+      pageKeyDisposes.forEach((d) => d.dispose());
       contentDispose.dispose();
       contextMenuDispose.dispose();
       extensionDisposables.forEach((d) => d.dispose());

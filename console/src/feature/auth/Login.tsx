@@ -205,7 +205,7 @@ export const Login = (): ReactElement => {
         try {
           if (Session.Runtime.ENGINE !== "tauri")
             await Core.beginBrowserLogin(core.key, login);
-          else await Core.loginDesktop(core, login);
+          else await Core.logInDesktop(core, login);
         } catch (e) {
           failure = errors.fromUnknown(e);
         }

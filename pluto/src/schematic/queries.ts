@@ -20,6 +20,7 @@ import { Flux } from "@/flux";
 import { Edge } from "@/schematic/edge";
 import { type ElementConfig, elementConfigZ } from "@/schematic/element";
 import { Group } from "@/schematic/group";
+import { Order } from "@/schematic/order";
 import { Scope } from "@/schematic/scope";
 import { tee } from "@/schematic/tee";
 import { Synnax } from "@/synnax";
@@ -92,6 +93,14 @@ const setsEqual = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean =>
 // Value equality keeps the set's reference stable across edits that lock nothing.
 export const useLocked = Scope.bindHook(
   createSelector<ReadonlySet<string>>(({ nodes }) => Group.lockedOf(nodes), setsEqual),
+);
+
+/** usePinned returns the keys of the nodes and lines that a lock holds in place. */
+export const usePinned = Scope.bindHook(
+  createSelector<ReadonlySet<string>>(
+    ({ nodes, edges }) => Group.pinnedOf(nodes, edges),
+    setsEqual,
+  ),
 );
 
 export interface ConfigParams extends KeyParams {
@@ -265,17 +274,20 @@ export const inheritedColor = (config?: ElementConfig): color.Ref | undefined =>
   config != null && "strokeColor" in config ? config.strokeColor : undefined;
 
 // An edge added in this batch whose config names no stroke takes its source symbol's
-// stroke, so a pipe drawn out of a colored symbol matches it.
+// stroke, so a pipe drawn out of a colored symbol matches it. A pipe that the document
+// already holds is not new, so it keeps its own stroke when a flip or a split adds it
+// again.
 const inheritEdgeColor = (
   current: schematic.Schematic,
   actions: schematic.Action[],
 ): schematic.Action[] => {
   if (!actions.some((a) => a.type === "add_edge")) return actions;
   const nodeByKey = new Map(current.nodes.map((n) => [n.key, n]));
+  const held = new Set(current.edges.map((e) => e.key));
   return actions.map((a) => {
     if (a.type !== "add_edge") return a;
     const { edge } = a.addEdge;
-    if (edge.config.strokeColor != null) return a;
+    if (edge.config.strokeColor != null || held.has(edge.key)) return a;
     const strokeColor = inheritedColor(nodeByKey.get(edge.source.node)?.config);
     if (strokeColor == null) return a;
     return schematic.addEdge({
@@ -291,8 +303,10 @@ export const {
   useSingleDispatch: useSingleDispatchBase,
 } = Flux.createDispatch<schematic.Key, schematic.Schematic, schematic.Action>({
   domain: (client) => client.schematics,
-  // Group fan-out runs first so member moves also get edge path updates, and heal runs
-  // last so it sees every pipe the batch removes.
+  // Group fan-out runs before the edge paths so member moves also get edge path
+  // updates, and heal runs last so it sees every pipe the batch removes. Still moves
+  // drop after the fan-out, so a member that the batch holds in place stays there,
+  // and box refits run after them, so a still frame refits nothing.
   preprocess: (current, actions) =>
     tee.heal(
       current,
@@ -300,7 +314,13 @@ export const {
         current,
         augmentWithEdgePaths(
           current,
-          Group.fanOutMoves(current, dropStillMoves(current, actions)),
+          Group.refitBoxes(
+            current,
+            dropStillMoves(
+              current,
+              Group.fanOutMoves(current, Order.stackNew(current, actions)),
+            ),
+          ),
         ),
       ),
     ),

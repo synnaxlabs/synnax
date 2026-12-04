@@ -65,7 +65,8 @@ on:
       sandbox:
         description:
           "Whether Claude Code runs the agent's shell commands in its sandbox, with no
-          network and no privilege change. The job fails for Codex."
+          network, no secrets, no privilege change, and no home directory but the
+          checkout. The job fails for Codex."
         type: boolean
         default: false
       posthog:
@@ -163,7 +164,7 @@ jobs:
           npm ci --prefix "$RUNNER_TEMP/cli"
           echo "$RUNNER_TEMP/cli/node_modules/.bin" >> "$GITHUB_PATH"
 
-      # Rule 3 in AGENTS.md links a stacked PR with `gh stack`, a gh extension.
+      # "PR shape" in AGENTS.md links a stacked PR with `gh stack`, a gh extension.
       - name: Install gh-stack
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
@@ -289,6 +290,7 @@ jobs:
           if [ -n "$TITLE" ]; then args+=(--title "$TITLE"); fi
           if [ -n "$LABELS" ]; then args+=(--labels "$LABELS"); fi
           if [ "$SANDBOX" = true ]; then args+=(--sandbox); fi
+          if [ -n "$POSTHOG_DIR" ]; then args+=(--add-dir "$POSTHOG_DIR"); fi
           if [ -n "$RECIPIENT" ]; then
             printf '%s\n' "$RECIPIENT" > "$RUNNER_TEMP/recipient.asc"
             args+=(--recipient "$RUNNER_TEMP/recipient.asc")

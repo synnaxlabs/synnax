@@ -472,8 +472,9 @@ func checkScope(g Group, parentScope resource.Type) error {
 }
 
 // Delete deletes the groups with keys. It first runs the DeleteMembers hook of each
-// scope of the groups. It returns a validation error when a group still holds a member
-// or a group that keys does not name.
+// scope of the groups. The commit sends no action batch on the deleted groups. It
+// returns a validation error when a group still holds a member or a group that keys
+// does not name.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	if err := w.deleteMembers(ctx, keys); err != nil {
 		return err
@@ -481,7 +482,7 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	named := set.New(
 		lo.Map(keys, func(k Key, _ int) string { return gorp.FormatKey(k) })...,
 	)
-	return w.table.NewDelete().
+	if err := w.table.NewDelete().
 		Where(gorp.MatchKeys[Key, Group](keys...)).
 		Guard(func(ctx gorp.Context, g Group) error {
 			deps, err := w.table.Dependents(ctx, ctx.Snapshot, g.Key)
@@ -501,7 +502,11 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 			}
 			return nil
 		}).
-		Exec(ctx, w.tx)
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Drop(w.tx, keys...)
+	return nil
 }
 
 // deleteMembers runs the DeleteMembers hook of each scope of the groups with keys, on

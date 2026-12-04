@@ -12,7 +12,7 @@ import { Diagram } from "@synnaxlabs/pluto";
 import { record } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { useArrange } from "@/feature/schematic/arrange";
+import { useCanvasArrange } from "@/feature/schematic/arrange";
 import { ARRANGE_COMMANDS } from "@/feature/schematic/commands";
 import { Session } from "@/session";
 
@@ -38,7 +38,7 @@ const Provide = ({ command, onRun }: ProvideProps): null => {
 export const ArrangeKeys = (): ReactElement => {
   const { hasFocus } = Diagram.useContext();
   const getState = Session.Schematic.useGet();
-  const arrange = useArrange();
+  const arrange = useCanvasArrange();
   const handleRun = (command: ArrangeCommand): void =>
     arrange(command, getState().selected);
   return (

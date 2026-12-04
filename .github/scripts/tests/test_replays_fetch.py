@@ -9,6 +9,7 @@
 
 import gzip
 import json
+import re
 import urllib.error
 import urllib.parse
 from datetime import UTC, datetime
@@ -18,6 +19,7 @@ from typing import Any
 
 import pytest
 import yaml
+from agent.agent import SECRETS
 
 from replays_fetch import (
     SCANNERS,
@@ -595,7 +597,7 @@ class TestMain:
 
 
 class TestWorkflow:
-    """Tests that the agent never holds the PostHog key."""
+    """Tests that the agent that reads PostHog holds no key or other secret."""
 
     def test_should_give_the_key_only_to_the_step_before_the_checkout(self) -> None:
         """Should read PostHog with this revision's script, and give the agent only
@@ -612,7 +614,7 @@ class TestWorkflow:
         assert read_at < names.index("Run the agent")
         assert "POSTHOG_DIR=" in job["steps"][read_at]["run"]
         agent = job["steps"][names.index("Run the agent")]
-        assert "POSTHOG" not in str(agent) + str(job.get("env"))
+        assert "POSTHOG_PERSONAL_API_KEY" not in str(agent) + str(job.get("env"))
 
     def test_should_run_the_fetch_script_for_the_recording_triage(self) -> None:
         """Should pass the script, which then needs a recipient."""
@@ -636,3 +638,46 @@ class TestWorkflow:
             agent["env"]["SANDBOX"] == "${{ inputs.sandbox || inputs.posthog != '' }}"
         )
         assert "args+=(--sandbox)" in agent["run"]
+        assert 'args+=(--add-dir "$POSTHOG_DIR")' in agent["run"]
+
+    def test_should_hide_each_secret_of_the_agent_step_from_the_sandbox(self) -> None:
+        """Should name each variable of the agent step as public or as a secret that
+        sandboxed commands never get."""
+        workflow = yaml.safe_load((WORKFLOWS / "agent.yaml").read_text())
+        job = workflow["jobs"]["run"]
+        names = [s.get("name") for s in job["steps"]]
+        at = names.index("Run the agent")
+        agent = job["steps"][at]
+        writes = [
+            re.fullmatch(r'echo "(\w+)=.*" >> "\$GITHUB_ENV"', line.strip())
+            for step in job["steps"][:at]
+            for line in step.get("run", "").splitlines()
+            if "GITHUB_ENV" in line
+        ]
+        # A write in another form could give the agent a variable this test misses.
+        assert None not in writes
+        exported = {m.group(1) for m in writes if m is not None}
+        exported |= set(re.findall(r"^\s*export (\w+)=", agent["run"], re.MULTILINE))
+        unset = set(re.findall(r"env -u (\w+)", agent["run"]))
+        envs = [workflow.get("env", {}), job.get("env", {}), agent["env"]]
+        given = ({name for env in envs for name in env} | exported) - unset
+        public = {
+            "AGENT",
+            "AGENT_DEADLINE",
+            "AGENT_GIT_EMAIL",
+            "AGENT_GIT_NAME",
+            "APP_CLIENT_ID",
+            "BUDGET",
+            "LABELS",
+            "OUTPUT",
+            "POSTHOG_DIR",
+            "PR",
+            "PRIVATE",
+            "PROMPT",
+            "RECIPIENT",
+            "SANDBOX",
+            "STARTED",
+            "TITLE",
+        }
+        assert "CLAUDE_CODE_OAUTH_TOKEN" in given - public
+        assert given - public <= set(SECRETS)

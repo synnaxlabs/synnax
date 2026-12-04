@@ -136,7 +136,6 @@ interface Marker {
 
 const createFakeEditor = (model: FakeModel) => {
   const content = makeEmitter<{ changes: unknown[] }>();
-  const keyDown = makeEmitter<{ browserEvent: KeyboardEvent }>();
   const contextMenu = makeEmitter<{
     event: {
       posx: number;
@@ -179,7 +178,6 @@ const createFakeEditor = (model: FakeModel) => {
     getPosition: () => position,
     getSelection: () => selection,
     onDidChangeModelContent: content.on,
-    onKeyDown: keyDown.on,
     onContextMenu: contextMenu.on,
     onDidChangeCursorPosition: cursor.on,
     focus: vi.fn(),
@@ -195,9 +193,8 @@ const createFakeEditor = (model: FakeModel) => {
       model.setValueDirect(next);
       content.emit({ changes: [{ text: next }] });
     },
-    emitKeyDown: keyDown.emit,
     emitCursor: cursor.emit,
-    listeners: { content: content.listeners, keyDown: keyDown.listeners },
+    listeners: { content: content.listeners },
   };
   return editor;
 };
@@ -239,6 +236,7 @@ const createFakeMonaco = () => {
       return lastCreatedModel;
     }),
     setTheme: vi.fn(),
+    addKeybindingRule: vi.fn(() => ({ dispose: vi.fn() })),
     InjectedTextCursorStops: { Both: 0, Right: 1, Left: 2, None: 3 },
   };
   return {
@@ -438,21 +436,6 @@ describe("Editor", () => {
     });
   });
 
-  describe("keys", () => {
-    // A key press bubbles from the editor to the window once. A second copy would run
-    // a command such as closing a tab twice.
-    it("should not send a key press to the window a second time", () => {
-      renderEditor();
-      const onWindowKeyDown = vi.fn();
-      window.addEventListener("keydown", onWindowKeyDown);
-      monaco.editorInstance.emitKeyDown({
-        browserEvent: new KeyboardEvent("keydown", { ctrlKey: true, key: "w" }),
-      });
-      expect(onWindowKeyDown).not.toHaveBeenCalled();
-      window.removeEventListener("keydown", onWindowKeyDown);
-    });
-  });
-
   describe("extensions", () => {
     it("should apply the editor extensions passed as a prop", () => {
       const dispose = vi.fn();
@@ -504,7 +487,6 @@ describe("Editor", () => {
       unmount();
       expect(editor.dispose).toHaveBeenCalledTimes(1);
       expect(editor.listeners.content.size).toEqual(0);
-      expect(editor.listeners.keyDown.size).toEqual(0);
     });
 
     it("should dispose the block model on unmount", () => {

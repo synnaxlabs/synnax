@@ -111,6 +111,17 @@ describe("error", () => {
       expect(decoded?.message).toEqual("0.name: channel with name 'pt' already exists");
     });
 
+    test("decodes a writer that the Core refused for its control subject as a plain control error", () => {
+      const decoded = errors.decode({
+        type: "sy.control.subject_taken",
+        data: "control subject [a]<a> is already registered in the region",
+      });
+      expect(decoded?.constructor).toBe(ControlError);
+      expect(decoded?.message).toEqual(
+        "control subject [a]<a> is already registered in the region",
+      );
+    });
+
     test("round trips an API key that cannot load through the registry", () => {
       const decoded = errors.decode(errors.encode(new APIKeyUnavailableError("gone")));
       expect(APIKeyUnavailableError.matches(decoded)).toBe(true);

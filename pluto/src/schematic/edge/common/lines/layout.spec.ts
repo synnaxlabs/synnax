@@ -293,6 +293,13 @@ describe("Lines.layout", () => {
         const drawing = layout([tee, right, free], [up, draft]).get("p1")!.points;
         expect(drawing).toEqual(alone);
       });
+
+      it("should draw no line for a pipe a person draws again, but keep its sides", () => {
+        const before = layout([tee, right, left], [up, aside]);
+        const pulled = layout([tee, right, left], [{ ...up, replaced: true }, aside]);
+        expect(pulled.has("p1")).toBe(false);
+        expect(pulled.get("p2")!.points).toEqual(before.get("p2")!.points);
+      });
     });
 
     it("should keep the corners of a pipe a person is still drawing", () => {
@@ -497,6 +504,25 @@ describe("Lines.layout", () => {
     ]);
     expect(lines.get("ab")?.gaps).toEqual([
       { at: { x: 220, y: 20 }, over: Lines.tubeWidth(4), direction: { x: 0, y: 1 } },
+    ]);
+  });
+
+  it("should bridge the line of higher rank over a wider line", () => {
+    const C = body("c", { x: 200, y: -200 });
+    const D = body("d", { x: 200, y: 200 });
+    const lines = layout(
+      [A, B, C, D],
+      [
+        { ...A_TO_B, rank: 1 },
+        pipe("cd", end("c", 220, -160, "bottom"), end("d", 220, 200, "top"), {
+          strokeWidth: 4,
+          width: Lines.tubeWidth(4),
+        }),
+      ],
+    );
+    expect(lines.get("cd")?.bridges).toEqual([]);
+    expect(lines.get("ab")?.bridges).toEqual([
+      { at: { x: 220, y: 20 }, under: Lines.tubeWidth(4), direction: { x: 0, y: 1 } },
     ]);
   });
 });

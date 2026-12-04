@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package serial stores the configs of the tasks that read and send ICD messages on a
-// serial port.
+// Package serial stores serial ports and the configs of the tasks that read and send
+// ICD messages on a serial port.
 package serial
 
 import (
@@ -21,7 +21,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
+	"github.com/synnaxlabs/synnax/pkg/service/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/service/serial/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/signals"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/content"
@@ -41,7 +44,7 @@ const (
 	writeTaskType = "serial_write"
 )
 
-// ServiceConfig is the configuration for opening the serial task config service.
+// ServiceConfig is the configuration for opening the serial service.
 type ServiceConfig struct {
 	// DB is the database config records are stored in.
 	//
@@ -55,6 +58,14 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	ICD *icd.Service
+	// Status stores the status of each port.
+	//
+	// [REQUIRED]
+	Status *status.Service
+	// Signals publishes port changes.
+	//
+	// [OPTIONAL]
+	Signals *signals.Provider
 	alamos.Instrumentation
 }
 
@@ -65,6 +76,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.ICD = override.Nil(c.ICD, other.ICD)
+	c.Status = override.Nil(c.Status, other.Status)
+	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -75,11 +88,15 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("icd", c.ICD)
+	v.NotNil("status", c.Status)
 	return v.Error()
 }
 
-// Service owns the stored configuration records of the serial task types.
+// Service owns the serial ports and the stored configuration records of the serial
+// task types.
 type Service struct {
+	// Ports stores serial ports.
+	Ports *port.Service
 	// Read stores serial_read task configuration records.
 	Read *config.Service[ReadConfig]
 	// Write stores serial_write task configuration records.
@@ -89,9 +106,9 @@ type Service struct {
 	closer xio.MultiCloser
 }
 
-// OpenService opens the serial task config service with the provided configuration.
-// If error is nil, the service is ready for use and must be closed by calling Close
-// to prevent resource leaks.
+// OpenService opens the serial service with the provided configuration. If error is
+// nil, the service is ready for use and must be closed by calling Close to prevent
+// resource leaks.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := xconfig.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -104,6 +121,14 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
+	if s.Ports, err = port.OpenService(ctx, port.ServiceConfig{
+		DB:              cfg.DB,
+		Status:          cfg.Status,
+		Signals:         cfg.Signals,
+		Instrumentation: cfg.Instrumentation,
+	}); !ok(err, s.Ports) {
+		return nil, err
+	}
 	if s.Read, err = config.OpenService(
 		ctx, config.ServiceConfig[ReadConfig]{
 			DB:               cfg.DB,

@@ -23,8 +23,8 @@ const CreateCommand = Command.create({
 });
 
 /**
- * The commands that move or turn the selected symbols. The canvas provides them while
- * it has the focus, and the Arrange menu shows their keys.
+ * The commands that move, turn, flip, or reorder the selected symbols. The canvas
+ * provides them while it has the focus, and the Arrange menu shows their keys.
  */
 export const ARRANGE_COMMANDS = {
   alignLeft: Command.create({
@@ -86,6 +86,42 @@ export const ARRANGE_COMMANDS = {
     name: "Rotate left",
     icon: <Icon.RotateGroup.CCW />,
     keys: ["Shift+R"],
+  }),
+  flipHorizontal: Command.create({
+    key: "schematic_flip_horizontal",
+    name: "Flip horizontal",
+    icon: <Icon.Flip.Horizontal />,
+    keys: ["Shift+H"],
+  }),
+  flipVertical: Command.create({
+    key: "schematic_flip_vertical",
+    name: "Flip vertical",
+    icon: <Icon.Flip.Vertical />,
+    keys: ["Shift+V"],
+  }),
+  bringToFront: Command.create({
+    key: "schematic_bring_to_front",
+    name: "Bring to front",
+    icon: <Icon.Order.Front />,
+    keys: ["]"],
+  }),
+  bringForward: Command.create({
+    key: "schematic_bring_forward",
+    name: "Bring forward",
+    icon: <Icon.Order.Forward />,
+    keys: ["Alt+]"],
+  }),
+  sendBackward: Command.create({
+    key: "schematic_send_backward",
+    name: "Send backward",
+    icon: <Icon.Order.Backward />,
+    keys: ["Alt+["],
+  }),
+  sendToBack: Command.create({
+    key: "schematic_send_to_back",
+    name: "Send to back",
+    icon: <Icon.Order.Back />,
+    keys: ["["],
   }),
 };
 

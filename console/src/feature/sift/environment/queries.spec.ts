@@ -33,7 +33,9 @@ describe("Sift environment queries", async () => {
       { wrapper },
     );
     await waitFor(() => expect(result.current.data?.key).toBe(env.key));
-    expect(result.current.data?.status).toBeDefined();
+    expect(result.current.data?.status?.owner).toEqual(
+      sift.environment.resourceID(env.key),
+    );
   });
 
   it("should rename the environment and keep its other fields", async () => {

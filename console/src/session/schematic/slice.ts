@@ -13,7 +13,7 @@ import type { Drift } from "@synnaxlabs/drift";
 import {
   type Control,
   control,
-  type Diagram,
+  Diagram,
   Properties,
   Viewport,
 } from "@synnaxlabs/pluto";
@@ -58,6 +58,12 @@ const controlStateZ = z.object({
   status: control.statusZ.default("released"),
 });
 
+const snapStateZ = z.object({
+  disabled: z.boolean().default(false),
+  mode: Diagram.snap.modeZ.default("partner"),
+});
+export interface SnapState extends z.infer<typeof snapStateZ> {}
+
 const stateZ = z.object({
   control: controlStateZ.prefault({}),
   selected: z.array(z.string()).default([]),
@@ -67,6 +73,7 @@ const stateZ = z.object({
   fitViewOnResize: z.boolean().default(false),
   tooltipsDisabled: z.boolean().default(false),
   viewport: viewportZ.prefault({}),
+  snap: snapStateZ.prefault({}),
 });
 export interface State extends z.infer<typeof stateZ> {}
 export interface NewState extends z.input<typeof stateZ> {}
@@ -190,6 +197,10 @@ export interface SetTooltipsDisabledPayload extends KeyedPayload {
   tooltipsDisabled: boolean;
 }
 
+export interface SetSnapPayload extends KeyedPayload {
+  snap: SnapState;
+}
+
 export interface SetViewportPayload extends KeyedPayload {
   viewport: Diagram.Viewport;
 }
@@ -292,6 +303,11 @@ export const { actions, reducer } = createSlice({
         state.tooltipsDisabled = tooltipsDisabled;
       },
     ),
+    setSnap: withSelectedState<SetSnapPayload, SliceState>(
+      (state, { payload: { snap } }) => {
+        state.snap = snap;
+      },
+    ),
     setViewport: withSelectedState<SetViewportPayload, SliceState>(
       (state, { payload: { viewport } }) => {
         state.viewport = { ...state.viewport, ...viewport };
@@ -324,6 +340,7 @@ export const {
   setEditable,
   setFitViewOnResize,
   setTooltipsDisabled,
+  setSnap,
   setViewport,
   setViewportMode,
   remove,
@@ -360,6 +377,7 @@ export const MIDDLEWARE = [
     setEditable,
     setFitViewOnResize,
     setTooltipsDisabled,
+    setSnap,
     setViewport,
     setViewportMode,
   ]),

@@ -131,3 +131,17 @@ describe("lookups", () => {
     expect(channel.lookups([{ key: 7 } as channel.Payload])).toEqual([7]);
   });
 });
+
+describe("lookupOf", () => {
+  it.each([
+    ["12", 12],
+    ["0012", 12],
+    ["4294967295", 4294967295],
+    ["4294967296", "4294967296"],
+    ["12abc", "12abc"],
+    [" 12", " 12"],
+    ["stand.pt", "stand.pt"],
+  ])("should read %j as %j", (text, lookup) => {
+    expect(channel.lookupOf(text)).toEqual(lookup);
+  });
+});

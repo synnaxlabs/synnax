@@ -46,6 +46,7 @@ import { Command } from "@/platform/command";
 import { Modals } from "@/platform/modals";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
 import { Tree } from "@/platform/tree";
+import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 import { type ConsolePreloadedState, createConsoleWrapper } from "@/testutil";
 
@@ -330,6 +331,11 @@ export const getPane = (): HTMLElement => {
   assertDefined(el, "the schematic drew no pane");
   return el;
 };
+
+/** Reports whether the canvas controls keep control shown, as they do while its menu
+ * is open. */
+export const isControlPinned = (control: Element): boolean =>
+  control.closest(`.${Vis.CONTROLS_PINNED_CLASS}`) != null;
 
 /** An item of an open menu: its label, and whether it leads with an icon. */
 export interface MenuItem {

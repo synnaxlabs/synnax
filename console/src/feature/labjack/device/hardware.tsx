@@ -68,7 +68,7 @@ export const HARDWARE: Device.Hardware = {
   location: { shape: "plain" },
   Configure: Device.createConfigure({ icon: ICON, adapter: ADAPTER }),
   checks: [
-    "LJM is installed on that computer. LabJack hardware needs Windows or macOS.",
+    "LJM is installed on that computer.",
     "Kipling and other LabJack programs are closed, because they hold the device.",
   ],
 };
