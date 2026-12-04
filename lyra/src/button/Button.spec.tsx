@@ -389,6 +389,13 @@ describe("Button", () => {
       expect(c.getByLabelText("trigger-indicator").textContent).toContain("Ctrl");
     });
 
+    it("should show the keys of a binding that no command owns", () => {
+      const c = renderWith(
+        <Button.Button shortcut={Shortcut.parse("Mod+O")}>Open</Button.Button>,
+      );
+      expect(c.getByLabelText("trigger-indicator").textContent).toBe("CtrlO");
+    });
+
     it("should not show keys when shortcut is true and no command is set", () => {
       const c = renderWith(<Button.Button shortcut>Hello</Button.Button>);
       expect(c.queryByLabelText("trigger-indicator")).toBeNull();
