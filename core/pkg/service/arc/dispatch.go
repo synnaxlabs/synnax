@@ -95,7 +95,7 @@ func (w Writer) attach(key Key, acts, sweep []Action, moved, module bool) {
 	if containsTextEdit(acts) {
 		gorp.BeforeCommit(w.tx, func(context.Context) error {
 			w.sweeper.recordEdit(key)
-			w.written.move(key)
+			w.written.Move(key)
 			return nil
 		})
 	}

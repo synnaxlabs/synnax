@@ -12,7 +12,6 @@ package arc
 import (
 	"context"
 	"math/rand/v2"
-	"sync"
 
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
@@ -34,10 +33,10 @@ func (s *Service) TextWritten(
 	since uint64,
 ) ([]Key, uint64, error) {
 	if since != 0 {
-		keys, now := s.written.since(since)
+		keys, now := s.written.Since(since)
 		return keys, now, nil
 	}
-	now := s.written.now()
+	now := s.written.Now()
 	var arcs []Arc
 	if err := s.table.NewRetrieve().
 		Where(gorp.Match(func(_ gorp.Context, a *Arc) (bool, error) {
@@ -160,52 +159,7 @@ func (w Writer) EditText(ctx context.Context, key Key, edits []arctext.Edit) err
 // commits, before the write lock releases.
 func (w Writer) moveStamps(keys ...Key) {
 	gorp.BeforeCommit(w.tx, func(context.Context) error {
-		w.written.move(keys...)
+		w.written.Move(keys...)
 		return nil
 	})
-}
-
-// writeStamps holds the write stamp of each Arc whose text a commit wrote. A commit
-// moves its stamps under the write lock, so a reader under a snapshot or the write lock
-// sees the stamp of every text that it reads. It is safe for concurrent use.
-type writeStamps struct {
-	mu sync.Mutex
-	// last is the newest stamp. It starts at 1, never the zero since that asks for
-	// every Arc.
-	last uint64
-	of   map[Key]uint64
-}
-
-func newWriteStamps() *writeStamps {
-	return &writeStamps{last: 1, of: make(map[Key]uint64)}
-}
-
-// move gives each Arc in keys a new stamp.
-func (w *writeStamps) move(keys ...Key) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.last++
-	for _, k := range keys {
-		w.of[k] = w.last
-	}
-}
-
-// since returns the Arcs whose stamp is newer than since, and the newest stamp.
-func (w *writeStamps) since(since uint64) ([]Key, uint64) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	var keys []Key
-	for k, stamp := range w.of {
-		if stamp > since {
-			keys = append(keys, k)
-		}
-	}
-	return keys, w.last
-}
-
-// now returns the newest stamp.
-func (w *writeStamps) now() uint64 {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.last
 }

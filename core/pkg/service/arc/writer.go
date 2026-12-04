@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/stamp"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -51,7 +52,7 @@ type Writer struct {
 	drifts      *gorp.Table[drift.Key, drift.Record]
 	dispatcher  actions.Dispatcher[Key, Action]
 	sweeper     textSweeper
-	written     *writeStamps
+	written     *stamp.Set[Key]
 	resyncs     *gorp.Attachment[Key]
 	deletes     *gorp.Attachment[Key]
 	// directoryDispatcher attaches the actions that change directories.

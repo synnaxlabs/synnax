@@ -47,6 +47,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/stamp"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -186,7 +187,7 @@ type Service struct {
 	reserved set.Set[string]
 	state    *actions.State[Key, Action]
 	sweeper  textSweeper
-	written  *writeStamps
+	written  *stamp.Set[Key]
 	taskSync *debounce.Keyed[Key]
 	// resyncs and deletes hold the Arcs that a transaction dispatched to and deleted.
 	// followCommit reads them once the transaction commits.
@@ -628,7 +629,7 @@ func newService(cfg ServiceConfig) *Service {
 			cfg.TextSweepQuiescence,
 			cfg.TextSweepThreshold,
 		),
-		written:        newWriteStamps(),
+		written:        stamp.New[Key](),
 		directoryState: actions.NewState[directory.Key, directory.Action](cfg.DB),
 	}
 }
