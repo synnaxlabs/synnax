@@ -24,7 +24,7 @@ import {
   useForm,
   ZERO_FORM_VALUES,
 } from "@/feature/kafka/cluster/queries";
-import { NETWORK as DEVICE_NETWORK } from "@/feature/kafka/device/network";
+import { Device } from "@/feature/kafka/device";
 import { Address } from "@/platform/address";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
@@ -256,7 +256,7 @@ const Connect = ({
 };
 
 /** The connect form of a typed Kafka cluster. */
-export const NETWORK: PlatformDevice.Network = { ...DEVICE_NETWORK, Connect };
+export const NETWORK: PlatformDevice.Network = { ...Device.NETWORK, Connect };
 
 export const useConnectModal = PlatformDevice.createConnectModal(Connect, INTEGRATION);
 
