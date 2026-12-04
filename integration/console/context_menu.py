@@ -54,10 +54,27 @@ class ContextMenu:
         :returns: Self for method chaining.
         """
         element.click(button="right", position=position)
+        self.wait_open()
+        return self
+
+    def open_at(self, x: float, y: float) -> "ContextMenu":
+        """Right-click a point of the page. Use it where an overlay covers the element,
+        such as the box over a schematic selection: a click on the element waits until
+        nothing covers it, and fails at its timeout.
+
+        :param x: The x of the point, in page pixels.
+        :param y: The y of the point, in page pixels.
+        :returns: Self for method chaining.
+        """
+        self.page.mouse.click(x, y, button="right")
+        self.wait_open()
+        return self
+
+    def wait_open(self) -> None:
+        """Wait for the menu and its first item to show, such as after a key press."""
         menu = self.page.get_by_role("menu").first
         menu.wait_for(state="visible", timeout=5000)
         menu.get_by_role("menuitem").first.wait_for(state="visible", timeout=2000)
-        return self
 
     def _visible_menu(self) -> Locator:
         """Return the first visible context menu locator."""

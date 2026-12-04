@@ -7,11 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from collections.abc import Callable, Sequence
 from typing import Literal, TypeVar
 
 from playwright.sync_api import Locator, expect
 
 import synnax as sy
+from console.channels import ChannelClient
 from console.layout import LayoutClient
 from console.multiedit import Colors
 from console.notifications import click_past
@@ -19,6 +21,12 @@ from console.page import ConsolePage, PageType
 from console.schematic.symbol import (
     Properties,
     Symbol,
+    box_bottom,
+    box_center_x,
+    box_center_y,
+    box_left,
+    box_right,
+    box_top,
     edit_toggle,
 )
 from x.control import Authority
@@ -103,6 +111,165 @@ class Schematic(ConsolePage):
         if pane is None or box is None:
             return 10
         return box["x"] + box["width"] - pane["x"] + 10
+
+    @property
+    def _container(self) -> Locator:
+        """The element of the diagram that holds the focus for its keys."""
+        if self.pane_locator is None:
+            raise RuntimeError("Schematic pane locator not available")
+        return self.pane_locator.locator(
+            "xpath=ancestor::*[contains(@class, 'pluto-diagram__container')][1]"
+        )
+
+    def empty_point(self) -> tuple[float, float]:
+        """A point of empty canvas at the top of the pane, in page pixels."""
+        if self.pane_locator is None:
+            raise RuntimeError("Schematic pane locator not available")
+        pane = self.pane_locator.bounding_box()
+        if pane is None:
+            raise RuntimeError("Could not get schematic pane bounding box")
+        return pane["x"] + self._empty_x(), pane["y"] + 10
+
+    @property
+    def selection_box(self) -> Locator:
+        """The box that React Flow draws over a box selection. It covers the selected
+        symbols, so a press in it lands on the box, not on the symbol under it.
+        """
+        return self._container.locator(".react-flow__nodesselection")
+
+    @staticmethod
+    def node_key(symbol: Symbol) -> str:
+        """The key of the node of ``symbol``, as the Core stores it."""
+        if symbol.symbol_id is None:
+            raise RuntimeError(f"Symbol {symbol.label} is not on a schematic")
+        return symbol.symbol_id.removeprefix("rf__node-")
+
+    def selected_keys(self) -> set[str]:
+        """The keys of the selected nodes, group boxes included."""
+        keys: list[str] = self._container.locator(
+            ".react-flow__node.selected"
+        ).evaluate_all("(els) => els.map((el) => el.dataset.id)")
+        return set(keys)
+
+    def wait_for_selection(self, keys: set[str]) -> None:
+        """Wait until the selected nodes are exactly ``keys``.
+
+        :raises AssertionError: If the selection differs after 5 seconds.
+        """
+        if sy.poll(
+            lambda: True if self.selected_keys() == keys else None,
+            timeout=5,
+            interval=0.05,
+        ):
+            return
+        raise AssertionError(
+            f"Selected {sorted(self.selected_keys())}, expected {sorted(keys)}"
+        )
+
+    def box_select(self, symbols: Sequence[Symbol]) -> None:
+        """Select ``symbols`` with a drag around them on the canvas. The drag starts
+        30 px past their bottom right, so that point must be empty canvas.
+
+        :raises AssertionError: If the selection is not ``symbols`` after the drag.
+        """
+        boxes = [symbol.position for symbol in symbols]
+        start_x = max(box_right(b) for b in boxes) + 30
+        start_y = max(box_bottom(b) for b in boxes) + 30
+        end_x = min(box_left(b) for b in boxes) - 30
+        end_y = min(box_top(b) for b in boxes) - 30
+        self.page.mouse.move(start_x, start_y)
+        self.page.mouse.down()
+        self.page.mouse.move(end_x, end_y, steps=10)
+        self.page.mouse.up()
+        self.wait_for_selection({self.node_key(s) for s in symbols})
+        expect(self.selection_box).to_be_visible()
+
+    def press(self, keys: str) -> None:
+        """Press keys on the canvas without a click, so the selection stays. The
+        pointer rests on empty canvas first, since the arrange keys hold still the
+        symbol under it.
+
+        :param keys: The keys as Playwright names them, such as "ControlOrMeta+G".
+        """
+        x, y = self.empty_point()
+        self.page.mouse.move(x, y)
+        self._container.focus()
+        self.layout.press_key(keys)
+
+    def drag_channel_to_canvas(
+        self,
+        channel_name: str,
+        *,
+        channels: ChannelClient,
+        onto: Symbol | None = None,
+    ) -> None:
+        """Drag a channel from the sidebar onto the canvas.
+
+        :param channel_name: Name of the channel to drag.
+        :param channels: ChannelClient for showing and hiding the channels sidebar.
+        :param onto: The symbol to drop on. Defaults to empty canvas near the bottom
+            right of the pane.
+        """
+        channels.show_channels()
+        # The channel tree is windowed, so the item must scroll into the DOM first.
+        item = channels.tree.wait_for_name("channel:", channel_name)
+        if onto is not None:
+            box = onto.position
+            x, y = box_center_x(box), box_center_y(box)
+        else:
+            if self.pane_locator is None:
+                raise RuntimeError("Schematic pane locator not available")
+            pane = self.pane_locator.bounding_box()
+            if pane is None:
+                raise RuntimeError("Could not get schematic pane bounding box")
+            x = pane["x"] + pane["width"] * 0.8
+            y = pane["y"] + pane["height"] * 0.8
+        # A hover retries until it reaches the item, and it never presses.
+        item.hover()
+        self.page.mouse.down()
+        self.page.mouse.move(x, y, steps=10)
+        self.page.mouse.up()
+        channels.hide_channels()
+
+    def stored(self) -> sy.Schematic:
+        """The schematic as the Core stores it.
+
+        :raises AssertionError: If no schematic, or more than one, has the page name.
+        """
+        matches = [
+            s for s in self.client.schematics.retrieve() if s.name == self.page_name
+        ]
+        if len(matches) != 1:
+            raise AssertionError(
+                f"Found {len(matches)} schematics named {self.page_name!r}"
+            )
+        return matches[0]
+
+    def wait_for_stored(
+        self,
+        check: Callable[[sy.Schematic], bool],
+        *,
+        what: str,
+        timeout: float = 5,
+    ) -> sy.Schematic:
+        """Poll the Core until the stored schematic passes ``check``. The Console saves
+        an edit a moment after it happens.
+
+        :param check: Returns true when the stored schematic is as expected.
+        :param what: What ``check`` expects, for the failure message.
+        :param timeout: Seconds to poll before failing.
+        :returns: The stored schematic that passed.
+        :raises AssertionError: If the check still fails at the timeout.
+        """
+
+        def passed() -> sy.Schematic | None:
+            stored = self.stored()
+            return stored if check(stored) else None
+
+        result = sy.poll(passed, timeout=timeout, interval=0.1)
+        if result is None:
+            raise AssertionError(f"Stored schematic never showed {what}")
+        return result
 
     def create_symbol(self, symbol: _SymbolT) -> _SymbolT:
         """Add a symbol to the schematic and configure it.
