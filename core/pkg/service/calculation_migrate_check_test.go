@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
@@ -100,6 +101,39 @@ var _ = Describe("Calculation records upgrade checks", func() {
 			Expect(l.Calculation.NewRetrieve().
 				Where(calculation.MatchOutputs(broken.Key())).
 				Exists(ctx, n.DB)).To(BeTrue())
+		},
+	)
+
+	// The name rule of the upgrade keeps a name that repeats in another folder.
+	It(
+		"Should give a calculated channel its index when a channel in another folder "+
+			"holds its name",
+		func(ctx SpecContext) {
+			n := testutil.NewNode(ctx)
+			other := folder("other")
+			stored := storeV062(
+				ctx,
+				n,
+				[]string{"plain", "doubled", "doubled"},
+				func(cs []channelv1.Channel) {
+					cs[1].Expression = "return plain * 2"
+					cs[2].Group = &other.Key
+				},
+				other,
+			)
+			output, namesake := stored[1].Key(), stored[2].Key()
+			Expect(namesake).To(BeNumerically(">", output))
+			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			Expect(namesOf(ctx, n, stored)).To(Equal(map[channel.Key]string{
+				stored[0].Key(): "plain",
+				output:          "doubled",
+				namesake:        "doubled",
+			}))
+			index := storedChannel(ctx, n, l.Channel, output).Index()
+			Expect(index).ToNot(BeZero())
+			Expect(storedChannel(ctx, n, l.Channel, index).Name).
+				To(Equal("doubled_time"))
+			Expect(storedChannel(ctx, n, l.Channel, namesake).LocalIndex).To(BeZero())
 		},
 	)
 })
