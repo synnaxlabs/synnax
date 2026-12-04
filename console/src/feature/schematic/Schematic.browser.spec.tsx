@@ -1319,6 +1319,82 @@ describe("Schematic tab content", () => {
     });
   });
 
+  describe("diagram commands from the palette", () => {
+    const TANK = PSchematic.Node.createConfig({ variant: "tank" });
+
+    // Renders the nodes in a row with the selection, then moves the focus out of the
+    // canvas, as opening the palette does.
+    const renderOutside = async (
+      nodes: { key: string; config: schematic.NodeConfig }[],
+      selected: string[],
+    ) => {
+      let context: Shortcut.ContextValue | undefined;
+      const Bench = (): ReactElement => {
+        context = Shortcut.useContext();
+        return <Content />;
+      };
+      const rendered = await renderSchematic(Bench, {
+        schematic: {
+          nodes: nodes.map((n, i) => ({ ...n, position: { x: i * 200, y: 0 } })),
+        },
+        sessionState: { editable: true, selected },
+        additionalRegistry: STUB_REGISTRY,
+        visible: true,
+      });
+      await waitFor(() => nodes.forEach((n) => getElement(n.key)));
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      expect(getCanvas().contains(document.activeElement)).toBe(false);
+      const run = async (command: string): Promise<void> => {
+        expect(context?.available(command)).toBe(true);
+        await act(async () => {
+          expect(context?.run(command)).toBe(true);
+        });
+      };
+      return { ...rendered, run };
+    };
+
+    it("should duplicate the selection from the palette outside the canvas", async () => {
+      const { key, run } = await renderOutside([{ key: "a", config: TANK }], ["a"]);
+      await run(Diagram.DUPLICATE_COMMAND);
+      await waitFor(async () =>
+        expect((await client.schematics.retrieve(key)).nodes).toHaveLength(2),
+      );
+    });
+
+    it("should select the same kind from the palette outside the canvas", async () => {
+      const { key, store, run } = await renderOutside(
+        [
+          { key: "a", config: TANK },
+          { key: "b", config: TANK },
+          { key: "c", config: createValveNode() },
+        ],
+        ["a"],
+      );
+      await run(Diagram.SELECT_KIND_COMMAND);
+      await waitFor(() =>
+        expect(
+          documentIn(store.getState()[Session.Schematic.SLICE_NAME], key)?.selected,
+        ).toEqual(["a", "b"]),
+      );
+    });
+
+    it("should delete the selection from the palette outside the canvas", async () => {
+      const { key, run } = await renderOutside(
+        [
+          { key: "a", config: TANK },
+          { key: "b", config: TANK },
+        ],
+        ["a"],
+      );
+      await run(Diagram.DELETE_COMMAND);
+      await waitFor(async () =>
+        expect((await client.schematics.retrieve(key)).nodes.map((n) => n.key)).toEqual(
+          ["b"],
+        ),
+      );
+    });
+  });
+
   describe("arrange tab", () => {
     const TANK = PSchematic.Node.createConfig({ variant: "tank" });
     // The drag handle ignores the first 15 px, then scales the rest by 1.25, so this

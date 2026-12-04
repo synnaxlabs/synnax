@@ -502,6 +502,25 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       expect(await screen.findByText(percent(fit))).toBeDefined();
     });
 
+    it("should leave the zoom keys to the page with no drawing", async () => {
+      await fitViewport();
+      const { picker } = await openCreateModal();
+      await screen.findByText(SYMBOL_FILE_DROP_PROMPT);
+      // Returns false when a command took the key, since it then prevents its default.
+      const press = (key: string, code: string): boolean => {
+        const free = fireEvent.keyDown(document.body, { key, code });
+        fireEvent.keyUp(document.body, { key, code });
+        return free;
+      };
+      expect(press("=", "Equal")).toBe(true);
+      expect(press("-", "Minus")).toBe(true);
+      expect(press("0", "Digit0")).toBe(true);
+      await loadSVG(picker);
+      const fit = await fitZoom();
+      expect(press("-", "Minus")).toBe(false);
+      expect(await screen.findByText(percent(fit / ZOOM_STEP))).toBeDefined();
+    });
+
     it("pans the preview while shift-dragging", async () => {
       await fitViewport();
       const { picker, handle } = await openCreateModal();

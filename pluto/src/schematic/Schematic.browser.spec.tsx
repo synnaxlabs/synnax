@@ -445,6 +445,43 @@ describe("Schematic", () => {
     });
   });
 
+  describe("escape", () => {
+    const renderFocused = async (selected: string[]) => {
+      const onSelectionChange = vi.fn();
+      const { utils } = await renderSchematic(PUMP, { selected, onSelectionChange });
+      await utils.findByText("Pump");
+      const container = utils.container.querySelector<HTMLElement>(
+        ".pluto-diagram__container",
+      );
+      if (container == null) throw new Error("the schematic drew no container");
+      container.focus();
+      onSelectionChange.mockClear();
+      return { container, onSelectionChange };
+    };
+
+    // Returns false when a command took the key, since it then prevents its default.
+    const pressEscape = async (target: HTMLElement): Promise<boolean> => {
+      let free = true;
+      await act(async () => {
+        free = fireEvent.keyDown(target, { key: "Escape", code: "Escape" });
+        fireEvent.keyUp(target, { key: "Escape", code: "Escape" });
+      });
+      return free;
+    };
+
+    it("should clear the selection on Escape and take the key", async () => {
+      const { container, onSelectionChange } = await renderFocused(["n1"]);
+      expect(await pressEscape(container)).toBe(false);
+      expect(onSelectionChange).toHaveBeenCalledWith([]);
+    });
+
+    it("should leave Escape to the next area with nothing selected", async () => {
+      const { container, onSelectionChange } = await renderFocused([]);
+      expect(await pressEscape(container)).toBe(true);
+      expect(onSelectionChange).not.toHaveBeenCalled();
+    });
+  });
+
   describe("children", () => {
     const Opener = (): ReactElement => {
       const open = Schematic.Menu.useOpen();
