@@ -121,6 +121,18 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 		Entry("in a Delete of the key alone", false),
 		Entry("in a Delete of the key and its index", true),
 	)
+
+	It("Should remove the files of a deleted key while a read that has not loaded is "+
+		"open", func(ctx SpecContext) {
+		write(ctx, 10, 11, 12)
+		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{idx},
+		}))
+		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
+		Eventually(fs.Exists).WithArguments(strconv.Itoa(int(data))).Should(BeFalse())
+		Expect(iter.SeekFirst()).To(BeTrue())
+	})
 })
 
 var _ = Describe("Check: the directory of a key a read holds at its Delete", func() {
