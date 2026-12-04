@@ -214,7 +214,7 @@ func (s *Service) Create(
 		return CreateResponse{}, err
 	}
 	return CreateResponse{
-		Channels: translateChannelsForward(translated, s.internal.IsBuiltIn),
+		Channels: translateChannelsForward(translated, s.internal.IsBuiltin),
 	}, nil
 }
 
@@ -243,7 +243,7 @@ func (s *Service) Retrieve(
 		return RetrieveResponse{}, err
 	}
 	res := RetrieveResponse{
-		Channels: translateChannelsForward(resChannels, s.internal.IsBuiltIn),
+		Channels: translateChannelsForward(resChannels, s.internal.IsBuiltin),
 	}
 	if req.IncludeStatus {
 		statuses, err := s.status.Join[struct{}](
@@ -603,7 +603,7 @@ func exactLookups(where *channel.Where) []channel.Where {
 
 func translateChannelsForward(
 	channels []channel.Channel,
-	builtIn func(channel.Key) bool,
+	builtin func(channel.Key) bool,
 ) []Channel {
 	translated := make([]Channel, len(channels))
 	for i, ch := range channels {
@@ -616,7 +616,7 @@ func translateChannelsForward(
 			Index:       ch.Index(),
 			Virtual:     ch.Virtual,
 			Concurrency: ch.Concurrency,
-			Builtin:     builtIn(ch.Key()),
+			Builtin:     builtin(ch.Key()),
 			Expression:  ch.Expression,
 			Operations:  ch.Operations,
 			Group:       ch.Group,
