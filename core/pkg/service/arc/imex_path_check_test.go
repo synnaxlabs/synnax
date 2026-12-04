@@ -16,8 +16,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	arclang "github.com/synnaxlabs/arc"
-	symboltestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
@@ -30,7 +28,7 @@ import (
 )
 
 var _ = Describe("Check: a bare name that an older Arc file import keeps", func() {
-	It("Should refuse to compile the bare name when a top-level channel holds it, "+
+	It("Should refuse to build the Arc when the bare name reads a top-level channel, "+
 		"and the channel of the name in a folder that Arc cannot read has a higher key",
 		func(ctx SpecContext) {
 			name := channeltestutil.UniqueChannelName()
@@ -106,12 +104,10 @@ var _ = Describe("Check: a bare name that an older Arc file import keeps", func(
 			var a arc.Arc
 			Expect(svc.NewRetrieve().Where(arc.MatchKeys(key)).Entry(&a).Exec(ctx, db)).
 				To(Succeed())
-			stored := textOf(a.Base()).Materialize()
-			Expect(stored.Raw).To(Equal(raw))
-			Expect(arclang.CompileText(
-				ctx,
-				stored,
-				symboltestutil.NewRoot(channelSvc.NewArcSymbolResolver(db)),
-			)).Error().To(MatchError(ContainSubstring(`no channel at "` + name + `"`)))
+			Expect(textOf(a.Base()).Materialize().Raw).To(Equal(raw))
+			Expect(svc.CompileProgram(ctx, key)).Error().To(MatchError(SatisfyAll(
+				ContainSubstring(`"`+name+`"`),
+				ContainSubstring(`"`+stand.Name+"."+name+`"`),
+			)))
 		})
 })
