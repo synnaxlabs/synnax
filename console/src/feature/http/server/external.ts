@@ -13,4 +13,3 @@ export * from "@/feature/http/server/Connect";
 export * from "@/feature/http/server/link";
 export * from "@/feature/http/server/queries";
 export * from "@/feature/http/server/Select";
-export * from "@/feature/http/server/tree";

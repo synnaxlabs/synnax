@@ -16,16 +16,15 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { Access, Status } from "@synnaxlabs/pluto";
 
-import { useConnectModal } from "@/feature/http/server/Connect";
-import { useDelete, useRetrieve } from "@/feature/http/server/queries";
-import { useCreateRead, useCreateWrite } from "@/feature/http/task/create";
+import { Server } from "@/feature/http/server";
+import { Task } from "@/feature/http/task";
 import { ContextMenu } from "@/platform/context-menu";
 import { Device } from "@/platform/device";
 import { Tree } from "@/platform/tree";
 
 const useDeleteServer = Tree.createUseDelete({
   type: "HTTP server",
-  useUpdate: useDelete,
+  useUpdate: Server.useDelete,
   convertKey: String,
 });
 
@@ -33,12 +32,12 @@ const TASK_ITEMS = [
   Device.createTaskContextMenuItem({
     itemKey: "http.readTask",
     label: "Create read task",
-    useCreate: useCreateRead,
+    useCreate: Task.useCreateRead,
   }),
   Device.createTaskContextMenuItem({
     itemKey: "http.writeTask",
     label: "Create write task",
-    useCreate: useCreateWrite,
+    useCreate: Task.useCreateWrite,
   }),
 ];
 
@@ -52,7 +51,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const hasCreateTaskPermission = Access.useCreateGranted(task.TYPE_RESOURCE_ID);
   const handleDelete = useDeleteServer(props);
   const resources = Tree.useResources(props.state, ids);
-  const connect = useConnectModal();
+  const connect = Server.useConnectModal();
   if (ids.length === 0) return null;
   return (
     <ContextMenu.Menu>
@@ -88,7 +87,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
 
 const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
   const { itemKey } = rest;
-  const { data: server } = useRetrieve({ key: resource.id.key });
+  const { data: server } = Server.useRetrieve({ key: resource.id.key });
   const highlight = Tree.useHighlight();
   return (
     <PTree.Item {...rest}>

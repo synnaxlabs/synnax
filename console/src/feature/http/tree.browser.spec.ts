@@ -50,7 +50,7 @@ describe("HTTP server tree context menu", async () => {
             Tree.toResource("http_server"),
           ),
         ]),
-        ...HTTP.Server.TREE_ITEMS,
+        ...HTTP.TREE_ITEMS,
       },
     });
     await openTreeRowContextMenu(server.name);
@@ -63,7 +63,7 @@ describe("HTTP server tree context menu", async () => {
 
   it("should not offer Edit connection for several servers", async () => {
     const servers = [await createServer(), await createServer()];
-    const { ContextMenu } = HTTP.Server.TREE_ITEMS.http_server;
+    const { ContextMenu } = HTTP.TREE_ITEMS.http_server;
     assertDefined(ContextMenu);
     await renderTreeContextMenu(ContextMenu, {
       client,
@@ -95,7 +95,7 @@ describe("HTTP server tree item", async () => {
             Tree.toResource("http_server"),
           ),
         ]),
-        ...HTTP.Server.TREE_ITEMS,
+        ...HTTP.TREE_ITEMS,
       },
     });
     return server;
@@ -127,7 +127,7 @@ describe("HTTP server tree item", async () => {
   it("should preview a dragged server with its type name", () => {
     const key = uuid.create();
     render(
-      HTTP.Server.TREE_ITEMS.http_server.haulPreview({
+      HTTP.TREE_ITEMS.http_server.haulPreview({
         resource: createResource(http.server.resourceID(key), "Server A"),
         client,
         count: 1,
