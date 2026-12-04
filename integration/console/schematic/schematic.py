@@ -137,6 +137,10 @@ class Schematic(ConsolePage):
         """
         return self._container.locator(".react-flow__nodesselection")
 
+    def node(self, key: str) -> Locator:
+        """The node with the key, such as a copy that has no Symbol."""
+        return self._container.locator(f'.react-flow__node[data-id="{key}"]')
+
     @staticmethod
     def node_key(symbol: Symbol) -> str:
         """The key of the node of ``symbol``, as the Core stores it."""
@@ -184,14 +188,16 @@ class Schematic(ConsolePage):
         self.wait_for_selection({self.node_key(s) for s in symbols})
         expect(self.selection_box).to_be_visible()
 
-    def press(self, keys: str) -> None:
+    def press(self, keys: str, *, at: tuple[float, float] | None = None) -> None:
         """Press keys on the canvas without a click, so the selection stays. The
         pointer rests on empty canvas first, since the arrange keys hold still the
         symbol under it.
 
         :param keys: The keys as Playwright names them, such as "ControlOrMeta+G".
+        :param at: Where the pointer rests, in page pixels, such as where a paste
+            lands. Defaults to empty canvas.
         """
-        x, y = self.empty_point()
+        x, y = at or self.empty_point()
         self.page.mouse.move(x, y)
         self._container.focus()
         self.layout.press_key(keys)
@@ -327,20 +333,13 @@ class Schematic(ConsolePage):
         self,
         symbols: list[Symbol],
         alignment: AlignmentType,
-        *,
-        tolerance: float | None = None,
     ) -> None:
         """
         Align multiple symbols using the schematic alignment controls.
 
         :param symbols: List of symbols to align (must have at least 2 symbols)
         :param alignment: The alignment type to apply
-        :param tolerance: Maximum allowed difference in pixels for assertion. Defaults
-            to 3.0 for edge alignments (left/right/top/bottom) and 15.0 for center
-            alignments (horizontal/vertical).
         :raises ValueError: If fewer than 2 symbols are provided
-        :raises AssertionError: If symbols are not properly aligned within tolerance
-            after alignment
         """
         if len(symbols) < 2:
             raise ValueError("At least 2 symbols are required for alignment")
@@ -373,20 +372,14 @@ class Schematic(ConsolePage):
         self,
         symbols: list[Symbol],
         distribution: DistributionType,
-        *,
-        tolerance: float | None = None,
     ) -> None:
         """
         Distribute multiple symbols evenly using the schematic distribution controls.
 
         :param symbols: List of symbols to distribute (must have at least 3 symbols)
         :param distribution: The distribution type to apply ('horizontal' or 'vertical')
-        :param tolerance: Maximum allowed difference in spacing for assertion (default:
-            3.0 for horizontal, 20.0 for vertical)
         :raises ValueError: If fewer than 3 symbols are provided (otherwise, nothing to
             distribute)
-        :raises AssertionError: If symbols are not evenly distributed within tolerance
-            after distribution
         """
         if len(symbols) < 3:
             raise ValueError("At least 3 symbols are required for distribution")
@@ -566,10 +559,10 @@ class Schematic(ConsolePage):
         """Set the control authority for the schematic page."""
         if authority > 255 or authority < 0:
             raise ValueError(
-                f"Control Authority must be between 0 and 255, got {authority}"
+                f"Control authority must be between 0 and 255, got {authority}"
             )
         click_past(self.page.get_by_text("Control", exact=True).first)
-        self.layout.fill_input_field("Control Authority", str(authority))
+        self.layout.fill_input_field("Control authority", str(authority))
 
     def set_properties(
         self,
@@ -583,10 +576,10 @@ class Schematic(ConsolePage):
         if control_authority is not None:
             if control_authority < 0 or control_authority > 255:
                 raise ValueError(
-                    "Control Authority must be between 0 and 255, got "
+                    "Control authority must be between 0 and 255, got "
                     f"{control_authority}"
                 )
-            self.layout.fill_input_field("Control Authority", str(control_authority))
+            self.layout.fill_input_field("Control authority", str(control_authority))
             self.page.keyboard.press("Enter")
 
         if show_control_legend is not None:
@@ -684,7 +677,7 @@ class Schematic(ConsolePage):
         self.layout.show_visualization_toolbar()
         click_past(self.page.get_by_text("Control", exact=True).first)
 
-        control_authority = Authority(self.layout.get_input_field("Control Authority"))
+        control_authority = Authority(self.layout.get_input_field("Control authority"))
 
         show_control_legend = self.layout.get_toggle("Show control state legend")
 
