@@ -171,16 +171,15 @@ protected:
         this->rack = ASSERT_NIL_P(this->client->racks.create("ni_split"));
     }
 
-    synnax::device::Device create_device(const std::string &location) {
-        auto dev = synnax::device::Device{
-            .key = make_unique_channel_name("ni_split_device"),
+    synnax::ni::device::Device create_device(const std::string &alias) {
+        auto dev = synnax::ni::device::Device{
             .rack = this->rack.key,
-            .location = location,
-            .make = "ni",
+            .name = alias,
+            .resource_name = x::uuid::create().to_string(),
+            .alias = alias,
             .model = "PXI-6255",
-            .name = location,
         };
-        EXPECT_NIL(this->client->devices.create(dev));
+        EXPECT_NIL(this->client->ni.devices.create(dev));
         return dev;
     }
 
@@ -273,7 +272,8 @@ TEST_F(MakeHardwareTest, FailedConfigureClearsCreatedTasks) {
         {"stream_rate", 25},
         {"channels",
          x::json::json::array(
-             {ci_frequency(0, ch_0.key, dev.key), ci_frequency(1, ch_1.key, dev.key)}
+             {ci_frequency(0, ch_0.key, dev.key.to_string()),
+              ci_frequency(1, ch_1.key, dev.key.to_string())}
          )},
     };
     auto p = x::json::Parser(j);

@@ -781,16 +781,15 @@ protected:
         this->rack = ASSERT_NIL_P(this->client->racks.create("ni_split"));
     }
 
-    synnax::device::Device create_device(const std::string &location) {
-        auto dev = synnax::device::Device{
-            .key = make_unique_channel_name("ni_split_device"),
+    synnax::ni::device::Device create_device(const std::string &alias) {
+        auto dev = synnax::ni::device::Device{
             .rack = this->rack.key,
-            .location = location,
-            .make = "ni",
+            .name = alias,
+            .resource_name = x::uuid::create().to_string(),
+            .alias = alias,
             .model = "PXI-6255",
-            .name = location,
         };
-        EXPECT_NIL(this->client->devices.create(dev));
+        EXPECT_NIL(this->client->ni.devices.create(dev));
         return dev;
     }
 
@@ -807,7 +806,7 @@ protected:
 /// @brief it should give each device of a write a DAQmx task of its own, and write
 /// each DAQmx task the values of its outputs.
 TEST_F(SplitWriteTest, testWriteRunsOneDAQmxTaskPerDevice) {
-    const auto dev = this->create_device("dev1");
+    const std::vector devices{this->create_device("dev1"), this->create_device("dev2")};
     auto state_idx = synnax::channel::Channel{
         .name = make_unique_channel_name("ni_split_state_idx"),
         .data_type = x::telem::TIMESTAMP_T,
@@ -839,19 +838,16 @@ TEST_F(SplitWriteTest, testWriteRunsOneDAQmxTaskPerDevice) {
             {"state_channel", states[i].key},
             {"cmd_channel", cmds[i].key},
             {"custom_scale", {{"type", "none"}}},
+            {"device", devices[i].key.to_string()},
         });
     const x::json::json j{
         {"data_saving_disabled", true},
         {"state_rate", 25},
-        {"device", dev.key},
         {"channels", channels},
     };
     auto p = x::json::Parser(j);
     WriteTaskConfig cfg(this->client, p, "ni_analog_write");
     ASSERT_NIL(p.error());
-    // Output channels hold no device yet, so move the second output to a second
-    // device by hand.
-    cfg.channels.at(cmds[1].key)->dev_loc = "dev2";
     const auto hw = ASSERT_NIL_P(
         (make_hardware<hardware::daqmx::AnalogWriter, WriteTaskSink<double>>(
             this->dmx,
