@@ -374,7 +374,14 @@ Size size_field(Parser &p, const std::string &name, const Size &default_value) {
     if constexpr (std::is_same_v<Parser, x::json::Parser>) {
         const auto value = p.template field<std::optional<x::json::json>>(name);
         if (!value) return default_value;
-        if (value->is_number())
+        // 2^63, the first double past the int64 range.
+        constexpr double limit = 0x1p63;
+        const double number = value->is_number_float() ? value->template get<double>()
+                                                       : 0.0;
+        if (value->is_number_float() && number == std::trunc(number) &&
+            std::abs(number) < limit)
+            text = std::to_string(static_cast<std::int64_t>(number));
+        else if (value->is_number())
             text = value->dump();
         else if (value->is_string())
             text = value->template get<std::string>();

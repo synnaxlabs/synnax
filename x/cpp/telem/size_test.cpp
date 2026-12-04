@@ -336,22 +336,33 @@ TEST(SizeTests, testParseFieldFractionalNumber) {
 
 /// @brief it should read a JSON size as text or as a number of bytes.
 TEST(SizeFieldTests, testJSON) {
-    json::Parser p(json::json{{"text", "64MB"}, {"binary", "64MiB"}, {"number", 512}});
+    json::Parser p(
+        json::json{
+            {"text", "64MB"},
+            {"binary", "64MiB"},
+            {"number", 512},
+            {"whole", 512.0}
+        }
+    );
     ASSERT_EQ(size_field(p, "text", BYTE), 64 * MEGABYTE);
     ASSERT_EQ(size_field(p, "binary", BYTE), 64 * MEBIBYTE);
     ASSERT_EQ(size_field(p, "number", BYTE), Size(512));
+    ASSERT_EQ(size_field(p, "whole", BYTE), Size(512));
     ASSERT_EQ(size_field(p, "missing", KILOBYTE), KILOBYTE);
     ASSERT_NIL(p.error());
 }
 
 /// @brief it should bind a field error to a bad JSON size.
 TEST(SizeFieldTests, testJSONInvalid) {
-    json::Parser p(json::json{{"text", "64XB"}, {"flag", true}, {"fraction", 1.5}});
+    json::Parser p(
+        json::json{{"text", "64XB"}, {"flag", true}, {"fraction", 1.5}, {"huge", 1e300}}
+    );
     ASSERT_EQ(size_field(p, "text", KILOBYTE), KILOBYTE);
     ASSERT_EQ(size_field(p, "flag", KILOBYTE), KILOBYTE);
     ASSERT_EQ(size_field(p, "fraction", KILOBYTE), KILOBYTE);
+    ASSERT_EQ(size_field(p, "huge", KILOBYTE), KILOBYTE);
     ASSERT_OCCURRED_AS(p.error(), errors::VALIDATION);
-    ASSERT_EQ(p.error_json()["errors"].size(), 3);
+    ASSERT_EQ(p.error_json()["errors"].size(), 4);
 }
 
 /// @brief it should read an argument as text or as a number of bytes.
