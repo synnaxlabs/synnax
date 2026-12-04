@@ -191,9 +191,16 @@ var _ = Describe("One clock handoff check", func() {
 		)))
 		MustSucceed(b.Commit(ctx))
 		Expect(b.Close()).To(Succeed())
-		// The commit of the old holder commits its data to its high water.
-		Expect(MustSucceed(a.Commit(ctx))).To(Equal(13*telem.SecondTS + 1))
+		// The commit after the refused write reports it and stores nothing.
+		end, authorized := MustSucceed2(a.w.Commit())
+		Expect(end).To(Equal(10 * telem.SecondTS))
+		Expect(authorized).To(BeFalse(), "reports the refused write")
 		index, values := lengths(ctx)
+		Expect(index).To(Equal(int64(5)))
+		Expect(values).To(BeZero())
+		// The next commit stores the data written before the refused write.
+		Expect(MustSucceed(a.Commit(ctx))).To(Equal(13*telem.SecondTS + 1))
+		index, values = lengths(ctx)
 		Expect(index).To(Equal(int64(5)))
 		Expect(values).To(Equal(int64(4)))
 	})
