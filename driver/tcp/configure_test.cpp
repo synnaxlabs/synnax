@@ -220,7 +220,6 @@ TEST_F(TCPConfigure, MarksDeviceConnectedWhileReadTaskReads) {
     EXPECT_TRUE(status.details.connected);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(status.message, "Device connected");
-    EXPECT_EQ(status.details.rack, this->dev.rack);
     tsk->stop(false);
     status = this->status();
     EXPECT_FALSE(status.details.connected);
@@ -245,7 +244,6 @@ TEST_F(TCPConfigure, MarksDeviceConnectedWhileWriteTaskWrites) {
     EXPECT_TRUE(status.details.connected);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(status.message, "Device connected");
-    EXPECT_EQ(status.details.rack, this->dev.rack);
     tsk->stop(false);
     status = this->status();
     EXPECT_FALSE(status.details.connected);

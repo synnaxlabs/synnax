@@ -47,16 +47,13 @@ using Connect = std::function<std::pair<
 template<typename Properties>
 transport::Report
 report_status(std::shared_ptr<task::Context> ctx, const Device<Properties> &dev) {
-    return [ctx = std::move(ctx), key = dev.key, name = dev.name, rack = dev.rack](
-               const transport::Reach reach,
-               const x::errors::Error &err
-           ) {
+    return [ctx = std::move(ctx),
+            key = dev.key](const transport::Reach reach, const x::errors::Error &err) {
         synnax::device::Status status{
-            .name = name,
             .variant = synnax::status::VARIANT_SUCCESS,
             .message = "Device connected",
             .time = x::telem::TimeStamp::now(),
-            .details = {.rack = rack, .connected = reach == transport::Reach::REACHED},
+            .details = {.connected = reach == transport::Reach::REACHED},
             .owner = synnax::device::resource_id(key),
         };
         if (reach == transport::Reach::UNREACHED) {
