@@ -19,6 +19,11 @@ export interface Toolbar extends Pick<Resize.SingleProps, "sizeBounds"> {
   initialSize?: number;
   icon: Icon.ReactElement;
   tooltip: string;
+  /**
+   * The name of the toolbar inside a sentence, such as "ranges", or "Arcs" for a
+   * Synnax name. The palette names the toolbar's command with it.
+   */
+  name: string;
   /** The keys that toggle the toolbar, such as "C". A quick second press pins it. */
   keys: string[];
   useVisible?: () => boolean;
@@ -41,10 +46,10 @@ export const toggleCommand = ({ key }: Pick<Toolbar, "key">): string =>
   `nav_toggle_${key}`;
 
 /** @returns the command that toggles the toolbar, which its nav item provides. */
-export const createCommand = ({ key, icon, tooltip, keys }: Toolbar): Command.Command =>
+export const createCommand = ({ key, icon, name, keys }: Toolbar): Command.Command =>
   Command.create({
     key: toggleCommand({ key }),
-    name: `Toggle ${tooltip} toolbar`,
+    name: `Toggle ${name} toolbar`,
     icon,
     keys,
   });

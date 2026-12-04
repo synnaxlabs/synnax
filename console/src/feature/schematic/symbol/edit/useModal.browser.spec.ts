@@ -69,16 +69,15 @@ afterEach(() => {
 const SHAPELESS_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><g id="grp"></g></svg>';
 
-// The triggers provider identifies a key by KeyboardEvent.code, not by the printed
-// character, so the zoom keys are pressed as Equal, Minus, and Digit0.
-const pressKey = (code: string, init: KeyboardEventInit = {}): void => {
+// Presses a key as a keyboard types it, with its character and its code.
+const pressKey = (key: string, code: string, init: KeyboardEventInit = {}): void => {
   const target = document.activeElement ?? document.body;
-  fireEvent.keyDown(target, { code, ...init });
-  fireEvent.keyUp(target, { code, ...init });
+  fireEvent.keyDown(target, { key, code, ...init });
+  fireEvent.keyUp(target, { key, code, ...init });
 };
 
 // pressGroup presses Control+G, which makes a part of the selected shapes.
-const pressGroup = (): void => pressKey("KeyG", { ctrlKey: true });
+const pressGroup = (): void => pressKey("g", "KeyG", { ctrlKey: true });
 
 const createParentGroup = async (): Promise<group.Group> =>
   await client.groups.create({
@@ -494,13 +493,13 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       const fit = await fitZoom();
       // Bare keys, since a browser reserves the Control chords for its own zoom. A fit
       // can sit at the most zoom, so the keys zoom out first.
-      pressKey("Minus");
+      pressKey("-", "Minus");
       expect(await screen.findByText(percent(fit / ZOOM_STEP))).toBeDefined();
-      pressKey("Equal");
+      pressKey("=", "Equal");
       expect(await screen.findByText(percent(fit))).toBeDefined();
-      pressKey("Minus");
+      pressKey("-", "Minus");
       expect(await screen.findByText(percent(fit / ZOOM_STEP))).toBeDefined();
-      pressKey("Digit0");
+      pressKey("0", "Digit0");
       expect(await screen.findByText(percent(fit))).toBeDefined();
     });
 
@@ -701,7 +700,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       expect(symbol.data.previewViewport).toBeUndefined();
       await renderEditor(symbol.key, grp.key);
       const fit = await fitZoom();
-      pressKey("Minus");
+      pressKey("-", "Minus");
       expect(await screen.findByText(percent(fit / ZOOM_STEP))).toBeDefined();
       fireEvent.click(findButton("Save"));
       await waitFor(async () => {
@@ -801,7 +800,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await fitViewport();
       const { symbol } = await openUsedSymbol();
       const fit = await fitZoom();
-      pressKey("Minus");
+      pressKey("-", "Minus");
       await screen.findByText(percent(fit / ZOOM_STEP));
       const renamed = uniqueName("renamed_vessel");
       fireEvent.change(findNameInput(), { target: { value: renamed } });
@@ -890,7 +889,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await fitViewport();
       await openStored();
       const fit = await fitZoom();
-      pressKey("Minus");
+      pressKey("-", "Minus");
       // A modal takes an Escape only from an element inside it.
       const zoom = await screen.findByText(percent(fit / ZOOM_STEP));
       fireEvent.keyDown(zoom, { code: "Escape", key: "Escape" });

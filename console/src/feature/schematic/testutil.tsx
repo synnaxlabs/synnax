@@ -20,7 +20,7 @@ import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Panel as PlutoPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
-import type { aether } from "@synnaxlabs/pluto/ether";
+import { aether } from "@synnaxlabs/pluto/ether";
 import { color, id } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -39,6 +39,7 @@ import {
   Suspense,
 } from "react";
 import { beforeAll } from "vitest";
+import { z } from "zod";
 
 import { Project } from "@/feature/project";
 import { Schematic } from "@/feature/schematic";
@@ -62,6 +63,79 @@ export const preloadTab = (): void =>
   beforeAll(async () => {
     await Promise.all([TAB.Content.preload(), TAB.Toolbar.preload()]);
   });
+
+const stubStateZ = z.looseObject({});
+
+// The real diagram worker needs a canvas, and the published ether entry does not export
+// the control workers.
+class DiagramStub extends aether.Composite<typeof stubStateZ> {
+  static readonly TYPE = "Diagram";
+  override schema = stubStateZ;
+}
+
+class ControllerStub extends aether.Composite<typeof stubStateZ> {
+  static readonly TYPE = "Controller";
+  override schema = stubStateZ;
+}
+
+class LegendStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "Legend";
+  override schema = stubStateZ;
+}
+
+// Symbols draw through workers that the published ether entry does not export.
+class SymbolNodeStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "SymbolNode";
+  override schema = stubStateZ;
+}
+
+class ValueStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "value";
+  override schema = stubStateZ;
+}
+
+class StringValueStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "StringValue";
+  override schema = stubStateZ;
+}
+
+/**
+ * Stubs the Aether workers that a schematic on a visible canvas mounts, so its symbols
+ * and lines render with no GPU.
+ */
+export const STUB_REGISTRY: aether.ComponentRegistry = {
+  [DiagramStub.TYPE]: DiagramStub,
+  [ControllerStub.TYPE]: ControllerStub,
+  [LegendStub.TYPE]: LegendStub,
+  [SymbolNodeStub.TYPE]: SymbolNodeStub,
+  [ValueStub.TYPE]: ValueStub,
+  [StringValueStub.TYPE]: StringValueStub,
+};
+
+/**
+ * Mounts children inside the schematic of the tab in edit mode, with no toolbar and no
+ * session wiring, so a render count sees only what the children read.
+ */
+export const SchematicBench = ({ children }: PropsWithChildren): ReactElement => {
+  const { key } = PlutoPanel.useTabResource();
+  return (
+    <PSchematic.Suspended schematicKey={key}>
+      <PSchematic.Schematic
+        editable
+        visible
+        viewport={{ position: { x: 0, y: 0 }, zoom: 1 }}
+        onViewportChange={() => {}}
+        onEditableChange={() => {}}
+        fitViewOnResize={false}
+        setFitViewOnResize={() => {}}
+        viewportMode="select"
+        onViewportModeChange={() => {}}
+      >
+        {children}
+      </PSchematic.Schematic>
+    </PSchematic.Suspended>
+  );
+};
 
 let projectKey: string | undefined;
 
@@ -516,3 +590,37 @@ export const createValveNode = (
 /** Returns the node configs of the schematic on the test Core, by node key. */
 export const retrieveConfigs = async (key: string) =>
   client.schematics.configsOf(await client.schematics.retrieve(key));
+
+/** Returns the layers panel of the rendered schematic, open or closed. */
+export const getLayers = (): HTMLElement => {
+  const el = document.querySelector<HTMLElement>(".console-schematic-layers");
+  assertDefined(el, "no layers panel");
+  return el;
+};
+
+/** Returns the item of the layers panel with the given key, or null. */
+export const queryLayer = (key: string): HTMLElement | null =>
+  getLayers().querySelector<HTMLElement>(`[role="treeitem"][id="${key}"]`);
+
+/** Returns the item of the layers panel with the given key. */
+export const getLayer = (key: string): HTMLElement => {
+  const item = queryLayer(key);
+  assertDefined(item, `the layers panel lists no item ${key}`);
+  return item;
+};
+
+/** Returns the caret that opens and closes the layers item with the given key. */
+export const getLayerCaret = (key: string): HTMLElement => {
+  const caret = getLayer(key).querySelector<HTMLElement>(
+    ".lyra-tree__expansion-indicator",
+  );
+  assertDefined(caret, `the layers item ${key} has no caret`);
+  return caret;
+};
+
+/** Returns the space of the layers panel that holds its items. */
+export const getLayersBody = (): HTMLElement => {
+  const el = getLayers().querySelector<HTMLElement>(".console-schematic-layers__body");
+  assertDefined(el, "the layers panel is closed");
+  return el;
+};

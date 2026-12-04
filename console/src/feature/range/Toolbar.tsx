@@ -19,6 +19,7 @@ export const TOOLBAR: Nav.Toolbar = {
   icon: <Icon.Range />,
   content: <Content />,
   tooltip: "Ranges",
+  name: "ranges",
   keys: ["R"],
   initialSize: 300,
   sizeBounds: { lower: 175, upper: 400 },

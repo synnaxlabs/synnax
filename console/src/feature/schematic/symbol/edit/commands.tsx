@@ -28,7 +28,7 @@ export const ZOOM_COMMANDS = {
     keys: ["-"],
   }),
   fit: Command.create({
-    key: "symbol_editor_fit",
+    key: "symbol_editor_zoom_fit",
     name: "Fit the drawing",
     icon: <Icon.Expand />,
     keys: ["0"],

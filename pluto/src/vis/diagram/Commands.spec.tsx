@@ -102,8 +102,8 @@ describe("Diagram.Commands", () => {
 
     it("should run select kind and duplicate while the diagram has the focus", () => {
       const { onSelectKind, onDuplicate } = renderFocused(true);
-      press("a", { altKey: true });
-      press("d");
+      expect(press("a", { altKey: true })).toBe(false);
+      expect(press("d")).toBe(false);
       expect(onSelectKind).toHaveBeenCalledOnce();
       expect(onDuplicate).toHaveBeenCalledOnce();
     });

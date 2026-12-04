@@ -54,6 +54,8 @@ interface HarnessProps {
   onViewportChange: (viewport: Diagram.Viewport) => void;
   editable?: boolean;
   onPaste?: () => void;
+  onCopy?: () => void;
+  onCut?: () => void;
   onDelete?: (keys: Diagram.SelectionKeys) => void;
   viewportMode?: Viewport.Mode;
   snap?: Diagram.snap.State;
@@ -73,6 +75,8 @@ const Harness = ({
   children,
   editable = true,
   onPaste,
+  onCopy,
+  onCut,
   onDelete,
   viewportMode = "zoom",
   snap: initialSnap,
@@ -105,6 +109,8 @@ const Harness = ({
                 editable={editable}
                 onEditableChange={noop}
                 onPaste={onPaste}
+                onCopy={onCopy}
+                onCut={onCut}
                 onDelete={onDelete}
                 viewport={VIEWPORT}
                 onViewportChange={onViewportChange}
@@ -133,6 +139,8 @@ const renderDiagram = async (
     HarnessProps,
     | "editable"
     | "onPaste"
+    | "onCopy"
+    | "onCut"
     | "onDelete"
     | "themeKey"
     | "viewportMode"
@@ -569,6 +577,24 @@ describe("Diagram", () => {
         .filter((c) => c.type === "position");
       expect(moves.at(-1)).toMatchObject({ key: "a", position: { x: -20, y: 7 } });
     });
+
+    const SNAP: Diagram.snap.State = { disabled: false, mode: "partner" };
+    const pressToggleSnap = (): void => pressKeys("Quote", { key: "'", metaKey: true });
+
+    it("should turn snapping off on Command+'", async () => {
+      const onSnapChange = vi.fn<(state: Diagram.snap.State) => void>();
+      await renderDiagram(undefined, { snap: SNAP, onSnapChange });
+      pressToggleSnap();
+      expect(onSnapChange).toHaveBeenCalledExactlyOnceWith({ ...SNAP, disabled: true });
+    });
+
+    it("should leave snapping alone in view mode", async () => {
+      const onSnapChange = vi.fn<(state: Diagram.snap.State) => void>();
+      await renderDiagram(undefined, { snap: SNAP, onSnapChange, editable: false });
+      pressToggleSnap();
+      await act(async () => {});
+      expect(onSnapChange).not.toHaveBeenCalled();
+    });
   });
 
   describe("background", () => {
@@ -711,6 +737,29 @@ describe("Diagram", () => {
       await renderDiagram(undefined, { editable: false, onPaste });
       fireEvent.paste(document.querySelector(".pluto-diagram__container") as Element);
       expect(onPaste).not.toHaveBeenCalled();
+    });
+
+    it("leaves a paste in a text field of a child to the field", async () => {
+      const onPaste = vi.fn();
+      await renderDiagram(<input aria-label="Search" />, { onPaste });
+      fireEvent.paste(screen.getByRole("textbox", { name: "Search" }));
+      expect(onPaste).not.toHaveBeenCalled();
+    });
+
+    it("leaves a copy and a cut in a text field of a child to the field", async () => {
+      const onCopy = vi.fn();
+      const onCut = vi.fn();
+      await renderDiagram(<input aria-label="Search" />, { onCopy, onCut });
+      const field = screen.getByRole("textbox", { name: "Search" });
+      fireEvent.copy(field);
+      fireEvent.cut(field);
+      expect(onCopy).not.toHaveBeenCalled();
+      expect(onCut).not.toHaveBeenCalled();
+      const container = document.querySelector(".pluto-diagram__container") as Element;
+      fireEvent.copy(container);
+      fireEvent.cut(container);
+      expect(onCopy).toHaveBeenCalledTimes(1);
+      expect(onCut).toHaveBeenCalledTimes(1);
     });
   });
 });
