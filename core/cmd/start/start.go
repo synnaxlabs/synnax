@@ -509,12 +509,13 @@ func BootupCore(
 		return err
 	}
 
-	// The framer drops a command sent before the Driver takes commands.
-	select {
-	case <-serviceLayer.Driver.Ready():
-	case <-stop.Done():
-		return nil
-	case <-lifetimes.Failed():
+	// The framer drops a command sent before the Driver takes commands, and a change
+	// committed before the signals writer opens publishes nothing.
+	if !lifetimes.Await(
+		stop,
+		serviceLayer.Driver.Ready(),
+		serviceLayer.Signals.Ready(),
+	) {
 		return nil
 	}
 	rootServer, err := server.Serve(

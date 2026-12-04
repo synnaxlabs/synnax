@@ -89,6 +89,8 @@ export const sampledRecordZ = z.object({
    * json or text, and hex digits otherwise.
    */
   payload: z.string(),
+  /** truncated is true when the Core cut the record value at the sample limit. */
+  truncated: z.boolean().default(false),
 });
 
 export interface SampledRecord extends z.infer<typeof sampledRecordZ> {}
