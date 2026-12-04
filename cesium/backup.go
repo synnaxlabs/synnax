@@ -48,7 +48,8 @@ func MetaFiles(fs xfs.FS) ([]string, error) {
 // with no data. As Open does, it keeps the files of such a channel that a kept channel
 // names as its index. It moves the directory of each channel that backup has no
 // metadata for into the directory orphans in fs, which it creates when needed. It then
-// clears the deletes. No DB may be open on fs.
+// clears the deletes. Its changes are durable when it returns, and a power loss before
+// then loses no channel. No DB may be open on fs.
 func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
 	in, _, err := openIntents(fs)
 	if err != nil {
@@ -80,6 +81,11 @@ func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
 		if _, err = fs.Sub(orphans); err != nil {
 			return err
 		}
+		// A power loss can drop a directory whose entry is not durable, and with it
+		// each channel moved into it.
+		if err = fs.SyncDir(""); err != nil {
+			return err
+		}
 	}
 	for _, key := range unknown {
 		dir := keyToDirName(key)
@@ -91,6 +97,9 @@ func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
 		if err = copyMeta(backup, fs, keyToDirName(key)); err != nil {
 			return err
 		}
+	}
+	if err = fs.SyncDir(""); err != nil {
+		return err
 	}
 	return in.reset()
 }
@@ -173,7 +182,8 @@ func channelKeys(fs xfs.FS) ([]ChannelKey, error) {
 }
 
 // copyMeta copies the metadata file of the channel directory dir from src to dst, when
-// src has one.
+// src has one, and syncs dir in dst. It syncs dir also when the file was there before,
+// since an earlier restore that failed can have left a copy that is not durable.
 func copyMeta(src, dst xfs.FS, dir string) error {
 	file := path.Join(dir, meta.File)
 	if exists, err := src.Exists(file); err != nil || !exists {
@@ -182,5 +192,8 @@ func copyMeta(src, dst xfs.FS, dir string) error {
 	if _, err := dst.Sub(dir); err != nil {
 		return err
 	}
-	return xfs.CopyFile(src, dst, file)
+	if err := xfs.CopyFile(src, dst, file); err != nil {
+		return err
+	}
+	return dst.SyncDir(dir)
 }
