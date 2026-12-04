@@ -715,6 +715,48 @@ var _ = Describe("Writer on the pointer log", func() {
 			Start:    10 * telem.SecondTS,
 		})).Error().To(MatchError(xerrors.ErrUnsupported))
 	})
+
+	It("Should refuse a writer whose clock is not an index, or does not exist", func(
+		ctx SpecContext,
+	) {
+		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    data,
+			Channels: keys,
+			Start:    10 * telem.SecondTS,
+		})).Error().To(And(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("writer clock is not an index")),
+		))
+		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    GenerateChannelKey(),
+			Channels: keys,
+			Start:    10 * telem.SecondTS,
+		})).Error().To(MatchError(cesium.ErrChannelNotFound))
+	})
+
+	It("Should return the series of another clock unwritten", func(ctx SpecContext) {
+		otherIdx, otherData := GenerateChannelKey(), GenerateChannelKey()
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: otherIdx, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: otherData, Index: otherIdx, DataType: telem.Int64T},
+		)).To(Succeed())
+		w := openWriter(ctx, 10*telem.SecondTS)
+		written, _ := MustSucceed2(w.Write(ctx, telem.MultiFrame(
+			[]cesium.ChannelKey{idx, data, otherIdx, otherData},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11),
+				telem.NewSeriesV[int64](1, 2),
+				telem.NewSeriesSecondsTSV(10),
+				telem.NewSeriesV[int64](3),
+			},
+		), nil))
+		Expect(written.Get(otherData).Series[0]).To(MatchSeriesDataV[int64](3))
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
+		Expect(w.Close()).To(Succeed())
+		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, otherData)).Count()).
+			To(BeZero())
+	})
 })
 
 var _ = Describe("Writer handles on the pointer log", func() {

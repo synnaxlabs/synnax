@@ -25,11 +25,10 @@ import (
 
 // clockEntry is the Cesium writer of one live clock, which the session that holds the
 // clock's control writes through. Each transfer of the clock hands the writer to the
-// new holder as one event, under mu. The new holder keeps the uncommitted samples of
-// the clock and of the channels that both sessions write. The other uncommitted samples
-// of the old holder wait on its member until the clock holds their stamps. A transfer
-// takes mu to write, and a call of a session takes it to read, so a session that is
-// refused does not wait for the holder.
+// new holder as one event, under mu. A transfer drops the uncommitted samples of the
+// old holder with a warning, and the next commit of the old holder reports a refusal. A
+// transfer takes mu to write, and a call of a session takes it to read, so a session
+// that is refused does not wait for the holder.
 //
 // Lock order: mu, then a Cesium claim, then a gate region. The skip predicate of a
 // session never takes mu, and no path takes mu while it holds a claim or a region lock.
@@ -191,9 +190,9 @@ func (e *clockEntry) leave(m *clockMember) error {
 }
 
 // clockWriter is the handle of a session on the Cesium writer of one clock: its own, or
-// the writer of the clock's entry, which only the holder of the clock writes through. A
-// session that holds a gate on the clock and keeps its own writer still follows the
-// entry, since its transfers move the shared writer.
+// the writer of the clock's entry, which only the holder of the clock writes through.
+// On the pointer log, a session that holds a gate on the clock and keeps its own writer
+// still follows the entry, since its transfers move the shared writer.
 type clockWriter struct {
 	clock  cesium.ChannelKey
 	own    *cesium.Writer
