@@ -60,12 +60,12 @@ func (s *Server) Hover(
 	displayContent := d.displayContent()
 	// A dotted name is a channel or a member of an imported module, which the word
 	// hovers. A segment alone names neither.
-	if n, ok := d.pathAt(params.Position); ok {
+	if p, ok := d.pathAt(params.Position); ok {
 		scope := s.hoverScope(d, params.Position)
-		if h := s.channelHover(ctx, scope, n); h != nil {
+		if h := s.channelHover(ctx, scope, p.name); h != nil {
 			return h, nil
 		}
-		if !importsModule(ctx, scope, n.Head) {
+		if !importsModule(ctx, scope, p.name.Head) {
 			return nil, nil
 		}
 	}

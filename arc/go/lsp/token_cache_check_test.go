@@ -31,6 +31,13 @@ var _ = Describe("Check: the tokens of a request by position", func() {
 	const (
 		before = "func f() {\n    y := stand.a\n}\n"
 		after  = "func f() {\n    y := plant.bb\n}\n"
+		// functions is the size of the programs whose lex the allocation checks see. A
+		// lex of 20 functions takes several times the allocations of a hover.
+		functions = 20
+		// lastRead is the line of the read in the last function of reads.
+		lastRead = 3*(functions-1) + 1
+		// analysis bounds an analysis on a CI runner under race and cover.
+		analysis = 10 * time.Second
 	)
 	open := func(
 		ctx SpecContext,
@@ -139,20 +146,28 @@ var _ = Describe("Check: the tokens of a request by position", func() {
 	It("Should hover an opened document without lexing it again", func(
 		ctx SpecContext,
 	) {
-		server, docURI, _ := open(ctx, time.Hour, reads(400, "stand.a"))
-		first, second := hoverAllocs(ctx, server, docURI, 3*399+1)
+		server, docURI, _ := open(ctx, time.Hour, reads(functions, "stand.a"))
+		first, second := hoverAllocs(ctx, server, docURI, lastRead)
 		Expect(first).To(BeNumerically("<=", 2*second))
 	})
 
 	It("Should hover an analyzed edit without lexing it again", func(
 		ctx SpecContext,
 	) {
-		server, docURI, client := open(ctx, time.Millisecond, reads(400, "stand.a"))
+		server, docURI, client := open(
+			ctx,
+			time.Millisecond,
+			reads(functions, "stand.a"),
+		)
 		published, refreshed := client.PublishCount(), client.SemanticRefreshCount()
-		ChangeDocument(server, ctx, docURI, reads(400, "plant.bb"), 2)
-		Eventually(client.PublishCount).Should(BeNumerically(">", published))
-		Eventually(client.SemanticRefreshCount).Should(BeNumerically(">", refreshed))
-		first, second := hoverAllocs(ctx, server, docURI, 3*399+1)
+		ChangeDocument(server, ctx, docURI, reads(functions, "plant.bb"), 2)
+		Eventually(client.PublishCount).
+			WithTimeout(analysis).
+			Should(BeNumerically(">", published))
+		Eventually(client.SemanticRefreshCount).
+			WithTimeout(analysis).
+			Should(BeNumerically(">", refreshed))
+		first, second := hoverAllocs(ctx, server, docURI, lastRead)
 		Expect(first).To(BeNumerically("<=", 2*second))
 	})
 })

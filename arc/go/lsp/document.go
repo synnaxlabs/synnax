@@ -54,11 +54,14 @@ type document struct {
 	tokens *tokenCache
 }
 
-// contentTokens are the tokens of one content, and its dotted names and format strings.
+// contentTokens are the tokens of one content and of the placeholders of its format
+// strings, and the dotted names of each.
 type contentTokens struct {
-	tokens     []antlr.Token
-	paths      []pathToken
-	fmtStrings []antlr.Token
+	tokens []antlr.Token
+	paths  []pathToken
+	// placeholders holds the tokens of each placeholder, placed in the content.
+	placeholders     [][]antlr.Token
+	placeholderPaths []pathToken
 }
 
 // tokenCache holds the tokens of one content until the content changes. The semantic
@@ -78,11 +81,17 @@ func (c *tokenCache) of(content string) contentTokens {
 	defer c.mu.Unlock()
 	if !c.lexed || c.content != content {
 		tokens := tokenizeContent(content, c.cfg)
+		placeholders := placeholderTokens(tokens, c.cfg)
+		placeholderPaths := make([]pathToken, 0, len(placeholders))
+		for _, inner := range placeholders {
+			placeholderPaths = append(placeholderPaths, linePaths(inner)...)
+		}
 		c.content, c.lexed = content, true
 		c.contentTokens = contentTokens{
-			tokens:     tokens,
-			paths:      linePaths(tokens),
-			fmtStrings: fmtStringTokens(tokens),
+			tokens:           tokens,
+			paths:            linePaths(tokens),
+			placeholders:     placeholders,
+			placeholderPaths: placeholderPaths,
 		}
 	}
 	return c.contentTokens
@@ -90,24 +99,27 @@ func (c *tokenCache) of(content string) contentTokens {
 
 // pathAt returns the dotted name whose text holds pos, in code or in a placeholder of a
 // format string.
-func (d *document) pathAt(pos protocol.Position) (parser.Name, bool) {
+func (d *document) pathAt(pos protocol.Position) (pathToken, bool) {
 	lexed := d.tokens.of(d.displayContent())
-	ps := lexed.paths
-	// Paths do not overlap, so only the first that ends after pos can hold it.
+	if p, ok := pathTokenAt(lexed.paths, pos); ok {
+		return p, true
+	}
+	return pathTokenAt(lexed.placeholderPaths, pos)
+}
+
+// pathTokenAt returns the path of ps that holds pos. ps must be in order and must not
+// overlap.
+func pathTokenAt(ps []pathToken, pos protocol.Position) (pathToken, bool) {
+	// Only the first path that ends after pos can hold it.
 	i := sort.Search(len(ps), func(i int) bool {
 		end := ps[i].rng.End
 		return end.Line > pos.Line ||
 			(end.Line == pos.Line && end.Character > pos.Character)
 	})
 	if i < len(ps) && holds(ps[i].rng, pos) {
-		return ps[i].name, true
+		return ps[i], true
 	}
-	for _, t := range lexed.fmtStrings {
-		if n, ok := placeholderPathAt(t, pos, d.tokens.cfg); ok {
-			return n, true
-		}
-	}
-	return parser.Name{}, false
+	return pathToken{}, false
 }
 
 // importsModule reports whether name is an import alias in scope.
@@ -239,8 +251,8 @@ func (d *document) resolveSymbolAtPosition(
 		return nil, nil
 	}
 	// A dotted name that names a channel is one symbol, whichever segment holds pos.
-	if n, ok := d.pathAt(pos); ok {
-		sym, err := scope.ResolveName(ctx, n, symbol.WithoutUsageTracking)
+	if p, ok := d.pathAt(pos); ok {
+		sym, err := scope.ResolveName(ctx, p.name, symbol.WithoutUsageTracking)
 		if err == nil && sym.Kind == symbol.KindChannel {
 			return sym, nil
 		}
