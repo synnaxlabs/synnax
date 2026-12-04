@@ -665,7 +665,7 @@ var _ = Describe("Writer", func() {
 			Expect(b.Commit(commit(2, n, 0, 60, 70, slot(id, 16)))).To(Succeed())
 			Expect(b.Commit(commit(2, n, 2, 90, 130, slot(id, 32)))).
 				To(MatchError(ContainSubstring(
-					"reaches the claim of another writer from 100",
+					"reaches the claim of another writer from 110",
 				)))
 		})
 
@@ -748,6 +748,15 @@ var _ = Describe("Writer", func() {
 			open(clockWriter(15, true, 5))
 		})
 
+		It("Should free the time before the first commit of a live writer for a "+
+			"bounded writer", func() {
+			w := open(clockWriter(10, false, 5))
+			id := MustSucceed(w.NewSegment(5))
+			n := MustSucceed(w.NewAlignment())
+			Expect(w.Commit(commit(2, n, 0, 100, 101, slot(id, 16)))).To(Succeed())
+			open(clockWriter(20, true, 5))
+		})
+
 		It("Should free the time between the stretches of a bounded writer", func() {
 			b := open(clockWriter(10, true, 5))
 			id := MustSucceed(b.NewSegment(5))
@@ -799,17 +808,20 @@ var _ = Describe("Writer", func() {
 				n := MustSucceed(w.NewAlignment())
 				Expect(w.Commit(commit(2, n, 0, 10, 11, slot(id, 16)))).To(Succeed())
 				Expect(w.Commit(commit(2, n, 2, 20, 21, slot(id, 32)))).To(Succeed())
-				Expect(
-					s.OpenWriter(context.Background(), clockWriter(7, true, 5)),
-				).Error().To(SatisfyAll(
+				b := open(clockWriter(1, true, 5))
+				bid := MustSucceed(b.NewSegment(5))
+				m := MustSucceed(b.NewAlignment())
+				Expect(b.Commit(commit(2, m, 0, 12, 13, slot(bid, 16)))).To(SatisfyAll(
 					held(
 						5,
-						telem.TimeRange{Start: 5, End: telem.TimeStampMax},
-						telem.TimeRange{Start: 7, End: 8},
-						false,
+						telem.TimeRange{Start: 10, End: telem.TimeStampMax},
+						telem.TimeRange{Start: 12, End: 14},
+						true,
 						BeNil(),
 					),
-					MatchError(ContainSubstring("reaches the claim")),
+					MatchError(
+						ContainSubstring("reaches the claim of another writer from 10"),
+					),
 				))
 			})
 

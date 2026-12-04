@@ -665,10 +665,10 @@ func (s *State) commitVisible(w *Writer, commits []*log.Commit) error {
 		first = min(first, telem.TimeStamp(c.First))
 		last = max(last, telem.TimeStamp(c.Last))
 	}
-	// The first commit of a new stretch frees the time before it for another writer, as
+	// The first commit of each stretch frees the time before it for another writer, as
 	// a new domain of the old layout does. The records of one commit share a stretch.
 	number := telem.Alignment(commits[len(commits)-1].Alignment).DomainIndex()
-	moved := w.stretch != 0 && number != w.stretch
+	moved := number != w.stretch
 	w.stretch = number
 	for _, cl := range w.claims {
 		if moved && !cl.pinned {

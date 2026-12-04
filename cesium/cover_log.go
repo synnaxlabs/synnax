@@ -13,6 +13,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"sync"
 
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -126,16 +127,50 @@ func (e *engine) free() []state.Dead {
 	return free
 }
 
-// waitUnlinks returns once busy, which runs under the lock of cover, reports no unlink
-// in flight, or with the error of ctx once ctx ends, also when busy would report none.
-func (e *engine) waitUnlinks(ctx context.Context, busy func() bool) error {
+// cover holds the dead segments whose files wait until the log covers the record that
+// took them out of the state, so no crash cuts that record while the file is gone, and
+// until no read may use them. Every entry below covered is covered. Its lock is never
+// held while waiting on the owner of the state or across an unlink. The push of the
+// owner takes it to append and free, which do no I/O, so the owner never waits on a
+// read or an unlink.
+type cover struct {
+	sync.Mutex
+	covered uint64
+	dead    []state.Dead
+	// advanced is closed and replaced each time covered rises.
+	advanced chan struct{}
+	// reads holds the publish counts that reads registered, in rising order, and
+	// held counts the reads that froze each segment.
+	reads []readCount
+	held  map[uint64]int
+	// unlinking counts the segments of each key that free took and whose unlink has
+	// not ended. unlinked is closed and replaced each time an unlink ends.
+	unlinking map[ChannelKey]int
+	unlinked  chan struct{}
+}
+
+// waitKey returns once no unlink of a segment of key is in flight, or with the error of
+// ctx once ctx ends, also when no unlink is in flight.
+func (c *cover) waitKey(ctx context.Context, key ChannelKey) error {
+	return c.wait(ctx, func() bool { return c.unlinking[key] > 0 })
+}
+
+// waitAll returns once no unlink is in flight, or with the error of ctx once ctx ends,
+// also when no unlink is in flight.
+func (c *cover) waitAll(ctx context.Context) error {
+	return c.wait(ctx, func() bool { return len(c.unlinking) > 0 })
+}
+
+// wait returns once busy, which runs under the lock of c, reports false, or with the
+// error of ctx.
+func (c *cover) wait(ctx context.Context, busy func() bool) error {
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		e.cover.Lock()
-		b, unlinked := busy(), e.cover.unlinked
-		e.cover.Unlock()
+		c.Lock()
+		b, unlinked := busy(), c.unlinked
+		c.Unlock()
 		if !b {
 			return nil
 		}
