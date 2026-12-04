@@ -68,6 +68,8 @@ var _ = Describe("Paths", func() {
 			pathChannel("valves.open.cmd", 3),
 			pathChannel("2024", 4),
 			pathChannel("other", 2024),
+			pathChannel("Stand A.pt", 5),
+			pathChannel("stand-b.pt", 6),
 		}}
 		valves := &symbol.Symbol{Name: "valves", Kind: symbol.KindModule}
 		valves.AddChild(
@@ -168,6 +170,34 @@ var _ = Describe("Paths", func() {
 	It("Should resolve digits as the channel of that name", func(ctx SpecContext) {
 		Expect(resolve(ctx, parser.Name{Head: "2024"})).
 			To(HaveField("ID", 4))
+	})
+
+	Describe("ReadsPath", func() {
+		DescribeTable(
+			"Should report whether a dotted name reads the channel at its path",
+			func(ctx SpecContext, path string, expected bool) {
+				Expect(root.ReadsPath(ctx, path)).To(Equal(expected))
+				Expect(alias.Used).To(BeFalse())
+			},
+			Entry("a path that only a channel holds", "stand.pt_01", true),
+			Entry("three segments under a module", "valves.open.cmd", true),
+			Entry("a path that a module member also holds", "valves.open", false),
+			Entry("a module member that no channel holds", "valves.limit", false),
+			Entry("a path that no channel holds", "stand.pt_02", false),
+			Entry("a path with a segment that Arc cannot lex", "Stand A.pt", false),
+			Entry("a dashed segment that the root does not allow", "stand-b.pt", false),
+		)
+
+		It("Should lex the path with the parser config of the root", func(
+			ctx SpecContext,
+		) {
+			dashed := symbol.NewRoot(
+				channels,
+				stl.NewSymbols(),
+				symbol.WithParserConfig(parser.Config{AllowDashedNames: true}),
+			)
+			Expect(dashed.ReadsPath(ctx, "stand-b.pt")).To(BeTrue())
+		})
 	})
 
 	It("Should find a channel by key through the key lookup only", func(

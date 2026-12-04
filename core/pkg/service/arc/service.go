@@ -210,35 +210,51 @@ type Service struct {
 // checkedRoot builds the production analysis root: the STL, status, and ranges modules,
 // the Core channel resolver, and the user modules below Arcs. The root looks up
 // channels and modules in snap and records each lookup in lookups. A root resolves each
-// channel name and module the same way for its lifetime, so build one per compile.
+// channel name and module the same way for its lifetime, so build one per compile. The
+// returned guard reads a bare name for the kept channels with keys, the lists of the
+// Arc that the root compiles (channel.BareGuard).
 func (s *Service) checkedRoot(
+	ctx context.Context,
 	snap gorp.Snapshot,
 	lookups *channel.Lookups,
-) *symbol.Symbol {
-	return s.newRoot(
-		s.cfg.Channel.NewCheckedResolver(snap, lookups),
-		s.checkedModuleSource(snap, lookups),
-		nil,
+	keys []channel.Key,
+) (*symbol.Symbol, *channel.BareGuard, error) {
+	channels := s.cfg.Channel.NewCheckedResolver(snap, lookups)
+	guard, err := s.cfg.Channel.NewBareGuard(
+		ctx,
+		snap,
+		lookups,
+		channels,
+		parser.Config{AllowDashedNames: s.allowDashedNames()},
+		keys,
 	)
+	if err != nil {
+		return nil, nil, err
+	}
+	root := s.newRoot(guard, channels, s.checkedModuleSource(snap, lookups), nil)
+	guard.Bind(root)
+	return root, guard, nil
 }
 
+// newRoot builds a root that resolves its channel names with channels and the channel
+// names of each module it imports with modules.
 func (s *Service) newRoot(
-	channels symbol.Resolver,
+	channels, modules symbol.Resolver,
 	source func(context.Context, string) (arctext.Text, error),
 	paths func(context.Context) ([]string, error),
 ) *symbol.Symbol {
 	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
-	modules := arctext.NewLoader(arctext.LoaderConfig{
+	loader := arctext.NewLoader(arctext.LoaderConfig{
 		Source:   source,
 		Paths:    paths,
-		Channels: channels,
+		Channels: modules,
 		Ambient:  standardSymbols,
 		Config:   cfg,
 	})
 	return symbol.NewRoot(
 		channels,
 		standardSymbols(),
-		symbol.WithModules(modules),
+		symbol.WithModules(loader),
 		symbol.WithParserConfig(cfg),
 	)
 }
@@ -351,10 +367,12 @@ func (s *Service) newLSPRoot(
 	readable := Match(func(ctx gorp.Context, _ Retrieve, a *Arc) (bool, error) {
 		return access.allows(ctx, a.ResourceID())
 	})
+	channels := channel.NewConsistentResolver(
+		s.cfg.Channel.NewSubjectResolver(s.cfg.DB, access.predicate),
+	)
 	return s.newRoot(
-		channel.NewConsistentResolver(
-			s.cfg.Channel.NewSubjectResolver(s.cfg.DB, access.predicate),
-		),
+		channels,
+		channels,
 		s.moduleSource(s.cfg.DB, readable),
 		s.modulePaths(access.allows),
 	)
@@ -495,7 +513,7 @@ func (s *Service) recordDeploy(
 	if err != nil {
 		return err
 	}
-	reads, writes := channelKeys(b.program.IR, false)
+	reads, writes := channelKeys(programChannels(b.program.IR, false))
 	if slices.Equal(rec.Reads, reads) && slices.Equal(rec.Writes, writes) {
 		return nil
 	}
@@ -550,72 +568,98 @@ func (s *Service) buildIn(
 	if err != nil {
 		return Build{}, err
 	}
+	base := a.Base()
 	lookups.Record(func(ctx context.Context, snap gorp.Snapshot) (bool, error) {
-		_, again, err := s.retrieveHashed(ctx, snap, key)
+		again, againHash, err := s.retrieveHashed(ctx, snap, key)
 		if errors.Is(err, query.ErrNotFound) {
 			return false, nil
 		}
-		return again == hash, err
+		if err != nil {
+			return false, err
+		}
+		next := again.Base()
+		return againHash == hash && slices.Equal(next.Reads, base.Reads) &&
+			slices.Equal(next.Writes, base.Writes), nil
 	})
 	b := Build{lookups: lookups, entry: a}
-	root := s.checkedRoot(snap, lookups)
+	root, guard, err := s.checkedRoot(
+		ctx,
+		snap,
+		lookups,
+		slices.Concat(base.Reads, base.Writes),
+	)
+	if err != nil {
+		return Build{}, err
+	}
 	switch v := a.Variant.(type) {
 	case AutomationArc:
-		b.program, b.err = s.compileWith(ctx, root, v)
+		var program arc.Program
+		program, b.err = s.compileWith(ctx, root, v)
 		b.loaded = arctext.LoadedPaths(root)
+		_, graph := v.Source.Variant.(GraphSource)
+		held := programChannels(program.IR, graph)
 		if b.err == nil {
-			_, graph := v.Source.Variant.(GraphSource)
-			b.reads, b.writes = channelKeys(b.program.IR, graph)
+			b.err = guard.Check(ctx, held)
+		}
+		if b.err == nil {
+			b.program = program
+			b.reads, b.writes = channelKeys(held)
 		}
 	case ModuleArc:
 		var analysis ir.IR
 		if analysis, b.err = s.analyzeModule(ctx, root, v); b.err == nil {
-			b.reads, b.writes = channelKeys(analysis, false)
+			held := programChannels(analysis, false)
+			if b.err = guard.Check(ctx, held); b.err == nil {
+				b.reads, b.writes = channelKeys(held)
+			}
 		}
 	}
 	return b, nil
 }
 
-// channelKeys returns the channels that the nodes and functions of program read and
-// write, each sorted with no repeats. For a graph, only its functions count: the node
-// configs reference their own channels.
-func channelKeys(program ir.IR, graph bool) (reads, writes []channel.Key) {
-	if graph {
-		program.Nodes = nil
+// programChannels returns the channels of each node and function of program. For a
+// graph, only its functions count: the node configs reference their own channels.
+func programChannels(program ir.IR, graph bool) []types.Channels {
+	held := make([]types.Channels, 0, len(program.Nodes)+len(program.Functions))
+	if !graph {
+		for i := range program.Nodes {
+			held = append(held, program.Nodes[i].Channels)
+		}
 	}
-	reads = collectKeys(program, func(c types.Channels) map[uint32]string {
+	for i := range program.Functions {
+		held = append(held, program.Functions[i].Channels)
+	}
+	return held
+}
+
+// channelKeys returns the channels that held read and write, each sorted with no
+// repeats.
+func channelKeys(held []types.Channels) (reads, writes []channel.Key) {
+	reads = collectKeys(held, func(c types.Channels) map[uint32]string {
 		return c.Read
 	})
-	writes = collectKeys(program, func(c types.Channels) map[uint32]string {
+	writes = collectKeys(held, func(c types.Channels) map[uint32]string {
 		return c.Write
 	})
 	return reads, writes
 }
 
-// collectKeys returns the keys of the map that held picks from the channels of each
-// node and function of program, sorted with no repeats, in one allocation.
+// collectKeys returns the keys of the map that pick takes from each of held, sorted
+// with no repeats, in one allocation.
 func collectKeys(
-	program ir.IR,
-	held func(types.Channels) map[uint32]string,
+	held []types.Channels,
+	pick func(types.Channels) map[uint32]string,
 ) []channel.Key {
 	n := 0
-	for i := range program.Nodes {
-		n += len(held(program.Nodes[i].Channels))
-	}
-	for i := range program.Functions {
-		n += len(held(program.Functions[i].Channels))
+	for _, c := range held {
+		n += len(pick(c))
 	}
 	if n == 0 {
 		return nil
 	}
 	keys := make([]channel.Key, 0, n)
-	for i := range program.Nodes {
-		for k := range held(program.Nodes[i].Channels) {
-			keys = append(keys, channel.Key(k))
-		}
-	}
-	for i := range program.Functions {
-		for k := range held(program.Functions[i].Channels) {
+	for _, c := range held {
+		for k := range pick(c) {
 			keys = append(keys, channel.Key(k))
 		}
 	}

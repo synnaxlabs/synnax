@@ -12,15 +12,12 @@ package v1
 import (
 	"context"
 	"slices"
-	"strings"
 
-	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 )
@@ -80,33 +77,16 @@ func (r *Renames) Path(key Key) (string, bool) {
 	return path, ok
 }
 
-// pathClash reports whether name is a path that is also the member of a module that the
-// scope at imports, so that at reads the member or neither.
-func pathClash(ctx context.Context, at *symbol.Symbol, name string) (bool, error) {
-	head, tail, ok := strings.Cut(name, ".")
-	if !ok {
-		return false, nil
-	}
-	_, err := at.ResolveName(
-		ctx,
-		parser.Name{Head: head, Tail: tail},
-		symbol.WithoutUsageTracking,
-	)
-	if err == nil {
-		return false, nil
-	}
-	if diagnostics.Error(err, nil).Code == codes.PathClash.Code {
-		return true, nil
-	}
-	return false, err
-}
-
 // Channels returns the channels that the text of src reads and writes as w.Renames
 // binds its names, each sorted with no repeats: of a program, those of its nodes and
 // functions, and of a graph function, those of its body. It returns none when the text
 // does not parse. It reads no calculation.
 func (w Rewriter) Channels(ctx context.Context, src Source) ([]Key, []Key, error) {
-	root := symbol.NewRoot(names{renames: w.Renames}, w.Ambient)
+	root := symbol.NewRoot(
+		names{renames: w.Renames},
+		w.Ambient,
+		symbol.WithParserConfig(w.Config),
+	)
 	var held []types.Channels
 	switch src.Form {
 	case FormProgram:

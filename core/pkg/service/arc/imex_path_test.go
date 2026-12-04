@@ -30,16 +30,21 @@ import (
 )
 
 var _ = Describe("ImEx paths", func() {
-	// createIn creates a channel named name in a new top-level folder named folder.
+	// createIn creates a channel named name in the top-level folder named folder, or at
+	// the top level when folder is empty.
 	createIn := func(ctx context.Context, folder, name string) channel.Channel {
 		GinkgoHelper()
-		f := MustSucceed(groupSvc.CreateOrRetrieve(ctx, folder, resource.TypeChannel))
 		ch := channel.Channel{
 			Name:        name,
 			DataType:    telem.Float32T,
 			Virtual:     true,
 			Leaseholder: node.KeyFree,
-			Group:       &f.Key,
+		}
+		if folder != "" {
+			f := MustSucceed(
+				groupSvc.CreateOrRetrieve(ctx, folder, resource.TypeChannel),
+			)
+			ch.Group = &f.Key
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, &ch)
@@ -106,6 +111,24 @@ var _ = Describe("ImEx paths", func() {
 		Expect(b.Reads).To(Equal([]channel.Key{ch.Key()}))
 		Expect(b.Writes).To(BeEmpty())
 	})
+
+	DescribeTable(
+		"Should refuse to compile an imported bare name of a channel in a folder that "+
+			"Arc cannot read",
+		func(ctx SpecContext, top bool) {
+			name, place := channeltestutil.UniqueChannelName(), "Stand "+rand.Text()
+			if top {
+				createIn(ctx, "", name)
+			}
+			createIn(ctx, place, name)
+			b := importText(ctx, 4, "func f() f32 { return "+name+" }")
+			Expect(svc.CompileProgram(ctx, b.Key)).Error().To(MatchError(
+				ContainSubstring(`"` + name + `" reads channel "` + place + "." + name),
+			))
+		},
+		Entry("beside a top-level channel of the name", true),
+		Entry("with no top-level channel of the name", false),
+	)
 
 	It("Should keep the text of a file of the path version", func(ctx SpecContext) {
 		name := channeltestutil.UniqueChannelName()

@@ -547,9 +547,13 @@ func bind(
 	if err != nil {
 		return Reference{}, err
 	}
-	clash, err := pathClash(ctx, at, r.NewName)
-	if err != nil {
-		return Reference{}, err
+	clash := false
+	if strings.Contains(r.NewName, ".") {
+		reads, err := at.ReadsPath(ctx, r.NewName)
+		if err != nil {
+			return Reference{}, err
+		}
+		clash = !reads
 	}
 	all, some := isChannel(old), isChannel(old)
 	declared := clash || renamed != nil && !isChannel(renamed)
@@ -746,7 +750,7 @@ func (w Rewriter) parse(
 	raw string,
 	names names,
 ) (parsed, bool, error) {
-	root := symbol.NewRoot(names, w.Ambient)
+	root := symbol.NewRoot(names, w.Ambient, symbol.WithParserConfig(w.Config))
 	switch src.Form {
 	case FormCalculation:
 		if block, diag := parser.ParseBlock("{"+raw+"}", w.Config); diag == nil {

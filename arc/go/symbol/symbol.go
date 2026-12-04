@@ -796,6 +796,29 @@ func (s *Symbol) resolvePath(
 	})
 }
 
+// ReadsPath reports whether the dotted name path, read at s, reads a channel: the
+// parser config of the root lexes each segment of path as one identifier, and the
+// channel at path is the one symbol that path names at s. It is false when a member of
+// a module that s imports also holds path, or when no channel is at path.
+func (s *Symbol) ReadsPath(ctx context.Context, path string) (bool, error) {
+	if _, unreadable := parser.UnreadableHint(path, s.Root().parserConfig); unreadable {
+		return false, nil
+	}
+	head, tail, _ := strings.Cut(path, ".")
+	sym, err := s.ResolveName(
+		ctx,
+		parser.Name{Head: head, Tail: tail},
+		WithoutUsageTracking,
+	)
+	if _, clash := errors.AsType[*pathClashError](err); clash || isUndefined(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return sym.Kind == KindChannel, nil
+}
+
 // findModule returns the import alias that name refers to from s. Only an import makes
 // a name a module, and only the children of s and its ancestors count, so a lookup
 // never reaches a global resolver.
