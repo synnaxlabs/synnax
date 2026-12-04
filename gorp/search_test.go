@@ -248,6 +248,47 @@ var _ = Describe("SearchIndex", func() {
 					)
 				}, []int32{2, 3}),
 		)
+
+		DescribeTable("Should keep the partial matches when the filters with a search "+
+			"leave out every full match",
+			func(
+				ctx SpecContext,
+				q func(gorp.Retrieve[int32, indexedEntry]) gorp.Retrieve[int32, indexedEntry],
+				expected []int32,
+			) {
+				Expect(retrieveIDs(ctx, db, q(table.NewRetrieve()))).To(Equal(expected))
+			},
+			Entry("a predicate", func(
+				r gorp.Retrieve[int32, indexedEntry],
+			) gorp.Retrieve[int32, indexedEntry] {
+				return r.Where(gorp.And(idx.Filter("pressure sensor"), notID(1)))
+			}, []int32{2, 4}),
+			Entry("keys", func(
+				r gorp.Retrieve[int32, indexedEntry],
+			) gorp.Retrieve[int32, indexedEntry] {
+				return r.Where(gorp.And(
+					idx.Filter("pressure sensor"),
+					gorp.MatchKeys[int32, indexedEntry](2, 3, 4),
+				))
+			}, []int32{2, 4}),
+			Entry("a predicate added by a later Where", func(
+				r gorp.Retrieve[int32, indexedEntry],
+			) gorp.Retrieve[int32, indexedEntry] {
+				return r.Where(gorp.MatchKeys[int32, indexedEntry](1, 2, 3, 4)).
+					Where(idx.Filter("pressure sensor")).
+					Where(notID(1))
+			}, []int32{2, 4}),
+			Entry("a predicate within the limit", func(
+				r gorp.Retrieve[int32, indexedEntry],
+			) gorp.Retrieve[int32, indexedEntry] {
+				return r.Where(idx.Filter("pressure sensor")).Where(notID(1)).Limit(1)
+			}, []int32{2}),
+			Entry("a predicate that keeps a full match", func(
+				r gorp.Retrieve[int32, indexedEntry],
+			) gorp.Retrieve[int32, indexedEntry] {
+				return r.Where(idx.Filter("pressure sensor")).Where(notID(4))
+			}, []int32{1}),
+		)
 	})
 
 	Describe("Populate failure", func() {
@@ -333,6 +374,12 @@ var _ = Describe("SearchIndex", func() {
 			})
 	})
 })
+
+func notID(id int32) gorp.Filter[int32, indexedEntry] {
+	return gorp.Match(func(_ gorp.Context, e *indexedEntry) (bool, error) {
+		return e.ID != id, nil
+	})
+}
 
 func matchName(name string) gorp.Filter[int32, indexedEntry] {
 	return gorp.Match(func(_ gorp.Context, e *indexedEntry) (bool, error) {
