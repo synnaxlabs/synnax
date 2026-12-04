@@ -23,6 +23,7 @@ import { Settings } from "@/app/settings";
 import { Command } from "@/feature/command";
 import { CSS } from "@/platform/css";
 import { Panel } from "@/platform/panel";
+import { Session } from "@/session";
 
 const Bindings = ({ bindings }: Pick<Entry, "bindings">): ReactElement => (
   <Flex.Box x align="center" gap="small" className={CSS.BE("shortcut-sheet", "keys")}>
@@ -85,6 +86,8 @@ const filter = (sections: Section[], term: string, keys: string | null): Section
 
 const Footer = ({ onClose }: { onClose: () => void }): ReactElement => {
   const openSettings = Settings.useOpen(Settings.KEYBOARD_SECTION);
+  // The sheet also opens on the login screen and the splash, where no tab can open.
+  const workspace = Session.Project.useSelectIsAnySelected();
   return (
     <Flex.Box
       x
@@ -97,17 +100,19 @@ const Footer = ({ onClose }: { onClose: () => void }): ReactElement => {
           Show or hide
         </Shortcut.Text>
       </Text.Text>
-      <Button.Button
-        size="small"
-        variant="text"
-        onClick={() => {
-          onClose();
-          openSettings();
-        }}
-      >
-        <Icon.Settings />
-        Change keys
-      </Button.Button>
+      {workspace && (
+        <Button.Button
+          size="small"
+          variant="text"
+          onClick={() => {
+            onClose();
+            openSettings();
+          }}
+        >
+          <Icon.Settings />
+          Change keys
+        </Button.Button>
+      )}
     </Flex.Box>
   );
 };
