@@ -491,9 +491,8 @@ export const Schematic = ({
       : null);
 
   // The menu acts on what the person clicked: a node or line outside the selection
-  // replaces it, and the empty canvas clears it. The box around a selection covers its
-  // items, so a right-click in the box finds the item by position, and empty space in
-  // the box keeps the selection. In view mode, it acts on the symbol under the pointer.
+  // replaces it, and the empty canvas clears it. Empty space in the box around a
+  // selection keeps it. In view mode, it acts on the symbol under the pointer.
   const handleContextMenu = (e: MouseEvent): void => {
     const target = e.target instanceof Element ? e.target : null;
     const client = { x: e.clientX, y: e.clientY };
@@ -505,9 +504,7 @@ export const Schematic = ({
           ?.getAttribute("data-id") ?? null);
     const onCanvas = hit != null || target?.closest(PANE_SELECTOR) != null;
     const key = (onCanvas ? pinnedAt(client, hit) : null) ?? hit;
-    const edge = inBox
-      ? edgesRef.current.find((line) => line.key === hit)?.key
-      : target?.closest(EDGE_SELECTOR)?.getAttribute("data-id");
+    const edge = edgesRef.current.some((line) => line.key === hit) ? hit : null;
     const corner = target
       ?.closest(`[${Edge.Segmented.CORNER_ATTRIBUTE}]`)
       ?.getAttribute(Edge.Segmented.CORNER_ATTRIBUTE);

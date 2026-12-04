@@ -189,6 +189,15 @@ const tap = async (at: xy.XY, keys: Keys = {}): Promise<void> => {
   });
 };
 
+const rightClick = async (at: xy.XY): Promise<void> =>
+  await act(async () => {
+    fireEvent.contextMenu(document.elementFromPoint(at.x, at.y) ?? document.body, {
+      clientX: at.x,
+      clientY: at.y,
+    });
+    await frame();
+  });
+
 const press = async (key: string): Promise<void> =>
   await act(async () => {
     (document.activeElement ?? document.body).dispatchEvent(
@@ -973,15 +982,6 @@ describe("Schematic editing", () => {
       ],
     });
 
-    const open = async (at: xy.XY): Promise<void> =>
-      await act(async () => {
-        fireEvent.contextMenu(document.elementFromPoint(at.x, at.y)!, {
-          clientX: at.x,
-          clientY: at.y,
-        });
-        await frame();
-      });
-
     const pick = async (name: RegExp): Promise<void> => {
       const item = await screen.findByRole("menuitem", { name, hidden: true });
       await act(async () => {
@@ -993,12 +993,12 @@ describe("Schematic editing", () => {
     it("should make a corner 45° and square again", async () => {
       const s = await renderSchematic(NODES, [BENT], ["e"]);
       const corner = await waitFor(() => query(`[${CORNER}="1"]`));
-      await open(center(corner));
+      await rightClick(center(corner));
       await pick(/Make corner 45°/);
       await waitFor(async () =>
         expect((await s.stored()).edges[0].config.bends).toHaveLength(3),
       );
-      await open(center(await waitFor(() => query(`[${CORNER}="1"]`))));
+      await rightClick(center(await waitFor(() => query(`[${CORNER}="1"]`))));
       await pick(/Make corner square/);
       await waitFor(async () =>
         expect((await s.stored()).edges[0].config.bends).toHaveLength(2),
@@ -1019,14 +1019,14 @@ describe("Schematic editing", () => {
         ],
         ["e", "f"],
       );
-      await open(midpoint("e"));
+      await rightClick(midpoint("e"));
       await pick(/Make corners 45°/);
       await waitFor(async () =>
         expect(
           (await s.stored()).edges.map((e) => e.config.bends.length).sort(),
         ).toEqual([4, 4]),
       );
-      await open(midpoint("e"));
+      await rightClick(midpoint("e"));
       await pick(/Make corners square/);
       await waitFor(async () =>
         expect(
@@ -1040,7 +1040,7 @@ describe("Schematic editing", () => {
         [...NODES, valve("x", { x: 700, y: 100 })],
         [pipe("e", ["a", "2"], ["b", "1"])],
       );
-      await open(midpoint("e"));
+      await rightClick(midpoint("e"));
       await pick(/Select connected/);
       const selected = (key: string): boolean =>
         query(`.react-flow__node[data-id="${key}"]`).classList.contains("selected");
@@ -1065,7 +1065,7 @@ describe("Schematic editing", () => {
         [],
         ["a"],
       );
-      await open(center(query('.react-flow__node[data-id="a"]')));
+      await rightClick(center(query('.react-flow__node[data-id="a"]')));
       await pick(/Select same kind/);
       const selected = (key: string): boolean =>
         query(`.react-flow__node[data-id="${key}"]`).classList.contains("selected");
@@ -1117,7 +1117,7 @@ describe("Schematic editing", () => {
 
     it("should route a drawn pipe automatically", async () => {
       const s = await renderSchematic(NODES, [BENT], ["e"]);
-      await open(midpoint("e"));
+      await rightClick(midpoint("e"));
       await pick(/Route automatically/);
       await waitFor(async () =>
         expect((await s.stored()).edges[0].config.bends).toEqual([]),
@@ -1130,7 +1130,7 @@ describe("Schematic editing", () => {
           label: { text: "Feed", level: "small", positions: [] },
         }),
       ]);
-      await open(midpoint("e"));
+      await rightClick(midpoint("e"));
       await pick(/Add label here/);
       await waitFor(async () =>
         expect((await s.stored()).edges[0].config.label.positions).toHaveLength(2),
@@ -1138,7 +1138,7 @@ describe("Schematic editing", () => {
       const copy = await waitFor(() =>
         query(`[${Schematic.Edge.Segmented.LABEL_ATTRIBUTE}="1"]`),
       );
-      await open(center(copy));
+      await rightClick(center(copy));
       await pick(/Remove label/);
       await waitFor(async () =>
         expect((await s.stored()).edges[0].config.label.positions).toHaveLength(1),
@@ -2262,15 +2262,6 @@ describe("Schematic editing", () => {
       await tap(body("b"));
       expect(selectedKeys()).toEqual(["b"]);
     });
-
-    const rightClick = async (at: xy.XY): Promise<void> =>
-      await act(async () => {
-        fireEvent.contextMenu(document.elementFromPoint(at.x, at.y) ?? document.body, {
-          clientX: at.x,
-          clientY: at.y,
-        });
-        await frame();
-      });
 
     it("should keep the selection on a right-click of a symbol in the box", async () => {
       await renderSchematic(NODES);
