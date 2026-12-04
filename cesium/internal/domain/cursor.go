@@ -42,11 +42,24 @@ type Ranges interface {
 	Alignment() telem.Alignment
 	// Size returns the bytes of the current range.
 	Size() telem.Size
+	// Location returns the location of the current range, and false when the layout
+	// gives its ranges no location.
+	Location() (Location, bool)
 	// OpenReader returns a reader of the bytes of the current range, which the caller
 	// closes.
 	OpenReader(ctx context.Context) (RangeReader, error)
 	// Close closes the cursor.
 	Close() error
+}
+
+// Location is the place of the first byte of a committed range: a stream offset in a
+// segment. No segment identity is used twice, and committed bytes never change, so the
+// bytes at a Location stay the same for as long as a range starts there.
+type Location struct {
+	// Segment is the identity of the segment that holds the range.
+	Segment uint64
+	// Offset is the stream offset of the first byte of the range in the segment.
+	Offset uint32
 }
 
 // RangeReader reads the bytes of one committed range.
@@ -178,6 +191,15 @@ func (c *Cursor) Size() telem.Size {
 	return c.ranges.Size()
 }
 
+// Location returns the location of the current range, and false when its layout gives
+// its ranges none.
+func (c *Cursor) Location() (Location, bool) {
+	if c.ranges == nil {
+		return c.it.Location()
+	}
+	return c.ranges.Location()
+}
+
 // OpenReader returns a reader of the bytes of the current range.
 func (c *Cursor) OpenReader(ctx context.Context) (RangeReader, error) {
 	if c.ranges == nil {
@@ -199,3 +221,7 @@ func (c *Cursor) Close() error {
 func (i *Iterator) Alignment() telem.Alignment {
 	return telem.NewAlignment(uint32(i.position), 0)
 }
+
+// Location implements Ranges. A garbage collection of the old layout moves committed
+// bytes, so its ranges have no location.
+func (*Iterator) Location() (Location, bool) { return Location{}, false }

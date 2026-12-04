@@ -51,6 +51,11 @@ var (
 	// ErrRemoveFailed marks an error of the error handler: a removal of the files of a
 	// deleted channel failed, and the next Open removes them.
 	ErrRemoveFailed = errors.New("failed to remove the files of a deleted channel")
+	// ErrTruncateFailed marks an error of the error handler: Open failed to truncate a
+	// channel to the samples its index has stamps for, and the next Open tries again.
+	ErrTruncateFailed = errors.New(
+		"failed to truncate a channel to the samples its index has stamps for",
+	)
 	// ErrDeletesDamaged marks an error of the error handler: Open found damaged records
 	// of deletes, and the channels that they deleted keep their data.
 	ErrDeletesDamaged = errors.New("damaged channel deletes")
@@ -110,7 +115,7 @@ type DB struct {
 	mu struct {
 		dbs channelDBs
 		// channels is the channel list of the pointer log layout.
-		channels map[ChannelKey]Channel
+		channels map[ChannelKey]logChannel
 		// torn holds the keys of the pointer log layout whose directory holds no
 		// segment and no channel file that passes its check: a create or a removal that
 		// a crash cut short. A create of the key writes over its files, and a Delete of

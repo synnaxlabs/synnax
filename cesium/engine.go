@@ -15,7 +15,6 @@ import (
 	"maps"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -53,9 +52,14 @@ type engine struct {
 	log       *log.Log
 	ckpt      *checkpoint.Owner
 	budget    *segment.Budget
-	// readers pools the checked segment readers, each of which holds a block.
-	readers      sync.Pool
-	readsChecked bool
+	// cursors and readers pool the *logCursor and *logReader values that a Close gave
+	// back, for the reads of every key. A Close clears each value first, so a pooled
+	// value holds nothing of its key, and no value that a cursor or a reader returned
+	// holds pooled memory.
+	cursors, readers sync.Pool
+	// segmentReaders pools the checked segment readers, each of which holds a block.
+	segmentReaders sync.Pool
+	readsChecked   bool
 	// handles holds the read handles of each segment file that reads opened, by key and
 	// segment ID, until the file is removed or the engine closes.
 	handles struct {
@@ -121,7 +125,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		reaps:        make(chan struct{}, 1),
 		deletes:      make(chan struct{}, 1),
 		unstored:     telem.NewAlignmentCounter(telem.LeadingDomain),
-		readers: sync.Pool{
+		segmentReaders: sync.Pool{
 			New: func() any { return segment.NewReader() },
 		},
 		readsChecked: o.readsChecked,
@@ -254,7 +258,7 @@ func (e *engine) headFailed(generation uint64, err error) {
 func (e *engine) append(entry *log.Entry) { e.log.Append(entry) }
 
 // durable hands a durable entry to the state. A refusal fails the state, whose later
-// calls return the error, so the hook only logs it.
+// calls return the error, so the hook only hands it to the error handler.
 func (e *engine) durable(sequence uint64, records []log.Record) {
 	if err := e.state.Durable(sequence, records); err != nil {
 		e.errorHandler(
@@ -265,7 +269,8 @@ func (e *engine) durable(sequence uint64, records []log.Record) {
 
 // refused hands an entry that the log refused to the state. The state fails the
 // requests that wait for it, and returns no error of its own. The first failed sync of
-// the log is logged once, since no write is durable after it until a restart.
+// the log goes to the error handler once, since no write is durable after it until a
+// restart.
 func (e *engine) refused(records []log.Record, err error) {
 	if errors.Is(err, log.ErrSyncFailed) {
 		e.logFailed.Do(func() {
@@ -605,11 +610,11 @@ func (e *engine) orphans(snapshot *state.Snapshot) error {
 		return err
 	}
 	for _, info := range infos {
-		key, err := strconv.ParseUint(info.Name(), 10, 32)
+		key, err := dirNameToKey(info.Name())
 		if err != nil || !info.IsDir() {
 			continue
 		}
-		if err = e.orphansOf(ChannelKey(key), named); err != nil {
+		if err = e.orphansOf(key, named); err != nil {
 			return err
 		}
 	}
@@ -617,7 +622,7 @@ func (e *engine) orphans(snapshot *state.Snapshot) error {
 }
 
 func (e *engine) orphansOf(key ChannelKey, named map[string]state.Segment) error {
-	dir := strconv.FormatUint(uint64(key), 10)
+	dir := keyToDirName(key)
 	infos, err := e.fs.List(dir)
 	if err != nil {
 		return err
@@ -664,7 +669,7 @@ func (e *engine) cut(name string, size int64) error {
 // reader returns a segment reader from the pool, with no block held from an earlier
 // read.
 func (e *engine) reader() *segment.Reader {
-	rd, ok := e.readers.Get().(*segment.Reader)
+	rd, ok := e.segmentReaders.Get().(*segment.Reader)
 	if !ok {
 		panic("cesium: the segment reader pool holds another type")
 	}
@@ -686,15 +691,5 @@ func (e *engine) segmentConfig(seg state.Segment) segment.Config {
 // storedAfter reports whether readers see a sample of key after stamp.
 func (e *engine) storedAfter(key ChannelKey, stamp telem.TimeStamp) bool {
 	ch := e.state.Channel(key)
-	if ch == nil {
-		return false
-	}
-	for seg := range ch.All() {
-		for _, p := range seg.Pointers {
-			if p.Last > stamp {
-				return true
-			}
-		}
-	}
-	return false
+	return ch != nil && ch.Last() > stamp
 }

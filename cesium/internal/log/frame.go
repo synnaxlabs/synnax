@@ -12,6 +12,7 @@ package log
 import (
 	"bytes"
 	"encoding/binary"
+	"io"
 
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
@@ -71,6 +72,31 @@ func (h Header) Encode(offset uint64) []byte {
 	crc := place.Log(h.DB, h.Generation, offset, headerVersion).Sum(b[:60])
 	binary.LittleEndian.PutUint32(b[60:], crc)
 	return b
+}
+
+// CRC returns the crc field of the copy of h at offset 0, which the first frame of the
+// log links to.
+func (h Header) CRC() uint32 {
+	return binary.LittleEndian.Uint32(h.Encode(0)[HeaderSize-4:])
+}
+
+// WriteHeader writes both copies of h to the start of the log file f. It does not sync
+// f.
+func WriteHeader(f io.WriterAt, h Header) error {
+	if _, err := f.WriteAt(h.Encode(0), 0); err != nil {
+		return err
+	}
+	_, err := f.WriteAt(h.Encode(HeaderCopy), HeaderCopy)
+	return err
+}
+
+// HeaderDB returns the database identity that the header at the start of b names, with
+// no check of the header, and false when b is shorter than a header.
+func HeaderDB(b []byte) (uint64, bool) {
+	if len(b) < HeaderSize {
+		return 0, false
+	}
+	return binary.LittleEndian.Uint64(b[16:]), true
 }
 
 // DecodeHeader decodes the copy of the header at offset from the start of b, for the

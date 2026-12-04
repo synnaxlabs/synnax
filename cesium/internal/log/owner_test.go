@@ -377,6 +377,53 @@ var _ = Describe("Log", func() {
 				Expect(fs.Ops()[len(fs.Ops())-1]).To(Equal("sync " + logName))
 			})
 
+			DescribeTable(
+				"Should resume a log where recovery left it, write nothing until an "+
+					"entry, and start its first frame at a block boundary",
+				func(end, at int64) {
+					Expect(log.Prepare(fs, generation, logSize)).To(Succeed())
+					before := len(fs.Ops())
+					l = MustSucceed(log.Resume(log.Config{
+						FS:         fs,
+						Executor:   goExec,
+						OnDurable:  noDurable,
+						OnRefused:  noRefused,
+						Prepare:    func(uint64) {},
+						OnSwitched: func(uint64) {},
+						DB:         db,
+						Generation: generation,
+						Sequence:   1,
+					}, log.Position{End: end, Sequence: 9, PrevCRC: 0xABCD}))
+					Expect(fs.Ops()).To(HaveLen(before))
+					ran = make(chan error, 1)
+					ctx, cancel := context.WithCancel(context.Background())
+					go func() { ran <- l.Run(ctx) }()
+					DeferCleanup(cancel)
+					DeferCleanup(closeLog)
+					Expect(l.Append(of(&log.Drop{Key: 1})).Wait()).To(Equal(uint64(9)))
+					Expect(writes(fs.Ops()[before:])).To(SatisfyAll(
+						ContainElement(at),
+						HaveEach(BeNumerically(">=", at)),
+					))
+					f := MustSucceed(
+						log.DecodeFrame(fileBytes(fs)[at:], db, generation, uint64(at)),
+					)
+					Expect(f.Sequence).To(Equal(uint64(9)))
+					Expect(f.PrevCRC).To(Equal(uint32(0xABCD)))
+					Expect(f.Entries).To(Equal(entryOf(&log.Drop{Key: 1})))
+				},
+				Entry(
+					"at a block boundary",
+					int64(log.FramesStart),
+					int64(log.FramesStart),
+				),
+				Entry(
+					"inside a block",
+					int64(log.FramesStart+100),
+					int64(log.FramesStart+log.BlockSize),
+				),
+			)
+
 			It(
 				"Should ack an entry with its sequence once its frame is synced",
 				func() {
@@ -684,13 +731,14 @@ var _ = Describe("Log", func() {
 					).Error().
 						To(SatisfyAll(
 							MatchError(fault),
+							MatchError(log.ErrSyncFailed),
 							MatchError(
 								ContainSubstring("no entry is durable until a restart"),
 							),
 						))
 					fail(nil)
 					Expect(l.Append(of(&log.Drop{Key: 1})).Wait()).Error().
-						To(MatchError(fault))
+						To(SatisfyAll(MatchError(fault), MatchError(log.ErrSyncFailed)))
 					Consistently(ran).ShouldNot(Receive())
 					Expect(l.Close()).To(MatchError(fault))
 					Eventually(ran).Should(Receive(BeNil()))

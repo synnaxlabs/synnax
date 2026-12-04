@@ -3313,6 +3313,44 @@ var _ = Describe("Writer Behavior", func() {
 						Expect(w.Close()).To(Succeed())
 					},
 				)
+				It("Should not open a writer with no clock", func(ctx SpecContext) {
+					idx, data := createPair(ctx)
+					Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+						Channels: []cesium.ChannelKey{idx, data},
+						Start:    10 * telem.SecondTS,
+					})).Error().To(And(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring("clock: must be set")),
+					))
+				})
+				It(
+					"Should return the series of another clock unwritten",
+					func(ctx SpecContext) {
+						idx, data := createPair(ctx)
+						otherIdx, otherData := createPair(ctx)
+						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+							Channels: []cesium.ChannelKey{idx, data},
+							Clock:    idx,
+							Start:    10 * telem.SecondTS,
+						}))
+						written := mustWrite(ctx, w, telem.MultiFrame(
+							[]cesium.ChannelKey{idx, data, otherIdx, otherData},
+							[]telem.Series{
+								telem.NewSeriesSecondsTSV(10, 11),
+								telem.NewSeriesV[int64](1, 2),
+								telem.NewSeriesSecondsTSV(10),
+								telem.NewSeriesV[int64](3),
+							},
+						))
+						Expect(written.Get(otherData).Series[0]).
+							To(MatchSeriesDataV[int64](3))
+						Expect(mustCommit(ctx, w)).To(Equal(11*telem.SecondTS + 1))
+						Expect(w.Close()).To(Succeed())
+						Expect(MustSucceed(
+							db.Read(ctx, telem.TimeRangeMax, otherData),
+						).Count()).To(BeZero())
+					},
+				)
 			})
 			Describe("End domain", func() {
 				var (

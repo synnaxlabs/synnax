@@ -242,6 +242,15 @@ var _ = Describe("Writer", func() {
 				Sync:           new(true),
 			})).Error().To(MatchError(ContainSubstring("control_subject.name: required")))
 		})
+		It("Should return an error for an unknown mode", func(ctx SpecContext) {
+			Expect(s.dist.Framer.OpenWriter(ctx, writer.Config{
+				Keys:           s.keys,
+				Start:          10 * telem.SecondTS,
+				Mode:           writer.ModeStreamOnly + 1,
+				Sync:           new(true),
+				ControlSubject: testSubject,
+			})).Error().To(MatchError(ContainSubstring("mode: unknown writer mode 4")))
+		})
 		It(
 			"Should return an error if a provided key has no storage channel",
 			func(ctx SpecContext) {

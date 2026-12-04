@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"io"
 	"math/rand/v2"
 	"os"
 	"strconv"
@@ -145,5 +146,40 @@ var _ = Describe("Reads on the pointer log with read checks off", func() {
 		reads := rec.Count(MatchOp(OpReadAt), onClock)
 		Expect(reads).To(BeNumerically(">", 0))
 		Expect(rec.Count(MatchOp(OpReadAt), onClock, MatchLength(8))).To(Equal(reads))
+	})
+
+	It("Should refuse a segment file shorter than its pointer as corrupt, not as the "+
+		"end of the range", func(ctx SpecContext) {
+		fs := xfs.NewMem()
+		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+		idx, data := GenerateChannelKey(), GenerateChannelKey()
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)).To(Succeed())
+		Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
+			[]cesium.ChannelKey{idx, data},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11, 12),
+				telem.NewSeriesV[int64](1, 2, 3),
+			},
+		))).To(Succeed())
+		dir := strconv.FormatUint(uint64(data), 10)
+		var segs []string
+		for _, e := range MustSucceed(fs.List(dir)) {
+			if strings.HasSuffix(e.Name(), ".seg") {
+				segs = append(segs, e.Name())
+			}
+		}
+		Expect(segs).To(HaveLen(1))
+		f := MustSucceed(fs.Open(dir+"/"+segs[0], os.O_RDWR))
+		Expect(f.Truncate(4)).To(Succeed())
+		Expect(f.Close()).To(Succeed())
+		Expect(db.Read(ctx, telem.TimeRangeMax, data)).Error().To(SatisfyAll(
+			MatchError(place.ErrCorrupt),
+			Not(MatchError(io.EOF)),
+			MatchError(ContainSubstring("of key "+dir+": EOF")),
+		))
 	})
 })

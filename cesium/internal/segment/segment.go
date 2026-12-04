@@ -77,6 +77,16 @@ func (c Config) trailer() int64 {
 // FileOffset returns the file offset of stream offset x of the segment.
 func (c Config) FileOffset(x int64) int64 { return x + c.trailer()*(x/BlockSize) }
 
+// BlockOffset returns the file offset of the n stream bytes at stream offset off, and
+// true, when they lie in one block, so that one read of the file holds them. It
+// inlines, so that read skips the call and the block loop of Committed.ReadStored.
+func (c Config) BlockOffset(off int64, n int) (int64, bool) {
+	if off%BlockSize+int64(n) > BlockSize {
+		return 0, false
+	}
+	return c.FileOffset(off), true
+}
+
 // cursor is the position of a writer in its stream.
 type cursor struct {
 	// length is the stream length, and crc the running checksum of the unfinished
