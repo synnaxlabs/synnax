@@ -409,8 +409,9 @@ var _ = Describe("Calculation", Ordered, func() {
 			sCtx, cancel := signal.Isolated()
 			DeferCleanup(cancel)
 			w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: 1 * telem.SecondTS,
-				Keys:  channel.Keys{base.Key()},
+				ControlSubject: testSubject,
+				Start:          1 * telem.SecondTS,
+				Keys:           channel.Keys{base.Key()},
 			}))
 			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 			streamer := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
@@ -480,8 +481,9 @@ var _ = Describe("Calculation", Ordered, func() {
 			sCtx, cancel := signal.Isolated()
 			DeferCleanup(cancel)
 			w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: 1 * telem.SecondTS,
-				Keys:  channel.Keys{base.Key()},
+				ControlSubject: testSubject,
+				Start:          1 * telem.SecondTS,
+				Keys:           channel.Keys{base.Key()},
 			}))
 			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 			streamer := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
