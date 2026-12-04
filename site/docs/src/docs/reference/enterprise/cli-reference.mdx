@@ -714,6 +714,11 @@ With channel keys, the command removes the data of those channels:
 synnax purge 12 13
 ```
 
+The command removes nothing when a key has a channel record or a delete in progress, or
+when a key is the index of a channel that keeps its data. Purge an index channel
+together with the channels that use it. A key with no data stays as it is, and the
+command names it.
+
 For the Linux service, run it with `sudo`. The command gives the files that it writes to
 the owner of the data folder.
 
