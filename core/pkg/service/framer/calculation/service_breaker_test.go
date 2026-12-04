@@ -51,6 +51,7 @@ var _ = Describe("Calculation breaker", Ordered, func() {
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: dist.Channel,
 			TS:      dist.Storage.TS,
+			Framer:  dist.Framer,
 			DB:      dist.DB,
 			HostKey: dist.Identity.HostKey,
 			Status:  statusSvc,
@@ -78,6 +79,7 @@ var _ = Describe("Calculation breaker", Ordered, func() {
 			Calculation:  calcSvc,
 			ChannelGraph: channelGraph,
 		}))
+		StartRun(c.Run)
 	})
 
 	It("Should stop computing an output whose calculation is deleted", func(
@@ -113,8 +115,9 @@ var _ = Describe("Calculation breaker", Ordered, func() {
 		sCtx, cancel := signal.Isolated()
 		DeferCleanup(cancel)
 		w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
-			Start: 1 * telem.SecondTS,
-			Keys:  channel.Keys{base.Key()},
+			Start:          1 * telem.SecondTS,
+			Keys:           channel.Keys{base.Key()},
+			ControlSubject: testSubject,
 		}))
 		DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 		streamer := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{

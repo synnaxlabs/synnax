@@ -71,7 +71,7 @@ var _ = Describe("Untyped channel deletion", func() {
 							gorp.KeyReferenceConfig[string, taggedHolder, channel.Key]{
 								Name:     "channel",
 								Table:    "channel",
-								OnDelete: gorp.Weak,
+								OnDelete: gorp.Cascade,
 								Kind:     gorp.Use,
 								Tag:      channel.DirectionWrite.Tag(),
 								Targets: func(h *taggedHolder) []channel.Key {

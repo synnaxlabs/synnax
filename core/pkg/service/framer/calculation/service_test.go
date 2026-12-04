@@ -187,6 +187,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				Framer:       dist.Framer,
 				Writer:       writerSvc,
 				Channel:      channelSvc,
+				Calculation:  calcSvc,
 				ChannelGraph: channelGraph,
 			}))
 		})
@@ -315,6 +316,7 @@ var _ = Describe("Calculation", Ordered, func() {
 						Framer:       dist.Framer,
 						Writer:       writerSvc,
 						Channel:      channelSvc,
+						Calculation:  calcSvc,
 						ChannelGraph: channelGraph,
 						Compile: func(
 							compileCtx context.Context,
@@ -407,8 +409,9 @@ var _ = Describe("Calculation", Ordered, func() {
 			sCtx, cancel := signal.Isolated()
 			DeferCleanup(cancel)
 			w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: 1 * telem.SecondTS,
-				Keys:  channel.Keys{base.Key()},
+				ControlSubject: testSubject,
+				Start:          1 * telem.SecondTS,
+				Keys:           channel.Keys{base.Key()},
 			}))
 			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 			streamer := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
@@ -478,8 +481,9 @@ var _ = Describe("Calculation", Ordered, func() {
 			sCtx, cancel := signal.Isolated()
 			DeferCleanup(cancel)
 			w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: 1 * telem.SecondTS,
-				Keys:  channel.Keys{base.Key()},
+				ControlSubject: testSubject,
+				Start:          1 * telem.SecondTS,
+				Keys:           channel.Keys{base.Key()},
 			}))
 			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 			streamer := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
@@ -1547,6 +1551,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					Framer:       dist.Framer,
 					Writer:       writerSvc,
 					Channel:      channelSvc,
+					Calculation:  calcSvc,
 					ChannelGraph: channelGraph,
 					Compile: func(
 						ctx context.Context,
@@ -1566,9 +1571,10 @@ var _ = Describe("Calculation", Ordered, func() {
 				rm := svc.OpenRequestManager()
 				Expect(rm.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
 				var st calculation.Status
+				owner := statusOwner(ctx, calc)
 				Eventually(func(g Gomega) {
 					g.Expect(statusSvc.NewRetrieve[struct{}]().
-						Where(status.MatchOwners[struct{}](calc.ResourceID())).
+						Where(status.MatchOwners[struct{}](owner)).
 						Entry(&st).
 						Exec(ctx, dist.DB)).To(Succeed())
 					g.Expect(st.Message).To(Equal("Failed to request calculation"))
@@ -2309,7 +2315,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			rm := changing.OpenRequestManager()
 			Expect(rm.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
 			Expect(changed).To(Receive())
-			Expect(hookErr).To(Succeed())
+			Expect(hookErr).ToNot(HaveOccurred())
 			// The change reads the calculations once it holds the lock, after the
 			// delete, so it requests nothing.
 			Consistently(changed, 3*retryDelay.Duration()).ShouldNot(Receive())
