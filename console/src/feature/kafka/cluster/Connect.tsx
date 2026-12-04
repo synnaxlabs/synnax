@@ -254,7 +254,6 @@ export const Connect = ({
   );
 };
 
-
 export const useConnectModal = PlatformDevice.createConnectModal(Connect, INTEGRATION);
 
 const HEADER = ["Kafka cluster", "Connect"];
