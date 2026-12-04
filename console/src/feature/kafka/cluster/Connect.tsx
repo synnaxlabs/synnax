@@ -202,7 +202,7 @@ const AuthFields = (): ReactElement => {
   );
 };
 
-export const Connect = ({
+const Connect = ({
   deviceKey,
   rack: defaultRack,
   close,

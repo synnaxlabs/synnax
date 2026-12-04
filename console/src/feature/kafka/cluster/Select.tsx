@@ -125,7 +125,7 @@ const NONE_SELECTED_SOURCE: Device.NoneSelectedSource = {
 };
 
 /** @returns what a task form with no cluster offers. */
-export const useNoneSelected = (): Device.NoneSelectedParams => ({
+const useNoneSelected = (): Device.NoneSelectedParams => ({
   make: NETWORK.make,
   emptyContent: EMPTY_CONTENT,
   connect: useConnect(),
