@@ -29,6 +29,7 @@ export const edgeZ = z.object({
   key: z.string(),
   source: handleZ,
   target: handleZ,
+  selectable: z.boolean().optional(),
 });
 export type Edge = z.infer<typeof edgeZ>;
 
@@ -38,6 +39,7 @@ export const nodeZ = z.object({
   zIndex: z.number().optional(),
   type: z.string().optional(),
   draggable: z.boolean().optional(),
+  selectable: z.boolean().optional(),
 });
 export type Node = z.infer<typeof nodeZ>;
 
@@ -72,6 +74,7 @@ export const translateNodesForward = (
     position: node.position,
     selected: selected.has(node.key),
     draggable: node.draggable,
+    selectable: node.selectable,
     data: EMPTY_DATA,
     dragHandle: dragHandleSelector,
   }));
@@ -87,6 +90,7 @@ export const translateEdgesForward = (
     sourceHandle: edge.source.param,
     targetHandle: edge.target.param,
     selected: selected.has(edge.key),
+    selectable: edge.selectable,
     markerEnd: MARKER_END,
   }));
 
@@ -100,6 +104,7 @@ export const sameNode = (a: rf.Node, b: rf.Node): boolean =>
   a.position.y === b.position.y &&
   a.selected === b.selected &&
   a.draggable === b.draggable &&
+  a.selectable === b.selectable &&
   a.data === b.data &&
   a.dragHandle === b.dragHandle &&
   a.measured?.width === b.measured?.width &&
@@ -114,6 +119,7 @@ export const sameEdge = (a: rf.Edge, b: rf.Edge): boolean =>
   a.sourceHandle === b.sourceHandle &&
   a.targetHandle === b.targetHandle &&
   a.selected === b.selected &&
+  a.selectable === b.selectable &&
   a.markerEnd === b.markerEnd;
 
 export const translateNodesBackward = (nodes: rf.Node[]): Node[] =>
