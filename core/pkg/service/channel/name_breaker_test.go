@@ -278,6 +278,32 @@ var _ = Describe("Name breaker", Ordered, ContinueOnFailure, func() {
 				Exists(ctx, db)).To(BeFalse())
 		})
 
+	It("Should refuse a taken index name with the text that main gives it",
+		func(ctx SpecContext) {
+			taken := virtual("brk_text_time")
+			Expect(create(ctx, &taken)).To(Succeed())
+			calc := channel.Channel{
+				Name:        "brk_text",
+				DataType:    telem.Float64T,
+				Virtual:     true,
+				Leaseholder: node.KeyFree,
+			}
+			Expect(create(ctx, &calc, channel.FreeIndex())).To(SatisfyAll(
+				MatchError(
+					func(err error) bool {
+						return errors.Is(err, channel.ErrIndexTaken)
+					},
+					"channel.ErrIndexTaken",
+				),
+				MatchError(fmt.Sprintf(
+					"channel %q already exists and cannot serve as the index for a "+
+						"calculated channel: %s",
+					taken.Name,
+					validate.ErrValidation,
+				)),
+			))
+		})
+
 	It("Should keep leading and trailing spaces as a distinct name",
 		func(ctx SpecContext) {
 			a, b := virtual("brk_space"), virtual(" brk_space ")
