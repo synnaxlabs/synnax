@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
 import { createRunningRack } from "@/platform/device/testutil";
-import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
 
 const client = createTestClient();
@@ -62,7 +62,7 @@ describe("Modbus.Server.useConnectModal", () => {
       target: { value: "gateway.local" },
     });
     commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("255"), "12");
-    pressSaveTrigger();
+    pressSubmit();
     const key = await result();
     if (key == null) throw new Error("the modal closed without a server");
     const server = await client.modbus.servers.retrieve({ key });
@@ -85,7 +85,7 @@ describe("Modbus.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByDisplayValue(server.name), {
       target: { value: name },
     });
-    pressSaveTrigger();
+    pressSubmit();
     expect(await result()).toBe(server.key);
     const stored = await client.modbus.servers.retrieve({ key: server.key });
     expect(stored.name).toBe(name);
@@ -108,7 +108,7 @@ describe("Modbus.Server.useConnectModal", () => {
       modbus.server.set({ path: ["name"], value: renamed }),
     );
     await screen.findByDisplayValue(renamed);
-    pressSaveTrigger();
+    pressSubmit();
     expect(await result()).toBe(server.key);
     const stored = await client.modbus.servers.retrieve({ key: server.key });
     expect(stored.name).toBe(renamed);
@@ -124,7 +124,7 @@ describe("Modbus.Server.useConnectModal", () => {
     );
     await screen.findByDisplayValue(server.name);
     commitFieldInput(screen.getByLabelText<HTMLInputElement>("Timeout"), "500");
-    pressSaveTrigger();
+    pressSubmit();
     expect(await result()).toBe(server.key);
     const stored = await client.modbus.servers.retrieve({ key: server.key });
     expect(stored.connection.timeout).toBe(TimeSpan.milliseconds(500).nanoseconds);

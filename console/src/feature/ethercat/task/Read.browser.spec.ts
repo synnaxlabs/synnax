@@ -898,8 +898,8 @@ describe("Read", () => {
     const second = screen.getByRole("option", { name: /0x6000:02/ });
     fireEvent.contextMenu(first);
     expect(await screen.findByText(`Add every input of ${slave.name}`)).toBeTruthy();
-    fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
-    fireEvent.keyUp(window, { key: "Escape", code: "Escape" });
+    fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
+    fireEvent.keyUp(document.body, { key: "Escape", code: "Escape" });
     await waitFor(() => expect(screen.queryByText("Duplicate")).toBeNull());
     fireEvent.click(first);
     fireEvent.keyDown(window, { key: "Control", code: "ControlLeft" });

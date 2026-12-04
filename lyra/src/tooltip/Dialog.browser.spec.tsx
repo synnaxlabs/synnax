@@ -12,6 +12,7 @@ import { act, fireEvent, render } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { Shortcut } from "@/shortcut";
 import { Tooltip } from "@/tooltip";
 import { Triggers } from "@/triggers";
 
@@ -54,11 +55,13 @@ const centeredLeft = (tip: HTMLElement, x: number): string =>
   `${Math.round(x - tip.offsetWidth / 2)}px`;
 
 const Wrapper = ({ children }: { children: ReactNode }): ReactElement => (
-  <Triggers.Provider>
-    <Tooltip.Config delay={DELAY} skipDelay={SKIP_DELAY}>
-      {children}
-    </Tooltip.Config>
-  </Triggers.Provider>
+  <Shortcut.Provider>
+    <Triggers.Provider>
+      <Tooltip.Config delay={DELAY} skipDelay={SKIP_DELAY}>
+        {children}
+      </Tooltip.Config>
+    </Triggers.Provider>
+  </Shortcut.Provider>
 );
 
 const hover = (el: HTMLElement): void => {
@@ -211,7 +214,33 @@ describe("Tooltip.Dialog", () => {
       hover(btn);
       advance(PAST_DELAY);
       expect(getTooltip()).not.toBeNull();
-      fireEvent.keyDown(container, { code: "Escape" });
+      fireEvent.keyDown(container, { key: "Escape", code: "Escape" });
+      expect(getTooltip()).toBeNull();
+    });
+
+    it("should close on an Escape that the cancel command also takes", () => {
+      const onCancel = vi.fn();
+      const Cancel = (): null => {
+        Shortcut.useCommand(Shortcut.CANCEL_COMMAND, onCancel);
+        return null;
+      };
+      const res = render(
+        <>
+          <Cancel />
+          <Tooltip.Dialog>
+            Tip content
+            <button>Target</button>
+          </Tooltip.Dialog>
+        </>,
+        { wrapper: Wrapper },
+      );
+      const btn = res.getByText("Target");
+      mockRect(btn);
+      hover(btn);
+      advance(PAST_DELAY);
+      expect(getTooltip()).not.toBeNull();
+      fireEvent.keyDown(btn, { key: "Escape", code: "Escape" });
+      expect(onCancel).toHaveBeenCalledOnce();
       expect(getTooltip()).toBeNull();
     });
 
