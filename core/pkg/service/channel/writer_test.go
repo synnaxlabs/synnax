@@ -659,7 +659,9 @@ var _ = Describe("Writer", func() {
 							Create(ctx, &calcCh, channel.FreeIndex())
 					})).To(SatisfyAll(
 						MatchError(validate.ErrValidation),
-						MatchError(channel.ErrIndexTaken),
+						WithTransform(func(err error) bool {
+							return errors.Is(err, channel.ErrIndexTaken)
+						}, BeTrue()),
 						MatchError(
 							ContainSubstring(
 								"cannot serve as the index for a calculated channel",
@@ -736,7 +738,9 @@ var _ = Describe("Writer", func() {
 						)
 					})).To(SatisfyAll(
 						MatchError(validate.ErrValidation),
-						MatchError(channel.ErrIndexTaken),
+						WithTransform(func(err error) bool {
+							return errors.Is(err, channel.ErrIndexTaken)
+						}, BeTrue()),
 						MatchError(
 							ContainSubstring(
 								"cannot serve as the index for a calculated channel",

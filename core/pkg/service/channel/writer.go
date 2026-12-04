@@ -83,10 +83,10 @@ func FreeIndex() CreateOption {
 	return func(o *createOptions) { o.freeIndex = true }
 }
 
-// ErrIndexTaken is the error of a FreeIndex create when a channel that cannot serve as
-// an index holds the name of the free index that the create gives a channel. The error
-// also matches validate.ErrValidation.
-var ErrIndexTaken = errors.Wrap(validate.ErrValidation, "index name taken")
+// ErrIndexTaken is the error of a FreeIndex create when a folder, or a channel that
+// cannot serve as an index, holds the name of the free index that the create gives a
+// channel. The error also matches validate.ErrValidation.
+var ErrIndexTaken = errors.New("index name taken")
 
 // needsFreeIndex reports whether a create with opts gives ch a free index.
 func needsFreeIndex(ch Channel, opts createOptions) bool {
@@ -411,15 +411,21 @@ func (w Writer) create(
 	if err := w.validateCreate(ctx, channels); err != nil {
 		return err
 	}
+	var keys Keys
+	if opts.retrieveIfNameExists && slices.ContainsFunc(channels, func(c Channel) bool {
+		return c.LocalKey != 0
+	}) {
+		keys = KeysFromChannels(channels)
+	}
 	w.prepareCreate(channels)
 	var (
 		stored set.Set[int]
 		err    error
 	)
-	// Reset channels that already exist by name to their stored records before index
+	// Reset channels that already exist to their stored records before index
 	// synthesis, so an existing channel keeps its stored index.
 	if opts.retrieveIfNameExists {
-		if stored, err = w.resetStoredNames(ctx, channels); err != nil {
+		if stored, err = w.resetStored(ctx, channels, keys); err != nil {
 			return err
 		}
 	}
@@ -443,6 +449,9 @@ func (w Writer) create(
 	requested = append(requested, owners...)
 	regroup, err := w.adoptIndexes(ctx, indexChannels)
 	if err != nil {
+		return err
+	}
+	if err = w.checkFolderNames(ctx, indexChannels, owners); err != nil {
 		return err
 	}
 	channels = append(channels, indexChannels...)
@@ -583,15 +592,36 @@ func addPosition(positions set.Set[int], at int) set.Set[int] {
 	return positions
 }
 
-// resetStoredNames resets each channel whose name exists to its stored record. Of
-// channels in two folders with the name, it takes the one with the highest key, which a
-// v0.62 Core retrieved.
-func (w Writer) resetStoredNames(
+// resetStored resets each channel that exists to its stored record. keys holds the key
+// that the request gave each channel, or is nil when the request gave none. A channel
+// whose key holds a stored channel of the same name resets to that channel. Any other
+// resets by name: of channels in two folders with the name, it takes the one with the
+// highest key, which a v0.62 Core retrieved.
+func (w Writer) resetStored(
 	ctx context.Context,
 	channels []Channel,
+	keys Keys,
 ) (set.Set[int], error) {
 	var reset set.Set[int]
 	names := normalizeNames(Names(channels))
+	keyed := lo.Filter(keys, func(k Key, _ int) bool { return k.LocalKey() != 0 })
+	if len(keyed) > 0 {
+		var byKey []Channel
+		if err := w.svc.table.NewRetrieve().
+			Where(gorp.MatchKeys[Key, Channel](keyed...)).
+			SkipMissingKeys().
+			Entries(&byKey).
+			Exec(ctx, w.tx); err != nil {
+			return nil, err
+		}
+		keyPositions := positions(keys)
+		for _, c := range byKey {
+			if i := keyPositions[c.Key()][0]; c.Name == names[i] {
+				channels[i] = c
+				reset = addPosition(reset, i)
+			}
+		}
+	}
 	var existing []Channel
 	if err := w.svc.newRetrieve().
 		Where(MatchNames(names...)).
@@ -701,11 +731,11 @@ func (w Writer) adoptIndexes(
 			indexChannels[idx] = ex
 			continue
 		}
-		return nil, errors.Wrapf(
-			ErrIndexTaken,
+		return nil, errors.Mark(errors.Wrapf(
+			validate.ErrValidation,
 			"channel %q already exists and cannot serve as the index for a calculated channel",
 			ex.Name,
-		)
+		), ErrIndexTaken)
 	}
 	adopted := set.New[Key]()
 	for idx := range regroup {
@@ -723,6 +753,38 @@ func (w Writer) adoptIndexes(
 		indexChannels[idx].Group = g
 	}
 	return regroup, nil
+}
+
+// checkFolderNames returns, before any write, the error that the write of a new index
+// in indexChannels returns when a folder holds its name, marked with ErrIndexTaken.
+// adoptIndexes resolves each channel that holds the name of an index.
+func (w Writer) checkFolderNames(
+	ctx context.Context,
+	indexChannels []Channel,
+	owners []int,
+) error {
+	for idx, ch := range indexChannels {
+		if ch.LocalKey != 0 {
+			continue
+		}
+		s := group.Sibling{Name: ch.Name}
+		if ch.Group != nil {
+			s.Parent = *ch.Group
+		}
+		holder, held, err := w.svc.indexes.sibling.Holder(ctx, w.tx, s)
+		if err != nil {
+			return err
+		}
+		if !held {
+			continue
+		}
+		clash := group.SiblingError(gorp.UniqueError{Holder: holder, Value: s})
+		return errors.Mark(
+			validate.PathedError(clash, strconv.Itoa(owners[idx])),
+			ErrIndexTaken,
+		)
+	}
+	return nil
 }
 
 // allocateNew allocates local keys for the channels without one through the
