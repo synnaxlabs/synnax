@@ -569,6 +569,24 @@ describe("Diagram", () => {
         .filter((c) => c.type === "position");
       expect(moves.at(-1)).toMatchObject({ key: "a", position: { x: -20, y: 7 } });
     });
+
+    const SNAP: Diagram.snap.State = { disabled: false, mode: "partner" };
+    const pressToggleSnap = (): void => pressKeys("Quote", { key: "'", metaKey: true });
+
+    it("should turn snapping off on Command+'", async () => {
+      const onSnapChange = vi.fn<(state: Diagram.snap.State) => void>();
+      await renderDiagram(undefined, { snap: SNAP, onSnapChange });
+      pressToggleSnap();
+      expect(onSnapChange).toHaveBeenCalledExactlyOnceWith({ ...SNAP, disabled: true });
+    });
+
+    it("should leave snapping alone in view mode", async () => {
+      const onSnapChange = vi.fn<(state: Diagram.snap.State) => void>();
+      await renderDiagram(undefined, { snap: SNAP, onSnapChange, editable: false });
+      pressToggleSnap();
+      await act(async () => {});
+      expect(onSnapChange).not.toHaveBeenCalled();
+    });
   });
 
   describe("background", () => {
