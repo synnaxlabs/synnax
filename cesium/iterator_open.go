@@ -14,6 +14,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -27,19 +28,27 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 	db.mu.RLock()
 	defer db.mu.RUnlock()
 	var (
-		internal []*unary.Iterator
-		cache    = index.NewCache()
-		clocks   map[ChannelKey]*logClock
+		internal   []*unary.Iterator
+		cache      = index.NewCache()
+		_, limited = cfg.Reduction.Variant.(telem.LimitReduction)
+		it         = &Iterator{
+			cache:     cache,
+			limited:   limited,
+			chunkSize: db.chunkSize,
+			ins:       db.Instrumentation,
+			guard:     &db.guard,
+		}
 	)
-	if db.engine != nil {
-		clocks = make(map[ChannelKey]*logClock, 1)
-	}
+	it.clocks = it.clockArr[:0]
 	defer func() {
 		if err == nil {
 			return
 		}
 		for _, u := range internal {
 			err = errors.Combine(err, u.Close())
+		}
+		for _, c := range it.clocks {
+			c.release()
 		}
 	}()
 	for _, key := range cfg.Channels {
@@ -50,7 +59,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			Cache:         cache,
 		}
 		if db.engine != nil {
-			iter, iterErr := db.openLogIterator(key, ucfg, clocks)
+			iter, iterErr := db.openLogIterator(key, ucfg, it)
 			if iterErr != nil {
 				return nil, iterErr
 			}
@@ -67,47 +76,90 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		}
 		internal = append(internal, u)
 	}
-	_, limited := cfg.Reduction.Variant.(telem.LimitReduction)
-	iter = &Iterator{
-		internal:  internal,
-		cache:     cache,
-		limited:   limited,
-		chunkSize: db.chunkSize,
-		ins:       db.Instrumentation,
-		guard:     &db.guard,
-	}
-	iter.views = iter.viewArr[:0]
-	for _, c := range clocks {
-		iter.views = append(iter.views, &c.view)
-	}
-	return iter, nil
+	it.internal = internal
+	return it, nil
 }
 
 // logClock is the view, the index, and the source of the index of a clock, which the
-// keys of a read on it share. A logClock must not be copied.
+// keys of a read on it share, with the source of the first data key of the read. The
+// engine pools it. A logClock must not be copied.
 type logClock struct {
-	view logView
-	src  logSource
-	idx  index.Domain
+	view  logView
+	src   logSource
+	first logSource
+	idx   index.Domain
+}
+
+// live panics in a build with invariants when c went back to the engine.
+func (c *logClock) live() {
+	if invariants.Enabled && c.view.e == nil {
+		panic("cesium: use of a pointer log clock after the Close of its iterator")
+	}
+}
+
+// maxScannedClocks is the most clocks of a read that its open finds by a scan. The open
+// of a read on more clocks finds them in a map, so it stays linear in the channels.
+const maxScannedClocks = 8
+
+// clock returns the clock of the read of i with key, or nil.
+func (i *Iterator) clock(key ChannelKey) *logClock {
+	if i.byClock != nil {
+		return i.byClock[key]
+	}
+	for _, c := range i.clocks {
+		if c.view.keys[0] == key {
+			return c
+		}
+	}
+	return nil
+}
+
+// addClock adds c to the clocks of the read of i, and builds byClock when the read
+// holds more than maxScannedClocks clocks.
+func (i *Iterator) addClock(c *logClock) {
+	i.clocks = append(i.clocks, c)
+	switch {
+	case i.byClock != nil:
+		i.byClock[c.view.keys[0]] = c
+	case len(i.clocks) > maxScannedClocks:
+		i.byClock = make(map[ChannelKey]*logClock, len(i.clocks))
+		for _, c := range i.clocks {
+			i.byClock[c.view.keys[0]] = c
+		}
+	}
+}
+
+// release clears c and gives it back to the engine. The iterators of the read on c
+// must be closed, and c must not be used after it.
+func (c *logClock) release() {
+	c.live()
+	e := c.view.e
+	*c = logClock{}
+	e.clocks.Put(c)
 }
 
 // openLogIterator opens the iterator of key on the pointer log layout, which takes the
 // stamps of a data channel from its clock. The keys on one clock share its view and its
-// index in clocks, so they read one state in each step and share the lookups of
-// cfg.Cache. The caller holds db.mu.
+// index in the clocks of it, so they read one state in each step and share the lookups
+// of cfg.Cache. The caller holds db.mu.
 func (db *DB) openLogIterator(
 	key ChannelKey,
 	cfg unary.IteratorConfig,
-	clocks map[ChannelKey]*logClock,
+	it *Iterator,
 ) (*unary.Iterator, error) {
 	ch, ok := db.mu.channels[key]
 	if !ok {
 		return nil, channel.Wrap(key, channel.ErrNotFound)
 	}
 	clock := ch.Clock()
-	c, ok := clocks[clock]
-	if !ok {
-		c = &logClock{}
+	c := it.clock(clock)
+	if c == nil {
+		if c, ok = db.engine.clocks.Get().(*logClock); !ok {
+			c = &logClock{}
+		} else if invariants.Enabled && c.view.e != nil {
+			panic("cesium: the engine pools a pointer log clock that its release did " +
+				"not clear")
+		}
 		c.view.init(db.engine, clock)
 		c.src.view = &c.view
 		c.idx = index.Domain{
@@ -115,9 +167,14 @@ func (db *DB) openLogIterator(
 			DB:              &c.src,
 			Channel:         db.mu.channels[clock].Channel,
 		}
-		clocks[clock] = c
+		it.addClock(c)
 	}
-	data := &logSource{view: &c.view, nth: c.view.add(key)}
+	data := &c.first
+	if nth := c.view.add(key); nth == 1 {
+		c.first = logSource{view: &c.view, nth: nth}
+	} else {
+		data = &logSource{view: &c.view, nth: nth}
+	}
 	return ch.reads.OpenIterator(data, &c.idx, cfg)
 }
 

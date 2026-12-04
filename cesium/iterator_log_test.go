@@ -715,8 +715,8 @@ var _ = Describe("Reads on the pointer log", func() {
 			Expect(openErr).ToNot(HaveOccurred())
 			Expect(cErr).ToNot(HaveOccurred())
 			Expect(found).To(BeTrue())
-			// The clock, its view, and its index share one allocation.
-			Expect(allocs).To(BeNumerically("<=", 12))
+			// The engine pools the clock with its view, index, and data source.
+			Expect(allocs).To(BeNumerically("<=", 7))
 		},
 	)
 	It("Should open a read of one key on each of many clocks with few allocations "+
@@ -760,7 +760,103 @@ var _ = Describe("Reads on the pointer log", func() {
 		Expect(cErr).ToNot(HaveOccurred())
 		Expect(found).To(BeTrue())
 		// The view of each clock fits in its own arrays, so each clock costs the same.
-		Expect(allocs).To(BeNumerically("<=", 141))
+		Expect(allocs).To(BeNumerically("<=", 42))
+	})
+
+	It("Should read through iterators that reuse the clocks of a read that closed "+
+		"twice, and keep the data of the closed read", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		idx, other := GenerateChannelKey(), GenerateChannelKey()
+		a, b := GenerateChannelKey(), GenerateChannelKey()
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: other, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: a, Index: idx, DataType: telem.Int64T},
+			cesium.Channel{Key: b, Index: other, DataType: telem.Int64T},
+		)).To(Succeed())
+		write := func(clock, key cesium.ChannelKey, values ...int64) {
+			GinkgoHelper()
+			keys := []cesium.ChannelKey{clock, key}
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    clock,
+				Start:    10 * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11),
+				telem.NewSeriesV(values...),
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
+		}
+		write(idx, a, 1, 2)
+		write(other, b, 3, 4)
+		seekFirst := func(key cesium.ChannelKey) *cesium.Iterator {
+			GinkgoHelper()
+			i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Channels: []cesium.ChannelKey{key},
+				Bounds:   telem.TimeRangeMax,
+			}))
+			Expect(i.SeekFirst()).To(BeTrue())
+			Expect(i.Next(cesium.AutoSpan)).To(BeTrue())
+			return i
+		}
+		closed := seekFirst(a)
+		kept := closed.Value().Get(a).Series[0]
+		Expect(closed.Close()).To(Succeed())
+		Expect(closed.Close()).To(Succeed())
+		x, y := seekFirst(b), seekFirst(a)
+		Expect(x.Value().Get(b).Series[0]).To(MatchSeriesDataV[int64](3, 4))
+		Expect(y.Value().Get(a).Series[0]).To(MatchSeriesDataV[int64](1, 2))
+		Expect(x.SeekFirst()).To(BeTrue())
+		Expect(x.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(x.Value().Get(b).Series[0]).To(MatchSeriesDataV[int64](3, 4))
+		Expect(x.Close()).To(Succeed())
+		Expect(y.Close()).To(Succeed())
+		Expect(kept).To(MatchSeriesDataV[int64](1, 2))
+	})
+
+	It("Should read each key on its own clock in a read on more clocks than its open "+
+		"scans", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		clocks, data := make([]cesium.ChannelKey, 10), make([]cesium.ChannelKey, 10)
+		for i := range clocks {
+			clocks[i], data[i] = GenerateChannelKey(), GenerateChannelKey()
+			keys := []cesium.ChannelKey{clocks[i], data[i]}
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: keys[0], IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: keys[1], Index: keys[0], DataType: telem.Int64T},
+			)).To(Succeed())
+			start := telem.TimeStamp(10 + 2*i)
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    keys[0],
+				Start:    start * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(start, start+1),
+				telem.NewSeriesV(int64(i), int64(100+i)),
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
+		}
+		// The stamps of the clocks after the first five lie past the end of the bounds.
+		fr := MustSucceed(db.Read(
+			ctx,
+			(10 * telem.SecondTS).Range(20*telem.SecondTS),
+			append(clocks, data...)...,
+		))
+		for i := range clocks {
+			if i >= 5 {
+				Expect(fr.Get(data[i]).Series).To(BeEmpty())
+				continue
+			}
+			Expect(fr.Get(data[i]).Series).To(HaveLen(1))
+			Expect(fr.Get(data[i]).Series[0]).
+				To(MatchSeriesDataV(int64(i), int64(100+i)))
+		}
 	})
 
 	It("Should allocate no range reader at a seek and a step of an open read", func(
