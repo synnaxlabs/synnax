@@ -255,9 +255,10 @@ def instructions(opts: Options, *, out: Path) -> str:
         lines += [
             "Your shell commands have no network. Edit, Write, WebFetch, and WebSearch"
             f" are off: write files with shell commands, under `{out}`.",
-            f"Outside the repo, you can read only {dirs}. Write each path in full:"
-            " Claude Code refuses a command that takes a path from a variable, such as"
-            ' `cat "$DIR/file"`.',
+            f"Outside the repo, you can read only {dirs}. Name each path in full,"
+            " and do not use `cd` or `xargs`: Claude Code refuses `xargs` and a path"
+            " in `$PWD` or `$TMPDIR`, and can refuse a relative path or inline code"
+            " after a `cd`.",
         ]
     if opts.dry_run:
         lines.append("This is a dry run: never push, open a PR, or comment on GitHub.")
