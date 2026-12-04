@@ -21,9 +21,9 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = DescribeTable(
+var _ = It(
 	"Check: a handoff on the pointer log to a start in another writer's stored data",
-	func(ctx SpecContext, run cesium.HandoffRun) {
+	func(ctx SpecContext) {
 		const idx, data = cesium.ChannelKey(1), cesium.ChannelKey(2)
 		keys := []cesium.ChannelKey{idx, data}
 		db := MustSucceed(cesium.Open(
@@ -70,7 +70,7 @@ var _ = DescribeTable(
 		write(w, 10, 11, 12)
 		// The new writer would start inside the data of the other writer, as an open of
 		// it refuses.
-		Expect(db.Handoff(ctx, w, open(30), nil, run)).Error().To(SatisfyAll(
+		Expect(db.Handoff(ctx, w, open(30), nil)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("inside its stored data from 30000000000")),
 			MatchError(ContainSubstring("write conflict")),
@@ -78,6 +78,4 @@ var _ = DescribeTable(
 		stop()
 		Expect(db.Close()).To(Succeed())
 	},
-	Entry("in a new run", cesium.NewRun),
-	Entry("in the same run", cesium.SameRun),
 )
