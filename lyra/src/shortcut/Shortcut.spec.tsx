@@ -521,6 +521,82 @@ describe("Shortcut", () => {
       expect(outer).toHaveBeenCalledOnce();
     });
 
+    it("should give a key to the overlay opened last over a deeper one", () => {
+      const dialog = vi.fn();
+      const menu = vi.fn();
+      const ui = (menuOpen: boolean): ReactElement => (
+        <>
+          <Shortcut.Area active>
+            <Shortcut.Area active overlay>
+              <Provides command="close" handler={dialog} />
+            </Shortcut.Area>
+          </Shortcut.Area>
+          {menuOpen && (
+            <Shortcut.Area active overlay>
+              <Provides command="close" handler={menu} />
+            </Shortcut.Area>
+          )}
+        </>
+      );
+      const rerender = renderAreas(ui(false));
+      rerender(ui(true));
+      escape();
+      expect(menu).toHaveBeenCalledOnce();
+      expect(dialog).not.toHaveBeenCalled();
+    });
+
+    it("should give a key to an overlay over a deeper area of the page", () => {
+      const page = vi.fn();
+      const overlay = vi.fn();
+      renderAreas(
+        <>
+          <Shortcut.Area active>
+            <Shortcut.Area active>
+              <Provides command="close" handler={page} />
+            </Shortcut.Area>
+          </Shortcut.Area>
+          <Shortcut.Area active overlay>
+            <Provides command="close" handler={overlay} />
+          </Shortcut.Area>
+        </>,
+      );
+      escape();
+      expect(overlay).toHaveBeenCalledOnce();
+      expect(page).not.toHaveBeenCalled();
+    });
+
+    it("should give a key to an overlay inside another that opens with it", () => {
+      const outer = vi.fn();
+      const inner = vi.fn();
+      renderAreas(
+        <Shortcut.Area active overlay>
+          <Provides command="close" handler={outer} />
+          <Shortcut.Area active overlay>
+            <Provides command="close" handler={inner} />
+          </Shortcut.Area>
+        </Shortcut.Area>,
+      );
+      escape();
+      expect(inner).toHaveBeenCalledOnce();
+      expect(outer).not.toHaveBeenCalled();
+    });
+
+    it("should give a key to the deepest area inside an overlay", () => {
+      const overlay = vi.fn();
+      const field = vi.fn();
+      renderAreas(
+        <Shortcut.Area active overlay>
+          <Provides command="close" handler={overlay} />
+          <Shortcut.Area active>
+            <Provides command="close" handler={field} />
+          </Shortcut.Area>
+        </Shortcut.Area>,
+      );
+      escape();
+      expect(field).toHaveBeenCalledOnce();
+      expect(overlay).not.toHaveBeenCalled();
+    });
+
     it("should give a key to the next area while an area's keys are off", () => {
       const outer = vi.fn();
       const inner = vi.fn();

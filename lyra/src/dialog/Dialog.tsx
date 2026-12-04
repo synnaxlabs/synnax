@@ -198,7 +198,7 @@ export const Dialog = ({
       {...rest}
       {...{ [PORTAL_OWNER_ATTR]: id }}
     >
-      <Shortcut.Area active>
+      <Shortcut.Area active overlay>
         <Cancel onCancel={close} />
         {children}
       </Shortcut.Area>

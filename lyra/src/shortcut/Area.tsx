@@ -30,6 +30,8 @@ export interface Node {
   active: RefObject<Condition>;
   /** Whether a key runs the commands of the area. */
   keysActive: RefObject<Condition>;
+  /** Whether the area shows over the page, as a dialog or a menu does. */
+  overlay: boolean;
   /** Rises with each mount, so the area mounted last holds the highest. */
   mounted: RefObject<number>;
 }
@@ -55,6 +57,7 @@ const INERT: AreaContextValue = {
     depth: 0,
     active: { current: false },
     keysActive: { current: false },
+    overlay: false,
     mounted: { current: 0 },
   },
   provide: () => () => {},
@@ -91,16 +94,23 @@ export interface AreaProps extends PropsWithChildren {
    * area has the focus. Defaults to true.
    */
   keysActive?: Condition;
+  /**
+   * Whether the area shows over the page, as a dialog or a menu does. The overlay
+   * opened last shows on top, so it wins a key whatever its depth. Defaults to false.
+   */
+  overlay?: boolean;
 }
 
 /**
  * Provides the commands of its subtree while active is true and every area around it
  * is active. A key runs the command of the deepest active area that provides one for
- * it. At equal depth, the area mounted last wins.
+ * it. At equal depth, the area mounted last wins. An overlay wins over the page and
+ * over each overlay opened before it.
  */
 export const Area = ({
   active,
   keysActive = true,
+  overlay = false,
   children,
 }: AreaProps): ReactElement => {
   const parent = useAreaContext();
@@ -113,6 +123,7 @@ export const Area = ({
       depth: parent.node.depth + 1,
       active: activeRef,
       keysActive: keysActiveRef,
+      overlay,
       mounted,
     },
     provide: parent.provide,

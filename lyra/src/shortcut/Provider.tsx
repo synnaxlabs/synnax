@@ -75,7 +75,28 @@ interface Handler {
 }
 
 // The deeper area wins, then the area mounted later, then the handler provided later.
+const overlayOf = (node: Node | null): Node | null => {
+  for (let n = node; n != null; n = n.parent) if (n.overlay) return n;
+  return null;
+};
+
+const within = (node: Node | null, ancestor: Node): boolean => {
+  for (let n = node; n != null; n = n.parent) if (n === ancestor) return true;
+  return false;
+};
+
+// An overlay shows over the page and over each overlay opened before it, so it wins
+// whatever its depth. Inside one overlay, the deepest area wins.
 const outranks = (a: Handler, b: Handler): boolean => {
+  const overlayA = overlayOf(a.node);
+  const overlayB = overlayOf(b.node);
+  if (overlayA !== overlayB) {
+    if (overlayB == null) return true;
+    if (overlayA == null) return false;
+    if (within(overlayA, overlayB)) return true;
+    if (within(overlayB, overlayA)) return false;
+    return overlayA.mounted.current > overlayB.mounted.current;
+  }
   if (a.node.depth !== b.node.depth) return a.node.depth > b.node.depth;
   if (a.node !== b.node) return a.node.mounted.current > b.node.mounted.current;
   return a.order > b.order;
@@ -202,6 +223,7 @@ export const Provider = ({
       depth: 0,
       active: { current: true },
       keysActive: { current: true },
+      overlay: false,
       mounted: { current: 0 },
     },
     next: () => ++order.current,

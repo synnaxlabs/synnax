@@ -309,6 +309,33 @@ const MenuTarget = (): ReactElement => {
   );
 };
 
+/**
+ * A dropdown one area deeper than the context menu around it. A right click in the
+ * dropdown opens the outer menu over it.
+ */
+const UnderMenu = (): ReactElement => {
+  const ctx = Menu.useContextMenu();
+  return (
+    <Shortcut.Provider>
+      <Triggers.Provider>
+        <Menu.ContextMenu
+          menu={() => <Menu.Item itemKey="copy">Copy</Menu.Item>}
+          {...ctx}
+        >
+          <div onContextMenu={ctx.open}>
+            <Shortcut.Area active>
+              <Dialog.Frame>
+                <Dialog.Trigger>Menu</Dialog.Trigger>
+                <Dialog.Dialog>{SEARCH}</Dialog.Dialog>
+              </Dialog.Frame>
+            </Shortcut.Area>
+          </div>
+        </Menu.ContextMenu>
+      </Triggers.Provider>
+    </Shortcut.Provider>
+  );
+};
+
 /** A dropdown holding another, whose button closes both in one render. */
 const Nested = (): ReactElement => {
   const [visible, setVisible] = useState(false);
@@ -696,6 +723,20 @@ describe("Dialog", () => {
         await userEvent.keyboard("{Escape}");
         await expect.element(page.getByLabelText("Search")).toHaveFocus();
         expect(page.getByRole("dialog").query()).not.toBeNull();
+      });
+
+      it("should close a context menu over it before itself on Escape", async () => {
+        await renderThemed(<UnderMenu />);
+        button("Menu").focus();
+        await userEvent.keyboard("{Enter}");
+        await expect.element(page.getByLabelText("Search")).toHaveFocus();
+        await userEvent.click(page.getByLabelText("Search"), { button: "right" });
+        await expect.element(page.getByRole("menu")).toBeInTheDocument();
+        await userEvent.keyboard("{Escape}");
+        await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+        expect(page.getByRole("dialog").query()).not.toBeNull();
+        await userEvent.keyboard("{Escape}");
+        await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
       });
 
       it("should stay open when the window gives the focus back", async () => {

@@ -344,7 +344,7 @@ const Surface = ({
         e.stopPropagation();
       }}
     >
-      <Shortcut.Area active>
+      <Shortcut.Area active overlay>
         <Cancel onCancel={close} />
         <Filtered filter={filter}>
           {menu?.({ keys, visible, position, cursor, target })}
