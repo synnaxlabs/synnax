@@ -67,6 +67,20 @@ const createChannel = async (overrides: Partial<channelClient.New> = {}) =>
     ...overrides,
   });
 
+/** Creates a LabJack T7 whose reads use index, so it blocks a delete of index. */
+const createLabJack = async (index: channelClient.Channel) => {
+  const rack = await client.racks.create({ name: uniqueName("rack") });
+  return await client.labjack.devices.create({
+    rack: rack.key,
+    name: uniqueName("t7"),
+    serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+    connection: "LJM_ctUSB",
+    model: "t7",
+    ports: { model: "t7" },
+    readIndex: index.key,
+  });
+};
+
 /** Waits for the dialog's Delete button to finish planning, then clicks it. */
 const clickDelete = async () => {
   await waitForDelete();
@@ -464,16 +478,7 @@ describe("channel/tree", () => {
 
     it("offers no Delete too for a blocker that the delete cannot remove", async () => {
       const index = await createChannel();
-      const rack = await client.racks.create({ name: uniqueName("rack") });
-      const device = await client.labjack.devices.create({
-        rack: rack.key,
-        name: uniqueName("t7"),
-        serial: Math.floor(Math.random() * 0xfffffffe) + 1,
-        connection: "LJM_ctUSB",
-        model: "t7",
-        ports: { model: "t7" },
-        readIndex: index.key,
-      });
+      const device = await createLabJack(index);
       await openDelete(client, [index]);
       const blocks = await screen.findByRole("region", { name: "Blocks the delete" });
       await within(blocks).findByText(device.name);
@@ -481,6 +486,21 @@ describe("channel/tree", () => {
       await clickDelete();
       await screen.findByText("1 record blocks the delete");
       screen.getByText("Remove the channel from it, or cancel.");
+      expect((await client.channels.retrieve(index.key)).key).toBe(index.key);
+    });
+
+    it("says what to do when only some blockers offer Delete too", async () => {
+      const index = await createChannel();
+      await createLabJack(index);
+      const task = await createReadTask(client, [index.key]);
+      await openDelete(client, [index]);
+      await screen.findByRole("checkbox", { name: `${task.name} Delete too` });
+      await clickDelete();
+      await screen.findByText("2 records block the delete");
+      screen.getByText(
+        'Check "Delete too" where it shows, remove the channel from the rest, or ' +
+          "cancel.",
+      );
       expect((await client.channels.retrieve(index.key)).key).toBe(index.key);
     });
 

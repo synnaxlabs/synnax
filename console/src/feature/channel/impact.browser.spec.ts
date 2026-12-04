@@ -145,6 +145,47 @@ describe("impact dialog", () => {
       await expectGone(async () => await client.channels.retrieve(b.key));
     });
 
+    it("names the groups and blockers of a delete of two channels", async () => {
+      const a = await createVirtualChannel(client);
+      const b = await createVirtualChannel(client);
+      const proj = await client.projects.create({ name: uniqueName("proj") });
+      for (const ch of [a, b]) {
+        await createReadTask(client, [ch.key]);
+        await client.tables.create({
+          project: proj.key,
+          name: uniqueName("table"),
+          columns: [{ key: "a" }],
+          rows: [
+            {
+              key: "r",
+              cells: [{ key: "a", config: { variant: "value", channel: ch.key } }],
+            },
+          ],
+        });
+      }
+      await client.lineplots.create({
+        project: proj.key,
+        name: uniqueName("plot"),
+        channels: { y1: [a.key, b.key] },
+      });
+      await client.statuses.set({
+        key: uniqueName("status"),
+        name: uniqueName("alarm"),
+        variant: "warning",
+        message: "Near its limit",
+        time: TimeStamp.now(),
+        owner: channel.resourceID(a.key),
+      });
+      await openDelete(client, [a, b]);
+      await screen.findByRole("region", { name: "Deleted with them" });
+      screen.getByRole("region", { name: "Loses a channel" });
+      screen.getByText("2 more records keep a link and show a channel as deleted.");
+      await waitForDelete();
+      fireEvent.click(findLastButton("Delete"));
+      await screen.findByText("2 records block the delete");
+      screen.getByText('Check "Delete too" on each one, or cancel.');
+    });
+
     it("starts every group but the first closed past 100 records", async () => {
       const ch = await createVirtualChannel(client);
       const task = await createReadTask(client, [ch.key]);
