@@ -256,6 +256,32 @@ describe("impact", () => {
       ).rejects.toThrow(PlanChangedError);
     });
 
+    it("should edit the expression of a calculation that names a renamed channel", async () => {
+      const source = await createChannel();
+      const calc = await client.channels.create({
+        name: id.create(),
+        virtual: true,
+        dataType: DataType.FLOAT32,
+        expression: `return ${source.name} * 2`,
+      });
+      const name = id.create();
+      const change = impact.renameChannel(source.key, name);
+      const planned = await client.impact.plan(change);
+      expect(planned.entries).toEqual([
+        {
+          record: channel.resourceID(calc.key),
+          effect: "update_text",
+          choices: ["update_text", "keep"],
+          default: "update_text",
+          notes: [],
+        },
+      ]);
+      await client.impact.apply(change, { token: planned.token });
+      await expect
+        .poll(async () => (await client.channels.retrieve(calc.key)).expression)
+        .toEqual(`return ${name} * 2`);
+    });
+
     it("should rename a channel folder", async () => {
       const g = await createFolder();
       const name = id.create();
