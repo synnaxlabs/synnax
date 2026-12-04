@@ -1486,8 +1486,8 @@ var _ = Describe("Service", func() {
 			)
 
 			DescribeTable(
-				"Should deny a channel named by name whatever the search term, cursor, "+
-					"or limit",
+				"Should deny a channel named by name whatever the search term, "+
+					"cursor, or limit",
 				func(ctx SpecContext, narrow func(req *apichannel.RetrieveRequest)) {
 					req := apichannel.RetrieveRequest{Where: &channel.Where{
 						Name: &filter.String{Eq: new(blocked.Name)},
