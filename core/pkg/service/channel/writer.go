@@ -92,8 +92,10 @@ func (w Writer) SetGroup(ctx context.Context, g *group.Key, keys ...Key) error {
 // Apply applies the actions to the channel with the given key and attaches them to the
 // transaction of w. An edit of the expression or operations infers the data type again,
 // and Apply attaches and returns a set of a changed data type. A rename writes only the
-// channel record. Apply returns an error wrapping validate.ErrValidation for an invalid
-// action or result, and query.ErrNotFound when no channel has the key.
+// channel record. A move of a calculated channel takes its index along unless another
+// channel uses it, and deletes a free index at the index's new path that no record
+// holds. Apply returns an error wrapping validate.ErrValidation for an invalid action
+// or result, and query.ErrNotFound when no channel has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var prev Channel
 	if err := w.svc.table.NewRetrieve().
@@ -207,22 +209,22 @@ func (w Writer) clearFreeIndex(ctx context.Context, ch Channel) error {
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	var held []Channel
+	var atPath []Channel
 	if err := w.svc.newRetrieve().
 		Where(matchSiblings(siblingOf(ch.Group, idx.Name))).
-		Entries(&held).
+		Entries(&atPath).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	for _, h := range held {
+	for _, h := range atPath {
 		if h.Key() == idx.Key() || !isFreeIndex(h) {
 			continue
 		}
-		deps, err := w.svc.table.DependentsEach(ctx, w.tx, []Key{h.Key()})
+		deps, err := w.svc.table.Dependents(ctx, w.tx, h.Key())
 		if err != nil {
 			return err
 		}
-		if len(deps[0]) > 0 {
+		if len(deps) > 0 {
 			continue
 		}
 		if err = w.deleteMany(ctx, Keys{h.Key()}, false); err != nil {
