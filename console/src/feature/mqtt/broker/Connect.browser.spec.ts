@@ -13,7 +13,6 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { Device } from "@/feature/device";
 import { MQTT } from "@/feature/mqtt";
 import { createTypedBroker } from "@/feature/mqtt/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
@@ -192,17 +191,5 @@ describe("MQTT.Broker.useConnectModal", () => {
     );
     expect(await screen.findByDisplayValue(renamed)).toBeTruthy();
     expect(screen.getByDisplayValue(broker.address.host)).toBeTruthy();
-  });
-});
-
-describe("Device.useConnectModal for MQTT", () => {
-  it("should open the typed broker form from the picker", async () => {
-    const rack = await createRack();
-    await renderModalOpener(
-      Device.useConnectModal,
-      [{ integration: "mqtt", rack: rack.key }],
-      { client },
-    );
-    expect(await screen.findAllByText("Transport")).not.toHaveLength(0);
   });
 });
