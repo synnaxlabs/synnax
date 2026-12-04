@@ -18,7 +18,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Flux } from "@synnaxlabs/pluto";
-import { type payload, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import { bounds, type payload, strings, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 import { Fragment, type ReactElement, useEffect, useState } from "react";
 
 import { CSS } from "@/platform/css";
@@ -87,12 +87,16 @@ const Parts = ({ line, payload, field }: PartsProps) => {
   const marked = payload.fields.find(({ key }) => key === field);
   let position = -1;
   let value = "";
+  let missing = "";
   if (marked?.encoding === "delimited" && marked.position < parts.length) {
     position = marked.position;
     value = trim(parts[position]);
-  } else if (marked?.encoding === "tagged") {
+  } else if (marked?.encoding === "delimited")
+    missing = `This field reads part ${marked.position}, and the last payload has ${strings.count(parts.length, "part")}.`;
+  else if (marked?.encoding === "tagged" && marked.tag !== "") {
     position = tags.indexOf(marked.tag);
     if (position >= 0) value = trim(trim(parts[position]).slice(marked.tag.length));
+    else missing = `No part of the last payload has the tag ${marked.tag}.`;
   }
   return (
     <>
@@ -120,16 +124,49 @@ const Parts = ({ line, payload, field }: PartsProps) => {
         <Note>{`Shows the first ${PART_LIMIT} parts.`}</Note>
       )}
       {value !== "" && <Note>{`Last value ${value}`}</Note>}
+      {missing !== "" && <Note>{missing}</Note>}
     </>
   );
 };
 
-const Bytes = ({ hex }: { hex: string }) => {
+/** @returns the bytes that a field reads, as the Core numbers its bits. */
+const bytesOf = ({
+  startBit,
+  bitLength,
+  byteOrder,
+}: icd.BinaryField): bounds.Bounds => {
+  // A big-endian start bit names the most significant bit, so its bits count from the
+  // top of each byte.
+  const low =
+    byteOrder === "big_endian"
+      ? startBit - (startBit % 8) + 7 - (startBit % 8)
+      : startBit;
+  return {
+    lower: Math.floor(low / 8),
+    upper: Math.floor((low + bitLength - 1) / 8) + 1,
+  };
+};
+
+const byteText = ({ lower, upper }: bounds.Bounds): string =>
+  upper - lower === 1 ? `byte ${lower}` : `bytes ${lower} to ${upper - 1}`;
+
+interface BytesProps {
+  hex: string;
+  /** The bytes of the field to mark. */
+  marked?: bounds.Bounds;
+}
+
+const Bytes = ({ hex, marked }: BytesProps) => {
   const bytes = hex.toUpperCase().match(/../g) ?? [];
   const shown = bytes.slice(0, BYTE_LIMIT);
   const rows = Array.from({ length: Math.ceil(shown.length / BYTES_PER_ROW) }, (_, r) =>
     shown.slice(r * BYTES_PER_ROW, (r + 1) * BYTES_PER_ROW),
   );
+  let note = "";
+  if (marked != null && marked.upper > bytes.length)
+    note = `This field reads ${byteText(marked)}, and the last payload has ${strings.count(bytes.length, "byte")}.`;
+  else if (marked != null && marked.lower >= BYTE_LIMIT)
+    note = `This field reads ${byteText(marked)}, past the bytes shown.`;
   return (
     <>
       <div className={CSS.BE("icd-last-payload", "bytes")}>
@@ -139,7 +176,17 @@ const Bytes = ({ hex }: { hex: string }) => {
               {r * BYTES_PER_ROW}
             </Text.Text>
             {row.map((byte, i) => (
-              <Text.Text level="small" variant="code" key={i}>
+              <Text.Text
+                level="small"
+                variant="code"
+                key={i}
+                className={CSS.cls(
+                  CSS.BE("icd-last-payload", "byte"),
+                  marked != null &&
+                    bounds.contains(marked, r * BYTES_PER_ROW + i) &&
+                    CSS.M("marked"),
+                )}
+              >
                 {byte}
               </Text.Text>
             ))}
@@ -149,6 +196,7 @@ const Bytes = ({ hex }: { hex: string }) => {
       {bytes.length > BYTE_LIMIT && (
         <Note>{`Shows the first ${BYTE_LIMIT} bytes.`}</Note>
       )}
+      {note !== "" && <Note>{note}</Note>}
     </>
   );
 };
@@ -168,8 +216,16 @@ interface PayloadProps extends Pick<PartsProps, "field"> {
 
 const Payload = ({ payload, sample, field }: PayloadProps): ReactElement => {
   if (sample.payload === "") return <Note>The last payload is empty.</Note>;
-  if (payload.format === "binary" || sample.format === "binary")
-    return <Bytes hex={hexOf(sample)} />;
+  if (payload.format === "binary") {
+    const marked = payload.fields.find(({ key }) => key === field);
+    return (
+      <Bytes
+        hex={hexOf(sample)}
+        marked={marked == null ? undefined : bytesOf(marked)}
+      />
+    );
+  }
+  if (sample.format === "binary") return <Bytes hex={hexOf(sample)} />;
   if (payload.format === "text")
     return <Parts line={sample.payload} payload={payload} field={field} />;
   return (
@@ -259,7 +315,8 @@ export interface LastPayloadProps extends Pick<PartsProps, "field"> {
 /**
  * The last payload of a source, laid out as its message reads it: the parts of a text
  * line with their positions, or the bytes of a binary payload with their offsets. A
- * text field marks the part that it reads and shows its value.
+ * text field marks the part that it reads and shows its value. A binary field marks its
+ * bytes. A field that the payload does not hold says why.
  */
 export const LastPayload = ({
   state: { result, settling, listen },

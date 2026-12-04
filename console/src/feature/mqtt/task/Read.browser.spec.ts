@@ -2885,6 +2885,92 @@ describe("MQTT read form", () => {
         );
       });
 
+      it("should say why a text field reads no part of the last payload", async () => {
+        const scanner = await openSampled({
+          ...TEXT,
+          fields: [
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "humidity",
+              encoding: "delimited",
+              position: 5,
+            }),
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "level",
+              encoding: "tagged",
+              tag: "L=",
+            }),
+          ],
+        });
+        await scanner.answer(sampled("text", "$LN,21.7"));
+        await screen.findByText("21.7");
+        fireEvent.click(screen.getByRole("treeitem", { name: /humidity/ }));
+        await screen.findByText(
+          "This field reads part 5, and the last payload has 2 parts.",
+        );
+        fireEvent.click(screen.getByRole("treeitem", { name: /level/ }));
+        await screen.findByText("No part of the last payload has the tag L=.");
+      });
+
+      /** @returns an unsigned binary field that reads the bits from startBit. */
+      const createBinaryField = (
+        name: string,
+        startBit: number,
+        bitLength: number,
+        byteOrder: icd.ByteOrder = "little_endian",
+      ): icd.BinaryField =>
+        icd.binaryFieldZ.parse({
+          key: uuid.create(),
+          name,
+          kind: "unsigned",
+          startBit,
+          bitLength,
+          byteOrder,
+        });
+
+      it("should mark the bytes of a binary field", async () => {
+        const scanner = await openSampled({
+          format: "binary",
+          fields: [
+            createBinaryField("flow", 8, 16),
+            // A big-endian start bit names the most significant bit of the field.
+            createBinaryField("level", 7, 16, "big_endian"),
+          ],
+        });
+        await scanner.answer(sampled("binary", "0a1b2c3d"));
+        await screen.findByText("0A");
+        const marked = () =>
+          ["0A", "1B", "2C", "3D"].filter((byte) =>
+            screen.getByText(byte).className.includes("console--marked"),
+          );
+        expect(marked()).toEqual([]);
+        fireEvent.click(screen.getByRole("treeitem", { name: /flow/ }));
+        await waitFor(() => expect(marked()).toEqual(["1B", "2C"]));
+        fireEvent.click(screen.getByRole("treeitem", { name: /level/ }));
+        await waitFor(() => expect(marked()).toEqual(["0A", "1B"]));
+      });
+
+      it("should say where a binary field reads past the bytes shown", async () => {
+        const scanner = await openSampled({
+          format: "binary",
+          fields: [
+            createBinaryField("tail", 8 * 290, 16),
+            createBinaryField("beyond", 2400, 8),
+          ],
+        });
+        await scanner.answer(sampled("binary", "ab".repeat(300)));
+        await screen.findByText("Shows the first 256 bytes.");
+        fireEvent.click(screen.getByRole("treeitem", { name: /tail/ }));
+        await screen.findByText(
+          "This field reads bytes 290 to 291, past the bytes shown.",
+        );
+        fireEvent.click(screen.getByRole("treeitem", { name: /beyond/ }));
+        await screen.findByText(
+          "This field reads byte 300, and the last payload has 300 bytes.",
+        );
+      });
+
       it("should not show the payload of a topic on the next topic", async () => {
         const entries = await Promise.all(
           ["plant/a", "plant/b"].map(
