@@ -230,11 +230,12 @@ On the **Data** tab:
 - **X1** sets the channel of the x-axis. Keep **Time**, the default, to plot each
   channel against its own timestamps.
 
-You can also drag a channel from the channels toolbar onto an axis of the plot.
+You can also drag a channel from the channels toolbar onto an axis of the plot. The plot
+does not take a drag of a `string`, `json`, `bytes`, or `uuid` channel.
 
-The axis lists do not show `string`, `json`, or `uuid` channels, or virtual channels
-that are not [calculated](/reference/channels/calculated). To see these values, use a
-[log](/reference/visualize/logs).
+The axis lists do not show `string`, `json`, `bytes`, or `uuid` channels, or virtual
+channels that are not [calculated](/reference/channels/calculated). To see these values,
+use a [log](/reference/visualize/logs).
 
 <Divider.Divider x />
 
@@ -496,8 +497,8 @@ overlap the visible time, the plot draws no bars.
 <Problem.Body>
 <Problem.Cause>
 
-The axis lists hide `string`, `json`, and `uuid` channels, and virtual channels that are
-not calculated.
+The axis lists hide `string`, `json`, `bytes`, and `uuid` channels, and virtual channels
+that are not calculated.
 
 </Problem.Cause>
 <Problem.Fix>

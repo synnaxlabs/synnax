@@ -110,14 +110,15 @@ describe("channel/tree", () => {
       expect(items[0].key).toBe(ch.key);
     });
 
-    it("hauls a built-in channel as a schematic value element only", async () => {
+    it("hauls a built-in channel as a channel item", async () => {
       const ch = await retrieveBuiltInChannel();
       const items = Item.haulItems(
         createResource(channelClient.resourceID(ch.key), ch.name),
         client,
       );
       expect(items).toHaveLength(1);
-      expect(items[0].type).toBe("schematic-element");
+      expect(items[0].type).toBe("channel");
+      expect(items[0].key).toBe(ch.key);
     });
   });
 

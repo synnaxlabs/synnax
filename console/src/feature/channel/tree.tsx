@@ -18,13 +18,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import {
-  Access,
-  Channel as PChannel,
-  Schematic as PSchematic,
-  Synnax as PSynnax,
-} from "@synnaxlabs/pluto";
-import { id } from "@synnaxlabs/x";
+import { Access, Channel as PChannel, Synnax as PSynnax } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { ContextMenu } from "@/feature/channel/ContextMenu";
@@ -35,16 +29,9 @@ import { CSS } from "@/platform/css";
 import { Group } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 
-const haulItems: Tree.HaulItems = ({ name, id: { key } }, client) => {
-  const ch = client.channels.watch(Number(key)).getCached();
-  if (!query.isLive(ch) || !ch.builtIn) return [PChannel.createHaulItem(Number(key))];
-  return [
-    PSchematic.createHaulItem({
-      key: id.create(),
-      config: { variant: "value", label: { label: name }, channel: Number(key) },
-    }),
-  ];
-};
+const haulItems: Tree.HaulItems = ({ id: { key } }) => [
+  PChannel.createHaulItem(Number(key)),
+];
 
 const FACTS = ["Channel"];
 

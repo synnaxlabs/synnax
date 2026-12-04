@@ -52,19 +52,57 @@
 - Arrange › has Align › for two or more items that can move, Space evenly › for three or
   more, then Rotate right and Rotate left. Rotate turns the selection around its center
   when two or more items can move. Otherwise it turns each item in place.
+- Arrange › then has Flip horizontal and Flip vertical for a symbol that can flip, and
+  after a divider Bring to front, Bring forward, Send backward, and Send to back. A line
+  shows only the order items. A locked symbol and the members of a locked group do not
+  flip or move in the order.
+- Order: a symbol at level 0 or above draws over the lines and the group boxes, and one
+  at -2 or below draws under them. Group boxes stay at -1. Front and back go to the top
+  of the stack or under the lines. Forward and backward pass only the next symbol,
+  group, or the lines that the selection overlaps. A group moves as one unit.
+- A line rank sets which line bridges over the other where two lines cross. A new symbol
+  lands over the lines, on top of the symbols of its kind. An order change writes only
+  the items that move, and renumbers a neighbor only when no level is free between them.
+- A flip draws the symbol mirrored, and its text stays readable. One symbol flips in
+  place, and its lines move to the connection points that trade places. Two or more
+  symbols also trade places across the center of the selection, and each group box stays
+  around its members. A flip is one undo step.
+- Order and flip keys: ] to the front, [ to the back, ⌥] forward, ⌥[ backward, ⇧H flip
+  horizontal, ⇧V flip vertical. They act only while the canvas has the focus.
 - Select connected and Select same kind (⌥⌘A) are on the symbol and line menus, never on
   a group or the canvas. The first click of Select connected adds the line through its
   junctions, and the next click adds the system: each pipe and symbol joined to it.
   Select same kind adds each symbol that draws the same symbol and each pipe of the same
   variant. Neither adds a group box.
-- The editing keys act only in edit mode. R, ⇧R, the ⌥ keys, ⌥⌘A, and the menu keys act
-  only while the canvas has the focus, so R opens the Ranges toolbar everywhere else.
-  ⌘A, Esc, ⌘G, ⇧⌘G, ⌘Z, ⇧⌘Z, and ⌘' act anywhere in the focused tab.
+- The editing keys act only in edit mode. R, ⇧R, the ⌥ keys, ⌘D, ⌥⌘A, and the menu keys
+  act only while the canvas has the focus, so R opens the Ranges toolbar everywhere
+  else. ⌘A, Esc, ⌘G, ⇧⌘G, ⌘Z, ⇧⌘Z, and ⌘' act anywhere in the focused tab.
 - Keys: R and ⇧R rotate. ⌥A, ⌥H, and ⌥D align left, center, and right. ⌥W, ⌥V, and ⌥S
   align top, middle, and bottom. ⌥⇧H and ⌥⇧V space evenly. ⇧⌘G ungroups. ⇧F10 and the
   Menu key open the menu at the selection, or at the center of the canvas when nothing
   is selected. They also open the menu in view mode.
 - Shift-click adds an item to the selection or removes it. Cmd-click does not.
+- A symbol clicked in the Symbols tab lands at the view center on the grid, selected,
+  and the tab stays open. The next one lands right of it by its width plus 24 px, center
+  aligned, while it has not moved. At the edge of the view, the next one starts a new
+  row 24 px below, under the first of the row, and lands at the view center when that
+  row leaves the view too. The add and the landing are one undo step. The canvas takes
+  the focus, so ⌘D, R, and the arrow keys act on the new symbol at once.
+- ⌘D and Duplicate, after Paste in the menu of symbols, copy the selection right of
+  itself by its width plus 24 px, with each line between two copies, and select the
+  copy. A ⌘D on that copy repeats the person's move of it. ⌥-drag leaves a copy at the
+  start, joined to the lines from outside the drag, and the dragged symbols move free.
+  The copy and the move are one undo step.
+- A dropped channel picks its symbol by data type, with no prompt: a number makes a
+  value and text makes a text display. Built-in channels drop the same way. A
+  `<base>_cmd` and `<base>_state` pair of one numeric type dragged together makes one
+  valve for uint8, else a setpoint, labeled `<base>`. Index and UUID channels make none.
+  Symbols stack in a column from the pointer, are selected, and undo in one step. A drop
+  on a symbol fills its state or command slot, by the `_cmd` name, and never changes its
+  type. A misfit falls through to the canvas. A drop gives the canvas the focus.
+- Change symbol keeps the channels in the state and command slots, across shapes:
+  `channel` and `stateChannel` map to the first state's source key, and `commandChannel`
+  to its command.
 - Snap is on by default, on a 6 px grid, and ⌘' turns it on or off for the schematic.
   Hold ⌘ during a drag to invert snapping for that drag. The modes are Box (the top left
   corner), Handles, and Partner, the default. A side handle snaps on y and a top or

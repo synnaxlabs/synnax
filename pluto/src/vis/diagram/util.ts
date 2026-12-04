@@ -16,6 +16,7 @@ import type {
 } from "@xyflow/react";
 
 import type { diagram } from "@/vis/diagram/aether";
+import type { snap } from "@/vis/diagram/snap";
 
 export const selectNode = (key: string): HTMLDivElement => {
   const el = document.querySelector(`[data-id="${key}"]`);
@@ -116,6 +117,21 @@ export const resolveEndpoint = (
     default:
       return { position: xy.translateY(origin, h / 2), orientation };
   }
+};
+
+/** @returns the handles of a node as a snap reads them, from its top left corner. */
+export const snapHandlesOf = ({
+  handleBounds,
+}: Pick<NodeGeometry, "handleBounds">): snap.Handle[] => {
+  if (handleBounds == null) return [];
+  const geometry = { positionAbsolute: xy.ZERO, handleBounds };
+  const all = [...(handleBounds.source ?? []), ...(handleBounds.target ?? [])];
+  return all.flatMap(({ id }) => {
+    if (id == null) return [];
+    const end = resolveEndpoint(geometry, id);
+    if (end == null) return [];
+    return [{ id, offset: end.position, side: end.orientation }];
+  });
 };
 
 export const selectNodeBox = (flow: ReactFlowInstance, key: string): box.Box => {
