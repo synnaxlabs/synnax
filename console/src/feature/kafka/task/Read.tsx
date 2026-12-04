@@ -44,6 +44,7 @@ import {
   sourceKey,
   uniqueName,
 } from "@/feature/kafka/task/additions";
+import { bind, type ReadBinding, storedOf } from "@/feature/kafka/task/bindings";
 import { createDiscoverModal } from "@/feature/kafka/task/Discover";
 import { RecordLabel, TopicLabel } from "@/feature/kafka/task/Labels";
 import {
@@ -551,7 +552,7 @@ const Records: FC<RecordsProps> = ({
   const formats = ICD.useFormats();
   const topics = PForm.useFieldValue(root.config.topics);
   const records = topics.flatMap((t) => t.records);
-  const stored = Cluster.storedOf(device);
+  const stored = storedOf(device);
   const { dataTypes, bindDisabled } = ICD.Stored.useDataTypes(stored);
   const pathOf = (record: string) =>
     recordPath(topicOf(ctx.get(root.config.topics).value, record), record);
@@ -1008,7 +1009,7 @@ const planRead = (
   bound: BoundMessage[],
   written: Set<channel.Key>,
 ): ICD.MessagePlan[] => {
-  const stored = Cluster.storedOf(cluster);
+  const stored = storedOf(cluster);
   return ICD.planMessages(
     planner,
     bound,
@@ -1041,7 +1042,7 @@ const Plans = ({ device, children }: PlansProps): ReactElement => {
         }),
       ),
   );
-  const stored = Cluster.storedOf(device);
+  const stored = storedOf(device);
   const sources = bound.map((b) => ({
     key: b.source.key,
     position: b.read,
@@ -1104,12 +1105,7 @@ const Content = ({
 const Form = Cluster.wrapTaskForm(Content);
 
 /** @returns the channel of each field with a pointer that a message binds. */
-const readBindings = ({
-  topic,
-  source,
-  read,
-  fields,
-}: BoundMessage): Cluster.ReadBinding[] => {
+const readBindings = ({ topic, source, read, fields }: BoundMessage): ReadBinding[] => {
   const { message, bindings } = source.messages[read];
   return bindings.flatMap(({ field, channel }) => {
     const f = fields.find(({ key }) => key === field);
@@ -1159,7 +1155,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     );
     for (const [i, b] of bound.entries()) await ICD.applyMessage(client, b, plans[i]);
   } finally {
-    await Cluster.bind(client, cluster, bound.flatMap(readBindings));
+    await bind(client, cluster, bound.flatMap(readBindings));
   }
   return [config, cluster.rack];
 };

@@ -12,7 +12,7 @@ import type { json, payload } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { onTestFinished } from "vitest";
 
-import { SCAN_TYPE } from "@/feature/kafka/cluster/scan";
+import { Cluster } from "@/feature/kafka/cluster";
 import { startRackHeartbeat } from "@/platform/device/testutil";
 
 export interface CreateKafkaClusterOptions {
@@ -40,7 +40,7 @@ export const createScanTask = async (
   onTestFinished(await startRackHeartbeat(client, rck));
   return await rck.createTask({
     name: uniqueName("kafka_scan"),
-    type: SCAN_TYPE,
+    type: Cluster.SCAN_TYPE,
     config: {},
   });
 };

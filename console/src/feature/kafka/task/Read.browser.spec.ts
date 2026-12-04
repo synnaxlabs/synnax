@@ -276,9 +276,7 @@ const storedKeyOf = ({ recordKey, messages }: Kafka.Task.ReadRecord) =>
 
 /** @returns the channels that the cluster stores for the first message of rec. */
 const retrieveStored = async (key: kafka.cluster.Key, rec: Kafka.Task.ReadRecord) =>
-  Kafka.Cluster.storedOf(await client.kafka.clusters.retrieve({ key }))[
-    storedKeyOf(rec)
-  ];
+  Kafka.Task.storedOf(await client.kafka.clusters.retrieve({ key }))[storedKeyOf(rec)];
 
 /**
  * Stores reads on the cluster for the first message of rec, as a deploy does. A read
@@ -5747,7 +5745,7 @@ describe("Kafka read form", () => {
       );
       expect(oven.ch.name).toBe(`${dev.name}_oven_temperature`);
       expect(plant.ch.name).toBe(`${dev.name}_plant_temperature`);
-      const stored = Kafka.Cluster.storedOf(
+      const stored = Kafka.Task.storedOf(
         await client.kafka.clusters.retrieve({ key: dev.key }),
       );
       expect(stored[storedKeyOf(oven.rec)].channels["/temperature"]).toBe(oven.ch.key);

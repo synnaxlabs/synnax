@@ -32,7 +32,6 @@ import {
 import pluralize from "pluralize";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import { storedOf } from "@/feature/kafka/cluster/bindings";
 import {
   blockOf,
   carriedFields,
@@ -51,6 +50,7 @@ import {
   takenPointers,
   type Target,
 } from "@/feature/kafka/task/additions";
+import { storedOf } from "@/feature/kafka/task/bindings";
 import {
   editsOf,
   findProblem,

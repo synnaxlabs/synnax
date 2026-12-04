@@ -10,7 +10,7 @@
 import { kafka, status, type Synnax } from "@synnaxlabs/client";
 import { type record, TimeSpan } from "@synnaxlabs/x";
 
-import { SCAN_SCHEMAS, SCAN_TYPE } from "@/feature/kafka/cluster/scan";
+import { Cluster } from "@/feature/kafka/cluster";
 import type { ICD } from "@/platform/icd";
 
 const TIMEOUT = TimeSpan.seconds(25);
@@ -29,10 +29,10 @@ const execute = async (
   args: record.Unknown,
 ): Promise<unknown> => {
   const scanTask = await client.tasks.retrieve({
-    type: SCAN_TYPE,
+    type: Cluster.SCAN_TYPE,
     rack: cluster.rack,
     one: true,
-    schemas: SCAN_SCHEMAS,
+    schemas: Cluster.SCAN_SCHEMAS,
   });
   const res = await scanTask.executeCommandSync({ type, timeout: TIMEOUT, args });
   if (res.variant !== "success") throw status.toError(res);
