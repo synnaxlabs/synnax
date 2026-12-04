@@ -51,13 +51,19 @@ interface RefState {
   next: Trigger;
   prev: Trigger;
   last: TimeStamp;
+  /** Whether the default of the last press was stopped, so its repeats stop theirs. */
+  prevented: boolean;
 }
 
 const ZERO_REF_STATE: RefState = {
   next: [],
   prev: [],
   last: new TimeStamp(0),
+  prevented: false,
 };
+
+// A release with no event of its own, such as one for a lost key up, has no default.
+const NOOP = (): void => {};
 
 const EXCLUDE_TRIGGERS = ["CapsLock"];
 const NO_TRIGGERS: Trigger[] = [];
@@ -109,7 +115,7 @@ const release = (
   // press matching Cmd+P.
   if ("code" in e && e.code.includes("Meta"))
     next = next.filter((k) => MODIFIER_KEYS.includes(k));
-  return { ...state, next, prev: state.next };
+  return { ...state, next, prev: state.next, prevented: false };
 };
 
 /**
@@ -137,7 +143,11 @@ export const Provider = ({
 
   const [, setCurr] = useStateRef<RefState>({ ...ZERO_REF_STATE });
 
-  const updateListeners = (state: RefState, target: HTMLElement): void => {
+  const updateListeners = (
+    state: RefState,
+    target: HTMLElement,
+    preventDefault: () => void,
+  ): void => {
     const next = state.next.length > 0 ? [state.next] : [];
     const prev = state.prev.length > 0 ? [state.prev] : [];
     let minPriority = -Infinity;
@@ -146,7 +156,14 @@ export const Provider = ({
       const stopPropagation = () => {
         minPriority = priority;
       };
-      callback({ target, next, prev, cursor: cursor.current, stopPropagation });
+      callback({
+        target,
+        next,
+        prev,
+        cursor: cursor.current,
+        stopPropagation,
+        preventDefault,
+      });
     }
   };
 
@@ -162,9 +179,12 @@ export const Provider = ({
     setCurr((curr) => {
       let prev = curr;
       if (curr.next.includes(key)) {
-        if (!isLostRelease(key, e)) return curr;
+        if (!isLostRelease(key, e)) {
+          if (curr.prevented) e.preventDefault();
+          return curr;
+        }
         prev = release(curr, key, e);
-        updateListeners(prev, e.target as HTMLElement);
+        updateListeners(prev, e.target as HTMLElement, NOOP);
       }
       const next: Trigger = [...prev.next, key];
       // This is considered a double press.
@@ -177,10 +197,15 @@ export const Provider = ({
         next,
         prev: prev.next,
         last: TimeStamp.now(),
+        prevented: false,
+      };
+      const preventDefault = (): void => {
+        e.preventDefault();
+        nextState.prevented = true;
       };
       if (shouldPreventDefault(next, preventDefaultOn, preventDefaultOptions))
-        e.preventDefault();
-      updateListeners(nextState, e.target as HTMLElement);
+        preventDefault();
+      updateListeners(nextState, e.target as HTMLElement, preventDefault);
       return nextState;
     });
   };
@@ -194,9 +219,10 @@ export const Provider = ({
     if (EXCLUDE_TRIGGERS.includes(key)) return;
     setCurr((prevS) => {
       const nextS = release(prevS, key, e);
+      const preventDefault = (): void => e.preventDefault();
       if (shouldPreventDefault(nextS.next, preventDefaultOn, preventDefaultOptions))
-        e.preventDefault();
-      updateListeners(nextS, e.target as HTMLElement);
+        preventDefault();
+      updateListeners(nextS, e.target as HTMLElement, preventDefault);
       return nextS;
     });
   };
@@ -208,8 +234,8 @@ export const Provider = ({
   const handlePageVisibility = (event: Event): void => {
     setCurr((prevS) => {
       const prev = prevS.next;
-      const nextS: RefState = { ...prevS, next: [], prev };
-      updateListeners(nextS, event.target as HTMLElement);
+      const nextS: RefState = { ...prevS, next: [], prev, prevented: false };
+      updateListeners(nextS, event.target as HTMLElement, NOOP);
       return nextS;
     });
   };

@@ -30,7 +30,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
 import { Schematic } from "@/feature/schematic";
-import { ArrangeKeys } from "@/feature/schematic/ArrangeKeys";
+import { Keys } from "@/feature/schematic/Keys";
 import {
   client,
   createSymbolPayload,
@@ -1234,7 +1234,7 @@ describe("Schematic tab content", () => {
       const Bench = (): ReactElement => (
         <SchematicBench>
           <Counted id="keys">
-            <ArrangeKeys />
+            <Keys />
           </Counted>
         </SchematicBench>
       );
