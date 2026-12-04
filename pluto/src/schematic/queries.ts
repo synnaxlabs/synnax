@@ -46,7 +46,7 @@ export type RetrieveMultipleQuery = {
   keys: schematic.Key[];
 };
 
-export const { use: useMultiple } = Flux.createRetrieve<
+export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRetrieve<
   RetrieveMultipleQuery,
   schematic.Schematic[]
 >({
