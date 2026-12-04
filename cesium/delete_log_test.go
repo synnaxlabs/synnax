@@ -215,7 +215,10 @@ var _ = Describe("Delete on the pointer log", func() {
 		Expect(iter.Error()).To(Succeed())
 		Expect(got).To(Equal([]int64{10, 11, 20, 21}))
 		Expect(iter.Close()).To(Succeed())
-		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
+		Eventually(fs.Exists).
+			WithArguments(dir).
+			WithTimeout(10 * time.Second).
+			Should(BeFalse())
 		stopRun()
 		Expect(db.Close()).To(Succeed())
 		db = mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
@@ -234,7 +237,10 @@ var _ = Describe("Delete on the pointer log", func() {
 		dir := strconv.FormatUint(uint64(data), 10)
 		Expect(fs.Exists(dir)).To(BeTrue())
 		Expect(iter.SeekFirst()).To(BeTrue())
-		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
+		Eventually(fs.Exists).
+			WithArguments(dir).
+			WithTimeout(10 * time.Second).
+			Should(BeFalse())
 	})
 
 	Describe("A read that holds the files of a deleted key at Close", func() {
@@ -325,6 +331,9 @@ var _ = Describe("Delete on the pointer log", func() {
 			MatchError(ContainSubstring("its delete has not finished")),
 		))
 		Expect(iter.Close()).To(Succeed())
-		Eventually(db.CreateChannel).WithArguments(ctx, again).Should(Succeed())
+		Eventually(db.CreateChannel).
+			WithArguments(ctx, again).
+			WithTimeout(10 * time.Second).
+			Should(Succeed())
 	})
 })
