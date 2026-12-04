@@ -17,8 +17,8 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// pathSeparator joins the segments of a path. A path segment never holds it.
-const pathSeparator = '.'
+// PathSeparator joins the segments of a path. A path segment never holds it.
+const PathSeparator = '.'
 
 // isPathSegment reports whether s can name one segment of a path: valid UTF-8, not
 // empty after trimming spaces, and with no '.' and no character that shows as nothing
@@ -31,7 +31,7 @@ func isPathSegment(s string) bool {
 		return false
 	}
 	for _, r := range s {
-		if r == pathSeparator || isInvisible(r) {
+		if r == PathSeparator || isInvisible(r) {
 			return false
 		}
 	}
@@ -48,7 +48,7 @@ func asciiPathSegment(s string) (ascii, ok bool) {
 		switch {
 		case c >= utf8.RuneSelf:
 			return false, false
-		case c == pathSeparator || c < ' ' || c == 0x7f:
+		case c == PathSeparator || c < ' ' || c == 0x7f:
 			return true, false
 		case c != ' ':
 			visible = true
@@ -83,6 +83,6 @@ var invisibleTables = []*unicode.RangeTable{
 	unicode.Variation_Selector,
 }
 
-// normalizeName returns s in Unicode Normalization Form C, the one form in which names
+// NormalizeName returns s in Unicode Normalization Form C, the one form in which names
 // are stored and compared.
-func normalizeName(s string) string { return norm.NFC.String(s) }
+func NormalizeName(s string) string { return norm.NFC.String(s) }

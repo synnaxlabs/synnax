@@ -10,6 +10,9 @@
 package framer_test
 
 import (
+	"encoding/json/v2"
+	"fmt"
+	"slices"
 	"time"
 	"uuid"
 
@@ -23,7 +26,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -560,6 +567,228 @@ var _ = Describe("Change channels", func() {
 		createLabels(ctx, removed)
 		createLabels(ctx, granted)
 		Expect(received()).To(Equal([]resource.ID{label.ResourceID(granted.Key)}))
+	})
+
+	Describe("Calculations", func() {
+		virtual := func(ctx SpecContext) channel.Channel {
+			GinkgoHelper()
+			ch := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Channel.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			return ch
+		}
+		calculate := func(ctx SpecContext, expression string) calculation.Calculation {
+			GinkgoHelper()
+			output := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				Expression: expression,
+			}))
+			return MustSucceed(creator.CalculationOf(ctx, output.Key()))
+		}
+		// edit sets the expression of c through an action.
+		edit := func(ctx SpecContext, c calculation.Calculation, expression string) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.Calculation.NewWriter(tx).Apply(
+					ctx,
+					c.Key,
+					calculation.NewSetAction(calculation.SetPayload{
+						Path:  []string{"expression"},
+						Value: expression,
+					}),
+				)
+				return err
+			})).To(Succeed())
+		}
+		times := func(ch channel.Channel, n int) string {
+			return fmt.Sprintf("return %s * %d", ch.Name, n)
+		}
+		// links returns every calculation and the channels that the calculations link,
+		// except secret.
+		links := func(
+			secret channel.Channel,
+			calcs ...calculation.Calculation,
+		) []resource.ID {
+			ids := []resource.ID{{Type: resource.TypeCalculation}}
+			for _, c := range calcs {
+				for _, id := range svc.Calculation.Channels(c) {
+					if id != channel.ResourceID(secret.Key()) {
+						ids = append(ids, id)
+					}
+				}
+			}
+			return ids
+		}
+
+		DescribeTable(
+			"Should send a change to a calculation only to a subject that can read "+
+				"every channel that it links",
+			func(ctx SpecContext, name string) {
+				open, secret := virtual(ctx), virtual(ctx)
+				readable := calculate(ctx, times(open, 2))
+				denied := calculate(ctx, times(secret, 2))
+				stream(ctx, name, links(secret, readable, denied)...)
+				edit(ctx, denied, times(secret, 3))
+				edit(ctx, readable, times(open, 3))
+				Expect(received()).To(Equal(
+					[]resource.ID{calculation.ResourceID(readable.Key)},
+				))
+			},
+			Entry("a calculation set", "sy_calculation_set"),
+			Entry("a calculation action", "sy_calculation_action_set"),
+		)
+
+		DescribeTable(
+			"Should not send the change that makes a calculation read a channel "+
+				"that the subject cannot read",
+			func(ctx SpecContext, name string) {
+				open, secret := virtual(ctx), virtual(ctx)
+				c := calculate(ctx, times(open, 2))
+				witness := calculate(ctx, times(open, 4))
+				stream(ctx, name, links(secret, c, witness)...)
+				edit(ctx, c, times(secret, 2))
+				edit(ctx, witness, times(open, 5))
+				Expect(received()).To(Equal(
+					[]resource.ID{calculation.ResourceID(witness.Key)},
+				))
+			},
+			Entry("a calculation set", "sy_calculation_set"),
+			Entry("a calculation action", "sy_calculation_action_set"),
+		)
+
+		Describe("Channel actions", func() {
+			type batch = actions.Scoped[channel.Key, channel.Action]
+			// batches returns the channel action batches in the next frame.
+			batches := func() []batch {
+				GinkgoHelper()
+				res := MustSucceed(client.Receive())
+				var out []batch
+				for _, series := range res.Frame.Get(ch.Key()).Series {
+					for sample := range series.Samples() {
+						var b batch
+						Expect(json.Unmarshal(sample, &b)).To(Succeed())
+						out = append(out, b)
+					}
+				}
+				return out
+			}
+			setsExpression := func(b batch) bool {
+				return slices.ContainsFunc(b.Actions, func(a channel.Action) bool {
+					return a.Set != nil &&
+						slices.Equal(a.Set.Path, []string{"expression"})
+				})
+			}
+			createOn := func(ctx SpecContext, output, in channel.Channel) calculation.Key {
+				GinkgoHelper()
+				c := calculation.Calculation{
+					Output:     output.Key(),
+					Expression: times(in, 2),
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Calculation.NewWriter(tx).Create(ctx, &c)
+				})).To(Succeed())
+				return c.Key
+			}
+			rename := func(ctx SpecContext, witness channel.Channel) {
+				GinkgoHelper()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Channel.NewWriter(tx).
+						Rename(ctx, witness.Key(), UniqueChannelName(), false)
+				})).To(Succeed())
+			}
+
+			It(
+				"Should send only the calculated flag of an existing output to a "+
+					"subject that cannot read its calculation",
+				func(ctx SpecContext) {
+					in, output, witness := virtual(ctx), virtual(ctx), virtual(ctx)
+					stream(
+						ctx,
+						"sy_channel_action_set",
+						channel.ResourceID(in.Key()),
+						channel.ResourceID(output.Key()),
+						channel.ResourceID(witness.Key()),
+					)
+					key := createOn(ctx, output, in)
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.Calculation.NewWriter(tx).Delete(ctx, key)
+					})).To(Succeed())
+					rename(ctx, witness)
+					var calculated []any
+					for {
+						received := batches()
+						for _, b := range received {
+							Expect(setsExpression(b)).To(BeFalse())
+							if b.Key != output.Key() {
+								continue
+							}
+							for _, a := range b.Actions {
+								Expect(a.Set).ToNot(BeNil())
+								Expect(a.Set.Path).To(Equal([]string{"calculated"}))
+								calculated = append(calculated, a.Set.Value)
+							}
+						}
+						if slices.ContainsFunc(received, func(b batch) bool {
+							return b.Key == witness.Key()
+						}) {
+							break
+						}
+					}
+					Expect(calculated).To(Equal([]any{true, false}))
+				},
+				SpecTimeout(30*time.Second),
+			)
+
+			It(
+				"Should send the calculation of an existing output to a subject that "+
+					"reads its calculation",
+				func(ctx SpecContext) {
+					in, output := virtual(ctx), virtual(ctx)
+					stream(
+						ctx,
+						"sy_channel_action_set",
+						resource.ID{Type: resource.TypeCalculation},
+						channel.ResourceID(in.Key()),
+						channel.ResourceID(output.Key()),
+					)
+					createOn(ctx, output, in)
+					Expect(batches()).To(ContainElement(SatisfyAll(
+						HaveField("Key", output.Key()),
+						Satisfy(setsExpression),
+					)))
+				},
+				SpecTimeout(30*time.Second),
+			)
+
+			It(
+				"Should send the create of a new output with no expression to a subject "+
+					"that cannot read its calculation",
+				func(ctx SpecContext) {
+					in := virtual(ctx)
+					stream(
+						ctx,
+						"sy_channel_action_set",
+						resource.ID{Type: resource.TypeChannel},
+					)
+					c := calculate(ctx, times(in, 2))
+					received := batches()
+					Expect(received).To(ContainElement(SatisfyAll(
+						HaveField("Key", c.Output),
+						HaveField("Actions", ContainElement(HaveField(
+							"Create.Channel.Expression",
+							BeEmpty(),
+						))),
+					)))
+					Expect(received).ToNot(ContainElement(Satisfy(setsExpression)))
+				},
+				SpecTimeout(30*time.Second),
+			)
+		})
 	})
 
 	Describe("Access changes", func() {

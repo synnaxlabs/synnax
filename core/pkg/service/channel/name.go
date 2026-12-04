@@ -26,7 +26,7 @@ func NormalizeWhere(w Where) Where {
 		name.StartsWith = normalizePtr(name.StartsWith)
 		if name.In != nil {
 			name.In = lo.Map(name.In, func(n string, _ int) string {
-				return normalizeName(n)
+				return NormalizeName(n)
 			})
 		}
 		w.Name = &name
@@ -48,7 +48,7 @@ func normalizePtr(s *string) *string {
 	if s == nil {
 		return nil
 	}
-	n := normalizeName(*s)
+	n := NormalizeName(*s)
 	return &n
 }
 
@@ -58,7 +58,7 @@ func normalizePtr(s *string) *string {
 func normalizeNames(names []string) []string {
 	var out []string
 	for i, n := range names {
-		nfc := normalizeName(n)
+		nfc := NormalizeName(n)
 		if nfc == n {
 			continue
 		}
@@ -82,7 +82,7 @@ func normalizeNameActions(acts []Action) []Action {
 		if a.Rename == nil {
 			continue
 		}
-		if nfc := normalizeName(a.Rename.Name); nfc != a.Rename.Name {
+		if nfc := NormalizeName(a.Rename.Name); nfc != a.Rename.Name {
 			if out == nil {
 				out = slices.Clone(acts)
 			}

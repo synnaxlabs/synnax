@@ -46,6 +46,7 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 		Virtual:     r.Virtual,
 		BuiltIn:     r.BuiltIn,
 		Expression:  r.Expression,
+		Calculated:  r.Calculated,
 		Description: r.Description,
 		Operations:  operationsVal,
 		Concurrency: concurrencyVal,
@@ -95,6 +96,7 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	r.Virtual = pb.Virtual
 	r.BuiltIn = pb.BuiltIn
 	r.Expression = pb.Expression
+	r.Calculated = pb.Calculated
 	r.Description = pb.Description
 	if pb.Status != nil {
 		val, err := statuspb.StatusFromPB(pb.Status, xpb.NilFromPBAny)

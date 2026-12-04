@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -55,21 +56,28 @@ var _ = Describe("Folder", func() {
 			Status:  statuses,
 			Framer:  node.Framer,
 		}))
-		graph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+		calcs := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      node.DB,
 			Channel: channels,
-			Status:  statuses,
-			Group:   groups,
+		}))
+		graph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+			DB:          node.DB,
+			Calculation: calcs,
+			Channel:     channels,
+			Status:      statuses,
+			Group:       groups,
 		}))
 		framers := MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 			DB:           node.DB,
 			Framer:       node.Framer,
 			Channel:      channels,
+			Calculation:  calcs,
 			ChannelGraph: graph,
 		}))
 		cfg = metrics.ServiceConfig{
 			Status:             statuses,
 			Channel:            channels,
+			Calculation:        calcs,
 			Group:              groups,
 			Framer:             framers,
 			DB:                 node.DB,

@@ -35,6 +35,7 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 		psvc    *channel.Service
 		pstatus *status.Service
 		pgroups *group.Service
+		pcalcs  calctestutil.Creator
 		stand   group.Key
 	)
 	const standDir = "heal_stand"
@@ -56,6 +57,14 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 			HostKey: node.Identity.HostKey,
 			Status:  pstatus,
 		}))
+		pcalcs = calctestutil.Creator{
+			DB:      pdb,
+			Channel: psvc,
+			Calculation: MustOpen(calculation.OpenService(
+				ctx,
+				calculation.ServiceConfig{DB: pdb, Channel: psvc},
+			)),
+		}
 		g := group.Group{Name: standDir, Scope: resource.TypeChannel}
 		Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {
 			return pgroups.NewWriter(tx).Create(ctx, &g)
@@ -94,13 +103,14 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 	DescribeTable("G1 heals a calculation when the channel at its path is made again",
 		func(ctx SpecContext, dep, ref string, inStand bool) {
 			MustOpen(graph.Open(ctx, graph.Config{
-				DB:      pdb,
-				Channel: psvc,
-				Status:  pstatus,
-				Group:   pgroups,
+				DB:          pdb,
+				Channel:     psvc,
+				Calculation: pcalcs.Calculation,
+				Status:      pstatus,
+				Group:       pgroups,
 			}))
 			first := create(ctx, dep, inStand)
-			calc := MustSucceed(calctestutil.Creator{DB: pdb, Channel: psvc}.Create(
+			calc := MustSucceed(pcalcs.Create(
 				ctx,
 				calctestutil.Calculation{
 					Name:       dep + "_calc",

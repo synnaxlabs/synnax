@@ -34,6 +34,7 @@ import (
 	arcstatus "github.com/synnaxlabs/synnax/pkg/service/arc/status"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -212,16 +213,17 @@ type Service struct {
 // channels and modules in snap and records each lookup in lookups. A root resolves each
 // channel name and module the same way for its lifetime, so build one per compile. The
 // returned guard reads a bare name for the kept channels with keys, the lists of the
-// Arc that the root compiles (channel.BareGuard).
+// Arc that the root compiles (resolver.BareGuard).
 func (s *Service) checkedRoot(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	lookups *channel.Lookups,
+	lookups *resolver.Lookups,
 	keys []channel.Key,
-) (*symbol.Symbol, *channel.BareGuard, error) {
-	channels := s.cfg.Channel.NewCheckedResolver(snap, lookups)
-	guard, err := s.cfg.Channel.NewBareGuard(
+) (*symbol.Symbol, *resolver.BareGuard, error) {
+	channels := resolver.NewChecked(s.cfg.Channel, snap, lookups)
+	guard, err := resolver.NewBareGuard(
 		ctx,
+		s.cfg.Channel,
 		snap,
 		lookups,
 		channels,
@@ -366,8 +368,8 @@ func (s *Service) newLSPRoot(
 	readable := Match(func(ctx gorp.Context, _ Retrieve, a *Arc) (bool, error) {
 		return access.allows(ctx, a.ResourceID())
 	})
-	channels := channel.NewConsistentResolver(
-		s.cfg.Channel.NewSubjectResolver(s.cfg.DB, access.predicate),
+	channels := resolver.NewConsistent(
+		resolver.NewSubject(s.cfg.Channel, s.cfg.DB, access.predicate),
 	)
 	return s.newRoot(
 		channels,
@@ -408,13 +410,15 @@ func (s *Service) NewDirectoryRetrieve() directory.Retrieve {
 
 // allowDashedNames reports whether Arc may treat '-' as an identifier character, which
 // is permitted exactly when channel-name validation is disabled.
-func (s *Service) allowDashedNames() bool { return !s.cfg.Channel.ShouldValidateNames() }
+func (s *Service) allowDashedNames() bool {
+	return resolver.AllowDashedNames(s.cfg.Channel)
+}
 
 // CompileProgram compiles the program of the automation with key, compiling again when
 // a write changed what the compile read. It records nothing. A module is a validation
 // error, and a source that does not compile returns its diagnostics.
 func (s *Service) CompileProgram(ctx context.Context, key Key) (AutomationArc, error) {
-	return channel.RetryChanged(ctx, func() (AutomationArc, error) {
+	return resolver.RetryChanged(ctx, func() (AutomationArc, error) {
 		return s.takeProgram(ctx, key, nil)
 	})
 }
@@ -428,7 +432,7 @@ func (s *Service) DeployProgram(
 	key Key,
 	driver rack.Key,
 ) (AutomationArc, error) {
-	return channel.RetryChanged(ctx, func() (AutomationArc, error) {
+	return resolver.RetryChanged(ctx, func() (AutomationArc, error) {
 		return s.takeProgram(ctx, key, &driver)
 	})
 }
@@ -467,7 +471,7 @@ func (s *Service) takeProgram(
 			return err
 		}
 		if !same {
-			return channel.ErrLookupsChanged
+			return resolver.ErrLookupsChanged
 		}
 		return s.recordDeploy(ctx, tx, b, *driver)
 	}); err != nil {
@@ -539,17 +543,17 @@ type Build struct {
 	// entry is the Arc that the build compiled.
 	entry Arc
 	// lookups holds each read that the compile made, the read of the Arc included.
-	lookups *channel.Lookups
+	lookups *resolver.Lookups
 }
 
 // Build compiles the automation with key, or analyzes the module with key, as
-// channel.CompileConsistent does, for TaskUpdate.Build. A source that does not compile
+// resolver.CompileConsistent does, for TaskUpdate.Build. A source that does not compile
 // is not an error, since the Build holds the failure. Build returns query.ErrNotFound
-// when no Arc has key, and channel.ErrLookupsChanged as CompileConsistent does.
+// when no Arc has key, and resolver.ErrLookupsChanged as CompileConsistent does.
 func (s *Service) Build(ctx context.Context, key Key) (Build, error) {
-	return channel.CompileConsistent(ctx, s.cfg.DB, func(
+	return resolver.CompileConsistent(ctx, s.cfg.DB, func(
 		snap gorp.Snapshot,
-		lookups *channel.Lookups,
+		lookups *resolver.Lookups,
 	) (Build, error) {
 		return s.buildIn(ctx, snap, lookups, key)
 	})
@@ -560,7 +564,7 @@ func (s *Service) Build(ctx context.Context, key Key) (Build, error) {
 func (s *Service) buildIn(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	lookups *channel.Lookups,
+	lookups *resolver.Lookups,
 	key Key,
 ) (Build, error) {
 	a, hash, err := s.retrieveHashed(ctx, snap, key)
@@ -630,7 +634,7 @@ func (s *Service) buildModules(
 	snap gorp.Snapshot,
 	b *Build,
 ) error {
-	moduleKey := channel.CheckedRead(
+	moduleKey := resolver.CheckedRead(
 		snap,
 		b.lookups,
 		func(ctx context.Context, snap gorp.Snapshot, path string) (Key, error) {

@@ -18,7 +18,7 @@ import (
 	arctext "github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 )
@@ -88,9 +88,9 @@ func (s *Service) modulePaths(
 // in lookups. A read gives the same answer when it gives the same text or error.
 func (s *Service) checkedModuleSource(
 	snap gorp.Snapshot,
-	lookups *channel.Lookups,
+	lookups *resolver.Lookups,
 ) func(context.Context, string) (arctext.Text, error) {
-	return channel.CheckedRead(
+	return resolver.CheckedRead(
 		snap,
 		lookups,
 		func(ctx context.Context, snap gorp.Snapshot, path string) (arctext.Text, error) {

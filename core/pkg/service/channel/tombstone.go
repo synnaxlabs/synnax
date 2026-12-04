@@ -625,7 +625,7 @@ func (s *Service) displaced(
 	}
 	var atPath []Channel
 	if err := s.newRetrieve().
-		Where(matchSiblings(siblingOf(ch.Group, idx.Name))).
+		Where(MatchSiblings(siblingOf(ch.Group, idx.Name))).
 		Entries(&atPath).
 		Exec(ctx, snap); err != nil {
 		return nil, err

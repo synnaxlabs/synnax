@@ -18,10 +18,6 @@ LocalKey = v0.LocalKey
 
 Name = v0.Name
 
-OperationType = v0.OperationType
-
-Operation = v0.Operation
-
 CommandStatePair = v1.CommandStatePair
 
 Rewire struct {
@@ -40,6 +36,8 @@ Rewire struct {
 
 Channel struct extends v1.Channel {
     -internal
+    -operations
+    -expression
     rewires     Rewire[]? {
         @doc value "are the channels that held the path before this one, oldest first."
     }

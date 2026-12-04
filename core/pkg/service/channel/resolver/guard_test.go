@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package channel_test
+package resolver_test
 
 import (
 	"context"
@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -38,9 +39,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		var cfg channel.ServiceConfig
-		cfg, groups = serviceConfig(ctx, node, node.DB)
-		svc = MustOpen(channel.OpenService(ctx, cfg))
+		svc, groups = openService(ctx, node)
 	})
 	folder := func(ctx context.Context, name string) *group.Key {
 		GinkgoHelper()
@@ -65,14 +64,15 @@ var _ = Describe("BareGuard", Ordered, func() {
 	guarded := func(
 		ctx context.Context,
 		keys ...channel.Key,
-	) (*symbol.Symbol, *channel.BareGuard) {
+	) (*symbol.Symbol, *resolver.BareGuard) {
 		GinkgoHelper()
-		lookups := &channel.Lookups{}
-		guard := MustSucceed(svc.NewBareGuard(
+		lookups := &resolver.Lookups{}
+		guard := MustSucceed(resolver.NewBareGuard(
 			ctx,
+			svc,
 			db,
 			lookups,
-			svc.NewCheckedResolver(db, lookups),
+			resolver.NewChecked(svc, db, lookups),
 			keys,
 		))
 		root := symbol.NewRoot(guard, stl.NewSymbols())
@@ -263,12 +263,13 @@ var _ = Describe("BareGuard", Ordered, func() {
 		) {
 			g := folder(ctx, "Stand B")
 			kept := create(ctx, UniqueChannelName(), g)
-			lookups := &channel.Lookups{}
-			MustSucceed(svc.NewBareGuard(
+			lookups := &resolver.Lookups{}
+			MustSucceed(resolver.NewBareGuard(
 				ctx,
+				svc,
 				db,
 				lookups,
-				svc.NewCheckedResolver(db, lookups),
+				resolver.NewChecked(svc, db, lookups),
 				[]channel.Key{kept},
 			))
 			Expect(lookups.Unchanged(ctx, db)).To(BeTrue())

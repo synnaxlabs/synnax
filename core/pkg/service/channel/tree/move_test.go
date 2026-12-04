@@ -168,27 +168,17 @@ var _ = Describe("Move", func() {
 		g *group.Group,
 	) channel.Channel {
 		GinkgoHelper()
-		data := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
-		idx := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
+		calc := channel.Channel{
+			Name:        name,
+			DataType:    telem.Float32T,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
 		}
-		calc := channel.Channel{Name: name}
 		if g != nil {
 			calc.Group = &g.Key
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			w := channels.NewWriter(tx)
-			if err := w.Create(ctx, &idx); err != nil {
-				return err
-			}
-			data.LocalIndex = idx.LocalKey
-			if err := w.Create(ctx, &data); err != nil {
-				return err
-			}
-			calc.Expression = "return " + data.Name
-			return w.Create(ctx, &calc)
+			return channels.NewWriter(tx).Create(ctx, &calc, channel.FreeIndex())
 		})).To(Succeed())
 		return calc
 	}

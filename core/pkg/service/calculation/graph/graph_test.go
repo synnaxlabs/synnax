@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -76,23 +77,35 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			return nil
 		},
 	}))
-	creator = calctestutil.Creator{DB: db, Channel: channelSvc}
+	creator = calctestutil.Creator{
+		DB:      db,
+		Channel: channelSvc,
+		Calculation: MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+			DB:      db,
+			Channel: channelSvc,
+		})),
+	}
 })
 
 func openGraph(ctx context.Context) *graph.Graph {
 	GinkgoHelper()
 	return MustOpen(graph.Open(ctx, graph.Config{
-		DB:      db,
-		Channel: channelSvc,
-		Status:  statusSvc,
-		Group:   groupSvc,
+		DB:          db,
+		Channel:     channelSvc,
+		Calculation: creator.Calculation,
+		Status:      statusSvc,
+		Group:       groupSvc,
 	}))
 }
 
 func fetchStatus(ctx context.Context, key channel.Key) (calculation.Status, bool) {
+	c, err := creator.CalculationOf(ctx, key)
+	if err != nil {
+		return calculation.Status{}, false
+	}
 	var statuses []calculation.Status
-	err := statusSvc.NewRetrieve[struct{}]().
-		Where(status.MatchOwners[struct{}](channel.ResourceID(key))).
+	err = statusSvc.NewRetrieve[struct{}]().
+		Where(status.MatchOwners[struct{}](calculation.ResourceID(c.Key))).
 		Entries(&statuses).
 		Exec(ctx, db)
 	if err != nil || len(statuses) == 0 {
@@ -132,15 +145,19 @@ func eventuallyExpectNoStatus(ctx context.Context, key channel.Key) {
 		"expected status to be cleared for channel %d", key)
 }
 
+// expressionOf returns the expression of the calculation that writes the channel with
+// key, which a report of its runtime names.
+func expressionOf(ctx context.Context, key channel.Key) string {
+	GinkgoHelper()
+	return MustSucceed(creator.CalculationOf(ctx, key)).Expression
+}
+
 // setExpression applies a set of the expression of the calculated channel with key.
 func setExpression(ctx context.Context, key channel.Key, expr string) {
 	GinkgoHelper()
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		_, err := channelSvc.NewWriter(tx).Apply(ctx, key, channel.NewSetAction(
-			channel.SetPayload{Path: []string{"expression"}, Value: expr},
-		))
-		return err
-	})).To(Succeed())
+	Expect(creator.Apply(ctx, key, calculation.NewSetAction(
+		calculation.SetPayload{Path: []string{"expression"}, Value: expr},
+	))).To(Succeed())
 }
 
 func retrieveChannelDataType(ctx context.Context, key channel.Key) telem.DataType {
@@ -204,6 +221,27 @@ func batchWrites(r graph.Changes, name string) bool {
 // makeStale overwrites the stored DataType of an existing channel with a wrong value,
 // without analysis, so the graph has something to repair. It mirrors how a stored
 // DataType drifts from what a calculated channel's expression now infers.
+// createStoredCalc stores output and a calculation of expression that writes it
+// straight to db, past the compile of a save, as a shipped Core could leave them.
+func createStoredCalc(
+	ctx context.Context,
+	output channel.Channel,
+	expression string,
+) channel.Channel {
+	GinkgoHelper()
+	Expect(gorp.NewCreate[channel.Key, channel.Channel]().
+		Entry(&output).
+		Exec(ctx, db)).To(Succeed())
+	Expect(gorp.NewCreate[calculation.Key, calculation.Calculation]().
+		Entry(&calculation.Calculation{
+			Key:        uuid.New(),
+			Output:     output.Key(),
+			Expression: expression,
+		}).
+		Exec(ctx, db)).To(Succeed())
+	return output
+}
+
 func makeStale(ctx context.Context, ch channel.Channel, stale telem.DataType) {
 	GinkgoHelper()
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -459,16 +497,12 @@ var _ = Describe("Graph", func() {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return channelSvc.NewWriter(tx).Create(ctx, &base)
 					})).To(Succeed())
-					untyped := channel.Channel{
+					untyped := createStoredCalc(ctx, channel.Channel{
 						Name:        "hy_untyped_calc",
 						Leaseholder: node.KeyFree,
 						LocalKey:    9101,
 						Virtual:     true,
-						Expression:  "return hy_untyped_base + 1",
-					}
-					Expect(gorp.NewCreate[channel.Key, channel.Channel]().
-						Entry(&untyped).
-						Exec(ctx, db)).To(Succeed())
+					}, "return hy_untyped_base + 1")
 					openGraph(ctx)
 					Expect(
 						retrieveChannelDataType(ctx, untyped.Key()),
@@ -479,16 +513,12 @@ var _ = Describe("Graph", func() {
 			It(
 				"Should give an error status to a stored channel that returns no value",
 				func(ctx SpecContext) {
-					untyped := channel.Channel{
+					untyped := createStoredCalc(ctx, channel.Channel{
 						Name:        "hy_novalue_calc",
 						Leaseholder: node.KeyFree,
 						LocalKey:    9102,
 						Virtual:     true,
-						Expression:  "1 + 1",
-					}
-					Expect(gorp.NewCreate[channel.Key, channel.Channel]().
-						Entry(&untyped).
-						Exec(ctx, db)).To(Succeed())
+					}, "1 + 1")
 					openGraph(ctx)
 					Expect(expectStatus(ctx, untyped.Key()).Description).
 						To(ContainSubstring("returns no value"))
@@ -536,15 +566,10 @@ var _ = Describe("Graph", func() {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return channelSvc.NewWriter(tx).Create(ctx, &base)
 					})).To(Succeed())
-					calc := channel.Channel{
+					calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 						Name:       "hy_missing_calc",
-						DataType:   telem.Int64T,
-						Virtual:    true,
 						Expression: "return hy_missing_base + 1",
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return channelSvc.NewWriter(tx).Create(ctx, &calc)
-					})).To(Succeed())
+					}))
 					// A shipped Core could store a calculated channel with no type.
 					calc.DataType = ""
 					Expect(gorp.NewCreate[channel.Key, channel.Channel]().
@@ -1236,8 +1261,30 @@ var _ = Describe("Graph", func() {
 				Expect(s.Variant).To(Equal(status.VariantError))
 				Expect(s.Message).To(Equal("Failed to compile calculation"))
 				Expect(s.Description).ToNot(BeEmpty())
-				Expect(s.Owner).To(HaveValue(Equal(channel.ResourceID(calc.Key()))))
+				c := MustSucceed(creator.CalculationOf(ctx, calc.Key()))
+				Expect(s.Owner).To(HaveValue(Equal(calculation.ResourceID(c.Key))))
 				Expect(s.Name).To(Equal("st_detail"))
+			},
+		)
+
+		It(
+			"Should rename the status of a calculation when its output is renamed",
+			func(ctx SpecContext) {
+				openGraph(ctx)
+				calc := createBrokenCalc(ctx, "st_rename", "st_rename_dep")
+				expectStatus(ctx, calc.Key())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := channelSvc.NewWriter(tx).Apply(
+						ctx,
+						calc.Key(),
+						channel.NewRenameAction(channel.RenamePayload{Name: "st_renamed"}),
+					)
+					return err
+				})).To(Succeed())
+				Eventually(func() string {
+					s, _ := fetchStatus(ctx, calc.Key())
+					return s.Name
+				}).Should(Equal("st_renamed"))
 			},
 		)
 
@@ -1334,12 +1381,19 @@ var _ = Describe("Graph", func() {
 				g := openGraph(ctx)
 
 				By("Reporting a runtime status the way the calculation framer does")
-				Expect(g.SetRuntimeStatus(ctx, calc.Key(), &calculation.Status{
-					Name:    "st_keep",
-					Variant: status.VariantInfo,
-					Message: "calculating",
-					Time:    telem.Now(),
-				})).To(Succeed())
+				Expect(
+					g.SetRuntimeStatus(
+						ctx,
+						calc.Key(),
+						expressionOf(ctx, calc.Key()),
+						&calculation.Status{
+							Name:    "st_keep",
+							Variant: status.VariantInfo,
+							Message: "calculating",
+							Time:    telem.Now(),
+						},
+					),
+				).To(Succeed())
 				expectRuntimeStatusHeld := func() {
 					GinkgoHelper()
 					Consistently(func() bool {
@@ -1375,12 +1429,19 @@ var _ = Describe("Graph", func() {
 				eventuallyExpectNoStatus(ctx, calc.Key())
 
 				By("Reporting a runtime error the way the calculation framer does")
-				Expect(g.SetRuntimeStatus(ctx, calc.Key(), &calculation.Status{
-					Name:    "st_expr",
-					Variant: status.VariantError,
-					Message: "Failed to run calculation",
-					Time:    telem.Now(),
-				})).To(Succeed())
+				Expect(
+					g.SetRuntimeStatus(
+						ctx,
+						calc.Key(),
+						expressionOf(ctx, calc.Key()),
+						&calculation.Status{
+							Name:    "st_expr",
+							Variant: status.VariantError,
+							Message: "Failed to run calculation",
+							Time:    telem.Now(),
+						},
+					),
+				).To(Succeed())
 				expectStatus(ctx, calc.Key())
 
 				By("Editing the expression to a different valid one")
@@ -1518,12 +1579,19 @@ var _ = Describe("Graph", func() {
 				Expression: "return rt_set_dep + 1",
 			}))
 
-			Expect(g.SetRuntimeStatus(ctx, calc.Key(), &calculation.Status{
-				Name:    "rt_set",
-				Variant: status.VariantError,
-				Message: "Failed to run calculation",
-				Time:    telem.Now(),
-			})).To(Succeed())
+			Expect(
+				g.SetRuntimeStatus(
+					ctx,
+					calc.Key(),
+					expressionOf(ctx, calc.Key()),
+					&calculation.Status{
+						Name:    "rt_set",
+						Variant: status.VariantError,
+						Message: "Failed to run calculation",
+						Time:    telem.Now(),
+					},
+				),
+			).To(Succeed())
 
 			s := expectStatus(ctx, calc.Key())
 			Expect(s.Message).To(Equal("Failed to run calculation"))
@@ -1532,20 +1600,29 @@ var _ = Describe("Graph", func() {
 		It(
 			"Should write only reports that change the stored status",
 			func(ctx SpecContext) {
-				g := openGraph(ctx)
 				createDep(ctx, "rt_change_dep")
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name: "rt_change", DataType: telem.Int64T,
 					Expression: "return rt_change_dep + 1",
 				}))
+				// The graph opens over the calculation, so no change of its creation
+				// clears a status that the spec reports.
+				g := openGraph(ctx)
 				report := func(variant status.Variant, at telem.TimeStamp) {
 					GinkgoHelper()
-					Expect(g.SetRuntimeStatus(ctx, calc.Key(), &calculation.Status{
-						Name:    "rt_change",
-						Variant: variant,
-						Message: "Message",
-						Time:    at,
-					})).To(Succeed())
+					Expect(
+						g.SetRuntimeStatus(
+							ctx,
+							calc.Key(),
+							expressionOf(ctx, calc.Key()),
+							&calculation.Status{
+								Name:    "rt_change",
+								Variant: variant,
+								Message: "Message",
+								Time:    at,
+							},
+						),
+					).To(Succeed())
 				}
 				storedTime := func() telem.TimeStamp {
 					GinkgoHelper()
@@ -1582,12 +1659,19 @@ var _ = Describe("Graph", func() {
 				}))
 				report := func() {
 					GinkgoHelper()
-					Expect(g.SetRuntimeStatus(ctx, calc.Key(), &calculation.Status{
-						Name:    "rt_repeat",
-						Variant: status.VariantError,
-						Message: "Failed to run calculation",
-						Time:    telem.Now(),
-					})).To(Succeed())
+					Expect(
+						g.SetRuntimeStatus(
+							ctx,
+							calc.Key(),
+							expressionOf(ctx, calc.Key()),
+							&calculation.Status{
+								Name:    "rt_repeat",
+								Variant: status.VariantError,
+								Message: "Failed to run calculation",
+								Time:    telem.Now(),
+							},
+						),
+					).To(Succeed())
 				}
 				report()
 				// reportsUnderSnapshot reports whether a report finishes while another
@@ -1628,12 +1712,19 @@ var _ = Describe("Graph", func() {
 				calc := createBrokenCalc(ctx, "rt_invalid", "rt_invalid_dep")
 				expectStatus(ctx, calc.Key())
 
-				Expect(g.SetRuntimeStatus(ctx, calc.Key(), &calculation.Status{
-					Name:    "rt_invalid",
-					Variant: status.VariantSuccess,
-					Message: "Calculation running",
-					Time:    telem.Now(),
-				})).To(Succeed())
+				Expect(
+					g.SetRuntimeStatus(
+						ctx,
+						calc.Key(),
+						expressionOf(ctx, calc.Key()),
+						&calculation.Status{
+							Name:    "rt_invalid",
+							Variant: status.VariantSuccess,
+							Message: "Calculation running",
+							Time:    telem.Now(),
+						},
+					),
+				).To(Succeed())
 
 				s, ok := fetchStatus(ctx, calc.Key())
 				Expect(ok).To(BeTrue())
@@ -1663,7 +1754,10 @@ var _ = Describe("Graph", func() {
 					ctx, calc.Key(), report("Failed to compile calculation"),
 				)).To(Succeed())
 				Expect(g.SetRuntimeStatus(
-					ctx, calc.Key(), report("Failed to run calculation"),
+					ctx,
+					calc.Key(),
+					expressionOf(ctx, calc.Key()),
+					report("Failed to run calculation"),
 				)).To(Succeed())
 				Expect(expectStatus(ctx, calc.Key()).Message).
 					To(Equal("Failed to compile calculation"))
@@ -1671,7 +1765,10 @@ var _ = Describe("Graph", func() {
 				By("Clearing the rejection")
 				Expect(g.ClearRuntimeStatus(ctx, calc.Key())).To(Succeed())
 				Expect(g.SetRuntimeStatus(
-					ctx, calc.Key(), report("Failed to run calculation"),
+					ctx,
+					calc.Key(),
+					expressionOf(ctx, calc.Key()),
+					report("Failed to run calculation"),
 				)).To(Succeed())
 				Expect(expectStatus(ctx, calc.Key()).Message).
 					To(Equal("Failed to run calculation"))
@@ -1692,7 +1789,7 @@ var _ = Describe("Graph", func() {
 					if !batchWrites(r, "rt_keep_dep") {
 						return
 					}
-					reports <- g.SetRuntimeStatus(ctx, calc.Key(), &calculation.Status{
+					reports <- g.SetRuntimeStatus(ctx, calc.Key(), expressionOf(ctx, calc.Key()), &calculation.Status{
 						Name:    "rt_keep",
 						Variant: status.VariantInfo,
 						Message: "calculating",
@@ -1725,12 +1822,19 @@ var _ = Describe("Graph", func() {
 					return channelSvc.NewWriter(tx).Delete(ctx, calc.Key(), false)
 				})).To(Succeed())
 
-				Expect(g.SetRuntimeStatus(ctx, calc.Key(), &calculation.Status{
-					Name:    "rt_gone",
-					Variant: status.VariantError,
-					Message: "Failed to run calculation",
-					Time:    telem.Now(),
-				})).To(Succeed())
+				Expect(
+					g.SetRuntimeStatus(
+						ctx,
+						calc.Key(),
+						"return rt_gone_dep + 1",
+						&calculation.Status{
+							Name:    "rt_gone",
+							Variant: status.VariantError,
+							Message: "Failed to run calculation",
+							Time:    telem.Now(),
+						},
+					),
+				).To(Succeed())
 
 				_, ok := fetchStatus(ctx, calc.Key())
 				Expect(ok).To(BeFalse())
@@ -1746,12 +1850,19 @@ var _ = Describe("Graph", func() {
 				Name: "rt_clear", DataType: telem.Int64T,
 				Expression: "return rt_clear_dep + 1",
 			}))
-			Expect(g.SetRuntimeStatus(ctx, calc.Key(), &calculation.Status{
-				Name:    "rt_clear",
-				Variant: status.VariantError,
-				Message: "Failed to run calculation",
-				Time:    telem.Now(),
-			})).To(Succeed())
+			Expect(
+				g.SetRuntimeStatus(
+					ctx,
+					calc.Key(),
+					expressionOf(ctx, calc.Key()),
+					&calculation.Status{
+						Name:    "rt_clear",
+						Variant: status.VariantError,
+						Message: "Failed to run calculation",
+						Time:    telem.Now(),
+					},
+				),
+			).To(Succeed())
 			expectStatus(ctx, calc.Key())
 
 			Expect(g.ClearRuntimeStatus(ctx, calc.Key())).To(Succeed())
@@ -1803,12 +1914,19 @@ var _ = Describe("Graph", func() {
 				Name: "rt_accept_keep", DataType: telem.Int64T,
 				Expression: "return rt_accept_keep_dep + 1",
 			}))
-			Expect(g.SetRuntimeStatus(ctx, calc.Key(), &calculation.Status{
-				Name:    "rt_accept_keep",
-				Variant: status.VariantError,
-				Message: "Failed to run calculation",
-				Time:    telem.Now(),
-			})).To(Succeed())
+			Expect(
+				g.SetRuntimeStatus(
+					ctx,
+					calc.Key(),
+					expressionOf(ctx, calc.Key()),
+					&calculation.Status{
+						Name:    "rt_accept_keep",
+						Variant: status.VariantError,
+						Message: "Failed to run calculation",
+						Time:    telem.Now(),
+					},
+				),
+			).To(Succeed())
 
 			Expect(g.AcceptDefinition(ctx, calc.Key())).To(Succeed())
 
@@ -1836,12 +1954,19 @@ var _ = Describe("Graph", func() {
 				_, ok := fetchStatus(ctx, calc.Key())
 				Expect(ok).To(BeFalse())
 
-				Expect(g.SetRuntimeStatus(ctx, calc.Key(), &calculation.Status{
-					Name:    "rt_accept",
-					Variant: status.VariantError,
-					Message: "Failed to run calculation",
-					Time:    telem.Now(),
-				})).To(Succeed())
+				Expect(
+					g.SetRuntimeStatus(
+						ctx,
+						calc.Key(),
+						expressionOf(ctx, calc.Key()),
+						&calculation.Status{
+							Name:    "rt_accept",
+							Variant: status.VariantError,
+							Message: "Failed to run calculation",
+							Time:    telem.Now(),
+						},
+					),
+				).To(Succeed())
 				Expect(expectStatus(ctx, calc.Key()).Message).
 					To(Equal("Failed to run calculation"))
 			},
@@ -1865,12 +1990,19 @@ var _ = Describe("Graph", func() {
 		}
 		report := func(ctx context.Context, variant status.Variant) {
 			GinkgoHelper()
-			Expect(g.SetRuntimeStatus(ctx, calc.Key(), &calculation.Status{
-				Name:    calc.Name,
-				Variant: variant,
-				Message: "Calculation status",
-				Time:    telem.Now(),
-			})).To(Succeed())
+			Expect(
+				g.SetRuntimeStatus(
+					ctx,
+					calc.Key(),
+					expressionOf(ctx, calc.Key()),
+					&calculation.Status{
+						Name:    calc.Name,
+						Variant: variant,
+						Message: "Calculation status",
+						Time:    telem.Now(),
+					},
+				),
+			).To(Succeed())
 		}
 
 		It("Should return false for a channel with no status", func(ctx SpecContext) {
@@ -1974,19 +2106,21 @@ var _ = Describe("Graph", func() {
 	Describe("Lifecycle", func() {
 		It("Should open and close without error", func(ctx SpecContext) {
 			Expect(MustOpen(graph.Open(ctx, graph.Config{
-				DB:      db,
-				Channel: channelSvc,
-				Status:  statusSvc,
-				Group:   groupSvc,
+				DB:          db,
+				Channel:     channelSvc,
+				Calculation: creator.Calculation,
+				Status:      statusSvc,
+				Group:       groupSvc,
 			}))).ToNot(BeNil())
 		})
 
 		It("Should disconnect observer on Close", func(ctx SpecContext) {
 			g := MustSucceed(graph.Open(ctx, graph.Config{
-				DB:      db,
-				Channel: channelSvc,
-				Status:  statusSvc,
-				Group:   groupSvc,
+				DB:          db,
+				Channel:     channelSvc,
+				Calculation: creator.Calculation,
+				Status:      statusSvc,
+				Group:       groupSvc,
 			}))
 			base := channel.Channel{
 				Name:     "lc_disc_base",
@@ -2051,10 +2185,11 @@ var _ = Describe("Graph", func() {
 
 		It("Should handle Close being called twice", func(ctx SpecContext) {
 			g := MustOpen(graph.Open(ctx, graph.Config{
-				DB:      db,
-				Channel: channelSvc,
-				Status:  statusSvc,
-				Group:   groupSvc,
+				DB:          db,
+				Channel:     channelSvc,
+				Calculation: creator.Calculation,
+				Status:      statusSvc,
+				Group:       groupSvc,
 			}))
 			Expect(g.Close()).To(Succeed())
 		})

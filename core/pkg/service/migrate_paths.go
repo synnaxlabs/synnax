@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -31,14 +32,14 @@ import (
 
 // newPathMigration returns the migration that moves stored text to paths, since a bare
 // name now reads only a channel that is not in a folder. In the text of each Arc, each
-// graph function body, and the expression of each calculated channel, a bare name reads
-// the channel of that name with the highest key (channelv1.PathRename), since an older
-// Core read any one of them, in no fixed order. When that channel is in a folder, the
-// name becomes its path, read with cfg. The name stays bare when Arc cannot read the
-// path, or when the text cannot take it, and then an Arc adds the channel to its lists,
-// which its compile checks. A warning status reports each name kept bare, and each name
-// read in a folder that channels in other folders also hold. It runs after
-// newRenameReport, so text holds the new names.
+// graph function body, and the expression of each calculation, a bare name reads the
+// channel of that name with the highest key (channelv1.PathRename), since an older Core
+// read any one of them, in no fixed order. When that channel is in a folder, the name
+// becomes its path, read with cfg. The name stays bare when Arc cannot read the path,
+// or when the text cannot take it, and then an Arc adds the channel to its lists, which
+// its compile checks. A warning status reports each name kept bare, and each name read
+// in a folder that channels in other folders also hold. It runs after newRenameReport,
+// so text holds the new names.
 func newPathMigration(cfg parser.Config, statuses *status.Service) gorp.Migration {
 	return migrate.New(
 		"v63_channel_paths",
@@ -165,7 +166,7 @@ func (p *pathPass) arc(
 	return true, nil
 }
 
-// calculations rewrites the expression of each calculated channel.
+// calculations rewrites the expression of each calculation.
 func (p *pathPass) calculations(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -176,11 +177,18 @@ func (p *pathPass) calculations(
 		Config:  p.cfg,
 		Ambient: stl.NewSymbols(),
 	}
-	var changed []channel.Channel
+	var calcs []calculation.Calculation
+	if err := gorp.NewRetrieve[calculation.Key, calculation.Calculation]().
+		Entries(&calcs).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	names := make(map[channel.Key]string, len(p.channels))
 	for _, c := range p.channels {
-		if c.Expression == "" {
-			continue
-		}
+		names[c.Key()] = c.Name
+	}
+	var changed []calculation.Calculation
+	for _, c := range calcs {
 		res, err := rw.Rewrite(
 			ctx,
 			channelv1.Source{Text: c.Expression, Form: channelv1.FormCalculation},
@@ -189,7 +197,8 @@ func (p *pathPass) calculations(
 			return err
 		}
 		const noun = "calculated channel"
-		if err = p.reportKept(ctx, w, noun, c.Name, "", res); err != nil {
+		name := names[c.Output]
+		if err = p.reportKept(ctx, w, noun, name, "", res); err != nil {
 			return err
 		}
 		read := make(set.Set[channel.Key])
@@ -198,7 +207,7 @@ func (p *pathPass) calculations(
 				read.Add(k)
 			}
 		}
-		if err = p.reportRepeats(ctx, w, noun, c.Name, read); err != nil {
+		if err = p.reportRepeats(ctx, w, noun, name, read); err != nil {
 			return err
 		}
 		if res.Text != c.Expression {
@@ -206,7 +215,8 @@ func (p *pathPass) calculations(
 			changed = append(changed, c)
 		}
 	}
-	return gorp.WrapWriter[channel.Key, channel.Channel](tx).Set(ctx, changed...)
+	return gorp.WrapWriter[calculation.Key, calculation.Calculation](tx).
+		Set(ctx, changed...)
 }
 
 // reportKept writes a warning status for each reference that res kept bare in the text

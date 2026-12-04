@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package channel
+package resolver
 
 import (
 	"cmp"
@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -36,7 +37,7 @@ import (
 type BareGuard struct {
 	arc.SymbolResolver
 	// kept holds the key of each kept channel.
-	kept set.Set[Key]
+	kept set.Set[channel.Key]
 	// held holds each kept channel in a folder, by descending key.
 	held []heldChannel
 	root *symbol.Symbol
@@ -44,68 +45,72 @@ type BareGuard struct {
 
 // heldChannel is a kept channel in a folder.
 type heldChannel struct {
-	key  Key
+	key  channel.Key
 	name string
 	path string
 }
 
-// NewBareGuard returns a BareGuard over r for the kept channels with keys, as snap
-// holds them. It records their paths in lookups. A key that no channel holds is left
-// out. Call Bind before the compile.
-func (s *Service) NewBareGuard(
+// NewBareGuard returns a BareGuard over r for the kept channels of channels with keys,
+// as snap holds them. It records their paths in lookups. A key that no channel holds is
+// left out. Call Bind before the compile.
+func NewBareGuard(
 	ctx context.Context,
+	channels *channel.Service,
 	snap gorp.Snapshot,
 	lookups *Lookups,
 	r arc.SymbolResolver,
-	keys []Key,
+	keys []channel.Key,
 ) (*BareGuard, error) {
-	held, err := s.heldChannels(ctx, snap, keys)
+	held, err := heldChannels(ctx, channels, snap, keys)
 	if err != nil {
 		return nil, err
 	}
 	if len(keys) > 0 {
 		lookups.Record(func(ctx context.Context, snap gorp.Snapshot) (bool, error) {
-			again, err := s.heldChannels(ctx, snap, keys)
+			again, err := heldChannels(ctx, channels, snap, keys)
 			return slices.Equal(held, again), err
 		})
 	}
 	return &BareGuard{SymbolResolver: r, kept: set.New(keys...), held: held}, nil
 }
 
-// heldChannels returns each channel in a folder of keys, as snap holds it, by
-// descending key.
-func (s *Service) heldChannels(
+// heldChannels returns each channel of channels in a folder of keys, as snap holds it,
+// by descending key.
+func heldChannels(
 	ctx context.Context,
+	channels *channel.Service,
 	snap gorp.Snapshot,
-	keys []Key,
+	keys []channel.Key,
 ) ([]heldChannel, error) {
 	if len(keys) == 0 {
 		return nil, nil
 	}
-	var channels []Channel
-	if err := s.NewRetrieve().
-		Where(func(Retrieve) gorp.Filter[Key, Channel] {
-			return gorp.MatchKeysFunc[Key, Channel](func(gorp.Context) ([]Key, error) {
+	var found []channel.Channel
+	if err := channels.NewRetrieve().
+		Where(func(channel.Retrieve) gorp.Filter[channel.Key, channel.Channel] {
+			return gorp.MatchKeysFunc[channel.Key, channel.Channel](func(
+				gorp.Context,
+			) ([]channel.Key, error) {
 				return keys, nil
 			})
 		}).
-		Entries(&channels).
+		Entries(&found).
 		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
-	channels = slices.DeleteFunc(
-		channels,
-		func(c Channel) bool { return c.Group == nil },
+	found = slices.DeleteFunc(
+		found,
+		func(c channel.Channel) bool { return c.Group == nil },
 	)
-	paths, err := Paths(ctx, snap, channels)
+	paths, err := channel.Paths(ctx, snap, found)
 	if err != nil {
 		return nil, err
 	}
-	held := make([]heldChannel, len(channels))
-	for i, path := range PathTexts(paths) {
+	held := make([]heldChannel, len(found))
+	for i, path := range channel.PathTexts(paths) {
 		held[i] = heldChannel{
-			key:  channels[i].Key(),
-			name: channels[i].Name,
+			key:  found[i].Key(),
+			name: found[i].Name,
 			path: path,
 		}
 	}
@@ -146,7 +151,10 @@ func (g *BareGuard) Resolve(ctx context.Context, name string) (*symbol.Symbol, e
 func (g *BareGuard) Check(ctx context.Context, channels []types.Channels) error {
 	var diag diagnostics.Diagnostics
 	for _, h := range g.held {
-		if !uses(channels, func(key Key, _ string) bool { return key == h.key }) {
+		if !uses(
+			channels,
+			func(key channel.Key, _ string) bool { return key == h.key },
+		) {
 			moved, err := g.moved(ctx, channels, h)
 			if err != nil {
 				return err
@@ -156,8 +164,8 @@ func (g *BareGuard) Check(ctx context.Context, channels []types.Channels) error 
 			}
 			continue
 		}
-		if !uses(channels, func(key Key, name string) bool {
-			return key == h.key && strings.IndexByte(name, pathSeparator) < 0
+		if !uses(channels, func(key channel.Key, name string) bool {
+			return key == h.key && strings.IndexByte(name, channel.PathSeparator) < 0
 		}) {
 			continue
 		}
@@ -193,18 +201,24 @@ func (g *BareGuard) moved(
 	if err != nil {
 		return false, err
 	}
-	bound := Key(sym.ID)
+	bound := channel.Key(sym.ID)
 	return !g.kept.Contains(bound) &&
-		uses(channels, func(key Key, _ string) bool { return key == bound }), nil
+		uses(
+			channels,
+			func(key channel.Key, _ string) bool { return key == bound },
+		), nil
 }
 
 // uses reports whether one of channels reads or writes a channel whose key, and the
 // name that the text reads it by, match accepts.
-func uses(channels []types.Channels, match func(key Key, name string) bool) bool {
+func uses(
+	channels []types.Channels,
+	match func(key channel.Key, name string) bool,
+) bool {
 	for _, c := range channels {
 		for _, names := range []map[uint32]string{c.Read, c.Write} {
 			for key, name := range names {
-				if match(Key(key), name) {
+				if match(channel.Key(key), name) {
 					return true
 				}
 			}

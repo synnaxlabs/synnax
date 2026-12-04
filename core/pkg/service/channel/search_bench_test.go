@@ -65,7 +65,7 @@ func describeBenchChannels(b *testing.B, env *benchEnv) {
 	if err := env.db.WithTx(b.Context(), func(tx gorp.Tx) error {
 		w := env.svc.NewWriter(tx)
 		for i, ch := range all {
-			if ch.Expression == "" {
+			if !ch.Free() || ch.IsIndex {
 				continue
 			}
 			if _, err := w.Apply(b.Context(), ch.Key(), channel.NewSetAction(

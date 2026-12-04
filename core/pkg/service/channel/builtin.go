@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // builtInSet holds the keys of the built-in channels, shaped so that a key needs one
@@ -84,31 +83,31 @@ func (s *Service) IsBuiltIn(k Key) bool { return s.builtIns.Load().contains(k) }
 
 // Declare finds the channel named ch.Name at the top level or creates ch there, and
 // makes its key a built-in channel when the transaction commits. A channel of that name
-// at the top level, with the data type and virtual flag of ch and no expression,
-// becomes the built-in. Otherwise Declare renames that channel with the first free
-// suffix (_2, _3) and writes a warning status for it. Channels of that name in folders
-// stay as they are. Declare fills ch with the stored channel. It returns an error when
-// another built-in holds the name, or when ch is calculated.
+// at the top level, with the data type and virtual flag of ch, becomes the built-in,
+// unless the holder of one of its uses computes it. Otherwise Declare renames that
+// channel with the first free suffix (_2, _3) and writes a warning status for it.
+// Channels of that name in folders stay as they are. Declare fills ch with the stored
+// channel. It returns an error when another built-in holds the name.
 func (w Writer) Declare(ctx context.Context, ch *Channel) error {
-	if ch.IsCalculated() {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"built-in channel %q can't be calculated",
-			ch.Name,
-		)
-	}
 	var holders []Channel
 	if err := w.svc.newRetrieve().
-		Where(matchSiblings(group.Sibling{Name: ch.Name})).
+		Where(MatchSiblings(group.Sibling{Name: ch.Name})).
 		Entries(&holders).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	match := slices.IndexFunc(holders, func(h Channel) bool {
-		return h.DataType == ch.DataType &&
-			h.Virtual == ch.Virtual &&
-			!h.IsCalculated()
+		return h.DataType == ch.DataType && h.Virtual == ch.Virtual
 	})
+	if match >= 0 {
+		computed, err := w.computed(ctx, holders[match].Key())
+		if err != nil {
+			return err
+		}
+		if computed {
+			match = -1
+		}
+	}
 	for i, h := range holders {
 		if i == match {
 			continue
@@ -133,6 +132,18 @@ func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 		return nil
 	})
 	return nil
+}
+
+// computed reports whether the holder of a use of the channel with key computes it.
+func (w Writer) computed(ctx context.Context, key Key) (bool, error) {
+	if w.svc.cfg.Computes == nil {
+		return false, nil
+	}
+	uses, err := w.svc.Uses(ctx, w.tx, []Key{key})
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(uses[0], w.svc.cfg.Computes), nil
 }
 
 // rehome renames h, a channel that holds the name of a built-in, with the first free
@@ -176,7 +187,7 @@ func (w Writer) freeName(
 	for i := 2; ; i++ {
 		candidate := fmt.Sprintf("%s_%d", name, i)
 		taken, err := w.svc.newRetrieve().
-			Where(matchSiblings(siblingOf(g, candidate))).
+			Where(MatchSiblings(siblingOf(g, candidate))).
 			Exists(ctx, w.tx)
 		if err == nil && !taken {
 			taken, err = w.hasTombstone(ctx, candidate, g)

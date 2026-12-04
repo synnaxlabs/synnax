@@ -376,3 +376,42 @@ var _ = Describe("PathRename", func() {
 		})).Text).To(Equal("return stand.pt_01 * 2"))
 	})
 })
+
+var _ = Describe("Create over stored duplicates", func() {
+	It("Should retrieve a channel by its key before the namesake in its folder", func(
+		ctx SpecContext,
+	) {
+		fresh := testutil.NewNode(ctx)
+		cfg, groupSvc := serviceConfig(ctx, fresh, fresh.DB)
+		dir := group.Group{Name: "stand", Scope: resource.TypeChannel}
+		Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return groupSvc.NewWriter(tx).Create(ctx, &dir)
+		})).To(Succeed())
+		atTop := channel.Channel{
+			Name:        "pt_01",
+			Leaseholder: node.KeyFree,
+			LocalKey:    7,
+			DataType:    telem.Float32T,
+			Virtual:     true,
+		}
+		inFolder := atTop
+		inFolder.LocalKey, inFolder.Group = 8, &dir.Key
+		createStored(ctx, fresh.DB, atTop, inFolder)
+		svc := MustOpen(channel.OpenService(ctx, cfg))
+		retrieveOrCreate := func(ch channel.Channel) channel.Key {
+			GinkgoHelper()
+			Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).
+					Create(ctx, &ch, channel.RetrieveIfNameExists())
+			})).To(Succeed())
+			return ch.Key()
+		}
+		Expect(retrieveOrCreate(atTop)).To(Equal(atTop.Key()))
+		byKey := inFolder
+		byKey.Group = nil
+		Expect(retrieveOrCreate(byKey)).To(Equal(inFolder.Key()))
+		byName := byKey
+		byName.LocalKey = 0
+		Expect(retrieveOrCreate(byName)).To(Equal(atTop.Key()))
+	})
+})

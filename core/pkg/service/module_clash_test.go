@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
@@ -63,7 +64,7 @@ var _ = Describe("Module clash upgrade", func() {
 				"Synnax.",
 		))
 		root := func() *symbol.Symbol {
-			return symboltestutil.NewRoot(l.Channel.NewArcSymbolResolver(n.DB))
+			return symboltestutil.NewRoot(resolver.New(l.Channel, n.DB))
 		}
 		text := MustSucceed(arc.CompileText(
 			ctx,

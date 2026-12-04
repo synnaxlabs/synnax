@@ -69,12 +69,14 @@ var _ = Describe(
 		) channel.Channel {
 			GinkgoHelper()
 			calc := channel.Channel{
-				Name:       name,
-				Expression: "return " + data.Name,
-				Group:      g,
+				Name:        name,
+				DataType:    telem.Float32T,
+				Virtual:     true,
+				Leaseholder: node.KeyFree,
+				Group:       g,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &calc)
+				return svc.NewWriter(tx).Create(ctx, &calc, channel.FreeIndex())
 			})).To(Succeed())
 			return calc
 		}

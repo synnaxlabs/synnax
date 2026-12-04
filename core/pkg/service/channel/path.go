@@ -54,7 +54,7 @@ func MatchPaths(paths ...string) Filter {
 				s, found, err := r.siblingAt(
 					ctx,
 					ctx.Snapshot,
-					normalizeName(p),
+					NormalizeName(p),
 				)
 				if err != nil {
 					return nil, err
@@ -78,12 +78,12 @@ func MatchPaths(paths ...string) Filter {
 	}
 }
 
-// matchSiblings returns a filter for the channels at places, each a folder and a name
+// MatchSiblings returns a filter for the channels at places, each a folder and a name
 // in any normal form.
-func matchSiblings(places ...group.Sibling) Filter {
+func MatchSiblings(places ...group.Sibling) Filter {
 	normal := make([]group.Sibling, len(places))
 	for i, p := range places {
-		normal[i] = group.Sibling{Parent: p.Parent, Name: normalizeName(p.Name)}
+		normal[i] = group.Sibling{Parent: p.Parent, Name: NormalizeName(p.Name)}
 	}
 	return func(r Retrieve) gorp.Filter[Key, Channel] {
 		return r.indexes.sibling.Filter(normal...)
@@ -106,7 +106,7 @@ func (r Retrieve) siblingAt(ctx context.Context, snap gorp.Snapshot, path string
 ) {
 	var parent group.Key
 	for {
-		i := strings.IndexByte(path, pathSeparator)
+		i := strings.IndexByte(path, PathSeparator)
 		if i < 0 {
 			return group.Sibling{Parent: parent, Name: path}, true, nil
 		}
@@ -160,7 +160,7 @@ func PathTexts(paths []Path) []string {
 	for i, p := range paths {
 		for _, g := range p.Folders {
 			b.WriteString(g.Name)
-			b.WriteByte(pathSeparator)
+			b.WriteByte(PathSeparator)
 		}
 		b.WriteString(p.Name)
 		ends[i] = b.Len()
@@ -228,8 +228,8 @@ func PathRename(
 	return channelv1.PathRename(texts, byKey, cfg), nil
 }
 
-// visible reports whether a subject that allowed accepts can see each folder of p.
-func (p Path) visible(allowed func(resource.ID) bool) bool {
+// Visible reports whether a subject that allowed accepts can see each folder of p.
+func (p Path) Visible(allowed func(resource.ID) bool) bool {
 	return lo.EveryBy(p.Folders, func(g group.Group) bool {
 		return allowed(g.ResourceID())
 	})
@@ -282,10 +282,10 @@ func (s *Service) notFound(
 	allowed func(resource.ID) bool,
 	path string,
 ) error {
-	name := path[strings.LastIndexByte(path, pathSeparator)+1:]
+	name := path[strings.LastIndexByte(path, PathSeparator)+1:]
 	var named []Channel
 	if err := s.newRetrieve().
-		Where(MatchNames(normalizeName(name))).
+		Where(MatchNames(NormalizeName(name))).
 		Entries(&named).
 		Exec(ctx, snap); err != nil {
 		return err
@@ -300,7 +300,7 @@ func (s *Service) notFound(
 	texts := PathTexts(paths)
 	var seen []string
 	for i, p := range paths {
-		if p.visible(allowed) {
+		if p.Visible(allowed) {
 			seen = append(seen, texts[i])
 		}
 	}
