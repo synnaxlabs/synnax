@@ -18,15 +18,181 @@ import (
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 )
 
-// logSource opens the cursors of one key on the pointer log layout for one read. The
-// calls of a read never overlap, so the source gives the cursor and range reader that a
-// call closed to the next call.
+// logView holds the Channels of a clock and of the keys it times, for one read. It
+// loads them from one request of the state's owner, at the first seek of each step of
+// the read in which the state published. A key that a load drops keeps its last Channel
+// for the rest of the read, and so does every key once a load drops the clock, since
+// the keys take their stamps from it. The cover of the engine keeps the segments of a
+// kept Channel until the read closes.
+type logView struct {
+	e *engine
+	// keys holds the clock and then each key of the read on it, and chs their Channels.
+	// next is the array that the next load fills.
+	keys      []ChannelKey
+	chs, next []*state.Channel
+	// frozen is true for each key that keeps its last Channel, and live counts the
+	// other keys, whose Channels came from the load of cur.
+	frozen []bool
+	live   int
+	cur    uint64
+	loaded bool
+	fresh  bool
+	// count is the publish count that the last load returned.
+	count uint64
+	// loads holds the registered count of each load whose Channels a key or a data
+	// cursor uses, with its uses. The view unregisters a count after its last use.
+	loads []viewLoad
+	// readers counts the data cursors of the view. The Close of the last releases every
+	// use.
+	readers int
+}
+
+// viewLoad is the registered count of a load of a view, and the uses of its Channels.
+type viewLoad struct {
+	count uint64
+	uses  int
+}
+
+func newLogView(e *engine, clock ChannelKey) *logView {
+	v := &logView{e: e}
+	v.add(clock)
+	return v
+}
+
+// add adds key to the keys of v, and returns its index. It must come before the first
+// load.
+func (v *logView) add(key ChannelKey) int {
+	v.keys = append(v.keys, key)
+	v.chs = append(v.chs, nil)
+	v.frozen = append(v.frozen, false)
+	v.live++
+	return len(v.keys) - 1
+}
+
+// channel returns the Channel of the key at index i in the load of the step. For a key
+// that loads on, it also returns the registered count of that load, and true.
+func (v *logView) channel(i int) (*state.Channel, uint64, bool) {
+	v.load()
+	if v.frozen[i] {
+		return v.chs[i], 0, false
+	}
+	return v.chs[i], v.cur, true
+}
+
+// load loads the live keys of v again when the step is new and the state published
+// since the last load. It registers the count of the load first, as register says.
+func (v *logView) load() {
+	if v.fresh || (v.loaded && v.live == 0) {
+		return
+	}
+	v.fresh = true
+	if v.loaded && v.e.state.Count() == v.count {
+		return
+	}
+	count := v.e.register()
+	v.next = slices.Grow(v.next[:0], len(v.keys))[:len(v.keys)]
+	v.count = v.e.state.Load(v.keys, v.next)
+	if v.loaded {
+		v.freeze()
+	}
+	if v.live == 0 {
+		v.e.unregister(count)
+		return
+	}
+	for i, ch := range v.next {
+		if !v.frozen[i] {
+			v.chs[i] = ch
+		}
+	}
+	v.use(count, v.live)
+	if v.loaded {
+		v.release(v.cur, v.live)
+	}
+	v.cur, v.loaded = count, true
+}
+
+// freeze freezes each live key that the load in next drops, and every live key when the
+// load drops the clock. Cover holds the segments of a frozen key in place of its use of
+// the last load.
+func (v *logView) freeze() {
+	all := v.chs[0] != nil && v.next[0] == nil
+	n := 0
+	for i, ch := range v.chs {
+		if !v.frozen[i] && (all || (ch != nil && v.next[i] == nil)) {
+			if ch != nil {
+				v.e.hold(ch)
+			}
+			v.frozen[i] = true
+			n++
+		}
+	}
+	if n > 0 {
+		v.release(v.cur, n)
+		v.live -= n
+	}
+}
+
+// use adds n uses of the load of count.
+func (v *logView) use(count uint64, n int) {
+	for i := range v.loads {
+		if v.loads[i].count == count {
+			v.loads[i].uses += n
+			return
+		}
+	}
+	v.loads = append(v.loads, viewLoad{count: count, uses: n})
+}
+
+// release drops n uses of the load of count, and unregisters the count after its last
+// use. It panics when v holds no use of count.
+func (v *logView) release(count uint64, n int) {
+	for i := range v.loads {
+		if v.loads[i].count != count {
+			continue
+		}
+		if v.loads[i].uses -= n; v.loads[i].uses == 0 {
+			v.loads = slices.Delete(v.loads, i, i+1)
+			v.e.unregister(count)
+		}
+		return
+	}
+	panic(errors.Newf("cesium: release of count %d, which the view does not use",
+		count))
+}
+
+// stale makes the next seek load v again.
+func (v *logView) stale() { v.fresh = false }
+
+// close drops a data cursor of v. The close of the last releases every use of v, and
+// makes the next seek load v anew.
+func (v *logView) close() {
+	if v.readers--; v.readers > 0 {
+		return
+	}
+	if v.loaded && v.live > 0 {
+		v.release(v.cur, v.live)
+	}
+	for i, frozen := range v.frozen {
+		if frozen && v.chs[i] != nil {
+			v.e.unhold(v.chs[i])
+		}
+	}
+	v.fresh, v.loaded, v.live = false, false, len(v.keys)
+	clear(v.chs)
+	clear(v.frozen)
+}
+
+// logSource opens the cursors of the key at index slot of view on the pointer log
+// layout. Slot 0 is the clock, whose source is that of the index. The calls of a read
+// never overlap, so the source gives the cursor and range reader that a call closed to
+// the next call.
 type logSource struct {
-	e   *engine
-	key ChannelKey
+	view *logView
+	slot int
 	// closed is the cursor that the last Close gave back, or nil.
 	closed *logCursor
 	// spare is the range reader that the last reader Close gave back, or nil.
@@ -37,12 +203,23 @@ var _ domain.Source = (*logSource)(nil)
 
 // OpenCursor implements domain.Source.
 func (s *logSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
+	if s.slot != 0 {
+		s.view.readers++
+	}
 	c := s.closed
 	s.closed = nil
 	if c == nil {
 		c = &logCursor{}
 	}
-	*c = logCursor{e: s.e, key: s.key, src: s, bounds: cfg.Bounds, ranges: c.ranges[:0]}
+	*c = logCursor{
+		e:      s.view.e,
+		key:    s.view.keys[s.slot],
+		src:    s,
+		view:   s.view,
+		slot:   s.slot,
+		bounds: cfg.Bounds,
+		ranges: c.ranges[:0],
+	}
 	return domain.NewCursor(c)
 }
 
@@ -68,13 +245,20 @@ func (r logRange) timeRange() telem.TimeRange {
 // logCursor moves over the pointers of one key in time order. Each seek loads the
 // visible pointers of the key, which never change once the state publishes them.
 type logCursor struct {
-	e      *engine
-	key    ChannelKey
-	src    *logSource
-	bounds telem.TimeRange
-	ranges []logRange
-	pos    int
-	valid  bool
+	e    *engine
+	key  ChannelKey
+	view *logView
+	slot int
+	src  *logSource
+	// from is the registered count of the load that the ranges of a data cursor came
+	// from, while counted is true. The cursor uses that load until its next seek or
+	// Close, since another cursor can load the view again before then.
+	from    uint64
+	counted bool
+	bounds  telem.TimeRange
+	ranges  []logRange
+	pos     int
+	valid   bool
 	// cur is the range of the last valid move, which a failed Next or Prev keeps, as on
 	// the old layout. A seek loads again, so one that finds no range leaves none.
 	cur logRange
@@ -82,10 +266,20 @@ type logCursor struct {
 
 var _ domain.Ranges = (*logCursor)(nil)
 
-// load loads the visible pointers of the key in time order.
+// load loads the visible pointers of the key in time order, from the view. A data
+// cursor moves its use to the load that they came from.
 func (c *logCursor) load() {
 	c.ranges = c.ranges[:0]
-	ch := c.e.state.Channel(c.key)
+	ch, from, counted := c.view.channel(c.slot)
+	if c.slot != 0 && (counted != c.counted || from != c.from) {
+		if counted {
+			c.view.use(from, 1)
+		}
+		if c.counted {
+			c.view.release(c.from, 1)
+		}
+		c.from, c.counted = from, counted
+	}
 	if ch == nil {
 		return
 	}
@@ -226,17 +420,27 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	return lr, nil
 }
 
-// Close implements domain.Ranges. It gives c back to its source, so c must not be used
-// after it.
+// Close implements domain.Ranges. The Close of a data cursor releases its use of the
+// view, and every use of the view after the last data cursor of the view. It gives c
+// back to its source, so c must not be used after it.
 func (c *logCursor) Close() error {
 	c.valid = false
 	c.src.closed = c
+	if c.slot == 0 {
+		return nil
+	}
+	if c.counted {
+		c.view.release(c.from, 1)
+		c.counted = false
+	}
+	c.view.close()
 	return nil
 }
 
 // logReader reads the bytes of one pointer from its segment file, through a handle that
-// no other read holds, which it holds open until Close. With read checks on, it checks
-// each block that it reads.
+// no other read holds, which it holds open until Close. It registers nothing: the use
+// of its cursor or its view keeps the segment for the call that opens and closes it.
+// With read checks on, it checks each block that it reads.
 type logReader struct {
 	src    *logSource
 	rd     *segment.Reader
@@ -281,7 +485,7 @@ func (r *logReader) Size() telem.Size { return telem.Size(r.size) }
 // used after it.
 func (r *logReader) Close() error {
 	if r.rd != nil {
-		r.src.e.readers.Put(r.rd)
+		r.src.view.e.readers.Put(r.rd)
 	}
 	r.h.Release()
 	r.hs.give(r.h)

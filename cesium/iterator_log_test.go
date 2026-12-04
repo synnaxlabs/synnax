@@ -24,6 +24,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -367,8 +368,9 @@ var _ = Describe("Reads on the pointer log", func() {
 		Expect(fs.openUnder(dir)).To(BeEmpty())
 	})
 
-	It("Should read nothing at an automatic Next after a seek that finds no range, "+
-		"once a Delete took the data of the key", func(ctx SpecContext) {
+	It("Should keep reading the frozen load of a read across a Delete of its key", func(
+		ctx SpecContext,
+	) {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
@@ -396,10 +398,11 @@ var _ = Describe("Reads on the pointer log", func() {
 		}))
 		DeferCleanup(func() { Expect(iter.Close()).To(Succeed()) })
 		Expect(iter.SeekFirst()).To(BeTrue())
-		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
-		Eventually(iter.SeekGE).WithArguments(10 * telem.SecondTS).Should(BeFalse())
-		iter.Next(cesium.AutoSpan)
-		Expect(iter.Value().Get(data).Series).To(BeEmpty())
+		deleteKeys(db, data)
+		Expect(iter.SeekGE(10 * telem.SecondTS)).To(BeTrue())
+		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.Value().Get(data).Series).To(HaveLen(1))
+		Expect(iter.Value().Get(data).Series[0]).To(MatchSeriesDataV[int64](10, 11))
 		Expect(iter.Error()).To(Succeed())
 	})
 	It("Should allocate no range reader at a seek and a step of an open read", func(

@@ -12,8 +12,10 @@ package cesium
 import (
 	"context"
 	"maps"
+	"os"
 	"path"
 	"slices"
+	"strings"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
@@ -131,8 +133,9 @@ func (db *DB) namedAsIndex(index ChannelKey) bool {
 
 // removeLogKey removes the files of the deleted key: its channel file first, so that a
 // crash after the Drop leaves no channel to load, then the Drop, which takes its
-// segments out of the state and clears its intent, then its directory with the segment
-// files once the log covers the Drop.
+// segments out of the state and clears its intent. The engine unlinks each segment
+// file once the log covers the Drop and no read may use it, and removeLogKey then
+// removes the rest of the files of key with removeLogDir.
 func (db *DB) removeLogKey(ctx context.Context, key ChannelKey) error {
 	dir := keyToDirName(key)
 	exists, err := db.fs.Exists(dir)
@@ -153,11 +156,45 @@ func (db *DB) removeLogKey(ctx context.Context, key ChannelKey) error {
 	if err != nil {
 		return err
 	}
+	// Once Settle returns, the state has pushed the Deads of the Drop into cover.
+	if err = db.engine.state.Settle(); err != nil {
+		return err
+	}
 	if err = db.engine.waitCovered(ctx, sequence); err != nil {
 		return err
 	}
-	if err = db.engine.closeHandles(key); err != nil {
+	return db.removeLogDir(ctx, key)
+}
+
+// removeLogDir removes the files of a dropped key but its segment files, which the
+// engine unlinks, and then the directory once no segment file is left in it. It waits
+// for the unlinks of the key in flight, or returns the error of ctx. A segment that a
+// read may still use keeps its file, and the next Open loads the directory that it or
+// ctx leaves as torn.
+func (db *DB) removeLogDir(ctx context.Context, key ChannelKey) error {
+	if err := db.engine.cover.waitKey(ctx, key); err != nil {
 		return err
+	}
+	dir := keyToDirName(key)
+	infos, err := db.fs.List(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	kept := false
+	for _, info := range infos {
+		if strings.HasSuffix(info.Name(), ".seg") {
+			kept = true
+			continue
+		}
+		if err = db.fs.Remove(path.Join(dir, info.Name())); err != nil {
+			return err
+		}
+	}
+	if kept {
+		return db.fs.SyncDir(dir)
 	}
 	if err = db.fs.Remove(dir); err != nil {
 		return err

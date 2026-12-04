@@ -1,0 +1,223 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cesium_test
+
+import (
+	"context"
+	"math/rand/v2"
+	"strconv"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	. "github.com/synnaxlabs/cesium/internal/testutil"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+// deleteKeys deletes keys from db, and returns once Run has taken each of them out of
+// the state, so a later load of a read finds none of them.
+func deleteKeys(db *cesium.DB, keys ...cesium.ChannelKey) {
+	GinkgoHelper()
+	Expect(db.Delete(keys)).To(Succeed())
+	Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", BeElementOf(keys))))
+}
+
+var _ = Describe("Delete on the pointer log", func() {
+	var (
+		fs        xfs.FS
+		db        *cesium.DB
+		idx, data cesium.ChannelKey
+		keys      []cesium.ChannelKey
+	)
+	BeforeEach(func(ctx SpecContext) {
+		fs = xfs.NewMem()
+		db = MustOpen(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(fs),
+			cesium.WithPointerLog(),
+			cesium.WithRandom(rand.NewPCG(1, 2)),
+		))
+		StartRun(db.Run)
+		idx, data = GenerateChannelKey(), GenerateChannelKey()
+		keys = []cesium.ChannelKey{idx, data}
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{
+				Key: idx, IsIndex: true, DataType: telem.TimestampT,
+			},
+			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)).To(Succeed())
+	})
+	frame := func(seconds ...telem.TimeStamp) cesium.Frame {
+		values := make([]int64, len(seconds))
+		for i, s := range seconds {
+			values[i] = int64(s)
+		}
+		return telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(seconds...),
+			telem.NewSeries(values),
+		})
+	}
+	write := func(ctx context.Context, seconds ...telem.TimeStamp) {
+		GinkgoHelper()
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    idx,
+			Start:    seconds[0] * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, frame(seconds...), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+	}
+	Describe("Reads of the keys on one clock", func() {
+		var (
+			more cesium.ChannelKey
+			all  []cesium.ChannelKey
+			iter interface {
+				SeekFirst() bool
+				SeekGE(stamp telem.TimeStamp) bool
+				Next(span telem.TimeSpan) bool
+				Value() cesium.Frame
+				Error() error
+				Close() error
+			}
+		)
+		// writeOn writes the stamps from second from, ten of them, to idx, and the
+		// seconds as values to each key of on after idx, its first.
+		writeOn := func(ctx context.Context, from int, on ...cesium.ChannelKey) {
+			GinkgoHelper()
+			seconds := make([]telem.TimeStamp, 10)
+			ints := make([]int64, 10)
+			for i := range seconds {
+				seconds[i], ints[i] = telem.TimeStamp(from+i), int64(from+i)
+			}
+			series := make([]telem.Series, len(on))
+			series[0] = telem.NewSeriesSecondsTSV(seconds...)
+			for i := range on[1:] {
+				series[i+1] = telem.NewSeries(ints)
+			}
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: on,
+				Clock:    idx,
+				Start:    telem.TimeStamp(from) * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(on, series), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
+		}
+		writeAll := func(ctx context.Context, from int) {
+			GinkgoHelper()
+			writeOn(ctx, from, all...)
+		}
+		BeforeEach(func(ctx SpecContext) {
+			more = GenerateChannelKey()
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key: more, Index: idx, DataType: telem.Int64T,
+			})).To(Succeed())
+			all = []cesium.ChannelKey{idx, data, more}
+			writeAll(ctx, 10)
+			iter = MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Bounds:   telem.TimeRangeMax,
+				Channels: []cesium.ChannelKey{data, more},
+			}))
+			DeferCleanup(func() { Expect(iter.Close()).To(Succeed()) })
+		})
+		// step returns the values of each key in the next span. Each value is the
+		// second of its stamp, so a key whose samples and stamps came from two states
+		// returns values outside the span.
+		step := func(span telem.TimeSpan) map[cesium.ChannelKey][]int64 {
+			GinkgoHelper()
+			Expect(iter.Next(span)).To(BeTrue())
+			out := make(map[cesium.ChannelKey][]int64)
+			for _, key := range []cesium.ChannelKey{data, more} {
+				for _, se := range iter.Value().Get(key).Series {
+					for i := range int(se.Len()) {
+						out[key] = append(out[key], se.ValueAt[int64](i))
+					}
+				}
+			}
+			return out
+		}
+		both := func(values ...int64) map[cesium.ChannelKey][]int64 {
+			return map[cesium.ChannelKey][]int64{data: values, more: values}
+		}
+
+		It("Should read the samples that a write adds between two steps at a seek of "+
+			"the second", func(ctx SpecContext) {
+			Expect(iter.SeekFirst()).To(BeTrue())
+			Expect(step(3 * telem.Second)).To(Equal(both(10, 11, 12)))
+			writeAll(ctx, 20)
+			Expect(iter.SeekGE(20 * telem.SecondTS)).To(BeTrue())
+			Expect(step(5 * telem.Second)).To(Equal(both(20, 21, 22, 23, 24)))
+		})
+
+		// seconds returns the seconds from first up to end.
+		seconds := func(first, end int64) []int64 {
+			out := make([]int64, 0, end-first)
+			for s := first; s < end; s++ {
+				out = append(out, s)
+			}
+			return out
+		}
+
+		It("Should keep reading a key that a Delete takes from its last load, while "+
+			"another key on its clock reads new samples", func(ctx SpecContext) {
+			Expect(iter.SeekFirst()).To(BeTrue())
+			Expect(step(3 * telem.Second)).To(Equal(both(10, 11, 12)))
+			deleteKeys(db, data)
+			writeOn(ctx, 20, idx, more)
+			Expect(iter.SeekGE(13 * telem.SecondTS)).To(BeTrue())
+			Expect(step(17 * telem.Second)).To(Equal(map[cesium.ChannelKey][]int64{
+				data: seconds(13, 20),
+				more: seconds(13, 30),
+			}))
+			Expect(iter.Error()).To(Succeed())
+		})
+
+		It("Should keep reading every key of a clock that a Delete takes with them",
+			func(ctx SpecContext) {
+				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(step(3 * telem.Second)).To(Equal(both(10, 11, 12)))
+				deleteKeys(db, all...)
+				Expect(iter.SeekGE(13 * telem.SecondTS)).To(BeTrue())
+				Expect(step(7 * telem.Second)).To(Equal(both(seconds(13, 20)...)))
+				Expect(iter.Error()).To(Succeed())
+			})
+	})
+
+	It("Should finish a read that loaded the segments of a key before its Delete",
+		func(ctx SpecContext) {
+			write(ctx, 10, 11)
+			write(ctx, 20, 21)
+			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Bounds:   telem.TimeRangeMax,
+				Channels: []cesium.ChannelKey{data},
+			}))
+			Expect(iter.SeekFirst()).To(BeTrue())
+			deleteKeys(db, data)
+			var got []int64
+			for iter.Next(cesium.AutoSpan) {
+				for _, s := range iter.Value().Get(data).Series {
+					for i := range int(s.Len()) {
+						got = append(got, s.ValueAt[int64](i))
+					}
+				}
+			}
+			Expect(iter.Error()).To(Succeed())
+			Expect(got).To(Equal([]int64{10, 11, 20, 21}))
+			Expect(iter.Close()).To(Succeed())
+			dir := strconv.FormatUint(uint64(data), 10)
+			Eventually(fs.List).WithArguments(dir).
+				Should(BeEmpty(), "the last reader unlinks the segments")
+		})
+})

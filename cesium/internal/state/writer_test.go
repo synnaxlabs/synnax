@@ -378,12 +378,13 @@ var _ = Describe("Writer", func() {
 				Expect(w.Commit(first())).To(Succeed())
 				durable(create(clk, 5, 5))
 				Expect(w.TakeBack()).To(Equal([]log.Seal{{Segment: clk}}))
-				Expect(s.Channel(6)).To(BeNil())
-				Expect(s.TakeDead()).To(Equal([]state.Dead{{Segment: data, Key: 6}}))
+				Expect(s.Channel(6)).To(emptyChannel())
+				Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(data, 6, 0)))
 				durable(&log.Seal{Segment: clk})
-				Expect(s.TakeDead()).To(Equal([]state.Dead{
-					{Segment: clk, Key: 5, Sequence: a.last()},
-				}), "sealed with no durable pointer")
+				Expect(a.takeDead(s)).To(
+					HaveExactElements(deadSegment(clk, 5, a.last())),
+					"sealed with no durable pointer",
+				)
 			})
 
 		It("Should keep a segment whose Create the log may hold, sealed with no "+
@@ -394,7 +395,7 @@ var _ = Describe("Writer", func() {
 			Expect(segments(s.Channel(6))).To(Equal([]state.Segment{
 				{ID: data, Clock: 5, Version: 1, DataType: 4, Sealed: true},
 			}))
-			Expect(s.TakeDead()).To(BeEmpty())
+			Expect(a.takeDead(s)).To(BeEmpty())
 			c5, c6 := MustSucceed(w.NewSegment(5)), MustSucceed(w.NewSegment(6))
 			n := MustSucceed(w.NewAlignment())
 			Expect(w.Commit(commit(1, n, 0, 120, 120, slot(c5, 8), slot(c6, 4)))).
@@ -409,9 +410,9 @@ var _ = Describe("Writer", func() {
 			buried := MustSucceed(w.NewSegment(5))
 			sealBuried := MustSucceed(w.Seal(5))
 			durable(&sealClk, create(buried, 5, 5), &sealBuried)
-			Expect(s.TakeDead()).To(Equal([]state.Dead{
-				{Segment: buried, Key: 5, Sequence: a.last()},
-			}))
+			Expect(
+				a.takeDead(s),
+			).To(HaveExactElements(deadSegment(buried, 5, a.last())))
 			Expect(segments(s.Channel(5))).To(ConsistOf(HaveField("ID", clk)))
 		})
 
@@ -830,9 +831,9 @@ var _ = Describe("Writer", func() {
 			Expect(s.Switch(4)).To(Succeed())
 			Eventually(a.switched).Should(HaveLen(1))
 			Expect(a.seals()).To(BeEmpty())
-			Expect(s.Channel(5)).To(BeNil())
-			Expect(s.TakeDead()).To(Equal([]state.Dead{{Segment: id, Key: 5}}))
-			Expect(s.TakeDead()).To(BeEmpty())
+			Expect(s.Channel(5)).To(emptyChannel())
+			Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(id, 5, 0)))
+			Expect(a.takeDead(s)).To(BeEmpty())
 		})
 
 		It("Should fail a request that comes after the state failed", func() {
