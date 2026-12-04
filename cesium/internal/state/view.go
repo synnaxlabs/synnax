@@ -237,7 +237,7 @@ func (c *keyEntry) publish() {
 		c.pub.Store(nil)
 		return
 	}
-	ch := &Channel{Key: c.key, sealed: c.sealed}
+	ch := &Channel{Key: c.key, sealed: c.sealed, last: c.visSpan.last}
 	ch.open = make([]Segment, 0, len(c.open))
 	for _, s := range c.open {
 		ch.open = append(ch.open, s.vis)

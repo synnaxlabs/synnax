@@ -169,6 +169,18 @@ var _ = Describe("Writer", func() {
 			Expect(s.Channel(5).Len()).To(Equal(25))
 		})
 
+	It("Should publish the stamp of the last sample that a commit makes visible",
+		func() {
+			start(head(5, 3))
+			w := open(clockWriter(0, false, 5))
+			id := MustSucceed(w.NewSegment(5))
+			n := MustSucceed(w.NewAlignment())
+			Expect(w.Commit(commit(4, n, 0, 3, 6, slot(id, 32)))).To(Succeed())
+			Expect(s.Channel(5).Last()).To(Equal(telem.TimeStamp(6)))
+			Expect(w.Commit(commit(2, n, 4, 7, 9, slot(id, 48)))).To(Succeed())
+			Expect(s.Channel(5).Last()).To(Equal(telem.TimeStamp(9)))
+		})
+
 	It("Should give out segment 1 and alignment number 1 first in a new database",
 		func() {
 			start(head(0, 0))

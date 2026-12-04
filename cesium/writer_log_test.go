@@ -952,3 +952,44 @@ var _ = Describe("Writer open on the pointer log, held after the read of its cha
 			Eventually(created, stallTimeout).Should(Receive(Succeed()))
 		})
 	})
+
+var _ = Describe("WithExecutor", func() {
+	It("Should run the steps of the owners and the segment syncs on the executor", func(
+		ctx SpecContext,
+	) {
+		var ran atomic.Int64
+		db := MustOpen(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(xfs.NewMem()),
+			cesium.WithPointerLog(),
+			cesium.WithExecutor(func(f func()) {
+				ran.Add(1)
+				go f()
+			}),
+		))
+		StartRun(db.Run)
+		idx, data := GenerateChannelKey(), GenerateChannelKey()
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)).To(Succeed())
+		created := ran.Load()
+		Expect(created).To(BeNumerically(">", 0))
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{idx, data},
+			Start:    10 * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(
+			[]cesium.ChannelKey{idx, data},
+			[]telem.Series{telem.NewSeriesSecondsTSV(10), telem.NewSeriesV[int64](1)},
+		), nil))
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(10*telem.SecondTS + 1))
+		committed := ran.Load()
+		Expect(committed).To(BeNumerically(">", created))
+		Expect(w.Sync()).To(Succeed())
+		Expect(ran.Load()).To(BeNumerically(">", committed))
+		Expect(w.Close()).To(Succeed())
+	})
+})

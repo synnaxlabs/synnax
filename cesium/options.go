@@ -85,13 +85,13 @@ func mergeAndValidateOptions(o *options) error {
 	o.fs = override.Nil(xfs.Default, o.fs)
 	o.clock = override.Nil(xtime.Real, o.clock)
 	if o.random == nil {
-		var seed [16]byte
-		if _, err := crand.Read(seed[:]); err != nil {
+		var entropy [16]byte
+		if _, err := crand.Read(entropy[:]); err != nil {
 			return err
 		}
 		o.random = rand.NewPCG(
-			binary.LittleEndian.Uint64(seed[:8]),
-			binary.LittleEndian.Uint64(seed[8:]),
+			binary.LittleEndian.Uint64(entropy[:8]),
+			binary.LittleEndian.Uint64(entropy[8:]),
 		)
 	}
 	if o.executor == nil {
@@ -137,7 +137,7 @@ func WithFS(fs xfs.FS) Option { return func(o *options) { o.fs = fs } }
 func WithClock(clock xtime.Clock) Option { return func(o *options) { o.clock = clock } }
 
 // WithRandom sets the source of every random choice of the DB, such as its identity.
-// This defaults to a source seeded by the operating system.
+// This defaults to a source that starts from random bytes of the operating system.
 func WithRandom(src rand.Source) Option { return func(o *options) { o.random = src } }
 
 // WithExecutor sets the executor that runs each step of the owners of the DB and each

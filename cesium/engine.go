@@ -15,7 +15,6 @@ import (
 	"maps"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -608,11 +607,11 @@ func (e *engine) orphans(snapshot *state.Snapshot) error {
 		return err
 	}
 	for _, info := range infos {
-		key, err := strconv.ParseUint(info.Name(), 10, 32)
+		key, err := dirNameToKey(info.Name())
 		if err != nil || !info.IsDir() {
 			continue
 		}
-		if err = e.orphansOf(ChannelKey(key), named); err != nil {
+		if err = e.orphansOf(key, named); err != nil {
 			return err
 		}
 	}
@@ -620,7 +619,7 @@ func (e *engine) orphans(snapshot *state.Snapshot) error {
 }
 
 func (e *engine) orphansOf(key ChannelKey, named map[string]state.Segment) error {
-	dir := strconv.FormatUint(uint64(key), 10)
+	dir := keyToDirName(key)
 	infos, err := e.fs.List(dir)
 	if err != nil {
 		return err
@@ -678,15 +677,5 @@ func (e *engine) segmentConfig(seg state.Segment) segment.Config {
 // storedAfter reports whether readers see a sample of key after stamp.
 func (e *engine) storedAfter(key ChannelKey, stamp telem.TimeStamp) bool {
 	ch := e.state.Channel(key)
-	if ch == nil {
-		return false
-	}
-	for seg := range ch.All() {
-		for _, p := range seg.Pointers {
-			if p.Last > stamp {
-				return true
-			}
-		}
-	}
-	return false
+	return ch != nil && ch.Last() > stamp
 }

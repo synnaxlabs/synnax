@@ -88,7 +88,9 @@ func dirNameToKey(name string) (ChannelKey, error) {
 // key that Open skipped. Close waits for the removals. A removal that fails goes to the
 // error handler, and the next Open removes the files. On the pointer log layout, Delete
 // waits until Run or Close starts, and returns ErrDBClosed at a Close. The files go
-// while Run runs, with no wait for open iterators, and Close does not wait for them.
+// while Run runs, with no wait for open iterators, and Close does not wait for them. A
+// removal waits for a read in progress, and an iterator open at the delete can fail its
+// next read with an error.
 func (db *DB) Delete(keys []ChannelKey) error {
 	db.guard.check()
 	if db.engine != nil {

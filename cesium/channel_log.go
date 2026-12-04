@@ -14,7 +14,6 @@ import (
 	"io"
 	"os"
 	"path"
-	"strconv"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/place"
@@ -79,8 +78,7 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 	db.mu.torn = set.New[ChannelKey]()
 	db.mu.deleting = set.New(snapshot.Intents...)
 	for _, info := range infos {
-		k, err := strconv.ParseUint(info.Name(), 10, 32)
-		key := ChannelKey(k)
+		key, err := dirNameToKey(info.Name())
 		if err != nil || !info.IsDir() || db.mu.deleting.Contains(key) {
 			continue
 		}
