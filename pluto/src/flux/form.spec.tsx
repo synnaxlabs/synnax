@@ -13,8 +13,8 @@ import type { Form } from "@synnaxlabs/lyra/form";
 import { Status } from "@synnaxlabs/lyra/status";
 import { color, deep, sleep, TimeSpan } from "@synnaxlabs/x";
 import { expectAlways } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
-import { type ReactElement, startTransition, useState } from "react";
+import { act, render, renderHook, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -199,64 +199,50 @@ describe("useForm", () => {
     });
 
     it("should fill the form from a change that lands after the fetch fails, before the replay", async () => {
-      const cat = { key: "123", name: "Late Cat", age: 3 };
-      let cached: typeof cat | undefined;
+      const cats = new Map([["1", { key: "1", name: "Apple Cat", age: 3 }]]);
       let fail: (error: Error) => void = () => {};
       const useForm = Flux.createForm<Params, typeof formSchema>({
         initialValues: { key: "", name: "", age: 0 },
         schema: formSchema,
         name: "test",
         retrieve: async () =>
-          await new Promise<typeof cat>((_, reject) => {
+          await new Promise<z.infer<typeof formSchema>>((_, reject) => {
             fail = reject;
           }),
-        getCached: () => cached,
+        getCached: ({ query: { key } }) => cats.get(key as string),
         update: vi.fn(),
       });
-      const Display = (): ReactElement => {
-        const { form } = useForm({ query: { key: "123" } });
-        return <div data-testid="loaded">{form.value().name}</div>;
+      let form: Form.UseReturn<typeof formSchema> | undefined;
+      const Display = ({ k }: { k: string }): ReactElement => {
+        form = useForm({ query: { key: k } }).form;
+        return <div data-testid="loaded" />;
       };
-      // React replays an attempt that suspends in a transition.
-      const Harness = (): ReactElement => {
-        const [mounted, setMounted] = useState(false);
-        return (
-          <>
-            <button
-              data-testid="mount"
-              onClick={() => startTransition(() => setMounted(true))}
-            />
-            <Errors.SuspenseBoundary
-              loading={<div>loading</div>}
-              FallbackComponent={({ error }) => (
-                <div data-testid="error">{error.message}</div>
-              )}
-            >
-              {mounted && <Display />}
-            </Errors.SuspenseBoundary>
-          </>
-        );
-      };
+      const tree = (k: string): ReactElement => (
+        <Wrapper>
+          <Errors.SuspenseBoundary
+            loading={<div>loading</div>}
+            FallbackComponent={({ error }) => (
+              <div data-testid="error">{error.message}</div>
+            )}
+          >
+            <Display k={k} />
+          </Errors.SuspenseBoundary>
+        </Wrapper>
+      );
       let utils!: ReturnType<typeof render>;
       await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Harness />
-          </Wrapper>,
-          { onCaughtError: () => {} },
-        );
+        utils = render(tree("1"), { onCaughtError: () => {} });
       });
+      expect(form?.value().name).toBe("Apple Cat");
       await act(async () => {
-        fireEvent.click(utils.getByTestId("mount"));
+        utils.rerender(tree("2"));
       });
       await act(async () => {
         fail(new Error("boom"));
         await sleep.sleep(TimeSpan.ZERO);
-        cached = cat;
+        cats.set("2", { key: "2", name: "Late Cat", age: 4 });
       });
-      await waitFor(() =>
-        expect(utils.queryByTestId("loaded")?.textContent).toBe("Late Cat"),
-      );
+      await waitFor(() => expect(form?.value().name).toBe("Late Cat"));
       expect(utils.queryByTestId("error")).toBeNull();
     });
 

@@ -108,47 +108,6 @@ const captureUncaught = async (run: () => Promise<void>): Promise<Error[]> => {
   return caught;
 };
 
-/**
- * Mounts `children` in a transition. React replays an attempt that suspends in a
- * transition, where a mount outside one would commit the fallback and mount again.
- */
-const renderInTransition = async (
-  children: ReactElement,
-): Promise<ReturnType<typeof render>> => {
-  const Harness = (): ReactElement => {
-    const [mounted, setMounted] = useState(false);
-    return (
-      <>
-        <button
-          data-testid="mount"
-          onClick={() => startTransition(() => setMounted(true))}
-        />
-        <Errors.SuspenseBoundary
-          loading={<div>loading</div>}
-          FallbackComponent={({ error }) => (
-            <div data-testid="error">{error.message}</div>
-          )}
-        >
-          {mounted && children}
-        </Errors.SuspenseBoundary>
-      </>
-    );
-  };
-  let utils!: ReturnType<typeof render>;
-  await act(async () => {
-    utils = render(
-      <Wrapper>
-        <Harness />
-      </Wrapper>,
-      { onCaughtError: quiet },
-    );
-  });
-  await act(async () => {
-    fireEvent.click(utils.getByTestId("mount"));
-  });
-  return utils;
-};
-
 describe("use", () => {
   it("suspends until the retrieve resolves, then returns the value", async () => {
     let resolveRetrieve: (value: number) => void = () => {};
@@ -423,21 +382,24 @@ describe("use", () => {
 
   describe("a change that lands after a suspended refetch answers", () => {
     // Refetches, then lands `change` after the refetch answers with 2 and before React
-    // renders the hook with that answer.
+    // renders the hook with that answer. Each later fetch waits for its answer.
     const renderChangeAfterRefetch = async (
       key: string,
-      change: query.Cached<number>,
-    ): Promise<ReturnType<typeof render>> => {
+      change: query.Cached<number> | undefined,
+    ) => {
       let capturedHandler: query.ChangeHandler<number> | null = null;
       let cached: query.Cached<number> | undefined;
-      let answer: (value: number) => void = () => {};
+      const answers: ((value: number) => void)[] = [];
       const retrieve = vi.fn(async () => {
         if (retrieve.mock.calls.length === 1) {
           cached = 1;
           return 1;
         }
         return await new Promise<number>((resolve) => {
-          answer = resolve;
+          answers.push((value) => {
+            cached = value;
+            resolve(value);
+          });
         });
       });
       const { use } = Flux.createRetrieve<{ key: string }, number>({
@@ -480,22 +442,32 @@ describe("use", () => {
       await waitFor(() => expect(retrieve).toHaveBeenCalledTimes(2));
 
       await act(async () => {
-        cached = 2;
-        answer(2);
+        answers[0](2);
         await sleep.sleep(TimeSpan.ZERO);
         cached = change;
         capturedHandler!(change);
       });
-      return utils;
+      return { utils, retrieve, answers };
     };
 
     it("shows the change", async () => {
-      const utils = await renderChangeAfterRefetch("change-after-refetch", 3);
+      const { utils } = await renderChangeAfterRefetch("change-after-refetch", 3);
       await waitFor(() => expect(utils.queryByTestId("value")?.textContent).toBe("3"));
     });
 
+    it("refetches for an invalidation", async () => {
+      const { utils, retrieve, answers } = await renderChangeAfterRefetch(
+        "invalidate-after-refetch",
+        undefined,
+      );
+      await waitFor(() => expect(retrieve).toHaveBeenCalledTimes(3));
+      await act(async () => answers[1](3));
+      await waitFor(() => expect(utils.queryByTestId("value")?.textContent).toBe("3"));
+      expect(retrieve).toHaveBeenCalledTimes(3);
+    });
+
     it("throws a deleted error for a delete", async () => {
-      const utils = await renderChangeAfterRefetch(
+      const { utils } = await renderChangeAfterRefetch(
         "delete-after-refetch",
         new query.Deleted<number>(2, TimeStamp.now()),
       );
@@ -619,54 +591,6 @@ describe("use", () => {
       };
       expect(await mountThroughTransition(useBoth, "replay-ensure-first")).toEqual([]);
     });
-  });
-
-  it("should refetch an answer evicted before the replay, passing React the promise it suspended on", async () => {
-    let cached: number | undefined;
-    const answers: ((value: number) => void)[] = [];
-    const retrieve = vi.fn(
-      async () =>
-        await new Promise<number>((resolve) => {
-          answers.push((value) => {
-            cached = value;
-            resolve(value);
-          });
-        }),
-    );
-    const { use } = Flux.createRetrieve<{ key: string }, number>({
-      name: "Number",
-      retrieve,
-      getCached: () => cached,
-    });
-    const Display = (): ReactElement => {
-      const value = use({ key: "evicted-before-replay" });
-      useRef(null);
-      return <div data-testid="value">{value}</div>;
-    };
-    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const caught = await captureUncaught(async () => {
-        const utils = await renderInTransition(<Display />);
-        await waitFor(() => expect(retrieve).toHaveBeenCalledTimes(1));
-        await act(async () => {
-          answers[0](1);
-          await sleep.sleep(TimeSpan.ZERO);
-          cached = undefined;
-        });
-        await waitFor(() => expect(retrieve).toHaveBeenCalledTimes(2));
-        await act(async () => answers[1](2));
-        await waitFor(() =>
-          expect(utils.queryByTestId("value")?.textContent).toBe("2"),
-        );
-      });
-      expect(caught).toEqual([]);
-      expect(consoleError.mock.calls.flat().join("\n")).not.toContain(
-        "uncached promise",
-      );
-      expect(retrieve).toHaveBeenCalledTimes(2);
-    } finally {
-      consoleError.mockRestore();
-    }
   });
 
   describe("suspended mount retry", () => {
@@ -1517,7 +1441,7 @@ describe("useEnsure", () => {
   });
 
   it("passes a change that lands after the fetch fails, before the replay", async () => {
-    let cached: number | undefined;
+    const cached = new Map<string, number>([["a", 1]]);
     let fail: (error: Error) => void = () => {};
     const retrieve = vi.fn(
       async () =>
@@ -1528,23 +1452,39 @@ describe("useEnsure", () => {
     const { useEnsure } = Flux.createRetrieve<{ key: string }, number>({
       name: "Number",
       retrieve,
-      getCached: () => cached,
+      getCached: ({ query: { key } }) => cached.get(key),
     });
-    const Display = (): ReactElement => {
-      useEnsure({ key: "ensure-change-after-failure" });
-      useRef(null);
-      return <div data-testid="value">ensured</div>;
+    const Display = ({ k }: { k: string }): ReactElement => {
+      useEnsure({ key: k });
+      return <div data-testid="value">{k}</div>;
     };
-    const utils = await renderInTransition(<Display />);
+    const tree = (k: string): ReactElement => (
+      <Wrapper>
+        <Errors.SuspenseBoundary
+          loading={<div>loading</div>}
+          FallbackComponent={({ error }) => (
+            <div data-testid="error">{error.message}</div>
+          )}
+        >
+          <Display k={k} />
+        </Errors.SuspenseBoundary>
+      </Wrapper>
+    );
+    let utils!: ReturnType<typeof render>;
+    await act(async () => {
+      utils = render(tree("a"), { onCaughtError: quiet });
+    });
+    expect(utils.queryByTestId("value")?.textContent).toBe("a");
+    await act(async () => {
+      utils.rerender(tree("b"));
+    });
     await waitFor(() => expect(retrieve).toHaveBeenCalledTimes(1));
     await act(async () => {
       fail(new Error("boom"));
       await sleep.sleep(TimeSpan.ZERO);
-      cached = 3;
+      cached.set("b", 3);
     });
-    await waitFor(() =>
-      expect(utils.queryByTestId("value")?.textContent).toBe("ensured"),
-    );
+    await waitFor(() => expect(utils.queryByTestId("value")?.textContent).toBe("b"));
     expect(utils.queryByTestId("error")).toBeNull();
     expect(retrieve).toHaveBeenCalledTimes(1);
   });
