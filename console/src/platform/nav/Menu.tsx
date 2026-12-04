@@ -23,7 +23,7 @@ import { type MouseEvent as ReactMouseEvent, type ReactElement, useRef } from "r
 import { CSS } from "@/platform/css";
 import { toggleCommand, type Toolbar, useVisibleKeys } from "@/platform/nav/toolbar";
 
-// A second press of the toggle within this window pins the drawer.
+// A press of the toggle within this window of the last press pins the drawer.
 const DOUBLE_PRESS = TimeSpan.milliseconds(300);
 
 export interface UseItemProps {
@@ -46,9 +46,9 @@ export interface UseItemReturn {
 /**
  * Implements the interaction mechanics of a toolbar item that opens a drawer: dwelling
  * on the item starts a hover preview, moving along the bar dismisses it, the command
- * toggles the drawer, and a second press within 300 ms pins it. Returns handlers to
- * spread onto the item element; onClick only cancels a pending hover preview, so
- * compose it with the item's own select handler.
+ * toggles the drawer, and each press within 300 ms of the last pins it. Returns
+ * handlers to spread onto the item element; onClick only cancels a pending hover
+ * preview, so compose it with the item's own select handler.
  */
 export const useItem = ({
   command,
@@ -64,9 +64,8 @@ export const useItem = ({
 
   Shortcut.useCommand(command, () => {
     const prev = lastPress.current;
-    const double = prev != null && TimeStamp.since(prev).lessThan(DOUBLE_PRESS);
-    lastPress.current = double ? null : TimeStamp.now();
-    if (double) onPin();
+    lastPress.current = TimeStamp.now();
+    if (prev != null && TimeStamp.since(prev).lessThan(DOUBLE_PRESS)) onPin();
     else onToggle();
   });
 

@@ -8,10 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { arc, query } from "@synnaxlabs/client";
-import { Arc, Panel as PPanel } from "@synnaxlabs/pluto";
+import { Access, Arc, Panel as PPanel } from "@synnaxlabs/pluto";
 
 import { Arc as PlatformArc } from "@/platform/arc";
 import { Panel } from "@/platform/panel";
+import { Vis } from "@/platform/vis";
+import { Session } from "@/session";
 
 // The tab's Name ensures the Arc is cached. A tab whose Arc is loading or deleted
 // draws the automation glyph.
@@ -42,6 +44,16 @@ const TAB = {
   },
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Guard: Panel.createGuard({ useTombstone: Arc.useTombstone }),
+  gestures: ({ state, client, key }) => {
+    const current = client.arcs.watch(key).getCached();
+    if (!query.isLive(current) || current.source.mode !== "graph") return [];
+    return Vis.createDiagramGestures({
+      mode: Session.Arc.selectViewportMode({ state, key }),
+      editable:
+        Session.Arc.selectEditable({ state, key }) &&
+        Access.updateGranted({ client, id: arc.resourceID(key) }),
+    });
+  },
 } satisfies Panel.Tab;
 
 export const TABS = {

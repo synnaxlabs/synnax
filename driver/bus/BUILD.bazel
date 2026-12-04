@@ -31,6 +31,8 @@ cc_library(
         ":holders",
         ":tasks",
         "//client/cpp/bus",
+        "//client/cpp/device",
+        "//client/cpp/status",
         "//client/cpp/task",
         "//driver/common",
         "//driver/task",
@@ -38,6 +40,7 @@ cc_library(
         "//x/cpp/breaker",
         "//x/cpp/errors",
         "//x/cpp/json",
+        "//x/cpp/telem",
     ],
 )
 
