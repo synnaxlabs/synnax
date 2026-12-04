@@ -79,16 +79,20 @@ const holds = ({ current }: RefObject<Condition>): boolean =>
 const holdsFocus = ({ focus }: Node): boolean =>
   focus?.current?.contains(document.activeElement) === true;
 
+// An overlay takes the focus when it opens, so the areas around it need none.
+const activeFrom = (node: Node | null, keys: boolean, inOverlay: boolean): boolean => {
+  if (node == null) return true;
+  if (!holds(node.active) || (keys && !holds(node.keysActive))) return false;
+  if (!inOverlay && node.focus != null && !holdsFocus(node)) return false;
+  return activeFrom(node.parent, keys, inOverlay || node.overlay);
+};
+
 /**
  * @param keys - Also requires that keys run the commands of each area.
  * @returns whether the node and every area around it are active.
  */
-export const isActive = (node: Node | null, keys = false): boolean => {
-  if (node == null) return true;
-  if (!holds(node.active) || (keys && !holds(node.keysActive))) return false;
-  if (node.focus != null && !holdsFocus(node)) return false;
-  return isActive(node.parent, keys);
-};
+export const isActive = (node: Node | null, keys = false): boolean =>
+  activeFrom(node, keys, false);
 
 /** @returns whether the node or an area around it holds the focus. */
 export const isFocused = (node: Node | null): boolean =>
@@ -112,7 +116,8 @@ export interface AreaProps extends PropsWithChildren {
   overlay?: boolean;
   /**
    * The element the area needs the focus in, such as a tree. The area provides its
-   * commands only while the focus is inside the element.
+   * commands only while the focus is inside the element, or while an overlay opened
+   * inside the area shows.
    */
   focus?: RefObject<Element | null>;
 }
