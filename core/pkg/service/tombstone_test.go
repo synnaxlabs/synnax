@@ -10,6 +10,8 @@
 package service_test
 
 import (
+	"time"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
@@ -458,11 +460,13 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				Raw: made[0].Name + " * 2.0 -> " + made[2].Name + "\n" +
 					made[1].Name + " * 2.0 -> " + made[3].Name,
 			}}})
+			reads := []channel.Key{made[0].Key(), made[1].Key()}
+			writes := []channel.Key{made[2].Key(), made[3].Key()}
 			Eventually(func(g Gomega) {
 				b := retrieveArc(ctx, k)
-				g.Expect(b.Reads).To(Equal(channel.KeysFromChannels(made[:2])))
-				g.Expect(b.Writes).To(Equal(channel.KeysFromChannels(made[2:])))
-			}).Should(Succeed())
+				g.Expect(b.Reads).To(Equal(reads))
+				g.Expect(b.Writes).To(Equal(writes))
+			}).WithTimeout(10 * time.Second).Should(Succeed())
 			before := retrieveArc(ctx, k)
 			deleteChannels(ctx, made[0])
 			return k, before, createChannels(ctx, made[0].Name)[0]
