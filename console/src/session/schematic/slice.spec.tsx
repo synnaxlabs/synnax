@@ -585,9 +585,9 @@ describe("sliceStateZ", () => {
   // A Console reads a newer session through its own schema, so a properties tab that
   // only the newer Console has fails the parse, and the session drops the slice.
   it.each([
-    { tab: "arrange", success: true },
-    { tab: "future", success: false },
-  ])("should parse a stored $tab properties tab: $success", ({ tab, success }) => {
+    { tab: "arrange", verdict: "accept", success: true },
+    { tab: "future", verdict: "refuse", success: false },
+  ])("should $verdict a stored $tab properties tab", ({ tab, success }) => {
     const stored = {
       version: 1,
       windows: { main: { s1: { toolbar: { propertiesTab: tab } } } },
