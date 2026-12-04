@@ -38,8 +38,6 @@ export interface ContextMenuProps {
   onRename?: (record: task.Task) => void;
   /** The key that renames on this surface. Rename shows it and binds nothing. */
   renameTrigger?: Triggers.Trigger;
-  /** Items the surface adds after Rename. */
-  editMenuItems?: ReactNode;
   /** Items the surface adds among the export and link items. */
   extraMenuItems?: ReactNode;
 }
@@ -82,7 +80,6 @@ const TaskMenu = ({
   primaryMenuItems,
   onRename,
   renameTrigger,
-  editMenuItems,
   extraMenuItems,
 }: TaskMenuProps): ReactElement => {
   const plot = PlatformTask.usePlot();
@@ -169,16 +166,11 @@ const TaskMenu = ({
           Edit configuration
         </Menu.Item>
       )}
-      {canUpdate && (
-        <>
-          {single != null && onRename != null && (
-            <Base.RenameItem
-              onClick={() => onRename(single)}
-              triggerIndicator={renameTrigger}
-            />
-          )}
-          {editMenuItems}
-        </>
+      {canUpdate && single != null && onRename != null && (
+        <Base.RenameItem
+          onClick={() => onRename(single)}
+          triggerIndicator={renameTrigger}
+        />
       )}
       <Menu.Divider />
       {canUpdate && (
