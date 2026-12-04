@@ -200,6 +200,7 @@ func (w *logWriter) openState(
 		stateCfg.Start = telem.NewTimeStamp(db.clock.Now())
 	}
 	stateCfg.Bounded = cfg.Bounded
+	stateCfg.Holder = cfg.Holder
 	st, err := db.engine.state.OpenWriter(ctx, stateCfg)
 	if err != nil {
 		return err

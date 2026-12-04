@@ -307,14 +307,25 @@ var _ = Describe("Tombstone", func() {
 			Start: 40,
 		}))
 		Expect(s.BeginDelete([]uint32{6}, 35, 45)).Error().To(SatisfyAll(
-			conflict(),
+			held(
+				6,
+				telem.TimeRange{Start: 40, End: telem.TimeStampMax},
+				telem.TimeRange{Start: 40, End: 45},
+				false,
+				BeNil(),
+			),
 			MatchError(
 				ContainSubstring("reaches the claim of another writer from 40"),
 			),
 		))
 		d := MustSucceed(s.BeginDelete([]uint32{6}, 35, 40))
 		Expect(s.BeginDelete([]uint32{5, 6}, 39, 40)).Error().To(SatisfyAll(
-			conflict(),
+			held(
+				6,
+				telem.TimeRange{Start: 35, End: 40},
+				telem.TimeRange{Start: 39, End: 40},
+				false,
+			),
 			MatchError(ContainSubstring("reaches the claim of a delete from 35")),
 		))
 		Expect(MustSucceed(s.BeginDelete([]uint32{5}, 39, 40)).Release()).
@@ -432,12 +443,17 @@ var _ = Describe("Tombstone", func() {
 				Clock: 5,
 				Start: 300,
 			}))
-			held, ok := MustSucceed2(w.Held(6))
+			seg, ok := MustSucceed2(w.Held(6))
 			Expect(ok).To(BeTrue(), "the writer takes over open segment 3")
 			n := MustSucceed(w.NewAlignment())
-			backfill := commit(1, n, 0, 150, 150, slot(held.ID, held.Length+4))
+			backfill := commit(1, n, 0, 150, 150, slot(seg.ID, seg.Length+4))
 			Expect(w.Commit(backfill)).To(SatisfyAll(
-				conflict(),
+				held(
+					6,
+					telem.TimeRange{Start: 100, End: 200},
+					telem.TimeRange{Start: 150, End: 151},
+					true,
+				),
 				MatchError(ContainSubstring("reaches the claim of a delete from 100")),
 			))
 			Expect(d.Release()).To(Succeed())
@@ -545,10 +561,10 @@ var _ = Describe("Tombstone", func() {
 				Clock: 5,
 				Start: 40,
 			}))
-			held, ok := MustSucceed2(w.Held(6))
+			seg, ok := MustSucceed2(w.Held(6))
 			Expect(ok).To(BeTrue(), "the writer takes over open segment 3")
 			n := MustSucceed(w.NewAlignment())
-			c := commit(1, n, 0, 40, 40, slot(held.ID, held.Length+4))
+			c := commit(1, n, 0, 40, 40, slot(seg.ID, seg.Length+4))
 			Expect(w.Commit(c)).To(Succeed())
 			seal := MustSucceed(w.Seal(6))
 			Expect(a.durable([]log.Record{

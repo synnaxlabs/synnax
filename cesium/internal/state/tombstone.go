@@ -354,9 +354,15 @@ func (r *beginDeleteRequest) run(s *State) {
 		}
 		for _, cl := range ch.claims {
 			if cl.reaches(r.start, last) {
-				r.d.done <- errors.Wrapf(errConflict, "delete of key %d from %d to %d "+
-					"reaches the claim of %s from %d", key, r.start, r.end, cl.owner(),
-					cl.start)
+				r.d.done <- errors.Wrapf(
+					cl.held(key, telem.TimeRange{Start: r.start, End: r.end}, false),
+					"delete of key %d from %d to %d reaches the claim of %s from %d",
+					key,
+					r.start,
+					r.end,
+					cl.owner(),
+					cl.start,
+				)
 				return
 			}
 		}
@@ -377,10 +383,9 @@ func (r *beginDeleteRequest) run(s *State) {
 // which the caller builds the cuts of the Tombstones. keys holds no key twice. Until
 // the delete ends, a commit that reaches the range of a claimed key gets an error that
 // wraps validate.ErrValidation, and a writer open whose claim reaches it waits, so the
-// durable view of the range does not change. It returns an error that wraps
-// validate.ErrValidation, and claims nothing, when the claim of a writer or another
-// delete reaches the range of one of keys. A key that the state does not hold gets no
-// claim.
+// durable view of the range does not change. It returns a claim.HeldError of the key,
+// and claims nothing, when the claim of a writer or another delete reaches the range of
+// one of keys. A key that the state does not hold gets no claim.
 func (s *State) BeginDelete(
 	keys []uint32,
 	start, end telem.TimeStamp,

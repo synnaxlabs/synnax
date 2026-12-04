@@ -469,8 +469,10 @@ var _ = Describe("Delete on the pointer log", func() {
 					ctx,
 					[]cesium.ChannelKey{data, idx2},
 					span(10, 13),
-				)).To(MatchError(
-					ContainSubstring("reaches the claim of another writer"),
+				)).To(SatisfyAll(
+					MatchError(ContainSubstring("reaches the claim of another writer")),
+					matchHeld(idx2, span(10, 13)),
+					Not(MatchError(validate.ErrValidation)),
 				))
 				Expect(w.Close()).To(Succeed())
 				Expect(values(ctx, data)).To(Equal([]int64{10, 11, 12}))
@@ -851,6 +853,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			Expect(w.Commit(ctx, nil)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("reaches the claim of a delete")),
+				matchHeld(data, span(14, 15)),
 			))
 			fs.unhold()
 			Eventually(deleted).Should(Receive(BeNil()))

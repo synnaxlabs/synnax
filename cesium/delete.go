@@ -251,8 +251,8 @@ func (db *DB) removeDirs(names ...string) {
 // releases tr before it calls the history handlers, so a handler may call the DB. On
 // the pointer log layout, DeleteTimeRange waits until Run or Close starts, deletes from
 // every channel or from none, and returns ErrDBClosed after Close. A commit that
-// reaches tr fails, and so does DeleteTimeRange when the claim of an open writer
-// reaches tr. Each of these failures wraps validate.ErrValidation.
+// reaches tr fails with a HeldError that also wraps validate.ErrValidation, and
+// DeleteTimeRange fails with a HeldError when the claim of an open writer reaches tr.
 func (db *DB) DeleteTimeRange(
 	ctx context.Context,
 	chs []ChannelKey,

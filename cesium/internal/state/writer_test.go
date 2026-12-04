@@ -560,12 +560,20 @@ var _ = Describe("Writer", func() {
 		BeforeEach(func() { start(head(5, 3)) })
 
 		It("Should refuse a second writer that is not bounded on a key", func() {
-			open(clockWriter(100, false, 5))
+			first := clockWriter(100, false, 5)
+			first.Holder = "first"
+			open(first)
 			Expect(
 				s.OpenWriter(context.Background(), clockWriter(200, false, 5)),
 			).Error().
 				To(SatisfyAll(
-					conflict(),
+					held(
+						5,
+						telem.TimeRange{Start: 100, End: telem.TimeStampMax},
+						telem.TimeRange{Start: 200, End: telem.TimeStampMax},
+						false,
+						"first",
+					),
 					MatchError(
 						ContainSubstring(
 							"reaches the claim of another writer from 100",
@@ -574,13 +582,34 @@ var _ = Describe("Writer", func() {
 				))
 		})
 
+		It("Should name the first key of the writer, in its order, that reaches "+
+			"a claim", func() {
+			open(clockWriter(100, false, 5, 6, 7, 8, 9, 10, 11, 12))
+			Expect(s.OpenWriter(
+				context.Background(),
+				clockWriter(200, false, 12, 11, 10, 9, 8, 7, 6, 5),
+			)).Error().To(held(
+				12,
+				telem.TimeRange{Start: 100, End: telem.TimeStampMax},
+				telem.TimeRange{Start: 200, End: telem.TimeStampMax},
+				false,
+				BeNil(),
+			))
+		})
+
 		It("Should refuse a bounded writer that starts inside another claim", func() {
 			open(clockWriter(100, false, 5))
 			Expect(
 				s.OpenWriter(context.Background(), clockWriter(150, true, 5)),
 			).Error().
 				To(SatisfyAll(
-					conflict(),
+					held(
+						5,
+						telem.TimeRange{Start: 100, End: telem.TimeStampMax},
+						telem.TimeRange{Start: 150, End: 151},
+						false,
+						BeNil(),
+					),
 					MatchError(ContainSubstring("reaches the claim")),
 				))
 		})
@@ -607,7 +636,13 @@ var _ = Describe("Writer", func() {
 			before := commit(2, n, 0, 60, 70, slot(id, 16))
 			Expect(b.Commit(before, commit(2, n, 2, 90, 100, slot(id, 32)))).
 				To(SatisfyAll(
-					conflict(),
+					held(
+						5,
+						telem.TimeRange{Start: 100, End: telem.TimeStampMax},
+						telem.TimeRange{Start: 100, End: 101},
+						true,
+						BeNil(),
+					),
 					MatchError(ContainSubstring(
 						"reaches the claim of another writer from 100",
 					)),
@@ -641,7 +676,13 @@ var _ = Describe("Writer", func() {
 			id := MustSucceed(w.NewSegment(5))
 			n := MustSucceed(w.NewAlignment())
 			Expect(w.Commit(commit(2, n, 0, 45, 50, slot(id, 16)))).To(SatisfyAll(
-				conflict(),
+				held(
+					5,
+					telem.TimeRange{Start: 50, End: 51},
+					telem.TimeRange{Start: 50, End: 51},
+					true,
+					BeNil(),
+				),
 				MatchError(ContainSubstring("reaches the claim")),
 			))
 		})
@@ -673,7 +714,13 @@ var _ = Describe("Writer", func() {
 					s.OpenWriter(context.Background(), clockWriter(70, true, 5)),
 				).Error().
 					To(SatisfyAll(
-						conflict(),
+						held(
+							5,
+							telem.TimeRange{Start: 50, End: telem.TimeStampMax},
+							telem.TimeRange{Start: 70, End: 71},
+							false,
+							BeNil(),
+						),
 						MatchError(ContainSubstring("reaches the claim")),
 					))
 			})
@@ -687,7 +734,13 @@ var _ = Describe("Writer", func() {
 			Expect(
 				s.OpenWriter(context.Background(), clockWriter(15, true, 5)),
 			).Error().To(SatisfyAll(
-				conflict(),
+				held(
+					5,
+					telem.TimeRange{Start: 10, End: telem.TimeStampMax},
+					telem.TimeRange{Start: 15, End: 16},
+					false,
+					BeNil(),
+				),
 				MatchError(ContainSubstring("reaches the claim")),
 			))
 			m := MustSucceed(w.NewAlignment())
@@ -725,7 +778,13 @@ var _ = Describe("Writer", func() {
 				Expect(
 					s.OpenWriter(context.Background(), clockWriter(21, true, 5)),
 				).Error().To(SatisfyAll(
-					conflict(),
+					held(
+						5,
+						telem.TimeRange{Start: 20, End: telem.TimeStampMax},
+						telem.TimeRange{Start: 21, End: 22},
+						false,
+						BeNil(),
+					),
 					MatchError(
 						ContainSubstring("reaches the claim of another writer from 20"),
 					),
@@ -743,7 +802,13 @@ var _ = Describe("Writer", func() {
 				Expect(
 					s.OpenWriter(context.Background(), clockWriter(7, true, 5)),
 				).Error().To(SatisfyAll(
-					conflict(),
+					held(
+						5,
+						telem.TimeRange{Start: 5, End: telem.TimeStampMax},
+						telem.TimeRange{Start: 7, End: 8},
+						false,
+						BeNil(),
+					),
 					MatchError(ContainSubstring("reaches the claim")),
 				))
 			})

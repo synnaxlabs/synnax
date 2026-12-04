@@ -17,6 +17,7 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
+	claims "github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -24,8 +25,7 @@ import (
 )
 
 var (
-	// errConflict is the error of a writer open or a commit that reaches stored data,
-	// or the claim of another writer or a delete.
+	// errConflict is the error of a writer open or a commit that reaches stored data.
 	errConflict = errors.Wrap(validate.ErrValidation, "write conflict")
 	// ErrExhausted is returned by NewAlignment when every stored alignment number is
 	// given out.
@@ -69,6 +69,11 @@ type WriterConfig struct {
 	// Clock. The open fails with a not-found error when a later Drop dropped one of
 	// them.
 	Drops uint64
+	// Holder names the writer in the HeldError of a refusal that reaches its claim. The
+	// state copies it into the refusal and never reads it.
+	//
+	// [OPTIONAL]
+	Holder any
 }
 
 // claim is the time range that a writer may write on one key, or that a delete holds.
@@ -85,6 +90,29 @@ type claim struct {
 
 func (c *claim) reaches(first, last telem.TimeStamp) bool {
 	return first <= c.end && last >= c.start
+}
+
+// claimed returns the time range from start to the stamp end, which runs to the end of
+// time when end is math.MaxInt64.
+func claimed(start, end telem.TimeStamp) telem.TimeRange {
+	if end == math.MaxInt64 {
+		return telem.TimeRange{Start: start, End: telem.TimeStampMax}
+	}
+	return telem.TimeRange{Start: start, End: end + 1}
+}
+
+// held returns the refusal of refused, a time range of key that c reaches, which names
+// the holder of the writer of c, or none for a delete. The refusal of a commit also
+// matches validate.ErrValidation.
+func (c *claim) held(key uint32, refused telem.TimeRange, commit bool) error {
+	var holders []any
+	if c.w != nil {
+		holders = []any{c.w.cfg.Holder}
+	}
+	return channel.Wrap(
+		key,
+		claims.NewHeldError(claimed(c.start, c.end), refused, holders, commit),
+	)
 }
 
 // owner names what holds c in an error: a writer, or a delete, which has none.
@@ -139,8 +167,9 @@ func (r *openRequest) run(s *State) {
 // cfg.Drops dropped one of its keys. When the claim of a key it writes reaches the
 // claim of a delete, it waits until the delete releases it and tries again. It
 // returns an error that wraps validate.ErrValidation when the start lies in stored
-// data of one of its keys, when a bounded claim starts inside the claim of another
-// writer, or when another writer that is not bounded claims one of its keys. The writer
+// data of one of its keys, and a claim.HeldError of the key when a bounded claim starts
+// inside the claim of another writer, or when another writer that is not bounded
+// claims one of its keys. The writer
 // takes over each open segment of its keys that no writer holds, when it has the same
 // clock, type, and version, and every commit of it is durable. The open queues until
 // Run runs it: when ctx ends first, or during a wait, OpenWriter returns the error of
@@ -212,7 +241,8 @@ func (s *State) openWriter(w *Writer) (<-chan struct{}, error) {
 			}
 		}
 	}
-	for key := range w.types {
+	for _, k := range w.cfg.Keys {
+		key := k.Key
 		ch := s.core.channels[key]
 		if ch == nil {
 			continue
@@ -239,7 +269,7 @@ func (s *State) openWriter(w *Writer) (<-chan struct{}, error) {
 			}
 			if refused {
 				return nil, errors.Wrapf(
-					errConflict,
+					o.held(key, claimed(start, end), false),
 					"writer of key %d starting at %d reaches the claim of %s from %d",
 					key,
 					start,
@@ -536,8 +566,9 @@ func (r *commitRequest) run(s *State) { r.w.done <- s.commitVisible(r.w, r.commi
 // their keys, each against the view that the records before it leave, and makes the
 // samples of all of them visible, or of none. The caller logs them at its next sync. It
 // returns an error that wraps validate.ErrValidation when a record overlaps stored data
-// of a key or reaches another writer's claim, and another error when a record breaks a
-// value rule.
+// of a key, a claim.HeldError of the key, which also wraps validate.ErrValidation, when
+// a record reaches the claim of another writer or a delete, and another error when a
+// record breaks a value rule.
 func (w *Writer) Commit(commits ...*log.Commit) error {
 	return w.call(&commitRequest{w: w, commits: commits})
 }
@@ -595,7 +626,7 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 		for _, o := range ch.claims {
 			if o.w != w && !o.pinned && o.reaches(first, last) {
 				return errors.Wrapf(
-					errConflict,
+					o.held(seg.key, claimed(first, last), true),
 					"commit of key %d from %d to %d reaches the claim of %s from %d",
 					seg.key,
 					first,
