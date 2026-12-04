@@ -424,8 +424,9 @@ func renameReason(reason channelv1.Reason, noun string) (string, error) {
 			"the Core keeps the top-level name %q for its metrics folder",
 			channelv1.MetricsFolder,
 		), nil
+	default:
+		return "", errors.Newf("unknown reason %d", reason)
 	}
-	return "", errors.Newf("unknown reason %d", reason)
 }
 
 // rangeAliasDropMigration deletes the range aliases that an upgraded store holds.

@@ -259,6 +259,8 @@ func (p *requestPlanner) transform(
 		CommandSeekGE,
 		CommandValid,
 		CommandError:
+		fallthrough
+	default:
+		return req, true, nil
 	}
-	return req, true, nil
 }

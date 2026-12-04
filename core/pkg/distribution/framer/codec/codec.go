@@ -1144,6 +1144,8 @@ func (c *Codec) decodeSeries(h *decodeHeader, a *agreed) (telem.Series, error) {
 			)
 		}
 	case bitLayout:
+	default:
+		panic(errors.Newf("codec: unknown layout %d", a.layout))
 	}
 	h.decoded += size + SeriesOverhead
 	if err = c.checkDecodeLimit(h); err != nil {

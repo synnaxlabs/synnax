@@ -624,8 +624,9 @@ func actionOf(kind gorp.ChangeKind) access.Action {
 		return access.ActionUpdate
 	case gorp.ChangeDelete:
 		return access.ActionDelete
+	default:
+		panic(errors.Newf("[bind] - unknown change kind %d", kind))
 	}
-	panic(errors.Newf("[bind] - unknown change kind %d", kind))
 }
 
 func addedLinkAction(kind gorp.LinkKind) access.Action {
@@ -634,6 +635,7 @@ func addedLinkAction(kind gorp.LinkKind) access.Action {
 		return access.ActionUpdate
 	case gorp.Use:
 		return access.ActionRetrieve
+	default:
+		panic(errors.Newf("[bind] - unknown link kind %d", kind))
 	}
-	panic(errors.Newf("[bind] - unknown link kind %d", kind))
 }
