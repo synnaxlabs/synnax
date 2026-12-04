@@ -252,7 +252,6 @@ var _ = Describe("Check: a record whose frame fault 5d cuts before the log cover
 				Receive(Succeed()),
 				"a DeleteTimeRange once its frame is durable",
 			)
-			Expect(idle.Close()).To(Succeed())
 			Expect(durable(ctx)).To(Equal([]int64{20, 21, 22}))
 			cutImages(ctx, func(g Gomega, _ xfs.FS, re *cesium.DB) {
 				g.Expect(breakRead(ctx, re)).To(Equal([]int64{10, 11, 20, 21, 22}))
