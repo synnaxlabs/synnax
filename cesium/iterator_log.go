@@ -49,9 +49,8 @@ type logView struct {
 	// readers counts the data cursors of the view. The Close of the last releases every
 	// use.
 	readers int
-	// The arrays back keys, chs, next, and loads for a clock and one key, and two
-	// loads,
-	// so a view that fits allocates none of them. A view must not be copied.
+	// The arrays back keys, chs, and next for a clock and one key, and loads for two
+	// loads, so a view that fits allocates none of them. A view must not be copied.
 	keyArr  [2]ChannelKey
 	chArr   [2]viewKey
 	nextArr [2]*state.Channel

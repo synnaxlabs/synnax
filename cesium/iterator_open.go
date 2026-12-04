@@ -94,12 +94,13 @@ type logClock struct {
 // openLogIterator opens the iterator of key on the pointer log layout, which takes the
 // stamps of a data channel from its clock. The keys on one clock share its view and its
 // index in clocks, so they read one state in each step and share the lookups of
-// cfg.Cache. A read has keys keys. The caller holds db.mu.
+// cfg.Cache. A new clock sizes its view for n keys, the keys of the read. The caller
+// holds db.mu.
 func (db *DB) openLogIterator(
 	key ChannelKey,
 	cfg unary.IteratorConfig,
 	clocks map[ChannelKey]*logClock,
-	keys int,
+	n int,
 ) (*unary.Iterator, error) {
 	ch, ok := db.mu.channels[key]
 	if !ok {
@@ -109,7 +110,7 @@ func (db *DB) openLogIterator(
 	c, ok := clocks[clock]
 	if !ok {
 		c = &logClock{}
-		c.view.init(db.engine, clock, 1+keys)
+		c.view.init(db.engine, clock, 1+n)
 		c.src.view = &c.view
 		c.idx = index.Domain{
 			Instrumentation: db.Instrumentation,
