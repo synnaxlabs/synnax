@@ -28,6 +28,20 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// openSegment opens the one segment file of key on fs for reads and writes.
+func openSegment(fs xfs.FS, key cesium.ChannelKey) xfs.File {
+	GinkgoHelper()
+	dir := strconv.FormatUint(uint64(key), 10)
+	var segs []string
+	for _, e := range MustSucceed(fs.List(dir)) {
+		if strings.HasSuffix(e.Name(), ".seg") {
+			segs = append(segs, e.Name())
+		}
+	}
+	Expect(segs).To(HaveLen(1))
+	return MustSucceed(fs.Open(dir+"/"+segs[0], os.O_RDWR))
+}
+
 var _ = Describe("Checked reads on the pointer log", func() {
 	It("Should refuse a read of a block whose bytes changed on disk, and name its key",
 		func(ctx SpecContext) {
@@ -70,14 +84,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 			).
 				To(HaveLen(1))
 			dir := strconv.FormatUint(uint64(data), 10)
-			var segs []string
-			for _, e := range MustSucceed(fs.List(dir)) {
-				if strings.HasSuffix(e.Name(), ".seg") {
-					segs = append(segs, e.Name())
-				}
-			}
-			Expect(segs).To(HaveLen(1))
-			f := MustSucceed(fs.Open(dir+"/"+segs[0], os.O_RDWR))
+			f := openSegment(fs, data)
 			b := make([]byte, 1)
 			MustSucceed(f.ReadAt(b, 8))
 			b[0] ^= 1
@@ -166,14 +173,7 @@ var _ = Describe("Reads on the pointer log with read checks off", func() {
 			},
 		))).To(Succeed())
 		dir := strconv.FormatUint(uint64(data), 10)
-		var segs []string
-		for _, e := range MustSucceed(fs.List(dir)) {
-			if strings.HasSuffix(e.Name(), ".seg") {
-				segs = append(segs, e.Name())
-			}
-		}
-		Expect(segs).To(HaveLen(1))
-		f := MustSucceed(fs.Open(dir+"/"+segs[0], os.O_RDWR))
+		f := openSegment(fs, data)
 		Expect(f.Truncate(4)).To(Succeed())
 		Expect(f.Close()).To(Succeed())
 		Expect(db.Read(ctx, telem.TimeRangeMax, data)).Error().To(SatisfyAll(

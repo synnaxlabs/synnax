@@ -666,9 +666,9 @@ func (e *engine) cut(name string, size int64) error {
 	return errors.Join(f.Truncate(size), f.Close())
 }
 
-// reader returns a segment reader from the pool, with no block held from an earlier
-// read.
-func (e *engine) reader() *segment.Reader {
+// segmentReader returns a segment reader from the pool, with no block held from an
+// earlier read.
+func (e *engine) segmentReader() *segment.Reader {
 	rd, ok := e.segmentReaders.Get().(*segment.Reader)
 	if !ok {
 		panic("cesium: the segment reader pool holds another type")
