@@ -21,6 +21,7 @@ import { describe, expect, it } from "vitest";
 
 import { Project } from "@/feature/project";
 import { Modals } from "@/platform/modals";
+import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
 import { createConsoleWrapper, pickOption, renderWithConsole } from "@/testutil";
 
@@ -119,6 +120,26 @@ describe("project/Splash", () => {
         const active = Session.Project.selectOptionalSelected(store.getState());
         expect(active).toEqual(proj.key);
       });
+    });
+  });
+
+  describe("the project menu", () => {
+    it("should leave out the create items, which need an open project", async () => {
+      const name = uniqueName("proj");
+      await client.projects.create({ name });
+      const { wrapper } = await createConsoleWrapper({ client });
+      render(
+        <Tree.Provider items={{}}>
+          <Project.Splash />
+        </Tree.Provider>,
+        { wrapper },
+      );
+      const search = await screen.findByPlaceholderText("Search projects...");
+      fireEvent.change(search, { target: { value: name } });
+      fireEvent.contextMenu(await screen.findByText(name));
+      expect(await screen.findByText("Import components")).toBeTruthy();
+      expect(screen.getByText("Rename")).toBeTruthy();
+      expect(screen.queryByText("Create line plot")).toBeNull();
     });
   });
 
