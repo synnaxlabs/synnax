@@ -101,6 +101,29 @@ const shouldTriggerOnKeyDown = (key: Key, e: KeyboardEvent): boolean => {
 const isLostRelease = (key: Key, e: KeyboardEvent | MouseEvent): boolean =>
   e instanceof KeyboardEvent && !e.repeat && !MODIFIER_KEYS.includes(key);
 
+/**
+ * @returns the keys still held as key goes down. A press under Cmd ends the earlier
+ * keys that are not modifiers, as macOS sent no key up for them. A modifier that the
+ * event flags show is added, as it can go down before the window has the focus.
+ */
+const heldAt = (keys: Trigger, key: Key, e: KeyboardEvent | MouseEvent): Trigger => {
+  const held =
+    e.metaKey && !MODIFIER_KEYS.includes(key)
+      ? keys.filter(
+          (k) => MODIFIER_KEYS.includes(k) || MOUSE_KEYS.includes(k as MouseKey),
+        )
+      : keys;
+  const flagged: Array<[Key, boolean]> = [
+    ["Control", e.metaKey || e.ctrlKey],
+    ["Alt", e.altKey],
+    ["Shift", e.shiftKey],
+  ];
+  const missed = flagged
+    .filter(([k, down]) => down && k !== key && !held.includes(k))
+    .map(([k]) => k);
+  return [...missed, ...held];
+};
+
 /** @returns the state once key lifts. */
 const release = (
   state: RefState,
@@ -186,7 +209,7 @@ export const Provider = ({
         prev = release(curr, key, e);
         updateListeners(prev, e.target as HTMLElement, NOOP);
       }
-      const next: Trigger = [...prev.next, key];
+      const next: Trigger = [...heldAt(prev.next, key, e), key];
       // This is considered a double press.
       if (
         prev.prev.includes(key) &&

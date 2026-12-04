@@ -1463,6 +1463,35 @@ describe("Triggers", () => {
         },
       );
 
+      it("should end a key whose key up Cmd held back when another key goes down", () => {
+        const seen = renderStages([["Control", "Minus"]]);
+        fireEvent.keyDown(document.body, { code: "MetaLeft", metaKey: true });
+        fireEvent.keyDown(document.body, { code: "Equal", metaKey: true });
+        fireEvent.keyDown(document.body, { code: "Minus", metaKey: true });
+        expect(seen).toEqual(["start"]);
+      });
+
+      it("should keep a held key when another goes down with no Cmd", () => {
+        const seen = renderStages([["A", "B"]]);
+        fireEvent.keyDown(document.body, { code: "KeyA" });
+        fireEvent.keyDown(document.body, { code: "KeyB" });
+        expect(seen).toEqual(["start"]);
+      });
+
+      it.each([
+        { flags: { metaKey: true }, modifier: "Control" },
+        { flags: { ctrlKey: true }, modifier: "Control" },
+        { flags: { altKey: true }, modifier: "Alt" },
+        { flags: { shiftKey: true }, modifier: "Shift" },
+      ] as const)(
+        "should add $modifier when the event flags show it held with no key down",
+        ({ flags, modifier }) => {
+          const seen = renderStages([[modifier, "Equal"]]);
+          fireEvent.keyDown(document.body, { code: "Equal", ...flags });
+          expect(seen).toEqual(["start"]);
+        },
+      );
+
       it("should keep a modifier held when its twin goes down", () => {
         const seen = renderStages([["Control"]]);
         fireEvent.keyDown(document.body, { code: "ControlLeft", ctrlKey: true });
