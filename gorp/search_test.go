@@ -356,6 +356,15 @@ var _ = Describe("SearchIndex", func() {
 		})
 
 		It("Should not keep a full match whose entry is gone", func(ctx SpecContext) {
+			fullMatches := func() []int32 {
+				GinkgoHelper()
+				return MustSucceed(idx.Search(ctx, db, search.Query[int32]{
+					Term: "pressure sensor",
+				})).Keys
+			}
+			// A search waits for the index to load, so the raw delete below does not
+			// race the load.
+			Expect(fullMatches()).To(Equal([]int32{1}))
 			var encoded []byte
 			Expect(table.NewRetrieve().
 				Where(gorp.MatchKeys[int32, indexedEntry](1)).
@@ -365,9 +374,7 @@ var _ = Describe("SearchIndex", func() {
 				})).
 				Exec(ctx, db)).To(Succeed())
 			Expect(db.Delete(ctx, encoded)).To(Succeed())
-			Expect(MustSucceed(idx.Search(ctx, db, search.Query[int32]{
-				Term: "pressure sensor",
-			})).Keys).To(Equal([]int32{1}))
+			Expect(fullMatches()).To(Equal([]int32{1}))
 			Expect(retrieveIDs(ctx, db, table.NewRetrieve().
 				Where(idx.Filter("pressure sensor")).
 				Where(notID(4)))).To(Equal([]int32{2}))
