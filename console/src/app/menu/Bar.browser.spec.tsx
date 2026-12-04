@@ -9,11 +9,9 @@
 
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Diagram, Panel as PPanel } from "@synnaxlabs/pluto";
-import type { Channel } from "@tauri-apps/api/core";
-import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { act, render, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
-import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // The menu bar shows on macOS alone.
 await vi.hoisted(async () => {
@@ -30,74 +28,9 @@ vi.mock("@/session/runtime", async (importOriginal) => {
 
 import { Command } from "@/app/command";
 import { Menu } from "@/app/menu";
+import { item, mockMenus } from "@/app/menu/testutil";
 import { Panel } from "@/feature/panel";
 import { createConsoleWrapper } from "@/testutil";
-
-// What the Console asked Tauri to build: a menu, a submenu, or an item.
-interface Native {
-  kind: string;
-  id?: string;
-  text?: string;
-  enabled?: boolean;
-  accelerator?: string | null;
-  items: (Native | string)[];
-  click?: () => void;
-}
-
-interface Options {
-  id?: string;
-  text?: string;
-  enabled?: boolean;
-  accelerator?: string;
-  items?: unknown[];
-}
-
-// Stands in for Tauri's menu plugin, and keeps what the Console built.
-const mockMenus = (): { app: () => Native | undefined; created: () => Native[] } => {
-  const byRid = new Map<number, Native>();
-  let app: number | undefined;
-  mockIPC((cmd, payload) => {
-    const args = payload as Record<string, unknown>;
-    const target = byRid.get(args.rid as number);
-    switch (cmd) {
-      case "plugin:menu|new": {
-        const rid = byRid.size + 1;
-        const options = (args.options ?? {}) as Options;
-        const handler = args.handler as Channel<string>;
-        byRid.set(rid, {
-          kind: args.kind as string,
-          id: options.id,
-          text: options.text,
-          enabled: options.enabled,
-          accelerator: options.accelerator ?? null,
-          items: (options.items ?? []).map((item) =>
-            Array.isArray(item)
-              ? (byRid.get(item[0] as number) as Native)
-              : String((item as { item: unknown }).item),
-          ),
-          click: () => handler.onmessage(String(rid)),
-        });
-        return [rid, String(rid)];
-      }
-      case "plugin:menu|set_enabled":
-        if (target != null) target.enabled = args.enabled as boolean;
-        return null;
-      case "plugin:menu|set_accelerator":
-        if (target != null) target.accelerator = args.accelerator as string | null;
-        return null;
-      case "plugin:menu|set_as_app_menu":
-        app = args.rid as number;
-        return null;
-      default:
-        return null;
-    }
-  });
-  onTestFinished(clearMocks);
-  return {
-    app: () => (app == null ? undefined : byRid.get(app)),
-    created: () => [...byRid.values()],
-  };
-};
 
 const Window = ({ children }: PropsWithChildren): ReactElement => {
   const menu = Menu.useCommandKeys();
@@ -122,12 +55,6 @@ const renderWindow = async (children?: ReactElement) => {
     expect(item(menus.created(), "Show keyboard shortcuts")).toBeTruthy(),
   );
   return { ...menus, ...result };
-};
-
-const item = (created: Native[], text: string): Native => {
-  const found = created.find((n) => n.kind === "MenuItem" && n.text === text);
-  if (found == null) throw new Error(`no item ${text}`);
-  return found;
 };
 
 const Provides = ({ command, handler }: { command: string; handler: () => void }) => {
@@ -209,7 +136,9 @@ describe("Menu.Bar", () => {
 
   it("should enable a window command that has no keys", async () => {
     const { created } = await renderWindow();
-    await waitFor(() => expect(item(created(), "Open settings").enabled).toBe(true));
+    await waitFor(() =>
+      expect(item(created(), "Change color theme").enabled).toBe(true),
+    );
   });
 
   it("should run the command of the item a person clicks", async () => {
