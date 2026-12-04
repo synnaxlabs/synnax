@@ -646,6 +646,24 @@ var _ = Describe("Writer", func() {
 			}),
 		)
 
+		It("Should keep the first stamp of a pending commit after a partial durable "+
+			"apply, when a Tombstone cuts the durable part", func() {
+			Expect(w.Commit(first())).To(Succeed())
+			durable(create(clk, 5, 5), create(data, 6, 5), first())
+			second := commit(1, number, 2, 120, 120, slot(clk, 24), slot(data, 12))
+			third := commit(1, number, 3, 130, 130, slot(clk, 32), slot(data, 16))
+			Expect(w.Commit(second)).To(Succeed())
+			Expect(w.Commit(third)).To(Succeed())
+			durable(second)
+			durable(&log.Tombstone{Key: 6, Start: 0, End: 121})
+			want := []state.Pointer{pointer(number, 3, 130, 130, 12, 4, 1)}
+			Expect(segments(s.Channel(6))[0].Pointers).To(Equal(want))
+			durable(third)
+			Expect(segments(s.Channel(6))[0].Pointers).To(Equal(want))
+			Expect(segments(MustSucceed(s.Snapshot()).Channels[1])[0].Pointers).
+				To(Equal(want), "the durable view")
+		})
+
 		It(
 			"Should fail the state on a durable commit whose create the log lacks",
 			func() {

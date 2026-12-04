@@ -254,9 +254,7 @@ func (c *core) commit(r *log.Commit) error {
 		ch := c.channels[s.key]
 		ch.durSpan = ch.durSpan.cover(p)
 		s.dur.length, s.dur.tailCRC = slot.Length, slot.TailCRC
-		if s.dur.length == s.vis.Length {
-			s.commits = s.commits[:0]
-		}
+		s.trimCommits(telem.Alignment(r.Alignment).AddSamples(r.Samples))
 	}
 	return nil
 }
