@@ -145,8 +145,9 @@ func (s *Committed) covers(p []byte, off int64) error {
 	)
 }
 
-// corruptIfShort marks err with place.ErrCorrupt when it is the error of a file that is
-// missing or shorter than its segment.
+// corruptIfShort replaces err with place.ErrCorrupt when it is the error of a file that
+// is missing or shorter than its segment. The result does not wrap err, since the
+// readers of a range take io.EOF as its end.
 func corruptIfShort(err error) error {
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
 		errors.Is(err, os.ErrNotExist) {
