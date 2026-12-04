@@ -68,7 +68,7 @@ func migrateFolderNameRule(
 		if base == "" {
 			base = "folder"
 		}
-		name := freeName(base, func(name string) bool {
+		name := FreeName(base, func(name string) bool {
 			return taken.Contains(folderSibling{parent: parent, name: name})
 		})
 		taken.Add(folderSibling{parent: parent, name: name})

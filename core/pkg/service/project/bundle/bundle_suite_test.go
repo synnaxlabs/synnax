@@ -155,6 +155,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:         db,
 		Table:      arcTable,
 		Channel:    channelSvc,
+		Group:      groupSvc,
 		Task:       taskSvc,
 		MatchTasks: arcTaskSvc.MatchArcs,
 		Status:     statusSvc,
