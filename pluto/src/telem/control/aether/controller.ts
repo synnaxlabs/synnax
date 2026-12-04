@@ -182,6 +182,15 @@ export class Controller
     });
   }
 
+  private refreshNeedsControlOf(): void {
+    this.internal.runAsync(
+      async () => {
+        await this.updateNeedsControlOf();
+      },
+      { message: "Failed to find the channels to control", name: this.state.name },
+    );
+  }
+
   private async doAcquire(): Promise<void> {
     if (this.acquirePromise != null) return await this.acquirePromise;
     this.acquirePromise = this.doAcquireImpl();
@@ -321,7 +330,7 @@ export class Controller
 
   deleteTelem(t: AetherControllerTelem): void {
     this.registry.delete(t);
-    void this.updateNeedsControlOf();
+    this.refreshNeedsControlOf();
   }
 
   /** @implements telem.Factory to create telemetry that is bound to this controller. */
@@ -348,7 +357,7 @@ export class Controller
       }
     };
     const t = f();
-    if (t != null) void this.updateNeedsControlOf();
+    if (t != null) this.refreshNeedsControlOf();
     return t;
   }
 }
