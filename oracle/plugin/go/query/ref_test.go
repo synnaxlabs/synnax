@@ -594,7 +594,8 @@ var _ = Describe("@ref", func() {
 	)
 
 	DescribeTable(
-		"Should import the slices package only for an array reference with a Detach",
+		"Should import the slices package only for an array reference with a Detach "+
+			"or a Drop",
 		func(onDelete string, imports bool) {
 			resp := MustGenerate(device(`
 				labels label.Key[] @ref on_delete `+onDelete+` @ref kind use
@@ -607,9 +608,53 @@ var _ = Describe("@ref", func() {
 				content.ToNotContain(`"slices"`)
 			}
 		},
-		Entry("a restrict reference", "restrict", false),
+		Entry("a restrict reference", "restrict", true),
+		Entry("a cascade reference", "cascade", false),
 		Entry("a detach reference", "detach", true),
 		Entry("a weak reference", "weak", true),
+	)
+
+	DescribeTable(
+		"Should drop a key from an array of keys only for a Restrict reference",
+		func(onDelete string, drops bool) {
+			resp := MustGenerate(device(`
+				labels label.Key[] @ref on_delete `+onDelete+` @ref kind use
+			`), "device", loader, p)
+			content := ExpectContent(resp, "retrieve.gen.go").ToBeValidGoSource()
+			if drops {
+				content.ToContain(
+					"Drop: func(e *Device, t label.Key) {",
+					"e.Labels = slices.DeleteFunc(e.Labels, func(v label.Key) bool {",
+					"return v == t",
+				)
+			} else {
+				content.ToNotContain("Drop:")
+			}
+		},
+		Entry("a restrict reference", "restrict", true),
+		Entry("a cascade reference", "cascade", false),
+		Entry("a detach reference", "detach", false),
+		Entry("a weak reference", "weak", false),
+	)
+
+	DescribeTable(
+		"Should give no Drop to a reference on a top-level scalar",
+		func(field string) {
+			resp := MustGenerate(device(field), "device", loader, p)
+			ExpectContent(resp, "retrieve.gen.go").
+				ToContain("OnDelete: gorp.Restrict,").
+				ToNotContain("Drop:").
+				ToBeValidGoSource()
+		},
+		Entry("a required key", `rack rack.Key @ref on_delete restrict @ref kind use`),
+		Entry(
+			"an optional key",
+			`shelf rack.Key? @ref on_delete restrict @ref kind use`,
+		),
+		Entry(
+			"a key that is zero by default",
+			`spare rack.Key = 0 @ref on_delete restrict @ref kind use`,
+		),
 	)
 
 	It("Should always hold the target of a required field", func() {
@@ -1255,6 +1300,108 @@ var _ = Describe("@ref", func() {
 					)
 			},
 		)
+
+		DescribeTable(
+			"Should drop the array element or map entry that holds a target",
+			func(types, fields string, drop []string) {
+				generate(types, fields).ToContain(drop...).ToBeValidGoSource()
+			},
+			Entry("a field that is zero by default", `
+				Entry struct {
+					channel channel.Key = 0 @ref on_delete restrict @ref kind use
+				}
+			`, `
+				entries Entry[]
+			`, []string{
+				"Drop: func(e *ReadConfig, t channel.Key) {",
+				"e.Entries = slices.DeleteFunc(e.Entries, func(v6 Entry) bool {",
+				"if v6.Channel == t {",
+			}),
+			Entry("a required field", `
+				Alert struct {
+					tag label.Key @ref on_delete restrict @ref kind use
+				}
+			`, `
+				alerts Alert[]
+			`, []string{
+				"Drop: func(e *ReadConfig, t label.Key) {",
+				"e.Alerts = slices.DeleteFunc(e.Alerts, func(v6 Alert) bool {",
+				"if v6.Tag == t {",
+			}),
+			Entry("an optional field", `
+				Entry struct {
+					channel channel.Key? @ref on_delete restrict @ref kind use
+				}
+			`, `
+				entries Entry[]
+			`, []string{
+				"Drop: func(e *ReadConfig, t channel.Key) {",
+				"e.Entries = slices.DeleteFunc(e.Entries, func(v6 Entry) bool {",
+				"if v6.Channel != nil && *v6.Channel == t {",
+			}),
+			Entry("a field of a map value", `
+				Pair struct {
+					command channel.Key = 0 @ref on_delete restrict @ref kind use
+				}
+			`, `
+				lines map<uint8, Pair> = {}
+			`, []string{
+				`"maps"`,
+				"Drop: func(e *ReadConfig, t channel.Key) {",
+				"maps.DeleteFunc(e.Lines, func(_ uint8, v8 Pair) bool {",
+				"if v8.Command == t {",
+			}),
+			Entry("an array of keys", "", `
+				channels channel.Key[] @ref on_delete restrict @ref kind use
+			`, []string{
+				"Drop: func(e *ReadConfig, t channel.Key) {",
+				"e.Channels = slices.DeleteFunc(e.Channels, func(k6 channel.Key) bool {",
+			}),
+			Entry("a map of keys", `
+				Ports struct {
+					channels map<uint16, channel.Key> = {} {
+						@ref on_delete restrict
+						@ref kind      use
+					}
+				}
+			`, `
+				ports Ports
+			`, []string{
+				"Drop: func(e *ReadConfig, t channel.Key) {",
+				"for k8, v9 := range e.Ports.Channels {",
+				"delete(e.Ports.Channels, k8)",
+			}),
+		)
+
+		DescribeTable(
+			"Should give no Drop to a reference that no array or map holds",
+			func(types, fields string) {
+				generate(types, fields).
+					ToContain("OnDelete: gorp.Restrict,").
+					ToNotContain("Drop:").
+					ToBeValidGoSource()
+			},
+			Entry("a top-level field", "", `
+				rack rack.Key = 0 @ref on_delete restrict @ref kind use
+			`),
+			Entry("a field of a nested struct", `
+				Inner struct {
+					channel channel.Key = 0 @ref on_delete restrict @ref kind use
+				}
+			`, `
+				inner Inner
+			`),
+		)
+
+		It("Should give no Drop to a reference that is not Restrict", func() {
+			generate(`
+				Entry struct {
+					channel channel.Key = 0 @ref on_delete detach @ref kind use
+				}
+			`, `
+				entries Entry[]
+			`).ToNotContain("Drop:")
+		})
 
 		It("Should detach a key from a nested array of keys", func() {
 			generate(`
