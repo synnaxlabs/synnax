@@ -12,6 +12,7 @@ import socket
 import ssl
 import sys
 import threading
+import warnings
 from collections.abc import Iterator
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -22,12 +23,13 @@ import trustme
 from websockets.asyncio import server as async_server
 from websockets.sync.server import ServerConnection, serve
 
+import synnax as sy
 from alamos import NOOP
 from freighter import URL, Empty, Unreachable
 from freighter.websocket import Message
 from synnax.exceptions import create_registry
 from synnax.telem import CrudeTimeSpan, TimeSpan
-from synnax.transport import Transport
+from synnax.transport import PostQuantumTLSWarning, Transport
 from x.codec import JSONCodec
 
 
@@ -260,6 +262,46 @@ class TestTLS:
         monkeypatch.setenv("SSL_CERT_FILE", ca_cert)
         with pytest.raises(Unreachable):
             _transport(tls_endpoints[0]).unary.send("/", Empty(), Empty)
+
+
+def _post_quantum_warnings(
+    *, secure: bool, openssl_version: tuple[int, ...]
+) -> list[warnings.WarningMessage]:
+    """Builds two transports under the default warning filter and returns the post-
+    quantum warnings that they raise."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("default")
+        for _ in range(2):
+            Transport(
+                url=URL(host="localhost", port=9090),
+                instrumentation=NOOP,
+                registry=create_registry(),
+                secure=secure,
+                openssl_version=openssl_version,
+            )
+    return [w for w in caught if issubclass(w.category, PostQuantumTLSWarning)]
+
+
+class TestPostQuantumWarning:
+    def test_old_openssl(self) -> None:
+        """Should warn once when TLS is on and OpenSSL is before 3.5."""
+        caught = _post_quantum_warnings(secure=True, openssl_version=(3, 0, 13, 0, 15))
+        assert len(caught) == 1
+        assert "OpenSSL 3.0.13" in str(caught[0].message)
+
+    @pytest.mark.parametrize("version", [(3, 5, 0, 0, 15), (4, 0, 0, 0, 15)])
+    def test_new_openssl(self, version: tuple[int, ...]) -> None:
+        """Should not warn when OpenSSL is 3.5 or later."""
+        assert _post_quantum_warnings(secure=True, openssl_version=version) == []
+
+    def test_insecure(self) -> None:
+        """Should not warn when TLS is off."""
+        caught = _post_quantum_warnings(secure=False, openssl_version=(3, 0, 13, 0, 15))
+        assert caught == []
+
+    def test_exported(self) -> None:
+        """Should export the warning class so that users can filter it."""
+        assert sy.PostQuantumTLSWarning is PostQuantumTLSWarning
 
 
 class _UnreachableHandler(BaseHTTPRequestHandler):
