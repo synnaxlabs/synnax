@@ -168,10 +168,13 @@ releasing control is a schematic command.
 Phase 2 adds `lyra/src/shortcut` beside `lyra/src/triggers`, so phases 3 to 6 each move
 a set of areas and leave `main` green. Phase 3 fixes the double Ctrl+E, and drops the
 Monaco re-dispatch to `window` and its no-op Mod+P rules (`pluto/src/code/Editor.tsx`),
-whose synthetic events hide the focused field. Phase 6 deletes the held-key set, the
-numeric priorities, and the prevent-default lists that the list now derives. Phase 8
-drops the plugin's Meta+W (`console/src-tauri/src/main.rs:37`). Phase 9 lands with no
-way to set a key, so phase 10 ships the setting and the canvas badge together.
+whose synthetic events hide the focused field. Phase 6 deletes the held-key set and the
+numeric priorities. It also replaces the prevent-default lists with four keys whose
+browser action the Console never wants: print (Mod+P, Mod+Shift+P) and find next and
+previous (Mod+G, Mod+Shift+G). The Provider blocks them even under a modal, where no
+command runs them. Phase 8 drops the plugin's Meta+W
+(`console/src-tauri/src/main.rs:37`). Phase 9 lands with no way to set a key, so phase
+10 ships the setting and the canvas badge together.
 
 ## 6 Resolved decisions
 
