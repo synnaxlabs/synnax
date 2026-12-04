@@ -220,12 +220,12 @@ var _ = Describe("Secondary text", func() {
 				split[key%2].SetText(key, text)
 				o.set(key, primary, secondary)
 				term := randomText(rng)
-				full := find(term)
-				o.expectRanked(full, term)
+				unlimited := find(term)
+				o.expectRanked(unlimited, term)
 				n := 1 + rng.IntN(4)
 				Expect(
 					idx.Search(search.Query[int]{Term: term, Limit: n}).Keys,
-				).To(Equal(full[:min(n, len(full))]))
+				).To(Equal(unlimited[:min(n, len(unlimited))]))
 				merged := search.Merge(
 					0,
 					split[0].Search(search.Query[int]{Term: term}),

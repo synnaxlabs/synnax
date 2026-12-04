@@ -79,17 +79,17 @@ type scratch struct {
 	ranked  []uint64
 }
 
-// match is how one entry matches a search. word is one plus the index of the last
-// query word the entry matched. In an index that holds secondary text, named counts the
-// words that the primary text of the entry matches, in any match class, and nameWord is
-// one plus the index of the last such word.
+// match is how one entry matches a search. word is one plus the index of the last query
+// word the entry matched. In an index that holds secondary text, primaryMatched counts
+// the words that the primary text of the entry matches, in any match class, and
+// primaryWord is one plus the index of the last such word.
 type match struct {
-	id       uint32
-	score    int32
-	matched  uint16
-	word     uint16
-	named    uint16
-	nameWord uint16
+	id             uint32
+	score          int32
+	matched        uint16
+	word           uint16
+	primaryMatched uint16
+	primaryWord    uint16
 }
 
 // A query word count fits in the 16-bit counts of a match.
@@ -197,7 +197,8 @@ type Query[K comparable] struct {
 	// Term is the text to match. Only its first 64 words count.
 	Term string
 	// Except, when non-nil, leaves out the keys for which it returns true. It leaves
-	// them out before the search checks whether any entry matches every word.
+	// them out before the search checks whether the primary text of any entry matches
+	// every word.
 	Except func(K) bool
 	// Limit is the maximum number of keys to return. Zero returns every key.
 	Limit int
@@ -279,7 +280,7 @@ func (idx *Index[K]) searchWeighted(q Query[K], words []string) Result[K] {
 		if int(m.matched) == len(words) {
 			full++
 		}
-		complete = complete || int(m.named) == len(words)
+		complete = complete || int(m.primaryMatched) == len(words)
 	}
 	isFull := func(r uint64) bool {
 		id := uint32(r & math.MaxUint32)
@@ -459,7 +460,7 @@ func (s *scratch) addTreeOnly(
 }
 
 // addOnly adds the postings of n whose token is secondary when secondary is true, and
-// primary otherwise. A primary posting counts word w as a name match, also when the
+// primary otherwise. A primary posting counts word w as a primary match, also when the
 // entry already matched w in secondary text.
 func (s *scratch) addOnly(t *trie, n uint32, weight int32, w uint16, secondary bool) {
 	for _, p := range t.node(n).postings {
@@ -476,8 +477,8 @@ func (s *scratch) addOnly(t *trie, n uint32, weight int32, w uint16, secondary b
 		if m.word != w {
 			m.score, m.matched, m.word = m.score+weight, m.matched+1, w
 		}
-		if !secondary && m.nameWord != w {
-			m.named, m.nameWord = m.named+1, w
+		if !secondary && m.primaryWord != w {
+			m.primaryMatched, m.primaryWord = m.primaryMatched+1, w
 		}
 	}
 }

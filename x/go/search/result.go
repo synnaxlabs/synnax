@@ -58,8 +58,8 @@ func Merge[K comparable](limit int, results ...Result[K]) Result[K] {
 	return Result[K]{Keys: keys, ranks: ranks, fullKeys: fullKeys, fullRanks: fullRanks}
 }
 
-// merge ranks the keys of every result together, or only the keys that match every
-// word when full is true, and keeps the closest limit of them.
+// merge ranks the keys of every result together, or only the keys that match every word
+// when full is true, and keeps the closest limit of them.
 func merge[K comparable](limit int, results []Result[K], full bool) ([]K, []uint32) {
 	total := 0
 	for _, r := range results {

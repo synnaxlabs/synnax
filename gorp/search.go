@@ -85,10 +85,9 @@ func (s *SearchIndex[K, E]) stageDelete(tx Tx, key K) {
 	s.store.StageDelete(tx.txIdentity(), key)
 }
 
-// Search returns the keys of the entries that match q.Term, closest match first. When
-// no entry matches every word of q.Term, it returns the entries that match any word.
-// Search merges committed index state with the changes staged against snap; pass the DB
-// to read committed state only. Search panics if snap is nil.
+// Search returns the keys of the entries that match q.Term, closest match first, as
+// search.Index.Search does. Search merges committed index state with the changes staged
+// against snap; pass the DB to read committed state only. Search panics if snap is nil.
 //
 // Search blocks until the index has finished populating. If population failed, Search
 // scans every entry through snap instead, so it returns the same result at scan cost.
