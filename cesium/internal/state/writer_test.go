@@ -639,7 +639,10 @@ var _ = Describe("Writer", func() {
 			durable(create(clk, 5, 5), create(data, 6, 5), first())
 			Expect(w.Commit(commit(1, number, 2, 120, 120, slot(clk, 24),
 				slot(data, 12)))).To(Succeed())
-			Expect(w.Seal(6)).To(HaveField("Length", uint32(12)))
+			n := MustSucceed(w.NewAlignment())
+			Expect(w.Commit(commit(1, n, 0, 130, 130, slot(clk, 32), slot(data, 16)))).
+				To(Succeed())
+			Expect(w.Seal(6)).To(HaveField("Length", uint32(16)))
 			if unknown {
 				Expect(w.TakeBackUnknown()).To(Succeed())
 			} else {
@@ -648,11 +651,14 @@ var _ = Describe("Writer", func() {
 					{Segment: data, Length: 8, TailCRC: 24},
 				}))
 			}
-			seg := segments(s.Channel(6))[0]
+			ch := s.Channel(6)
+			seg := segments(ch)[0]
 			Expect(seg.Sealed).To(BeTrue())
 			Expect(seg.Length).To(Equal(uint32(8)))
 			Expect(seg.Pointers).
 				To(Equal([]state.Pointer{pointer(number, 0, 100, 110, 0, 8, 2)}))
+			Expect(ch.At(1)).To(BeZero())
+			Expect(ch.Last()).To(Equal(telem.TimeStamp(110)))
 		},
 			Entry("with its Seal at that length", false),
 			Entry("after a failed log sync", true),

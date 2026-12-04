@@ -81,8 +81,8 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 }
 
 // logClock is the view, the index, and the source of the index of a clock, which the
-// keys of a read on it share, with the source of the first data key of the read. The
-// engine pools it. A logClock must not be copied.
+// keys of a read on it share. first is the source of the first data key of the read.
+// The engine pools a logClock, which must not be copied.
 type logClock struct {
 	view  logView
 	src   logSource
@@ -129,8 +129,8 @@ func (i *Iterator) addClock(c *logClock) {
 	}
 }
 
-// release clears c and gives it back to the engine. The iterators of the read on c
-// must be closed, and c must not be used after it.
+// release clears c and gives it back to the engine. The iterators of the read on c must
+// be closed, and c must not be used after it.
 func (c *logClock) release() {
 	c.live()
 	e := c.view.e
@@ -140,19 +140,19 @@ func (c *logClock) release() {
 
 // openLogIterator opens the iterator of key on the pointer log layout, which takes the
 // stamps of a data channel from its clock. The keys on one clock share its view and its
-// index in the clocks of it, so they read one state in each step and share the lookups
-// of cfg.Cache. The caller holds db.mu.
+// index in the clocks of iter, so they read one state in each step and share the
+// lookups of cfg.Cache. The caller holds db.mu.
 func (db *DB) openLogIterator(
 	key ChannelKey,
 	cfg unary.IteratorConfig,
-	it *Iterator,
+	iter *Iterator,
 ) (*unary.Iterator, error) {
 	ch, ok := db.mu.channels[key]
 	if !ok {
 		return nil, channel.Wrap(key, channel.ErrNotFound)
 	}
 	clock := ch.Clock()
-	c := it.clock(clock)
+	c := iter.clock(clock)
 	if c == nil {
 		if c, ok = db.engine.clocks.Get().(*logClock); !ok {
 			c = &logClock{}
@@ -167,7 +167,7 @@ func (db *DB) openLogIterator(
 			DB:              &c.src,
 			Channel:         db.mu.channels[clock].Channel,
 		}
-		it.addClock(c)
+		iter.addClock(c)
 	}
 	data := &c.first
 	if nth := c.view.add(key); nth == 1 {
