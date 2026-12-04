@@ -69,8 +69,10 @@ func channelSum(db uint64, key ChannelKey, b []byte) uint32 {
 // or a removal that a stop cut short when the key holds no segment. loadChannels
 // removes such a directory when it holds nothing but segment and check files, and loads
 // the key as torn otherwise. A failed removal goes to the error handler, and the key
-// loads as torn. On a key with segments, loadChannels skips the directory, keeps its
-// files, and sends an error that wraps ErrMetaInvalid to the error handler.
+// loads as torn. A failed sync of the removals goes to the error handler, and the next
+// Open removes a directory whose removal did not last. On a key with segments,
+// loadChannels skips the directory, keeps its files, and sends an error that wraps
+// ErrMetaInvalid to the error handler.
 func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 	infos, err := db.fs.List("")
 	if err != nil {
@@ -109,7 +111,12 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 		}
 	}
 	if removed {
-		return db.fs.SyncDir("")
+		if err = db.fs.SyncDir(""); err != nil {
+			db.errorHandler(errors.Mark(errors.Wrap(
+				err,
+				"failed to sync the removal of cut-short channel directories",
+			), ErrRemoveFailed))
+		}
 	}
 	return nil
 }
