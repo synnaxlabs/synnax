@@ -181,7 +181,7 @@ export const Schematic = ({
 
   // A drag on a member moves what it belongs to, and a group box refits to its members.
   // The retarget reads the selection and the focused group, which the dispatch
-  // preprocess cannot see, so it stays here.
+  // preprocess cannot see.
   const handleNodesChange = (changes: BaseDiagram.NodeChange[]) =>
     dispatch(
       Gesture.nodeChangesToActions(
