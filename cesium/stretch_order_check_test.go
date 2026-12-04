@@ -11,18 +11,17 @@ package cesium_test
 
 import (
 	"context"
-	"slices"
 	"strconv"
 	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/domain"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Check: the time order of the samples of a key", func() {
@@ -119,9 +118,10 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 		return iter
 	}
 
-	DescribeTable("Should keep the samples of a key in time order when a writer "+
-		"commits past a sample of another writer that lies after its last commit",
-		func(ctx SpecContext, options ...cesium.Option) {
+	DescribeTable("Should refuse a commit of a writer past a sample of another writer "+
+		"that lies after its last commit, break the writer, and keep the samples of "+
+		"the key in time order",
+		func(ctx SpecContext, conflict string, options ...cesium.Option) {
 			setup(ctx, options...)
 			w0 := writer(ctx, 13_500)
 			MustSucceed2(w0.Write(ctx, frame(13_500), nil))
@@ -138,30 +138,28 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 			Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
 			got := chunk(iter)
 			MustSucceed2(w.Write(ctx, frame(14_000, 15_000, 16_000, 17_000), nil))
-			_, _, err := w.Commit(ctx, nil)
-			// The commit either fails as an overlap and changes nothing, or lands with
-			// every sample in time order.
-			want := slices.Concat(first, []int64{14_000, 15_000, 16_000, 17_000})
-			closed := Succeed()
-			if err != nil {
-				Expect(err).To(MatchError(domain.ErrWriteConflict))
-				want, closed = first, MatchError(domain.ErrWriteConflict)
-			}
-			// A read of the whole key grows the offset tables of the ranges that the
-			// iterator reads on.
+			refused := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(conflict)),
+			)
+			Expect(w.Commit(ctx, nil)).Error().To(refused)
+			Expect(w.Write(ctx, frame(18_000), nil)).Error().To(refused)
+			Expect(w.Commit(ctx, nil)).Error().To(refused)
+			// A read of the whole key runs before the iterator reads on, as a read can
+			// grow the offset tables of the ranges that the iterator reads.
 			full := read(ctx)
 			got = append(got, rest(iter)...)
 			Expect(iter.Close()).To(Succeed())
 			Expect(got).To(Equal(first))
-			Expect(full).To(Equal(want))
-			Expect(w.Close()).To(closed)
+			Expect(full).To(Equal(first))
+			Expect(w.Close()).To(refused)
 			stop()
 			Expect(db.Close()).To(Succeed())
 			open(ctx)
-			Expect(read(ctx)).To(Equal(want))
+			Expect(read(ctx)).To(Equal(first))
 		},
-		Entry("on the pointer log", cesium.WithPointerLog()),
-		Entry("on the old layout"),
+		Entry("on the pointer log", "write conflict", cesium.WithPointerLog()),
+		Entry("on the old layout", "overlaps with existing data"),
 	)
 
 	DescribeTable("Should read on in time order across a take back with an iterator "+
