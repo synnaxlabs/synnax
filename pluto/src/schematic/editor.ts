@@ -148,21 +148,16 @@ export const useOrder = (): ((keys: readonly string[], step: Order.Step) => void
   };
 };
 
-const drawnOf = (node: InternalNode | undefined): Mirror.Drawn => {
-  if (node == null) return { box: Diagram.internalNodeBox(null), ports: [] };
-  const { positionAbsolute, handleBounds } = node.internals;
-  const handles = [...(handleBounds?.source ?? []), ...(handleBounds?.target ?? [])];
-  return {
-    box: Diagram.internalNodeBox(node),
-    ports: handles.map((h) => ({
-      key: h.id ?? "",
-      at: xy.translate(positionAbsolute, {
-        x: h.x + h.width / 2,
-        y: h.y + h.height / 2,
-      }),
-    })),
-  };
-};
+const drawnOf = (node: InternalNode | undefined): Mirror.Drawn => ({
+  box: Diagram.internalNodeBox(node ?? null),
+  ports:
+    node == null
+      ? []
+      : Diagram.portsOf(node.internals).map(({ param, position }) => ({
+          key: param,
+          at: position,
+        })),
+});
 
 /**
  * useFlip returns a callback that flips the given selection along a direction,

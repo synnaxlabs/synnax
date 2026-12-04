@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 import { Edge } from "@/schematic/edge";
 import { Node } from "@/schematic/node";
 import { tee } from "@/schematic/tee";
+import type { Diagram } from "@/vis/diagram";
 
 const at = (x: number, y: number): xy.XY => ({ x, y });
 
@@ -654,7 +655,7 @@ describe("tee", () => {
       config: symbol("cross_junction"),
     });
 
-    const portsOf = (node: schematic.Node): tee.Port[] => {
+    const portsOf = (node: schematic.Node): Diagram.Port[] => {
       const { x, y } = node.position;
       if (Node.routingOf(node.config) === "center")
         return [
@@ -691,7 +692,7 @@ describe("tee", () => {
 
     const convert = ({ nodes, edges, paths = {} }: World): schematic.Action[] => {
       const nodeOf = new Map(nodes.map((n) => [n.key, n]));
-      const ports = (key: string): tee.Port[] => {
+      const ports = (key: string): Diagram.Port[] => {
         const node = nodeOf.get(key);
         return node == null ? [] : portsOf(node);
       };

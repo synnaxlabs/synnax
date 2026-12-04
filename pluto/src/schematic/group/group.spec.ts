@@ -663,6 +663,65 @@ describe("group", () => {
     });
   });
 
+  describe("rootOf", () => {
+    it("should return the outermost group that holds the key", () => {
+      expect(Group.rootOf(forestParentOf, "s6")).toBe("outer");
+      expect(Group.rootOf(forestParentOf, "s8")).toBe("side");
+    });
+
+    it("should return a key that no group holds", () => {
+      expect(Group.rootOf(forestParentOf, "l1")).toBe("l1");
+      expect(Group.rootOf(forestParentOf, "outer")).toBe("outer");
+    });
+  });
+
+  describe("straightenableOf", () => {
+    const keysOf = (lines: schematic.Edge[]): string[] => lines.map((l) => l.key);
+
+    it("should return the lines with one end in the selection", () => {
+      expect(
+        keysOf(Group.straightenableOf(["l1"], forestLines, forestParentOf, unlocked)),
+      ).toEqual(["e6"]);
+    });
+
+    it("should count a member of a selected group as in the selection", () => {
+      expect(
+        keysOf(Group.straightenableOf(["side"], forestLines, forestParentOf, unlocked)),
+      ).toEqual(["e4"]);
+    });
+
+    it("should return a selected line with both ends in the selection", () => {
+      expect(
+        keysOf(
+          Group.straightenableOf(
+            ["l1", "l2", "e6"],
+            forestLines,
+            forestParentOf,
+            unlocked,
+          ),
+        ),
+      ).toEqual(["e6"]);
+    });
+
+    it("should count a pinned key as outside the selection", () => {
+      expect(
+        keysOf(
+          Group.straightenableOf(
+            ["l1", "l2"],
+            forestLines,
+            forestParentOf,
+            new Set(["l2"]),
+          ),
+        ),
+      ).toEqual(["e6"]);
+      expect(
+        keysOf(
+          Group.straightenableOf(["e6"], forestLines, forestParentOf, new Set(["e6"])),
+        ),
+      ).toEqual([]);
+    });
+  });
+
   describe("unitsOf", () => {
     it("should drop the members and lines that a selected group holds", () => {
       const selected = [
