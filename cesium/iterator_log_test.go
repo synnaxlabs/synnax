@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -921,7 +922,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		fr := MustSucceed(db.Read(
 			ctx,
 			(10 * telem.SecondTS).Range(20*telem.SecondTS),
-			append(clocks, data...)...,
+			slices.Concat(clocks, data)...,
 		))
 		for i := range clocks {
 			if i >= 5 {

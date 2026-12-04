@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/invariants"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
@@ -61,7 +62,8 @@ type engine struct {
 	segmentReaders sync.Pool
 	readsChecked   bool
 	// handles holds the read handles of each segment file that reads opened, by key and
-	// segment ID, until the file is removed or the engine closes.
+	// segment ID, until the file is removed or the engine closes. A key with no handle
+	// has no entry.
 	handles struct {
 		sync.RWMutex
 		m map[ChannelKey]map[uint64]*segmentHandles
@@ -373,8 +375,12 @@ func (e *engine) readHandles(key ChannelKey, id uint64) *segmentHandles {
 // waits for the reads that hold them.
 func (e *engine) closeHandle(key ChannelKey, id uint64) error {
 	e.handles.Lock()
-	hs := e.handles.m[key][id]
-	delete(e.handles.m[key], id)
+	segs := e.handles.m[key]
+	hs := segs[id]
+	delete(segs, id)
+	if len(segs) == 0 {
+		delete(e.handles.m, key)
+	}
 	e.handles.Unlock()
 	if hs == nil {
 		return nil
@@ -475,7 +481,13 @@ func (e *engine) closeAllHandles() error {
 	e.handles.m = make(map[ChannelKey]map[uint64]*segmentHandles)
 	e.handles.Unlock()
 	var err error
-	for _, segs := range m {
+	for key, segs := range m {
+		if invariants.Enabled && len(segs) == 0 {
+			panic(errors.Newf(
+				"cesium: the read handles of key %d keep an empty entry",
+				key,
+			))
+		}
 		for _, hs := range segs {
 			err = errors.Join(err, hs.close())
 		}
