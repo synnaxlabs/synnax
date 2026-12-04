@@ -169,10 +169,10 @@ _WINDOWS_IDLE = [
     Bound("high", 100 * sy.Rate.HZ, 500),
 ]
 _WINDOWS_LOADED = [
-    Bound("auto", 1000 * sy.Rate.HZ, 4000),
+    Bound("auto", 1000 * sy.Rate.HZ, 5000),
     Bound("low", 1000 * sy.Rate.HZ, 2000),
-    Bound("medium", 1000 * sy.Rate.HZ, 4000),
-    Bound("high", 1000 * sy.Rate.HZ, 4000),
+    Bound("medium", 1000 * sy.Rate.HZ, 5000),
+    Bound("high", 1000 * sy.Rate.HZ, 5000),
 ]
 
 
