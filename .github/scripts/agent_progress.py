@@ -14,6 +14,7 @@ Usage: agent_progress.py fetch <artifact> <dir>
        [--root <dir>]
        agent_progress.py merge --previous <progress.json> --current <progress.json>
        --out <progress.json> [--root <dir>]
+       git diff --numstat --no-renames <base> HEAD | agent_progress.py packages
 
 A progress file is the JSON object `{"done": [...], "not_reached": [...]}`. Each entry
 is a path from the repository root. An entry `<dir>/*` means the files directly in
@@ -32,16 +33,23 @@ oldest first. This rotates the units between runs. A unit may carry text after a
 which progress entries leave out. With no units, `start` prints the entries the last run
 did not reach. Both drop an entry that no longer exists. A missing or bad progress file
 counts as a first run.
+
+`packages` prints the directories of the changed source files, most added lines first.
+It skips generated files.
 """
 
 import argparse
 import json
 import subprocess
 import sys
+from collections import Counter
 from dataclasses import dataclass, field
+from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+SOURCE = {".go", ".ts", ".tsx", ".py", ".cpp", ".h", ".astro", ".rs"}
+GENERATED = ("*.gen.*", "*_gen.*", "*/versions/*")
 # The most `done` entries a progress file keeps.
 MAX_DONE = 5_000
 _TIMEOUT = 20
@@ -178,6 +186,27 @@ def start(
     return [by_key[k] for k in [*not_reached, *new, *done]]
 
 
+def _source(path: str) -> bool:
+    return PurePosixPath(path).suffix in SOURCE and not any(
+        fnmatch(path, g) for g in GENERATED
+    )
+
+
+def packages(numstat: str) -> list[str]:
+    """Returns the directories of the changed source files in `git diff --numstat`
+    output, most added lines first. A file at the root has no directory, so it is
+    left out."""
+    added: Counter[str] = Counter()
+    for line in numstat.splitlines():
+        parts = line.split("\t")
+        if len(parts) != 3 or not parts[0].isdigit() or not _source(parts[2]):
+            continue
+        parent = str(PurePosixPath(parts[2]).parent)
+        if parent != ".":
+            added[parent] += int(parts[0])
+    return [d for d, n in sorted(added.items(), key=lambda i: (-i[1], i[0])) if n > 0]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -194,7 +223,12 @@ def main() -> None:
     merge_parser.add_argument("--current", type=Path, required=True)
     merge_parser.add_argument("--out", type=Path, required=True)
     merge_parser.add_argument("--root", type=Path, default=Path("."))
+    commands.add_parser("packages")
     args = parser.parse_args()
+    if args.command == "packages":
+        for package in packages(sys.stdin.read()):
+            print(package)
+        return
     if args.command == "fetch":
         sys.exit(0 if fetch(args.artifact, args.dir, args.repo) else 1)
     if args.command == "merge":

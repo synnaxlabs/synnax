@@ -16,7 +16,15 @@ from typing import Any
 
 import pytest
 
-from agent_progress import Progress, exists, latest_run, load, merge, start
+from agent_progress import (
+    Progress,
+    exists,
+    latest_run,
+    load,
+    merge,
+    packages,
+    start,
+)
 
 SCRIPT = Path(__file__).parent.parent / "agent_progress.py"
 
@@ -176,6 +184,36 @@ class TestStart:
         assert start(progress, repo, ["a\t10", "b\t20"]) == ["b\t20", "a\t10"]
 
 
+class TestPackages:
+    """Tests for the packages a week of changes touched."""
+
+    def test_should_rank_directories_by_added_lines(self) -> None:
+        numstat = "\n".join(
+            [
+                "3\t9\tcore/pkg/a.go",
+                "4\t0\tcore/pkg/b.go",
+                "10\t1\tx/ts/src/c.ts",
+                "2\t0\tcore/pkg/sub/d.go",
+            ]
+        )
+        assert packages(numstat) == ["x/ts/src", "core/pkg", "core/pkg/sub"]
+
+    def test_should_skip_generated_and_other_files(self) -> None:
+        numstat = "\n".join(
+            [
+                "9\t0\tcore/pkg/types.gen.go",
+                "9\t0\tclient/py/synnax/x_gen.py",
+                "9\t0\tschemas/versions/v1/a.ts",
+                "9\t0\tsite/docs/a.md",
+                "-\t-\tconsole/icon.png",
+                "9\t0\tsetup.py",
+                "0\t9\tcore/gone/a.go",
+                "bad line",
+            ]
+        )
+        assert packages(numstat) == []
+
+
 class TestMain:
     """Tests for the command line."""
 
@@ -186,6 +224,17 @@ class TestMain:
         units.write_text("a\n\nb\nc\n")
         out = run("start", "--previous", previous, "--units", units, cwd=repo)
         assert out == "b\nc\na\n"
+
+    def test_should_print_the_packages(self, tmp_path: Path) -> None:
+        out = subprocess.run(
+            [sys.executable, SCRIPT, "packages"],
+            input="1\t0\tcore/a.go\n",
+            check=True,
+            capture_output=True,
+            text=True,
+            cwd=tmp_path,
+        ).stdout
+        assert out == "core\n"
 
     def test_should_run_with_no_previous_file(self, repo: Path) -> None:
         assert run("start", "--previous", "missing.json", cwd=repo) == ""
