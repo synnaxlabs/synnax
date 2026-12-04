@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
@@ -291,6 +292,17 @@ func (w Writer) compile(
 	if err != nil {
 		return validate.PathedError(err, "expression")
 	}
+	return w.compileAnalyzed(ctx, analyzer, output, c, result)
+}
+
+// compileAnalyzed compiles c, which result analyzes, as compile does.
+func (w Writer) compileAnalyzed(
+	ctx context.Context,
+	analyzer *compiler.Analyzer,
+	output channel.Channel,
+	c *Calculation,
+	result compiler.AnalysisResult,
+) error {
 	if c.Primary != nil && !slices.Contains(result.Deps, *c.Primary) {
 		return validate.PathedError(errors.Wrapf(
 			validate.ErrValidation,
@@ -299,17 +311,17 @@ func (w Writer) compile(
 		), "primary")
 	}
 	reads := slices.Concat(result.Deps, resets(c.Operations))
-	if err = w.checkCycle(ctx, analyzer, output, reads); err != nil {
+	if err := w.checkCycle(ctx, analyzer, output, reads); err != nil {
 		return err
 	}
 	if output.DataType != result.ChanDataType {
-		if err = w.channels.NewWriter(w.tx).
+		if err := w.channels.NewWriter(w.tx).
 			ChangeDataType(ctx, output.Key(), result.ChanDataType); err != nil {
 			return err
 		}
 		output.DataType = result.ChanDataType
 	}
-	if err = validate.PathedError(compiler.Check(ctx, w.tx, result, compiler.Config{
+	if err := validate.PathedError(compiler.Check(ctx, w.tx, result, compiler.Config{
 		ChannelService: w.channels,
 		Channel:        output,
 		Calculation:    *c,
@@ -322,7 +334,8 @@ func (w Writer) compile(
 
 // rewrite compiles c, which a heal of a channel path rewrote in the transaction of w,
 // as a save does, stores it with the reads that the compile finds, and sends it as a
-// create. It fails as compile does, and the failure refuses the heal.
+// create. When the expression of c does not analyze, c keeps the reads that the heal
+// wrote, and only the cycle check runs. Any other failure refuses the heal.
 func (w Writer) rewrite(ctx context.Context, c Calculation) error {
 	var output channel.Channel
 	if err := w.channels.NewRetrieve().
@@ -331,10 +344,27 @@ func (w Writer) rewrite(ctx context.Context, c Calculation) error {
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	if err := w.compile(ctx, output, &c); err != nil {
+	analyzer := w.newAnalyzer()
+	result, err := analyzer.AnalyzeExpression(
+		ctx,
+		output,
+		c.Expression,
+		compiler.HasDerivative(c.Operations),
+	)
+	_, unanalyzed := errors.AsType[*diagnostics.Diagnostics](err)
+	switch {
+	case unanalyzed:
+		reads := slices.Concat(c.Reads, resets(c.Operations))
+		err = w.checkCycle(ctx, analyzer, output, reads)
+	case err != nil:
+		err = validate.PathedError(err, "expression")
+	default:
+		err = w.compileAnalyzed(ctx, analyzer, output, &c, result)
+	}
+	if err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Entry(&c).Exec(ctx, w.tx); err != nil {
+	if err = w.table.NewCreate().Entry(&c).Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	w.attach(c, NewCreateAction(CreatePayload{Calculation: c}))
