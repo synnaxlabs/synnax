@@ -315,9 +315,7 @@ func (e *engine) covered(sequence uint64) {
 	if free := e.uncover(sequence, nil); len(free) > 0 {
 		e.exec(func() {
 			if err := e.unlink(free); err != nil {
-				e.errorHandler(
-					errors.Wrap(err, "failed to unlink the file of a dead segment"),
-				)
+				e.unlinkFailed(err)
 			}
 		})
 	}
@@ -382,6 +380,12 @@ func (e *engine) waitCovered(ctx context.Context, sequence uint64) error {
 			return ctx.Err()
 		}
 	}
+}
+
+// unlinkFailed hands a failed unlink of the file of a dead segment to the error
+// handler. The orphan pass of the next Open removes the file.
+func (e *engine) unlinkFailed(err error) {
+	e.errorHandler(errors.Wrap(err, "failed to unlink the file of a dead segment"))
 }
 
 // unlink closes the read handles of each segment of dead and removes its file.
@@ -543,9 +547,7 @@ func (e *engine) serve(
 			removeDeleted(ctx)
 		case <-e.reaps:
 			if err := e.reap(); err != nil {
-				e.errorHandler(
-					errors.Wrap(err, "failed to unlink the file of a dead segment"),
-				)
+				e.unlinkFailed(err)
 			}
 		}
 	}

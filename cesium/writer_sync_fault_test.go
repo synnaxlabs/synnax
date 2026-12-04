@@ -32,7 +32,10 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
-var errSyncFault = xerrors.New("sync fault")
+var (
+	errSyncFault   = xerrors.New("sync fault")
+	errRemoveFault = xerrors.New("remove fault")
+)
 
 var _ = Describe("Writer storage faults on the pointer log", func() {
 	var (
@@ -255,12 +258,13 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 
 // syncFaults are the faults that a syncFaultFS injects while each is set: a failed
 // SyncDir, a failed Sync of a log file, which also zeros the writes since the last sync
-// when lose is set, a failed Sync of a segment file, and a full disk for writes of
-// segment files or log files. synced counts each SyncDir that passes.
+// when lose is set, a failed Sync of a segment or head file, a full disk for writes of
+// segment files or log files, and a failed Remove of a segment file. synced counts each
+// SyncDir that passes.
 type syncFaults struct {
-	dirs, logSyncs, segmentSyncs, lose atomic.Bool
-	segmentsFull, logFull              atomic.Bool
-	synced                             atomic.Int64
+	dirs, logSyncs, segmentSyncs, headSyncs, lose atomic.Bool
+	segmentsFull, logFull, segmentRemoves         atomic.Bool
+	synced                                        atomic.Int64
 }
 
 type syncFaultFS struct {
@@ -308,13 +312,22 @@ func (f syncFaultFS) Open(name string, flag int) (xfs.File, error) {
 			sync: &f.faults.segmentSyncs,
 			full: &f.faults.segmentsFull,
 		}, nil
+	case strings.HasSuffix(name, ".head"):
+		return &syncFaultFile{File: file, sync: &f.faults.headSyncs}, nil
 	}
 	return file, nil
 }
 
+func (f syncFaultFS) Remove(name string) error {
+	if f.faults.segmentRemoves.Load() && strings.HasSuffix(name, ".seg") {
+		return errRemoveFault
+	}
+	return f.FS.Remove(name)
+}
+
 // syncFaultFile fails each Sync while sync is set, and zeros the writes since its last
 // Sync then when lose is set. It fails each WriteAt with ENOSPC while full is set. lose
-// may be nil.
+// and full may be nil.
 type syncFaultFile struct {
 	xfs.File
 	sync, lose, full *atomic.Bool
@@ -339,7 +352,7 @@ func (f *syncFaultFile) Sync() error {
 }
 
 func (f *syncFaultFile) WriteAt(p []byte, off int64) (int, error) {
-	if f.full.Load() {
+	if f.full != nil && f.full.Load() {
 		return 0, syscall.ENOSPC
 	}
 	f.unsynced = append(f.unsynced, [2]int64{off, int64(len(p))})
