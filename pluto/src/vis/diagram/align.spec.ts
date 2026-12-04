@@ -986,6 +986,19 @@ describe("distributeNodes on a grid", () => {
     Diagram.distributeNodes(layouts, "x", 6);
     expect(topLefts(layouts).b).toEqual({ x: 48, y: 0 });
   });
+
+  it("should keep the gaps within one grid step of each other", () => {
+    const layouts = [
+      createLayout("a", { x: 0, y: 0 }),
+      createLayout("b", { x: 30, y: 0 }, { width: 19, height: 20 }),
+      createLayout("c", { x: 80, y: 0 }),
+      createLayout("d", { x: 149, y: 0 }),
+    ];
+    Diagram.distributeNodes(layouts, "x", 6);
+    expect(topLefts(layouts).b).toEqual({ x: 48, y: 0 });
+    expect(topLefts(layouts).c).toEqual({ x: 96, y: 0 });
+    expect(Diagram.gapsOf(layouts, "x")).toEqual([28, 29, 33]);
+  });
 });
 
 describe("NodeLayout.clone", () => {

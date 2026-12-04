@@ -42,6 +42,26 @@ var _ = Describe("CopyFile", func() {
 	})
 })
 
+var _ = Describe("TempName", func() {
+	It("Should name the file that WriteFile writes before it renames it", func() {
+		disk := &openRecorder{FS: xfs.NewMem()}
+		Expect(xfs.WriteFile(disk, "f.txt", []byte("tacocat"))).To(Succeed())
+		Expect(disk.opened).To(ContainElement(xfs.TempName("f.txt")))
+		Expect(disk.Exists(xfs.TempName("f.txt"))).To(BeFalse())
+	})
+})
+
+// openRecorder records the name of each file that it opens.
+type openRecorder struct {
+	xfs.FS
+	opened []string
+}
+
+func (r *openRecorder) Open(name string, flag int) (xfs.File, error) {
+	r.opened = append(r.opened, name)
+	return r.FS.Open(name, flag)
+}
+
 var _ = Describe("WriteFileSynced", func() {
 	DescribeTable(
 		"Should keep the whole file after a power loss",

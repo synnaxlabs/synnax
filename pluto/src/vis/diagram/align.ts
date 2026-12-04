@@ -87,16 +87,44 @@ export const alignNodesAlongDirection = (
   return layouts;
 };
 
-// Moves the layout along the direction, so that its first handle lands on the grid. A
-// layout with no handles lands its top left corner.
-const snapToGrid = (l: NodeLayout, dir: direction.Direction, grid: number): void => {
+// The point of the layout that lands on the grid: its first handle, or its top left
+// corner when it has no handles.
+const gridPoint = (l: NodeLayout, dir: direction.Direction): number => {
   const first = l.handles.at(0);
-  const ref = first == null ? box.topLeft(l.box)[dir] : first.absolutePosition[dir];
-  const shift = Math.round(ref / grid) * grid - ref;
-  l.box = box.construct(
-    xy.translate(box.topLeft(l.box), xy.set(xy.ZERO, dir, shift)),
-    box.dims(l.box),
-  );
+  return first == null ? box.topLeft(l.box)[dir] : first.absolutePosition[dir];
+};
+
+const modulo = (value: number, divisor: number): number =>
+  ((value % divisor) + divisor) % divisor;
+
+// Lands the grid point of each layout on the grid, so that the gaps around the layouts
+// differ by at most one grid step. A gap changes by the move of the layout after it
+// less the move of the layout before it. Each change starts in [-grid, 0), and the
+// lowest go up one grid step until the changes add up to zero.
+const snapToGrid = (
+  middle: NodeLayout[],
+  dir: direction.Direction,
+  grid: number,
+): void => {
+  const ups = [0, ...middle.map((l) => modulo(-gridPoint(l, dir), grid)), 0];
+  const changes = ups.slice(1).map((up, i) => modulo(up - ups[i], grid) - grid);
+  const raised = Math.round(-math.sum(changes) / grid);
+  [...changes.keys()]
+    .sort((a, b) => changes[a] - changes[b])
+    .slice(0, raised)
+    .forEach((i) => {
+      changes[i] += grid;
+    });
+  let shift = 0;
+  middle.forEach((l, i) => {
+    shift += changes[i];
+    const point = gridPoint(l, dir);
+    const move = Math.round((point + shift) / grid) * grid - point;
+    l.box = box.construct(
+      xy.translate(box.topLeft(l.box), xy.set(xy.ZERO, dir, move)),
+      box.dims(l.box),
+    );
+  });
 };
 
 /**
@@ -137,8 +165,8 @@ export const distributeNodes = (
     );
     node.box = box.construct(pos, box.dims(node.box));
     current += box.dim(node.box, dir) + gapSize;
-    if (grid != null) snapToGrid(node, dir, grid);
   });
+  if (grid != null) snapToGrid(middleNodes, dir, grid);
 
   return layouts;
 };

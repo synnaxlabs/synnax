@@ -50,8 +50,8 @@ func (h *opHold) wait(op, name string) {
 	<-h.free
 }
 
-// opHoldFS calls each of its holds before each Sync and WriteAt of a file, in each
-// directory.
+// opHoldFS calls each of its holds before each Sync, WriteAt, and Close of a file, in
+// each directory.
 type opHoldFS struct {
 	xfs.FS
 	holds []*opHold
@@ -94,6 +94,11 @@ func (f opHoldFile) Sync() error {
 func (f opHoldFile) WriteAt(p []byte, off int64) (int, error) {
 	f.wait("write")
 	return f.File.WriteAt(p, off)
+}
+
+func (f opHoldFile) Close() error {
+	f.wait("close")
+	return f.File.Close()
 }
 
 var _ = Describe("Create interleavings", func() {

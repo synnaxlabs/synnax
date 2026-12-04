@@ -47,9 +47,6 @@ type IteratorConfig struct {
 // Iterator reads the channels of a DB in time order. It is not safe for concurrent use.
 type Iterator struct {
 	internal []*unary.Iterator
-	// releases let the DBs of the indexes of the data channels in internal close. The
-	// iterator retains them until Close, as it reads through them.
-	releases []func()
 	// cache is shared by every iterator in internal, so channels on one index resolve
 	// each index lookup once. It is reset before each call and each chunk, because
 	// writes can change the index between them.
@@ -190,9 +187,6 @@ func (i *Iterator) Close() error {
 	err := i.err
 	for _, u := range i.internal {
 		err = errors.Join(err, u.Close())
-	}
-	for _, release := range i.releases {
-		release()
 	}
 	return err
 }

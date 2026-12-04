@@ -37,6 +37,9 @@ var (
 	// ErrOffsetOverflow is returned by a commit whose data would end past the 32-bit
 	// file offset limit.
 	ErrOffsetOverflow = errors.New("domain data ends past the 32-bit file offset limit")
+	// ErrTorn marks an error of Config.ErrorHandler: Open dropped the domains that a
+	// crash left torn, with their data.
+	ErrTorn = errors.New("torn domains")
 )
 
 // NewRangeWriteConflictError creates a new error returned when existing data in the

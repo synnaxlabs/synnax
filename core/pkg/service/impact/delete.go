@@ -45,8 +45,8 @@ type batch struct {
 	effects gorp.DeleteEffects
 }
 
-// compareEntries orders entries by record type, then key.
-func compareEntries(a, b Entry) int {
+// CompareEntries orders entries by record type, then key.
+func CompareEntries(a, b Entry) int {
 	return cmp.Or(
 		strings.Compare(string(a.Record.Type), string(b.Record.Type)),
 		strings.Compare(a.Record.Key, b.Record.Key),
@@ -111,7 +111,7 @@ func (s *Service) planDelete(
 		}
 	}
 	if added {
-		slices.SortFunc(p.Entries, compareEntries)
+		slices.SortFunc(p.Entries, CompareEntries)
 	}
 	return p, nil
 }
@@ -233,7 +233,7 @@ func (s *Service) addEntries(p *planned, removed map[resource.ID]int) {
 			}
 		}
 	}
-	slices.SortFunc(p.Entries, compareEntries)
+	slices.SortFunc(p.Entries, CompareEntries)
 }
 
 func hasKey[V any](m map[resource.ID]V, k resource.ID) bool {
