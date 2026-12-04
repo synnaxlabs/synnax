@@ -424,6 +424,31 @@ var _ = Describe("Heal", func() {
 			Expect(tombstoneKeys(ctx)).ToNot(ContainElement(dead.Key()))
 		})
 
+		It("Should refuse a move of a calculated channel's index onto a held free "+
+			"index", func(ctx SpecContext) {
+			g := createFolder(ctx)
+			name := UniqueChannelName()
+			free := channel.Channel{
+				Name:        name + "_time",
+				Group:       &g.Key,
+				DataType:    telem.TimestampT,
+				IsIndex:     true,
+				Virtual:     true,
+				Leaseholder: node.KeyFree,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &free)
+			})).To(Succeed())
+			display := hold(ctx, free.Key())
+			calc := createCalculated(ctx, name)
+			Expect(nameOf(ctx, calc.Index())).To(Equal(free.Name))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).SetGroup(ctx, &g.Key, calc.Key())
+			})).To(MatchError(ContainSubstring(free.Name)))
+			Expect(held(ctx, display)).To(Equal(free.Key()))
+			Expect(nameOf(ctx, free.Key())).To(Equal(free.Name))
+		})
+
 		It(
 			"Should not heal a create that retrieves a channel at a tombstone path",
 			func(ctx SpecContext) {

@@ -148,7 +148,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		return nil, err
 	}
 	if takes {
-		if err = w.clearFreeIndex(ctx, key, next); err != nil {
+		if err = w.clearFreeIndex(ctx, next); err != nil {
 			return nil, err
 		}
 		if err = w.SetGroup(ctx, next.Group, next.Index()); err != nil {
@@ -196,10 +196,10 @@ func (s *Service) takesIndex(
 	return !used.Contains(ch.Index()), nil
 }
 
-// clearFreeIndex deletes the free index at the path that the index of ch, the
-// calculated channel with key, moves to, when no channel uses it, such as one that an
-// older release left.
-func (w Writer) clearFreeIndex(ctx context.Context, key Key, ch Channel) error {
+// clearFreeIndex deletes the free index at the path that the index of ch, a calculated
+// channel, moves to when no record holds it, such as one that an older release left. A
+// held one stays, so the move fails on its path.
+func (w Writer) clearFreeIndex(ctx context.Context, ch Channel) error {
 	var idx Channel
 	if err := w.svc.table.NewRetrieve().
 		Where(gorp.MatchKeys[Key, Channel](ch.Index())).
@@ -218,14 +218,15 @@ func (w Writer) clearFreeIndex(ctx context.Context, key Key, ch Channel) error {
 		if h.Key() == idx.Key() || !isFreeIndex(h) {
 			continue
 		}
-		used, err := w.svc.usedIndexes(ctx, w.tx, set.New(h.Key()), set.New(key))
+		deps, err := w.svc.table.DependentsEach(ctx, w.tx, []Key{h.Key()})
 		if err != nil {
 			return err
 		}
-		if !used.Contains(h.Key()) {
-			if err = w.deleteMany(ctx, Keys{h.Key()}, false); err != nil {
-				return err
-			}
+		if len(deps[0]) > 0 {
+			continue
+		}
+		if err = w.deleteMany(ctx, Keys{h.Key()}, false); err != nil {
+			return err
 		}
 	}
 	return nil
