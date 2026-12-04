@@ -306,6 +306,8 @@ export const useCursor = <K extends record.Key>(
       if (!areaKeysActive() || !holds(keysActiveRef.current) || inOption(e.target))
         return;
       if (CARET_KEYS.has(key) && isInputOrContentEditable(e)) return;
+      // The arrows would also move a field's caret or scroll the page.
+      e.preventDefault();
       // The cursor repeats a held key at its own pace.
       if (e.repeat) heldRef.current = true;
       else pressRef.current(key);

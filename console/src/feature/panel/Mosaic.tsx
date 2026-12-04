@@ -208,14 +208,18 @@ const LiveContent = (): ReactElement => {
 
 // Only the focused tab mounts its commands, so background tabs run no access queries.
 // The area wraps the guard, so a tab whose resource was deleted still closes by key.
+// The content gets a deeper area, so its commands win a key over the tab's, such as an
+// Escape that clears a selection before it ends the overlay.
 const Content = (): ReactElement => {
   const focused = Session.Panel.useSelectIsTabFocused();
   return (
     <Shortcut.Area active={focused}>
       {focused && <TabCommands />}
-      <PlatformPanel.ResourceGuard FallbackComponent={DeletedContent}>
-        <LiveContent />
-      </PlatformPanel.ResourceGuard>
+      <Shortcut.Area active>
+        <PlatformPanel.ResourceGuard FallbackComponent={DeletedContent}>
+          <LiveContent />
+        </PlatformPanel.ResourceGuard>
+      </Shortcut.Area>
     </Shortcut.Area>
   );
 };

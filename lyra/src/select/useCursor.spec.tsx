@@ -144,6 +144,15 @@ describe("Select keyboard hover", () => {
     expect(hover()).toBe("bravo");
   });
 
+  it("should keep the arrows from moving the caret of a focused text field", () => {
+    const { hover } = renderHover(DATA, vi.fn(), { initialHover: 1 });
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    onTestFinished(() => input.remove());
+    expect(fireEvent.keyDown(input, { key: "ArrowUp", code: "ArrowUp" })).toBe(false);
+    expect(hover()).toBe("alpha");
+  });
+
   it("should wrap around on a new press at either end", () => {
     const { hover } = renderHover(DATA, vi.fn(), { initialHover: 2 });
     tap("ArrowDown");

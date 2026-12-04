@@ -108,10 +108,27 @@ const KeyProbeContent: PlatformPanel.Content = () => {
   );
 };
 
+const cancelRuns: panel.TabKey[] = [];
+
+// Has a use for Escape from the moment it mounts, as a selection on a plot does.
+const CancelProbeContent: PlatformPanel.Content = () => {
+  const tabKey = PPanel.useTabKey();
+  return (
+    <>
+      <Shortcut.Handler
+        command={Shortcut.CANCEL_COMMAND}
+        onRun={() => cancelRuns.push(tabKey)}
+      />
+      <Text.Text>{`tab-content-${tabKey}`}</Text.Text>
+    </>
+  );
+};
+
 const REGISTRY: PlatformPanel.Tabs = {
   probe: { Content: ProbeContent, Name: ProbeName, Icon: ProbeIcon },
   tabProbe: { Content: TabProbeContent, Name: ProbeName, Icon: ProbeIcon },
   keyProbe: { Content: KeyProbeContent, Name: ProbeName, Icon: ProbeIcon },
+  cancelProbe: { Content: CancelProbeContent, Name: ProbeName, Icon: ProbeIcon },
 };
 
 const noopFileDrop = vi.fn();
@@ -459,6 +476,36 @@ describe("Panel.Mosaic overlay", () => {
     await waitFor(() => expect(screen.getByText("Exit focus")).toBeTruthy());
     fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
     await waitFor(() => expect(screen.queryByText("Exit focus")).toBeNull());
+  });
+
+  it("should leave Escape to the content while it has a use for it", async () => {
+    cancelRuns.length = 0;
+    const tab: panel.Tab = { variant: "view", key: uuid.create(), type: "cancelProbe" };
+    const pan = await createServerPanel(client, { variant: "leaf", tabs: [tab] });
+    const { wrapper, store } = await setup();
+    render(<Panel.Mosaic onCreateTab={createTab} onFileDrop={noopFileDrop} />, {
+      wrapper,
+    });
+    act(() => {
+      store.dispatch(Session.Panel.select({ key: pan.key }));
+    });
+    await waitFor(() =>
+      expect(screen.getByText(`tab-content-${tab.key}`)).toBeTruthy(),
+    );
+    act(() => {
+      store.dispatch(
+        Session.Panel.internalSelectTab({
+          key: pan.key,
+          tabKey: tab.key,
+          otherTabKeys: [tab.key],
+        }),
+      );
+      store.dispatch(Session.Panel.startOverlaying({}));
+    });
+    await waitFor(() => expect(screen.getByText("Exit focus")).toBeTruthy());
+    fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
+    expect(cancelRuns).toEqual([tab.key]);
+    expect(screen.getByText("Exit focus")).toBeTruthy();
   });
 
   it("should carry overlay mode to the newly selected panel on switch", async () => {
