@@ -79,7 +79,7 @@ behavior), and downstream validators.
 Before designing, assemble the governing principles for the affected area from five
 sources:
 
-1. **Written law** -> root and component AGENTS.md files, `docs/agents/*`, and the
+1. **Written law** -> root and component AGENTS.md files, `docs/agents/**`, and the
    Principles and Resolved decisions sections of related RFCs. Resolved decisions
    especially: past designs already rejected alternatives this design may be about to
    re-propose.

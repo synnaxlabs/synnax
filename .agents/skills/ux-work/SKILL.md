@@ -12,9 +12,10 @@ description:
 
 # UX work
 
-`docs/agents/ux.md` holds the principles and loads with the `AGENTS.md` file of each UI
-package. `docs/agents/ux-components.md` holds the rules for each foundation and
-component. Read the section for each part you change. This skill holds the process.
+`docs/agents/ux/principles.md` holds the principles and loads with the `AGENTS.md` file
+of each UI package. The other files in `docs/agents/ux/` hold the rules for each
+foundation and component. Read the file for each part you change. This skill holds the
+process.
 
 ## Fix or redesign
 
@@ -30,11 +31,11 @@ A prototype skips polish, never the research.
 ## Research for a redesign
 
 1. **Study real products.** Look at the products that solve the same problem best,
-   starting from the prior art in `ux.md`, and at the closest product in another domain
-   (for snap to grid, a circuit schematic tool such as KiCad). Open each one in the
-   browser, view screenshots or videos, and try the product where you can. A text
-   summary is not research. A brief for a research agent asks for the references and
-   screenshots, with no word limit.
+   starting from the prior art in `ux/principles.md`, and at the closest product in
+   another domain (for snap to grid, a circuit schematic tool such as KiCad). Open each
+   one in the browser, view screenshots or videos, and try the product where you can. A
+   text summary is not research. A brief for a research agent asks for the references
+   and screenshots, with no word limit.
 2. **Write a references note.** For each reference, give what you looked at, a link or a
    screenshot, and what carries over to Synnax. Mark each claim you could not confirm.
    Research is done when no decision rests on an unconfirmed claim.
@@ -64,7 +65,8 @@ A prototype skips polish, never the research.
    next to each other on one page, with today first. Never show a grid of variants built
    from reference numbers.
 7. **Write down what locks.** When the founder accepts a value or a rule, add it to
-   `docs/agents/ux.md` or `docs/agents/ux-components.md` in the same PR.
+   `docs/agents/ux/principles.md` or the matching component file in `docs/agents/ux/` in
+   the same PR.
 8. **Update the tests that read the UI.** A changed placeholder, label, role name, or
    class can break Console specs and the helpers in `integration/console/`. Search both
    for the old text, and update them in the same PR.

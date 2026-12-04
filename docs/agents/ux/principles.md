@@ -2,10 +2,11 @@
 
 Rules for how the Console, Lyra and Pluto components, the Portal, and the docs site look
 and behave. This file loads with the Console, Pluto, Lyra, and site `AGENTS.md` files.
-The rules for each foundation and component are in `ux-components.md`. Read the section
-for each part you change. For a change to how something looks or behaves, load the
-`ux-work` skill. A rule holds until the founder changes it. When the founder locks a new
-rule, add it to the matching file in the same PR as the change.
+The rules for each foundation and component are in the other files of this folder,
+listed in "Component files". Read the file for each part you change. For a change to how
+something looks or behaves, load the `ux-work` skill. A rule holds until the founder
+changes it. When the founder locks a new rule, add it to the matching file in the same
+PR as the change.
 
 ## Principles
 
@@ -33,7 +34,7 @@ rule, add it to the matching file in the same PR as the change.
 
 - Default: ask only when a mistake loses something for good or touches running hardware.
   Everything else happens at once and is reported or can be undone. For a change that
-  touches links between records (`stored-data.md`, principle 11):
+  touches links between records (`../stored-data.md`, principle 11):
   1. Plan every change that touches links before it runs: rename, move, delete, and
      edits to part of a record.
   2. Fix and count a dependent that only describes the target. Ask about a dependent
@@ -91,3 +92,24 @@ Study these first. Take their conventions, never their signatures.
 Do not change these without the founder: the dark theme surfaces, the plot frame, tabs
 joined to their panel, the Portal text and control scale, the docs reading numbers, the
 typeface, and the icon set.
+
+## Component files
+
+- `foundations.md`: gray steps, status colors, series colors, shape and size, compound
+  icons, type, overflow, focus and motion
+- `buttons.md`: buttons, keycaps, tags and badges
+- `shell.md`: top bar, window controls, toolbar search, Ranges toolbar
+- `forms.md`: modals, forms, auto values, table input
+- `tasks.md`: task forms, devices, port maps
+- `shared-items.md`: shared items, pickers, color picker
+- `symbols.md`: symbol motion, symbol editor, schematic editing
+- `menus.md`: menus and selects
+- `lists.md`: lists with checkboxes, carets, group headings, record tables
+- `explorers.md`: explorer bars, view tabs, filter chips, record headers, page sections,
+  Settings
+- `statuses.md`: status and toasts
+- `code-and-logs.md`: code blocks, logs
+- `plots.md`: plot ranges, breaks, controls, range select, axes, data tab, lines tab,
+  legend, hover and tooltip
+- `interaction.md`: text selection, drag previews
+- `docs-pages.md`: docs pages
