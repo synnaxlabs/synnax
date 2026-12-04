@@ -13,18 +13,18 @@ Usage: agent_progress.py fetch <artifact> <dir>
        agent_progress.py start [--previous <progress.json>] [--units <file>]
        [--root <dir>]
        agent_progress.py merge --previous <progress.json> --current <progress.json>
-       [--root <dir>]
+       --out <progress.json> [--root <dir>]
 
 A progress file is the JSON object `{"done": [...], "not_reached": [...]}`. Each entry
 is a path from the repository root. An entry `<dir>/*` means the files directly in
 `<dir>`. An agent writes the progress of its run to AGENT_PROGRESS.
 
 `fetch` downloads the newest artifact of that name from a run on `main` into the
-directory. Progress is best effort, so a missing artifact or a failed call leaves no
-file and exits 0.
+directory. A missing artifact leaves no file. A failed call leaves no file and exits 1.
 
-`merge` prints the progress to save after a run: `not_reached` of the run, and `done`
-of all runs, oldest first. A run that wrote no file leaves the earlier progress.
+`merge` writes the progress to save after a run to `--out`: `not_reached` of the run,
+and `done` of all runs, oldest first. A run that wrote no file leaves the earlier
+progress, and with neither file, `merge` writes nothing.
 
 With `--units`, a file of one unit per line, `start` prints every unit: first the ones
 the last run did not reach, then the ones no run finished, then the ones runs finished,
@@ -99,8 +99,9 @@ def latest_run(artifacts: list[dict[str, Any]]) -> int | None:
     return None
 
 
-def fetch(name: str, directory: Path, repo: str) -> None:
-    """Downloads the newest artifact of the name into the directory."""
+def fetch(name: str, directory: Path, repo: str) -> bool:
+    """Downloads the newest artifact of the name into the directory. Returns false when
+    a call fails, and true when the download works or no artifact exists."""
     try:
         listed = subprocess.run(
             ["gh", "api", f"repos/{repo}/actions/artifacts?name={name}&per_page=20"],
@@ -111,7 +112,7 @@ def fetch(name: str, directory: Path, repo: str) -> None:
         )
         run = latest_run(json.loads(listed.stdout)["artifacts"])
         if run is None:
-            return
+            return True
         download = ["gh", "run", "download", str(run), "--repo", repo, "-n", name]
         subprocess.run(
             [*download, "--dir", str(directory)],
@@ -121,12 +122,16 @@ def fetch(name: str, directory: Path, repo: str) -> None:
         )
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as e:
         print(f"Could not fetch {name}: {e}", file=sys.stderr)
+        return False
+    return True
 
 
-def merge(previous: Progress | None, current: Progress | None, root: Path) -> Progress:
-    """Returns the progress to save after a run."""
+def merge(
+    previous: Progress | None, current: Progress | None, root: Path
+) -> Progress | None:
+    """Returns the progress to save after a run, or None when there is none."""
     if current is None:
-        return previous or Progress()
+        return previous
     earlier = previous.done if previous else []
     named = set(current.done) | set(current.not_reached)
     done = _unique([*(e for e in earlier if e not in named), *current.done])
@@ -187,14 +192,19 @@ def main() -> None:
     merge_parser = commands.add_parser("merge")
     merge_parser.add_argument("--previous", type=Path, required=True)
     merge_parser.add_argument("--current", type=Path, required=True)
+    merge_parser.add_argument("--out", type=Path, required=True)
     merge_parser.add_argument("--root", type=Path, default=Path("."))
     args = parser.parse_args()
     if args.command == "fetch":
-        fetch(args.artifact, args.dir, args.repo)
-        return
+        sys.exit(0 if fetch(args.artifact, args.dir, args.repo) else 1)
     if args.command == "merge":
         merged = merge(load(args.previous), load(args.current), args.root)
-        print(json.dumps({"done": merged.done, "not_reached": merged.not_reached}))
+        if merged is not None:
+            text = json.dumps({"done": merged.done, "not_reached": merged.not_reached})
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            partial = args.out.with_name(f"{args.out.name}.partial")
+            partial.write_text(text)
+            partial.replace(args.out)
         return
     units = None
     if args.units is not None:

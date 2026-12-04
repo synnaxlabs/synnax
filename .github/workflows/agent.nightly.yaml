@@ -89,7 +89,7 @@ jobs:
           start() {
             local name="progress-nightly-$1" dir="$RUNNER_TEMP/progress/$1"
             python3 -I .github/scripts/agent_progress.py fetch "$name" "$dir" \
-              --repo "$GITHUB_REPOSITORY"
+              --repo "$GITHUB_REPOSITORY" || true
             python3 -I .github/scripts/agent_progress.py start \
               --previous "$dir/progress.json"
           }

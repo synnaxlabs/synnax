@@ -114,12 +114,12 @@ class TestMerge:
 
     def test_should_drop_done_entries_that_no_longer_exist(self, repo: Path) -> None:
         current = Progress(done=["gone", "x/go"])
-        assert merge(Progress(done=["old"]), current, repo).done == ["x/go"]
+        assert merge(Progress(done=["old"]), current, repo) == Progress(done=["x/go"])
 
     def test_should_keep_the_earlier_progress_with_no_file(self, repo: Path) -> None:
         previous = Progress(done=["x/go"], not_reached=["core"])
         assert merge(previous, None, repo) == previous
-        assert merge(None, None, repo) == Progress()
+        assert merge(None, None, repo) is None
 
     def test_should_start_from_the_run_on_a_first_run(self, repo: Path) -> None:
         current = Progress(done=["x/go"], not_reached=["core"])
@@ -193,9 +193,26 @@ class TestMain:
     def test_should_print_the_merged_progress(self, repo: Path, tmp_path: Path) -> None:
         current = tmp_path / "current.json"
         current.write_text(json.dumps({"done": ["x/go"], "not_reached": ["core"]}))
+        out = tmp_path / "save/progress.json"
         args = ["merge", "--previous", "missing.json", "--current", str(current)]
-        out = json.loads(run(*args, cwd=repo))
-        assert out == {"done": ["x/go"], "not_reached": ["core"]}
+        run(*args, "--out", out, cwd=repo)
+        assert json.loads(out.read_text()) == {
+            "done": ["x/go"],
+            "not_reached": ["core"],
+        }
+
+    def test_should_write_nothing_with_no_progress(self, tmp_path: Path) -> None:
+        args = [
+            "merge",
+            "--previous",
+            "a.json",
+            "--current",
+            "b.json",
+            "--out",
+            "c.json",
+        ]
+        run(*args, cwd=tmp_path)
+        assert not (tmp_path / "c.json").exists()
 
 
 class TestFetch:
@@ -236,8 +253,14 @@ echo '{"done": ["x"]}' > "$dir/progress.json"
             "run download 7 --repo o/r -n progress-x --dir out",
         ]
 
-    def test_should_leave_no_file_when_a_call_fails(
+    def test_should_fail_with_no_file_when_a_call_fails(
         self, tmp_path: Path, gh: dict[str, str]
     ) -> None:
-        run("fetch", "progress-x", "out", cwd=tmp_path, API_FAIL="1", **gh)
+        result = subprocess.run(
+            [sys.executable, SCRIPT, "fetch", "progress-x", "out"],
+            capture_output=True,
+            cwd=tmp_path,
+            env={**os.environ, **gh, "API_FAIL": "1"},
+        )
+        assert result.returncode == 1
         assert not (tmp_path / "out").exists()

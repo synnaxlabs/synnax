@@ -232,14 +232,19 @@ jobs:
         run: gh pr checkout "$PR"
 
       # The caller's concurrency group holds the job by now, so no other run of the
-      # same progress changes it before this run saves its own.
+      # same progress changes it before this run saves its own. The agent can change
+      # the checkout, so the job keeps its own copy of the script. A failed read
+      # saves no progress, so the progress of earlier runs stays the newest.
       - name: Read the last progress
+        id: progress
         if: inputs.progress != ''
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           NAME: ${{ inputs.progress }}
         run: |
-          python3 .github/scripts/agent_progress.py fetch "$NAME" \
+          cp .github/scripts/agent_progress.py "$RUNNER_TEMP/agent_progress.py"
+          python3 -I "$RUNNER_TEMP/agent_progress.py" fetch "$NAME" \
             "$RUNNER_TEMP/progress-last" --repo "$GITHUB_REPOSITORY"
 
       - name: Set up the task
@@ -324,16 +329,15 @@ jobs:
       # A stopped agent can still leave the progress it wrote before the stop. The
       # saved progress adds this run to the units that earlier runs finished.
       - name: Merge the progress
-        if: always() && inputs.progress != ''
+        if: always() && steps.progress.outcome == 'success'
         run: |
-          mkdir -p "$RUNNER_TEMP/progress-save"
-          python3 .github/scripts/agent_progress.py merge \
+          python3 -I "$RUNNER_TEMP/agent_progress.py" merge \
             --previous "$RUNNER_TEMP/progress-last/progress.json" \
             --current "$RUNNER_TEMP/progress.json" \
-            > "$RUNNER_TEMP/progress-save/progress.json"
+            --out "$RUNNER_TEMP/progress-save/progress.json"
 
       - name: Upload the progress
-        if: always() && inputs.progress != ''
+        if: always() && steps.progress.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ inputs.progress }}
