@@ -393,7 +393,7 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	}
 	var rd *segment.Reader
 	if e.readsChecked {
-		rd = e.reader()
+		rd = e.segmentReader()
 	}
 	*lr = logReader{
 		e:  e,
@@ -449,8 +449,8 @@ type logReader struct {
 var _ domain.RangeReader = (*logReader)(nil)
 
 // ReadAt implements domain.RangeReader. A read past the end of the pointer returns the
-// bytes before it with io.EOF. A block that fails its check on two reads returns an
-// error that wraps place.ErrCorrupt.
+// bytes before it with io.EOF. A segment file shorter than the pointer, or a block that
+// fails its check on two reads, returns an error that wraps place.ErrCorrupt.
 func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 	r.live()
 	if off >= int64(r.size) {
