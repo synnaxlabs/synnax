@@ -630,10 +630,8 @@ var _ = Describe("Writer on the pointer log", func() {
 			reopen(ctx)
 			Expect(db.RetrieveChannel(ctx, data)).Error().
 				To(MatchError(cesium.ErrChannelNotFound))
-			// A stop after the Drop and before the directory goes leaves data torn.
-			Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 			Eventually(fs.Exists).WithArguments(dirOf(data)).Should(BeFalse())
-			Expect(db.Keys()).To(ConsistOf(HaveField("Key", idx)))
+			Eventually(db.Keys).Should(ConsistOf(HaveField("Key", idx)))
 		})
 		It("Should keep the files of a deleted key until its open writer closes", func(
 			ctx SpecContext,

@@ -440,15 +440,20 @@ func (e *engine) replay(sequence uint64, records []log.Record) error {
 	return e.state.Replay(sequence, records)
 }
 
-// close closes the owners once, and then waits for the unlinks in flight, so no file
-// goes after it returns.
+// close closes the owners once, stops cover from removing files, and then waits for the
+// unlinks in flight, so no file goes after it returns. The next Open removes the files
+// that a read still held.
 func (e *engine) close() error {
 	e.shutdown.Do(func() {
 		logErr := e.log.Close()
 		e.ckpt.Close()
+		stateErr := e.state.Close()
+		e.cover.Lock()
+		e.cover.closed = true
+		e.cover.Unlock()
 		e.closeErr = errors.Join(
 			logErr,
-			e.state.Close(),
+			stateErr,
 			e.cover.waitAll(context.Background()),
 			e.closeAllHandles(),
 		)
@@ -475,6 +480,11 @@ func (e *engine) closeAllHandles() error {
 // segmentName returns the file name of segment id of key.
 func segmentName(key ChannelKey, id uint64) string {
 	return fmt.Sprintf("%d/%016x.seg", key, id)
+}
+
+// segmentFile reports whether name is the file of a segment or of its check.
+func segmentFile(name string) bool {
+	return strings.HasSuffix(name, ".seg") || strings.HasSuffix(name, ".chk")
 }
 
 // orphans removes each segment and check file of a channel directory that snapshot does
@@ -512,7 +522,7 @@ func (e *engine) orphansOf(key ChannelKey, named map[string]state.Segment) error
 	removed := false
 	for _, info := range infos {
 		name := dir + "/" + info.Name()
-		if !strings.HasSuffix(name, ".seg") && !strings.HasSuffix(name, ".chk") {
+		if !segmentFile(name) {
 			continue
 		}
 		seg, ok := named[name]

@@ -110,9 +110,13 @@ func (e *engine) unregister(count uint64) {
 }
 
 // free takes out of cover and returns each dead segment that the log covers and that no
-// read may use: no read holds it or a count below that of the segment. The caller holds
-// e.cover, and passes the result to unlink.
+// read may use: no read holds it or a count below that of the segment. After close, it
+// takes none, and the next Open removes the files. The caller holds e.cover, and passes
+// the result to unlink.
 func (e *engine) free() []state.Dead {
+	if e.cover.closed {
+		return nil
+	}
 	var free []state.Dead
 	waiting := e.cover.dead[:0]
 	for _, d := range e.cover.dead {
@@ -152,6 +156,8 @@ type cover struct {
 	// dropped holds the keys that a Drop took out of the state and whose directory has
 	// not gone.
 	dropped set.Set[ChannelKey]
+	// closed is true once the engine closes. From then on, free takes no segment.
+	closed bool
 }
 
 func newCover() cover {
