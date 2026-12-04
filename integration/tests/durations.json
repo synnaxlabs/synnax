@@ -58,6 +58,7 @@
   "console/schematic/change_symbol": 15.8,
   "console/schematic/custom_symbols": 25.6,
   "console/schematic/edit_props": 35.7,
+  "console/schematic/groups_locks_order": 42.6,
   "console/schematic/hold_to_actuate": 26.2,
   "console/schematic/multi_edit": 22.4,
   "console/schematic/schematic_lifecycle": 71.2,
