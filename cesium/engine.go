@@ -247,7 +247,7 @@ func (e *engine) headFailed(generation uint64, err error) {
 func (e *engine) append(entry *log.Entry) { e.log.Append(entry) }
 
 // durable hands a durable entry to the state. A refusal fails the state, whose later
-// calls return the error, so the hook only logs it.
+// calls return the error, so the hook only hands it to the error handler.
 func (e *engine) durable(sequence uint64, records []log.Record) {
 	if err := e.state.Durable(sequence, records); err != nil {
 		e.errorHandler(
@@ -258,7 +258,8 @@ func (e *engine) durable(sequence uint64, records []log.Record) {
 
 // refused hands an entry that the log refused to the state. The state fails the
 // requests that wait for it, and returns no error of its own. The first failed sync of
-// the log is logged once, since no write is durable after it until a restart.
+// the log goes to the error handler once, since no write is durable after it until a
+// restart.
 func (e *engine) refused(records []log.Record, err error) {
 	if errors.Is(err, log.ErrSyncFailed) {
 		e.logFailed.Do(func() {
