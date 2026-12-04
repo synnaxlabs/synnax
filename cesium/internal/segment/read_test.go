@@ -94,7 +94,7 @@ var _ = Describe("Reader", func() {
 			)
 			BeforeEach(func() {
 				budget = MustSucceed(segment.NewBudget(4, 4, goExec))
-				rd = segment.NewReader(true)
+				rd = segment.NewReader()
 			})
 
 			// write writes stream to a new segment of c and returns its committed part.
@@ -318,18 +318,6 @@ var _ = Describe("Reader", func() {
 				},
 			)
 
-			It("Should read a changed byte as stored with an unchecked reader", func() {
-				stream := pattern(2 * segment.BlockSize)
-				com := write(cfg, stream)
-				bad := &flipReader{ReaderAt: h, at: 50, left: -1}
-				unchecked := segment.NewReader(false)
-				p := make([]byte, 8)
-				Expect(unchecked.Read(bad, com, p, 48)).To(Succeed())
-				want := append([]byte{}, stream[48:56]...)
-				want[2] ^= 1
-				Expect(p).To(Equal(want))
-			})
-
 			DescribeTable("Should read a stamp as Read reads it",
 				func(checked bool) {
 					var stream []byte
@@ -337,23 +325,25 @@ var _ = Describe("Reader", func() {
 						stream = binary.LittleEndian.AppendUint64(stream, uint64(i)*10)
 					}
 					com := write(cfg, stream)
-					rd = segment.NewReader(checked)
+					if !checked {
+						rd = nil
+					}
 					// The first and last stamps of each block.
 					n := int64(segment.BlockSize / 8)
 					for _, i := range []int64{0, n - 1, n, 2*n - 1} {
-						Expect(rd.Stamp(h, com, 0, int(i))).
+						Expect(com.Stamp(rd, h, 0, int(i))).
 							To(Equal(i*10), "stamp %d", i)
 					}
 					bad := &flipReader{ReaderAt: h, at: 80, left: -1}
 					if checked {
-						Expect(rd.Stamp(bad, com, 0, 10)).Error().
+						Expect(com.Stamp(rd, bad, 0, 10)).Error().
 							To(MatchError(place.ErrCorrupt))
 					} else {
-						Expect(rd.Stamp(bad, com, 0, 10)).To(Equal(int64(101)))
+						Expect(com.Stamp(rd, bad, 0, 10)).To(Equal(int64(101)))
 					}
 				},
 				Entry("checked", true),
-				Entry("as stored with an unchecked reader", false),
+				Entry("as stored with a nil reader", false),
 			)
 
 			It("Should return a read error that is not corruption as it is", func() {

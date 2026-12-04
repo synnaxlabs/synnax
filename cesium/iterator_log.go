@@ -468,7 +468,13 @@ func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 	}
 	n := int(min(int64(len(p)), int64(r.size)-off))
 	at := int64(r.offset) + off
-	if err := r.rd.Read(r.file, r.seg, p[:n], at); err != nil {
+	var err error
+	if r.rd == nil {
+		err = r.seg.ReadStored(r.file, p[:n], at)
+	} else {
+		err = r.rd.Read(r.file, r.seg, p[:n], at)
+	}
+	if err != nil {
 		return 0, err
 	}
 	if n < len(p) {

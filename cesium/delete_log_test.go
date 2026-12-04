@@ -1141,7 +1141,7 @@ var _ = Describe("Range deletes across clock segments on the pointer log", func(
 			[]cesium.ChannelKey{data},
 			(150 * telem.SecondTS).Range(160*telem.SecondTS),
 		)).To(Succeed())
-		var got []uint8
+		got := make([]uint8, 0, len(want))
 		for _, s := range MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).
 			Get(data).Series {
 			got = append(got, s.Unmarshal[uint8]()...)

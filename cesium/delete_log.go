@@ -461,7 +461,7 @@ func (r *stampReader) at(i int) (telem.TimeStamp, error) {
 		r.hSeg = sp.seg.ID
 	}
 	com := r.e.committed(r.clock, sp.seg)
-	stamp, err := r.rd.Stamp(r.h, com, sp.off, int(r.from+uint32(i)-sp.start))
+	stamp, err := com.Stamp(r.rd, r.h, sp.off, int(r.from+uint32(i)-sp.start))
 	return telem.TimeStamp(stamp), err
 }
 
@@ -488,7 +488,7 @@ func (e *engine) variableOffset(
 	p := edge.Pointer
 	h := e.budget.Open(e.fs, segmentName(key, edge.Segment.ID))
 	com := e.committed(key, edge.Segment)
-	at, err := rd.SeekFrom(h, com, buf, int64(p.Offset), uint32(k))
+	at, err := com.SeekFrom(rd, h, buf, int64(p.Offset), uint32(k))
 	if err = errors.Join(err, h.Close()); err != nil {
 		return 0, err
 	}
