@@ -2126,8 +2126,11 @@ describe("MQTT read form", () => {
       ...time,
       default: { type: "constant", value: TimeStamp.milliseconds(1_700_000_000_000) },
     });
+    // A read cannot take bytes at pointer "", so the form unbinds mode. The Core
+    // unbinds only a field that is gone, so only the form corrects the read.
+    const unreadable = icd.jsonFieldZ.parse({ ...mode, type: "bytes", pointer: "" });
     await client.icds.dispatch(entry.icd, [
-      icd.remove({ path: fields, key: mode.key }),
+      icd.set({ path: [...fields, mode.key], value: unreadable }),
       icd.set({ path: [...fields, time.key], value: defaulted }),
     ]);
     await waitFor(() => expect(countFailedSaves(statuses)).toBeGreaterThan(0));
