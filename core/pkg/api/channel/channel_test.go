@@ -1421,8 +1421,11 @@ var _ = Describe("Service", func() {
 			}
 
 			DescribeTable(
-				"Should deny a channel that a lookup names and the other matches leave out",
-				func(ctx SpecContext, where func(other channel.Channel) *channel.Where) {
+				"Should deny a channel that a lookup names and other matches leave out",
+				func(
+					ctx SpecContext,
+					where func(other channel.Channel) *channel.Where,
+				) {
 					other := createNamedChannel(ctx, prefix+"_int", telem.Int64T)
 					Expect(retrieveChannels(
 						AuthedCtx(ctx, reader),
@@ -1483,8 +1486,8 @@ var _ = Describe("Service", func() {
 			)
 
 			It(
-				"Should leave out a channel named by name that the subject can retrieve "+
-					"and the other matches leave out",
+				"Should apply the other matches to a channel named by name that the "+
+					"subject can retrieve",
 				func(ctx SpecContext) {
 					res := MustSucceed(retrieveChannels(
 						AuthedCtx(ctx, reader),
