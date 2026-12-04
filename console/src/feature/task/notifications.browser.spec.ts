@@ -79,8 +79,8 @@ const renderRead = async (shown: boolean) => {
 };
 
 /**
- * Waits until a problem of another task notifies. Its checks start after those of
- * every earlier problem, so the forwarder has acted on each of them.
+ * Waits until a problem of another task notifies. Its checks start after those of every
+ * earlier problem, so the forwarder has acted on each of them.
  */
 const settleProblems = async (notified: Status.NotificationSpec[]): Promise<void> => {
   const other = await createDraft(uniqueName("other task"));
