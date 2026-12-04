@@ -78,7 +78,8 @@ func (b *Budget) CreateHeld(fs xfs.FS, name string) (*Handle, error) {
 }
 
 // Open returns the handle of the file name in fs, which exists. The file opens on the
-// first call that uses it.
+// first call that uses it, which returns an error that wraps place.ErrCorrupt when the
+// file is missing.
 func (b *Budget) Open(fs xfs.FS, name string) *Handle {
 	return &Handle{b: b, fs: fs, name: name, flag: openFlag}
 }

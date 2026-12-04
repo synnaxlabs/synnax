@@ -105,6 +105,58 @@ var _ = Describe("Checked reads on the pointer log", func() {
 	})
 })
 
+var _ = Describe("Reads on the pointer log of a segment whose file is missing", func() {
+	It("Should refuse the read as corrupt, name the file, and read other keys on",
+		func(ctx SpecContext) {
+			fs := xfs.NewMem()
+			db := MustOpen(cesium.Open(
+				ctx,
+				"",
+				cesium.WithFS(fs),
+				cesium.WithPointerLog(),
+				cesium.WithRandom(rand.NewPCG(1, 2)),
+			))
+			StartRun(db.Run)
+			idx, data := GenerateChannelKey(), GenerateChannelKey()
+			keys := []cesium.ChannelKey{idx, data}
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{
+					Key: idx, IsIndex: true, DataType: telem.TimestampT,
+				},
+				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			)).To(Succeed())
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    10 * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11, 12),
+				telem.NewSeriesV[int64](1, 2, 3),
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
+			dir := strconv.FormatUint(uint64(data), 10)
+			var segs []string
+			for _, e := range MustSucceed(fs.List(dir)) {
+				if strings.HasSuffix(e.Name(), ".seg") {
+					segs = append(segs, e.Name())
+				}
+			}
+			Expect(segs).To(HaveLen(1))
+			Expect(fs.Remove(dir + "/" + segs[0])).To(Succeed())
+			Expect(db.Read(ctx, telem.TimeRangeMax, data)).Error().To(SatisfyAll(
+				MatchError(place.ErrCorrupt),
+				MatchError(ContainSubstring(
+					"segment file "+dir+"/"+segs[0]+" is missing",
+				)),
+			))
+			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx)).Get(idx).Series).
+				To(HaveLen(1), "another key reads on")
+		})
+})
+
 var _ = Describe("Reads on the pointer log with read checks off", func() {
 	It("Should look a stamp up in its clock with 8-byte reads", func(ctx SpecContext) {
 		rec := NewRecorder(xfs.NewMem())

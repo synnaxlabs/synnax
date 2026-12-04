@@ -11,9 +11,11 @@ package segment_test
 
 import (
 	"fmt"
+	"os"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/testutil/opfs"
 	"github.com/synnaxlabs/x/errors"
@@ -437,6 +439,25 @@ var _ = Describe("Handle", func() {
 				Expect(h.ReadAt(make([]byte, 1), 0)).Error().To(MatchError(closed))
 				Expect(h.WriteAt([]byte("x"), 0)).Error().To(MatchError(closed))
 				Expect(h.Close()).To(Succeed())
+			})
+
+			It("Should refuse a handle of a file that is missing as corrupt", func() {
+				h := newBudget(1).Open(fs, "1.seg")
+				missing := SatisfyAll(
+					MatchError(place.ErrCorrupt),
+					MatchError(ContainSubstring("segment file 1.seg is missing")),
+				)
+				Expect(h.Hold()).Error().To(missing)
+				Expect(h.ReadAt(make([]byte, 1), 0)).Error().To(missing)
+				Expect(h.Close()).To(Succeed())
+			})
+
+			It("Should return the error of the file system for a create in a missing "+
+				"directory", func() {
+				Expect(newBudget(1).Create(fs, "13/1.seg")).Error().To(SatisfyAll(
+					MatchError(os.ErrNotExist),
+					Not(MatchError(place.ErrCorrupt)),
+				))
 			})
 		})
 	}
