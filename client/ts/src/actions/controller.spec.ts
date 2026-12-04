@@ -1093,6 +1093,51 @@ describe("actions.Controller", () => {
       expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
     });
 
+    it("waits for a transaction that opened after it before it gathers", async () => {
+      const clock = createFakeClock();
+      const { docs, controller } = setupStore({ now: clock.now });
+      prime(docs, "k", { a: 0 });
+      const gesture = controller.transaction("k");
+      await controller.dispatch("k", [set("a", 1)]);
+      clock.advance(TimeSpan.seconds(1));
+      const held = controller.transaction("k");
+      held.add(set("a", 2));
+      const gathered = gesture.commit({ gathers: true });
+      clock.advance(TimeSpan.seconds(1));
+      expect(await held.commit()).toBe(true);
+      expect(await gathered).toBe(false);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("a", 1), set("a", 0)]);
+      r?.commit();
+      expect(controller.hasUndo("k")).toBe(false);
+    });
+
+    it("gathers without waiting for a transaction that opened before it", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      const before = controller.transaction("k");
+      before.add(set("b", 1));
+      const gesture = controller.transaction("k");
+      await controller.dispatch("k", [set("a", 1)]);
+      expect(await gesture.commit({ gathers: true })).toBe(false);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+      before.abort();
+    });
+
+    it("stops waiting when the transaction it waits for aborts", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const gesture = controller.transaction("k");
+      await controller.dispatch("k", [set("a", 1)]);
+      const held = controller.transaction("k");
+      held.add(set("a", 2));
+      const gathered = gesture.commit({ gathers: true });
+      held.abort();
+      expect(await gathered).toBe(false);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+      expect(docs.get("k")).toEqual({ values: { a: 1 } });
+    });
+
     it("keeps an edit made while it was open when it undoes", async () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
