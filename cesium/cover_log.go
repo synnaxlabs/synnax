@@ -140,8 +140,8 @@ type cover struct {
 	dead    []state.Dead
 	// advanced is closed and replaced each time covered rises.
 	advanced chan struct{}
-	// reads holds the publish counts that reads registered, in rising order, and
-	// held counts the reads that froze each segment.
+	// reads holds the publish counts that reads registered, in rising order, and held
+	// counts the reads that froze each segment.
 	reads []readCount
 	held  map[uint64]int
 	// unlinking counts the unlinks of each key that have not ended: its segments that
@@ -248,7 +248,7 @@ func (e *engine) unlinkLater(dead []state.Dead) {
 		}
 		for _, key := range dirs {
 			if err = e.removeDir(key); err != nil {
-				e.errorHandler(removeFailed(key, err))
+				e.errorHandler(removeFailedError(key, err))
 			}
 		}
 	})

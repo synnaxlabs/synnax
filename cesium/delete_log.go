@@ -98,7 +98,7 @@ func (db *DB) removeDeleted(ctx context.Context) {
 			pending.Remove(key)
 			if err = db.removeLogKey(ctx, key); err != nil {
 				if ctx.Err() == nil {
-					db.errorHandler(removeFailed(key, err))
+					db.errorHandler(removeFailedError(key, err))
 				}
 				continue
 			}
