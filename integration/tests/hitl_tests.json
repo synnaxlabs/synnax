@@ -55,7 +55,8 @@
       "tests": [
         { "case": "hitl/server2_driver" },
         { "case": "hitl/server2_service" },
-        { "case": "hitl/server2_labjack" }
+        { "case": "hitl/server2_labjack" },
+        { "case": "hitl/server2_arc" }
       ]
     },
     {
