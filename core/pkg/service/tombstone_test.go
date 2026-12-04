@@ -383,11 +383,16 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 	})
 
 	Describe("Calculation heals", func() {
-		createIn := func(ctx SpecContext, g group.Group, name string) channel.Channel {
+		createIn := func(
+			ctx SpecContext,
+			g group.Group,
+			name string,
+			dt telem.DataType,
+		) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
 				Name:     name,
-				DataType: telem.Float32T,
+				DataType: dt,
 				Virtual:  true,
 				Group:    &g.Key,
 			}
@@ -432,14 +437,14 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			ctx SpecContext,
 		) {
 			g := createFolder(ctx)
-			dead := createIn(ctx, g, UniqueChannelName())
+			dead := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
 			c := calculation.Calculation{
 				Expression: fmt.Sprintf("return %s * 2", dead.Name),
 				Primary:    new(dead.Key()),
 			}
 			Expect(createOutput(ctx, &c, UniqueChannelName(), nil)).To(Succeed())
 			del(ctx, dead.Key())
-			live := createIn(ctx, g, dead.Name)
+			live := createIn(ctx, g, dead.Name, telem.Float32T)
 			healed := stored(ctx, c.Key)
 			Expect(healed.Primary).To(HaveValue(Equal(live.Key())))
 			Expect(healed.Reads).To(Equal([]channel.Key{live.Key()}))
@@ -451,15 +456,15 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				ctx SpecContext,
 			) {
 				g := createFolder(ctx)
-				in := createIn(ctx, g, UniqueChannelName())
-				dead := createIn(ctx, g, UniqueChannelName())
+				in := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
+				dead := createIn(ctx, g, UniqueChannelName(), telem.BooleanT)
 				c := calculation.Calculation{
 					Expression: fmt.Sprintf("return %s * 2", in.Name),
 					Operations: resetOn(dead.Key()),
 				}
 				Expect(createOutput(ctx, &c, UniqueChannelName(), nil)).To(Succeed())
 				del(ctx, dead.Key())
-				live := createIn(ctx, g, dead.Name)
+				live := createIn(ctx, g, dead.Name, telem.BooleanT)
 				Expect(stored(ctx, c.Key).Operations).To(Equal(resetOn(live.Key())))
 			},
 		)
@@ -470,8 +475,8 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				ctx SpecContext,
 			) {
 				g := createFolder(ctx)
-				in := createIn(ctx, g, UniqueChannelName())
-				dead := createIn(ctx, g, UniqueChannelName())
+				in := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
+				dead := createIn(ctx, g, UniqueChannelName(), telem.BooleanT)
 				c := calculation.Calculation{
 					Expression: fmt.Sprintf("return %s * 2", in.Name),
 					Operations: resetOn(dead.Key()),
@@ -480,7 +485,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				Expect(createOutput(ctx, &c, outputName, nil)).To(Succeed())
 				del(ctx, dead.Key())
 				loop := calculation.Calculation{
-					Expression: fmt.Sprintf("return %s * 3", outputName),
+					Expression: fmt.Sprintf("return %s > 3", outputName),
 				}
 				Expect(createOutput(ctx, &loop, dead.Name, &g.Key)).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
