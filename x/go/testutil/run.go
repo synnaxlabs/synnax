@@ -60,9 +60,8 @@ func goRun(
 		return "the goroutines of the run have not settled:" +
 			goroutineStates(descendants(root))
 	})
-	err := waitUntilSettled(ctx, root)
-	detach()
-	if err != nil {
+	defer detach()
+	if err := waitUntilSettled(ctx, root); err != nil {
 		cancel()
 		panic(err)
 	}
