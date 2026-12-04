@@ -122,7 +122,6 @@ var _ = Describe("Writer", func() {
 			var (
 				oneSvc   *channel.Service
 				oneDB    *gorp.DB
-				rollback = errors.New("rollback")
 				newIndex = func() channel.Channel {
 					return channel.Channel{
 						Name:     UniqueChannelName(),
@@ -134,13 +133,6 @@ var _ = Describe("Writer", func() {
 					return oneDB.WithTx(ctx, func(tx gorp.Tx) error {
 						return oneSvc.NewWriter(tx).Create(ctx, ch)
 					})
-				}
-				bodyFails      = func(gorp.Tx) error { return rollback }
-				laterHookFails = func(tx gorp.Tx) error {
-					gorp.BeforeCommit(tx, func(context.Context) error {
-						return rollback
-					})
-					return nil
 				}
 				// rollBack runs work in a transaction that end then rolls back.
 				rollBack = func(
@@ -154,7 +146,7 @@ var _ = Describe("Writer", func() {
 							return err
 						}
 						return end(tx)
-					})).To(MatchError(rollback))
+					})).To(MatchError(errRollback))
 				}
 				deleteChannel = func(
 					ctx SpecContext,

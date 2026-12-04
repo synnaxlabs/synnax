@@ -379,7 +379,7 @@ func (w Writer) targetSet(ctx context.Context, key Key) error {
 }
 
 // unfitMessage is the message of the status that reportFit sets on a task whose config
-// no longer fits a record that it references.
+// does not fit a record that it references.
 const unfitMessage = "Task cannot start"
 
 // storedStatus returns the status of t, or the zero status when t has none.
@@ -395,7 +395,7 @@ func (w Writer) storedStatus(ctx context.Context, t Task) (Status, error) {
 	return *joined[0], nil
 }
 
-// reportFit sets an error status on t when its config no longer fits a record that it
+// reportFit sets an error status on t when its config does not fit a record that it
 // references, and replaces that status once the config fits again. Either status keeps
 // the details of the deployed instance. reportFit returns the status it set, or nil
 // when it left the status of t as it was.
@@ -459,7 +459,7 @@ func (w Writer) reportFit(
 // does not fit, for the reason unfit. running says whether the task still runs.
 func unfitDescription(unfit error, running bool) string {
 	d := fmt.Sprintf(
-		"The config no longer fits: %s. Change the config, then deploy the task.",
+		"The config does not fit: %s. Change the config, then deploy the task.",
 		errors.MessageWithout(unfit, validate.ErrValidation),
 	)
 	if running {

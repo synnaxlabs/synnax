@@ -25,7 +25,14 @@ import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { Group } from "@synnaxlabs/pluto";
 import { map, strings, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -1050,6 +1057,14 @@ describe("Tree.Tree", () => {
           expect.objectContaining({ message: "Copied name to clipboard" }),
         ),
       );
+    });
+
+    it("should show the copy key on Copy in a menu the tree opens", async () => {
+      const { a } = await renderCopyTree(GROUP_ITEMS);
+      fireEvent.contextMenu(getTreeRow(a.name));
+      const copy = (await screen.findByText("Copy")).closest("[role='menuitem']");
+      if (!(copy instanceof HTMLElement)) throw new Error("Copy is not a menu item");
+      expect(within(copy).getByLabelText("trigger-indicator")).toBeTruthy();
     });
 
     it("should drop a text selection outside the tree when the tree takes focus", async () => {
