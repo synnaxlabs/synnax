@@ -504,8 +504,10 @@ var _ = Describe("Service", func() {
 				Expect(channelSvc.NewRetrieve().
 					Where(channel.MatchKeys(ch.Key())).
 					Exists(ctx, db)).To(BeFalse())
-				Expect(dist.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))).
-					Error().To(MatchError(cesium.ErrChannelNotFound))
+				Eventually(func() error {
+					_, err := dist.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))
+					return err
+				}).Should(MatchError(cesium.ErrChannelNotFound))
 			},
 		)
 		Describe("Dispatch", func() {

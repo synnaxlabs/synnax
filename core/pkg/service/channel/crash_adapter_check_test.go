@@ -140,7 +140,7 @@ func (e recordFirst) Commit(
 	); err != nil {
 		return 0, err
 	}
-	return crash.Visible, e.removed()
+	return crash.Visible, e.removed(cesium.ChannelKey(scratch.Key()))
 }
 
 // loseNewest removes, once for each crash image and the crash in its recovery, the

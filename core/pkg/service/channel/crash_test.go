@@ -320,19 +320,23 @@ func (e *crashEngine) Commit(
 	}); err != nil {
 		return 0, err
 	}
-	return crash.Durable, e.removed()
+	return crash.Durable, e.removed(cesium.ChannelKey(scratch.Key()))
 }
 
-// removed waits until Cesium removed the directory of each deleted channel, so the
-// removal adds its events before the next commit.
-func (e *crashEngine) removed() error {
+// removed waits until Cesium removed the directory of each of keys, so the removals add
+// their events before the next commit. A delete through the channel service reaches
+// Cesium on its drops routine after the commit, and the directory stays until then.
+func (e *crashEngine) removed(keys ...cesium.ChannelKey) error {
 	for range 1000 {
 		infos, err := e.ts.List("")
 		if err != nil {
 			return err
 		}
 		if !slices.ContainsFunc(infos, func(info xfs.FileInfo) bool {
-			return strings.Contains(info.Name(), "-DELETE-")
+			return strings.Contains(info.Name(), "-DELETE-") ||
+				slices.ContainsFunc(keys, func(key cesium.ChannelKey) bool {
+					return info.Name() == strconv.FormatUint(uint64(key), 10)
+				})
 		}) {
 			return nil
 		}
@@ -501,13 +505,12 @@ func orphans(locals ...distchannel.LocalKey) []string {
 }
 
 // Each entry lists every violation that the harness finds in the channel services
-// today, under Strict, where no draw decides what a crash keeps. Cesium syncs no
-// removal and nothing sweeps, so a crash keeps the Cesium channel of each deleted
-// record. The Core creates a Cesium channel, which CreateChannel makes durable, before
-// it commits the record, so a crash between them also keeps a Cesium channel with no
-// record. When Cesium makes its directory changes durable, a delete that removes the
-// Cesium data before its record delete is durable also takes the samples of a record
-// that stays, and a crash stops the open on a channel directory with no meta file.
+// today, under Strict, where no draw decides what a crash keeps. A delete removes the
+// Cesium data after its record delete commits, and nothing sweeps, so a crash keeps the
+// Cesium channel of each deleted record. The Core creates a Cesium channel, which
+// CreateChannel makes durable, before it commits the record, so a crash between them
+// also keeps a Cesium channel with no record. When Cesium makes its directory changes
+// durable, a crash also stops the open on a channel directory with no meta file.
 var _ = DescribeTable("Crash harness on the channel services",
 	func(ctx SpecContext, dirsDurable bool, want []string) {
 		result, err := runOnCore(ctx, dirsDurable)
@@ -526,10 +529,6 @@ var _ = DescribeTable("Crash harness on the channel services",
 		[]string{
 			"R4: the engine did not recover: data_type: required\n" +
 				"index: non-indexed channel must have an index",
-			"R5: the audit failed: s1 kept its record and lost its samples",
-			"R5: the audit failed: s2 kept its record and lost its samples",
-			"R5: the audit failed: s3 kept its record and lost its samples",
-			"R5: the audit failed: s4 kept its record and lost its samples",
 		},
 	)),
 )
@@ -596,7 +595,7 @@ var _ = Describe("Crash adapter on the channel services", func() {
 			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 			Expect(names(image, "cesium/99")).To(Equal(names(disk, "cesium/99")))
 			Expect(e.cesium.Delete([]cesium.ChannelKey{99})).To(Succeed())
-			Expect(e.removed()).To(Succeed())
+			Expect(e.removed(99)).To(Succeed())
 			image = MustSucceed(disk.Crash(fault.CrashConfig{}))
 			Expect(MustSucceed(image.List("cesium"))).ToNot(ContainElement(
 				WithTransform(os.FileInfo.Name, HavePrefix("99")),
@@ -621,7 +620,7 @@ var _ = Describe("Crash adapter on the channel services", func() {
 			Expect(e.cesium.Delete(
 				[]cesium.ChannelKey{cesium.ChannelKey(scratch.Key())},
 			)).To(Succeed())
-			Expect(e.removed()).To(Succeed())
+			Expect(e.removed(cesium.ChannelKey(scratch.Key()))).To(Succeed())
 			MustSucceed(e.Recovered(ctx))
 			Expect(
 				e.Audit(ctx),

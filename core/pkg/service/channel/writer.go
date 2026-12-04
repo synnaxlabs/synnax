@@ -36,11 +36,12 @@ import (
 const calculatedIndexNameSuffix = "_time"
 
 // Writer creates, deletes, and renames channels within a single transaction. It infers
-// DataTypes for calculated channels before persisting. It changes storage channels when
+// DataTypes for calculated channels before persisting. It creates storage channels when
 // the transaction commits, before the channel records reach the store, and a storage
-// error aborts the commit. A failed commit does not undo the storage changes that ran
-// before the failure. Obtain one from Service.NewWriter. A Writer is not safe for
-// concurrent use.
+// error aborts the commit. A failed commit does not undo the storage creates that ran
+// before the failure. It deletes the storage of deleted channels after the commit, and
+// a failed storage delete raises a status. Obtain one from Service.NewWriter. A Writer
+// is not safe for concurrent use.
 type Writer struct {
 	svc        *Service
 	tx         gorp.Tx
@@ -1187,37 +1188,43 @@ func (w Writer) delete(
 	if planned != nil {
 		del = del.Planned(*planned)
 	}
-	var leased Keys
+	var claimed Keys
 	if err := del.
 		Where(gorp.MatchKeys[Key, Channel](keys...)).
 		Guard(func(_ gorp.Context, c Channel) error {
-			if c.Distribution().LeasedVirtual() {
-				leased = append(leased, c.Key())
+			if !c.Key().Free() {
+				claimed = append(claimed, c.Key())
 			}
 			return nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	// The commit claims the leased virtual channels, so a refused delete holds nothing.
+	// The commit claims the stored and leased virtual channels, so a refused delete
+	// holds nothing.
 	var release func()
-	gorp.BeforeCommit(w.tx, func(ctx context.Context) error {
-		var err error
-		if release, err = w.svc.cfg.Framer.ClaimDelete(leased); err != nil {
-			return err
-		}
-		if err = w.svc.deleteStorage(keys); err != nil {
-			return err
+	gorp.BeforeCommit(w.tx, func(context.Context) error {
+		if len(claimed) > 0 {
+			var err error
+			if release, err = w.svc.cfg.Framer.ClaimDelete(claimed); err != nil {
+				return err
+			}
 		}
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Remove(keys...)
 		w.svc.mu.Unlock()
 		return nil
 	})
-	gorp.AfterEnd(w.tx, func(bool) {
-		if release != nil {
-			release()
+	// A hook must not commit, so the storage delete runs on the drops worker.
+	gorp.AfterEnd(w.tx, func(committed bool) {
+		if release == nil {
+			return
 		}
+		if !committed {
+			release()
+			return
+		}
+		w.svc.drops.push(ctx, claimed, release)
 	})
 	return nil
 }

@@ -75,114 +75,83 @@ func dirNameToKey(name string) (ChannelKey, error) {
 }
 
 // Delete deletes the channels with the given keys and skips keys with no channel. It
-// also removes the directory that an older Core wrote for a virtual channel with one
-// of the keys. It returns an error and deletes none of them if one is being written to
-// or read from, or is the index of a channel outside chs. A file system error stops it
-// and can leave some of them deleted. It deletes index channels last. It returns once
-// the channels are detached and removes their data in the background. Close waits for
-// the removal to finish.
-func (db *DB) Delete(chs []ChannelKey) error {
+// never refuses: a new writer or iterator on a deleted channel fails at once, and the
+// files of the channel go in the background once no writer, iterator, or hold is open
+// on it, in the call or at the close of the last one. The files of an index go only
+// after the files of each channel that it indexes. Delete also removes the directory
+// that an older Core wrote for a virtual channel with one of the keys. Close waits for
+// the removals, and starts none. Delete returns the error of each removal that starts
+// in the call, and logs a later one.
+func (db *DB) Delete(keys []ChannelKey) error {
 	db.guard.check()
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	// Close waits for removals under db.mu, so the check must hold the lock.
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
-	// Index channels detach last, so that a failed detach never keeps a data channel
-	// whose index it deleted.
-	data, indexes := lo.FilterReject(lo.Uniq(chs), func(ch ChannelKey, _ int) bool {
-		uDB, ok := db.mu.dbs.unary[ch]
-		return !ok || !uDB.Channel().IsIndex
-	})
-	chs = slices.Concat(data, indexes)
-	deleting := set.New(chs...)
-	for i, ch := range chs {
-		if err := db.markClosed(ch, deleting); err != nil {
-			for _, marked := range chs[:i] {
-				db.unmarkClosed(marked)
-			}
-			return err
-		}
+	var err error
+	for _, key := range lo.Uniq(keys) {
+		err = errors.Join(err, db.drop(key))
 	}
-	dirs := make([]string, 0, len(chs))
-	defer func() { db.removeDirs(dirs...) }()
-	for i, ch := range chs {
-		dir, err := db.detach(ch)
-		if err != nil {
-			for _, marked := range chs[i+1:] {
-				db.unmarkClosed(marked)
-			}
-			return err
-		}
-		if dir != "" {
-			dirs = append(dirs, dir)
-		}
-	}
-	return nil
+	return err
 }
 
-// markClosed marks the DB of ch closed for a delete of the channels in deleting. It
-// returns an error if ch is being written to or read from, or is the index of a channel
-// outside deleting. The caller must hold db.mu.
-func (db *DB) markClosed(ch ChannelKey, deleting set.Set[ChannelKey]) error {
-	uDB, ok := db.mu.dbs.unary[ch]
+// drop removes the channel key from db and drops its files. The caller must hold db.mu.
+func (db *DB) drop(key ChannelKey) error {
+	if db.mu.virtualDirs.Contains(key) {
+		db.mu.virtualDirs.Remove(key)
+		return db.startRemoval(key)
+	}
+	u, ok := db.mu.dbs.unary[key]
 	if !ok {
 		return nil
 	}
-	if uDB.Channel().IsIndex {
-		for key, other := range db.mu.dbs.unary {
-			if other.Channel().Index == ch && !deleting.Contains(key) {
-				return channel.Wrap(ch, errors.Wrap(
-					channel.Wrap(key, errors.New("depends on the index")),
-					"cannot delete the channel because it indexes data",
-				))
-			}
-		}
-	}
-	return uDB.MarkClosed()
+	delete(db.mu.dbs.unary, key)
+	releaseIndex := db.mu.indexRetains[key]
+	delete(db.mu.indexRetains, key)
+	db.drops.Lock()
+	db.drops.pending.Add(&u)
+	db.drops.Unlock()
+	return u.Drop(func() error { return db.free(&u, releaseIndex) })
 }
 
-// unmarkClosed opens the DB of ch that markClosed marked closed. The caller must hold
-// db.mu.
-func (db *DB) unmarkClosed(ch ChannelKey) {
-	if uDB, ok := db.mu.dbs.unary[ch]; ok {
-		uDB.UnmarkClosed()
+// free removes the files of the dropped channel u, then releases its retain on its
+// index. A failed removal keeps the retain until Close, so that the index stays for the
+// next Open, which loads both channels again. Once Close starts, free removes nothing
+// and the next Open loads the channel again.
+func (db *DB) free(u *unary.DB, releaseIndex func()) error {
+	db.drops.Lock()
+	db.drops.pending.Remove(u)
+	var err error
+	if !db.closed.Load() {
+		err = db.startRemoval(u.Channel().Key)
 	}
+	if err != nil && releaseIndex != nil {
+		db.drops.kept = append(db.drops.kept, releaseIndex)
+	}
+	db.drops.Unlock()
+	if err == nil && releaseIndex != nil {
+		releaseIndex()
+	}
+	return err
 }
 
-// detach releases the DB of ch that markClosed marked closed, removes it from db, and
-// renames its directory for removal. It returns the new name, or "" if ch does not
-// exist. The caller must hold db.mu.
-func (db *DB) detach(ch ChannelKey) (string, error) {
-	if uDB, ok := db.mu.dbs.unary[ch]; ok {
-		// The data of the channel is deleted anyway, so a close error loses nothing.
-		if err := uDB.Release(); err != nil {
-			db.L.Error(
-				"failed to release a deleted channel",
-				zap.Stringer("channel", uDB.Channel()),
-				zap.Error(err),
-			)
-		}
-		delete(db.mu.dbs.unary, ch)
-	} else if db.mu.virtualDirs.Contains(ch) {
-		db.mu.virtualDirs.Remove(ch)
-	} else {
-		return "", nil
-	}
-	// The random suffix lets a channel be created and deleted again while an earlier
-	// removal runs.
-	name := keyToDirName(ch)
-	detached := name + deletedDirInfix + rand.Text()
-	if err := db.fs.Rename(name, detached); err != nil {
-		return "", err
-	}
-	return detached, nil
-}
-
-// deletedDirInfix marks a channel directory that a delete detached and that waits for
+// deletedDirInfix marks a channel directory that a delete renamed and that waits for
 // removal.
 const deletedDirInfix = "-DELETE-"
+
+// startRemoval renames the directory of key for removal and removes it in the
+// background. The random suffix lets a channel be created and deleted again while an
+// earlier removal runs.
+func (db *DB) startRemoval(key ChannelKey) error {
+	name := keyToDirName(key)
+	detached := name + deletedDirInfix + rand.Text()
+	if err := db.fs.Rename(name, detached); err != nil {
+		return err
+	}
+	db.removeDirs(detached)
+	return nil
+}
 
 // removeDirs removes the named detached channel directories in the background. A
 // failed removal logs the error, and the next Open retries it.

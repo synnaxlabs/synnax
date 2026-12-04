@@ -52,6 +52,8 @@ func Open(ctx context.Context, dirname string, opts ...Option) (*DB, error) {
 		historyChanges: observe.New[HistoryChange](),
 	}
 	db.mu.dbs.unary = make(map[channel.Key]unary.DB, len(info))
+	db.mu.indexRetains = make(map[channel.Key]func())
+	db.drops.pending = make(set.Set[*unary.DB])
 	db.mu.virtualDirs = set.New[channel.Key]()
 	db.mu.creating = make(set.Set[channel.Key])
 	var detached []string
@@ -127,6 +129,11 @@ func (db *DB) openUnary(ctx context.Context, ch Channel, fs fs.FS) (err error) {
 				zap.Error(truncErr),
 			)
 		}
+		var release func()
+		if release, err = idxDB.Retain(); err != nil {
+			return err
+		}
+		db.mu.indexRetains[ch.Key] = release
 	}
 	db.mu.dbs.unary[ch.Key] = *u
 	return nil

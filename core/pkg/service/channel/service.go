@@ -128,6 +128,7 @@ type Service struct {
 	cfg     ServiceConfig
 	db      *gorp.DB
 	closer  io.MultiCloser
+	drops   *drops
 	table   *gorp.Table[Key, Channel]
 	indexes indexes
 	names   *gorp.UniqueIndex[Key, Channel, string]
@@ -195,6 +196,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.table) {
 		return nil, err
 	}
+	s.drops = openDrops(cfg.Instrumentation, s.deleteStorage)
+	ok(nil, s.drops)
 	if s.tombstones, err = openTombstones(
 		ctx,
 		cfg.DB,
