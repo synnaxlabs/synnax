@@ -385,7 +385,7 @@ describe("control/aether/Controller", SUITE, () => {
   describe("when the channel lookup fails", () => {
     const LOOKUP_FAILED: StatusText = {
       name: CONTROLLER_NAME,
-      message: "Failed to find the channels to control",
+      message: "Failed to retrieve the channels to control",
       description: "Core unreachable",
     };
 

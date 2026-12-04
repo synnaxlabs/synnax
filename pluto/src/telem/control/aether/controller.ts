@@ -147,7 +147,7 @@ export class Controller
    * Core is left out, so one stale symbol does not block control of the rest.
    * @returns The errors for the channels that no longer exist.
    */
-  private async updateNeedsControlOf(): Promise<Error[]> {
+  private async doUpdateNeedsControlOf(): Promise<Error[]> {
     const { client } = this.internal;
     if (client == null) return [];
 
@@ -182,13 +182,11 @@ export class Controller
     });
   }
 
-  private refreshNeedsControlOf(): void {
-    this.internal.runAsync(
-      async () => {
-        await this.updateNeedsControlOf();
-      },
-      { message: "Failed to find the channels to control", name: this.state.name },
-    );
+  private updateNeedsControlOf(): void {
+    this.internal.runAsync(() => this.doUpdateNeedsControlOf(), {
+      message: "Failed to retrieve the channels to control",
+      name: this.state.name,
+    });
   }
 
   private async doAcquire(): Promise<void> {
@@ -214,7 +212,7 @@ export class Controller
       });
 
     try {
-      const missing = await this.updateNeedsControlOf();
+      const missing = await this.doUpdateNeedsControlOf();
       if (missing.length > 0)
         addStatus({
           variant: "warning",
@@ -330,7 +328,7 @@ export class Controller
 
   deleteTelem(t: AetherControllerTelem): void {
     this.registry.delete(t);
-    this.refreshNeedsControlOf();
+    this.updateNeedsControlOf();
   }
 
   /** @implements telem.Factory to create telemetry that is bound to this controller. */
@@ -357,7 +355,7 @@ export class Controller
       }
     };
     const t = f();
-    if (t != null) this.refreshNeedsControlOf();
+    if (t != null) this.updateNeedsControlOf();
     return t;
   }
 }
