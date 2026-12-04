@@ -24,6 +24,7 @@ import (
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Checked reads on the pointer log", func() {
@@ -88,6 +89,20 @@ var _ = Describe("Checked reads on the pointer log", func() {
 			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx)).Get(idx).Series).
 				To(HaveLen(1), "another key reads on")
 		})
+
+	It("Should refuse read checks without the pointer log", func(ctx SpecContext) {
+		fs := xfs.NewMem()
+		Expect(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(fs),
+			cesium.WithReadsChecked(),
+		)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("read checks need the pointer log layout")),
+		))
+		Expect(fs.List("")).To(BeEmpty())
+	})
 })
 
 var _ = Describe("Reads on the pointer log with read checks off", func() {

@@ -140,7 +140,7 @@ type LayerConfig struct {
 	// [OPTIONAL] - Defaults to false.
 	PointerLogEnabled *bool
 	// ReadsChecked makes each data read of the time-series engine check the checksum of
-	// each block that it reads. Only the pointer log layout checks its reads.
+	// each block that it reads. It needs PointerLogEnabled.
 	//
 	// [OPTIONAL] - Defaults to false.
 	ReadsChecked *bool
