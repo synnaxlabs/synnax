@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
@@ -93,6 +94,9 @@ type engine struct {
 	deletes  chan struct{}
 	shutdown sync.Once
 	closeErr error
+	// closed is set when close starts. A writer that closes after it only closes its
+	// own files.
+	closed atomic.Bool
 }
 
 // openEngine recovers the database of the root of o, or makes a new one in an empty
@@ -315,9 +319,7 @@ func (e *engine) covered(sequence uint64) {
 	if free := e.uncover(sequence, nil); len(free) > 0 {
 		e.exec(func() {
 			if err := e.unlink(free); err != nil {
-				e.errorHandler(
-					errors.Wrap(err, "failed to unlink the file of a dead segment"),
-				)
+				e.unlinkFailed(err)
 			}
 		})
 	}
@@ -382,6 +384,12 @@ func (e *engine) waitCovered(ctx context.Context, sequence uint64) error {
 			return ctx.Err()
 		}
 	}
+}
+
+// unlinkFailed hands a failed unlink of the file of a dead segment to the error
+// handler. The orphan pass of the next Open removes the file.
+func (e *engine) unlinkFailed(err error) {
+	e.errorHandler(errors.Wrap(err, "failed to unlink the file of a dead segment"))
 }
 
 // unlink closes the read handles of each segment of dead and removes its file.
@@ -543,9 +551,7 @@ func (e *engine) serve(
 			removeDeleted(ctx)
 		case <-e.reaps:
 			if err := e.reap(); err != nil {
-				e.errorHandler(
-					errors.Wrap(err, "failed to unlink the file of a dead segment"),
-				)
+				e.unlinkFailed(err)
 			}
 		}
 	}
@@ -568,6 +574,7 @@ func (e *engine) replay(sequence uint64, records []log.Record) error {
 // close closes the owners once.
 func (e *engine) close() error {
 	e.shutdown.Do(func() {
+		e.closed.Store(true)
 		logErr := e.log.Close()
 		e.ckpt.Close()
 		e.closeErr = errors.Join(logErr, e.state.Close(), e.closeAllHandles())

@@ -710,6 +710,32 @@ var _ = Describe("Writer on the pointer log", func() {
 		Expect(w.Close()).To(Succeed())
 	})
 
+	It("Should close a writer at once after the DB closes, and only close its files",
+		func(ctx SpecContext) {
+			stop()
+			Expect(db.Close()).To(Succeed())
+			var faults syncFaults
+			fs = syncFaultFS{FS: fs, faults: &faults}
+			open(ctx)
+			w := openWriter(ctx, 10*telem.SecondTS)
+			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			stop()
+			Expect(db.Close()).To(Succeed())
+			for _, b := range []*atomic.Bool{
+				&faults.dirs,
+				&faults.logSyncs,
+				&faults.segmentSyncs,
+				&faults.segmentsFull,
+				&faults.logFull,
+			} {
+				b.Store(true)
+			}
+			done := make(chan error, 1)
+			go func() { done <- w.Close() }()
+			Eventually(done).Should(Receive(MatchError(cesium.ErrDBClosed.Error())))
+		})
+
 	It("Should refuse a writer of two clocks, and a writer without its clock", func(
 		ctx SpecContext,
 	) {

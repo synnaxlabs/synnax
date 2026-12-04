@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/cesium/internal/unary"
@@ -66,6 +67,9 @@ var (
 	// ErrTornDomains marks an error of the error handler: Open dropped the domains of a
 	// channel that a crash left torn, with their data.
 	ErrTornDomains = domain.ErrTorn
+	// ErrLogSyncFailed marks an error of the error handler: a sync of the pointer log
+	// failed, and no write is durable until the next Open.
+	ErrLogSyncFailed = log.ErrSyncFailed
 )
 
 // HeldError is the refusal of a writer open, a commit, or a delete that reaches the
@@ -181,6 +185,12 @@ func (db *DB) Metrics() Metrics {
 	db.mu.RLock()
 	defer db.mu.RUnlock()
 	var size telem.Size
+	if db.engine != nil {
+		for key := range db.mu.channels {
+			size += storedSize(db.engine.state.Channel(key))
+		}
+		return Metrics{DiskSize: size}
+	}
 	for _, u := range db.mu.dbs.unary {
 		size += u.Size()
 	}
@@ -218,13 +228,16 @@ func (db *DB) Run(ctx context.Context) error {
 // ErrDBClosed and creates nothing. Close is not safe to call concurrently with any
 // other DB method.
 //
-// Close marks the database closed, so that it refuses new operations, and closes each
-// channel with no open writer, iterator, or delete. While a channel, open or deleted,
-// refuses, Close returns an error wrapping ErrOpen. Call it again after closing what
-// holds the channel: it closes the channels still open, and returns nil once all are
-// closed. Close waits for the removals of deleted channels. It starts none, except the
-// removal of an index that a removal it waits for frees, so the next Open removes the
-// files of a deleted channel that is open when Close starts.
+// Close marks the database closed, so that it refuses new operations. On the old
+// layout, it closes each channel with no open writer, iterator, or delete. While a
+// channel, open or deleted, refuses, Close returns an error wrapping ErrOpen. Call it
+// again after closing what holds the channel: it closes the channels still open, and
+// returns nil once all are closed. Close waits for the removals of deleted channels. It
+// starts none, except the removal of an index that a removal it waits for frees, so the
+// next Open removes the files of a deleted channel that is open when Close starts. On
+// the pointer log layout, Close does not wait for open writers and iterators. Close
+// them after it and make no other call on them: the Close of a writer then returns
+// ErrDBClosed at once, and only closes its own files.
 func (db *DB) Close() error {
 	db.guard.check()
 	first, err := db.run.Close()

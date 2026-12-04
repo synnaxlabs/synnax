@@ -730,7 +730,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						Expect(w1.Close()).To(Succeed())
 						Expect(w2.Close()).To(Succeed())
 						Eventually(readAsync(ctx), watchdog).Should(BeClosed())
-						i := db.OpenIterator(
+						i := db.OpenCursor(
 							domain.IteratorConfig{Bounds: telem.TimeRangeMax},
 						)
 						Expect(i.SeekLast(ctx)).To(BeTrue())

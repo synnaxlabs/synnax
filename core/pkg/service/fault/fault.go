@@ -36,6 +36,7 @@ const (
 	metadataKey = "storage_fault/metadata"
 	tornKey     = "storage_fault/torn"
 	truncateKey = "storage_fault/truncate"
+	logSyncKey  = "storage_fault/log_sync"
 	otherKey    = "storage_fault/other"
 )
 
@@ -206,6 +207,8 @@ func build(err error) status.Status[any] {
 		st.Key, st.Message = removeKey, "Failed to delete the data of deleted channels"
 	case errors.Is(err, cesium.ErrDeletesDamaged):
 		st.Key, st.Message = deletesKey, "Found damaged channel deletes"
+	case errors.Is(err, cesium.ErrLogSyncFailed):
+		st.Key, st.Message = logSyncKey, "Failed to sync the storage log"
 	case errors.Is(err, cesium.ErrMetaInvalid):
 		// Cesium names the channel of each directory that it skips.
 		key := channelKey(err)
