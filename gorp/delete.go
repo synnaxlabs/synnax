@@ -73,8 +73,9 @@ func (d Delete[K, E]) Guard(filter GuardFunc[K, E]) Delete[K, E] {
 
 // Planned makes the delete apply effects, which Table.PlanDelete returned for its
 // entries in the same transaction, instead of walking the references again. The caller
-// must remove each holder in effects.Restricts first: Exec fails with the RestrictError
-// of one that still exists. A Delete that no Table built ignores effects.
+// must first remove each holder in effects.Restricts, or move it to effects.Drops with
+// DeleteEffects.Drop: Exec fails with the RestrictError of one that still exists. A
+// Delete that no Table built ignores effects.
 func (d Delete[K, E]) Planned(effects DeleteEffects) Delete[K, E] {
 	d.planned = &effects
 	return d

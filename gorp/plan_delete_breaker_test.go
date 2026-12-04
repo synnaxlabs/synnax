@@ -135,9 +135,10 @@ var _ = Describe("PlanDelete breaker", func() {
 				DB:   db,
 				Name: "holder",
 				References: []gorp.Reference[string, pdHolder]{
-					pdChannelRef("plotted", gorp.Detach, func(h *pdHolder) []uint32 {
-						return slices.Clone(h.Plotted)
-					}, 0),
+					pdDetachRef(
+						"plotted",
+						func(h *pdHolder) *[]uint32 { return &h.Plotted },
+					),
 					pdChannelRef("tasks", gorp.Restrict, func(h *pdHolder) []uint32 {
 						return slices.Clone(h.Tasks)
 					}, pdTaskTag),
@@ -182,9 +183,10 @@ var _ = Describe("PlanDelete breaker", func() {
 				DB:   db,
 				Name: "mixed",
 				References: []gorp.Reference[string, bkMixed]{
-					pdChannelRef("plotted", gorp.Detach, func(m *bkMixed) []uint32 {
-						return slices.Clone(m.Plotted)
-					}, 0),
+					pdDetachRef(
+						"plotted",
+						func(m *bkMixed) *[]uint32 { return &m.Plotted },
+					),
 					gorp.NewKeyReference(
 						gorp.KeyReferenceConfig[string, bkMixed, string]{
 							Name:     "calc",
