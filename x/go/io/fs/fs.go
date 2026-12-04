@@ -163,6 +163,10 @@ func ReadFile(fsys FS, name string) (data []byte, err error) {
 	return io.ReadAll(f)
 }
 
+// TempName returns the name of the temporary file that WriteFile and WriteFileSynced
+// write before they rename it to name. A crash between the two can leave it.
+func TempName(name string) string { return name + ".tmp" }
+
 // WriteFile replaces the file name in fsys with data through a temporary file and a
 // rename, so a crash of the process never leaves part of the file. It does not sync,
 // so a power loss can lose the write.
@@ -178,7 +182,7 @@ func WriteFileSynced(fsys FS, name string, data []byte) error {
 }
 
 func writeFile(fsys FS, name string, data []byte, synced bool) error {
-	tmp := name + ".tmp"
+	tmp := TempName(name)
 	f, err := fsys.Open(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC)
 	if err != nil {
 		return err

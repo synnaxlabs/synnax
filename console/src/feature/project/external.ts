@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/feature/project/commands";
+export * from "@/feature/project/ContextMenu";
 export * from "@/feature/project/Guard";
 export * from "@/feature/project/importBundle";
 export * from "@/feature/project/link";

@@ -12,6 +12,7 @@ import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { fireEvent, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { Diagram } from "@/vis/diagram";
 import { Menu } from "@/vis/diagram/menu";
 
 interface RenderProps extends Partial<Menu.ClipboardItemsProps> {}
@@ -20,6 +21,7 @@ const renderItems = ({
   cut = vi.fn(),
   copy = vi.fn(),
   paste = vi.fn(),
+  duplicate,
   hasSelection = true,
 }: RenderProps = {}) => {
   const c = render(
@@ -28,11 +30,12 @@ const renderItems = ({
         cut={cut}
         copy={copy}
         paste={paste}
+        duplicate={duplicate}
         hasSelection={hasSelection}
       />
     </Base.Menu>,
   );
-  return { c, cut, copy, paste };
+  return { c, cut, copy, paste, duplicate };
 };
 
 describe("Menu.ClipboardItems", () => {
@@ -75,5 +78,39 @@ describe("Menu.ClipboardItems", () => {
     expect(copy).not.toHaveBeenCalled();
     fireEvent.click(c.getByText("Paste"));
     expect(paste).toHaveBeenCalledTimes(1);
+  });
+
+  describe("duplicate", () => {
+    it("should show Duplicate after Paste and run its handler", () => {
+      const { c, duplicate } = renderItems({ duplicate: vi.fn() });
+      const paste = c.getByText("Paste").closest("button");
+      const item = c.getByText("Duplicate").closest("button");
+      expect(paste?.nextElementSibling).toBe(item);
+      fireEvent.click(c.getByText("Duplicate"));
+      expect(duplicate).toHaveBeenCalledOnce();
+    });
+
+    it("should advertise the duplicate shortcut", () => {
+      const { c } = renderItems({ duplicate: vi.fn() });
+      const hint = c.getAllByLabelText("trigger-indicator")[3];
+      expect(hint.querySelectorAll(".lyra-text--keyboard")).toHaveLength(
+        Diagram.DUPLICATE_TRIGGER.length,
+      );
+      expect(hint.textContent).toContain("D");
+    });
+
+    it("should disable Duplicate without a selection", () => {
+      const { c, duplicate } = renderItems({
+        duplicate: vi.fn(),
+        hasSelection: false,
+      });
+      fireEvent.click(c.getByText("Duplicate"));
+      expect(duplicate).not.toHaveBeenCalled();
+    });
+
+    it("should leave out Duplicate without a handler", () => {
+      const { c } = renderItems();
+      expect(c.queryByText("Duplicate")).toBeNull();
+    });
   });
 });

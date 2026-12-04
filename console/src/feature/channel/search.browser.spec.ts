@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type group } from "@synnaxlabs/client";
+import { channel, type group, type Synnax } from "@synnaxlabs/client";
 import {
   createChannelGroup,
   createTestClient,
@@ -17,10 +17,41 @@ import { DataType, id } from "@synnaxlabs/x";
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { renderSearchItems } from "@/feature/channel/testutil";
+import { Channel } from "@/feature/channel";
+import { createTestCalculatedChannel } from "@/platform/channel/testutil";
+import { renderPane, renderRows } from "@/platform/search/testutil";
 import { createResource } from "@/platform/tree/testutil";
+import { createTestClientWithGrants } from "@/testutil";
 
 const client = createTestClient();
+
+// The pane of a calculated channel colors its expression, which needs Monaco.
+const renderCalculatedPane = async (as: Synnax = client): Promise<void> => {
+  const ch = await createTestCalculatedChannel(client);
+  await renderPane({
+    client: as,
+    listItem: Channel.SEARCH_LIST_ITEMS.channel,
+    item: createResource(channel.resourceID(ch.key), ch.name),
+  });
+};
+
+describe("channel/search pane", () => {
+  it("should edit the calculation of a calculated channel in place of a rename", async () => {
+    await renderCalculatedPane();
+    expect(await screen.findByText("Edit calculation")).toBeTruthy();
+    expect(screen.queryByText("Rename")).toBeNull();
+  });
+
+  it("should not edit the calculation without update access", async () => {
+    await renderCalculatedPane(
+      await createTestClientWithGrants(client, {
+        retrieve: [channel.TYPE_RESOURCE_ID],
+      }),
+    );
+    expect(await screen.findByText("Calculated")).toBeTruthy();
+    expect(screen.queryByText("Edit calculation")).toBeNull();
+  });
+});
 
 interface Shown {
   item: HTMLElement;
@@ -28,14 +59,15 @@ interface Shown {
   folder: HTMLElement;
 }
 
-/** Renders the channel's search item in a list of width, once its folder shows. */
-const renderItem = async (
+/** Renders the channel's row in a list of width, once its folder shows. */
+const renderRow = async (
   ch: channel.Channel,
   folder: string,
   width: number,
 ): Promise<Shown> => {
-  await renderSearchItems({
+  await renderRows({
     client,
+    listItem: Channel.SEARCH_LIST_ITEMS.channel,
     items: [createResource(channel.resourceID(ch.key), ch.name)],
     width,
   });
@@ -52,7 +84,7 @@ describe("channel/search layout", () => {
   it("should show the folder right after the name in a wide list", async () => {
     const folder = await createChannelGroup(client);
     const ch = await newVirtualChannel(client, folder);
-    const { name, folder: shown } = await renderItem(ch, folder.name, 600);
+    const { name, folder: shown } = await renderRow(ch, folder.name, 600);
     const gap = shown.getBoundingClientRect().left - name.getBoundingClientRect().right;
     expect(gap).toBeLessThan(16);
   });
@@ -65,7 +97,7 @@ describe("channel/search layout", () => {
       path.push(folder.name);
     }
     const ch = await newVirtualChannel(client, folder);
-    const { item, name, folder: shown } = await renderItem(ch, path.join("."), 240);
+    const { item, name, folder: shown } = await renderRow(ch, path.join("."), 340);
     expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
     expect(shown.scrollWidth).toBeGreaterThan(shown.clientWidth);
     expect(item.scrollWidth).toBeLessThanOrEqual(item.clientWidth);
@@ -79,7 +111,7 @@ describe("channel/search layout", () => {
       virtual: true,
       group: folder.key,
     });
-    const { item, name } = await renderItem(ch, folder.name, 300);
+    const { item, name } = await renderRow(ch, folder.name, 300);
     expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
     expect(name.getBoundingClientRect().right).toBeLessThanOrEqual(
       item.getBoundingClientRect().right,

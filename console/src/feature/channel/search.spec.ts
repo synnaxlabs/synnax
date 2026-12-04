@@ -7,17 +7,31 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel as channelClient, DataType, lineplot, log } from "@synnaxlabs/client";
-import { createChannelGroup, createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  channel as channelClient,
+  DataType,
+  lineplot,
+  log,
+  type resource,
+} from "@synnaxlabs/client";
+import {
+  createChannelGroup,
+  createPanelProject,
+  createTestClient,
+  newIndexedPair,
+} from "@synnaxlabs/client/testutil";
+import { Channel as PChannel } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { renderSearchItems } from "@/feature/channel/testutil";
+import { Channel } from "@/feature/channel";
+import { focusResource } from "@/platform/panel/testutil";
+import { renderPane, renderRows } from "@/platform/search/testutil";
 import { createResource } from "@/platform/tree/testutil";
 import { Session } from "@/session";
-import { resolveFocusedTab } from "@/testutil";
+import { createTestClientWithGrants, resolveFocusedTab } from "@/testutil";
 
 const client = createTestClient();
 
@@ -29,6 +43,21 @@ const createChannel = async (overrides: Partial<channelClient.New> = {}) =>
     ...overrides,
   });
 
+const SearchListItem = Channel.SEARCH_LIST_ITEMS.channel;
+if (SearchListItem == null) throw new Error("channel SearchListItem is not defined");
+
+const renderSearchItem = async (item: resource.Resource) =>
+  await renderRows({ client, listItem: SearchListItem, items: [item] });
+
+const rowTexts = (): Array<string | null> =>
+  screen.getAllByRole("option").map((row) => row.textContent);
+
+// A row reads its name, its folders, then the kind and data type of its channel.
+const rowText = (name: string, folder: string, ch: channelClient.Channel): string => {
+  const kind = PChannel.resolveKindName(ch.payload) ?? "";
+  return `${name}${folder}${kind}${ch.dataType.toString()}`;
+};
+
 describe("channel/search", () => {
   it("shows the folder path after the name, so two channels of one name differ", async () => {
     const outer = await createChannelGroup(client);
@@ -39,20 +68,20 @@ describe("channel/search", () => {
       createChannel({ group: other.key }),
     ]);
     const name = uniqueName("pt");
-    await renderSearchItems({
+    await renderRows({
       client,
+      listItem: SearchListItem,
       items: [
         createResource(channelClient.resourceID(nested.key), name),
         createResource(channelClient.resourceID(sibling.key), name),
       ],
     });
-    await screen.findByText(`${outer.name}.${inner.name}`, { exact: true });
-    await screen.findByText(other.name, { exact: true });
-    const items = screen.getAllByRole("option");
-    expect(items.map((item) => item.textContent)).toEqual([
-      `${name}${outer.name}.${inner.name}`,
-      `${name}${other.name}`,
-    ]);
+    await waitFor(() =>
+      expect(rowTexts()).toEqual([
+        rowText(name, `${outer.name}.${inner.name}`, nested),
+        rowText(name, other.name, sibling),
+      ]),
+    );
   });
 
   it("shows no folder for a channel at the top", async () => {
@@ -61,30 +90,30 @@ describe("channel/search", () => {
       createChannel(),
       createChannel({ group: folder.key }),
     ]);
-    await renderSearchItems({
+    await renderRows({
       client,
+      listItem: SearchListItem,
       items: [
         createResource(channelClient.resourceID(top.key), top.name),
         createResource(channelClient.resourceID(inFolder.key), inFolder.name),
       ],
     });
-    await screen.findByText(folder.name, { exact: true });
-    const items = screen.getAllByRole("option");
-    expect(items.map((item) => item.textContent)).toEqual([
-      top.name,
-      `${inFolder.name}${folder.name}`,
-    ]);
+    await waitFor(() =>
+      expect(rowTexts()).toEqual([
+        rowText(top.name, "", top),
+        rowText(inFolder.name, folder.name, inFolder),
+      ]),
+    );
   });
 
   it("creates a line plot for the selection when no plot is focused", async () => {
-    const ch = await createChannel();
+    const [, ch] = await newIndexedPair(client);
     const proj = await client.projects.create({
       name: uniqueName("proj"),
     });
-    const store = await renderSearchItems({
-      client,
-      items: [createResource(channelClient.resourceID(ch.key), ch.name)],
-    });
+    const store = await renderSearchItem(
+      createResource(channelClient.resourceID(ch.key), ch.name),
+    );
     store.dispatch(Session.Project.select(proj.key));
     fireEvent.click(await screen.findByText(ch.name), { detail: 0 });
     const tab = await resolveFocusedTab(store, client);
@@ -96,7 +125,7 @@ describe("channel/search", () => {
   });
 
   it("adds the selection to the focused line plot", async () => {
-    const ch = await createChannel();
+    const [, ch] = await newIndexedPair(client);
     const proj = await client.projects.create({
       name: uniqueName("proj"),
     });
@@ -104,10 +133,9 @@ describe("channel/search", () => {
       project: proj.key,
       name: uniqueName("plot"),
     });
-    const store = await renderSearchItems({
-      client,
-      items: [createResource(channelClient.resourceID(ch.key), ch.name)],
-    });
+    const store = await renderSearchItem(
+      createResource(channelClient.resourceID(ch.key), ch.name),
+    );
     const tabKey = uuid.create();
     const pan = await client.panels.create({
       name: uniqueName("panel"),
@@ -140,10 +168,9 @@ describe("channel/search", () => {
     const proj = await client.projects.create({
       name: uniqueName("proj"),
     });
-    const store = await renderSearchItems({
-      client,
-      items: [createResource(channelClient.resourceID(ch.key), ch.name)],
-    });
+    const store = await renderSearchItem(
+      createResource(channelClient.resourceID(ch.key), ch.name),
+    );
     store.dispatch(Session.Project.select(proj.key));
     fireEvent.click(await screen.findByText(ch.name), { detail: 0 });
     const tab = await resolveFocusedTab(store, client);
@@ -163,10 +190,9 @@ describe("channel/search", () => {
       project: proj.key,
       name: uniqueName("log"),
     });
-    const store = await renderSearchItems({
-      client,
-      items: [createResource(channelClient.resourceID(ch.key), ch.name)],
-    });
+    const store = await renderSearchItem(
+      createResource(channelClient.resourceID(ch.key), ch.name),
+    );
     const tabKey = uuid.create();
     const pan = await client.panels.create({
       name: uniqueName("panel"),
@@ -201,10 +227,9 @@ describe("channel/search", () => {
     const proj = await client.projects.create({
       name: uniqueName("proj"),
     });
-    const store = await renderSearchItems({
-      client,
-      items: [createResource(channelClient.resourceID(ch.key), ch.name)],
-    });
+    const store = await renderSearchItem(
+      createResource(channelClient.resourceID(ch.key), ch.name),
+    );
     store.dispatch(Session.Project.select(proj.key));
     fireEvent.click(await screen.findByText(ch.name), { detail: 0 });
     const tab = await resolveFocusedTab(store, client);
@@ -212,5 +237,63 @@ describe("channel/search", () => {
     expect(tab.resource.type).toBe("lineplot");
     const plot = await client.lineplots.retrieve(tab.resource.key);
     expect(plot.channels.y1).toContain(ch.key);
+  });
+});
+
+describe("channel/search pane", () => {
+  const renderChannelPane = async (ch: channelClient.Channel, as = client) =>
+    await renderPane({
+      client: as,
+      listItem: SearchListItem,
+      item: createResource(channelClient.resourceID(ch.key), ch.name),
+    });
+
+  it("should plot a channel that stores data against an index", async () => {
+    const [, ch] = await newIndexedPair(client);
+    await renderChannelPane(ch);
+    // The kind shows once the channel loads, and the labels depend on the channel.
+    expect(await screen.findByText("Data")).toBeTruthy();
+    expect(screen.getByText("Plot")).toBeTruthy();
+    expect(screen.getByText("New plot")).toBeTruthy();
+  });
+
+  it("should log a virtual channel with no expression", async () => {
+    await renderChannelPane(await createChannel({ isIndex: false, virtual: true }));
+    expect(await screen.findByText("Log")).toBeTruthy();
+    expect(screen.getByText("New log")).toBeTruthy();
+  });
+
+  it("should add the channel to the focused line plot", async () => {
+    const [, ch] = await newIndexedPair(client);
+    const plot = await client.lineplots.create({
+      project: await createPanelProject(client),
+      name: uniqueName("plot"),
+    });
+    const store = await renderChannelPane(ch);
+    await act(async () => {
+      await focusResource(client, store, lineplot.resourceID(plot.key));
+    });
+    fireEvent.click(await screen.findByText("Add to plot"));
+    await waitFor(async () =>
+      expect((await client.lineplots.retrieve(plot.key)).channels.y1).toContain(ch.key),
+    );
+  });
+
+  it("should not rename a built-in channel", async () => {
+    const [builtIn] = await client.channels.retrieve({ builtIn: true, limit: 1 });
+    await renderChannelPane(builtIn);
+    const kind = PChannel.resolveKindName(builtIn.payload) ?? "Data";
+    expect(await screen.findByText(kind)).toBeTruthy();
+    expect(screen.queryByText("Rename")).toBeNull();
+  });
+
+  it("should not rename a channel without update access", async () => {
+    const [, ch] = await newIndexedPair(client);
+    const restricted = await createTestClientWithGrants(client, {
+      retrieve: [channelClient.TYPE_RESOURCE_ID],
+    });
+    await renderChannelPane(ch, restricted);
+    expect(await screen.findByText("Data")).toBeTruthy();
+    expect(screen.queryByText("Rename")).toBeNull();
   });
 });

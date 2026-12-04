@@ -7,34 +7,39 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { resource, Synnax } from "@synnaxlabs/client";
+import type { Synnax as Client } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Synnax } from "@synnaxlabs/pluto";
 import { binary } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import type { ContextMenuProps, TreeState } from "@/platform/tree/types";
-import { useResource } from "@/platform/tree/useResource";
+import type { Resource } from "@/platform/tree/types";
 
-/** Retrieves the record that a tree node shows. */
+/** Retrieves the record that a resource names. */
 export interface Retrieve {
-  (client: Synnax, key: string): Promise<unknown>;
+  (client: Client, key: string): Promise<unknown>;
 }
 
-interface ItemProps {
-  client: Synnax;
-  id: resource.ID;
-  state: TreeState;
+export interface CopyPropertiesContextMenuItemProps {
+  /** The resource whose record the item copies as JSON. */
+  resource: Resource;
   retrieve: Retrieve;
 }
 
-const Item = ({ client, id, state, retrieve }: ItemProps): ReactElement | null => {
-  const resource = useResource(state, id);
-  if (resource == null) return null;
+/** Copies the record of a resource to the clipboard as JSON. */
+export const CopyPropertiesContextMenuItem = ({
+  resource,
+  retrieve,
+}: CopyPropertiesContextMenuItemProps): ReactElement | null => {
+  const client = Synnax.use();
+  if (client == null) return null;
   return (
     <Menu.CopyItem
       itemKey="copyData"
-      text={async () => binary.JSON_CODEC.encodeString(await retrieve(client, id.key))}
+      text={async () =>
+        binary.JSON_CODEC.encodeString(await retrieve(client, resource.id.key))
+      }
       successMessage={{
         message: "Copied properties to clipboard",
         name: resource.name,
@@ -44,18 +49,4 @@ const Item = ({ client, id, state, retrieve }: ItemProps): ReactElement | null =
       Copy properties
     </Menu.CopyItem>
   );
-};
-
-export interface CopyPropertiesContextMenuItemProps extends ContextMenuProps {
-  retrieve: Retrieve;
-}
-
-export const CopyPropertiesContextMenuItem = ({
-  client,
-  selection: { ids },
-  state,
-  retrieve,
-}: CopyPropertiesContextMenuItemProps): ReactElement | null => {
-  if (ids.length !== 1) return null;
-  return <Item client={client} id={ids[0]} state={state} retrieve={retrieve} />;
 };

@@ -74,14 +74,35 @@
   junctions, and the next click adds the system: each pipe and symbol joined to it.
   Select same kind adds each symbol that draws the same symbol and each pipe of the same
   variant. Neither adds a group box.
-- The editing keys act only in edit mode. R, ⇧R, the ⌥ keys, ⌥⌘A, and the menu keys act
-  only while the canvas has the focus, so R opens the Ranges toolbar everywhere else.
-  ⌘A, Esc, ⌘G, ⇧⌘G, ⌘Z, ⇧⌘Z, and ⌘' act anywhere in the focused tab.
+- The editing keys act only in edit mode. R, ⇧R, the ⌥ keys, ⌘D, ⌥⌘A, and the menu keys
+  act only while the canvas has the focus, so R opens the Ranges toolbar everywhere
+  else. ⌘A, Esc, ⌘G, ⇧⌘G, ⌘Z, ⇧⌘Z, and ⌘' act anywhere in the focused tab.
 - Keys: R and ⇧R rotate. ⌥A, ⌥H, and ⌥D align left, center, and right. ⌥W, ⌥V, and ⌥S
   align top, middle, and bottom. ⌥⇧H and ⌥⇧V space evenly. ⇧⌘G ungroups. ⇧F10 and the
   Menu key open the menu at the selection, or at the center of the canvas when nothing
   is selected. They also open the menu in view mode.
 - Shift-click adds an item to the selection or removes it. Cmd-click does not.
+- A symbol clicked in the Symbols tab lands at the view center on the grid, selected,
+  and the tab stays open. The next one lands right of it by its width plus 24 px, center
+  aligned, while it has not moved. At the edge of the view, the next one starts a new
+  row 24 px below, under the first of the row, and lands at the view center when that
+  row leaves the view too. The add and the landing are one undo step. The canvas takes
+  the focus, so ⌘D, R, and the arrow keys act on the new symbol at once.
+- ⌘D and Duplicate, after Paste in the menu of symbols, copy the selection right of
+  itself by its width plus 24 px, with each line between two copies, and select the
+  copy. A ⌘D on that copy repeats the person's move of it. ⌥-drag leaves a copy at the
+  start, joined to the lines from outside the drag, and the dragged symbols move free.
+  The copy and the move are one undo step.
+- A dropped channel picks its symbol by data type, with no prompt: a number makes a
+  value and text makes a text display. Built-in channels drop the same way. A
+  `<base>_cmd` and `<base>_state` pair of one numeric type dragged together makes one
+  valve for uint8, else a setpoint, labeled `<base>`. Index and UUID channels make none.
+  Symbols stack in a column from the pointer, are selected, and undo in one step. A drop
+  on a symbol fills its state or command slot, by the `_cmd` name, and never changes its
+  type. A misfit falls through to the canvas. A drop gives the canvas the focus.
+- Change symbol keeps the channels in the state and command slots, across shapes:
+  `channel` and `stateChannel` map to the first state's source key, and `commandChannel`
+  to its command.
 - Snap is on by default, on a 6 px grid, and ⌘' turns it on or off for the schematic.
   Hold ⌘ during a drag to invert snapping for that drag. The modes are Box (the top left
   corner), Handles, and Partner, the default. A side handle snaps on y and a top or
@@ -151,3 +172,35 @@
   Unlock all while an item is locked.
 - A locked symbol, and each member of a locked group, stays editable in Properties.
   Paste makes unlocked copies.
+- The layers panel shows in edit mode only, as an island at the top left of the canvas,
+  built like a toolbar: the layers icon and the title in a `Toolbar.Header`, and a
+  search action that swaps the title for a field. Its button keeps one place open or
+  closed. Closed, only the button shows, as a 24 px outlined square.
+- The panel opens and folds into its button as a clip, with the motion of menus (0.1 s).
+  Reduced motion skips the fold. Its right edge resizes it from 180 to 480 px, 240 by
+  default. The width and the open state are per schematic, in the session.
+- The tree lists the symbols top of the stack first, and each group where its topmost
+  member draws. A group lists its members, then a Lines item with the lines it holds.
+  The top-level Lines item sits where the lines draw and holds the lines that join two
+  groups or no group. A line with an end that no symbol holds shows its kind's name.
+- A symbol shows a thumbnail at a 1.25 px stroke, gray, with no text. A line shows a
+  glyph of its kind, and hover names the kind. A group shows the group icon.
+- A click on a group or a Lines item selects all it holds and opens or closes it. The
+  caret only opens or closes. A Lines item shows as selected when each of its lines is.
+  Shift-click adds the range between two items, and Cmd-click adds or takes out one
+  item, each with all it holds. Only a selection made on the canvas opens the groups
+  that hold it.
+- A double-click opens the Properties tab. Rename is only on the menu. A group's name
+  goes to its box, and a symbol's name to its label.
+- Hover outlines the item on the canvas. A lock button shows on hover, and stays shown
+  while the item is locked.
+- A right-click opens the canvas menu at the pointer, with the panel items on top:
+  Rename, Zoom to selection, and Collapse all on a group or Lines item while one is
+  open. Empty panel space acts as the empty canvas: a click clears the selection, and a
+  right-click clears it and puts Expand all and Collapse all on top, each only when it
+  changes something.
+- A drag reorders symbols and groups. A drop on the top or bottom half of an item goes
+  over or under it, and on the middle half of a group goes inside it on top. The moved
+  items are selected, and no group opens.
+- Search filters by name and opens the items that hold a match. Esc or the close button
+  ends it.

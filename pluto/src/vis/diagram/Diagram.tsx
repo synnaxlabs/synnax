@@ -166,6 +166,7 @@ export interface DiagramProps
       | "onNodeMouseMove"
       | "onNodeMouseLeave"
       | "onNodeDragStart"
+      | "onNodeDragStop"
       | "edgesReconnectable"
       | "isValidConnection"
       | "elevateNodesOnSelect"
@@ -228,6 +229,10 @@ const PAGE_ZOOM_KEYS = new Set<Triggers.Key | null>(["Equal", "Minus"]);
 
 const isPageZoom = (e: KeyboardEvent<HTMLDivElement>): boolean =>
   (e.metaKey || e.ctrlKey) && PAGE_ZOOM_KEYS.has(Triggers.eventKey(e));
+
+// A browser bookmarks the page on Control (Command) with D. It duplicates in edit mode.
+const isDuplicate = (e: KeyboardEvent<HTMLDivElement>): boolean =>
+  (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && Triggers.eventKey(e) === "D";
 
 const NOOP = (): void => {};
 
@@ -586,17 +591,20 @@ export const create = ({
         viewportSyncRef.current,
       );
 
+    // A text field in the diagram, such as a search field in a child panel, keeps its
+    // own clipboard.
     const handleCopy = (e: ReactClipboardEvent<HTMLDivElement>): void => {
+      if (isInputOrContentEditable(e)) return;
       onCopy?.(e, cursorInDiagramSpace(e.currentTarget));
     };
 
     const handleCut = (e: ReactClipboardEvent<HTMLDivElement>): void => {
-      if (!editable) return;
+      if (!editable || isInputOrContentEditable(e)) return;
       onCut?.(e, cursorInDiagramSpace(e.currentTarget));
     };
 
     const handlePaste = (e: ReactClipboardEvent<HTMLDivElement>): void => {
-      if (!editable) return;
+      if (!editable || isInputOrContentEditable(e)) return;
       onPaste?.(e, cursorInDiagramSpace(e.currentTarget));
     };
 
@@ -612,7 +620,8 @@ export const create = ({
     const handleKeyDownCapture = (e: KeyboardEvent<HTMLDivElement>): void => {
       handleActivationKey(e);
       snapping.onKeyDownCapture(e);
-      if (handleHasFocus() && isPageZoom(e)) e.preventDefault();
+      if (!handleHasFocus()) return;
+      if (isPageZoom(e) || (editable && isDuplicate(e))) e.preventDefault();
     };
 
     return (

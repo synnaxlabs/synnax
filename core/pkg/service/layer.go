@@ -543,8 +543,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.Tree, err = tree.OpenService(tree.ServiceConfig{
-		Channel: l.Channel,
-		Group:   l.Group,
+		Channel:  l.Channel,
+		Group:    l.Group,
+		RecordOf: taskconfig.RecordOf,
 	}); !ok(err, nil) {
 		return nil, err
 	}

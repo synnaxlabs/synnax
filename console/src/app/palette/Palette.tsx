@@ -96,12 +96,7 @@ export const Palette = (): ReactElement => {
       >
         <Icon.Search />
       </Button.Button>
-      <Dialog.Dialog
-        className={CSS.BE("palette", "content")}
-        bordered={false}
-        pack
-        rounded="small"
-      >
+      <Dialog.Dialog className={CSS.BE("palette", "content")} pack rounded="small">
         <List value={value} inputPlaceholder={inputPlaceholder} onChange={setValue} />
       </Dialog.Dialog>
     </Dialog.Frame>
