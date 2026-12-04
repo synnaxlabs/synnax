@@ -76,6 +76,15 @@ const reachesCommands = (chord: Chord): boolean =>
   (chord.mod && !fieldKeeps(chord)) ||
   (chord.alt && typesNothing(chord));
 
+/**
+ * @returns whether each chord of the binding reaches the commands while a text field
+ * has the focus. The field keeps the other chords, such as a letter, Mod+C, or Control
+ * with a letter on macOS. Pass a binding as {@link ContextValue.bindings} returns it,
+ * since off macOS the provider reads Control as Mod.
+ */
+export const reachesCommandsInField = (binding: Binding): boolean =>
+  binding.every(reachesCommands);
+
 interface Handler {
   command: string;
   node: Node;

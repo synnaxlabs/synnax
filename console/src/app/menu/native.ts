@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import {
   Menu,
   MenuItem,
@@ -49,14 +49,15 @@ const ROLE_IDS = {
 
 /**
  * @returns the binding as an accelerator, such as "Cmd+Shift+P", or null when a menu
- * cannot show it. A menu shows one chord with Command or Control, or a function key.
- * Other keys would reach the item while a person types.
+ * cannot show it. A menu shows one chord that a text field passes to the commands.
+ * WebKit gives the menu each key that the page leaves alone, so a key that the field
+ * keeps would run the item while a person types.
  */
-const toAccelerator = ([chord, ...rest]: Shortcut.Binding): string | null => {
-  if (chord == null || rest.length > 0) return null;
+const toAccelerator = (binding: Shortcut.Binding): string | null => {
+  const [chord] = binding;
+  if (binding.length !== 1 || !Shortcut.reachesCommandsInField(binding)) return null;
   const { key, mod, control, alt, shift } = chord;
   const fn = FUNCTION_KEY.test(key);
-  if (!mod && !control && !fn) return null;
   if (!LETTER_OR_DIGIT.test(key) && !CHARACTERS.has(key) && !NAMED_KEYS.has(key) && !fn)
     return null;
   const modifiers = [
@@ -68,8 +69,8 @@ const toAccelerator = ([chord, ...rest]: Shortcut.Binding): string | null => {
   return [...modifiers, key].join("+");
 };
 
-// An item shows a key only while the key runs its command, so Mod+W shows on the item
-// it closes. A gray item keeps its key while no command takes the key.
+// An item shows the first of its keys that runs its command now, so Mod+W shows on the
+// item it closes. A gray item shows a key that no command takes.
 const acceleratorOf = (
   ctx: Shortcut.ContextValue,
   command: string,
@@ -79,7 +80,7 @@ const acceleratorOf = (
     const accelerator = toAccelerator(binding);
     if (accelerator == null) continue;
     const runs = ctx.commandOf(binding);
-    return runs === command || (runs == null && !enabled) ? accelerator : null;
+    if (runs === command || (runs == null && !enabled)) return accelerator;
   }
   return null;
 };

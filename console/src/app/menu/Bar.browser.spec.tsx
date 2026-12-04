@@ -29,6 +29,7 @@ vi.mock("@/session/runtime", async (importOriginal) => {
 import { Command } from "@/app/command";
 import { Menu } from "@/app/menu";
 import { item, mockMenus } from "@/app/menu/testutil";
+import { Command as FeatureCommand } from "@/feature/command";
 import { Panel } from "@/feature/panel";
 import { createConsoleWrapper } from "@/testutil";
 
@@ -43,11 +44,16 @@ const Window = ({ children }: PropsWithChildren): ReactElement => {
   );
 };
 
-const renderWindow = async (children?: ReactElement) => {
+/** @param keys - The keys a person set in Settings, by command. */
+const renderWindow = async (
+  children?: ReactElement,
+  keys: Record<string, string[]> = {},
+) => {
   const menus = mockMenus();
   const { wrapper } = await createConsoleWrapper({
     client: null,
-    bindings: Command.BINDINGS,
+    bindings: Command.resolveBindings({ keys }),
+    os: "macOS",
   });
   const result = render(<Window>{children}</Window>, { wrapper });
   // The bar is ready once it names the shortcut sheet.
@@ -119,6 +125,33 @@ describe("Menu.Bar", () => {
     const { created } = await renderWindow(<ZoomToFit />);
     await waitFor(() => expect(item(created(), "Zoom to fit").enabled).toBe(true));
     expect(item(created(), "Zoom to fit").accelerator).toBeNull();
+  });
+
+  // A text field keeps these keys, so the menu would run the item while a person types.
+  it.each([
+    { kind: "a Control key", key: "Control+K" },
+    { kind: "a function key", key: "F13" },
+    { kind: "the select all key of a field", key: "Mod+A" },
+    { kind: "a key that moves the caret", key: "Mod+ArrowLeft" },
+  ])("should show no accelerator for $kind", async ({ key }) => {
+    const { created } = await renderWindow(undefined, {
+      [FeatureCommand.SHEET_COMMAND]: [key, "Mod+/"],
+    });
+    await waitFor(() =>
+      expect(item(created(), "Show keyboard shortcuts").accelerator).toEqual("Cmd+/"),
+    );
+  });
+
+  it("should show the next key of a command whose first key runs another", async () => {
+    const { created } = await renderWindow(<Tab />, {
+      window_close: ["Mod+W", "Mod+Shift+Q"],
+    });
+    await waitFor(() =>
+      expect(item(created(), "Close tab").accelerator).toEqual("Cmd+W"),
+    );
+    await waitFor(() =>
+      expect(item(created(), "Close window").accelerator).toEqual("Cmd+Shift+Q"),
+    );
   });
 
   it("should gray an item while no active area provides its command", async () => {
