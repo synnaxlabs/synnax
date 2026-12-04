@@ -10,17 +10,19 @@
 # included in the file licenses/APL.txt.
 
 # Gives an agent the tools its prompt asks for: the pnpm and uv workspaces, the
-# Playwright browsers, and a Core of this revision for the client tests. An agent host
-# runs several jobs at once, so each job's Core takes its own free port, which the job
-# reads from SYNNAX_TEST_PORT. The Core keeps its data in memory, logs to
-# $RUNNER_TEMP/core.log, and stops with the job.
+# Playwright browsers, golangci-lint with the analyzers of x/go, and a Core of this
+# revision for the client tests. An agent host runs several jobs at once, so each job's
+# Core takes its own free port, which the job reads from SYNNAX_TEST_PORT. The Core
+# keeps its data in memory, logs to $RUNNER_TEMP/core.log, and stops with the job.
 #
-# Environment: RUNNER_TEMP and GITHUB_ENV (required), SYNNAX_LICENSE_KEY (optional).
+# Environment: RUNNER_TEMP, GITHUB_ENV, and GITHUB_PATH (required), SYNNAX_LICENSE_KEY
+# (optional).
 
 set -euo pipefail
 
 : "${RUNNER_TEMP:?RUNNER_TEMP must name a directory for the Core}"
 : "${GITHUB_ENV:?GITHUB_ENV must name the file of the job variables}"
+: "${GITHUB_PATH:?GITHUB_PATH must name the file of the job PATH entries}"
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 started=$(date +%s)
 
@@ -47,6 +49,27 @@ mkdir -p "$cache"
     find "$cache" -maxdepth 1 -name 'core-*' -printf '%T@ %p\n' | sort -rn \
         | tail -n +6 | cut -d' ' -f2- | xargs -r rm -f
 ) 9> "$cache/core.lock"
+
+# The lint config of each Go module loads plugins from x/go that only a custom build
+# holds. The plugin lists differ only in their paths, so one build serves every module.
+# Like the Core, one job of a host builds it and the others copy it.
+version=$(sed -n 's/^version: "\(.*\)"$/\1/p' core/.custom-gcl.yaml)
+gcl="github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$version"
+lint="$cache/golangci-lint-$version-$(git rev-parse HEAD:x/go)"
+mkdir -p "$RUNNER_TEMP/bin"
+(
+    flock 9
+    if [ ! -x "$lint" ]; then
+        (cd core && go run "$gcl" custom --destination "$cache" \
+            --name "$(basename "$lint").tmp")
+        mv "$lint.tmp" "$lint"
+    fi
+    touch "$lint"
+    cp "$lint" "$RUNNER_TEMP/bin/golangci-lint"
+    find "$cache" -maxdepth 1 -name 'golangci-lint-*' -printf '%T@ %p\n' | sort -rn \
+        | tail -n +6 | cut -d' ' -f2- | xargs -r rm -f
+) 9> "$cache/lint.lock"
+echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
 port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("localhost", 0))
 print(s.getsockname()[1])')

@@ -51,8 +51,11 @@ range:
    (`gh pr list --search "<words>"`). Skip a finding that already has one.
 6. Before you push, run the format check, the lint, and the tests of each package you
    touched. Push only when they pass. A Core of `main` runs on `localhost` at the port
-   in `SYNNAX_TEST_PORT`, which the client tests read. When a tool is missing, run the
-   checks you can and name the missing one in the PR description.
+   in `SYNNAX_TEST_PORT`, which the client tests read. `golangci-lint` on `PATH` holds
+   the custom analyzers. Check TypeScript with `pnpm check-types:<package>` and
+   `pnpm test:<package>`, which build the imported packages first, not with a bare `tsc`
+   or `vitest`. When a tool is missing, run the checks you can and name the missing one
+   in the PR description.
 
 ## Security issues
 
