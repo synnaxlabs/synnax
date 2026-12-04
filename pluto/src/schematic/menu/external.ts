@@ -10,9 +10,11 @@
 export * from "@/schematic/menu/ClipboardItems";
 export {
   type ContextValue,
+  type OpenParams,
   type Pointed,
   type Target,
   useContext,
+  useOpen,
 } from "@/schematic/menu/context";
 export * from "@/schematic/menu/DeleteItem";
 export * from "@/schematic/menu/GroupItems";

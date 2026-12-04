@@ -376,6 +376,48 @@ describe("Order", () => {
     });
   });
 
+  describe("stackOf", () => {
+    it("should list the symbols from the bottom up with the lines between", () => {
+      const doc = createDoc([
+        createNode("a", { zIndex: 16 }),
+        createNode("b", { zIndex: -16 }),
+        createNode("g", { variant: "group_box", zIndex: -1 }),
+        createNode("j", { name: "cross_junction" }),
+        createNode("c", { zIndex: 16 }),
+      ]);
+      expect(Order.stackOf(doc.nodes)).toEqual(["b", Order.LINES, "a", "c"]);
+    });
+  });
+
+  describe("restack", () => {
+    const doc = createDoc([
+      createNode("a", { zIndex: 16 }),
+      createNode("b", { zIndex: 32 }),
+      createNode("c", { zIndex: 48 }),
+    ]);
+
+    it("should write only the moved symbol when its neighbors leave room", () => {
+      const actions = Order.restack({
+        nodes: doc.nodes,
+        stack: [Order.LINES, "a", "c", "b"],
+        moved: new Set(["c"]),
+      });
+      expect(writtenKeys(actions)).toEqual(["c"]);
+      expect(drawOrder(apply(doc, actions))).toEqual([LINES, "a", "c", "b"]);
+    });
+
+    it("should move a symbol under the lines", () => {
+      const actions = Order.restack({
+        nodes: doc.nodes,
+        stack: ["b", Order.LINES, "a", "c"],
+        moved: new Set(["b"]),
+      });
+      const next = apply(doc, actions);
+      expect(drawOrder(next)).toEqual(["b", LINES, "a", "c"]);
+      expect(next.nodes.find((n) => n.key === "b")?.zIndex).toBeLessThanOrEqual(-2);
+    });
+  });
+
   describe("appliesTo", () => {
     it("should apply to a symbol and a line, and not to a junction or a group box", () => {
       const configs = [

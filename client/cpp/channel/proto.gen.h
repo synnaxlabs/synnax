@@ -276,6 +276,7 @@ Channel::to_proto() const {
         *pb.mutable_status() = v;
     }
     if (this->path.has_value()) pb.set_path(*this->path);
+    pb.set_description(this->description);
     return {pb, x::errors::NIL};
 }
 
@@ -307,6 +308,7 @@ Channel::from_proto(const ::api::channel::pb::Channel &pb) {
         cpp.status = v;
     }
     if (pb.has_path()) cpp.path = pb.path();
+    cpp.description = pb.description();
     return {cpp, x::errors::NIL};
 }
 
