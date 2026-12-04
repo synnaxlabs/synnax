@@ -74,8 +74,8 @@ interface StaticItem {
 }
 
 const createStaticItem = (key: string): StaticItem => {
-  const name = Schematic.Node.builtInName(key);
-  const label = Schematic.Node.builtInLabel(key);
+  const name = Schematic.Node.builtinName(key);
+  const label = Schematic.Node.builtinLabel(key);
   if (name != null && label != null) return { key, name, label };
   const spec = Schematic.Node.resolveSpec(key);
   return { key, name: spec.name, label: spec.label ?? spec.name };
@@ -97,18 +97,18 @@ const StaticListItem = (props: List.ItemProps<string>): ReactElement | null => {
   const variant = itemKey as Schematic.Node.Variant;
   const item = List.useItem<string, StaticItem>(itemKey);
   const change = use(ChangeContext);
-  const builtIn = Schematic.Node.BUILT_INS.get(itemKey);
-  const paints = Schematic.Node.Custom.usePaints(builtIn, 0, { builtIn: true });
+  const builtin = Schematic.Node.BUILTINS.get(itemKey);
+  const paints = Schematic.Node.Custom.usePaints(builtin, 0, { builtin: true });
   if (item == null) return null;
   const ref: schematic.symbol.Ref = { type: "builtin", name: itemKey };
   let preview: ReactElement;
   let dragPreview: ReactElement;
-  if (builtIn != null) {
+  if (builtin != null) {
     preview = <SymbolPreview {...createSymbolPreviewConfig(ref)} scale={0.75} />;
     // The drag preview renders once, so it draws the spec with no symbol node.
     dragPreview = (
       <Schematic.Node.Primitive.Div orientation="left">
-        <Schematic.Node.Custom.Drawing spec={builtIn} paints={paints} builtIn />
+        <Schematic.Node.Custom.Drawing spec={builtin} paints={paints} builtin />
       </Schematic.Node.Primitive.Div>
     );
   } else {
@@ -118,7 +118,7 @@ const StaticListItem = (props: List.ItemProps<string>): ReactElement | null => {
     dragPreview = <Preview {...config} scale={1} />;
   }
   const createParams = (): Schematic.AddNodeProps<"symbol"> | Schematic.AddNodeProps =>
-    builtIn != null
+    builtin != null
       ? createSymbolParams(ref, item.label)
       : { key: id.create(), config: { variant } };
   const handleAddNode = () => addNode(createParams());
@@ -141,7 +141,7 @@ const StaticListItem = (props: List.ItemProps<string>): ReactElement | null => {
       onClick={
         change == null
           ? handleAddNode
-          : () => change.onChange(createParams().config, builtIn)
+          : () => change.onChange(createParams().config, builtin)
       }
       y
       {...props}
@@ -258,7 +258,7 @@ const StaticSymbolListContextMenu = ({
 }: StaticSymbolListContextMenuProps): ReactElement => {
   const variant = keys[0];
   const item = List.useItem<string, StaticItem>(variant);
-  const spec = Schematic.Node.BUILT_INS.get(variant);
+  const spec = Schematic.Node.BUILTINS.get(variant);
   const canCreate = Access.useCreateGranted(schematic.symbol.TYPE_RESOURCE_ID);
   return (
     <ContextMenu.Menu>

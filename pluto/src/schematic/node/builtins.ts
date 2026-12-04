@@ -18,17 +18,17 @@ import { Safety } from "@/schematic/node/safety";
 import { Valves } from "@/schematic/node/valves";
 import { Vessels } from "@/schematic/node/vessels";
 
-/** BUILT_INS maps the name of each built-in symbol to its spec. */
-export const BUILT_INS: ReadonlyMap<string, schematic.symbol.Spec> = new Map(
+/** BUILTINS maps the name of each built-in symbol to its spec. */
+export const BUILTINS: ReadonlyMap<string, schematic.symbol.Spec> = new Map(
   Object.entries({
-    ...Fittings.BUILT_INS,
-    ...Flowmeters.BUILT_INS,
-    ...General.BUILT_INS,
-    ...Process.BUILT_INS,
-    ...Pumps.BUILT_INS,
-    ...Safety.BUILT_INS,
-    ...Valves.BUILT_INS,
-    ...Vessels.BUILT_INS,
+    ...Fittings.BUILTINS,
+    ...Flowmeters.BUILTINS,
+    ...General.BUILTINS,
+    ...Process.BUILTINS,
+    ...Pumps.BUILTINS,
+    ...Safety.BUILTINS,
+    ...Valves.BUILTINS,
+    ...Vessels.BUILTINS,
   }),
 );
 

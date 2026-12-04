@@ -62,7 +62,7 @@ const pairOf = (ch: Channel, channels: Channel[]): Pair | null => {
 };
 
 const valveSpec = (): schematic.symbol.Spec => {
-  const spec = Node.BUILT_INS.get(VALVE);
+  const spec = Node.BUILTINS.get(VALVE);
   if (spec == null) throw new Error(`no built-in ${VALVE} symbol`);
   return spec;
 };
