@@ -243,22 +243,24 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 		return nil, err
 	}
 	t.sCtx = sCtx
-	// Closers run in reverse order, so the writer stops after the runtime has ended.
 	statusCtx, stopStatus := context.WithCancel(context.Background())
 	var statusWG sync.WaitGroup
 	statusWG.Go(func() { t.writeScopes(statusCtx, scopes) })
 	if drt.blocked != nil {
 		statusWG.Go(func() { t.writeBlocked(statusCtx, drt.blocked) })
 	}
+	// Closers run in reverse order. The status writers stop first, since the writer
+	// releases control as it stops, and a stop or delete must write no status. The
+	// writer stops after the runtime has ended.
 	closers = append(
 		closers,
+		signal.NewGracefulShutdown(sCtx, cancel),
+		in.closeSignal,
 		xio.CloserFunc(func() error {
 			stopStatus()
 			statusWG.Wait()
 			return nil
 		}),
-		signal.NewGracefulShutdown(sCtx, cancel),
-		in.closeSignal,
 	)
 	t.closer, closers = closers, nil
 	return func() {

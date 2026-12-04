@@ -2401,6 +2401,58 @@ var _ = Describe("Task", Ordered, func() {
 			},
 		)
 
+		// startAboveHolder starts a task at 200 on an exclusive channel that a
+		// writer at 100 waits on. It returns the task and a count of its status
+		// commits.
+		startAboveHolder := func(ctx SpecContext) (task.Key, driver.Task, *atomic.Int32) {
+			GinkgoHelper()
+			idx, data := createIndexed(ctx, "blocked_cmd")
+			holder := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{idx.Key(), data.Key()},
+				Start:          telem.Now(),
+				Authorities:    []control.Authority{100},
+				ControlSubject: named("Schematic 1"),
+			}))
+			DeferCleanup(func() { Expect(holder.Close()).To(Succeed()) })
+			key, t := startIdle(ctx, 200, "", "", &data)
+			Eventually(matchClear(ctx, key)).Should(Succeed())
+			Consistently(matchClear(ctx, key), 100*time.Millisecond).Should(Succeed())
+			stat := MustSucceed(retrieveStatus(ctx, key))
+			var commits atomic.Int32
+			DeferCleanup(hookedKV.HookKey(
+				[]byte(stat.Key),
+				func(commit func() error) error {
+					commits.Add(1)
+					return commit()
+				},
+			))
+			return key, t, &commits
+		}
+
+		It(
+			"Should write no status on a Stop while another writer waits on a channel",
+			func(ctx SpecContext) {
+				key, t, commits := startAboveHolder(ctx)
+				Expect(t.Stop()).To(Succeed())
+				Consistently(commits.Load, 200*time.Millisecond).Should(BeZero())
+				Expect(MustSucceed(retrieveStatus(ctx, key)).Message).
+					To(Equal("Started task"))
+			},
+		)
+
+		It(
+			"Should write only the stop status on a stop while another writer waits "+
+				"on a channel",
+			func(ctx SpecContext) {
+				key, t, commits := startAboveHolder(ctx)
+				Expect(t.Exec(ctx, task.Command{Type: "stop"})).To(Succeed())
+				Consistently(commits.Load, 200*time.Millisecond).
+					Should(BeEquivalentTo(1))
+				Expect(MustSucceed(retrieveStatus(ctx, key)).Message).
+					To(Equal("Stopped task"))
+			},
+		)
+
 		It(
 			"Should show a warning whose write failed after the status window",
 			func(ctx SpecContext) {
