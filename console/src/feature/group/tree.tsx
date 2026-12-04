@@ -148,7 +148,7 @@ export const createTreeItems = (
             <Link.CopyContextMenuItem
               onClick={() => handleLink({ name: first.name, resourceID: firstID })}
             />
-            <Tree.CopyPropertiesContextMenuItem resource={first} retrieve={retrieve} />
+            <Tree.CopyJSONContextMenuItem resource={first} retrieve={retrieve} />
           </>
         )}
         <Menu.Divider />

@@ -7,16 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DisconnectedError, lineplot, panel, type ranger } from "@synnaxlabs/client";
+import { lineplot, panel, type ranger } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { LinePlot, Panel as PPanel, Synnax } from "@synnaxlabs/pluto";
+import { LinePlot, Panel as PPanel } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 import { Panel } from "@/platform/panel";
+import { useAddToPlot } from "@/platform/range/useAddToPlot";
 
 interface PlotItemProps {
   plot: lineplot.Key;
@@ -62,10 +62,8 @@ interface PlotsProps extends AddToPlotProps {
 }
 
 const Plots = ({ ranges, panelKey }: PlotsProps): ReactElement | null => {
-  const client = Synnax.use();
   const root = PPanel.useRoot({ key: panelKey });
-  const openTab = Panel.useOpenTab();
-  const handleError = Status.useErrorHandler();
+  const addToPlot = useAddToPlot();
   const plots = panel
     .tabs(root)
     .flatMap((t) =>
@@ -75,14 +73,10 @@ const Plots = ({ ranges, panelKey }: PlotsProps): ReactElement | null => {
     );
   if (plots.length === 0) return null;
   const handleAdd = (plot: lineplot.Key) =>
-    handleError(async () => {
-      if (client == null) throw new DisconnectedError();
-      await client.lineplots.dispatch(
-        plot,
-        ranges.map((r) => lineplot.addRange({ range: { variant: "key", key: r.key } })),
-      );
-      openTab({ variant: "resource", resource: lineplot.resourceID(plot) });
-    }, "Failed to add ranges to plot");
+    addToPlot(
+      plot,
+      ranges.map((r) => r.key),
+    );
   return (
     <Menu.Sub itemKey="addToPlot" textValue="Add to plot">
       <Menu.SubTrigger>

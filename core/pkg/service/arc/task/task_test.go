@@ -28,6 +28,8 @@ import (
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/stl"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
@@ -116,6 +118,40 @@ var _ = Describe("Task", Ordered, func() {
 		faultyFS  *fstestutil.FaultyFS
 	)
 
+	oneStatusRow := func(ctx context.Context, name string) func(Gomega) {
+		return func(g Gomega) {
+			GinkgoHelper()
+			var rows []status.Status[struct{}]
+			g.Expect(statusSvc.NewRetrieve[struct{}]().
+				Where(status.Match(func(_ gorp.Context, _ status.Retrieve[struct{}], s *status.Status[struct{}]) (bool, error) {
+					return s.Name == name, nil
+				})).
+				Entries(&rows).Exec(ctx, db)).To(Succeed())
+			g.Expect(rows).To(HaveLen(1))
+		}
+	}
+
+	// expectOneRowAfterFalsy waits for one status row named name, writes falsy samples
+	// to the data channel, closes w, and checks the row count stays at one.
+	expectOneRowAfterFalsy := func(
+		ctx context.Context,
+		w *framer.Writer,
+		name string,
+		data channel.Key,
+	) {
+		GinkgoHelper()
+		oneRow := oneStatusRow(ctx, name)
+		Eventually(oneRow).Should(Succeed())
+		for range 3 {
+			Expect(
+				w.Write(frame.NewUnary(data, telem.NewSeriesV(false))),
+			).To(BeTrue())
+			time.Sleep(20 * time.Millisecond)
+		}
+		Expect(w.Close()).To(Succeed())
+		Consistently(oneRow).Should(Succeed())
+	}
+
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		st := DeferClose(storagetestutil.OpenLayer(GinkgoT().Context()))
@@ -153,6 +189,7 @@ var _ = Describe("Task", Ordered, func() {
 			DB:      node.DB,
 			Channel: channelSvc,
 			Status:  statusSvc,
+			Group:   groupSvc,
 		}))
 		framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 			DB:           node.DB,
@@ -225,7 +262,10 @@ var _ = Describe("Task", Ordered, func() {
 		return newFactoryWith(
 			func(ctx context.Context, key uuid.UUID) (svcarc.AutomationArc, error) {
 				resolver := channelSvc.NewArcSymbolResolver(db)
-				root := arc.NewRoot(resolver, arcstatus.NewSymbols()...)
+				root := symbol.NewRoot(
+					resolver,
+					slices.Concat(stl.NewSymbols(), arcstatus.NewSymbols()),
+				)
 				module, err := arc.CompileGraph(ctx, g, root)
 				if err != nil {
 					return svcarc.AutomationArc{}, err
@@ -250,9 +290,9 @@ var _ = Describe("Task", Ordered, func() {
 		return newFactoryWith(
 			func(_ context.Context, _ uuid.UUID) (svcarc.AutomationArc, error) {
 				resolver := channelSvc.NewArcSymbolResolver(db)
-				root := arc.NewRoot(resolver, slices.Concat(
-					arcstatus.NewSymbols(), ranges.NewSymbols(),
-				)...)
+				root := symbol.NewRoot(resolver, slices.Concat(
+					stl.NewSymbols(), arcstatus.NewSymbols(), ranges.NewSymbols(),
+				))
 				module, err := arc.CompileText(ctx, prof, root)
 				if err != nil {
 					return svcarc.AutomationArc{}, err
@@ -1907,16 +1947,7 @@ var _ = Describe("Task", Ordered, func() {
 					w.Write(frame.NewUnary(trig.Key(), telem.NewSeriesV[uint8](1))),
 				).To(BeTrue())
 
-				oneRow := func(g Gomega) {
-					GinkgoHelper()
-					var rows []status.Status[struct{}]
-					g.Expect(statusSvc.NewRetrieve[struct{}]().
-						Where(status.Match(func(_ gorp.Context, _ status.Retrieve[struct{}], s *status.Status[struct{}]) (bool, error) {
-							return s.Name == name, nil
-						})).
-						Entries(&rows).Exec(ctx, db)).To(Succeed())
-					g.Expect(rows).To(HaveLen(1))
-				}
+				oneRow := oneStatusRow(ctx, name)
 				Eventually(oneRow).Should(Succeed())
 
 				// status.set upserts by name, so a re-fire keeps one row; the
@@ -2071,29 +2102,7 @@ var _ = Describe("Task", Ordered, func() {
 					w.Write(frame.NewUnary(data.Key(), telem.NewSeriesV(true))),
 				).To(BeTrue())
 
-				oneRow := func(g Gomega) {
-					GinkgoHelper()
-					var rows []status.Status[struct{}]
-					g.Expect(statusSvc.NewRetrieve[struct{}]().
-						Where(status.Match(func(_ gorp.Context, _ status.Retrieve[struct{}], s *status.Status[struct{}]) (bool, error) {
-							return s.Name == name, nil
-						})).
-						Entries(&rows).Exec(ctx, db)).To(Succeed())
-					g.Expect(rows).To(HaveLen(1))
-				}
-				Eventually(oneRow).Should(Succeed())
-
-				// Falsy samples pick the absent false branch: no re-fire.
-				for range 3 {
-					Expect(
-						w.Write(
-							frame.NewUnary(data.Key(), telem.NewSeriesV(false)),
-						),
-					).To(BeTrue())
-					time.Sleep(20 * time.Millisecond)
-				}
-				Expect(w.Close()).To(Succeed())
-				Consistently(oneRow).Should(Succeed())
+				expectOneRowAfterFalsy(ctx, w, name, data.Key())
 			},
 		)
 
@@ -2138,29 +2147,7 @@ var _ = Describe("Task", Ordered, func() {
 					w.Write(frame.NewUnary(data.Key(), telem.NewSeriesV(true))),
 				).To(BeTrue())
 
-				oneRow := func(g Gomega) {
-					GinkgoHelper()
-					var rows []status.Status[struct{}]
-					g.Expect(statusSvc.NewRetrieve[struct{}]().
-						Where(status.Match(func(_ gorp.Context, _ status.Retrieve[struct{}], s *status.Status[struct{}]) (bool, error) {
-							return s.Name == name, nil
-						})).
-						Entries(&rows).Exec(ctx, db)).To(Succeed())
-					g.Expect(rows).To(HaveLen(1))
-				}
-				Eventually(oneRow).Should(Succeed())
-
-				// Falsy samples pick the absent false branch: no re-fire.
-				for range 3 {
-					Expect(
-						w.Write(
-							frame.NewUnary(data.Key(), telem.NewSeriesV(false)),
-						),
-					).To(BeTrue())
-					time.Sleep(20 * time.Millisecond)
-				}
-				Expect(w.Close()).To(Succeed())
-				Consistently(oneRow).Should(Succeed())
+				expectOneRowAfterFalsy(ctx, w, name, data.Key())
 			},
 		)
 
@@ -2206,29 +2193,7 @@ var _ = Describe("Task", Ordered, func() {
 					w.Write(frame.NewUnary(data.Key(), telem.NewSeriesV(true))),
 				).To(BeTrue())
 
-				oneRow := func(g Gomega) {
-					GinkgoHelper()
-					var rows []status.Status[struct{}]
-					g.Expect(statusSvc.NewRetrieve[struct{}]().
-						Where(status.Match(func(_ gorp.Context, _ status.Retrieve[struct{}], s *status.Status[struct{}]) (bool, error) {
-							return s.Name == name, nil
-						})).
-						Entries(&rows).Exec(ctx, db)).To(Succeed())
-					g.Expect(rows).To(HaveLen(1))
-				}
-				Eventually(oneRow).Should(Succeed())
-
-				// Falsy samples pick the absent false branch: no re-fire.
-				for range 3 {
-					Expect(
-						w.Write(
-							frame.NewUnary(data.Key(), telem.NewSeriesV(false)),
-						),
-					).To(BeTrue())
-					time.Sleep(20 * time.Millisecond)
-				}
-				Expect(w.Close()).To(Succeed())
-				Consistently(oneRow).Should(Succeed())
+				expectOneRowAfterFalsy(ctx, w, name, data.Key())
 			},
 		)
 

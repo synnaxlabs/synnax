@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
-import type { schematic } from "@synnaxlabs/client";
+import { schematic } from "@synnaxlabs/client";
 import type { Drift } from "@synnaxlabs/drift";
 import {
   type Control,
@@ -58,12 +58,6 @@ const controlStateZ = z.object({
   status: control.statusZ.default("released"),
 });
 
-const snapStateZ = z.object({
-  disabled: z.boolean().default(false),
-  mode: Diagram.snap.modeZ.default("partner"),
-});
-export interface SnapState extends z.infer<typeof snapStateZ> {}
-
 const layersStateZ = z.object({
   hidden: z.boolean().default(false),
   width: z.number().default(240),
@@ -79,7 +73,7 @@ const stateZ = z.object({
   fitViewOnResize: z.boolean().default(false),
   tooltipsDisabled: z.boolean().default(false),
   viewport: viewportZ.prefault({}),
-  snap: snapStateZ.prefault({}),
+  snap: Diagram.snap.stateZ.prefault({}),
   layers: layersStateZ.prefault({}),
 });
 export interface State extends z.infer<typeof stateZ> {}
@@ -133,6 +127,8 @@ export const sliceStateZ = z.preprocess(
     version: z.literal(1).default(1),
     /** A window is a viewport, so each holds its own view of every document. */
     windows: z.record(z.string(), windowStateZ).default({}),
+    /** The config of the element whose properties were copied last, for a paste. */
+    copied: schematic.elementConfigZ.nullable().default(null),
   }),
 );
 
@@ -208,7 +204,7 @@ export interface SetTooltipsDisabledPayload extends KeyedPayload {
 }
 
 export interface SetSnapPayload extends KeyedPayload {
-  snap: SnapState;
+  snap: Diagram.snap.State;
 }
 
 export interface SetLayersPayload extends KeyedPayload {
@@ -225,6 +221,10 @@ export interface SetViewportModePayload extends KeyedPayload {
 
 export interface RemovePayload {
   keys: string[];
+}
+
+export interface CopyPropertiesPayload {
+  config: schematic.ElementConfig;
 }
 
 const withSelectedState = Window.createWithDocumentHandler(stateZ);
@@ -341,6 +341,9 @@ export const { actions, reducer } = createSlice({
     remove: (state, { payload }: PayloadAction<RemovePayload>) => {
       Window.removeDocuments(state, payload.keys);
     },
+    copyProperties: (state, { payload }: PayloadAction<CopyPropertiesPayload>) => {
+      state.copied = payload.config;
+    },
   },
   extraReducers: Window.handleRemoved,
 });
@@ -365,6 +368,7 @@ export const {
   setViewport,
   setViewportMode,
   remove,
+  copyProperties,
 } = actions;
 
 export type Action = ReturnType<(typeof actions)[keyof typeof actions]>;
@@ -375,8 +379,10 @@ const purgeState = (state: State): State => {
   return state;
 };
 
+// Copied properties wait for a paste in this session only.
 const purgeSliceState = <S extends StoreState>(state: S): S => {
   Window.purgeDocuments(state[SLICE_NAME], purgeState);
+  state[SLICE_NAME].copied = null;
   return state;
 };
 

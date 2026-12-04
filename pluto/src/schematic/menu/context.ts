@@ -38,6 +38,8 @@ export interface ContextValue {
    */
   keys: string[];
   pointed: Pointed | null;
+  /** The node that the person opened the menu on, if any. */
+  node: string | null;
   /** Replaces the selection. */
   select: (keys: string[]) => void;
   selectAll: () => void;

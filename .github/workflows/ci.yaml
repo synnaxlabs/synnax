@@ -136,6 +136,7 @@ jobs:
       cpp_bench: ${{ steps.filter.outputs.cpp_bench }}
       dead_code_go: ${{ steps.filter.outputs.dead_code_go }}
       dead_code_py: ${{ steps.filter.outputs.dead_code_py }}
+      desktop_shell: ${{ steps.filter.outputs.desktop_shell }}
       docs: ${{ steps.filter.outputs.docs }}
       drift: ${{ steps.filter.outputs.drift }}
       driver: ${{ steps.filter.outputs.driver }}
@@ -625,7 +626,7 @@ jobs:
   desktop-shell:
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.console == 'true' ||
+      inputs.full || needs.changes.outputs.desktop_shell == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'desktop-shell')
     name: desktop-shell (${{ matrix.os }})
     strategy:
@@ -642,12 +643,53 @@ jobs:
         with:
           persist-credentials: false
 
+      # The Ubuntu mirror once sent these packages so slowly that the job ran out of
+      # time. A key is immutable, so the date lets main replace the cache each day.
+      - name: Key the apt package cache
+        id: apt-key
+        if: runner.os == 'Linux'
+        run: |
+          echo "prefix=desktop-shell-apt-$ImageOS-$RUNNER_ARCH-" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the apt package cache
+        id: apt-cache
+        if: runner.os == 'Linux'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/apt-archives
+          key: ${{ steps.apt-key.outputs.prefix }}${{ steps.apt-key.outputs.date }}
+          restore-keys: ${{ steps.apt-key.outputs.prefix }}
+
       - name: Install the GTK and WebKit libraries
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
-            libayatana-appindicator3-dev
+          mkdir -p ~/.cache/apt-archives
+          find ~/.cache/apt-archives -name '*.deb' \
+            -exec sudo cp -t /var/cache/apt/archives {} +
+          .github/scripts/apt_install.sh libwebkit2gtk-4.1-dev libgtk-3-dev \
+            librsvg2-dev libayatana-appindicator3-dev
+
+      # Only main saves. A save on any other branch helps only reruns of that branch.
+      - name: Collect the apt packages for the cache
+        if:
+          runner.os == 'Linux' && steps.apt-cache.outputs.cache-hit != 'true' &&
+          github.ref == 'refs/heads/main'
+        run: |
+          sudo apt-get autoclean -y
+          rm -rf ~/.cache/apt-archives
+          mkdir -p ~/.cache/apt-archives
+          find /var/cache/apt/archives -maxdepth 1 -name '*.deb' \
+            -exec cp -t ~/.cache/apt-archives {} +
+
+      - name: Save the apt package cache
+        if:
+          runner.os == 'Linux' && steps.apt-cache.outputs.cache-hit != 'true' &&
+          github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/apt-archives
+          key: ${{ steps.apt-key.outputs.prefix }}${{ steps.apt-key.outputs.date }}
 
       - name: Install Rust
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2

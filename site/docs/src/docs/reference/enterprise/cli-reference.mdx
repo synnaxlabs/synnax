@@ -694,6 +694,38 @@ See [When an update fails](/reference/enterprise/upgrade#when-an-update-fails).
 
 <Divider.Divider x />
 
+## Purge
+
+The `purge` command lists the data that has no channel, and removes it. A Core can keep
+data for a channel that has no channel record, such as after you restore the records
+from an older backup. Stop the Core first. Without `--data`, the command uses the data
+folder of the [Core service](#service), or `synnax-data` when there is no service.
+
+Without arguments, the command lists each channel that has data but no channel record,
+with the bytes of its data. It skips a channel that has a delete in progress:
+
+```bash
+synnax purge
+```
+
+With channel keys, the command removes the data of those channels:
+
+```bash
+synnax purge 12 13
+```
+
+The command removes nothing when a key has a channel record or a delete in progress, or
+when a key is the index of a channel that keeps its data. Purge an index channel
+together with the channels that use it. A key with no data stays as it is, and the
+command names it.
+
+For the Linux service, run it with `sudo`. The command gives the files that it writes to
+the owner of the data folder.
+
+- `--data` -> the folder where the Core keeps its data.
+
+<Divider.Divider x />
+
 ## Version
 
 The `version` command, or `synnax --version`, prints the version of the Core:

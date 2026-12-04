@@ -11,7 +11,6 @@ package graph
 
 import (
 	"context"
-	"strconv"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -284,8 +283,16 @@ func bindChannelParam(
 		), nil))
 		return false
 	}
-	channelSym, err := aCtx.Scope.Resolve(aCtx, strconv.Itoa(int(k)))
-	if err != nil || channelSym.Type.Kind != types.KindChan {
+	channelSym, err := aCtx.Scope.ResolveChannelKey(aCtx, k)
+	// A key that names no channel is a deleted channel, which a node keeps.
+	if _, undefined := errors.AsType[*symbol.UndefinedSymbolError](err); undefined {
+		return true
+	}
+	if err != nil {
+		aCtx.Diagnostics.Add(diagnostics.Error(err, nil))
+		return false
+	}
+	if channelSym.Type.Kind != types.KindChan {
 		return true
 	}
 	if err = param.Type.ChanDirection.CheckCompatibility(

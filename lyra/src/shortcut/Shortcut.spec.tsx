@@ -9,7 +9,12 @@
 
 import type { runtime } from "@synnaxlabs/x";
 import { act, fireEvent, render, renderHook } from "@testing-library/react";
-import type { PropsWithChildren, ReactElement, ReactNode } from "react";
+import {
+  type PropsWithChildren,
+  type ReactElement,
+  type ReactNode,
+  useRef,
+} from "react";
 import {
   afterEach,
   beforeEach,
@@ -520,6 +525,64 @@ describe("Shortcut", () => {
       expect(exitFocus).not.toHaveBeenCalled();
     });
 
+    describe("focus", () => {
+      interface FocusAreasProps {
+        item: () => void;
+        tab: () => void;
+      }
+
+      // An item area that needs the focus, beside a deeper tab area that does not.
+      const FocusAreas = ({ item, tab }: FocusAreasProps): ReactElement => {
+        const ref = useRef<HTMLDivElement>(null);
+        return (
+          <>
+            <Shortcut.Area active focus={ref}>
+              <div ref={ref}>
+                <button type="button">item</button>
+              </div>
+              <Provides command="item.rename" handler={item} />
+            </Shortcut.Area>
+            <Shortcut.Area active>
+              <Shortcut.Area active>
+                <Provides command="tab.rename" handler={tab} />
+              </Shortcut.Area>
+            </Shortcut.Area>
+            <button type="button">outside</button>
+          </>
+        );
+      };
+
+      const BINDINGS = { "item.rename": ["Escape"], "tab.rename": ["Escape"] };
+
+      const focus = (name: string): void => {
+        const button = Array.from(document.querySelectorAll("button")).find(
+          (b) => b.textContent === name,
+        );
+        act(() => button?.focus());
+      };
+
+      it("should run the command of an area that holds the focus over a deeper one", () => {
+        const item = vi.fn();
+        const tab = vi.fn();
+        renderAreas(<FocusAreas item={item} tab={tab} />, BINDINGS);
+        focus("item");
+        escape();
+        expect(item).toHaveBeenCalledOnce();
+        expect(tab).not.toHaveBeenCalled();
+      });
+
+      it("should provide no commands while the focus is outside its element", () => {
+        const item = vi.fn();
+        const tab = vi.fn();
+        renderAreas(<FocusAreas item={item} tab={tab} />, {
+          "item.rename": ["Escape"],
+        });
+        focus("outside");
+        expect(escape()).toBe(true);
+        expect(item).not.toHaveBeenCalled();
+      });
+    });
+
     it("should leave a press that no active area provides to the page", () => {
       renderAreas(
         <Shortcut.Area active={false}>
@@ -571,6 +634,106 @@ describe("Shortcut", () => {
         "F1",
       ]);
       expect(context.bindings("palette.close")).toEqual([]);
+    });
+
+    it("should name the command that a binding runs now", () => {
+      const { result } = renderHook(Shortcut.useContext, {
+        wrapper: ({ children }) => (
+          <Shortcut.Provider
+            bindings={{ "window.close": ["Mod+W"], "tab.close": ["Mod+W"] }}
+            os="Windows"
+          >
+            <Shortcut.Area active>
+              <Provides command="window.close" handler={vi.fn()} />
+              <Shortcut.Area active>
+                <Provides command="tab.close" handler={vi.fn()} />
+              </Shortcut.Area>
+            </Shortcut.Area>
+            {children}
+          </Shortcut.Provider>
+        ),
+      });
+      expect(result.current.commandOf(Shortcut.parse("Mod+W"))).toBe("tab.close");
+    });
+
+    it("should name no command for a binding that no active area provides", () => {
+      const { context } = setup(false);
+      expect(context.commandOf(Shortcut.parse("Mod+P"))).toBeUndefined();
+      expect(context.commandOf(Shortcut.parse("Mod+Q"))).toBeUndefined();
+    });
+  });
+
+  describe("Text", () => {
+    const capName = (cap: Element): string =>
+      cap
+        .querySelector("svg")
+        ?.getAttribute("class")
+        ?.match(/--(?:keyboard-)?(\w+)/)?.[1] ??
+      cap.textContent ??
+      "";
+
+    const renderText = (
+      bindings: Record<string, string[]>,
+      text: ReactElement,
+      os: runtime.OS = "Windows",
+    ): HTMLElement =>
+      render(
+        <Shortcut.Provider bindings={bindings} os={os}>
+          {text}
+        </Shortcut.Provider>,
+      ).container;
+
+    const capsOf = (container: HTMLElement): string[] =>
+      Array.from(container.querySelectorAll(".lyra-text--keyboard"), capName);
+
+    const ALL = { find: ["Mod+Control+Alt+Shift+K"] };
+
+    it("should follow Apple's order and symbols on macOS", () => {
+      const c = renderText(ALL, <Shortcut.Text command="find" />, "macOS");
+      expect(capsOf(c)).toEqual(["control", "option", "shift", "command", "K"]);
+    });
+
+    it("should spell out modifiers on Windows, with Control as Ctrl once", () => {
+      const c = renderText(ALL, <Shortcut.Text command="find" />, "Windows");
+      expect(capsOf(c)).toEqual(["Ctrl", "Alt", "Shift", "K"]);
+    });
+
+    it("should print only the first binding", () => {
+      const c = renderText(
+        { open: ["Mod+P", "F1"] },
+        <Shortcut.Text command="open" />,
+        "Linux",
+      );
+      expect(capsOf(c)).toEqual(["Ctrl", "P"]);
+    });
+
+    it("should print each chord of a sequence as its own chip", () => {
+      const c = renderText({ go: ["G D"] }, <Shortcut.Text command="go" />, "Windows");
+      expect(c.querySelectorAll(".lyra-shortcut__keys")).toHaveLength(2);
+      expect(c.textContent).toBe("GthenD");
+    });
+
+    it("should name keys the way each platform labels them", () => {
+      const keys = { back: ["Backspace"], plus: ["Mod+Plus"], esc: ["Escape"] };
+      const mac = renderText(keys, <Shortcut.Text command="back" />, "macOS");
+      expect(mac.textContent).toBe("⌫");
+      const windows = renderText(keys, <Shortcut.Text command="back" />, "Windows");
+      expect(windows.textContent).toBe("Backspace");
+      const plus = renderText(keys, <Shortcut.Text command="plus" />, "Windows");
+      expect(capsOf(plus)).toEqual(["Ctrl", "+"]);
+      const esc = renderText(keys, <Shortcut.Text command="esc" />, "Windows");
+      expect(esc.textContent).toBe("Esc");
+    });
+
+    it("should show only the label of a command with no binding", () => {
+      const labeled = renderText(
+        {},
+        <Shortcut.Text command="close">Close</Shortcut.Text>,
+      );
+      expect(labeled.textContent).toBe("Close");
+      expect(labeled.querySelector(".lyra-shortcut__keys")).toBeNull();
+      const bare = renderText({}, <Shortcut.Text command="close" />);
+      expect(bare.innerHTML).toBe("");
     });
   });
 

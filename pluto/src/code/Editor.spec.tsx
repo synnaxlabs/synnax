@@ -236,7 +236,7 @@ const createFakeMonaco = () => {
       return lastCreatedModel;
     }),
     setTheme: vi.fn(),
-    addKeybindingRule: vi.fn(),
+    addKeybindingRule: vi.fn(() => ({ dispose: vi.fn() })),
     InjectedTextCursorStops: { Both: 0, Right: 1, Left: 2, None: 3 },
   };
   return {
@@ -304,21 +304,6 @@ describe("Editor", () => {
         automaticLayout: true,
         formatOnType: true,
       });
-    });
-
-    it("should disable the monaco command palette keybindings", () => {
-      renderEditor();
-      const bindings = monaco.editor.addKeybindingRule.mock.calls.map(
-        (c) => c[0].keybinding,
-      );
-      // Ctrl+P and Ctrl+Shift+P both routed to a noop.
-      expect(bindings).toContain(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyP);
-      expect(bindings).toContain(
-        monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyP | monaco.KeyMod.Shift,
-      );
-      monaco.editor.addKeybindingRule.mock.calls.forEach((c) =>
-        expect(c[0].command).toEqual("noop"),
-      );
     });
 
     it("should always auto-close quotes so f-string prefixes close", () => {

@@ -7,51 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { lineplot, resource } from "@synnaxlabs/client";
+import { lineplot } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { LinePlot as Base, Mosaic } from "@synnaxlabs/pluto";
+import { LinePlot as Base } from "@synnaxlabs/pluto";
 
 import { ContextMenu } from "@/feature/lineplot/ContextMenu";
-import { ContextMenu as PlatformContextMenu } from "@/platform/context-menu";
 import { Group } from "@/platform/group";
-import { Panel } from "@/platform/panel";
-import { Tree } from "@/platform/tree";
+import type { Tree } from "@/platform/tree";
 
-const toResource = Tree.toResource("lineplot");
-
-const useRename = Tree.createUseRename({
-  useUpdate: Base.useRename,
-  resourceID: lineplot.resourceID,
-  convertKey: String,
-});
-
-const TreeContextMenu: Tree.ContextMenu = (props) => {
-  const rename = useRename();
-  return (
-    <ContextMenu
-      keys={props.selection.ids.map(({ key }) => key)}
-      onRename={(record) => rename(toResource(record))}
-      renameTrigger={PlatformContextMenu.RENAME_TRIGGER}
-      editMenuItems={<Group.CreateFromSelectionItem {...props} />}
-    />
-  );
-};
-
-/** Lists the line plots that sit in a group. */
-export const GROUP_MEMBER: Group.Member = {
+const tree = Group.createPanelTree({
   type: "lineplot",
-  children: (client, key) =>
-    Tree.createSource(client.lineplots, { groups: [key] }, toResource),
-};
-
-const TreeItem = Tree.createItem({
-  linkable: true,
-  icon: <Icon.LinePlot />,
   typeName: "Line plot",
-  useOnSelect: Panel.useOpenResource,
-  useRename,
-  haulItems: ({ id }) => [Mosaic.createTabCreateHaulItem(resource.idToString(id))],
-  ContextMenu: TreeContextMenu,
+  icon: <Icon.LinePlot />,
+  resourceID: lineplot.resourceID,
+  useUpdate: Base.useRename,
+  ContextMenu,
+  retriever: (client) => client.lineplots,
 });
 
-export const TREE_ITEMS = { lineplot: TreeItem } satisfies Tree.Items;
+/** Lists the panels of the type that sit in a group. */
+export const GROUP_MEMBER = tree.GROUP_MEMBER;
+
+export const TREE_ITEMS = { lineplot: tree.TreeItem } satisfies Tree.Items;

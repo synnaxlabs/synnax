@@ -55,7 +55,7 @@ var _ = Describe("Signals", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		node = testutil.NewNode(ctx)
-		MustOpen(group.OpenService(
+		groups := MustOpen(group.OpenService(
 			ctx,
 			group.ServiceConfig{DB: node.DB, NameRules: channeltestutil.NameRules()},
 		))
@@ -82,6 +82,7 @@ var _ = Describe("Signals", Ordered, func() {
 			DB:      node.DB,
 			Channel: channelSvc,
 			Status:  stat,
+			Group:   groups,
 		}))
 		framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 			DB:           node.DB,

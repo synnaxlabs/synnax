@@ -14,8 +14,6 @@ import { deep, location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Form } from "@/schematic/node/common/form";
-import { Label } from "@/schematic/node/common/label";
-import { Orientation } from "@/schematic/node/common/orientation";
 import { Scale } from "@/schematic/node/common/scale";
 import type { FormProps } from "@/schematic/node/spec";
 import { Properties } from "@/vis/properties";
@@ -25,13 +23,13 @@ const path = deep.path<schematic.ScaleNodeConfig>();
 export const ScaleForm = ({ tab, onTabChange }: FormProps): ReactElement => {
   const { value: orientation } = Base.useField(path.orientation);
   return (
-    <Properties.Tabs tabs={["telemetry", "style"]} tab={tab} onTabChange={onTabChange}>
+    <Properties.Tabs
+      tabs={["telemetry", "style", "label"]}
+      tab={tab}
+      onTabChange={onTabChange}
+    >
       <Tabs.Content itemKey="style">
         <Base.Sections x>
-          <Base.Section title="Label">
-            <Label.Form path={path.label} />
-            <Orientation.Field path={path} hideInner label="Position" />
-          </Base.Section>
           <Base.Section title="Dimensions">
             <Base.NumericField
               path={path.dimensions.width}
@@ -64,6 +62,9 @@ export const ScaleForm = ({ tab, onTabChange }: FormProps): ReactElement => {
             <Scale.StyleFields />
           </Base.Section>
         </Base.Sections>
+      </Tabs.Content>
+      <Tabs.Content itemKey="label">
+        <Form.LabelSections />
       </Tabs.Content>
       <Tabs.Content itemKey="telemetry">
         <Base.Sections x>
