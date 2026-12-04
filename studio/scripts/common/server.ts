@@ -190,7 +190,7 @@ export const serverTaskScript =
   async (session: capture.CaptureSession): Promise<void> => {
     const sim = await fixtures.simulator(server.server);
     try {
-      await capture.login(session);
+      await capture.logIn(session);
       await capture.clearPanel(session);
       await connect(session, server);
       await recordTask(session, { device: server.name, rack: server.rack, ...shot });
@@ -208,7 +208,7 @@ export const serverTaskScript =
 export const connectServerScript =
   (
     server: Server,
-    open: (session: capture.CaptureSession) => Promise<void> = capture.login,
+    open: (session: capture.CaptureSession) => Promise<void> = capture.logIn,
   ) =>
   async (session: capture.CaptureSession): Promise<void> => {
     const sim = await fixtures.simulator(server.server);

@@ -409,6 +409,17 @@ describe("group", () => {
     });
   });
 
+  describe("lockHolderOf", () => {
+    it("should return a locked member of a group that is not locked", () => {
+      expect(Group.lockHolderOf("s6", forestParentOf, new Set(["s6"]))).toBe("s6");
+    });
+
+    it("should return the outermost locked group around the key", () => {
+      const locked = new Set(["inner1", "mid1", "s6"]);
+      expect(Group.lockHolderOf("s6", forestParentOf, locked)).toBe("mid1");
+    });
+  });
+
   describe("closure", () => {
     it("should expand a deep member to its outermost group and its contents", () => {
       expect(Group.closure(["s6"], forestParentOf)).toEqual([
@@ -654,6 +665,40 @@ describe("group", () => {
     it("should move the outermost selected group around the member", () => {
       const selected = Group.withMembers(["mid1"], forestParentOf);
       expect(retarget([move("s6", 7, 8)], selected)).toEqual([move("mid1", 11, 12)]);
+    });
+
+    it("should move the group of a member selected without it outside a focus", () => {
+      expect(retarget([move("s6", 7, 8)], ["s6"])).toEqual([move("outer", 1, 2)]);
+    });
+
+    it("should move a selected junction alone outside a focus", () => {
+      const tee = node(
+        "t",
+        5,
+        5,
+        "outer",
+        schematic.nodeConfigZ.parse({
+          variant: "symbol",
+          spec: { type: "builtin", name: "cross_junction" },
+          orientation: "left",
+        }),
+      );
+      expect(
+        Group.retargetMoves({
+          changes: [move("t", 9, 9)],
+          nodes: [...forestNodes, tee],
+          parentOf: Group.buildParentOf([...forestNodes, tee]),
+          selected: new Set(["t"]),
+          focus: null,
+        }),
+      ).toEqual([move("t", 9, 9)]);
+    });
+
+    it("should move a selected group by itself outside a focus", () => {
+      const selected = Group.withMembers(["mid1"], forestParentOf);
+      expect(retarget([move("mid1", 11, 12)], selected)).toEqual([
+        move("mid1", 11, 12),
+      ]);
     });
 
     it("should move a member alone inside its focus", () => {

@@ -21,7 +21,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/resource"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -45,24 +44,17 @@ var _ = Describe("Delete", func() {
 			Describe("Delete Channel", func() {
 				var (
 					uChannelKey = GenerateChannelKey()
-					vChannelKey = GenerateChannelKey()
 					uChannel    = cesium.Channel{
 						Key:      uChannelKey,
 						IsIndex:  true,
 						DataType: telem.TimestampT,
-					}
-					vChannel = cesium.Channel{
-						Key:      vChannelKey,
-						Virtual:  true,
-						IsIndex:  false,
-						DataType: telem.Int64T,
 					}
 				)
 				Describe("Error paths", func() {
 					Specify(
 						"Deleting a nonexistent channel should be idempotent",
 						func() {
-							Expect(db.DeleteChannel(999)).To(Succeed())
+							Expect(db.Delete([]cesium.ChannelKey{999})).To(Succeed())
 						},
 					)
 					Specify(
@@ -104,7 +96,7 @@ var _ = Describe("Delete", func() {
 						Expect(subDB.Close()).To(Succeed())
 
 						Expect(
-							subDB.DeleteChannel(key),
+							subDB.Delete([]cesium.ChannelKey{key}),
 						).To(MatchError(cesium.ErrDBClosed))
 
 						Expect(fs.Remove("closed-fs")).To(Succeed())
@@ -112,24 +104,6 @@ var _ = Describe("Delete", func() {
 					Describe(
 						"Deleting a channel that is being written to should error",
 						func() {
-							Specify("Virtual Channel", func(ctx SpecContext) {
-								Expect(db.CreateChannel(ctx, vChannel)).To(Succeed())
-								w := MustSucceed(
-									db.OpenWriter(
-										ctx,
-										cesium.WriterConfig{
-											Channels: []cesium.ChannelKey{vChannelKey},
-											Start:    10 * telem.SecondTS,
-										},
-									),
-								)
-								Expect(
-									db.DeleteChannel(vChannelKey),
-								).To(MatchError(ContainSubstring("1 unclosed writers")))
-								Expect(w.Close()).To(Succeed())
-								Expect(db.DeleteChannel(vChannelKey)).To(Succeed())
-							})
-
 							Specify("Unary Channel", func(ctx SpecContext) {
 								Expect(db.CreateChannel(ctx, uChannel)).To(Succeed())
 								w := MustSucceed(
@@ -142,10 +116,12 @@ var _ = Describe("Delete", func() {
 									),
 								)
 								Expect(
-									db.DeleteChannel(uChannelKey),
+									db.Delete([]cesium.ChannelKey{uChannelKey}),
 								).To(MatchError(ContainSubstring("1 unclosed writers/iterators")))
 								Expect(w.Close()).To(Succeed())
-								Expect(db.DeleteChannel(uChannelKey)).To(Succeed())
+								Expect(
+									db.Delete([]cesium.ChannelKey{uChannelKey}),
+								).To(Succeed())
 							})
 							Specify(
 								"Two writers on a unary channel",
@@ -160,11 +136,13 @@ var _ = Describe("Delete", func() {
 									w1 := MustSucceed(db.OpenWriter(ctx, cfg))
 									w2 := MustSucceed(db.OpenWriter(ctx, cfg))
 									Expect(
-										db.DeleteChannel(uChannelKey),
+										db.Delete([]cesium.ChannelKey{uChannelKey}),
 									).To(MatchError(ContainSubstring("1 unclosed writers/iterators")))
 									Expect(w1.Close()).To(Succeed())
 									Expect(w2.Close()).To(Succeed())
-									Expect(db.DeleteChannel(uChannelKey)).To(Succeed())
+									Expect(
+										db.Delete([]cesium.ChannelKey{uChannelKey}),
+									).To(Succeed())
 								},
 							)
 						},
@@ -183,10 +161,12 @@ var _ = Describe("Delete", func() {
 									),
 								)
 								Expect(
-									db.DeleteChannel(uChannelKey),
+									db.Delete([]cesium.ChannelKey{uChannelKey}),
 								).To(MatchError(ContainSubstring("1 unclosed writers/iterators")))
 								Expect(i.Close()).To(Succeed())
-								Expect(db.DeleteChannel(uChannelKey)).To(Succeed())
+								Expect(
+									db.Delete([]cesium.ChannelKey{uChannelKey}),
+								).To(Succeed())
 							})
 
 							Specify(
@@ -216,11 +196,13 @@ var _ = Describe("Delete", func() {
 										),
 									)
 									Expect(
-										db.DeleteChannel(uChannelKey),
+										db.Delete([]cesium.ChannelKey{uChannelKey}),
 									).To(MatchError(ContainSubstring("2 unclosed writers/iterators")))
 									Expect(i.Close()).To(Succeed())
 									Expect(i2.Close()).To(Succeed())
-									Expect(db.DeleteChannel(uChannelKey)).To(Succeed())
+									Expect(
+										db.Delete([]cesium.ChannelKey{uChannelKey}),
+									).To(Succeed())
 								},
 							)
 						},
@@ -251,7 +233,7 @@ var _ = Describe("Delete", func() {
 
 									By("Deleting channel")
 									Expect(
-										db.DeleteChannel(dependent),
+										db.Delete([]cesium.ChannelKey{dependent}),
 									).To(MatchError(fmt.Sprintf(
 										"channel <%d>: cannot delete the channel "+
 											"because it indexes data: channel <%d>: "+
@@ -261,10 +243,14 @@ var _ = Describe("Delete", func() {
 									)))
 
 									By("Deleting channel that depend on it")
-									Expect(db.DeleteChannel(dependee)).To(Succeed())
+									Expect(
+										db.Delete([]cesium.ChannelKey{dependee}),
+									).To(Succeed())
 
 									By("Deleting the index channel again")
-									Expect(db.DeleteChannel(dependent)).To(Succeed())
+									Expect(
+										db.Delete([]cesium.ChannelKey{dependent}),
+									).To(Succeed())
 									Expect(
 										db.RetrieveChannel(ctx, 12),
 									).Error().
@@ -360,7 +346,7 @@ var _ = Describe("Delete", func() {
 							)).To(Succeed())
 
 							By("Deleting the channel")
-							Expect(db.DeleteChannel(key)).To(Succeed())
+							Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 						},
 					)
 
@@ -385,7 +371,7 @@ var _ = Describe("Delete", func() {
 						Expect(fs.Exists(channelKeyToPath(key))).To(BeTrue())
 
 						By("Deleting the channel")
-						Expect(db.DeleteChannel(key)).To(Succeed())
+						Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 
 						By("Eventually, the deletion should be completed")
 						Expect(fs.Exists(channelKeyToPath(key))).To(BeFalse())
@@ -434,45 +420,7 @@ var _ = Describe("Delete", func() {
 							),
 						).To(Succeed())
 						Expect(fs.Exists(channelKeyToPath(key))).To(BeTrue())
-						Expect(db.DeleteChannel(key)).To(Succeed())
-						Expect(fs.Exists(channelKeyToPath(key))).To(BeFalse())
-						Eventually(
-							fs.Exists,
-						).WithArguments(channelKeyToPath(key)).
-							Should(BeFalse())
-						Eventually(deletedDirs).WithArguments(fs, key).Should(BeEmpty())
-						Expect(
-							db.RetrieveChannel(ctx, key),
-						).Error().
-							To(MatchError(cesium.ErrChannelNotFound))
-
-						Expect(
-							db.CreateChannel(
-								ctx,
-								cesium.Channel{
-									Key:      key,
-									IsIndex:  true,
-									DataType: telem.TimestampT,
-								},
-							),
-						).To(Succeed())
-						ch := MustSucceed(db.RetrieveChannel(ctx, key))
-						Expect(ch.Key).To(Equal(key))
-						Expect(fs.Exists(channelKeyToPath(key))).To(BeTrue())
-					})
-					It("Should delete a virtual channel", func(ctx SpecContext) {
-						Expect(
-							db.CreateChannel(
-								ctx,
-								cesium.Channel{
-									Key:      key,
-									Virtual:  true,
-									DataType: telem.Int64T,
-								},
-							),
-						).To(Succeed())
-						Expect(fs.Exists(channelKeyToPath(key))).To(BeTrue())
-						Expect(db.DeleteChannel(key)).To(Succeed())
+						Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 						Expect(fs.Exists(channelKeyToPath(key))).To(BeFalse())
 						Eventually(
 							fs.Exists,
@@ -509,7 +457,6 @@ var _ = Describe("Delete", func() {
 					data2    = GenerateChannelKey()
 					data3    = GenerateChannelKey()
 					index3   = GenerateChannelKey()
-					virtual1 = GenerateChannelKey()
 					channels = []cesium.Channel{
 						{
 							Key:      index1,
@@ -540,7 +487,6 @@ var _ = Describe("Delete", func() {
 							Index:    index3,
 							DataType: telem.TimestampT,
 						},
-						virtualChannel(virtual1),
 					}
 				)
 				BeforeEach(func(ctx SpecContext) {
@@ -548,7 +494,7 @@ var _ = Describe("Delete", func() {
 				})
 				AfterEach(func() {
 					Expect(
-						db.DeleteChannels(
+						db.Delete(
 							lo.Map(
 								channels,
 								func(c cesium.Channel, _ int) channel.Key { return c.Key },
@@ -566,19 +512,19 @@ var _ = Describe("Delete", func() {
 				Describe("Happy paths", func() {
 					It("Should be idempotent", func() {
 						Expect(
-							db.DeleteChannels([]cesium.ChannelKey{index1, data1}),
+							db.Delete([]cesium.ChannelKey{index1, data1}),
 						).To(Succeed())
 						Expect(
-							db.DeleteChannels([]cesium.ChannelKey{index1, data1}),
+							db.Delete([]cesium.ChannelKey{index1, data1}),
 						).To(Succeed())
 						Expect(
-							db.DeleteChannels([]cesium.ChannelKey{index1, data1}),
+							db.Delete([]cesium.ChannelKey{index1, data1}),
 						).To(Succeed())
 					})
 					DescribeTable(
 						"Deleting permutations of channels",
 						func(ctx SpecContext, chs ...channel.Key) {
-							Expect(db.DeleteChannels(chs)).To(Succeed())
+							Expect(db.Delete(chs)).To(Succeed())
 							for _, c := range chs {
 								Expect(
 									db.RetrieveChannel(ctx, c),
@@ -599,7 +545,6 @@ var _ = Describe("Delete", func() {
 						Entry("2 data", data1, data2),
 						Entry("1 index, 2 data", index2, data2, data3),
 						Entry("data and unrelated index", data1, data2, index3),
-						Entry("1 virtual", virtual1),
 						Entry("a repeated key", data1, data1),
 						Entry(
 							"all",
@@ -609,7 +554,6 @@ var _ = Describe("Delete", func() {
 							index1,
 							index2,
 							index3,
-							virtual1,
 						),
 					)
 				})
@@ -631,7 +575,7 @@ var _ = Describe("Delete", func() {
 						Expect(subDB.Close()).To(Succeed())
 
 						Expect(
-							subDB.DeleteChannels([]cesium.ChannelKey{key}),
+							subDB.Delete([]cesium.ChannelKey{key}),
 						).To(MatchError(cesium.ErrDBClosed))
 
 						Expect(fs.Remove("closed-fs")).To(Succeed())
@@ -665,8 +609,8 @@ var _ = Describe("Delete", func() {
 								Channels: []cesium.ChannelKey{data3},
 							}))
 							Expect(
-								db.DeleteChannels([]cesium.ChannelKey{data2, data3}),
-							).To(MatchError(resource.ErrOpen))
+								db.Delete([]cesium.ChannelKey{data2, data3}),
+							).To(MatchError(cesium.ErrOpen))
 							Expect(w.Close()).To(Succeed())
 							expectKept(ctx, data2)
 							MustSucceed(db.RetrieveChannel(ctx, data3))
@@ -694,9 +638,9 @@ var _ = Describe("Delete", func() {
 								telem.NewSeriesV[int64](7, 8),
 							))
 							mustCommit(ctx, w)
-							Expect(db.DeleteChannels(
+							Expect(db.Delete(
 								[]cesium.ChannelKey{index2, data2, data3},
-							)).To(MatchError(resource.ErrOpen))
+							)).To(MatchError(cesium.ErrOpen))
 							Expect(w.Close()).To(Succeed())
 							expectKept(ctx, data2)
 							fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data3))
@@ -710,7 +654,7 @@ var _ = Describe("Delete", func() {
 						"Should delete no channel when an index has outside data",
 						func(ctx SpecContext) {
 							Expect(
-								db.DeleteChannels([]cesium.ChannelKey{data2, index2}),
+								db.Delete([]cesium.ChannelKey{data2, index2}),
 							).To(MatchError(fmt.Sprintf(
 								"channel <%d>: cannot delete the channel because it "+
 									"indexes data: channel <%d>: depends on the index",
@@ -719,22 +663,6 @@ var _ = Describe("Delete", func() {
 							)))
 							expectKept(ctx, data2)
 							MustSucceed(db.RetrieveChannel(ctx, index2))
-						},
-					)
-					It(
-						"Should delete no channel when a virtual writer is open",
-						func(ctx SpecContext) {
-							w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-								Start:    20 * telem.SecondTS,
-								Channels: []cesium.ChannelKey{virtual1},
-							}))
-							Expect(
-								db.DeleteChannels([]cesium.ChannelKey{data2, virtual1}),
-							).To(MatchError(resource.ErrOpen))
-							Expect(w.Close()).To(Succeed())
-							expectKept(ctx, data2)
-							Expect(fs.Exists(channelKeyToPath(virtual1))).To(BeTrue())
-							MustSucceed(db.RetrieveChannel(ctx, virtual1))
 						},
 					)
 				})
@@ -1279,29 +1207,6 @@ var _ = Describe("Delete", func() {
 						},
 					)
 					It(
-						"Should not return an error when trying to delete time range from virtual channel",
-						func(ctx SpecContext) {
-							virtualKey := GenerateChannelKey()
-							Expect(
-								db.CreateChannel(
-									ctx,
-									cesium.Channel{
-										Key:      virtualKey,
-										Virtual:  true,
-										DataType: telem.Int64T,
-									},
-								),
-							).To(Succeed())
-							Expect(
-								db.DeleteTimeRange(
-									ctx,
-									[]cesium.ChannelKey{virtualKey},
-									telem.TimeRangeMax,
-								),
-							).To(Succeed())
-						},
-					)
-					It(
 						"Should not allow deletion of any channel while there is a writer that could write over it",
 						func(ctx SpecContext) {
 							Expect(
@@ -1675,32 +1580,25 @@ var _ = Describe("Background removal", func() {
 		return removing, release
 	}
 
-	DescribeTable(
-		"Should return while the removal runs and make Close wait for it",
-		func(del func() error) {
-			removing, release := holdRemoval()
-			Expect(del()).To(Succeed())
-			Eventually(removing).Should(BeClosed())
-			Expect(fsys.Exists(channelKeyToPath(key))).To(BeFalse())
-			Expect(deletedDirs(fsys, key)).To(HaveLen(1))
-			closed := make(chan error, 1)
-			go func() { closed <- db.Close() }()
-			Consistently(closed).ShouldNot(Receive())
-			release()
-			Eventually(closed).Should(Receive(BeNil()))
-			Expect(deletedDirs(fsys, key)).To(BeEmpty())
-		},
-		Entry("DeleteChannel", func() error { return db.DeleteChannel(key) }),
-		Entry("DeleteChannels", func() error {
-			return db.DeleteChannels([]cesium.ChannelKey{key})
-		}),
-	)
+	It("Should return while the removal runs and make Close wait for it", func() {
+		removing, release := holdRemoval()
+		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
+		Eventually(removing).Should(BeClosed())
+		Expect(fsys.Exists(channelKeyToPath(key))).To(BeFalse())
+		Expect(deletedDirs(fsys, key)).To(HaveLen(1))
+		closed := make(chan error, 1)
+		go func() { closed <- db.Close() }()
+		Consistently(closed).ShouldNot(Receive())
+		release()
+		Eventually(closed).Should(Receive(BeNil()))
+		Expect(deletedDirs(fsys, key)).To(BeEmpty())
+	})
 
 	It("Should leave the data after a failed removal and remove it on Open", func(
 		ctx SpecContext,
 	) {
 		fsys.SetOptions(WithFailRemove())
-		Expect(db.DeleteChannel(key)).To(Succeed())
+		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 		Expect(db.Close()).To(Succeed())
 		Expect(deletedDirs(fsys, key)).To(HaveLen(1))
 		fsys.SetOptions()
@@ -1721,7 +1619,7 @@ var _ = Describe("Background removal", func() {
 		})).To(Succeed())
 		fsys.SetOptions(WithFailRename(channelKeyToPath(key)))
 		Expect(
-			db.DeleteChannels([]cesium.ChannelKey{key, later}),
+			db.Delete([]cesium.ChannelKey{key, later}),
 		).To(MatchError(ErrFault))
 		MustSucceed(db.Read(ctx, telem.TimeRangeMax, later))
 		Expect(deletedDirs(fsys, later)).To(BeEmpty())
@@ -1738,7 +1636,11 @@ var _ = Describe("Background removal", func() {
 				Index:    key,
 				DataType: telem.Int64T,
 			},
-			virtualChannel(failing),
+			cesium.Channel{
+				Key:      failing,
+				Index:    key,
+				DataType: telem.Int64T,
+			},
 		)).To(Succeed())
 		Expect(db.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
 			[]cesium.ChannelKey{key, data},
@@ -1749,7 +1651,7 @@ var _ = Describe("Background removal", func() {
 		))).To(Succeed())
 		fsys.SetOptions(WithFailRename(channelKeyToPath(failing)))
 		Expect(
-			db.DeleteChannels([]cesium.ChannelKey{key, failing, data}),
+			db.Delete([]cesium.ChannelKey{key, failing, data}),
 		).To(MatchError(ErrFault))
 		MustSucceed(db.RetrieveChannel(ctx, key))
 		Expect(deletedDirs(fsys, key)).To(BeEmpty())
@@ -1759,19 +1661,17 @@ var _ = Describe("Background removal", func() {
 
 	It("Should delete a channel whose files fail to close", func(ctx SpecContext) {
 		fsys.SetOptions(WithFailClose("index.domain"))
-		Expect(db.DeleteChannels([]cesium.ChannelKey{key})).To(Succeed())
+		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 		fsys.SetOptions()
 		Expect(db.RetrieveChannel(ctx, key)).Error().
 			To(MatchError(cesium.ErrChannelNotFound))
 		Expect(fsys.Exists(channelKeyToPath(key))).To(BeFalse())
-		Expect(db.DeleteChannel(key)).To(Succeed())
+		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 	})
 
 	It("Should not delete a channel once the DB is closed", func() {
 		Expect(db.Close()).To(Succeed())
-		Expect(db.DeleteChannel(key)).To(MatchError(cesium.ErrDBClosed))
-		Expect(db.DeleteChannels([]cesium.ChannelKey{key})).
-			To(MatchError(cesium.ErrDBClosed))
+		Expect(db.Delete([]cesium.ChannelKey{key})).To(MatchError(cesium.ErrDBClosed))
 	})
 })
 

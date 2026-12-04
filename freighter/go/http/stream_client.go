@@ -171,8 +171,11 @@ func (s *clientStream[RQ, RS]) Send(req RQ) error {
 	if s.sendClosed {
 		return freighter.ErrStreamClosed
 	}
-	s.peerCloseErr = s.send(WSMessage[RQ]{Type: WSMessageTypeData, Payload: req})
-	return s.peerCloseErr
+	err := s.send(WSMessage[RQ]{Type: WSMessageTypeData, Payload: req})
+	if err != nil {
+		s.setPeerError(err)
+	}
+	return err
 }
 
 func (s *clientStream[RQ, RS]) Receive() (RS, error) {
