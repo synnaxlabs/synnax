@@ -67,7 +67,7 @@ const SPACES: Partial<Record<ReadChannelType, ReadChannelType>> = {
 /** @returns the register type whose addresses a channel of the type uses. */
 export const spaceOf = (type: ReadChannelType): ReadChannelType => SPACES[type] ?? type;
 
-// Auto-generated channel names and device map keys keep the released type
+// Auto-generated channel names and binding keys keep the released type
 // spellings, so channels created before the labels were renamed keep matching.
 const NAME_TYPES: Record<ReadChannelType, string> = {
   coil: "coil_input",
