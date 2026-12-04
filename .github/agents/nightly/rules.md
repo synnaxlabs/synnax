@@ -81,5 +81,7 @@ change such code as a side effect of a cleanup. In your report, write only
 
 ## Report
 
-Your last message is the report. Keep it short: the PRs you opened, each candidate you
-skipped with the reason, and the candidates you did not reach.
+Write the report to `$AGENT_OUT_DIR/report.md`, and rewrite it after each PR and each
+skip, so it always covers the whole session. The job delivers that file, not your last
+message. Keep it short: the PRs you opened, each candidate you skipped with the reason,
+and the candidates you did not reach.

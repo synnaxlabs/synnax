@@ -20,8 +20,10 @@ Outputs:
              --pr, behave as comment.
     comment  Push the agent's commits to the branch of --pr, then post its final
              message as a comment there.
-    report   Write the final message to stdout, the step summary, and the `report`
-             step output. The agent may push and open PRs itself, as the App.
+    report   Write the report to stdout, the step summary, and the `report` step
+             output. The report is `report.md` in AGENT_OUT_DIR when the agent
+             writes one, else its final message. The agent may push and open PRs
+             itself, as the App.
 
 --recipient, with report, keeps the report private on a public repository: it writes
 only the report encrypted to the GPG public key file KEY, as the `report` step output.
@@ -995,7 +997,7 @@ def deliver(argv: Sequence[str]) -> int:
         # The last token lives at least 15 more minutes, which delivery fits in.
         if stop_refresh is not None:
             stop_refresh()
-    message = read(out / "last-message.md") or stdout.strip()
+    message = read(out / "report.md") or read(out / "last-message.md") or stdout.strip()
 
     images = find_images(opts, out=out)
     if opts.output == "report":
