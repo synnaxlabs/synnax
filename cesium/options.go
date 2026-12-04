@@ -83,7 +83,7 @@ func newMetaCodec() encoding.Codec {
 }
 
 // maxSegmentSize is the largest file size cap of the pointer log layout. A segment
-// holds its length and its sample count in 32 bits.
+// holds at most 4 GiB, and a commit can take a segment past the cap.
 const maxSegmentSize = 1 << 30
 
 func mergeAndValidateOptions(o *options) error {
