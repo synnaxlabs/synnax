@@ -120,8 +120,9 @@ var _ = Describe("Recovery", func() {
 			cycle(ctx)
 			names := func() []string {
 				GinkgoHelper()
-				var names []string
-				for _, i := range MustSucceed(fs.List("")) {
+				infos := MustSucceed(fs.List(""))
+				names := make([]string, 0, len(infos))
+				for _, i := range infos {
 					names = append(names, i.Name())
 				}
 				return names
