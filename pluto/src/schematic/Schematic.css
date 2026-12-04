@@ -207,22 +207,30 @@
             outline: none;
         }
 
-        /* After the focus rule, so a focused node keeps its ring. */
-        .react-flow__node.selected:not(:has(> .pluto-schematic__node--covered)) {
+        /* After the focus rule, so a focused node keeps its ring. A highlighted node
+           takes the hover outline instead. */
+        .react-flow__node.selected:not(
+                :has(
+                    > .pluto-schematic__node--covered,
+                    > .pluto-schematic__node--highlighted
+                )
+            ) {
             border-radius: var(--pluto-border-radius);
             outline: 1px solid var(--pluto-primary-z-60);
             outline-offset: 2px;
         }
 
         /* The group a person is inside after a double-click. */
-        .react-flow__node:has(> .pluto-schematic__node--focused) {
+        .react-flow__node:has(> .pluto-schematic__node--focused):not(
+                :has(> .pluto-schematic__node--highlighted)
+            ) {
             border-radius: var(--pluto-border-radius);
             outline: 1px dashed var(--pluto-primary-z-60);
             outline-offset: 2px;
         }
 
-        /* A symbol or group whose layer is under the pointer. After the selection and
-           focus rules, so it wins over their rings. */
+        /* A symbol or group whose layer is under the pointer. The selection and focus
+           rings leave the outline to it. */
         .react-flow__node:has(> .pluto-schematic__node--highlighted) {
             border-radius: var(--pluto-border-radius);
             outline: 1px solid var(--pluto-primary-z);

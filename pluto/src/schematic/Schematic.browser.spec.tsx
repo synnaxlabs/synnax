@@ -14,9 +14,19 @@ import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { id, TimeSpan, uuid, xy } from "@synnaxlabs/x";
+import { assertDefined } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { type ReactElement, type ReactNode, useState } from "react";
-import { afterAll, beforeAll, describe, expect, it, type Mock, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  type Mock,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
@@ -470,6 +480,38 @@ describe("Schematic", () => {
       await waitFor(() => expect(symbolMarked(utils.container)).not.toBeNull());
       fireEvent.click(utils.getByText("Clear"));
       await waitFor(() => expect(symbolMarked(utils.container)).toBeNull());
+    });
+
+    it("should draw the hover outline over the selection ring", async () => {
+      // The spec has no theme, so it sets the two ring colors itself.
+      const HOVER = "rgb(1, 2, 3)";
+      const RING = "rgb(4, 5, 6)";
+      document.body.style.setProperty("--pluto-primary-z", HOVER);
+      document.body.style.setProperty("--pluto-primary-z-60", RING);
+      onTestFinished(() => {
+        document.body.style.removeProperty("--pluto-primary-z");
+        document.body.style.removeProperty("--pluto-primary-z-60");
+      });
+      const { utils } = await renderSchematic(
+        [
+          ...PUMP,
+          { key: "n2", position: { x: 200, y: 0 }, config: { variant: "tank" } },
+        ],
+        { selected: ["n1"], children: <Highlighter keys={["n1", "n2"]} /> },
+      );
+      await utils.findByText("Pump");
+      const outline = (key: string): string => {
+        const node = utils.container.querySelector(
+          `.react-flow__node[data-id='${key}']`,
+        );
+        assertDefined(node);
+        return getComputedStyle(node).outlineColor;
+      };
+      expect(outline("n1")).toBe(RING);
+      fireEvent.click(utils.getByText("Outline"));
+      await waitFor(() => expect(symbolMarked(utils.container)).not.toBeNull());
+      expect(outline("n1")).toBe(HOVER);
+      expect(outline("n2")).toBe(HOVER);
     });
 
     it("should clear the outline when the child that set it unmounts", async () => {

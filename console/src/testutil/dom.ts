@@ -223,15 +223,22 @@ export const isSelectButtonSelected = (label: string): boolean => {
   return el.className.includes("lyra-context--selected");
 };
 
-/** Runs interactions while the Control key is held through the Triggers provider. */
-export const withControlHeld = (run: () => void): void => {
-  fireEvent.keyDown(window, { key: "Control", code: "ControlLeft" });
+const withHeld = (key: string, code: string, run: () => void): void => {
+  fireEvent.keyDown(window, { key, code });
   try {
     run();
   } finally {
-    fireEvent.keyUp(window, { key: "Control", code: "ControlLeft" });
+    fireEvent.keyUp(window, { key, code });
   }
 };
+
+/** Runs interactions while the Control key is held through the Triggers provider. */
+export const withControlHeld = (run: () => void): void =>
+  withHeld("Control", "ControlLeft", run);
+
+/** Runs interactions while the Shift key is held through the Triggers provider. */
+export const withShiftHeld = (run: () => void): void =>
+  withHeld("Shift", "ShiftLeft", run);
 
 /**
  * Drags one element onto another, with one DataTransfer carried through the drag.
