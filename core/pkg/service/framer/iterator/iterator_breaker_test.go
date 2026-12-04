@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	distnode "github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -44,9 +45,10 @@ var _ = Describe("Iterator breaker", func() {
 			LocalIndex: index.LocalKey,
 		}
 		output := channel.Channel{
-			Name:     "brk_output",
-			DataType: telem.Float32T,
-			Virtual:  true,
+			Name:        "brk_output",
+			DataType:    telem.Float32T,
+			Virtual:     true,
+			Leaseholder: distnode.KeyFree,
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			w := channelSvc.NewWriter(tx)
