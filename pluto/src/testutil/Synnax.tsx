@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { connection, Synnax as Client } from "@synnaxlabs/client";
+import type { connection, Synnax as Client, SynnaxParams } from "@synnaxlabs/client";
 import { disableActEnvironment } from "@synnaxlabs/lyra/testutil";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { color } from "@synnaxlabs/x";
@@ -75,6 +75,21 @@ const FixedSeries = ({ children }: PropsWithChildren): ReactElement => {
   return <Aether.Composite path={path}>{children}</Aether.Composite>;
 };
 
+interface WorkerClientProps extends PropsWithChildren {
+  params: SynnaxParams;
+}
+
+// The test provider gives the worker tree no client, so a controller under it cannot
+// take control.
+const WorkerClient = ({ params, children }: WorkerClientProps): ReactElement => {
+  const { path } = Aether.useLifecycle({
+    type: synnax.Provider.TYPE,
+    schema: synnax.Provider.stateZ,
+    initialState: { props: params },
+  });
+  return <Aether.Composite path={path}>{children}</Aether.Composite>;
+};
+
 export interface CreateSynnaxWrapperParams {
   client: Client | null;
   /** Extra Aether components merged into the test render registry. */
@@ -98,6 +113,13 @@ export interface CreateSynnaxWrapperParams {
   onRoot?: (root: aether.Root) => void;
   /** Prints each error that an error handler reports. Defaults to printing nothing. */
   log?: Status.AggregatorProps["log"];
+  /** Called with each status that the page or the worker tree adds. */
+  onAdd?: Status.AggregatorProps["onAdd"];
+  /**
+   * Connects the worker tree to the Core with these params, so a controller can take
+   * control and write. Without them, the worker tree has no client.
+   */
+  workerParams?: SynnaxParams;
 }
 
 export const createSynnaxWrapper = ({
@@ -108,6 +130,8 @@ export const createSynnaxWrapper = ({
   connectionStatus,
   onRoot,
   log = quiet,
+  onAdd,
+  workerParams,
 }: CreateSynnaxWrapperParams): FC<PropsWithChildren> => {
   if (client != null) disableActEnvironment();
   const AetherProvider = createAetherProvider(
@@ -142,9 +166,11 @@ export const createSynnaxWrapper = ({
     inner = <Staleness.Provider>{inner}</Staleness.Provider>;
     inner = <Placement.Provider>{inner}</Placement.Provider>;
     if (telemFactories != null) inner = <Telem.Provider>{inner}</Telem.Provider>;
+    if (workerParams != null)
+      inner = <WorkerClient params={workerParams}>{inner}</WorkerClient>;
     return (
       <AetherProvider>
-        <Status.Aggregator log={log}>
+        <Status.Aggregator log={log} onAdd={onAdd}>
           <Alamos.Provider level="warn">
             <Synnax.TestProvider client={client} status={connectionStatus}>
               <Suspense fallback={null}>
