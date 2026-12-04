@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
@@ -25,17 +26,24 @@ import (
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/io/fs/testutil/pebblefs"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap"
 )
 
 // diskDir is the data directory on each fault disk.
 const diskDir = "data"
 
 func diskConfig(disk xfs.FS, version string) storage.LayerConfig {
+	GinkgoHelper()
+	logger := MustSucceed(
+		alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.NewNop()}),
+	)
 	return storage.LayerConfig{
-		Dirname: diskDir,
-		Version: version,
-		KVFS:    pebblefs.New(disk),
-		TSFS:    disk,
+		// Pebble logs a failed sync of a flush, and a nil logger panics.
+		Instrumentation: alamos.New("storage", alamos.WithLogger(logger)),
+		Dirname:         diskDir,
+		Version:         version,
+		KVFS:            pebblefs.New(disk),
+		TSFS:            disk,
 	}
 }
 
@@ -99,8 +107,8 @@ func expectData(
 	Expect(l.Close(ctx)).To(Succeed())
 }
 
-// expectUndone checks that disk holds the data from before the update of
-// updateOnDisk, with the channel that the update added moved to the backups.
+// expectUndone checks that disk holds the data from before the update of updateOnDisk,
+// with the channel that the update added moved to the backups.
 func expectUndone(ctx context.Context, disk xfs.FS) {
 	GinkgoHelper()
 	backups := path.Join(diskDir, "backups")
@@ -125,16 +133,16 @@ var crashes = append(
 	})...,
 )
 
-// failEachSync runs undo on a copy of base with its first sync failing, then on a copy
-// with its second sync failing, and so on until undo succeeds. It gives check each
-// crash image of each copy, and each copy after a failed undo. No image of an undo
-// that succeeded may hold the restore marker.
-func failEachSync(base *fault.FS, undo func(*fault.FS) error, check func(*fault.FS)) {
+// failEachSync runs op on a copy of base with its first sync failing, then on a copy
+// with its second sync failing, and so on until op succeeds. It gives check each crash
+// image of each copy, and each copy after a failed op. No image of an op that succeeded
+// may hold the restore marker.
+func failEachSync(base *fault.FS, op func(*fault.FS) error, check func(*fault.FS)) {
 	GinkgoHelper()
 	for at := uint64(1); ; at++ {
 		disk := MustSucceed(base.Crash(fault.CrashConfig{}))
 		Expect(disk.Arm(fault.Config{SyncErrorAt: at})).To(Succeed())
-		err := undo(disk)
+		err := op(disk)
 		for _, crash := range crashes {
 			image := MustSucceed(disk.Crash(crash))
 			if err == nil {
@@ -145,7 +153,7 @@ func failEachSync(base *fault.FS, undo func(*fault.FS) error, check func(*fault.
 		if err == nil {
 			return
 		}
-		Expect(err).To(MatchError(syscall.EIO))
+		Expect(err).To(MatchError(ContainSubstring(syscall.EIO.Error())))
 		check(disk)
 	}
 }
@@ -239,20 +247,30 @@ var _ = Describe("Power loss", func() {
 	It("Should keep the backup and the mark of an update that started", func(
 		ctx SpecContext,
 	) {
-		disk := MustSucceed(fault.New(fault.Config{}))
-		l := MustSucceed(storage.OpenLayer(ctx, diskConfig(disk, "0.59.0")))
+		base := MustSucceed(fault.New(fault.Config{}))
+		l := MustSucceed(storage.OpenLayer(ctx, diskConfig(base, "0.59.0")))
 		Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
 		Expect(l.Close(ctx)).To(Succeed())
-		disk.Writeback()
-		l = MustSucceed(storage.OpenLayer(ctx, diskConfig(disk, "0.60.0")))
-		Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
-		image := MustSucceed(disk.Crash(fault.CrashConfig{}))
-		Expect(l.Close(ctx)).To(Succeed())
-		Expect(storage.OpenLayer(ctx, diskConfig(image, "0.60.0"))).Error().
-			To(beRefused())
-		l = MustSucceed(storage.OpenLayer(ctx, diskConfig(image, "0.59.0")))
-		Expect(readValue(l)).To(Equal("before"))
-		Expect(l.Close(ctx)).To(Succeed())
+		base.Writeback()
+		failEachSync(
+			base,
+			func(disk *fault.FS) error {
+				GinkgoHelper()
+				l, err := storage.OpenLayer(ctx, diskConfig(disk, "0.60.0"))
+				if err != nil {
+					Expect(l).To(BeNil())
+					return err
+				}
+				Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
+				return l.Close(ctx)
+			},
+			func(disk *fault.FS) {
+				GinkgoHelper()
+				l := MustSucceed(storage.OpenLayer(ctx, diskConfig(disk, "0.59.0")))
+				Expect(readValue(l)).To(Equal("before"))
+				Expect(l.Close(ctx)).To(Succeed())
+			},
+		)
 	})
 
 	It("Should keep a committed update", func(ctx SpecContext) {

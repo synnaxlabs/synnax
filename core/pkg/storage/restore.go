@@ -116,11 +116,11 @@ func (b *Backups) restore(name string) (res Restored, err error) {
 	if err != nil {
 		return Restored{}, err
 	}
-	// This sync makes each change above durable before the restore marker goes, so an
-	// update marker cannot stay after it.
 	if err = b.fs.Remove(updateMarkerFile); err != nil {
 		return Restored{}, err
 	}
+	// This sync makes each change above durable before the restore marker goes, so an
+	// update marker cannot stay after it.
 	if err = b.fs.SyncDir(""); err != nil {
 		return Restored{}, err
 	}

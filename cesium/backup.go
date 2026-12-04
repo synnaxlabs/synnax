@@ -48,7 +48,8 @@ func MetaFiles(fs xfs.FS) ([]string, error) {
 // with no data. As Open does, it keeps the files of such a channel that a kept channel
 // names as its index. It moves the directory of each channel that backup has no
 // metadata for into the directory orphans in fs, which it creates when needed. It then
-// clears the deletes. Its changes are durable when it returns. No DB may be open on fs.
+// clears the deletes. Its changes are durable when it returns, and a power loss before
+// then loses no channel. No DB may be open on fs.
 func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
 	in, _, err := openIntents(fs)
 	if err != nil {

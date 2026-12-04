@@ -169,9 +169,9 @@ func ReadFile(fsys FS, name string) (data []byte, err error) {
 func TempName(name string) string { return name + ".tmp" }
 
 // WriteFile replaces the file name in fsys with data through a temporary file and a
-// rename. It syncs the temporary file before the rename and the directory of name
-// after it, so a power loss leaves the old file or the whole new one, and keeps the new
-// one once WriteFile returns.
+// rename. It syncs the temporary file before the rename and the directory of name after
+// it, so a power loss leaves the old file or the whole new one, and keeps the new one
+// once WriteFile returns.
 func WriteFile(fsys FS, name string, data []byte) error {
 	tmp := TempName(name)
 	f, err := fsys.Open(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC)
