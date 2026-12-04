@@ -121,7 +121,7 @@ jobs:
           # Sedosaur runs only on Claude seats.
           agent=$(grep -oP 'Run \(\K[a-z]+(?=\)$)' <<< "$name" || echo claude)
           if [ "$ATTEMPT" -ge 3 ]; then
-            echo "::error::$name stopped at a usage limit in attempt $ATTEMPT." \
+            echo "::error::$name failed in attempt $ATTEMPT." \
               "It does not run again."
             exit 1
           fi
