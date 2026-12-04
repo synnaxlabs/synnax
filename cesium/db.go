@@ -209,6 +209,12 @@ func (db *DB) Metrics() Metrics {
 	db.mu.RLock()
 	defer db.mu.RUnlock()
 	var size telem.Size
+	if db.engine != nil {
+		for key := range db.mu.channels {
+			size += storedSize(db.engine.state.Channel(key))
+		}
+		return Metrics{DiskSize: size}
+	}
 	for _, u := range db.mu.dbs.unary {
 		size += u.Size()
 	}
