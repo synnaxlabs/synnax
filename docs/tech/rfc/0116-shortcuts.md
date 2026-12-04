@@ -136,7 +136,7 @@ ControlKey struct {
 }
 
 Schematic struct {
-    keys ControlKey[] = []
+    control_keys ControlKey[] = []
 }
 ```
 
@@ -149,10 +149,12 @@ A control key is armed only while the operator holds control of the schematic
 up act as mouse down and mouse up on the symbol, so fire, momentary, pulse, and the hold
 delay behave as they do with the mouse (`pluto/src/vis/button/aether/button.ts:50-60`,
 `lyra/src/hooks/useHold.ts`). A press that started before arming does nothing. Blur,
-release of control, or a lost tab focus releases a held key. An unarmed press writes
-nothing and shows a status: message "Control key not active", description "Take control
-of {schematic} to use {key}." Each symbol shows its key on the canvas. Taking and
-releasing control is a schematic command.
+release of control, or a lost tab focus releases a held key. A held momentary control
+writes its release value before the schematic gives up control. When another writer
+takes control away, the key writes nothing. An unarmed press writes nothing and shows a
+status: message "Control key not active", description "Take control of {schematic} to
+use {key}." Each symbol shows its key on the canvas. Taking and releasing control is a
+schematic command.
 
 ## 5 Implementation phases
 
