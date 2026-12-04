@@ -190,7 +190,7 @@ var _ = Describe("Delete on the pointer log", func() {
 	})
 
 	It("Should finish a read that loaded the segments of a key before its Delete, "+
-		"and remove the directory of the key once the read ends", func(ctx SpecContext) {
+		"and remove the directory of the key after the read", func(ctx SpecContext) {
 		write(ctx, 10, 11)
 		write(ctx, 20, 21)
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
