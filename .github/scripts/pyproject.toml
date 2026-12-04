@@ -48,6 +48,10 @@ mypy_path = "../../scripts"
 [tool.pytest.ini_options]
 pythonpath = [".", "../../scripts"]
 timeout = 60
+# The timeout cannot stop a hung worker thread, which an executor then joins. Dump every
+# thread's stack and exit so the log still names the test.
+faulthandler_timeout = 90
+faulthandler_exit_on_timeout = true
 
 [tool.coverage.run]
 omit = ["tests/*"]
