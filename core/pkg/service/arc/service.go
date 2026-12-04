@@ -190,7 +190,7 @@ type Service struct {
 	state    *actions.State[Key, Action]
 	sweeper  textSweeper
 	taskSync *debounce.Keyed[syncKey]
-	// resyncs and deletes hold the Arcs that a transaction dispatched to and deleted.
+	// resyncs and deletes hold the Arcs that a transaction changed and deleted.
 	// followCommit reads them once the transaction commits.
 	resyncs *gorp.Attachment[Key]
 	deletes *gorp.Attachment[Key]
@@ -765,7 +765,7 @@ func newService(cfg ServiceConfig) *Service {
 		directories:   cfg.Table.directories,
 		root:          cfg.Table.root,
 		drifts:        cfg.Table.drifts,
-		resyncs:       gorp.NewAttachment[Key](),
+		resyncs:       cfg.Table.resyncs,
 		deletes:       gorp.NewAttachment[Key](),
 		editedModules: gorp.NewAttachment[Key](),
 		pathChanges:   gorp.NewAttachment[struct{}](),

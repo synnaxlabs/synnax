@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/arc/graph"
+	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -525,6 +526,44 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				impact.PlanOptions{},
 			))
 			Expect(plan.Kept).To(BeEquivalentTo(1))
+		})
+
+		It("Should resync the task of a deployed graph Arc that a heal moves and keep "+
+			"the channels the Driver took", func(ctx SpecContext) {
+			made := createChannels(ctx, UniqueChannelName(), UniqueChannelName())
+			k := createArc(ctx, arc.Source{Variant: arc.GraphSource{Graph: graph.Graph{
+				Nodes: graph.Nodes{{Key: "source"}, {Key: "sink"}},
+				Edges: graph.Edges{{
+					Key:    "edge",
+					Source: ir.Handle{Node: "source", Param: ir.DefaultOutputParam},
+					Target: ir.Handle{Node: "sink", Param: ir.DefaultInputParam},
+				}},
+				Inputs: map[string]msgpack.EncodedJSON{
+					"source": {"type": "on", "channel": float64(made[0].Key())},
+					"sink":   {"type": "write", "channel": float64(made[1].Key())},
+				},
+			}}})
+			rck := MustSucceed(
+				layer.Rack.RetrieveOrCreateEmbedded(ctx, UniqueChannelName()),
+			)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := layer.Arc.NewWriter(tx).
+					UpdateTask(ctx, k, arc.TaskUpdate{Rack: &rck.Key})
+				return err
+			})).To(Succeed())
+			MustSucceed(layer.Arc.DeployProgram(ctx, k, rck.Key))
+			deleteChannels(ctx, made[0])
+			createChannels(ctx, made[0].Name)
+			healed := MustSucceed(arc.Hash(retrieveArc(ctx, k)))
+			Eventually(func(g Gomega) {
+				g.Expect(layer.Arc.RetrieveDrift(ctx, db, k)).To(HaveKeyWithValue(
+					k,
+					SatisfyAll(
+						HaveField("Stored.Text", healed),
+						HaveField("Reads", Equal([]channel.Key{made[0].Key()})),
+					),
+				))
+			}).WithTimeout(10 * time.Second).Should(Succeed())
 		})
 	})
 })

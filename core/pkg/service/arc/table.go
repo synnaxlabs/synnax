@@ -79,6 +79,7 @@ type Table struct {
 	root        directory.Key
 	drifts      *gorp.Table[drift.Key, drift.Record]
 	state       *actions.State[Key, Action]
+	resyncs     *gorp.Attachment[Key]
 }
 
 // OpenTable opens the Arc table and migrates the stored Arcs. Close the table after the
@@ -88,7 +89,11 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 	if err != nil {
 		return nil, err
 	}
-	t := &Table{indexes: newIndexes(), state: actions.NewState[Key, Action](cfg.DB)}
+	t := &Table{
+		indexes: newIndexes(),
+		state:   actions.NewState[Key, Action](cfg.DB),
+		resyncs: gorp.NewAttachment[Key](),
+	}
 	if t.directories, err = directory.OpenTable(ctx, directory.TableConfig{
 		DB:              cfg.DB,
 		Instrumentation: cfg.Instrumentation,
@@ -112,10 +117,12 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 		Migrations:      versions.NewMigrations(t.root, cfg.Parser),
 		Instrumentation: cfg.Instrumentation,
 		// A heal or a detach rewrites an Arc outside any Arc write, so the table sends
-		// the Arc as a create.
+		// the Arc as a create and resyncs it, as a write does.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, a Arc) error {
+			key := a.Base().Key
 			t.state.Dispatcher().
-				Attach(tx, a.Base().Key, NewCreateAction(CreatePayload{Arc: a}))
+				Attach(tx, key, NewCreateAction(CreatePayload{Arc: a}))
+			t.resyncs.Add(tx, key)
 			return nil
 		},
 	}); err != nil {
