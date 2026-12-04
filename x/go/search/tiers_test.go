@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/search"
+	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -235,6 +236,148 @@ var _ = Describe("Tiers", func() {
 				Expect(search.MergeTiers(tiers...).Gate(0, refuseEvery)).To(ConsistOf(
 					MustSucceed(one.Match(q.Term, q.Except).Gate(0, refuseEvery)),
 				))
+			}
+		},
+		Entry("sequence 1", uint64(1)),
+		Entry("sequence 2", uint64(2)),
+		Entry("sequence 3", uint64(3)),
+		Entry("sequence 4", uint64(4)),
+	)
+
+	Describe("An index with secondary text", func() {
+		// For "pump inlet", the full matches rank a, b, c, d: a and b match through
+		// their secondary text alone, c and d through their primary text within one
+		// edit of each word. "pump" and "valve" match only "pump".
+		var weighted *search.Index[string]
+		BeforeEach(func() {
+			weighted = search.New[string]()
+			weighted.SetText("a", search.Text{
+				Primary:   []string{"aa"},
+				Secondary: []string{"pump inlet"},
+			})
+			weighted.SetText("b", search.Text{
+				Primary:   []string{"bb cc"},
+				Secondary: []string{"pump inlet"},
+			})
+			weighted.SetText("c", search.Text{Primary: []string{"pumq inlat"}})
+			weighted.SetText("d", search.Text{Primary: []string{"pumq inlat ee"}})
+			weighted.SetText("pump", search.Text{Primary: []string{"pump"}})
+			weighted.SetText("valve", search.Text{
+				Primary:   []string{"valve"},
+				Secondary: []string{"pump"},
+			})
+		})
+
+		It("Should keep an accepted full match that ranks above the first accepted "+
+			"full match of primary text", func() {
+			var checked []string
+			Expect(weighted.Match("pump inlet", nil).Gate(0, refuse(&checked, "b"))).
+				To(Equal([]string{"a", "c", "d"}))
+			Expect(checked).To(Equal([]string{"a", "b", "c"}))
+		})
+
+		It("Should return what Search returns without the full matches of primary "+
+			"text that kept refuses", func() {
+			var checked []string
+			expected := weighted.Search(search.Query[string]{
+				Term:   "pump inlet",
+				Except: func(k string) bool { return k == "c" || k == "d" },
+			}).Keys
+			Expect(expected).To(Equal([]string{"pump", "a", "b", "valve"}))
+			Expect(
+				weighted.Match("pump inlet", nil).Gate(0, refuse(&checked, "c", "d")),
+			).
+				To(Equal(expected))
+			Expect(checked).To(Equal([]string{"a", "b", "c", "d"}))
+		})
+
+		It("Should read the other matches at Match when no full match of primary "+
+			"text exists", func() {
+			t := weighted.Match("pump inlet", func(k string) bool {
+				return k == "c" || k == "d"
+			})
+			weighted.SetText("pumps", search.Text{Primary: []string{"pump"}})
+			Expect(t.Gate(0, nil)).To(Equal([]string{"pump", "a", "b", "valve"}))
+		})
+
+		It("Should merge with the tiers of an index with no secondary text as Merge "+
+			"does", func() {
+			plain := newIndex(map[string]string{"named": "pump inlet"})
+			q := search.Query[string]{Term: "pump inlet", Except: func(k string) bool {
+				return k == "c" || k == "d"
+			}}
+			expected := search.Merge(0, plain.Search(q), weighted.Search(q)).Keys
+			Expect(expected).To(Equal([]string{"named", "a", "b"}))
+			Expect(search.MergeTiers(
+				plain.Match(q.Term, q.Except),
+				weighted.Match(q.Term, q.Except),
+			).Gate(0, nil)).To(Equal(expected))
+		})
+	})
+
+	DescribeTable("Agreeing with Search and Merge with secondary text",
+		func(sequence uint64) {
+			var (
+				rng   = rand.New(rand.NewPCG(sequence, 1))
+				one   = search.New[int]()
+				split = [3]*search.Index[int]{
+					search.New[int](),
+					search.New[int](),
+					search.New[int](),
+				}
+			)
+			for range 300 {
+				key := rng.IntN(40)
+				if rng.IntN(4) == 0 {
+					one.Delete(key)
+					split[key%3].Delete(key)
+					continue
+				}
+				// The first index holds no secondary text, so it merges with indexes
+				// that do.
+				text := search.Text{Primary: []string{randomText(rng)}}
+				if key%3 != 0 && rng.IntN(2) == 0 {
+					text.Secondary = []string{randomText(rng)}
+				}
+				one.SetText(key, text)
+				split[key%3].SetText(key, text)
+				out, refused := rng.IntN(5), rng.IntN(3)
+				except := func(k int) bool { return k%5 == out }
+				q := search.Query[int]{Term: randomText(rng), Except: except}
+				q.Limit = rng.IntN(4)
+				// kept refuses a third of the keys, and records the ones it checked
+				// and refused. The full matches after the stop stay unchecked, so
+				// only those leave the result.
+				checkedOut := set.New[int]()
+				kept := func(k int) (bool, error) {
+					if k%3 != refused {
+						return true, nil
+					}
+					checkedOut.Add(k)
+					return false, nil
+				}
+				without := search.Query[int]{
+					Term:   q.Term,
+					Limit:  q.Limit,
+					Except: func(k int) bool { return except(k) || checkedOut.Contains(k) },
+				}
+				Expect(one.Match(q.Term, q.Except).Gate(q.Limit, nil)).
+					To(Equal(one.Search(q).Keys))
+				Expect(one.Match(q.Term, q.Except).Gate(q.Limit, kept)).
+					To(Equal(one.Search(without).Keys))
+				tiers := make([]search.Tiers[int], len(split))
+				results := make([]search.Result[int], len(split))
+				for i, s := range split {
+					tiers[i], results[i] = s.Match(q.Term, q.Except), s.Search(q)
+				}
+				Expect(search.MergeTiers(tiers...).Gate(q.Limit, nil)).
+					To(Equal(search.Merge(q.Limit, results...).Keys))
+				clear(checkedOut)
+				gated := MustSucceed(search.MergeTiers(tiers...).Gate(q.Limit, kept))
+				for i, s := range split {
+					results[i] = s.Search(without)
+				}
+				Expect(gated).To(Equal(search.Merge(q.Limit, results...).Keys))
 			}
 		},
 		Entry("sequence 1", uint64(1)),

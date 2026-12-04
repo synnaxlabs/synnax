@@ -617,4 +617,28 @@ var _ = Describe("NewWeightedSearchIndex", func() {
 			To(MatchError(gorp.ErrIndexInvalid))
 		Expect(find(ctx, idx, failing)).To(Equal([]int32{2, 1}))
 	})
+
+	// For "pressure sensor", 1 matches every word in its name and 2 in its category,
+	// and 3 matches one word in its name.
+	DescribeTable(
+		"Should keep what Search keeps without the full matches that the "+
+			"other filters refuse",
+		func(ctx SpecContext, other gorp.Filter[int32, indexedEntry], expected []int32) {
+			db := DeferClose(OpenGorpMsgpackDB())
+			StartRun(db.Run)
+			createIndexed(ctx, db,
+				indexedEntry{ID: 1, Name: "pressure sensor"},
+				indexedEntry{ID: 2, Name: "valve", Category: "pressure sensor"},
+				indexedEntry{ID: 3, Name: "pressure", Category: "digital"},
+			)
+			idx := weighted()
+			table := DeferClose(openIndexedTable(ctx, db, idx))
+			Expect(retrieveIDs(ctx, db, table.NewRetrieve().
+				Where(idx.Filter("pressure sensor")).
+				Where(other))).To(Equal(expected))
+		},
+		Entry("none", notID(0), []int32{1, 2}),
+		Entry("the name match", notID(1), []int32{3, 2}),
+		Entry("the category match", notID(2), []int32{1}),
+	)
 })
