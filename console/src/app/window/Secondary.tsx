@@ -12,6 +12,7 @@ import "@/app/window/Secondary.css";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import type { ReactElement } from "react";
 
+import { Command } from "@/app/command";
 import { Mosaic } from "@/app/mosaic";
 import { Nav } from "@/app/nav";
 import { Triggers } from "@/app/triggers";
@@ -37,6 +38,7 @@ const ProjectSideEffect = (): null => {
 export const Secondary = (): ReactElement => (
   <>
     <SideEffect />
+    <Command.Handlers />
     <Guard.Guard>
       <ProjectSideEffect />
       <Nav.Bar.Top secondary />

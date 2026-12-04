@@ -13,9 +13,13 @@ import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import type { ReactElement } from "react";
 
 /**
- * Renames the focused tab, the selected tree item while the tree has the focus, or the
- * highlighted search result.
+ * Renames the selected item in place, such as the selected item of a tree or the
+ * highlighted result of the search palette. The tree and the palette provide it while
+ * they have the focus.
  */
+export const RENAME_COMMAND = "rename";
+
+/** The keys of RENAME_COMMAND and of the command that renames the focused tab. */
 export const RENAME_TRIGGER: Triggers.Trigger = ["Control", "E"];
 
 export interface RenameItemProps extends Omit<Menu.ItemProps, "itemKey"> {}

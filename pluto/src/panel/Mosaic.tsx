@@ -17,6 +17,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Portal } from "@synnaxlabs/lyra/portal";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
@@ -107,10 +108,13 @@ interface NodeProps
   emptyContent?: ReactNode;
 }
 
-/** Creates a new tab. Bound by the embedding app; shown on the create button. */
-export const CREATE_TAB_TRIGGER: Triggers.Trigger = ["Control", "T"];
+/**
+ * The command that creates a tab. The embedding app binds and provides it, and the
+ * create button shows its keys.
+ */
+export const CREATE_TAB_COMMAND = "panel_create_tab";
 
-const CREATE_TAB_TOOLTIP = <Triggers.Text trigger={CREATE_TAB_TRIGGER} level="small" />;
+const CREATE_TAB_TOOLTIP = <Shortcut.Text command={CREATE_TAB_COMMAND} level="small" />;
 
 const EXIT_FOCUS_TOOLTIP = <Triggers.Text trigger={Triggers.ESCAPE} level="small" />;
 
@@ -129,14 +133,14 @@ const CreateTab = ({ selected, onAdd }: CreateTabProps): ReactElement => {
   // Create acts on the panel's focused tab, so only the leaf holding that tab may
   // advertise the shortcut. An empty leaf holds none, and "" matches no tab.
   const { head } = Select.useItemState(selected ?? "");
-  const reserved = Triggers.useReserved(CREATE_TAB_TRIGGER);
+  const bound = Shortcut.useContext().bindings(CREATE_TAB_COMMAND).length > 0;
   return (
     <Button.Button
       variant="text"
       size="small"
       onClick={onAdd}
       className={CSS.BE("panel-mosaic", "create")}
-      tooltip={head && !reserved ? CREATE_TAB_TOOLTIP : undefined}
+      tooltip={head && bound ? CREATE_TAB_TOOLTIP : undefined}
     >
       <Icon.Add color={9} />
     </Button.Button>

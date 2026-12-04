@@ -10,17 +10,19 @@
 import { lineplot, project, query, resource } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 import { describe, expect, it } from "vitest";
 
-import { Triggers } from "@/app/triggers";
+import { Command } from "@/app/command";
 import { Channel } from "@/feature/channel";
 import { LinePlot } from "@/feature/lineplot";
+import { Panel } from "@/feature/panel";
 import { Project } from "@/feature/project";
 import { Panel as PlatformPanel } from "@/platform/panel";
 import { Tree } from "@/platform/tree";
@@ -47,17 +49,25 @@ const TAB_NAME = "tab name";
 // Longer than Text.asyncEdit retries for a name before it fails the rename.
 const EDIT_GIVE_UP = TimeSpan.milliseconds(1500);
 
-// The shell mounts the Cmd+E that renames the focused tab above every tree.
-const Shell = (): ReactElement => {
-  Triggers.use();
-  return (
-    <Text.Editable
-      id={PlatformPanel.tabNameID(TAB)}
-      value={TAB_NAME}
-      onChange={() => {}}
-    />
-  );
+const RenameTab = (): null => {
+  Shortcut.useCommand(Panel.RENAME_TAB_COMMAND, () => PlatformPanel.editTabName(TAB));
+  return null;
 };
+
+// The focused tab, which renames its name on Mod+E as its tab commands do. Its area
+// sits deeper than the tree's, so only the focus lets the tree win.
+const Shell = (): ReactElement => (
+  <Shortcut.Area active>
+    <Shortcut.Area active>
+      <RenameTab />
+      <Text.Editable
+        id={PlatformPanel.tabNameID(TAB)}
+        value={TAB_NAME}
+        onChange={() => {}}
+      />
+    </Shortcut.Area>
+  </Shortcut.Area>
+);
 
 const focusTab = (store: TestStore): void =>
   act(() => {
@@ -68,17 +78,28 @@ const focusTab = (store: TestStore): void =>
   });
 
 const pressRename = (target: Element): void => {
-  fireEvent.keyDown(target, { code: "ControlLeft" });
-  fireEvent.keyDown(target, { code: "KeyE" });
-  fireEvent.keyUp(target, { code: "KeyE" });
-  fireEvent.keyUp(target, { code: "ControlLeft" });
+  fireEvent.keyDown(target, { key: "Control", code: "ControlLeft", ctrlKey: true });
+  fireEvent.keyDown(target, { key: "e", code: "KeyE", ctrlKey: true });
+  fireEvent.keyUp(target, { key: "e", code: "KeyE", ctrlKey: true });
+  fireEvent.keyUp(target, { key: "Control", code: "ControlLeft" });
 };
 
 const isEditing = (id: string): boolean =>
   findEditableText(id).getAttribute("contenteditable") === "true";
 
-// Renders a project tree with a line plot in it, beside the shell, with a tab focused.
-const renderPlot = async () => {
+// Opens the command palette on a click, which leaves the focus where it was.
+const PaletteOnClick = (): ReactElement => {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState(">");
+  if (!open) return <button onClick={() => setOpen(true)}>Open palette</button>;
+  return (
+    <Command.List value={value} onChange={setValue} inputPlaceholder={<>Search</>} />
+  );
+};
+
+// Renders a project tree with a line plot in it, beside the shell and extra, with a tab
+// focused.
+const renderPlot = async (extra?: ReactElement) => {
   const proj = await client.projects.create({ name: uniqueName("project") });
   const plot = await client.lineplots.create({
     project: proj.key,
@@ -88,7 +109,13 @@ const renderPlot = async () => {
     client,
     root: project.resourceID(proj.key),
     items: { ...Project.TREE_ITEMS, ...LinePlot.TREE_ITEMS },
-    extra: <Shell />,
+    extra: (
+      <>
+        <Shell />
+        {extra}
+      </>
+    ),
+    bindings: Command.BINDINGS,
   });
   focusTab(store);
   const row = await findTreeRow(plot.name);
@@ -96,15 +123,15 @@ const renderPlot = async () => {
 };
 
 // Renders the line plot of renderPlot selected.
-const renderSelectedPlot = async () => {
-  const { plot, row } = await renderPlot();
+const renderSelectedPlot = async (extra?: ReactElement) => {
+  const { plot, row } = await renderPlot(extra);
   fireEvent.click(row);
   await waitFor(() => expect(row.getAttribute("aria-selected")).toBe("true"));
   const nameID = List.itemNameID(resource.idToString(lineplot.resourceID(plot.key)));
   return { plot, nameID };
 };
 
-describe("Cmd+E", () => {
+describe("Mod+E", () => {
   it("should rename the selected tree item in place while the tree has focus", async () => {
     const { plot, nameID } = await renderSelectedPlot();
     const tree = screen.getByRole("tree");
@@ -141,6 +168,7 @@ describe("Cmd+E", () => {
       client,
       root: HOST_ID,
       items: { ...Channel.TREE_ITEMS, ...host },
+      bindings: Command.BINDINGS,
       extra: (
         <>
           <Shell />
@@ -159,6 +187,17 @@ describe("Cmd+E", () => {
     await act(async () => await sleep.sleep(EDIT_GIVE_UP));
     expect(statuses).toEqual([]);
     expect(isEditing(PlatformPanel.tabNameID(TAB))).toBe(false);
+  });
+
+  it("should leave the tree's Rename out of the palette, which takes the focus", async () => {
+    await renderSelectedPlot(<PaletteOnClick />);
+    const tree = screen.getByRole("tree");
+    act(() => tree.focus());
+    fireEvent.click(screen.getByText("Open palette"));
+    const input = await screen.findByRole("textbox");
+    fireEvent.change(input, { target: { value: ">Rename" } });
+    expect(await screen.findByText("Rename tab")).toBeTruthy();
+    expect(screen.queryByText("Rename")).toBeNull();
   });
 
   it("should rename the focused tab while the focus is outside the tree", async () => {

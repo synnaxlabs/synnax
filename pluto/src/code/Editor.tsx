@@ -59,50 +59,6 @@ const ZERO_OPTIONS: Monaco.editor.IEditorConstructionOptions = {
   autoClosingQuotes: "always",
 };
 
-const disableMonacoCommandPalette = (
-  mon: Pick<typeof Monaco, "editor" | "KeyMod" | "KeyCode">,
-): void => {
-  const NOOP_COMMAND = "noop";
-  mon.editor.addKeybindingRule({
-    keybinding: mon.KeyMod.CtrlCmd | mon.KeyCode.KeyP,
-    command: NOOP_COMMAND,
-  });
-  mon.editor.addKeybindingRule({
-    keybinding: mon.KeyMod.CtrlCmd | mon.KeyCode.KeyP | mon.KeyMod.Shift,
-    command: NOOP_COMMAND,
-  });
-};
-
-const hasGlobalModifier = (e: KeyboardEvent): boolean =>
-  e.ctrlKey || e.metaKey || e.altKey;
-
-const redispatchToWindow = (e: KeyboardEvent): void => {
-  const synthetic = new KeyboardEvent(e.type, {
-    key: e.key,
-    code: e.code,
-    ctrlKey: e.ctrlKey,
-    shiftKey: e.shiftKey,
-    altKey: e.altKey,
-    metaKey: e.metaKey,
-    repeat: e.repeat,
-    bubbles: true,
-  });
-  window.dispatchEvent(synthetic);
-};
-
-// Monaco stops each key down that it binds at the container, so the window never sees
-// it. This sends only those on, as the window sees every other key down already. It
-// runs after Monaco's listener, which monaco.editor.create adds.
-const forwardGlobalTriggers = (container: HTMLElement): Monaco.IDisposable => {
-  const forward = (e: KeyboardEvent): void => {
-    // Only cancelBubble tells whether a listener stopped the event.
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    if (e.cancelBubble && hasGlobalModifier(e)) redispatchToWindow(e);
-  };
-  container.addEventListener("keydown", forward);
-  return { dispose: () => container.removeEventListener("keydown", forward) };
-};
-
 // applyMinimalEdit reflects next into the model as the single contiguous edit that
 // turns its current value into it, so the local cursor and selection survive a
 // programmatic set.
@@ -433,14 +389,22 @@ const use = ({
     editorRef.current = editor;
     setEditor(editor);
 
-    disableMonacoCommandPalette(monaco);
+    // The page owns Mod+Enter (submit) and the palette keys. A rule with no command
+    // leaves a key unbound in Monaco, so it reaches the page as it does from any field.
+    const { KeyMod, KeyCode } = monaco;
+    const pageKeyDisposes = [
+      KeyMod.CtrlCmd | KeyCode.Enter,
+      KeyMod.CtrlCmd | KeyCode.KeyP,
+      KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.KeyP,
+    ].map((keybinding) =>
+      monaco.editor.addKeybindingRule({ keybinding, command: null }),
+    );
 
     const contentDispose = editor.onDidChangeModelContent((e) => {
       if (suppressChange.current) return;
       onValueChangeRef.current?.(editor.getValue());
       onEditRef.current?.(e.changes);
     });
-    const triggerDispose = forwardGlobalTriggers(container);
     const contextMenuDispose = editor.onContextMenu((e) =>
       openContextMenuRef.current?.({
         clientX: e.event.posx,
@@ -460,8 +424,8 @@ const use = ({
     );
 
     return () => {
+      pageKeyDisposes.forEach((d) => d.dispose());
       contentDispose.dispose();
-      triggerDispose.dispose();
       contextMenuDispose.dispose();
       extensionDisposables.forEach((d) => d.dispose());
       editor.dispose();

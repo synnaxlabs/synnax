@@ -196,6 +196,12 @@ const quickFixTitle = async (title: string): Promise<Element> => {
       { timeout: 10_000, interval: 1000 },
     )
     .not.toBeNull();
+  // WebKit keeps the menu open after the editor unmounts, and the open menu takes
+  // Mod+Enter in the next editor.
+  onTestFinished(async () => {
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(shown).toBeNull();
+  });
   return shown() as Element;
 };
 
@@ -255,7 +261,10 @@ describe("Editor", () => {
     );
   });
 
-  describe("global triggers", () => {
+  describe("keys", () => {
+    // Monaco reads Mod as Cmd on macOS and as Ctrl elsewhere.
+    const MOD = navigator.userAgent.includes("Macintosh") ? "Meta" : "Control";
+
     /** @returns the key downs of the code that the window sees while keys are typed. */
     const keyDowns = async (keys: string, code: string): Promise<KeyboardEvent[]> => {
       const editor = await renderEditor();
@@ -270,31 +279,46 @@ describe("Editor", () => {
       return seen;
     };
 
-    // Monaco binds Control+P to a no-op, and leaves Control+S and Control+= alone.
     it.each([
-      ["p", "KeyP"],
-      ["s", "KeyS"],
-      ["=", "Equal"],
+      ["p", "p", "KeyP"],
+      ["Shift+P", "{Shift>}p{/Shift}", "KeyP"],
+      ["s", "s", "KeyS"],
+      ["=", "=", "Equal"],
     ])(
-      "should send Control+%s to the window once",
-      async (key, code) => {
-        expect(await keyDowns(`{Control>}${key}{/Control}`, code)).toHaveLength(1);
+      "should send Mod+%s to the window once",
+      async (_, keys, code) => {
+        expect(await keyDowns(`{${MOD}>}${keys}{/${MOD}}`, code)).toHaveLength(1);
       },
       MONACO_TIMEOUT,
     );
 
     it(
-      "should send the repeats of a held Control+P to the window as repeats",
+      "should send the repeats of a held Mod+P to the window as repeats",
       async () => {
-        const seen = await keyDowns("{Control>}{p>3}{/p}{/Control}", "KeyP");
+        const seen = await keyDowns(`{${MOD}>}{p>3}{/p}{/${MOD}}`, "KeyP");
         expect(seen.map((e) => e.repeat)).toEqual([false, true, true]);
       },
       MONACO_TIMEOUT,
     );
 
     it(
-      "should keep a key the editor binds with no modifier from the window",
+      "should keep a key the editor binds from the window",
       async () => expect(await keyDowns("{Tab}", "Tab")).toHaveLength(0),
+      MONACO_TIMEOUT,
+    );
+
+    it(
+      "should give Mod+Enter to the page around the editor",
+      async () => {
+        const editor = await renderEditor();
+        const reached = vi.fn();
+        window.addEventListener("keydown", reached);
+        onTestFinished(() => window.removeEventListener("keydown", reached));
+        editor.focus();
+        await userEvent.keyboard(`{${MOD}>}{Enter}{/${MOD}}`);
+        expect(reached).toHaveBeenCalledWith(expect.objectContaining({ key: "Enter" }));
+        expect(editor.getValue()).toBe(CODE);
+      },
       MONACO_TIMEOUT,
     );
   });
