@@ -48,7 +48,7 @@ var _ = Describe("Calculation records upgrade breaker", func() {
 		Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
 			Set(ctx, windowed)).To(Succeed())
 
-		l := MustOpen(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
 
 		var c calculation.Calculation
 		Expect(l.Calculation.NewRetrieve().
@@ -81,7 +81,7 @@ var _ = Describe("Calculation records upgrade breaker", func() {
 			Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
 				Set(ctx, untyped)).To(Succeed())
 
-			l := MustOpen(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
 
 			var c calculation.Calculation
 			Expect(l.Calculation.NewRetrieve().

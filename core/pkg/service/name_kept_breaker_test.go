@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -96,7 +97,7 @@ var _ = Describe("Kept name upgrade", func() {
 			names := namesOf(ctx, n, stored)
 			Expect(names[stored[0].Key()]).To(Equal("pt"))
 			Expect(names[bound]).To(Equal("pt"))
-			sym := MustSucceed(l.Channel.NewArcSymbolResolver(n.DB).Resolve(ctx, "pt"))
+			sym := MustSucceed(resolver.New(l.Channel, n.DB).Resolve(ctx, "pt"))
 			Expect(channel.Key(sym.ID)).To(Equal(bound))
 			ch := MustSucceed(createIfExists(ctx, n, l.Channel, "pt"))
 			Expect(ch.Key()).To(Equal(bound))

@@ -52,7 +52,7 @@ var _ = Describe("Calculation records upgrade checks", func() {
 			Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
 				Set(ctx, windowed)).To(Succeed())
 
-			l := MustOpen(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
 
 			Expect(l.Calculation.NewRetrieve().
 				Where(calculation.MatchOutputs(windowed.Key())).
@@ -80,7 +80,7 @@ var _ = Describe("Calculation records upgrade checks", func() {
 			Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
 				Set(ctx, broken)).To(Succeed())
 
-			l := MustOpen(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
 
 			var statuses []status.Status[any]
 			Expect(gorp.NewRetrieve[status.Key, status.Status[any]]().
