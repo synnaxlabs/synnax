@@ -21,7 +21,9 @@ def key() -> Iterator[tuple[list[str], str]]:
     with tempfile.TemporaryDirectory(dir="/tmp") as home:
         gpg = ["gpg", "--homedir", home, "--batch", "--quiet", "--passphrase", ""]
         uid = "Report <report@example.com>"
-        generate = [*gpg, "--quick-gen-key", uid, "default", "default", "never"]
+        # RSA, since libgcrypt 1.12.0 on Ubuntu 26.04 at random rejects a Curve25519
+        # key that gpg-agent imports, with "Bad secret key".
+        generate = [*gpg, "--quick-gen-key", uid, "rsa2048", "encr", "never"]
         subprocess.run(generate, check=True, capture_output=True)
         export = [*gpg, "--pinentry-mode", "loopback", "--armor"]
         yield gpg, subprocess.check_output([*export, "--export-secret-keys"], text=True)
