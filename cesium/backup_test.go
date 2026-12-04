@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/json"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -227,6 +228,34 @@ var _ = Describe("Meta backup", func() {
 					Expect(frame.Len()).To(BeZero())
 					Expect(db.Close()).To(Succeed())
 				}
+			},
+		)
+
+		It(
+			"Should keep the restored metadata and the moved channels after a power "+
+				"loss",
+			func(ctx SpecContext) {
+				disk := MustSucceed(fault.New(fault.Config{}))
+				data := MustSucceed(disk.Sub("db"))
+				db := openDBOnFS(ctx, data)
+				Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
+				Expect(db.Close()).To(Succeed())
+				backUpMeta(data, backup)
+				db = openDBOnFS(ctx, data)
+				Expect(db.CreateChannel(ctx, metaAddedCh)).To(Succeed())
+				Expect(db.Delete([]cesium.ChannelKey{metaDataCh.Key})).To(Succeed())
+				Expect(db.Close()).To(Succeed())
+				Expect(data.Exists(channelKeyToPath(metaDataCh.Key))).To(BeFalse())
+				disk.Writeback()
+
+				Expect(cesium.RestoreMeta(data, backup, "orphans")).To(Succeed())
+				image := MustSucceed(
+					MustSucceed(disk.Crash(fault.CrashConfig{})).Sub("db"),
+				)
+				Expect(entryNames(image, "")).
+					To(ConsistOf("1", "2", "orphans", "delete-intents"))
+				Expect(entryNames(image, "orphans")).To(ConsistOf("3"))
+				Expect(entryNames(image, "2")).To(ConsistOf(meta.File))
 			},
 		)
 	})

@@ -199,6 +199,9 @@ func (b *Backups) create(v string) (Backup, error) {
 	if err = b.fs.Rename(partial, archive); err != nil {
 		return Backup{}, err
 	}
+	if err = b.fs.SyncDir(backupsDir); err != nil {
+		return Backup{}, err
+	}
 	if err = b.prune(); err != nil {
 		return Backup{}, err
 	}

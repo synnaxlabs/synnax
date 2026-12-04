@@ -74,7 +74,7 @@ func Write(fsys fs.FS, ch channel.Channel, codec encoding.Codec) error {
 	if err != nil {
 		return err
 	}
-	return fs.WriteFileSynced(fsys, File, data)
+	return fs.WriteFile(fsys, File, data)
 }
 
 // Read reads the metadata file for a database whose data is kept in fs and is encoded
