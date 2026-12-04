@@ -82,7 +82,7 @@ var _ = Describe("Cursor", func() {
 				Entry(
 					"a cursor of other ranges",
 					func(cfg domain.IteratorConfig) domain.Cursor {
-						return domain.NewCursor(db.OpenIterator(cfg))
+						return domain.NewCursor(db.OpenIterator(cfg), cfg.Bounds)
 					},
 				),
 			)
