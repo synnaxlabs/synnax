@@ -214,11 +214,17 @@ func BenchmarkStreamKeyChange(b *testing.B) {
 }
 
 // BenchmarkCalculationChange measures an edit of the expression of a calculation and
-// its
-// delivery to each streamer of a calculation change channel, as a subject that reads
-// the calculation.
+// its delivery to each streamer of a calculation change channel, as a subject that
+// reads the calculation.
 func BenchmarkCalculationChange(b *testing.B) {
 	layer, db := openServiceLayer(b)
+	// The signals service writes the calculation change channels.
+	stop := xtestutil.GoRun(b.Context(), layer.Signals.Run)
+	b.Cleanup(func() {
+		if err := stop(); err != nil {
+			b.Error(err)
+		}
+	})
 	namer := xtestutil.MustSucceed(apichannel.NewNamer(apichannel.NamerConfig{
 		DB:      db,
 		Channel: layer.Channel,
