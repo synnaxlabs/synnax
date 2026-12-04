@@ -139,8 +139,8 @@ describe("Project.Selector", () => {
   it("shows the project menu of every other surface", async () => {
     const { target } = await openSelectorAt(uniqueName("proj"));
     fireEvent.contextMenu(await screen.findByText(target.name));
-    expect(await screen.findByText("Create line plot")).toBeTruthy();
-    expect(screen.getByText("Import components")).toBeTruthy();
+    expect(await screen.findByText("Import components")).toBeTruthy();
+    expect(screen.getByText("Export")).toBeTruthy();
     expect(screen.getByText("Delete")).toBeTruthy();
   });
 

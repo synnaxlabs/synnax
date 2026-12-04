@@ -81,7 +81,7 @@ export const ContextMenu = ({
   const handleLink = Core.useCopyLinkToClipboard();
   const handleExport = Export.use();
   const store = Session.useStore();
-  const projectOpen = Session.Project.useSelectIsAnySelected();
+  const openKey = Session.Project.useSelectOptionalSelected();
   const confirm = Modals.useConfirmDelete({ type: "Project" });
   const { update: handleDelete } = Project.useDelete({
     beforeUpdate: async () => await confirm(projects),
@@ -119,8 +119,8 @@ export const ContextMenu = ({
       <Menu.Divider />
       {single != null && (
         <>
-          {/* A create opens a tab, which needs an open project: none on the Splash. */}
-          {projectOpen && (
+          {/* A create opens its tab in the open project. */}
+          {single.key === openKey && (
             <>
               {canCreateLinePlot && (
                 <Menu.Item itemKey="createPlot" onClick={() => createPlot()}>
