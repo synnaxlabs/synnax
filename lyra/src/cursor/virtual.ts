@@ -39,7 +39,8 @@ const INITIAL_STATE: RefState = {
 /**
  * A variant of {@link useDrag} that attaches its own `pointerdown` listener to a ref'd
  * element, for cases where the gesture initiator cannot receive an `onPointerDown` prop
- * directly. Activates immediately on press (no movement threshold).
+ * directly. Activates immediately on press (no movement threshold). Tells the nearest
+ * {@link DragScope} when each press starts and ends.
  */
 export const useVirtualDrag = ({
   ref,
@@ -54,8 +55,7 @@ export const useVirtualDrag = ({
   useEffect(() => {
     if (ref.current == null) return;
     const { current: el } = ref;
-    // heard is the scope that heard the active gesture start, so the same one hears it
-    // end.
+    // The scope that heard the active gesture start also hears it end.
     let heard: typeof listener = null;
 
     const handleMove = (e: PointerEvent): void => {

@@ -53,7 +53,7 @@ const DRAG_THRESHOLD = 4;
  * so a stationary press stays a click. Once active, the pointer is captured to the
  * element so moves and the terminating up/cancel are delivered even outside its bounds.
  * Add {@link DRAG_CLASS} to the element so touch gestures and text selection don't
- * pre-empt the drag.
+ * pre-empt the drag. Tells the nearest {@link DragScope} when the drag starts and ends.
  */
 export const useDrag = ({
   onMove,
