@@ -89,19 +89,16 @@ func (e *engine) addSlot() *lineCount {
 	return s
 }
 
-// dropSlot drops s, which addSlot returned, and unlinks on the executor each dead
-// segment that the log covers and that no read may use after it.
+// dropSlot drops s, which addSlot returned, after its view has released every load. The
+// last release moved s to noRead and freed what s kept.
 func (e *engine) dropSlot(s *lineCount) {
 	e.cover.Lock()
+	defer e.cover.Unlock()
 	i := slices.Index(e.cover.slots, s)
 	if i < 0 {
-		e.cover.Unlock()
 		panic(errors.New("cesium: drop of a slot that the cover does not hold"))
 	}
 	e.cover.slots = slices.Delete(e.cover.slots, i, i+1)
-	free := e.free()
-	e.cover.Unlock()
-	e.unlinkLater(free)
 }
 
 // moved unlinks on the executor each dead segment that a slot kept, after the slot
