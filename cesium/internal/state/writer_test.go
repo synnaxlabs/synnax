@@ -357,6 +357,14 @@ var _ = Describe("Writer", func() {
 		first := func() *log.Commit {
 			return commit(2, number, 0, 100, 110, slot(clk, 16), slot(data, 8))
 		}
+		// takenOf returns a Taken of each of keys from start to end.
+		takenOf := func(start, end telem.TimeStamp, keys ...uint32) []state.Taken {
+			taken := make([]state.Taken, len(keys))
+			for i, key := range keys {
+				taken[i] = state.Taken{Key: key, TimeRange: start.Range(end)}
+			}
+			return taken
+		}
 
 		It("Should make a commit visible at once, and durable once the log has it",
 			func() {
@@ -493,7 +501,9 @@ var _ = Describe("Writer", func() {
 			func() {
 				Expect(w.Commit(first())).To(Succeed())
 				durable(create(clk, 5, 5))
-				Expect(w.TakeBack()).To(Equal([]log.Seal{{Segment: clk}}))
+				seals, taken := MustSucceed2(w.TakeBack())
+				Expect(seals).To(Equal([]log.Seal{{Segment: clk}}))
+				Expect(taken).To(Equal(takenOf(100, 111, 5, 6)))
 				Expect(s.Channel(6)).To(BeNil())
 				Expect(s.TakeDead()).To(Equal([]state.Dead{{Segment: data, Key: 6}}))
 				durable(&log.Seal{Segment: clk})
@@ -506,7 +516,7 @@ var _ = Describe("Writer", func() {
 			"samples, after a take back with its entry unknown", func() {
 			Expect(w.Commit(first())).To(Succeed())
 			durable(create(clk, 5, 5))
-			Expect(w.TakeBackUnknown()).To(Succeed())
+			Expect(w.TakeBackUnknown()).To(Equal(takenOf(100, 111, 5, 6)))
 			Expect(segments(s.Channel(6))).To(Equal([]state.Segment{
 				{ID: data, Clock: 5, Version: 1, DataType: 4, Sealed: true},
 			}))
@@ -537,8 +547,9 @@ var _ = Describe("Writer", func() {
 			durable(create(clk, 5, 5), create(data, 6, 5), first())
 			Expect(w.Commit(commit(1, number, 2, 120, 120, slot(clk, 24),
 				slot(data, 12)))).To(Succeed())
-			seals := MustSucceed(w.TakeBack())
+			seals, taken := MustSucceed2(w.TakeBack())
 			Expect(seals).To(HaveLen(2))
+			Expect(taken).To(Equal(takenOf(111, 121, 5, 6)))
 			durable(&seals[0], &seals[1])
 			c5, c6 := MustSucceed(w.NewSegment(5)), MustSucceed(w.NewSegment(6))
 			n := MustSucceed(w.NewAlignment())
@@ -565,16 +576,18 @@ var _ = Describe("Writer", func() {
 			Expect(w.NewSegment(6)).To(BeNumerically(">", data))
 		})
 
-		It("Should take visible samples that no record covers back, and seal at the "+
-			"durable length", func() {
+		It("Should take visible samples that no record covers back, return their "+
+			"time ranges, and seal at the durable length", func() {
 			Expect(w.Commit(first())).To(Succeed())
 			durable(create(clk, 5, 5), create(data, 6, 5), first())
 			Expect(w.Commit(commit(1, number, 2, 120, 120, slot(clk, 24),
 				slot(data, 12)))).To(Succeed())
-			Expect(w.TakeBack()).To(Equal([]log.Seal{
+			seals, taken := MustSucceed2(w.TakeBack())
+			Expect(seals).To(Equal([]log.Seal{
 				{Segment: clk, Length: 16, TailCRC: 48},
 				{Segment: data, Length: 8, TailCRC: 24},
 			}))
+			Expect(taken).To(Equal(takenOf(111, 121, 5, 6)))
 			seg := segments(s.Channel(6))[0]
 			Expect(seg.Sealed).To(BeTrue())
 			Expect(seg.Length).To(Equal(uint32(8)))

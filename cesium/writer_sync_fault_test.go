@@ -74,6 +74,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		for _, b := range []*atomic.Bool{
 			&faults.dirs,
 			&faults.logSyncs,
+			&faults.segmentSyncs,
 			&faults.lose,
 			&faults.segmentsFull,
 			&faults.logFull,
@@ -217,16 +218,49 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Entry("on a segment", &faults.segmentsFull),
 		Entry("on the log", &faults.logFull),
 	)
+
+	DescribeTable("Should report the samples that a failed sync takes out of view "+
+		"to history", func(
+		ctx SpecContext,
+		fault *atomic.Bool,
+		err error,
+		restart bool,
+	) {
+		Expect(write(ctx, 10, 11, 12)).To(Succeed())
+		var changes []cesium.HistoryChange
+		DeferCleanup(db.OnHistoryChange(
+			func(_ context.Context, c cesium.HistoryChange) {
+				changes = append(changes, c)
+			},
+		))
+		fault.Store(true)
+		Expect(write(ctx, 20, 21)).To(MatchError(err))
+		fault.Store(false)
+		tr := (20 * telem.SecondTS).Range(21*telem.SecondTS + 1)
+		Expect(changes).To(ConsistOf(
+			cesium.HistoryChange{Key: idx, TimeRange: tr},
+			cesium.HistoryChange{Key: data, TimeRange: tr},
+		))
+		Expect(stored(ctx)).To(Equal([]int64{10, 11, 12}))
+		if restart {
+			Expect(shut()).To(MatchError(errSyncFault))
+			open(ctx)
+		}
+	},
+		Entry("of a segment", &faults.segmentSyncs, errSyncFault, false),
+		Entry("of the log", &faults.logSyncs, errSyncFault, true),
+		Entry("that a full log disk refuses", &faults.logFull, syscall.ENOSPC, false),
+	)
 })
 
 // syncFaults are the faults that a syncFaultFS injects while each is set: a failed
 // SyncDir, a failed Sync of a log file, which also zeros the writes since the last sync
-// when lose is set, and a full disk for writes of segment files or log files. synced
-// counts each SyncDir that passes.
+// when lose is set, a failed Sync of a segment file, and a full disk for writes of
+// segment files or log files. synced counts each SyncDir that passes.
 type syncFaults struct {
-	dirs, logSyncs, lose  atomic.Bool
-	segmentsFull, logFull atomic.Bool
-	synced                atomic.Int64
+	dirs, logSyncs, segmentSyncs, lose atomic.Bool
+	segmentsFull, logFull              atomic.Bool
+	synced                             atomic.Int64
 }
 
 type syncFaultFS struct {
@@ -269,13 +303,18 @@ func (f syncFaultFS) Open(name string, flag int) (xfs.File, error) {
 			full: &f.faults.logFull,
 		}, nil
 	case strings.HasSuffix(name, ".seg"):
-		return &syncFaultFile{File: file, full: &f.faults.segmentsFull}, nil
+		return &syncFaultFile{
+			File: file,
+			sync: &f.faults.segmentSyncs,
+			full: &f.faults.segmentsFull,
+		}, nil
 	}
 	return file, nil
 }
 
 // syncFaultFile fails each Sync while sync is set, and zeros the writes since its last
-// Sync then when lose is set. It fails each WriteAt with ENOSPC while full is set.
+// Sync then when lose is set. It fails each WriteAt with ENOSPC while full is set. lose
+// may be nil.
 type syncFaultFile struct {
 	xfs.File
 	sync, lose, full *atomic.Bool
@@ -288,7 +327,7 @@ func (f *syncFaultFile) Sync() error {
 		f.unsynced = f.unsynced[:0]
 		return f.File.Sync()
 	}
-	if f.lose.Load() {
+	if f.lose != nil && f.lose.Load() {
 		for _, w := range f.unsynced {
 			if _, err := f.File.WriteAt(make([]byte, w[1]), w[0]); err != nil {
 				return err
