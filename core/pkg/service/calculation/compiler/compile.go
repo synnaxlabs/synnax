@@ -82,9 +82,10 @@ func preProcess(
 	cfg Config,
 	resolver arc.SymbolResolver,
 ) (arc.Program, error) {
-	ana := channel.NewCalculationAnalyzer(resolver, parser.Config{
+	parserCfg := parser.Config{
 		AllowDashedNames: !cfg.ChannelService.ShouldValidateNames(),
-	})
+	}
+	ana := channel.NewCalculationAnalyzer(resolver, parserCfg)
 	result, err := ana.Analyze(ctx, cfg.Channel)
 	if err != nil {
 		return arc.Program{}, err
@@ -99,8 +100,8 @@ func preProcess(
 		Body:    ir.Body{Raw: fmt.Sprintf("{%s}", cfg.Channel.Expression)},
 	}
 	g := arc.Graph{Functions: ir.Functions{fn}}
-	return arc.CompileGraph(ctx, g, arc.NewRoot(resolver),
-		arc.WithAllowDashedNames(!cfg.ChannelService.ShouldValidateNames()))
+	return arc.CompileGraph(ctx, g, channel.NewCalculationRoot(resolver, parserCfg),
+		arc.WithAllowDashedNames(parserCfg.AllowDashedNames))
 }
 
 // Module is the compiled output for a single calculated channel, ready for
@@ -251,8 +252,15 @@ func compile(
 	if err = addReads(ctx, &g, resolver, calcFn.Channels.Read); err != nil {
 		return Module{}, err
 	}
-	program, err := arc.CompileGraph(ctx, g, arc.NewRoot(resolver),
-		arc.WithAllowDashedNames(!cfg.ChannelService.ShouldValidateNames()))
+	parserCfg := parser.Config{
+		AllowDashedNames: !cfg.ChannelService.ShouldValidateNames(),
+	}
+	program, err := arc.CompileGraph(
+		ctx,
+		g,
+		channel.NewCalculationRoot(resolver, parserCfg),
+		arc.WithAllowDashedNames(parserCfg.AllowDashedNames),
+	)
 	if err != nil {
 		return Module{}, err
 	}

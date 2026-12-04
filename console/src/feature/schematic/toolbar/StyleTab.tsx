@@ -15,11 +15,9 @@ import { Color, Schematic } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Category } from "@/feature/schematic/category";
-import { COLOR_FIELDS } from "@/feature/schematic/toolbar/colorFields";
 import { linesOf, LineStyleSection } from "@/feature/schematic/toolbar/LineSections";
 import {
-  declares,
-  FIELDS,
+  declaresTab,
   Reach,
   type TabProps,
   useChange,
@@ -30,7 +28,7 @@ type Config = Schematic.ElementConfig;
 
 const SCALE_BOUNDS = { lower: 5, upper: 1000 };
 
-const SECONDARY_COLORS: Array<[Category.MainColor, string]> = [
+const SECONDARY_COLORS: Array<[Schematic.MainColorField, string]> = [
   ["strokeColor", "Stroke"],
   ["fillColor", "Fill"],
   ["textColor", "Text"],
@@ -43,17 +41,17 @@ const filter = (
 
 const colorRefsOf = (configs: Map<string, Config>): MultiEdit.ColorRef[] =>
   Array.from(configs).flatMap(([key, cfg]) =>
-    MultiEdit.colorRefs(key, cfg, COLOR_FIELDS),
+    MultiEdit.colorRefs(key, cfg, Schematic.COLOR_FIELDS),
   );
 
 const colorsOf = (config: Config): boolean =>
-  COLOR_FIELDS.some((f) => FIELDS.get(config.variant)?.has(f) === true);
+  Schematic.COLOR_FIELDS.some(
+    (f) => Category.FIELDS.get(config.variant)?.has(f) === true,
+  );
 
 /** @returns whether the Style tab has a field for any of the configs. */
 export const hasStyle = (configs: Map<string, Config>): boolean =>
-  [...configs.values()].some(colorsOf) ||
-  declares(configs, "scale") ||
-  linesOf(configs).size > 0;
+  declaresTab(configs, "style") || linesOf(configs).size > 0;
 
 /**
  * The colors, the symbol size, and the line style of several elements. One Color field
@@ -68,14 +66,18 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
     keep: (config: Config) => boolean,
     onChange: (updates: schematic.SetChangedArgs[]) => void = handleChange,
   ): MultiEdit.Selection<Config> =>
-    MultiEdit.selection({ configs: filter(configs, keep), fields: FIELDS, onChange });
+    MultiEdit.selection({
+      configs: filter(configs, keep),
+      fields: Category.FIELDS,
+      onChange,
+    });
   const selection = over(() => true);
-  const fallbackOf = (field: Category.MainColor, config: Config) =>
+  const fallbackOf = (field: Schematic.MainColorField, config: Config) =>
     field === "color"
       ? Schematic.Node.Form.defaultFallback(theme)
       : Schematic.colorFallback(field, config.variant, theme, seriesColors);
 
-  const mainColors = Category.MAIN_COLORS.map((field) => ({
+  const mainColors = Schematic.MAIN_COLOR_FIELDS.map((field) => ({
     field,
     of: (onChange?: (updates: schematic.SetChangedArgs[]) => void) =>
       over((c) => Category.mainColorOf(c) === field, onChange),

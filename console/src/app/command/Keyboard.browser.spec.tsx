@@ -155,6 +155,21 @@ describe("Command.Keyboard", () => {
     expect(screen.getByText(/runs Show keyboard shortcuts/)).toBeTruthy();
   });
 
+  it("should ask before an area command takes the key that toggles a toolbar", async () => {
+    const store = await renderKeyboard();
+    record("Pause or resume live plotting");
+    press({ key: "r", code: "KeyR" });
+    expect(keysOf(store)).toEqual({});
+    expect(screen.getByText(/runs Toggle ranges toolbar/)).toBeTruthy();
+  });
+
+  it("should take a key of another area with no question", async () => {
+    const store = await renderKeyboard();
+    record("Rename");
+    press({ key: "h", code: "KeyH" });
+    expect(keysOf(store)).toEqual({ [keyOf("Rename")]: ["H"] });
+  });
+
   it("should replace the keys another command has when a person clicks Replace", async () => {
     const zoomOut = keyOf("Zoom out");
     const store = await renderKeyboard({ keys: { [zoomOut]: ["Mod+-"] } });
