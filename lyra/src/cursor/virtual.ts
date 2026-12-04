@@ -20,6 +20,12 @@ export interface UseVirtualDragProps extends UseDragProps {
    * left button.
    */
   buttons?: number[];
+  /**
+   * Whether only a press on the element itself starts a gesture. A press on a child,
+   * such as a button drawn over the element, then stays with the child and keeps its
+   * click.
+   */
+  targetMustBeElement?: boolean;
 }
 
 interface RefState {
@@ -50,10 +56,17 @@ export const useVirtualDrag = ({
   onStart,
   onEnd,
   buttons = LEFT,
+  targetMustBeElement = false,
 }: UseVirtualDragProps): void => {
   const [stateRef, setRef] = useStateRef<RefState>(INITIAL_STATE);
   // A new callback must not drop the pointerup listener of an active gesture.
-  const callbacksRef = useSyncedRef({ onMove, onStart, onEnd, buttons });
+  const callbacksRef = useSyncedRef({
+    onMove,
+    onStart,
+    onEnd,
+    buttons,
+    targetMustBeElement,
+  });
   useEffect(() => {
     if (ref.current == null) return;
     const { current: el } = ref;
@@ -67,8 +80,9 @@ export const useVirtualDrag = ({
     };
 
     const handleDown = (e: PointerEvent): void => {
-      if (!callbacksRef.current.buttons.includes(e.button) || e.isPrimary === false)
-        return;
+      const { buttons, targetMustBeElement } = callbacksRef.current;
+      if (!buttons.includes(e.button) || e.isPrimary === false) return;
+      if (targetMustBeElement && e.target !== el) return;
       el.setPointerCapture(e.pointerId);
       el.onpointermove = handleMove;
       const start = xy.construct(e);

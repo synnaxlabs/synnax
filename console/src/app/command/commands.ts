@@ -54,7 +54,9 @@ export interface Group {
   overlaps?: string[];
 }
 
+const SCHEMATIC_GROUP = "Schematic";
 const DIAGRAM_GROUP = "Schematic and Arc";
+const FILE_BROWSER_GROUP = "File browser";
 const CODE_GROUP = "Code editor";
 
 export const GROUPS: Group[] = [
@@ -84,7 +86,13 @@ export const GROUPS: Group[] = [
   // The nav menu provides each toggle for the whole window.
   { name: "Toolbars", commands: Toolbars.COMMANDS, everywhere: true },
   { name: "Toolbar items", commands: Tree.COMMANDS },
-  { name: "Dialogs", commands: Modals.COMMANDS },
+  {
+    name: "Dialogs",
+    commands: Modals.COMMANDS,
+    // The file browser is a dialog. The calculated channel dialog holds a code editor,
+    // and the symbol editor dialog holds its zoom keys and Group selection.
+    overlaps: [CODE_GROUP, FILE_BROWSER_GROUP, SCHEMATIC_GROUP, DIAGRAM_GROUP],
+  },
   { name: "Search", commands: Search.COMMANDS },
   { name: "Channels", commands: [...Channel.COMMANDS, ...Framer.COMMANDS] },
   { name: "Devices", commands: Device.COMMANDS },
@@ -92,13 +100,13 @@ export const GROUPS: Group[] = [
   { name: "Tasks", commands: Task.COMMANDS },
   { name: "Statuses", commands: Status.COMMANDS },
   { name: "ICDs", commands: ICD.COMMANDS },
-  { name: "Schematic", commands: Schematic.COMMANDS, overlaps: [DIAGRAM_GROUP] },
+  { name: SCHEMATIC_GROUP, commands: Schematic.COMMANDS, overlaps: [DIAGRAM_GROUP] },
   { name: DIAGRAM_GROUP, commands: PlatformVis.DIAGRAM_COMMANDS },
   { name: "Arc", commands: Arc.COMMANDS, overlaps: [DIAGRAM_GROUP, CODE_GROUP] },
   { name: "Line plot", commands: LinePlot.COMMANDS },
   { name: "Log", commands: Log.COMMANDS },
   { name: "Table", commands: Table.COMMANDS },
-  { name: "File browser", commands: FileBrowser.COMMANDS },
+  { name: FILE_BROWSER_GROUP, commands: FileBrowser.COMMANDS },
   { name: CODE_GROUP, commands: Code.COMMANDS },
 ];
 
