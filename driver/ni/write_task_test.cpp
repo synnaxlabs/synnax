@@ -407,7 +407,8 @@ TEST(WriteTaskConfigTest, testChannelsOnTwoDevices) {
     ASSERT_NIL(p.error());
     auto mock = std::make_shared<daqmx::MockAPI>();
     const auto dmx = std::make_shared<daqmx::SugaredAPI>(mock);
-    ASSERT_NIL(cfg.apply(dmx, nullptr));
+    EXPECT_EQ(cfg.daqmx_tasks(), (std::vector<std::vector<std::size_t>>{{0}, {1}}));
+    ASSERT_NIL(cfg.apply(dmx, nullptr, {0, 1}));
     const auto calls = mock->calls_to("CreateAOFuncGenChan");
     ASSERT_EQ(calls.size(), 2);
     EXPECT_EQ(calls[0]["args"]["physicalChannel"], "cDAQ1Mod1/ao0");
