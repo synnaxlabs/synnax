@@ -2255,6 +2255,29 @@ describe("Schematic editing", () => {
       ).toBeTruthy();
       expect(selectedKeys()).toEqual(["a", "b"]);
     });
+
+    it("should select a line in the box that is not in the selection, on a right-click", async () => {
+      // The pipe joins two symbols below the box and loops up between a and b.
+      await renderSchematic(
+        [...NODES, valve("c", { x: 100, y: 300 }), valve("d", { x: 300, y: 300 })],
+        [
+          pipe("p", ["c", "2"], ["d", "1"], {
+            bends: [
+              { x: 220, y: 318 },
+              { x: 220, y: 118 },
+              { x: 250, y: 118 },
+              { x: 250, y: 318 },
+            ],
+          }),
+        ],
+      );
+      await boxSelect();
+      await rightClick(xy.scale(xy.translate(body("a"), body("b")), 0.5));
+      expect(
+        await screen.findByRole("menuitem", { name: /^Delete/, hidden: true }),
+      ).toBeTruthy();
+      expect(selectedKeys()).toEqual(["p"]);
+    });
   });
 
   describe("lock", () => {

@@ -33,8 +33,9 @@ export interface Hits {
   /** pinnedAt returns the topmost node that a lock holds under the point, or null. */
   pinnedAt: (client: xy.XY) => string | null;
   /**
-   * itemAt returns the node or line under a point in the selection box, or null. The
-   * box covers them, so it finds them by position.
+   * itemAt returns the node, or else the nearest line, under a point in the box around
+   * a selection, or null. The box covers them, so it finds them by position. It skips
+   * the items a lock holds: pinnedAt finds those.
    */
   itemAt: (client: xy.XY) => string | null;
 }
