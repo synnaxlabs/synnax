@@ -15,6 +15,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
+import { bind, readChannel, readLocation } from "@/feature/modbus/task/bindings";
 import { createModbusServer } from "@/feature/modbus/testutil";
 import {
   awaitEditableForm,
@@ -222,6 +223,50 @@ describe("Read", () => {
     expect(afterSecond.reads).toEqual(afterFirst.reads);
     const matches = await client.channels.retrieve([`${dev.name}_coil_input_0`]);
     expect(matches).toHaveLength(1);
+  });
+
+  it("should keep the index of its own reads when another read binds first", async () => {
+    const dev = await createModbusServer(client);
+    const createIndexed = async () => {
+      const index = await client.channels.create({
+        name: uniqueName("modbus_time"),
+        dataType: "timestamp",
+        isIndex: true,
+      });
+      const ch = await client.channels.create({
+        name: uniqueName("modbus_coil"),
+        dataType: "uint8",
+        index: index.key,
+      });
+      return { index: index.key, channel: ch.key };
+    };
+    const other = await createIndexed();
+    const own = await createIndexed();
+    const coil = (address: number) =>
+      Modbus.Task.READ_CHANNEL_SCHEMAS.coil.parse({ type: "coil", address });
+    await bind(client, dev, {
+      reads: [
+        { location: readLocation(coil(5)), ...other },
+        { location: readLocation(coil(0)), ...own },
+      ],
+    });
+    const draft = await createDraft(client, {
+      ...Modbus.Task.READ_SCHEMAS.config.parse({}),
+      device: dev.key,
+      channels: [{ ...coil(0), channel: own.channel }],
+    });
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    await waitFor(() => expect(getItems()).toHaveLength(1));
+    const deployed = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      Modbus.Task.READ_SCHEMAS,
+    );
+    expect(deployed.config.channels[0].channel).toBe(own.channel);
+    const stored = await client.modbus.servers.retrieve({ key: dev.key });
+    expect(readChannel(stored, coil(0), own.index)).toBe(own.channel);
+    expect(readChannel(stored, coil(0), other.index)).toBe(0);
   });
 
   it("should deploy a string register to a string channel", async () => {

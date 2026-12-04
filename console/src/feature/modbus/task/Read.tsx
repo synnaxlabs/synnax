@@ -157,13 +157,15 @@ const Form: FC = () => {
   );
 };
 
-// The reads that the Console binds on a server share one index channel: the index of
-// the first read, while that channel exists.
+// A task keeps the index of the reads it bound before. A task with none takes the index
+// of the first read on the server, as the tasks of a legacy device shared its index.
 const retrieveIndex = async (
   client: Synnax,
   { reads }: modbus.server.Server,
+  channels: ReadChannel[],
 ): Promise<channel.Key | null> => {
-  const index = reads.at(0)?.index;
+  const own = new Set(channels.map((c) => c.channel).filter((k) => k !== 0));
+  const index = (reads.find((b) => own.has(b.channel)) ?? reads.at(0))?.index;
   if (index == null || !(await channelExists(client, index))) return null;
   return index;
 };
@@ -172,7 +174,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   if (config.device == null) throw new Error("Select a server for the task");
   const server = await client.modbus.servers.retrieve({ key: config.device });
   const safeName = channel.escapeInvalidName(server.name);
-  let index = await retrieveIndex(client, server);
+  let index = await retrieveIndex(client, server, config.channels);
   if (index == null) {
     const created = await client.channels.create({
       name: `${safeName}_time`,
