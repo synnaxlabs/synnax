@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package sequence_test
+package body_test
 
 import (
 	"testing"
@@ -18,10 +18,10 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-func TestSequence(t *testing.T) {
+func TestBody(t *testing.T) {
 	RegisterFailHandler(Fail)
 	msgpack.RegisterUUID()
-	RunSpecs(t, "Analyzer Sequence Suite", SuiteConfig())
+	RunSpecs(t, "Analyzer Body Suite", SuiteConfig())
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

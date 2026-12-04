@@ -169,6 +169,13 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(textOf(a).Doc.Inserts).To(BeEmpty())
 	})
 
+	It("Should put inline on an anonymous stage of a v4 export", func(ctx SpecContext) {
+		a := decode(ctx, "testdata/import_v4_anonymous.json").Base()
+		Expect(a.Source.Mode()).To(Equal(versions.ModeText))
+		Expect(textOf(a).Raw).To(Equal("trig => inline stage { 1 -> out }"))
+		Expect(textOf(a).Doc.Inserts).To(BeEmpty())
+	})
+
 	It("Should lift the Console state that added graph selection", func(
 		ctx SpecContext,
 	) {

@@ -471,7 +471,7 @@ trig -> show(s=f"{x}")`, "1.23"),
         "moved" -> log
     }
 }
-trig => main`, 1.5, 2.5)).To(Equal([]string{"moved"}))
+true => main`, 1.5, 2.5)).To(Equal([]string{"moved"}))
 		})
 
 		DescribeTable("follows a channel",
@@ -621,7 +621,7 @@ func create(name str) str {
 }
 a := c.layout
 
-true => sequence {
+true => inline sequence {
     key := create(f"Daily Range ({time.format(time.now(), a)})")
     time.wait(5s)
 }`, map[string]string{"codes": `export layout := "day"`}, resolver,

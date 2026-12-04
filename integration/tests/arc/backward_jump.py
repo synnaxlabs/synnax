@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
-from framework.utils import create_virtual_channel, hold
+from framework.utils import create_virtual_channel
 from tests.arc.arc import ArcCase
 
 ARC_BACKWARD_JUMP_SOURCE = """
@@ -31,7 +31,7 @@ bj_start_cmd => main
 
 class BackwardJump(ArcCase):
     """A sequence transitions forward to a named stage, jumps backward, and
-    ignores stale start signals while already active.
+    starts again on a new start signal while it runs.
 
     Phase 1 - forward + backward cycle:
       1. Enter pressurize: writes ``bj_press_cmd = 1``
@@ -40,14 +40,11 @@ class BackwardJump(ArcCase):
       4. Drive ``bj_pressure`` below 30: backward jump to pressurize
       5. pressurize re-runs and writes ``bj_press_cmd = 1``
 
-    Phase 2 - no-re-entry guard:
+    Phase 2 - restart:
       Drive the sequence to hold (writes ``bj_press_cmd = 0``), then
-      re-fire ``bj_start_cmd``. The scheduler's transition_step guard
-      refuses to re-activate a sequence that already has an active step
-      from a top-level trigger. If the guard works, the sequence stays
-      in hold and ``bj_press_cmd`` remains 0. If the guard regressed,
-      re-firing the start signal would re-enter pressurize and flip
-      ``bj_press_cmd`` back to 1, which the test would catch.
+      re-fire ``bj_start_cmd``. A new start signal starts the sequence
+      again at its first stage, so pressurize runs and writes
+      ``bj_press_cmd = 1``.
     """
 
     arc_source = ARC_BACKWARD_JUMP_SOURCE
@@ -84,24 +81,8 @@ class BackwardJump(ArcCase):
         self.writer.write("bj_pressure", 75.0)
         self.wait_for_eq("bj_press_cmd", 0, timeout=5 * sy.TimeSpan.SECOND)
 
-        self.log(
-            "Re-firing bj_start_cmd while sequence is in hold. The "
-            "no-re-entry guard must keep the sequence in hold; if it "
-            "regressed, the runtime would re-activate pressurize and "
-            "bj_press_cmd would flip back to 1."
-        )
+        self.log("Re-firing bj_start_cmd while the sequence is in hold")
         self.writer.write("bj_start_cmd", 1)
-        hold(2.0, reason="nothing may change")
-        held_value = self.read_tlm("bj_press_cmd")
-        if held_value is None:
-            self.fail(
-                "bj_press_cmd has no buffered value; cannot verify guard. "
-                "Streamer did not deliver any reading after the re-fire."
-            )
-        if held_value != 0:
-            self.fail(
-                f"bj_press_cmd={held_value} after re-firing start_cmd from "
-                "hold. The no-re-entry guard regressed: the runtime "
-                "re-entered pressurize when it should have stayed in hold."
-            )
-        self.log("Guard held: sequence stayed in hold as expected")
+        self.log("Waiting for bj_press_cmd=1 (the sequence started again)...")
+        self.wait_for_eq("bj_press_cmd", 1, timeout=5 * sy.TimeSpan.SECOND)
+        self.log("The start signal started the sequence again in pressurize")

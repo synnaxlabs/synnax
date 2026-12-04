@@ -1900,7 +1900,7 @@ sequence main {
 		)
 
 		It(
-			"Should accept inline stage with multiple parallel flow statements per case body",
+			"Should accept anonymous stage with multiple parallel flow statements per case body",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -1931,12 +1931,12 @@ sequence main {
 			sequence main {
 			    stage hold {
 			        flag -> gate() -> {
-			            yes: stage {
+			            yes: inline stage {
 			                "yes_branch_a" -> log_str
 			                "yes_branch_b" -> log_str
 			                1 -> log_num
 			            },
-			            no: stage {
+			            no: inline stage {
 			                "no_branch_a" -> log_str
 			                "no_branch_b" -> log_str
 			                0 -> log_num
@@ -1951,7 +1951,7 @@ sequence main {
 		)
 
 		It(
-			"Should accept inline sequence with multiple sequential steps per case body",
+			"Should accept anonymous sequence with multiple sequential steps per case body",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -1982,12 +1982,12 @@ sequence main {
 			sequence main {
 			    stage hold {
 			        flag -> gate() -> {
-			            yes: sequence {
+			            yes: inline sequence {
 			                "yes_step_1" -> log_str
 			                "yes_step_2" -> log_str
 			                1 -> log_num
 			            },
-			            no: sequence {
+			            no: inline sequence {
 			                "no_step_1" -> log_str
 			                "no_step_2" -> log_str
 			                0 -> log_num
@@ -2002,7 +2002,7 @@ sequence main {
 		)
 
 		It(
-			"Should register inline stage case bodies under the lexically enclosing scope",
+			"Should register anonymous stage case bodies under the lexically enclosing scope",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -2027,8 +2027,8 @@ sequence main {
 
 			stage main {
 			    flag -> gate() -> {
-			        yes: stage { "yes_branch" -> log_str },
-			        no: stage { "no_branch" -> log_str }
+			        yes: inline stage { "yes_branch" -> log_str },
+			        no: inline stage { "no_branch" -> log_str }
 			    }
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
@@ -2037,19 +2037,19 @@ sequence main {
 
 				mainScope := ctx.Scope.FindChild("main")
 				Expect(mainScope).ToNot(BeNil())
-				var inlines []*symbol.Symbol
+				var anonymous []*symbol.Symbol
 				for _, child := range mainScope.Children() {
-					if strings.HasPrefix(child.Name, ir.InlinePrefix) {
-						inlines = append(inlines, child)
+					if strings.HasPrefix(child.Name, ir.AnonymousPrefix) {
+						anonymous = append(anonymous, child)
 					}
 				}
-				Expect(inlines).To(HaveLen(2),
-					"both inline stages must be registered under main with the synth prefix")
+				Expect(anonymous).To(HaveLen(2),
+					"both anonymous stages must be registered under main with the synth prefix")
 			},
 		)
 
 		It(
-			"Should register inline sequence case bodies under the lexically enclosing scope",
+			"Should register anonymous sequence case bodies under the lexically enclosing scope",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -2074,11 +2074,11 @@ sequence main {
 
 			stage main {
 			    flag -> gate() -> {
-			        yes: sequence {
+			        yes: inline sequence {
 			            "yes_a" -> log_str
 			            "yes_b" -> log_str
 			        },
-			        no: sequence {
+			        no: inline sequence {
 			            "no_a" -> log_str
 			            "no_b" -> log_str
 			        }
@@ -2090,18 +2090,18 @@ sequence main {
 
 				mainScope := ctx.Scope.FindChild("main")
 				Expect(mainScope).ToNot(BeNil())
-				var inlines []*symbol.Symbol
+				var anonymous []*symbol.Symbol
 				for _, child := range mainScope.Children() {
-					if strings.HasPrefix(child.Name, ir.InlinePrefix) {
-						inlines = append(inlines, child)
+					if strings.HasPrefix(child.Name, ir.AnonymousPrefix) {
+						anonymous = append(anonymous, child)
 					}
 				}
-				Expect(inlines).To(HaveLen(2),
-					"both inline sequences must be registered under main with the synth prefix")
+				Expect(anonymous).To(HaveLen(2),
+					"both anonymous sequences must be registered under main with the synth prefix")
 			},
 		)
 
-		It("Should reject a named inline stage case body", func(bCtx SpecContext) {
+		It("Should reject a named anonymous stage case body", func(bCtx SpecContext) {
 			customResolver := []symbol.Symbol{
 				{Name: "flag", Kind: symbol.KindChannel, Type: types.Chan(types.U8())},
 				{
@@ -2123,7 +2123,7 @@ sequence main {
 			    stage owner {
 			        flag -> gate() -> {
 			            yes: stage my_step { "yes_branch" -> log_str },
-			            no: stage { "no_branch" -> log_str }
+			            no: inline stage { "no_branch" -> log_str }
 			        }
 			    }
 			}`))
@@ -2135,20 +2135,26 @@ sequence main {
 				msgs = append(msgs, d.Message)
 			}
 			Expect(msgs).To(ContainElement(
-				"an inline stage or sequence cannot have a name",
+				"a stage or sequence in a flow cannot have a name",
 			), "diagnostics: %v", msgs)
 		})
 
-		It("Should reject a named inline sequence case body", func(bCtx SpecContext) {
-			customResolver := []symbol.Symbol{
-				{Name: "flag", Kind: symbol.KindChannel, Type: types.Chan(types.U8())},
-				{
-					Name: "log_str",
-					Kind: symbol.KindChannel,
-					Type: types.Chan(types.String()),
-				},
-			}
-			ast := MustSucceed(parser.Parse(`
+		It(
+			"Should reject a named anonymous sequence case body",
+			func(bCtx SpecContext) {
+				customResolver := []symbol.Symbol{
+					{
+						Name: "flag",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.U8()),
+					},
+					{
+						Name: "log_str",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.String()),
+					},
+				}
+				ast := MustSucceed(parser.Parse(`
 			func gate() {value u8} (yes u8, no u8) {
 			    if (value > 0) {
 			        yes = 1
@@ -2161,24 +2167,25 @@ sequence main {
 			    stage owner {
 			        flag -> gate() -> {
 			            yes: sequence my_seq { "yes_branch" -> log_str },
-			            no: sequence { "no_branch" -> log_str }
+			            no: inline sequence { "no_branch" -> log_str }
 			        }
 			    }
 			}`))
-			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
-			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeFalse())
-			msgs := make([]string, 0, len(*ctx.Diagnostics))
-			for _, d := range *ctx.Diagnostics {
-				msgs = append(msgs, d.Message)
-			}
-			Expect(msgs).To(ContainElement(
-				"an inline stage or sequence cannot have a name",
-			), "diagnostics: %v", msgs)
-		})
+				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
+				analyzer.AnalyzeProgram(ctx)
+				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
+				msgs := make([]string, 0, len(*ctx.Diagnostics))
+				for _, d := range *ctx.Diagnostics {
+					msgs = append(msgs, d.Message)
+				}
+				Expect(msgs).To(ContainElement(
+					"a stage or sequence in a flow cannot have a name",
+				), "diagnostics: %v", msgs)
+			},
+		)
 
 		It(
-			"Should reject `=> name` from a peer stage targeting a named inline",
+			"Should reject `=> name` from a peer stage targeting a named anonymous",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -2210,7 +2217,7 @@ sequence main {
 			    stage owner {
 			        flag -> gate() -> {
 			            yes: stage child { "took_yes" -> log_str },
-			            no: stage { "took_no" -> log_str }
+			            no: inline stage { "took_no" -> log_str }
 			        }
 			    }
 			    stage peer {
@@ -2220,13 +2227,13 @@ sequence main {
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse(),
-					"expected peer to be unable to reference inline by name; got: %s",
+					"expected peer to be unable to reference anonymous by name; got: %s",
 					ctx.Diagnostics.String())
 			},
 		)
 
 		It(
-			"Should accept a routing table mixing one inline case body and one chain case body",
+			"Should accept a routing table mixing one anonymous case body and one chain case body",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -2257,8 +2264,8 @@ sequence main {
 			sequence main {
 			    stage hold {
 			        flag -> gate() -> {
-			            yes: stage {
-			                "yes_inline" -> log_str
+			            yes: inline stage {
+			                "yes_anonymous" -> log_str
 			                1 -> log_num
 			            },
 			            no: "no_chain" -> log_str
@@ -2272,7 +2279,7 @@ sequence main {
 		)
 
 		It(
-			"Should reject a type mismatch inside an inline stage case body",
+			"Should reject a type mismatch inside an anonymous stage case body",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -2298,7 +2305,7 @@ sequence main {
 			sequence main {
 			    stage hold {
 			        flag -> gate() -> {
-			            yes: stage {
+			            yes: inline stage {
 			                "wrong_type" -> log_num
 			            }
 			        }
@@ -2314,7 +2321,7 @@ sequence main {
 		)
 
 		It(
-			"Should reject a type mismatch inside an inline sequence case body",
+			"Should reject a type mismatch inside an anonymous sequence case body",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -2340,7 +2347,7 @@ sequence main {
 			sequence main {
 			    stage hold {
 			        flag -> gate() -> {
-			            yes: sequence {
+			            yes: inline sequence {
 			                "wrong_type" -> log_num
 			            }
 			        }
@@ -2356,7 +2363,7 @@ sequence main {
 		)
 
 		It(
-			"Should report an undefined symbol referenced inside an inline stage case body",
+			"Should report an undefined symbol referenced inside an anonymous stage case body",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -2382,7 +2389,7 @@ sequence main {
 			sequence main {
 			    stage hold {
 			        flag -> gate() -> {
-			            yes: stage {
+			            yes: inline stage {
 			                "hello" -> mystery_chan
 			            }
 			        }
@@ -2398,7 +2405,7 @@ sequence main {
 		)
 
 		It(
-			"Should accept an inline case body routed off a custom multi-output func",
+			"Should accept an anonymous case body routed off a custom multi-output func",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -2436,8 +2443,8 @@ sequence main {
 			sequence main {
 			    stage hold {
 			        pressure -> decide(low=30.0, high=80.0) -> {
-			            vent: stage { "vent" -> vent_log },
-			            press: sequence {
+			            vent: inline stage { "vent" -> vent_log },
+			            press: inline sequence {
 			                "press_step_1" -> press_log
 			                "press_step_2" -> press_log
 			            },
@@ -2452,7 +2459,7 @@ sequence main {
 		)
 
 		It(
-			"Should accept nested routing tables inside an inline stage case body",
+			"Should accept nested routing tables inside an anonymous stage case body",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -2483,9 +2490,9 @@ sequence main {
 			sequence main {
 			    stage hold {
 			        outer_flag -> gate() -> {
-			            yes: stage {
+			            yes: inline stage {
 			                inner_flag -> gate() -> {
-			                    yes: stage { "inner_yes" -> log_str },
+			                    yes: inline stage { "inner_yes" -> log_str },
 			                    no: "inner_no" -> log_str
 			                }
 			            }
@@ -2499,7 +2506,7 @@ sequence main {
 		)
 
 		It(
-			"Should accept a top-level inline stage with multiple parallel flow statements",
+			"Should accept a top-level anonymous stage with multiple parallel flow statements",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -2519,7 +2526,7 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			flag -> stage {
+			flag -> inline stage {
 			    "branch_a" -> log_str
 			    "branch_b" -> log_str
 			    1 -> log_num
@@ -2531,7 +2538,7 @@ sequence main {
 		)
 
 		It(
-			"Should accept a top-level inline sequence with multiple sequential steps",
+			"Should accept a top-level anonymous sequence with multiple sequential steps",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -2551,7 +2558,7 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			flag -> sequence {
+			flag -> inline sequence {
 			    "step_1" -> log_str
 			    "step_2" -> log_str
 			    1 -> log_num
@@ -2563,7 +2570,7 @@ sequence main {
 		)
 
 		It(
-			"Should register top-level inline stage flow targets under the root scope",
+			"Should register top-level anonymous stage flow targets under the root scope",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -2583,25 +2590,25 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			flag -> stage { "first_branch" -> log_str }
-			other -> stage { "second_branch" -> log_str }`))
+			flag -> inline stage { "first_branch" -> log_str }
+			other -> inline stage { "second_branch" -> log_str }`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 
-				var inlines []*symbol.Symbol
+				var anonymous []*symbol.Symbol
 				for _, child := range ctx.Scope.Children() {
-					if strings.HasPrefix(child.Name, ir.InlinePrefix) {
-						inlines = append(inlines, child)
+					if strings.HasPrefix(child.Name, ir.AnonymousPrefix) {
+						anonymous = append(anonymous, child)
 					}
 				}
-				Expect(inlines).To(HaveLen(2),
-					"both top-level inline stage flow targets must be registered under the root scope")
+				Expect(anonymous).To(HaveLen(2),
+					"both top-level anonymous stage flow targets must be registered under the root scope")
 			},
 		)
 
 		It(
-			"Should register top-level inline sequence flow targets under the root scope",
+			"Should register top-level anonymous sequence flow targets under the root scope",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -2621,11 +2628,11 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			flag -> sequence {
+			flag -> inline sequence {
 			    "first_a" -> log_str
 			    "first_b" -> log_str
 			}
-			other -> sequence {
+			other -> inline sequence {
 			    "second_a" -> log_str
 			    "second_b" -> log_str
 			}`))
@@ -2633,19 +2640,19 @@ sequence main {
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 
-				var inlines []*symbol.Symbol
+				var anonymous []*symbol.Symbol
 				for _, child := range ctx.Scope.Children() {
-					if strings.HasPrefix(child.Name, ir.InlinePrefix) {
-						inlines = append(inlines, child)
+					if strings.HasPrefix(child.Name, ir.AnonymousPrefix) {
+						anonymous = append(anonymous, child)
 					}
 				}
-				Expect(inlines).To(HaveLen(2),
-					"both top-level inline sequence flow targets must be registered under the root scope")
+				Expect(anonymous).To(HaveLen(2),
+					"both top-level anonymous sequence flow targets must be registered under the root scope")
 			},
 		)
 
 		It(
-			"Should reject a named top-level inline stage flow target",
+			"Should reject a named top-level anonymous stage flow target",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -2669,13 +2676,13 @@ sequence main {
 					msgs = append(msgs, d.Message)
 				}
 				Expect(msgs).To(ContainElement(
-					"an inline stage or sequence cannot have a name",
+					"a stage or sequence in a flow cannot have a name",
 				), "diagnostics: %v", msgs)
 			},
 		)
 
 		It(
-			"Should reject a named top-level inline sequence flow target",
+			"Should reject a named top-level anonymous sequence flow target",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -2699,13 +2706,13 @@ sequence main {
 					msgs = append(msgs, d.Message)
 				}
 				Expect(msgs).To(ContainElement(
-					"an inline stage or sequence cannot have a name",
+					"a stage or sequence in a flow cannot have a name",
 				), "diagnostics: %v", msgs)
 			},
 		)
 
 		It(
-			"Should reject `=> name` from a peer stage targeting a named inline flow target",
+			"Should reject `=> name` from a peer stage targeting a named anonymous flow target",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -2736,13 +2743,13 @@ sequence main {
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse(),
-					"expected peer to be unable to reference inline by name; got: %s",
+					"expected peer to be unable to reference anonymous by name; got: %s",
 					ctx.Diagnostics.String())
 			},
 		)
 
 		It(
-			"Should accept a top-level scope mixing one inline flow target and one plain flow chain",
+			"Should accept a top-level scope mixing one anonymous flow target and one plain flow chain",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -2762,8 +2769,8 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			flag -> stage {
-			    "inline_branch" -> log_str
+			flag -> inline stage {
+			    "anonymous_branch" -> log_str
 			    1 -> log_num
 			}
 			flag -> log_num`))
@@ -2774,7 +2781,7 @@ sequence main {
 		)
 
 		It(
-			"Should reject a type mismatch inside a top-level inline stage flow target",
+			"Should reject a type mismatch inside a top-level anonymous stage flow target",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -2789,7 +2796,7 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			flag -> stage {
+			flag -> inline stage {
 			    "wrong_type" -> log_num
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
@@ -2802,7 +2809,7 @@ sequence main {
 		)
 
 		It(
-			"Should reject a type mismatch inside a top-level inline sequence flow target",
+			"Should reject a type mismatch inside a top-level anonymous sequence flow target",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -2817,7 +2824,7 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			flag -> sequence {
+			flag -> inline sequence {
 			    "wrong_type" -> log_num
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
@@ -2830,7 +2837,7 @@ sequence main {
 		)
 
 		It(
-			"Should report an undefined symbol referenced inside a top-level inline stage flow target",
+			"Should report an undefined symbol referenced inside a top-level anonymous stage flow target",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -2845,7 +2852,7 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			flag -> stage {
+			flag -> inline stage {
 			    "hello" -> mystery_chan
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
@@ -2858,7 +2865,7 @@ sequence main {
 		)
 
 		It(
-			"Should accept nested top-level inline flow targets",
+			"Should accept nested top-level anonymous flow targets",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -2878,8 +2885,8 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			outer_flag -> stage {
-			    inner_flag -> stage { "inner" -> log_str }
+			outer_flag -> inline stage {
+			    inner_flag -> inline stage { "inner" -> log_str }
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
 				analyzer.AnalyzeProgram(ctx)
@@ -2888,7 +2895,7 @@ sequence main {
 		)
 
 		It(
-			"Should accept a top-level inline flow body containing a routing table with its own inline body",
+			"Should accept a top-level anonymous flow body containing a routing table with its own anonymous body",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -2908,9 +2915,9 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			outer_flag -> stage {
+			outer_flag -> inline stage {
 			    inner_flag -> select() -> {
-			        true: stage { "inner" -> log_str }
+			        true: inline stage { "inner" -> log_str }
 			    }
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
@@ -2920,7 +2927,7 @@ sequence main {
 		)
 
 		It(
-			"Should accept a top-level routing case inline body containing an inline flow body",
+			"Should accept a top-level routing case anonymous body containing an anonymous flow body",
 			func(bCtx SpecContext) {
 				customResolver := []symbol.Symbol{
 					{
@@ -2941,8 +2948,8 @@ sequence main {
 				}
 				ast := MustSucceed(parser.Parse(`
 			outer_flag -> select() -> {
-			    true: stage {
-			        inner_flag -> stage { "inner" -> log_str }
+			    true: inline stage {
+			        inner_flag -> inline stage { "inner" -> log_str }
 			    }
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
@@ -3787,9 +3794,9 @@ var _ = Describe("Routing entry strictness", func() {
 			    high: true -> vlv_cmd,
 			    low: false -> vlv_cmd
 			}`),
-		Entry("inside an inline stage in a routing entry", `
+		Entry("inside an anonymous stage in a routing entry", `
 			flag -> select() -> {
-			    true: stage {
+			    true: inline stage {
 			        flag -> select() => {
 			            true: true -> vlv_cmd
 			        }
@@ -3831,9 +3838,9 @@ var _ = Describe("Routing entry strictness", func() {
 			flag -> select() -> {
 			    true: flag => select()
 			}`),
-		Entry("inside an inline stage in a routing entry", `
+		Entry("inside an anonymous stage in a routing entry", `
 			flag -> select() -> {
-			    true: stage {
+			    true: inline stage {
 			        flag => select() -> {
 			            true: true -> vlv_cmd
 			        }
@@ -3913,27 +3920,27 @@ var _ = Describe("Routing entry strictness", func() {
 		}
 	})
 
-	// Inline bodies are the exception to the full-statement rule. They are
+	// Anonymous bodies are the exception to the full-statement rule. They are
 	// self-contained, so they run without the entry providing an upstream flow.
-	DescribeTable("Should accept an inline body without an upstream flow",
+	DescribeTable("Should accept an anonymous body without an upstream flow",
 		func(bCtx SpecContext, source string) {
 			ast := MustSucceed(parser.Parse(source))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(routingResolver))
 			analyzer.AnalyzeProgram(ctx)
 			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 		},
-		Entry("inline stage body", `
+		Entry("anonymous stage body", `
 			flag -> select() -> {
-			    true: stage { true -> vlv_cmd }
+			    true: inline stage { true -> vlv_cmd }
 			}`),
-		Entry("inline sequence body", `
+		Entry("anonymous sequence body", `
 			flag -> select() -> {
-			    true: sequence { true -> vlv_cmd }
+			    true: inline sequence { true -> vlv_cmd }
 			}`),
-		Entry("inline bodies on both branches", `
+		Entry("anonymous bodies on both branches", `
 			flag -> select() -> {
-			    true: stage { true -> vlv_cmd },
-			    false: sequence { false -> vlv_cmd }
+			    true: inline stage { true -> vlv_cmd },
+			    false: inline sequence { false -> vlv_cmd }
 			}`),
 	)
 

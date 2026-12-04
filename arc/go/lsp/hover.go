@@ -278,6 +278,12 @@ var keywordDocs = map[string]string{
 		doc.Divider(),
 		doc.Code("arc", "stage first {\n    next second\n}"),
 	).Render(),
+	parser.LiteralINLINE: doc.New(
+		doc.TitleWithKind(parser.LiteralINLINE, "Keyword"),
+		doc.Paragraph("Runs a copy of a stage or sequence in this place."),
+		doc.Divider(),
+		doc.Code("arc", "stage main {\n    inline watch(500)\n}"),
+	).Render(),
 	parser.LiteralI8: intTypeDoc(
 		parser.LiteralI8,
 		"Signed 8-bit integer.",
@@ -608,6 +614,9 @@ func (s *Server) getUserSymbolHover(
 		d = d.With(doc.Detail("Type", sym.Type.String(), true))
 	case symbol.KindSequence:
 		d = doc.New(doc.TitleWithKind(displayName, "Sequence"))
+		if sym.IsParameterized() {
+			d = d.With(doc.Divider(), doc.Code("arc", formatParameterSignature(sym)))
+		}
 		if stages := formatSequenceStagesList(sym); len(stages) > 0 {
 			d = d.With(doc.Paragraph("Stages: " + strings.Join(stages, ", ")))
 		}
@@ -675,6 +684,14 @@ func formatFunctionSignatureContent(sym *symbol.Symbol) string {
 			writeParams(&sig, "(", sym.Type.Outputs, ")")
 		}
 	}
+	return sig.String()
+}
+
+// formatParameterSignature returns the header of a sequence or stage with parameters.
+func formatParameterSignature(sym *symbol.Symbol) string {
+	var sig strings.Builder
+	sig.WriteString(sym.AST.GetStart().GetText() + " " + sym.Name)
+	writeParams(&sig, "(", sym.Type.Inputs, ")")
 	return sig.String()
 }
 
