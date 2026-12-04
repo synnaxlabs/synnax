@@ -4792,7 +4792,7 @@ TEST_F(SynnaxContextTest, ResendsLatestStatuses) {
     const auto ctx = std::make_shared<SynnaxContext>(
         client,
         std::make_shared<StatusCache>(client->statuses),
-        std::make_shared<DeviceStatusCache>(client),
+        std::make_shared<DeviceStatusCache>(client, rack.key),
         nullptr,
         nullptr,
         rack.key
@@ -4867,7 +4867,7 @@ TEST_F(SynnaxContextTest, ResendsDeviceStatuses) {
     const auto ctx = std::make_shared<SynnaxContext>(
         client,
         std::make_shared<StatusCache>(client->statuses),
-        std::make_shared<DeviceStatusCache>(client),
+        std::make_shared<DeviceStatusCache>(client, rack.key),
         nullptr,
         nullptr,
         rack.key
@@ -4912,7 +4912,7 @@ TEST_F(SynnaxContextTest, ForgetsStatusOfDeletedDevice) {
     const auto ctx = std::make_shared<SynnaxContext>(
         client,
         std::make_shared<StatusCache>(client->statuses),
-        std::make_shared<DeviceStatusCache>(client),
+        std::make_shared<DeviceStatusCache>(client, rack.key),
         nullptr,
         nullptr,
         rack.key
@@ -4950,7 +4950,7 @@ TEST_F(SynnaxContextTest, WritesTheCurrentNameOfARenamedDevice) {
     const auto ctx = std::make_shared<SynnaxContext>(
         client,
         std::make_shared<StatusCache>(client->statuses),
-        std::make_shared<DeviceStatusCache>(client),
+        std::make_shared<DeviceStatusCache>(client, rack.key),
         nullptr,
         nullptr,
         rack.key
@@ -4980,6 +4980,49 @@ TEST_F(SynnaxContextTest, WritesTheCurrentNameOfARenamedDevice) {
     ASSERT_TRUE(stored.status.has_value());
     EXPECT_EQ(stored.status.value().message, "Failed to reach device");
     EXPECT_EQ(stored.status.value().name, "kettle");
+}
+
+/// @brief it should not send the status of a device moved to another rack again, and
+/// forget the device.
+TEST_F(SynnaxContextTest, RackMoveDropsDeviceStatusFromResend) {
+    const auto ctx = std::make_shared<SynnaxContext>(
+        client,
+        std::make_shared<StatusCache>(client->statuses),
+        std::make_shared<DeviceStatusCache>(client, rack.key),
+        nullptr,
+        nullptr,
+        rack.key
+    );
+    synnax::device::Device dev{
+        .key = x::uuid::create().to_string(),
+        .rack = rack.key,
+        .location = "moved",
+        .make = "test_make",
+        .model = "test_model",
+        .name = "moved",
+    };
+    ASSERT_NIL(client->devices.create(dev));
+    ctx->set_device_status(device_status(dev, "Device not connected", false));
+    ASSERT_NIL(ctx->flush_device_statuses());
+    const auto other = ASSERT_NIL_P(client->racks.create("device_move_target"));
+    const auto options = synnax::device::RetrieveOptions{.include_status = true};
+
+    ASSERT_NIL(client->devices
+                   .dispatch(dev.key, {synnax::device::set_rack({.rack = other.key})}));
+    const auto moved = ASSERT_NIL_P(client->devices.retrieve(dev.key, options));
+    ASSERT_NIL(ctx->resend_statuses());
+    const auto after_move = ASSERT_NIL_P(client->devices.retrieve(dev.key, options));
+    ASSERT_TRUE(after_move.status.has_value());
+    EXPECT_EQ(after_move.status.value().time, moved.status.value().time);
+    EXPECT_EQ(after_move.status.value().details.rack, other.key);
+
+    ASSERT_NIL(client->devices
+                   .dispatch(dev.key, {synnax::device::set_rack({.rack = rack.key})}));
+    const auto back = ASSERT_NIL_P(client->devices.retrieve(dev.key, options));
+    ASSERT_NIL(ctx->resend_statuses());
+    const auto after_back = ASSERT_NIL_P(client->devices.retrieve(dev.key, options));
+    ASSERT_TRUE(after_back.status.has_value());
+    EXPECT_EQ(after_back.status.value().time, back.status.value().time);
 }
 
 /// @brief it should not send the status of a task moved to another rack again.

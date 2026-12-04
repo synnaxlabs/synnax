@@ -110,15 +110,20 @@ void StatusCache::claim(const synnax::task::Key &key) {
 
 DeviceStatusCache::DeviceStatusCache(
     synnax::status::Client statuses,
-    std::shared_ptr<const synnax::device::Client> devices
+    std::shared_ptr<const synnax::device::Client> devices,
+    const synnax::rack::Key rack
 ):
-    statuses(std::move(statuses)), devices(std::move(devices)) {}
+    statuses(std::move(statuses)), devices(std::move(devices)), rack(rack) {}
 
-DeviceStatusCache::DeviceStatusCache(const std::shared_ptr<synnax::Synnax> &client):
+DeviceStatusCache::DeviceStatusCache(
+    const std::shared_ptr<synnax::Synnax> &client,
+    const synnax::rack::Key rack
+):
     DeviceStatusCache(
         client->statuses,
         // Keeps client, which holds the device client, alive with the cache.
-        std::shared_ptr<const synnax::device::Client>(client, &client->devices)
+        std::shared_ptr<const synnax::device::Client>(client, &client->devices),
+        rack
     ) {}
 
 void DeviceStatusCache::set(synnax::device::Status status) {
@@ -150,18 +155,18 @@ x::errors::Error DeviceStatusCache::flush() {
     x::errors::Error first_err = x::errors::NIL;
     for (auto &[owner, version, status]: pending) {
         const auto dev = by_key.find(owner.key);
-        const bool exists = dev != by_key.end();
+        const bool here = dev != by_key.end() && dev->second.rack == this->rack;
         x::errors::Error err = x::errors::NIL;
-        if (exists) {
+        if (here) {
             status.name = dev->second.name;
-            status.details.rack = dev->second.rack;
+            status.details.rack = this->rack;
             err = this->statuses.set<synnax::device::StatusDetails>(status);
             if (err && !first_err) first_err = err;
         }
         std::lock_guard lock{this->mu};
         const auto it = this->entries.find(owner);
         if (it == this->entries.end() || it->second.version != version) continue;
-        if (!exists)
+        if (!here)
             this->entries.erase(it);
         else if (!err)
             it->second.pending = false;

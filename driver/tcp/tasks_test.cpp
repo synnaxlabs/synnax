@@ -32,6 +32,7 @@
 #include "client/cpp/device/device.h"
 #include "client/cpp/device/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
+#include "client/cpp/rack/types.gen.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/status/status.h"
 #include "client/cpp/tcp/types.gen.h"
@@ -153,8 +154,11 @@ public:
     }
 };
 
+/// @brief the rack of the Driver in the TCP task specs.
+constexpr synnax::rack::Key RACK = 1;
+
 /// @brief a device read transport that answers each read with the device of the
-/// server.
+/// server, on RACK.
 class KnownDevice final : public synnax::device::RetrieveClient {
 public:
     void use(std::shared_ptr<freighter::Middleware>) override {}
@@ -162,7 +166,11 @@ public:
     std::pair<::api::device::pb::RetrieveResponse, x::errors::Error>
     send(const std::string &, grpc::device::RetrieveRequest &) override {
         return synnax::device::RetrieveResponse{
-            .devices = {synnax::device::Device{.key = "device", .name = "device"}},
+            .devices = {synnax::device::Device{
+                .key = "device",
+                .rack = RACK,
+                .name = "device"
+            }},
         }
             .to_proto();
     }
@@ -300,7 +308,8 @@ TEST_F(TCPTasks, ReadsWhileDeviceStatusWriteBlocks) {
                 std::make_unique<KnownDevice>(),
                 nullptr,
                 nullptr
-            )
+            ),
+            RACK
         )
     );
     this->create_read(ctx);

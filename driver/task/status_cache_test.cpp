@@ -518,7 +518,8 @@ device_status(const std::string &key, const std::string &message) {
     };
 }
 
-/// @brief a device status cache over doubles of the Core that hold devices a and b.
+/// @brief a device status cache of rack 1 over doubles of the Core that hold devices a
+/// and b on rack 1.
 class DeviceStatusCacheTest : public ::testing::Test {
 protected:
     std::shared_ptr<DeviceSetClient> transport = std::make_shared<DeviceSetClient>();
@@ -538,7 +539,8 @@ protected:
                 std::move(retrieve),
                 nullptr,
                 nullptr
-            )
+            ),
+            1
         );
     }
 };
@@ -589,16 +591,15 @@ TEST_F(DeviceStatusCacheTest, FlushWithNoNewStatusCallsNothing) {
 
 /// @brief it should write each status with the current name and rack of its device.
 TEST_F(DeviceStatusCacheTest, WritesTheCurrentNameAndRack) {
-    this->devices->put(held_device("a", "kettle", 7));
+    this->devices->put(held_device("a", "kettle"));
     auto status = device_status("a", "Device connected");
     status.name = "boiler";
-    status.details.rack = 1;
     this->cache->set(status);
     ASSERT_NIL(this->cache->flush());
     const auto sent = this->transport->sent();
     ASSERT_EQ(sent.size(), 1);
     EXPECT_EQ(sent[0].name, "kettle");
-    EXPECT_EQ(sent[0].details.rack, 7);
+    EXPECT_EQ(sent[0].details.rack, 1);
 }
 
 /// @brief it should write a status again on the next flush after its write fails.
@@ -630,6 +631,18 @@ TEST_F(DeviceStatusCacheTest, ForgetsADeviceTheCoreDoesNotHold) {
     this->devices->remove("a");
     this->cache->set(device_status("a", "Device connected"));
     ASSERT_NIL(this->cache->flush());
+    this->devices->put(held_device("a"));
+    ASSERT_NIL(this->cache->resend());
+    EXPECT_TRUE(this->transport->sent().empty());
+}
+
+/// @brief it should forget a device that moved to another rack, so a re-send does not
+/// write over the status that the other rack writes.
+TEST_F(DeviceStatusCacheTest, ForgetsADeviceOnAnotherRack) {
+    this->devices->put(held_device("a", "boiler", 2));
+    this->cache->set(device_status("a", "Device not connected"));
+    ASSERT_NIL(this->cache->flush());
+    EXPECT_TRUE(this->transport->sent().empty());
     this->devices->put(held_device("a"));
     ASSERT_NIL(this->cache->resend());
     EXPECT_TRUE(this->transport->sent().empty());
