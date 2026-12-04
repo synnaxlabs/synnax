@@ -7,7 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import gzip
 import hashlib
 import io
 import os
@@ -42,15 +41,14 @@ cp "$src" "$out"
 
 def archive() -> bytes:
     buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w") as tar:
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         for name in ("uv", "uvx"):
             data = f"#!/bin/sh\necho {name}\n".encode()
             info = tarfile.TarInfo(f"uv-x86_64-unknown-linux-gnu/{name}")
             info.size = len(data)
             info.mode = 0o755
             tar.addfile(info, io.BytesIO(data))
-    # A fixed gzip time, so two calls in different seconds give the same checksum.
-    return gzip.compress(buf.getvalue(), mtime=0)
+    return buf.getvalue()
 
 
 class Harness:
