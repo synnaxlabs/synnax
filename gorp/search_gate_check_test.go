@@ -10,6 +10,7 @@
 package gorp_test
 
 import (
+	"slices"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -35,12 +36,7 @@ var _ = Describe("Check: the full-match gate of a search filter", func() {
 	})
 	refuse := func(ids ...int32) gorp.Filter[int32, indexedEntry] {
 		return gorp.Match(func(_ gorp.Context, e *indexedEntry) (bool, error) {
-			for _, id := range ids {
-				if e.ID == id {
-					return false, nil
-				}
-			}
-			return true, nil
+			return !slices.Contains(ids, e.ID), nil
 		})
 	}
 
@@ -76,7 +72,7 @@ var _ = Describe("Check: the full-match gate of a search filter", func() {
 	}, SpecTimeout(10*time.Second))
 
 	DescribeTable("Should cut to the limit after the other filters",
-		func(ctx SpecContext, limit int, refused []int32, expected []int32) {
+		func(ctx SpecContext, limit int, refused, expected []int32) {
 			Expect(retrieveIDs(ctx, db, table.NewRetrieve().
 				Where(idx.Filter("analog")).
 				Where(refuse(refused...)).
