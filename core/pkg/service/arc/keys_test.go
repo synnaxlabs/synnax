@@ -203,8 +203,8 @@ var _ = Describe("Compile keys", Ordered, func() {
 	)
 
 	DescribeTable(
-		"Should keep the keys of channel parameters out of the lists of an Arc that "+
-			"an edit binds to a task",
+		"Should keep the slots of channel parameters out of the stored and deployed "+
+			"lists of an edited Arc",
 		func(ctx SpecContext, raw string, reads, writes []*channel.Channel) {
 			stored := func(chs []*channel.Channel) []channel.Key {
 				if len(chs) == 0 {
@@ -221,8 +221,9 @@ var _ = Describe("Compile keys", Ordered, func() {
 				Should(Equal([2][]channel.Key{keys(in), keys(out)}))
 			overwrite(ctx, a.Base().Key, raw)
 			deploy(ctx, a.Base().Key)
-			Eventually(lists(ctx, a.Base().Key)).
-				Should(Equal([2][]channel.Key{stored(reads), stored(writes)}))
+			want := [2][]channel.Key{stored(reads), stored(writes)}
+			Eventually(lists(ctx, a.Base().Key)).Should(Equal(want))
+			Expect(deployed(ctx, a.Base().Key)()).To(Equal(want))
 		},
 		Entry(
 			"a function that writes through a channel parameter",
