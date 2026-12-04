@@ -13,7 +13,7 @@ Usage: scripts/agent/run (--prompt TEXT | --prompt-file PATH) [--agent claude|co
     [--model MODEL] [--max-turns N] [--timeout-minutes N]
     [--output pr|comment|report] [--pr NUMBER] [--title TITLE] [--labels a,b]
     [--image PATH]... [--draft] [--dry-run] [--recipient KEY] [--sandbox]
-    [--add-dir DIR]... [--app CLIENT_ID --app-key-fd FD]
+    [--add-dir DIR]... [--app CLIENT_ID --app-key-fd FD] [--resume-minutes N]
 
 Outputs:
     pr       Commit the agent's work and open a PR from `agent/<agent>/<slug>`. With
@@ -35,6 +35,10 @@ working directory, the agent's output directory, and each --add-dir directory, t
 no home directory, and Claude's file tools read nothing. They write only to those
 directories and a temporary directory. The tools that write files or reach the network
 outside the sandbox are off: Edit, Write, NotebookEdit, WebFetch, and WebSearch.
+
+--resume-minutes, for Claude Code, resumes a session that ends with more than N of its
+--timeout-minutes left, at most MAX_RESUMES times, and tells it the minutes left. An
+agent that ends its turn early then goes on with its task.
 
 The last stdout line is the PR URL for pr and comment, and is also written as `pr-url`
 to $GITHUB_OUTPUT when it is set. --dry-run runs the agent but pushes, comments, and
@@ -77,6 +81,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
@@ -104,6 +109,7 @@ PERMISSIONS = {
 }
 REFRESH_SECONDS = 45 * 60
 RETRY_SECONDS = 60
+MAX_RESUMES = 3
 # Claude Code otherwise appends a co-author trailer, which the repository rules forbid.
 ATTRIBUTION = {"commit": "", "pr": ""}
 # The sandbox confines shell commands only, so the tools that write or reach the network
@@ -144,6 +150,7 @@ class Options:
     add_dirs: list[Path] = field(default_factory=list)
     app: str | None = None
     app_key_fd: int | None = None
+    resume_minutes: int | None = None
 
 
 def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
@@ -174,6 +181,7 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
     )
     p.add_argument("--app", help="client ID of the GitHub App")
     p.add_argument("--app-key-fd", type=int, help="descriptor of the App private key")
+    p.add_argument("--resume-minutes", type=int)
     a = p.parse_args(argv)
     if a.agent is None:
         p.error("--agent is required when AGENT_DEFAULT is not set")
@@ -185,6 +193,10 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
         p.error("codex has no turn limit: use --timeout-minutes")
     if a.agent == "codex" and a.sandbox:
         p.error("--sandbox runs only Claude Code")
+    if a.agent == "codex" and a.resume_minutes is not None:
+        p.error("--resume-minutes resumes only Claude Code")
+    if a.resume_minutes is not None and a.resume_minutes < 1:
+        p.error("--resume-minutes must be at least 1")
     if a.add_dir and not a.sandbox:
         p.error("--add-dir needs --sandbox")
     if a.recipient is not None and a.output != "report":
@@ -215,6 +227,7 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
         add_dirs=[path.resolve() for path in a.add_dir],
         app=a.app,
         app_key_fd=a.app_key_fd,
+        resume_minutes=a.resume_minutes,
     )
 
 
@@ -308,10 +321,21 @@ def claude_settings(opts: Options, *, out: Path) -> dict[str, Any]:
     return {"attribution": ATTRIBUTION, "permissions": permissions, "sandbox": sandbox}
 
 
-def agent_command(opts: Options, *, prompt: str, out: Path) -> list[str]:
+def agent_command(
+    opts: Options,
+    *,
+    prompt: str,
+    out: Path,
+    session: str | None = None,
+    resume: bool = False,
+) -> list[str]:
+    """Returns the CLI command that runs prompt. For Claude Code, session names the
+    session to start, or with resume, the session to go on with."""
     if opts.agent == "claude":
         cmd = [opts.bin or "claude", "-p", "--output-format", "stream-json"]
         cmd += ["--verbose", "--dangerously-skip-permissions"]
+        if session is not None:
+            cmd += ["--resume" if resume else "--session-id", session]
         if opts.sandbox:
             cmd += ["--disallowedTools", UNSANDBOXED_TOOLS]
         cmd += ["--settings", json.dumps(claude_settings(opts, out=out))]
@@ -512,19 +536,24 @@ def run_summary(events: list[dict[str, Any]]) -> str:
 
 
 def run_cli(
-    opts: Options, cmd: list[str], *, env: dict[str, str], quiet: bool = False
+    opts: Options,
+    cmd: list[str],
+    *,
+    env: dict[str, str],
+    quiet: bool = False,
+    seconds: float | None = None,
 ) -> str:
-    """Runs the agent CLI and returns its final message on stdout. Prints how a Claude
-    Code run ended to stderr.
+    """Runs the agent CLI for seconds, or --timeout-minutes when None, and returns its
+    final message on stdout. Prints how a Claude Code run ended to stderr.
 
     Raises UsageLimit when Claude Code fails at a usage limit, LoginRejected when
     Claude rejects its token, and CalledProcessError on any other failure.
     """
     started = int(time.time())
     try:
-        code, stdout = run_agent(
-            cmd, env=env, seconds=opts.timeout_minutes * 60, quiet=quiet
-        )
+        if seconds is None:
+            seconds = opts.timeout_minutes * 60
+        code, stdout = run_agent(cmd, env=env, seconds=seconds, quiet=quiet)
     except subprocess.TimeoutExpired as e:
         if opts.agent == "claude" and isinstance(e.output, str):
             # The kill can cut the last line.
@@ -544,6 +573,49 @@ def run_cli(
         raise LoginRejected(message, started=started)
     if code != 0 or failed:
         raise subprocess.CalledProcessError(code, cmd[:1], output=message)
+    return message
+
+
+def resume_prompt(minutes: int) -> str:
+    return (
+        f"{minutes} minutes are left before this session stops. Go on with the task:"
+        " take the next item you have not done, as your instructions say. Stop only"
+        " when nothing is left or your instructions say to stop. End with the report of"
+        " the whole session."
+    )
+
+
+def run_session(
+    opts: Options, *, prompt: str, out: Path, env: dict[str, str], quiet: bool = False
+) -> str:
+    """Runs the agent on prompt within --timeout-minutes and returns its final
+    message. With --resume-minutes, resumes the session while more than that many
+    minutes are left, at most MAX_RESUMES times. A resume that fails or times out
+    ends the session with the message of the last run that finished. Raises as
+    run_cli does for the first run, and on a usage limit or a rejected login."""
+    deadline = time.monotonic() + opts.timeout_minutes * 60
+    session = str(uuid.uuid4()) if opts.resume_minutes is not None else None
+    cmd = agent_command(opts, prompt=prompt, out=out, session=session)
+    message = run_cli(opts, cmd, env=env, quiet=quiet)
+    if opts.resume_minutes is None:
+        return message
+    for _ in range(MAX_RESUMES):
+        left = deadline - time.monotonic()
+        if left <= opts.resume_minutes * 60:
+            break
+        print(f"The agent stopped with {left // 60:.0f} minutes left.", file=sys.stderr)
+        cmd = agent_command(
+            opts,
+            prompt=resume_prompt(int(left // 60)),
+            out=out,
+            session=session,
+            resume=True,
+        )
+        try:
+            message = run_cli(opts, cmd, env=env, quiet=quiet, seconds=left)
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as e:
+            print(f"The resumed session did not finish: {e!r}", file=sys.stderr)
+            break
     return message
 
 
@@ -900,11 +972,12 @@ def deliver(argv: Sequence[str]) -> int:
         opts.prompt if opts.agent == "claude" else skill_prompt(opts.prompt, root=root)
     )
     prompt = f"{prompt}\n\nHow to deliver:\n{instructions(opts, out=out)}"
-    cmd = agent_command(opts, prompt=prompt, out=out)
     if opts.recipient is not None:
         try:
             agent_env = {**private_env(env, out=out), "AGENT_OUT_DIR": str(out)}
-            stdout = run_cli(opts, cmd, env=agent_env, quiet=True)
+            stdout = run_session(
+                opts, prompt=prompt, out=out, env=agent_env, quiet=True
+            )
             message = read(out / "last-message.md") or stdout.strip()
             write_output(
                 env, name="report", value=encrypt(message, recipient=opts.recipient)
@@ -917,7 +990,7 @@ def deliver(argv: Sequence[str]) -> int:
     agent_env = git_env if report else gh_env
     agent_env = {**agent_env, "AGENT_OUT_DIR": str(out)}
     try:
-        stdout = run_cli(opts, cmd, env=agent_env)
+        stdout = run_session(opts, prompt=prompt, out=out, env=agent_env)
     finally:
         # The last token lives at least 15 more minutes, which delivery fits in.
         if stop_refresh is not None:
