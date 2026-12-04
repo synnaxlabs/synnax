@@ -233,7 +233,7 @@ describe("Write", () => {
       expect(screen.getByRole("treeitem", { selected: true })).toBe(first),
     );
     fireEvent.click(screen.getByText("PATCH"));
-    fireEvent.change(screen.getByPlaceholderText("/api/control"), {
+    fireEvent.change(screen.getByLabelText(/^Path/), {
       target: { value: "/speed" },
     });
     await waitFor(async () => {
@@ -293,7 +293,7 @@ describe("Write", () => {
     await waitFor(() =>
       expect(screen.getAllByRole("treeitem", { name: /New endpoint/ })).toHaveLength(2),
     );
-    fireEvent.change(screen.getByPlaceholderText("/api/control"), {
+    fireEvent.change(screen.getByLabelText(/^Path/), {
       target: { value: "/speed" },
     });
     await screen.findByDisplayValue("/speed");

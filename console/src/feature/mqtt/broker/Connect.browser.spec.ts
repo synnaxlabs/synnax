@@ -60,7 +60,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Broker name"), {
       target: { value: name },
     });
-    fireEvent.change(screen.getByPlaceholderText("broker.example.com"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "mqtt.example.com" },
     });
     pressSaveTrigger();

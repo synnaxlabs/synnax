@@ -31,7 +31,7 @@ describe("HTTP.Device Commands", () => {
     });
     await openCommandPalette("Connect an HTTP");
     await selectCommand("Connect HTTP server");
-    expect(await screen.findByPlaceholderText("www.example.com")).toBeTruthy();
+    expect(await screen.findByLabelText(/^Host/)).toBeTruthy();
   });
 });
 
