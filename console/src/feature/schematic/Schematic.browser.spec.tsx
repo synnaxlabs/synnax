@@ -26,7 +26,7 @@ import { box, color, location, type xy } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
 import { Schematic } from "@/feature/schematic";
@@ -211,6 +211,38 @@ describe("Schematic tab content", () => {
       await waitFor(async () =>
         expect((await retrieveConfigs(key)).v).toMatchObject({ mirrored: true }),
       );
+    });
+
+    it("should flip one symbol vertically from the menu", async () => {
+      const valve = schematic.nodeZ.parse({
+        key: "v",
+        position: { x: 0, y: 0 },
+        config: createValveNode({ orientation: "left" }),
+      });
+      const { key } = await renderMenu(["v"], { nodes: [valve], edges: [] });
+      await open(getElement("v"));
+      fireEvent.click(screen.getByRole("menuitem", { name: /Arrange/, hidden: true }));
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: /Flip vertical/, hidden: true }),
+      );
+      // A vertical flip of a symbol that faces left turns it to face right.
+      await waitFor(async () =>
+        expect((await retrieveConfigs(key)).v).toMatchObject({
+          mirrored: true,
+          orientation: "right",
+        }),
+      );
+    });
+
+    it("should show the Mac delete glyph on Delete", async () => {
+      const agent = vi.spyOn(window.navigator, "userAgent", "get");
+      agent.mockReturnValue("Macintosh");
+      onTestFinished(() => agent.mockRestore());
+      await renderMenu(["a"]);
+      await open(getElement("a"));
+      const item = screen.getByRole("menuitem", { name: /^Delete/, hidden: true });
+      const hint = item.querySelector('[aria-label="trigger-indicator"]');
+      expect(hint?.textContent).toBe("⌫");
     });
 
     it("should offer Copy, Copy properties, Unlock, and the symbol items on a locked symbol", async () => {
@@ -1051,19 +1083,57 @@ describe("Schematic tab content", () => {
     );
 
     // Holds each modifier, then presses and lets go of the key with the modifiers held.
-    const pressWith = async (code: string, modifiers: string[] = []): Promise<void> =>
+    const pressWith = async (
+      code: string,
+      modifiers: string[] = [],
+      target: Element = getCanvas(),
+    ): Promise<void> =>
       await act(async () => {
         const held = {
           altKey: modifiers.includes("Alt"),
+          ctrlKey: modifiers.includes("Control"),
           shiftKey: modifiers.includes("Shift"),
         };
         for (const m of modifiers)
-          fireEvent.keyDown(getCanvas(), { code: `${m}Left`, ...held });
-        fireEvent.keyDown(getCanvas(), { code, ...held });
-        fireEvent.keyUp(getCanvas(), { code, ...held });
+          fireEvent.keyDown(target, { code: `${m}Left`, ...held });
+        fireEvent.keyDown(target, { code, ...held });
+        fireEvent.keyUp(target, { code, ...held });
         for (const m of [...modifiers].reverse())
-          fireEvent.keyUp(getCanvas(), { code: `${m}Left` });
+          fireEvent.keyUp(target, { code: `${m}Left` });
       });
+
+    it.each([
+      { trigger: "Alt+H", code: "KeyH", axis: "x", at: 100 },
+      { trigger: "Alt+D", code: "KeyD", axis: "x", at: 200 },
+      { trigger: "Alt+W", code: "KeyW", axis: "y", at: 0 },
+      { trigger: "Alt+V", code: "KeyV", axis: "y", at: 100 },
+      { trigger: "Alt+S", code: "KeyS", axis: "y", at: 200 },
+    ] as const)(
+      "should align the selection on $trigger",
+      async ({ code, axis, at }) => {
+        // Each key lands the tanks on its own line. The center and middle keys align to
+        // the first tank along the other axis.
+        const { key } = await renderSchematic(Content, {
+          schematic: {
+            nodes: [
+              { key: "a", position: { x: 100, y: 0 }, config: TANK },
+              { key: "b", position: { x: 0, y: 100 }, config: TANK },
+              { key: "c", position: { x: 200, y: 200 }, config: TANK },
+            ],
+          },
+          sessionState: { editable: true, selected: ["a", "b", "c"] },
+          additionalRegistry: STUB_REGISTRY,
+          visible: true,
+        });
+        await waitForMeasured("a", "b", "c");
+        getCanvas().focus();
+        await pressWith(code, ["Alt"]);
+        await waitFor(async () => {
+          const { nodes } = await client.schematics.retrieve(key);
+          expect(nodes.map((n) => n.position[axis])).toEqual([at, at, at]);
+        });
+      },
+    );
 
     it("should align a symbol to a locked symbol on Alt+A", async () => {
       const { key } = await renderSchematic(Content, {
@@ -1136,6 +1206,82 @@ describe("Schematic tab content", () => {
       await waitFor(async () =>
         expect((await retrieveConfigs(key)).v).toMatchObject({ mirrored: true }),
       );
+    });
+
+    it("should flip the selection vertically on Shift+V while the canvas has the focus", async () => {
+      const valve = createValveNode({ orientation: "left" });
+      const { key } = await renderSchematic(Content, {
+        schematic: { nodes: [{ key: "v", position: { x: 0, y: 0 }, config: valve }] },
+        sessionState: { editable: true, selected: ["v"] },
+        additionalRegistry: STUB_REGISTRY,
+        visible: true,
+      });
+      await waitFor(() => getElement("v"));
+      getCanvas().focus();
+      await pressWith("KeyV", ["Shift"]);
+      // A vertical flip of a symbol that faces left turns it to face right.
+      await waitFor(async () =>
+        expect((await retrieveConfigs(key)).v).toMatchObject({
+          mirrored: true,
+          orientation: "right",
+        }),
+      );
+    });
+
+    it.each([
+      { trigger: "]", code: "BracketRight", modifiers: [] },
+      { trigger: "[", code: "BracketLeft", modifiers: [] },
+      { trigger: "Shift+H", code: "KeyH", modifiers: ["Shift"] },
+    ])(
+      "should leave the selection as it is on $trigger outside the canvas",
+      async ({ code, modifiers }) => {
+        const valve = createValveNode({ orientation: "left" });
+        const { key } = await renderSchematic(Content, {
+          schematic: {
+            nodes: [
+              { key: "a", position: { x: 0, y: 0 }, config: valve },
+              { key: "b", position: { x: 10, y: 0 }, config: valve },
+            ],
+          },
+          sessionState: { editable: true, selected: ["a"] },
+          additionalRegistry: STUB_REGISTRY,
+          visible: true,
+        });
+        await waitForMeasured("a", "b");
+        const before = await client.schematics.retrieve(key);
+        if (document.activeElement instanceof HTMLElement)
+          document.activeElement.blur();
+        await pressWith(code, modifiers, document.body);
+        // R in the canvas comes after the key, so once it lands the key had its chance.
+        getCanvas().focus();
+        await pressR(getCanvas());
+        await waitFor(async () =>
+          expect((await retrieveConfigs(key)).a).toMatchObject({
+            orientation: location.rotate("left", "clockwise"),
+          }),
+        );
+        const after = await client.schematics.retrieve(key);
+        expect(after.nodes.map((n) => n.zIndex)).toEqual(
+          before.nodes.map((n) => n.zIndex),
+        );
+        expect((await retrieveConfigs(key)).a).toMatchObject({ mirrored: false });
+      },
+    );
+
+    it("should lock the selection on Control+Shift+L outside the canvas", async () => {
+      const { key } = await renderSchematic(Content, {
+        schematic: { nodes: [{ key: "a", position: { x: 0, y: 0 }, config: TANK }] },
+        sessionState: { editable: true, selected: ["a"] },
+        additionalRegistry: STUB_REGISTRY,
+        visible: true,
+      });
+      await waitFor(() => getElement("a"));
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      await pressWith("KeyL", ["Control", "Shift"], document.body);
+      await waitFor(async () => {
+        const { nodes } = await client.schematics.retrieve(key);
+        expect(nodes.find((n) => n.key === "a")?.locked).toBe(true);
+      });
     });
 
     it("should space the selection on Alt+Shift+H without a flip", async () => {
