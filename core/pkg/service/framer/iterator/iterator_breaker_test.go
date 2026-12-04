@@ -66,6 +66,7 @@ var _ = Describe("Iterator breaker", func() {
 			Start:            telem.SecondTS,
 			Keys:             keys,
 			EnableAutoCommit: new(true),
+			ControlSubject:   testSubject,
 		}))
 		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(1, 2, 3),
