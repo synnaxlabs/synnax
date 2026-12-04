@@ -647,12 +647,13 @@ describe("impact dialog", () => {
       await openDelete(client, [index]);
       const check = await findPickOf(data.name);
       fireEvent.click(check);
+      await settle();
       await pickChoice(task.name, DELETE_TASK);
       await waitFor(() => expect(deleteEnabled()).toBe(true));
+      const choice = await findChoiceOf(task.name);
       fireEvent.click(findLastButton("Delete"));
       for (const box of within(screen.getByRole("dialog")).getAllByRole("checkbox"))
         expect(box).toBeDisabled();
-      const choice = await findChoiceOf(task.name);
       expect(choice).toHaveAttribute("aria-disabled", "true");
       expect(check).toBeChecked();
       expect(choice).toHaveAccessibleName(`${task.name} ${DELETE_TASK}`);

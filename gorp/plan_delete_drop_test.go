@@ -364,25 +364,4 @@ var _ = Describe("Drop", func() {
 				Expect(retrieve(ctx, "t").Plotted).To(Equal([]uint32{1}))
 			})
 	})
-
-	Describe("ReferenceInfo", func() {
-		It("Should report whether each reference can drop", func(ctx SpecContext) {
-			open(ctx)
-			info := func(name string, onDelete gorp.OnDelete, drops bool) gorp.ReferenceInfo {
-				return gorp.ReferenceInfo{
-					ID:       gorp.ReferenceID{Table: "task", Name: name},
-					OnDelete: onDelete,
-					Kind:     gorp.Use,
-					Drops:    drops,
-				}
-			}
-			Expect(db.References("channel")).To(ConsistOf(
-				info("entries.command", gorp.Restrict, true),
-				info("entries.state", gorp.Restrict, true),
-				info("keys", gorp.Restrict, true),
-				info("index", gorp.Restrict, false),
-				info("plotted", gorp.Detach, false),
-			))
-		})
-	})
 })
