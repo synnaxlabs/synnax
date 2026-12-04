@@ -50,6 +50,7 @@ const SHARED_TEXT: Partial<Record<Key, ReactElement | string>> = {
   Equal: "=",
   Minus: "-",
   Period: ".",
+  Quote: "'",
 };
 
 const MAC_TEXT: Partial<Record<Key, ReactElement | string>> = {
@@ -57,8 +58,8 @@ const MAC_TEXT: Partial<Record<Key, ReactElement | string>> = {
   Control: <Icon.Keyboard.Command key="control" />,
   Alt: <Icon.Keyboard.Option key="alt" />,
   Shift: <Icon.Keyboard.Shift key="shift" />,
-  // Apple labels the backspace key "delete".
-  Backspace: "Delete",
+  // Apple menus show the backspace key as the delete glyph.
+  Backspace: "⌫",
 };
 
 const PC_TEXT: Partial<Record<Key, ReactElement | string>> = {

@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 """The Linux Driver, run on synnax-server-2 of the HITL station: a tower with a
-real-time kernel and an Arduino Mega on USB."""
+real-time kernel, and an Arduino Mega and a LabJack T7 on USB."""
 
 import pathlib
 
@@ -24,7 +24,6 @@ class Server2(LinuxDriver):
     ssh_key = pathlib.Path("C:/hitl/keys/server2")
     rack_name = "synnax-server-2"
     resource = resources.SERVER_2
-    # Serial ships dark, so a Driver runs it only when a flag names it.
     start_args = "--enable-integrations arc,serial"
 
     def prepare_binary(self) -> None:

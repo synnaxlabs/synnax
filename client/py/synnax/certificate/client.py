@@ -212,7 +212,7 @@ class Client:
         :param search_term: Keeps the certificates whose names match, closest match
             first.
         :param limit: The most certificates to return.
-        :param order: The order of the certificates. Defaults to key order.
+        :param order: The order of the certificates. Defaults to no set order.
         :param after: Retrieves the certificates past this position in the order: the
             key of the last certificate of the page before, and its value of the order
             field.

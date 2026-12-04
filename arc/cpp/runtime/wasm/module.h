@@ -93,6 +93,94 @@ inline bool same_bits(const x::telem::DataType &data_type, const types::Type &ty
     return is_signed == (type.kind == types::Kind::I8 || type.kind == types::Kind::I16);
 }
 
+/// @brief returns the raw form of val, and its kind, as sample_to_wasm converts it.
+inline std::pair<wasmtime_val_raw_t, wasmtime::ValKind>
+sample_to_raw(const x::telem::SampleValue &val) {
+    wasmtime_val_raw_t raw{};
+    return std::visit(
+        [&raw]<typename T0>(const T0 &arg) {
+            using T = std::decay_t<T0>;
+            if constexpr (std::is_same_v<T, double>) {
+                raw.f64 = arg;
+                return std::pair{raw, wasmtime::ValKind::F64};
+            } else if constexpr (std::is_same_v<T, float>) {
+                raw.f32 = arg;
+                return std::pair{raw, wasmtime::ValKind::F32};
+            } else if constexpr (
+                std::is_same_v<T, int64_t> || std::is_same_v<T, uint64_t>
+            ) {
+                raw.i64 = static_cast<int64_t>(arg);
+                return std::pair{raw, wasmtime::ValKind::I64};
+            } else if constexpr (std::is_same_v<T, x::telem::TimeStamp>) {
+                raw.i64 = arg.nanoseconds();
+                return std::pair{raw, wasmtime::ValKind::I64};
+            } else if constexpr (std::is_same_v<T, std::string>) {
+                raw.i32 = 0;
+                return std::pair{raw, wasmtime::ValKind::I32};
+            } else {
+                // NOLINTNEXTLINE(bugprone-signed-char-misuse): i8 keeps its sign.
+                raw.i32 = static_cast<int32_t>(arg);
+                return std::pair{raw, wasmtime::ValKind::I32};
+            }
+        },
+        val
+    );
+}
+
+/// @brief returns the kind of a numeric guest type, and V128 for any other type.
+inline wasmtime::ValKind kind_of(const wasmtime::ValType &type) {
+    if (type.is_i32()) return wasmtime::ValKind::I32;
+    if (type.is_i64()) return wasmtime::ValKind::I64;
+    if (type.is_f32()) return wasmtime::ValKind::F32;
+    if (type.is_f64()) return wasmtime::ValKind::F64;
+    return wasmtime::ValKind::V128;
+}
+
+/// @brief returns the raw form of a guest value.
+inline wasmtime_val_raw_t wasm_to_raw(const wasmtime::Val &val) {
+    wasmtime_val_raw_t raw{};
+    switch (val.kind()) {
+        case wasmtime::ValKind::I32:
+            raw.i32 = val.i32();
+            break;
+        case wasmtime::ValKind::I64:
+            raw.i64 = val.i64();
+            break;
+        case wasmtime::ValKind::F32:
+            raw.f32 = val.f32();
+            break;
+        case wasmtime::ValKind::F64:
+            raw.f64 = val.f64();
+            break;
+        default:
+            break;
+    }
+    return raw;
+}
+
+/// @brief returns the bits of a raw guest value of the given kind, zero-extended to 64
+/// bits.
+inline uint64_t raw_bits(const wasmtime_val_raw_t &raw, const wasmtime::ValKind kind) {
+    uint64_t bits = 0;
+    switch (kind) {
+        case wasmtime::ValKind::I32:
+            bits = static_cast<uint32_t>(raw.i32);
+            break;
+        case wasmtime::ValKind::F32:
+            std::memcpy(&bits, &raw.f32, sizeof(raw.f32));
+            break;
+        case wasmtime::ValKind::I64:
+            bits = static_cast<uint64_t>(raw.i64);
+            break;
+        case wasmtime::ValKind::F64:
+            std::memcpy(&bits, &raw.f64, sizeof(raw.f64));
+            break;
+        default:
+            break;
+    }
+    return bits;
+}
+
 /// @brief Convert SampleValue to wasmtime::Val for WASM function calls.
 inline wasmtime::Val sample_to_wasm(const x::telem::SampleValue &val) {
     return std::visit(
@@ -257,7 +345,7 @@ constexpr auto LOOP_BUDGET_EXPORT = "$loop_budget";
 /// @brief loop iterations and function calls that a program can run in one cycle by
 /// default.
 constexpr std::int64_t DEFAULT_LOOP_BUDGET = 100'000'000;
-/// @brief bytes of guest memory that each node's batch call can take by default.
+/// @brief bytes of guest memory that the batch calls of a module share by default.
 constexpr std::uint32_t DEFAULT_BATCH_CAPACITY = 1024 * 1024;
 
 struct ModuleConfig {
@@ -269,8 +357,9 @@ struct ModuleConfig {
     /// @brief loop iterations and function calls that the guest can run between calls
     /// to reset_loop_budget.
     std::int64_t loop_budget = DEFAULT_LOOP_BUDGET;
-    /// @brief bytes of guest memory that each node's batch call can take. A longer
-    /// series runs in slices that fit.
+    /// @brief bytes of guest memory that one batch call can take. A longer series runs
+    /// in slices that fit. The batch calls of the module share one region that grows to
+    /// at most this, rounded up to whole pages.
     std::uint32_t batch_capacity = DEFAULT_BATCH_CAPACITY;
 };
 
@@ -282,6 +371,41 @@ class Module {
     wasmtime::Memory memory;
     wasmtime::Instance instance;
     wasmtime::Global loop_budget;
+    /// @brief the one scratch region of guest memory that every batch call shares.
+    /// Nodes run one at a time and no host function runs another node, so at most one
+    /// batch call holds it.
+    uint32_t region_base = 0;
+    uint64_t region_capacity = 0;
+
+    /// @brief grows the batch region to hold at least size bytes, doubling it up to the
+    /// batch capacity. The region extends in place while it ends guest memory, and
+    /// otherwise moves past the end.
+    /// @returns false when guest memory cannot grow.
+    bool reserve(const uint64_t size) {
+        if (size <= this->region_capacity) return true;
+        constexpr uint64_t PAGE_SIZE = 65536;
+        const uint64_t want = std::min<uint64_t>(
+            std::max(size, 2 * this->region_capacity),
+            this->cfg.batch_capacity
+        );
+        const uint64_t pages = (want + PAGE_SIZE - 1) / PAGE_SIZE;
+        const uint64_t end = this->region_base + this->region_capacity;
+        if (this->region_capacity > 0 && end == this->memory.data(this->store).size()) {
+            const auto grown = this->memory.grow(
+                this->store,
+                pages - (this->region_capacity / PAGE_SIZE)
+            );
+            if (!grown) return false;
+            this->region_capacity = pages * PAGE_SIZE;
+            return true;
+        }
+        const auto prev = this->memory.grow(this->store, pages);
+        if (!prev) return false;
+        // A 32-bit guest memory holds at most 65536 pages, so the base fits 32 bits.
+        this->region_base = static_cast<uint32_t>(prev.ok() * PAGE_SIZE);
+        this->region_capacity = pages * PAGE_SIZE;
+        return true;
+    }
 
 public:
     Module(
@@ -428,8 +552,6 @@ public:
         /// @brief the bits of each literal input; unused for a streamed input.
         std::vector<uint64_t> literals;
         std::vector<wasmtime::Val> args;
-        uint32_t ptr = 0;
-        uint32_t capacity = 0;
         /// @brief true once a failed grow has been reported.
         bool warned = false;
 
@@ -456,7 +578,8 @@ public:
             x::telem::Series &out
         ) {
             const auto out_density = this->output.density();
-            auto *buf = this->module.memory.data(this->module.store).data() + this->ptr;
+            auto *buf = this->module.memory.data(this->module.store).data() +
+                        this->module.region_base;
             uint64_t offset = align8(count * out_density);
             for (size_t i = 0; i < this->inputs.size(); i++) {
                 const auto density = this->inputs[i].type.density();
@@ -476,7 +599,7 @@ public:
                             density
                         );
                 this->args[2 + (2 * i)] = wasmtime::Val(
-                    static_cast<int32_t>(this->ptr + offset)
+                    static_cast<int32_t>(this->module.region_base + offset)
                 );
                 this->args[3 + (2 * i)] = wasmtime::Val(
                     static_cast<int32_t>(varies[i] ? density : 0)
@@ -484,11 +607,14 @@ public:
                 offset += align8((varies[i] ? count : 1) * density);
             }
             this->args[0] = wasmtime::Val(static_cast<int32_t>(count));
-            this->args[1] = wasmtime::Val(static_cast<int32_t>(this->ptr));
+            this->args[1] = wasmtime::Val(
+                static_cast<int32_t>(this->module.region_base)
+            );
             if (auto result = this->fn.call(this->module.store, this->args); !result)
                 return this->module.call_error(result.err());
             // The guest can grow memory, which can move it.
-            buf = this->module.memory.data(this->module.store).data() + this->ptr;
+            buf = this->module.memory.data(this->module.store).data() +
+                  this->module.region_base;
             std::memcpy(out.data() + (start * out_density), buf, count * out_density);
             return x::errors::NIL;
         }
@@ -545,23 +671,15 @@ public:
                 count,
                 (cap - fixed - slack) / per_sample
             );
-            const uint64_t size = this->region_size(slice, varies);
-            if (size > this->capacity) {
-                // Doubling bounds what a node abandons as its series grow.
-                const auto want = std::min(
-                    std::max(size, uint64_t{2} * this->capacity),
-                    cap
-                );
-                const auto region = this->module.grow(want);
-                if (!region.has_value()) {
-                    if (!this->warned)
-                        LOG(WARNING)
-                            << "[arc.wasm] guest memory cannot grow by " << want
-                            << " bytes, so a node runs one sample at a time";
-                    this->warned = true;
-                    return {false, x::errors::NIL};
-                }
-                std::tie(this->ptr, this->capacity) = *region;
+            if (const uint64_t size = this->region_size(slice, varies);
+                !this->module.reserve(size)) {
+                if (!this->warned)
+                    LOG(WARNING)
+                        << "[arc.wasm] guest memory cannot hold a batch region "
+                        << "of " << size
+                        << " bytes, so a node runs one sample at a time";
+                this->warned = true;
+                return {false, x::errors::NIL};
             }
             for (size_t start = 0; start < count; start += slice)
                 if (auto err = this->call_slice(
@@ -598,6 +716,62 @@ public:
         std::vector<wasmtime::Val> args;
         std::vector<uint32_t> offsets;
         std::optional<Batch> batch_call;
+        /// @brief the guest kind of each param, then of each result.
+        std::vector<wasmtime::ValKind> params;
+        std::vector<wasmtime::ValKind> results;
+        /// @brief the args of a call, then its results, in place.
+        std::vector<wasmtime_val_raw_t> raw;
+
+        x::errors::Error call_checked(
+            const std::vector<x::telem::SampleValue> &input_vals,
+            std::vector<Result> &output_vals
+        ) {
+            for (size_t i = 0; i < input_vals.size(); i++)
+                if (this->streamed[i]) this->args[i] = sample_to_wasm(input_vals[i]);
+            auto result = fn.call(this->module.store, this->args);
+            if (!result) return this->module.call_error(result.err());
+            if (this->base != 0) return this->read_outputs(output_vals);
+            const auto values = result.ok();
+            if (!output_vals.empty() && !values.empty())
+                output_vals[0] = Result{
+                    .value = sample_from_wasm(values[0], this->outputs[0].type),
+                    .changed = true
+                };
+            return x::errors::NIL;
+        }
+
+        /// @brief reads the outputs a call with an output block wrote to memory.
+        x::errors::Error read_outputs(std::vector<Result> &output_vals) {
+            const auto mem_span = this->module.memory.data(this->module.store);
+            const uint8_t *mem_data = mem_span.data();
+            const size_t mem_size = mem_span.size();
+
+            if (this->base + sizeof(uint64_t) > mem_size)
+                return x::errors::Error(
+                    errors::WASM_TRAP,
+                    "The base address is out of memory bounds."
+                );
+
+            uint64_t dirty_flags = 0;
+            memcpy(&dirty_flags, mem_data + base, sizeof(uint64_t));
+            for (size_t i = 0; i < this->outputs.size(); i++) {
+                if ((dirty_flags & 1ULL << i) == 0) continue;
+                const auto &output = this->outputs[i];
+                const uint32_t offset = this->offsets[i];
+                const size_t byte_size = output.type.kind == types::Kind::String
+                                           ? 4
+                                           : output.type.density();
+                if (offset + byte_size > mem_size) continue;
+                uint64_t raw_value = 0;
+                memcpy(&raw_value, mem_data + offset, byte_size);
+                output_vals[i] = Result{
+                    .value = sample_from_bits(raw_value, output.type),
+                    .changed = true
+                };
+            }
+
+            return x::errors::NIL;
+        }
 
     public:
         Function(
@@ -606,13 +780,18 @@ public:
             const types::Params &outputs,
             const types::Params &inputs,
             const uint32_t base,
+            std::vector<wasmtime::ValKind> params,
+            std::vector<wasmtime::ValKind> results,
             std::optional<Batch> batch = std::nullopt
         ):
             module(module),
             fn(fn),
             outputs(outputs),
             base(base),
-            batch_call(std::move(batch)) {
+            batch_call(std::move(batch)),
+            params(std::move(params)),
+            results(std::move(results)),
+            raw(std::max(this->params.size(), this->results.size())) {
             this->args.resize(inputs.size(), wasmtime::Val(0));
             this->streamed.assign(inputs.size(), false);
             // An input with a nil value is edge-fed and streams in call(); a literal
@@ -663,51 +842,52 @@ public:
         ) {
             output_vals.assign(this->outputs.size(), Result{});
 
-            for (size_t i = 0; i < input_vals.size(); i++)
-                if (this->streamed[i]) this->args[i] = sample_to_wasm(input_vals[i]);
+            // Wasmtime does not check the args of an unchecked call, so an arg of the
+            // wrong kind takes the checked call, which reports it.
+            if (this->args.size() != this->params.size())
+                return this->call_checked(input_vals, output_vals);
+            for (size_t i = 0; i < this->args.size(); i++) {
+                if (i < input_vals.size() && this->streamed[i]) {
+                    const auto [value, kind] = sample_to_raw(input_vals[i]);
+                    if (kind != this->params[i])
+                        return this->call_checked(input_vals, output_vals);
+                    this->raw[i] = value;
+                } else {
+                    if (this->args[i].kind() != this->params[i])
+                        return this->call_checked(input_vals, output_vals);
+                    this->raw[i] = wasm_to_raw(this->args[i]);
+                }
+            }
+            wasm_trap_t *trap = nullptr;
+            auto *error = wasmtime_func_call_unchecked(
+                this->module.store.context().capi(),
+                &this->fn.capi(),
+                this->raw.data(),
+                this->raw.size(),
+                &trap
+            );
+            if (error != nullptr)
+                return this->module.call_error(
+                    wasmtime::TrapError(wasmtime::Error(error))
+                );
+            if (trap != nullptr)
+                return this->module.call_error(
+                    wasmtime::TrapError(wasmtime::Trap(trap))
+                );
 
-            auto result = fn.call(this->module.store, this->args);
-            if (!result) return this->module.call_error(result.err());
-
-            const auto results = result.ok();
             if (this->base == 0) {
-                if (!output_vals.empty() && !results.empty())
+                if (!output_vals.empty() && !this->results.empty())
                     output_vals[0] = Result{
-                        .value = sample_from_wasm(results[0], this->outputs[0].type),
+                        .value = sample_from_bits(
+                            raw_bits(this->raw[0], this->results[0]),
+                            this->outputs[0].type
+                        ),
                         .changed = true
                     };
                 return x::errors::NIL;
             }
 
-            const auto mem_span = this->module.memory.data(this->module.store);
-            const uint8_t *mem_data = mem_span.data();
-            const size_t mem_size = mem_span.size();
-
-            if (this->base + sizeof(uint64_t) > mem_size)
-                return x::errors::Error(
-                    errors::WASM_TRAP,
-                    "The base address is out of memory bounds."
-                );
-
-            uint64_t dirty_flags = 0;
-            memcpy(&dirty_flags, mem_data + base, sizeof(uint64_t));
-            for (size_t i = 0; i < this->outputs.size(); i++) {
-                if ((dirty_flags & 1ULL << i) == 0) continue;
-                const auto output = this->outputs[i];
-                const uint32_t offset = this->offsets[i];
-                const size_t byte_size = output.type.kind == types::Kind::String
-                                           ? 4
-                                           : output.type.density();
-                if (offset + byte_size > mem_size) continue;
-                uint64_t raw_value = 0;
-                memcpy(&raw_value, mem_data + offset, byte_size);
-                output_vals[i] = Result{
-                    .value = sample_from_bits(raw_value, output.type),
-                    .changed = true
-                };
-            }
-
-            return x::errors::NIL;
+            return this->read_outputs(output_vals);
         }
     };
 
@@ -733,20 +913,6 @@ public:
             errors::WASM_TRAP,
             trap_reason({msg.data(), msg.size()})
         );
-    }
-
-    /// @brief takes a region of at least size bytes past the end of guest memory.
-    /// @returns the base and capacity of the region, or nullopt when memory cannot
-    /// grow. A 32-bit guest memory cannot grow past 4 GiB, so both fit 32 bits.
-    std::optional<std::pair<uint32_t, uint32_t>> grow(const uint64_t size) {
-        constexpr uint64_t PAGE_SIZE = 65536;
-        const uint64_t pages = (size + PAGE_SIZE - 1) / PAGE_SIZE;
-        const auto prev = this->memory.grow(this->store, pages);
-        if (!prev) return std::nullopt;
-        return std::pair{
-            static_cast<uint32_t>(prev.ok() * PAGE_SIZE),
-            static_cast<uint32_t>(pages * PAGE_SIZE)
-        };
     }
 
     /// @brief gives the guest its whole loop budget. Call it before each cycle. A call
@@ -814,7 +980,7 @@ public:
     std::pair<Function, x::errors::Error>
     func(const std::string &name, const types::Params &node_inputs) {
         const auto export_opt = this->instance.get(this->store, name);
-        const Function zero_func(*this, wasmtime::Func({}), {}, {}, 0);
+        const Function zero_func(*this, wasmtime::Func({}), {}, {}, 0, {}, {});
         if (!export_opt) return {zero_func, x::errors::NOT_FOUND};
 
         const auto *func_ptr = std::get_if<wasmtime::Func>(&*export_opt);
@@ -845,6 +1011,13 @@ public:
         }
 
         const auto &inputs_to_use = node_inputs.empty() ? func.inputs : node_inputs;
+        auto type = func_ptr->type(this->store);
+        std::vector<wasmtime::ValKind> params;
+        for (const auto &param: type->params())
+            params.push_back(kind_of(wasmtime::ValType(param)));
+        std::vector<wasmtime::ValKind> results;
+        for (const auto &result: type->results())
+            results.push_back(kind_of(wasmtime::ValType(result)));
         return {
             Function(
                 *this,
@@ -852,6 +1025,8 @@ public:
                 func.outputs,
                 inputs_to_use,
                 base,
+                std::move(params),
+                std::move(results),
                 this->batch(name, func, inputs_to_use, base)
             ),
             x::errors::NIL

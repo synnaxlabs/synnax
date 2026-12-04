@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 // Int32Counter is an atomic, file backed counter.
@@ -41,7 +42,7 @@ func NewInt32Counter(f ReaderAtWriterAtCloser) (*Int32Counter, error) {
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
 	}
-	c.wrapped = int32(binary.LittleEndian.Uint32(c.buf))
+	c.wrapped = xmath.Reinterpret[int32](binary.LittleEndian.Uint32(c.buf))
 	return c, nil
 }
 
@@ -51,7 +52,7 @@ func (c *Int32Counter) Add(delta int32) (int32, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	next := c.wrapped + delta
-	binary.LittleEndian.PutUint32(c.buf, uint32(next))
+	binary.LittleEndian.PutUint32(c.buf, xmath.Reinterpret[uint32](next))
 	if _, err := c.f.WriteAt(c.buf, 0); err != nil {
 		return 0, err
 	}

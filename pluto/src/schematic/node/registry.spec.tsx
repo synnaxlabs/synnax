@@ -131,6 +131,38 @@ describe("Schematic.Node.symbolKey", () => {
   });
 });
 
+describe("Schematic.Node.channelsOf", () => {
+  it("should return the channel that a value reads", () => {
+    expect(
+      Node.channelsOf(Node.createConfig({ variant: "value", channel: 12 })),
+    ).toEqual([12]);
+  });
+
+  it("should return the state channel and leave out the command channel", () => {
+    expect(
+      Node.channelsOf(createSetpoint({ stateChannel: 3, commandChannel: 4 })),
+    ).toEqual([3]);
+  });
+
+  it("should return each channel that the states of a symbol read, once", () => {
+    const config = Node.createConfig({
+      variant: "symbol",
+      spec: { type: "builtin", name: "valve" },
+      states: [
+        { key: "open", source: { type: "channel", key: 7, command: 8 } },
+        { key: "closed", source: { type: "channel", key: 7 } },
+        { key: "local", source: { type: "local", value: 1 } },
+      ],
+    });
+    expect(Node.channelsOf(config)).toEqual([7]);
+  });
+
+  it("should return no channels for a symbol with none set", () => {
+    expect(Node.channelsOf(Node.createConfig({ variant: "value" }))).toEqual([]);
+    expect(Node.channelsOf(Node.createConfig({ variant: "tank" }))).toEqual([]);
+  });
+});
+
 describe("Schematic.Node.builtInLabel", () => {
   it("should return the label of the variant that draws the built-in", () => {
     expect(Node.builtInLabel("valve")).toBe("Valve");

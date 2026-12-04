@@ -12,6 +12,7 @@ import { caseconv } from "@synnaxlabs/x";
 
 import { channel } from "@/channel";
 import { type PlanChangedError, ValidationError } from "@/errors";
+import type { group } from "@/group";
 import {
   applyRequestZ,
   type Change,
@@ -115,6 +116,24 @@ export class Client {
 export const deleteChannels = (keys: channel.Key[]): Change => ({
   type: "delete",
   records: keys.map((key) => channel.resourceID(key)),
+});
+
+/**
+ * Returns the change that deletes the channel folders with keys and the tombstones in
+ * them.
+ */
+export const deleteGroups = (keys: group.Key[]): Change => ({
+  type: "delete_groups",
+  groups: keys,
+});
+
+/**
+ * Returns the change that moves the channels, folders, and tombstones in the channel
+ * folders with keys to their parents, then deletes the folders.
+ */
+export const ungroupGroups = (keys: group.Key[]): Change => ({
+  type: "ungroup_groups",
+  groups: keys,
 });
 
 /** Returns the plan as it is now, which error carries. */

@@ -117,7 +117,7 @@ ReadConfig struct extends task.PersistConfig {
         @ref kind      use
         @ref on_delete restrict
     }
-    rate             telem.Rate = 1 {
+    rate             telem.Rate = 1Hz {
         @doc value "is the polling rate applied to all endpoints, in Hertz."
         @ts type   "number"
     }

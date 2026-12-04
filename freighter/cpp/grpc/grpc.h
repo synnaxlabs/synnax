@@ -209,6 +209,17 @@ public:
         return mw.exec(ctx, this, request);
     }
 
+    /// @implements UnaryClient::send_until
+    std::pair<RS, x::errors::Error> send_until(
+        const std::string &target,
+        RQ &request,
+        const std::chrono::system_clock::time_point deadline
+    ) override {
+        Context ctx(priv::PROTOCOL, this->base_target.child(target), UNARY);
+        ctx.deadline = deadline;
+        return mw.exec(ctx, this, request);
+    }
+
     /// @brief the finalizer that executes the request.
     FinalizerReturn<RS> operator()(Context req_ctx, RQ &req) override {
         // Set outbound metadata.
@@ -231,7 +242,7 @@ public:
         // Set inbound metadata.
         for (const auto &[k, v]: grpc_ctx.GetServerInitialMetadata())
             res_ctx.set(k.data(), v.data());
-        return {res_ctx, x::errors::NIL, res};
+        return {res_ctx, x::errors::NIL, std::move(res)};
     }
 };
 
@@ -286,11 +297,11 @@ public:
     /// @brief implements Stream::receive.
     std::pair<RS, x::errors::Error> receive() override {
         RS res;
-        if (this->stream->Read(&res)) return {res, x::errors::NIL};
+        if (this->stream->Read(&res)) return {std::move(res), x::errors::NIL};
         const auto ctx = Context(priv::PROTOCOL, x::url::URL(), STREAM);
         auto v = nullptr;
         const auto err = this->mw.exec(ctx, this, v).second;
-        return {res, err};
+        return {std::move(res), err};
     }
 
     /// @brief implements Stream::close_send.

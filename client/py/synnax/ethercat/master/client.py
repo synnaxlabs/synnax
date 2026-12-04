@@ -127,7 +127,7 @@ class Client:
         :param key: Retrieves the one master with this key.
         :param where: A filter tree that the masters must also match.
         :param search_term: A fuzzy search term matched against master names.
-        :param order: Sorts the masters. With no order, they sort by key.
+        :param order: Sorts the masters. With no order, they come in no set order.
         :param limit: The maximum number of masters to retrieve.
         :param after: Retrieves the masters strictly past this position in their order.
         :param include_status: Whether to populate the status of each master.

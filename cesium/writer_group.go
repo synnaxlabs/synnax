@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/cesium/internal/virtual"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -73,6 +72,9 @@ type idxWriter struct {
 	// Commit commits it once the writer commits the index again, or once another holder
 	// commits index stamps past the high water mark.
 	dataPending bool
+	// writeSkipped is true when a write skipped a channel of the group and no later
+	// write landed in it. The next Commit then commits nothing.
+	writeSkipped bool
 	// lastCommitEnd stores the end timestamp from the last successful commit,
 	// returned when Commit is called with no new data to commit.
 	lastCommitEnd telem.TimeStamp
@@ -184,6 +186,7 @@ func (w *idxWriter) write(
 func (w *idxWriter) holdBack(indexSkipped bool) {
 	w.dataPending = w.dataPending || (indexSkipped && w.hasUncommittedData)
 	w.hasUncommittedData = false
+	w.writeSkipped = true
 }
 
 // dataSeries returns the series at raw position i of fr and the writer of its data
@@ -242,7 +245,7 @@ func (w *idxWriter) writeIndex(
 		idx.written = true
 		w.idx.highWaterMark = series.ValueAt[telem.TimeStamp](-1)
 		w.sampleCount = int64(idx.alignment.SampleIndex()) + series.Len()
-		w.hasUncommittedData = true
+		w.landed()
 		series.Alignment = idx.alignment
 		// The index series carries the timestamps for the whole group, so data series
 		// can be stamped with a real time range without consulting the index on disk.
@@ -264,15 +267,27 @@ func (w *idxWriter) countSamples(alignment telem.Alignment, n int64) {
 	} else {
 		w.sampleCount += n
 	}
+	w.landed()
+}
+
+// landed records that a write put samples in the group.
+func (w *idxWriter) landed() {
 	w.hasUncommittedData = true
+	w.writeSkipped = false
 }
 
 // Commit commits every channel of the group except the channels for which skip returns
 // true. It returns true when it skipped a channel and the group had samples to commit.
+// The first commit after a write that skipped a channel commits nothing and returns the
+// end of the last commit.
 func (w *idxWriter) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
+	if w.writeSkipped {
+		w.writeSkipped = false
+		return w.lastCommitEnd, false, nil
+	}
 	if w.sampleCount == 0 {
 		return w.lastCommitEnd, false, nil
 	}
@@ -342,20 +357,32 @@ func (w *idxWriter) indexHoldsHighWater(ctx context.Context) (bool, error) {
 
 // commitPendingData commits the data channels that a skipped index held back. It never
 // commits the index: the holder that committed it may have moved its commit end past
-// this writer's.
+// this writer's. It leaves a data channel whose shared domain already holds the held
+// data, since another holder's commit stored it.
 func (w *idxWriter) commitPendingData(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
 	end := w.idx.highWaterMark + 1
 	defer w.group.Publish()
-	skipped, err := w.commitData(ctx, end, skip)
-	if err != nil {
-		return 0, false, err
+	var skipped, committed bool
+	for key, chW := range w.internal {
+		if key == w.idx.ch.Key {
+			continue
+		}
+		left, keySkipped, err := chW.CommitHeldUnless(ctx, end, &w.group, skip)
+		if err != nil {
+			return 0, false, err
+		}
+		skipped = skipped || keySkipped
+		committed = committed || !left && !keySkipped
 	}
 	w.dataPending = false
 	if skipped {
 		return 0, true, nil
+	}
+	if !committed {
+		return w.lastCommitEnd, false, nil
 	}
 	w.lastCommitEnd = end
 	return end, false, nil
@@ -389,6 +416,8 @@ func (w *idxWriter) endDomain(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
 ) (bool, error) {
+	// Ending a domain commits at once after a write that skipped a channel.
+	w.writeSkipped = false
 	if _, skipped, err := w.Commit(ctx, skip); err != nil || skipped {
 		return skipped, err
 	}
@@ -592,44 +621,4 @@ func (w *idxWriter) resolveCommitEnd(
 		return approx, index.NewDiscontinuousStampError(w.start)
 	}
 	return approx, nil
-}
-
-type virtualWriter struct {
-	internal map[ChannelKey]*virtual.Writer
-}
-
-func (w virtualWriter) write(
-	skip func(ChannelKey) bool,
-	excluded *[]ChannelKey,
-	fr Frame,
-) (Frame, error) {
-	for rawI, k := range fr.RawKeys() {
-		if fr.ShouldExcludeRaw(rawI) {
-			continue
-		}
-		v, ok := w.internal[k]
-		if !ok {
-			continue
-		}
-		s := fr.RawSeriesAt(rawI)
-		alignment, skipped, err := v.WriteUnless(s, skip)
-		if err != nil {
-			return fr, err
-		}
-		if skipped {
-			*excluded = append(*excluded, k)
-			continue
-		}
-		s.Alignment = alignment
-		fr.SetRawSeriesAt(rawI, s)
-	}
-	return fr, nil
-}
-
-func (w virtualWriter) Close() error {
-	var err error
-	for _, chW := range w.internal {
-		err = errors.Join(err, chW.Close())
-	}
-	return err
 }

@@ -107,7 +107,7 @@ func (t *trie) alloc(parent uint32) uint32 {
 	}
 	n := t.len
 	page := n >> pageBits
-	if page == uint32(len(t.pages)) {
+	if int(page) == len(t.pages) {
 		capacity := 1 << pageBits
 		if page == 0 {
 			capacity = 0

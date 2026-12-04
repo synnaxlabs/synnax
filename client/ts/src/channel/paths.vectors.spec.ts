@@ -14,7 +14,13 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { group } from "@/group";
-import { createTestClient } from "@/testutil";
+import {
+  countRequests,
+  createTestClient,
+  RECONCILE_RETRY,
+  retrievesOf,
+  waitForStreamLive,
+} from "@/testutil";
 
 const remote = createTestClient();
 
@@ -37,36 +43,67 @@ const vectorsZ = z.object({
 
 const { cases } = vectorsZ.parse(JSON.parse(readFileSync(VECTORS_URL, "utf-8")));
 
+type Case = (typeof cases)[number];
+
+/**
+ * Makes the folders and the channel of the case, and returns the channel, its path, and
+ * the folder that holds it.
+ */
+const createCase = async ({ folders, channel: name, path }: Case) => {
+  // A case with no folders makes its channel at the top.
+  const top =
+    folders.length === 0
+      ? undefined
+      : await remote.groups.create({ name: id.create(), scope: "channel" });
+  let parent = top;
+  for (const folder of folders)
+    parent = await remote.groups.create({
+      name: folder,
+      parent: group.resourceID((parent as group.Group).key),
+    });
+  const suffix = `_${id.create()}`;
+  const ch = await remote.channels.create({
+    name: `${name}${suffix}`,
+    dataType: DataType.FLOAT32,
+    virtual: true,
+    group: parent?.key,
+  });
+  const prefix = top == null ? "" : `${top.name}.`;
+  return { ch, path: `${prefix}${path}${suffix}`, parent };
+};
+
 describe("channel paths shared with the Core", () => {
   beforeAll(async () => await remote.connect());
 
+  it.each(cases)("should build the path of $name as the Core builds it", async (c) => {
+    const { ch, path } = await createCase(c);
+    // A client that the change stream told of no folder must fetch each one.
+    const later = createTestClient();
+    await later.connect();
+    const res = await later.channels.retrieve({ key: ch.key, includePath: true });
+    expect(res.path).toEqual(path);
+  });
+
   it.each(cases)(
-    "should build the path of $name as the Core builds it",
-    async ({ folders, channel: name, path }) => {
-      // A case with no folders makes its channel at the top.
-      const top =
-        folders.length === 0
-          ? undefined
-          : await remote.groups.create({ name: id.create(), scope: "channel" });
-      let parent = top;
-      for (const folder of folders)
-        parent = await remote.groups.create({
-          name: folder,
-          parent: group.resourceID((parent as group.Group).key),
-        });
-      const suffix = `_${id.create()}`;
-      const ch = await remote.channels.create({
-        name: `${name}${suffix}`,
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        group: parent?.key,
-      });
-      // A client that the change stream told of no folder must fetch each one.
-      const later = createTestClient();
-      await later.connect();
-      const res = await later.channels.retrieve({ key: ch.key, includePath: true });
-      const prefix = top == null ? "" : `${top.name}.`;
-      expect(res.path).toEqual(`${prefix}${path}${suffix}`);
+    "should look up $name from the cache once the Core answers it",
+    { retry: RECONCILE_RETRY },
+    async (c) => {
+      const { ch, path, parent } = await createCase(c);
+      // The change stream told this client of no folder and no channel.
+      const local = createTestClient();
+      await waitForStreamLive(local.connection);
+      const count = await countRequests(local);
+      const [first] = await local.channels.lookUp([path]);
+      expect(first.key).toEqual(ch.key);
+      expect(retrievesOf(count, [ch.key])).toHaveLength(1);
+      // The client reads the folders on the path after the Core answers.
+      if (parent != null)
+        await expect.poll(() => local.groups.getCachedPath(parent.key)).toBeDefined();
+      await count.clear();
+      const [again] = await local.channels.lookUp([path], { includePath: true });
+      expect(again.key).toEqual(ch.key);
+      expect(again.path).toEqual(path);
+      expect(retrievesOf(count, [ch.key])).toEqual([]);
     },
   );
 });

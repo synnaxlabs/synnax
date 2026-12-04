@@ -9,5 +9,6 @@
 
 export * from "@/feature/modbus/server/commands";
 export * from "@/feature/modbus/server/Connect";
+export * from "@/feature/modbus/server/link";
 export * from "@/feature/modbus/server/queries";
 export * from "@/feature/modbus/server/tree";

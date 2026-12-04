@@ -875,7 +875,7 @@ class TestControllerChannelResolution:
     def test_access_by_numeric_string_key(
         self, counted_client: tuple[sy.Synnax, RetrieveCounter]
     ) -> None:
-        """Should treat a numeric string as a channel key, as JSON object keys are"""
+        """Should look up a numeric string in the Core once, which reads it as a key"""
         client, counter = counted_client
         cmd = client.channels.create(
             name=f"test_{random_name()}", virtual=True, data_type=sy.DataType.FLOAT64
@@ -888,7 +888,7 @@ class TestControllerChannelResolution:
             ctrl.set_authority({key: 200})
             ctrl.set({key: 7.0})
             assert_echoed(ctrl, key, 7.0)
-            assert counter.count == 0
+            assert counter.count == 1
 
     def test_unacquired_channel_by_name(self, client: sy.Synnax) -> None:
         """Should retrieve a channel that was not acquired from the Core"""

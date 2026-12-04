@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/cesium/internal/virtual"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
@@ -44,6 +43,9 @@ type (
 var (
 	ErrDBClosed        = resource.NewClosedError("cesium.db")
 	ErrChannelNotFound = channel.ErrNotFound
+	// ErrOpen is wrapped by the refusal to close or delete a channel that a writer or
+	// iterator holds.
+	ErrOpen = resource.ErrOpen
 )
 
 // HeldError is the refusal of a writer open, a commit, or a delete that reaches the
@@ -66,10 +68,16 @@ type DB struct {
 	*options
 	historyChanges observe.Observer[HistoryChange]
 	closed         *atomic.Bool
+	// guard catches a skip predicate of a writer that calls into the DB.
+	guard skipGuard
 	// run orders the start of Run against Close.
 	run lifetime.Guard
 	mu  struct {
 		dbs channelDBs
+		// virtualDirs holds the keys of the directories whose metadata names a virtual
+		// channel. A Core older than this Cesium wrote them, and an undo to it reads
+		// them, so Open leaves them in place.
+		virtualDirs set.Set[ChannelKey]
 		// indexDeletes holds a record for each DeleteTimeRange running on an index.
 		indexDeletes []*indexDelete
 		// creating holds the keys of the channels that a CreateChannel writes with no
@@ -79,10 +87,9 @@ type DB struct {
 	}
 }
 
-// channelDBs holds the unary and virtual DB of each channel.
+// channelDBs holds the unary DB of each channel.
 type channelDBs struct {
-	unary   map[ChannelKey]unary.DB
-	virtual map[ChannelKey]virtual.DB
+	unary map[ChannelKey]unary.DB
 }
 
 // Write writes the frame to database at the specified start time. It commits each
@@ -90,6 +97,7 @@ type channelDBs struct {
 // group that fails, for example on a validation error, leaves the groups before it
 // committed.
 func (db *DB) Write(ctx context.Context, start telem.TimeStamp, frame Frame) error {
+	db.guard.check()
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
@@ -114,9 +122,6 @@ func (db *DB) WriteSeries(
 	start telem.TimeStamp,
 	series telem.Series,
 ) error {
-	if db.closed.Load() {
-		return ErrDBClosed
-	}
 	return db.Write(ctx, start, telem.UnaryFrame(key, series))
 }
 
@@ -126,6 +131,7 @@ func (db *DB) Read(
 	tr telem.TimeRange,
 	keys ...channel.Key,
 ) (frame Frame, err error) {
+	db.guard.check()
 	if db.closed.Load() {
 		return frame, ErrDBClosed
 	}
@@ -147,6 +153,7 @@ func (db *DB) Read(
 
 // Metrics returns current metrics for the database.
 func (db *DB) Metrics() Metrics {
+	db.guard.check()
 	db.mu.RLock()
 	defer db.mu.RUnlock()
 	var size telem.Size
@@ -160,6 +167,7 @@ func (db *DB) Metrics() Metrics {
 // returns its error. Call Run once, after Open and before Close. A second Run returns
 // an error, and a Run after Close returns ErrDBClosed.
 func (db *DB) Run(ctx context.Context) error {
+	db.guard.check()
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
@@ -177,16 +185,17 @@ func (db *DB) Run(ctx context.Context) error {
 }
 
 // Close closes the database. Call it only after Run returns: while Run runs, Close
-// returns an error wrapping resource.ErrOpen and closes nothing. Close waits for each
+// returns an error wrapping ErrOpen and closes nothing. Close waits for each
 // CreateChannel in progress. A create that has not yet opened its channels returns
 // ErrDBClosed and creates nothing. Close is not safe to call concurrently with any
 // other DB method.
 //
 // Close marks the database closed, so that it refuses new operations, and closes each
 // channel with no open writer, iterator, or delete. While a channel refuses, Close
-// returns an error wrapping resource.ErrOpen. Call it again after closing what holds
-// the channel: it closes the channels still open, and returns nil once all are closed.
+// returns an error wrapping ErrOpen. Call it again after closing what holds the
+// channel: it closes the channels still open, and returns nil once all are closed.
 func (db *DB) Close() error {
+	db.guard.check()
 	first, err := db.run.Close()
 	if err != nil {
 		return errors.Wrap(resource.ErrOpen, err.Error())

@@ -133,6 +133,7 @@ jobs:
       core: ${{ steps.filter.outputs.core }}
       core_build: ${{ steps.filter.outputs.core_build }}
       core_image: ${{ steps.filter.outputs.core_image }}
+      cpp_bench: ${{ steps.filter.outputs.cpp_bench }}
       dead_code_go: ${{ steps.filter.outputs.dead_code_go }}
       dead_code_py: ${{ steps.filter.outputs.dead_code_py }}
       docs: ${{ steps.filter.outputs.docs }}
@@ -531,6 +532,21 @@ jobs:
       # billed, so pull requests keep the free one.
       runner:
         ${{ github.event_name == 'merge_group' && 'ubuntu-8-core' || 'ubuntu-latest' }}
+
+  # Pull requests only: a merge group's change already passed it, and a full run has no
+  # base to compare against. The bench/accepted label turns a regression into a warning.
+  cpp-bench:
+    needs: changes
+    if:
+      github.event_name == 'pull_request' && (needs.changes.outputs.cpp_bench == 'true'
+      || contains(fromJSON(needs.changes.outputs.ci), 'cpp-bench'))
+    # The job reads the labels of the pull request.
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/bench.cpp.yaml
+    with:
+      base: ${{ needs.changes.outputs.base }}
 
   # Fails on a Go function that no main package or test of any module reaches, unless
   # .github/dead-code-go.json lists it, and on a listed function that is no longer dead.
@@ -1149,6 +1165,7 @@ jobs:
 
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
 
       - name: Build the Vite plugin
         # Knip loads each Vite configuration, and they import the built plugin.
@@ -1384,6 +1401,7 @@ jobs:
 
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
 
       - name: Lint the styles of every package
         # The rules read the code of every package, so a change to one can break the
@@ -1636,6 +1654,7 @@ jobs:
       - copyright
       - core
       - core-image
+      - cpp-bench
       - dead-code-go
       - dead-code-py
       - dependency-review
