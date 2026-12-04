@@ -7,9 +7,10 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Calls one agent per theme each night to improve the repo. The prompts in
-# .github/agents/nightly say when to open a PR and when to open none. One short Slack
-# message lists the PRs the run opened, and the run summary holds the full reports.
+# Calls one agent per theme each night to improve the repo, and the test-quality agent
+# on Mondays only. The prompts in .github/agents/nightly say when to open a PR and when
+# to open none. One short Slack message lists the PRs the run opened, and the run
+# summary holds the full reports.
 
 name: Agent - Nightly
 
@@ -78,8 +79,11 @@ jobs:
           THEME: ${{ inputs.theme || 'all' }}
         run: |
           echo "started=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
-          THEMES=(flake-hunt slop test-quality docs-drift duplication-go duplication-ts
+          THEMES=(flake-hunt slop docs-drift duplication-go duplication-ts
             duplication-python duplication-cpp)
+          if [ "$GITHUB_EVENT_NAME" != schedule ] || [ "$(date -u +%u)" = 1 ]; then
+            THEMES+=(test-quality)
+          fi
           [ "$THEME" = all ] || THEMES=("$THEME")
           echo "themes=$(jq --compact-output --null-input '$ARGS.positional' \
             --args "${THEMES[@]}")" >> "$GITHUB_OUTPUT"
