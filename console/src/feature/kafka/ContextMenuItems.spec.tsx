@@ -9,12 +9,12 @@
 
 import { task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Kafka } from "@/feature/kafka";
-import { createKafkaDevice } from "@/feature/kafka/testutil";
 import { createDeviceResource, renderMenuItem } from "@/platform/device/testutil";
 import {
   createBaseProps,
@@ -27,7 +27,18 @@ import { createTestStore, resolveFocusedTab } from "@/testutil";
 const client = createTestClient();
 
 const renderItems = async () => {
-  const dev = await createKafkaDevice(client);
+  const rack = await client.racks.create({ name: uniqueName("rack") });
+  // A task takes a cluster key, so the device has the key of one.
+  const dev = await client.devices.create({
+    key: uuid.create(),
+    name: uniqueName("kafka_dev"),
+    make: "kafka",
+    model: "cluster",
+    location: "localhost:9092",
+    rack: rack.key,
+    configured: true,
+    properties: {},
+  });
   const propsStore = await createTestStore();
   const resource = createDeviceResource(dev);
   const handle = await renderMenuItem(
