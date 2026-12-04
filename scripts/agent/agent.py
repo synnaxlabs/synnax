@@ -26,7 +26,8 @@ Outputs:
 --recipient, with report, keeps the report private on a public repository: it writes
 only the report encrypted to the GPG public key file KEY, as the `report` step output.
 The agent gets no GitHub token, and its stderr, CLI state, and output files are
-discarded. It uses the agent's login in place.
+discarded. The log shows at most how Claude Code ended: counts and tool names that quote
+none of its text. It uses the agent's login in place.
 
 --sandbox runs the shell commands of Claude Code in its sandbox, which needs bubblewrap
 and socat. They get no network, no privilege change, and none of SECRETS. Outside the
@@ -76,6 +77,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -129,7 +131,7 @@ class Options:
     output: str
     model: str | None = None
     max_turns: int | None = None
-    timeout_minutes: int = 60
+    timeout_minutes: float = 60
     pr: int | None = None
     title: str | None = None
     labels: list[str] = field(default_factory=list)
@@ -372,7 +374,8 @@ def run_agent(
     quiet discards its stderr.
 
     On a timeout or an interrupt, kills the whole group, so no build or server it
-    started outlives it.
+    started outlives it. A TimeoutExpired holds the stdout up to the kill as its
+    output.
     """
     proc = subprocess.Popen(
         cmd,
@@ -384,12 +387,14 @@ def run_agent(
     )
     try:
         stdout, _ = proc.communicate(timeout=seconds)
-    except BaseException:
+    except BaseException as e:
         if sys.platform == "win32":
             proc.kill()
         else:
             os.killpg(proc.pid, signal.SIGKILL)
-        proc.communicate()
+        stdout, _ = proc.communicate()
+        if isinstance(e, subprocess.TimeoutExpired):
+            e.output = stdout
         raise
     return proc.returncode, stdout
 
@@ -425,10 +430,15 @@ def refusal(events: Iterable[dict[str, Any]]) -> tuple[int | None, bool]:
     return until, rejected
 
 
-def claude_result(stream: str) -> tuple[str, bool, int | None, bool]:
+def stream_events(stream: str) -> list[dict[str, Any]]:
+    """Returns the events of a Claude Code stream-json run."""
+    # Not splitlines: an event can quote a file that holds \x85 or \u2028.
+    return [json.loads(line) for line in stream.split("\n") if line.strip()]
+
+
+def claude_result(events: list[dict[str, Any]]) -> tuple[str, bool, int | None, bool]:
     """Returns the final message of a Claude Code stream-json run, whether the run
     failed, and its refusal."""
-    events = [json.loads(line) for line in stream.splitlines()]
     message, failed = "", True
     for event in events:
         if event["type"] == "result":
@@ -436,23 +446,96 @@ def claude_result(stream: str) -> tuple[str, bool, int | None, bool]:
     return message, failed, *refusal(events)
 
 
+# The API error codes of a Claude Code assistant event, as of Claude Code 2.1.336.
+API_ERRORS = frozenset(
+    {
+        "authentication_failed",
+        "oauth_org_not_allowed",
+        "account_on_hold",
+        "verification_required",
+        "billing_error",
+        "rate_limit",
+        "overloaded",
+        "invalid_request",
+        "model_not_found",
+        "server_error",
+        "unknown",
+        "max_output_tokens",
+        "cloud_credential_error",
+    }
+)
+
+
+def run_summary(events: list[dict[str, Any]]) -> str:
+    """Returns how a Claude Code stream-json run ended, in counts and names that quote
+    none of its text, so a private run can print it to a public log. A tool that
+    Claude Code did not offer, or an unknown API error, shows as "other", because the
+    model writes the tool name."""
+    offered: set[str] = set()
+    calls: Counter[str] = Counter()
+    failures: Counter[str] = Counter()
+    tools: dict[str, str] = {}
+    errors: list[str] = []
+    end: dict[str, Any] = {}
+    for event in events:
+        if event["type"] == "system" and event.get("subtype") == "init":
+            offered = set(event["tools"])
+        elif event["type"] == "result":
+            end = event
+        elif event["type"] == "assistant" and event.get("error"):
+            errors.append(event["error"] if event["error"] in API_ERRORS else "other")
+        content = event.get("message", {}).get("content")
+        for block in content if isinstance(content, list) else []:
+            if block.get("type") == "tool_use":
+                name = block["name"] if block["name"] in offered else "other"
+                tools[block["id"]] = name
+                calls[name] += 1
+            elif block.get("type") == "tool_result" and block.get("is_error"):
+                failures[tools[block["tool_use_id"]]] += 1
+    used = ", ".join(
+        f"{name} {n}" + (f" ({failures[name]} failed)" if failures[name] else "")
+        for name, n in sorted(calls.items())
+    )
+    ended = (
+        f"ended with {end.get('subtype', 'no subtype')} after"
+        f" {end.get('num_turns', 0)} turns and {end.get('duration_ms', 0) // 1000} s"
+        if end
+        else "ended with no result"
+    )
+    final = f" Final message: {len(end.get('result') or '')} characters." if end else ""
+    return (
+        f"Claude Code {ended}. Tools: {used or 'none'}."
+        f" API errors: {', '.join(errors) or 'none'}.{final}"
+    )
+
+
 def run_cli(
     opts: Options, cmd: list[str], *, env: dict[str, str], quiet: bool = False
 ) -> str:
-    """Runs the agent CLI and returns its final message on stdout.
+    """Runs the agent CLI and returns its final message on stdout. Prints how a Claude
+    Code run ended to stderr.
 
     Raises UsageLimit when Claude Code fails at a usage limit, LoginRejected when
     Claude rejects its token, and CalledProcessError on any other failure.
     """
     started = int(time.time())
-    code, stdout = run_agent(
-        cmd, env=env, seconds=opts.timeout_minutes * 60, quiet=quiet
-    )
+    try:
+        code, stdout = run_agent(
+            cmd, env=env, seconds=opts.timeout_minutes * 60, quiet=quiet
+        )
+    except subprocess.TimeoutExpired as e:
+        if opts.agent == "claude" and isinstance(e.output, str):
+            # The kill can cut the last line.
+            stream = e.output[: e.output.rfind("\n") + 1]
+            print(run_summary(stream_events(stream)), file=sys.stderr)
+        raise
     if opts.agent != "claude":
         if code != 0:
             raise subprocess.CalledProcessError(code, cmd[:1])
         return stdout
-    message, failed, until, rejected = claude_result(stdout)
+    events = stream_events(stdout)
+    print(run_summary(events), file=sys.stderr)
+    message, failed, until, rejected = claude_result(events)
     if failed and until is not None:
         raise UsageLimit(until)
     if failed and rejected:
