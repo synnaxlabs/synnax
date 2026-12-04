@@ -380,6 +380,64 @@ describe("use", () => {
     expect(retrieve).toHaveBeenCalledTimes(2);
   });
 
+  it("shows a change that lands after a suspended refetch answers", async () => {
+    let capturedHandler: query.ChangeHandler<number> | null = null;
+    let cached: query.Cached<number> | undefined;
+    let answer: (value: number) => void = () => {};
+    const retrieve = vi.fn(async () => {
+      if (retrieve.mock.calls.length === 1) {
+        cached = 1;
+        return 1;
+      }
+      return await new Promise<number>((resolve) => {
+        answer = resolve;
+      });
+    });
+    const { use } = Flux.createRetrieve<{ key: string }, number>({
+      name: "Number",
+      retrieve,
+      onChange: (_, handler) => {
+        capturedHandler = handler;
+        return () => {};
+      },
+      getCached: () => cached,
+    });
+
+    const Display = (): ReactElement => {
+      const value = use({ key: "change-after-refetch-test" });
+      return <div data-testid="value">{value}</div>;
+    };
+
+    let utils!: ReturnType<typeof render>;
+    await act(async () => {
+      utils = render(
+        <Wrapper>
+          <Errors.SuspenseBoundary loading={<div>loading</div>}>
+            <Display />
+          </Errors.SuspenseBoundary>
+        </Wrapper>,
+      );
+    });
+    await waitFor(() => expect(utils.queryByTestId("value")?.textContent).toBe("1"));
+
+    await act(async () => {
+      cached = undefined;
+      capturedHandler!(undefined);
+    });
+    await waitFor(() => expect(retrieve).toHaveBeenCalledTimes(2));
+
+    // The change lands before React renders the hook with the refetch's answer.
+    await act(async () => {
+      cached = 2;
+      answer(2);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      cached = 3;
+      capturedHandler!(3);
+    });
+
+    await waitFor(() => expect(utils.queryByTestId("value")?.textContent).toBe("3"));
+  });
+
   describe("suspended mount replay", () => {
     // The reader renders a hook after the read, whose slot only exists if the
     // replayed attempt resumes through the same `use` call it suspended on. The

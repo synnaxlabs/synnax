@@ -470,15 +470,14 @@ const useSuspended = <Query extends query.Params, Data extends query.Data>(
   const local = Suspend.localFor(locals, client);
   const params = { client, query: memoQuery };
 
-  // A replay resumes through the promise the suspended attempt holds. Serving it the
-  // answer the fetch just put in the cache would skip the `use` call React needs to
-  // find the end of the recorded hook list.
+  // A replay resumes through the promise the suspended attempt holds, since React needs
+  // that `use` call to find the end of the recorded hook list.
   if (pending.promise == null && cached !== undefined) {
     if (Deleted.matches<Data>(cached))
       throw new DeletedError(`${strings.capitalize(name)} was deleted`, cached.corpse);
     return use(pending.fulfill(cached));
   }
-  return use(
+  const fetched = use(
     Suspend.promiseFor(
       params,
       fetchParamsFor({
@@ -493,6 +492,12 @@ const useSuspended = <Query extends query.Params, Data extends query.Data>(
       pending,
     ),
   );
+  // A change can land after the fetch answers and before the replay. Nothing renders
+  // the hook again for that change, so the replay returns the cached answer.
+  if (cached === undefined) return fetched;
+  if (Deleted.matches<Data>(cached))
+    throw new DeletedError(`${strings.capitalize(name)} was deleted`, cached.corpse);
+  return cached;
 };
 
 const useEnsure = <Query extends query.Params, Data extends query.Data>(
