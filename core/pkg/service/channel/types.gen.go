@@ -70,6 +70,12 @@ type Channel = versions.Channel
 // CommandStatePair is the pair of channels that writes to one port.
 type CommandStatePair = versions.CommandStatePair
 
+// PendingDrop is a channel delete whose storage drop has not finished. The delete saves
+// it in the transaction that removes the records, and the drop clears it once the
+// storage is gone. Each start drops the storage of every pending drop left, then clears
+// it.
+type PendingDrop = versions.PendingDrop
+
 // Direction is how a record uses a channel.
 type Direction string
 

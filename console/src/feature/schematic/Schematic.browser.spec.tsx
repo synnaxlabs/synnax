@@ -19,14 +19,13 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { Panel as PPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
-import { aether, canvas } from "@synnaxlabs/pluto/ether";
+import { Schematic as PSchematic } from "@synnaxlabs/pluto";
+import { canvas } from "@synnaxlabs/pluto/ether";
 import { location, type xy } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { z } from "zod";
 
 import { Channel } from "@/feature/channel";
 import { Schematic } from "@/feature/schematic";
@@ -44,6 +43,8 @@ import {
   readMenuLabels,
   renderSchematic,
   retrieveConfigs,
+  SchematicBench,
+  STUB_REGISTRY,
   TabToolbar,
   testProjectKey,
 } from "@/feature/schematic/testutil";
@@ -59,50 +60,6 @@ import {
   installMissingGPU,
 } from "@/testutil";
 
-const stateZ = z.looseObject({});
-
-// The real diagram worker needs a canvas, and the published ether entry does not export
-// the control workers.
-class DiagramStub extends aether.Composite<typeof stateZ> {
-  static readonly TYPE = "Diagram";
-  override schema = stateZ;
-}
-
-class ControllerStub extends aether.Composite<typeof stateZ> {
-  static readonly TYPE = "Controller";
-  override schema = stateZ;
-}
-
-class LegendStub extends aether.Leaf<typeof stateZ> {
-  static readonly TYPE = "Legend";
-  override schema = stateZ;
-}
-
-// Symbols draw through workers that the published ether entry does not export.
-class SymbolNodeStub extends aether.Leaf<typeof stateZ> {
-  static readonly TYPE = "SymbolNode";
-  override schema = stateZ;
-}
-
-class ValueStub extends aether.Leaf<typeof stateZ> {
-  static readonly TYPE = "value";
-  override schema = stateZ;
-}
-
-class StringValueStub extends aether.Leaf<typeof stateZ> {
-  static readonly TYPE = "StringValue";
-  override schema = stateZ;
-}
-
-const REGISTRY = {
-  [DiagramStub.TYPE]: DiagramStub,
-  [ControllerStub.TYPE]: ControllerStub,
-  [LegendStub.TYPE]: LegendStub,
-  [SymbolNodeStub.TYPE]: SymbolNodeStub,
-  [ValueStub.TYPE]: ValueStub,
-  [StringValueStub.TYPE]: StringValueStub,
-};
-
 const EDIT: Grants = {
   retrieve: [
     panel.TYPE_RESOURCE_ID,
@@ -117,7 +74,7 @@ const { Content } = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
 const openMenu = async (grants: Grants): Promise<void> => {
   await renderSchematic(Content, {
     as: await createTestClientWithGrants(client, grants),
-    additionalRegistry: REGISTRY,
+    additionalRegistry: STUB_REGISTRY,
     sessionState: { editable: false },
     visible: true,
   });
@@ -192,7 +149,7 @@ describe("Schematic tab content", () => {
       const rendered = await renderSchematic(Content, {
         schematic: { nodes, edges },
         sessionState: { editable, selected },
-        additionalRegistry: REGISTRY,
+        additionalRegistry: STUB_REGISTRY,
         visible: true,
       });
       await waitFor(() => getElement(nodes[0].key));
@@ -522,7 +479,7 @@ describe("Schematic tab content", () => {
       const { key, store } = await renderSchematic(Content, {
         schematic: { nodes: [TANK] },
         sessionState: { editable },
-        additionalRegistry: REGISTRY,
+        additionalRegistry: STUB_REGISTRY,
         visible: true,
       });
       // The zoom control shows in both modes, so it proves the controls rendered.
@@ -619,7 +576,7 @@ describe("Schematic tab content", () => {
           ],
         },
         sessionState: { editable: true, selected: ["a"] },
-        additionalRegistry: REGISTRY,
+        additionalRegistry: STUB_REGISTRY,
         visible: true,
       });
       await waitFor(() => getElement("a"));
@@ -646,7 +603,7 @@ describe("Schematic tab content", () => {
           ],
         },
         sessionState: { editable: true, selected: ["a"] },
-        additionalRegistry: REGISTRY,
+        additionalRegistry: STUB_REGISTRY,
         visible: true,
       });
       await waitFor(() => getElement("a"));
@@ -667,7 +624,7 @@ describe("Schematic tab content", () => {
           ],
         },
         sessionState: { editable: true, selected: ["a", "b"] },
-        additionalRegistry: REGISTRY,
+        additionalRegistry: STUB_REGISTRY,
         visible: true,
       });
       await waitFor(() => getElement("b"));
@@ -688,7 +645,7 @@ describe("Schematic tab content", () => {
       const { key } = await renderSchematic(Content, {
         schematic: { nodes: [{ key: "a", position: { x: 0, y: 0 }, config: TANK }] },
         sessionState: { editable: true, selected: ["a"] },
-        additionalRegistry: REGISTRY,
+        additionalRegistry: STUB_REGISTRY,
         visible: true,
       });
       await waitFor(() => getElement("a"));
@@ -722,7 +679,7 @@ describe("Schematic tab content", () => {
             ],
           },
           sessionState: { editable: true, selected: ["a", "b", "c"] },
-          additionalRegistry: REGISTRY,
+          additionalRegistry: STUB_REGISTRY,
           visible: true,
         });
         await waitFor(() => getElement("c"));
@@ -769,7 +726,7 @@ describe("Schematic tab content", () => {
           nodes: [{ key: "v", position: { x: 0, y: 0 }, config: createValveNode() }],
         },
         sessionState: { editable: true, selected: ["v"] },
-        additionalRegistry: REGISTRY,
+        additionalRegistry: STUB_REGISTRY,
         visible: true,
       });
       await waitFor(() => getElement("v"));
@@ -791,7 +748,7 @@ describe("Schematic tab content", () => {
           ],
         },
         sessionState: { editable: true, selected: ["a", "b", "c"] },
-        additionalRegistry: REGISTRY,
+        additionalRegistry: STUB_REGISTRY,
         visible: true,
       });
       await waitFor(() => getElement("c"));
@@ -824,7 +781,7 @@ describe("Schematic tab content", () => {
             ],
           },
           sessionState: { editable: true, selected: [selected] },
-          additionalRegistry: REGISTRY,
+          additionalRegistry: STUB_REGISTRY,
           visible: true,
         });
         // React Flow shows a symbol once it measures it, and a step reads that size.
@@ -855,7 +812,7 @@ describe("Schematic tab content", () => {
           ],
         },
         sessionState: { editable: true, selected: ["a"] },
-        additionalRegistry: REGISTRY,
+        additionalRegistry: STUB_REGISTRY,
         visible: true,
       });
       await waitFor(() => getElement("b"));
@@ -880,32 +837,17 @@ describe("Schematic tab content", () => {
       const { Counted, counts, reset } = createRenderCounter();
       // The keys mount inside the canvas, since an order change and a flip read where
       // the symbols draw.
-      const Bench = (): ReactElement => {
-        const { key } = PPanel.useTabResource();
-        return (
-          <PSchematic.Suspended schematicKey={key}>
-            <PSchematic.Schematic
-              editable
-              visible
-              viewport={{ position: { x: 0, y: 0 }, zoom: 1 }}
-              onViewportChange={() => {}}
-              onEditableChange={() => {}}
-              fitViewOnResize={false}
-              setFitViewOnResize={() => {}}
-              viewportMode="select"
-              onViewportModeChange={() => {}}
-            >
-              <Counted id="keys">
-                <ArrangeKeys />
-              </Counted>
-            </PSchematic.Schematic>
-          </PSchematic.Suspended>
-        );
-      };
+      const Bench = (): ReactElement => (
+        <SchematicBench>
+          <Counted id="keys">
+            <ArrangeKeys />
+          </Counted>
+        </SchematicBench>
+      );
       const { key } = await renderSchematic(Bench, {
         schematic: { nodes: [{ key: "a", position: { x: 0, y: 0 }, config: TANK }] },
         sessionState: { editable: true, selected: ["a"] },
-        additionalRegistry: REGISTRY,
+        additionalRegistry: STUB_REGISTRY,
         visible: true,
       });
       await waitFor(() => getElement("a"));
@@ -941,7 +883,7 @@ describe("Schematic tab content", () => {
             changing: false,
           },
         },
-        additionalRegistry: REGISTRY,
+        additionalRegistry: STUB_REGISTRY,
         visible: true,
       });
       await waitFor(() => getElement("a"));
@@ -1004,7 +946,7 @@ describe("Schematic tab content", () => {
       );
       const { key } = await renderSchematic(WithTree, {
         sessionState: { editable: true },
-        additionalRegistry: REGISTRY,
+        additionalRegistry: STUB_REGISTRY,
         visible: true,
       });
       const pane = await waitFor(getPane);

@@ -36,6 +36,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Group *group.Service
+	// RecordOf returns the record that the holder of a reference stands for, as
+	// impact.ServiceConfig.RecordOf does.
+	//
+	// [REQUIRED]
+	RecordOf func(holder gorp.Target) resource.ID
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -44,6 +49,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Group = override.Nil(c.Group, other.Group)
+	c.RecordOf = override.Nil(c.RecordOf, other.RecordOf)
 	return c
 }
 
@@ -52,17 +58,19 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New("channel.tree")
 	v.NotNil("channel", c.Channel)
 	v.NotNil("group", c.Group)
+	v.NotNil("record_of", c.RecordOf)
 	return v.Error()
 }
 
 // Service makes the edits of the channel tree.
 type Service struct{ cfg ServiceConfig }
 
-// deleteChange and ungroupChange name the changes of channel folders in their tokens,
-// as their API arms do.
+// deleteChange, ungroupChange, and moveChange name the changes of the tree in their
+// tokens, as their API arms do.
 const (
 	deleteChange  = "delete_groups"
 	ungroupChange = "ungroup_groups"
+	moveChange    = "move_channels"
 )
 
 // OpenService opens a Service with the provided configurations.

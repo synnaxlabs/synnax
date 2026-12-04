@@ -28,6 +28,11 @@ import { CSS } from "@/css";
 import { Edge } from "@/schematic/edge";
 import type { ElementConfig } from "@/schematic/element";
 import { Group } from "@/schematic/group";
+import {
+  createHighlightStore,
+  HighlightContext,
+  useHighlighted,
+} from "@/schematic/highlight";
 import { Keepout } from "@/schematic/keepout";
 import { Node } from "@/schematic/node";
 import {
@@ -107,6 +112,7 @@ const NodeRenderer = ({
   const parent = useParentOfContext().get(nodeKey);
   const covered = useAnySelected(parent == null ? [] : [parent], selected);
   const focused = useFocusContext() === nodeKey;
+  const highlighted = useHighlighted(nodeKey);
   const dispatch = useSingleDispatch();
   const handleLockChange = (next: boolean) =>
     dispatch(schematic.set({ path: ["nodes", nodeKey, "locked"], value: next }));
@@ -164,6 +170,7 @@ const NodeRenderer = ({
         CSS.BE("schematic", "node"),
         covered && CSS.BEM("schematic", "node", "covered"),
         focused && CSS.BEM("schematic", "node", "focused"),
+        highlighted && CSS.BEM("schematic", "node", "highlighted"),
       )}
     >
       {content}
@@ -242,6 +249,7 @@ const EdgeRenderer = (props: Base.EdgeProps): ReactElement | null => {
   );
   // A line that a selected group holds keeps its selected stroke, but no grips.
   const covered = useAnySelected(holders, selected);
+  const highlighted = useHighlighted(edgeKey);
   // React flow takes time to unmount, so the config can be temporarily undefined.
   if (config == null) return null;
   const Spec = Edge.resolveSpec(config.variant);
@@ -251,6 +259,7 @@ const EdgeRenderer = (props: Base.EdgeProps): ReactElement | null => {
       onChange={handleChange}
       {...props}
       selected={selected && !covered}
+      highlighted={highlighted}
     />
   );
 };
@@ -491,11 +500,14 @@ const Provider = ({ children }: PropsWithChildren): ReactElement => {
   const parentOf = useParentOf();
   const members = Group.childrenOf(parentOf);
   const locked = useLocked();
+  const [highlight] = useState(createHighlightStore);
   return (
     <Node.GroupBox.MembersProvider value={members}>
       <ParentOfContext value={parentOf}>
         <LockedContext value={locked}>
-          <LinesProvider>{children}</LinesProvider>
+          <HighlightContext value={highlight}>
+            <LinesProvider>{children}</LinesProvider>
+          </HighlightContext>
         </LockedContext>
       </ParentOfContext>
     </Node.GroupBox.MembersProvider>

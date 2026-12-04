@@ -44,6 +44,11 @@ type display struct {
 
 func (d display) GorpKey() string { return d.Key }
 
+// recordOf returns the record that holder stands for: the entry itself.
+func recordOf(holder gorp.Target) resource.ID {
+	return resource.ID{Type: resource.Type(holder.Table), Key: holder.Key}
+}
+
 var _ = Describe("Service", Ordered, func() {
 	var (
 		db       *gorp.DB
@@ -99,8 +104,9 @@ var _ = Describe("Service", Ordered, func() {
 			},
 		}))
 		svc = MustSucceed(tree.OpenService(tree.ServiceConfig{
-			Channel: channels,
-			Group:   groups,
+			Channel:  channels,
+			Group:    groups,
+			RecordOf: recordOf,
 		}))
 	})
 
@@ -159,11 +165,12 @@ var _ = Describe("Service", Ordered, func() {
 	}
 
 	Describe("OpenService", func() {
-		It("Should refuse a config with no channel or group service", func() {
+		It("Should refuse a config with no services or record lookup", func() {
 			Expect(tree.OpenService()).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("channel")),
 				MatchError(ContainSubstring("group")),
+				MatchError(ContainSubstring("record_of")),
 			))
 		})
 	})
