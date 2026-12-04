@@ -1090,6 +1090,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 				})
 				Describe("Auto file switch", func() {
 					writeAcrossFileSwitch := func(ctx SpecContext) {
+						GinkgoHelper()
 						w1 := MustSucceed(
 							indexDB.OpenWriter(
 								ctx,
