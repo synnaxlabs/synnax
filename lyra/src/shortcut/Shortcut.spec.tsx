@@ -1006,6 +1006,42 @@ describe("Shortcut", () => {
       expect(context.commandOf(Shortcut.parse("Mod+P"))).toBeUndefined();
       expect(context.commandOf(Shortcut.parse("Mod+Q"))).toBeUndefined();
     });
+
+    it("should name the nearest named area around the handler a key runs", () => {
+      const { result } = renderHook(Shortcut.useContext, {
+        wrapper: ({ children }) => (
+          <Shortcut.Provider
+            bindings={{
+              "window.close": ["Mod+W"],
+              "tab.close": ["Mod+W"],
+              "plot.zoom": ["Z"],
+            }}
+            os="Windows"
+          >
+            <Shortcut.Area active name="Window">
+              <Provides command="window.close" handler={vi.fn()} />
+              <Shortcut.Area active name="Schematic">
+                <Shortcut.Area active>
+                  <Provides command="tab.close" handler={vi.fn()} />
+                </Shortcut.Area>
+              </Shortcut.Area>
+            </Shortcut.Area>
+            <Shortcut.Area active>
+              <Provides command="plot.zoom" handler={vi.fn()} />
+            </Shortcut.Area>
+            {children}
+          </Shortcut.Provider>
+        ),
+      });
+      expect(result.current.areaOf("tab.close")).toBe("Schematic");
+      expect(result.current.areaOf("window.close")).toBe("Window");
+      expect(result.current.areaOf("plot.zoom")).toBeUndefined();
+    });
+
+    it("should name no area for a command that no active area provides", () => {
+      const { context } = setup(false);
+      expect(context.areaOf("palette.open")).toBeUndefined();
+    });
   });
 
   describe("Text", () => {
