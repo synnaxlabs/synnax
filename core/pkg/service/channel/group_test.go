@@ -11,6 +11,7 @@ package channel_test
 
 import (
 	"context"
+	"fmt"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -22,6 +23,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -118,6 +120,43 @@ var _ = Describe("Group", Ordered, func() {
 			calc := createFree(ctx, name, &g.Key)
 			Expect(calc.Index()).To(Equal(orphan.Key()))
 			Expect(retrieve(ctx, calc.Index()).Group).To(Equal(&g.Key))
+		},
+	)
+
+	It(
+		"Should refuse a free index whose name a folder holds before any write",
+		func(ctx SpecContext) {
+			name := UniqueChannelName()
+			folder := group.Group{Name: name + "_time", Scope: resource.TypeChannel}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return groupSvc.NewWriter(tx).Create(ctx, &folder)
+			})).To(Succeed())
+			ch := channel.Channel{
+				Name:        name,
+				DataType:    telem.Float32T,
+				Virtual:     true,
+				Leaseholder: node.KeyFree,
+			}
+			var written bool
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				err := svc.NewWriter(tx).Create(ctx, &ch, channel.FreeIndex())
+				written = MustSucceed(svc.NewRetrieve().
+					Where(channel.MatchNames(name)).
+					Exists(ctx, tx))
+				return err
+			})).To(SatisfyAll(
+				MatchError(fmt.Sprintf(
+					"0.name: a group named '%s_time' already exists at the top level",
+					name,
+				)),
+				WithTransform(func(err error) bool {
+					return errors.Is(err, channel.ErrIndexTaken)
+				}, BeTrue()),
+			))
+			Expect(written).To(BeFalse())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return groupSvc.NewWriter(tx).Delete(ctx, folder.Key)
+			})).To(Succeed())
 		},
 	)
 
