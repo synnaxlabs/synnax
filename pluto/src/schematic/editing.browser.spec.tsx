@@ -11,7 +11,6 @@ import { type channel, DataType, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import {
   box,
   type direction,
@@ -87,6 +86,7 @@ const MOUSE = {
 
 interface Keys {
   altKey?: boolean;
+  ctrlKey?: boolean;
   shiftKey?: boolean;
 }
 
@@ -210,10 +210,10 @@ const rightClick = async (at: xy.XY): Promise<void> =>
     await frame();
   });
 
-const press = async (key: string): Promise<void> =>
+const press = async (key: string, keys: Keys = {}): Promise<void> =>
   await act(async () => {
     (document.activeElement ?? document.body).dispatchEvent(
-      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...keys }),
     );
     await frame();
   });
@@ -432,41 +432,39 @@ const renderSchematic = async (
       onSelectionChange(next, options);
     };
     return (
-      <Triggers.Provider>
-        <Shortcut.Provider bindings={BINDINGS} os="Windows">
-          <Errors.SuspenseBoundary loading={null}>
-            <Schematic.Suspended schematicKey={key}>
-              <Undo />
-              <Add />
-              <button
-                type="button"
-                onClick={() => setEdit((e) => !e)}
-                style={{ position: "fixed", bottom: 0, left: 80 }}
-              >
-                Edit
-              </button>
-              <Schematic.Schematic
-                editable={edit}
-                visible
-                viewport={viewport}
-                onViewportChange={setViewport}
-                onEditableChange={() => {}}
-                fitViewOnResize={false}
-                setFitViewOnResize={() => {}}
-                viewportMode="zoom"
-                onViewportModeChange={() => {}}
-                selected={keys}
-                onSelectionChange={handleSelectionChange}
-                snap={snapState}
-                onSnapChange={setSnapState}
-                menu={<PartsMenu />}
-              >
-                <ArrangeCapture keys={keys} />
-              </Schematic.Schematic>
-            </Schematic.Suspended>
-          </Errors.SuspenseBoundary>
-        </Shortcut.Provider>
-      </Triggers.Provider>
+      <Shortcut.Provider bindings={BINDINGS} os="Windows">
+        <Errors.SuspenseBoundary loading={null}>
+          <Schematic.Suspended schematicKey={key}>
+            <Undo />
+            <Add />
+            <button
+              type="button"
+              onClick={() => setEdit((e) => !e)}
+              style={{ position: "fixed", bottom: 0, left: 80 }}
+            >
+              Edit
+            </button>
+            <Schematic.Schematic
+              editable={edit}
+              visible
+              viewport={viewport}
+              onViewportChange={setViewport}
+              onEditableChange={() => {}}
+              fitViewOnResize={false}
+              setFitViewOnResize={() => {}}
+              viewportMode="zoom"
+              onViewportModeChange={() => {}}
+              selected={keys}
+              onSelectionChange={handleSelectionChange}
+              snap={snapState}
+              onSnapChange={setSnapState}
+              menu={<PartsMenu />}
+            >
+              <ArrangeCapture keys={keys} />
+            </Schematic.Schematic>
+          </Schematic.Suspended>
+        </Errors.SuspenseBoundary>
+      </Shortcut.Provider>
     );
   };
   const container = document.createElement("div");
@@ -1141,10 +1139,10 @@ describe("Schematic editing", () => {
       if (!(canvas instanceof HTMLElement)) throw new Error("no canvas to focus");
       canvas.focus();
       await act(async () => {
-        fireEvent.keyDown(canvas, { code: "ShiftLeft", shiftKey: true });
-        fireEvent.keyDown(canvas, { code: "F10", shiftKey: true });
-        fireEvent.keyUp(canvas, { code: "F10", shiftKey: true });
-        fireEvent.keyUp(canvas, { code: "ShiftLeft" });
+        fireEvent.keyDown(canvas, { key: "Shift", code: "ShiftLeft", shiftKey: true });
+        fireEvent.keyDown(canvas, { key: "F10", code: "F10", shiftKey: true });
+        fireEvent.keyUp(canvas, { key: "F10", code: "F10", shiftKey: true });
+        fireEvent.keyUp(canvas, { key: "Shift", code: "ShiftLeft" });
         await frame();
       });
     };
@@ -1432,10 +1430,13 @@ describe("Schematic editing", () => {
       return n.position;
     };
 
-    const hold = (key: string): void =>
-      void fireEvent.keyDown(window, { key, code: `${key}Left` });
+    const CONTROL: Keys = { ctrlKey: true };
 
-    const release = (key: string): void =>
+    // A held key sets its own flag on its press, and on each event until its release.
+    const hold = (key: "Control" | "Shift", keys: Keys): void =>
+      void fireEvent.keyDown(window, { key, code: `${key}Left`, ...keys });
+
+    const release = (key: "Control" | "Shift"): void =>
       void fireEvent.keyUp(window, { key, code: `${key}Left` });
 
     it("should put a side port on the grid and the box corner on the other axis", async () => {
@@ -1458,8 +1459,8 @@ describe("Schematic editing", () => {
       });
       const from = body("a");
       const before = toFlow(from);
-      hold("Control");
-      await drag(from, xy.translate(from, { x: 17, y: 23 }));
+      hold("Control", CONTROL);
+      await drag(from, xy.translate(from, { x: 17, y: 23 }), CONTROL);
       release("Control");
       const moved = xy.sub(toFlow(body("a")), before);
       expect(onGrid(100 + moved.x)).toBe(false);
@@ -1516,8 +1517,9 @@ describe("Schematic editing", () => {
           snap,
         });
         (query('.react-flow__node[data-id="a"]') as HTMLElement).focus();
-        if (shift) hold("Shift");
-        await press(key);
+        const keys: Keys = { shiftKey: shift };
+        if (shift) hold("Shift", keys);
+        await press(key, keys);
         if (shift) release("Shift");
         let x = 100;
         await waitFor(async () => {
@@ -1572,10 +1574,10 @@ describe("Schematic editing", () => {
   const pressDuplicate = async (): Promise<void> =>
     await act(async () => {
       const target = document.activeElement ?? document.body;
-      fireEvent.keyDown(target, { code: "ControlLeft", ctrlKey: true });
-      fireEvent.keyDown(target, { code: "KeyD", ctrlKey: true });
-      fireEvent.keyUp(target, { code: "KeyD", ctrlKey: true });
-      fireEvent.keyUp(target, { code: "ControlLeft" });
+      fireEvent.keyDown(target, { key: "Control", code: "ControlLeft", ctrlKey: true });
+      fireEvent.keyDown(target, { key: "d", code: "KeyD", ctrlKey: true });
+      fireEvent.keyUp(target, { key: "d", code: "KeyD", ctrlKey: true });
+      fireEvent.keyUp(target, { key: "Control", code: "ControlLeft" });
       await frame();
     });
 

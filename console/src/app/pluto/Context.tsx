@@ -11,7 +11,6 @@ import { type Alamos, Pluto } from "@synnaxlabs/pluto";
 
 import { Analytics } from "@/app/analytics";
 import { Command } from "@/app/command";
-import { Triggers } from "@/app/triggers";
 import { Embedded } from "@/feature/embedded";
 import { Core } from "@/platform/core";
 import { Runtime } from "@/platform/runtime";
@@ -24,7 +23,10 @@ export interface ContextProps extends Pick<
 
 const ALAMOS_PROPS: Alamos.ProviderProps = { level: "info" };
 const CODE_PROPS: Pluto.ProviderProps["code"] = { openLink: Runtime.openExternal };
-const SHORTCUT_PROPS: Pluto.ProviderProps["shortcut"] = { bindings: Command.BINDINGS };
+const SHORTCUT_PROPS: Pluto.ProviderProps["shortcut"] = {
+  bindings: Command.BINDINGS,
+  preventDefaultOn: Command.PREVENT_DEFAULT_ON,
+};
 
 const useConnParams = DESKTOP ? Embedded.useConnParams : Core.useConnParams;
 
@@ -38,7 +40,6 @@ export const Context = (props: ContextProps) => {
     <Pluto.Provider
       workerEnabled
       connParams={connParams}
-      triggers={Triggers.PROVIDER_PROPS}
       shortcut={SHORTCUT_PROPS}
       haul={haulProps}
       color={colorProps}

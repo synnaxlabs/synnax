@@ -10,7 +10,6 @@
 import { arc } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { id, xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { type CSSProperties, type ReactElement, useState } from "react";
@@ -100,31 +99,29 @@ const renderEditor = async ({
       onSelectionChange(next);
     };
     return (
-      <Triggers.Provider>
-        <Shortcut.Provider bindings={BINDINGS} os="Windows">
-          <Errors.SuspenseBoundary loading={null}>
-            <Arc.Suspended arcKey={key}>
-              <div style={SIZE}>
-                <Arc.Graph.Editor
-                  editable={editable}
-                  visible
-                  viewport={{ position: xy.ZERO, zoom: 1 }}
-                  onViewportChange={() => {}}
-                  onEditableChange={() => {}}
-                  fitViewOnResize={false}
-                  setFitViewOnResize={() => {}}
-                  viewportMode="zoom"
-                  onViewportModeChange={() => {}}
-                  selected={selected}
-                  onSelectionChange={handleSelectionChange}
-                >
-                  <Probe />
-                </Arc.Graph.Editor>
-              </div>
-            </Arc.Suspended>
-          </Errors.SuspenseBoundary>
-        </Shortcut.Provider>
-      </Triggers.Provider>
+      <Shortcut.Provider bindings={BINDINGS} os="Windows">
+        <Errors.SuspenseBoundary loading={null}>
+          <Arc.Suspended arcKey={key}>
+            <div style={SIZE}>
+              <Arc.Graph.Editor
+                editable={editable}
+                visible
+                viewport={{ position: xy.ZERO, zoom: 1 }}
+                onViewportChange={() => {}}
+                onEditableChange={() => {}}
+                fitViewOnResize={false}
+                setFitViewOnResize={() => {}}
+                viewportMode="zoom"
+                onViewportModeChange={() => {}}
+                selected={selected}
+                onSelectionChange={handleSelectionChange}
+              >
+                <Probe />
+              </Arc.Graph.Editor>
+            </div>
+          </Arc.Suspended>
+        </Errors.SuspenseBoundary>
+      </Shortcut.Provider>
     );
   };
   let utils!: ReturnType<typeof render>;
