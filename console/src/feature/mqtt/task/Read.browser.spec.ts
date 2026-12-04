@@ -3028,6 +3028,19 @@ describe("MQTT read form", () => {
         );
       });
 
+      it("should not give the length of a cut binary payload", async () => {
+        const scanner = await openSampled({
+          format: "binary",
+          fields: [createBinaryField("beyond", 2400, 8)],
+        });
+        await scanner.answer(sampled("binary", "ab".repeat(300), true));
+        await screen.findByText("Shows the first 256 bytes.");
+        fireEvent.click(screen.getByRole("treeitem", { name: /beyond/ }));
+        await screen.findByText(
+          "This field reads byte 300, and the bytes shown end at byte 255.",
+        );
+      });
+
       it("should not show the payload of a topic on the next topic", async () => {
         const entries = await Promise.all(
           ["plant/a", "plant/b"].map(

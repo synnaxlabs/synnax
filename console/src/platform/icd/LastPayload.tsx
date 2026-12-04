@@ -166,18 +166,20 @@ const byteText = ({ lower, upper }: bounds.Bounds): string =>
 
 interface BytesProps {
   hex: string;
+  /** True when hex holds only the start of the payload. */
+  truncated: boolean;
   /** The bytes of the field to mark. */
   marked?: bounds.Bounds;
 }
 
-const Bytes = ({ hex, marked }: BytesProps) => {
+const Bytes = ({ hex, truncated, marked }: BytesProps) => {
   const bytes = hex.toUpperCase().match(/../g) ?? [];
   const shown = bytes.slice(0, BYTE_LIMIT);
   const rows = Array.from({ length: Math.ceil(shown.length / BYTES_PER_ROW) }, (_, r) =>
     shown.slice(r * BYTES_PER_ROW, (r + 1) * BYTES_PER_ROW),
   );
   let note = "";
-  if (marked != null && marked.upper > bytes.length)
+  if (marked != null && !truncated && marked.upper > bytes.length)
     note = `This field reads ${byteText(marked)}, and the last payload has ${strings.count(bytes.length, "byte")}.`;
   else if (marked != null && marked.upper > BYTE_LIMIT)
     note = `This field reads ${byteText(marked)}, and the bytes shown end at byte ${BYTE_LIMIT - 1}.`;
@@ -235,11 +237,13 @@ const Payload = ({ payload, sample, field }: PayloadProps): ReactElement => {
     return (
       <Bytes
         hex={hexOf(sample)}
+        truncated={sample.truncated}
         marked={marked == null ? undefined : bytesOf(marked)}
       />
     );
   }
-  if (sample.format === "binary") return <Bytes hex={hexOf(sample)} />;
+  if (sample.format === "binary")
+    return <Bytes hex={hexOf(sample)} truncated={sample.truncated} />;
   if (payload.format === "text")
     return (
       <Parts
