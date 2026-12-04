@@ -102,6 +102,7 @@ var _ = Describe("Signals", Ordered, func() {
 			)
 		})).To(Succeed())
 		StartRun(sigs.Run)
+		Eventually(sigs.Ready()).Should(BeClosed())
 	})
 
 	openStreamer := func(
