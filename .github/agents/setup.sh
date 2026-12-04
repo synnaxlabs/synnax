@@ -55,7 +55,9 @@ mkdir -p "$cache"
 # Like the Core, one job of a host builds it and the others copy it.
 version=$(sed -n 's/^version: "\(.*\)"$/\1/p' core/.custom-gcl.yaml)
 gcl="github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$version"
-lint="$cache/golangci-lint-$version-$(git rev-parse HEAD:x/go)"
+# The build depends on the analyzers in x/go and on the plugin list that imports them.
+key=$(git rev-parse HEAD:x/go HEAD:core/.custom-gcl.yaml | sha1sum | cut -d' ' -f1)
+lint="$cache/golangci-lint-$version-$key"
 mkdir -p "$RUNNER_TEMP/bin"
 (
     flock 9
