@@ -31,22 +31,13 @@ import (
 // appears between two polls. The goroutines of run are then in the baseline of a later
 // leak check. Until ctx ends, it waits as long as they take. When ctx ends before they
 // settle, by its deadline or a cancel, it ends the child and panics with their states.
-// The returned stop ends the child, waits for run to return, and returns its error.
-// Later calls to stop return the same error. GoRun works outside Ginkgo, such as in
-// benchmarks.
+// While it waits, each Ginkgo progress report, such as the report of a timeout, holds
+// their states. The returned stop ends the child, waits for run to return, and returns
+// its error. Later calls to stop return the same error. GoRun works outside Ginkgo,
+// such as in benchmarks.
 func GoRun(
 	ctx context.Context,
 	run func(ctx context.Context) error,
-) (stop func() error) {
-	return goRun(ctx, run, func(func() string) func() { return func() {} })
-}
-
-// goRun is GoRun. While it waits for the run to settle, it attaches a reporter that
-// returns the states of the goroutines of the run, and detaches it when the wait ends.
-func goRun(
-	ctx context.Context,
-	run func(ctx context.Context) error,
-	attach func(reporter func() string) (detach func()),
 ) (stop func() error) {
 	runCtx, cancel := context.WithCancel(ctx)
 	errs := make(chan error, 1)
@@ -56,7 +47,7 @@ func goRun(
 		errs <- run(runCtx)
 	}()
 	root := <-id
-	detach := attach(func() string {
+	detach := ginkgo.AttachProgressReporter(func() string {
 		return "the goroutines of the run have not settled:" +
 			goroutineStates(descendants(root))
 	})
@@ -73,17 +64,16 @@ func goRun(
 
 // StartRun calls run with GoRun under a child of GinkgoT().Context(), so the run
 // outlives the setup node that calls StartRun. Ginkgo ends that context only at
-// cleanup, so StartRun waits as long as the run takes to settle. While it waits, each
-// Ginkgo progress report, such as the report of a timeout, holds the states of the
-// goroutines of the run. The returned stop ends the run, waits for it to return, and
-// asserts that its error satisfies every matcher, or is nil when there are no matchers.
-// A DeferCleanup calls stop, and stop does nothing after its first call.
+// cleanup, so StartRun waits as long as the run takes to settle. The returned stop ends
+// the run, waits for it to return, and asserts that its error satisfies every matcher,
+// or is nil when there are no matchers. A DeferCleanup calls stop, and stop does
+// nothing after its first call.
 func StartRun(
 	run func(ctx context.Context) error,
 	matchers ...types.GomegaMatcher,
 ) (stop func()) {
 	ginkgo.GinkgoHelper()
-	stopRun := goRun(ginkgo.GinkgoT().Context(), run, ginkgo.AttachProgressReporter)
+	stopRun := GoRun(ginkgo.GinkgoT().Context(), run)
 	matcher := gomega.Succeed()
 	if len(matchers) > 0 {
 		matcher = gomega.SatisfyAll(matchers...)

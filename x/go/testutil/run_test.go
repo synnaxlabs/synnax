@@ -74,10 +74,29 @@ var _ = Describe("StartRun", func() {
 		StartRun(func(context.Context) error { return errors.New("failed") })
 	})
 
-	It(
+	Describe("From a setup node", func() {
+		var runCtx context.Context
+		BeforeEach(func(ctx SpecContext) {
+			started := make(chan context.Context, 1)
+			StartRun(func(ctx context.Context) error {
+				started <- ctx
+				<-ctx.Done()
+				return nil
+			})
+			Eventually(started).WithContext(ctx).Should(Receive(&runCtx))
+		})
+
+		It("keeps the run going after the setup node ends", func() {
+			Expect(runCtx.Err()).To(Succeed())
+		})
+	})
+})
+
+var _ = Describe("GoRun", func() {
+	DescribeTable(
 		"adds the states of the goroutines of the run to each progress report while "+
 			"it waits",
-		func() {
+		func(start func(run func(ctx context.Context) error)) {
 			added := func() []string {
 				var reports []string
 				for _, r := range CurrentSpecReport().ProgressReports {
@@ -109,7 +128,7 @@ var _ = Describe("StartRun", func() {
 					),
 				))
 			}()
-			StartRun(func(ctx context.Context) error {
+			start(func(ctx context.Context) error {
 				first.Lock()
 				defer first.Unlock()
 				locked := make(chan struct{})
@@ -127,29 +146,23 @@ var _ = Describe("StartRun", func() {
 				return reports[len(reports)-1].AdditionalReports
 			}).WithTimeout(10 * time.Second).Should(BeEmpty())
 		},
-		PollProgressAfter(100*time.Millisecond),
-		PollProgressInterval(100*time.Millisecond),
+		Entry(
+			"from StartRun",
+			PollProgressAfter(100*time.Millisecond),
+			PollProgressInterval(100*time.Millisecond),
+			func(run func(ctx context.Context) error) { StartRun(run) },
+		),
+		Entry(
+			"from GoRun under the context that Ginkgo ends at cleanup",
+			PollProgressAfter(100*time.Millisecond),
+			PollProgressInterval(100*time.Millisecond),
+			func(run func(ctx context.Context) error) {
+				stop := GoRun(GinkgoT().Context(), run)
+				DeferCleanup(func() { Expect(stop()).To(Succeed()) })
+			},
+		),
 	)
 
-	Describe("From a setup node", func() {
-		var runCtx context.Context
-		BeforeEach(func(ctx SpecContext) {
-			started := make(chan context.Context, 1)
-			StartRun(func(ctx context.Context) error {
-				started <- ctx
-				<-ctx.Done()
-				return nil
-			})
-			Eventually(started).WithContext(ctx).Should(Receive(&runCtx))
-		})
-
-		It("keeps the run going after the setup node ends", func() {
-			Expect(runCtx.Err()).To(Succeed())
-		})
-	})
-})
-
-var _ = Describe("GoRun", func() {
 	It("returns the error of the run from every stop", func(ctx SpecContext) {
 		var blocked atomic.Bool
 		stop := GoRun(ctx, func(ctx context.Context) error {
