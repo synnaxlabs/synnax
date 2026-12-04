@@ -130,6 +130,8 @@ export const createBindings = (
 
 const useAlwaysVisible = (): boolean => true;
 
+const useNoKey = (): undefined => undefined;
+
 /**
  * Keeps a command that an area provides out of the palette, while its keys still run
  * it. Use it for a command that acts on what has the focus, since the palette takes the
@@ -211,10 +213,12 @@ export const create = ({
     return Cmd;
   }
   Cmd.useVisible = useVisible;
-  const useKey = useOnKey ?? useOnSelect;
+  const useKey = useOnKey ?? useNoKey;
+  // A menu runs the palette's action, and a key runs its own.
   const Active = (): null => {
-    const handle = useKey();
-    Shortcut.useCommand(key, () => handle());
+    const handleSelect = useOnSelect();
+    const handleKey = useKey();
+    Shortcut.useCommand(key, handleSelect, handleKey);
     return null;
   };
   const Visible = (): ReactElement | null => (useVisible() ? <Active /> : null);

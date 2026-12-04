@@ -81,6 +81,7 @@ interface Handler {
   node: Node;
   order: number;
   run: RefObject<() => void>;
+  onKey: RefObject<() => void>;
 }
 
 const overlayOf = (node: Node | null): Node | null => {
@@ -282,8 +283,8 @@ export const Provider = ({
       name: { current: undefined },
     },
     next: () => ++order.current,
-    provide: (command, node, run) => {
-      const handler: Handler = { command, node, order: order.current++, run };
+    provide: (command, node, run, onKey) => {
+      const handler: Handler = { command, node, order: order.current++, run, onKey };
       handlers.current.set(command, [
         ...(handlers.current.get(command) ?? []),
         handler,
@@ -308,7 +309,7 @@ export const Provider = ({
 
   const runBinding = (binding: Binding): boolean => {
     const h = winner(parsed.byBinding.get(format(binding)) ?? [], true);
-    h?.run.current();
+    h?.onKey.current();
     return h != null;
   };
 

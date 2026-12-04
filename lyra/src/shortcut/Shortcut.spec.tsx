@@ -952,6 +952,29 @@ describe("Shortcut", () => {
       expect(handler).toHaveBeenCalledOnce();
     });
 
+    it("should run the key handler for a key, and the handler from the context", () => {
+      const handler = vi.fn();
+      const onKey = vi.fn();
+      const ProvidesOnKey = (): null => {
+        Shortcut.useCommand("palette.open", handler, onKey);
+        return null;
+      };
+      const { result } = renderHook(Shortcut.useContext, {
+        wrapper: ({ children }) => (
+          <Shortcut.Provider bindings={{ "palette.open": ["Mod+P"] }} os="Windows">
+            <ProvidesOnKey />
+            {children}
+          </Shortcut.Provider>
+        ),
+      });
+      expect(press({ key: "p", code: "KeyP", ctrlKey: true })).toBe(false);
+      expect(onKey).toHaveBeenCalledOnce();
+      expect(handler).not.toHaveBeenCalled();
+      expect(result.current.run("palette.open")).toBe(true);
+      expect(handler).toHaveBeenCalledOnce();
+      expect(onKey).toHaveBeenCalledOnce();
+    });
+
     it("should return the bindings of a command", () => {
       const { context } = setup(true);
       expect(context.bindings("palette.open").map(Shortcut.format)).toEqual([
