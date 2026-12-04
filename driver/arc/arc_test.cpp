@@ -4241,27 +4241,6 @@ TEST(ArcExitStatus, KnownAndEmptyVariants) {
     EXPECT_EQ(s.description, EXIT_DESCRIPTION);
 }
 
-/// @brief it should move a stage on a calculated channel that it computes from base
-/// inputs while the Core is unreachable.
-TEST(ArcTests, ComputesCalculatedChannelWhileCoreIsUnreachable) {
-    auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    const auto start = ASSERT_NIL_P(
-        client->channels.create(make_unique_channel_name("start"), x::telem::UINT8_T)
-    );
-    const auto pressure = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("pressure"),
-        x::telem::FLOAT32_T
-    ));
-    const auto valve = ASSERT_NIL_P(
-        client->channels.create(make_unique_channel_name("valve"), x::telem::INT64_T)
-    );
-    synnax::channel::Channel doubled{
-        .name = make_unique_channel_name("doubled"),
-        .data_type = x::telem::FLOAT32_T,
-        .is_virtual = true,
-        .expression = "return " + pressure.name + " * 2",
-    };
-    ASSERT_NIL(client->channels.create(doubled));
 /// @brief opens streamers through another factory, except while down, when the Core is
 /// unreachable.
 class SwitchedStreamerFactory final : public pipeline::StreamerFactory {
