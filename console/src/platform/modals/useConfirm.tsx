@@ -96,24 +96,27 @@ export const ConfirmLayout = ({
   onConfirm,
   onCancel,
   children,
-}: ConfirmLayoutProps) => (
-  <Modal.Frame className={CSS.B("confirm")}>
-    <Modal.Header icon={icon}>{title}</Modal.Header>
-    <Modal.Body gap="medium" className={CSS.BE("confirm", "body")}>
-      <Text.Text level="h3" weight={450}>
-        {message}
-      </Text.Text>
-      <Text.Text weight={450}>{description}</Text.Text>
-      {children}
-    </Modal.Body>
-    <Modal.Footer>
-      <Nav.Bar.End x align="center">
-        <CancelButton {...cancel} onClick={onCancel} />
-        <ConfirmButton {...confirm} onClick={onConfirm} />
-      </Nav.Bar.End>
-    </Modal.Footer>
-  </Modal.Frame>
-);
+}: ConfirmLayoutProps) => {
+  const messageID = useId();
+  return (
+    <Modal.Frame className={CSS.B("confirm")} aria-labelledby={messageID}>
+      <Modal.Header icon={icon}>{title}</Modal.Header>
+      <Modal.Body gap="medium" className={CSS.BE("confirm", "body")}>
+        <Text.Text level="h3" weight={450} id={messageID}>
+          {message}
+        </Text.Text>
+        <Text.Text weight={450}>{description}</Text.Text>
+        {children}
+      </Modal.Body>
+      <Modal.Footer>
+        <Nav.Bar.End x align="center">
+          <CancelButton {...cancel} onClick={onCancel} />
+          <ConfirmButton {...confirm} onClick={onConfirm} />
+        </Nav.Bar.End>
+      </Modal.Footer>
+    </Modal.Frame>
+  );
+};
 
 const Confirm = ({
   close,
