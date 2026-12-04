@@ -186,6 +186,7 @@ type Service struct {
 	reserved set.Set[string]
 	state    *actions.State[Key, Action]
 	sweeper  textSweeper
+	written  *writeStamps
 	taskSync *debounce.Keyed[Key]
 	// resyncs and deletes hold the Arcs that a transaction dispatched to and deleted.
 	// followCommit reads them once the transaction commits.
@@ -627,6 +628,7 @@ func newService(cfg ServiceConfig) *Service {
 			cfg.TextSweepQuiescence,
 			cfg.TextSweepThreshold,
 		),
+		written:        newWriteStamps(),
 		directoryState: actions.NewState[directory.Key, directory.Action](cfg.DB),
 	}
 }
@@ -752,6 +754,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		dispatcher:          s.state.Dispatcher(),
 		directoryDispatcher: s.directoryState.Dispatcher(),
 		sweeper:             s.sweeper,
+		written:             s.written,
 		resyncs:             s.resyncs,
 		deletes:             s.deletes,
 		editedModules:       s.editedModules,
