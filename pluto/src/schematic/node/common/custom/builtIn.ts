@@ -210,12 +210,3 @@ export const createBuiltin = ({
   scale: Primitive.BASE_SCALE * scale,
   strokeScaled: false,
 });
-
-/** @deprecated Use BuiltinParams. Removed in v0.64. */
-export type BuiltInParams = BuiltinParams;
-
-/**
- * @deprecated Use createBuiltin. Removed in v0.64.
- * @alias
- */
-export const createBuiltIn = createBuiltin;
