@@ -355,6 +355,161 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		Expect(tombstones(ctx)).ToNot(ContainElement(HaveField("Key", dead.Key())))
 	})
 
+	// deleteInButton creates a channel in folder g that a schematic shows in a value
+	// node and commands from a button, and deletes it, so a tombstone keeps its path.
+	deleteInButton := func(
+		ctx SpecContext,
+		g group.Group,
+	) (channel.Channel, schematic.Schematic) {
+		GinkgoHelper()
+		dead := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+			Group:    &g.Key,
+		}
+		var (
+			value  schematic.ValueNodeConfig
+			button schematic.ButtonNodeConfig
+		)
+		value.SetDefaults()
+		button.SetDefaults()
+		sch := schematic.Schematic{Name: "pid", Project: &proj.Key}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Channel.NewWriter(tx).Create(ctx, &dead); err != nil {
+				return err
+			}
+			value.Channel = dead.Key()
+			button.CommandChannel = dead.Key()
+			sch.Nodes = []schematic.Node{
+				{Key: "value", Config: schematic.NodeConfig{Variant: value}},
+				{Key: "button", Config: schematic.NodeConfig{Variant: button}},
+			}
+			return layer.Schematic.NewWriter(tx).Create(ctx, &sch)
+		})).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Channel.NewWriter(tx).Delete(ctx, dead.Key(), false)
+		})).To(Succeed())
+		return dead, sch
+	}
+	// expectNodes checks that sch shows the channel shown in its value node and
+	// commands the channel commanded in its button.
+	expectNodes := func(
+		ctx SpecContext,
+		sch schematic.Schematic,
+		shown, commanded channel.Key,
+	) {
+		GinkgoHelper()
+		var stored schematic.Schematic
+		Expect(layer.Schematic.NewRetrieve().
+			Where(schematic.MatchKeys(sch.Key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		Expect(stored.Nodes).To(HaveLen(2))
+		Expect(stored.Nodes[0].Config.Variant).To(HaveField("Channel", shown))
+		Expect(stored.Nodes[1].Config.Variant).
+			To(HaveField("CommandChannel", commanded))
+	}
+
+	It("Should leave a button's command on a deleted channel when a create heals "+
+		"its path", func(ctx SpecContext) {
+		g := createFolder(ctx)
+		dead, sch := deleteInButton(ctx, g)
+		live := channel.Channel{
+			Name:     dead.Name,
+			DataType: telem.Float32T,
+			Virtual:  true,
+			Group:    &g.Key,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Channel.NewWriter(tx).Create(ctx, &live)
+		})).To(Succeed())
+		expectNodes(ctx, sch, live.Key(), dead.Key())
+	})
+
+	It("Should plan a move's heal of a schematic as a retarget that leaves its "+
+		"button's command", func(ctx SpecContext) {
+		g := createFolder(ctx)
+		dead, sch := deleteInButton(ctx, g)
+		live := channel.Channel{
+			Name:     dead.Name,
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Channel.NewWriter(tx).Create(ctx, &live)
+		})).To(Succeed())
+		keys := []channel.Key{live.Key()}
+		planned := MustSucceed(layer.Tree.PlanMove(
+			ctx,
+			db,
+			keys,
+			&g.Key,
+			impact.PlanOptions{},
+		))
+		Expect(planned.Entries).To(ContainElement(SatisfyAll(
+			HaveField("Record", schematic.ResourceID(sch.Key)),
+			HaveField("Effect", impact.EffectRetarget),
+		)))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := layer.Tree.ApplyMove(
+				ctx,
+				tx,
+				keys,
+				&g.Key,
+				impact.ApplyOptions{Token: planned.Token},
+			)
+			return err
+		})).To(Succeed())
+		expectNodes(ctx, sch, live.Key(), dead.Key())
+	})
+
+	It("Should count a schematic whose only link to a deleted channel is a "+
+		"button's command as kept", func(ctx SpecContext) {
+		g := createFolder(ctx)
+		dead := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+			Group:    &g.Key,
+		}
+		var button schematic.ButtonNodeConfig
+		button.SetDefaults()
+		sch := schematic.Schematic{Name: "pid", Project: &proj.Key}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Channel.NewWriter(tx).Create(ctx, &dead); err != nil {
+				return err
+			}
+			button.CommandChannel = dead.Key()
+			sch.Nodes = []schematic.Node{
+				{Key: "button", Config: schematic.NodeConfig{Variant: button}},
+			}
+			return layer.Schematic.NewWriter(tx).Create(ctx, &sch)
+		})).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Channel.NewWriter(tx).Delete(ctx, dead.Key(), false)
+		})).To(Succeed())
+		live := channel.Channel{
+			Name:     dead.Name,
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Channel.NewWriter(tx).Create(ctx, &live)
+		})).To(Succeed())
+		planned := MustSucceed(layer.Tree.PlanMove(
+			ctx,
+			db,
+			[]channel.Key{live.Key()},
+			&g.Key,
+			impact.PlanOptions{},
+		))
+		Expect(planned.Entries).ToNot(ContainElement(
+			HaveField("Record", schematic.ResourceID(sch.Key)),
+		))
+		Expect(planned.Kept).To(BeEquivalentTo(1))
+	})
+
 	It("Should heal a schematic's link onto a channel that an ungroup moves", func(
 		ctx SpecContext,
 	) {
