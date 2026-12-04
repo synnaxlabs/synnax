@@ -86,6 +86,21 @@ describe("Input", () => {
     );
   });
 
+  it("should clip a placeholder wider than the input at its outline", async () => {
+    const { container } = await renderThemed(
+      <div style={{ width: "10rem" }}>
+        <Input.Text
+          value=""
+          onChange={() => {}}
+          placeholder={<>A placeholder far wider than its input</>}
+        />
+      </div>,
+    );
+    const placeholder = container.querySelector(`.${CSS.BE("input", "placeholder")}`)!;
+    expect(placeholder.scrollWidth).toBeGreaterThan(placeholder.clientWidth);
+    expect(computed(placeholder, "overflow-x")).toBe("hidden");
+  });
+
   describe("start icon", () => {
     const renderIconInputs = async () => {
       const { getByPlaceholder } = await renderThemed(
