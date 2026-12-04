@@ -194,8 +194,6 @@ func (i *Iterator) Close() error {
 	return err
 }
 
-// seek runs f on the iterator of each channel as each does, and clears the error of the
-// last Next or Prev.
 // reset starts a step of the read: it resets the cache and makes each view load again
 // at its next seek, since writes can change the state between steps.
 func (i *Iterator) reset() {
@@ -205,6 +203,8 @@ func (i *Iterator) reset() {
 	}
 }
 
+// seek runs f on the iterator of each channel as each does, and clears the error of the
+// last Next or Prev.
 func (i *Iterator) seek(f func(*unary.Iterator) bool) bool {
 	i.err = nil
 	return i.each(f)

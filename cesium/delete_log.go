@@ -214,7 +214,8 @@ func (db *DB) removeLogDir(ctx context.Context, key ChannelKey) error {
 // data keys first, then the indexes, since the state refuses a clock range that a data
 // key still uses. Each key with data in tr gets one durable Tombstone. It returns the
 // history change of each key that it removed data from, also when it fails after a
-// delete. It refuses a range that starts after it ends.
+// delete. It refuses a range that starts after it ends. It waits for the orphan pass of
+// Run before it takes db.mu, or returns the error of ctx.
 func (db *DB) deleteTimeRangeLog(
 	ctx context.Context,
 	keys []ChannelKey,
@@ -230,6 +231,11 @@ func (db *DB) deleteTimeRangeLog(
 			tr.Start,
 			tr.End,
 		)
+	}
+	select {
+	case <-db.engine.ready:
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
 	db.mu.Lock()
 	defer db.mu.Unlock()
