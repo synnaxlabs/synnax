@@ -83,9 +83,10 @@ func FreeIndex() CreateOption {
 	return func(o *createOptions) { o.freeIndex = true }
 }
 
-// ErrIndexTaken is the error of a FreeIndex create when a folder, or a channel that
+// ErrIndexTaken marks the error of a FreeIndex create when a folder, or a channel that
 // cannot serve as an index, holds the name of the free index that the create gives a
-// channel. The error also matches validate.ErrValidation.
+// channel. The error also matches validate.ErrValidation. Only errors.Is of x/errors
+// finds the mark; the standard library's errors.Is does not.
 var ErrIndexTaken = errors.New("index name taken")
 
 // needsFreeIndex reports whether a create with opts gives ch a free index.
@@ -95,8 +96,9 @@ func needsFreeIndex(ch Channel, opts createOptions) bool {
 }
 
 // RetrieveIfNameExists returns a CreateOption that, when a channel with the same name
-// or key already exists, populates the provided channel from the existing record
-// instead of returning an error.
+// already exists, populates the provided channel from the existing record instead of
+// returning an error. Of the channels with the name, it takes the one with the key of
+// the provided channel, else the one with the highest key.
 func RetrieveIfNameExists() CreateOption {
 	return func(o *createOptions) { o.retrieveIfNameExists = true }
 }
@@ -451,7 +453,7 @@ func (w Writer) create(
 	if err != nil {
 		return err
 	}
-	if err = w.checkFolderNames(ctx, indexChannels, owners); err != nil {
+	if err = w.checkFolderNames(ctx, indexChannels, owners, regroup); err != nil {
 		return err
 	}
 	channels = append(channels, indexChannels...)
@@ -755,16 +757,18 @@ func (w Writer) adoptIndexes(
 	return regroup, nil
 }
 
-// checkFolderNames returns, before any write, the error that the write of a new index
-// in indexChannels returns when a folder holds its name, marked with ErrIndexTaken.
+// checkFolderNames returns, before any write, the error that the write of an index in
+// indexChannels returns when a folder in its group holds its name, marked with
+// ErrIndexTaken. It checks each new index and each adopted index that regroup moves.
 // adoptIndexes resolves each channel that holds the name of an index.
 func (w Writer) checkFolderNames(
 	ctx context.Context,
 	indexChannels []Channel,
 	owners []int,
+	regroup map[int]*group.Key,
 ) error {
 	for idx, ch := range indexChannels {
-		if ch.LocalKey != 0 {
+		if _, moved := regroup[idx]; ch.LocalKey != 0 && !moved {
 			continue
 		}
 		s := group.Sibling{Name: ch.Name}

@@ -161,6 +161,60 @@ var _ = Describe("Group", Ordered, func() {
 	)
 
 	It(
+		"Should refuse an adopted index whose name a folder holds in its new group",
+		func(ctx SpecContext) {
+			name := UniqueChannelName()
+			orphan := channel.Channel{
+				Name:        name + "_time",
+				DataType:    telem.TimestampT,
+				IsIndex:     true,
+				Virtual:     true,
+				Leaseholder: node.KeyFree,
+			}
+			folder := group.Group{
+				Name:   name + "_time",
+				Scope:  resource.TypeChannel,
+				Parent: new(group.ResourceID(g.Key)),
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := svc.NewWriter(tx).Create(ctx, &orphan); err != nil {
+					return err
+				}
+				return groupSvc.NewWriter(tx).Create(ctx, &folder)
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return groupSvc.NewWriter(tx).Delete(ctx, folder.Key)
+				})).To(Succeed())
+			})
+			ch := channel.Channel{
+				Name:        name,
+				DataType:    telem.Float32T,
+				Virtual:     true,
+				Leaseholder: node.KeyFree,
+				Group:       &g.Key,
+			}
+			var written bool
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				err := svc.NewWriter(tx).Create(ctx, &ch, channel.FreeIndex())
+				written = MustSucceed(svc.NewRetrieve().
+					Where(channel.MatchNames(name)).
+					Exists(ctx, tx))
+				return err
+			})).To(SatisfyAll(
+				MatchError(fmt.Sprintf(
+					"0.name: a group named '%s_time' already exists in the same group",
+					name,
+				)),
+				WithTransform(func(err error) bool {
+					return errors.Is(err, channel.ErrIndexTaken)
+				}, BeTrue()),
+			))
+			Expect(written).To(BeFalse())
+		},
+	)
+
+	It(
 		"Should delete a group once every free channel in it is deleted",
 		func(ctx SpecContext) {
 			grp := group.Group{Name: "Calculations", Scope: resource.TypeChannel}
