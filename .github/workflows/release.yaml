@@ -158,10 +158,23 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      # GitHub refuses the Actions token when a release targets a commit whose workflow
+      # files differ from main's, so each job that creates or publishes a release mints
+      # this token.
+      - name: Mint the release token
+        id: mint
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
+
       - name: Draft release
         uses: ./.github/actions/draft-release
         with:
           tag: ${{ needs.resolve.outputs.console_tag }}
+          token: ${{ steps.mint.outputs.token }}
           title: Console v${{ needs.resolve.outputs.console_version }}
           previous_tag: ${{ needs.resolve.outputs.console_previous_tag }}
           prerelease: ${{ inputs.prerelease }}
@@ -227,7 +240,18 @@ jobs:
           version: ${{ needs.resolve.outputs.console_version }}
           app: Synnax
 
+      - name: Mint the release token
+        id: mint
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
+
       - name: Publish release
+        env:
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
         run: gh release edit "$TAG" --draft=false --latest=false
 
   # The Core embeds the Console, so it waits for the one this run releases and never
@@ -243,10 +267,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      - name: Mint the release token
+        id: mint
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
+
       - name: Draft release
         uses: ./.github/actions/draft-release
         with:
           tag: ${{ needs.resolve.outputs.core_tag }}
+          token: ${{ steps.mint.outputs.token }}
           title: Core v${{ needs.resolve.outputs.core_version }}
           previous_tag: ${{ needs.resolve.outputs.core_previous_tag }}
           notes:
@@ -540,5 +574,16 @@ jobs:
     env:
       TAG: ${{ needs.resolve.outputs.core_tag }}
     steps:
+      - name: Mint the release token
+        id: mint
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
+
       - name: Publish release
+        env:
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
         run: gh release edit "$TAG" --draft=false --latest=false
