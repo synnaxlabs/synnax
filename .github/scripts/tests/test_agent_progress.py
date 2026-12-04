@@ -18,11 +18,13 @@ import pytest
 
 from agent_progress import (
     Progress,
+    cut,
     exists,
     latest_run,
     load,
     merge,
     packages,
+    slices,
     start,
 )
 
@@ -224,6 +226,38 @@ class TestPackages:
         assert packages(numstat) == []
 
 
+class TestSlices:
+    """Tests for splitting an area into units of at most a number of lines."""
+
+    def test_should_keep_a_small_directory_whole(self) -> None:
+        lines = {"core/a/x.go": 10, "core/a/y.go": 20, "core/b/z.go": 5}
+        assert slices(lines, 100) == [("core", 35)]
+
+    def test_should_split_a_directory_over_the_limit(self) -> None:
+        lines = {"core/m.go": 5, "core/a/x.go": 60, "core/b/y.go": 50}
+        assert slices(lines, 100) == [("core/*", 5), ("core/a", 60), ("core/b", 50)]
+
+    def test_should_split_the_files_of_a_directory_over_the_limit(self) -> None:
+        lines = {"ni/b.h": 90, "ni/a.cpp": 30, "ni/sub/c.go": 10}
+        assert slices(lines, 100) == [("ni/a.cpp", 30), ("ni/b.h", 90), ("ni/sub", 10)]
+
+    def test_should_return_no_units_for_no_files(self) -> None:
+        assert slices({}, 100) == []
+
+
+class TestCut:
+    """Tests for the units that make the first slice."""
+
+    def test_should_take_the_fewest_units_that_hold_the_lines(self) -> None:
+        assert cut(["a\t40", "b\t40", "c\t40", "d\t40"], 100) == 3
+
+    def test_should_take_at_least_one_unit(self) -> None:
+        assert cut(["a\t500", "b\t1"], 100) == 1
+
+    def test_should_take_every_unit_when_they_hold_too_few(self) -> None:
+        assert cut(["a\t1", "b\t1"], 100) == 2
+
+
 class TestMain:
     """Tests for the command line."""
 
@@ -245,6 +279,26 @@ class TestMain:
             cwd=tmp_path,
         ).stdout
         assert out == "core\n"
+
+    def test_should_list_the_units_of_tracked_source_files(self, repo: Path) -> None:
+        """Should skip test files, other files, untracked files, and excluded
+        paths, and keep the files of a tests directory."""
+        (repo / "core/pkg/a_test.go").write_text("package x\n" * 50)
+        (repo / "core/pkg/notes.md").write_text("text\n" * 50)
+        (repo / "core/untracked.go").write_text("package x\n" * 50)
+        (repo / "core/tests").mkdir()
+        (repo / "core/tests/case.py").write_text("x = 1\n")
+        subprocess.run(["git", "init", "-q"], check=True, cwd=repo)
+        tracked = ["core/pkg", "core/main.go", "core/tests", "x"]
+        subprocess.run(["git", "add", *tracked], check=True, cwd=repo)
+        args = ["slices", "--max-lines", "3", "core", ":(exclude)core/main.go"]
+        assert run(*args, cwd=repo) == "core\t3\n"
+
+    def test_should_mark_the_end_of_the_slice(self, tmp_path: Path) -> None:
+        units = tmp_path / "units.txt"
+        units.write_text("a\t3\nb\t3\nc\t3\n")
+        out = run("start", "--units", units, "--slice-lines", "5", cwd=tmp_path)
+        assert out == "a\t3\nb\t3\n\nc\t3\n"
 
     def test_should_run_with_no_previous_file(self, repo: Path) -> None:
         assert run("start", "--previous", "missing.json", cwd=repo) == ""

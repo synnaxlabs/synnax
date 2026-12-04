@@ -11,10 +11,11 @@
 
 Usage: agent_progress.py fetch <artifact> <dir>
        agent_progress.py start [--previous <progress.json>] [--units <file>]
-       [--root <dir>] [--flat]
+       [--root <dir>] [--flat] [--slice-lines <n>]
        agent_progress.py merge --previous <progress.json> --current <progress.json>
        --out <progress.json> [--root <dir>]
        git diff --numstat --no-renames <base> HEAD | agent_progress.py packages
+       agent_progress.py slices [--max-lines <n>] [--root <dir>] <pathspec>...
 
 A progress file is the JSON object `{"done": [...], "not_reached": [...]}`. Each entry
 is a path from the repository root. An entry `<dir>/*` means the files directly in
@@ -36,6 +37,13 @@ counts as a first run.
 
 `packages` prints the directories of the changed source files, most added lines first.
 It skips generated files.
+
+`slices` splits the source files that git pathspecs match, less test files and
+generated files, into units of at most `--max-lines` lines, and prints each with its
+lines after a tab. A unit is a directory, `<dir>/*` for the files directly in a
+directory over the limit, or one of those files when together they are over the limit
+too. With `--slice-lines`, `start` reads these lines and prints an empty line after the
+first units that hold that many lines: the slice the run reads first.
 """
 
 import argparse
@@ -50,6 +58,7 @@ from typing import Any
 
 SOURCE = {".go", ".ts", ".tsx", ".py", ".cpp", ".h", ".astro", ".rs"}
 GENERATED = ("*.gen.*", "*_gen.*", "*/versions/*")
+TESTS = ("*_test.*", "*.spec.*", "*/test_*.py", "*/mock/*", "*/testutil/*")
 # The most `done` entries a progress file keeps.
 MAX_DONE = 5_000
 _TIMEOUT = 20
@@ -217,6 +226,62 @@ def packages(numstat: str) -> list[str]:
     return [d for d, n in sorted(added.items(), key=lambda i: (-i[1], i[0])) if n > 0]
 
 
+def cut(units: list[str], lines: int) -> int:
+    """Returns how many of the units, each a path, a tab, and a line count, make the
+    first slice: the fewest that hold the lines, and at least one."""
+    held = 0
+    for i, unit in enumerate(units):
+        held += int(unit.split("\t")[1])
+        if held >= lines:
+            return i + 1
+    return len(units)
+
+
+def slices(lines: dict[str, int], max_lines: int) -> list[tuple[str, int]]:
+    """Returns the units of the files, given as paths to their line counts, with the
+    lines of each, in path order."""
+    total: Counter[str] = Counter()
+    files: dict[str, list[str]] = {}
+    children: dict[str, set[str]] = {}
+    for path, count in lines.items():
+        parent = PurePosixPath(path).parent
+        files.setdefault(str(parent), []).append(path)
+        for d in (parent, *parent.parents):
+            total[str(d)] += count
+            if d != d.parent:
+                children.setdefault(str(d.parent), set()).add(str(d))
+
+    def split(d: str) -> list[tuple[str, int]]:
+        if d != "." and total[d] <= max_lines:
+            return [(d, total[d])]
+        own = sorted(files.get(d, ()))
+        held = sum(lines[f] for f in own)
+        if held > max_lines:
+            out = [(f, lines[f]) for f in own]
+        else:
+            out = [(f"{d}/*", held)] if own else []
+        for child in sorted(children.get(d, ())):
+            out += split(child)
+        return out
+
+    return split(".")
+
+
+def _count_lines(root: Path, pathspecs: list[str]) -> dict[str, int]:
+    listed = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z", "--", *pathspecs],
+        check=True,
+        capture_output=True,
+    ).stdout.decode()
+    lines = {}
+    for path in filter(_source, listed.split("\0")):
+        if any(fnmatch(path, t) for t in TESTS):
+            continue
+        with (root / path).open("rb") as f:
+            lines[path] = sum(1 for _ in f)
+    return lines
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -229,13 +294,23 @@ def main() -> None:
     start_parser.add_argument("--units", type=Path)
     start_parser.add_argument("--root", type=Path, default=Path("."))
     start_parser.add_argument("--flat", action="store_true")
+    start_parser.add_argument("--slice-lines", type=int)
     merge_parser = commands.add_parser("merge")
     merge_parser.add_argument("--previous", type=Path, required=True)
     merge_parser.add_argument("--current", type=Path, required=True)
     merge_parser.add_argument("--out", type=Path, required=True)
     merge_parser.add_argument("--root", type=Path, default=Path("."))
     commands.add_parser("packages")
+    slices_parser = commands.add_parser("slices")
+    slices_parser.add_argument("--max-lines", type=int, default=5_000)
+    slices_parser.add_argument("--root", type=Path, default=Path("."))
+    slices_parser.add_argument("pathspecs", nargs="+")
     args = parser.parse_args()
+    if args.command == "slices":
+        counted = _count_lines(args.root, args.pathspecs)
+        for unit, count in slices(counted, args.max_lines):
+            print(f"{unit}\t{count}")
+        return
     if args.command == "packages":
         for package in packages(sys.stdin.read()):
             print(package)
@@ -254,7 +329,10 @@ def main() -> None:
     units = None
     if args.units is not None:
         units = [u.strip() for u in args.units.read_text().splitlines() if u.strip()]
-    for entry in start(load(args.previous), args.root, units, flat=args.flat):
+    entries = start(load(args.previous), args.root, units, flat=args.flat)
+    if args.slice_lines is not None and entries:
+        entries.insert(cut(entries, args.slice_lines), "")
+    for entry in entries:
         print(entry)
 
 
