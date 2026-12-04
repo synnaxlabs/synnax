@@ -187,7 +187,8 @@ func (f *referenceFeed) notify() {
 	})
 	changes := make([]ReferenceChange, len(f.targets))
 	holders := make([]resource.ID, len(f.links))
-	for i, j := 0, 0; i < len(f.targets); i++ {
+	j := 0
+	for i := range f.targets {
 		start := j
 		for ; j < len(f.links) && f.links[j].target == i; j++ {
 			holders[j] = f.links[j].holder

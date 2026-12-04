@@ -746,13 +746,14 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 	if err != nil {
 		return err
 	}
-	references := s.newReferenceStream(records)
+	references := s.newReferenceStream(sCtx, records)
 	defer references.route(nil)
 	streamer, req, err := s.openStreamer(sCtx, subject, req, references.route)
 	if err != nil {
-		return err
+		// route may have started the references goroutine.
+		cancel()
+		return errors.Combine(err, errors.Skip(sCtx.Wait(), context.Canceled))
 	}
-	sCtx.Go(references.run, signal.WithKey("references"), signal.CancelOnFail())
 	var (
 		receiver = &freightfluence.TransformReceiver[StreamerRequest, StreamerRequest]{
 			Receiver: stream,

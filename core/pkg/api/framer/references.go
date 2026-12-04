@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/observe"
+	"github.com/synnaxlabs/x/signal"
 )
 
 // errReferencesOverflowed fails a stream whose reference changes arrive faster than it
@@ -33,41 +34,56 @@ var errReferencesOverflowed = errors.New(
 type referenceStream struct {
 	*recordSender
 	source signals.ReferenceChanges
+	// routines starts run when the stream first wants the channel.
+	routines  signal.Go
+	queueSize int
 	// out holds the frames of the changes for the goroutine that sends the stream.
 	out chan StreamerResponse
-	// queue holds the changes of the commits that wait to be sent. full closes when a
-	// commit finds queue full, and closed closes when the stream sends nothing more.
+	// queue holds the changes of the commits that wait to be sent. It is nil until the
+	// stream first wants the channel. full closes when a commit finds queue full, and
+	// closed closes when the stream sends nothing more.
 	queue     chan []signals.ReferenceChange
 	full      chan struct{}
 	fullOnce  sync.Once
 	closed    chan struct{}
 	closeOnce sync.Once
-	// mu guards disconnect, which is nil while the stream does not want the channel.
+	// mu guards queue and disconnect. disconnect is nil while the stream does not want
+	// the channel.
 	mu         sync.Mutex
 	disconnect observe.Disconnect
 }
 
 var _ freighter.StreamSenderCloser[StreamerResponse] = (*referenceStream)(nil)
 
-func (s *Service) newReferenceStream(records *recordSender) *referenceStream {
+func (s *Service) newReferenceStream(
+	routines signal.Go,
+	records *recordSender,
+) *referenceStream {
 	return &referenceStream{
 		recordSender: records,
 		source:       s.references,
+		routines:     routines,
+		queueSize:    s.referenceQueue,
 		out:          make(chan StreamerResponse),
-		queue:        make(chan []signals.ReferenceChange, s.referenceQueue),
 		full:         make(chan struct{}),
 		closed:       make(chan struct{}),
 	}
 }
 
 // route returns the keys that the relay serves: keys without the reference change
-// channel. While keys hold it, the stream reads its changes from the provider.
+// channel. While keys hold it, the stream reads its changes from the provider. The
+// first keys that hold it start run.
 func (r *referenceStream) route(keys channel.Keys) channel.Keys {
 	wants := r.source.Key != 0 && slices.Contains(keys, r.source.Key)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	switch {
 	case wants && r.disconnect == nil:
+		if r.queue == nil {
+			r.queue = make(chan []signals.ReferenceChange, r.queueSize)
+			r.routines.Go(r.run, signal.WithKey("references"), signal.CancelOnFail())
+		}
+		// enqueue sends to queue, so it registers only once queue exists.
 		r.disconnect = r.source.OnChange(r.enqueue)
 	case !wants && r.disconnect != nil:
 		r.disconnect()

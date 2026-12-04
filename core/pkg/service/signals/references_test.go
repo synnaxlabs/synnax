@@ -11,6 +11,7 @@ package signals_test
 
 import (
 	"context"
+	"runtime"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -418,6 +419,79 @@ var _ = Describe("PublishReferenceChanges beside a table", func() {
 			}
 		}).Should(BeTrue())
 		Expect(res.Frame.KeysSlice()).To(ConsistOf(set.Key(), ref.Key()))
+	})
+})
+
+// heapAfterGC returns the bytes of live heap objects after a collection.
+func heapAfterGC() int64 {
+	runtime.GC()
+	runtime.GC()
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return int64(m.HeapAlloc)
+}
+
+var _ = Describe("PublishReferenceChanges after a bulk commit", func() {
+	const bulkHolders = 200_000
+	It("Should free the room of a bulk commit once small commits follow", func(
+		ctx SpecContext,
+	) {
+		holders := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[string, refHolder]{
+			DB:         db,
+			Name:       "signals_test_bulk_holder",
+			References: refHolderReferences(),
+		}))
+		DeferCleanup(func() { Expect(holders.Close()).To(Succeed()) })
+		c := channel.Channel{Name: nextName(), DataType: telem.Float32T, Virtual: true}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &c)
+		})).To(Succeed())
+		holderOn := func(key string) refHolder {
+			return refHolder{Key: key, Channels: []channel.Key{c.Key()}}
+		}
+		// The holders exist before the provider runs, so their delete is the only bulk
+		// commit that it sees.
+		keys := make([]string, bulkHolders)
+		bulk := make([]refHolder, bulkHolders)
+		for i := range bulk {
+			keys[i] = nextName()
+			bulk[i] = holderOn(keys[i])
+		}
+		Expect(holders.NewCreate().Entries(&bulk).Exec(ctx, db)).To(Succeed())
+		bulk = nil
+		sigs := MustSucceed(signals.New(signals.Config{
+			DB:      db,
+			Channel: channelSvc,
+			Framer:  nodeFramer,
+		}))
+		Expect(sigs.PublishReferenceChanges(ctx, holderOf)).To(Succeed())
+		StartRun(sigs.Run)
+		holderCounts := make(chan int, 16)
+		DeferCleanup(sigs.ReferenceChanges().OnChange(
+			func(_ context.Context, changes []signals.ReferenceChange) {
+				n := 0
+				for _, c := range changes {
+					n += len(c.Holders)
+				}
+				select {
+				case holderCounts <- n:
+				default:
+				}
+			},
+		))
+		before := heapAfterGC()
+		Expect(holders.NewDelete().
+			Where(gorp.MatchKeys[string, refHolder](keys...)).
+			Exec(ctx, db)).To(Succeed())
+		Eventually(holderCounts).Should(Receive(Equal(bulkHolders)))
+		for range 10 {
+			h := holderOn(nextName())
+			Expect(holders.NewCreate().Entry(&h).Exec(ctx, db)).To(Succeed())
+			Eventually(holderCounts).Should(Receive(Equal(1)))
+		}
+		// A feed that keeps the room of the bulk commit holds about 22 MiB more.
+		Expect(heapAfterGC() - before).To(BeNumerically("<", 6<<20))
+		runtime.KeepAlive(keys)
 	})
 })
 

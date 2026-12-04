@@ -518,6 +518,11 @@ var _ = Describe("Change channels", func() {
 				References:     svc.Signals.ReferenceChanges(),
 				ReferenceQueue: 1,
 				Errors:         errors.NewCodec(),
+				Namer:          namer,
+				User:           svc.User,
+				APIKey:         svc.APIKey,
+				Password:       svc.Password,
+				Rack:           svc.Rack,
 			}))
 			find(ctx, "sy_reference_change")
 			u := newUser(ctx, grants...)

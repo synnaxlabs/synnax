@@ -374,7 +374,7 @@ func (s *Service) linkNeeds(
 	createdOrDeleted set.Set[gorp.Target],
 	needs accessNeeds,
 ) error {
-	need := func(l placement, action access.Action) error {
+	need := func(l link, action access.Action) error {
 		if l.Target == owner || createdOrDeleted.Contains(l.Target) {
 			return nil
 		}
@@ -390,7 +390,7 @@ func (s *Service) linkNeeds(
 		}
 		return needs.add(action, l.Target)
 	}
-	added, removed := placementChanges(c)
+	added, removed := linkChanges(c)
 	for _, l := range added {
 		if err := need(l, addedLinkAction(l.Kind)); err != nil {
 			return err
@@ -537,13 +537,13 @@ func errMove(subject, target resource.ID) error {
 }
 
 // ownedPlace reports whether l places an owned record in a table of OwnedPlaces.
-func (s *Service) ownedPlace(l placement) bool {
+func (s *Service) ownedPlace(l link) bool {
 	return l.Kind == gorp.Place && slices.Contains(s.cfg.OwnedPlaces, l.Target.Table)
 }
 
-// placement is a link without its tag. Access maps by kind, so a change to the tag of
-// a link alone needs no check.
-type placement struct {
+// link is a gorp.Link without its tag. Access maps by kind, so a change to the tag of a
+// link alone needs no check.
+type link struct {
 	Target gorp.Target
 	Kind   gorp.LinkKind
 }
@@ -552,21 +552,21 @@ type placement struct {
 // instead of building a set. A scan of a small record allocates no set.
 const linearLimit = 1024
 
-// placementsOf returns the placements of links, once each, in their order.
-func placementsOf(links []gorp.Link) []placement {
-	out := make([]placement, 0, len(links))
+// linksOf returns links without their tags, once each, in their order.
+func linksOf(links []gorp.Link) []link {
+	out := make([]link, 0, len(links))
 	if len(links)*len(links) <= linearLimit {
 		for _, l := range links {
-			p := placement{Target: l.Target, Kind: l.Kind}
+			p := link{Target: l.Target, Kind: l.Kind}
 			if !slices.Contains(out, p) {
 				out = append(out, p)
 			}
 		}
 		return out
 	}
-	seen := make(set.Set[placement], len(links))
+	seen := make(set.Set[link], len(links))
 	for _, l := range links {
-		p := placement{Target: l.Target, Kind: l.Kind}
+		p := link{Target: l.Target, Kind: l.Kind}
 		if !seen.Contains(p) {
 			seen.Add(p)
 			out = append(out, p)
@@ -600,12 +600,12 @@ func linksBefore(c gorp.Change) []gorp.Link {
 	panic(errors.Newf("[bind] - unknown change kind %d", c.Kind))
 }
 
-// placementChanges returns the placements that c adds and the ones it removes.
-func placementChanges(c gorp.Change) (added, removed []placement) {
-	before := placementsOf(linksBefore(c))
-	var after []placement
+// linkChanges returns the links that c adds and the ones it removes, without tags.
+func linkChanges(c gorp.Change) (added, removed []link) {
+	before := linksOf(linksBefore(c))
+	var after []link
 	if c.Kind != gorp.ChangeDelete {
-		after = placementsOf(c.Links)
+		after = linksOf(c.Links)
 	}
 	return subtract(after, before), subtract(before, after)
 }
@@ -613,7 +613,7 @@ func placementChanges(c gorp.Change) (added, removed []placement) {
 // ownerOf returns the record that the record of c is placed in. It returns an error
 // unless the record holds exactly one place link.
 func ownerOf(c gorp.Change) (gorp.Target, error) {
-	places := lo.Filter(placementsOf(c.Links), func(l placement, _ int) bool {
+	places := lo.Filter(linksOf(c.Links), func(l link, _ int) bool {
 		return l.Kind == gorp.Place
 	})
 	if len(places) != 1 {
