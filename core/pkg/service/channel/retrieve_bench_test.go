@@ -155,7 +155,7 @@ func (e *benchEnv) owners(b *testing.B, key channel.Key) []channel.Channel {
 		Where(channel.MatchIsIndex(false)).
 		Where(e.svc.MatchIndexes(key)).
 		Entries(&owners).
-		Exec(b.Context(), db); err != nil {
+		Exec(b.Context(), e.db); err != nil {
 		b.Fatalf("failed to resolve owner: %v", err)
 	}
 	return owners
@@ -192,7 +192,7 @@ func BenchmarkMatchIndexes(b *testing.B) {
 					Where(channel.MatchVirtual(true)).
 					Where(channel.MatchIsIndex(false)).
 					Entries(&all).
-					Exec(b.Context(), db); err != nil {
+					Exec(b.Context(), env.db); err != nil {
 					b.Fatalf("failed to scan: %v", err)
 				}
 				if len(all) != count {
