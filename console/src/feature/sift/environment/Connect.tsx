@@ -16,7 +16,6 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { Device } from "@/feature/sift/device";
 import {
   type formSchema,
   type FormValues,
@@ -91,7 +90,7 @@ const APIKeyField = (): ReactElement => {
   );
 };
 
-const Connect = ({
+export const Connect = ({
   deviceKey,
   rack: defaultRack,
   close,
@@ -146,8 +145,6 @@ const Connect = ({
   );
 };
 
-/** The connect form of a typed Sift environment. */
-export const NETWORK: PlatformDevice.Network = { ...Device.NETWORK, Connect };
 
 export const useConnectModal = PlatformDevice.createConnectModal(Connect, INTEGRATION);
 
