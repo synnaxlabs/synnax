@@ -32,8 +32,8 @@ const Box = ({ height, lines }: BoxProps): ReactElement => (
 const nextFrame = async (): Promise<void> =>
   await new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
-/** Renders the box and waits for Monaco to color the code, its last update. */
-const renderColored = async (box: ReactElement) => {
+/** Renders the box and waits for Monaco to render the code, its last update. */
+const renderWithMonaco = async (box: ReactElement) => {
   const result = await renderWithConsole(box);
   await waitFor(
     () => expect(result.container.querySelector("pre span")).not.toBeNull(),
@@ -44,17 +44,17 @@ const renderColored = async (box: ReactElement) => {
 
 describe("Code.Preview", () => {
   it("should show the line count when the height of its box cuts the code", async () => {
-    const { findByText } = await renderColored(<Box height="10rem" />);
+    const { findByText } = await renderWithMonaco(<Box height="10rem" />);
     expect(await findByText("30 lines")).toBeTruthy();
   });
 
   it("should show the line count when its line limit cuts the code", async () => {
-    const { findByText } = await renderColored(<Box height="200rem" lines={12} />);
+    const { findByText } = await renderWithMonaco(<Box height="200rem" lines={12} />);
     expect(await findByText("30 lines")).toBeTruthy();
   });
 
   it("should show no line count when the code fits", async () => {
-    const { queryByText } = await renderColored(<Box height="200rem" />);
+    const { queryByText } = await renderWithMonaco(<Box height="200rem" />);
     await act(async () => {
       await nextFrame();
       await nextFrame();

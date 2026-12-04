@@ -83,7 +83,7 @@ describe("Palette", () => {
     expect(input.value).toBe("");
   });
 
-  it("should color the code of a highlighted Arc in its details pane", async () => {
+  it("should show the code of a highlighted Arc in its details pane", async () => {
     const { client } = await renderAppPalette();
     const name = uniqueName("palette_arc");
     await client.arcs.create({
@@ -92,7 +92,7 @@ describe("Palette", () => {
       source: { mode: "text", text: { raw: "export func f() i64 { return 1 }" } },
     });
     fireEvent.change(await openPalette(), { target: { value: name } });
-    // Monaco colors the code into spans, and leaves it plain text until then.
+    // Monaco renders the code into spans once it loads.
     await waitFor(
       () =>
         expect(document.querySelector(".console-code-preview pre span")).not.toBeNull(),

@@ -242,6 +242,8 @@ const composeConsole = (
     <SynnaxWrapper>
       <Portal.Provider client={portal}>
         <Theming.Provider theme={Theming.SYNNAX_LIGHT}>
+          {/* No languages: a grammar starts Monaco's background tokenizer, which throws
+              when a spec unmounts its editor before the first tokens arrive. */}
           <Code.Provider>
             <FileBrowser.Provider>
               <Triggers.Provider>

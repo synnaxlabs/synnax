@@ -23,14 +23,7 @@ import type { Status } from "@synnaxlabs/lyra/status";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { binary, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import {
-  act,
-  fireEvent,
-  render,
-  type RenderOptions,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -86,14 +79,12 @@ const hostChannels = (...channels: { key: channelClient.Key }[]) =>
 
 const renderChannelTree = async (
   host: ReturnType<typeof hostChannels>,
-  onCaughtError?: RenderOptions["onCaughtError"],
   extra?: ReactNode,
 ) =>
   await renderLiveTree({
     client,
     root: HOST_ID,
     items: { ...Channel.TREE_ITEMS, ...host },
-    onCaughtError,
     extra,
   });
 
@@ -289,7 +280,6 @@ describe("channel/tree", () => {
       let statuses: Status.NotificationSpec[] = [];
       await renderChannelTree(
         hostChannels(ch),
-        undefined,
         createElement(CaptureStatuses, { onStatuses: (s) => (statuses = s) }),
       );
       await openTreeRowContextMenu(ch.name);
@@ -314,7 +304,7 @@ describe("channel/tree", () => {
         expression: "return 1",
       });
       const host = hostChannels(calc);
-      await renderChannelTree(host, () => {});
+      await renderChannelTree(host);
       await openTreeRowContextMenu(calc.name);
       const edit = await screen.findByText("Edit calculation");
       await act(async () => fireEvent.click(edit));
