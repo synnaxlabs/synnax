@@ -23,6 +23,7 @@ import {
   AreaContext,
   type AreaContextValue,
   isActive,
+  isFocused,
   type Node,
 } from "@/shortcut/Area";
 import {
@@ -75,7 +76,6 @@ interface Handler {
   run: RefObject<() => void>;
 }
 
-// The deeper area wins, then the area mounted later, then the handler provided later.
 const overlayOf = (node: Node | null): Node | null => {
   for (let n = node; n != null; n = n.parent) if (n.overlay) return n;
   return null;
@@ -87,7 +87,8 @@ const within = (node: Node | null, ancestor: Node): boolean => {
 };
 
 // An overlay shows over the page and over each overlay opened before it, so it wins
-// whatever its depth. Inside one overlay, the deepest area wins.
+// whatever its depth. Under the same overlay, an area that holds the focus wins, then
+// the deeper area, then the area mounted later, then the handler provided later.
 const outranks = (a: Handler, b: Handler): boolean => {
   const overlayA = overlayOf(a.node);
   const overlayB = overlayOf(b.node);
@@ -98,6 +99,8 @@ const outranks = (a: Handler, b: Handler): boolean => {
     if (within(overlayB, overlayA)) return false;
     return overlayA.mounted.current > overlayB.mounted.current;
   }
+  const focused = isFocused(a.node);
+  if (focused !== isFocused(b.node)) return focused;
   if (a.node.depth !== b.node.depth) return a.node.depth > b.node.depth;
   if (a.node !== b.node) return a.node.mounted.current > b.node.mounted.current;
   return a.order > b.order;
@@ -228,6 +231,7 @@ export const Provider = ({
       active: { current: true },
       keysActive: { current: true },
       overlay: false,
+      focus: null,
       mounted: { current: 0 },
     },
     next: () => ++order.current,

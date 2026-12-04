@@ -17,8 +17,9 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { List as Base } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { destructor, type record, strings } from "@synnaxlabs/x";
-import { Fragment, type MouseEvent, type ReactElement } from "react";
+import { Fragment, type MouseEvent, type ReactElement, useRef } from "react";
 
 import { CSS } from "@/platform/css";
 
@@ -117,54 +118,60 @@ export const BaseList = <E extends record.Keyed<string>>({
 }: BaseListProps<E>) => {
   const menuProps = Menu.useContextMenu();
   const { close } = Dialog.useContext();
+  // The search field keeps the focus while the palette is open, so the palette's
+  // commands beat the ones of the workspace behind it.
+  const inputRef = useRef<HTMLInputElement>(null);
   const handleSearch = (v: string) => {
     onChange(v);
     search(strings.trimPrefix(v, prefix));
   };
   return (
     <Term value={strings.trimPrefix(value, prefix)}>
-      <Select.Frame<string, E>
-        {...rest}
-        onChange={destructor.NOOP}
-        onFetchMore={more}
-        itemHeight={ITEM_HEIGHT}
-        initialHover={0}
-        closeDialogOnSelect
-        virtual
-      >
-        {menu != null && (
-          <Menu.ContextMenu menu={menu} {...menuProps} onClick={close} />
-        )}
-        <Input.Search
-          className={CSS.BE("palette", "input")}
-          placeholder={inputPlaceholder}
-          size="huge"
-          flush
-          bordered={false}
-          onChange={handleSearch}
-          value={value}
-          autoComplete="off"
-          full="x"
-        />
-        <Flex.Box
-          x
-          gap={0}
-          className={CSS.cls(
-            CSS.BE("palette", "body"),
-            pane != null && CSS.BEM("palette", "body", "paned"),
-          )}
-          onContextMenu={menu != null ? menuProps.open : undefined}
+      <Shortcut.Area active focus={inputRef}>
+        <Select.Frame<string, E>
+          {...rest}
+          onChange={destructor.NOOP}
+          onFetchMore={more}
+          itemHeight={ITEM_HEIGHT}
+          initialHover={0}
+          closeDialogOnSelect
+          virtual
         >
-          <Base.Scroll
-            className={CSS.BE("palette", "list")}
-            displayItems={pane == null ? DISPLAY_ITEMS : undefined}
-            animateHeight={pane == null}
+          {menu != null && (
+            <Menu.ContextMenu menu={menu} {...menuProps} onClick={close} />
+          )}
+          <Input.Search
+            ref={inputRef}
+            className={CSS.BE("palette", "input")}
+            placeholder={inputPlaceholder}
+            size="huge"
+            flush
+            bordered={false}
+            onChange={handleSearch}
+            value={value}
+            autoComplete="off"
+            full="x"
+          />
+          <Flex.Box
+            x
+            gap={0}
+            className={CSS.cls(
+              CSS.BE("palette", "body"),
+              pane != null && CSS.BEM("palette", "body", "paned"),
+            )}
+            onContextMenu={menu != null ? menuProps.open : undefined}
           >
-            <Base.Items emptyContent={emptyContent}>{listItem}</Base.Items>
-          </Base.Scroll>
-          {pane != null && <PaneFrame pane={pane} />}
-        </Flex.Box>
-      </Select.Frame>
+            <Base.Scroll
+              className={CSS.BE("palette", "list")}
+              displayItems={pane == null ? DISPLAY_ITEMS : undefined}
+              animateHeight={pane == null}
+            >
+              <Base.Items emptyContent={emptyContent}>{listItem}</Base.Items>
+            </Base.Scroll>
+            {pane != null && <PaneFrame pane={pane} />}
+          </Flex.Box>
+        </Select.Frame>
+      </Shortcut.Area>
     </Term>
   );
 };
