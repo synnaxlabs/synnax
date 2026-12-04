@@ -187,7 +187,7 @@ var _ = Describe("Tombstone", func() {
 			})).To(Succeed())
 			run(s)
 			Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(3, 6, 10)))
-			Expect(s.Channel(6)).To(BeNil())
+			Expect(s.Channel(6)).To(emptyChannel())
 		},
 		Entry("by its Seal", &log.Seal{Segment: 3, Length: 12, TailCRC: 3}),
 		Entry("by a Restart", &log.Restart{}),

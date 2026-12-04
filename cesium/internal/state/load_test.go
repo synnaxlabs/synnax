@@ -110,7 +110,7 @@ var _ = Describe("Cuts", func() {
 			Entry("a take back of a segment with no durable Create", func() {
 				commitOne()
 				Expect(w.TakeBack()).To(BeEmpty())
-				Expect(s.Channel(9)).To(BeNil())
+				Expect(s.Channel(9)).To(emptyChannel())
 			}, uint64(1)),
 			Entry("an unknown take back of a segment with no durable Create", func() {
 				commitOne()
@@ -126,7 +126,7 @@ var _ = Describe("Cuts", func() {
 			Entry("a take back of a segment with no durable Create and no sample",
 				func() {
 					Expect(w.TakeBack()).To(BeEmpty())
-					Expect(s.Channel(9)).To(BeNil())
+					Expect(s.Channel(9)).To(emptyChannel())
 				}, uint64(0)),
 			Entry("an unknown take back of a segment with no sample", func() {
 				Expect(w.TakeBackUnknown()).To(Succeed())
@@ -138,22 +138,21 @@ var _ = Describe("Cuts", func() {
 				Expect(w.Close()).To(Succeed())
 				Expect(s.Switch(4)).To(Succeed())
 				Eventually(a.switched).Should(HaveLen(1))
-				Expect(s.Channel(9)).To(BeNil())
+				Expect(s.Channel(9)).To(emptyChannel())
 			}, uint64(0)),
 		)
 
-		It("Should give a read of the clock a new load with no Channel after a switch "+
-			"drops its only segment, which holds no sample", func() {
+		It("Should give a read of the clock a new load with the same Cuts after a "+
+			"switch drops the segment, so the read keeps loading", func() {
 			chs := make([]*state.Channel, 1)
 			before := s.Load([]uint32{9}, chs)
-			Expect(segments(chs[0])).To(HaveExactElements(
-				HaveField("Pointers", BeEmpty()),
-			))
+			cuts := chs[0].Cuts
 			Expect(w.Close()).To(Succeed())
 			Expect(s.Switch(4)).To(Succeed())
 			Eventually(a.switched).Should(HaveLen(1))
 			Expect(s.Load([]uint32{9}, chs)).To(BeNumerically(">", before))
-			Expect(chs[0]).To(BeNil())
+			Expect(chs[0]).To(emptyChannel())
+			Expect(chs[0].Cuts).To(Equal(cuts))
 		})
 	})
 })

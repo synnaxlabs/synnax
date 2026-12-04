@@ -195,6 +195,11 @@ func segments(ch *state.Channel) []state.Segment {
 	return out
 }
 
+// emptyChannel matches the Channel of a key that the state holds with no segment.
+func emptyChannel() types.GomegaMatcher {
+	return And(Not(BeNil()), WithTransform(segments, BeEmpty()))
+}
+
 // head returns an empty durable state with limits.
 func head(segments, alignments uint64) *state.Snapshot {
 	return &state.Snapshot{

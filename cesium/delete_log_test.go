@@ -541,6 +541,44 @@ var _ = Describe("Delete on the pointer log", func() {
 		return n
 	}
 
+	Describe("An open read across a delete of one key", func() {
+		var iter *cesium.Iterator
+		BeforeEach(func(ctx SpecContext) {
+			write(ctx, 10, 11, 12, 13)
+			iter = MustOpen(db.OpenIterator(cesium.IteratorConfig{
+				Bounds:   telem.TimeRangeMax,
+				Channels: []cesium.ChannelKey{data},
+			}))
+			Expect(iter.SeekFirst()).To(BeTrue())
+			Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+			Expect(iter.Value().Get(data).Series[0]).
+				To(MatchSeriesDataV[int64](10, 11, 12, 13))
+		})
+
+		It("Should show a delete that buries every segment of the key at each seek, "+
+			"and let the file of the segment go", func(ctx SpecContext) {
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, span(10, 14))).
+				To(Succeed())
+			// The segment leaves the state once the Seal of the delete is durable, and
+			// its file goes once the read seeks past its use.
+			Eventually(func(g Gomega) int {
+				g.Expect(iter.SeekFirst()).To(BeFalse())
+				return segments()
+			}).Should(BeZero())
+			Expect(iter.Error()).To(Succeed())
+		})
+
+		It("Should show a delete that leaves one sample of the key at the next seek",
+			func(ctx SpecContext) {
+				Expect(
+					db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, span(10, 13)),
+				).To(Succeed())
+				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+				Expect(iter.Value().Get(data).Series[0]).To(MatchSeriesDataV[int64](13))
+			})
+	})
+
 	It("Should unlink a segment that a delete leaves empty once no read may use it",
 		func(ctx SpecContext) {
 			write(ctx, 10, 11)
