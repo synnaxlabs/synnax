@@ -349,6 +349,39 @@ var _ = Describe("Writer on the pointer log", func() {
 			reopen(ctx)
 			Expect(read(ctx, data).Series[0]).To(MatchSeriesDataV[int64](1, 2))
 		})
+		It("Should make no sample of a commit visible when a later record of it "+
+			"reaches the claim of another writer", func(ctx SpecContext) {
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Start:    10 * telem.SecondTS,
+				Mode:     cesium.WriterModePersistOnly,
+			}))
+			MustSucceed2(w.Write(ctx, frame(10), nil))
+			skipData := func(k cesium.ChannelKey) bool { return k == data }
+			_, held := MustSucceed2(w.Commit(ctx, skipData))
+			Expect(held).To(BeTrue())
+			other := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{idx},
+				Start:    12 * telem.SecondTS,
+				Mode:     cesium.WriterModePersistOnly,
+			}))
+			MustSucceed2(w.Write(ctx, frame(12), nil))
+			conflict := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("reaches the claim of another writer")),
+			)
+			Expect(w.Commit(ctx, nil)).Error().To(conflict)
+			Expect(read(ctx, data).Len()).To(BeZero())
+			Expect(read(ctx, idx).Series[0]).To(
+				MatchSeriesData(telem.NewSeriesSecondsTSV(10)),
+			)
+			Expect(w.Write(ctx, frame(13), nil)).Error().To(conflict)
+			Expect(w.Close()).To(conflict)
+			Expect(other.Close()).To(Succeed())
+			reopen(ctx)
+			Expect(read(ctx, data).Len()).To(BeZero())
+			Expect(read(ctx, idx).Len()).To(Equal(int64(1)))
+		})
 		It("Should read the catch-up of a held channel alone after a crash before the "+
 			"commit after it", func(ctx SpecContext) {
 			w := openWriter(ctx, 10*telem.SecondTS)

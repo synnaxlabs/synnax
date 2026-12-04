@@ -103,6 +103,8 @@ type State struct {
 	entry         log.Entry
 	// parked holds the requests that wait for a durable Reserve.
 	parked []request
+	// grown holds the views that the records of the commit in check leave.
+	grown []grown
 }
 
 // Open returns the state of the durable state head, in replay mode. Readers see the
