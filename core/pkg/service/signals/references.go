@@ -34,7 +34,10 @@ const referenceChangeName = "sy_reference_change"
 // ReferenceChange is a target whose holders changed in one commit, with the holders
 // whose links to it changed.
 type ReferenceChange struct {
-	Target  resource.ID
+	// Target is the record that the changed links point at.
+	Target resource.ID
+	// Holders are the records whose links to Target the commit added or removed, each
+	// once.
 	Holders []resource.ID
 }
 
