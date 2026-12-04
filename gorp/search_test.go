@@ -373,6 +373,24 @@ var _ = Describe("SearchIndex", func() {
 				Where(notID(4)))).To(Equal([]int32{2}))
 		})
 
+		It("Should return the error of a filter that checks a full match",
+			func(ctx SpecContext) {
+				errCheck := errors.New("check failed")
+				failing := gorp.Match(
+					func(_ gorp.Context, e *indexedEntry) (bool, error) {
+						if e.ID == 1 {
+							return false, errCheck
+						}
+						return false, nil
+					},
+				)
+				Expect(table.NewRetrieve().
+					Where(idx.Filter("pressure sensor")).
+					Where(failing).
+					Exec(ctx, db)).To(MatchError(errCheck))
+			},
+		)
+
 		It("Should let the other filters commit to and search the same index",
 			func(ctx SpecContext) {
 				var (
