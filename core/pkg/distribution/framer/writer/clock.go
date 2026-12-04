@@ -282,20 +282,37 @@ func (c *clockWriter) Commit(
 	c.lock()
 	defer c.unlock()
 	w, err := c.held()
-	if err != nil {
+	switch {
+	case err != nil:
 		return 0, false, err
-	}
-	if c.own == nil && c.member.dropped {
-		c.member.dropped = false
+	case c.dropped():
 		return 0, true, nil
-	}
-	if w == nil {
+	case w == nil:
 		return c.commitParked(ctx, skip)
 	}
+	return c.commit(ctx, w, skip)
+}
+
+// dropped reports, once, whether a handoff dropped samples of a session that shares
+// the writer of the clock.
+func (c *clockWriter) dropped() bool {
+	if c.own != nil || !c.member.dropped {
+		return false
+	}
+	c.member.dropped = false
+	return true
+}
+
+// commit commits w, which the session may use, and records the end of the commit on
+// the member of a shared writer.
+func (c *clockWriter) commit(
+	ctx context.Context,
+	w *cesium.Writer,
+	skip func(cesium.ChannelKey) bool,
+) (telem.TimeStamp, bool, error) {
 	end, skipped, err := w.Commit(ctx, skip)
 	if err == nil && !skipped && c.own == nil {
-		c.member.end, c.member.last = end, end
-		c.member.pending, c.member.dropped = false, false
+		c.member.end, c.member.last, c.member.pending = end, end, false
 	}
 	return end, skipped, err
 }
@@ -347,8 +364,9 @@ func (c *clockWriter) Sync() error {
 }
 
 // EndDomain commits the writer of the clock and ends its domain when the session holds
-// it, as cesium.Writer.EndDomain does. It returns true when the clock keeps its domain
-// for skip.
+// it, as cesium.Writer.EndDomain does. It returns true when the clock keeps its domain:
+// for skip, when the session does not hold the clock, or once after a handoff dropped
+// samples of the session.
 func (c *clockWriter) EndDomain(
 	ctx context.Context,
 	skip func(cesium.ChannelKey) bool,
@@ -356,8 +374,15 @@ func (c *clockWriter) EndDomain(
 	c.lock()
 	defer c.unlock()
 	w, err := c.held()
-	if err != nil || w == nil {
+	switch {
+	case err != nil:
 		return false, err
+	case w == nil || c.dropped():
+		return true, nil
+	case c.own == nil:
+		if _, skipped, err := c.commit(ctx, w, skip); err != nil || skipped {
+			return skipped, err
+		}
 	}
 	return w.EndDomain(ctx, skip)
 }

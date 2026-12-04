@@ -1046,6 +1046,108 @@ var _ = Describe("Writer", func() {
 				Expect(iter.Close()).To(Succeed())
 			},
 		)
+		Describe("End of domain on a shared clock", func() {
+			var (
+				host testutil.Node
+				idx  channel.Channel
+				keys channel.Keys
+			)
+			// openNode opens a node on the old layout or the pointer log, with an index
+			// and one data channel that it indexes.
+			openNode := func(ctx SpecContext, pointerLog bool) {
+				GinkgoHelper()
+				st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+					InMemory:          new(true),
+					PointerLogEnabled: new(pointerLog),
+					Random:            rand.NewPCG(1, 2),
+				}))
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) },
+				)
+				DeferCleanup(StartRun(st.Run))
+				host = testutil.NewNode(ctx, distribution.LayerConfig{Storage: st})
+				idx = MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
+					Name:     "shared_time",
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				}}))[0]
+				data := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
+					Name:       "shared_data",
+					DataType:   telem.Int64T,
+					LocalIndex: idx.LocalKey,
+				}}))[0]
+				keys = channel.Keys{idx.Key(), data.Key()}
+			}
+			open := func(
+				ctx SpecContext,
+				key string,
+				authority control.Authority,
+			) *writer.Writer {
+				GinkgoHelper()
+				return MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+					ControlSubject:   control.Subject{Key: key, Name: key},
+					Keys:             keys,
+					Start:            10 * telem.SecondTS,
+					Authorities:      []control.Authority{authority},
+					EnableAutoCommit: new(false),
+					Sync:             new(true),
+				}))
+			}
+			write := func(w *writer.Writer, at ...telem.TimeStamp) {
+				GinkgoHelper()
+				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(at...),
+					telem.NewSeries(make([]int64, len(at))),
+				}))).To(BeTrue())
+			}
+			DescribeTable(
+				"Should refuse the end of domain of a session that does not control "+
+					"the clock",
+				func(ctx SpecContext, pointerLog bool) {
+					openNode(ctx, pointerLog)
+					low, high := open(ctx, "low", 1), open(ctx, "high", 2)
+					write(high, 10, 11)
+					Expect(low.EndDomain(channel.Keys{idx.Key()})).To(BeFalse())
+					Expect(MustCommit(high)).To(Equal(11*telem.SecondTS + 1))
+					Expect(high.Close()).To(Succeed())
+					Expect(low.Close()).To(Succeed())
+				},
+				Entry("on the old layout", false),
+				Entry("on the pointer log", true),
+			)
+			It(
+				"Should start the next holder of a clock after the samples that an end "+
+					"of domain committed, and leave the old holder nothing to commit",
+				func(ctx SpecContext) {
+					openNode(ctx, true)
+					holder := open(ctx, "holder", 100)
+					write(holder, 10, 11, 12, 13)
+					Expect(holder.EndDomain(channel.Keys{idx.Key()})).To(BeTrue())
+					taker := open(ctx, "taker", 200)
+					write(taker, 14)
+					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
+					_, authorized := MustSucceed2(holder.Commit())
+					Expect(authorized).To(BeTrue())
+					Expect(taker.Close()).To(Succeed())
+					Expect(holder.Close()).To(Succeed())
+				},
+			)
+			It(
+				"Should report once, through an end of domain, the samples that a "+
+					"handoff dropped",
+				func(ctx SpecContext) {
+					openNode(ctx, true)
+					holder := open(ctx, "holder", 100)
+					write(holder, 10, 11, 12, 13)
+					taker := open(ctx, "taker", 200)
+					Expect(taker.Close()).To(Succeed())
+					Expect(holder.EndDomain(channel.Keys{idx.Key()})).To(BeFalse())
+					write(holder, 14)
+					Expect(MustCommit(holder)).To(Equal(14*telem.SecondTS + 1))
+					Expect(holder.Close()).To(Succeed())
+				},
+			)
+		})
 		Describe("Lost control of the index", func() {
 			var (
 				host        testutil.Node
