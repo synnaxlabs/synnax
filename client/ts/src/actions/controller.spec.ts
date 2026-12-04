@@ -1171,6 +1171,23 @@ describe("actions.Controller", () => {
       expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 1), set("a", 0)]);
     });
 
+    it("does not wait for a transaction that opens while it waits", async () => {
+      const clock = createFakeClock();
+      const { docs, controller } = setupStore({ now: clock.now });
+      prime(docs, "k", { a: 0, b: 0 });
+      const gesture = controller.transaction("k");
+      const held = controller.transaction("k");
+      held.add(set("a", 1));
+      const gathered = gesture.commit({ gathers: true });
+      const next = controller.transaction("k");
+      next.add(set("b", 1));
+      expect(await held.commit()).toBe(true);
+      expect(await gathered).toBe(false);
+      clock.advance(TimeSpan.seconds(1));
+      expect(await next.commit()).toBe(true);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("b", 0)]);
+    });
+
     it("keeps an edit made while it was open when it undoes", async () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
