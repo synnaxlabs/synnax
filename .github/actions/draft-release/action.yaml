@@ -30,7 +30,7 @@ inputs:
     required: false
     default: "false"
   token:
-    description: A token with the Workflows permission, such as the release GitHub App's
+    description: A token that can write contents and workflows, such as a GitHub App's
     required: true
 
 runs:
