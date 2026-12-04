@@ -1004,6 +1004,50 @@ describe("actions.Controller", () => {
       expect(controller.hasUndo("k")).toBe(false);
     });
 
+    it("joins a commit that gathers to every entry made while it was open", async () => {
+      const clock = createFakeClock();
+      const { docs, controller } = setupStore({ now: clock.now });
+      prime(docs, "k", { a: 0, b: 0 });
+      const tx = controller.transaction("k");
+      tx.add(set("b", 1));
+      await controller.dispatch("k", [set("a", 1)]);
+      clock.advance(TimeSpan.seconds(1));
+      await controller.dispatch("k", [set("a", 2)]);
+      expect(await tx.commit({ gathers: true })).toBe(true);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("b", 0), set("a", 1), set("a", 0)]);
+      r?.commit();
+      expect(controller.hasUndo("k")).toBe(false);
+    });
+
+    it("keeps the entry before a commit that gathers apart from it", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const tx = controller.transaction("k");
+      tx.add(set("b", 1));
+      expect(await tx.commit({ gathers: true })).toBe(true);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("b", 0)]);
+      r?.commit();
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("takes an edit that merged into the entry before a commit that gathers back out of it", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const tx = controller.transaction("k");
+      tx.add(set("b", 1));
+      // Within the coalesce window, with the same kind and targets as the entry before.
+      await controller.dispatch("k", [set("a", 2)]);
+      expect(await tx.commit({ gathers: true })).toBe(true);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("b", 0), set("a", 1)]);
+      r?.commit();
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
     it("keeps a commit that does not follow apart from the entry before it", async () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0, b: 0 });

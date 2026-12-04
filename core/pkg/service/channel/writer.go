@@ -128,6 +128,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err = next.Validate(); err != nil {
 		return nil, err
 	}
+	if err = validateDescription(next); err != nil {
+		return nil, err
+	}
 	if next.Name != prev.Name {
 		if err = w.checkRename(prev, next.Name, false); err != nil {
 			return nil, validate.PathedError(err, "0")
@@ -489,11 +492,23 @@ func atOwner(err error, owner int) error {
 	return validate.PathedError(pe.Err, path...)
 }
 
+// validateDescription returns a validation error when the description of ch is not
+// valid UTF-8, which has no length in characters.
+func validateDescription(ch Channel) error {
+	if utf8.ValidString(ch.Description) {
+		return nil
+	}
+	return validate.PathedError(validate.Errorf("must be valid UTF-8"), "description")
+}
+
 // validateCreate validates each channel and its group. checkCreatedNames checks the
 // names once the create knows which channels exist.
 func (w Writer) validateCreate(ctx context.Context, channels []Channel) error {
 	for i, ch := range channels {
 		if err := ch.Validate(); err != nil {
+			return validate.PathedError(err, strconv.Itoa(i))
+		}
+		if err := validateDescription(ch); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i))
 		}
 		if err := validateConcurrency(ch); err != nil {
