@@ -13,13 +13,14 @@ import {
   createTestClientWithPolicy,
   SyntheticCore,
 } from "@synnaxlabs/client/testutil";
-import { id, Rate, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { id, Rate, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { act, fireEvent, render } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { FC, PropsWithChildren } from "react";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
+import { ControlKey } from "@/schematic/controlKey";
 import { Node } from "@/schematic/node";
 import { queryButton } from "@/schematic/node/common/toggle/testutil";
 import { createChannelTelem } from "@/schematic/node/testutil";
@@ -112,6 +113,28 @@ const createChannels = async (
   return created.map(({ key }) => key);
 };
 
+// Wraps a node in a schematic that holds control and binds keys to its controls.
+const withKeys = (
+  Wrapper: FC<PropsWithChildren>,
+  keys: z.input<typeof schematic.controlKeyZ>[],
+): FC<PropsWithChildren> => {
+  const parsed = keys.map((k) => schematic.controlKeyZ.parse(k));
+  const Keyed: FC<PropsWithChildren> = ({ children }) => (
+    <Wrapper>
+      <ControlKey.Provider>
+        {children}
+        <ControlKey.Listener schematic="main" name="Main" keys={parsed} acquired />
+      </ControlKey.Provider>
+    </Wrapper>
+  );
+  return Keyed;
+};
+
+const pressKey = (key: string): void => {
+  fireEvent.keyDown(window, { key, code: key });
+  fireEvent.keyUp(window, { key, code: key });
+};
+
 const MARKUP =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
   '<rect class="body" width="10" height="10" /></svg>';
@@ -159,6 +182,71 @@ describe("Symbol node", () => {
       });
     },
   );
+
+  describe("control keys", () => {
+    const VALVE_KEY = [{ function: 1, node: "s1" }];
+    const local = (value: number) => ({
+      states: [
+        schematic.stateBindingZ.parse({
+          key: "active",
+          source: { type: "local", value },
+        }),
+      ],
+    });
+
+    it("should write to a local state as a click does when its key goes up", () => {
+      const onConfigChange = vi.fn();
+      renderNode(
+        {
+          spec: { type: "builtin", name: "valve" },
+          states: [{ key: "active", source: { type: "local", value: 0 } }],
+        },
+        withKeys(LocalWrapper, VALVE_KEY),
+        onConfigChange,
+      );
+      fireEvent.keyDown(window, { key: "F1", code: "F1" });
+      expect(onConfigChange).not.toHaveBeenCalled();
+      fireEvent.keyUp(window, { key: "F1", code: "F1" });
+      expect(onConfigChange).toHaveBeenCalledExactlyOnceWith(local(1));
+    });
+
+    it("should write once the key has stayed down for the hold delay of the node", () => {
+      vi.useFakeTimers();
+      const onConfigChange = vi.fn();
+      renderNode(
+        {
+          spec: { type: "builtin", name: "valve" },
+          states: [{ key: "active", source: { type: "local", value: 0 } }],
+          onClickDelay: Number(TimeSpan.milliseconds(500).valueOf()),
+        },
+        withKeys(LocalWrapper, VALVE_KEY),
+        onConfigChange,
+      );
+      fireEvent.keyDown(window, { key: "F1", code: "F1" });
+      vi.advanceTimersByTime(499);
+      expect(onConfigChange).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(onConfigChange).toHaveBeenCalledExactlyOnceWith(local(1));
+      fireEvent.keyUp(window, { key: "F1", code: "F1" });
+      expect(onConfigChange).toHaveBeenCalledOnce();
+    });
+
+    it("should press nothing for a key of another node", () => {
+      const onConfigChange = vi.fn();
+      renderNode(
+        {
+          spec: { type: "builtin", name: "valve" },
+          states: [{ key: "active", source: { type: "local", value: 0 } }],
+        },
+        withKeys(LocalWrapper, [{ function: 1, node: "other" }]),
+        onConfigChange,
+      );
+      pressKey("F1");
+      expect(onConfigChange).not.toHaveBeenCalled();
+    });
+  });
 
   it("should close an open valve on a click", async () => {
     const { sinks, factory } = createChannelTelem({ 5: 1 });
@@ -373,6 +461,7 @@ describe("Symbol node", () => {
       interactions: schematic.symbol.Interaction[],
       config: Partial<Config> = {},
       telemFactories?: telem.Factory[],
+      keys?: z.input<typeof schematic.controlKeyZ>[],
     ) => {
       const { key, Wrapper } = await createCustomSymbol(
         PARTS_MARKUP,
@@ -407,7 +496,7 @@ describe("Symbol node", () => {
           states: [{ key: "level", source: { type: "local", value: 0.5 } }],
           ...config,
         },
-        Wrapper,
+        keys == null ? Wrapper : withKeys(Wrapper, keys),
         onConfigChange,
       );
       const shape = async (selector: string): Promise<Element> =>
@@ -436,6 +525,28 @@ describe("Symbol node", () => {
       fireEvent.click(await shape(selector));
       expect(onConfigChange).toHaveBeenCalledExactlyOnceWith(sent(value));
     });
+
+    it.each([
+      [2, "fill", 1],
+      [3, "drain", 0],
+    ])(
+      "should send the command of the part interaction that F%d names",
+      async (fn, interaction, value) => {
+        const keys = [{ function: fn, node: "s1", interaction }];
+        const { onConfigChange, shape, sent } = await renderParts(
+          [
+            { type: "fire", key: "fill", part: "left", command: "open" },
+            { type: "fire", key: "drain", part: "right", command: "close" },
+          ],
+          {},
+          undefined,
+          keys,
+        );
+        await shape(".left rect");
+        pressKey(`F${fn}`);
+        expect(onConfigChange).toHaveBeenCalledExactlyOnceWith(sent(value));
+      },
+    );
 
     it("should take no click outside its parts", async () => {
       const { container, onConfigChange, shape } = await renderParts(PART_CLICKS);
@@ -992,6 +1103,47 @@ describe("Symbol node", () => {
       const { container, findByText } = await renderValve(state, command);
       await findByText("Deleted channel");
       expect(queryButton(container)?.disabled).toBe(true);
+    });
+
+    // The sink records each write, so a key that writes nothing leaves it empty.
+    const renderKeyedValve = async (deleted: boolean) => {
+      const [state, command] = await createChannels(client, 2);
+      if (deleted) await client.channels.delete(command);
+      // A valve with no reading asks which value to write.
+      const { sinks, factory } = createChannelTelem({ [state]: 1 });
+      const Wrapper = await createAsyncSynnaxWrapper({
+        client,
+        additionalRegistry: REGISTRY,
+        telemFactories: [factory],
+      });
+      const utils = renderNode(
+        {
+          spec: { type: "builtin", name: "valve" },
+          control: { hidden: true },
+          states: [{ key: "active", source: { type: "channel", key: state, command } }],
+        },
+        withKeys(Wrapper, [{ function: 1, node: "s1" }]),
+      );
+      await act(
+        async () => await vi.waitFor(() => expect(sinks.has(command)).toBe(true)),
+      );
+      return { ...utils, written: () => sinks.get(command)?.values ?? [] };
+    };
+
+    it("should write the command channel of a valve when its key goes up", async () => {
+      const { container, written } = await renderKeyedValve(false);
+      await vi.waitUntil(() => queryButton(container)?.disabled === false);
+      pressKey("F1");
+      await expect.poll(written).toEqual([0]);
+    });
+
+    it("should write nothing for the key of a valve whose command channel was deleted", async () => {
+      const { findByText, written } = await renderKeyedValve(true);
+      await findByText("Deleted channel");
+      expect(fireEvent.keyDown(window, { key: "F1", code: "F1" })).toBe(false);
+      fireEvent.keyUp(window, { key: "F1", code: "F1" });
+      await act(async () => await sleep.sleep(TimeSpan.milliseconds(300)));
+      expect(written()).toEqual([]);
     });
 
     it("should leave a valve whose channels exist enabled and unbadged", async () => {
