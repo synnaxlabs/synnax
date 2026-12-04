@@ -1442,9 +1442,11 @@ describe("Schematic editing", () => {
     });
 
     it("should skip the lines of a custom symbol that has not loaded, and convert them at the next edit", async () => {
+      const data = Schematic.Node.BUILT_INS.get("valve");
+      if (data == null) throw new Error("no built-in valve");
       const symbol = await client.schematics.symbols.create({
         name: `valve_${uuid.create()}`,
-        data: Schematic.Node.BUILT_INS.get("valve"),
+        data,
       });
       // The viewer connects after the symbol exists, so it must fetch it. The fetch
       // waits until the spec lets it go.
