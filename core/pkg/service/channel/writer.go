@@ -309,14 +309,13 @@ func (w Writer) DeletePlanned(
 
 // DeleteManyByNames deletes the channels with the given names, compared in NFC. Unless
 // allowBuiltIn is true, deleting any built-in channel returns an error and no channels
-// are deleted. It finds a channel past the license limit. When a writer holds one of
-// the channels, the commit of the transaction fails with an error that wraps
-// cesium.ErrOpen.
+// are deleted. When a writer holds one of the channels, the commit of the transaction
+// fails with an error that wraps cesium.ErrOpen.
 func (w Writer) DeleteManyByNames(
 	ctx context.Context, names []string, allowBuiltIn bool,
 ) error {
 	var res []Channel
-	if err := w.svc.newRetrieve().
+	if err := w.svc.NewRetrieve().
 		Where(MatchNames(normalizeNames(names)...)).
 		Entries(&res).
 		Exec(ctx, w.tx); err != nil {
@@ -678,7 +677,7 @@ func (w Writer) resetStoredNames(
 ) (set.Set[int], error) {
 	names := normalizeNames(Names(channels))
 	var existing []Channel
-	if err := w.svc.newRetrieve().
+	if err := w.svc.NewRetrieve().
 		Where(MatchNames(names...)).
 		Entries(&existing).
 		Exec(ctx, w.tx); err != nil {
@@ -767,7 +766,7 @@ func (w Writer) adoptIndexes(
 	}
 	indexNames := Names(indexChannels)
 	var existing []Channel
-	if err := w.svc.newRetrieve().
+	if err := w.svc.NewRetrieve().
 		Where(MatchNames(indexNames...)).
 		Entries(&existing).
 		Exec(ctx, w.tx); err != nil && !errors.Is(err, query.ErrNotFound) {
@@ -855,7 +854,7 @@ func (w Writer) linkStoredIndexes(
 		if ch.LocalKey == 0 || ch.LocalIndex == 0 {
 			continue
 		}
-		exists, err := w.svc.newRetrieve().Where(MatchKeys(ch.Key())).Exists(ctx, w.tx)
+		exists, err := w.svc.NewRetrieve().Where(MatchKeys(ch.Key())).Exists(ctx, w.tx)
 		if err != nil {
 			return nil, err
 		}
@@ -1040,7 +1039,8 @@ func (w Writer) refuseTakenNames(
 }
 
 // checkLimit checks that the channels at newIndices in channels that the limit counts
-// fit the channel limit.
+// fit the channel limit. A create that adds none of them passes, so a Core over the
+// limit still finds its stored channels.
 func (w Writer) checkLimit(
 	channels []Channel,
 	newIndices []int,
@@ -1051,6 +1051,9 @@ func (w Writer) checkLimit(
 		if opts.limited(channels[i]) {
 			externalNewCount++
 		}
+	}
+	if externalNewCount == 0 {
+		return nil
 	}
 	w.svc.mu.RLock()
 	count := w.svc.mu.externalNonVirtualSet.Size()
@@ -1207,6 +1210,9 @@ func (w Writer) delete(
 			return nil
 		}).
 		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	if err := w.clearLimitStatus(ctx, keys); err != nil {
 		return err
 	}
 	pending := PendingDrop{Key: uuid.New(), Keys: claimed}
