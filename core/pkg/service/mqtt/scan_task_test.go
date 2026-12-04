@@ -518,6 +518,20 @@ var _ = Describe("Scan task", func() {
 				},
 			)
 
+			It("Should negotiate a hybrid post-quantum key exchange with the broker",
+				func(ctx SpecContext) {
+					tlsCfg, caFile := createCerts()
+					curves := RecordCurves(tlsCfg)
+					broker := startBrokerWith(brokerOptions{tls: tlsCfg})
+					expectSuccess(testConnection(ctx, msgpack.EncodedJSON{
+						"port": broker.port, "secure": true, "ca_file": caFile,
+					}))
+					Expect(curves()).To(Equal([]tls.CurveID{
+						tls.X25519MLKEM768, tls.X25519MLKEM768,
+					}))
+				},
+			)
+
 			It("Should report a CA file that does not exist", func(ctx SpecContext) {
 				expectError(
 					testConnection(ctx, msgpack.EncodedJSON{
