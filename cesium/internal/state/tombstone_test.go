@@ -276,7 +276,8 @@ var _ = Describe("Tombstone", func() {
 	)
 
 	It("Should claim the range of each key of a delete, and give the durable "+
-		"pointers at the ends of the range of each key with data in it", func() {
+		"pointers at the ends of the range of each key with data in it, with the "+
+		"pointers of their clock in the same domain", func() {
 		run(s)
 		d := MustSucceed(s.BeginDelete([]uint32{6, 5}, 15, 25))
 		Expect(d.Ends).To(HaveLen(2))
@@ -289,6 +290,8 @@ var _ = Describe("Tombstone", func() {
 		Expect(five.Left.Segment.ID).To(Equal(uint64(2)))
 		Expect(five.Left.Pointer).To(Equal(pointer(1, 0, 10, 30, 0, 24, 3)))
 		Expect(five.Right).To(Equal(five.Left))
+		Expect(five.Left.Stamps).To(Equal([]state.Ref{five.Left.Ref}))
+		Expect(six.Left.Stamps).To(Equal(five.Left.Stamps))
 		Expect(d.Release()).To(Succeed())
 		d = MustSucceed(s.BeginDelete([]uint32{6}, 0, 100))
 		Expect(d.Ends).To(Equal([]state.Ends{{Key: 6}}))

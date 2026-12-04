@@ -133,6 +133,55 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 		Eventually(fs.Exists).WithArguments(strconv.Itoa(int(data))).Should(BeFalse())
 		Expect(iter.SeekFirst()).To(BeTrue())
 	})
+
+	It("Should remove the files of a later Delete after a read loads past the Delete "+
+		"of its key and its index", func(ctx SpecContext) {
+		write(ctx, 10, 11, 12)
+		idx2, other := GenerateChannelKey(), GenerateChannelKey()
+		others := []cesium.ChannelKey{idx2, other}
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: idx2, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: other, Index: idx2, DataType: telem.Int64T},
+		)).To(Succeed())
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: others,
+			Clock:    idx2,
+			Start:    10 * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(others, []telem.Series{
+			telem.NewSeriesSecondsTSV(10, 11, 12),
+			telem.NewSeriesV[int64](10, 11, 12),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{data},
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(db.Delete(keys)).To(Succeed())
+		Eventually(func() []cesium.ChannelKey {
+			stored := MustSucceed(db.Keys())
+			out := make([]cesium.ChannelKey, len(stored))
+			for i, k := range stored {
+				out[i] = k.Key
+			}
+			return out
+		}).Should(ConsistOf(idx2, other))
+		// The read loads again past the Delete, which drops its clock and leaves it no
+		// live key.
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.Value().Get(data).Len()).To(BeEquivalentTo(3))
+		Expect(iter.Close()).To(Succeed())
+		Expect(db.Delete([]cesium.ChannelKey{other})).To(Succeed())
+		for _, k := range append(keys, other) {
+			Eventually(fs.Exists).
+				WithArguments(strconv.Itoa(int(k))).
+				Should(BeFalse(), "key %d", k)
+		}
+	})
 })
 
 var _ = Describe("Check: the directory of a key a read holds at its Delete", func() {

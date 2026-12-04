@@ -51,8 +51,10 @@ type engine struct {
 	log       *log.Log
 	ckpt      *checkpoint.Owner
 	budget    *segment.Budget
-	// readers pools the segment readers, which check their reads when the options
-	// check reads. A reader that checks holds a block.
+	// fileSize is the stream length at which a commit seals the segment of a key.
+	fileSize int64
+	// readers pools the segment readers, which check their reads when the options check
+	// reads. A reader that checks holds a block.
 	readers sync.Pool
 	// handles holds the read handles of each segment file that reads opened, by key and
 	// segment ID, until the file is removed or the engine closes.
@@ -104,6 +106,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	e := &engine{
 		errorHandler: o.errorHandler,
 		fs:           o.fs,
+		fileSize:     int64(o.fileSize),
 		exec:         o.executor,
 		ready:        make(chan struct{}),
 		deletes:      make(chan struct{}, 1),
@@ -437,15 +440,20 @@ func (e *engine) replay(sequence uint64, records []log.Record) error {
 	return e.state.Replay(sequence, records)
 }
 
-// close closes the owners once, and then waits for the unlinks in flight, so no file
-// goes after it returns.
+// close closes the owners once, stops cover from removing files, and then waits for the
+// unlinks in flight, so no file goes after it returns. The next Open removes the files
+// that a read still held.
 func (e *engine) close() error {
 	e.shutdown.Do(func() {
 		logErr := e.log.Close()
 		e.ckpt.Close()
+		stateErr := e.state.Close()
+		e.cover.Lock()
+		e.cover.closed = true
+		e.cover.Unlock()
 		e.closeErr = errors.Join(
 			logErr,
-			e.state.Close(),
+			stateErr,
 			e.cover.waitAll(context.Background()),
 			e.closeAllHandles(),
 		)
@@ -472,6 +480,11 @@ func (e *engine) closeAllHandles() error {
 // segmentName returns the file name of segment id of key.
 func segmentName(key ChannelKey, id uint64) string {
 	return fmt.Sprintf("%d/%016x.seg", key, id)
+}
+
+// segmentFile reports whether name is the file of a segment or of its check.
+func segmentFile(name string) bool {
+	return strings.HasSuffix(name, ".seg") || strings.HasSuffix(name, ".chk")
 }
 
 // orphans removes each segment and check file of a channel directory that snapshot does
@@ -509,7 +522,7 @@ func (e *engine) orphansOf(key ChannelKey, named map[string]state.Segment) error
 	removed := false
 	for _, info := range infos {
 		name := dir + "/" + info.Name()
-		if !strings.HasSuffix(name, ".seg") && !strings.HasSuffix(name, ".chk") {
+		if !segmentFile(name) {
 			continue
 		}
 		seg, ok := named[name]
