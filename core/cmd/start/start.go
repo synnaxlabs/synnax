@@ -511,17 +511,12 @@ func BootupCore(
 
 	// The framer drops a command sent before the Driver takes commands, and a change
 	// committed before the signals writer opens publishes nothing.
-	for _, ready := range []<-chan struct{}{
+	if !lifetimes.Await(
+		stop,
 		serviceLayer.Driver.Ready(),
 		serviceLayer.Signals.Ready(),
-	} {
-		select {
-		case <-ready:
-		case <-stop.Done():
-			return nil
-		case <-lifetimes.Failed():
-			return nil
-		}
+	) {
+		return nil
 	}
 	rootServer, err := server.Serve(
 		server.Config{
