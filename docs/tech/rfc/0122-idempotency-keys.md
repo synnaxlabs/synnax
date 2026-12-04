@@ -26,12 +26,12 @@ The key is the `Idempotency-Key` header of
 UUIDv4 advised. Freighter params carry it on every transport: an HTTP header, and gRPC
 metadata as `idempotency-key`, since gRPC allows only lowercase keys
 (`client/cpp/auth/auth.h:35`). The Core reads both, as it does for `Authorization`
-(`core/pkg/api/auth/middleware.go:113`). Creates are unary, so WebSocket streams do not
-take it. Under RFC 0123 the header applies to `POST` (creates and custom write methods
-such as `:dispatch` and `:batchDelete`) and `PATCH`. `PUT` and `DELETE` are idempotent
-by method, and `GET` and `QUERY` are safe, so they reject it. This RFC defines replay
-only for creates; every other route rejects the header (1.2) until a later RFC defines
-its replay.
+(`core/pkg/api/auth/middleware.go:113`). Creates are unary, so streams reject it. Under
+RFC 0123 the header applies to `POST` (creates and custom write methods such as
+`:dispatch` and `:batchDelete`) and `PATCH`. `PUT` and `DELETE` are idempotent by
+method, and `GET` and `QUERY` are safe, so they reject it. This RFC defines replay only
+for creates; every other route rejects the header (1.2) until a later RFC defines its
+replay.
 
 The draft defines the value as an RFC 9651 Structured Field String, so it is quoted:
 `Idempotency-Key: "8e03978e-..."`. Every client sends the quoted form. The Core parses
@@ -54,12 +54,12 @@ not collide.
 ### 1.2 Create and replay
 
 A converted create binds with `bind.Create(s, t.RackCreate, create, replay)`. Each
-Freighter unary server rejects a request that carries the header with a validation
-error, unless the server accepts keys; `bind.Create` binds the handler and marks that
-one server as accepting them, in the same call. The check sits on the server object, not
-on a path, so a `GET` that shares a create's path still rejects the key, and every route
-outside `bind` rejects it too. `bind.Create` hashes the request with HMAC-SHA256, under
-a key derived with HKDF from the persisted `SecretsKey`
+Freighter unary and stream server rejects a request that carries the header with a
+validation error, unless the server accepts keys; `bind.Create` binds the handler and
+marks that one server as accepting them, in the same call. The check sits on the server
+object, not on a path, so a `GET` that shares a create's path still rejects the key, and
+every route outside `bind`, streams included, rejects it too. `bind.Create` hashes the
+request with HMAC-SHA256, under a key derived with HKDF from the persisted `SecretsKey`
 (`core/pkg/service/layer.go:164`), without `dispatch_key`. In the create's transaction:
 
 1. A miss: the create runs as today and writes the index entry.
