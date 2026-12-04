@@ -177,7 +177,13 @@ var _ = Describe("One clock handoff check", func() {
 			Authorities:    []control.Authority{200},
 		}))
 		Expect(a.Commit(ctx)).Error().To(MatchError(control.ErrUnauthorized))
-		Expect(a.Write(ctx, fr(20))).Error().To(MatchError(control.ErrUnauthorized))
+		written, err := a.Write(ctx, fr(20))
+		Expect(err).To(MatchError(control.ErrUnauthorized))
+		Expect(written.Count()).To(
+			BeZero(),
+			"streamed %v of a group whose index the writer lacks",
+			written.SeriesSlice(),
+		)
 		// The commit of the new holder commits the stamps of the run that it took.
 		MustSucceed(b.Write(ctx, telem.MultiFrame(
 			[]cesium.ChannelKey{idx},
