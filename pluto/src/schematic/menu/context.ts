@@ -48,6 +48,8 @@ export interface ContextValue {
   cut: () => void;
   copy: () => void;
   paste: () => void;
+  /** Copies the selection to its right, or repeats the last copy's move. */
+  duplicate: () => void;
   group: () => void;
   ungroup: () => void;
   /** Deletes the selection. */

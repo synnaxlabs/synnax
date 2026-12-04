@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  channel,
   type color as clientColor,
   DataType,
   framer,
@@ -15,17 +16,19 @@ import {
   project,
   schematic,
 } from "@synnaxlabs/client";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Diagram, Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { canvas } from "@synnaxlabs/pluto/ether";
 import { box, color, location, type xy } from "@synnaxlabs/x";
-import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { Channel } from "@/feature/channel";
 import { Schematic } from "@/feature/schematic";
 import { ArrangeKeys } from "@/feature/schematic/ArrangeKeys";
 import {
@@ -47,10 +50,16 @@ import {
   testProjectKey,
 } from "@/feature/schematic/testutil";
 import { Nav } from "@/platform/nav";
+import { createResource } from "@/platform/tree/testutil";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
-import { createTestClientWithGrants, type Grants, installMissingGPU } from "@/testutil";
+import {
+  createTestClientWithGrants,
+  type Grants,
+  HaulProvider,
+  installMissingGPU,
+} from "@/testutil";
 
 const EDIT: Grants = {
   retrieve: [
@@ -170,7 +179,7 @@ describe("Schematic tab content", () => {
       await renderMenu(["a"]);
       await open(getElement("a"));
       expect(readMenuLabels()).toEqual([
-        ["Cut", "Copy", "Paste", "Copy properties"],
+        ["Cut", "Copy", "Paste", "Duplicate", "Copy properties"],
         ["Arrange", "Lock", "Change symbol", "Select connected", "Select same kind"],
         ["Delete"],
         MODES,
@@ -268,7 +277,13 @@ describe("Schematic tab content", () => {
       });
       await renderMenu(["s"], { nodes: [node], edges: [] });
       await open(getElement("s"));
-      expect(readMenuLabels()[0]).toEqual(["Cut", "Copy", "Paste", "Copy properties"]);
+      expect(readMenuLabels()[0]).toEqual([
+        "Cut",
+        "Copy",
+        "Paste",
+        "Duplicate",
+        "Copy properties",
+      ]);
     });
 
     it("should change and edit a custom symbol", async () => {
@@ -313,7 +328,7 @@ describe("Schematic tab content", () => {
       await renderMenu(["a", "b"]);
       await open(getElement("a"));
       expect(readMenuLabels()).toEqual([
-        ["Cut", "Copy", "Paste"],
+        ["Cut", "Copy", "Paste", "Duplicate"],
         ["Arrange", "Group", "Lock", "Select connected", "Select same kind"],
         ["Delete"],
         MODES,
@@ -349,7 +364,7 @@ describe("Schematic tab content", () => {
       });
       await open(getElement("a"));
       expect(readMenuLabels()).toEqual([
-        ["Cut", "Copy", "Paste"],
+        ["Cut", "Copy", "Paste", "Duplicate"],
         ["Arrange", "Ungroup", "Lock"],
         ["Delete"],
         MODES,
@@ -601,6 +616,7 @@ describe("Schematic tab content", () => {
           "Cut",
           "Copy",
           "Paste",
+          "Duplicate",
           "Paste properties",
         ]);
         clickItem("Paste properties");
@@ -1348,6 +1364,116 @@ describe("Schematic tab content", () => {
       await waitFor(async () =>
         expect((await positionsOf(key)).b).toEqual({ x: 200 + 10, y: 0 }),
       );
+    });
+  });
+
+  describe("place from the symbols tab", () => {
+    const WithSymbols = (): ReactElement => (
+      <>
+        <Content />
+        <TabToolbar />
+      </>
+    );
+
+    it("should give the canvas the focus, so Control+D copies the placed symbol", async () => {
+      const tank = PSchematic.Node.createConfig({ variant: "tank" });
+      const { key } = await renderSchematic(WithSymbols, {
+        schematic: { nodes: [{ key: "a", position: { x: 0, y: 0 }, config: tank }] },
+        sessionState: {
+          editable: true,
+          toolbar: {
+            selectedTab: "symbols",
+            selectedSymbolGroup: "general",
+            changing: false,
+          },
+        },
+        additionalRegistry: STUB_REGISTRY,
+        visible: true,
+      });
+      await waitFor(() => getElement("a"));
+      const symbols = await waitFor(() => {
+        const el = document.querySelector<HTMLElement>(".console-schematic__symbols");
+        assertDefined(el);
+        return el;
+      });
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      fireEvent.click(await within(symbols).findByText("Box", { selector: "small" }));
+      await waitFor(async () =>
+        expect((await client.schematics.retrieve(key)).nodes).toHaveLength(2),
+      );
+      await waitFor(() =>
+        expect(getCanvas().contains(document.activeElement)).toBe(true),
+      );
+      await act(async () => {
+        const target = document.activeElement ?? document.body;
+        fireEvent.keyDown(target, { code: "ControlLeft", ctrlKey: true });
+        fireEvent.keyDown(target, { code: "KeyD", ctrlKey: true });
+        fireEvent.keyUp(target, { code: "KeyD", ctrlKey: true });
+        fireEvent.keyUp(target, { code: "ControlLeft" });
+      });
+      await waitFor(async () =>
+        expect((await client.schematics.retrieve(key)).nodes).toHaveLength(3),
+      );
+    });
+  });
+
+  describe("drop from the channel tree", () => {
+    interface SourceProps {
+      items: Haul.Item[];
+    }
+
+    const Source = ({ items }: SourceProps): ReactElement => {
+      const { startDrag, onDragEnd } = Haul.useDrag({ type: "test-source" });
+      return (
+        <div
+          draggable
+          aria-label="Channel"
+          onDragStart={(event) => startDrag({ event, items, preview: null })}
+          onDragEnd={onDragEnd}
+        />
+      );
+    };
+
+    it("should make a text display for a built-in JSON channel", async () => {
+      const builtIns = await client.channels.retrieve({ builtIn: true });
+      const ch = builtIns.find((c) => c.dataType.equals(DataType.JSON));
+      assertDefined(ch, "the Core has no built-in JSON channel");
+      const items = Channel.TREE_ITEMS.channel.haulItems(
+        createResource(channel.resourceID(ch.key), ch.name),
+        client,
+      );
+      const WithTree = (): ReactElement => (
+        <HaulProvider>
+          <Content />
+          <Source items={items} />
+        </HaulProvider>
+      );
+      const { key } = await renderSchematic(WithTree, {
+        sessionState: { editable: true },
+        additionalRegistry: STUB_REGISTRY,
+        visible: true,
+      });
+      const pane = await waitFor(getPane);
+      const { left, top, width, height } = pane.getBoundingClientRect();
+      const dataTransfer = new DataTransfer();
+      const pointer = {
+        clientX: left + width / 2,
+        clientY: top + height / 2,
+        dataTransfer,
+      };
+      await act(async () => {
+        fireEvent.dragStart(screen.getByLabelText("Channel"), { dataTransfer });
+        fireEvent.dragOver(pane, pointer);
+        fireEvent.drop(pane, pointer);
+      });
+      await waitFor(async () => {
+        const { nodes } = await client.schematics.retrieve(key);
+        expect(nodes).toHaveLength(1);
+        expect(nodes[0].config).toMatchObject({
+          variant: "string_display",
+          channel: ch.key,
+        });
+      });
     });
   });
 });

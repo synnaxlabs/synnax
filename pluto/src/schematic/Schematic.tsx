@@ -26,6 +26,7 @@ import {
   useState,
 } from "react";
 
+import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { useClipboard } from "@/schematic/clipboard";
 import { Diagram, FocusContext } from "@/schematic/Diagram";
@@ -39,6 +40,7 @@ import type { Menu } from "@/schematic/menu";
 import { Context, OpenContext } from "@/schematic/menu/context";
 import { targetOf } from "@/schematic/menu/target";
 import { Node } from "@/schematic/node";
+import { Placer, type PlacerHandle } from "@/schematic/Placer";
 import { port } from "@/schematic/port";
 import {
   useAllConfigs,
@@ -57,8 +59,16 @@ import { type Hits, SelectionClicks } from "@/schematic/SelectionClicks";
 import { useKey } from "@/schematic/Suspended";
 import { Tooltip } from "@/schematic/tooltip";
 import { useConvert } from "@/schematic/useConvert";
+import { useDropChannels } from "@/schematic/useDropChannels";
+import { useDuplicate } from "@/schematic/useDuplicate";
 import { Diagram as BaseDiagram } from "@/vis/diagram";
 import { Staleness } from "@/vis/staleness";
+
+/** SelectionOptions tell how a selection came about. */
+export interface SelectionOptions {
+  /** Whether the selection is a node that the canvas landed after an add. */
+  placed?: boolean;
+}
 
 export interface SchematicProps extends Omit<
   BaseDiagram.DiagramProps,
@@ -68,7 +78,10 @@ export interface SchematicProps extends Omit<
   | "onNodesChange"
   | "onEdgesChange"
   | "onChange"
+  | "onSelectionChange"
+  | "onNodeDragStop"
 > {
+  onSelectionChange?: (selected: string[], options?: SelectionOptions) => void;
   enableTriggers?: Triggers.Condition;
   /**
    * The items of the context menu, built from the parts in `Schematic.Menu` and the
@@ -228,19 +241,41 @@ export const Schematic = ({
       viewportRef.current,
     );
   };
-
-  const handleDrop = ({ items, event }: Haul.OnDropProps): Haul.Item[] => {
-    const valid = filterHaulItems(items);
-    if (event == null) return valid;
-    const position = xy.truncate(calculateCursorPosition(event), 0);
-    valid.forEach(({ data }) => handleAddNode({ ...data, position }));
-    return valid;
+  // An add from outside the canvas gives it the focus, so its keys act on the add.
+  const focusCanvas = () => {
+    const el = ref.current;
+    if (el == null || el.contains(document.activeElement)) return;
+    el.focus({ preventScroll: true });
   };
 
+  const dropChannels = useDropChannels({ onSelectionChange });
+  const handleDrop = ({ items, event }: Haul.OnDropProps): Haul.Item[] => {
+    const valid = filterHaulItems(items);
+    const channels = Channel.filterHaulItems(items);
+    if (event == null) return [...valid, ...channels];
+    const position = xy.truncate(calculateCursorPosition(event), 0);
+    valid.forEach(({ data }) => handleAddNode({ ...data, position }));
+    if (channels.length > 0) {
+      const target =
+        event.target instanceof Element
+          ? event.target.closest(NODE_SELECTOR)?.getAttribute("data-id")
+          : null;
+      dropChannels(
+        channels.map((c) => c.key),
+        position,
+        target ?? undefined,
+      );
+    }
+    focusCanvas();
+    return [...valid, ...channels];
+  };
+
+  // In view mode, a drop could rebind the channel of a symbol that runs hardware.
   const dropProps = Haul.useDrop({
     type: "Schematic",
     key,
-    canDrop: canDropHaulItem,
+    canDrop: (props) =>
+      editable && (canDropHaulItem(props) || Channel.canDropHaulItem(props)),
     onDrop: handleDrop,
   });
 
@@ -265,11 +300,23 @@ export const Schematic = ({
   const { redo } = useRedo();
 
   const handleClipboardSelect = (keys: string[]) => select(keys, null);
-  const { onCopy, onCut, onPaste, copy, cut, paste } = useClipboard({
+  const clipboard = useClipboard({
     selected,
     onCut: handleClipboardSelect,
     onPaste: handleClipboardSelect,
     container: ref,
+  });
+  const { onCopy, onCut, onPaste, copy, cut, paste } = clipboard;
+
+  const placerRef = useRef<PlacerHandle>(null);
+  const handlePlace = (key: string) => {
+    onSelectionChange?.([key], { placed: true });
+    focusCanvas();
+  };
+  const duplicating = useDuplicate({
+    selected: selectedRef,
+    copy: clipboard.duplicate,
+    besideOf: (keys) => placerRef.current?.besideOf(keys) ?? null,
   });
 
   const group = useGroup();
@@ -376,6 +423,12 @@ export const Schematic = ({
     });
   };
   const clearHovered = () => setHovered(null);
+  const handleNodeDragStart: NonNullable<
+    BaseDiagram.DiagramProps["onNodeDragStart"]
+  > = (e, _node, dragged) => {
+    clearHovered();
+    duplicating.onDragStart(e, dragged);
+  };
   const [hiders, setHiders] = useState(0);
   const hideTooltip: Tooltip.Hide = () => {
     setHiders((n) => n + 1);
@@ -540,6 +593,7 @@ export const Schematic = ({
     cut,
     copy,
     paste,
+    duplicate: duplicating.duplicate,
     group: handleGroup,
     ungroup: handleUngroup,
     remove: handleDeleteSelected,
@@ -589,7 +643,8 @@ export const Schematic = ({
           onNodeDoubleClick={handleNodeDoubleClick}
           onNodeMouseMove={handleNodeMouseMove}
           onNodeMouseLeave={clearHovered}
-          onNodeDragStart={clearHovered}
+          onNodeDragStart={handleNodeDragStart}
+          onNodeDragStop={duplicating.onDragStop}
           onContextMenu={handleContextMenu}
           pointedNode={pinnedAt}
           onCopy={onCopy}
@@ -601,8 +656,10 @@ export const Schematic = ({
           {...dropProps}
           {...props}
         >
+          <Placer ref={placerRef} onLand={handlePlace} />
           <Keys
             onSelectAll={handleSelectAll}
+            onDuplicate={duplicating.duplicate}
             onSelectKind={handleSelectKind}
             onClearSelection={handleClearSelection}
             onUndo={undo}
