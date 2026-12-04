@@ -34,8 +34,7 @@ var (
 )
 
 var _ = Describe("Calculation", func() {
-	// createCalculation creates a calculation of out that reads no channel, as the
-	// Core,
+	// createCalculation creates a calculation of out that reads no channel, as the Core
 	// with no subject.
 	createCalculation := func(
 		ctx SpecContext,
