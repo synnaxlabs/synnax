@@ -93,12 +93,19 @@ var _ = Describe("Service", func() {
 		DescribeTable(
 			"Should reject a config missing a required field",
 			func(field string, unset func(*apiserver.ServiceConfig)) {
-				cfg := apiserver.ServiceConfig{Server: svc.TCP.Servers, Status: svc.Status}
+				cfg := apiserver.ServiceConfig{
+					Server: svc.TCP.Servers,
+					Status: svc.Status,
+				}
 				unset(&cfg)
 				Expect(apiserver.NewService(cfg)).Error().
 					To(MatchError(ContainSubstring(field + ": must be non-nil")))
 			},
-			Entry("server", "server", func(c *apiserver.ServiceConfig) { c.Server = nil }),
+			Entry(
+				"server",
+				"server",
+				func(c *apiserver.ServiceConfig) { c.Server = nil },
+			),
 			Entry(
 				"status",
 				"status",
