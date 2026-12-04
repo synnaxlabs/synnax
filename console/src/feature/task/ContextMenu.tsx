@@ -34,9 +34,9 @@ export interface ContextMenuProps {
   keys: task.Key[];
   /** Items the surface puts first, such as the actions of a search result. */
   primaryMenuItems?: ReactNode;
-  /** Edits the name of the task, or of the Arc it runs. Without it, Rename is absent. */
+  /** Edits the name of the task or of its Arc. Without it, Rename is absent. */
   onRename?: (record: task.Task) => void;
-  /** The key that renames on this surface. The Rename item shows it and binds nothing. */
+  /** The key that renames on this surface. Rename shows it and binds nothing. */
   renameTrigger?: Triggers.Trigger;
   /** Items the surface adds after Rename. */
   editMenuItems?: ReactNode;

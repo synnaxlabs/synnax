@@ -9,7 +9,7 @@
 
 import { log, resource } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Mosaic, Log as Base } from "@synnaxlabs/pluto";
+import { Log as Base, Mosaic } from "@synnaxlabs/pluto";
 
 import { ContextMenu } from "@/feature/log/ContextMenu";
 import { ContextMenu as PlatformContextMenu } from "@/platform/context-menu";

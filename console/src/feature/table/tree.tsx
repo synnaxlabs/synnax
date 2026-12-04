@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { table, resource } from "@synnaxlabs/client";
+import { resource, table } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Mosaic, Table as Base } from "@synnaxlabs/pluto";
 

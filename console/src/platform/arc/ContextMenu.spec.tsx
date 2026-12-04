@@ -13,12 +13,12 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Arc } from "@/platform/arc";
+import { createArc, createBoundArc } from "@/platform/arc/testutil";
 import {
   awaitCommand,
   reportTaskRunning,
   reportTaskStopped,
 } from "@/platform/task/testutil";
-import { createArc, createBoundArc } from "@/platform/arc/testutil";
 import { renderResourceMenu } from "@/platform/tree/testutil";
 
 const client = createTestClient();

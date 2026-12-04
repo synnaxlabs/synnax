@@ -28,7 +28,7 @@ export interface ContextMenuProps {
   primaryMenuItems?: ReactNode;
   /** Edits the name of the ICD. Without it, Rename is absent. */
   onRename?: (record: icd.ICD) => void;
-  /** The key that renames on this surface. The Rename item shows it and binds nothing. */
+  /** The key that renames on this surface. Rename shows it and binds nothing. */
   renameTrigger?: Triggers.Trigger;
   /** Items the surface adds after Rename. */
   editMenuItems?: ReactNode;

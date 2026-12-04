@@ -167,7 +167,7 @@ const noop = (): void => {};
 export interface CreateItemParams {
   icon?: Icon.ReactElement | ((resource: Resource) => Icon.ReactElement);
   useOnSelect?: () => (resource: Resource) => void;
-  /** Returns the handler that renames a resource in place. Cmd+E in the tree runs it. */
+  /** Returns the handler that renames in place. Cmd+E in the tree runs it. */
   useRename?: () => (resource: Resource) => void;
   /** Lists the children of a node of this type. */
   children?: Children;
