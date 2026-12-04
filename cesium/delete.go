@@ -169,7 +169,7 @@ func (db *DB) startRemoval(key ChannelKey, releaseIndex func()) {
 			err = db.fs.SyncDir("")
 		}
 		if err != nil {
-			db.errorHandler(removeFailedError(key, err))
+			db.errorHandler(removeFailed(key, err))
 			if releaseIndex != nil {
 				db.drops.Lock()
 				db.drops.kept = append(db.drops.kept, releaseIndex)
@@ -190,9 +190,9 @@ func (db *DB) startRemoval(key ChannelKey, releaseIndex func()) {
 	})
 }
 
-// removeFailedError returns err, a failed removal of the files of the deleted key,
-// marked with ErrRemoveFailed.
-func removeFailedError(key ChannelKey, err error) error {
+// removeFailed returns err, a failed removal of the files of the deleted key, marked
+// with ErrRemoveFailed.
+func removeFailed(key ChannelKey, err error) error {
 	return channel.Wrap(key, errors.Mark(
 		errors.Wrap(err, "failed to remove the files of a deleted channel"),
 		ErrRemoveFailed,
