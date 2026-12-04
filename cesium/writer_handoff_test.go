@@ -102,7 +102,7 @@ var _ = Describe("Handoff", func() {
 		"Should start a new stretch after a handoff",
 		func(ctx SpecContext) {
 			first := committedFirst(ctx, clock)
-			w, _ := MustSucceed2(db.Handoff(ctx, first, next(clock), nil))
+			w := MustSucceed(db.Handoff(ctx, first, next(clock)))
 			mustWrite(
 				ctx,
 				w,
@@ -137,7 +137,7 @@ var _ = Describe("Handoff", func() {
 			Expect(other.Close()).To(Succeed())
 			cfg := config(clock)
 			cfg.Start = 30 * telem.SecondTS
-			Expect(db.Handoff(ctx, committedFirst(ctx, clock), cfg, nil)).
+			Expect(db.Handoff(ctx, committedFirst(ctx, clock), cfg)).
 				Error().
 				To(SatisfyAll(
 					MatchError(validate.ErrValidation),
@@ -161,7 +161,7 @@ var _ = Describe("Handoff", func() {
 			MustSucceed2(other.Commit(ctx, nil))
 			Expect(other.Close()).To(Succeed())
 			first := committedFirst(ctx, clock)
-			w, _ := MustSucceed2(db.Handoff(ctx, first, next(clock), nil))
+			w := MustSucceed(db.Handoff(ctx, first, next(clock)))
 			Expect(w.Close()).To(Succeed())
 		})
 
@@ -169,7 +169,7 @@ var _ = Describe("Handoff", func() {
 		func(ctx SpecContext) {
 			cfg := next(clock)
 			cfg.Unstored = true
-			Expect(db.Handoff(ctx, committedFirst(ctx, clock), cfg, nil)).Error().
+			Expect(db.Handoff(ctx, committedFirst(ctx, clock), cfg)).Error().
 				To(MatchError(ContainSubstring("keeps whether it stores samples")))
 			Expect(stored(ctx, clock)).To(Equal(int64(4)))
 		})
@@ -179,7 +179,7 @@ var _ = Describe("Handoff", func() {
 	) {
 		first := openFirst(ctx)
 		MustSucceed2(first.Commit(ctx, nil))
-		Expect(db.Handoff(ctx, first, config(clock), nil)).Error().
+		Expect(db.Handoff(ctx, first, config(clock))).Error().
 			To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("inside its stored data")),
@@ -191,7 +191,7 @@ var _ = Describe("Handoff", func() {
 		ctx SpecContext,
 	) {
 		first := openFirst(ctx)
-		Expect(db.Handoff(ctx, first, config(data), nil)).Error().
+		Expect(db.Handoff(ctx, first, config(data))).Error().
 			To(MatchError(validate.ErrValidation))
 		Expect(first.Write(ctx, telem.Frame[cesium.ChannelKey]{}, nil)).Error().
 			To(MatchError(cesium.ErrWriterClosed))
@@ -201,7 +201,7 @@ var _ = Describe("Handoff", func() {
 		ctx SpecContext,
 	) {
 		Expect(
-			db.Handoff(ctx, openFirst(ctx), config(clock), nil),
+			db.Handoff(ctx, openFirst(ctx), config(clock)),
 		).Error().
 			To(
 				SatisfyAll(
@@ -222,8 +222,7 @@ var _ = Describe("Handoff", func() {
 		MustSucceed2(first.Commit(ctx, nil))
 		cfg := config(clock)
 		cfg.Start = 13*telem.SecondTS + 1
-		w, p := MustSucceed2(db.Handoff(ctx, first, cfg, nil))
-		Expect(p).To(BeNil())
+		w := MustSucceed(db.Handoff(ctx, first, cfg))
 		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(14)))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(14*telem.SecondTS + 1))
 		Expect(w.Close()).To(Succeed())
@@ -235,7 +234,7 @@ var _ = Describe("Handoff", func() {
 		db = mustOpenDBOnFS(ctx, fs.NewMem())
 		create(ctx)
 		first := openFirst(ctx)
-		Expect(db.Handoff(ctx, first, config(clock), nil)).Error().
+		Expect(db.Handoff(ctx, first, config(clock))).Error().
 			To(SatisfyAll(
 				MatchError(errors.ErrUnsupported),
 				MatchError(ContainSubstring("the old layout hands off no writer")),

@@ -19,50 +19,21 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Pending holds the uncommitted samples of the channels that Handoff took out of a
-// writer. They lie on clock stamps that the writer wrote. Pending is not safe for
-// concurrent use.
-type Pending struct{ idx *idxWriter }
-
-// Commit commits the samples of p once the clock holds a committed stamp at the last
-// clock stamp of the writer that wrote them, then releases p. It returns the end of the
-// commit, or false and commits nothing while the clock does not hold that stamp.
-func (p *Pending) Commit(ctx context.Context) (telem.TimeStamp, bool, error) {
-	held, err := p.idx.indexHoldsHighWater(ctx)
-	if err != nil || !held {
-		return 0, false, err
-	}
-	end, _, err := p.idx.commitPendingData(ctx, nil)
-	if err != nil {
-		return 0, false, err
-	}
-	return end, true, p.Close()
-}
-
-// Close releases the channels of p and drops its uncommitted samples.
-func (p *Pending) Close() error { return errors.Join(p.idx.persist(), p.idx.Close()) }
-
 // Handoff closes w and opens a writer of cfg on the clock of w in its place, in a new
-// stretch. It fails when w has uncommitted samples or adopt is not nil, and it returns
-// no Pending. On an error, Handoff closes w and adopt, and its error names the clock
-// and the time range of the samples it dropped. A handoff refuses a start of cfg in
-// stored data, as an open does. Handoff fails on the old layout, where each writer of a
-// clock stays open.
+// stretch. It fails when w has uncommitted samples. On an error, Handoff closes w, and
+// its error names the clock and the time range of the samples it dropped. A handoff
+// refuses a start of cfg in stored data, as an open does. Handoff fails on the old
+// layout, where each writer of a clock stays open.
 func (db *DB) Handoff(
 	ctx context.Context,
 	w *Writer,
 	cfg WriterConfig,
-	adopt *Pending,
-) (_ *Writer, _ *Pending, err error) {
+) (_ *Writer, err error) {
 	if w.log == nil {
-		err = errors.Join(
+		return nil, errors.Join(
 			errors.Wrap(errors.ErrUnsupported, "the old layout hands off no writer"),
 			w.Close(),
 		)
-		if adopt != nil {
-			err = errors.Join(err, adopt.Close())
-		}
-		return nil, nil, err
 	}
 	dropped, uncommitted := w.uncommitted()
 	defer func() {
@@ -76,28 +47,24 @@ func (db *DB) Handoff(
 		}
 		if err != nil {
 			err = errors.Join(err, w.Close())
-			if adopt != nil {
-				err = errors.Join(err, adopt.Close())
-			}
 		}
 	}()
 	if db.closed.Load() {
-		return nil, nil, ErrDBClosed
+		return nil, ErrDBClosed
 	}
 	if err = w.check(); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if cfg, err = config.New(
 		WriterConfig{EnableAutoCommit: new(false)},
 		cfg,
 	); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if err = checkHandoff(w, cfg); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	next, err := db.handoffLog(ctx, w, cfg, adopt)
-	return next, nil, err
+	return db.handoffLog(ctx, w, cfg)
 }
 
 // checkHandoff refuses a handoff of w to cfg that changes the clock or whether the
@@ -121,20 +88,12 @@ func checkHandoff(w *Writer, cfg WriterConfig) error {
 }
 
 // handoffLog closes w and opens a writer of cfg. It fails when w has uncommitted
-// samples,
-// which the pointer log layout does not move.
+// samples, which the pointer log layout does not move.
 func (db *DB) handoffLog(
 	ctx context.Context,
 	w *Writer,
 	cfg WriterConfig,
-	adopt *Pending,
 ) (*Writer, error) {
-	if adopt != nil {
-		return nil, errors.Wrap(
-			validate.ErrValidation,
-			"a handoff on the pointer log layout adopts no pending samples",
-		)
-	}
 	if w.log.samples > 0 {
 		return nil, errors.Wrap(
 			errors.ErrUnsupported,

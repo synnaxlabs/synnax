@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/x/control"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
@@ -65,9 +64,6 @@ type clockMember struct {
 	// pending is true when the session wrote samples since its last commit, and dropped
 	// is true when a handoff took them. The next commit then reports a refusal.
 	pending, dropped bool
-	// parked holds the uncommitted samples of the session's other channels that a
-	// handoff took out of the clock's writer.
-	parked *cesium.Pending
 	// err is the error of the writer that the entry opened or closed for the member,
 	// which its next call returns.
 	err error
@@ -117,37 +113,28 @@ func (e *clockEntry) follow(ctx context.Context, ts *cesium.DB) {
 	e.owner = leader
 }
 
-// handTo hands the writer of e to leader through a writer of cfg, with the samples that
-// a handoff parked on leader. A handoff that fails drops the samples it held and logs a
-// warning, and leader then opens a writer of its own. The caller holds e.mu.
+// handTo hands the writer of e to leader through a writer of cfg. A handoff that fails
+// drops the samples it held and logs a warning, and leader then opens a writer of its
+// own. The caller holds e.mu.
 func (e *clockEntry) handTo(
 	ctx context.Context,
 	ts *cesium.DB,
 	leader *clockMember,
 	cfg cesium.WriterConfig,
 ) {
-	owner, adopt := e.owner, leader.parked
-	w, parked, err := ts.Handoff(ctx, e.w, cfg, adopt)
-	e.w, e.owner, leader.parked = w, leader, nil
-	if err != nil {
-		owner.dropped, owner.pending = owner.pending, false
-		leader.dropped = leader.dropped || adopt != nil
-		e.ins.L.Warn(
-			"dropped the uncommitted samples that the next holder of a clock could not take",
-			zap.Uint32("clock", e.clock),
-			zap.Error(err),
-		)
-		e.w, leader.err = ts.OpenWriter(ctx, cfg)
+	owner := e.owner
+	w, err := ts.Handoff(ctx, e.w, cfg)
+	e.w, e.owner = w, leader
+	if err == nil {
 		return
 	}
-	if parked == nil {
-		return
-	}
-	if e.member(owner) {
-		owner.parked = parked
-		return
-	}
-	e.warn(parked.Close(), "failed to drop the samples of a session that closed")
+	owner.dropped, owner.pending = owner.pending, false
+	e.ins.L.Warn(
+		"dropped the uncommitted samples that the next holder of a clock could not take",
+		zap.Uint32("clock", e.clock),
+		zap.Error(err),
+	)
+	e.w, leader.err = ts.OpenWriter(ctx, cfg)
 }
 
 // member reports whether m is a member of e.
@@ -162,24 +149,20 @@ func (e *clockEntry) warn(err error, msg string) {
 	}
 }
 
-// leave removes m from e and drops the samples parked on it. When m holds the clock,
-// leave makes the commits of its writer durable and keeps the writer for follow to hand
-// to the next holder. The caller holds e.mu.
+// leave removes m from e. When m holds the clock, leave makes the commits of its writer
+// durable and keeps the writer for follow to hand to the next holder. The caller holds
+// e.mu.
 func (e *clockEntry) leave(m *clockMember) error {
 	delete(e.members, m.subject.Key)
-	var err error
-	if m.parked != nil {
-		err, m.parked = m.parked.Close(), nil
-	}
 	if e.holder != m {
-		return err
+		return nil
 	}
 	e.end = max(e.end, m.last)
 	e.holder = nil
-	if e.w != nil {
-		err = errors.Join(err, e.w.Sync())
+	if e.w == nil {
+		return nil
 	}
-	return err
+	return e.w.Sync()
 }
 
 // clockWriter is the handle of a session on the Cesium writer of one clock: its own, or
@@ -267,7 +250,8 @@ func refuse(fr cesium.Frame, keys []cesium.ChannelKey) (cesium.Frame, bool, erro
 
 // Commit commits the writer of the clock. It commits nothing and returns a refusal once
 // after a handoff dropped samples of the session. A session that does not hold the
-// clock commits nothing and returns the end of its last commit.
+// clock commits nothing, and returns a refusal when it has samples that it did not
+// commit, or else the end of its last commit.
 func (c *clockWriter) Commit(
 	ctx context.Context,
 	skip func(cesium.ChannelKey) bool,
@@ -278,10 +262,10 @@ func (c *clockWriter) Commit(
 	switch {
 	case err != nil:
 		return 0, false, err
-	case c.dropped():
+	case c.dropped() || (w == nil && c.member.pending):
 		return 0, true, nil
 	case w == nil:
-		return c.commitParked(ctx, skip)
+		return c.member.end, false, nil
 	}
 	return c.commit(ctx, w, skip)
 }
@@ -308,41 +292,6 @@ func (c *clockWriter) commit(
 		c.member.end, c.member.last, c.member.pending = end, end, false
 	}
 	return end, skipped, err
-}
-
-// commitParked commits the samples that a handoff parked on the session, once the clock
-// holds their stamps, and drops them when the session lacks one of their channels. It
-// returns true when the session has samples that it cannot commit. The caller holds the
-// entry's lock.
-func (c *clockWriter) commitParked(
-	ctx context.Context,
-	skip func(cesium.ChannelKey) bool,
-) (telem.TimeStamp, bool, error) {
-	m := c.member
-	if m.parked == nil {
-		if m.pending {
-			return 0, true, nil
-		}
-		return m.end, false, nil
-	}
-	for _, k := range m.keys {
-		if k != c.clock && skip != nil && skip(k) {
-			err := m.parked.Close()
-			m.parked = nil
-			return 0, true, err
-		}
-	}
-	end, held, err := m.parked.Commit(ctx)
-	if err != nil {
-		err = errors.Join(err, m.parked.Close())
-		m.parked = nil
-		return 0, false, err
-	}
-	if !held {
-		return 0, true, nil
-	}
-	m.parked, m.end, m.pending = nil, end, false
-	return end, false, nil
 }
 
 // Sync syncs the writer of the clock when the session holds it.
