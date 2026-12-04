@@ -83,13 +83,13 @@ fix() {
             "${files[@]}"
     elif [ ${#pretty[@]} -gt 0 ]; then
         local source path
-        while IFS= read -r -d '' source && IFS= read -r -d '' _ &&
-            IFS= read -r -d '' _ && IFS= read -r -d '' path; do
+        while IFS= read -r -d '' source && IFS= read -r -d '' _ \
+            && IFS= read -r -d '' _ && IFS= read -r -d '' path; do
             [ -z "$source" ] || continue
             echo "fix.sh: Prettier not found. Run pnpm install to format $path." >&2
             return 1
-        done < <(printf '%s\0' "${pretty[@]}" |
-            git -c core.excludesFile=.prettierignore check-ignore --no-index -z -n -v \
+        done < <(printf '%s\0' "${pretty[@]}" \
+            | git -c core.excludesFile=.prettierignore check-ignore --no-index -z -n -v \
                 --stdin || true)
     fi
     if [ ${#go[@]} -gt 0 ]; then
