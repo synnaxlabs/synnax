@@ -186,8 +186,8 @@ x::errors::Error Manager::configure_initial_tasks() {
     );
     {
         std::lock_guard<std::mutex> lock(this->mu);
-        // The streamer opens after this, so a task created here gets no set event and
-        // needs its entry now, even with no instance.
+        // The read loop applies the set event of a task created here only later, so
+        // the task needs its entry now, even with no instance.
         for (auto &[sy_task, driver_task]: initial_tasks) {
             const auto entry = this->entry_for(sy_task.key);
             std::lock_guard entry_lock{entry->mu};
@@ -229,15 +229,28 @@ void Manager::close() {
     this->stop_workers();
 }
 
+x::errors::Error Manager::close_streamer() {
+    std::lock_guard<std::mutex> lock{this->mu};
+    const auto err = this->streamer->close();
+    this->streamer = nullptr;
+    return err;
+}
+
 x::errors::Error Manager::serve(const std::function<void()> &on_started) {
-    if (const auto err = this->configure_initial_tasks()) return err;
-    if (this->exit_early) {
-        VLOG(1) << "exiting early";
-        return x::errors::NIL;
-    }
+    // The streamer opens before the task read, so the stream holds a task change or a
+    // command sent during the read or the boot of the factories instead of losing it.
     if (const auto err = this->open_streamer()) return err;
     // A nil error with no streamer means stop() won a race with the open.
     if (this->streamer == nullptr) return x::errors::NIL;
+    if (const auto err = this->configure_initial_tasks()) {
+        if (const auto close_err = this->close_streamer())
+            LOG(WARNING) << "failed to close the task streamer: " << close_err;
+        return err;
+    }
+    if (this->exit_early) {
+        VLOG(1) << "exiting early";
+        return this->close_streamer();
+    }
     if (this->boot_run == 0) this->boot_run = this->runs.load();
     // An earlier run may have failed to write statuses, and the Core marks the tasks
     // of a silent rack as stopped, which is false for the tasks that ran on.
@@ -291,12 +304,7 @@ x::errors::Error Manager::serve(const std::function<void()> &on_started) {
             }
         }
     } while (true);
-    x::errors::Error c_err;
-    {
-        std::lock_guard<std::mutex> lock{this->mu};
-        c_err = this->streamer->close();
-        this->streamer = nullptr;
-    }
+    const auto c_err = this->close_streamer();
     // The rack starts the next run at once, so a sync that keeps failing would spin.
     if (sync_failed) {
         std::unique_lock lock{this->mu};

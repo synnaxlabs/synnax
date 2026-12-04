@@ -1360,6 +1360,58 @@ TEST_F(TaskManagerTest, BootAfterARunThatNeverServedSaysTheDriverRestarted) {
     );
 }
 
+/// @brief sends a start for a task from the boot of the factories, after the task
+/// manager read the tasks.
+class StartAtBootFactory final : public Factory {
+    const std::shared_ptr<synnax::Synnax> client;
+    const synnax::task::Task task;
+
+public:
+    StartAtBootFactory(std::shared_ptr<synnax::Synnax> client, synnax::task::Task task):
+        client(std::move(client)), task(std::move(task)) {}
+
+    std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>>
+    configure_initial_tasks(
+        const std::shared_ptr<Context> &,
+        const synnax::rack::Rack &,
+        x::breaker::Breaker &
+    ) override {
+        send_start(this->client, this->task, "boot-start");
+        return {};
+    }
+
+    std::pair<std::unique_ptr<Task>, bool> configure_task(
+        const std::shared_ptr<Context> &ctx,
+        const synnax::task::Task &task,
+        const std::string &,
+        x::breaker::Breaker &
+    ) override {
+        if (task.type != SYNTHETIC_TASK_TYPE) return {nullptr, false};
+        return {std::make_unique<MockEchoTask>(ctx, task, true), true};
+    }
+};
+
+/// @brief it should answer a start sent after it read the tasks and before it served.
+TEST_F(TaskManagerTest, AnswersAStartSentWhileItBoots) {
+    auto task = synnax::task::Task{
+        .rack = rack.key,
+        .name = "t",
+        .type = SYNTHETIC_TASK_TYPE,
+    };
+    ASSERT_NIL(rack.tasks.create(task));
+    start_manager(std::make_unique<StartAtBootFactory>(client, task));
+    const auto s = WAIT_FOR_TASK_STATUS(
+        streamer,
+        task,
+        [](const synnax::task::Status &s) {
+            return s.details.cmd == "boot-start" &&
+                   s.variant != synnax::status::VARIANT_LOADING;
+        }
+    );
+    EXPECT_EQ(s.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_TRUE(s.details.running);
+}
+
 /// @brief it should stop a task with no live instance left running when the Core
 /// connection dropped, and say that the connection dropped, not that the Driver
 /// restarted.
