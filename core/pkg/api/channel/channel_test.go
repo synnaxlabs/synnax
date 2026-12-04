@@ -1485,6 +1485,34 @@ var _ = Describe("Service", func() {
 				),
 			)
 
+			DescribeTable(
+				"Should deny a channel named by name whatever the search term, cursor, "+
+					"or limit",
+				func(ctx SpecContext, narrow func(req *apichannel.RetrieveRequest)) {
+					req := apichannel.RetrieveRequest{Where: &channel.Where{
+						Name: &filter.String{Eq: new(blocked.Name)},
+					}}
+					narrow(&req)
+					Expect(retrieveChannels(
+						AuthedCtx(ctx, reader),
+						req,
+					)).Error().To(MatchError(access.Denied(
+						reader.ResourceID(),
+						access.ActionRetrieve,
+						blocked.ResourceID(),
+					).Error()))
+				},
+				Entry("a search term", func(req *apichannel.RetrieveRequest) {
+					req.SearchTerm = "nomatch"
+				}),
+				Entry("a cursor past it", func(req *apichannel.RetrieveRequest) {
+					req.After = &apichannel.Cursor{Key: blocked.Key()}
+				}),
+				Entry("a limit of zero", func(req *apichannel.RetrieveRequest) {
+					req.Limit = new(uint32(0))
+				}),
+			)
+
 			It(
 				"Should apply the other matches to a channel named by name that the "+
 					"subject can retrieve",

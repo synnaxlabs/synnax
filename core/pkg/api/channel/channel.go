@@ -232,7 +232,7 @@ func (r RetrieveRequest) Named() []resource.ID {
 // Retrieve retrieves the channels that the request selects and that the subject can
 // retrieve. A channel that the top level of Where names by exact name or path, or that
 // an or of key, name, and path lookups names, needs retrieve, as a named key does,
-// whatever the other matches of Where.
+// whatever else the request holds.
 func (s *Service) Retrieve(
 	ctx context.Context,
 	snap bind.Snapshot,
