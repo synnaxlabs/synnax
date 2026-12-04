@@ -172,3 +172,35 @@
   Unlock all while an item is locked.
 - A locked symbol, and each member of a locked group, stays editable in Properties.
   Paste makes unlocked copies.
+- The layers panel shows in edit mode only, as an island at the top left of the canvas,
+  built like a toolbar: the layers icon and the title in a `Toolbar.Header`, and a
+  search action that swaps the title for a field. Its button keeps one place open or
+  closed. Closed, only the button shows, as a 24 px outlined square.
+- The panel opens and folds into its button as a clip, with the motion of menus (0.1 s).
+  Reduced motion skips the fold. Its right edge resizes it from 180 to 480 px, 240 by
+  default. The width and the open state are per schematic, in the session.
+- The tree lists the symbols top of the stack first, and each group where its topmost
+  member draws. A group lists its members, then a Lines item with the lines it holds.
+  The top-level Lines item sits where the lines draw and holds the lines that join two
+  groups or no group. A line with an end that no symbol holds shows its kind's name.
+- A symbol shows a thumbnail at a 1.25 px stroke, gray, with no text. A line shows a
+  glyph of its kind, and hover names the kind. A group shows the group icon.
+- A click on a group or a Lines item selects all it holds and opens or closes it. The
+  caret only opens or closes. A Lines item shows as selected when each of its lines is.
+  Shift-click adds the range between two items, and Cmd-click adds or takes out one
+  item, each with all it holds. Only a selection made on the canvas opens the groups
+  that hold it.
+- A double-click opens the Properties tab. Rename is only on the menu. A group's name
+  goes to its box, and a symbol's name to its label.
+- Hover outlines the item on the canvas. A lock button shows on hover, and stays shown
+  while the item is locked.
+- A right-click opens the canvas menu at the pointer, with the panel items on top:
+  Rename, Zoom to selection, and Collapse all on a group or Lines item while one is
+  open. Empty panel space acts as the empty canvas: a click clears the selection, and a
+  right-click clears it and puts Expand all and Collapse all on top, each only when it
+  changes something.
+- A drag reorders symbols and groups. A drop on the top or bottom half of an item goes
+  over or under it, and on the middle half of a group goes inside it on top. The moved
+  items are selected, and no group opens.
+- Search filters by name and opens the items that hold a match. Esc or the close button
+  ends it.
