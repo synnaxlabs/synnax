@@ -104,6 +104,13 @@ struct ForwarderConfig {
     /// quarter. Once a frame drops, it reports the drop count instead, and leaves the
     /// final count when the forwarder closes. Called from the forwarder thread only.
     Warn warn;
+    /// @brief called from the forwarder thread once the Core writer opens with the
+    /// newest authorities: at the open, or once it sends the authority changes queued
+    /// before the open.
+    std::function<void()> on_open;
+    /// @brief called from the forwarder thread each time a Core writer fails to open,
+    /// and each time an open one closes, fails, or loses its stream.
+    std::function<void()> on_close;
     /// @brief the backoff from a transient Core error. The forwarder retries with no
     /// limit, so only the intervals apply.
     x::breaker::Config breaker{
@@ -119,10 +126,10 @@ struct ForwarderConfig {
 
 /// @brief delivers a task's frames and authority changes to the Core in order, on its
 /// own thread, so a task never waits on the Core. It opens and reopens the Core writer
-/// after a transient Core error, and for up to ForwarderConfig::subject_wait while the
-/// Core refuses it for its control subject. Any other Core error stops it, drops and
-/// counts what it holds, and its next write returns that error. All methods are safe
-/// to call from one task thread.
+/// after a transient Core error, also when the stream of an idle writer fails, and for
+/// up to ForwarderConfig::subject_wait while the Core refuses it for its control
+/// subject. Any other Core error stops it, drops and counts what it holds, and its next
+/// write returns that error. All methods are safe to call from one task thread.
 class Forwarder {
     using Op = std::variant<x::telem::Frame, ::driver::pipeline::Authorities>;
 
@@ -141,6 +148,8 @@ class Forwarder {
     const Warn warn;
     /// @brief the description of the warning that the queue lags.
     const std::string lag_description;
+    const std::function<void()> on_open;
+    const std::function<void()> on_close;
     const x::breaker::Config backoff;
     const x::telem::TimeSpan subject_wait;
 
@@ -190,6 +199,10 @@ class Forwarder {
     bool closing = false;
     /// @brief the steady clock time at which close() stops sending, in nanoseconds.
     std::atomic<int64_t> close_deadline{std::numeric_limits<int64_t>::max()};
+    /// @brief set once the stream of the open Core writer ends.
+    bool lost = false;
+    /// @brief set by retry() to end a backoff early.
+    bool retrying = false;
     x::errors::Error err = x::errors::NIL;
     bool settled = false;
     std::condition_variable settled_cv;
@@ -308,11 +321,12 @@ class Forwarder {
     /// sends them without the lock. It waits up to forward_interval for more ops, but
     /// takes an authority change, forward_size bytes, or a closing queue at once. While
     /// it waits, it reports new drops at most once per drop report interval. Returns
-    /// false once closing leaves none, or once the drain timeout passes.
+    /// false once the Core writer's stream ends, once closing leaves no op, or once the
+    /// drain timeout passes.
     bool take() {
         std::unique_lock lock(this->mu);
         const auto ready = [this] {
-            return this->closing || this->urgent ||
+            return this->closing || this->lost || this->urgent ||
                    this->pending_bytes >= this->forward_size;
         };
         bool lingered = false;
@@ -356,11 +370,23 @@ class Forwarder {
             lock.lock();
         }
         this->linger_until = std::chrono::steady_clock::now() + this->forward_interval;
-        if (this->queue.empty() || this->expired()) return false;
+        if (this->lost || this->queue.empty() || this->expired()) return false;
         this->batch.swap(this->queue);
         this->pending_bytes = 0;
         this->urgent = false;
         return true;
+    }
+
+    /// @returns the authority changes in the queue.
+    size_t queued_authorities() {
+        std::lock_guard lock(this->mu);
+        return static_cast<size_t>(
+            std::ranges::count_if(this->queue, [](const Entry &entry) {
+                return std::holds_alternative<::driver::pipeline::Authorities>(
+                    entry.op
+                );
+            })
+        );
     }
 
     /// @brief puts the ops of batch that were not sent back at the front of the queue.
@@ -388,9 +414,9 @@ class Forwarder {
         this->budget->release(this->queue_bytes.exchange(0));
     }
 
-    /// @brief waits out the backoff after a transient Core error, and reports the queue
-    /// while it waits. Returns false once close() begins, since a Core open cannot be
-    /// cancelled and would hold the stop past the drain timeout.
+    /// @brief waits out the backoff after a transient Core error, or until retry(), and
+    /// reports the queue while it waits. Returns false once close() begins, since a
+    /// Core open cannot be cancelled and would hold the stop past the drain timeout.
     bool back_off(const x::errors::Error &err) {
         this->failures++;
         const auto interval = this->backoff.interval(this->failures);
@@ -404,8 +430,14 @@ class Forwarder {
                     until,
                     std::chrono::steady_clock::now() + this->drop_report_interval
                 );
-                if (this->cv.wait_until(lock, wake, [this] { return this->closing; }))
-                    return false;
+                this->cv.wait_until(lock, wake, [this] {
+                    return this->closing || this->retrying;
+                });
+                if (this->closing) return false;
+                if (this->retrying) {
+                    this->retrying = false;
+                    return true;
+                }
             }
             if (std::chrono::steady_clock::now() >= until) return true;
             this->report();
@@ -454,9 +486,16 @@ class Forwarder {
     }
 
     /// @brief sends batch to writer, and gives back the bytes of each op it sends.
-    x::errors::Error send(::driver::pipeline::Writer &writer) {
+    /// Reports the open once it sends the last of the stale authority changes.
+    x::errors::Error send(::driver::pipeline::Writer &writer, size_t &stale) {
         while (!this->batch.empty() && !this->expired()) {
-            if (auto err = this->apply(writer, this->batch.front().op)) return err;
+            const auto &op = this->batch.front().op;
+            if (auto err = this->apply(writer, op)) return err;
+            if (stale > 0 &&
+                std::holds_alternative<::driver::pipeline::Authorities>(op)) {
+                stale--;
+                if (stale == 0 && this->on_open) this->on_open();
+            }
             const auto sent = this->batch.front().bytes;
             this->queue_bytes.fetch_sub(sent, std::memory_order_relaxed);
             this->budget->release(sent);
@@ -482,27 +521,54 @@ class Forwarder {
             this->report();
             auto [writer, open_err] = this->server->open_writer(this->config);
             if (open_err) {
+                if (this->on_close) this->on_close();
                 if (this->wait(open_err)) continue;
                 return;
             }
             {
                 std::lock_guard lock(this->mu);
                 this->current = writer.get();
+                this->retrying = false;
             }
+            // The writer opens with the authorities sent so far, so it is current only
+            // once it sends the changes queued before the open.
+            size_t stale = this->queued_authorities();
+            if (stale == 0 && this->on_open) this->on_open();
             this->settle();
             this->failures = 0;
             this->refusals.record(x::errors::NIL);
+            std::thread watcher([this, w = writer.get()] {
+                if (!w->wait()) return;
+                {
+                    std::lock_guard lock(this->mu);
+                    this->lost = true;
+                }
+                this->cv.notify_one();
+            });
             x::errors::Error op_err;
             while (!op_err && this->take()) {
-                op_err = this->send(*writer);
+                op_err = this->send(*writer, stale);
                 this->unsent();
+            }
+            bool lost = false;
+            {
+                std::lock_guard lock(this->mu);
+                lost = this->lost;
             }
             const auto close_err = writer->close();
             {
                 std::lock_guard lock(this->mu);
                 this->current = nullptr;
             }
-            const auto err = close_err ? close_err : op_err;
+            watcher.join();
+            if (this->on_close) this->on_close();
+            {
+                std::lock_guard lock(this->mu);
+                this->lost = false;
+            }
+            auto err = close_err ? close_err : op_err;
+            // The Core ends a writer's stream with an error unless the writer closes.
+            if (!err && lost) err = synnax::framer::WRITER_CLOSED;
             if (!err) {
                 this->drop_queue(&Drops::stopped);
                 return;
@@ -531,6 +597,8 @@ public:
             "fill the " +
             format_size(this->budget->size()) + " queue that all tasks share."
         ),
+        on_open(cfg.on_open),
+        on_close(cfg.on_close),
         backoff(cfg.breaker),
         subject_wait(cfg.subject_wait) {
         this->thread = std::thread([this] { this->run(); });
@@ -606,6 +674,21 @@ public:
         }
         if (wake) this->cv.notify_one();
         return x::errors::NIL;
+    }
+
+    /// @brief ends the current backoff from a transient Core error, or the next one, so
+    /// the forwarder opens the Core writer again at once. Does nothing while a Core
+    /// writer is open.
+    /// @returns false when the forwarder stopped, so it will not open again.
+    bool retry() {
+        {
+            std::lock_guard lock(this->mu);
+            if (this->err || this->done) return false;
+            if (this->current != nullptr) return true;
+            this->retrying = true;
+        }
+        this->cv.notify_one();
+        return true;
     }
 
     /// @brief sends what the queue holds while the Core is reachable, for at most

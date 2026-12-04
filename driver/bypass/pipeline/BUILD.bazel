@@ -36,6 +36,17 @@ cc_library(
 )
 
 cc_binary(
+    name = "factory_bench",
+    srcs = ["factory_bench.cpp"],
+    deps = [
+        ":pipeline",
+        "//driver/bypass",
+        "//driver/control",
+        "@google_benchmark//:benchmark_main",
+    ],
+)
+
+cc_binary(
     name = "writer_bench",
     srcs = ["writer_bench.cpp"],
     deps = [

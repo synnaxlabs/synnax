@@ -23,10 +23,9 @@
 
 namespace driver::bypass::pipeline {
 /// @brief a pipeline Writer that publishes frames to the local bus, then hands them to
-/// a Forwarder that delivers them to the Core in the background. When set_authority is
-/// called with an authority higher than the current holder, the increase is applied
-/// directly to the control::States before it goes to the Core, eliminating the
-/// staleness window for authority increases.
+/// a Forwarder that delivers them to the Core in the background. It keeps a gate in
+/// control::States, so its authority changes and its close hand channels between local
+/// writers while the Core is lost.
 class Writer final : public ::driver::pipeline::Writer {
     std::unique_ptr<Forwarder> forwarder;
     std::shared_ptr<Bus> bus;
@@ -75,18 +74,20 @@ public:
     [[nodiscard]] x::errors::Error
     set_authority(const ::driver::pipeline::Authorities &authorities) override {
         if (auto err = authorities.validate()) return err;
-        auto keys = authorities.keys;
-        if (keys.empty()) keys = this->cfg.channels;
-        for (size_t i = 0; i < keys.size(); i++) {
-            auto auth = authorities.authorities.size() == 1
-                          ? authorities.authorities[0]
-                          : authorities.authorities[i];
-            this->states->apply_increase(this->cfg.subject, keys[i], auth);
-        }
+        this->states->set_authority(
+            this->cfg.subject,
+            authorities.keys.empty() ? this->cfg.channels : authorities.keys,
+            authorities.authorities
+        );
         return this->forwarder->set_authority(authorities);
     }
 
-    [[nodiscard]] x::errors::Error close() override { return this->forwarder->close(); }
+    ~Writer() override { this->states->close_gate(this->cfg.subject); }
+
+    [[nodiscard]] x::errors::Error close() override {
+        this->states->close_gate(this->cfg.subject);
+        return this->forwarder->close();
+    }
 };
 
 /// @brief returns the channels with the given keys.
@@ -162,6 +163,13 @@ public:
         auto cfg = config;
         if (this->group != 0 && cfg.subject.group == 0) cfg.subject.group = this->group;
         this->bus->register_keys(cfg.channels);
+        auto forwarder_cfg = this->forwarder;
+        forwarder_cfg.on_open = [states = this->states, subject = cfg.subject] {
+            states->opened_on_core(subject);
+        };
+        forwarder_cfg.on_close = [states = this->states, subject = cfg.subject] {
+            states->closed_on_core(subject);
+        };
         auto forwarder = std::make_unique<Forwarder>(
             std::make_shared<ClockFactory>(
                 this->server,
@@ -169,16 +177,16 @@ public:
                 this->retrieve_channels
             ),
             cfg,
-            this->forwarder
+            forwarder_cfg
         );
         if (auto err = forwarder->opened()) return {nullptr, err};
-        // The Core gives control at open, before its control update reaches the mirror.
-        for (size_t i = 0; i < cfg.channels.size(); i++) {
-            auto auth = x::control::AUTHORITY_ABSOLUTE;
-            if (cfg.authorities.size() == 1) auth = cfg.authorities[0];
-            if (cfg.authorities.size() > 1) auth = cfg.authorities[i];
-            this->states->apply_increase(cfg.subject, cfg.channels[i], auth);
-        }
+        // Writer closes the gate before it destroys the forwarder.
+        this->states->open_gate(
+            cfg.subject,
+            cfg.channels,
+            cfg.authorities,
+            [f = forwarder.get()] { return f->retry(); }
+        );
         VLOG(1) << "[bus.writer_factory] opened writer for " << cfg.channels.size()
                 << " channels, group=" << this->group;
         return {
