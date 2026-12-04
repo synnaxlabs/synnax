@@ -159,7 +159,12 @@ describe("Search.List", () => {
     });
     await renderSearch();
     fireEvent.change(searchInput(), { target: { value: ch.name } });
-    await waitFor(() => expect(screen.getByText(ch.name)).toBeTruthy());
+    // The details pane also shows the name of the highlighted result.
+    await waitFor(() =>
+      expect(
+        document.querySelector(".console-palette__list .lyra-list__item")?.textContent,
+      ).toContain(ch.name),
+    );
   });
 
   it("shows the new name of a result renamed while the palette is open", async () => {
