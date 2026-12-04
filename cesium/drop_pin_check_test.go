@@ -98,7 +98,7 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 				}
 			}
 		}
-		Expect(iter.Error()).ToNot(HaveOccurred())
+		Expect(iter.Error()).To(Succeed())
 		Expect(got).To(Equal([]int64{11, 12, 20, 21}))
 		Expect(iter.Close()).To(Succeed())
 		// The unlinks of the read run after it closes. The poll holds only names, so no

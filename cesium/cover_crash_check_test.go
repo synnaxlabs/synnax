@@ -208,9 +208,8 @@ var _ = Describe("Check: a record whose frame fault 5d cuts before the log cover
 			Expect(idle.Close()).To(Succeed())
 			kept := MustSucceed(disk.Crash(fault.CrashConfig{}))
 			re, closeRe := breakOpen(ctx, kept)
-			// The Delete takes the samples, and a second Delete removes the key that
-			// its
-			// removal did not reach.
+			// The Delete takes the samples, and a second Delete removes the key
+			// that its removal did not reach.
 			Expect(breakRead(ctx, re)).To(BeEmpty())
 			Expect(re.Delete(keys)).To(Succeed())
 			for _, k := range keys {
@@ -233,14 +232,23 @@ var _ = Describe("Check: a record whose frame fault 5d cuts before the log cover
 		It("Should keep the file of a segment that a burying Tombstone empties", func(
 			ctx SpecContext,
 		) {
-			Expect(db.DeleteTimeRange(
-				ctx,
-				[]cesium.ChannelKey{breakData},
-				(0 * telem.SecondTS).Range(15*telem.SecondTS),
-			)).To(Succeed())
+			deleted := make(chan error, 1)
+			go func() {
+				deleted <- db.DeleteTimeRange(
+					ctx,
+					[]cesium.ChannelKey{breakData},
+					(0 * telem.SecondTS).Range(15*telem.SecondTS),
+				)
+			}()
 			Eventually(h.held).WithTimeout(time.Minute).Should(BeClosed())
+			Consistently(deleted).ShouldNot(
+				Receive(),
+				"a DeleteTimeRange before its cover",
+			)
 			Expect(idle.Close()).To(Succeed())
 			Expect(durable(ctx)).To(Equal([]int64{20, 21, 22}))
 			cutImages(ctx, []int64{10, 11, 20, 21, 22})
+			h.let()
+			Eventually(deleted).Should(Receive(Succeed()))
 		})
 	})
