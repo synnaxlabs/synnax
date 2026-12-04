@@ -129,7 +129,7 @@ ReadConfig struct extends task.PersistConfig {
         @doc value "is the polling rate applied to all endpoints, in Hertz."
         @ts type   "number"
     }
-    endpoints        ReadEndpoint[] {
+    endpoints        ReadEndpoint[]   {
         @doc value "contains the endpoints to poll."
     }
     nan_fill_enabled bool = false {
