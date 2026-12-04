@@ -14,6 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
@@ -34,7 +35,6 @@ import { text } from "@/code/text";
 import { CSS } from "@/css";
 import { Errors } from "@/errors";
 
-const ESCAPE_TRIGGERS: Triggers.Trigger[] = [Triggers.ESCAPE];
 const RENAME_TRIGGER: Triggers.Trigger = ["F2"];
 const FORMAT_TRIGGER: Triggers.Trigger = ["Shift", "Alt", "F"];
 
@@ -444,19 +444,6 @@ const use = ({
     monaco.editor.setTheme(theme);
   }, [monaco, theme]);
 
-  // A first Escape steps out of the editor, a second reaches whatever encloses it. The
-  // priority sits above Dialog.Frame's so the blur happens before a modal would close.
-  Triggers.use({
-    triggers: ESCAPE_TRIGGERS,
-    priority: 120,
-    double: true,
-    callback: ({ stage, target, stopPropagation }: Triggers.UseEvent) => {
-      if (stage !== "start" || containerRef.current?.contains(target) !== true) return;
-      target.blur();
-      stopPropagation();
-    },
-  });
-
   const handle: EditorHandle = {
     setValue: (next) => {
       const model = editorRef.current?.getModel();
@@ -467,6 +454,17 @@ const use = ({
 
   return { containerRef, editorRef, cursorRenameable, handle };
 };
+
+// A first Escape leaves the editor, and a second reaches what holds it, such as a
+// dialog.
+const Blur = (): null => {
+  Shortcut.useCommand(Shortcut.CANCEL_COMMAND, () => {
+    const { activeElement } = document;
+    if (activeElement instanceof HTMLElement) activeElement.blur();
+  });
+  return null;
+};
+
 export interface EditorProps
   extends Omit<Flex.BoxProps, "value" | "onChange" | "ref">, UseProps {
   ref?: Ref<EditorHandle>;
@@ -594,6 +592,9 @@ const EditorInternal = ({
     );
   };
 
+  const hasFocus = (): boolean =>
+    containerRef.current?.contains(document.activeElement) === true;
+
   return (
     <Flex.Box
       y
@@ -602,6 +603,9 @@ const EditorInternal = ({
       {...rest}
       className={CSS.cls(className, CSS.B("editor"))}
     >
+      <Shortcut.Area active={hasFocus}>
+        <Blur />
+      </Shortcut.Area>
       <Menu.ContextMenu
         className={CSS.cls(CSS.BE("editor", "context-menu"), className)}
         menu={menuContent}
