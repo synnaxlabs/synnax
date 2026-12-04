@@ -129,48 +129,69 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 	})
 
 	Describe("NameHolder", func() {
-		// The log keeps the claim of a live writer from its start until its second
-		// stretch, so a persist only writer cannot open after it.
-		if !pointerLog {
+		It(
+			"Should name the persist only writer that holds the time range, not a "+
+				"live writer that opened before it",
+			func(ctx SpecContext) {
+				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
+				MustSucceed(l.Write(ctx, frame(100, 101)))
+				if pointerLog {
+					// The log moves the claim of a live writer at a commit.
+					MustSucceed(l.Commit(ctx))
+				}
+				b := open(
+					ctx,
+					backfill,
+					20*telem.SecondTS,
+					writer.ModePersistOnly,
+				)
+				MustSucceed(b.Write(ctx, frame(20, 25, 30)))
+				MustSucceed(b.Commit(ctx))
+				tr := (20 * telem.SecondTS).Range(30 * telem.SecondTS)
+				Expect(deleteRange(ctx, tr)).To(SatisfyAll(
+					refusal(tr, "writer "+backfill.String()),
+					ofChannel(idx),
+				))
+				Expect(b.Close()).To(Succeed())
+				Expect(l.Close()).To(Succeed())
+			},
+		)
+
+		if pointerLog {
 			It(
-				"Should name the persist only writer that holds the time range, not a "+
-					"live writer that opened before it",
+				"Should delete under the samples that a live writer has not committed "+
+					"before its open, and name it once it commits them",
 				func(ctx SpecContext) {
 					l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
-					MustSucceed(l.Write(ctx, frame(100, 101)))
-					b := open(
-						ctx,
-						backfill,
-						20*telem.SecondTS,
-						writer.ModePersistOnly,
-					)
-					MustSucceed(b.Write(ctx, frame(20, 25, 30)))
-					MustSucceed(b.Commit(ctx))
-					tr := (20 * telem.SecondTS).Range(30 * telem.SecondTS)
+					MustSucceed(l.Write(ctx, frame(5, 6)))
+					tr := (5 * telem.SecondTS).Range(6 * telem.SecondTS)
+					Expect(deleteRange(ctx, tr)).To(Succeed())
+					MustSucceed(l.Commit(ctx))
 					Expect(deleteRange(ctx, tr)).To(SatisfyAll(
-						refusal(tr, "writer "+backfill.String()),
+						refusal(tr, "writer "+live.String()),
 						ofChannel(idx),
 					))
-					Expect(b.Close()).To(Succeed())
+					f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx))
+					Expect(f.Get(idx).Series[0].Data).
+						To(Equal(telem.NewSeriesSecondsTSV(5, 6).Data))
+					Expect(l.Close()).To(Succeed())
+				},
+			)
+		} else {
+			It(
+				"Should name a live writer whose domain starts before its open",
+				func(ctx SpecContext) {
+					l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
+					MustSucceed(l.Write(ctx, frame(5, 6)))
+					tr := (5 * telem.SecondTS).Range(6 * telem.SecondTS)
+					Expect(deleteRange(ctx, tr)).To(SatisfyAll(
+						refusal(tr, "writer "+live.String()),
+						ofChannel(idx),
+					))
 					Expect(l.Close()).To(Succeed())
 				},
 			)
 		}
-
-		It(
-			"Should name a live writer whose domain starts before its open",
-			func(ctx SpecContext) {
-				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
-				MustSucceed(l.Write(ctx, frame(5, 6)))
-				MustSucceed(l.Commit(ctx))
-				tr := (5 * telem.SecondTS).Range(6 * telem.SecondTS)
-				Expect(deleteRange(ctx, tr)).To(SatisfyAll(
-					refusal(tr, "writer "+live.String()),
-					ofChannel(idx),
-				))
-				Expect(l.Close()).To(Succeed())
-			},
-		)
 
 		It(
 			"Should name the part of the time range that the holder holds",
