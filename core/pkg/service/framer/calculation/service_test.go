@@ -1571,9 +1571,10 @@ var _ = Describe("Calculation", Ordered, func() {
 				rm := svc.OpenRequestManager()
 				Expect(rm.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
 				var st calculation.Status
+				owner := statusOwner(ctx, calc)
 				Eventually(func(g Gomega) {
 					g.Expect(statusSvc.NewRetrieve[struct{}]().
-						Where(status.MatchOwners[struct{}](calc.ResourceID())).
+						Where(status.MatchOwners[struct{}](owner)).
 						Entry(&st).
 						Exec(ctx, dist.DB)).To(Succeed())
 					g.Expect(st.Message).To(Equal("Failed to request calculation"))
