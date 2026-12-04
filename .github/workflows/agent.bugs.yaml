@@ -57,7 +57,7 @@ jobs:
           start() {
             local name="progress-bug-hunt-$1" dir="$RUNNER_TEMP/progress/$1"
             python3 -I .github/scripts/agent_progress.py fetch "$name" "$dir" \
-              --repo "$GITHUB_REPOSITORY"
+              --repo "$GITHUB_REPOSITORY" || true
             python3 -I .github/scripts/agent_progress.py start --units "$2" \
               --previous "$dir/progress.json" --slice-lines 5000
           }
