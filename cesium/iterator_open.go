@@ -41,6 +41,9 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		for _, u := range internal {
 			err = errors.Combine(err, u.Close())
 		}
+		for _, c := range clocks {
+			c.view.drop()
+		}
 	}()
 	for _, key := range cfg.Channels {
 		ucfg := unary.IteratorConfig{
@@ -113,6 +116,6 @@ func (db *DB) openLogIterator(
 		}}
 		clocks[clock] = c
 	}
-	data := &logSource{view: c.view, slot: c.view.add(key)}
+	data := &logSource{view: c.view, nth: c.view.add(key)}
 	return unary.NewIterator(db.Instrumentation, ch, data, c.idx, cfg)
 }

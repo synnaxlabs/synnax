@@ -89,8 +89,8 @@ func dirNameToKey(name string) (ChannelKey, error) {
 // error handler, and the next Open removes the files. On the pointer log layout, Delete
 // waits until Run or Close starts, and returns ErrDBClosed at a Close. The files go
 // while Run runs. A segment file that an open read uses stays until no read uses it,
-// and the directory that holds it stays until the next Open, which lists it in Keys.
-// Close waits for the unlinks in flight.
+// and the directory of the key goes with its last segment file. Until then, a channel
+// of the key cannot be created. Close waits for the unlinks in flight.
 func (db *DB) Delete(keys []ChannelKey) error {
 	db.guard.check()
 	if db.engine != nil {
@@ -169,10 +169,7 @@ func (db *DB) startRemoval(key ChannelKey, releaseIndex func()) {
 			err = db.fs.SyncDir("")
 		}
 		if err != nil {
-			db.errorHandler(channel.Wrap(key, errors.Mark(
-				errors.Wrap(err, "failed to remove the files of a deleted channel"),
-				ErrRemoveFailed,
-			)))
+			db.errorHandler(removeFailedError(key, err))
 			if releaseIndex != nil {
 				db.drops.Lock()
 				db.drops.kept = append(db.drops.kept, releaseIndex)
@@ -191,6 +188,15 @@ func (db *DB) startRemoval(key ChannelKey, releaseIndex func()) {
 			db.releasing.Add(-1)
 		}
 	})
+}
+
+// removeFailedError returns err, a failed removal of the files of the deleted key,
+// marked with ErrRemoveFailed.
+func removeFailedError(key ChannelKey, err error) error {
+	return channel.Wrap(key, errors.Mark(
+		errors.Wrap(err, "failed to remove the files of a deleted channel"),
+		ErrRemoveFailed,
+	))
 }
 
 // removeChannelDir removes the data files of the channel directory name in fs, then its

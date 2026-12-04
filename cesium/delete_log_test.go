@@ -182,14 +182,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		var (
 			more cesium.ChannelKey
 			all  []cesium.ChannelKey
-			iter interface {
-				SeekFirst() bool
-				SeekGE(stamp telem.TimeStamp) bool
-				Next(span telem.TimeSpan) bool
-				Value() cesium.Frame
-				Error() error
-				Close() error
-			}
+			iter *cesium.Iterator
 		)
 		// writeOn writes the stamps from second from, ten of them, to idx, and the
 		// seconds as values to each key of on after idx, its first.
@@ -225,11 +218,10 @@ var _ = Describe("Delete on the pointer log", func() {
 			})).To(Succeed())
 			all = []cesium.ChannelKey{idx, data, more}
 			writeAll(ctx, 10)
-			iter = MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			iter = MustOpen(db.OpenIterator(cesium.IteratorConfig{
 				Bounds:   telem.TimeRangeMax,
 				Channels: []cesium.ChannelKey{data, more},
 			}))
-			DeferCleanup(func() { Expect(iter.Close()).To(Succeed()) })
 		})
 		// step returns the values of each key in the next span. Each value is the
 		// second of its stamp, so a key whose samples and stamps came from two states
@@ -821,31 +813,68 @@ var _ = Describe("Delete on the pointer log", func() {
 		Expect(iter.Value().Get(gone).Series[0]).To(MatchSeriesDataV[int64](10))
 	})
 
-	It("Should finish a read that loaded the segments of a key before its Delete",
-		func(ctx SpecContext) {
-			write(ctx, 10, 11)
-			write(ctx, 20, 21)
-			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-				Bounds:   telem.TimeRangeMax,
-				Channels: []cesium.ChannelKey{data},
-			}))
-			Expect(iter.SeekFirst()).To(BeTrue())
-			deleteKeys(db, data)
-			var got []int64
-			for iter.Next(cesium.AutoSpan) {
-				for _, s := range iter.Value().Get(data).Series {
-					for i := range int(s.Len()) {
-						got = append(got, s.ValueAt[int64](i))
-					}
+	It("Should finish a read that loaded the segments of a key before its Delete, "+
+		"and remove the directory of the key after the read", func(ctx SpecContext) {
+		write(ctx, 10, 11)
+		write(ctx, 20, 21)
+		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{data},
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		deleteKeys(db, data)
+		dir := strconv.FormatUint(uint64(data), 10)
+		Expect(fs.Exists(dir)).To(BeTrue())
+		var got []int64
+		for iter.Next(cesium.AutoSpan) {
+			for _, s := range iter.Value().Get(data).Series {
+				for i := range int(s.Len()) {
+					got = append(got, s.ValueAt[int64](i))
 				}
 			}
-			Expect(iter.Error()).To(Succeed())
-			Expect(got).To(Equal([]int64{10, 11, 20, 21}))
-			Expect(iter.Close()).To(Succeed())
-			dir := strconv.FormatUint(uint64(data), 10)
-			Eventually(fs.List).WithArguments(dir).
-				Should(BeEmpty(), "the last reader unlinks the segments")
-		})
+		}
+		Expect(iter.Error()).To(Succeed())
+		Expect(got).To(Equal([]int64{10, 11, 20, 21}))
+		Expect(iter.Close()).To(Succeed())
+		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
+		stop()
+		Expect(db.Close()).To(Succeed())
+		db = mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+		Expect(db.Keys()).ToNot(ContainElement(HaveField("Key", data)))
+	})
+
+	It("Should remove the directory of a deleted key once each open read loads past "+
+		"its Delete", func(ctx SpecContext) {
+		write(ctx, 10, 11)
+		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{idx},
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		deleteKeys(db, data)
+		dir := strconv.FormatUint(uint64(data), 10)
+		Expect(fs.Exists(dir)).To(BeTrue())
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
+	})
+
+	It("Should refuse a channel of a deleted key until a read that holds its segments "+
+		"ends", func(ctx SpecContext) {
+		write(ctx, 10, 11)
+		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{data},
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		deleteKeys(db, data)
+		again := cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T}
+		Expect(db.CreateChannel(ctx, again)).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("its delete has not finished")),
+		))
+		Expect(iter.Close()).To(Succeed())
+		Eventually(db.CreateChannel).WithArguments(ctx, again).Should(Succeed())
+	})
 
 	It(
 		"Should refuse a backfill that straddles an end of a delete in flight, and "+
