@@ -584,6 +584,23 @@ var _ = Describe("Delete on the pointer log", func() {
 			Expect(values(ctx, data)).To(Equal([]int64{10, 12}))
 		})
 
+		It("Should run a delete whose range meets the waiting one once that one ends, "+
+			"and open again to the same data", func(ctx SpecContext) {
+			second := make(chan error, 1)
+			go func() { second <- db.DeleteTimeRange(ctx, keys, span(12, 13)) }()
+			Consistently(second, 100*time.Millisecond).ShouldNot(Receive())
+			fs.unhold()
+			Eventually(deleted).Should(Receive(BeNil()))
+			Eventually(second).Should(Receive(BeNil()))
+			Expect(values(ctx, data)).To(Equal([]int64{10}))
+			Expect(values(ctx, idx)).To(Equal([]int64{10}))
+			stop()
+			Expect(db.Close()).To(Succeed())
+			open(ctx)
+			Expect(values(ctx, data)).To(Equal([]int64{10}))
+			Expect(values(ctx, idx)).To(Equal([]int64{10}))
+		})
+
 		It("Should make a create of a channel on a deleted index wait until the "+
 			"delete ends", func(ctx SpecContext) {
 			created := make(chan error, 1)

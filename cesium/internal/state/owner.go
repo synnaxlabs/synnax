@@ -106,6 +106,9 @@ type State struct {
 	entry         log.Entry
 	// parked holds the requests that wait for a durable Reserve.
 	parked []request
+	// waiting holds the BeginDelete requests that wait for another delete of one of
+	// their keys to end.
+	waiting []*beginDeleteRequest
 	// grown holds the views that the records of the commit in check leave.
 	grown []grown
 	// deletes holds each delete whose entry is in the log.
@@ -200,6 +203,7 @@ func (s *State) drain() {
 		r.fail(err)
 	}
 	s.failParked(err)
+	s.failWaiting(err)
 }
 
 // run is one step of the owner: it runs every queued request, and ends the publish
@@ -222,8 +226,10 @@ func (s *State) run() {
 	s.spare = queue[:0]
 	if err := s.Err(); err != nil {
 		s.failParked(err)
+		s.failWaiting(err)
 	} else if closed {
 		s.failParked(errClosed)
+		s.failWaiting(errClosed)
 	}
 	s.stepped <- closed
 }
