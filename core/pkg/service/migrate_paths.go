@@ -147,7 +147,7 @@ func (p *pathPass) arc(
 		read.Add(wr...)
 		return nil
 	}
-	renamed, err := arc.RewriteSource(ctx, rw, &b.Source, done)
+	renamed, err := arc.RewriteSource(ctx, rw, a.Type(), &b.Source, done)
 	if err != nil {
 		return false, err
 	}

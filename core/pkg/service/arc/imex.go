@@ -107,7 +107,7 @@ func (s *Service) writePaths(
 		return nil
 	}
 	b := a.Base()
-	if _, err = RewriteSource(ctx, w, &b.Source, done); err != nil {
+	if _, err = RewriteSource(ctx, w, a.Type(), &b.Source, done); err != nil {
 		return nil, nil, err
 	}
 	a.SetBase(b)

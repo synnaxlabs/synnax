@@ -169,6 +169,23 @@ func storeArcs(
 	return keys
 }
 
+// storeModule opens the Arc table of n once, as v0.62 did, and stores a module with
+// the text raw in its root directory. It returns the key of the module.
+func storeModule(ctx context.Context, n testutil.Node, raw string) svcarc.Key {
+	GinkgoHelper()
+	keys := storeArcs(ctx, n, []string{raw}, nil)
+	var a svcarc.Arc
+	Expect(gorp.NewRetrieve[svcarc.Key, svcarc.Arc]().
+		Where(gorp.MatchKeys[svcarc.Key, svcarc.Arc](keys[0])).
+		Entry(&a).
+		Exec(ctx, n.DB)).To(Succeed())
+	b := a.Base()
+	b.Name = "m"
+	Expect(gorp.WrapWriter[svcarc.Key, svcarc.Arc](n.DB).
+		Set(ctx, svcarc.Arc{Variant: svcarc.ModuleArc{Base: b}})).To(Succeed())
+	return b.Key
+}
+
 // sourceOf returns the text of the Arc with key, or the body of its graph function.
 func sourceOf(ctx context.Context, n testutil.Node, key svcarc.Key) string {
 	GinkgoHelper()

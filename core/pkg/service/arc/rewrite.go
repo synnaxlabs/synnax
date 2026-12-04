@@ -16,12 +16,14 @@ import (
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 )
 
-// RewriteSource rewrites each text of src with w: the text of a text source, or the
-// body of each graph function. It calls done, when not nil, with each text and what the
-// rewrite made of it, and reports whether it changed src.
+// RewriteSource rewrites each text of src, the source of an Arc of type t, with w: the
+// text of a text source, or the body of each graph function. It calls done, when not
+// nil, with each text and what the rewrite made of it, and reports whether it changed
+// src.
 func RewriteSource(
 	ctx context.Context,
 	w channelv1.Rewriter,
+	t Type,
 	src *Source,
 	done func(channelv1.Source, channelv1.Result) error,
 ) (bool, error) {
@@ -36,7 +38,7 @@ func RewriteSource(
 	switch v := src.Variant.(type) {
 	case TextSource:
 		raw := withDocument(v).Text.Materialize().Raw
-		out, err := rewrite(channelv1.Source{Text: raw, Form: channelv1.FormProgram})
+		out, err := rewrite(channelv1.Source{Text: raw, Form: TextForm(t)})
 		if err != nil {
 			return false, err
 		}
@@ -69,4 +71,13 @@ func RewriteSource(
 		}
 	}
 	return changed, nil
+}
+
+// TextForm returns the form in which a v0.62 Core analyzed the text of an Arc of type
+// t.
+func TextForm(t Type) channelv1.Form {
+	if t == TypeModule {
+		return channelv1.FormModule
+	}
+	return channelv1.FormProgram
 }

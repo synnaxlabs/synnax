@@ -62,7 +62,9 @@ var _ = Describe("RewriteSource", func() {
 	DescribeTable(
 		"Should write the path of a channel in a folder in each text",
 		func(ctx SpecContext, src arc.Source, expected string) {
-			Expect(MustSucceed(arc.RewriteSource(ctx, rw, &src, nil))).To(BeTrue())
+			Expect(
+				MustSucceed(arc.RewriteSource(ctx, rw, arc.TypeAutomation, &src, nil)),
+			).To(BeTrue())
 			Expect(textOf(src)).To(Equal(expected))
 		},
 		Entry(
@@ -82,6 +84,25 @@ var _ = Describe("RewriteSource", func() {
 		),
 	)
 
+	It("Should rewrite the text of a module in the module form", func(
+		ctx SpecContext,
+	) {
+		src := textSource(text.Text{Raw: "export func f() f32 { return pt }"})
+		var forms []channelv1.Form
+		Expect(MustSucceed(arc.RewriteSource(
+			ctx,
+			rw,
+			arc.TypeModule,
+			&src,
+			func(s channelv1.Source, _ channelv1.Result) error {
+				forms = append(forms, s.Form)
+				return nil
+			},
+		))).To(BeTrue())
+		Expect(textOf(src)).To(Equal("export func f() f32 { return plant.pt }"))
+		Expect(forms).To(Equal([]channelv1.Form{channelv1.FormModule}))
+	})
+
 	It("Should call done with each text and what the rewrite made of it", func(
 		ctx SpecContext,
 	) {
@@ -90,6 +111,7 @@ var _ = Describe("RewriteSource", func() {
 		Expect(MustSucceed(arc.RewriteSource(
 			ctx,
 			rw,
+			arc.TypeAutomation,
 			&src,
 			func(s channelv1.Source, res channelv1.Result) error {
 				done[s.Function] = res.Text
@@ -106,7 +128,16 @@ var _ = Describe("RewriteSource", func() {
 		ctx SpecContext,
 	) {
 		src := textSource(text.Text{Doc: text.Create("func f() f32 { return 1.0 }")})
-		Expect(MustSucceed(arc.RewriteSource(ctx, rw, &src, nil))).To(BeFalse())
+		Expect(
+			MustSucceed(arc.RewriteSource(ctx, rw, arc.TypeAutomation, &src, nil)),
+		).To(BeFalse())
 		Expect(textOf(src)).To(Equal("func f() f32 { return 1.0 }"))
 	})
 })
+
+var _ = DescribeTable(
+	"TextForm should give the form in which an older Core analyzed the text of an Arc",
+	func(t arc.Type, form channelv1.Form) { Expect(arc.TextForm(t)).To(Equal(form)) },
+	Entry("an automation", arc.TypeAutomation, channelv1.FormProgram),
+	Entry("a module", arc.TypeModule, channelv1.FormModule),
+)

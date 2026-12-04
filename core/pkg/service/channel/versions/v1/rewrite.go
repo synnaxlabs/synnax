@@ -113,8 +113,10 @@ const (
 	// FormBody is the body of a graph function, with the inputs and outputs of the
 	// function bound.
 	FormBody
-	// FormProgram is the text of an Arc.
+	// FormProgram is the text of an automation.
 	FormProgram
+	// FormModule is the text of a module, analyzed under the module rules.
+	FormModule
 )
 
 // Source is a text that a v0.62 Core stored, and how it parsed it.
@@ -765,9 +767,11 @@ func (w Rewriter) parse(
 		if block, diag := parser.ParseBlock(raw, w.Config); diag == nil {
 			return w.parseBody(ctx, root, block, src)
 		}
-	case FormProgram:
+	case FormProgram, FormModule:
 		if t, diag := text.Parse(text.Text{Raw: raw}, w.Config); diag == nil {
-			aCtx := acontext.NewRoot(ctx, t.AST, root).WithConfig(w.Config)
+			aCtx := acontext.NewRoot(ctx, t.AST, root).
+				WithConfig(w.Config).
+				WithModule(src.Form == FormModule)
 			return parsed{scope: root, analyze: func() {
 				analyzer.AnalyzeProgram(aCtx)
 				authority.Analyze(aCtx)

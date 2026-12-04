@@ -89,12 +89,16 @@ func (w Rewriter) Channels(ctx context.Context, src Source) ([]Key, []Key, error
 	)
 	var held []types.Channels
 	switch src.Form {
-	case FormProgram:
+	case FormProgram, FormModule:
 		t, diag := text.Parse(text.Text{Raw: src.Text}, w.Config)
 		if diag != nil {
 			return nil, nil, nil
 		}
-		program, _ := text.Analyze(ctx, t, root, w.Config)
+		analyze := text.Analyze
+		if src.Form == FormModule {
+			analyze = text.AnalyzeModule
+		}
+		program, _ := analyze(ctx, t, root, w.Config)
 		held = channelsOf(program)
 	case FormBody:
 		p, parsed, err := w.parse(ctx, src, src.Text, names{renames: w.Renames})

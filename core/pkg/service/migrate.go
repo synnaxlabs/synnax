@@ -165,7 +165,7 @@ func newArcTextMigration(cfg parser.Config) gorp.Migration {
 						res,
 					)
 				}
-				renamed, err := arc.RewriteSource(ctx, w, &b.Source, stage)
+				renamed, err := arc.RewriteSource(ctx, w, a.Type(), &b.Source, stage)
 				if err != nil {
 					return err
 				}
@@ -288,7 +288,7 @@ func moduleReads(
 	ambient := storedArcSymbols()
 	reads := make(map[string]set.Set[string])
 	for _, a := range arcs {
-		for _, src := range storedTexts(a.Base().Source) {
+		for _, src := range storedTexts(a.Type(), a.Base().Source) {
 			names, err := channelv1.ModuleReads(src, cfg, ambient)
 			if err != nil {
 				return nil, err
@@ -305,12 +305,12 @@ func moduleReads(
 	return reads, nil
 }
 
-// storedTexts returns each stored text of src.
-func storedTexts(src arc.Source) []channelv1.Source {
+// storedTexts returns each stored text of src, the source of an Arc of type t.
+func storedTexts(t arc.Type, src arc.Source) []channelv1.Source {
 	switch v := src.Variant.(type) {
 	case arc.TextSource:
 		return []channelv1.Source{
-			{Text: v.Text.Materialize().Raw, Form: channelv1.FormProgram},
+			{Text: v.Text.Materialize().Raw, Form: arc.TextForm(t)},
 		}
 	case arc.GraphSource:
 		texts := make([]channelv1.Source, len(v.Graph.Functions))

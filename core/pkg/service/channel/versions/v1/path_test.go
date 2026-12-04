@@ -229,6 +229,16 @@ var _ = Describe("Path rename", func() {
 			Expect(writes).To(Equal([]v1.Key{2}))
 		})
 
+		It("Should return the channels that the functions of a module read and "+
+			"write", func(ctx SpecContext) {
+			reads, writes := MustSucceed2(w.Channels(ctx, v1.Source{
+				Text: "export func copy() { out = pt }",
+				Form: v1.FormModule,
+			}))
+			Expect(reads).To(Equal([]v1.Key{1}))
+			Expect(writes).To(Equal([]v1.Key{2}))
+		})
+
 		It("Should return the channels that a graph function body reads", func(
 			ctx SpecContext,
 		) {

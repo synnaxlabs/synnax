@@ -90,6 +90,41 @@ var _ = Describe("Path upgrade", func() {
 			Expect(statusDescriptions(ctx, n, repeated)).To(BeEmpty())
 		})
 
+	DescribeTable("Should upgrade the text of a module under the module rules",
+		func(ctx SpecContext, place, upgraded string, listed bool) {
+			n := testutil.NewNode(ctx)
+			f := folder(place)
+			stored := storeV062(
+				ctx,
+				n,
+				[]string{"pt"},
+				func(cs []channelv1.Channel) { cs[0].Group = &f.Key },
+				f,
+			)
+			m := storeModule(ctx, n, "export func f() f32 { return pt }")
+			MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			Expect(sourceOf(ctx, n, m)).To(Equal(upgraded))
+			var reads []channel.Key
+			if listed {
+				reads = []channel.Key{stored[0].Key()}
+			}
+			Expect(listsOf(ctx, n, m)).To(Equal([2][]channel.Key{reads, nil}))
+			Expect(statusDescriptions(ctx, n, kept)).To(BeEmpty())
+		},
+		Entry(
+			"a bare name of a channel in a folder, as its path",
+			"plant",
+			"export func f() f32 { return plant.pt }",
+			false,
+		),
+		Entry(
+			"a channel in a folder that Arc cannot read, kept and listed",
+			"Stand A",
+			"export func f() f32 { return pt }",
+			true,
+		),
+	)
+
 	It("Should keep a bare name of a channel in a folder that Arc cannot read, and "+
 		"list the channel in its Arc", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
