@@ -148,7 +148,11 @@ func (i *Iterator) OpenReader(ctx context.Context) (RangeReader, error) {
 	if i.closed {
 		return nil, ErrIteratorClosed
 	}
-	return i.db.newReader(ctx, i.currPtr, i.rewrites)
+	r, err := i.db.newReader(ctx, i.currPtr, i.rewrites)
+	if err != nil {
+		return nil, err
+	}
+	return r, nil
 }
 
 // Size returns the number of bytes occupied by the telemetry in the current domain.
