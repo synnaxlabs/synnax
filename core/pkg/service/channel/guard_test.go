@@ -175,6 +175,53 @@ var _ = Describe("BareGuard", Ordered, func() {
 			),
 		)
 
+		DescribeTable(
+			"Should refuse a text that reads the channel of a bare name in place of a "+
+				"kept channel of the name that it no longer reads",
+			func(ctx SpecContext, raw func(name string) string) {
+				name := UniqueChannelName()
+				create(ctx, name, nil)
+				kept := create(ctx, name, folder(ctx, "plant"))
+				Expect(compile(ctx, raw(name), kept)).To(MatchError(SatisfyAll(
+					ContainSubstring(`"`+name+`" now reads a channel that is not in `+
+						`a folder, but it read channel "plant.`+name+`" before`),
+					ContainSubstring(`write the path "plant.`+name+`" to read that `+
+						`channel. to read the channel that is not in a folder, save `+
+						`once without "`+name+`", then add it again`),
+				)))
+			},
+			Entry("a read", func(name string) string {
+				return "func f() f64 { return " + name + " }"
+			}),
+			Entry("a write", func(name string) string {
+				return "func f() { " + name + " = 1.0 }"
+			}),
+			Entry("a write through a variable", func(name string) string {
+				return "func f() {\n\tx := " + name + "\n\tx = 1.0\n}"
+			}),
+		)
+
+		It("Should pass a text that reads the channel of a bare name that is kept "+
+			"beside a kept channel of the name in a folder", func(ctx SpecContext) {
+			name := UniqueChannelName()
+			top := create(ctx, name, nil)
+			kept := create(ctx, name, folder(ctx, "plant"))
+			Expect(compile(ctx, "func f() f64 { return "+name+" }", kept, top)).
+				To(Succeed())
+		})
+
+		It("Should pass a text that reads the kept channel by its path and the "+
+			"channel of its bare name", func(ctx SpecContext) {
+			name := UniqueChannelName()
+			create(ctx, name, nil)
+			kept := create(ctx, name, folder(ctx, "plant"))
+			Expect(compile(
+				ctx,
+				"func f() f64 { return plant."+name+" + "+name+" }",
+				kept,
+			)).To(Succeed())
+		})
+
 		It("Should pass a text that reads the kept channel by its path", func(
 			ctx SpecContext,
 		) {
