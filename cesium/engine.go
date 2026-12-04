@@ -74,27 +74,8 @@ type engine struct {
 	unstored *telem.AlignmentCounter
 	// stored holds the keys that held a segment when recovery ended.
 	stored set.Set[ChannelKey]
-	// cover holds the dead segments whose files wait until the log covers the record
-	// that took them out of the state, so no crash cuts that record while the file is
-	// gone, and until no read may use them. Every entry below covered is covered. Its
-	// lock is never held while waiting on the owner of the state or across an unlink.
-	// The push of the owner takes it to append and free, which do no I/O, so the owner
-	// never waits on a read or an unlink.
-	cover struct {
-		sync.Mutex
-		covered uint64
-		dead    []state.Dead
-		// advanced is closed and replaced each time covered rises.
-		advanced chan struct{}
-		// reads holds the publish counts that reads registered, in rising order, and
-		// held counts the reads that froze each segment.
-		reads []readCount
-		held  map[uint64]int
-		// unlinking counts the segments of each key that free took and whose unlink has
-		// not ended. unlinked is closed and replaced each time an unlink ends.
-		unlinking map[ChannelKey]int
-		unlinked  chan struct{}
-	}
+	// cover holds the dead segments until their files may go.
+	cover cover
 	// deletes asks Run to remove the files of the keys with a live delete intent.
 	deletes  chan struct{}
 	shutdown sync.Once
@@ -469,9 +450,7 @@ func (e *engine) close() error {
 		e.closeErr = errors.Join(
 			logErr,
 			e.state.Close(),
-			e.waitUnlinks(context.Background(), func() bool {
-				return len(e.cover.unlinking) > 0
-			}),
+			e.cover.waitAll(context.Background()),
 			e.closeAllHandles(),
 		)
 	})

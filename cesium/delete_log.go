@@ -178,9 +178,7 @@ func (db *DB) removeLogKey(ctx context.Context, key ChannelKey) error {
 // read may still use keeps its file, and the next Open loads the directory that it or
 // ctx leaves as torn.
 func (db *DB) removeLogDir(ctx context.Context, key ChannelKey) error {
-	if err := db.engine.waitUnlinks(ctx, func() bool {
-		return db.engine.cover.unlinking[key] > 0
-	}); err != nil {
+	if err := db.engine.cover.waitKey(ctx, key); err != nil {
 		return err
 	}
 	dir := keyToDirName(key)
