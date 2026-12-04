@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -478,10 +479,18 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				},
 			}}})
 			deleteChannels(ctx, dead...)
+			rec := &Recorder[arc.Key, arc.Action]{}
+			DeferCleanup(layer.Arc.OnAction(rec.Record))
 			live := createChannels(ctx, dead[0].Name, dead[1].Name)
 			inputs := graphInputs(ctx, k)
 			Expect(inputs["source"]).To(holdsChannel(live[0].Key()))
 			Expect(inputs["sink"]).To(holdsChannel(live[1].Key()))
+			seen := rec.Snapshot()
+			Expect(seen).To(HaveLen(1))
+			Expect(seen[0].Key).To(Equal(k))
+			Expect(seen[0].Actions).To(HaveLen(1))
+			Expect(seen[0].Actions[0].Create).ToNot(BeNil())
+			Expect(seen[0].Actions[0].Create.Arc.Base()).To(Equal(retrieveArc(ctx, k)))
 			Expect(tombstones(ctx)).ToNot(ContainElement(HaveField(
 				"Key",
 				BeElementOf(channel.KeysFromChannels(dead)),

@@ -759,7 +759,7 @@ func newService(cfg ServiceConfig) *Service {
 	return &Service{
 		cfg:           cfg,
 		reserved:      reservedNames(),
-		state:         actions.NewState[Key, Action](cfg.DB),
+		state:         cfg.Table.state,
 		table:         cfg.Table.table,
 		indexes:       cfg.Table.indexes,
 		directories:   cfg.Table.directories,
