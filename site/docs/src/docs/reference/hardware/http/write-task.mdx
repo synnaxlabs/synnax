@@ -7,6 +7,7 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
+import { Video } from "@/components/media/Media";
 import { Problem } from "@/components/problem";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
@@ -81,6 +82,8 @@ commands. For a server named "Pump controller", the path `/api/control`, and the
 `Pump_controller_api_control_setpoint_cmd_time`. Two endpoints share a command channel
 when they send the same field of the same ICD message to the same method and path, in
 one task or several. To rename a channel, edit **Channel** after you start.
+
+<Video id="hardware/http/write-task" label="Create and start an HTTP write task" />
 
   </Fragment>
   <Fragment slot="python">
