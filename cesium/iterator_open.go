@@ -115,7 +115,8 @@ func (i *Iterator) clock(key ChannelKey) *logClock {
 }
 
 // addClock adds c to the clocks of the read of i, and builds byClock when the read
-// holds more than maxScannedClocks clocks.
+// holds more than maxScannedClocks clocks. In a build with invariants, it panics when
+// byClock misses a clock of the read.
 func (i *Iterator) addClock(c *logClock) {
 	i.clocks = append(i.clocks, c)
 	switch {
@@ -126,6 +127,9 @@ func (i *Iterator) addClock(c *logClock) {
 		for _, c := range i.clocks {
 			i.byClock[c.view.keys[0]] = c
 		}
+	}
+	if invariants.Enabled && i.byClock != nil && len(i.byClock) != len(i.clocks) {
+		panic("cesium: the clock map of a read misses a clock of the read")
 	}
 }
 
