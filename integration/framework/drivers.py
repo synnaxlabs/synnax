@@ -62,19 +62,6 @@ class Process:
             bufsize=0,
         )
 
-    def api_key(self) -> str | None:
-        """Returns the API key that the Driver logs in with as its rack, or None until
-        the Driver enrolls with the Core."""
-        try:
-            state = json.loads((self._state / "state.json").read_text())
-        # The Driver writes the file in place, so a read can see it half written.
-        except (FileNotFoundError, json.JSONDecodeError):
-            return None
-        params = state.get("conn_params")
-        if params is None:
-            return None
-        return json.loads(params).get("api_key") or None
-
     def stop(self) -> None:
         """Asks the Driver to stop its tasks and exit, then kills a Driver that does
         not exit in time."""
