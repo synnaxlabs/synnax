@@ -10,13 +10,7 @@
 import { type channel, DataType } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import {
-  act,
-  fireEvent,
-  type RenderOptions,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Channel } from "@/feature/channel";
@@ -41,14 +35,8 @@ import {
 const client = createTestClient();
 const roles = new RoleClients(client);
 
-const renderChannelToolbar = async (
-  onCaughtError?: RenderOptions["onCaughtError"],
-): Promise<void> => {
-  await renderToolbar(Channel.TOOLBAR.content, {
-    client,
-    items: Channel.TREE_ITEMS,
-    onCaughtError,
-  });
+const renderChannelToolbar = async (): Promise<void> => {
+  await renderToolbar(Channel.TOOLBAR.content, { client, items: Channel.TREE_ITEMS });
   await screen.findByText("Channels");
 };
 
@@ -76,7 +64,7 @@ describe("channel/Toolbar", () => {
   });
 
   it("opens the create calculated channel modal from the toolbar action", async () => {
-    await renderChannelToolbar(() => {});
+    await renderChannelToolbar();
     const button = await waitFor(() =>
       getIconButton(document.body, "calculated-channel-create"),
     );

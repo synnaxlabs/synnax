@@ -76,6 +76,29 @@ const loggedPlaywright = (): BrowserProviderOption => {
   };
 };
 
+// The built Pluto loads its Monaco workers from /pluto/assets, the base it builds with.
+// Specs run against the built packages, so their server serves that folder.
+const plutoAssets = (): Plugin => {
+  const dir = path.resolve(repoRoot, "pluto/dist/assets");
+  return {
+    name: "pluto-assets",
+    configureServer: (server) => {
+      server.middlewares.use("/pluto/assets", (req, res, next) => {
+        const name = path.basename((req.url ?? "").split("?")[0]);
+        if (!name.endsWith(".js")) return next();
+        // A file the build did not emit gets the server's 404.
+        void fs.readFile(path.join(dir, name)).then(
+          (code) => {
+            res.setHeader("Content-Type", "text/javascript");
+            res.end(code);
+          },
+          () => next(),
+        );
+      });
+    },
+  };
+};
+
 interface BrowserProjectProps {
   name: string;
   include?: string[];
@@ -104,6 +127,7 @@ const browserProject = ({
   return {
     extends: true,
     define: { DESKTOP: desktop },
+    plugins: [plutoAssets()],
     // The optimizer misses these until a spec loads them, then reloads the page and
     // fails the specs that are running.
     optimizeDeps: {
