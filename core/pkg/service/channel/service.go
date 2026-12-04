@@ -192,9 +192,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if err = s.checkStorage(ctx); !ok(err, nil) {
 		return nil, err
 	}
-	s.drops = openDrops(cfg.Instrumentation, func(ctx context.Context, d PendingDrop) {
-		s.deleteStorage(ctx, d)
-	})
+	s.drops = openDrops(cfg.Instrumentation, s.deleteStorage)
 	ok(nil, s.drops)
 	if s.tombstones, err = openTombstones(
 		ctx,

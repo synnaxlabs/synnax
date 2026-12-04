@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
@@ -34,9 +33,9 @@ const dropStatusPrefix = "channel_drop_failed/"
 
 // deleteStorage deletes the storage of the channels of d, whose records a committed
 // delete removed, then clears d and its status. A failed delete logs its error, raises
-// an error status that names the keys of d, keeps d for the next start, and returns
-// false. It commits, so it never runs in a commit hook.
-func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) bool {
+// an error status that names the keys of d, and keeps d for the next start. It commits,
+// so it never runs in a commit hook.
+func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) {
 	statusKey := dropStatusPrefix + d.Key.String()
 	if err := s.cfg.TS.Delete(Keys(d.Keys).Uint32()); err != nil {
 		s.cfg.L.Error(
@@ -58,7 +57,7 @@ func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) bool {
 			),
 			Time: telem.Now(),
 		})
-		return false
+		return
 	}
 	if err := s.db.WithTx(ctx, func(tx gorp.Tx) error {
 		if err := s.pendingDrops.NewDelete().
@@ -70,7 +69,6 @@ func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) bool {
 	}); err != nil {
 		s.cfg.L.Error("failed to clear a pending drop", zap.Error(err))
 	}
-	return true
 }
 
 // checkStorage drops the storage of each pending drop left, then raises the key
@@ -84,12 +82,8 @@ func (s *Service) checkStorage(ctx context.Context) error {
 		Exec(ctx, s.db); err != nil {
 		return err
 	}
-	// The status of a failed delete names its keys, and the next start tries it again.
-	failed := set.New[Key]()
 	for _, d := range pending {
-		if !s.deleteStorage(ctx, d) {
-			failed.Add(d.Keys...)
-		}
+		s.deleteStorage(ctx, d)
 	}
 	stored, err := s.cfg.TS.Keys()
 	if err != nil {
@@ -102,19 +96,12 @@ func (s *Service) checkStorage(ctx context.Context) error {
 	if err = s.cfg.Channel.Reserve(ctx, keys); err != nil {
 		return err
 	}
-	var records []Channel
-	if err = s.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Channel](keys...)).
-		SkipMissingKeys().
-		Entries(&records).
-		Exec(ctx, s.db); err != nil {
+	// A failed delete raises its own status and keeps its pending drop for the next
+	// start, so the warning leaves its keys out.
+	kept, err := keptData(ctx, s.db, stored)
+	if err != nil {
 		return err
 	}
-	recorded := set.New(KeysFromChannels(records)...)
-	kept := lo.Filter(stored, func(k cesium.StoredKey, _ int) bool {
-		key := Key(k.Key)
-		return !k.Deleted && !failed.Contains(key) && !recorded.Contains(key)
-	})
 	return s.db.WithTx(ctx, func(tx gorp.Tx) error {
 		w := s.cfg.Status.NewWriter(tx)
 		if len(kept) == 0 {
@@ -130,16 +117,21 @@ func (s *Service) checkStorage(ctx context.Context) error {
 	})
 }
 
-// keptDataDescription names each key of kept with its bytes, and says how to keep the
-// data.
+// keptDataDescription names each key of kept with its bytes, and says how to keep or
+// remove the data.
 func keptDataDescription(kept []cesium.StoredKey) string {
 	named := lo.Map(kept, func(k cesium.StoredKey, _ int) string {
 		return fmt.Sprintf("%d (%d bytes)", k.Key, k.Size)
 	})
+	keys := lo.Map(kept, func(k cesium.StoredKey, _ int) string {
+		return strconv.FormatUint(uint64(k.Key), 10)
+	})
 	return fmt.Sprintf(
 		"Storage holds data for channels %s, but no channel record names them. "+
-			"To keep the data, restore the channel records from a backup.",
+			"To keep the data, restore the channel records from a backup. To remove "+
+			"it, stop the Core and run synnax purge %s.",
 		strings.Join(named, ", "),
+		strings.Join(keys, " "),
 	)
 }
 
