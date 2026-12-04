@@ -20,6 +20,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Device as PDevice, type Flux } from "@synnaxlabs/pluto";
 import { deep, json } from "@synnaxlabs/x";
 import { useRef, useState } from "react";
+import { z } from "zod";
 
 import {
   SCAN_SCHEMAS,
@@ -77,6 +78,9 @@ const TEST_CONNECTION_REQUEST_TIMEOUT_MS = TimeSpan.seconds(5).milliseconds;
 const healthCheckHeadersZ = headersZ
   .check((p) => validateHeaders(p, p.value))
   .nullish();
+
+// The Driver compares the whole body for an empty pointer, so the form asks for one.
+const responsePointerZ = z.string().min(1, "JSON pointer is required").nullish();
 
 const beforeSave = async (
   params: Flux.FormBeforeSaveParams<
@@ -156,13 +160,14 @@ export const Connect = ({
 
   const { set: setField } = form;
 
-  // The check starts at the first Connect, so a header the user just added is not an
+  // The checks start at the first Connect, so a field the user just added is not an
   // error before they fill it in.
-  const headersChecked = useRef(false);
+  const checksAdded = useRef(false);
   const handleConnect = () => {
-    if (!headersChecked.current) {
+    if (!checksAdded.current) {
       form.addCheck(healthCheck.headers, healthCheckHeadersZ);
-      headersChecked.current = true;
+      form.addCheck(response.pointer, responsePointerZ);
+      checksAdded.current = true;
     }
     save();
   };
