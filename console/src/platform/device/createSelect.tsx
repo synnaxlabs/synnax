@@ -53,6 +53,7 @@ export const createSelect = ({
         icon={network.icon}
         locationFormat={network.location}
         connect={connect}
+        statusHidden={network.connectionless}
       />
     );
   };

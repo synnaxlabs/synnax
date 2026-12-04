@@ -99,6 +99,8 @@ export interface SelectProps
   source?: SelectSource;
   /** How the trigger looks, such as "shadow" in a table cell. */
   variant?: Input.Variant;
+  /** Hides the status of each device, for devices with no connection to report. */
+  statusHidden?: boolean;
 }
 
 export const Select = ({
@@ -118,6 +120,7 @@ export const Select = ({
   showLabel,
   showHelpText,
   variant,
+  statusHidden,
 }: SelectProps) => {
   const canConnect = Access.useCreateGranted(device.TYPE_RESOURCE_ID);
   const handleChange = useHandleChange(onConfigure, source?.retrieve);
@@ -165,6 +168,7 @@ export const Select = ({
             }}
             filter={filterProp}
             locationFormat={locationFormat}
+            statusHidden={statusHidden}
           />
         );
       }}
