@@ -7,24 +7,33 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { lineplot, project, resource } from "@synnaxlabs/client";
+import { lineplot, project, query, resource } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { uuid } from "@synnaxlabs/x";
-import { uniqueName } from "@synnaxlabs/x/testutil";
+import { sleep, TimeSpan, uuid } from "@synnaxlabs/x";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Triggers } from "@/app/triggers";
+import { Channel } from "@/feature/channel";
 import { LinePlot } from "@/feature/lineplot";
 import { Project } from "@/feature/project";
 import { Panel as PlatformPanel } from "@/platform/panel";
-import { findTreeRow, renderLiveTree } from "@/platform/tree/testutil";
+import { Tree } from "@/platform/tree";
+import {
+  createHostItems,
+  findTreeRow,
+  HOST_ID,
+  renderLiveTree,
+} from "@/platform/tree/testutil";
 import { Session } from "@/session";
 import {
   awaitTextEditing,
+  CaptureStatuses,
   commitTextEdit,
   findEditableText,
   type TestStore,
@@ -35,6 +44,8 @@ const client = createTestClient();
 const PANEL = uuid.create();
 const TAB = uuid.create();
 const TAB_NAME = "tab name";
+// Longer than Text.asyncEdit retries for a name before it fails the rename.
+const EDIT_GIVE_UP = TimeSpan.milliseconds(1500);
 
 // The shell mounts the Cmd+E that renames the focused tab above every tree.
 const Shell = (): ReactElement => {
@@ -113,6 +124,40 @@ describe("Cmd+E", () => {
     const tree = screen.getByRole("tree");
     act(() => tree.focus());
     act(() => pressRename(tree));
+    expect(isEditing(PlatformPanel.tabNameID(TAB))).toBe(false);
+  });
+
+  it("should leave the name of a built-in channel alone", async () => {
+    // Clients cannot create built-in channels, so this reads one the Core made.
+    const [ch] = await client.channels.retrieve({ builtIn: true, limit: 1 });
+    assertDefined(ch);
+    const host = createHostItems((c) => [
+      Tree.createSource(c.channels, query.keysRequest([ch.key]), (r) =>
+        Tree.toResource("channel")(r.payload),
+      ),
+    ]);
+    let statuses: Status.NotificationSpec[] = [];
+    const { store } = await renderLiveTree({
+      client,
+      root: HOST_ID,
+      items: { ...Channel.TREE_ITEMS, ...host },
+      extra: (
+        <>
+          <Shell />
+          <CaptureStatuses onStatuses={(s) => (statuses = s)} />
+        </>
+      ),
+    });
+    focusTab(store);
+    const row = await findTreeRow(ch.name);
+    fireEvent.click(row);
+    await waitFor(() => expect(row.getAttribute("aria-selected")).toBe("true"));
+    const tree = screen.getByRole("tree");
+    act(() => tree.focus());
+    act(() => pressRename(tree));
+    // A rename of the read-only name fails once the edit gives up, as a status.
+    await act(async () => await sleep.sleep(EDIT_GIVE_UP));
+    expect(statuses).toEqual([]);
     expect(isEditing(PlatformPanel.tabNameID(TAB))).toBe(false);
   });
 
