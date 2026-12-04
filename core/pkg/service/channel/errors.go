@@ -89,13 +89,15 @@ type channelError struct {
 	msg   string
 }
 
-// findChannelError returns the first channel error in err.
+// findChannelError returns the first channel error in err, the distribution layer's
+// before Cesium's, since a distribution error can hold a Cesium one and Cesium never
+// holds a distribution one.
 func findChannelError(err error) (channelError, bool) {
-	if ce, ok := errors.AsType[cesium.ChannelError](err); ok {
-		return channelError{key: Key(ce.Key), cause: ce.Err, msg: ce.Error()}, true
-	}
 	if de, ok := errors.AsType[distchannel.Error](err); ok {
 		return channelError{key: de.Key, cause: de.Err, msg: de.Error()}, true
+	}
+	if ce, ok := errors.AsType[cesium.ChannelError](err); ok {
+		return channelError{key: Key(ce.Key), cause: ce.Err, msg: ce.Error()}, true
 	}
 	return channelError{}, false
 }

@@ -46,7 +46,9 @@ type Response struct {
 	// Missed marks an empty response that a streamer opened with MissedRequested
 	// sends after the relay drops frames for it. The marker follows every frame
 	// buffered before the drops. Changes in the dropped frames never arrive, so a
-	// consumer that holds state from the stream must read it again.
+	// consumer that holds state from the stream must read it again. The API layer also
+	// sends one when the subject's access changes, and maps every record channel to the
+	// zero range.
 	Missed bool `json:"missed"`
 	// MissedRanges maps each channel with samples in the frames that a missed marker
 	// reports to the time range of those samples. A channel whose dropped samples carry

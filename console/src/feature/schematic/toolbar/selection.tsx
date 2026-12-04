@@ -15,20 +15,16 @@ import type { ReactElement } from "react";
 import { Symbol } from "@/feature/schematic/symbol";
 import { Session } from "@/session";
 
-// Group boxes come only from grouping, and a locked group shields its members.
+// Group boxes come only from grouping, so a change of symbol skips them.
 export const useChangeableSymbols = (
   selected: string[],
 ): Map<string, Schematic.Node.Config> => {
   const configs = Schematic.useConfigs({ keys: selected });
-  const parentOf = Schematic.useParentOf();
-  const locked = Schematic.useLocked();
-  const shielded = Schematic.Group.shielded([...configs.keys()], parentOf, locked);
   const out = new Map<string, Schematic.Node.Config>();
   configs.forEach((config, key) => {
     if (
       Schematic.Node.isConfig(config) &&
-      config.variant !== Schematic.Node.GroupBox.VARIANT &&
-      !shielded.has(key)
+      config.variant !== Schematic.Node.GroupBox.VARIANT
     )
       out.set(key, config);
   });

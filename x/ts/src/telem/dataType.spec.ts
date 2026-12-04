@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, test } from "vitest";
 
 import { primitive } from "@/primitive";
-import { type CrudeDataType, DataType } from "@/telem";
+import { type CrudeDataType, DataType, DataTypeCode } from "@/telem";
 
 describe("DataType", () => {
   describe("isInt64Like", () => {
@@ -68,9 +68,6 @@ describe("DataType", () => {
         expect(DataType.fromCode(code)?.equals(dt)).toBe(true);
       }),
     );
-    it("should give the unknown code to a data type with no code", () => {
-      expect(new DataType("custom").code).toEqual(0);
-    });
     it("should give no data type to a code with no data type", () => {
       [0, 17, 255].forEach((code) => expect(DataType.fromCode(code)).toBeUndefined());
     });
@@ -129,6 +126,18 @@ describe("DataType", () => {
       const dt = new DataType("int32");
       expect(dt.toString()).toBe("int32");
     });
+
+    test("from the empty string", () => {
+      const dt = new DataType("");
+      expect(dt.toString()).toBe("");
+      expect(dt.code).toEqual(DataTypeCode.unknown);
+      expect(DataType.z.parse("").equals(dt)).toBe(true);
+    });
+
+    test("from a string that names no data type", () => {
+      expect(() => new DataType("custom")).toThrow('"custom" is not a data type');
+      expect(() => new DataType({ value: "f32" })).toThrow('"f32" is not a data type');
+    });
   });
 
   describe("equals", () => {
@@ -176,6 +185,11 @@ describe("DataType", () => {
       const dt = DataType.z.parse(original);
       expect(dt).toBe(original);
       expect(dt.toString()).toBe("int32");
+    });
+
+    it("should reject a string that names no data type", () => {
+      expect(DataType.z.safeParse("custom").success).toBe(false);
+      expect(DataType.z.safeParse({ value: "custom" }).success).toBe(false);
     });
 
     it("should parse a structurally-equivalent DataType from another realm", () => {

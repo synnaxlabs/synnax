@@ -1242,6 +1242,59 @@ var _ = Describe("Service", func() {
 				},
 			)
 
+			lookups := func(key channel.Key, path string) *channel.Where {
+				return &channel.Where{Or: []channel.Where{
+					{Key: &filter.Set[channel.Key]{In: []channel.Key{key}}},
+					{Path: &filter.Set[string]{In: []string{path}}},
+				}}
+			}
+
+			DescribeTable(
+				"Should deny a channel that an or of key and path lookups names and "+
+					"the subject cannot retrieve",
+				func(ctx SpecContext, where func() *channel.Where) {
+					Expect(retrieveChannels(
+						AuthedCtx(ctx, reader),
+						apichannel.RetrieveRequest{Where: where()},
+					)).Error().To(MatchError(access.Denied(
+						reader.ResourceID(),
+						access.ActionRetrieve,
+						blocked.ResourceID(),
+					).Error()))
+				},
+				Entry("by a path", func() *channel.Where {
+					return lookups(allowed.Key(), blocked.Name)
+				}),
+				Entry("by a key", func() *channel.Where {
+					return lookups(blocked.Key(), allowed.Name)
+				}),
+			)
+
+			DescribeTable(
+				"Should leave out the matches that the subject cannot retrieve of an or "+
+					"with a branch that is not a lookup",
+				func(ctx SpecContext, branch func() channel.Where) {
+					where := channel.Where{Or: []channel.Where{
+						{Key: &filter.Set[channel.Key]{Eq: new(allowed.Key())}},
+						branch(),
+					}}
+					res := MustSucceed(retrieveChannels(
+						AuthedCtx(ctx, reader),
+						apichannel.RetrieveRequest{Where: &where},
+					))
+					Expect(res.Channels).To(SatisfyAll(
+						ContainElement(HaveField("Key", allowed.Key())),
+						Not(ContainElement(HaveField("Key", blocked.Key()))),
+					))
+				},
+				Entry("a name prefix", func() channel.Where {
+					return channel.Where{Name: &filter.String{StartsWith: new(prefix)}}
+				}),
+				Entry("a branch that matches every channel", func() channel.Where {
+					return channel.Where{}
+				}),
+			)
+
 			It(
 				"Should return a channel named by name that the subject can retrieve",
 				func(
