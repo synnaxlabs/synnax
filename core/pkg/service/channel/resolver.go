@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -78,7 +79,7 @@ func (r *symbolResolver) Resolve(
 		return nil, err
 	}
 	path := strings.IndexByte(name, pathSeparator) >= 0
-	match := matchTopLevel(name)
+	match := matchSiblings(group.Sibling{Name: name})
 	if path {
 		match = MatchPaths(name)
 	}

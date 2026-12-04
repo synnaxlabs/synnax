@@ -76,12 +76,15 @@ func MatchPaths(paths ...string) Filter {
 	}
 }
 
-// matchTopLevel returns a filter for the channel named name, in any normal form, at the
-// top level.
-func matchTopLevel(name string) Filter {
-	s := group.Sibling{Name: normalizeName(name)}
+// matchSiblings returns a filter for the channels at places, each a folder and a name
+// in any normal form.
+func matchSiblings(places ...group.Sibling) Filter {
+	normal := make([]group.Sibling, len(places))
+	for i, p := range places {
+		normal[i] = group.Sibling{Parent: p.Parent, Name: normalizeName(p.Name)}
+	}
 	return func(r Retrieve) gorp.Filter[Key, Channel] {
-		return r.indexes.sibling.Filter(s)
+		return r.indexes.sibling.Filter(normal...)
 	}
 }
 

@@ -107,25 +107,38 @@ var _ = Describe("Group", Ordered, func() {
 		},
 	)
 
-	It(
-		"Should move an adopted index into the group of its calculated channel",
-		func(ctx SpecContext) {
-			name := UniqueChannelName()
-			orphan := channel.Channel{
-				Name:        name + "_time",
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Virtual:     true,
-				Leaseholder: node.KeyFree,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &orphan)
-			})).To(Succeed())
-			calc := createCalculated(ctx, name, &g.Key)
-			Expect(calc.Index()).To(Equal(orphan.Key()))
-			Expect(retrieve(ctx, calc.Index()).Group).To(Equal(&g.Key))
-		},
-	)
+	createOrphan := func(ctx SpecContext, name string, folder *group.Key) channel.Key {
+		GinkgoHelper()
+		orphan := channel.Channel{
+			Name:        name + "_time",
+			DataType:    telem.TimestampT,
+			IsIndex:     true,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
+			Group:       folder,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &orphan)
+		})).To(Succeed())
+		return orphan.Key()
+	}
+
+	It("Should adopt an index in the folder of its calculated channel", func(
+		ctx SpecContext,
+	) {
+		name := UniqueChannelName()
+		orphan := createOrphan(ctx, name, &g.Key)
+		Expect(createCalculated(ctx, name, &g.Key).Index()).To(Equal(orphan))
+	})
+
+	It("Should not adopt an index in another folder", func(ctx SpecContext) {
+		name := UniqueChannelName()
+		orphan := createOrphan(ctx, name, nil)
+		calc := createCalculated(ctx, name, &g.Key)
+		Expect(calc.Index()).ToNot(Equal(orphan))
+		Expect(retrieve(ctx, calc.Index()).Group).To(Equal(&g.Key))
+		Expect(retrieve(ctx, orphan).Group).To(BeNil())
+	})
 
 	It(
 		"Should delete a group once every calculated channel in it is deleted",
@@ -151,7 +164,7 @@ var _ = Describe("Group", Ordered, func() {
 	It(
 		"Should delete the index of a calculated channel deleted by name",
 		func(ctx SpecContext) {
-			calc := createCalculated(ctx, UniqueChannelName(), &g.Key)
+			calc := createCalculated(ctx, UniqueChannelName(), nil)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).
 					DeleteManyByNames(ctx, []string{calc.Name}, false)
@@ -205,21 +218,6 @@ var _ = Describe("Group", Ordered, func() {
 				return w.DeleteManyByNames(ctx, []string{c.Name}, false)
 			},
 		),
-	)
-
-	It(
-		"Should leave a shared index in place when its calculated channel is created again",
-		func(ctx SpecContext) {
-			name := UniqueChannelName()
-			old := createCalculated(ctx, name, nil)
-			shareIndex(ctx, old)
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, old.Key(), false)
-			})).To(Succeed())
-			calc := createCalculated(ctx, name, &g.Key)
-			Expect(calc.Index()).To(Equal(old.Index()))
-			Expect(retrieve(ctx, calc.Index()).Group).To(BeNil())
-		},
 	)
 
 	It(

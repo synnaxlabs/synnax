@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
@@ -293,17 +292,22 @@ func (w Writer) DeletePlanned(
 	return w.delete(ctx, keys, &effects)
 }
 
-// DeleteManyByNames deletes the channels with the given names, compared in NFC. Unless
-// allowBuiltIn is true, deleting any built-in channel returns an error and no channels
-// are deleted. It finds a channel past the license limit. When a writer holds one of
+// DeleteManyByNames deletes the top-level channels with the given names, compared in
+// NFC. Unless allowBuiltIn is true, deleting any built-in channel returns an error and
+// no channels are deleted. It finds a channel past the license limit. When a writer
+// holds one of
 // the channels, the commit of the transaction fails with an error that wraps
 // cesium.ErrOpen.
 func (w Writer) DeleteManyByNames(
 	ctx context.Context, names []string, allowBuiltIn bool,
 ) error {
+	places := make([]group.Sibling, len(names))
+	for i, name := range names {
+		places[i].Name = name
+	}
 	var res []Channel
 	if err := w.svc.newRetrieve().
-		Where(MatchNames(normalizeNames(names)...)).
+		Where(matchSiblings(places...)).
 		Entries(&res).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -452,8 +456,7 @@ func (w Writer) create(
 		requested[i] = i
 	}
 	requested = append(requested, owners...)
-	regroup, err := w.adoptIndexes(ctx, indexChannels)
-	if err != nil {
+	if err = w.adoptIndexes(ctx, indexChannels); err != nil {
 		return err
 	}
 	channels = append(channels, indexChannels...)
@@ -469,25 +472,8 @@ func (w Writer) create(
 		return err
 	}
 	written = append(written, linked...)
-	for idx, g := range regroup {
-		if err = w.SetGroup(ctx, g, indexChannels[idx].Key()); err != nil {
-			return atOwner(err, owners[idx])
-		}
-	}
 	*_channels = channels
 	return w.attachCreates(ctx, lo.Uniq(written))
-}
-
-// atOwner returns err, the error of a move of one adopted index, with the position that
-// starts its path set to owner: the position in the request of the calculated channel
-// that adopts the index.
-func atOwner(err error, owner int) error {
-	pe, ok := errors.AsType[validate.PathError](err)
-	if !ok || len(pe.Path) == 0 {
-		return err
-	}
-	path := append([]string{strconv.Itoa(owner)}, pe.Path[1:]...)
-	return validate.PathedError(pe.Err, path...)
 }
 
 // validateCreate validates each channel and its group. checkCreatedNames checks the
@@ -676,16 +662,16 @@ func synthesizeIndexes(channels []Channel) ([]Channel, []int, []int, error) {
 	indexChannels := make([]Channel, 0, len(channels))
 	calcNeedingIndex := make([]int, 0)
 	var owners []int
-	batchPositionByName := make(map[string]int, len(channels))
+	batchPositions := make(map[group.Sibling]int, len(channels))
 	for i, ch := range channels {
-		batchPositionByName[ch.Name] = i
+		batchPositions[siblingOf(ch.Group, ch.Name)] = i
 	}
 	for i, ch := range channels {
 		if !ch.IsCalculated() || ch.LocalIndex != 0 {
 			continue
 		}
 		indexName := ch.Name + calculatedIndexNameSuffix
-		if bi, inBatch := batchPositionByName[indexName]; inBatch {
+		if bi, inBatch := batchPositions[siblingOf(ch.Group, indexName)]; inBatch {
 			// An in-batch channel can only serve as the index if it satisfies the same
 			// predicate as an adopted existing index. Adopting a host-leased or
 			// persisted index would graft its LocalKey into the calculated channel's
@@ -721,59 +707,34 @@ func isFreeIndex(ch Channel) bool {
 		ch.DataType == telem.TimestampT
 }
 
-// adoptIndexes resolves the names of indexChannels against existing channels. A
-// compatible index, such as one left behind by a deleted calculated channel, replaces
-// its entry in indexChannels instead of a duplicate name. An incompatible channel is a
-// validation error. adoptIndexes returns the position in indexChannels of each adopted
-// index to move to the group of its new calculated channel.
-func (w Writer) adoptIndexes(
-	ctx context.Context,
-	indexChannels []Channel,
-) (map[int]*group.Key, error) {
-	regroup := make(map[int]*group.Key)
+// adoptIndexes resolves each of indexChannels against the channel of its name in its
+// folder. A compatible index, such as one left behind by a deleted calculated channel,
+// replaces its entry in indexChannels. An incompatible channel is a validation error.
+func (w Writer) adoptIndexes(ctx context.Context, indexChannels []Channel) error {
 	if len(indexChannels) == 0 {
-		return regroup, nil
+		return nil
 	}
-	indexNames := Names(indexChannels)
+	places := siblings(indexChannels)
 	var existing []Channel
 	if err := w.svc.newRetrieve().
-		Where(MatchNames(indexNames...)).
+		Where(matchSiblings(places...)).
 		Entries(&existing).
-		Exec(ctx, w.tx); err != nil && !errors.Is(err, query.ErrNotFound) {
-		return nil, err
+		Exec(ctx, w.tx); err != nil {
+		return err
 	}
-	namePositions := positions(indexNames)
+	at := positions(places)
 	for _, ex := range existing {
-		idx := namePositions[ex.Name][0]
-		if isFreeIndex(ex) {
-			if g := indexChannels[idx].Group; !sameGroup(ex.Group, g) {
-				regroup[idx] = g
-			}
-			indexChannels[idx] = ex
-			continue
+		if !isFreeIndex(ex) {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"channel %q already exists and cannot serve as the index for a "+
+					"calculated channel",
+				ex.Name,
+			)
 		}
-		return nil, errors.Wrapf(
-			validate.ErrValidation,
-			"channel %q already exists and cannot serve as the index for a calculated channel",
-			ex.Name,
-		)
+		indexChannels[at[siblingOf(ex.Group, ex.Name)][0]] = ex
 	}
-	adopted := set.New[Key]()
-	for idx := range regroup {
-		adopted.Add(indexChannels[idx].Key())
-	}
-	used, err := w.svc.usedIndexes(ctx, w.tx, adopted, nil)
-	if err != nil {
-		return nil, err
-	}
-	for idx, g := range regroup {
-		if used.Contains(indexChannels[idx].Key()) {
-			delete(regroup, idx)
-			continue
-		}
-		indexChannels[idx].Group = g
-	}
-	return regroup, nil
+	return nil
 }
 
 // allocateNew allocates local keys for the channels without one through the
@@ -1010,10 +971,10 @@ func (w Writer) checkLimit(
 // toCreate to its index channel in channels, by setting the LocalIndex of the
 // calculated channel to the LocalKey of the index.
 func linkCalculatedIndexes(channels, toCreate []Channel) {
-	indexKeyByName := make(map[string]LocalKey, len(channels))
+	indexKeys := make(map[group.Sibling]LocalKey, len(channels))
 	for _, ch := range channels {
 		if ch.IsIndex {
-			indexKeyByName[ch.Name] = ch.LocalKey
+			indexKeys[siblingOf(ch.Group, ch.Name)] = ch.LocalKey
 		}
 	}
 	link := func(chs []Channel) {
@@ -1021,7 +982,8 @@ func linkCalculatedIndexes(channels, toCreate []Channel) {
 			if !chs[i].IsCalculated() || chs[i].LocalIndex != 0 {
 				continue
 			}
-			if k, ok := indexKeyByName[chs[i].Name+calculatedIndexNameSuffix]; ok {
+			index := siblingOf(chs[i].Group, chs[i].Name+calculatedIndexNameSuffix)
+			if k, ok := indexKeys[index]; ok {
 				chs[i].LocalIndex = k
 			}
 		}
