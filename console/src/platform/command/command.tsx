@@ -135,14 +135,19 @@ export const create = ({
   const useSelect = useOnSelect ?? useRun;
   const Cmd: Command = (listProps) => {
     const handleSelect = useSelect();
+    const { bindings, commandOf } = Shortcut.useContext();
     const onSelect = () => handleSelect();
+    // The palette lists every command at once, so it hides a key that runs another
+    // command now, such as Mod+W on the window while a tab has focus.
+    const [binding] = bindings(key);
+    const runs = binding == null ? undefined : commandOf(binding);
     return (
       <ListItem
         {...listProps}
         name={name}
         icon={icon}
         onSelect={onSelect}
-        endContent={endContent}
+        endContent={runs == null || runs === key ? endContent : undefined}
       />
     );
   };

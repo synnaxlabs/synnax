@@ -24,9 +24,12 @@ const BINDINGS = { cc: ["Mod+O"] };
 const renderCommand = async (
   Cmd: Command.Command,
   extra?: ReactElement,
+  bindings: Record<string, string[]> = BINDINGS,
 ): Promise<void> => {
-  const { wrapper } = await createConsoleWrapper({ client: null, bindings: BINDINGS });
-  render(
+  const { wrapper } = await createConsoleWrapper({ client: null, bindings });
+  // The palette opens after the areas mount, so it reads the handlers they provide.
+  const { rerender } = render(<>{extra}</>, { wrapper });
+  rerender(
     <>
       {extra}
       <Select.Frame<string, undefined> data={[Cmd.key]} onChange={vi.fn()}>
@@ -35,7 +38,6 @@ const renderCommand = async (
         </List.Scroll>
       </Select.Frame>
     </>,
-    { wrapper },
   );
 };
 
@@ -57,6 +59,11 @@ interface ProvidesProps {
 
 const Provides = ({ handler }: ProvidesProps): null => {
   Shortcut.useCommand("cc", handler);
+  return null;
+};
+
+const ProvidesOther = (): null => {
+  Shortcut.useCommand("other", vi.fn());
   return null;
 };
 
@@ -87,6 +94,30 @@ describe("Command.create", () => {
     await renderCommand(Cmd);
     expect(screen.getByText("Ctrl")).toBeTruthy();
     expect(screen.getByText("O")).toBeTruthy();
+  });
+
+  it("should hide a key that a deeper area runs another command with", async () => {
+    const Cmd = Command.create({
+      key: "cc",
+      name: "Hook Command",
+      icon: <Icon.Close />,
+      useOnSelect: () => vi.fn(),
+      keys: ["Mod+O"],
+    });
+    const { Handler } = Cmd;
+    if (Handler == null) throw new Error("the command has no handler");
+    await renderCommand(
+      Cmd,
+      <>
+        <Handler />
+        <Shortcut.Area active>
+          <ProvidesOther />
+        </Shortcut.Area>
+      </>,
+      { cc: ["Mod+O"], other: ["Mod+O"] },
+    );
+    expect(screen.getByText("Hook Command")).toBeTruthy();
+    expect(document.querySelector(".lyra-text--keyboard")).toBeNull();
   });
 
   it("should run the action when the command's keys are pressed", async () => {

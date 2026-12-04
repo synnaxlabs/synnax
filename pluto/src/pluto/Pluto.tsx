@@ -21,6 +21,7 @@ import { Code } from "@/code";
 import { Color } from "@/color";
 import DefaultWorkerURL from "@/pluto/defaultWorker.ts?url";
 import { Custom } from "@/schematic/node/common/custom";
+import { Placement } from "@/schematic/placement";
 import { Status } from "@/status";
 import { Synnax } from "@/synnax";
 import { Telem } from "@/telem";
@@ -70,36 +71,38 @@ export const Provider = ({
 }: ProviderProps): ReactElement => (
   // The drag preview renders beside the children of Haul.Provider, so motion wraps it.
   <Custom.MotionProvider>
-    <Triggers.Provider {...triggers}>
-      <Shortcut.Provider {...shortcut}>
-        <Tooltip.Config {...tooltip}>
-          <Tooltip.Overflow />
-          <Haul.Provider {...haul}>
-            <CanDisableAether
-              workerURL={workerURL ?? DefaultWorkerURL}
-              workerEnabled={workerEnabled}
-            >
-              <Alamos.Provider {...alamos}>
-                <Status.Aggregator {...status}>
-                  <Synnax.Provider connParams={connParams}>
-                    <Theming.Provider {...theming}>
-                      <Color.Provider {...color}>
-                        <Code.Provider languages={ARC_LANGUAGES} {...code}>
-                          <CanDisableTelem {...telem}>
-                            <Staleness.Provider {...staleness}>
-                              <Control.Colors>{children}</Control.Colors>
-                            </Staleness.Provider>
-                          </CanDisableTelem>
-                        </Code.Provider>
-                      </Color.Provider>
-                    </Theming.Provider>
-                  </Synnax.Provider>
-                </Status.Aggregator>
-              </Alamos.Provider>
-            </CanDisableAether>
-          </Haul.Provider>
-        </Tooltip.Config>
-      </Shortcut.Provider>
-    </Triggers.Provider>
+    <Placement.Provider>
+      <Triggers.Provider {...triggers}>
+        <Shortcut.Provider {...shortcut}>
+          <Tooltip.Config {...tooltip}>
+            <Tooltip.Overflow />
+            <Haul.Provider {...haul}>
+              <CanDisableAether
+                workerURL={workerURL ?? DefaultWorkerURL}
+                workerEnabled={workerEnabled}
+              >
+                <Alamos.Provider {...alamos}>
+                  <Status.Aggregator {...status}>
+                    <Synnax.Provider connParams={connParams}>
+                      <Theming.Provider {...theming}>
+                        <Color.Provider {...color}>
+                          <Code.Provider languages={ARC_LANGUAGES} {...code}>
+                            <CanDisableTelem {...telem}>
+                              <Staleness.Provider {...staleness}>
+                                <Control.Colors>{children}</Control.Colors>
+                              </Staleness.Provider>
+                            </CanDisableTelem>
+                          </Code.Provider>
+                        </Color.Provider>
+                      </Theming.Provider>
+                    </Synnax.Provider>
+                  </Status.Aggregator>
+                </Alamos.Provider>
+              </CanDisableAether>
+            </Haul.Provider>
+          </Tooltip.Config>
+        </Shortcut.Provider>
+      </Triggers.Provider>
+    </Placement.Provider>
   </Custom.MotionProvider>
 );
