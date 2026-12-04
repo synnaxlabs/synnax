@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -91,7 +92,7 @@ func compileSeriesLiteral(
 	}
 	length := len(expressions)
 
-	ctx.Writer.WriteI32Const(int32(length))
+	ctx.Writer.WriteI32Const(xmath.MustNarrow[int32](length))
 	ctx.Resolver.EmitSeriesCreateEmpty(ctx.Writer, ctx.WriterID, *elemType)
 
 	for i, expr := range expressions {
@@ -179,7 +180,7 @@ func emitNumericValue(
 		if !ok {
 			return unexpected()
 		}
-		ctx.Writer.WriteI64Const(int64(v))
+		ctx.Writer.WriteI64Const(xmath.Reinterpret[int64](v))
 	case types.KindInvalid, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindNumericConstant, types.KindIntegerConstant,
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
@@ -233,7 +234,7 @@ func int32Value(v any) (int32, bool) {
 	case uint16:
 		return int32(v), true
 	case uint32:
-		return int32(v), true
+		return xmath.Reinterpret[int32](v), true
 	default:
 		return 0, false
 	}

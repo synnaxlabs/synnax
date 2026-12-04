@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 func compoundOpToString(compoundOp parser.ICompoundOpContext) string {
@@ -140,7 +141,7 @@ func compileStatefulVariable(
 
 	// Emit state load-or-initialize operation
 	// Push state key (variable ID)
-	ctx.Writer.WriteI32Const(int32(scope.ID))
+	ctx.Writer.WriteI32Const(xmath.MustNarrow[int32](scope.ID))
 
 	// Compile the initialization expression (analyzer guarantees type correctness)
 	exprCtx := ctx.Child(ctx.AST.Expression()).WithHint(varType)
@@ -328,7 +329,7 @@ func compileSeriesCompoundAssignment(
 		ctx.Writer.WriteLocalSet(scope.ID)
 	case symbol.KindStatefulVariable:
 		ctx.Writer.WriteLocalSet(scope.ID)
-		ctx.Writer.WriteI32Const(int32(scope.ID))
+		ctx.Writer.WriteI32Const(xmath.MustNarrow[int32](scope.ID))
 		ctx.Writer.WriteLocalGet(scope.ID)
 		ctx.Resolver.EmitStateStoreSeries(ctx.Writer, ctx.WriterID, elemType)
 	case symbol.KindChannel, symbol.KindFunction, symbol.KindBlock, symbol.KindOutput,
@@ -391,7 +392,7 @@ func emitCompoundStore(
 		ctx.Writer.WriteLocalSet(scope.ID)
 	case symbol.KindStatefulVariable:
 		ctx.Writer.WriteLocalSet(scope.ID)
-		ctx.Writer.WriteI32Const(int32(scope.ID))
+		ctx.Writer.WriteI32Const(xmath.MustNarrow[int32](scope.ID))
 		ctx.Writer.WriteLocalGet(scope.ID)
 		if varType.Kind == types.KindSeries {
 			ctx.Resolver.EmitStateStoreSeries(
@@ -489,7 +490,7 @@ func emitAssignmentStore(
 		// Stack: [value]
 		// Need: [varID, value]
 		ctx.Writer.WriteLocalSet(scope.ID)
-		ctx.Writer.WriteI32Const(int32(scope.ID))
+		ctx.Writer.WriteI32Const(xmath.MustNarrow[int32](scope.ID))
 		ctx.Writer.WriteLocalGet(scope.ID)
 		if varType.Kind == types.KindSeries {
 			ctx.Resolver.EmitStateStoreSeries(
@@ -546,7 +547,7 @@ func compileOutputAssignment(
 
 	// Step 4: Write value to output memory
 	// Store instruction needs: [address, value]
-	ctx.Writer.WriteI32Const(int32(offset))
+	ctx.Writer.WriteI32Const(xmath.Reinterpret[int32](offset))
 	ctx.Writer.WriteLocalGet(scope.ID)
 	// Stack: [address, value]
 
@@ -558,9 +559,9 @@ func compileOutputAssignment(
 	// Step 5: Set the dirty flag bit
 	// dirty_flags |= (1 << outputIndex)
 	// Store instruction needs: [address, value]
-	ctx.Writer.WriteI32Const(int32(ctx.OutputMemoryBase))
+	ctx.Writer.WriteI32Const(xmath.Reinterpret[int32](ctx.OutputMemoryBase))
 	// Load current flags, compute new value, store
-	ctx.Writer.WriteI32Const(int32(ctx.OutputMemoryBase))
+	ctx.Writer.WriteI32Const(xmath.Reinterpret[int32](ctx.OutputMemoryBase))
 	ctx.Writer.WriteMemoryOp(wasm.OpI64Load, 3, 0)
 	ctx.Writer.WriteI64Const(1)
 	ctx.Writer.WriteI64Const(int64(outputIndex))
@@ -579,7 +580,7 @@ func outputOffset(outputs types.Params, base uint32, index int) uint32 {
 		if outputs[i].Type.Kind == types.KindString {
 			offset += 4
 		} else {
-			offset += uint32(outputs[i].Type.Density())
+			offset += xmath.MustNarrow[uint32](outputs[i].Type.Density())
 		}
 	}
 	return offset
