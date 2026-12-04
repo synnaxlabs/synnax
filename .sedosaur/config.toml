@@ -47,8 +47,7 @@ description = "Code style and architectural principles for every language"
 
 [[context]]
 path = "docs/agents/architecture.md"
-description = "System design, layering, and the full text of principles 1 to 7"
-on_demand = true
+description = "System design, layering, and data flow"
 
 [[context]]
 path = "docs/agents/testing.md"
