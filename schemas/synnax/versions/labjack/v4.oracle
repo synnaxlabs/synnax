@@ -33,7 +33,7 @@ WriteConfig struct extends task.PersistConfig {
     device     labjack_device.Key? {
         @doc value "is the key of the device the task writes to."
     }
-    state_rate telem.Rate = 10 {
+    state_rate telem.Rate = 10Hz {
         @doc value   """
             is the rate at which output state is reported to Synnax, in Hertz.
         """
