@@ -156,8 +156,8 @@ var _ = Describe("Calculation heal breaker", Ordered, func() {
 
 	Describe("A calculation that reads the output of another", func() {
 		// chain creates x and y in g, a calculation that writes x * 2 to an output in
-		// g, and a calculation that reads that output plus y. It then deletes the
-		// first output and y, and returns the output, y, and the reader.
+		// g, and a calculation that reads that output plus y. It then deletes the first
+		// output and y, and returns the output, y, and the reader.
 		chain := func(ctx SpecContext, g group.Group) (
 			channel.Channel,
 			channel.Channel,
