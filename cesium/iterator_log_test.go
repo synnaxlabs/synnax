@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -397,6 +398,59 @@ var _ = Describe("Reads on the pointer log", func() {
 		Expect(iter.Value().Get(data).Series).To(BeEmpty())
 		Expect(iter.Error()).To(Succeed())
 	})
+	It("Should fail the next read of an iterator open at a Delete, and read none of "+
+		"the bytes of the key when it is created again", func(ctx SpecContext) {
+		fs := xfs.NewMem()
+		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+		idx, data := GenerateChannelKey(), GenerateChannelKey()
+		keys := []cesium.ChannelKey{idx, data}
+		dataCh := cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T}
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{
+				Key: idx, IsIndex: true, DataType: telem.TimestampT,
+			},
+			dataCh,
+		)).To(Succeed())
+		write := func(seconds ...telem.TimeStamp) {
+			GinkgoHelper()
+			values := make([]int64, len(seconds))
+			for i, s := range seconds {
+				values[i] = int64(s)
+			}
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Start:    seconds[0] * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(seconds...),
+				telem.NewSeries(values),
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
+		}
+		write(10, 11)
+		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{data},
+		}))
+		gone := SatisfyAll(
+			MatchError(os.ErrNotExist),
+			MatchError(ContainSubstring(".seg")),
+		)
+		DeferCleanup(func() { Expect(iter.Close()).To(gone) })
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
+		dir := strconv.FormatUint(uint64(data), 10)
+		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
+		Expect(iter.Next(cesium.AutoSpan)).To(BeFalse())
+		Expect(iter.Error()).To(gone)
+		Expect(db.CreateChannel(ctx, dataCh)).To(Succeed())
+		write(20, 21)
+		Expect(iter.Next(cesium.AutoSpan)).To(BeFalse())
+		Expect(iter.Value().Get(data).Series).To(BeEmpty())
+	})
+
 	It("Should allocate no range reader at a seek and a step of an open read", func(
 		ctx SpecContext,
 	) {
