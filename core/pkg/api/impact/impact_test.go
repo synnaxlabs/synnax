@@ -61,6 +61,7 @@ var _ = Describe("Routes", Ordered, func() {
 			DB:      db,
 			RBAC:    layer.RBAC,
 			Held:    apiauth.HeldTables(),
+			Mirrors: channel.MirrorTables(),
 		}))
 		plan = planOf(bind.Read(binder, svc.Plan))
 		apply = planOf(svc.ApplyHandler(binder))

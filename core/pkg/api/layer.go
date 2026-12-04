@@ -886,7 +886,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.UserDispatch.BindHandler(bind.Write(l.binder, l.User.Dispatch))
 
 	// CHANNEL
-	t.ChannelCreate.BindHandler(l.Channel.CreateHandler(l.binder))
+	t.ChannelCreate.BindHandler(bind.Write(l.binder, l.Channel.Create))
 	t.ChannelRetrieve.BindHandler(bind.Read(l.binder, l.Channel.Retrieve))
 	t.ConnectivityCheck.BindHandler(l.Connectivity.Check)
 	t.ChannelDelete.BindHandler(bind.Write(l.binder, l.Channel.Delete))
@@ -1278,6 +1278,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Status:  cfg.Service.Status,
 		Holders: cfg.Service.TaskHolders,
 		Impact:  cfg.Service.Impact,
+		Tree:    cfg.Service.Tree,
 	}); err != nil {
 		return nil, err
 	}

@@ -30,18 +30,17 @@ var _ = Describe("Virtual channel directories", func() {
 		key cesium.ChannelKey
 	)
 	metaPath := func() string { return channelKeyToPath(key) + "/" + meta.File }
-	BeforeEach(func(ctx SpecContext) {
+	BeforeEach(func() {
 		mem = xfs.NewMem()
 		key = GenerateChannelKey()
 		// A Core older than this Cesium wrote a directory with a metadata file for each
 		// leased virtual channel.
 		dir := MustSucceed(mem.Sub(channelKeyToPath(key)))
-		MustSucceed(meta.Open(
-			ctx,
+		Expect(meta.Write(
 			dir,
 			cesium.Channel{Key: key, Virtual: true, DataType: telem.StringT},
 			json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true)),
-		))
+		)).To(Succeed())
 	})
 
 	It("Should leave the metadata of a virtual channel as it was, so an undo reads it",
@@ -59,14 +58,16 @@ var _ = Describe("Virtual channel directories", func() {
 		ctx SpecContext,
 	) {
 		db := mustOpenDBOnFS(ctx, mem)
-		Expect(db.DeleteChannel(key)).To(Succeed())
-		Expect(mem.Exists(channelKeyToPath(key))).To(BeFalse())
-		Eventually(deletedDirs).WithArguments(mem, key).Should(BeEmpty())
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key:      key,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
+		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
+		Eventually(mem.Exists).WithArguments(channelKeyToPath(key)).Should(BeFalse())
+		// The delete finishes once its intent clears, after the directory goes.
+		Eventually(func() error {
+			return db.CreateChannel(ctx, cesium.Channel{
+				Key:      key,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			})
+		}).Should(Succeed())
 	})
 
 	It("Should refuse a channel with the key of a virtual channel directory", func(

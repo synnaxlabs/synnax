@@ -67,6 +67,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 			DB:      db,
 			RBAC:    layer.RBAC,
 			Held:    apiauth.HeldTables(),
+			Mirrors: channel.MirrorTables(),
 		}))
 	})
 

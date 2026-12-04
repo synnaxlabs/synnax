@@ -69,6 +69,14 @@
     fill: none;
 }
 
+/* A flipped drawing turns its text back, so the text stays readable. Each text sits in
+   a group of this class only while its drawing is flipped. */
+.pluto-symbol__text {
+    transform-box: fill-box;
+    transform-origin: center;
+    transform: scaleX(-1);
+}
+
 /* The band class on the root of a custom drawing only derives the display color. Each
    shape keeps its own stroke, so a shape without one stays without one. */
 .pluto-custom-drawing {
