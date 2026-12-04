@@ -19,15 +19,17 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// Writer writes frames to a set of channels and commits them. A Writer is not safe for
-// concurrent use.
+// Writer writes frames to one clock and the channels it times, and commits them. A
+// Writer is not safe for concurrent use.
 //
 // The first error breaks the writer: every later call returns that error, and Close
 // returns it after it releases the writer.
 type Writer struct {
-	// internal holds a writer for each index group, in the order of their index keys.
-	internal []*idxWriter
-	// autoCommit commits each index group right after Write writes it.
+	// cfg is the configuration that the writer opened with.
+	cfg WriterConfig
+	// idx writes the clock of the writer and the channels it times.
+	idx *idxWriter
+	// autoCommit commits each Write right after it writes.
 	autoCommit bool
 	// err is the error that broke the writer.
 	err    error
@@ -79,28 +81,26 @@ func (w *Writer) Sync() error {
 	if w.log != nil {
 		return w.fail(w.log.sync())
 	}
-	return w.fail(w.persist())
+	return w.fail(w.idx.persist())
 }
 
-// persist persists each index before the data channels it indexes, as Commit commits
-// them, so a reopen never sees data that its index cannot resolve. The index of a group
-// that another writer writes persists through its DB.
-func (w *Writer) persist() error {
-	for _, idx := range w.internal {
-		if idx.writingToIdx {
-			if err := idx.internal[idx.idx.ch.Key].Persist(); err != nil {
-				return err
-			}
-		} else if err := idx.idx.db.Persist(); err != nil {
+// persist persists the clock before the data channels it times, as Commit commits them,
+// so a reopen never sees data that its clock cannot resolve. A clock that another
+// writer writes persists through its DB.
+func (w *idxWriter) persist() error {
+	if w.writingToIdx {
+		if err := w.internal[w.idx.ch.Key].Persist(); err != nil {
 			return err
 		}
-		for key, u := range idx.internal {
-			if key == idx.idx.ch.Key {
-				continue
-			}
-			if err := u.Persist(); err != nil {
-				return err
-			}
+	} else if err := w.idx.db.Persist(); err != nil {
+		return err
+	}
+	for key, u := range w.internal {
+		if key == w.idx.ch.Key {
+			continue
+		}
+		if err := u.Persist(); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -119,10 +119,7 @@ func (w *Writer) Close() error {
 		w.err = errors.Join(w.err, w.log.close())
 		return w.err
 	}
-	err := w.persist()
-	for _, idx := range w.internal {
-		err = errors.Join(err, idx.Close())
-	}
+	err := errors.Join(w.idx.persist(), w.idx.Close())
 	w.err = errors.Combine(w.err, err)
 	return w.err
 }
@@ -132,10 +129,10 @@ func (w *Writer) Close() error {
 // carries the series' index. A skipped index also skips the data channels it indexes
 // in the writer. The returned bool is true when Write skipped a series of fr, and the
 // next commit of that index then commits nothing. With EnableAutoCommit, Write commits
-// each index group right after it writes the group, and the bool is also true when that
-// commit skips. Write validates every series of fr. A call to skip with no lock held
-// that returns true skips at once. Otherwise, Write calls skip again under the lock of
-// the channel's claim. A nil skip skips nothing.
+// right after it writes, and the bool is also true when that commit skips. Write
+// validates every series of fr. A call to skip with no lock held that returns true
+// skips at once. Otherwise, Write calls skip again under the lock of the channel's
+// claim. A nil skip skips nothing.
 func (w *Writer) Write(
 	ctx context.Context,
 	fr Frame,
@@ -163,28 +160,24 @@ func (w *Writer) Write(
 		commitSkipped bool
 	)
 	w.excluded = w.excluded[:0]
-	for _, idx := range w.internal {
-		if fr, err = idx.write(skip, &w.excluded, fr); err != nil {
+	if fr, err = w.idx.write(skip, &w.excluded, fr); err != nil {
+		return Frame{}, false, w.fail(err)
+	}
+	if w.autoCommit {
+		if _, commitSkipped, err = w.idx.Commit(ctx, skip); err != nil {
 			return Frame{}, false, w.fail(err)
-		}
-		if w.autoCommit {
-			_, idxSkipped, err := idx.Commit(ctx, skip)
-			if err != nil {
-				return Frame{}, false, w.fail(err)
-			}
-			commitSkipped = commitSkipped || idxSkipped
 		}
 	}
 	return fr.ExcludeKeys(w.excluded), commitSkipped || len(w.excluded) > 0, nil
 }
 
-// Commit makes the written samples of the groups of the given indexes, or of every
-// group when it names none, available to reads, except the channels for which skip
-// returns true. It returns the end of the commit. The returned bool is true when it
-// skipped a channel of an index with samples to commit, and the end is then zero. The
-// samples of a skipped channel stay uncommitted. Commit calls skip as Write does. A nil
-// skip skips nothing. A group that a write skipped since its last commit, with no later
-// write landing in it, commits nothing.
+// Commit makes the written samples of the writer available to reads, except the
+// channels for which skip returns true, when indexes is empty or names the writer's
+// clock. It returns the end of the commit. The returned bool is true when it skipped a
+// channel of an index with samples to commit, and the end is then zero. The samples of
+// a skipped channel stay uncommitted. Commit calls skip as Write does. A nil skip skips
+// nothing. A group that a write skipped since its last commit, with no later write
+// landing in it, commits nothing.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
@@ -202,27 +195,17 @@ func (w *Writer) Commit(
 		}
 		return end, skipped, nil
 	}
-	var (
-		maxTS   = telem.TimeStampMin
-		skipped bool
-	)
-	for _, idxW := range w.internal {
-		if len(indexes) > 0 && !slices.Contains(indexes, idxW.idx.ch.Key) {
-			continue
-		}
-		ts, idxSkipped, err := idxW.Commit(ctx, skip)
-		if err != nil {
-			return 0, false, w.fail(err)
-		}
-		skipped = skipped || idxSkipped
-		if ts > maxTS {
-			maxTS = ts
-		}
+	if len(indexes) > 0 && !slices.Contains(indexes, w.cfg.Clock) {
+		return telem.TimeStampMin, false, nil
+	}
+	end, skipped, err := w.idx.Commit(ctx, skip)
+	if err != nil {
+		return 0, false, w.fail(err)
 	}
 	if skipped {
 		return 0, true, nil
 	}
-	return maxTS, false, nil
+	return end, false, nil
 }
 
 // EndDomain commits the given indexes and the data channels they index, except the
@@ -256,16 +239,12 @@ func (w *Writer) EndDomain(
 		}
 		return kept, nil
 	}
-	kept := false
-	for _, idx := range w.internal {
-		if !idx.writingToIdx || !slices.Contains(indexes, idx.idx.ch.Key) {
-			continue
-		}
-		idxKept, err := idx.endDomain(ctx, skip)
-		if err != nil {
-			return false, w.fail(err)
-		}
-		kept = kept || idxKept
+	if !w.idx.writingToIdx || !slices.Contains(indexes, w.cfg.Clock) {
+		return false, nil
+	}
+	kept, err := w.idx.endDomain(ctx, skip)
+	if err != nil {
+		return false, w.fail(err)
 	}
 	return kept, nil
 }

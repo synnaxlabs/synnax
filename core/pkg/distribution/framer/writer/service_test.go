@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -52,7 +53,7 @@ var _ = Describe("Service", func() {
 		ctx SpecContext,
 		subject control.Subject,
 		start telem.TimeStamp,
-		mode cesium.WriterMode,
+		mode writer.Mode,
 	) *storageWriter {
 		GinkgoHelper()
 		return MustSucceed(db.OpenWriter(ctx, storageConfig{
@@ -91,13 +92,13 @@ var _ = Describe("Service", func() {
 			"Should name the live writer that holds the nanosecond at the start of a "+
 				"refused persist only open",
 			func(ctx SpecContext) {
-				l := open(ctx, live, 10*telem.SecondTS, cesium.WriterModePersistStream)
+				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
 				start := 15 * telem.SecondTS
 				Expect(db.OpenWriter(ctx, storageConfig{
 					ControlSubject: backfill,
 					Channels:       keys,
 					Start:          start,
-					Mode:           cesium.WriterModePersistOnly,
+					Mode:           writer.ModePersistOnly,
 				})).Error().To(SatisfyAll(
 					refusal(start.SpanRange(telem.Nanosecond), "writer "+live.String()),
 					ofChannel(idx),
@@ -110,11 +111,11 @@ var _ = Describe("Service", func() {
 			"Should name the nanosecond at the time of a refused persist only open "+
 				"with no start",
 			func(ctx SpecContext) {
-				l := open(ctx, live, 10*telem.SecondTS, cesium.WriterModePersistStream)
+				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
 				Expect(db.OpenWriter(ctx, storageConfig{
 					ControlSubject: backfill,
 					Channels:       keys,
-					Mode:           cesium.WriterModePersistOnly,
+					Mode:           writer.ModePersistOnly,
 				})).Error().To(SatisfyAll(
 					MatchError(control.ErrUnauthorized),
 					MatchError(ContainSubstring(
@@ -132,13 +133,13 @@ var _ = Describe("Service", func() {
 			"Should name the persist only writer that holds the time range, not a "+
 				"live writer that opened before it",
 			func(ctx SpecContext) {
-				l := open(ctx, live, 10*telem.SecondTS, cesium.WriterModePersistStream)
+				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
 				MustSucceed(l.Write(ctx, frame(100, 101)))
 				b := open(
 					ctx,
 					backfill,
 					20*telem.SecondTS,
-					cesium.WriterModePersistOnly,
+					writer.ModePersistOnly,
 				)
 				MustSucceed(b.Write(ctx, frame(20, 25, 30)))
 				MustSucceed(b.Commit(ctx))
@@ -155,7 +156,7 @@ var _ = Describe("Service", func() {
 		It(
 			"Should name a live writer whose domain starts before its open",
 			func(ctx SpecContext) {
-				l := open(ctx, live, 10*telem.SecondTS, cesium.WriterModePersistStream)
+				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
 				MustSucceed(l.Write(ctx, frame(5, 6)))
 				tr := (5 * telem.SecondTS).Range(6 * telem.SecondTS)
 				Expect(deleteRange(ctx, tr)).To(SatisfyAll(
@@ -169,7 +170,7 @@ var _ = Describe("Service", func() {
 		It(
 			"Should name the part of the time range that the holder holds",
 			func(ctx SpecContext) {
-				l := open(ctx, live, 10*telem.SecondTS, cesium.WriterModePersistStream)
+				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
 				tr := (5 * telem.SecondTS).Range(30 * telem.SecondTS)
 				Expect(deleteRange(ctx, tr)).To(refusal(
 					(10 * telem.SecondTS).Range(30*telem.SecondTS),
@@ -182,6 +183,7 @@ var _ = Describe("Service", func() {
 		It("Should name a writer with no holder as a writer", func(ctx SpecContext) {
 			w := MustSucceed(db.DB.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
+				Clock:    idx,
 				Start:    10 * telem.SecondTS,
 			}))
 			tr := (10 * telem.SecondTS).Range(20 * telem.SecondTS)
@@ -192,11 +194,12 @@ var _ = Describe("Service", func() {
 		It(
 			"Should keep a refused commit a validation error",
 			func(ctx SpecContext) {
-				l := open(ctx, live, 10*telem.SecondTS, cesium.WriterModePersistStream)
+				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
 				w := MustSucceed(db.DB.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys,
+					Clock:    idx,
 					Start:    1 * telem.SecondTS,
-					Mode:     cesium.WriterModePersistOnly,
+					Bounded:  true,
 				}))
 				MustSucceed2(w.Write(ctx, frame(1, 30), nil))
 				named := func(err error) error { return db.svc.NameHolder(err) }

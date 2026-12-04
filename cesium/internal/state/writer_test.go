@@ -569,6 +569,48 @@ var _ = Describe("Writer", func() {
 					))
 			})
 
+		It("Should free the time before the first commit of a live writer's new "+
+			"stretch for a bounded writer", func() {
+			w := open(clockWriter(10, false, 5))
+			id := MustSucceed(w.NewSegment(5))
+			n := MustSucceed(w.NewAlignment())
+			Expect(w.Commit(commit(2, n, 0, 10, 11, slot(id, 16)))).To(Succeed())
+			Expect(
+				s.OpenWriter(context.Background(), clockWriter(15, true, 5)),
+			).Error().To(SatisfyAll(
+				conflict(),
+				MatchError(ContainSubstring("reaches the claim")),
+			))
+			m := MustSucceed(w.NewAlignment())
+			Expect(w.Commit(commit(2, m, 0, 20, 21, slot(id, 32)))).To(Succeed())
+			open(clockWriter(15, true, 5))
+		})
+
+		It("Should free the time between the stretches of a bounded writer", func() {
+			b := open(clockWriter(10, true, 5))
+			id := MustSucceed(b.NewSegment(5))
+			n := MustSucceed(b.NewAlignment())
+			Expect(b.Commit(commit(2, n, 0, 10, 11, slot(id, 16)))).To(Succeed())
+			m := MustSucceed(b.NewAlignment())
+			Expect(b.Commit(commit(2, m, 0, 20, 21, slot(id, 32)))).To(Succeed())
+			open(clockWriter(15, true, 5))
+		})
+
+		It("Should keep the claim of a live writer across later commits of one stretch",
+			func() {
+				w := open(clockWriter(5, false, 5))
+				id := MustSucceed(w.NewSegment(5))
+				n := MustSucceed(w.NewAlignment())
+				Expect(w.Commit(commit(2, n, 0, 10, 11, slot(id, 16)))).To(Succeed())
+				Expect(w.Commit(commit(2, n, 2, 20, 21, slot(id, 32)))).To(Succeed())
+				Expect(
+					s.OpenWriter(context.Background(), clockWriter(7, true, 5)),
+				).Error().To(SatisfyAll(
+					conflict(),
+					MatchError(ContainSubstring("reaches the claim")),
+				))
+			})
+
 		DescribeTable("Should refuse a writer of a key with a live delete intent as "+
 			"not found", func(cfg state.WriterConfig) {
 			durable(&log.Intent{Key: 5})

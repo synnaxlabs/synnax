@@ -887,7 +887,7 @@ var _ = Describe("Writer control moved from Cesium", func() {
 							1,
 						)))
 						cfg := config("persist", keys, 1*telem.SecondTS, 1)
-						cfg.Mode = cesium.WriterModePersistOnly
+						cfg.Mode = writer.ModePersistOnly
 						persist := MustSucceed(db.OpenWriter(ctx, cfg))
 						MustSucceed(persist.Write(ctx, frame(1, 2)))
 						MustSucceed(persist.Commit(ctx))
@@ -1419,4 +1419,56 @@ var _ = Describe("Control order", func() {
 			},
 		)
 	})
+})
+
+var _ = Describe("Writer control on the pointer log", func() {
+	It(
+		"Should fail a writer that takes its clock over stored data",
+		func(ctx SpecContext) {
+			db := mustOpenLogDBOnFS(ctx, xfs.NewMem())
+			key := GenerateChannelKey()
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key:      key,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			})).To(Succeed())
+			backfill := MustSucceed(
+				db.DB.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{key},
+					Clock:    key,
+					Start:    19 * telem.SecondTS,
+				}),
+			)
+			MustSucceed2(backfill.Write(ctx, telem.UnaryFrame(
+				key,
+				telem.NewSeriesSecondsTSV(19, 20, 21),
+			), nil))
+			MustSucceed2(backfill.Commit(ctx, nil))
+			Expect(backfill.Close()).To(Succeed())
+			w1 := MustSucceed(db.OpenWriter(ctx, storageConfig{
+				ControlSubject: control.Subject{Key: "w1", Name: "w1"},
+				Channels:       []cesium.ChannelKey{key},
+				Start:          10 * telem.SecondTS,
+				Authorities:    []control.Authority{control.AuthorityAbsolute},
+			}))
+			w2 := MustSucceed(db.OpenWriter(ctx, storageConfig{
+				ControlSubject: control.Subject{Key: "w2", Name: "w2"},
+				Channels:       []cesium.ChannelKey{key},
+				Start:          20 * telem.SecondTS,
+				Authorities: []control.Authority{
+					control.AuthorityAbsolute - 1,
+				},
+			}))
+			Expect(w1.Close()).To(Succeed())
+			overlap := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("inside its stored data")),
+			)
+			Expect(w2.Write(ctx, telem.UnaryFrame(
+				key,
+				telem.NewSeriesSecondsTSV(22),
+			))).Error().To(overlap)
+			Expect(w2.Close()).To(overlap)
+		},
+	)
 })

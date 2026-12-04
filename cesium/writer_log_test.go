@@ -82,6 +82,7 @@ var _ = Describe("Writer on the pointer log", func() {
 	openWriter := func(ctx context.Context, start telem.TimeStamp) *cesium.Writer {
 		GinkgoHelper()
 		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    idx,
 			Channels: keys,
 			Start:    start,
 		}))
@@ -107,6 +108,60 @@ var _ = Describe("Writer on the pointer log", func() {
 		Expect(w.Close()).To(Succeed())
 	})
 
+	It("Should open an unstored writer beside a live writer of the same channels, at "+
+		"a start in their stored data", func(ctx SpecContext) {
+		w := openWriter(ctx, 10*telem.SecondTS)
+		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		stream := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    idx,
+			Channels: keys,
+			Start:    10 * telem.SecondTS,
+			Unstored: true,
+		}))
+		written, _ := MustSucceed2(stream.Write(ctx, frame(10, 11), nil))
+		Expect(written.Get(idx).Series[0].Alignment.DomainIndex()).
+			To(BeNumerically(">", telem.LeadingDomain))
+		Expect(MustSucceed2(stream.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
+		Expect(stream.Close()).To(Succeed())
+		MustSucceed2(w.Write(ctx, frame(12), nil))
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(12*telem.SecondTS + 1))
+		Expect(w.Close()).To(Succeed())
+		stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx)).Get(idx)
+		Expect(stored.Series[0]).To(
+			MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)),
+		)
+	})
+
+	It("Should let a persist-only writer fill the time between the stretches of a "+
+		"live writer", func(ctx SpecContext) {
+		w := openWriter(ctx, 10*telem.SecondTS)
+		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.EndDomain(ctx, nil, idx)).To(BeFalse())
+		MustSucceed2(w.Write(ctx, frame(20, 21), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		fill := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    idx,
+			Channels: keys,
+			Start:    12 * telem.SecondTS,
+			Bounded:  true,
+		}))
+		MustSucceed2(fill.Write(ctx, frame(12, 13), nil))
+		MustSucceed2(fill.Commit(ctx, nil))
+		Expect(fill.Close()).To(Succeed())
+		Expect(w.Close()).To(Succeed())
+		stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx)).Get(idx)
+		got := make([]telem.TimeStamp, 0, 6)
+		for _, s := range stored.Series {
+			got = append(got, s.Unmarshal[telem.TimeStamp]()...)
+		}
+		Expect(got).To(Equal([]telem.TimeStamp{
+			10 * telem.SecondTS, 11 * telem.SecondTS, 12 * telem.SecondTS,
+			13 * telem.SecondTS, 20 * telem.SecondTS, 21 * telem.SecondTS,
+		}))
+	})
+
 	It("Should keep the channel list and the commits of a synced writer across a "+
 		"reopen", func(ctx SpecContext) {
 		w := openWriter(ctx, 10*telem.SecondTS)
@@ -117,6 +172,7 @@ var _ = Describe("Writer on the pointer log", func() {
 		reopen(ctx)
 		Expect(MustSucceed(db.RetrieveChannel(ctx, data)).Index).To(Equal(idx))
 		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    idx,
 			Channels: keys,
 			Start:    10 * telem.SecondTS,
 		})).Error().To(MatchError(validate.ErrValidation))
@@ -196,6 +252,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			func(ctx SpecContext) {
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{idx},
+					Clock:    idx,
 					Start:    10 * telem.SecondTS,
 				}))
 				MustSucceed2(w.Write(ctx, telem.MultiFrame(
@@ -346,6 +403,7 @@ var _ = Describe("Writer on the pointer log", func() {
 		) {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels:         keys,
+				Clock:            idx,
 				Start:            10 * telem.SecondTS,
 				EnableAutoCommit: new(true),
 			}))
@@ -379,6 +437,7 @@ var _ = Describe("Writer on the pointer log", func() {
 				Key: text, Index: idx, DataType: telem.StringT,
 			})).To(Succeed())
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Clock:    idx,
 				Channels: []cesium.ChannelKey{idx, text},
 				Start:    10 * telem.SecondTS,
 			}))
@@ -479,7 +538,10 @@ var _ = Describe("Writer on the pointer log", func() {
 		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 		Expect(w.Write(ctx, frame(11), nil)).Error().To(And(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("must be after")),
+			MatchError(ContainSubstring(
+				"index out of order: timestamp 1970-01-01T00:00:11Z at sample 0 "+
+					"must be after 1970-01-01T00:00:11Z",
+			)),
 		))
 		Expect(w.Close()).To(MatchError(validate.ErrValidation))
 	})
@@ -489,7 +551,9 @@ var _ = Describe("Writer on the pointer log", func() {
 		Expect(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(10),
 			telem.NewSeriesV[float32](1),
-		}), nil)).Error().To(MatchError(ContainSubstring("invalid data type")))
+		}), nil)).Error().To(MatchError(ContainSubstring(
+			"invalid data type, expected int64, got float32",
+		)))
 		Expect(w.Close()).To(MatchError(validate.ErrValidation))
 	})
 
@@ -515,10 +579,15 @@ var _ = Describe("Writer on the pointer log", func() {
 			Key: other, IsIndex: true, DataType: telem.TimestampT,
 		})).To(Succeed())
 		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    idx,
 			Channels: []cesium.ChannelKey{idx, data, other},
 			Start:    10 * telem.SecondTS,
-		})).Error().To(MatchError(xerrors.ErrUnsupported))
+		})).Error().To(And(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("channel is not timed by the writer clock")),
+		))
 		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    idx,
 			Channels: []cesium.ChannelKey{data},
 			Start:    10 * telem.SecondTS,
 		})).Error().To(MatchError(xerrors.ErrUnsupported))
@@ -557,6 +626,7 @@ var _ = Describe("Writer handles on the pointer log", func() {
 		Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Clock:    clock,
 			Start:    10 * telem.SecondTS,
 		}))
 		mustWrite(ctx, w, telem.MultiFrame(keys, series))
@@ -630,6 +700,7 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		})).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{clock},
+			Clock:    clock,
 			Start:    10 * telem.SecondTS,
 		}))
 		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(10)))
@@ -772,6 +843,7 @@ var _ = Describe("Writer open on the pointer log, held after the read of its cha
 				defer close(finished)
 				w, err := db.OpenWriter(context.Background(), cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{idxKey},
+					Clock:    idxKey,
 				})
 				if err == nil {
 					err = w.Close()

@@ -47,6 +47,7 @@ var _ = Describe("Skip guard", func() {
 		keys := []cesium.ChannelKey{index, data}
 		w = DeferClose(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Clock:    index,
 			Start:    10 * telem.SecondTS,
 		})))
 		fr = telem.MultiFrame(keys, []telem.Series{
@@ -60,6 +61,7 @@ var _ = Describe("Skip guard", func() {
 		)).To(Succeed())
 		w2 = DeferClose(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{index2},
+			Clock:    index2,
 			Start:    10 * telem.SecondTS,
 		})))
 		fr2 = telem.UnaryFrame(index2, telem.NewSeriesSecondsTSV(10))
@@ -114,17 +116,6 @@ var _ = Describe("Skip guard", func() {
 		Entry("RetrieveChannels", func(ctx context.Context) {
 			MustSucceed(db.RetrieveChannels(ctx, index))
 		}),
-		Entry("Write", func(ctx context.Context) {
-			Expect(db.Write(ctx, 20*telem.SecondTS, fr2)).To(Succeed())
-		}),
-		Entry("WriteSeries", func(ctx context.Context) {
-			Expect(db.WriteSeries(
-				ctx,
-				index,
-				10*telem.SecondTS,
-				telem.NewSeriesSecondsTSV(12),
-			)).To(Succeed())
-		}),
 		Entry("Read", func(ctx context.Context) {
 			MustSucceed(db.Read(ctx, telem.TimeRangeMax, index))
 		}),
@@ -157,6 +148,7 @@ var _ = Describe("Skip guard", func() {
 		Entry("OpenWriter", func(ctx context.Context) {
 			MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{index2},
+				Clock:    index2,
 				Start:    30 * telem.SecondTS,
 			}))
 		}),

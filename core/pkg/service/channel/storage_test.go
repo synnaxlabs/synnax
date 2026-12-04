@@ -67,10 +67,17 @@ var _ = Describe("Storage", func() {
 			IsIndex:  true,
 			DataType: telem.TimestampT,
 		})).To(Succeed())
-		Expect(ts.Write(ctx, telem.SecondTS, telem.UnaryFrame(
+		w := MustSucceed(ts.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{uint32(key)},
+			Clock:    uint32(key),
+			Start:    telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.UnaryFrame(
 			uint32(key),
 			telem.NewSeriesSecondsTSV(1, 2, 3),
-		))).To(Succeed())
+		), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
 	}
 	keptData := func(ctx context.Context) (status.Status[any], error) {
 		var st status.Status[any]

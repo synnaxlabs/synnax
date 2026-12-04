@@ -85,19 +85,23 @@ type logKey struct {
 	skipped bool
 }
 
-// openLogWriter opens a writer of cfg on the pointer log layout. The writer writes one
-// clock and the channels it times, the clock included. It holds db.mu only while it
-// reads the channels of cfg, since the open of the state writer can wait.
+// openLogWriter opens a writer of cfg on the pointer log layout. The writer writes its
+// clock and the channels that the clock times. It holds db.mu only while it reads the
+// channels of cfg, since the open of the state writer can wait.
 func (db *DB) openLogWriter(ctx context.Context, cfg WriterConfig) (*logWriter, error) {
 	w := &logWriter{
 		e:        db.engine,
+		clock:    cfg.Clock,
 		history:  db.historyChanges.Notify,
 		byKey:    make(map[ChannelKey]*logKey, len(cfg.Channels)),
-		unstored: cfg.Mode == WriterModeStreamOnly,
+		unstored: cfg.Unstored,
 	}
 	stateCfg, err := db.readLogChannels(w, cfg)
 	if err != nil {
 		return nil, err
+	}
+	if w.unstored {
+		return w, nil
 	}
 	if err = w.openState(ctx, db, cfg, stateCfg); err != nil {
 		return nil, err
@@ -117,23 +121,26 @@ func (db *DB) readLogChannels(
 	if db.closed.Load() {
 		return state.WriterConfig{}, ErrDBClosed
 	}
+	if clock, ok := db.channelOf(cfg.Clock); !ok {
+		return state.WriterConfig{}, channel.Wrap(cfg.Clock, channel.ErrNotFound)
+	} else if !clock.IsIndex {
+		return state.WriterConfig{}, channel.Wrap(cfg.Clock, errors.Wrap(
+			validate.ErrValidation,
+			"writer clock is not an index",
+		))
+	}
 	keys := make([]state.WriterKey, 0, len(cfg.Channels))
-	for i, key := range cfg.Channels {
+	for _, key := range cfg.Channels {
 		ch, ok := db.channelOf(key)
 		if !ok {
 			return state.WriterConfig{}, channel.Wrap(key, channel.ErrNotFound)
 		}
-		clock := ch.Index
-		if ch.IsIndex {
-			clock = ch.Key
-		}
-		if i == 0 {
-			w.clock = clock
-		} else if clock != w.clock {
-			return state.WriterConfig{}, errors.Wrap(
-				errors.ErrUnsupported,
-				"a writer of the pointer log writes one clock",
-			)
+		if ch.Clock() != cfg.Clock {
+			return state.WriterConfig{}, channel.Wrap(key, errors.Wrapf(
+				validate.ErrValidation,
+				"channel is not timed by the writer clock <%d>",
+				cfg.Clock,
+			))
 		}
 		lk := &logKey{ch: ch, code: telem.CodeOf(ch.DataType)}
 		w.byKey[key] = lk
@@ -169,7 +176,7 @@ func (w *logWriter) openState(
 	if stateCfg.Start.IsZero() {
 		stateCfg.Start = telem.NewTimeStamp(db.clock.Now())
 	}
-	stateCfg.Bounded = cfg.Mode == WriterModePersistOnly
+	stateCfg.Bounded = cfg.Bounded
 	st, err := db.engine.state.OpenWriter(ctx, stateCfg)
 	if err != nil {
 		return err
@@ -303,9 +310,8 @@ func (w *logWriter) validate(fr Frame) (telem.Series, int64, error) {
 		}
 		s := fr.RawSeriesAt(i)
 		// The clock takes int64 stamps too, as the index writer of the old layout does.
-		if s.DataType != lk.ch.DataType &&
-			(k != w.clock || s.DataType != telem.Int64T) {
-			return clock, 0, invalidDataTypeError(lk.ch, s.DataType)
+		if err := lk.ch.ValidateSeries(s); err != nil {
+			return clock, 0, channel.Wrap(k, err)
 		}
 		if lk.frame == w.frames {
 			return clock, 0, oneSeriesPerChannelError(lk.ch)
@@ -357,8 +363,9 @@ func (w *logWriter) checkOrder(
 		if (i > 0 || w.number != 0) && stamp <= prev {
 			return 0, 0, channel.Wrap(w.clock, errors.Wrapf(
 				validate.ErrValidation,
-				"stamp %v must be after %v",
+				"index out of order: timestamp %v at sample %d must be after %v",
 				stamp,
+				i,
 				prev,
 			))
 		}
@@ -605,8 +612,12 @@ func (w *logWriter) flush() error {
 	return err
 }
 
-// close syncs, releases the claims of w, and closes its segment files.
+// close syncs, releases the claims of w, and closes its segment files. An unstored
+// writer holds none of them.
 func (w *logWriter) close() error {
+	if w.unstored {
+		return nil
+	}
 	err := w.sync()
 	err = errors.Join(err, w.st.Close())
 	for _, lk := range w.keys {

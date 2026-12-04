@@ -54,7 +54,7 @@ type storageConfig struct {
 	Channels          []cesium.ChannelKey
 	Authorities       []xcontrol.Authority
 	Start             telem.TimeStamp
-	Mode              cesium.WriterMode
+	Mode              writer.Mode
 }
 
 // controlUpdate is a batch of control transfers in Cesium keys.
@@ -73,14 +73,30 @@ func GenerateChannelKey() cesium.ChannelKey {
 // when the spec or container that opens it ends.
 func mustOpenDBOnFS(ctx context.Context, fsys fs.FS) *testDB {
 	GinkgoHelper()
-	db := DeferClose(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fsys))))
+	return openTestDB(ctx, fsys, false)
+}
+
+// mustOpenLogDBOnFS opens a test DB on the pointer log layout, as mustOpenDBOnFS does.
+func mustOpenLogDBOnFS(ctx context.Context, fsys fs.FS) *testDB {
+	GinkgoHelper()
+	return openTestDB(ctx, fsys, true)
+}
+
+func openTestDB(ctx context.Context, fsys fs.FS, pointerLog bool) *testDB {
+	GinkgoHelper()
+	opts := []cesium.Option{cesium.WithFS(fsys)}
+	if pointerLog {
+		opts = append(opts, cesium.WithPointerLog())
+	}
+	db := DeferClose(MustSucceed(cesium.Open(ctx, "", opts...)))
 	StartRun(db.Run)
 	writes := confluence.NewStream[relay.Response](10_000)
 	svc := MustSucceed(writer.NewService(writer.ServiceConfig{
-		TS:           db,
-		Writes:       writes,
-		RelayStopped: make(chan struct{}),
-		Clock:        xtime.Real,
+		TS:                db,
+		Writes:            writes,
+		RelayStopped:      make(chan struct{}),
+		Clock:             xtime.Real,
+		PointerLogEnabled: new(pointerLog),
 	}))
 	tdb := &testDB{
 		DB:      db,
@@ -169,7 +185,7 @@ func (db *testDB) OpenWriter(
 	return &storageWriter{
 		w:       w,
 		writes:  db.writes,
-		streams: len(cfg.Channels) > 0 && (cfg.Mode == 0 || cfg.Mode.Stream()),
+		streams: len(cfg.Channels) > 0 && cfg.Mode != writer.ModePersistOnly,
 		virtual: virtual == len(cfg.Channels),
 	}, nil
 }

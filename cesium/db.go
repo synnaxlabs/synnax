@@ -144,39 +144,6 @@ type channelDBs struct {
 	unary map[ChannelKey]unary.DB
 }
 
-// Write writes the frame to database at the specified start time. It commits each
-// index group of the frame right after it writes the group, in index key order, so a
-// group that fails, for example on a validation error, leaves the groups before it
-// committed.
-func (db *DB) Write(ctx context.Context, start telem.TimeStamp, frame Frame) error {
-	db.guard.check()
-	if db.closed.Load() {
-		return ErrDBClosed
-	}
-	_, span := db.T.Bench(ctx, "write")
-	defer span.End()
-	w, err := db.OpenWriter(ctx, WriterConfig{
-		Start:            start,
-		Channels:         frame.KeysSlice(),
-		EnableAutoCommit: new(true),
-	})
-	if err != nil {
-		return span.Error(err)
-	}
-	_, _, err = w.Write(ctx, frame, nil)
-	return span.Error(errors.Combine(err, w.Close()))
-}
-
-// WriteSeries writes a series into the specified channel at the specified start time.
-func (db *DB) WriteSeries(
-	ctx context.Context,
-	key channel.Key,
-	start telem.TimeStamp,
-	series telem.Series,
-) error {
-	return db.Write(ctx, start, telem.UnaryFrame(key, series))
-}
-
 // Read reads from the database at the specified time range and outputs a frame.
 func (db *DB) Read(
 	ctx context.Context,
