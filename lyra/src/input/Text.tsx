@@ -313,6 +313,7 @@ export const Text = ({
             centerPlaceholder && CSS.M("centered"),
           )}
           level={level ?? Component.SIZE_TEXT_LEVELS[size]}
+          overflow="fade"
         >
           {placeholder}
         </BaseText.Text>

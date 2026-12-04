@@ -20,7 +20,7 @@ import { Dialog } from "@/dialog";
 import { Icon } from "@/icon";
 import { Input } from "@/input";
 import { Shortcut } from "@/shortcut";
-import { computed, height, renderThemed, resolve } from "@/styletest";
+import { computed, height, renderThemed, resolve, withMotionAsync } from "@/styletest";
 import { Triggers } from "@/triggers";
 
 const renderInput = async (
@@ -85,6 +85,26 @@ describe("Input", () => {
     expect(getComputedStyle(input, "::placeholder").color).toBe(
       resolve("var(--pluto-text-disabled)"),
     );
+  });
+
+  it("should clip a placeholder wider than the input and fade its end", async () => {
+    const { container } = await renderThemed(
+      <div style={{ width: "10rem" }}>
+        <Input.Text
+          value=""
+          onChange={() => {}}
+          placeholder={<>A placeholder far wider than its input</>}
+        />
+      </div>,
+    );
+    const placeholder = container.querySelector(`.${CSS.BE("input", "placeholder")}`)!;
+    expect(placeholder.scrollWidth).toBeGreaterThan(placeholder.clientWidth);
+    expect(computed(placeholder, "overflow-x")).toBe("hidden");
+    await withMotionAsync(async () => {
+      await expect
+        .poll(() => computed(placeholder, "mask-image"))
+        .toContain("gradient");
+    });
   });
 
   describe("start icon", () => {
