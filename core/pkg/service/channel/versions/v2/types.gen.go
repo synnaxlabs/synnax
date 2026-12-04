@@ -103,6 +103,8 @@ type Channel struct {
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Rewires are the channels that held the path before this one, oldest first.
 	Rewires []Rewire `json:"rewires,omitzero" msgpack:"rewires,omitempty"`
+	// Description is free text that says what the channel holds.
+	Description string `json:"description" msgpack:"description"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -112,6 +114,7 @@ func (c Channel) Validate() error {
 	v.Ternaryf("concurrency", !c.Concurrency.IsValid(), "invalid concurrency: %v", c.Concurrency)
 	v.NotEmptyString("name", c.Name)
 	v.NotEmptyString("data_type", c.DataType)
+	v.MaxLength("description", c.Description, 1024)
 	for i := range c.Operations {
 		v.Exec(func() error { return validate.PathedError(c.Operations[i].Validate(), "operations", strconv.Itoa(i)) })
 	}
