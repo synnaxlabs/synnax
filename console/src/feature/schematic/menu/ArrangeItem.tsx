@@ -12,15 +12,12 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Schematic } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import {
-  arrangeableOf,
-  straightenableOf,
-  TRIGGERS,
-  useCanvasArrange,
-} from "@/feature/schematic/arrange";
+import { useCanvasArrange } from "@/feature/schematic/arrange";
+import { arrangeableOf } from "@/feature/schematic/arrangeOperations";
+import { ARRANGE_TRIGGERS } from "@/feature/schematic/triggers";
 
 interface Entry {
-  command: keyof typeof TRIGGERS;
+  command: keyof typeof ARRANGE_TRIGGERS;
   icon: ReactElement;
   label: string;
 }
@@ -87,14 +84,15 @@ export const ArrangeItem = (): ReactElement | null => {
     pinned,
   );
   const space = movable.length >= 3;
-  const straighten = straightenableOf(selected, edges, parentOf, pinned).length > 0;
+  const straighten =
+    Schematic.Group.straightenableOf(selected, edges, parentOf, pinned).length > 0;
   if (!alignable && !straighten && !rotatable && !flippable && !orderable) return null;
   const renderEntry = ({ command, icon, label }: Entry): ReactElement => (
     <Menu.Item
       key={command}
       itemKey={command}
       onClick={() => arrange(command, keys, node)}
-      triggerIndicator={TRIGGERS[command]}
+      triggerIndicator={ARRANGE_TRIGGERS[command]}
     >
       {icon}
       {label}

@@ -92,11 +92,7 @@ export const alignNodesAlongDirection = (
 const snapToGrid = (l: NodeLayout, dir: direction.Direction, grid: number): void => {
   const first = l.handles.at(0);
   const ref = first == null ? box.topLeft(l.box)[dir] : first.absolutePosition[dir];
-  const shift = Math.round(ref / grid) * grid - ref;
-  l.box = box.construct(
-    xy.translate(box.topLeft(l.box), xy.set(xy.ZERO, dir, shift)),
-    box.dims(l.box),
-  );
+  l.box = box.translate(l.box, dir, snap.toGrid(ref, grid) - ref);
 };
 
 /**
@@ -182,9 +178,7 @@ export const keepStill = (
   const a = layouts.find((l) => l.key === anchor);
   if (a == null) return layouts;
   const shift = xy.sub(before, box.topLeft(a.box));
-  layouts.forEach((l) => {
-    l.box = box.construct(xy.translate(box.topLeft(l.box), shift), box.dims(l.box));
-  });
+  layouts.forEach((l) => (l.box = box.translate(l.box, shift)));
   return layouts;
 };
 

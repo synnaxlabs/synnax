@@ -20,10 +20,12 @@ export const GRID = 6;
 export const modeZ = z.enum(["box", "handles", "partner"]);
 export type Mode = z.infer<typeof modeZ>;
 
-export interface State {
-  disabled: boolean;
-  mode: Mode;
-}
+/** How a drag snaps: on or off, and the point it snaps. */
+export const stateZ = z.object({
+  disabled: z.boolean().default(false),
+  mode: modeZ.default("partner"),
+});
+export interface State extends z.infer<typeof stateZ> {}
 
 /** A handle of a node, relative to the top left corner of the node. */
 export interface Handle {
@@ -81,7 +83,9 @@ export interface DragResult {
 const axisOf = (side: location.Outer): direction.Direction =>
   direction.swap(location.direction(side));
 
-const toGrid = (v: number): number => Math.round(v / GRID) * GRID;
+/** @returns the grid line nearest v, for a grid with lines every grid units. */
+export const toGrid = (v: number, grid: number = GRID): number =>
+  Math.round(v / grid) * grid;
 
 // Keeps a point a rounding error off a grid line from counting as off the line.
 const EPSILON = 1e-6;

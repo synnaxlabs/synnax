@@ -15,7 +15,7 @@ import { Properties as PProperties, Schematic } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { arrangeableOf } from "@/feature/schematic/arrange";
+import { arrangeableOf } from "@/feature/schematic/arrangeOperations";
 import { ArrangeTab, hasArrange } from "@/feature/schematic/toolbar/ArrangeTab";
 import { ControlTab, hasControl } from "@/feature/schematic/toolbar/ControlTab";
 import { hasLabel, LabelTab } from "@/feature/schematic/toolbar/LabelTab";

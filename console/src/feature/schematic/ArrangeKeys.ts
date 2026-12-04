@@ -11,14 +11,15 @@ import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Diagram } from "@synnaxlabs/pluto";
 import { record } from "@synnaxlabs/x";
 
-import { TRIGGERS, useCanvasArrange } from "@/feature/schematic/arrange";
+import { useCanvasArrange } from "@/feature/schematic/arrange";
+import { ARRANGE_TRIGGERS } from "@/feature/schematic/triggers";
 import { Session } from "@/session";
 
-const CONFIG: Triggers.ModeConfig<keyof typeof TRIGGERS | "none"> = {
+const CONFIG: Triggers.ModeConfig<keyof typeof ARRANGE_TRIGGERS | "none"> = {
   defaultMode: "none",
   modes: {
     none: [],
-    ...record.map(TRIGGERS, (trigger) => [trigger]),
+    ...record.map(ARRANGE_TRIGGERS, (trigger) => [trigger]),
   },
 };
 

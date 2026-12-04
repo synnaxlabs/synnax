@@ -16,8 +16,6 @@ import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { Form } from "@/schematic/node/common/form";
-import { Label } from "@/schematic/node/common/label";
-import { Orientation } from "@/schematic/node/common/orientation";
 import type { FormProps } from "@/schematic/node/spec";
 import { Properties } from "@/vis/properties";
 import { Staleness } from "@/vis/staleness";
@@ -77,12 +75,7 @@ export const StateIndicatorForm = ({ tab, onTabChange }: FormProps): ReactElemen
       </Base.Sections>
     </Tabs.Content>
     <Tabs.Content itemKey="label">
-      <Base.Sections x>
-        <Base.Section title="Label">
-          <Label.Form path={path.label} />
-          <Orientation.Field path={path} hideInner label="Position" />
-        </Base.Section>
-      </Base.Sections>
+      <Form.LabelSections />
     </Tabs.Content>
     <Tabs.Content itemKey="telemetry">
       <StateIndicatorTelemForm />
