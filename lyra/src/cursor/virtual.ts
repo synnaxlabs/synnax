@@ -11,6 +11,7 @@ import { box, xy } from "@synnaxlabs/x";
 import { type RefObject, useEffect } from "react";
 
 import type { UseDragProps } from "@/cursor/drag";
+import { useDragListener } from "@/cursor/DragScope";
 import { useStateRef, useSyncedRef } from "@/hooks";
 
 export interface UseVirtualDragProps extends UseDragProps {
@@ -48,7 +49,8 @@ const INITIAL_STATE: RefState = {
 /**
  * A variant of {@link useDrag} that attaches its own `pointerdown` listener to a ref'd
  * element, for cases where the gesture initiator cannot receive an `onPointerDown` prop
- * directly. Activates immediately on press (no movement threshold).
+ * directly. Activates immediately on press (no movement threshold). Tells the nearest
+ * {@link DragScope} when each press starts and ends.
  */
 export const useVirtualDrag = ({
   ref,
@@ -59,6 +61,7 @@ export const useVirtualDrag = ({
   targetMustBeElement = false,
 }: UseVirtualDragProps): void => {
   const [stateRef, setRef] = useStateRef<RefState>(INITIAL_STATE);
+  const listener = useDragListener();
   // A new callback must not drop the pointerup listener of an active gesture.
   const callbacksRef = useSyncedRef({
     onMove,
@@ -66,10 +69,13 @@ export const useVirtualDrag = ({
     onEnd,
     buttons,
     targetMustBeElement,
+    listener,
   });
   useEffect(() => {
     if (ref.current == null) return;
     const { current: el } = ref;
+    // The scope that heard the active gesture start also hears it end.
+    let heard: typeof listener = null;
 
     const handleMove = (e: PointerEvent): void => {
       const { start, pointerId } = stateRef.current;
@@ -87,6 +93,8 @@ export const useVirtualDrag = ({
       el.onpointermove = handleMove;
       const start = xy.construct(e);
       setRef({ start, last: start, pointerId: e.pointerId });
+      heard = callbacksRef.current.listener;
+      heard?.onStart();
       callbacksRef.current.onStart?.(start, el, e);
       el.addEventListener("pointerup", handleEnd);
       el.addEventListener("pointercancel", handleEnd);
@@ -103,9 +111,12 @@ export const useVirtualDrag = ({
       setRef((prev) => ({ ...prev, pointerId: null }));
       const end = e.type === "pointercancel" ? last : xy.construct(e);
       callbacksRef.current.onEnd?.(box.construct(start, end), e);
+      heard?.onEnd();
+      heard = null;
     };
 
     return () => {
+      heard?.onEnd();
       el.removeEventListener("pointerdown", handleDown);
       el.removeEventListener("pointerup", handleEnd);
       el.removeEventListener("pointercancel", handleEnd);

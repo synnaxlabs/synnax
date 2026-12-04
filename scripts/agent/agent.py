@@ -264,10 +264,15 @@ def skill_prompt(prompt: str, *, root: Path) -> str:
 def instructions(opts: Options, *, out: Path) -> str:
     lines = ["You run headless in CI. Nobody answers questions: decide and proceed."]
     if opts.sandbox:
-        lines.append(
+        dirs = ", ".join(f"`{d}`" for d in (out, *opts.add_dirs))
+        lines += [
             "Your shell commands have no network. Edit, Write, WebFetch, and WebSearch"
-            f" are off: write files with shell commands, under `{out}`."
-        )
+            f" are off: write files with shell commands, under `{out}`.",
+            f"Outside the repo, you can read only {dirs}. Name each path in full,"
+            " and do not use `cd` or `xargs`: Claude Code refuses `xargs` and a path"
+            " in `$PWD` or `$TMPDIR`, and can refuse a relative path or inline code"
+            " after a `cd`.",
+        ]
     if opts.dry_run:
         lines.append("This is a dry run: never push, open a PR, or comment on GitHub.")
     elif opts.output != "report":
@@ -490,27 +495,46 @@ API_ERRORS = frozenset(
 )
 
 
+# The codes that Claude Code itself gives a permission denial outside auto mode, as of
+# Claude Code 2.1.336. Any other code comes from a host's hook.
+DENIALS = frozenset(
+    {
+        "outside_reads_blocked",
+        "classifier_transcript_too_long",
+        "memory_paused",
+        "call_got_no_result",
+        "save_held_by_check",
+    }
+)
+
+
 def run_summary(events: list[dict[str, Any]]) -> str:
     """Returns how a Claude Code stream-json run ended, in counts and names that quote
     none of its text, so a private run can print it to a public log. A tool that
-    Claude Code did not offer, or an unknown API error, shows as "other", because the
-    model writes the tool name."""
+    Claude Code did not offer, an unknown API error, or a denial with no fixed code
+    shows as "other", because the model writes the tool name."""
     offered: set[str] = set()
     calls: Counter[str] = Counter()
     failures: Counter[str] = Counter()
+    denials: Counter[str] = Counter()
     tools: dict[str, str] = {}
     errors: list[str] = []
     end: dict[str, Any] = {}
     for event in events:
-        if event["type"] == "system" and event.get("subtype") == "init":
+        kind, subtype = event["type"], event.get("subtype")
+        if kind == "system" and subtype == "init":
             offered = set(event["tools"])
-        elif event["type"] == "result":
+        elif kind == "system" and subtype == "permission_denied":
+            tool = event["tool_name"] if event["tool_name"] in offered else "other"
+            code = event.get("decision_reason_code")
+            denials[f"{tool} ({code if code in DENIALS else 'other'})"] += 1
+        elif kind == "result":
             end = event
-        elif event["type"] == "assistant" and event.get("error"):
+        elif kind == "assistant" and event.get("error"):
             errors.append(event["error"] if event["error"] in API_ERRORS else "other")
-        # Some system events hold their message as a string.
-        message = event.get("message")
-        content = message.get("content") if isinstance(message, dict) else None
+        if kind not in ("assistant", "user"):
+            continue
+        content = event["message"]["content"]
         for block in content if isinstance(content, list) else []:
             if block.get("type") == "tool_use":
                 name = block["name"] if block["name"] in offered else "other"
@@ -528,11 +552,22 @@ def run_summary(events: list[dict[str, Any]]) -> str:
         if end
         else "ended with no result"
     )
+    denied = ", ".join(f"{name} {n}" for name, n in sorted(denials.items()))
     final = f" Final message: {len(end.get('result') or '')} characters." if end else ""
     return (
-        f"Claude Code {ended}. Tools: {used or 'none'}."
+        f"Claude Code {ended}. Tools: {used or 'none'}. Denied: {denied or 'none'}."
         f" API errors: {', '.join(errors) or 'none'}.{final}"
     )
+
+
+def log_summary(events: list[dict[str, Any]]) -> None:
+    """Prints run_summary to stderr. An event that the summary cannot read prints only
+    the type of its error, so a change to Claude Code's stream never fails the agent."""
+    try:
+        summary = run_summary(events)
+    except (KeyError, TypeError, AttributeError) as e:
+        summary = f"Could not summarize how Claude Code ended: {type(e).__name__}."
+    print(summary, file=sys.stderr)
 
 
 def run_cli(
@@ -558,14 +593,14 @@ def run_cli(
         if opts.agent == "claude" and isinstance(e.output, str):
             # The kill can cut the last line.
             stream = e.output[: e.output.rfind("\n") + 1]
-            print(run_summary(stream_events(stream)), file=sys.stderr)
+            log_summary(stream_events(stream))
         raise
     if opts.agent != "claude":
         if code != 0:
             raise subprocess.CalledProcessError(code, cmd[:1])
         return stdout
     events = stream_events(stdout)
-    print(run_summary(events), file=sys.stderr)
+    log_summary(events)
     message, failed, until, rejected = claude_result(events)
     if failed and until is not None:
         raise UsageLimit(until)

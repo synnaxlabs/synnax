@@ -24,10 +24,12 @@ interface Repeat {
   offset: xy.XY;
 }
 
-/** The copy an Option-drag leaves at the start, held until the drag ends. */
+/** A drag, held open until it ends so that its moves undo in one step. */
 interface Drag {
   tx: actions.Transaction<schematic.Action>;
-  from: Map<string, xy.XY>;
+  /** copied maps each node that an Option-drag copied to where it started, or is null
+   * when the drag copies nothing. */
+  copied: Map<string, xy.XY> | null;
 }
 
 export interface UseDuplicateParams {
@@ -46,14 +48,18 @@ export interface UseDuplicateReturn {
    * copy repeats the move the person gave it.
    */
   duplicate: () => void;
-  /** Leaves a copy of the dragged nodes at the start when Option is held. */
-  onDragStart: (e: { altKey: boolean }, dragged: Array<{ id: string }>) => void;
-  /** Keeps the copy of an Option-drag in the undo step of the move, or drops it when
-   * the drag moved nothing. */
+  /** Starts the undo step of a drag, and leaves a copy of the dragged nodes at the
+   * start when copy is true. */
+  onDragStart: (dragged: Array<{ id: string }>, opts: { copy: boolean }) => void;
+  /** Ends the undo step of the drag, however long it paused. It drops the copy of an
+   * Option-drag that moved nothing. */
   onDragStop: () => void;
 }
 
-/** useDuplicate duplicates the selection, by a key or a menu, and by an Option-drag. */
+/**
+ * useDuplicate duplicates the selection, by a key or a menu, and by an Option-drag. As
+ * the hook that holds a drag, it makes each drag one undo step.
+ */
 export const useDuplicate = ({
   selected,
   copy,
@@ -97,12 +103,14 @@ export const useDuplicate = ({
     };
   };
 
-  const onDragStart = (e: { altKey: boolean }, dragged: Array<{ id: string }>) => {
-    if (!e.altKey) return;
+  const onDragStart = (dragged: Array<{ id: string }>, { copy }: { copy: boolean }) => {
     const s = cached();
+    if (s == null) return;
+    const tx = beginTransaction({ key });
+    dragRef.current = { tx, copied: null };
     const keys = new Set(dragged.map((n) => n.id));
-    const originals = s?.nodes.filter((n) => keys.has(n.key)) ?? [];
-    if (s == null || originals.length === 0) return;
+    const originals = s.nodes.filter((n) => keys.has(n.key));
+    if (!copy || originals.length === 0) return;
     const remap = new Map(originals.map((n) => [n.key, uuid.create()]));
     const moved = (end: schematic.Handle): schematic.Handle => {
       const node = remap.get(end.node);
@@ -128,9 +136,11 @@ export const useDuplicate = ({
           schematic.addEdge({ edge: next }),
         );
     }
-    const tx = beginTransaction({ key });
     tx.add(changes);
-    dragRef.current = { tx, from: new Map(originals.map((n) => [n.key, n.position])) };
+    dragRef.current = {
+      tx,
+      copied: new Map(originals.map((n) => [n.key, n.position])),
+    };
     repeatRef.current = {
       copies: originals.map((n) => n.key),
       source: originals[0].position,
@@ -142,12 +152,15 @@ export const useDuplicate = ({
     const drag = dragRef.current;
     if (drag == null) return;
     dragRef.current = null;
-    const moved = cached()?.nodes.some((n) => {
-      const from = drag.from.get(n.key);
-      return from != null && !xy.equals(from, n.position);
-    });
-    if (moved === true) void drag.tx.commit({ gathers: true });
-    else drag.tx.abort();
+    const { tx, copied } = drag;
+    const still =
+      copied != null &&
+      cached()?.nodes.some((n) => {
+        const from = copied.get(n.key);
+        return from != null && !xy.equals(from, n.position);
+      }) !== true;
+    if (still) tx.abort();
+    else void tx.commit({ gathers: true });
   };
 
   return { duplicate, onDragStart, onDragStop };

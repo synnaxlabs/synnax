@@ -25,6 +25,7 @@ import {
 } from "react";
 
 import { CSS } from "@/css";
+import { DragScope } from "@/schematic/DragScope";
 import { Edge } from "@/schematic/edge";
 import type { ElementConfig } from "@/schematic/element";
 import { Group } from "@/schematic/group";
@@ -506,7 +507,9 @@ const Provider = ({ children }: PropsWithChildren): ReactElement => {
       <ParentOfContext value={parentOf}>
         <LockedContext value={locked}>
           <HighlightContext value={highlight}>
-            <LinesProvider>{children}</LinesProvider>
+            <DragScope>
+              <LinesProvider>{children}</LinesProvider>
+            </DragScope>
           </HighlightContext>
         </LockedContext>
       </ParentOfContext>

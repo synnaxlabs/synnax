@@ -157,6 +157,16 @@ const drag = async (from: xy.XY, to: xy.XY, keys: Keys = {}): Promise<void> => {
   await step("pointerup", to, 0, keys);
 };
 
+/** pausedDrag drags with a stop halfway, longer than the window that joins moves. */
+const pausedDrag = async (from: xy.XY, to: xy.XY, keys: Keys = {}): Promise<void> => {
+  const half = xy.translate(from, xy.scale(xy.sub(to, from), 0.5));
+  await step("pointerdown", from, 1, keys);
+  await glide(from, half, 1, keys);
+  await act(async () => await sleep.sleep(TimeSpan.milliseconds(600)));
+  await glide(half, to, 1, keys);
+  await step("pointerup", to, 0, keys);
+};
+
 const click = async (at: xy.XY): Promise<void> => {
   await step("pointerdown", at, 1);
   await step("pointerup", at, 0);
@@ -802,6 +812,23 @@ describe("Schematic editing", () => {
       expect(query(`.react-flow__edge[data-id="e"]`).classList).toContain("selected");
     });
 
+    it("should take back a part slide with a pause in one undo step", async () => {
+      const s = await renderSchematic(MOVED, [pipe("e", ["a", "2"], ["b", "1"])]);
+      const before = (await s.stored()).edges[0].config.bends;
+      const from = midpoint("e");
+      const to = xy.translate(from, { x: 0, y: 60 });
+      await pausedDrag(from, to);
+      await waitFor(async () => {
+        const y = toFlow(to).y;
+        const { edges } = await s.stored();
+        expect(edges[0].config.bends.some((b) => Math.abs(b.y - y) < 1)).toBe(true);
+      });
+      s.undo();
+      await waitFor(async () =>
+        expect((await s.stored()).edges[0].config.bends).toEqual(before),
+      );
+    });
+
     it("should join a pipe dropped on a port in use through a new tee 24 out", async () => {
       const s = await renderSchematic(MOVED, [pipe("e", ["a", "2"], ["b", "1"])]);
       const from = port("c", "1");
@@ -945,6 +972,38 @@ describe("Schematic editing", () => {
         const { nodes, edges } = await s.stored();
         expect(ends(edges)).toEqual(["a:2>b:1"]);
         expect(nodes.find((n) => n.key === "c")?.position).toEqual({ x: 330, y: 300 });
+      });
+    });
+
+    it("should take back a drag onto a pipe with a pause in one undo step", async () => {
+      const s = await renderSchematic([...LINE, valve("c", { x: 330, y: 300 })], [E]);
+      const from = body("c");
+      await pausedDrag(from, { x: from.x, y: midpoint("e").y });
+      await waitFor(async () =>
+        expect(ends((await s.stored()).edges)).toEqual(["a:2>c:1", "c:2>b:1"]),
+      );
+      s.undo();
+      await waitFor(async () => {
+        const { nodes, edges } = await s.stored();
+        expect(ends(edges)).toEqual(["a:2>b:1"]);
+        expect(nodes.find((n) => n.key === "c")?.position).toEqual({ x: 330, y: 300 });
+      });
+    });
+
+    it("should take back a symbol dropped onto a pipe in one undo step", async () => {
+      const s = await renderSchematic(LINE, [E]);
+      const config = {
+        variant: "symbol",
+        spec: { type: "builtin", name: "valve" },
+        orientation: "left",
+      } as const;
+      await s.haul([Schematic.createHaulItem({ key: "c", config })], midpoint("e"));
+      await waitFor(async () => expect((await s.stored()).edges).toHaveLength(2));
+      s.undo();
+      await waitFor(async () => {
+        const { nodes, edges } = await s.stored();
+        expect(nodes.map((n) => n.key)).toEqual(["a", "b"]);
+        expect(ends(edges)).toEqual(["a:2>b:1"]);
       });
     });
 
@@ -1739,14 +1798,7 @@ describe("Schematic editing", () => {
     it("should take back the copy and a move with a pause in one undo step", async () => {
       const s = await renderSchematic(NODES, [PIPE], ["b"]);
       const from = body("b");
-      const paused = xy.translate(from, { x: 0, y: 60 });
-      const to = xy.translate(from, { x: 0, y: 120 });
-      await step("pointerdown", from, 1, ALT);
-      await glide(from, paused, 1, ALT);
-      // Longer than the window in which moves join one undo entry.
-      await act(async () => await sleep.sleep(TimeSpan.milliseconds(600)));
-      await glide(paused, to, 1, ALT);
-      await step("pointerup", to, 0, ALT);
+      await pausedDrag(from, xy.translate(from, { x: 0, y: 120 }), ALT);
       await nodesOf(s, 3);
       s.undo();
       await waitFor(async () => {
@@ -1807,6 +1859,129 @@ describe("Schematic editing", () => {
         expect(nodes.find((n) => n.key === "b")!.position.y).toBeGreaterThan(100);
       });
       expect((await s.stored()).nodes).toHaveLength(2);
+    });
+  });
+
+  describe("drag", () => {
+    const NODES = [valve("a", { x: 100, y: 100 }), valve("b", { x: 300, y: 100 })];
+
+    it("should take back a drag with a pause in one undo step", async () => {
+      const s = await renderSchematic(NODES, [], ["b"]);
+      const from = body("b");
+      await pausedDrag(from, xy.translate(from, { x: 0, y: 120 }));
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        expect(nodes.find((n) => n.key === "b")!.position.y).toBeGreaterThan(200);
+      });
+      s.undo();
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        expect(nodes.map((n) => [n.key, n.position])).toEqual([
+          ["a", { x: 100, y: 100 }],
+          ["b", { x: 300, y: 100 }],
+        ]);
+      });
+    });
+
+    it("should take back a resize with a pause in one undo step", async () => {
+      const dimensions = { width: 100, height: 200 };
+      const s = await renderSchematic(
+        [
+          {
+            key: "t",
+            position: { x: 100, y: 100 },
+            config: { variant: "tank", dimensions },
+          },
+        ],
+        [],
+        ["t"],
+      );
+      const from = center(
+        query(
+          `.react-flow__node[data-id="t"] .react-flow__resize-control.bottom.right`,
+        ),
+      );
+      await pausedDrag(from, xy.translate(from, { x: 60, y: 60 }));
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        expect(nodes[0].config).not.toMatchObject({ dimensions });
+      });
+      s.undo();
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        expect(nodes[0].config).toMatchObject({ dimensions });
+      });
+    });
+
+    it("should end a resize when a lock from another client hides its controls", async () => {
+      const dimensions = { width: 100, height: 200 };
+      const s = await renderSchematic(
+        [
+          {
+            key: "t",
+            position: { x: 100, y: 100 },
+            config: { variant: "tank", dimensions },
+          },
+          valve("b", { x: 400, y: 100 }),
+        ],
+        [],
+        ["t"],
+      );
+      const CONTROL = `.react-flow__node[data-id="t"] .react-flow__resize-control`;
+      const from = center(query(`${CONTROL}.bottom.right`));
+      const to = xy.translate(from, { x: 60, y: 60 });
+      await step("pointerdown", from, 1);
+      await glide(from, to, 1);
+      const dimensionsOf = async () =>
+        schematic.tankNodeConfigZ.parse(
+          (await s.stored()).nodes.find((n) => n.key === "t")?.config,
+        ).dimensions;
+      await waitFor(async () => expect(await dimensionsOf()).not.toEqual(dimensions));
+      const resized = await dimensionsOf();
+      const remote = createTestClient();
+      await remote.schematics.retrieve(s.key);
+      await act(async () => {
+        await remote.schematics.dispatch(
+          s.key,
+          schematic.set({ path: ["nodes", "t", "locked"], value: true }),
+        );
+      });
+      await waitFor(() => expect(document.querySelector(CONTROL)).toBeNull());
+      // An edit while the pointer is still down, longer after the resize than the
+      // window that joins edits, is not part of the resize.
+      await act(async () => {
+        await sleep.sleep(TimeSpan.milliseconds(600));
+        await client.schematics.dispatch(
+          s.key,
+          schematic.setNodePosition({ key: "b", position: { x: 400, y: 300 } }),
+        );
+      });
+      await step("pointerup", to, 0);
+      s.undo();
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        expect(nodes.find((n) => n.key === "b")?.position).toEqual({ x: 400, y: 100 });
+      });
+      expect(await dimensionsOf()).toEqual(resized);
+    });
+
+    it("should take back a drag of a box selection with a pause in one undo step", async () => {
+      const s = await renderSchematic(NODES);
+      await boxSelect("a", "b");
+      const from = body("a");
+      await pausedDrag(from, xy.translate(from, { x: 0, y: 120 }));
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        expect(nodes.every((n) => n.position.y > 200)).toBe(true);
+      });
+      s.undo();
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        expect(nodes.map((n) => [n.key, n.position])).toEqual([
+          ["a", { x: 100, y: 100 }],
+          ["b", { x: 300, y: 100 }],
+        ]);
+      });
     });
   });
 

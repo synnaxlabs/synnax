@@ -189,6 +189,8 @@ export interface DiagramProps
       | "onNodeMouseLeave"
       | "onNodeDragStart"
       | "onNodeDragStop"
+      | "onSelectionDragStart"
+      | "onSelectionDragStop"
       | "edgesReconnectable"
       | "isValidConnection"
       | "elevateNodesOnSelect"

@@ -219,12 +219,12 @@ TEST(TestAuth, Logout) {
     );
     ASSERT_NIL(mw->authenticate());
     const auto key = mw->current_session().key;
-    ASSERT_NIL(mw->logout());
+    ASSERT_NIL(mw->log_out());
     ASSERT_EQ(del->requests.size(), 1);
     ASSERT_EQ(del->requests[0].keys_size(), 1);
     ASSERT_EQ(del->requests[0].keys(0), key.to_string());
     ASSERT_TRUE(mw->current_session().key.is_nil());
-    ASSERT_NIL(mw->logout());
+    ASSERT_NIL(mw->log_out());
     ASSERT_EQ(del->requests.size(), 1);
 }
 
@@ -255,7 +255,7 @@ TEST(TestAuth, LogoutCarriesDeadline) {
     const auto probe = std::make_shared<DeadlineProbe>();
     del->use(probe);
     ASSERT_NIL(mw->authenticate());
-    ASSERT_NIL(mw->logout());
+    ASSERT_NIL(mw->log_out());
     ASSERT_EQ(probe->deadlines, std::vector{true});
 }
 
@@ -275,7 +275,7 @@ TEST(TestAuth, LogoutAfterSessionEnded) {
         std::move(mock_delete_client)
     );
     ASSERT_NIL(mw->authenticate());
-    ASSERT_NIL(mw->logout());
+    ASSERT_NIL(mw->log_out());
     ASSERT_TRUE(mw->current_session().key.is_nil());
 }
 
