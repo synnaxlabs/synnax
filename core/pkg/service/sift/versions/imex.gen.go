@@ -16,13 +16,14 @@ import (
 
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/versions/v1"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 )
 
 // Latest is the portable schema version stamped on exported bodies of every type in
 // this package and the highest version import accepts. It equals the current schema
 // version.
-const Latest = v0.Version
+const Latest = v1.Version
 
 // ScanConfigLadder decodes ScanConfig bodies stamped at any exported version and
 // migrates them to the current shape.
@@ -39,6 +40,12 @@ func decodeScanConfig(
 ) (ScanConfig, error) {
 	switch version {
 	case v0.Version:
+		t0, err := imex.DecodeBlob[v0.ScanConfig](data, "sift.ScanConfig", version)
+		if err != nil {
+			return ScanConfig{}, err
+		}
+		return t0, nil
+	case v1.Version:
 		return imex.DecodeBlob[ScanConfig](data, "sift.ScanConfig", version)
 	}
 	return ScanConfig{}, imex.NewErrUnsupportedVersion("sift.ScanConfig", version, Latest)
@@ -59,6 +66,16 @@ func decodeStreamConfig(
 ) (StreamConfig, error) {
 	switch version {
 	case v0.Version:
+		t0, err := imex.DecodeBlob[v0.StreamConfig](data, "sift.StreamConfig", version)
+		if err != nil {
+			return StreamConfig{}, err
+		}
+		t1, err := v1.MigrateStreamConfig(ctx, t0)
+		if err != nil {
+			return StreamConfig{}, err
+		}
+		return t1, nil
+	case v1.Version:
 		return imex.DecodeBlob[StreamConfig](data, "sift.StreamConfig", version)
 	}
 	return StreamConfig{}, imex.NewErrUnsupportedVersion("sift.StreamConfig", version, Latest)
