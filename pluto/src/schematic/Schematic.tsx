@@ -236,6 +236,15 @@ export const Schematic = ({
     el.focus({ preventScroll: true });
   };
 
+  const hitsRef = useRef<Hits>(null);
+  // The box around a selection covers its items, so a press in the box finds the node
+  // under it by position.
+  const nodeInBox = (target: Element | null, client: xy.XY): string | null => {
+    if (target?.closest(BOX_SELECTOR) == null) return null;
+    const key = hitsRef.current?.itemAt(client) ?? null;
+    return key != null && nodesRef.current.some((n) => n.key === key) ? key : null;
+  };
+
   const dropChannels = useDropChannels({ onSelectionChange });
   const handleDrop = ({ items, event }: Haul.OnDropProps): Haul.Item[] => {
     const valid = filterHaulItems(items);
@@ -244,14 +253,14 @@ export const Schematic = ({
     const position = xy.truncate(calculateCursorPosition(event), 0);
     valid.forEach(({ data }) => handleAddNode({ ...data, position }));
     if (channels.length > 0) {
-      const target =
-        event.target instanceof Element
-          ? event.target.closest(NODE_SELECTOR)?.getAttribute("data-id")
-          : null;
+      const target = event.target instanceof Element ? event.target : null;
+      const node =
+        nodeInBox(target, { x: event.clientX, y: event.clientY }) ??
+        target?.closest(NODE_SELECTOR)?.getAttribute("data-id");
       dropChannels(
         channels.map((c) => c.key),
         position,
-        target ?? undefined,
+        node ?? undefined,
       );
     }
     focusCanvas();
@@ -462,7 +471,6 @@ export const Schematic = ({
       lines: edgesRef.current,
     });
 
-  const hitsRef = useRef<Hits>(null);
   // A lock lets presses through its items, so a right-click on one finds it by
   // position. It counts when the press reached the canvas, or the box of a group that
   // holds it.
@@ -473,6 +481,14 @@ export const Schematic = ({
     if (hit != null && !Group.isInside(key, hit, parentOfRef.current)) return null;
     return key;
   };
+
+  // React Flow reports no node under a lock or the selection box, so the arrange keys
+  // find the node under the pointer by position.
+  const pointedAt = (client: xy.XY, hit: string | null): string | null =>
+    pinnedAt(client, hit) ??
+    (hit == null && editable
+      ? nodeInBox(document.elementFromPoint(client.x, client.y), client)
+      : null);
 
   // The menu acts on what the person clicked: a node or line outside the selection
   // replaces it, and the empty canvas clears it. The box around a selection covers its
@@ -628,7 +644,7 @@ export const Schematic = ({
           onNodeDragStart={handleNodeDragStart}
           onNodeDragStop={duplicating.onDragStop}
           onContextMenu={handleContextMenu}
-          pointedNode={pinnedAt}
+          pointedNode={pointedAt}
           onCopy={onCopy}
           onCut={onCut}
           onPaste={onPaste}

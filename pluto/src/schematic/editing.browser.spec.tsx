@@ -253,6 +253,24 @@ const selectedKeys = (): string[] =>
     .map((el) => el.getAttribute("data-id") ?? "")
     .sort();
 
+/**
+ * boxSelect drags a box from past last to past first, so it selects both, and checks
+ * that the box then covers first.
+ */
+const boxSelect = async (first: string, last: string): Promise<void> => {
+  const a = query(`.react-flow__node[data-id="${first}"]`).getBoundingClientRect();
+  const b = query(`.react-flow__node[data-id="${last}"]`).getBoundingClientRect();
+  await boxDrag(
+    { x: b.right + 30, y: b.bottom + 30 },
+    { x: a.left - 30, y: a.top - 30 },
+  );
+  await waitFor(() => expect(selectedKeys()).toEqual([first, last]));
+  const at = body(first);
+  expect(
+    document.elementFromPoint(at.x, at.y)?.closest(".react-flow__nodesselection"),
+  ).not.toBeNull();
+};
+
 const CORNER = Schematic.Edge.Segmented.CORNER_ATTRIBUTE;
 
 interface Rendered {
@@ -274,11 +292,14 @@ interface Rendered {
   order: (step: Schematic.Order.Step) => Promise<void>;
   /** flip flips the selection. */
   flip: (dir: direction.Direction) => Promise<void>;
+  /** hovered returns the node under the pointer, which the arrange keys hold still. */
+  hovered: () => string | null;
 }
 
 interface Arrange {
   order: (step: Schematic.Order.Step) => void;
   flip: (dir: direction.Direction) => void;
+  hovered: () => string | null;
 }
 
 interface RenderOptions {
@@ -321,14 +342,17 @@ const renderSchematic = async (
     );
   };
   const arrange: { current: Arrange | null } = { current: null };
-  // Exposes the order and flip hooks, which work only inside the schematic.
+  // Exposes the order and flip hooks and the hovered node, which work only inside the
+  // schematic.
   const ArrangeCapture = ({ keys }: { keys: string[] }): null => {
     const order = Schematic.useOrder();
     const flip = Schematic.useFlip();
+    const { hoveredNode } = Diagram.useContext();
     useEffect(() => {
       arrange.current = {
         order: (step) => order(keys, step),
         flip: (dir) => flip(keys, dir),
+        hovered: hoveredNode,
       };
     });
     return null;
@@ -477,6 +501,10 @@ const renderSchematic = async (
     edit: () => fireEvent.click(screen.getByText("Edit")),
     order: async (step) => await arranged((a) => a.order(step)),
     flip: async (dir) => await arranged((a) => a.flip(dir)),
+    hovered: () => {
+      if (arrange.current == null) throw new Error("the schematic is not drawn");
+      return arrange.current.hovered();
+    },
   };
 };
 
@@ -1907,6 +1935,29 @@ describe("Schematic editing", () => {
       );
     });
 
+    it("should bind a symbol in the selection box that the channels drop on", async () => {
+      const [cmd, state] = await createChannels(
+        ["_cmd", DataType.UINT8],
+        ["_state", DataType.UINT8],
+      );
+      const nodes = [valve("y", { x: 100, y: 100 }), valve("z", { x: 300, y: 100 })];
+      const s = await renderSchematic(nodes);
+      await boxSelect("y", "z");
+      await s.drop([state.key, cmd.key], body("z"));
+      await waitFor(async () => {
+        const node = (await s.stored()).nodes.find((n) => n.key === "z");
+        expect(node?.config).toMatchObject({
+          states: [
+            {
+              key: "active",
+              source: { type: "channel", key: state.key, command: cmd.key },
+            },
+          ],
+        });
+      });
+      expect((await s.stored()).nodes).toHaveLength(nodes.length);
+    });
+
     it("should make a symbol when the channel does not fit the symbol under it", async () => {
       const [ch] = await createChannels(["", DataType.STRING]);
       const s = await renderSchematic(FAR);
@@ -2184,24 +2235,9 @@ describe("Schematic editing", () => {
   describe("selection clicks", () => {
     const NODES = [valve("a", { x: 100, y: 100 }), valve("b", { x: 300, y: 100 })];
 
-    // A box selection lays a box over the symbols it takes, which covers them.
-    const boxSelect = async (): Promise<void> => {
-      const a = query('.react-flow__node[data-id="a"]').getBoundingClientRect();
-      const b = query('.react-flow__node[data-id="b"]').getBoundingClientRect();
-      await boxDrag(
-        { x: b.right + 30, y: b.bottom + 30 },
-        { x: a.left - 30, y: a.top - 30 },
-      );
-      await waitFor(() => expect(selectedKeys()).toEqual(["a", "b"]));
-      const at = body("a");
-      expect(
-        document.elementFromPoint(at.x, at.y)?.closest(".react-flow__nodesselection"),
-      ).not.toBeNull();
-    };
-
     it("should keep only the item a click in the box lands on", async () => {
       await renderSchematic(NODES);
-      await boxSelect();
+      await boxSelect("a", "b");
       await tap(body("a"));
       expect(selectedKeys()).toEqual(["a"]);
       expect(document.querySelector(".react-flow__nodesselection-rect")).toBeNull();
@@ -2209,14 +2245,14 @@ describe("Schematic editing", () => {
 
     it("should take an item out of the box on a Shift-click", async () => {
       await renderSchematic(NODES);
-      await boxSelect();
+      await boxSelect("a", "b");
       await tap(body("b"), { shiftKey: true });
       expect(selectedKeys()).toEqual(["a"]);
     });
 
     it("should clear the selection on a click of empty space in the box", async () => {
       await renderSchematic(NODES);
-      await boxSelect();
+      await boxSelect("a", "b");
       await tap(xy.scale(xy.translate(body("a"), body("b")), 0.5));
       expect(selectedKeys()).toEqual([]);
     });
@@ -2238,7 +2274,7 @@ describe("Schematic editing", () => {
 
     it("should keep the selection on a right-click of a symbol in the box", async () => {
       await renderSchematic(NODES);
-      await boxSelect();
+      await boxSelect("a", "b");
       await rightClick(body("a"));
       expect(
         await screen.findByRole("menuitem", { name: /^Delete/, hidden: true }),
@@ -2246,9 +2282,20 @@ describe("Schematic editing", () => {
       expect(selectedKeys()).toEqual(["a", "b"]);
     });
 
+    it("should hover the symbol under the pointer in the box", async () => {
+      const s = await renderSchematic(NODES);
+      await boxSelect("a", "b");
+      const at = body("b");
+      fireEvent.mouseMove(document.elementFromPoint(at.x, at.y) ?? document.body, {
+        clientX: at.x,
+        clientY: at.y,
+      });
+      expect(s.hovered()).toBe("b");
+    });
+
     it("should keep the selection on a right-click of empty space in the box", async () => {
       await renderSchematic(NODES);
-      await boxSelect();
+      await boxSelect("a", "b");
       await rightClick(xy.scale(xy.translate(body("a"), body("b")), 0.5));
       expect(
         await screen.findByRole("menuitem", { name: /^Delete/, hidden: true }),
@@ -2271,7 +2318,7 @@ describe("Schematic editing", () => {
           }),
         ],
       );
-      await boxSelect();
+      await boxSelect("a", "b");
       await rightClick(xy.scale(xy.translate(body("a"), body("b")), 0.5));
       expect(
         await screen.findByRole("menuitem", { name: /^Delete/, hidden: true }),
