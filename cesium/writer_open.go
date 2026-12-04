@@ -52,8 +52,8 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	EnableAutoCommit *bool
-	// Channels sets the channels that the writer will write to. If a channel does not
-	// exist, the writer fill fail to open.
+	// Channels sets the channels that the writer will write to. The writer takes a
+	// channel listed twice once. If a channel does not exist, the writer fails to open.
 	Channels []channel.Key
 	// Start marks the start of the writer's claim. When Start is zero, the claim
 	// starts at the time the writer opens. If a sample exists for any channel at

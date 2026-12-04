@@ -661,18 +661,20 @@ var _ = Describe("Writer on the pointer log", func() {
 		Expect(w.Close()).To(Succeed())
 	})
 
-	It("Should close a writer at once after the DB closes, and only close its files",
-		func(ctx SpecContext) {
-			stop()
-			Expect(db.Close()).To(Succeed())
+	DescribeTable(
+		"Should close a writer at once after Run ends, and only close its files",
+		func(ctx SpecContext, closeDB bool) {
 			var faults syncFaults
-			fs = syncFaultFS{FS: fs, faults: &faults}
-			open(ctx)
+			files := newOpenFS(syncFaultFS{FS: fs, faults: &faults})
+			fs = files
+			reopen(ctx)
 			w := openWriter(ctx, 10*telem.SecondTS)
 			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			stop()
-			Expect(db.Close()).To(Succeed())
+			if closeDB {
+				Expect(db.Close()).To(Succeed())
+			}
 			for _, b := range []*atomic.Bool{
 				&faults.dirs,
 				&faults.logSyncs,
@@ -685,7 +687,14 @@ var _ = Describe("Writer on the pointer log", func() {
 			done := make(chan error, 1)
 			go func() { done <- w.Close() }()
 			Eventually(done).Should(Receive(MatchError(cesium.ErrDBClosed.Error())))
-		})
+			for _, k := range keys {
+				Expect(files.openUnder(strconv.Itoa(int(k)))).To(BeEmpty())
+			}
+			Expect(db.Close()).To(Succeed())
+		},
+		Entry("before the DB closes", false),
+		Entry("after the DB closes", true),
+	)
 
 	It("Should refuse a writer of two clocks, and a writer without its clock", func(
 		ctx SpecContext,
