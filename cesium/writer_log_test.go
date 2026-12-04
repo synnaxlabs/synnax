@@ -138,7 +138,7 @@ var _ = Describe("Writer on the pointer log", func() {
 		w := openWriter(ctx, 10*telem.SecondTS)
 		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.EndDomain(ctx, nil, idx)).To(BeFalse())
+		Expect(w.EndDomain(ctx, nil)).To(BeFalse())
 		MustSucceed2(w.Write(ctx, frame(20, 21), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		fill := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -350,7 +350,7 @@ var _ = Describe("Writer on the pointer log", func() {
 				w = openWriter(ctx, 10*telem.SecondTS)
 				MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.EndDomain(ctx, nil, idx)).To(BeFalse())
+				Expect(w.EndDomain(ctx, nil)).To(BeFalse())
 				changes = nil
 				MustSucceed2(w.Write(ctx, frame(12, 13), nil))
 				MustSucceed2(w.Commit(ctx, nil))
@@ -366,7 +366,7 @@ var _ = Describe("Writer on the pointer log", func() {
 				w := openWriter(ctx, 10*telem.SecondTS)
 				MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 				skipData := func(k cesium.ChannelKey) bool { return k == data }
-				Expect(w.EndDomain(ctx, skipData, idx)).To(BeTrue())
+				Expect(w.EndDomain(ctx, skipData)).To(BeTrue())
 				Expect(read(ctx, idx).Len()).To(Equal(int64(2)))
 				Expect(read(ctx, data).Len()).To(BeZero())
 				MustSucceed2(w.Write(ctx, frame(12), nil))

@@ -3405,7 +3405,7 @@ var _ = Describe("Writer Behavior", func() {
 						live := openLive(ctx)
 						mustWrite(ctx, live, frame(10, 11))
 						mustCommit(ctx, live)
-						Expect(live.EndDomain(ctx, nil, idx)).To(BeFalse())
+						Expect(live.EndDomain(ctx, nil)).To(BeFalse())
 						mustWrite(ctx, live, frame(20, 21))
 						mustCommit(ctx, live)
 						w := MustSucceed(
@@ -3429,7 +3429,7 @@ var _ = Describe("Writer Behavior", func() {
 					func(ctx SpecContext) {
 						live := openLive(ctx)
 						mustWrite(ctx, live, frame(10, 11))
-						Expect(live.EndDomain(ctx, nil, idx)).To(BeFalse())
+						Expect(live.EndDomain(ctx, nil)).To(BeFalse())
 						mustWrite(ctx, live, frame(20, 21, 22))
 						mustCommit(ctx, live)
 						Expect(live.Close()).To(Succeed())
@@ -3453,7 +3453,7 @@ var _ = Describe("Writer Behavior", func() {
 					func(ctx SpecContext) {
 						live := openLive(ctx)
 						first := mustWrite(ctx, live, frame(10, 11))
-						Expect(live.EndDomain(ctx, nil, idx)).To(BeFalse())
+						Expect(live.EndDomain(ctx, nil)).To(BeFalse())
 						second := mustWrite(ctx, live, frame(20))
 						before := first.Get(idx).Series[0].Alignment
 						after := second.Get(idx).Series[0].Alignment
@@ -3483,7 +3483,7 @@ var _ = Describe("Writer Behavior", func() {
 						mustWrite(ctx, live2, frameOf(idx2, data2, 10, 11))
 						mustCommit(ctx, live)
 						mustCommit(ctx, live2)
-						Expect(live.EndDomain(ctx, nil, idx)).To(BeFalse())
+						Expect(live.EndDomain(ctx, nil)).To(BeFalse())
 						mustWrite(ctx, live, frame(20, 21))
 						mustWrite(ctx, live2, frameOf(idx2, data2, 20, 21))
 						mustCommit(ctx, live)
@@ -3513,7 +3513,7 @@ var _ = Describe("Writer Behavior", func() {
 				It("Should commit samples before it ends", func(ctx SpecContext) {
 					live := openManual(ctx)
 					mustWrite(ctx, live, frame(10, 11))
-					Expect(live.EndDomain(ctx, nil, idx)).To(BeFalse())
+					Expect(live.EndDomain(ctx, nil)).To(BeFalse())
 					Expect(live.Close()).To(Succeed())
 					Expect(read(ctx, data).Series[0]).
 						To(MatchSeriesDataV[int64](10, 11))
@@ -3526,7 +3526,7 @@ var _ = Describe("Writer Behavior", func() {
 						skipIdx := func(k cesium.ChannelKey) bool { return k == idx }
 						_, skipped := MustSucceed2(live.Write(ctx, frame(12), skipIdx))
 						Expect(skipped).To(BeTrue())
-						Expect(live.EndDomain(ctx, nil, idx)).To(BeFalse())
+						Expect(live.EndDomain(ctx, nil)).To(BeFalse())
 						Expect(live.Close()).To(Succeed())
 						Expect(read(ctx, data).Len()).To(Equal(int64(2)))
 					},
@@ -3536,7 +3536,7 @@ var _ = Describe("Writer Behavior", func() {
 					func(ctx SpecContext) {
 						live := openManual(ctx)
 						mustWrite(ctx, live, frame(10, 11))
-						Expect(live.EndDomain(ctx, nil, idx)).To(BeFalse())
+						Expect(live.EndDomain(ctx, nil)).To(BeFalse())
 						Expect(
 							mustCommit(ctx, live),
 						).To(Equal(11*telem.SecondTS + 1))
@@ -3551,7 +3551,7 @@ var _ = Describe("Writer Behavior", func() {
 						cfg.Bounded = true
 						fill := MustSucceed(db.OpenWriter(ctx, cfg))
 						mustWrite(ctx, live, frame(10, 11))
-						Expect(live.EndDomain(ctx, nil, idx)).To(BeFalse())
+						Expect(live.EndDomain(ctx, nil)).To(BeFalse())
 						Expect(fill.Close()).To(Succeed())
 						Expect(live.Close()).To(Succeed())
 					},
@@ -3561,7 +3561,7 @@ var _ = Describe("Writer Behavior", func() {
 					cfg := backfill(keys, 1*telem.SecondTS)
 					w := MustSucceed(db.OpenWriter(ctx, cfg))
 					mustWrite(ctx, w, frame(1, 30))
-					Expect(w.EndDomain(ctx, nil, idx)).Error().To(And(
+					Expect(w.EndDomain(ctx, nil)).Error().To(And(
 						MatchError(validate.ErrValidation),
 						MatchError(ContainSubstring(
 							": held by another writer: validation error",
@@ -3577,7 +3577,7 @@ var _ = Describe("Writer Behavior", func() {
 						live := openManual(ctx)
 						mustWrite(ctx, live, frame(10, 11))
 						skipData := func(k cesium.ChannelKey) bool { return k == data }
-						Expect(live.EndDomain(ctx, skipData, idx)).To(BeTrue())
+						Expect(live.EndDomain(ctx, skipData)).To(BeTrue())
 						Expect(read(ctx, idx).Len()).To(Equal(int64(2)))
 						Expect(read(ctx, data).Len()).To(BeZero())
 						mustWrite(ctx, live, frame(12))
@@ -3593,8 +3593,8 @@ var _ = Describe("Writer Behavior", func() {
 				It("Should end a domain only once", func(ctx SpecContext) {
 					live := openLive(ctx)
 					mustWrite(ctx, live, frame(10, 11))
-					Expect(live.EndDomain(ctx, nil, idx)).To(BeFalse())
-					Expect(live.EndDomain(ctx, nil, idx)).To(BeFalse())
+					Expect(live.EndDomain(ctx, nil)).To(BeFalse())
+					Expect(live.EndDomain(ctx, nil)).To(BeFalse())
 					mustWrite(ctx, live, frame(20))
 					mustCommit(ctx, live)
 					Expect(live.Close()).To(Succeed())
@@ -3624,7 +3624,7 @@ var _ = Describe("Writer Behavior", func() {
 							10*telem.SecondTS,
 						)))
 						mustWrite(ctx, live, textFrame([]string{"a", "bb"}, 10, 11))
-						Expect(live.EndDomain(ctx, nil, idx2)).To(BeFalse())
+						Expect(live.EndDomain(ctx, nil)).To(BeFalse())
 						mustWrite(ctx, live, textFrame([]string{"ccc"}, 20))
 						mustCommit(ctx, live)
 						Expect(live.Close()).To(Succeed())
@@ -3646,7 +3646,7 @@ var _ = Describe("Writer Behavior", func() {
 							config(keys, 10*telem.SecondTS),
 						))
 						mustWrite(ctx, second, frame(12))
-						Expect(second.EndDomain(ctx, nil, idx)).To(BeFalse())
+						Expect(second.EndDomain(ctx, nil)).To(BeFalse())
 						Expect(second.Close()).To(Succeed())
 						mustWrite(ctx, first, frame(20, 21))
 						mustCommit(ctx, first)
@@ -3655,21 +3655,6 @@ var _ = Describe("Writer Behavior", func() {
 						Expect(series).To(HaveLen(2))
 						Expect(series[0]).To(MatchSeriesDataV[int64](10, 11, 12))
 						Expect(series[1]).To(MatchSeriesDataV[int64](20, 21))
-					},
-				)
-				It(
-					"Should ignore a key the writer does not write",
-					func(ctx SpecContext) {
-						live := openLive(ctx)
-						mustWrite(ctx, live, frame(10, 11))
-						mustCommit(ctx, live)
-						Expect(
-							live.EndDomain(ctx, nil, GenerateChannelKey()),
-						).To(BeFalse())
-						mustWrite(ctx, live, frame(12))
-						mustCommit(ctx, live)
-						Expect(live.Close()).To(Succeed())
-						Expect(read(ctx, data).Series).To(HaveLen(1))
 					},
 				)
 				It(
@@ -3697,7 +3682,7 @@ var _ = Describe("Writer Behavior", func() {
 						}
 						mustWrite(ctx, dataOnly, valueFrame(1, 2))
 						mustCommit(ctx, dataOnly)
-						Expect(dataOnly.EndDomain(ctx, nil, idx)).To(BeFalse())
+						Expect(dataOnly.EndDomain(ctx, nil)).To(BeFalse())
 						mustWrite(ctx, dataOnly, valueFrame(3))
 						mustCommit(ctx, dataOnly)
 						Expect(dataOnly.Close()).To(Succeed())
@@ -3713,7 +3698,7 @@ var _ = Describe("Writer Behavior", func() {
 						cfg.Unstored = true
 						w := MustSucceed(db.OpenWriter(ctx, cfg))
 						mustWrite(ctx, w, frame(10, 11))
-						Expect(w.EndDomain(ctx, nil, idx)).To(BeFalse())
+						Expect(w.EndDomain(ctx, nil)).To(BeFalse())
 						Expect(w.Close()).To(Succeed())
 						Expect(read(ctx, data).Series).To(BeEmpty())
 					},
@@ -3723,7 +3708,7 @@ var _ = Describe("Writer Behavior", func() {
 					func(ctx SpecContext) {
 						live := openLive(ctx)
 						mustWrite(ctx, live, frame(10, 12))
-						Expect(live.EndDomain(ctx, nil, idx)).To(BeFalse())
+						Expect(live.EndDomain(ctx, nil)).To(BeFalse())
 						behind := And(
 							MatchError(validate.ErrValidation),
 							MatchError(ContainSubstring("must not be before")),

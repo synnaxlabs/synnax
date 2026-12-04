@@ -89,7 +89,7 @@ var _ = Describe("Skip guard", func() {
 			MustSucceed(db.RetrieveChannel(ctx, index))
 			return false
 		}
-		Expect(func() { MustSucceed(w.EndDomain(ctx, skip, index)) }).
+		Expect(func() { MustSucceed(w.EndDomain(ctx, skip)) }).
 			To(PanicWith("cesium: a skip predicate called into Cesium"))
 	})
 
@@ -187,7 +187,7 @@ var _ = Describe("Skip guard", func() {
 			MustSucceed2(w2.Commit(ctx, noSkip))
 		}),
 		Entry("Writer.EndDomain", func(ctx context.Context) {
-			MustSucceed(w2.EndDomain(ctx, noSkip, index2))
+			MustSucceed(w2.EndDomain(ctx, noSkip))
 		}),
 		Entry("Writer.Sync", func(context.Context) { Expect(w2.Sync()).To(Succeed()) }),
 		Entry("Writer.Close", func(context.Context) {
