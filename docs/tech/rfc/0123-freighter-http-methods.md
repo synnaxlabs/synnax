@@ -54,18 +54,21 @@ has:
 | Create             | `POST /channels`                | `channel/create`   | `201`    |
 | Update fields      | `PATCH /channels/{key}`         | `channel/dispatch` | `200`    |
 | Apply actions      | `POST /channels/{key}:dispatch` | `channel/dispatch` | `200`    |
-| Delete one         | `DELETE /channels/{key}`        | `channel/delete`   | `204`    |
+| Delete one         | `DELETE /channels/{key}`        | `channel/delete`   | `200`    |
 | Delete many        | `POST /channels:batchDelete`    | `channel/delete`   | `200`    |
 
 A create keeps its list body, since RFC 9110 §9.3.3 lets one `POST` create several
-records. It sets `Location` when it creates one. A custom method is a `:verb` suffix in
-camel case (Google AIP-136, AIP-235): `POST` when it writes, `GET` or `QUERY` when it
-only reads. Appendix §7 maps every current route.
+records. It sets `Location` when it creates one. A delete answers `200` with its
+response, such as the cascaded keys of a channel delete, and `204` when that is empty. A
+`GET` sends the request's scalar options in the query string
+(`GET /channels/12?include_status=true`); anything structured uses `QUERY`. A custom
+method is a `:verb` suffix in camel case (Google AIP-136, AIP-235): `POST` when it
+writes, `GET` or `QUERY` when it only reads. Appendix §7 maps every current route.
 
 `QUERY` (RFC 10008) carries the filter in the body, since filters are structured and
-URLs get logged (§4). `PUT` fits only a full replace by key: `PUT /statuses/{key}`.
-`/api/v2` lets old and new paths coexist for a minor; after that, versions follow the
-Core minor again.
+URLs get logged (RFC 10008 §4). `PUT` fits only a full replace by key:
+`PUT /statuses/{key}`. `/api/v2` lets old and new paths coexist for a minor; after that,
+versions follow the Core minor again.
 
 ### 3.1 Routes that do not fit
 
@@ -73,7 +76,8 @@ Core minor again.
   array moves, inserts, or renames, and RFC 5789 §2.2 would need a registered media type
   for our format. It is the custom method `POST /{collection}/{key}:dispatch`.
 - **Batch**: `POST /batch` stays one transaction over many routes. An entry names its
-  route by its Oracle route name, such as `channel.dispatch`, not by path.
+  route by its Oracle route name, such as `channel.dispatch`. `/api/v1/batch` keeps its
+  path-named entries until phase 11.
 - **Streams**: `GET /frames:write`, `GET /frames:iterate`, `GET /frames:stream`, and
   `GET /arcs:lsp`. A WebSocket opens with a `GET` upgrade (RFC 6455), whatever the
   stream writes. Fiber serves HTTP/1.1 only; a Core on HTTP/2 or HTTP/3 needs extended
@@ -88,16 +92,16 @@ Core minor again.
 ### 3.2 `PATCH`
 
 `PATCH /{collection}/{key}` takes `application/merge-patch+json` (RFC 7396) on each
-record that has a dispatch route, since each declares `action Set = patch.Set`. The Core
-turns each leaf of the patch into one `patch.Set` on that path and applies them in one
-dispatch. A path outside the `@patch` fields, a `null` on a required field, or an array
-that replaces a list with `@patch` entries fails with `422` (RFC 5789 §2.2). The changes
-apply atomically, as RFC 5789 §2 requires. Merge patch is JSON only, so a MessagePack
-client sends JSON here.
+record whose `Set` action is or extends `patch.Set`. Passwords have only `SetUsername`,
+so they get no `PATCH`. The Core turns each leaf of the patch into one `patch.Set` on
+that path and applies them in one dispatch. A path outside the `@patch` fields, a `null`
+on a required field, or an array that replaces a list with `@patch` entries fails with
+`422` (RFC 5789 §2.2). The changes apply atomically, as RFC 5789 §2 requires. Merge
+patch is JSON only, so a MessagePack client sends JSON here.
 
 A `415` carries `Accept-Patch: application/merge-patch+json` (RFC 5789 §2.2), and so
-does an `OPTIONS` on the record (§3.1). A merge patch sets values outright, so it needs
-no `If-Match`.
+does an `OPTIONS` on the record (RFC 5789 §3.1). A merge patch sets values outright, so
+it needs no `If-Match`.
 
 ### 3.3 Path parameters
 
@@ -150,15 +154,15 @@ startup. gRPC is out of scope.
   carries `WWW-Authenticate: Bearer` (RFC 9110 §11.6.1). A rate limit, when the Core
   gets one, answers `429` with `Retry-After` (RFC 6585 §4).
 - **Problem details**: A `/api/v2` error body is `application/problem+json` (RFC 9457).
-  `type` is `tag:synnaxlabs.com,2026:<freighter type>`, an absolute URI (§3.1.1);
-  `status` equals the response status (§3.1.2); the Freighter `data` is an extension
-  member. Clients decode it on every non-2xx status and strip the prefix to find the
-  Freighter error. `/api/v1` keeps its `400` and `{type, data}` body.
+  `type` is `tag:synnaxlabs.com,2026:<freighter type>`, an absolute URI (RFC 9457
+  §3.1.1); `status` equals the response status (RFC 9457 §3.1.2); the Freighter `data`
+  is an extension member. Clients decode it on every non-2xx status and strip the prefix
+  to find the Freighter error. `/api/v1` keeps its `400` and `{type, data}` body.
 - **Method and media type**: Fiber answers `405` with `Allow` (RFC 9110 §15.5.6), which
   the router gives a problem body. The unary server answers `415` and `406`
   (`unary_server.go:130`, `134`). A `QUERY` route sends `Accept-Query` (RFC 10008 §3)
-  and fails a request with no `Content-Type` (§2). The router answers `OPTIONS` with
-  `Allow`, `Accept-Query`, and `Accept-Patch`.
+  and fails a request with no `Content-Type` (RFC 10008 §2). The router answers
+  `OPTIONS` with `Allow`, `Accept-Query`, and `Accept-Patch`.
 - **Caching**: `GET` and `QUERY` responses can be stored (RFC 10008 §2.7), and each one
   depends on the session. The Core sends `Cache-Control: no-store` (RFC 9111 §5.2.2.5),
   no `ETag`, and no `Content-Location` for `QUERY` results.
@@ -176,12 +180,14 @@ startup. gRPC is out of scope.
   `/resources:search`, falls back to `POST` on the same path.
 
 The Tauri Console is cross-origin, and its `Content-Type` and `Authorization` are not
-CORS-safelisted, so every request is preflighted today; the new methods add none, since
-the cache is keyed by URL and method. With no `Access-Control-Max-Age`
-(`core/pkg/server/http.go:62`), a preflight lasts 5 s, and a route used less often pays
-one more round trip: under 1 ms on a LAN, 20 to 100 ms to a remote Core. The Core sets
-7200 s, the Chromium limit, and lists the seven methods it binds. The web Console that
-the Core serves is same-origin.
+CORS-safelisted, so every request is preflighted, and the cache is keyed by URL and
+method. Today the 198 fixed paths each pay it once per cache lifetime. Resource URLs add
+one per record: the first `GET /channels/12` or `:dispatch` on a record pays one more
+round trip, under 1 ms on a LAN and 20 to 100 ms to a remote Core. The Console keeps its
+hot paths on fixed URLs: `QUERY` on a collection for reads, and `POST /batch` for
+dispatches. The Core sets `Access-Control-Max-Age` to 7200 s, the Chromium limit
+(`core/pkg/server/http.go:62` sets none, so it is 5 s today), and lists the seven
+methods it binds. The web Console that the Core serves is same-origin.
 
 ## 4 Compatibility
 
@@ -222,9 +228,13 @@ Phases 1 to 4 add machinery that nothing uses yet. Phase 5 binds `/api/v2` besid
 | 10    | Move the Py client to v2 routes              | `client/py/synnax`, `freighter/py/freighter`                   | 3, 6       |
 | 11    | Remove the v1 routes from the Core           | `core/pkg/transport/http`, `core/pkg/api`                      | 8, 9, 10   |
 
-Phase 5 also sets `Cache-Control`, `Accept-Query`, `OPTIONS`, and the CORS settings, and
-splits by service when it passes a few hundred lines. Phase 9 checks a `QUERY` with a
-body in each Tauri webview (WebView2, WKWebView, WebKitGTK).
+Phase 5 also sets `Cache-Control`, `Accept-Query`, `OPTIONS`, and the CORS settings. It
+adds `QUERY` and `PATCH` to each `cmux.HTTP1Fast` matcher
+(`core/pkg/server/server.go:241`, `http.go:47`, `simple_http.go:54`): the default list
+omits them, so a connection that opens with one reaches gRPC. A test opens a fresh
+connection with each method. Phase 5 splits by service when it passes a few hundred
+lines. Phase 9 checks a `QUERY` with a body in each Tauri webview (WebView2, WKWebView,
+WebKitGTK).
 
 ## 7 Appendix: route map
 
@@ -251,7 +261,7 @@ deletes. "Dispatch" adds `PATCH` and `:dispatch`.
 | `auth/session`                                                                                                                                                                       | `/sessions`                                 | CRUD                             | `POST :renew`                                                                   |
 | `auth/api-key`                                                                                                                                                                       | `/api-keys`                                 | CRUD                             |                                                                                 |
 | `auth/oidc` (link, retrieve, unlink)                                                                                                                                                 | `/oidc-links`                               | CRUD                             |                                                                                 |
-| `auth/password`                                                                                                                                                                      | `/passwords`                                | create, get, retrieve, dispatch  | `POST :set`                                                                     |
+| `auth/password`                                                                                                                                                                      | `/passwords`                                | create, get, retrieve            | `POST /{key}:dispatch`, `POST :set`                                             |
 | `auth/methods`                                                                                                                                                                       | `/auth-methods`                             | `GET`                            |                                                                                 |
 | `license`                                                                                                                                                                            | `/license`                                  | `QUERY`                          | `POST :activate`, `POST :deactivate`                                            |
 | `frame`                                                                                                                                                                              | `/frames`                                   | `QUERY` (read)                   | `POST :delete`, streams `GET :write`, `:iterate`, `:stream`                     |
