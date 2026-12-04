@@ -99,7 +99,8 @@ TEST(ArcBlockedWrites, TrackerFollowsTheGateRuleOnSharedChannels) {
 }
 
 /// @brief it should check against the authorities that the writer opens with after a
-/// stop, and keep the authorities that the writer sets across a start without a stop.
+/// stop, ignore the authorities set after a stop, and keep the authorities that the
+/// writer sets across a start without a stop.
 TEST(ArcBlockedWrites, TrackerRestoresTheOpenAuthoritiesOnStop) {
     const x::control::Subject arc{.key = "arc", .name = "Arc"};
     const x::control::Subject holder{.key = "holder", .name = "Holder"};
@@ -120,6 +121,7 @@ TEST(ArcBlockedWrites, TrackerRestoresTheOpenAuthoritiesOnStop) {
     EXPECT_EQ(changes.size(), 2);
 
     tracker.stop();
+    tracker.set_authorities({.authorities = {200}});
     tracker.start();
     ASSERT_EQ(changes.size(), 3);
     EXPECT_EQ(changes[2].size(), 1);
