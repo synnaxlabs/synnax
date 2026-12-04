@@ -12,7 +12,7 @@ import random
 import synnax as sy
 from console.channels import Spec
 from console.plot import Plot
-from console.shared_channels_case import SharedChannelsCase
+from tests.console.channel.shared_channels_case import SharedChannelsCase
 from x import random_name
 
 

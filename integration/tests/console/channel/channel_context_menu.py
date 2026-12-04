@@ -8,8 +8,8 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
-from console.shared_channels_case import SharedChannelsCase
 from framework.utils import assert_link_format
+from tests.console.channel.shared_channels_case import SharedChannelsCase
 from x import random_name
 
 
