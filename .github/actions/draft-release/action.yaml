@@ -34,6 +34,11 @@ inputs:
     description: Mark the release as a pre-release
     required: false
     default: "false"
+  token:
+    description:
+      A token with the Workflows permission, such as the release GitHub App's, for the
+      calls that change releases
+    required: true
 
 runs:
   using: composite
@@ -45,6 +50,7 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
+        RELEASE_TOKEN: ${{ inputs.token }}
         TAG: ${{ inputs.tag }}
         TITLE: ${{ inputs.title }}
         PREVIOUS_TAG: ${{ inputs.previous_tag }}
@@ -52,10 +58,10 @@ runs:
         PRERELEASE: ${{ inputs.prerelease }}
         CONFIG: ${{ inputs.config }}
       run: |
-        .github/scripts/clear_release_drafts.sh "$TAG"
+        GH_TOKEN=$RELEASE_TOKEN .github/scripts/clear_release_drafts.sh "$TAG"
         BODY=$(mktemp)
         .github/scripts/release_notes.sh "$TAG" "$GITHUB_SHA" "$CONFIG" \
           "$PREVIOUS_TAG" "$NOTES" > "$BODY"
         ARGS=(--draft --target "$GITHUB_SHA" --title "$TITLE" --notes-file "$BODY")
         if [ "$PRERELEASE" = true ]; then ARGS+=(--prerelease); fi
-        gh release create "$TAG" "${ARGS[@]}"
+        GH_TOKEN=$RELEASE_TOKEN gh release create "$TAG" "${ARGS[@]}"
