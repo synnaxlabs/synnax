@@ -974,6 +974,91 @@ describe("schematic queries", () => {
     });
   });
 
+  describe("useChangeSymbol", () => {
+    const valve = (key: string, y: number) => ({
+      key,
+      position: { x: 0, y },
+      config: {
+        variant: "symbol" as const,
+        spec: { type: "builtin" as const, name: "valve" },
+      },
+    });
+    const KEYS: schematic.ControlKey[] = [
+      { function: 1, shifted: false, node: "v1" },
+      { function: 2, shifted: false, node: "v2" },
+    ];
+
+    const renderChange = async () => {
+      const schem = await client.schematics.create({
+        project: proj.key,
+        name: "test_schematic",
+        nodes: [valve("v1", 0), valve("v2", 100)],
+        controlKeys: KEYS,
+      });
+      expect(schem.controlKeys).toEqual(KEYS);
+      await loadSchematic(Wrapper, schem.key);
+      const Scoped: FC<PropsWithChildren> = ({ children }) => (
+        <Wrapper>
+          <Schematic.Scope.Provider value={schem.key}>
+            {children}
+          </Schematic.Scope.Provider>
+        </Wrapper>
+      );
+      const send = spyOnSend(client);
+      const { result } = renderHook(
+        () => ({
+          change: Schematic.useChangeSymbol(),
+          configs: Schematic.useAllConfigs(),
+          keys: Schematic.useControlKeys(),
+          undo: Schematic.useUndo(),
+        }),
+        { wrapper: Scoped },
+      );
+      return { result, send, key: schem.key };
+    };
+
+    it("should drop the control key of a node that turns into a tank in the same dispatch", async () => {
+      const { result, send, key } = await renderChange();
+      act(() => result.current.change(["v1"], { variant: "tank" }));
+      await waitFor(() => {
+        expect(result.current.configs.v1?.variant).toEqual("tank");
+        expect(result.current.keys).toEqual([KEYS[1]]);
+      });
+      await waitFor(async () =>
+        expect((await client.schematics.retrieve({ key })).controlKeys).toEqual([
+          KEYS[1],
+        ]),
+      );
+      const dispatches = send.mock.calls.filter(([t]) => t === "/schematic/dispatch");
+      expect(dispatches).toHaveLength(1);
+      const { actions } = dispatches[0][1] as { actions: schematic.Action[] };
+      expect(actions.length).toBeGreaterThan(1);
+      expect(actions.at(-1)).toMatchObject({
+        type: "set",
+        set: { path: ["control_keys"] },
+      });
+      await act(async () => {
+        result.current.undo.undo();
+      });
+      await waitFor(() => {
+        expect(result.current.configs.v1?.variant).toEqual("symbol");
+        expect(result.current.keys).toEqual(KEYS);
+      });
+    });
+
+    it("should keep the control key of a node that turns into a button", async () => {
+      const { result, key } = await renderChange();
+      act(() => result.current.change(["v1"], { variant: "button" }));
+      await waitFor(() => expect(result.current.configs.v1?.variant).toEqual("button"));
+      expect(result.current.keys).toEqual(KEYS);
+      await waitFor(async () => {
+        const stored = await client.schematics.retrieve({ key });
+        expect(stored.nodes[0].config.variant).toEqual("button");
+        expect(stored.controlKeys).toEqual(KEYS);
+      });
+    });
+  });
+
   describe("useGroup / useUngroup", () => {
     const call = async (fn: () => string[] | null): Promise<string[] | null> => {
       let out: string[] | null = null;
