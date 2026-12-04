@@ -116,8 +116,8 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 		),
 		Migrations:      versions.NewMigrations(t.root, cfg.Parser),
 		Instrumentation: cfg.Instrumentation,
-		// A heal or a detach rewrites an Arc outside any Arc write, so the table sends
-		// the Arc as a create and resyncs it, as a write does.
+		// A heal rewrites an Arc outside any Arc write, so the table sends the Arc as a
+		// create and resyncs it, as a write does.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, a Arc) error {
 			key := a.Base().Key
 			t.state.Dispatcher().

@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
@@ -546,12 +547,29 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			rck := MustSucceed(
 				layer.Rack.RetrieveOrCreateEmbedded(ctx, UniqueChannelName()),
 			)
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := layer.Arc.NewWriter(tx).
+			var tsk *task.Task
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				tsk, err = layer.Arc.NewWriter(tx).
 					UpdateTask(ctx, k, arc.TaskUpdate{Rack: &rck.Key})
 				return err
 			})).To(Succeed())
 			MustSucceed(layer.Arc.DeployProgram(ctx, k, rck.Key))
+			renamed := UniqueChannelName()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Arc.NewWriter(tx).Apply(ctx, k, arc.NewSetAction(
+					arc.SetPayload{Path: []string{"name"}, Value: renamed},
+				))
+			})).To(Succeed())
+			// The resync that renames the task also runs the one that the create
+			// scheduled, so no resync is pending at the heal.
+			Eventually(func(g Gomega) string {
+				var t task.Task
+				g.Expect(layer.Task.NewRetrieve().
+					Where(task.MatchKeys(tsk.Key)).
+					Entry(&t).
+					Exec(ctx, db)).To(Succeed())
+				return t.Name
+			}).WithTimeout(10 * time.Second).Should(Equal(renamed))
 			deleteChannels(ctx, made[0])
 			createChannels(ctx, made[0].Name)
 			healed := MustSucceed(arc.Hash(retrieveArc(ctx, k)))
