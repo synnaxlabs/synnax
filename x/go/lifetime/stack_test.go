@@ -388,6 +388,35 @@ var _ = Describe("Stack", func() {
 		})
 	})
 
+	Describe("Await", func() {
+		It("returns true once each channel closes", func(ctx SpecContext) {
+			s := lifetime.NewStack()
+			first, second := make(chan struct{}), make(chan struct{})
+			awaited := make(chan bool, 1)
+			go func() { awaited <- s.Await(ctx, first, second) }()
+			close(first)
+			Consistently(awaited).ShouldNot(Receive())
+			close(second)
+			Eventually(awaited).Should(Receive(BeTrue()))
+		})
+
+		It("returns false when ctx ends first", func(ctx SpecContext) {
+			s := lifetime.NewStack()
+			awaitCtx, cancel := context.WithCancel(ctx)
+			cancel()
+			Expect(s.Await(awaitCtx, make(chan struct{}))).To(BeFalse())
+		})
+
+		It("returns false when a run fails first", func(ctx SpecContext) {
+			s := lifetime.NewStack()
+			s.Go(ctx, "service", func(context.Context) error {
+				return errors.New("disk full")
+			}, nil)
+			Expect(s.Await(ctx, make(chan struct{}))).To(BeFalse())
+			Expect(s.Stop(ctx)).To(MatchError(ContainSubstring("service: disk full")))
+		})
+	})
+
 	Describe("Deadline", func() {
 		It("ends every lifetime and names the runs that did not return", func(
 			ctx SpecContext,
