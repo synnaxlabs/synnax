@@ -173,10 +173,9 @@ func (w *Writer) Write(
 // Commit makes the written samples of the writer available to reads, except the
 // channels for which skip returns true. It returns the end of the commit. The returned
 // bool is true when it skipped a channel of an index with samples to commit, and the
-// end
-// is then zero. The samples of a skipped channel stay uncommitted. Commit calls skip as
-// Write does. A nil skip skips nothing. A group that a write skipped since its last
-// commit, with no later write landing in it, commits nothing.
+// end is then zero. The samples of a skipped channel stay uncommitted. Commit calls
+// skip as Write does. A nil skip skips nothing. A group that a write skipped since its
+// last commit, with no later write landing in it, commits nothing.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
@@ -210,10 +209,10 @@ func (w *Writer) Commit(
 // data, keeps its domains.
 //
 // A commit that skips a channel ends nothing. EndDomain calls skip again under the
-// claim
-// lock of each channel before it ends the channel's domain, and stops at a skipped
-// channel: the clock keeps its domain, and some of its data channels may end theirs. It
-// returns true when the clock keeps its domain for skip. A nil skip skips nothing.
+// claim lock of each channel before it ends the channel's domain, and stops at a
+// skipped channel: the clock keeps its domain, and some of its data channels may end
+// theirs. It returns true when the clock keeps its domain for skip. A nil skip skips
+// nothing.
 func (w *Writer) EndDomain(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
