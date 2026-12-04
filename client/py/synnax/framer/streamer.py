@@ -50,8 +50,8 @@ class _Response(BaseModel):
 
 def _report_missed(on_missed: Callable[[], None] | None) -> None:
     _logger.warning(
-        "the Core dropped frames because the streamer fell behind; read faster or "
-        "stream fewer channels"
+        "the streamer missed changes because it fell behind or because the caller's "
+        "access changed; if it fell behind, read faster or stream fewer channels"
     )
     if on_missed is not None:
         on_missed()

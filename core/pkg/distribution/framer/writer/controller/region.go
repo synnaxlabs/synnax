@@ -16,7 +16,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
 
 type region struct {
@@ -61,7 +60,7 @@ func (r *region) open(cfg GateConfig) (g *Gate, t Transfer, err error) {
 	for existingG := range r.gates {
 		if existingG.subject.Key == cfg.Subject.Key {
 			return g, t, errors.Wrapf(
-				validate.ErrValidation,
+				control.ErrSubjectTaken,
 				"control subject %s is already registered in the region",
 				cfg.Subject,
 			)

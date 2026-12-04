@@ -159,6 +159,8 @@ export const Editor = ({
         ref={ref}
         className={CSS.cls(className, CSS.B("arc"))}
         fitViewOptions={FIT_VIEW_OPTIONS}
+        minZoom={FIT_VIEW_OPTIONS.minZoom}
+        maxZoom={FIT_VIEW_OPTIONS.maxZoom}
         snapGrid={SNAP_GRID}
         snapToGrid
         onNodesChange={handleNodesChange}

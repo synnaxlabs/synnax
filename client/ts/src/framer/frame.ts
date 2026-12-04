@@ -21,7 +21,7 @@ import {
 } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import type { channel } from "@/channel";
+import { channel } from "@/channel";
 import { NotFoundError, UnexpectedError, ValidationError } from "@/errors";
 
 type ColumnType = "key" | "name" | null;
@@ -36,13 +36,6 @@ const columnType = (columns: channel.PrimitiveParams): ColumnType => {
   if (!isNaN(parseInt(arrKeys[0], 10))) return "key";
   return "name";
 };
-
-/**
- * @returns the column of a record key: a key when the text holds only digits, as the
- * Core reads it, since a record holds only string keys, and the text otherwise.
- */
-export const recordColumn = (k: string): channel.Key | channel.Name =>
-  /^\d+$/.test(k) ? Number(k) : k;
 
 const validateMatchedColsAndSeries = (
   columns: channel.PrimitiveParams,
@@ -152,7 +145,7 @@ export class Frame {
         this.series = series;
       } else
         Object.entries(columnsOrData).forEach(([k, v]) => {
-          const col = recordColumn(k);
+          const col = channel.lookupOf(k);
           array.toArray(v).forEach((s) => this.push(col, s));
         });
       return;

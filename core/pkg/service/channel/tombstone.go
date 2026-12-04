@@ -10,7 +10,10 @@
 package channel
 
 import (
+	"bytes"
+	"cmp"
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/synnaxlabs/alamos"
@@ -281,6 +284,135 @@ func (s *Service) Replaced(
 		return nil, err
 	}
 	return out, nil
+}
+
+// MoveTombstones moves the tombstones in each folder that moves names to the folder it
+// maps to, or out of any folder for nil, and deletes the tombstones that drop instead.
+// A tombstone drops when its new path holds a channel, a tombstone, or a tombstone that
+// moved before it, in order of folder key, then name. A channel in a folder that moves
+// names counts at the folder it maps to. No folder that moves maps to may be a key of
+// moves.
+func (w Writer) MoveTombstones(
+	ctx context.Context,
+	moves map[group.Key]*group.Key,
+) error {
+	moved, dropped, err := w.svc.tombstoneMoves(ctx, w.tx, moves)
+	if err != nil {
+		return err
+	}
+	if len(dropped) > 0 {
+		keys := make([]Key, len(dropped))
+		for i, t := range dropped {
+			keys[i] = t.Key
+		}
+		if err = w.svc.tombstones.table.NewDelete().
+			Where(gorp.MatchKeys[Key, Tombstone](keys...)).
+			Exec(ctx, w.tx); err != nil {
+			return err
+		}
+	}
+	if len(moved) == 0 {
+		return nil
+	}
+	return w.svc.tombstones.table.NewCreate().Entries(&moved).Exec(ctx, w.tx)
+}
+
+// DroppedTombstones returns the tombstones that MoveTombstones with moves drops, as
+// snap sees them.
+func (s *Service) DroppedTombstones(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	moves map[group.Key]*group.Key,
+) ([]Tombstone, error) {
+	_, dropped, err := s.tombstoneMoves(ctx, snap, moves)
+	return dropped, err
+}
+
+// tombstoneMoves returns the tombstones that MoveTombstones with moves moves, at their
+// new folders, and the ones that it drops, as snap sees them.
+func (s *Service) tombstoneMoves(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	moves map[group.Key]*group.Key,
+) (moved, dropped []Tombstone, err error) {
+	dead, err := s.Tombstones(ctx, snap, slices.Collect(maps.Keys(moves))...)
+	if err != nil || len(dead) == 0 {
+		return nil, nil, err
+	}
+	slices.SortFunc(dead, func(a, b Tombstone) int {
+		if c := bytes.Compare(a.Group[:], b.Group[:]); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Name, b.Name)
+	})
+	targets := make([]path, len(dead))
+	names := make([]Name, len(dead))
+	for i, t := range dead {
+		targets[i] = pathOf(t.Name, movedGroup(t.Group, moves))
+		names[i] = t.Name
+	}
+	var live []Channel
+	if err = s.newRetrieve().
+		Where(MatchNames(names...)).
+		Entries(&live).
+		Exec(ctx, snap); err != nil {
+		return nil, nil, err
+	}
+	taken := make(set.Set[path], len(live)+len(dead))
+	for _, c := range live {
+		taken.Add(pathOf(c.Name, movedGroup(c.Group, moves)))
+	}
+	var waiting []Tombstone
+	if err = s.tombstones.table.NewRetrieve().
+		Where(s.tombstones.paths.Filter(targets...)).
+		Entries(&waiting).
+		Exec(ctx, snap); err != nil {
+		return nil, nil, err
+	}
+	for i := range waiting {
+		p, _ := tombstonePath(&waiting[i])
+		taken.Add(p)
+	}
+	for i, t := range dead {
+		if taken.Contains(targets[i]) {
+			dropped = append(dropped, t)
+			continue
+		}
+		taken.Add(targets[i])
+		t.Group = movedGroup(t.Group, moves)
+		moved = append(moved, t)
+	}
+	return moved, dropped, nil
+}
+
+// movedGroup returns the folder that g moves to under moves, or g when moves does not
+// name it.
+func movedGroup(g *group.Key, moves map[group.Key]*group.Key) *group.Key {
+	if g == nil {
+		return nil
+	}
+	if to, ok := moves[*g]; ok {
+		return to
+	}
+	return g
+}
+
+// Heal heals the channels with keys at their current paths with the defaults, as a
+// create does, in the transaction of w. A caller that moves channels onto tombstone
+// paths calls it, since a plain move does not heal. Service.Heal instead starts healing
+// at open and heals the built-in channels. Until Service.Heal runs, Heal does nothing.
+func (w Writer) Heal(ctx context.Context, keys ...Key) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	var channels []Channel
+	if err := w.svc.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, Channel](keys...)).
+		Entries(&channels).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	return w.heal(ctx, channels)
 }
 
 // heal moves the links that cfg.Retargets accepts from the deleted channel of each

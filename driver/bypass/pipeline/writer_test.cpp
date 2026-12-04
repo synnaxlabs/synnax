@@ -82,6 +82,39 @@ TEST(WriterTest, RewrittenFrameReachesBusOnce) {
         EXPECT_EQ(received[i], i);
 }
 
+/// @brief it should keep a task writing when the Core refuses its reopened writer for
+/// the control subject that its broken writer still holds, until the Core drops it.
+TEST(WriterTest, ReopensWriterWhileSubjectTaken) {
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::vector{
+            x::errors::NIL,
+            freighter::UNREACHABLE,
+            x::errors::SUBJECT_TAKEN,
+            x::errors::SUBJECT_TAKEN,
+        },
+        std::vector{freighter::UNREACHABLE},
+        std::vector{1}
+    );
+    auto pipeline = ::driver::pipeline::Acquisition(
+        std::make_shared<WriterFactory>(
+            server,
+            std::make_shared<Bus>(),
+            std::make_shared<control::States>(),
+            0,
+            unindexed
+        ),
+        synnax::framer::WriterConfig{.channels = {1}},
+        std::make_shared<CountingSource>(),
+        x::breaker::Config{.base_interval = x::telem::MICROSECOND * 10}
+    );
+    ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
+    ASSERT_EVENTUALLY_GE(server->writes->size(), 3);
+    ASSERT_TRUE(pipeline.stop());
+    ASSERT_EQ(server->writer_opens.load(std::memory_order_acquire), 5);
+}
+
 TEST(WriterTest, PublishesToBusAndForwardsToCore) {
     auto bus = std::make_shared<Bus>();
     auto states = std::make_shared<control::States>();

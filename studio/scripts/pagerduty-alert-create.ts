@@ -24,7 +24,7 @@ const ROUTING_KEY = "docs-example-routing-key";
 export default async (session: capture.CaptureSession): Promise<void> => {
   await fixtures.createStatuses([{ key: "engine-1", name: STATUS }]);
   const { page } = session;
-  await capture.login(session);
+  await capture.logIn(session);
   await capture.clearPanel(session);
   await session.moveTo({ x: 756, y: 500 });
 
