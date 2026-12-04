@@ -466,25 +466,46 @@ API_ERRORS = frozenset(
 )
 
 
+# The codes of a Claude Code permission denial that name no host or hook, as of Claude
+# Code 2.1.336.
+DENIALS = frozenset(
+    {
+        "outside_reads_blocked",
+        "classifier_transcript_too_long",
+        "memory_paused",
+        "call_got_no_result",
+        "save_held_by_check",
+    }
+)
+
+
 def run_summary(events: list[dict[str, Any]]) -> str:
     """Returns how a Claude Code stream-json run ended, in counts and names that quote
     none of its text, so a private run can print it to a public log. A tool that
-    Claude Code did not offer, or an unknown API error, shows as "other", because the
-    model writes the tool name."""
+    Claude Code did not offer, an unknown API error, or a denial with no fixed code
+    shows as "other", because the model writes the tool name."""
     offered: set[str] = set()
     calls: Counter[str] = Counter()
     failures: Counter[str] = Counter()
+    denials: Counter[str] = Counter()
     tools: dict[str, str] = {}
     errors: list[str] = []
     end: dict[str, Any] = {}
     for event in events:
-        if event["type"] == "system" and event.get("subtype") == "init":
+        kind, subtype = event["type"], event.get("subtype")
+        if kind == "system" and subtype == "init":
             offered = set(event["tools"])
-        elif event["type"] == "result":
+        elif kind == "system" and subtype == "permission_denied":
+            tool = event["tool_name"] if event["tool_name"] in offered else "other"
+            code = event.get("decision_reason_code")
+            denials[f"{tool} ({code if code in DENIALS else 'other'})"] += 1
+        elif kind == "result":
             end = event
-        elif event["type"] == "assistant" and event.get("error"):
+        elif kind == "assistant" and event.get("error"):
             errors.append(event["error"] if event["error"] in API_ERRORS else "other")
-        content = event.get("message", {}).get("content")
+        if kind not in ("assistant", "user"):
+            continue
+        content = event["message"]["content"]
         for block in content if isinstance(content, list) else []:
             if block.get("type") == "tool_use":
                 name = block["name"] if block["name"] in offered else "other"
@@ -502,9 +523,10 @@ def run_summary(events: list[dict[str, Any]]) -> str:
         if end
         else "ended with no result"
     )
+    denied = ", ".join(f"{name} {n}" for name, n in sorted(denials.items()))
     final = f" Final message: {len(end.get('result') or '')} characters." if end else ""
     return (
-        f"Claude Code {ended}. Tools: {used or 'none'}."
+        f"Claude Code {ended}. Tools: {used or 'none'}. Denied: {denied or 'none'}."
         f" API errors: {', '.join(errors) or 'none'}.{final}"
     )
 

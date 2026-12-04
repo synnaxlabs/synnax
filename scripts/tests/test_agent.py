@@ -425,7 +425,22 @@ class TestMain:
         text = [{"type": "text", "text": "secret"}]
         events: list[dict[str, Any]] = [
             {"type": "system", "subtype": "init", "tools": ["Bash", "Read", "Write"]},
+            {"type": "system", "subtype": "init_milestone", "message": "secret"},
             {"type": "assistant", "message": {"content": calls}},
+            {
+                "type": "system",
+                "subtype": "permission_denied",
+                "tool_name": "Read",
+                "decision_reason_code": "outside_reads_blocked",
+                "message": "secret",
+            },
+            {
+                "type": "system",
+                "subtype": "permission_denied",
+                "tool_name": "secret",
+                "decision_reason_code": "secret",
+                "message": "secret",
+            },
             {"type": "user", "message": {"content": results}},
             {"type": "assistant", "message": {"content": text}, "error": "unknown"},
             {"type": "assistant", "message": {"content": text}, "error": "secret"},
@@ -444,8 +459,9 @@ class TestMain:
         assert captured.out == f"{message}\n"
         assert captured.err == (
             "Claude Code ended with success after 3 turns and 21 s. Tools: Bash 1 (1"
-            " failed), Read 1, other 1 (1 failed). API errors: unknown, other. Final"
-            " message: 14 characters.\n"
+            " failed), Read 1, other 1 (1 failed). Denied: Read (outside_reads_blocked)"
+            " 1, other (other) 1. API errors: unknown, other. Final message: 14"
+            " characters.\n"
         )
 
     @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
@@ -475,7 +491,8 @@ class TestMain:
         with pytest.raises(subprocess.TimeoutExpired):
             run_cli(opts, [str(fake)], env={"PATH": "/usr/bin:/bin"})
         assert capsys.readouterr().err == (
-            "Claude Code ended with no result. Tools: Read 1. API errors: none.\n"
+            "Claude Code ended with no result. Tools: Read 1. Denied: none. API errors:"
+            " none.\n"
         )
 
     @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
