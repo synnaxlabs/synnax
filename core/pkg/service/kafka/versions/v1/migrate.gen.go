@@ -17,18 +17,20 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
 )
 
-func autoMigrateReadConfig(_ context.Context, old v0.ReadConfig) (ReadConfig, error) {
+func autoMigrateReadConfig(ctx context.Context, old v0.ReadConfig) (ReadConfig, error) {
+	device := migrateReadConfigDevice(ctx, old.Device)
 	return ReadConfig{
 		PersistConfig: old.PersistConfig,
-		Device:        old.Device,
+		Device:        device,
 		Group:         old.Group,
 		StartOffset:   old.StartOffset,
 	}, nil
 }
 
-func autoMigrateWriteConfig(_ context.Context, old v0.WriteConfig) (WriteConfig, error) {
+func autoMigrateWriteConfig(ctx context.Context, old v0.WriteConfig) (WriteConfig, error) {
+	device := migrateWriteConfigDevice(ctx, old.Device)
 	return WriteConfig{
 		StartConfig: old.StartConfig,
-		Device:      old.Device,
+		Device:      device,
 	}, nil
 }
