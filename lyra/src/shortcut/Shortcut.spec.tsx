@@ -521,6 +521,38 @@ describe("Shortcut", () => {
       expect(outer).toHaveBeenCalledOnce();
     });
 
+    it("should give a key to the next area while an area's keys are off", () => {
+      const outer = vi.fn();
+      const inner = vi.fn();
+      let focused = false;
+      renderAreas(
+        <Provides command="close" handler={outer}>
+          <Shortcut.Area active keysActive={() => focused}>
+            <Provides command="close" handler={inner} />
+          </Shortcut.Area>
+        </Provides>,
+      );
+      escape();
+      expect(outer).toHaveBeenCalledOnce();
+      expect(inner).not.toHaveBeenCalled();
+      focused = true;
+      escape();
+      expect(inner).toHaveBeenCalledOnce();
+    });
+
+    it("should turn off the keys of the areas inside one whose keys are off", () => {
+      const inner = vi.fn();
+      renderAreas(
+        <Shortcut.Area active keysActive={false}>
+          <Shortcut.Area active>
+            <Provides command="close" handler={inner} />
+          </Shortcut.Area>
+        </Shortcut.Area>,
+      );
+      expect(escape()).toBe(true);
+      expect(inner).not.toHaveBeenCalled();
+    });
+
     it("should stop running a command once its provider unmounts", () => {
       const outer = vi.fn();
       const inner = vi.fn();
@@ -598,6 +630,25 @@ describe("Shortcut", () => {
       expect(context.run("palette.open")).toBe(false);
       expect(context.run("palette.close")).toBe(false);
       expect(handler).not.toHaveBeenCalled();
+    });
+
+    it("should run a command whose area has its keys off", () => {
+      const handler = vi.fn();
+      const { result } = renderHook(Shortcut.useContext, {
+        wrapper: ({ children }) => (
+          <Shortcut.Provider bindings={{ "palette.open": ["Mod+P"] }} os="Windows">
+            <Shortcut.Area active keysActive={false}>
+              <Provides command="palette.open" handler={handler} />
+            </Shortcut.Area>
+            {children}
+          </Shortcut.Provider>
+        ),
+      });
+      expect(result.current.available("palette.open")).toBe(true);
+      expect(result.current.run("palette.open")).toBe(true);
+      expect(handler).toHaveBeenCalledOnce();
+      expect(press({ key: "p", code: "KeyP", ctrlKey: true })).toBe(true);
+      expect(handler).toHaveBeenCalledOnce();
     });
 
     it("should return the bindings of a command", () => {

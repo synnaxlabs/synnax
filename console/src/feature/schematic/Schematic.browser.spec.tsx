@@ -9,6 +9,7 @@
 
 import { DataType, framer, panel, project, schematic } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { Panel as PPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { aether, canvas } from "@synnaxlabs/pluto/ether";
@@ -665,6 +666,36 @@ describe("Schematic tab content", () => {
         fireEvent.keyDown(getCanvas(), { code: "KeyA", altKey: true });
         fireEvent.keyUp(getCanvas(), { code: "KeyA", altKey: true });
         fireEvent.keyUp(getCanvas(), { code: "AltLeft" });
+      });
+      await waitFor(async () => {
+        const { nodes } = await client.schematics.retrieve(key);
+        expect(nodes.map((n) => n.position.x)).toEqual([0, 0]);
+      });
+    });
+
+    it("should align the selection left from the palette outside the canvas", async () => {
+      let context: Shortcut.ContextValue | undefined;
+      const Bench = (): ReactElement => {
+        context = Shortcut.useContext();
+        return <Content />;
+      };
+      const { key } = await renderSchematic(Bench, {
+        schematic: {
+          nodes: [
+            { key: "a", position: { x: 0, y: 0 }, config: TANK },
+            { key: "b", position: { x: 200, y: 300 }, config: TANK },
+          ],
+        },
+        sessionState: { editable: true, selected: ["a", "b"] },
+        additionalRegistry: REGISTRY,
+        visible: true,
+      });
+      await waitFor(() => getElement("b"));
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      const command = Schematic.ARRANGE_COMMANDS.alignLeft.key;
+      expect(context?.available(command)).toBe(true);
+      await act(async () => {
+        expect(context?.run(command)).toBe(true);
       });
       await waitFor(async () => {
         const { nodes } = await client.schematics.retrieve(key);

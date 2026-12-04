@@ -201,6 +201,7 @@ export const Provider = ({
       parent: null,
       depth: 0,
       active: { current: true },
+      keysActive: { current: true },
       mounted: { current: 0 },
     },
     next: () => ++order.current,
@@ -217,16 +218,17 @@ export const Provider = ({
     },
   }));
 
-  const winner = (commands: string[]): Handler | undefined => {
+  // A key skips the areas whose keys are off, and run and available do not.
+  const winner = (commands: string[], keys: boolean): Handler | undefined => {
     let best: Handler | undefined;
     for (const command of commands)
       for (const h of handlers.current.get(command) ?? [])
-        if (isActive(h.node) && (best == null || outranks(h, best))) best = h;
+        if (isActive(h.node, keys) && (best == null || outranks(h, best))) best = h;
     return best;
   };
 
   const runBinding = (binding: Binding): boolean => {
-    const h = winner(parsed.byBinding.get(format(binding)) ?? []);
+    const h = winner(parsed.byBinding.get(format(binding)) ?? [], true);
     h?.run.current();
     return h != null;
   };
@@ -234,7 +236,7 @@ export const Provider = ({
   const continues = (binding: Binding): boolean => {
     const prefix = `${format(binding)} `;
     for (const [text, commands] of parsed.byBinding)
-      if (text.startsWith(prefix) && winner(commands) != null) return true;
+      if (text.startsWith(prefix) && winner(commands, true) != null) return true;
     return false;
   };
 
@@ -310,11 +312,11 @@ export const Provider = ({
 
   const value: ContextValue = {
     run: (command) => {
-      const h = winner([command]);
+      const h = winner([command], false);
       h?.run.current();
       return h != null;
     },
-    available: (command) => winner([command]) != null,
+    available: (command) => winner([command], false) != null,
     bindings: (command) => parsed.byCommand.get(command) ?? [],
     os,
   };

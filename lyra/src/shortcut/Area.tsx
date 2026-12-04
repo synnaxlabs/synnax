@@ -28,6 +28,8 @@ export interface Node {
   parent: Node | null;
   depth: number;
   active: RefObject<Condition>;
+  /** Whether a key runs the commands of the area. */
+  keysActive: RefObject<Condition>;
   /** Rises with each mount, so the area mounted last holds the highest. */
   mounted: RefObject<number>;
 }
@@ -48,7 +50,13 @@ export interface AreaContextValue {
 
 // Outside a provider, no area is active and a provided command goes nowhere.
 const INERT: AreaContextValue = {
-  node: { parent: null, depth: 0, active: { current: false }, mounted: { current: 0 } },
+  node: {
+    parent: null,
+    depth: 0,
+    active: { current: false },
+    keysActive: { current: false },
+    mounted: { current: 0 },
+  },
   provide: () => () => {},
   next: () => 0,
 };
@@ -59,17 +67,30 @@ const [AreaContext, useAreaContext] = context.create<AreaContextValue>({
 });
 export { AreaContext };
 
-/** @returns whether the node and every area around it are active. */
-export const isActive = (node: Node | null): boolean => {
+const holds = ({ current }: RefObject<Condition>): boolean =>
+  typeof current === "function" ? current() : current;
+
+/**
+ * @param keys - Also requires that keys run the commands of each area.
+ * @returns whether the node and every area around it are active.
+ */
+export const isActive = (node: Node | null, keys = false): boolean => {
   if (node == null) return true;
-  const { current } = node.active;
-  return (typeof current === "function" ? current() : current) && isActive(node.parent);
+  if (!holds(node.active) || (keys && !holds(node.keysActive))) return false;
+  return isActive(node.parent, keys);
 };
 
 /** Props for {@link Area}. */
 export interface AreaProps extends PropsWithChildren {
   /** A getter suits state that changes with no render, such as where the focus is. */
   active: Condition;
+  /**
+   * Whether a key runs the commands of the area. While it is false, `run` and
+   * `available` of {@link useContext} still find them, and a key goes to the next area
+   * that provides its command. A getter suits a key that acts only while a part of the
+   * area has the focus. Defaults to true.
+   */
+  keysActive?: Condition;
 }
 
 /**
@@ -77,15 +98,21 @@ export interface AreaProps extends PropsWithChildren {
  * is active. A key runs the command of the deepest active area that provides one for
  * it. At equal depth, the area mounted last wins.
  */
-export const Area = ({ active, children }: AreaProps): ReactElement => {
+export const Area = ({
+  active,
+  keysActive = true,
+  children,
+}: AreaProps): ReactElement => {
   const parent = useAreaContext();
   const activeRef = useSyncedRef(active);
+  const keysActiveRef = useSyncedRef(keysActive);
   const mounted = useRef(0);
   const [value] = useState<AreaContextValue>(() => ({
     node: {
       parent: parent.node,
       depth: parent.node.depth + 1,
       active: activeRef,
+      keysActive: keysActiveRef,
       mounted,
     },
     provide: parent.provide,
