@@ -241,7 +241,7 @@ var _ = Describe("Channel", Ordered, func() {
 							DataType: telem.StringT,
 						},
 					)).To(Succeed())
-					Expect(db.DeleteChannel(data)).To(Succeed())
+					Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 					Expect(
 						db.RetrieveChannel(ctx, data),
 					).Error().
@@ -488,7 +488,8 @@ func (h *syncHold) wait() {
 	<-h.release
 }
 
-// holdSyncFS holds the file syncs of the file system that it wraps with h.
+// holdSyncFS holds the file syncs of the file system that it wraps with h, except the
+// syncs of the delete intents, so a Delete does not wait for the hold.
 type holdSyncFS struct {
 	fs.FS
 	h *syncHold
@@ -504,6 +505,9 @@ func (f holdSyncFS) Open(name string, flag int) (fs.File, error) {
 	if err != nil {
 		return nil, err
 	}
+	if name == "delete-intents" {
+		return file, nil
+	}
 	return holdSyncFile{File: file, h: f.h}, nil
 }
 
@@ -518,6 +522,18 @@ func (f holdSyncFile) Sync() error {
 }
 
 var _ = Describe("Channel create", func() {
+	It("Should open a created channel with no read of the metadata that it wrote",
+		func(ctx SpecContext) {
+			bad := &badMetaRead{dir: "1", bytes: []byte("{")}
+			db := mustOpenDBOnFS(ctx, bad.wrap(fs.NewMem()))
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+			)).To(Succeed())
+			Expect(bad.done.Load()).To(BeFalse())
+			Expect(db.RetrieveChannel(ctx, 1)).To(HaveField("IsIndex", BeTrue()))
+		})
+
 	It("Should serve other calls while it syncs its files", func(ctx SpecContext) {
 		h := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
 		disk := MustSucceed(fault.New(fault.Config{}))
@@ -570,7 +586,7 @@ var _ = Describe("Channel create", func() {
 			)
 		}()
 		Eventually(h.held).Should(BeClosed())
-		Expect(db.DeleteChannel(index.Key)).To(Succeed())
+		Expect(db.Delete([]cesium.ChannelKey{index.Key})).To(Succeed())
 		release()
 		Eventually(created).Should(Receive(SatisfyAll(
 			MatchError(query.ErrNotFound),

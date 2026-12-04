@@ -497,6 +497,74 @@ describe("clipboard", () => {
     });
   });
 
+  describe("duplicate", () => {
+    const SNAPSHOT: Diagram.Snapshot<Node, Edge> = {
+      nodes: [
+        node("a", xy.construct(0, 0)),
+        node("b", xy.construct(10, 20)),
+        node("c", xy.construct(50, 50)),
+      ],
+      edges: [edge("e1", "a", "b"), edge("e2", "b", "c")],
+      configs: { a: { label: "A" }, e1: { stroke: "red" }, e2: { stroke: "blue" } },
+    };
+
+    it("should copy the selected nodes moved by the offset", () => {
+      const adapter = makeAdapter(SNAPSHOT);
+      const { duplicate } = renderClipboard(adapter, ["a", "b"]);
+      const remap = duplicate(xy.construct(30, 0));
+      const result = pasteResultOf(adapter);
+      expect(result.offset).toEqual({ x: 30, y: 0 });
+      expect(result.nodes.map(({ node }) => node.position)).toEqual([
+        { x: 30, y: 0 },
+        { x: 40, y: 20 },
+      ]);
+      expect(remap).toEqual(result.remap);
+      expect(result.nodes.map(({ node }) => node.key)).toEqual([remap?.a, remap?.b]);
+      expect(remap?.a).not.toEqual("a");
+    });
+
+    it("should copy each edge between two copied nodes, selected or not", () => {
+      const adapter = makeAdapter(SNAPSHOT);
+      const { duplicate } = renderClipboard(adapter, ["a", "b"]);
+      const remap = duplicate(xy.construct(30, 0));
+      const { edges } = pasteResultOf(adapter);
+      expect(edges).toHaveLength(1);
+      expect(edges[0].edge.source.node).toEqual(remap?.a);
+      expect(edges[0].edge.target.node).toEqual(remap?.b);
+      expect(edges[0].config).toEqual({ stroke: "red" });
+    });
+
+    it("should attach the configs of the copied nodes", () => {
+      const adapter = makeAdapter(SNAPSHOT);
+      const { duplicate } = renderClipboard(adapter, ["a"]);
+      duplicate(xy.construct(30, 0));
+      expect(pasteResultOf(adapter).nodes[0].config).toEqual({ label: "A" });
+    });
+
+    it("should leave the clipboard as it is", () => {
+      const adapter = makeAdapter(SNAPSHOT);
+      const { duplicate, onPaste } = renderClipboard(adapter, ["a"]);
+      duplicate(xy.construct(30, 0));
+      const { event } = fakeClipboardEvent();
+      onPaste(event, xy.ZERO);
+      expect(adapter.apply).toHaveBeenCalledOnce();
+    });
+
+    it("should do nothing when no node is selected", () => {
+      const adapter = makeAdapter(SNAPSHOT);
+      const { duplicate } = renderClipboard(adapter, ["e1"]);
+      expect(duplicate(xy.construct(30, 0))).toBeNull();
+      expect(adapter.apply).not.toHaveBeenCalled();
+    });
+
+    it("should do nothing when the snapshot is unavailable", () => {
+      const adapter = makeAdapter(null);
+      const { duplicate } = renderClipboard(adapter, ["a"]);
+      expect(duplicate(xy.construct(30, 0))).toBeNull();
+      expect(adapter.apply).not.toHaveBeenCalled();
+    });
+  });
+
   describe("menu triggers", () => {
     const SNAPSHOT: Diagram.Snapshot<Node, Edge> = {
       nodes: [node("a", xy.ZERO), node("b", xy.construct(10, 20))],

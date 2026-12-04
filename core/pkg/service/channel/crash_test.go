@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cockroachdb/pebble/v2"
@@ -63,6 +64,8 @@ type crashEngine struct {
 	clock   channel.Channel
 	// broken is the first invariant that Recovered found broken, for Audit.
 	broken error
+	// removing counts the removals of Cesium that have not cleared their intent.
+	removing *atomic.Int32
 }
 
 // durableDirs syncs the directory of each create, remove, and rename of Cesium, as a
@@ -122,6 +125,57 @@ func (d durableDirs) List(name string) ([]xfs.FileInfo, error) {
 	return d.FS.List(name)
 }
 
+// removalCount counts a Cesium removal from the remove of its channel directory until
+// the next sync of the delete intents, which clears its intent.
+type removalCount struct {
+	xfs.FS
+	removing *atomic.Int32
+}
+
+// Sub keeps the count on the root, which Cesium opens with Sub(""). A remove in a
+// channel directory removes no channel, so a channel FS goes without the count.
+func (r removalCount) Sub(name string) (xfs.FS, error) {
+	sub, err := r.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	if name != "" {
+		return sub, nil
+	}
+	r.FS = sub
+	return r, nil
+}
+
+func (r removalCount) Remove(name string) error {
+	if !strings.Contains(name, "/") {
+		r.removing.Add(1)
+	}
+	return r.FS.Remove(name)
+}
+
+func (r removalCount) Open(name string, flag int) (xfs.File, error) {
+	f, err := r.FS.Open(name, flag)
+	if err != nil || name != "delete-intents" {
+		return f, err
+	}
+	return intentsSync{File: f, removing: r.removing}, nil
+}
+
+type intentsSync struct {
+	xfs.File
+	removing *atomic.Int32
+}
+
+func (f intentsSync) Sync() error {
+	err := f.File.Sync()
+	for n := f.removing.Load(); n > 0; n = f.removing.Load() {
+		if f.removing.CompareAndSwap(n, n-1) {
+			break
+		}
+	}
+	return err
+}
+
 func (d durableDirs) Rename(from, to string) error {
 	if err := d.FS.Rename(from, to); err != nil {
 		return err
@@ -140,7 +194,7 @@ func openEngine(
 	fs xfs.FS,
 	dirsDurable bool,
 ) (_ *crashEngine, err error) {
-	e := &crashEngine{fs: fs}
+	e := &crashEngine{fs: fs, removing: &atomic.Int32{}}
 	defer func() {
 		if err != nil {
 			err = errors.Combine(err, e.Close())
@@ -159,6 +213,7 @@ func openEngine(
 		}
 		e.ts = durableDirs{FS: e.ts, mu: &sync.Mutex{}}
 	}
+	e.ts = removalCount{FS: e.ts, removing: e.removing}
 	if err = e.openKV(ctx, kv); err != nil {
 		return nil, err
 	}
@@ -320,20 +375,27 @@ func (e *crashEngine) Commit(
 	}); err != nil {
 		return 0, err
 	}
-	return crash.Durable, e.removed()
+	return crash.Durable, e.removed(cesium.ChannelKey(scratch.Key()))
 }
 
-// removed waits until Cesium removed the directory of each deleted channel, so the
-// removal adds its events before the next commit.
-func (e *crashEngine) removed() error {
+// removed waits until Cesium removed the directory of each of keys and cleared their
+// intents, so the removals add their events before the next commit. A delete through
+// the channel service reaches Cesium on its drops routine after the commit, and the
+// directory stays until then.
+func (e *crashEngine) removed(keys ...cesium.ChannelKey) error {
 	for range 1000 {
 		infos, err := e.ts.List("")
 		if err != nil {
 			return err
 		}
-		if !slices.ContainsFunc(infos, func(info xfs.FileInfo) bool {
-			return strings.Contains(info.Name(), "-DELETE-")
-		}) {
+		if e.removing.Load() == 0 && !slices.ContainsFunc(
+			infos,
+			func(info xfs.FileInfo) bool {
+				return slices.ContainsFunc(keys, func(key cesium.ChannelKey) bool {
+					return info.Name() == strconv.FormatUint(uint64(key), 10)
+				})
+			},
+		) {
 			return nil
 		}
 		time.Sleep(time.Millisecond)
@@ -371,6 +433,17 @@ func (e *crashEngine) Recovered(ctx context.Context) ([]crash.Record, error) {
 	for _, ch := range channels {
 		stored.Add(cesium.ChannelKey(ch.Key()))
 		byName[ch.Name] = ch
+	}
+	// Cesium removes the directory of a deleted channel in the background, so a key
+	// whose delete is live holds no data with no record.
+	keys, err := e.cesium.Keys()
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range keys {
+		if k.Deleted {
+			stored.Add(k.Key)
+		}
 	}
 	infos, err := e.ts.List("")
 	if err != nil {
@@ -501,13 +574,13 @@ func orphans(locals ...distchannel.LocalKey) []string {
 }
 
 // Each entry lists every violation that the harness finds in the channel services
-// today, under Strict, where no draw decides what a crash keeps. Cesium syncs no
-// removal and nothing sweeps, so a crash keeps the Cesium channel of each deleted
-// record. The Core creates a Cesium channel, which CreateChannel makes durable, before
-// it commits the record, so a crash between them also keeps a Cesium channel with no
-// record. When Cesium makes its directory changes durable, a delete that removes the
-// Cesium data before its record delete is durable also takes the samples of a record
-// that stays, and a crash stops the open on a channel directory with no meta file.
+// today, under Strict, where no draw decides what a crash keeps. A delete saves a
+// pending drop with its record delete, and each start drops the storage of each pending
+// drop, so no crash keeps the Cesium channel of a deleted record. The Core creates a
+// Cesium channel, which CreateChannel makes durable, before it commits the record, so a
+// crash between them keeps a Cesium channel with no record. When Cesium makes its
+// directory changes durable, a crash also keeps the directory of a create with no meta
+// file. Open skips it, and the audit finds its key with no record.
 var _ = DescribeTable("Crash harness on the channel services",
 	func(ctx SpecContext, dirsDurable bool, want []string) {
 		result, err := runOnCore(ctx, dirsDurable)
@@ -520,18 +593,8 @@ var _ = DescribeTable("Crash harness on the channel services",
 		}
 		Expect(found.Slice()).To(ConsistOf(want))
 	},
-	Entry("plain", false, orphans(3, 4, 5, 6, 7, 8, 9)),
-	Entry("with durable Cesium directories", true, slices.Concat(
-		orphans(1, 2, 3, 4, 5, 6, 7, 8, 9),
-		[]string{
-			"R4: the engine did not recover: data_type: required\n" +
-				"index: non-indexed channel must have an index",
-			"R5: the audit failed: s1 kept its record and lost its samples",
-			"R5: the audit failed: s2 kept its record and lost its samples",
-			"R5: the audit failed: s3 kept its record and lost its samples",
-			"R5: the audit failed: s4 kept its record and lost its samples",
-		},
-	)),
+	Entry("plain", false, orphans(4, 5, 6, 7, 8, 9)),
+	Entry("with durable Cesium directories", true, orphans(1, 2, 3, 4, 5, 6, 7, 8, 9)),
 )
 
 var _ = Describe("Crash adapter on the channel services", func() {
@@ -595,8 +658,8 @@ var _ = Describe("Crash adapter on the channel services", func() {
 			))).To(Succeed())
 			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 			Expect(names(image, "cesium/99")).To(Equal(names(disk, "cesium/99")))
-			Expect(e.cesium.DeleteChannel(99)).To(Succeed())
-			Expect(e.removed()).To(Succeed())
+			Expect(e.cesium.Delete([]cesium.ChannelKey{99})).To(Succeed())
+			Expect(e.removed(99)).To(Succeed())
 			image = MustSucceed(disk.Crash(fault.CrashConfig{}))
 			Expect(MustSucceed(image.List("cesium"))).ToNot(ContainElement(
 				WithTransform(os.FileInfo.Name, HavePrefix("99")),
@@ -618,10 +681,10 @@ var _ = Describe("Crash adapter on the channel services", func() {
 		func(ctx SpecContext) {
 			_, scratch := write(ctx, []byte("taco"))
 			Expect(e.store.Set(ctx, written(scratch), nil)).To(Succeed())
-			Expect(
-				e.cesium.DeleteChannel(cesium.ChannelKey(scratch.Key())),
-			).To(Succeed())
-			Expect(e.removed()).To(Succeed())
+			Expect(e.cesium.Delete(
+				[]cesium.ChannelKey{cesium.ChannelKey(scratch.Key())},
+			)).To(Succeed())
+			Expect(e.removed(cesium.ChannelKey(scratch.Key()))).To(Succeed())
 			MustSucceed(e.Recovered(ctx))
 			Expect(
 				e.Audit(ctx),

@@ -220,6 +220,7 @@ var _ = Describe("Delete by key and by name", func() {
 				Channel: limited.Channel,
 				Status:  limited.Status,
 				Impact:  limited.Impact,
+				Tree:    limited.Tree,
 			}))
 			for range 2 {
 				over = channel.Channel{

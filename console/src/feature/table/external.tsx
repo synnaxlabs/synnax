@@ -16,6 +16,7 @@ import { Panel } from "@/platform/panel";
 import type { Selector } from "@/platform/selector";
 
 export * from "@/feature/table/commands";
+export * from "@/feature/table/ContextMenu";
 export * from "@/feature/table/link";
 export * from "@/feature/table/search";
 export * from "@/feature/table/tree";

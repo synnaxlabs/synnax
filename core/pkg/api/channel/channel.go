@@ -14,7 +14,6 @@ import (
 	"context"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -23,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
@@ -67,6 +67,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Impact *impact.Service
+	// Tree applies dispatched actions and heals the tombstones at the new paths that
+	// they give.
+	//
+	// [REQUIRED]
+	Tree *tree.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -79,6 +84,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Holders = override.Nil(c.Holders, other.Holders)
 	c.Impact = override.Nil(c.Impact, other.Impact)
+	c.Tree = override.Nil(c.Tree, other.Tree)
 	return c
 }
 
@@ -91,6 +97,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("status", c.Status)
 	v.NotNil("holders", c.Holders)
 	v.NotNil("impact", c.Impact)
+	v.NotNil("tree", c.Tree)
 	return v.Error()
 }
 
@@ -102,6 +109,7 @@ type Service struct {
 	status   *status.Service
 	holders  *taskconfig.Holders
 	impact   *impact.Service
+	tree     *tree.Service
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
@@ -116,6 +124,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		status:   cfg.Status,
 		holders:  cfg.Holders,
 		impact:   cfg.Impact,
+		tree:     cfg.Tree,
 	}, nil
 }
 
@@ -185,45 +194,10 @@ func (r CreateResponse) Returned() []resource.ID {
 	})
 }
 
-// CreateHandler returns the create route on binder, which runs create as bind.Write
-// does. A create at the path of a deleted channel moves the links of displays to the
-// new channel, so it needs update on each display. A denial on a record that the heal
-// changes and the subject cannot retrieve names no record.
-func (s *Service) CreateHandler(
-	binder *bind.Service,
-) freighter.UnaryHandler[CreateRequest, CreateResponse] {
-	return func(ctx context.Context, req CreateRequest) (CreateResponse, error) {
-		var visible bind.Retrievable
-		res, err := bind.WriteRetrievable(binder, func(
-			ctx context.Context,
-			tx gorp.Tx,
-			retrievable bind.Retrievable,
-			req CreateRequest,
-		) (CreateResponse, error) {
-			res, err := s.create(ctx, tx, req)
-			healed := make(set.Set[resource.ID])
-			for _, c := range gorp.ChangesOf(tx) {
-				if c.Kind == gorp.ChangeUpdate && c.Derived {
-					healed.Add(resource.ID{
-						Type: resource.Type(c.Record.Table),
-						Key:  c.Record.Key,
-					})
-				}
-			}
-			visible = func(id resource.ID) bool {
-				return retrievable(id) || !healed.Contains(id)
-			}
-			return res, err
-		})(ctx, req)
-		if err != nil {
-			return CreateResponse{}, bind.Redact(err, visible)
-		}
-		return res, nil
-	}
-}
-
-// create creates a Channel based on the parameters given in the request.
-func (s *Service) create(
+// Create creates the channels of the request in tx. A create at the path of a deleted
+// channel moves the links of displays to the new channel, so it needs update on each
+// display.
+func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
 	req CreateRequest,
@@ -622,6 +596,7 @@ func translateChannelsForward(
 			Expression:  ch.Expression,
 			Operations:  ch.Operations,
 			Group:       ch.Group,
+			Description: ch.Description,
 		}
 	}
 	return translated
@@ -644,6 +619,7 @@ func translateChannelsBackward(channels []Channel) []channel.Channel {
 			Expression:  ch.Expression,
 			Operations:  ch.Operations,
 			Group:       ch.Group,
+			Description: ch.Description,
 		}
 		if ch.IsIndex {
 			tCh.LocalIndex = tCh.LocalKey
@@ -778,16 +754,15 @@ type DispatchRequest = actions.DispatchRequest[channel.Key, channel.Action]
 // of the data type that an expression edit infers.
 type DispatchResponse = actions.DispatchResponse[channel.Action]
 
-// Dispatch applies the action sequence to the target channel atomically. Subscribers to
-// the channel action channel receive the sequence after the transaction commits.
+// Dispatch applies the action sequence to the target channel atomically, and heals the
+// tombstone at each new path that it gives with the defaults. Subscribers to the
+// channel action channel receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
-	computed, err := s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+	computed, err := s.tree.Dispatch(ctx, tx, req.DispatchKey, req.Key, req.Actions...)
 	if err != nil {
 		return DispatchResponse{}, err
 	}
