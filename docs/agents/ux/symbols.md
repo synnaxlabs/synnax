@@ -94,6 +94,10 @@
   copy. A ⌘D on that copy repeats the person's move of it. ⌥-drag leaves a copy at the
   start, joined to the lines from outside the drag, and the dragged symbols move free.
   The copy and the move are one undo step.
+- A drag is one undo step, also when it stops for a time. This includes a drag of the
+  selection box, a symbol resize, a drag of a line segment, and a drag on the handle of
+  a number field or a color picker in Properties. When a drag or a drop puts a symbol on
+  a line and the line runs through it, one undo takes back both.
 - A dropped channel picks its symbol by data type, with no prompt: a number makes a
   value and text makes a text display. Built-in channels drop the same way. A
   `<base>_cmd` and `<base>_state` pair of one numeric type dragged together makes one

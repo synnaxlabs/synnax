@@ -276,7 +276,7 @@ private:
     __declspec(noinline)
 #endif
     void cast_and_apply_numeric_op(const T &rhs, Op op) const {
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         if (dt == FLOAT64_T)
             apply_numeric_op<double, T>(rhs, op);
         else if (dt == FLOAT32_T)
@@ -318,7 +318,7 @@ private:
         auto result = Series(this->data_type(), this->size());
         result.resize(this->size());
 
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         if (dt == FLOAT64_T)
             apply_binary_op_typed<double>(other, result, op);
         else if (dt == FLOAT32_T)
@@ -362,7 +362,7 @@ private:
         auto result = Series(BOOLEAN_T, this->size());
         result.resize(this->size());
 
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         if (dt == FLOAT64_T)
             apply_comparison_op_typed<double>(other, result, op);
         else if (dt == FLOAT32_T)
@@ -400,7 +400,7 @@ private:
         auto result = Series(this->data_type(), this->size());
         result.resize(this->size());
 
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         if (dt == FLOAT64_T)
             apply_unary_op_typed<double>(result, op);
         else if (dt == FLOAT32_T)
@@ -438,7 +438,7 @@ private:
         auto result = Series(BOOLEAN_T, this->size());
         result.resize(this->size());
 
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         if (dt == FLOAT64_T)
             apply_scalar_comparison_op_typed<double>(scalar, result, op);
         else if (dt == FLOAT32_T)
@@ -525,7 +525,7 @@ private:
         auto result = Series(this->data_type(), this->size());
         result.resize(this->size());
 
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         if (dt == FLOAT64_T)
             apply_reverse_scalar_op_typed<double>(scalar, result, op);
         else if (dt == FLOAT32_T)
@@ -892,7 +892,7 @@ public:
         );
         this->ensure_exclusive();
         const auto adjusted = this->validate_bounds(index);
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         auto *base_ptr = this->buffer.get() + adjusted * dt.density();
 
         if (dt == FLOAT64_T) {
@@ -1244,7 +1244,7 @@ public:
 
     /// @returns the value at the given index.
     [[nodiscard]] SampleValue at(const int &index) const {
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         if (dt == FLOAT64_T) return this->at<double>(index);
         if (dt == FLOAT32_T) return this->at<float>(index);
         if (dt == INT64_T) return this->at<int64_t>(index);
@@ -1470,7 +1470,7 @@ public:
     /// @throws std::runtime_error if the data type of the series is not numeric.
     template<typename F>
     void map_inplace(F f) const {
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         if (dt == FLOAT64_T)
             map_numeric<double>(f);
         else if (dt == FLOAT32_T)
