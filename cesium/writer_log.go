@@ -57,6 +57,7 @@ type logWriter struct {
 	from       uint32
 	first, end telem.TimeStamp
 	samples    uint32
+	// lastCommit is the end of the last commit, or the start of the writer.
 	lastCommit telem.TimeStamp
 	// since is the end of the last commit of the stretch, or zero before its first.
 	since    telem.TimeStamp
@@ -120,10 +121,11 @@ type keyRange struct {
 // reads the channels of cfg, since the open of the state writer can wait.
 func (db *DB) openLogWriter(ctx context.Context, cfg WriterConfig) (*logWriter, error) {
 	w := &logWriter{
-		e:        db.engine,
-		history:  db.historyChanges.Notify,
-		byKey:    make(map[ChannelKey]*logKey, len(cfg.Channels)),
-		unstored: cfg.Mode == WriterModeStreamOnly,
+		e:          db.engine,
+		history:    db.historyChanges.Notify,
+		byKey:      make(map[ChannelKey]*logKey, len(cfg.Channels)),
+		unstored:   cfg.Mode == WriterModeStreamOnly,
+		lastCommit: cfg.Start,
 	}
 	stateCfg, err := db.readLogChannels(w, cfg)
 	if err != nil {
