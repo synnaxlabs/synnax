@@ -13,45 +13,35 @@ import { Menu as PMenu } from "@synnaxlabs/lyra/menu";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { TimeStamp } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, type Mock } from "vitest";
 
 import { Tree } from "@/platform/tree";
-import {
-  createBaseProps,
-  createResource,
-  createSelection,
-  createState,
-} from "@/platform/tree/testutil";
-import { createTestStore, renderWithConsole } from "@/testutil";
+import { createResource } from "@/platform/tree/testutil";
+import { createConsoleWrapper, renderSuspended, renderWithConsole } from "@/testutil";
 
 const client = createTestClient();
 
+const createItem = (target: Tree.Resource, properties: unknown): ReactElement => (
+  <PMenu.Menu>
+    <Tree.CopyPropertiesContextMenuItem
+      resource={target}
+      retrieve={async () => await Promise.resolve(properties)}
+    />
+  </PMenu.Menu>
+);
+
 const renderCopyItem = async (
-  ids: resource.ID[],
-  resources: Tree.Resource[],
+  target: Tree.Resource,
   properties: unknown = {},
 ): Promise<void> => {
-  const store = await createTestStore();
-  const props: Tree.ContextMenuProps = {
-    ...createBaseProps({ client, store }),
-    selection: createSelection({ ids }),
-    state: createState(resources),
-  };
-  await renderWithConsole(
-    <PMenu.Menu>
-      <Tree.CopyPropertiesContextMenuItem
-        {...props}
-        retrieve={async () => await Promise.resolve(properties)}
-      />
-    </PMenu.Menu>,
-    { store },
-  );
+  const { wrapper } = await createConsoleWrapper({ client });
+  await renderSuspended(createItem(target, properties), { wrapper });
 };
 
 describe("CopyPropertiesContextMenuItem", () => {
-  const chID = resource.idZ.parse("channel:1");
+  const ch = createResource(resource.idZ.parse("channel:1"), "my_channel");
   const properties = { rate: 25, virtual: false };
-  const ch = createResource(chID, "my_channel");
   let writeText: Mock;
 
   beforeEach(() => {
@@ -59,40 +49,24 @@ describe("CopyPropertiesContextMenuItem", () => {
   });
 
   it("should copy the retrieved properties as JSON when clicked", async () => {
-    await renderCopyItem([chID], [ch], properties);
-    fireEvent.click(screen.getByText("Copy properties"));
+    await renderCopyItem(ch, properties);
+    fireEvent.click(await screen.findByText("Copy properties"));
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(JSON.stringify(properties)),
     );
   });
 
   it("should copy properties that hold a timestamp", async () => {
-    const rackID = resource.idZ.parse("rack:65537");
-    const rack = createResource(rackID, "my_rack");
-    await renderCopyItem([rackID], [rack], {
-      key: 65537,
-      status: { time: new TimeStamp(1000n) },
-    });
-    fireEvent.click(screen.getByText("Copy properties"));
+    const rack = createResource(resource.idZ.parse("rack:65537"), "my_rack");
+    await renderCopyItem(rack, { key: 65537, status: { time: new TimeStamp(1000n) } });
+    fireEvent.click(await screen.findByText("Copy properties"));
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith('{"key":65537,"status":{"time":"1000"}}'),
     );
   });
 
-  it("should render nothing when more than one resource is selected", async () => {
-    const otherID = resource.idZ.parse("channel:2");
-    const other = createResource(otherID, "other_channel");
-    await renderCopyItem([chID, otherID], [ch, other]);
-    expect(screen.queryByText("Copy properties")).toBeNull();
-  });
-
-  it("should render nothing when the tree no longer holds the resource", async () => {
-    await renderCopyItem([chID], []);
-    expect(screen.queryByText("Copy properties")).toBeNull();
-  });
-
-  it("should render nothing when the selection is empty", async () => {
-    await renderCopyItem([], []);
+  it("should render nothing without a Core to retrieve from", async () => {
+    await renderWithConsole(createItem(ch, properties));
     expect(screen.queryByText("Copy properties")).toBeNull();
   });
 });

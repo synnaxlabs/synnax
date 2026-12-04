@@ -392,6 +392,8 @@ var _ = Describe("Replace", func() {
 				grant(ctx, g.action, u.ResourceID(), g.id)
 			}
 		}
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), holderID("a"))
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), holderID("b"))
 		Expect(replace(AuthedCtx(ctx, u), apienumeration.ReplaceRequest{
 			From: from.Key,
 			To:   to.Key,
