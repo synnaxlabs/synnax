@@ -11,12 +11,15 @@ package cesium_test
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"os"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -40,6 +43,26 @@ func headComplete(fs xfs.FS) (bool, error) {
 	return bytes.Equal(b, []byte("CSCHKPT\x00")), err
 }
 
+// switchLog commits synced samples of clock in db until the head of log 2 is complete
+// in fs. It commits at once to three quarters of log 1, where the log switches, then
+// one sample per poll, as commits on a memory file system outrun the write of the head.
+func switchLog(ctx context.Context, db *cesium.DB, fs xfs.FS, clock cesium.ChannelKey) {
+	GinkgoHelper()
+	w, commit := openClock(ctx, db, clock)
+	second := telem.TimeStamp(1)
+	for ; second < log.FileSize/4*3/log.BlockSize; second++ {
+		Expect(commit(second)).To(Succeed())
+	}
+	Eventually(func() (bool, error) {
+		if err := commit(second); err != nil {
+			return false, err
+		}
+		second++
+		return headComplete(fs)
+	}).WithTimeout(time.Minute).Should(BeTrue())
+	Expect(w.Close()).To(Succeed())
+}
+
 var _ = Describe("Delete on the pointer log, broken by a head", func() {
 	It("Should close a writer after a reopen that replays a Tombstone over a sealed "+
 		"segment of the head", func(ctx SpecContext) {
@@ -56,9 +79,7 @@ var _ = Describe("Delete on the pointer log, broken by a head", func() {
 		)).To(Succeed())
 		breakWrite(ctx, db, 10, 11)
 		breakWrite(ctx, db, 20, 21, 22)
-		Expect(fillLog(ctx, db, 1_000, func() (bool, error) {
-			return headComplete(fs)
-		})).To(Succeed())
+		switchLog(ctx, db, fs, 1_000)
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{breakData},
@@ -109,9 +130,7 @@ var _ = Describe("Delete on the pointer log, broken by a head", func() {
 				[]cesium.ChannelKey{breakData},
 				(21 * telem.SecondTS).Range(22*telem.SecondTS),
 			)).To(Succeed())
-			Expect(fillLog(ctx, db, 1_000, func() (bool, error) {
-				return headComplete(fs)
-			})).To(Succeed())
+			switchLog(ctx, db, fs, 1_000)
 			closeDB()
 			db, closeDB = breakOpen(ctx, fs)
 			Expect(breakValues(ctx, db)).
