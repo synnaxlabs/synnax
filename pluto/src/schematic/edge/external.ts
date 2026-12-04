@@ -8,5 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/schematic/edge/common";
+export * from "@/schematic/edge/Preview";
 export * from "@/schematic/edge/registry";
 export * from "@/schematic/edge/spec";
