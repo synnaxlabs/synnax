@@ -263,7 +263,9 @@ var _ = Describe("Pointer log open check", func() {
 		)
 		// The open fills log 1 with zeros.
 		end.Store(0)
-		Expect(fillLog(ctx, db, 1, end, size/4*3+32*log.BlockSize)).To(Succeed())
+		Expect(
+			fillLog(ctx, db, 1, endsPast(end, size/4*3+32*log.BlockSize)),
+		).To(Succeed())
 		image := MustSucceed(disk.Crash(fault.CrashConfig{
 			Image: fault.Config{Capacity: size + 1<<20},
 		}))
