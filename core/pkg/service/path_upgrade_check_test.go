@@ -12,8 +12,6 @@ package service_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/arc"
-	symboltestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
@@ -22,8 +20,9 @@ import (
 )
 
 var _ = Describe("Check: a bare name that the path upgrade keeps", func() {
-	DescribeTable("Should refuse to compile the bare name when a top-level channel "+
-		"holds it",
+	DescribeTable(
+		"Should refuse to build the Arc when the bare name reads a top-level "+
+			"channel",
 		func(ctx SpecContext, place, name, text string) {
 			n := testutil.NewNode(ctx)
 			f := folder(place)
@@ -40,11 +39,10 @@ var _ = Describe("Check: a bare name that the path upgrade keeps", func() {
 			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
 			Expect(sourceOf(ctx, n, arcs[0])).To(Equal(text))
 			Expect(listsOf(ctx, n, arcs[0])[0]).To(Equal([]channel.Key{held}))
-			Expect(arc.CompileText(
-				ctx,
-				arc.Text{Raw: text},
-				symboltestutil.NewRoot(l.Channel.NewArcSymbolResolver(n.DB)),
-			)).Error().To(MatchError(ContainSubstring(`no channel at "` + name + `"`)))
+			Expect(l.Arc.CompileProgram(ctx, arcs[0])).Error().To(MatchError(SatisfyAll(
+				ContainSubstring(`"`+name+`"`),
+				ContainSubstring(`"`+place+"."+name+`"`),
+			)))
 		},
 		Entry(
 			"a folder that Arc cannot read",
