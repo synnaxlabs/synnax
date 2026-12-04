@@ -231,7 +231,8 @@ func (r RetrieveRequest) Named() []resource.ID {
 
 // Retrieve retrieves the channels that the request selects and that the subject can
 // retrieve. A channel that the top level of Where names by exact name or path, or that
-// an or of key, name, and path lookups names, needs retrieve, as a named key does.
+// an or of key, name, and path lookups names, needs retrieve, as a named key does,
+// whatever else the request holds.
 func (s *Service) Retrieve(
 	ctx context.Context,
 	snap bind.Snapshot,
@@ -367,19 +368,41 @@ func (s *Service) retrieve(
 	if err != nil {
 		return nil, err
 	}
-	named := namedExactly(req.Where)
-	if !named {
+	if lookups := exactLookups(req.Where); len(lookups) > 0 {
+		if err = s.enforceLookups(ctx, snap, lookups); err != nil {
+			return nil, err
+		}
+	} else {
 		q = q.Where(bind.Filter(snap, channel.Match))
 	}
 	if err = q.Exec(ctx, snap); err != nil {
 		return nil, err
 	}
-	if named {
-		if err = snap.Enforce(channel.ResourceIDsFromChannels(res)...); err != nil {
-			return nil, err
-		}
-	}
 	return res, nil
+}
+
+// enforceLookups returns access denied when the subject of snap cannot retrieve a
+// channel that one of lookups finds. Each lookup finds its channels alone, so the
+// denial does not depend on the other matches of the where that holds them.
+func (s *Service) enforceLookups(
+	ctx context.Context,
+	snap bind.Snapshot,
+	lookups []channel.Where,
+) error {
+	f, err := channel.MatchWhere(channel.Where{Or: lookups})
+	if err != nil {
+		return validate.PathedError(err, "where")
+	}
+	var found []channel.Channel
+	if err = s.internal.NewRetrieve().
+		AllowFolders(snap.Allowed).
+		SkipMissingKeys().
+		Where(f).
+		Entries(&found).
+		Exec(ctx, snap); err != nil {
+		return err
+	}
+	return snap.Enforce(channel.ResourceIDsFromChannels(found)...)
 }
 
 // refuseNamed returns the error of the strict lookups that missed with notFound. The
@@ -556,16 +579,26 @@ func lookupsOnly(w channel.Where) bool {
 		w.Virtual == nil && len(w.Groups) == 0 && w.Grouped == nil
 }
 
-// namedExactly reports whether the top level of where names channels by exact name or
-// path, or holds an or whose every branch looks up keys, names, or paths. Clients name
-// channels by name or path as they do by key, so each match needs retrieve.
-func namedExactly(where *channel.Where) bool {
+// exactLookups returns a where for each line of where that names channels: an exact
+// name or path line of its top level, and each key, name, and path line of the branches
+// of an or whose every branch looks up. Clients name channels by name or path as they
+// do by key, so each match needs retrieve. Named holds the keys of the top level.
+func exactLookups(where *channel.Where) []channel.Where {
 	if where == nil {
-		return false
+		return nil
 	}
-	return where.Name != nil && (where.Name.Eq != nil || len(where.Name.In) > 0) ||
-		where.Path != nil && (where.Path.Eq != nil || len(where.Path.In) > 0) ||
-		len(where.Or) > 0 && lo.EveryBy(where.Or, isLookup)
+	lines := []channel.Where{{Name: where.Name}, {Path: where.Path}}
+	if len(where.Or) > 0 && lo.EveryBy(where.Or, isLookup) {
+		for _, b := range where.Or {
+			lines = append(
+				lines,
+				channel.Where{Key: b.Key},
+				channel.Where{Name: b.Name},
+				channel.Where{Path: b.Path},
+			)
+		}
+	}
+	return lo.Filter(lines, func(l channel.Where, _ int) bool { return looksUp(l) })
 }
 
 func translateChannelsForward(

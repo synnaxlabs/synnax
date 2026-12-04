@@ -114,10 +114,21 @@ public:
         this->set_status(status);
     }
 
-    /// @brief sends the latest status of each task again, to repair statuses lost while
-    /// the Driver could not reach the Core.
+    /// @brief sends the latest status of each task and each device again, to repair
+    /// statuses lost while the Driver could not reach the Core.
     /// @returns the first error of the writes. Call it again on error.
     [[nodiscard]] virtual x::errors::Error resend_statuses() = 0;
+
+    /// @brief keeps the status as the latest status of its device, for the next flush
+    /// to write. Never waits for the Core.
+    virtual void set_device_status(synnax::device::Status status) = 0;
+
+    /// @brief writes the device statuses that changed since their last write, each with
+    /// the current name and rack of its device. Writes no status of a device on another
+    /// rack.
+    /// @returns the first error of the writes. A failed write goes out on the next
+    /// flush.
+    [[nodiscard]] virtual x::errors::Error flush_device_statuses() = 0;
 
     /// @brief returns true when a status write failed, a re-send included, and no
     /// re-send has started since.
@@ -131,6 +142,7 @@ public:
 /// @brief a mock context that can be used for testing tasks.
 class MockContext final : public Context {
     std::mutex mu;
+    std::vector<synnax::device::Status> device_statuses;
 
 public:
     std::vector<synnax::task::Status> statuses;
@@ -145,6 +157,13 @@ public:
     }
 
     x::errors::Error resend_statuses() override { return x::errors::NIL; }
+
+    void set_device_status(synnax::device::Status status) override {
+        std::lock_guard lock(this->mu);
+        this->device_statuses.push_back(std::move(status));
+    }
+
+    x::errors::Error flush_device_statuses() override { return x::errors::NIL; }
 
     bool statuses_stale() override { return false; }
 
@@ -163,10 +182,18 @@ public:
         return this->statuses;
     }
 
+    /// @brief returns a copy of the device statuses, safe to read while tasks send
+    /// more.
+    std::vector<synnax::device::Status> device_snapshot() {
+        std::lock_guard lock(this->mu);
+        return this->device_statuses;
+    }
+
     /// @brief drops every status, safe to call while tasks send more.
     void clear() {
         std::lock_guard lock(this->mu);
         this->statuses.clear();
+        this->device_statuses.clear();
     }
 };
 
@@ -177,6 +204,7 @@ class SynnaxContext final : public Context {
     std::shared_ptr<control::States> states;
     synnax::rack::Key rack;
     std::shared_ptr<StatusCache> statuses;
+    std::shared_ptr<DeviceStatusCache> device_statuses;
     /// @brief guards operations and cancelled.
     std::mutex operations_mu;
     /// @brief the open operations and the cancelled ones, by the key of their command.
@@ -204,6 +232,7 @@ public:
     SynnaxContext(
         const std::shared_ptr<synnax::Synnax> &client,
         std::shared_ptr<StatusCache> statuses,
+        std::shared_ptr<DeviceStatusCache> device_statuses,
         const std::shared_ptr<bypass::Bus> &bus = nullptr,
         const std::shared_ptr<control::States> &control_states = nullptr,
         const synnax::rack::Key rack_key = 0
@@ -212,7 +241,8 @@ public:
         bypass_bus(bus),
         states(control_states),
         rack(rack_key),
-        statuses(std::move(statuses)) {}
+        statuses(std::move(statuses)),
+        device_statuses(std::move(device_statuses)) {}
 
     std::shared_ptr<bypass::Bus> bus() override { return this->bypass_bus; }
 
@@ -234,7 +264,19 @@ public:
             this->write(status);
     }
 
-    x::errors::Error resend_statuses() override { return this->statuses->resend(); }
+    x::errors::Error resend_statuses() override {
+        const auto err = this->statuses->resend();
+        const auto device_err = this->device_statuses->resend();
+        return err ? err : device_err;
+    }
+
+    void set_device_status(synnax::device::Status status) override {
+        this->device_statuses->set(std::move(status));
+    }
+
+    x::errors::Error flush_device_statuses() override {
+        return this->device_statuses->flush();
+    }
 
     bool statuses_stale() override { return this->statuses->stale(); }
 
@@ -457,9 +499,11 @@ public:
         rack(std::move(rack)),
         control_states(std::make_shared<control::States>()),
         statuses(std::make_shared<StatusCache>(client->statuses)),
+        device_statuses(std::make_shared<DeviceStatusCache>(client, this->rack.key)),
         ctx(std::make_shared<SynnaxContext>(
             client,
             this->statuses,
+            this->device_statuses,
             std::make_shared<bypass::Bus>(),
             this->control_states,
             this->rack.key
@@ -499,6 +543,8 @@ private:
     std::shared_ptr<control::States> control_states;
     /// @brief the latest status of each task on this Driver.
     std::shared_ptr<StatusCache> statuses;
+    /// @brief the latest status of each device that a task on this Driver reports.
+    std::shared_ptr<DeviceStatusCache> device_statuses;
     /// @brief shared context passed to all tasks.
     std::shared_ptr<SynnaxContext> ctx;
     /// @brief creates device-specific tasks.
