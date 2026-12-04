@@ -470,6 +470,29 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		)
 
 		It(
+			"Should count a calculation in a delete plan after a heal of its read",
+			func(ctx SpecContext) {
+				g := createFolder(ctx)
+				dead := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
+				c := calculation.Calculation{
+					Expression: fmt.Sprintf("return %s * 2", dead.Name),
+				}
+				Expect(createOutput(ctx, &c, UniqueChannelName(), nil)).To(Succeed())
+				del(ctx, dead.Key())
+				live := createIn(ctx, g, dead.Name, telem.Float32T)
+				Expect(stored(ctx, c.Key).Reads).To(Equal([]channel.Key{live.Key()}))
+				plan := MustSucceed(layer.Impact.Plan(
+					ctx,
+					db,
+					[]resource.ID{channel.ResourceID(live.Key())},
+					impact.PlanOptions{},
+				))
+				Expect(plan.Entries).To(BeEmpty())
+				Expect(plan.Kept).To(Equal(uint32(1)))
+			},
+		)
+
+		It(
 			"Should refuse a channel at the path of a reset that would read itself",
 			func(
 				ctx SpecContext,
