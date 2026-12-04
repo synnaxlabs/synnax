@@ -121,12 +121,6 @@ export const BaseList = <E extends record.Keyed<string>>({
     onChange(v);
     search(strings.trimPrefix(v, prefix));
   };
-  // A click on an item that opens a submenu keeps the palette open.
-  const handleMenuClick = (e: MouseEvent): void => {
-    if (e.target instanceof Element && e.target.closest("[aria-haspopup]") != null)
-      return;
-    close();
-  };
   return (
     <Term value={strings.trimPrefix(value, prefix)}>
       <Select.Frame<string, E>
@@ -139,7 +133,7 @@ export const BaseList = <E extends record.Keyed<string>>({
         virtual
       >
         {menu != null && (
-          <Menu.ContextMenu menu={menu} {...menuProps} onClick={handleMenuClick} />
+          <Menu.ContextMenu menu={menu} {...menuProps} onClick={close} />
         )}
         <Input.Search
           className={CSS.BE("palette", "input")}

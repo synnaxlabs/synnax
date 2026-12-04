@@ -26,12 +26,8 @@ import { Search } from "@/platform/search";
 
 const ICON = <Icon.Channel />;
 
-const kindLabel = (ch: channel.Channel): string => {
-  if (ch.isIndex) return "Index";
-  if (channel.isCalculated(ch.payload)) return "Calculated";
-  if (ch.virtual) return "Virtual";
-  return "Data";
-};
+const kindLabel = (ch: channel.Channel): string =>
+  PChannel.resolveKindName(ch.payload) ?? "Data";
 
 const useChannel = (item: resource.Resource): channel.Channel | undefined =>
   PChannel.useResult({ key: Number(item.id.key) }).data;
