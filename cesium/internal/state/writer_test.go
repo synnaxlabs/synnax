@@ -265,6 +265,28 @@ var _ = Describe("Writer", func() {
 				To(Equal([]state.Pointer{pointer(number, 0, 100, 120, 0, 12, 3)}))
 		})
 
+		It("Should check each record of a commit against the view that the records "+
+			"before it leave", func() {
+			Expect(w.Commit(first(), commit(1, number, 2, 120, 120, slot(clk, 24),
+				slot(data, 12)))).To(Succeed())
+			Expect(segments(s.Channel(5))[0].Pointers).
+				To(Equal([]state.Pointer{pointer(number, 0, 100, 120, 0, 24, 3)}))
+		})
+
+		It("Should refuse a record that overlaps an earlier record of its commit, "+
+			"and make neither visible", func() {
+			n := MustSucceed(w.NewAlignment())
+			Expect(w.Commit(first(), commit(1, n, 0, 105, 105, slot(clk, 24),
+				slot(data, 12)))).To(SatisfyAll(
+				conflict(),
+				MatchError(ContainSubstring(
+					"overlaps an earlier record of its commit from 100 to 110",
+				)),
+			))
+			Expect(segments(s.Channel(5))[0].Pointers).To(BeEmpty())
+			Expect(segments(s.Channel(6))[0].Pointers).To(BeEmpty())
+		})
+
 		It("Should refuse a commit over stored data", func() {
 			Expect(w.Commit(first())).To(Succeed())
 			n := MustSucceed(w.NewAlignment())
@@ -507,6 +529,26 @@ var _ = Describe("Writer", func() {
 				To(MatchError(ContainSubstring(
 					"reaches the claim of another writer from 100",
 				)))
+		})
+
+		It("Should make no record of a commit visible when a later record reaches "+
+			"the claim of another writer", func() {
+			open(clockWriter(100, false, 5))
+			b := open(clockWriter(50, true, 5))
+			id := MustSucceed(b.NewSegment(5))
+			n := MustSucceed(b.NewAlignment())
+			before := commit(2, n, 0, 60, 70, slot(id, 16))
+			Expect(b.Commit(before, commit(2, n, 2, 90, 100, slot(id, 32)))).
+				To(SatisfyAll(
+					conflict(),
+					MatchError(ContainSubstring(
+						"reaches the claim of another writer from 100",
+					)),
+				))
+			Expect(segments(s.Channel(5))[0].Pointers).To(BeEmpty())
+			Expect(b.Commit(before)).To(Succeed())
+			Expect(segments(s.Channel(5))[0].Pointers).
+				To(Equal([]state.Pointer{pointer(n, 0, 60, 70, 0, 16, 2)}))
 		})
 
 		It("Should name the claim of an open writer over its stored data in a "+
