@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -102,6 +103,10 @@ func (v *logView) load() {
 	}
 	v.next = slices.Grow(v.next[:0], len(v.keys))[:len(v.keys)]
 	v.count = v.e.state.Load(v.keys, v.next)
+	if invariants.Enabled && v.slot.Load() > v.count {
+		panic(errors.Newf("cesium: slot of a view at %d, above its load at %d",
+			v.slot.Load(), v.count))
+	}
 	if v.loaded {
 		v.freeze()
 	}
