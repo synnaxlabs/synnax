@@ -44,10 +44,10 @@ export interface Rule {
    */
   inUse?: (params: InUseParams) => Promise<boolean>;
   /**
-   * @returns whether a place on screen shows the state of the thing. A problem that a
-   * place shows never notifies again. Runs when a problem starts on a thing in use, and
-   * on each later write of a problem that notifies. Leave it out when no place shows
-   * the state.
+   * @returns whether a place on screen shows the state of the thing. Runs when a
+   * problem starts on a thing in use, when a delayed warning is due, on each later
+   * write of a problem that notifies, and when a warning turns into an error. Leave it
+   * out when no place shows the state.
    */
   statesInPlace?: (params: PlaceParams) => Promise<boolean>;
   /**
@@ -94,11 +94,15 @@ const getOwner = (
 
 interface Problem {
   status: status.Status;
+  /** Whether its thing is in use. Undefined while the check runs. */
+  inUse?: boolean;
   /**
-   * Whether its thing is in use and no place on screen shows it. Undefined while a
-   * check runs. Once false, it stays false.
+   * Whether its thing is in use and no place on screen showed it at the latest place
+   * check. Undefined while a check runs.
    */
   notifies?: boolean;
+  /** The count of place checks. Only the latest one settles the problem. */
+  checks: number;
   /** True until the delay of a rule with delayed warnings ends. */
   delayed: boolean;
   shown: boolean;
@@ -164,12 +168,14 @@ const createForwarder = ({
       return;
     }
     problem.notifies = undefined;
+    const check = ++problem.checks;
+    const latest = (): boolean => current(problem) && problem.checks === check;
     void rule.statesInPlace({ client, key, isShown }).then(
       (inPlace) => {
-        if (current(problem)) settle(problem, !inPlace);
+        if (latest()) settle(problem, !inPlace);
       },
       (exc: unknown) => {
-        if (!current(problem)) return;
+        if (!latest()) return;
         const where = `failed to check where the state ${problem.status.key} shows`;
         console.error(where, exc);
         settle(problem, true);
@@ -181,6 +187,7 @@ const createForwarder = ({
     const { rule, key } = owner;
     const problem: Problem = {
       status: stat,
+      checks: 0,
       delayed: rule.warningsDelayed === true,
       shown: false,
     };
@@ -188,22 +195,30 @@ const createForwarder = ({
     if (problem.delayed)
       problem.timer = setTimeout(() => {
         problem.delayed = false;
-        if (!problem.shown) show(problem);
+        // The place can change during the delay.
+        if (!problem.shown && problem.inUse === true) checkPlace(problem, owner);
       }, WARNING_DELAY.milliseconds);
-    if (rule.inUse == null) {
+    const markInUse = (): void => {
+      problem.inUse = true;
       checkPlace(problem, owner);
+    };
+    if (rule.inUse == null) {
+      markInUse();
       return;
     }
     void rule.inUse({ client, key }).then(
       (inUse) => {
         if (!current(problem)) return;
-        if (inUse) checkPlace(problem, owner);
-        else settle(problem, false);
+        if (inUse) markInUse();
+        else {
+          problem.inUse = false;
+          problem.notifies = false;
+        }
       },
       (exc: unknown) => {
         if (!current(problem)) return;
         console.error(`failed to check if the thing of ${stat.key} is in use`, exc);
-        checkPlace(problem, owner);
+        markInUse();
       },
     );
   };
@@ -253,9 +268,12 @@ const createForwarder = ({
       open(stat, owner);
       return;
     }
+    // A problem that turns from a warning into an error is news, even where the
+    // warning showed in place.
+    const worse = problem.status.variant === "warning" && stat.variant === "error";
     problem.status = stat;
-    // A place may show the problem now.
-    if (problem.notifies === true) checkPlace(problem, owner);
+    if (problem.inUse === true && (problem.notifies === true || worse))
+      checkPlace(problem, owner);
   };
 
   const stop = (): void => {
@@ -276,9 +294,10 @@ const createForwarder = ({
  * Notifies the status writes that the Core streams, by kind. A reply notifies unless it
  * is a success, loading, or disabled status, or the place that sent its command shows
  * it. An alarm notifies at once. A state notifies only when it is a warning or an
- * error, its thing is in use, and no place on screen showed its problem at any of its
- * writes. A delayed warning notifies only if its status is still bad 5 s after the
- * problem starts. Mount it once, in the main window.
+ * error, its thing is in use, and no place on screen shows it at the time it would
+ * notify. A problem that a place showed then stays silent until it turns from a
+ * warning into an error. A delayed warning would notify only if its status is still bad
+ * 5 s after the problem starts. Mount it once, in the main window.
  * @param rules - The rules of the features whose things own statuses.
  * @param keyRules - The rules of the features whose statuses no thing owns.
  * @param isShown - Passed to {@link Rule.statesInPlace} and

@@ -60,13 +60,23 @@ const createAlarm = (): Partial<status.New> & Pick<status.New, "variant"> => ({
 
 type PlaceCheck = Mock<(params: Notifications.PlaceParams) => Promise<boolean>>;
 
-/** Waits for the place check of the thing with the key, then for the forwarder. */
-const settleCheck = async (check: PlaceCheck, key: string): Promise<void> => {
+/**
+ * Waits for the count-th place check of the thing with the key, then for the
+ * forwarder.
+ */
+const settleCheck = async (
+  check: PlaceCheck,
+  key: string,
+  count = 1,
+): Promise<void> => {
   // Wrapped, since vi.waitFor waits for a promise that its callback returns.
   const { answer } = await vi.waitFor(() => {
-    const i = check.mock.calls.findIndex(([params]) => params.key === key);
-    if (i === -1) throw new Error(`the place of ${key} was not checked`);
-    const result = check.mock.results[i];
+    const results = check.mock.calls.flatMap(([params], i) =>
+      params.key === key ? [check.mock.results[i]] : [],
+    );
+    if (results.length < count)
+      throw new Error(`the place of ${key} was checked ${results.length} times`);
+    const result = results[count - 1];
     if (result.type !== "return") throw new Error(`the place check of ${key} failed`);
     return { answer: result.value };
   });
@@ -342,6 +352,39 @@ describe("Notifications.useForward", () => {
       expect(screen.queryByText(third.message)).toBeNull();
     });
 
+    it("should notify a warning in place that turns into an error while no place shows it", async () => {
+      const owner = await createOwner();
+      let shown = true;
+      const statesInPlace: PlaceCheck = vi.fn(
+        async ({ key }) => key === owner.key && shown,
+      );
+      await renderForward(client, { channel: { ...STATE, statesInPlace } });
+      const [warning] = await write({ owner, variant: "warning" });
+      await settleCheck(statesInPlace, owner.key);
+      shown = false;
+      const [error] = await write({ owner, variant: "error" });
+      expect(await screen.findByText(error.message)).toBeTruthy();
+      expect(screen.queryByText(warning.message)).toBeNull();
+    });
+
+    it("should drop the answer of a place check that a newer check replaced", async () => {
+      const owner = await createOwner();
+      const first = Promise.withResolvers<boolean>();
+      let checks = 0;
+      const statesInPlace: PlaceCheck = vi.fn(async ({ key }) => {
+        if (key !== owner.key) return false;
+        checks += 1;
+        return checks === 1 ? await first.promise : true;
+      });
+      await renderForward(client, { channel: { ...STATE, statesInPlace } });
+      await write({ owner, variant: "warning" });
+      const [error] = await write({ owner, variant: "error" });
+      await settleCheck(statesInPlace, owner.key, 2);
+      first.resolve(false);
+      await settleCheck(statesInPlace, owner.key);
+      expect(screen.queryByText(error.message)).toBeNull();
+    });
+
     it("should notify a later write of a problem while no place shows it", async () => {
       const owner = await createOwner();
       const statesInPlace: PlaceCheck = vi.fn(async () => false);
@@ -501,8 +544,63 @@ describe("Notifications.useForward", () => {
       await settleCheck(statesInPlace, shown.key);
       await settleCheck(statesInPlace, other.key);
       act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
-      expect(screen.getByText(elsewhere.message)).toBeTruthy();
+      expect(await screen.findByText(elsewhere.message)).toBeTruthy();
+      await settleCheck(statesInPlace, shown.key, 2);
       expect(screen.queryByText(inPlace.message)).toBeNull();
+    });
+
+    it("should not check the place of a thing not in use when its warning is due or worse", async () => {
+      fakeTimers();
+      const owner = await createOwner();
+      const inUse = vi.fn(
+        async ({ key }: Notifications.InUseParams) => key !== owner.key,
+      );
+      const statesInPlace: PlaceCheck = vi.fn(async () => false);
+      await renderForward(client, { channel: { ...DELAYED, inUse, statesInPlace } });
+      const [warning] = await write({ owner, variant: "warning" });
+      await vi.waitFor(() =>
+        expect(inUse.mock.calls.map(([{ key }]) => key)).toContain(owner.key),
+      );
+      await act(async () => {
+        await Promise.all(inUse.mock.results.map(({ value }) => value));
+      });
+      act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+      const [error] = await write({ owner, variant: "error" });
+      await settleWrites(client);
+      expect(statesInPlace.mock.calls.map(([{ key }]) => key)).not.toContain(owner.key);
+      expect(screen.queryByText(warning.message)).toBeNull();
+      expect(screen.queryByText(error.message)).toBeNull();
+    });
+
+    it("should not notify a warning whose place shows it when it is due", async () => {
+      fakeTimers();
+      const owner = await createOwner();
+      let shown = false;
+      const statesInPlace: PlaceCheck = vi.fn(
+        async ({ key }) => key === owner.key && shown,
+      );
+      await renderForward(client, { channel: { ...DELAYED, statesInPlace } });
+      const [warning] = await write({ owner, variant: "warning" });
+      await settleCheck(statesInPlace, owner.key);
+      shown = true;
+      act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+      await settleCheck(statesInPlace, owner.key, 2);
+      expect(screen.queryByText(warning.message)).toBeNull();
+    });
+
+    it("should notify a warning that started in place when no place shows it when it is due", async () => {
+      fakeTimers();
+      const owner = await createOwner();
+      let shown = true;
+      const statesInPlace: PlaceCheck = vi.fn(
+        async ({ key }) => key === owner.key && shown,
+      );
+      await renderForward(client, { channel: { ...DELAYED, statesInPlace } });
+      const [warning] = await write({ owner, variant: "warning" });
+      await settleCheck(statesInPlace, owner.key);
+      shown = false;
+      act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+      expect(await screen.findByText(warning.message)).toBeTruthy();
     });
 
     it("should not notify a held warning whose status is deleted", async () => {
