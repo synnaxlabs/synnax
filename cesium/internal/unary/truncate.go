@@ -109,7 +109,10 @@ func (db *DB) quarantine(ctx context.Context, c cut) (string, error) {
 		}
 		name = fmt.Sprintf("%s.%d.truncated", base, n)
 	}
-	return name, db.cfg.FS.SyncDir("")
+	if err := db.cfg.FS.SyncDir(""); err != nil {
+		return "", err
+	}
+	return name, nil
 }
 
 func (db *DB) readCut(ctx context.Context, c cut, f func(io.Reader) error) (err error) {
