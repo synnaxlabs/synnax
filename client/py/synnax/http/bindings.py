@@ -55,7 +55,7 @@ def _reads(client: UnaryClient, endpoints: Sequence[ReadEndpoint]) -> list[serve
                 if pointer is not None:
                     bound.append((ep, pointer, b.channel))
     retriever = channel.Retriever(client=client)
-    payloads = channel.retrieve_required(retriever, [ch for _, _, ch in bound])
+    payloads = retriever.look_up([ch for _, _, ch in bound])
     indexes = {ch.key: ch.key if ch.is_index else ch.index for ch in payloads}
     return [
         server.Read(
