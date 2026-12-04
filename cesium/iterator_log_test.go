@@ -424,6 +424,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		for _, s := range []telem.TimeStamp{10, 20, 30} {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
+				Clock:    idx,
 				Start:    s * telem.SecondTS,
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
