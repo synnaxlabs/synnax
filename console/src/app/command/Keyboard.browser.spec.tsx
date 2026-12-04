@@ -189,6 +189,23 @@ describe("Command.Keyboard", () => {
     },
   );
 
+  it.each<{ command: string; init: KeyboardEventInit }>([
+    { command: "Show all actions", init: { key: "k", code: "KeyK", ctrlKey: true } },
+    {
+      command: "Run the third action",
+      init: { key: "Enter", code: "Enter", altKey: true },
+    },
+  ])(
+    "should ask before Rename takes the key of $command in the search palette",
+    async ({ command, init }) => {
+      const store = await renderKeyboard();
+      record("Rename");
+      press(init);
+      expect(keysOf(store)).toEqual({});
+      expect(screen.getByText(new RegExp(`runs .*${command}`))).toBeTruthy();
+    },
+  );
+
   it("should give Close dialog a key of a page with no question", async () => {
     const store = await renderKeyboard();
     record("Close dialog");
