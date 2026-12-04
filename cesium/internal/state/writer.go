@@ -268,8 +268,8 @@ func (s *State) openWriter(w *Writer) (<-chan struct{}, error) {
 	return nil, nil
 }
 
-// checkReach returns an error when w, which claims from start to end, starts inside
-// the stored data of one of its keys or reaches the claim of another writer.
+// checkReach returns an error when w, which claims from start to end, starts inside the
+// stored data of one of its keys or reaches the claim of another writer.
 func (s *State) checkReach(w *Writer, start, end telem.TimeStamp) error {
 	for _, k := range w.cfg.Keys {
 		key := k.Key

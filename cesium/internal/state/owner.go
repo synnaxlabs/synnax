@@ -411,7 +411,6 @@ func (s *State) sealDeleted(records []log.Record) {
 		if sealed {
 			ch.publish()
 		}
-
 	}
 	if e.Len() > 0 {
 		s.cfg.Append(&e)

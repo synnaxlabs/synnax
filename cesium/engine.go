@@ -51,8 +51,8 @@ type engine struct {
 	log       *log.Log
 	ckpt      *checkpoint.Owner
 	budget    *segment.Budget
-	// readers pools the segment readers, which check their reads when the options
-	// check reads. A reader that checks holds a block.
+	// readers pools the segment readers, which check their reads when the options check
+	// reads. A reader that checks holds a block.
 	readers sync.Pool
 	// handles holds the read handles of each segment file that reads opened, by key and
 	// segment ID, until the file is removed or the engine closes.
