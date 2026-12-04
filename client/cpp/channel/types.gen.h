@@ -244,6 +244,8 @@ struct Channel {
     /// joined by '.'. It is filled only when a retrieve request asks for it, and only
     /// when the caller can retrieve every folder on it.
     std::optional<std::string> path;
+    /// @brief description is free text that says what the channel holds.
+    std::string description = "";
 
     static Channel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
