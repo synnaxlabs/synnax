@@ -11,8 +11,6 @@
 
 from playwright.sync_api import Locator
 
-from console.layout import LayoutClient
-from console.notifications import click_past
 from console.page import PageType
 from console.task_page import TaskPage
 
@@ -48,19 +46,11 @@ class ModbusTask(TaskPage):
         return self._rows().nth(index).locator(_CHANNEL_FIELDS_SELECTOR)
 
     def select_server(self, name: str) -> None:
-        """Pick the Modbus server the task talks to. Selecting a server that is not
-        configured yet opens the connect modal prefilled; confirm it.
+        """Pick the Modbus server the task talks to.
 
-        :param name: Name of the server device.
+        :param name: Name of the server.
         """
-        configured = self.client.devices.retrieve(name=name).configured
         self.select_device(SERVER_FIELD_LABEL, name=name)
-        if configured:
-            return
-        modal = self.page.locator(LayoutClient.MODAL_SELECTOR)
-        modal.wait_for(state="visible", timeout=5000)
-        click_past(modal.get_by_role("button", name="Connect", exact=True))
-        modal.wait_for(state="hidden", timeout=15000)
 
     def add_channel(
         self, type_name: str, *, address: int | str, data_type: str | None = None
