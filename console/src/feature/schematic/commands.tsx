@@ -129,8 +129,8 @@ export const ARRANGE_COMMANDS = {
 
 /**
  * The commands that copy the properties of the one selected element and paste them onto
- * the selection. The canvas provides them while it has the focus, and the context menu
- * shows their keys.
+ * the selection. A schematic in edit mode provides them, their keys act only while the
+ * canvas has the focus, and the context menu shows their keys.
  */
 export const PROPERTIES_COMMANDS = {
   copy: Command.create({
