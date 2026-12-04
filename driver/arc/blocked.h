@@ -134,9 +134,11 @@ public:
 
     /// @brief records the authorities that the writer applies next. A change that
     /// leaves the writer out of control moves no control, so the mirror does not show
-    /// it.
+    /// it. It does nothing after a stop, since the next run opens the writer at the
+    /// authorities it opens with.
     void set_authorities(const pipeline::Authorities &authorities) {
         std::lock_guard lock(this->mu);
+        if (!this->running) return;
         authorities.apply(this->writer);
         this->refresh_locked();
     }

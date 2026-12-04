@@ -35,8 +35,8 @@
 #include "arc/cpp/runtime/loop/loop.h"
 #include "arc/cpp/runtime/runtime.h"
 #include "arc/cpp/runtime/state/state.h"
-#include "driver/arc/program/program.h"
 #include "driver/arc/blocked.h"
+#include "driver/arc/program/program.h"
 #include "driver/arc/ranges/ranges.h"
 #include "driver/arc/status/status.h"
 #include "driver/bypass/pipeline/factory.h"
@@ -444,13 +444,14 @@ class Task final : public task::Task {
 
     /// @brief stops the pipelines and the runtime, and clears the state of the run.
     bool halt() {
+        // The writer releases control as it stops, and a stopped task must not warn.
+        if (this->blocked != nullptr) this->blocked->stop();
         auto control_stopped = true;
         if (this->control) control_stopped = this->control->stop();
         this->runtime->close_outputs();
         auto acq_stopped = true;
         if (this->acquisition) acq_stopped = this->acquisition->stop();
         const auto runtime_stopped = this->runtime->stop();
-        if (this->blocked != nullptr) this->blocked->stop();
         if (this->rt_handle != nullptr) this->rt_handle->release();
         std::lock_guard lock(this->state_mu);
         // A start the streamer never answered still needs its reply.
