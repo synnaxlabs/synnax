@@ -29,17 +29,19 @@ import (
 // any folder reads each channel name. channels holds each channel by key, and paths the
 // path of each channel in a folder. A name reads the channel with the highest key that
 // holds it. The new name of that channel is its path when it is in a folder and cfg
-// lexes each segment of the path as one identifier.
+// lexes each segment of the path as one identifier. A rewrite keeps only a captured
+// reference on its name.
 func PathRename(
 	channels map[Key]TextChannel,
 	paths map[Key]string,
 	cfg parser.Config,
 ) *Renames {
 	r := &Renames{
-		bound:    make(map[string]binding, len(channels)),
-		channels: make(map[Key]TextChannel, len(channels)),
-		after:    make(map[string]Key),
-		paths:    paths,
+		bound:       make(map[string]binding, len(channels)),
+		channels:    make(map[Key]TextChannel, len(channels)),
+		after:       make(map[string]Key),
+		paths:       paths,
+		independent: true,
 	}
 	for key, c := range channels {
 		if b, ok := r.bound[c.Name]; !ok || key > b.key {

@@ -50,6 +50,9 @@ type Renames struct {
 	after map[string]Key
 	// paths holds the path of each channel in a folder, for a PathRename.
 	paths map[Key]string
+	// independent is true for a PathRename: Rewrite keeps only a captured reference
+	// and writes the others.
+	independent bool
 }
 
 // binding is the channel that a name in v0.62 text reads after the upgrade.
@@ -189,7 +192,8 @@ type Rewriter struct {
 // A key, a unit, and the head or a member of a qualified name are never references.
 // When src does not parse or bind, or a symbol that the text declares takes the old or
 // the new name at a reference, Rewrite leaves the text unchanged and marks each
-// reference that it could not write as kept.
+// reference that it could not write as kept. For a PathRename, Rewrite keeps only each
+// captured reference and writes the others.
 func (w Rewriter) Rewrite(ctx context.Context, src Source) (Result, error) {
 	candidates, spans := w.find(src.Text)
 	base, parsed, err := w.parse(ctx, src, src.Text, names{renames: w.Renames})
@@ -227,11 +231,14 @@ func (w Rewriter) Rewrite(ctx context.Context, src Source) (Result, error) {
 		written = append(written, spans[i])
 		captured = captured || r.Captured
 	}
-	if captured {
+	if captured && !w.Renames.independent {
 		for i, r := range res.References {
 			res.References[i].Kept = r.Bound && r.Binding == symbol.KindChannel
 		}
 		return res, nil
+	}
+	for i, r := range res.References {
+		res.References[i].Kept = r.Captured
 	}
 	res.Text = write(src.Text, res.References, written)
 	return res, nil

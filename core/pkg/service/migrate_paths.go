@@ -141,13 +141,15 @@ func (p *pathPass) arc(
 		if err != nil {
 			return err
 		}
-		kept := slices.ContainsFunc(
-			res.References,
-			func(r channelv1.Reference) bool { return r.Kept },
-		)
-		written := func(k channel.Key) bool { return p.written(k, kept) }
-		reads = append(reads, slices.DeleteFunc(slices.Clone(r), written)...)
-		writes = append(writes, slices.DeleteFunc(slices.Clone(wr), written)...)
+		kept := make(set.Set[channel.Key])
+		for _, ref := range res.References {
+			if k, ok := p.renames.Bound(ref.Name); ok && ref.Kept {
+				kept.Add(k)
+			}
+		}
+		unlisted := func(k channel.Key) bool { return !p.listed(k, kept) }
+		reads = append(reads, slices.DeleteFunc(slices.Clone(r), unlisted)...)
+		writes = append(writes, slices.DeleteFunc(slices.Clone(wr), unlisted)...)
 		read.Add(r...)
 		read.Add(wr...)
 		return nil
@@ -214,16 +216,16 @@ func (p *pathPass) calculations(
 	return gorp.WrapWriter[channel.Key, channel.Channel](tx).Set(ctx, changed...)
 }
 
-// written reports whether a text that reads the channel with key reads it by a path
-// after the pass: the channel is in a folder that Arc can read, and the text kept no
-// reference. A channel that is not in a folder counts as written.
-func (p *pathPass) written(key channel.Key, kept bool) bool {
+// listed reports whether a text that reads the channel with key still reads it by a
+// bare name after the pass, so that the channel joins the lists of its Arc: the channel
+// is in a folder, and Arc cannot read its path, or kept holds key.
+func (p *pathPass) listed(key channel.Key, kept set.Set[channel.Key]) bool {
 	path, ok := p.renames.Path(key)
 	if !ok {
-		return true
+		return false
 	}
 	_, unreadable := parser.UnreadableHint(path, p.cfg)
-	return !kept && !unreadable
+	return unreadable || kept.Contains(key)
 }
 
 // reportKept writes a warning status for each reference that res kept bare in the text
@@ -242,12 +244,9 @@ func (p *pathPass) reportKept(
 			continue
 		}
 		why := "the text does not parse, or its names do not bind"
-		switch {
-		case r.Captured:
+		if r.Captured {
 			why = "a symbol that the text declares holds the name there, or the " +
 				"path names a member of an imported module"
-		case r.Bound:
-			why = "the upgrade keeps a whole text when it cannot write one of its paths"
 		}
 		s := status.Status[any]{
 			Name:    holder,

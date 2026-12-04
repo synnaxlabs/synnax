@@ -112,6 +112,45 @@ var _ = Describe("Path rename", func() {
 			Entry("a program", program("import math\nfunc f() f64 { return inf }")),
 			Entry("a graph function body", body("{ return inf }")),
 		)
+
+		It("Should write each path that a text can take when it keeps another", func(
+			ctx SpecContext,
+		) {
+			w := pathRewriter(
+				map[v1.Key]v1.TextChannel{1: f64("inf"), 2: f64("pt")},
+				map[v1.Key]string{1: "math.inf", 2: "plant.pt"},
+			)
+			res := MustSucceed(w.Rewrite(
+				ctx,
+				program("import math\nfunc f() f64 { return inf + pt }"),
+			))
+			Expect(
+				res.Text,
+			).To(Equal("import math\nfunc f() f64 { return inf + plant.pt }"))
+			Expect(res.References).To(ConsistOf(
+				SatisfyAll(HaveField("Name", "inf"), HaveField("Kept", true)),
+				SatisfyAll(HaveField("Name", "pt"), HaveField("Kept", false)),
+			))
+		})
+
+		It("Should keep a read that a later local of the name takes, and write each "+
+			"other path", func(ctx SpecContext) {
+			w := pathRewriter(
+				map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("ox")},
+				map[v1.Key]string{1: "plant.pt", 2: "plant.ox"},
+			)
+			res := MustSucceed(w.Rewrite(
+				ctx,
+				calculation("y := pt * ox\npt := 2.0\nreturn y + pt"),
+			))
+			Expect(res.Text).To(Equal("y := pt * plant.ox\npt := 2.0\nreturn y + pt"))
+			Expect(res.References).To(ContainElement(SatisfyAll(
+				HaveField("Name", "pt"),
+				HaveField("Line", 1),
+				HaveField("Captured", true),
+				HaveField("Kept", true),
+			)))
+		})
 	})
 
 	Describe("Bound and Path", func() {

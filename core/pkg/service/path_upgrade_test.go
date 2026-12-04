@@ -151,22 +151,31 @@ var _ = Describe("Path upgrade", func() {
 		))
 	})
 
-	It("Should keep a text whose path an imported module names as a member", func(
-		ctx SpecContext,
-	) {
+	It("Should keep a name whose path an imported module names as a member, list its "+
+		"channel, and write each other path of the text", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
-		math := folder("math")
-		storeV062(
+		math, plant := folder("math"), folder("plant")
+		stored := storeV062(
 			ctx,
 			n,
-			[]string{"inf"},
-			func(cs []channelv1.Channel) { cs[0].Group = &math.Key },
+			[]string{"inf", "pt"},
+			func(cs []channelv1.Channel) {
+				cs[0].Group, cs[1].Group = &math.Key, &plant.Key
+			},
 			math,
+			plant,
 		)
-		text := "import math\nfunc f() f32 { return inf }"
-		arcs := storeArcs(ctx, n, []string{text}, nil)
+		arcs := storeArcs(
+			ctx,
+			n,
+			[]string{"import math\nfunc f() f32 { return inf + pt }"},
+			nil,
+		)
 		MustOpenContext(svctestutil.OpenLayer(ctx, n))
-		Expect(sourceOf(ctx, n, arcs[0])).To(Equal(text))
+		Expect(sourceOf(ctx, n, arcs[0])).
+			To(Equal("import math\nfunc f() f32 { return inf + plant.pt }"))
+		Expect(listsOf(ctx, n, arcs[0])).
+			To(Equal([2][]channel.Key{{stored[0].Key()}, nil}))
 		Expect(folderName(ctx, n, math.Key)).To(Equal("math"))
 		Expect(statusDescriptions(ctx, n, kept)).To(ConsistOf(
 			`The text of Arc "text" reads channel "inf" at line 2, column 23. A bare ` +
