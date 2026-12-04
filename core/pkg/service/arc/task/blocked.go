@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	xcontrol "github.com/synnaxlabs/x/control"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/set"
 )
@@ -33,7 +34,11 @@ type blocked struct {
 	keys channel.Keys
 	// names holds the name of each written channel.
 	names map[channel.Key]string
-	mu    sync.Mutex
+	// shared holds the written channels whose writers share control.
+	shared set.Set[channel.Key]
+	mu     sync.Mutex
+	// authorities holds the authority of the task on each written channel.
+	authorities map[channel.Key]xcontrol.Authority
 	// holders holds the control state of each written channel that a writer controls.
 	holders map[channel.Key]control.State
 	// running is true once start runs, and makes changes of holders reach channels.
@@ -51,28 +56,37 @@ type blocked struct {
 // subject has the key subject. Seed it with seed.
 func newBlocked(subject string, deps runtime.Dependencies) *blocked {
 	b := &blocked{
-		subject: subject,
-		keys:    slices.Sorted(slices.Values(deps.Writes.Slice())),
-		names:   make(map[channel.Key]string, len(deps.Writes)),
-		holders: make(map[channel.Key]control.State),
-		changed: make(chan struct{}, 1),
-		applied: make(set.Set[channel.Key]),
+		subject:     subject,
+		keys:        slices.Sorted(slices.Values(deps.Writes.Slice())),
+		names:       make(map[channel.Key]string, len(deps.Writes)),
+		shared:      make(set.Set[channel.Key]),
+		authorities: make(map[channel.Key]xcontrol.Authority, len(deps.Writes)),
+		holders:     make(map[channel.Key]control.State),
+		changed:     make(chan struct{}, 1),
+		applied:     make(set.Set[channel.Key]),
 	}
 	for k := range deps.Writes {
 		b.names[k] = deps.Names[k]
+		if deps.Shared.Contains(k) {
+			b.shared.Add(k)
+		}
 	}
 	return b
 }
 
-// openBlocked returns the tracker of the channels that deps writes, and adds the closer
-// of its control subscription to closers. Call it before the writer opens, so the
-// transfers of the open reach the tracker.
+// openBlocked returns the tracker of the channels that deps writes, for a writer that
+// opens on keys at authorities. It adds the closer of its control subscription to
+// closers. Call it before the writer opens, so the transfers of the open reach the
+// tracker.
 func (t *impl) openBlocked(
 	ctx context.Context,
 	deps runtime.Dependencies,
+	keys channel.Keys,
+	authorities []xcontrol.Authority,
 	closers *xio.MultiCloser,
 ) (*blocked, error) {
 	b := newBlocked(t.task.Key.String(), deps)
+	b.setAuthorities(keys, authorities)
 	*closers = append(
 		*closers,
 		xio.NoFailCloserFunc(t.factoryCfg.Control.OnChange(b.apply)),
@@ -120,15 +134,40 @@ func (b *blocked) set(key channel.Key, s *control.State) {
 	b.refresh()
 }
 
-// refresh sets channels to the written channels that another writer controls, and
-// signals when they change. Requires mu.
+// setAuthorities records that the task writes keys at authorities, in the form of a
+// framer.WriterConfig: one authority applies to every key.
+func (b *blocked) setAuthorities(keys channel.Keys, authorities []xcontrol.Authority) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for i, key := range keys {
+		if len(authorities) == 1 {
+			b.authorities[key] = authorities[0]
+		} else {
+			b.authorities[key] = authorities[i]
+		}
+	}
+	b.refresh()
+}
+
+// blocks reports whether h keeps the writes of the task to key out. It follows the rule
+// of the gate of the writer: on a shared channel, a write goes through at the authority
+// of the holder or above. Requires mu.
+func (b *blocked) blocks(key channel.Key, h control.State) bool {
+	if h.Subject.Key == b.subject {
+		return false
+	}
+	return !b.shared.Contains(key) || h.Authority > b.authorities[key]
+}
+
+// refresh sets channels to the written channels that another writer keeps the task out
+// of, and signals when they change. Requires mu.
 func (b *blocked) refresh() {
 	if !b.running {
 		return
 	}
 	var next []control.State
 	for _, key := range b.keys {
-		if h, ok := b.holders[key]; ok && h.Subject.Key != b.subject {
+		if h, ok := b.holders[key]; ok && b.blocks(key, h) {
 			next = append(next, h)
 		}
 	}

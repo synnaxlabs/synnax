@@ -200,8 +200,15 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 	}
 	drt.startReading = timer.Now()
 	drt.writeKeys = deps.Writes.Slice()
+	authorities := buildAuthorities(t.prog.Program.Authorities, drt.writeKeys)
 	if len(drt.writeKeys) > 0 {
-		if drt.blocked, err = t.openBlocked(ctx, deps, &closers); err != nil {
+		if drt.blocked, err = t.openBlocked(
+			ctx,
+			deps,
+			drt.writeKeys,
+			authorities,
+			&closers,
+		); err != nil {
 			return nil, err
 		}
 	}
@@ -232,7 +239,7 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 	if err = in.flow(ctx, sCtx, opts...); err != nil {
 		return nil, err
 	}
-	if err = t.connectWriter(ctx, pipeline, drt.writeKeys); err != nil {
+	if err = t.connectWriter(ctx, pipeline, drt.writeKeys, authorities); err != nil {
 		return nil, err
 	}
 	t.sCtx = sCtx
@@ -610,6 +617,7 @@ func (t *impl) connectWriter(
 	ctx context.Context,
 	pipeline *plumber.Pipeline,
 	writeKeys channel.Keys,
+	authorities []control.Authority,
 ) error {
 	if len(writeKeys) == 0 {
 		return nil
@@ -619,13 +627,8 @@ func (t *impl) connectWriter(
 			Name: t.prog.Name,
 			Key:  t.task.Key.String(),
 		},
-		Keys: writeKeys,
-	}
-	if authorities := buildAuthorities(
-		t.prog.Program.Authorities,
-		writeKeys,
-	); len(authorities) > 0 {
-		writerCfg.Authorities = authorities
+		Keys:        writeKeys,
+		Authorities: authorities,
 	}
 	wrt, err := t.factoryCfg.Framer.NewStreamWriter(ctx, writerCfg)
 	if err != nil {
@@ -1061,6 +1064,11 @@ func (d *dataRuntime) flushAuthorityChanges(ctx context.Context) error {
 				)
 			}
 		}
+	}
+	// A change that leaves the task out of control moves no control, so the tracker
+	// learns of it here.
+	if d.blocked != nil {
+		d.blocked.setAuthorities(cfg.Keys, cfg.Authorities)
 	}
 	req := framer.WriterRequest{Command: framer.WriterCommandSetAuthority, Config: cfg}
 	return signal.SendUnderContext(ctx, d.Out.Inlet(), req)
