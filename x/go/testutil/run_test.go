@@ -157,8 +157,7 @@ var _ = Describe("GoRun", func() {
 			PollProgressAfter(100*time.Millisecond),
 			PollProgressInterval(100*time.Millisecond),
 			func(run func(ctx context.Context) error) {
-				stop := GoRun(GinkgoT().Context(), run)
-				DeferCleanup(func() { Expect(stop()).To(Succeed()) })
+				DeferCleanup(GoRun(GinkgoT().Context(), run))
 			},
 		),
 	)
@@ -274,4 +273,31 @@ var _ = Describe("GoRun", func() {
 			ContainSubstring("[sync.Mutex.Lock]"),
 		))))
 	})
+
+	It(
+		"removes the states of the goroutines of the run from progress reports when it "+
+			"panics",
+		func(ctx SpecContext) {
+			var mu sync.Mutex
+			mu.Lock()
+			DeferCleanup(mu.Unlock)
+			runCtx, cancel := context.WithCancel(ctx)
+			cancel()
+			Expect(func() {
+				GoRun(runCtx, func(context.Context) error {
+					mu.Lock()
+					defer mu.Unlock()
+					return nil
+				})
+			}).To(PanicWith(MatchError(ContainSubstring("did not settle"))))
+			before := len(CurrentSpecReport().ProgressReports)
+			Eventually(func(g Gomega) {
+				reports := CurrentSpecReport().ProgressReports
+				g.Expect(len(reports)).To(BeNumerically(">", before))
+				g.Expect(reports[len(reports)-1].AdditionalReports).To(BeEmpty())
+			}).WithTimeout(10 * time.Second).Should(Succeed())
+		},
+		PollProgressAfter(100*time.Millisecond),
+		PollProgressInterval(100*time.Millisecond),
+	)
 })
