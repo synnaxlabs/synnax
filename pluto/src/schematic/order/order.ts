@@ -24,11 +24,14 @@ const MAX = 32767;
 // near them writes only the items it moves.
 const GAP = 16;
 
-// The lines draw between the symbols under them and the symbols over them. LINES marks
-// their place in a stack of symbols.
-const LINES = null;
+/**
+ * The lines draw between the symbols under them and the symbols over them. LINES marks
+ * their place in a stack of symbols.
+ */
+export const LINES = null;
 
-type Layer = string | null;
+/** Layer is a place in a stack of symbols: the key of a symbol, or LINES. */
+export type Layer = string | null;
 
 // Items that draw at one value. A null value is not placed yet.
 interface Level {
@@ -126,10 +129,12 @@ export const appliesTo = (config: ElementConfig): boolean =>
 
 const isStacked = (n: schematic.Node): boolean => appliesTo(n.config);
 
-// stackOf returns the keys of the symbols from the bottom up, with LINES between the
-// symbols under the lines and the symbols over them. Symbols at one level keep the
-// order of the nodes, as they draw.
-const stackOf = (nodes: readonly schematic.Node[]): Layer[] => {
+/**
+ * @returns the keys of the symbols from the bottom up, with LINES between the symbols
+ * under the lines and the symbols over them. Symbols at one level keep the order of the
+ * nodes, as they draw. Group boxes and junctions are not in the stack.
+ */
+export const stackOf = (nodes: readonly schematic.Node[]): Layer[] => {
   const sorted = nodes
     .map((n, i) => ({ n, i }))
     .filter(({ n }) => isStacked(n))
@@ -266,8 +271,25 @@ const symbolActions = (
       up: step === "forward",
     });
   if (next.every((k, i) => k === stack[i])) return [];
+  return restack({ nodes, stack: next, moved: moving });
+};
+
+export interface RestackParams {
+  nodes: readonly schematic.Node[];
+  /** stack is the new order of the symbols from the bottom up, with LINES. */
+  stack: Layer[];
+  /** moved holds the symbols that change their place in the stack. */
+  moved: ReadonlySet<string>;
+}
+
+/**
+ * Places the moved symbols where the stack puts them, over the lines or under them.
+ * @returns the actions that write z_index on the moved symbols, and on the neighbors
+ * that leave no room between them.
+ */
+export const restack = ({ nodes, stack, moved }: RestackParams): schematic.Action[] => {
   const current = new Map(nodes.map((n) => [n.key, n.zIndex]));
-  return [...settleStack(next, current, moving)].map(([key, value]) =>
+  return [...settleStack(stack, current, moved)].map(([key, value]) =>
     schematic.set({ path: ["nodes", key, "zIndex"], value }),
   );
 };

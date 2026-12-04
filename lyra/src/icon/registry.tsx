@@ -291,6 +291,7 @@ import {
   TbRowInsertTop,
   TbRowRemove,
   TbShape,
+  TbStack2,
   TbStack2Filled,
   TbVariable,
 } from "react-icons/tb";
@@ -639,6 +640,7 @@ export const RotateGroup = {
   CW: wrapSVGIcon(MdRotateRight, "rotate-group-cw"),
   CCW: wrapSVGIcon(MdRotateLeft, "rotate-group-ccw"),
 };
+export const Layers = wrapSVGIcon(TbStack2, "layers");
 export const RotateAroundCenter = {
   CW: wrapSVGIcon(MdRotate90DegreesCw, "rotate-around-center-cw"),
   CCW: wrapSVGIcon(MdRotate90DegreesCcw, "rotate-around-center-ccw"),

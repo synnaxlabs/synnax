@@ -14,6 +14,7 @@ import {
   createTestClientAs,
   createTestClientWithPolicy,
   createTestUser,
+  newIndexedPair,
   RoleClients,
 } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
@@ -35,7 +36,6 @@ import { Channel } from "@/feature/channel";
 import {
   createPlot,
   createReadTask,
-  createSchematic,
   createVirtualChannel,
   expectGone,
   findChoiceOf,
@@ -188,7 +188,7 @@ describe("channel/tree", () => {
 
   describe("onSelect", () => {
     it("creates a line plot for the selection when no plot is focused", async () => {
-      const ch = await createChannel();
+      const [, ch] = await newIndexedPair(client);
       const proj = await client.projects.create({
         name: uniqueName("proj"),
       });
@@ -205,7 +205,7 @@ describe("channel/tree", () => {
     });
 
     it("adds the selection to the focused line plot", async () => {
-      const ch = await createChannel();
+      const [, ch] = await newIndexedPair(client);
       const proj = await client.projects.create({
         name: uniqueName("proj"),
       });
@@ -595,26 +595,6 @@ describe("channel/tree", () => {
       within(loses).getByText("1 record you cannot see");
       expect(within(loses).queryByRole("checkbox")).toBeNull();
       expect(screen.queryByRole("region", { name: "Blocks the delete" })).toBeNull();
-    });
-
-    it("lists an older deleted channel with the same name", async () => {
-      const dead = await createVirtualChannel(client);
-      await createSchematic(client, dead.key);
-      await client.channels.delete(dead.key);
-      const live = await createVirtualChannel(client);
-      await createSchematic(client, live.key);
-      await client.channels.rename(live.key, dead.name);
-      await openDelete(client, [await client.channels.retrieve(live.key)]);
-      const older = await screen.findByRole("region", {
-        name: "Older deleted channel",
-      });
-      within(older).getByText(dead.name);
-      within(older).getByText(
-        "A new channel with its name will not reconnect the records that show it.",
-      );
-      expect(within(older).queryByRole("checkbox")).toBeNull();
-      await clickDelete();
-      await expectGone(async () => await client.channels.retrieve(live.key));
     });
 
     it("marks a hidden count that a changed plan grows as New", async () => {

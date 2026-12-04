@@ -9,28 +9,15 @@
 
 import { resource, schematic } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Menu } from "@synnaxlabs/lyra/menu";
-import { Access, Mosaic, Schematic as Base } from "@synnaxlabs/pluto";
-import { array } from "@synnaxlabs/x";
+import { Mosaic, Schematic as Base } from "@synnaxlabs/pluto";
 
-import { ContextMenu } from "@/platform/context-menu";
-import { Core } from "@/platform/core";
-import { Export } from "@/platform/export";
+import { ContextMenu } from "@/feature/schematic/ContextMenu";
+import { ContextMenu as PlatformContextMenu } from "@/platform/context-menu";
 import { Group } from "@/platform/group";
-import { Link } from "@/platform/link";
 import { Panel } from "@/platform/panel";
 import { Tree } from "@/platform/tree";
-import { Session } from "@/session";
 
-const useDelete = Tree.createUseDelete({
-  type: "Schematic",
-  useUpdate: Base.useDelete,
-  convertKey: String,
-  beforeUpdate: async ({ data, store }) => {
-    store.dispatch(Session.Schematic.remove({ keys: array.toArray(data) }));
-    return data;
-  },
-});
+const toResource = Tree.toResource("schematic");
 
 const useRename = Tree.createUseRename({
   useUpdate: Base.useRename,
@@ -38,54 +25,15 @@ const useRename = Tree.createUseRename({
   convertKey: String,
 });
 
-const retrieve: Tree.Retrieve = async (c, key) => await c.schematics.retrieve(key);
-
 const TreeContextMenu: Tree.ContextMenu = (props) => {
-  const {
-    selection: { ids, rootID, parentID },
-    state,
-  } = props;
-  const hasDeletePermission = Access.useDeleteGranted(ids);
-  const handleDelete = useDelete(props);
-  const hasUpdatePermission = Access.useUpdateGranted(ids);
-  const handleExport = Export.useResource();
-  const handleLink = Core.useCopyLinkToClipboard();
-  const rename = useRename(props);
-  const group = Group.useCreateFromSelection();
-  const firstID = ids[0];
-  const resources = Tree.useResources(state, ids);
-  const first = resources[0];
-  const singleResource = ids.length === 1;
+  const rename = useRename();
   return (
-    <ContextMenu.Menu>
-      {hasUpdatePermission && (
-        <>
-          {singleResource && <ContextMenu.RenameItem onClick={rename} />}
-          <Group.ContextMenuItem
-            ids={ids}
-            shape={state.shape}
-            rootID={rootID}
-            parentID={parentID}
-            onClick={() => group(props)}
-          />
-        </>
-      )}
-      <Menu.Divider />
-      <Tree.CopyContextMenuItem {...props} />
-      {singleResource && (
-        <>
-          <Export.ContextMenuItem onClick={() => handleExport(first.id)} />
-          <Link.CopyContextMenuItem
-            onClick={() => handleLink({ name: first.name, resourceID: firstID })}
-          />
-          <Tree.CopyPropertiesContextMenuItem {...props} retrieve={retrieve} />
-        </>
-      )}
-      <Menu.Divider />
-      {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
-      <Menu.Divider />
-      <ContextMenu.ReloadConsoleItem />
-    </ContextMenu.Menu>
+    <ContextMenu
+      keys={props.selection.ids.map(({ key }) => key)}
+      onRename={(record) => rename(toResource(record))}
+      renameTrigger={PlatformContextMenu.RENAME_TRIGGER}
+      editMenuItems={<Group.CreateFromSelectionItem {...props} />}
+    />
   );
 };
 
@@ -93,11 +41,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
 export const GROUP_MEMBER: Group.Member = {
   type: "schematic",
   children: (client, key) =>
-    Tree.createSource(
-      client.schematics,
-      { groups: [key] },
-      Tree.toResource("schematic"),
-    ),
+    Tree.createSource(client.schematics, { groups: [key] }, toResource),
 };
 
 const TreeItem = Tree.createItem({
@@ -105,6 +49,7 @@ const TreeItem = Tree.createItem({
   icon: <Icon.Schematic />,
   typeName: "Schematic",
   useOnSelect: Panel.useOpenResource,
+  useRename,
   haulItems: ({ id }) => [Mosaic.createTabCreateHaulItem(resource.idToString(id))],
   ContextMenu: TreeContextMenu,
 });

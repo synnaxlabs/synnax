@@ -148,7 +148,7 @@ func (s *Service) Plan(
 	records []resource.ID,
 	opts PlanOptions,
 ) (Plan, error) {
-	chosen, err := newPicks(opts)
+	chosen, err := NewPicks(opts)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -172,18 +172,18 @@ type ApplyOptions struct {
 	Visible func(resource.ID) bool
 }
 
-// picks is PlanOptions with its picks checked.
-type picks struct {
+// Picks are the picks of PlanOptions, checked by NewPicks.
+type Picks struct {
 	named   map[resource.ID]Effect
 	hidden  *Effect
 	visible func(resource.ID) bool
 }
 
-// newPicks checks the picks of opts. A pick that is not a choice fails with a
+// NewPicks returns the picks of opts. A pick that is not a choice fails with a
 // validation error for the pick with the smallest record.
-func newPicks(opts PlanOptions) (picks, error) {
+func NewPicks(opts PlanOptions) (Picks, error) {
 	if opts.Hidden != nil && !isChoice(*opts.Hidden) {
-		return picks{}, errors.Wrapf(
+		return Picks{}, errors.Wrapf(
 			validate.ErrValidation,
 			"%s is not a choice",
 			*opts.Hidden,
@@ -196,13 +196,13 @@ func newPicks(opts PlanOptions) (picks, error) {
 		}
 	}
 	if len(invalid) > 0 {
-		return picks{}, errors.Wrapf(
+		return Picks{}, errors.Wrapf(
 			validate.ErrValidation,
 			"%s is not a choice",
 			opts.Picks[slices.MinFunc(invalid, compareRecords)],
 		)
 	}
-	return picks{named: opts.Picks, hidden: opts.Hidden, visible: opts.Visible}, nil
+	return Picks{named: opts.Picks, hidden: opts.Hidden, visible: opts.Visible}, nil
 }
 
 // isChoice reports whether e is a word that a pick may take.
@@ -218,12 +218,13 @@ func isChoice(e Effect) bool {
 }
 
 // sees reports whether the caller may see r.
-func (p picks) sees(r resource.ID) bool { return p.visible == nil || p.visible(r) }
+func (p Picks) sees(r resource.ID) bool { return p.visible == nil || p.visible(r) }
 
-// pickOf returns the pick for e, or its default, or nothing when e allows no pick. A
-// pick that names a hidden entry does not reach it, so it answers as a pick for no
-// entry does, and the hidden pick reaches only a hidden entry that allows it.
-func (p picks) pickOf(e Entry) (Effect, error) {
+// Of returns the pick for e, or its default, or nothing when e allows no pick. A pick
+// that names a hidden entry does not reach it, so it answers as a pick for no entry
+// does, and the hidden pick reaches only a hidden entry that allows it. A pick that e
+// does not allow fails with a validation error.
+func (p Picks) Of(e Entry) (Effect, error) {
 	var (
 		pick    Effect
 		ok      bool
@@ -266,7 +267,7 @@ func (s *Service) Apply(
 	records []resource.ID,
 	opts ApplyOptions,
 ) (Plan, error) {
-	chosen, err := newPicks(PlanOptions{
+	chosen, err := NewPicks(PlanOptions{
 		Picks:   opts.Picks,
 		Hidden:  opts.Hidden,
 		Visible: opts.Visible,
@@ -320,7 +321,7 @@ func (s *Service) Stopping(
 	records []resource.ID,
 	opts ApplyOptions,
 ) ([]resource.ID, error) {
-	chosen, err := newPicks(PlanOptions{
+	chosen, err := NewPicks(PlanOptions{
 		Picks:   opts.Picks,
 		Hidden:  opts.Hidden,
 		Visible: opts.Visible,
@@ -407,7 +408,7 @@ func (s *Service) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	records []resource.ID,
-	chosen picks,
+	chosen Picks,
 ) (resolution, error) {
 	var (
 		r       resolution
@@ -464,7 +465,7 @@ func withEarlier(entries, earlier []Entry) []Entry {
 			merged = append(merged, e)
 		}
 	}
-	slices.SortFunc(merged, compareEntries)
+	slices.SortFunc(merged, CompareEntries)
 	return merged
 }
 
@@ -473,11 +474,11 @@ func withEarlier(entries, earlier []Entry) []Entry {
 // order that the delete reaches the entries.
 func choose(
 	p planned,
-	chosen picks,
+	chosen Picks,
 ) (records, drops []resource.ID, cancel *gorp.RestrictError, err error) {
 	var cancelled set.Set[resource.ID]
 	for _, e := range p.Entries {
-		pick, err := chosen.pickOf(e)
+		pick, err := chosen.Of(e)
 		if err != nil {
 			return nil, nil, nil, err
 		}

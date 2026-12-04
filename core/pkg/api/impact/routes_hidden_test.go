@@ -58,9 +58,10 @@ var _ = Describe("Routes over hidden records", Ordered, ContinueOnFailure, func(
 			Tree:   layer.Tree,
 		}))
 		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-			DB:   db,
-			RBAC: layer.RBAC,
-			Held: apiauth.HeldTables(),
+			DB:      db,
+			RBAC:    layer.RBAC,
+			Held:    apiauth.HeldTables(),
+			Mirrors: channel.MirrorTables(),
 		}))
 		plan = planOf(bind.Read(binder, svc.Plan))
 		apply = planOf(svc.ApplyHandler(binder))

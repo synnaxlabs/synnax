@@ -20,14 +20,15 @@ import (
 
 // SearchIndex is an in-memory full-text index on text extracted from entries of type
 // E. It matches each word of a search term against the words of that text exactly, by
-// prefix, or within one edit. Construct via NewSearchIndex and register on a Table
-// through TableConfig.Indexes.
+// prefix, or within one edit. Construct via NewSearchIndex or NewWeightedSearchIndex
+// and register on a Table through TableConfig.Indexes.
 type SearchIndex[K Key, E Entry[K]] struct {
 	// name is the human-readable index name, used in diagnostics.
 	name string
-	// text reads the indexed text from an entry.
-	text  func(e *E) []string
-	store *index.Search[*txState, K]
+	// text reads the indexed text from an entry, and secondary the text that ranks
+	// below it, or is nil.
+	text, secondary func(e *E) []string
+	store           *index.Search[*txState, K]
 }
 
 // NewSearchIndex constructs a SearchIndex over the text that text returns for each
@@ -45,27 +46,48 @@ func NewSearchIndex[K Key, E Entry[K]](
 	}
 }
 
+// NewWeightedSearchIndex constructs a SearchIndex as NewSearchIndex does, over the text
+// that text returns and the secondary text that secondary returns for each entry. A
+// match in secondary text ranks below the same match in text, and ties between matches
+// break on the words of text alone.
+func NewWeightedSearchIndex[K Key, E Entry[K]](
+	name string,
+	text, secondary func(e *E) []string,
+) *SearchIndex[K, E] {
+	s := NewSearchIndex[K, E](name, text)
+	s.secondary = secondary
+	return s
+}
+
+// textOf returns the indexed text of entry.
+func (s *SearchIndex[K, E]) textOf(entry *E) search.Text {
+	t := search.Text{Primary: s.text(entry)}
+	if s.secondary != nil {
+		t.Secondary = s.secondary(entry)
+	}
+	return t
+}
+
 // Name implements Index.
 func (s *SearchIndex[K, E]) Name() string { return s.name }
 
 func (s *SearchIndex[K, E]) populate() (func(*E), func(error)) {
 	insert, finish := s.store.Populate()
-	return func(entry *E) { insert((*entry).GorpKey(), s.text(entry)) },
+	return func(entry *E) { insert((*entry).GorpKey(), s.textOf(entry)) },
 		func(err error) { finish(populateErr(s.name, err)) }
 }
 
 func (s *SearchIndex[K, E]) stageSet(tx Tx, entry *E) {
-	s.store.Stage(tx.txIdentity(), (*entry).GorpKey(), s.text(entry))
+	s.store.Stage(tx.txIdentity(), (*entry).GorpKey(), s.textOf(entry))
 }
 
 func (s *SearchIndex[K, E]) stageDelete(tx Tx, key K) {
 	s.store.StageDelete(tx.txIdentity(), key)
 }
 
-// Search returns the keys of the entries that match q.Term, closest match first. When
-// no entry matches every word of q.Term, it returns the entries that match any word.
-// Search merges committed index state with the changes staged against snap; pass the DB
-// to read committed state only. Search panics if snap is nil.
+// Search returns the keys of the entries that match q.Term, closest match first, as
+// search.Index.Search does. Search merges committed index state with the changes staged
+// against snap; pass the DB to read committed state only. Search panics if snap is nil.
 //
 // Search blocks until the index has finished populating. If population failed, Search
 // scans every entry through snap instead, so it returns the same result at scan cost.
@@ -113,7 +135,7 @@ func (s *SearchIndex[K, E]) scan(
 	}
 	idx := search.New[K]()
 	for e := range entries {
-		idx.Set(e.GorpKey(), s.text(&e)...)
+		idx.SetText(e.GorpKey(), s.textOf(&e))
 	}
 	if err = closer.Close(); err != nil {
 		return search.Result[K]{}, err

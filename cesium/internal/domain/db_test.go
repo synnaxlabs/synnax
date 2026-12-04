@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -100,18 +101,13 @@ var _ = Describe("DB", func() {
 					}))
 				})
 
-				It(
-					"Should refuse new writers until UnmarkClosed",
-					func(ctx SpecContext) {
-						Expect(db.MarkClosed()).To(Succeed())
-						Expect(
-							db.OpenWriter(ctx, domain.WriterConfig{}),
-						).Error().To(MatchError(domain.ErrDBClosed))
-						db.UnmarkClosed()
-						w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{}))
-						Expect(w.Close()).To(Succeed())
-					},
-				)
+				It("Should refuse new writers", func(ctx SpecContext) {
+					Expect(db.MarkClosed()).To(Succeed())
+					Expect(
+						db.OpenWriter(ctx, domain.WriterConfig{}),
+					).Error().To(MatchError(domain.ErrDBClosed))
+					Expect(db.Release()).To(Succeed())
+				})
 
 				It(
 					"Should leave the DB open if a writer is open",
@@ -127,7 +123,7 @@ var _ = Describe("DB", func() {
 				It("Should return ErrDBClosed if the DB is closed", func() {
 					Expect(db.MarkClosed()).To(Succeed())
 					Expect(db.MarkClosed()).To(MatchError(domain.ErrDBClosed))
-					db.UnmarkClosed()
+					Expect(db.Release()).To(Succeed())
 				})
 			})
 
@@ -141,7 +137,79 @@ var _ = Describe("DB", func() {
 					Expect(db.MarkClosed()).To(MatchError(resource.ErrOpen))
 					release()
 					Expect(db.MarkClosed()).To(Succeed())
-					db.UnmarkClosed()
+					Expect(db.Release()).To(Succeed())
+				})
+			})
+
+			Describe("Pin", func() {
+				It("Should leave the DB open until the unpin", func() {
+					db := MustOpen(domain.Open(domain.Config{
+						FS:              openFS(),
+						Instrumentation: PanicLogger(),
+					}))
+					unpin := db.Pin()
+					Expect(db.MarkClosed()).To(MatchError(resource.ErrOpen))
+					unpin()
+					Expect(db.MarkClosed()).To(Succeed())
+					Expect(db.Release()).To(Succeed())
+				})
+			})
+
+			Describe("Holds", func() {
+				It("Should count writers and pins, not retains", func(ctx SpecContext) {
+					db := MustOpen(domain.Open(domain.Config{
+						FS:              openFS(),
+						Instrumentation: PanicLogger(),
+					}))
+					release := db.Retain()
+					Expect(db.Holds()).To(BeZero())
+					unpin := db.Pin()
+					w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{}))
+					Expect(db.Holds()).To(BeEquivalentTo(2))
+					Expect(w.Close()).To(Succeed())
+					unpin()
+					release()
+					Expect(db.Holds()).To(BeZero())
+				})
+			})
+
+			Describe("Drop", func() {
+				var (
+					db    *domain.DB
+					freed bool
+					free  func()
+				)
+				BeforeEach(func() {
+					db = MustOpen(domain.Open(domain.Config{
+						FS:              openFS(),
+						Instrumentation: PanicLogger(),
+					}))
+					freed = false
+					free = func() { freed = true }
+				})
+				It("Should free the DB in the call when nothing pins it", func() {
+					db.Drop(free)
+					Expect(freed).To(BeTrue())
+				})
+				It(
+					"Should refuse new writers and hold the free until the last "+
+						"writer closes",
+					func(ctx SpecContext) {
+						w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{}))
+						db.Drop(free)
+						Expect(freed).To(BeFalse())
+						Expect(db.OpenWriter(ctx, domain.WriterConfig{})).Error().
+							To(MatchError(domain.ErrDBClosed))
+						Expect(w.Close()).To(Succeed())
+						Expect(freed).To(BeTrue())
+					},
+				)
+				It("Should hold the free until the last retain releases", func() {
+					release := db.Retain()
+					db.Drop(free)
+					Expect(freed).To(BeFalse())
+					release()
+					Expect(freed).To(BeTrue())
 				})
 			})
 
@@ -268,6 +336,33 @@ var _ = Describe("DB", func() {
 					Expect(db.Close()).To(Succeed())
 				},
 			)
+			It("Should pass the error handler the count of the pointers that it drops",
+				func(ctx SpecContext) {
+					mem := fs.NewMem()
+					db := open(mem)
+					for _, tr := range ranges {
+						Expect(testutil.WriteDomain(ctx, db, tr, []byte{1, 2, 3, 4})).
+							To(Succeed())
+					}
+					Expect(db.Close()).To(Succeed())
+					b := MustSucceed(fs.ReadFile(mem, "index.domain"))
+					torn := slices.Concat(b, make([]byte, 26))
+					Expect(fs.WriteFile(mem, "index.domain", torn)).To(Succeed())
+					errs := make(chan error, 2)
+					db = MustSucceed(domain.Open(domain.Config{
+						FS:              mem,
+						Instrumentation: PanicLogger(),
+						ErrorHandler:    func(err error) { errs <- err },
+					}))
+					Expect(errs).To(Receive(SatisfyAll(
+						Satisfy(func(err error) bool {
+							return errors.Is(err, domain.ErrTorn)
+						}),
+						MatchError(ContainSubstring("dropped 1 of 3 domain pointers")),
+					)))
+					Expect(errs).ToNot(Receive())
+					Expect(db.Close()).To(Succeed())
+				})
 			// pointer encodes a pointer over tr to size bytes at offset of data file 1.
 			pointer := func(tr telem.TimeRange, offset, size uint32) []byte {
 				b := make([]byte, 26)

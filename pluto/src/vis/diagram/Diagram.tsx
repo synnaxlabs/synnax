@@ -591,17 +591,20 @@ export const create = ({
         viewportSyncRef.current,
       );
 
+    // A text field in the diagram, such as a search field in a child panel, keeps its
+    // own clipboard.
     const handleCopy = (e: ReactClipboardEvent<HTMLDivElement>): void => {
+      if (isInputOrContentEditable(e)) return;
       onCopy?.(e, cursorInDiagramSpace(e.currentTarget));
     };
 
     const handleCut = (e: ReactClipboardEvent<HTMLDivElement>): void => {
-      if (!editable) return;
+      if (!editable || isInputOrContentEditable(e)) return;
       onCut?.(e, cursorInDiagramSpace(e.currentTarget));
     };
 
     const handlePaste = (e: ReactClipboardEvent<HTMLDivElement>): void => {
-      if (!editable) return;
+      if (!editable || isInputOrContentEditable(e)) return;
       onPaste?.(e, cursorInDiagramSpace(e.currentTarget));
     };
 
