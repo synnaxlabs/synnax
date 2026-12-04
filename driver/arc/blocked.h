@@ -68,9 +68,11 @@ class Tracker {
         if (holder.subject == this->subject) return false;
         if (!this->shared.contains(this->writer.channels[i])) return true;
         const auto &auths = this->writer.authorities;
-        const auto own = auths.empty()     ? x::control::AUTHORITY_ABSOLUTE
-                       : auths.size() == 1 ? auths[0]
-                                           : auths[i];
+        auto own = x::control::AUTHORITY_ABSOLUTE;
+        if (auths.size() == 1)
+            own = auths[0];
+        else if (!auths.empty())
+            own = auths[i];
         return holder.authority > own;
     }
 
