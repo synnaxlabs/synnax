@@ -80,8 +80,9 @@ jobs:
       # agent.yaml runs a drain step only when the agent stopped at a usage limit or a
       # rejected token. A runner that the drain stopped just after it took a job leaves
       # no such step, only a lost runner on a seat that shut down. An idle seat never
-      # shuts down under a job, so such a job of a failed run runs again too. Only one
-      # job of a run can run again at a time, so the first one goes.
+      # shuts down under a job, so such a job of a failed run runs again too, as does a
+      # job whose runner service restarted under it. Only one job of a run can run
+      # again at a time, so the first one goes.
       - name: Run a job that a usage limit stopped again where usage is left
         if: steps.run.outputs.requeue == 'true'
         env:
@@ -102,8 +103,14 @@ jobs:
               [ "$CONCLUSION" = failure ] && [[ $runner == agent-*-* ]] || continue
               annotations="repos/$GITHUB_REPOSITORY/check-runs/$id/annotations"
               messages=$(gh api "$annotations" --jq '.[].message')
-              grep -qE 'shutdown signal|lost communication' <<< "$messages" ||
-                continue
+              if ! grep -qE 'shutdown signal|lost communication' <<< "$messages"; then
+                # A runner service that restarts under its job annotates only "The
+                # operation was canceled." Its log tells why.
+                log="repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs"
+                gh api --allow-escape-sequences "$log" > "$RUNNER_TEMP/log" || true
+                shutdown='^[^ ]+ ##\[error\]The runner has received a shutdown signal'
+                grep -qE "$shutdown" "$RUNNER_TEMP/log" || continue
+              fi
             fi
             found=$id
             break
