@@ -42,6 +42,9 @@ const std::string KEYS_FILE = "status_keys";
 x::errors::Error
 keys_failure(const std::filesystem::path &path, const x::errors::Error &err);
 
+/// @returns the path that a save moves a damaged keys file at path to.
+std::filesystem::path damaged_path(const std::filesystem::path &path);
+
 /// @brief the keys that the Core gave to status names, kept in a file across
 /// restarts. Holds the max most recently used names. Safe for concurrent use.
 class Keys {
@@ -53,6 +56,9 @@ class Keys {
     /// mu.
     std::mutex save_mu;
     std::mutex mu;
+    /// @brief true when the file did not load, so the next save first moves it to
+    /// damaged_path. Requires save_mu.
+    bool damaged = false;
     /// @brief the names and keys, the most recently used first.
     std::list<std::pair<std::string, std::string>> entries;
     std::unordered_map<std::string, decltype(entries)::iterator> index;
@@ -63,22 +69,27 @@ class Keys {
         std::size_t max,
         x::fs::OnCreate on_create
     );
+    /// @brief reads the file into the keys.
+    /// @returns whether the cluster of the keys gave them, and an error from the file.
+    std::pair<bool, x::errors::Error> load();
     /// @brief puts name first with key, and forgets the least recently used name past
     /// max. Requires mu.
     void put(const std::string &name, const std::string &key);
     /// @brief replaces the file with entries, the least recently used first.
     /// Requires save_mu.
     [[nodiscard]] x::errors::Error
-    save(const std::vector<std::pair<std::string, std::string>> &entries) const;
+    save(const std::vector<std::pair<std::string, std::string>> &entries);
 
 public:
     /// @brief loads the keys in the file at path that the Core cluster with the key
     /// cluster gave, or none when the file does not exist or another cluster gave
     /// them, and keeps the max most recently used. Writes nothing. Each save calls
     /// on_create with the temp file before it takes the place of the old file.
-    /// @returns journal::CORRUPT when the file is not whole. UNKNOWN_MAGIC,
-    /// UNKNOWN_VERSION, or UNKNOWN_TYPE when it is not a keys file this Driver
-    /// reads. An error from the file.
+    /// @returns empty keys and journal::CORRUPT when the file is not whole, or
+    /// UNKNOWN_MAGIC, UNKNOWN_VERSION, UNKNOWN_FLAG, or UNKNOWN_TYPE when it is not a
+    /// keys file this Driver reads. The first save then moves the file to
+    /// damaged_path. Returns no keys and an error from the file when it cannot read
+    /// it.
     static std::pair<std::shared_ptr<Keys>, x::errors::Error> open(
         const std::filesystem::path &path,
         const std::string &cluster,

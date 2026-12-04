@@ -2014,18 +2014,12 @@ TEST(ArcNoOutbox, FailsToStartSetWithoutKeys) {
     );
 }
 
-/// @brief it should fail to configure a task that sets a status when the keys file is
-/// damaged, and tell the user to move it aside.
-TEST(ArcNoOutbox, FactoryReportsDamagedKeys) {
+/// @brief it should fail to configure a task that sets a status when the Driver cannot
+/// read the keys file, and tell the user what to do.
+TEST(ArcNoOutbox, FactoryReportsUnreadableKeys) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto keys_path = std::filesystem::temp_directory_path() /
                            ("status_keys_" + x::uuid::create().to_string());
-    x::defer::defer remove([&] { std::filesystem::remove(keys_path); });
-    {
-        const auto keys = ASSERT_NIL_P(status::Keys::open(keys_path, "cluster"));
-        ASSERT_NIL(keys->set("a", "key_a"));
-    }
-    std::filesystem::resize_file(keys_path, std::filesystem::file_size(keys_path) - 1);
     synnax::task::Task task_meta;
     set_status_task(
         client,
@@ -2042,8 +2036,7 @@ TEST(ArcNoOutbox, FactoryReportsDamagedKeys) {
         client,
         outbox::testutil::open(client->statuses)
     );
-    auto keys_err = status::Keys::open(keys_path, "cluster").second;
-    ASSERT_OCCURRED_AS(keys_err, journal::CORRUPT);
+    const auto keys_err = x::errors::Error(journal::BASE_ERROR, "permission denied");
     Factory factory(nullptr, {nullptr, status::keys_failure(keys_path, keys_err)});
     x::breaker::Breaker cancel;
     const auto [tsk, handled] = factory.configure_task(
@@ -2057,7 +2050,7 @@ TEST(ArcNoOutbox, FactoryReportsDamagedKeys) {
     const auto statuses = ctx->snapshot();
     ASSERT_EQ(statuses.size(), 1);
     EXPECT_NE(
-        statuses[0].description.find("Move " + keys_path.string() + " aside"),
+        statuses[0].description.find("can read " + keys_path.string()),
         std::string::npos
     ) << statuses[0].description;
 }

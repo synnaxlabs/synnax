@@ -92,8 +92,8 @@ TEST_F(KeysTest, KeepsMostRecentWhenTheMaximumDrops) {
     ASSERT_EQ(keys->get("c"), "key_c");
 }
 
-/// @brief it should refuse a file that a torn write cut off.
-TEST_F(KeysTest, RefusesTornFile) {
+/// @brief it should report a file that a torn write cut off.
+TEST_F(KeysTest, ReportsTornFile) {
     {
         const auto keys = ASSERT_NIL_P(Keys::open(this->path, "cluster"));
         ASSERT_NIL(keys->set("a", "key_a"));
@@ -106,25 +106,52 @@ TEST_F(KeysTest, RefusesTornFile) {
     ASSERT_OCCURRED_AS_P(Keys::open(this->path, "cluster"), journal::CORRUPT);
 }
 
-/// @brief it should refuse a key record too short to hold a name size.
-TEST_F(KeysTest, RefusesShortRecord) {
+/// @brief it should report a key record too short to hold a name size.
+TEST_F(KeysTest, ReportsShortRecord) {
     this->write_record("ab");
     ASSERT_OCCURRED_AS_P(Keys::open(this->path, "cluster"), journal::CORRUPT);
 }
 
-/// @brief it should refuse a key record whose name size runs past its end.
-TEST_F(KeysTest, RefusesNameLongerThanRecord) {
+/// @brief it should report a key record whose name size runs past its end.
+TEST_F(KeysTest, ReportsNameLongerThanRecord) {
     this->write_record(std::string{'\x09', '\0', '\0', '\0', 'a', 'b'});
     ASSERT_OCCURRED_AS_P(Keys::open(this->path, "cluster"), journal::CORRUPT);
 }
 
-/// @brief it should refuse a file that is not a status keys file.
-TEST_F(KeysTest, RefusesForeignFile) {
+/// @brief it should report a file that is not a status keys file.
+TEST_F(KeysTest, ReportsForeignFile) {
     {
         std::ofstream file(this->path, std::ios::binary);
         file << std::string(2 * journal::HEADER_SIZE, 'x');
     }
     ASSERT_OCCURRED_AS_P(Keys::open(this->path, "cluster"), journal::UNKNOWN_MAGIC);
+}
+
+/// @brief it should start a damaged file with no keys, and move the file aside at the
+/// first save.
+TEST_F(KeysTest, MovesADamagedFileAsideAtTheFirstSave) {
+    {
+        const auto keys = ASSERT_NIL_P(Keys::open(this->path, "cluster"));
+        ASSERT_NIL(keys->set("a", "key_a"));
+        ASSERT_NIL(keys->set("b", "key_b"));
+    }
+    std::filesystem::resize_file(
+        this->path,
+        std::filesystem::file_size(this->path) - 1
+    );
+    const auto damaged_size = std::filesystem::file_size(this->path);
+    {
+        const auto [keys, err] = Keys::open(this->path, "cluster");
+        ASSERT_MATCHES(err, journal::CORRUPT);
+        ASSERT_NE(keys, nullptr);
+        ASSERT_EQ(keys->get("a"), "");
+        ASSERT_EQ(std::filesystem::file_size(this->path), damaged_size);
+        ASSERT_NIL(keys->set("c", "key_c"));
+    }
+    ASSERT_EQ(std::filesystem::file_size(damaged_path(this->path)), damaged_size);
+    const auto keys = ASSERT_NIL_P(Keys::open(this->path, "cluster"));
+    ASSERT_EQ(keys->get("a"), "");
+    ASSERT_EQ(keys->get("c"), "key_c");
 }
 
 /// @brief it should remove a temp file that a crash during a save left, and keep the
