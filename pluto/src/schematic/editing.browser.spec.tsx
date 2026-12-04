@@ -481,9 +481,13 @@ const renderSchematic = async (
     );
   });
   await waitFor(() => {
-    for (const n of nodes)
-      if (n.config.variant !== Schematic.Node.GroupBox.VARIANT)
-        expect(port(n.key, "1").x).toBeGreaterThan(0);
+    for (const n of nodes) {
+      const { variant } = n.config;
+      // A group box and a line draw no ports.
+      if (variant === Schematic.Node.GroupBox.VARIANT || variant === "line")
+        query(`.react-flow__node[data-id="${n.key}"]`);
+      else expect(port(n.key, "1").x).toBeGreaterThan(0);
+    }
     for (const e of edges) expect(pointsOf(e.key).length).toBeGreaterThan(1);
   });
   // Lines lay out a frame after the symbols they join.
@@ -1563,6 +1567,24 @@ describe("Schematic editing", () => {
         expect(y).toBeLessThan(100);
         expect(onGrid(y)).toBe(false);
       });
+    });
+
+    it("should leave a line end where the pointer puts it", async () => {
+      const s = await renderSchematic(
+        [{ key: "l", position: { x: 100, y: 100 }, config: { variant: "line" } }],
+        [],
+        ["l"],
+        { snap: BOX },
+      );
+      const start = center(
+        query('.react-flow__node[data-id="l"] .pluto-line__end[data-index="0"]'),
+      );
+      // The moved start is the new top left of the line, so the node moves with it.
+      const from = { x: Math.round(start.x), y: Math.round(start.y) };
+      await drag(from, xy.translate(from, { x: -13, y: -7 }));
+      await waitFor(async () =>
+        expect(await positionOf(s, "l")).toEqual({ x: 87, y: 93 }),
+      );
     });
 
     describe("arrow keys", () => {
