@@ -157,7 +157,7 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 					go func() { collected <- db.GarbageCollect(ctx) }()
 					Eventually(gate.entered).Should(BeClosed())
 					type result struct {
-						r   *domain.Reader
+						r   domain.RangeReader
 						err error
 					}
 					opened := make(chan result, 1)

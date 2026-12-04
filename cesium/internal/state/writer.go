@@ -16,9 +16,9 @@ import (
 	"math"
 	"slices"
 
+	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -65,6 +65,10 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL]
 	Bounded bool
+	// Drops is the value of State.Drops when the caller read the channels of Keys and
+	// Clock. The open fails with a not-found error when a later Drop dropped one of
+	// them.
+	Drops uint64
 }
 
 // claim is the time range that a writer may write on one key. A pin keeps stamps that a
@@ -107,13 +111,14 @@ func (r *openRequest) fail(err error) { r.w.done <- err }
 
 func (r *openRequest) run(s *State) { r.w.done <- s.openWriter(r.w) }
 
-// OpenWriter opens a writer of cfg. It returns an error that wraps query.ErrNotFound
-// when one of its keys or its clock has a live delete intent. It returns an error that
-// wraps validate.ErrValidation when the start lies in stored data of one of its keys,
-// when a bounded claim starts inside another claim, or when another writer that is not
-// bounded claims one of its keys. The writer takes over each open segment of its keys
-// that no writer holds, when it has the same clock, type, and version, and every commit
-// of it is durable. The open queues until Run runs it: when ctx ends first, OpenWriter
+// OpenWriter opens a writer of cfg. It returns an error that wraps channel.ErrNotFound
+// when one of its keys or its clock has a live delete intent, or when a Drop after
+// cfg.Drops dropped one of its keys. It returns an error that wraps
+// validate.ErrValidation when the start lies in stored data of one of its keys, when a
+// bounded claim starts inside another claim, or when another writer that is not bounded
+// claims one of its keys. The writer takes over each open segment of its keys that no
+// writer holds, when it has the same clock, type, and version, and every commit of it
+// is durable. The open queues until Run runs it: when ctx ends first, OpenWriter
 // returns the error of ctx, and the open never runs.
 func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error) {
 	w := &Writer{
@@ -133,7 +138,24 @@ func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, erro
 	return w, nil
 }
 
+// checkDropped returns a not-found error when a Drop after the read of the channels of
+// w dropped one of its keys.
+func (s *State) checkDropped(w *Writer) error {
+	for _, k := range w.cfg.Keys {
+		if s.core.dropped[k.Key] > w.cfg.Drops {
+			return channel.Wrap(k.Key, channel.ErrNotFound)
+		}
+	}
+	if s.core.dropped[w.cfg.Clock] > w.cfg.Drops {
+		return channel.Wrap(w.cfg.Clock, channel.ErrNotFound)
+	}
+	return nil
+}
+
 func (s *State) openWriter(w *Writer) error {
+	if err := s.checkDropped(w); err != nil {
+		return err
+	}
 	start := w.cfg.Start
 	keys := append(slices.Collect(maps.Keys(w.types)), w.cfg.Clock)
 	if err := s.core.liveIntent(keys); err != nil {
@@ -195,12 +217,12 @@ func (s *State) openWriter(w *Writer) error {
 	return nil
 }
 
-// liveIntent returns an error that wraps query.ErrNotFound for the first of keys with a
-// live delete intent.
+// liveIntent returns an error that wraps channel.ErrNotFound for the first of keys with
+// a live delete intent.
 func (c *core) liveIntent(keys []uint32) error {
 	for _, key := range keys {
 		if c.intents.Contains(key) {
-			return errors.Wrapf(query.ErrNotFound, "key %d has a delete intent", key)
+			return errors.Wrapf(channel.ErrNotFound, "key %d has a delete intent", key)
 		}
 	}
 	return nil
@@ -483,10 +505,8 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 			return err
 		}
 		ch := s.core.channels[seg.key]
-		if p, ok := ch.overlaps(first, last, false); ok {
-			return errors.Wrapf(errConflict, "commit of key %d from %d to %d overlaps "+
-				"its stored data from %d to %d", seg.key, first, last, p.First, p.Last)
-		}
+		// The claim of an open writer names its holder, so it comes before the stored
+		// data that the writer committed.
 		for _, o := range ch.claims {
 			if o.w != w && !o.pinned && o.reaches(first, last) {
 				return errors.Wrapf(
@@ -499,6 +519,10 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 					o.start,
 				)
 			}
+		}
+		if p, ok := ch.overlaps(first, last, false); ok {
+			return errors.Wrapf(errConflict, "commit of key %d from %d to %d overlaps "+
+				"its stored data from %d to %d", seg.key, first, last, p.First, p.Last)
 		}
 	}
 	return nil
@@ -576,14 +600,16 @@ func (w *Writer) Seal(key uint32) (log.Seal, error) {
 }
 
 type takeBackRequest struct {
-	w     *Writer
-	seals []log.Seal
+	w *Writer
+	// unknown is true when the log may hold the entry that the take back covers.
+	unknown bool
+	seals   []log.Seal
 }
 
 func (r *takeBackRequest) fail(err error) { r.w.done <- err }
 
 func (r *takeBackRequest) run(s *State) {
-	r.seals = s.takeBack(r.w)
+	r.seals = s.takeBack(r.w, r.unknown)
 	r.w.done <- nil
 }
 
@@ -600,9 +626,30 @@ func (w *Writer) TakeBack() ([]log.Seal, error) {
 	return r.seals, nil
 }
 
-func (s *State) takeBack(w *Writer) []log.Seal {
+// TakeBackUnknown takes back as TakeBack does after a failed log sync, which leaves
+// unknown until the next start whether the log holds the entry. A segment with no
+// durable Create keeps its file, sealed with no samples, so the replay at the next
+// start names it or the orphan pass removes it. No Seal goes to the log.
+func (w *Writer) TakeBackUnknown() error {
+	return w.call(&takeBackRequest{w: w, unknown: true})
+}
+
+func (s *State) takeBack(w *Writer, unknown bool) []log.Seal {
 	seals := make([]log.Seal, 0, len(w.held))
 	for _, seg := range w.held {
+		if !seg.dur.created && unknown {
+			seg.vis = Segment{
+				ID:       seg.vis.ID,
+				Clock:    seg.vis.Clock,
+				Version:  seg.vis.Version,
+				DataType: seg.vis.DataType,
+				Sealed:   true,
+			}
+			seg.holder = nil
+			delete(w.held, seg.key)
+			s.core.channels[seg.key].publish()
+			continue
+		}
 		if !seg.dur.created {
 			delete(w.held, seg.key)
 			s.discard(seg)
@@ -669,7 +716,7 @@ func (s *State) discard(seg *segEntry) {
 	ch := s.core.channels[seg.key]
 	ch.remove(seg)
 	delete(s.core.segments, seg.vis.ID)
-	s.core.dead = append(s.core.dead, seg.vis.ID)
+	s.core.addDead(Dead{Segment: seg.vis.ID, Key: seg.key})
 	ch.publish()
 }
 

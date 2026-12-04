@@ -127,6 +127,15 @@ func (db *DB) OpenWriter(
 	if err != nil {
 		return nil, err
 	}
+	if db.engine != nil {
+		lw, err := db.openLogWriter(ctx, cfg)
+		if err != nil {
+			return nil, err
+		}
+		w := assembleWriter(cfg, nil, &db.guard)
+		w.log = lw
+		return w, nil
+	}
 	cfg, dbs, err := db.channelDBsFor(cfg)
 	if err != nil {
 		return nil, err

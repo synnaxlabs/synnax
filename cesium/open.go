@@ -45,6 +45,27 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 	}
 
 	o.L.Debug("opening cesium time series engine", o.Report().ZapFields()...)
+	if o.pointerLog {
+		e, recovered, err := openEngine(o)
+		if err != nil {
+			return nil, err
+		}
+		db := &DB{
+			options:        o,
+			closed:         &atomic.Bool{},
+			historyChanges: observe.New[HistoryChange](),
+			engine:         e,
+		}
+		db.mu.creating = make(set.Set[channel.Key])
+		db.mu.skippedDirs = set.New[channel.Key]()
+		if err = db.loadChannels(recovered); err != nil {
+			return nil, errors.Join(err, db.Close())
+		}
+		if len(db.mu.deleting) > 0 {
+			e.askDelete()
+		}
+		return db, nil
+	}
 
 	info, err := o.fs.List("")
 	if err != nil {
@@ -224,6 +245,7 @@ func (db *DB) openUnary(
 		Instrumentation: db.Instrumentation,
 		FileSize:        db.fileSize,
 		GCThreshold:     db.gcCfg.Threshold,
+		Clock:           db.clock,
 		OnHistoryChange: func(ctx context.Context, tr telem.TimeRange) {
 			db.historyChanges.Notify(ctx, HistoryChange{Key: ch.Key, TimeRange: tr})
 		},

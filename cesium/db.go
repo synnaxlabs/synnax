@@ -84,14 +84,18 @@ type DB struct {
 	// waits for, since they write files with no lock held.
 	creates sync.WaitGroup
 	*options
-	// intents makes each delete durable until the files of its channels are gone.
+	// intents makes each delete durable until the files of its channels are gone. It is
+	// nil on the pointer log layout, whose log keeps the intents.
 	intents        *intents
 	historyChanges observe.Observer[HistoryChange]
 	closed         *atomic.Bool
 	// guard catches a skip predicate of a writer that calls into the DB.
 	guard skipGuard
-	// run orders the start of Run against Close.
-	run lifetime.Guard
+	// engine is the pointer log layout of the DB, and nil on the old layout.
+	engine *engine
+	// run orders the start of Run against Close, and started is true once Run began.
+	run     lifetime.Guard
+	started atomic.Bool
 	// drops holds the dropped channels whose files have not gone yet. Its lock orders
 	// the start of a removal against Close.
 	drops struct {
@@ -105,6 +109,16 @@ type DB struct {
 	}
 	mu struct {
 		dbs channelDBs
+		// channels is the channel list of the pointer log layout.
+		channels map[ChannelKey]Channel
+		// torn holds the keys of the pointer log layout whose directory holds no
+		// segment and no channel file that passes its check: a create or a removal that
+		// a crash cut short. A create of the key writes over its files, and a Delete of
+		// the key removes them.
+		torn set.Set[ChannelKey]
+		// deleting holds the keys of the pointer log layout whose delete Run has not
+		// finished.
+		deleting set.Set[ChannelKey]
 		// indexRetains holds the release of the retain that each open data channel
 		// takes on its index, so that the files of an index go only after the files of
 		// each channel that names it.
@@ -213,11 +227,15 @@ func (db *DB) Run(ctx context.Context) error {
 		return err
 	}
 	defer db.run.End()
+	db.started.Store(true)
 	sCtx, cancel := signal.WithCancel(
 		ctx,
 		signal.WithInstrumentation(db.Instrumentation),
 	)
 	defer cancel()
+	if db.engine != nil {
+		return db.engine.run(ctx, db.removeDeleted)
+	}
 	db.startGC(sCtx, db.options)
 	return errors.Skip(sCtx.Wait(), context.Canceled)
 }
@@ -245,6 +263,19 @@ func (db *DB) Close() error {
 	db.closed.Store(true)
 	db.mu.Unlock()
 	db.creates.Wait()
+	if db.engine != nil {
+		if !first {
+			return nil
+		}
+		if db.started.Load() {
+			return db.engine.close()
+		}
+		// The owners close only while they run, so a DB that never ran runs them with a
+		// done context, which closes them in order.
+		done, cancel := context.WithCancel(context.Background())
+		cancel()
+		return db.engine.run(done, db.removeDeleted)
+	}
 	db.mu.Lock()
 	defer db.mu.Unlock()
 	// A running removal can free its index and start that index's removal, which this

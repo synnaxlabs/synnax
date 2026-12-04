@@ -475,17 +475,10 @@ func sameLengthForAllSeriesError(
 // lists.
 const maxListedDataChannels = 8
 
-// missingChannelError returns the error for a frame with no series for missing, a
-// channel of the group.
-func (w *idxWriter) missingChannelError(missing Channel) error {
-	index := w.idx.ch
-	if index.Key == missing.Key {
-		data := make([]ChannelKey, 0, len(w.internal)-1)
-		for k := range w.internal {
-			if k != index.Key {
-				data = append(data, k)
-			}
-		}
+// missingChannelError returns the error for a frame of the group of index, whose data
+// channels are data, with no series for missing. It sorts data.
+func missingChannelError(index, missing ChannelKey, data []ChannelKey) error {
+	if index == missing {
 		slices.Sort(data)
 		shown := min(len(data), maxListedDataChannels)
 		needs := make([]error, 0, shown+2)
@@ -496,14 +489,14 @@ func (w *idxWriter) missingChannelError(missing Channel) error {
 		if hidden := len(data) - shown; hidden > 0 {
 			needs = append(needs, errors.Newf("and %d more", hidden))
 		}
-		return channel.Wrap(index.Key, errors.Wrap(
+		return channel.Wrap(index, errors.Wrap(
 			errors.Join(needs...),
 			"received no data for index channel, which must be provided when "+
 				"writing to its data channels",
 		))
 	}
-	return channel.Wrap(index.Key, errors.Wrap(
-		channel.Wrap(missing.Key, errors.Wrap(
+	return channel.Wrap(index, errors.Wrap(
+		channel.Wrap(missing, errors.Wrap(
 			validate.ErrValidation,
 			"frame has no series for the channel",
 		)),
@@ -579,7 +572,13 @@ func (w *idxWriter) seriesCountError(fr Frame, numChannelsWrittenTo int) error {
 		keys := set.New(fr.KeysSlice()...)
 		for k, db := range w.internal {
 			if !keys.Contains(k) {
-				return w.missingChannelError(db.Channel)
+				data := make([]ChannelKey, 0, len(w.internal)-1)
+				for d := range w.internal {
+					if d != w.idx.ch.Key {
+						data = append(data, d)
+					}
+				}
+				return missingChannelError(w.idx.ch.Key, db.Channel.Key, data)
 			}
 		}
 	}

@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -356,8 +357,11 @@ var _ = Describe("Writer", func() {
 				durable(create(clk, 5, 5))
 				Expect(w.TakeBack()).To(Equal([]log.Seal{{Segment: clk}}))
 				Expect(s.Channel(6)).To(BeNil())
-				Expect(s.TakeDead()).To(Equal([]uint64{data}))
+				Expect(s.TakeDead()).To(Equal([]state.Dead{{Segment: data, Key: 6}}))
 				durable(&log.Seal{Segment: clk})
+				Expect(s.TakeDead()).To(Equal([]state.Dead{
+					{Segment: clk, Key: 5, Sequence: a.last()},
+				}), "sealed with no durable pointer")
 			})
 
 		It("Should take a commit over the samples that a take back cut, "+
@@ -442,6 +446,27 @@ var _ = Describe("Writer", func() {
 		})
 	})
 
+	Describe("Drops", func() {
+		BeforeEach(func() { start(head(5, 3)) })
+
+		It("Should refuse a key that a Drop dropped after the read of its channels",
+			func() {
+				cfg := clockWriter(100, false, 5)
+				cfg.Drops = s.Drops()
+				durable(&log.Drop{Key: 5})
+				Expect(s.OpenWriter(context.Background(), cfg)).Error().
+					To(MatchError(channel.ErrNotFound))
+			})
+
+		It("Should open a key that a Drop dropped before the read of its channels",
+			func() {
+				durable(&log.Drop{Key: 5})
+				cfg := clockWriter(100, false, 5)
+				cfg.Drops = s.Drops()
+				Expect(open(cfg).Close()).To(Succeed())
+			})
+	})
+
 	Describe("Claims", func() {
 		BeforeEach(func() { start(head(5, 3)) })
 
@@ -479,6 +504,22 @@ var _ = Describe("Writer", func() {
 			n := MustSucceed(b.NewAlignment())
 			Expect(b.Commit(commit(2, n, 0, 60, 70, slot(id, 16)))).To(Succeed())
 			Expect(b.Commit(commit(2, n, 2, 90, 100, slot(id, 32)))).
+				To(MatchError(ContainSubstring(
+					"reaches the claim of another writer from 100",
+				)))
+		})
+
+		It("Should name the claim of an open writer over its stored data in a "+
+			"refused commit", func() {
+			l := open(clockWriter(100, false, 5))
+			lid := MustSucceed(l.NewSegment(5))
+			ln := MustSucceed(l.NewAlignment())
+			Expect(l.Commit(commit(2, ln, 0, 110, 120, slot(lid, 16)))).To(Succeed())
+			b := open(clockWriter(50, true, 5))
+			id := MustSucceed(b.NewSegment(5))
+			n := MustSucceed(b.NewAlignment())
+			Expect(b.Commit(commit(2, n, 0, 60, 70, slot(id, 16)))).To(Succeed())
+			Expect(b.Commit(commit(2, n, 2, 90, 130, slot(id, 32)))).
 				To(MatchError(ContainSubstring(
 					"reaches the claim of another writer from 100",
 				)))
@@ -649,7 +690,7 @@ var _ = Describe("Writer", func() {
 			Eventually(a.switched).Should(HaveLen(1))
 			Expect(a.seals()).To(BeEmpty())
 			Expect(s.Channel(5)).To(BeNil())
-			Expect(s.TakeDead()).To(Equal([]uint64{id}))
+			Expect(s.TakeDead()).To(Equal([]state.Dead{{Segment: id, Key: 5}}))
 			Expect(s.TakeDead()).To(BeEmpty())
 		})
 

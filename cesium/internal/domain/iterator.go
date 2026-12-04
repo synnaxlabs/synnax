@@ -137,8 +137,6 @@ func (i *Iterator) Prev() bool {
 // not accumulated an error. Returns false otherwise.
 func (i *Iterator) Valid() bool { return i.valid }
 
-func (i *Iterator) Position() uint32 { return uint32(i.position) }
-
 // TimeRange returns the time interval occupied by current domain.
 func (i *Iterator) TimeRange() telem.TimeRange { return i.currPtr.TimeRange }
 
@@ -146,7 +144,7 @@ func (i *Iterator) TimeRange() telem.TimeRange { return i.currPtr.TimeRange }
 // domain. The returned Reader is not safe for concurrent use, but it is safe to have
 // multiple Readers open over the same domain. Note that the caller is responsible for
 // closing the reader.
-func (i *Iterator) OpenReader(ctx context.Context) (*Reader, error) {
+func (i *Iterator) OpenReader(ctx context.Context) (RangeReader, error) {
 	if i.closed {
 		return nil, ErrIteratorClosed
 	}
