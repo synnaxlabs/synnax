@@ -129,8 +129,8 @@ const Command = ({ command, onRun }: CommandProps): null => {
 
 /**
  * The standard clickable. Renders as a `button` unless `el` names another
- * {@link ElementType}, carries an optional command and tooltip, and lays its
- * icons and label out on the shared size scale.
+ * {@link ElementType}, carries an optional command and tooltip, and lays its icons and
+ * label out on the shared size scale.
  *
  * @example <Button.Button onClick={save}><Icon.Save />Save</Button.Button>
  * @example <Button.Button variant="text" command="save" shortcut>Save</Button.Button>
