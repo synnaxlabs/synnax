@@ -17,6 +17,7 @@ export * from "@/platform/device/ConfigureMenuItem";
 export * from "@/platform/device/ConnectFooter";
 export * from "@/platform/device/ConnectFrame";
 export * from "@/platform/device/createConnectModal";
+export * from "@/platform/device/createSelect";
 export * from "@/platform/device/EditConnectionMenuItem";
 export * from "@/platform/device/Empty";
 export * from "@/platform/device/Find";
