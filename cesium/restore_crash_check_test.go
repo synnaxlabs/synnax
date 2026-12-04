@@ -189,7 +189,7 @@ var _ = Describe("Restore crashes", func() {
 			IsIndex:  true,
 			DataType: telem.TimestampT,
 		})).To(Succeed())
-		Expect(db.Write(ctx, telem.SecondTS, telem.UnaryFrame(
+		Expect(commitFrame(ctx, db, telem.SecondTS, telem.UnaryFrame(
 			key,
 			telem.NewSeriesSecondsTSV(1, 2, 3),
 		))).To(Succeed())
