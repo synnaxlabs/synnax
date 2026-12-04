@@ -9,7 +9,6 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import { Device } from "@/feature/kafka/device";
 import {
   READ_SCHEMAS,
   READ_TYPE,
@@ -36,7 +35,6 @@ const getReadInitialValues: Task.GetInitialValues<ReadSchemas> = ({
 
 export const useCreateRead = Task.createUseCreate({
   getInitialValues: getReadInitialValues,
-  deviceMake: Device.MAKE,
 });
 
 export const ReadSelectable: Selector.Selectable = {
@@ -58,7 +56,6 @@ const getWriteInitialValues: Task.GetInitialValues<WriteSchemas> = ({
 
 export const useCreateWrite = Task.createUseCreate({
   getInitialValues: getWriteInitialValues,
-  deviceMake: Device.MAKE,
 });
 
 export const WriteSelectable: Selector.Selectable = {

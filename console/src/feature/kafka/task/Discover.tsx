@@ -32,7 +32,7 @@ import {
 import pluralize from "pluralize";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import type { Device } from "@/feature/kafka/device";
+import { storedOf } from "@/feature/kafka/cluster/bindings";
 import {
   blockOf,
   carriedFields,
@@ -80,7 +80,7 @@ export interface Kind {
 }
 
 export interface Params {
-  device: Device.Device;
+  device: kafka.cluster.Cluster;
   /** The topic that the dialog shows first, or "" for the first that holds records. */
   topic: string;
   /** The names of the topics that the task holds now. */
@@ -239,20 +239,18 @@ const show = (value: unknown): string | null => {
 };
 
 /**
- * @returns the messages that the device stores channels for at the keys of shapes, the
+ * @returns the messages that the cluster stores channels for at the keys of shapes, the
  * shapes of a sample of topic.
  */
 const storedAt = (
   topic: string,
   shapes: json.Shape[],
-  device: Device.Device,
+  device: kafka.cluster.Cluster,
 ): icd.MessageKey[] =>
   unique.unique(
     shapes
       .flatMap(({ sources }) => sources)
-      .flatMap((k) =>
-        ICD.Stored.messagesAt(device.properties.read, sourceKey(topic, k)),
-      ),
+      .flatMap((k) => ICD.Stored.messagesAt(storedOf(device), sourceKey(topic, k))),
   );
 
 /** A message that the new records of a free shape can read. */
@@ -310,7 +308,7 @@ const findReading = (
   topic: string,
   sample: kafka.SampledTopic,
   reads: Reads,
-  device: Device.Device,
+  device: kafka.cluster.Cluster,
   icds: Pick<icd.ICD, "key" | "name" | "messages">[],
   home?: icd.Key,
 ): Found => {

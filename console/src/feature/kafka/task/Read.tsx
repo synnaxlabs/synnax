@@ -33,7 +33,7 @@ import {
   useState,
 } from "react";
 
-import { Device } from "@/feature/kafka/device";
+import { Cluster } from "@/feature/kafka/cluster";
 import {
   type Addition,
   createRecords,
@@ -64,7 +64,7 @@ import {
   type StartOffset,
 } from "@/feature/kafka/task/types";
 import { CSS } from "@/platform/css";
-import { Device as PlatformDevice } from "@/platform/device";
+import type { Device as PlatformDevice } from "@/platform/device";
 import { Empty } from "@/platform/empty";
 import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
@@ -119,7 +119,7 @@ const renderStartOffsetSelect = Component.renderProp(SelectStartOffset);
 
 const Properties = () => (
   <>
-    <Device.Select />
+    <Cluster.Select />
     <Flex.Box x grow wrap>
       <PForm.TextField
         className={TEXT_FIELD_CLASS}
@@ -157,7 +157,7 @@ const recordPrefix = (deviceName: string, topic: string, recordKey: string): str
     : `${prefix}_${channel.escapeInvalidName(recordKey)}`;
 };
 
-/** @returns where the device stores the channels of the messages of a record. */
+/** @returns where the cluster stores the channels of the messages of a record. */
 const storedSource = (
   topic: string,
   { recordKey, messages }: Pick<ReadRecord, "recordKey" | "messages">,
@@ -224,7 +224,7 @@ const RecordItem = (props: Tree.ItemRenderProps<string>) => {
 
 /** @returns the props that the panels of a message of a record share. */
 const useMessageProps = (
-  device: Device.Device,
+  device: kafka.cluster.Cluster,
   topic: string,
   path: deep.Path<ReadRecord>,
   read: number,
@@ -249,7 +249,7 @@ interface MessagePanelProps {
   /** The index of the message in the record's reads. */
   read: number;
   format: ICD.FormatForm;
-  device: Device.Device;
+  device: kafka.cluster.Cluster;
 }
 
 const MessageSections = ({ device, topic, path, read, format }: MessagePanelProps) => {
@@ -377,7 +377,7 @@ interface RecordDetailsProps {
   topic: string;
   path: deep.Path<ReadRecord>;
   format: ICD.FormatForm;
-  device: Device.Device;
+  device: kafka.cluster.Cluster;
   /** Adds a field to the message of a record that reads one. */
   onAddField: () => void;
   /** Adds a message to the record, for values that its messages do not cover. */
@@ -526,7 +526,7 @@ const writeAdditions = (
 };
 
 interface RecordsProps {
-  device: Device.Device;
+  device: kafka.cluster.Cluster;
   /** The key of each selected tree item. */
   selected: string[];
   onSelect: Dispatch<SetStateAction<string[]>>;
@@ -551,7 +551,7 @@ const Records: FC<RecordsProps> = ({
   const formats = ICD.useFormats();
   const topics = PForm.useFieldValue(root.config.topics);
   const records = topics.flatMap((t) => t.records);
-  const stored = device.properties.read;
+  const stored = Cluster.storedOf(device);
   const { dataTypes, bindDisabled } = ICD.Stored.useDataTypes(stored);
   const pathOf = (record: string) =>
     recordPath(topicOf(ctx.get(root.config.topics).value, record), record);
@@ -576,7 +576,7 @@ const Records: FC<RecordsProps> = ({
     pathOf,
     SourceItem: RecordItem,
     missingDescription: () => MISSING_DESCRIPTION,
-    // Starting reuses the channel that the device stores for the field's pointer,
+    // Starting reuses the channel that the cluster stores for the field's pointer,
     // unless a record reads it, disabled ones too. A record that reads one message also
     // reuses the channels of its earlier messages, so a new message format keeps its
     // channels.
@@ -986,7 +986,7 @@ interface BoundMessage extends ICD.BoundMessage<ReadRecord> {
   topic: ReadTopic;
 }
 
-/** @returns the key of the device properties that store the channels of a message. */
+/** @returns the key of the stored channels of a message. */
 const storedKeyOf = ({ topic, source, read }: BoundMessage): string =>
   ICD.Stored.key(
     sourceKey(topic.name, source.recordKey),
@@ -1004,20 +1004,22 @@ const prefixOf = (deviceName: string, { topic, source }: BoundMessage) =>
  */
 const planRead = (
   planner: Task.Planner,
-  dev: Pick<Device.Device, "name" | "properties">,
+  cluster: Pick<kafka.cluster.Cluster, "name" | "reads">,
   bound: BoundMessage[],
   written: Set<channel.Key>,
-): ICD.MessagePlan[] =>
-  ICD.planMessages(
+): ICD.MessagePlan[] => {
+  const stored = Cluster.storedOf(cluster);
+  return ICD.planMessages(
     planner,
     bound,
     written,
-    (b) => prefixOf(dev.name, b),
-    (b) => dev.properties.read[storedKeyOf(b)],
+    (b) => prefixOf(cluster.name, b),
+    (b) => stored[storedKeyOf(b)],
   );
+};
 
 interface PlansProps extends PropsWithChildren {
-  device: Device.Device;
+  device: kafka.cluster.Cluster;
 }
 
 /**
@@ -1039,13 +1041,14 @@ const Plans = ({ device, children }: PlansProps): ReactElement => {
         }),
       ),
   );
+  const stored = Cluster.storedOf(device);
   const sources = bound.map((b) => ({
     key: b.source.key,
     position: b.read,
     read: b.source.messages[b.read],
     message: b.message,
     prefix: prefixOf(device.name, b),
-    props: device.properties.read[storedKeyOf(b)],
+    props: stored[storedKeyOf(b)],
   }));
   const plans = Task.useChannelPlans(sources, (planner) =>
     planRead(planner, device, bound, writtenChannels(topics)),
@@ -1058,7 +1061,9 @@ const Plans = ({ device, children }: PlansProps): ReactElement => {
   return <ICD.Plans plans={reads}>{children}</ICD.Plans>;
 };
 
-const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device.Device>) => {
+const Content = ({
+  device,
+}: PlatformDevice.TaskFormContentProps<kafka.cluster.Cluster>) => {
   const topics = PForm.useFieldValue(root.config.topics);
   const records = topics.flatMap((t) => t.records);
   // The tree selects its first item, a topic, when nothing is selected.
@@ -1096,19 +1101,38 @@ const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device.Device>)
   return <ICD.WithFormats icdKeys={records.map((r) => r.icd)}>{body}</ICD.WithFormats>;
 };
 
-const Form = PlatformDevice.wrapTaskForm({
-  use: Device.use,
-  useConfigure: Device.useConnectModal,
-  useNoneSelected: Device.useNoneSelected,
-  Content,
-});
+const Form = Cluster.wrapTaskForm(Content);
 
-/** Gives each field that an enabled record reads a channel, and binds it. */
-const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, config) => {
-  const dev = await client.devices.retrieve({
-    key: config.device,
-    schemas: Device.SCHEMAS,
+/** @returns the channel of each field with a pointer that a message binds. */
+const readBindings = ({
+  topic,
+  source,
+  read,
+  fields,
+}: BoundMessage): Cluster.ReadBinding[] => {
+  const { message, bindings } = source.messages[read];
+  return bindings.flatMap(({ field, channel }) => {
+    const f = fields.find(({ key }) => key === field);
+    if (channel === 0 || f == null || !("pointer" in f)) return [];
+    return [
+      {
+        topic: topic.name,
+        recordKey: source.recordKey,
+        message,
+        pointer: f.pointer,
+        channel,
+      },
+    ];
   });
+};
+
+/**
+ * Gives each field that an enabled record reads a channel, binds it, and stores the
+ * bindings on the cluster.
+ */
+const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, config) => {
+  if (config.device == null) throw new Error("Select a cluster for the task");
+  const cluster = await client.kafka.clusters.retrieve({ key: config.device });
   const enabled = config.topics.flatMap((topic) =>
     topic.records.filter(({ disabled }) => !disabled).map((rec) => ({ topic, rec })),
   );
@@ -1129,20 +1153,15 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     })),
   );
   // A deploy that fails partway keeps the channels it made for the next one.
-  const before = deep.copy(dev.properties);
   try {
     const plans = await Task.planChannels(client, (planner) =>
-      planRead(planner, dev, bound, writtenChannels(config.topics)),
+      planRead(planner, cluster, bound, writtenChannels(config.topics)),
     );
-    for (const [i, b] of bound.entries())
-      await ICD.applyMessage(client, b, plans[i], {
-        read: dev.properties.read,
-        key: storedKeyOf(b),
-      });
+    for (const [i, b] of bound.entries()) await ICD.applyMessage(client, b, plans[i]);
   } finally {
-    await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
+    await Cluster.bind(client, cluster, bound.flatMap(readBindings));
   }
-  return [config, dev.rack];
+  return [config, cluster.rack];
 };
 
 export const Read = Task.wrapForm({
