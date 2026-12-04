@@ -651,6 +651,7 @@ func schemaWriter(root string) func(rel, content string) {
 
 // writeLaggingColor writes a color whose v1 only aliases v0's Color.
 func writeLaggingColor(write func(rel, content string)) {
+	GinkgoHelper()
 	write("schemas/x/versions/color/v0.oracle", `
 Color struct {
 	r uint8
