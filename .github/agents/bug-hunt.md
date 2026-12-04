@@ -12,9 +12,7 @@ questions.
 ## Tools
 
 The pnpm and uv workspaces are installed, with the Playwright browsers. A Core of `main`
-runs on `localhost` at the port in `SYNNAX_TEST_PORT`, which the client tests read. A
-spec of a fix in the Core needs a Core of your branch: build it and start it with
-`synnax start -i -m -l localhost:<port>`, and set `SYNNAX_TEST_PORT` to that port. Go
+runs on `localhost` at the port in `SYNNAX_TEST_PORT`, which the client tests read. Go
 and Bazel are installed. When a tool is missing, run the checks you can and name the
 missing one in the PR description.
 
@@ -49,9 +47,12 @@ with no details.
    clients, `x` and Freighter (Go, TS, Python, and C++), the Go and C++ runtimes of Arc,
    and the Go code of the Core that the clients mirror. Fix each sibling that has the
    bug in the same PR, with a spec for each. Each sibling spec must fail on `main` and
-   pass with the fix. Open one PR per bug, not one per language.
+   pass with the fix. The Core of this job runs `main`, so for a spec that needs a Core
+   with your fix, let CI run it, and say in one sentence in the PR body why it fails on
+   `main`. Open one PR per bug, not one per language.
 5. Fix the cause in one place in each implementation. Run the specs, the package's
-   tests, the format check, and the lint. All must pass.
+   tests, the format check, and the lint. All must pass, except the specs that need a
+   Core with your fix, which CI runs.
 6. Before you push, search the open PRs from `agent/bug-hunt-*` branches that change the
    same files. If one fixes the same bug, do not push or open a PR, and link that PR in
    your report. Else, push.

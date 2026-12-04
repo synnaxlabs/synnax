@@ -41,11 +41,12 @@ mkdir -p "$cache"
         (cd core && go build -o "$core.tmp" .)
         mv "$core.tmp" "$core"
     fi
-    # Keep the builds of the 5 newest revisions.
+    touch "$core"
+    cp "$core" "$RUNNER_TEMP/synnax"
+    # Keep the builds of the 5 revisions used last.
     find "$cache" -maxdepth 1 -name 'core-*' -printf '%T@ %p\n' | sort -rn \
         | tail -n +6 | cut -d' ' -f2- | xargs -r rm -f
 ) 9> "$cache/core.lock"
-cp "$core" "$RUNNER_TEMP/synnax"
 
 port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("localhost", 0))
 print(s.getsockname()[1])')
