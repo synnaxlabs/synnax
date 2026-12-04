@@ -256,6 +256,8 @@ import {
 import {
   TbAngle,
   TbArrowAutofitWidth,
+  TbArrowBarToDown,
+  TbArrowBarToUp,
   TbArrowDown,
   TbArrowLeft,
   TbArrowRight,
@@ -275,6 +277,8 @@ import {
   TbDatabaseOff,
   TbDecimal,
   TbEraser,
+  TbFlipHorizontal,
+  TbFlipVertical,
   TbLayoutSidebar,
   TbLetterE,
   TbLivePhoto,
@@ -638,6 +642,18 @@ export const RotateGroup = {
 export const RotateAroundCenter = {
   CW: wrapSVGIcon(MdRotate90DegreesCw, "rotate-around-center-cw"),
   CCW: wrapSVGIcon(MdRotate90DegreesCcw, "rotate-around-center-ccw"),
+};
+// Tabler names a flip icon by its mirror axis, so a horizontal flip draws the vertical
+// axis.
+export const Flip = {
+  Horizontal: wrapSVGIcon(TbFlipVertical, "flip-horizontal"),
+  Vertical: wrapSVGIcon(TbFlipHorizontal, "flip-vertical"),
+};
+export const Order = {
+  Front: wrapSVGIcon(TbArrowBarToUp, "order-front"),
+  Forward: wrapSVGIcon(TbArrowUp, "order-forward"),
+  Backward: wrapSVGIcon(TbArrowDown, "order-backward"),
+  Back: wrapSVGIcon(TbArrowBarToDown, "order-back"),
 };
 export const Text = wrapSVGIcon(MdTextFields, "text");
 /** The kinds of shape in a drawing, in one outline style. */
