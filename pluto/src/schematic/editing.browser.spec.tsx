@@ -11,9 +11,17 @@ import { type channel, DataType, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { box, type location, sleep, TimeSpan, uuid, xy } from "@synnaxlabs/x";
+import {
+  box,
+  type direction,
+  type location,
+  sleep,
+  TimeSpan,
+  uuid,
+  xy,
+} from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useEffect, useState } from "react";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
@@ -262,6 +270,15 @@ interface Rendered {
   >;
   /** edit turns edit mode on or off. */
   edit: () => void;
+  /** order runs an order change on the selection. */
+  order: (step: Schematic.Order.Step) => Promise<void>;
+  /** flip flips the selection. */
+  flip: (dir: direction.Direction) => Promise<void>;
+}
+
+interface Arrange {
+  order: (step: Schematic.Order.Step) => void;
+  flip: (dir: direction.Direction) => void;
 }
 
 interface RenderOptions {
@@ -303,6 +320,24 @@ const renderSchematic = async (
       </button>
     );
   };
+  const arrange: { current: Arrange | null } = { current: null };
+  // Exposes the order and flip hooks, which work only inside the schematic.
+  const ArrangeCapture = ({ keys }: { keys: string[] }): null => {
+    const order = Schematic.useOrder();
+    const flip = Schematic.useFlip();
+    useEffect(() => {
+      arrange.current = {
+        order: (step) => order(keys, step),
+        flip: (dir) => flip(keys, dir),
+      };
+    });
+    return null;
+  };
+  const arranged = async (run: (a: Arrange) => void): Promise<void> =>
+    await act(async () => {
+      if (arrange.current == null) throw new Error("the schematic is not drawn");
+      run(arrange.current);
+    });
   const Add = (): ReactElement => {
     const addNode = Schematic.useAddNode();
     const handleClick = () =>
@@ -379,7 +414,9 @@ const renderSchematic = async (
               snap={snapState}
               onSnapChange={setSnapState}
               menu={<PartsMenu />}
-            />
+            >
+              <ArrangeCapture keys={keys} />
+            </Schematic.Schematic>
           </Schematic.Suspended>
         </Errors.SuspenseBoundary>
       </Triggers.Provider>
@@ -438,6 +475,8 @@ const renderSchematic = async (
       ),
     onSelectionChange,
     edit: () => fireEvent.click(screen.getByText("Edit")),
+    order: async (step) => await arranged((a) => a.order(step)),
+    flip: async (dir) => await arranged((a) => a.flip(dir)),
   };
 };
 
@@ -2317,6 +2356,87 @@ describe("Schematic editing", () => {
       expect(grip().classList).toContain(SHOWN);
       await press("Escape");
       expect(grip().classList).not.toContain(SHOWN);
+    });
+  });
+
+  describe("order", () => {
+    // zOf returns the level React Flow draws a symbol at.
+    const zOf = (node: string): number =>
+      Number(
+        (query(`.react-flow__node[data-id="${node}"]`) as HTMLElement).style.zIndex,
+      );
+
+    const storedZ = async (s: Rendered): Promise<Record<string, number>> =>
+      Object.fromEntries((await s.stored()).nodes.map((n) => [n.key, n.zIndex]));
+
+    it("should draw a selected symbol under the lines and back over every symbol", async () => {
+      const s = await renderSchematic(
+        [valve("a", { x: 100, y: 100 }), valve("b", { x: 400, y: 100 })],
+        [],
+        ["a"],
+      );
+      await s.order("back");
+      await waitFor(async () => expect((await storedZ(s)).a).toBeLessThanOrEqual(-2));
+      // A selected symbol draws at its own level, not raised over the rest.
+      await waitFor(async () => expect(zOf("a")).toEqual((await storedZ(s)).a));
+      await s.order("front");
+      await waitFor(async () => {
+        const z = await storedZ(s);
+        expect(z.a).toBeGreaterThan(z.b);
+        expect(zOf("a")).toEqual(z.a);
+      });
+    });
+
+    it("should step a symbol forward past only the symbol it overlaps", async () => {
+      const s = await renderSchematic(
+        [
+          valve("a", { x: 100, y: 100 }),
+          valve("b", { x: 110, y: 100 }),
+          valve("c", { x: 600, y: 100 }),
+        ],
+        [],
+        ["a"],
+      );
+      await s.order("forward");
+      await waitFor(async () => {
+        const z = await storedZ(s);
+        expect(z.a).toBeGreaterThan(z.b);
+        expect(z.a).toBeLessThan(z.c);
+      });
+    });
+  });
+
+  describe("flip", () => {
+    it("should flip a valve in place, keep its line where it was, and undo in one step", async () => {
+      const s = await renderSchematic(
+        [valve("a", { x: 100, y: 100 }), valve("b", { x: 400, y: 300 })],
+        [pipe("ab", ["a", "2"], ["b", "1"])],
+        ["a"],
+      );
+      const outlet = port("a", "2");
+      const [start] = pointsOf("ab");
+      await s.flip("x");
+      await waitFor(async () => {
+        const { nodes, edges } = await s.stored();
+        expect(nodes.find((n) => n.key === "a")?.config).toMatchObject({
+          mirrored: true,
+          orientation: "left",
+        });
+        expect(ends(edges)).toEqual(["a:1>b:1"]);
+      });
+      // The inlet now sits where the outlet was, and the line still starts there.
+      await waitFor(() => {
+        expect(near(port("a", "1"), outlet)).toBe(true);
+        expect(near(pointsOf("ab")[0], start)).toBe(true);
+      });
+      s.undo();
+      await waitFor(async () => {
+        const { nodes, edges } = await s.stored();
+        expect(nodes.find((n) => n.key === "a")?.config).toMatchObject({
+          mirrored: false,
+        });
+        expect(ends(edges)).toEqual(["a:2>b:1"]);
+      });
     });
   });
 });

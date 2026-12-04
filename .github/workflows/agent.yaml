@@ -164,7 +164,7 @@ jobs:
           npm ci --prefix "$RUNNER_TEMP/cli"
           echo "$RUNNER_TEMP/cli/node_modules/.bin" >> "$GITHUB_PATH"
 
-      # Rule 3 in AGENTS.md links a stacked PR with `gh stack`, a gh extension.
+      # "PR shape" in AGENTS.md links a stacked PR with `gh stack`, a gh extension.
       - name: Install gh-stack
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}

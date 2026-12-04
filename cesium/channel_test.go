@@ -241,7 +241,7 @@ var _ = Describe("Channel", Ordered, func() {
 							DataType: telem.StringT,
 						},
 					)).To(Succeed())
-					Expect(db.DeleteChannel(data)).To(Succeed())
+					Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 					Expect(
 						db.RetrieveChannel(ctx, data),
 					).Error().
@@ -570,7 +570,7 @@ var _ = Describe("Channel create", func() {
 			)
 		}()
 		Eventually(h.held).Should(BeClosed())
-		Expect(db.DeleteChannel(index.Key)).To(Succeed())
+		Expect(db.Delete([]cesium.ChannelKey{index.Key})).To(Succeed())
 		release()
 		Eventually(created).Should(Receive(SatisfyAll(
 			MatchError(query.ErrNotFound),

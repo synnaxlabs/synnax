@@ -506,4 +506,23 @@ describe("Lines.layout", () => {
       { at: { x: 220, y: 20 }, over: Lines.tubeWidth(4), direction: { x: 0, y: 1 } },
     ]);
   });
+
+  it("should bridge the line of higher rank over a wider line", () => {
+    const C = body("c", { x: 200, y: -200 });
+    const D = body("d", { x: 200, y: 200 });
+    const lines = layout(
+      [A, B, C, D],
+      [
+        { ...A_TO_B, rank: 1 },
+        pipe("cd", end("c", 220, -160, "bottom"), end("d", 220, 200, "top"), {
+          strokeWidth: 4,
+          width: Lines.tubeWidth(4),
+        }),
+      ],
+    );
+    expect(lines.get("cd")?.bridges).toEqual([]);
+    expect(lines.get("ab")?.bridges).toEqual([
+      { at: { x: 220, y: 20 }, under: Lines.tubeWidth(4), direction: { x: 0, y: 1 } },
+    ]);
+  });
 });

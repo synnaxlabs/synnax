@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""Command latency from one write of the Python client to the Drivers of three machines
+"""Command latency from one write of the Python client to the Drivers of four machines
 of the HITL station."""
 
 import time
@@ -19,10 +19,11 @@ from framework import resources
 from framework.streamer import Stream
 from framework.test_case import Config
 from tests.driver.task import DriverTask, delete_channels
-from tests.hitl import crio_arc, cx_arc, latency, server1_arc
+from tests.hitl import crio_arc, cx_arc, latency, server1_arc, server2_arc
 from tests.hitl.crio_case import CRIO
 from tests.hitl.cx_case import CXCase
 from tests.hitl.ethercat import START_TIMEOUT
+from tests.hitl.server2_labjack import Server2LabJack
 
 _COMMANDS = 200
 # The first commands are slow while the Core opens its relays to the Drivers.
@@ -58,14 +59,15 @@ _LOOPS = [
     _Loop("cx", low=0, high=1, threshold=0.5),
     _Loop("crio", low=0.0, high=5.0, threshold=2.5),
     _Loop("usb6000", low=0, high=1, threshold=0.5),
+    _Loop("t7", low=0, high=1, threshold=0.5),
 ]
 
 
 class CommandFanOut(CXCase):
-    """Commands the looped outputs of the CX, the cRIO, and the USB-6000 of the embedded
-    Driver in one write. Times how long each Driver takes until its input reaches the
-    new level, and the spread from the first Driver to the last. Fails when a median or
-    p99 is over its limit."""
+    """Commands the looped outputs of the CX, the cRIO, the T7 of server-2, and the
+    USB-6000 of the embedded Driver in one write. Times how long each Driver takes until
+    its input reaches the new level, and the spread from the first Driver to the last.
+    Fails when a median or p99 is over its limit."""
 
     _tasks: list[DriverTask[sy.task.StartConfig]]
 
@@ -75,15 +77,21 @@ class CommandFanOut(CXCase):
 
     @classmethod
     def resources(cls) -> frozenset[str]:
-        return super().resources() | {CRIO.resource, resources.NI}
+        return super().resources() | {
+            CRIO.resource,
+            Server2LabJack.resource,
+            resources.NI,
+        }
 
     def setup(self) -> None:
         super().setup()
         self.start_driver(CRIO)
+        self.start_driver(Server2LabJack)
         for tsk in [
             *cx_arc.create_loop_tasks(self.client, self.rack.key),
             *crio_arc.create_loop_tasks(self.client),
             *server1_arc.create_usb6000_loop_tasks(self.client, "CommandFanOut"),
+            *server2_arc.create_loop_tasks(self.client),
         ]:
             self.client.tasks.configure(tsk)
             self._tasks.append(tsk)

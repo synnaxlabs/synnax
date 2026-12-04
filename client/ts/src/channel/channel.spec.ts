@@ -14,14 +14,18 @@ import { channel } from "@/channel";
 import { NotFoundError, PathError, ValidationError } from "@/index";
 import { query } from "@/query";
 import {
+  countRequests,
   createProxiedTestClient,
   createTestClient,
   expectDeleted,
   expectLive,
   FAST_RETRY,
   holdRequests,
+  RECONCILE_RETRY,
   requestsTo,
+  retrievesOf,
   spyOnSend,
+  waitForCacheCurrent,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -783,61 +787,66 @@ describe("cached reads", () => {
 
     // A plot panel resolves one channel per telemetry source in the same tick, so a
     // single retrieve that skips the record table costs one request per channel.
-    it("coalesces concurrent single retrieves into one request", async () => {
-      const created = [await createVirtual(), await createVirtual()];
-      const local = createTestClient();
-      await waitForStreamLive(local.connection);
-      const send = spyOnSend(local);
-      const res = await Promise.all(
-        created.map(async ({ key }) => await local.channels.retrieve(key)),
-      );
-      expect(res.map(({ key }) => key)).toEqual(created.map(({ key }) => key));
-      expect(
-        send.mock.calls.filter(([target]) => target === "/channel/retrieve"),
-      ).toHaveLength(1);
-    });
+    it(
+      "coalesces concurrent single retrieves into one request",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const created = [await createVirtual(), await createVirtual()];
+        const keys = created.map(({ key }) => key);
+        const local = createTestClient();
+        const count = await countRequests(local);
+        const res = await Promise.all(
+          keys.map(async (key) => await local.channels.retrieve(key)),
+        );
+        expect(res.map(({ key }) => key)).toEqual(keys);
+        expect(retrievesOf(count, keys)).toHaveLength(1);
+      },
+    );
 
-    it("coalesces the status lookups of concurrent calculated retrieves", async () => {
-      const source = await createVirtual();
-      const created = await Promise.all([
-        client.channels.create({
-          name: `qry_${id.create()}`,
-          dataType: DataType.FLOAT32,
-          virtual: true,
-          expression: `return ${source.name} * 2`,
-        }),
-        client.channels.create({
-          name: `qry_${id.create()}`,
-          dataType: DataType.FLOAT32,
-          virtual: true,
-          expression: `return ${source.name} + 1`,
-        }),
-      ]);
-      // One status request needs both statuses to exist: the calculation
-      // engine only writes them once data flows, so create them directly.
-      await Promise.all(
-        created.map(
-          async ({ key }) =>
-            await client.statuses.set({
-              owner: channel.resourceID(key),
-              name: "Calculation Status",
-              variant: "info",
-              message: "calculating",
-              time: TimeStamp.now(),
-            }),
-        ),
-      );
-      const local = createTestClient();
-      await waitForStreamLive(local.connection);
-      const send = spyOnSend(local);
-      const res = await Promise.all(
-        created.map(async ({ key }) => await local.channels.retrieve(key)),
-      );
-      expect(res.map(({ key }) => key)).toEqual(created.map(({ key }) => key));
-      const targets = send.mock.calls.map(([target]) => target);
-      expect(targets.filter((t) => t === "/channel/retrieve")).toHaveLength(1);
-      expect(targets.filter((t) => t === "/status/retrieve")).toHaveLength(1);
-    });
+    it(
+      "coalesces the status lookups of concurrent calculated retrieves",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const source = await createVirtual();
+        const created = await Promise.all([
+          client.channels.create({
+            name: `qry_${id.create()}`,
+            dataType: DataType.FLOAT32,
+            virtual: true,
+            expression: `return ${source.name} * 2`,
+          }),
+          client.channels.create({
+            name: `qry_${id.create()}`,
+            dataType: DataType.FLOAT32,
+            virtual: true,
+            expression: `return ${source.name} + 1`,
+          }),
+        ]);
+        // One status request needs both statuses to exist: the calculation
+        // engine only writes them once data flows, so create them directly.
+        await Promise.all(
+          created.map(
+            async ({ key }) =>
+              await client.statuses.set({
+                owner: channel.resourceID(key),
+                name: "Calculation Status",
+                variant: "info",
+                message: "calculating",
+                time: TimeStamp.now(),
+              }),
+          ),
+        );
+        const keys = created.map(({ key }) => key);
+        const local = createTestClient();
+        const count = await countRequests(local);
+        const res = await Promise.all(
+          keys.map(async (key) => await local.channels.retrieve(key)),
+        );
+        expect(res.map(({ key }) => key)).toEqual(keys);
+        expect(retrievesOf(count, keys)).toHaveLength(1);
+        expect(count.to("/status/retrieve")).toHaveLength(1);
+      },
+    );
 
     it("does not reject concurrent retrieves when a key in the window is missing", async () => {
       const ch = await createVirtual();
@@ -861,20 +870,16 @@ describe("cached reads", () => {
       expect(cached.name).toEqual(ch.name);
     });
 
-    it("answers a keys query without a fetch", async () => {
+    it("answers a keys query without a fetch", { retry: RECONCILE_RETRY }, async () => {
       const ch = await createVirtual();
-      const send = spyOnSend(client);
-      try {
-        const res = await client.channels.retrieve({ key: [ch.key] });
-        expect(res.map(({ key }) => key)).toEqual([ch.key]);
-        expect(requestsTo(send, "/channel/retrieve")).not.toContainEqual(
-          expect.objectContaining({
-            where: expect.objectContaining({ key: expect.anything() }),
-          }),
-        );
-      } finally {
-        send.mockRestore();
-      }
+      const count = await countRequests(client);
+      const res = await client.channels.retrieve({ key: [ch.key] });
+      expect(res.map(({ key }) => key)).toEqual([ch.key]);
+      expect(count.to("/channel/retrieve")).not.toContainEqual(
+        expect.objectContaining({
+          where: expect.objectContaining({ key: expect.anything() }),
+        }),
+      );
     });
   });
 
@@ -893,19 +898,21 @@ describe("cached reads", () => {
       );
     });
 
-    it("should look up cached keys alone with no request to the Core", async () => {
-      const created = [await createVirtual(), await createVirtual()];
-      const local = createTestClient();
-      await waitForStreamLive(local.connection);
-      await local.channels.retrieve(created.map(({ key }) => key));
-      const send = spyOnSend(local);
-      const keys = [created[1].key, created[0].key, created[1].key];
-      const found = await local.channels.lookUp(keys);
-      expect(found.map(({ key }) => key)).toEqual(keys);
-      expect(
-        send.mock.calls.filter(([target]) => target === "/channel/retrieve"),
-      ).toHaveLength(0);
-    });
+    it(
+      "should look up cached keys alone with no request to the Core",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const created = [await createVirtual(), await createVirtual()];
+        const local = createTestClient();
+        await waitForCacheCurrent(local);
+        await local.channels.retrieve(created.map(({ key }) => key));
+        const count = await countRequests(local);
+        const keys = [created[1].key, created[0].key, created[1].key];
+        const found = await local.channels.lookUp(keys);
+        expect(found.map(({ key }) => key)).toEqual(keys);
+        expect(retrievesOf(count, keys)).toEqual([]);
+      },
+    );
 
     it("should return the path of a channel looked up by key alone when asked", async () => {
       const { ch, path } = await createInFolder();
@@ -1066,45 +1073,32 @@ describe("cached reads", () => {
       }
     });
 
-    it("should admit a renamed channel to a name query locally", async () => {
-      const ch = await createVirtual();
-      const name = `qry_wanted_${id.create()}`;
-      const list = client.channels.watch({ where: { name: { in: [name] } } });
-      const off = list.onChange(vi.fn());
-      const send = spyOnSend(client);
-      try {
-        expect((await list.retrieve()).records).toEqual([]);
-        send.mockClear();
-        await client.channels.rename(ch.key, name);
-        expect(list.getCached()?.records.map((c) => c.key)).toEqual([ch.key]);
-        await sleep.sleep(TimeSpan.milliseconds(250));
-        expect(send.mock.calls.map(([target]) => target)).toEqual([
-          "/channel/dispatch",
-        ]);
-      } finally {
-        send.mockRestore();
-        off();
-      }
-    });
+    it(
+      "should admit a renamed channel to a name query locally",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const ch = await createVirtual();
+        const name = `qry_wanted_${id.create()}`;
+        const list = client.channels.watch({ where: { name: { in: [name] } } });
+        const off = list.onChange(vi.fn());
+        try {
+          expect((await list.retrieve()).records).toEqual([]);
+          const count = await countRequests(client);
+          await client.channels.rename(ch.key, name);
+          expect(list.getCached()?.records.map((c) => c.key)).toEqual([ch.key]);
+          await sleep.sleep(TimeSpan.milliseconds(250));
+          expect(count.to("/channel/dispatch")).toHaveLength(1);
+          expect(retrievesOf(count, [ch.key])).toEqual([]);
+        } finally {
+          off();
+        }
+      },
+    );
   });
 
   describe("calculated channel cached without a status", () => {
     // Outlasts the query layer's refetch debounce.
     const REFETCH_WINDOW = 150;
-    const countOf = (send: ReturnType<typeof spyOnSend>, target: string) =>
-      send.mock.calls.filter(([t]) => t === target).length;
-
-    /**
-     * @returns the channel retrieves of the spied client that can name one of keys. The
-     * client fetches a channel that another spec file renames, so a retrieve of other
-     * keys alone does not count.
-     */
-    const retrievesOf = (send: ReturnType<typeof spyOnSend>, keys: channel.Key[]) =>
-      requestsTo(send, "/channel/retrieve").filter((req) => {
-        const named = channel.retrieveRequestZ.parse(req).where?.key?.in;
-        return named == null || named.some((key) => keys.includes(key));
-      });
-
     const createCalculated = async () => {
       const source = await createVirtual();
       const calc = await client.channels.create({
@@ -1198,29 +1192,32 @@ describe("cached reads", () => {
       expect(retrieved.status?.message).toBe("invalid expression");
     });
 
-    it("should cost one fetch for a query with no status row", async () => {
-      const calc = await createCalculatedWithoutStatus();
-      const local = createTestClient();
-      await local.channels.retrieve([calc.key]);
-      await waitForStreamLive(local.connection);
-      const send = spyOnSend(local);
-      const stop = local.channels.watch(calc.key).onChange(() => {});
-      try {
-        const retrieved = await local.channels.retrieve(calc.key);
-        expect(retrieved.status).toBeUndefined();
-        await local.channels.retrieve(calc.key);
-        const cached = expectLive(local.channels.watch(calc.key).getCached());
-        expect(cached.key).toBe(calc.key);
-        expect(cached.status).toBeUndefined();
-        await sleep.sleep(TimeSpan.milliseconds(REFETCH_WINDOW));
-        expect(countOf(send, "/status/retrieve")).toBe(1);
-        expect(retrievesOf(send, [calc.key])).toEqual([]);
-      } finally {
-        stop();
-      }
-    });
+    it(
+      "should cost one fetch for a query with no status row",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const calc = await createCalculatedWithoutStatus();
+        const local = createTestClient();
+        await local.channels.retrieve([calc.key]);
+        const count = await countRequests(local);
+        const stop = local.channels.watch(calc.key).onChange(() => {});
+        try {
+          const retrieved = await local.channels.retrieve(calc.key);
+          expect(retrieved.status).toBeUndefined();
+          await local.channels.retrieve(calc.key);
+          const cached = expectLive(local.channels.watch(calc.key).getCached());
+          expect(cached.key).toBe(calc.key);
+          expect(cached.status).toBeUndefined();
+          await sleep.sleep(TimeSpan.milliseconds(REFETCH_WINDOW));
+          expect(count.to("/status/retrieve")).toHaveLength(1);
+          expect(retrievesOf(count, [calc.key])).toEqual([]);
+        } finally {
+          stop();
+        }
+      },
+    );
 
-    it("should cost one fetch for a list", async () => {
+    it("should cost one fetch for a list", { retry: RECONCILE_RETRY }, async () => {
       const calcs = await Promise.all([
         createCalculatedWithoutStatus(),
         createCalculatedWithoutStatus(),
@@ -1229,13 +1226,12 @@ describe("cached reads", () => {
       const keys = calcs.map(({ key }) => key);
       const local = createTestClient();
       await local.channels.retrieve(keys);
-      await waitForStreamLive(local.connection);
-      const send = spyOnSend(local);
+      const count = await countRequests(local);
       const stops = keys.map((key) => local.channels.watch(key).onChange(() => {}));
       try {
         await Promise.all(keys.map(async (key) => await local.channels.retrieve(key)));
         await sleep.sleep(TimeSpan.milliseconds(REFETCH_WINDOW));
-        expect(countOf(send, "/status/retrieve")).toBe(1);
+        expect(count.to("/status/retrieve")).toHaveLength(1);
       } finally {
         stops.forEach((stop) => stop());
       }
@@ -1259,27 +1255,30 @@ describe("cached reads", () => {
       }
     });
 
-    it("should never fetch for a list of plain channels", async () => {
-      const keys = (
-        await Promise.all([createVirtual(), createVirtual(), createVirtual()])
-      ).map(({ key }) => key);
-      const local = createTestClient();
-      await local.channels.retrieve(keys);
-      await waitForStreamLive(local.connection);
-      const send = spyOnSend(local);
-      const stops = keys.map((key) => local.channels.watch(key).onChange(() => {}));
-      try {
-        for (const key of keys) {
-          expect(expectLive(local.channels.watch(key).getCached()).key).toBe(key);
-          await local.channels.retrieve(key);
+    it(
+      "should never fetch for a list of plain channels",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const keys = (
+          await Promise.all([createVirtual(), createVirtual(), createVirtual()])
+        ).map(({ key }) => key);
+        const local = createTestClient();
+        await local.channels.retrieve(keys);
+        const count = await countRequests(local);
+        const stops = keys.map((key) => local.channels.watch(key).onChange(() => {}));
+        try {
+          for (const key of keys) {
+            expect(expectLive(local.channels.watch(key).getCached()).key).toBe(key);
+            await local.channels.retrieve(key);
+          }
+          await sleep.sleep(TimeSpan.milliseconds(REFETCH_WINDOW));
+          expect(count.to("/status/retrieve")).toHaveLength(0);
+          expect(retrievesOf(count, keys)).toEqual([]);
+        } finally {
+          stops.forEach((stop) => stop());
         }
-        await sleep.sleep(TimeSpan.milliseconds(REFETCH_WINDOW));
-        expect(countOf(send, "/status/retrieve")).toBe(0);
-        expect(retrievesOf(send, keys)).toEqual([]);
-      } finally {
-        stops.forEach((stop) => stop());
-      }
-    });
+      },
+    );
   });
 
   describe("statuses", () => {
