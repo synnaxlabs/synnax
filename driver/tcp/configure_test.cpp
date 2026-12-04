@@ -11,11 +11,16 @@
 #include <string>
 #include <utility>
 
+#include "asio/io_context.hpp"
+#include "asio/ip/tcp.hpp"
 #include "gtest/gtest.h"
 
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
+#include "client/cpp/device/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
+#include "client/cpp/status/types.gen.h"
+#include "client/cpp/task/types.gen.h"
 #include "client/cpp/tcp/json.gen.h"
 #include "client/cpp/tcp/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
@@ -129,7 +134,47 @@ protected:
         EXPECT_NIL(this->client->channels.create(ch));
         return ch;
     }
+
+    /// @returns the status of the device that the Core holds.
+    synnax::device::Status status() {
+        const auto stored = ASSERT_NIL_P(this->client->devices.retrieve(
+            this->dev.key,
+            synnax::device::RetrieveOptions{.include_status = true}
+        ));
+        EXPECT_TRUE(stored.status.has_value());
+        return stored.status.value_or(synnax::device::Status{});
+    }
 };
+}
+
+/// @brief it should mark the device connected while its read task reads, and not
+/// connected once the task stops.
+TEST_F(TCPConfigure, MarksDeviceConnectedWhileReadTaskReads) {
+    asio::io_context io;
+    asio::ip::tcp::acceptor server(
+        io,
+        asio::ip::tcp::endpoint(asio::ip::make_address("127.0.0.1"), 0)
+    );
+    synnax::tcp::Properties props;
+    props.host = "127.0.0.1";
+    props.port = server.local_endpoint().port();
+    this->dev.key = make_unique_channel_name("tcp_device");
+    this->dev.properties = props.to_json();
+    ASSERT_NIL(this->client->devices.create(this->dev));
+    const auto tsk = this->configure_task(this->lines(this->channel().key));
+    ASSERT_NE(tsk, nullptr);
+    synnax::task::Command start{.type = "start", .key = "start"};
+    tsk->exec(start, this->cancel);
+    auto status = this->status();
+    EXPECT_TRUE(status.details.connected);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(status.message, "Device connected");
+    EXPECT_EQ(status.details.rack, this->dev.rack);
+    tsk->stop(false);
+    status = this->status();
+    EXPECT_FALSE(status.details.connected);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
+    EXPECT_EQ(status.message, "Device not connected");
 }
 
 /// @brief it should refuse a second read task on a device and name the first, and
