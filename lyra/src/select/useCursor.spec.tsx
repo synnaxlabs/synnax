@@ -23,7 +23,7 @@ import {
 import { Dialog } from "@/dialog";
 import { List } from "@/list";
 import { Select } from "@/select";
-import type { Shortcut } from "@/shortcut";
+import { Shortcut } from "@/shortcut";
 import { mockGeometry } from "@/testutil";
 
 const row = ({ key, ...rest }: List.ItemProps<string>): ReactElement => (
@@ -39,12 +39,18 @@ describe("Select keyboard hover", () => {
     initialHover?: number;
     keysActive?: Shortcut.Condition;
     dialog?: boolean;
+    areaActive?: boolean;
   }
 
   const renderHover = (
     data: string[],
     onSelect: (key: string) => void,
-    { initialHover, keysActive, dialog = true }: RenderHoverOptions = {},
+    {
+      initialHover,
+      keysActive,
+      dialog = true,
+      areaActive = true,
+    }: RenderHoverOptions = {},
   ) => {
     const wrapper = ({ children }: PropsWithChildren): ReactElement => {
       const content = (
@@ -60,7 +66,13 @@ describe("Select keyboard hover", () => {
           </List.Scroll>
         </Select.Frame>
       );
-      return dialog ? <Dialog.Frame visible>{content}</Dialog.Frame> : content;
+      return (
+        <Shortcut.Provider>
+          <Shortcut.Area active={areaActive}>
+            {dialog ? <Dialog.Frame visible>{content}</Dialog.Frame> : content}
+          </Shortcut.Area>
+        </Shortcut.Provider>
+      );
     };
     const { result, unmount } = renderHook(() => Select.useContext<string>(), {
       wrapper,
@@ -79,6 +91,12 @@ describe("Select keyboard hover", () => {
     const { hover } = renderHover(DATA, vi.fn());
     keyDown("ArrowDown");
     expect(hover()).toBe("alpha");
+  });
+
+  it("should ignore keys while an area around it is inactive", () => {
+    const { hover } = renderHover(DATA, vi.fn(), { areaActive: false });
+    keyDown("ArrowDown");
+    expect(hover()).toBeUndefined();
   });
 
   it("should accept an initial hover value", () => {

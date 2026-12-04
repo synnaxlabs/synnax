@@ -717,6 +717,49 @@ describe("Shortcut", () => {
     });
   });
 
+  describe("useKeysActive", () => {
+    const keysActive = (wrapper?: (props: PropsWithChildren) => ReactElement) =>
+      renderHook(() => Shortcut.useKeysActive(), { wrapper }).result.current();
+
+    it("should let keys through outside a provider", () => {
+      expect(keysActive()).toBe(true);
+    });
+
+    it("should let keys through inside active areas", () => {
+      expect(
+        keysActive(({ children }) => (
+          <Shortcut.Provider>
+            <Shortcut.Area active>{children}</Shortcut.Area>
+          </Shortcut.Provider>
+        )),
+      ).toBe(true);
+    });
+
+    it("should hold keys back inside an inactive area around the caller", () => {
+      expect(
+        keysActive(({ children }) => (
+          <Shortcut.Provider>
+            <Shortcut.Area active={false}>
+              <Shortcut.Area active>{children}</Shortcut.Area>
+            </Shortcut.Area>
+          </Shortcut.Provider>
+        )),
+      ).toBe(false);
+    });
+
+    it("should hold keys back inside an area that takes no keys", () => {
+      expect(
+        keysActive(({ children }) => (
+          <Shortcut.Provider>
+            <Shortcut.Area active keysActive={false}>
+              {children}
+            </Shortcut.Area>
+          </Shortcut.Provider>
+        )),
+      ).toBe(false);
+    });
+  });
+
   describe("useContext", () => {
     const setup = (active: boolean) => {
       const handler = vi.fn();

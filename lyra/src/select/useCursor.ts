@@ -19,7 +19,7 @@ import { type KeyboardEvent, useEffect, useRef, useSyncExternalStore } from "rea
 import { Dialog } from "@/dialog";
 import { useDestructors, useInitializerRef, useSyncedRef } from "@/hooks";
 import { menuKeyDown, menuKeyUp } from "@/menu/keyboard";
-import type { Shortcut } from "@/shortcut";
+import { Shortcut } from "@/shortcut";
 import { isInputOrContentEditable, moveIndex } from "@/util";
 
 /**
@@ -227,6 +227,7 @@ export const useCursor = <K extends record.Key>(
   const keysActiveRef = useSyncedRef<Shortcut.Condition>(
     keysActive ?? (hovering ? visible : true),
   );
+  const areaKeysActive = Shortcut.useKeysActive();
   // A hover lasts one open. The first arrow key of the next moves on from the choice.
   useEffect(() => {
     if (hovering && !visible && movedRef.current != null) place(undefined);
@@ -291,7 +292,8 @@ export const useCursor = <K extends record.Key>(
 
   // The listener outlives the render that added it, so it reads the latest press.
   const pressRef = useSyncedRef(press);
-  // A hover answers keys anywhere in the window while its options show.
+  // A hover answers keys anywhere in the window while its options show, unless an area
+  // around it holds keys back, as the page does under a modal.
   const listening =
     hovering && (typeof keysActive === "function" || (keysActive ?? visible));
   const movesX = moveX != null;
@@ -301,7 +303,8 @@ export const useCursor = <K extends record.Key>(
       if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
       const { key } = e;
       if (!isCursorKey(key) || (isX(key) && !movesX)) return;
-      if (!holds(keysActiveRef.current) || inOption(e.target)) return;
+      if (!areaKeysActive() || !holds(keysActiveRef.current) || inOption(e.target))
+        return;
       if (CARET_KEYS.has(key) && isInputOrContentEditable(e)) return;
       // The cursor repeats a held key at its own pace.
       if (e.repeat) heldRef.current = true;
@@ -316,7 +319,7 @@ export const useCursor = <K extends record.Key>(
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
     };
-  }, [listening, movesX, release]);
+  }, [listening, movesX, release, areaKeysActive]);
   // Keys typed into an element inside the list, such as a name being edited, keep their
   // own meaning.
   const answers = (e: KeyboardEvent<HTMLElement>): boolean =>
