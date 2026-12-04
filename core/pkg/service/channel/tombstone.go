@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/types"
 )
 
 const (
@@ -34,8 +35,11 @@ const (
 )
 
 // MirrorTables returns the tables of the records that a channel change writes beside
-// the channel: its tombstones. Pass them as bind.ServiceConfig.Mirrors.
-func MirrorTables() []string { return []string{tombstoneTableName} }
+// the channel: its tombstones, and the pending drops of a delete. Pass them as
+// bind.ServiceConfig.Mirrors.
+func MirrorTables() []string {
+	return []string{tombstoneTableName, types.Name[PendingDrop]()}
+}
 
 // path is the folder and the name of a channel.
 type path struct {

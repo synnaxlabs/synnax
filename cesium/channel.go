@@ -10,6 +10,7 @@
 package cesium
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"sync"
@@ -20,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -362,4 +364,56 @@ func (db *DB) validateNewChannel(
 		}
 	}
 	return nil
+}
+
+// StoredKey is a channel key that the DB holds files for.
+type StoredKey struct {
+	// Key is the key of the channel.
+	Key ChannelKey
+	// Size is the size of the data of the channel. It is zero for a deleted channel
+	// and for the directory that an older Core wrote for a virtual channel. For a
+	// directory that Open skipped, it is the size of its files.
+	Size telem.Size
+	// Deleted is true when a delete of the channel has not yet removed its files.
+	Deleted bool
+}
+
+// Keys returns each key that the DB holds files for, in key order: each channel, each
+// deleted channel whose files have not gone, each directory that an older Core wrote
+// for a virtual channel, and each channel directory that Open skipped.
+func (db *DB) Keys() ([]StoredKey, error) {
+	db.guard.check()
+	if db.closed.Load() {
+		return nil, ErrDBClosed
+	}
+	db.mu.RLock()
+	defer db.mu.RUnlock()
+	live := db.intents.live()
+	keys := make(
+		[]StoredKey,
+		0,
+		len(db.mu.dbs.unary)+len(db.mu.virtualDirs)+len(db.mu.skippedDirs)+len(live),
+	)
+	for key, u := range db.mu.dbs.unary {
+		keys = append(keys, StoredKey{Key: key, Size: u.Size()})
+	}
+	for key := range db.mu.virtualDirs {
+		keys = append(keys, StoredKey{Key: key})
+	}
+	for key := range db.mu.skippedDirs {
+		files, err := db.fs.List(keyToDirName(key))
+		if err != nil {
+			return nil, err
+		}
+		var size telem.Size
+		for _, f := range files {
+			size += telem.Size(f.Size())
+		}
+		keys = append(keys, StoredKey{Key: key, Size: size})
+	}
+	for _, key := range live {
+		keys = append(keys, StoredKey{Key: key, Deleted: true})
+	}
+	slices.SortFunc(keys, func(a, b StoredKey) int { return cmp.Compare(a.Key, b.Key) })
+	return keys, nil
 }
