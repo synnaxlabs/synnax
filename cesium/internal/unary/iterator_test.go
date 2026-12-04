@@ -22,6 +22,7 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
@@ -30,6 +31,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -3405,4 +3407,68 @@ var _ = Describe("Iterator cache", func() {
 			Expect(read(ctx, 1, nil)).To(BeNumerically(">", 0))
 		},
 	)
+})
+
+var _ = Describe("NewIterator", func() {
+	var (
+		dataDB, idxDB *domain.DB
+		idx           = channel.Channel{
+			Key:      1,
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+			Index:    1,
+		}
+		data = channel.Channel{Key: 2, DataType: telem.Int64T, Index: 1}
+	)
+	BeforeEach(func(ctx SpecContext) {
+		tr := telem.TimeRange{Start: 10 * telem.SecondTS, End: 12*telem.SecondTS + 1}
+		idxDB = MustOpen(domain.Open(domain.Config{
+			FS:              fs.NewMem(),
+			Instrumentation: PanicLogger(),
+		}))
+		dataDB = MustOpen(domain.Open(domain.Config{
+			FS:              fs.NewMem(),
+			Instrumentation: PanicLogger(),
+		}))
+		Expect(
+			WriteDomain(ctx, idxDB, tr, telem.NewSeriesSecondsTSV(10, 11, 12).Data),
+		).To(Succeed())
+		Expect(
+			WriteDomain(ctx, dataDB, tr, telem.NewSeriesV[int64](1, 2, 3).Data),
+		).To(Succeed())
+	})
+
+	It("Should read the samples of a source with the stamps of an index", func(
+		ctx SpecContext,
+	) {
+		i := MustSucceed(unary.NewIterator(
+			PanicLogger(),
+			data,
+			dataDB,
+			&index.Domain{DB: idxDB, Channel: idx},
+			unary.IterRange(telem.TimeRangeMax),
+		))
+		Expect(i.SeekFirst(ctx)).To(BeTrue())
+		Expect(i.Next(ctx, 2*telem.Second)).To(BeTrue())
+		Expect(i.Value().Count()).To(Equal(1))
+		Expect(i.Value().SeriesAt(0)).To(MatchSeriesDataV[int64](1, 2))
+		Expect(i.Next(ctx, 2*telem.Second)).To(BeTrue())
+		Expect(i.Value().SeriesAt(0)).To(MatchSeriesDataV[int64](3))
+		Expect(i.Next(ctx, 2*telem.Second)).To(BeFalse())
+		Expect(i.Close()).To(Succeed())
+		Expect(dataDB.Holds()).To(BeZero())
+	})
+
+	It("Should refuse a config that is not valid", func() {
+		Expect(unary.NewIterator(
+			PanicLogger(),
+			data,
+			dataDB,
+			&index.Domain{DB: idxDB, Channel: idx},
+			unary.IteratorConfig{AutoChunkSize: -1},
+		)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("auto_chunk_size")),
+		))
+	})
 })

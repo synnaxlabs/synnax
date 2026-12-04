@@ -57,21 +57,28 @@ type Channel struct {
 	// sealed holds the sealed segments and open the others, each in rising order of
 	// identity. Published Channels share sealed.
 	sealed, open []Segment
+	// last is the greatest Last of the pointers of the segments.
+	last telem.TimeStamp
 }
 
 // NewChannel returns the Channel of key with segs, which are in rising order of
 // identity.
 func NewChannel(key uint32, segs ...Segment) *Channel {
-	c := &Channel{Key: key}
+	c := &Channel{Key: key, last: telem.TimeStampMin}
 	for _, seg := range segs {
 		if seg.Sealed {
 			c.sealed = append(c.sealed, seg)
 		} else {
 			c.open = append(c.open, seg)
 		}
+		c.last = max(c.last, spanOf(seg.Pointers).last)
 	}
 	return c
 }
+
+// Last returns the stamp of the last sample that a pointer of c holds, or
+// telem.TimeStampMin when c holds no pointer.
+func (c *Channel) Last() telem.TimeStamp { return c.last }
 
 // All returns the segments of c in rising order of identity. The caller must not change
 // them.

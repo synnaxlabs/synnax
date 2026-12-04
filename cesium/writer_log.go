@@ -50,7 +50,7 @@ type logWriter struct {
 	number, next uint32
 	// last is the last stamp written.
 	last telem.TimeStamp
-	// The uncommitted run: the index of its first sample, its first and last stamps,
+	// The uncommitted range: the index of its first sample, its first and last stamps,
 	// and its sample count.
 	from       uint32
 	first, end telem.TimeStamp
@@ -96,7 +96,7 @@ type logKey struct {
 	ranges []keyRange
 }
 
-// keyRange is a run of uncommitted samples of one key with consecutive alignments.
+// keyRange is a range of uncommitted samples of one key with consecutive alignments.
 type keyRange struct {
 	// frame is the write that started the range, which orders the commit records.
 	frame       int
@@ -291,7 +291,7 @@ func (w *logWriter) write(
 
 // stretch makes room for n samples in the stretch of w. It starts a new stretch when w
 // has none, or when n samples would pass the 2^32 - 1 samples of one, after a commit of
-// the uncommitted run with skip. It returns true when skip refuses that commit.
+// the uncommitted range with skip. It returns true when skip refuses that commit.
 func (w *logWriter) stretch(
 	ctx context.Context,
 	n int64,

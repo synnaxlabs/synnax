@@ -10,8 +10,6 @@
 package cesium
 
 import (
-	"bytes"
-	"encoding/binary"
 	"io"
 	"os"
 	"slices"
@@ -69,7 +67,7 @@ func (r *recovery) list() (old bool, err error) {
 	for _, info := range infos {
 		name := info.Name()
 		if info.IsDir() {
-			if _, err := strconv.ParseUint(name, 10, 32); err != nil {
+			if _, err := dirNameToKey(name); err != nil {
 				continue
 			}
 			if ok, err := r.fs.Exists(name + "/" + meta.File); err != nil {
@@ -152,7 +150,10 @@ func (r *recovery) logEmpty(generation uint64) (bool, error) {
 	if err != nil || !ok {
 		return true, err
 	}
-	db := binary.LittleEndian.Uint64(b[16:])
+	db, ok := log.HeaderDB(b)
+	if !ok {
+		return true, nil
+	}
 	if _, _, ok = r.header(b, db, generation); !ok {
 		return true, nil
 	}
@@ -217,7 +218,7 @@ func (r *recovery) header(b []byte, db, generation uint64) (log.Header, uint32, 
 		if err != nil {
 			continue
 		}
-		return h, binary.LittleEndian.Uint32(h.Encode(0)[log.HeaderSize-4:]), true
+		return h, h.CRC(), true
 	}
 	return log.Header{}, 0, false
 }
@@ -542,7 +543,7 @@ func (r *recovery) frameIn(
 ) (int64, log.Frame, bool) {
 	for at := (from + 7) &^ 7; at+log.FrameHeaderSize <= base+int64(len(tail)); at += 8 {
 		c := tail[at-base:]
-		if !bytes.Equal(c[:4], frameMagic) {
+		if _, ok := log.FrameSize(c); !ok {
 			continue
 		}
 		if f, err := log.DecodeFrame(c, r.db, generation, uint64(at)); err == nil {
@@ -589,10 +590,7 @@ func (r *recovery) rewrite() error {
 	if err != nil {
 		return err
 	}
-	_, err = f.WriteAt(r.logHeader.Encode(0), 0)
-	if err == nil {
-		_, err = f.WriteAt(r.logHeader.Encode(log.HeaderCopy), log.HeaderCopy)
-	}
+	err = log.WriteHeader(f, r.logHeader)
 	if err == nil && len(r.last) > 0 && r.lastOff >= log.FramesStart {
 		_, err = f.WriteAt(r.last, r.lastOff)
 	}
@@ -698,20 +696,12 @@ func (r *recovery) next() (uint32, error) {
 	if err != nil {
 		return 0, err
 	}
-	first := h.Encode(0)
-	_, err = f.WriteAt(first, 0)
-	if err == nil {
-		_, err = f.WriteAt(h.Encode(log.HeaderCopy), log.HeaderCopy)
-	}
-	if err == nil {
+	if err = log.WriteHeader(f, h); err == nil {
 		err = f.Sync()
 	}
 	if err = errors.Join(err, f.Close()); err != nil {
 		return 0, err
 	}
 	r.gen, r.first, r.logHeader, r.size = gen, h.Sequence, h, r.logSize
-	return binary.LittleEndian.Uint32(first[log.HeaderSize-4:]), nil
+	return h.CRC(), nil
 }
-
-// frameMagic is the first four bytes of every log frame.
-var frameMagic = binary.LittleEndian.AppendUint32(nil, 0x464C5043)

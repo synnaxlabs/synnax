@@ -276,10 +276,13 @@ func (db *DB) openUnary(
 		// untruncated, as a crash leaves it, or cut in memory when only the save of
 		// the cut failed.
 		if truncErr := u.TruncateToIndex(ctx); truncErr != nil {
-			db.errorHandler(errors.Wrapf(
-				truncErr,
-				"failed to truncate channel %d to the samples its index has stamps for",
-				ch.Key,
+			db.errorHandler(errors.Mark(
+				errors.Wrap(
+					truncErr,
+					"failed to truncate a channel to the samples its index has stamps "+
+						"for",
+				),
+				ErrTruncateFailed,
 			))
 		}
 		var release func()

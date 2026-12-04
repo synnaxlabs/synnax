@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/telem"
 )
 
 var _ = Describe("Channel", func() {
@@ -55,6 +56,31 @@ var _ = Describe("Channel", func() {
 		Expect(ch.Len()).To(BeZero())
 		Expect(segments(ch)).To(BeEmpty())
 	})
+
+	DescribeTable("Should give the stamp of the last sample of its pointers", func(
+		segs []state.Segment,
+		last telem.TimeStamp,
+	) {
+		Expect(state.NewChannel(5, segs...).Last()).To(Equal(last))
+	},
+		Entry("no segment", nil, telem.TimeStampMin),
+		Entry(
+			"segments with no pointer",
+			[]state.Segment{{ID: 1, Sealed: true}, {ID: 2}},
+			telem.TimeStampMin,
+		),
+		Entry(
+			"the greatest Last across sealed and open segments",
+			[]state.Segment{
+				{ID: 1, Sealed: true, Pointers: []state.Pointer{{First: 1, Last: 9}}},
+				{ID: 2, Pointers: []state.Pointer{
+					{First: 10, Last: 12},
+					{First: 3, Last: 4},
+				}},
+			},
+			telem.TimeStamp(12),
+		),
+	)
 })
 
 var _ = Describe("Segment", func() {
