@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -163,6 +164,82 @@ var _ = Describe("Stop", func() {
 			stopErr = errors.New("driver unreachable")
 			Expect(svc.Stop(ctx, []resource.ID{rangeOf("1")})).
 				To(MatchError("driver unreachable"))
+		})
+	})
+
+	Describe("Drop", func() {
+		var dropping *impact.Service
+		BeforeEach(func() {
+			ranges := deleter("")
+			ranges.Stop = func(_ context.Context, removed []resource.ID) error {
+				stopped = append(stopped, removed)
+				return nil
+			}
+			dropping = MustSucceed(impact.OpenService(impact.ServiceConfig{
+				Deleters: map[resource.Type]impact.Deleter{
+					label: deleter(rng),
+					rng:   ranges,
+				},
+				Drops: set.New(rng),
+				RecordOf: func(t gorp.Target) resource.ID {
+					return resource.ID{Type: resource.Type(t.Table), Key: t.Key}
+				},
+			}))
+		})
+		dropPick := impact.ApplyOptions{
+			Picks: map[resource.ID]impact.Effect{rangeOf("1"): impact.EffectDrop},
+		}
+
+		It("Should offer drop on the entry of a type that Drops holds", func(
+			ctx SpecContext,
+		) {
+			p := MustSucceed(dropping.Plan(
+				ctx,
+				db,
+				[]resource.ID{labelOf("1")},
+				impact.PlanOptions{},
+			))
+			Expect(p.Entries).To(HaveLen(1))
+			Expect(p.Entries[0].Choices).To(Equal([]impact.Effect{
+				impact.EffectCancel,
+				impact.EffectDrop,
+				impact.EffectDelete,
+			}))
+		})
+
+		It("Should offer no drop on the entry of a type that Drops does not hold", func(
+			ctx SpecContext,
+		) {
+			p := MustSucceed(svc.Plan(
+				ctx,
+				db,
+				[]resource.ID{labelOf("1")},
+				impact.PlanOptions{},
+			))
+			Expect(p.Entries[0].Choices).To(Equal([]impact.Effect{
+				impact.EffectCancel,
+				impact.EffectDelete,
+			}))
+		})
+
+		It("Should list a record that a pick drops from in Stopping", func(
+			ctx SpecContext,
+		) {
+			Expect(dropping.Stopping(
+				ctx,
+				db,
+				[]resource.ID{labelOf("1")},
+				dropPick,
+			)).To(Equal([]resource.ID{rangeOf("1")}))
+		})
+
+		It("Should give a drop pick the token of no picks", func(ctx SpecContext) {
+			ids := []resource.ID{labelOf("1")}
+			picked := MustSucceed(dropping.Plan(ctx, db, ids, impact.PlanOptions{
+				Picks: dropPick.Picks,
+			}))
+			plain := MustSucceed(dropping.Plan(ctx, db, ids, impact.PlanOptions{}))
+			Expect(picked.Token).To(Equal(plain.Token))
 		})
 	})
 })
