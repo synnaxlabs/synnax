@@ -7,10 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import json
-import os
 import re
-import tempfile
 from collections import Counter
 
 from playwright.sync_api import expect
@@ -72,25 +69,6 @@ def _converted(stored: sy.Schematic) -> bool:
     )
 
 
-def _rekey_lines(path: str, directory: str) -> str:
-    """Copy the envelope at path into directory, with a new key for each line whose
-    key is also a symbol key. The Console cannot open a schematic whose line and
-    symbol share a key, since it reads their configs from one map by key.
-
-    :returns: The path of the copy.
-    """
-    with open(path, encoding="utf-8") as f:
-        envelope = json.load(f)
-    symbols = {n["key"] for n in envelope["nodes"]}
-    for edge in envelope["edges"]:
-        if edge["key"] in symbols:
-            edge["key"] = f"line_{edge['key']}"
-    copy = os.path.join(directory, os.path.basename(path))
-    with open(copy, "w", encoding="utf-8") as f:
-        json.dump(envelope, f)
-    return copy
-
-
 def _exported(exported: dict[str, JsonValue], key: str) -> dict[str, JsonValue]:
     nodes = exported.get("nodes")
     assert isinstance(nodes, list), f"Expected nodes in the export, got {nodes}"
@@ -111,13 +89,10 @@ class ImportExport(ConsoleCase):
         self.test_locked_groups(f"locked_groups_{suffix}")
         self.test_shared_points(f"shared_points_{suffix}")
 
-    def _import(self, fixture: str, name: str, *, rekey: bool = False) -> Schematic:
+    def _import(self, fixture: str, name: str) -> Schematic:
         path = get_core_fixture_path(f"{RELEASED}/{fixture}")
-        with tempfile.TemporaryDirectory() as directory:
-            if rekey:
-                path = _rekey_lines(path, directory)
-            with named_envelope_copy(path, name=name) as tmp:
-                self.console.pages.import_file(tmp, name=name)
+        with named_envelope_copy(path, name=name) as tmp:
+            self.console.pages.import_file(tmp, name=name)
         self._cleanup_pages.append(name)
         return Schematic.from_open_page(
             layout=self.console.layout, client=self.client, name=name
@@ -184,7 +159,7 @@ class ImportExport(ConsoleCase):
         and that an undo does not take the tees back.
         """
         self.log("Testing the tees at shared connection points")
-        schematic = self._import("shared_points.json", name, rekey=True)
+        schematic = self._import("shared_points.json", name)
         enable = edit_toggle(schematic.page, "Enable editing")
         disable = edit_toggle(schematic.page, "Disable editing")
         expect(enable.or_(disable)).to_be_visible()
