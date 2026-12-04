@@ -1516,8 +1516,8 @@ var typedDevices = []resource.Type{
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:
-// schematics and tables move onto the channel that takes the path, while the records
-// that holders names, typed devices, Kafka clusters, Arcs, the index, statuses, and
+// schematics, tables, and Arcs move onto the channel that takes the path, while the
+// records that holders names, typed devices, Kafka clusters, the index, statuses, and
 // path histories keep the deleted key. Line plots and logs keep their links, since a
 // delete detaches them before any heal.
 func channelPolicies(holders *taskconfig.Holders) tree.Policies {
@@ -1535,8 +1535,8 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "log", Name: "channels.channel"}:                         keep,
 			{Table: "kafka_cluster", Name: "reads.channel"}:                  keep,
 			{Table: "kafka_cluster", Name: "reads.index"}:                    keep,
-			{Table: "arc", Name: "reads"}:                                    keep,
-			{Table: "arc", Name: "writes"}:                                   keep,
+			{Table: "arc", Name: "reads"}:                                    retarget,
+			{Table: "arc", Name: "writes"}:                                   retarget,
 			{Table: "channel", Name: "index"}:                                keep,
 			{Table: "channel", Name: "rewires.from"}:                         keep,
 			{Table: "channel_tombstone", Name: "rewires.from"}:               keep,

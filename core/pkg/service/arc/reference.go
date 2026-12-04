@@ -10,6 +10,7 @@
 package arc
 
 import (
+	"context"
 	"slices"
 
 	"github.com/synnaxlabs/arc/graph"
@@ -117,7 +118,8 @@ func (c channelParams) eachNodeKey(
 // direction: the keys that read returns from its Base, and the channels that its graph
 // nodes set on channel params in direction. A deleted channel stays in the Arc, and a
 // detach removes the target from the list that field names and clears each node input
-// that holds it.
+// that holds it. A retarget moves each mapped key in that list and in each node input,
+// and never changes the text.
 func newChannelReference(
 	name string,
 	direction types.ChanDirection,
@@ -158,6 +160,37 @@ func newChannelReference(
 					delete(inputs, param)
 				}
 			})
+		},
+		Retarget: func(
+			_ context.Context,
+			_ gorp.Tx,
+			a *Arc,
+			to map[channel.Key]channel.Key,
+		) error {
+			b := a.Base()
+			held := field(&b)
+			*held = gorp.RetargetEach(
+				*held,
+				to,
+				func(k channel.Key) channel.Key { return k },
+				func(k *channel.Key, t channel.Key) { *k = t },
+			)
+			slices.Sort(*held)
+			a.SetBase(b)
+			src, ok := b.Source.Variant.(GraphSource)
+			if !ok {
+				return nil
+			}
+			params().eachNodeKey(src.Graph, direction, func(
+				inputs msgpack.EncodedJSON,
+				param string,
+				k channel.Key,
+			) {
+				if t, ok := to[k]; ok {
+					inputs[param] = float64(t)
+				}
+			})
+			return nil
 		},
 	})
 }
