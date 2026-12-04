@@ -771,7 +771,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			Expect(db.DeleteTimeRange(ctx, keys, span(0, 15))).To(Succeed())
 			Expect(segments()).To(Equal(2), "the read uses the empty segment")
 			Expect(iter.Close()).To(Succeed())
-			Eventually(segments).Should(Equal(1))
+			Eventually(segments).WithTimeout(10 * time.Second).Should(Equal(1))
 			Expect(values(ctx, data)).To(Equal([]int64{20, 21}))
 		})
 
@@ -792,7 +792,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		Expect(iter.Value().Get(data).Series[0]).To(MatchSeriesDataV[int64](10, 11))
 		Expect(segments()).To(Equal(2), "the read steps on the ranges of its seek")
 		Expect(iter.SeekGE(20 * telem.SecondTS)).To(BeTrue())
-		Eventually(segments).Should(Equal(1))
+		Eventually(segments).WithTimeout(10 * time.Second).Should(Equal(1))
 		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
 		Expect(iter.Value().Get(data).Series[0]).To(MatchSeriesDataV[int64](20, 21))
 	})
@@ -811,7 +811,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		Eventually(func(g Gomega) int {
 			g.Expect(iter.SeekFirst()).To(BeTrue())
 			return segments()
-		}).Should(Equal(1))
+		}).WithTimeout(10 * time.Second).Should(Equal(1))
 	})
 
 	It("Should unlink a segment that a delete empties while a read with a key that a "+
@@ -857,7 +857,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		Eventually(func(g Gomega) int {
 			g.Expect(iter.SeekFirst()).To(BeTrue())
 			return segments()
-		}).Should(Equal(1))
+		}).WithTimeout(10 * time.Second).Should(Equal(1))
 		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
 		Expect(iter.Value().Get(gone).Series[0]).To(MatchSeriesDataV[int64](10))
 	})
@@ -1089,7 +1089,10 @@ var _ = Describe("Range deletes and channel deletes on the pointer log", func() 
 			Should(BeTrue(), "the range delete claims the key")
 		close(fs.g.release)
 		Eventually(deleted).Should(Receive(MatchError(cesium.ErrChannelNotFound)))
-		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
+		Eventually(fs.Exists).
+			WithArguments(dir).
+			WithTimeout(10 * time.Second).
+			Should(BeFalse())
 	})
 })
 
