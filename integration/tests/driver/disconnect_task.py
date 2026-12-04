@@ -132,3 +132,17 @@ class DisconnectModbus(DisconnectTask[sy.modbus.ReadTask], ModbusReadMixed):
     """
     Modbus TCP disconnect/reconnect test.
     """
+
+    REFUSAL = "references it"
+
+    def device_key(self) -> str:
+        return str(self.client.modbus.servers.retrieve(name=self.device_name).key)
+
+    def delete_device(self, key: str) -> None:
+        self.client.modbus.servers.delete([UUID(key)])
+
+    def assert_device_kept(self, key: str) -> None:
+        try:
+            self.client.modbus.servers.retrieve(key=UUID(key))
+        except sy.NotFoundError as e:
+            raise AssertionError(f"Server {key} does not exist") from e
