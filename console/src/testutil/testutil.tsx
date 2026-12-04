@@ -22,7 +22,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { Access, Synnax } from "@synnaxlabs/pluto";
+import { Access, Code, Synnax } from "@synnaxlabs/pluto";
 import { type aether, eraser } from "@synnaxlabs/pluto/ether";
 import { deep, id, TimeSpan, uuid } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
@@ -242,15 +242,17 @@ const composeConsole = (
     <SynnaxWrapper>
       <Portal.Provider client={portal}>
         <Theming.Provider theme={Theming.SYNNAX_LIGHT}>
-          <FileBrowser.Provider>
-            <Triggers.Provider>
-              <Provider store={store}>
-                <Session.Modals.Context>
-                  <div style={WINDOW_STYLE}>{children}</div>
-                </Session.Modals.Context>
-              </Provider>
-            </Triggers.Provider>
-          </FileBrowser.Provider>
+          <Code.Provider>
+            <FileBrowser.Provider>
+              <Triggers.Provider>
+                <Provider store={store}>
+                  <Session.Modals.Context>
+                    <div style={WINDOW_STYLE}>{children}</div>
+                  </Session.Modals.Context>
+                </Provider>
+              </Triggers.Provider>
+            </FileBrowser.Provider>
+          </Code.Provider>
         </Theming.Provider>
       </Portal.Provider>
     </SynnaxWrapper>

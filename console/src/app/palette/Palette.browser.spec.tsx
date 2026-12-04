@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -80,6 +81,23 @@ describe("Palette", () => {
     await renderAppPalette();
     const input = await pressChord("ControlLeft", "KeyP");
     expect(input.value).toBe("");
+  });
+
+  it("should color the code of a highlighted Arc in its details pane", async () => {
+    const { client } = await renderAppPalette();
+    const name = uniqueName("palette_arc");
+    await client.arcs.create({
+      name,
+      type: "module",
+      source: { mode: "text", text: { raw: "export func f() i64 { return 1 }" } },
+    });
+    fireEvent.change(await openPalette(), { target: { value: name } });
+    // Monaco colors the code into spans, and leaves it plain text until then.
+    await waitFor(
+      () =>
+        expect(document.querySelector(".console-code-preview pre span")).not.toBeNull(),
+      { timeout: 10_000 },
+    );
   });
 
   it("should offer both palette shortcuts when the button is hovered", async () => {

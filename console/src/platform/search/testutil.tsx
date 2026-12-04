@@ -11,7 +11,6 @@ import type { resource, Synnax as Client } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Code } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, type RenderOptions, screen } from "@testing-library/react";
@@ -54,9 +53,7 @@ export const renderPane = async ({
         value={undefined}
         onChange={() => {}}
       >
-        <Code.Provider>
-          <Pane item={item} />
-        </Code.Provider>
+        <Pane item={item} />
       </Select.Frame>
     );
   };

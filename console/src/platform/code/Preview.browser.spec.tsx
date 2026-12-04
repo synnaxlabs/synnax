@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Arc, Code as PCode } from "@synnaxlabs/pluto";
+import { Arc } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -23,11 +23,9 @@ interface BoxProps {
 
 /** A pane of a fixed height, which the preview shrinks to fit. */
 const Box = ({ height, lines }: BoxProps): ReactElement => (
-  <PCode.Provider>
-    <div style={{ display: "flex", flexDirection: "column", height }}>
-      <Code.Preview code={CODE} language={Arc.NAME} lines={lines} />
-    </div>
-  </PCode.Provider>
+  <div style={{ display: "flex", flexDirection: "column", height }}>
+    <Code.Preview code={CODE} language={Arc.NAME} lines={lines} />
+  </div>
 );
 
 const nextFrame = async (): Promise<void> =>
