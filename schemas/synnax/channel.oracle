@@ -218,6 +218,11 @@ Channel struct {
     rewires     Rewire[]?           {
         @doc value "are the channels that held the path before this one, oldest first."
     }
+    description string = "" {
+        @doc value           "is free text that says what the channel holds."
+        @search secondary
+        @validate max_length 1024
+    }
 
     action Create {
         channel Channel
@@ -373,6 +378,10 @@ APIChannel struct {
             the caller can retrieve every folder on it.
         """
         @include
+    }
+    description string = "" {
+        @doc value           "is free text that says what the channel holds."
+        @validate max_length 1024
     }
 
     @cpp name      "Channel"
