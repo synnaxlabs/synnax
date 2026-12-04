@@ -29,12 +29,17 @@ P1 = 4
 P2 = 4
 
 # Documents of the repository that the reviewer applies. A document with `paths` applies
-# only when the pull request changes a file that matches one of its globs. Rules written
-# for the reviewer go in `rules/*.md`, with `description` and `paths` in TOML front
-# matter between `+++` lines.
+# only when the pull request changes a file that matches one of its globs. The prompt
+# holds the text of each document that applies, except one with `on_demand`: the prompt
+# names it with its description, and the reviewer reads it when the code it checks is in
+# its subject. A later review holds the text only of the documents that apply to the
+# changes since the last review, and names the others. Rules written for the reviewer go
+# in `rules/*.md`, with `description` and `paths` in TOML front matter between `+++`
+# lines.
 [[context]]
 path = "CONTRIBUTING.md"
 description = "Review tiers, pull request rules, and the dark-launch lane"
+on_demand = true
 
 [[context]]
 path = "AGENTS.md"
@@ -42,7 +47,8 @@ description = "Code style and architectural principles for every language"
 
 [[context]]
 path = "docs/agents/architecture.md"
-description = "System design, layering, and data flow"
+description = "System design, layering, and the full text of principles 1 to 7"
+on_demand = true
 
 [[context]]
 path = "docs/agents/testing.md"
