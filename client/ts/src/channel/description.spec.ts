@@ -39,6 +39,26 @@ describe("description", () => {
     expect(client.channels.store.get(ch.key)?.description).toEqual("Outlet pressure");
   });
 
+  it.each([
+    ["a remove", { type: "remove", remove: { path: [], key: "description" } }],
+    ["a set to null", { type: "set", set: { path: ["description"], value: null } }],
+  ])("should refuse %s of the description, as the Core does", async (_, action) => {
+    const client = createTestClient({ cache: false });
+    const ch = await client.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT32,
+      virtual: true,
+      description: "Inlet pressure",
+    });
+    await expect(
+      client.channels.dispatch(ch.key, channel.actionZ.parse(action)),
+    ).rejects.toThrow(/expected string/);
+    expect(client.channels.store.get(ch.key)?.description).toEqual("Inlet pressure");
+    expect((await client.channels.retrieve(ch.key)).description).toEqual(
+      "Inlet pressure",
+    );
+  });
+
   it("should keep the description that a create action carries", () => {
     // The action as the client reads it off the action channel.
     const create = channel.actionZ.parse({

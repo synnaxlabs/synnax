@@ -148,20 +148,22 @@ var _ = Describe("Description rules", func() {
 		Expect(create(ctx, &over)).To(MatchError(validate.ErrValidation))
 	})
 
-	It(
-		"Should clear or refuse a null set of the description, never half apply it",
-		func(
-			ctx SpecContext,
-		) {
-			ch := described(UniqueChannelName(), "gone")
+	DescribeTable("Should refuse an action that leaves the description with no value",
+		func(ctx SpecContext, action channel.Action) {
+			ch := described(UniqueChannelName(), "kept")
 			Expect(create(ctx, &ch)).To(Succeed())
-			if err := apply(ctx, ch.Key(), setDescription(nil)); err != nil {
-				Expect(err).To(MatchError(validate.ErrValidation))
-				Expect(stored(ctx, ch.Key()).Description).To(Equal("gone"))
-				return
-			}
-			Expect(stored(ctx, ch.Key()).Description).To(BeEmpty())
+			Expect(apply(ctx, ch.Key(), action)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"[description]: the document requires a value",
+				)),
+			))
+			Expect(stored(ctx, ch.Key()).Description).To(Equal("kept"))
 		},
+		Entry("a null set", setDescription(nil)),
+		Entry("a remove", channel.NewRemoveAction(channel.RemovePayload{
+			Key: "description",
+		})),
 	)
 
 	It("Should keep the stored description on a retrieve-if-name-exists create", func(
