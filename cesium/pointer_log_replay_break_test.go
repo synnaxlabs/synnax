@@ -142,7 +142,7 @@ var _ = Describe("Pointer log replay breaker", func() {
 					Expect(w.Sync()).To(Succeed())
 				}
 				if i%17 == 0 {
-					Expect(w.EndDomain(ctx, idx)).To(Succeed())
+					Expect(w.EndDomain(ctx, nil, idx)).To(BeFalse())
 				}
 			}
 			Expect(w.Close()).To(Succeed())

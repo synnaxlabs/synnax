@@ -343,57 +343,29 @@ var _ = Describe("Pointer log breaker", func() {
 			})
 	})
 
-	Describe("Drop", func() {
-		It("Should drop an index and its data channel in one call, in either order",
-			func(ctx SpecContext) {
-				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: keys,
-					Start:    10 * telem.SecondTS,
-				}))
-				write(ctx, w, 10, 11)
-				Expect(w.Close()).To(Succeed())
-				Expect(db.Drop(ctx, []cesium.ChannelKey{idx, data})).To(Succeed())
-				Expect(db.RetrieveChannel(ctx, idx)).Error().
+	Describe("Delete", func() {
+		It("Should delete an index and its data channel in one call, remove the files "+
+			"of both, and reopen without them", func(ctx SpecContext) {
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Start:    10 * telem.SecondTS,
+			}))
+			write(ctx, w, 10, 11)
+			Expect(w.Close()).To(Succeed())
+			Expect(db.Delete([]cesium.ChannelKey{idx, data})).To(Succeed())
+			Expect(db.RetrieveChannel(ctx, idx)).Error().
+				To(MatchError(cesium.ErrChannelNotFound))
+			// The index waits for its data channel, so one pass that skips it at first
+			// leaves its files.
+			Eventually(db.Keys).Should(BeEmpty())
+			closeDB()
+			open(ctx)
+			for _, key := range keys {
+				Expect(db.RetrieveChannel(ctx, key)).Error().
 					To(MatchError(cesium.ErrChannelNotFound))
-				closeDB()
-				open(ctx)
-				Expect(db.RetrieveChannel(ctx, data)).Error().
-					To(MatchError(cesium.ErrChannelNotFound))
-			})
-
-		It("Should reopen after a drop of an index and its data channel in one call",
-			func(ctx SpecContext) {
-				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: keys,
-					Start:    10 * telem.SecondTS,
-				}))
-				write(ctx, w, 10, 11)
-				Expect(w.Close()).To(Succeed())
-				Expect(db.Drop(ctx, []cesium.ChannelKey{idx, data})).To(Succeed())
-				closeDB()
-				open(ctx)
-				Expect(db.RetrieveChannel(ctx, data)).Error().
-					To(MatchError(cesium.ErrChannelNotFound))
-			})
-
-		It("Should sweep an index and its data channel that both hold an intent",
-			func(ctx SpecContext) {
-				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: keys,
-					Start:    10 * telem.SecondTS,
-				}))
-				write(ctx, w, 10, 11)
-				Expect(w.Close()).To(Succeed())
-				Expect(db.Intend(keys)).To(Succeed())
-				closeDB()
-				open(ctx)
-				kept, _ := MustSucceed2(db.Sweep(ctx, nil))
-				Expect(kept).To(BeEmpty())
-				closeDB()
-				open(ctx)
-				Expect(db.RetrieveChannel(ctx, idx)).Error().
-					To(MatchError(cesium.ErrChannelNotFound))
-			})
+			}
+			Expect(db.Keys()).To(BeEmpty())
+		})
 	})
 
 	Describe("A writer that stores nothing", func() {
