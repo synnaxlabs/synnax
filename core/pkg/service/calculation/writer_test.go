@@ -49,8 +49,7 @@ var _ = Describe("Writer", func() {
 		svc      *calculation.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
-		node = disttestutil.OpenNode(ctx)
-		DeferCleanup(func() { Expect(node.Close()).To(Succeed()) })
+		node = disttestutil.NewNode(ctx)
 		statuses := MustSucceed(
 			status.OpenService(ctx, status.ServiceConfig{DB: node.DB}),
 		)
