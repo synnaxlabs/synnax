@@ -14,6 +14,8 @@ import { LinePlot as Base } from "@synnaxlabs/pluto";
 import { Selectable } from "@/feature/lineplot/Selectable";
 import { Panel } from "@/platform/panel";
 import type { Selector } from "@/platform/selector";
+import { Vis } from "@/platform/vis";
+import { Session } from "@/session";
 
 export * from "@/feature/lineplot/commands";
 export * from "@/feature/lineplot/ContextMenu";
@@ -50,6 +52,8 @@ const TAB = {
   },
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Guard: Panel.createGuard({ useTombstone: Base.useTombstone }),
+  gestures: ({ state, key }) =>
+    Vis.createPlotGestures(Session.LinePlot.selectViewportMode({ state, key })),
 } satisfies Panel.Tab;
 
 export const TABS = {

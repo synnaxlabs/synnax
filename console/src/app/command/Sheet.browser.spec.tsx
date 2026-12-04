@@ -7,13 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { lineplot, type resource, table } from "@synnaxlabs/client";
+import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Command } from "@/app/command";
-import { createConsoleWrapper } from "@/testutil";
+import { Panel } from "@/app/panel";
+import { focusResource, primePanel } from "@/platform/panel/testutil";
+import { Session } from "@/session";
+import { createConsoleWrapper, type TestStore } from "@/testutil";
 
 const Undo = (): null => {
   Shortcut.useCommand(Shortcut.UNDO_COMMAND, () => {});
@@ -91,19 +97,6 @@ describe("Command.Sheet", () => {
     expect(within(section("Everywhere")).queryByText("Undo")).toBeNull();
   });
 
-  it("should list the mouse gestures of the focused area last", async () => {
-    await renderSheet("Schematic");
-    toggleSheet();
-    expect(headings().at(-1)).toEqual("Mouse");
-    expect(within(section("Mouse")).getByText("Select an area")).toBeTruthy();
-  });
-
-  it("should show no mouse gestures for an area that has none", async () => {
-    await renderSheet("Table");
-    toggleSheet();
-    expect(headings()).not.toContain("Mouse");
-  });
-
   it("should list only the commands a key runs now", async () => {
     await renderSheet();
     toggleSheet();
@@ -152,5 +145,82 @@ describe("Command.Sheet", () => {
     toggleSheet();
     expect((searchField() as HTMLInputElement).value).toEqual("");
     expect(screen.getByText("Show keyboard shortcuts")).toBeTruthy();
+  });
+
+  describe("mouse gestures", () => {
+    const client = createTestClient();
+
+    // Focuses a tab of the resource in the selected panel, beside the sheet and the tab
+    // types of the Console.
+    const renderFocused = async (
+      id: resource.ID,
+      setup?: (store: TestStore) => void,
+    ): Promise<void> => {
+      const { wrapper, store } = await createConsoleWrapper({
+        client,
+        bindings: Command.BINDINGS,
+      });
+      const { panelKey } = await focusResource(client, store, id);
+      await primePanel(wrapper, panelKey);
+      setup?.(store);
+      await act(async () => {
+        render(
+          <Panel.Context>
+            <Command.Sheet />
+          </Panel.Context>,
+          { wrapper },
+        );
+      });
+    };
+
+    const createPlot = async (): Promise<lineplot.Key> =>
+      (
+        await client.lineplots.create({
+          project: await createPanelProject(client),
+          name: uniqueName("plot"),
+        })
+      ).key;
+
+    // The keys of each binding of the gesture, such as ["ShiftDrag", "Middle drag"].
+    const gestureKeys = (name: string): string[] => {
+      const entry = within(section("Mouse"))
+        .getByText(name)
+        .closest<HTMLElement>(".console-shortcut-sheet__entry");
+      if (entry == null) throw new Error(`no gesture ${name}`);
+      return [...entry.querySelectorAll(".lyra-shortcut__keys")].map(
+        (el) => el.textContent ?? "",
+      );
+    };
+
+    it("should list the gestures of a line plot in its default mode last", async () => {
+      await renderFocused(lineplot.resourceID(await createPlot()));
+      toggleSheet();
+      expect(headings().at(-1)).toEqual("Mouse");
+      expect(gestureKeys("Zoom to an area")).toEqual(["Drag"]);
+      expect(gestureKeys("Pan")).toEqual(["ShiftDrag", "Middle drag"]);
+      expect(gestureKeys("Select a span")).toEqual(["AltDrag", "Right drag"]);
+    });
+
+    it("should list the gestures of the mode the line plot is in", async () => {
+      const key = await createPlot();
+      await renderFocused(lineplot.resourceID(key), (store) =>
+        store.dispatch(Session.LinePlot.setViewportMode({ key, mode: "pan" })),
+      );
+      toggleSheet();
+      expect(gestureKeys("Pan")).toEqual(["Drag", "Middle drag"]);
+      expect(gestureKeys("Zoom to an area")).toEqual(["ShiftDrag"]);
+      expect(gestureKeys("Select a span")).toEqual(["AltDrag"]);
+    });
+
+    it("should show no gestures for a tab type that has none", async () => {
+      const created = await client.tables.create({
+        project: await createPanelProject(client),
+        name: uniqueName("table"),
+      });
+      await renderFocused(table.resourceID(created.key));
+      toggleSheet();
+      expect(headings()).toContain("Everywhere");
+      expect(headings()).not.toContain("Mouse");
+    });
   });
 });

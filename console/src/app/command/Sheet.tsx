@@ -18,16 +18,11 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Fragment, type ReactElement, useState } from "react";
 
 import { Search, useSearch } from "@/app/command/Search";
-import {
-  collect,
-  type Entry,
-  GESTURES,
-  matches,
-  type Section,
-} from "@/app/command/sections";
+import { collect, type Entry, matches, type Section } from "@/app/command/sections";
 import { Settings } from "@/app/settings";
 import { Command } from "@/feature/command";
 import { CSS } from "@/platform/css";
+import { Panel } from "@/platform/panel";
 
 const Bindings = ({ bindings }: Pick<Entry, "bindings">): ReactElement => (
   <Flex.Box x align="center" gap="small" className={CSS.BE("shortcut-sheet", "keys")}>
@@ -76,14 +71,6 @@ const SectionView = ({ section }: { section: Section }): ReactElement => (
   </Flex.Box>
 );
 
-// The sections the sheet shows: the commands a key runs now, then the gestures of the
-// first area that has any.
-const withGestures = (sections: Section[]): Section[] => {
-  const area = sections.find(({ name }) => GESTURES[name] != null);
-  if (area == null) return sections;
-  return [...sections, { name: "Mouse", entries: GESTURES[area.name] }];
-};
-
 const filter = (sections: Section[], term: string, keys: string | null): Section[] =>
   sections
     .map((section) => ({
@@ -127,13 +114,15 @@ const Footer = ({ onClose }: { onClose: () => void }): ReactElement => {
 
 /**
  * Shows the keys that run a command now: the keys of the focused area first, then the
- * keys of the window, then the mouse gestures. Mod+/ shows and hides it.
+ * keys of the window, then the mouse gestures of the focused tab in its current mode.
+ * Mod+/ shows and hides it.
  */
 export const Sheet = (): ReactElement => {
   const ctx = Shortcut.useContext();
   const [visible, setVisible] = useState(false);
   const [sections, setSections] = useState<Section[]>([]);
   const search = useSearch();
+  const getGestures = Panel.useGetFocusedGestures();
   const close = () => {
     search.clear();
     setVisible(false);
@@ -144,10 +133,14 @@ export const Sheet = (): ReactElement => {
       close();
       return;
     }
-    setSections(collect(ctx));
+    const gestures = getGestures();
+    const keys = collect(ctx);
+    setSections(
+      gestures.length === 0 ? keys : [...keys, { name: "Mouse", entries: gestures }],
+    );
     setVisible(true);
   });
-  const shown = filter(withGestures(sections), search.props.term, search.props.keys);
+  const shown = filter(sections, search.props.term, search.props.keys);
   return (
     <Dialog.Frame
       visible={visible}
