@@ -19,7 +19,7 @@ import type { ReactElement } from "react";
 
 import { NETWORK } from "@/feature/modbus/server/Connect";
 import { CSS } from "@/platform/css";
-import type { Device } from "@/platform/device";
+import { Device } from "@/platform/device";
 
 const DEFAULT_PORT = 502;
 
@@ -27,7 +27,10 @@ const DEFAULT_PORT = 502;
 const locationOf = (connection: modbus.server.Connection): string =>
   connection.transport === "rtu"
     ? connection.serialPort
-    : `${connection.address.host}:${connection.address.port ?? DEFAULT_PORT}`;
+    : Device.formatAddress(
+        connection.address.host,
+        connection.address.port ?? DEFAULT_PORT,
+      );
 
 const ListItem = (props: List.ItemRenderProps<modbus.server.Key>) => {
   const { itemKey } = props;
