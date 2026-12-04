@@ -170,6 +170,32 @@ describe("Command.Keyboard", () => {
     expect(keysOf(store)).toEqual({ [keyOf("Rename")]: ["H"] });
   });
 
+  it.each<{ command: string; init: KeyboardEventInit }>([
+    {
+      command: "Format code",
+      init: { key: "F", code: "KeyF", shiftKey: true, altKey: true },
+    },
+    { command: "Filter files", init: { key: "f", code: "KeyF", ctrlKey: true } },
+    { command: "Zoom in on the drawing", init: { key: "=", code: "Equal" } },
+    { command: "Group selection", init: { key: "g", code: "KeyG", ctrlKey: true } },
+  ])(
+    "should ask before Close dialog takes the key of $command, which runs in a dialog",
+    async ({ command, init }) => {
+      const store = await renderKeyboard();
+      record("Close dialog");
+      press(init);
+      expect(keysOf(store)).toEqual({});
+      expect(screen.getByText(new RegExp(`runs .*${command}`))).toBeTruthy();
+    },
+  );
+
+  it("should give Close dialog a key of a page with no question", async () => {
+    const store = await renderKeyboard();
+    record("Close dialog");
+    press({ key: "h", code: "KeyH" });
+    expect(keysOf(store)).toEqual({ [keyOf("Close dialog")]: ["H"] });
+  });
+
   it("should replace the keys another command has when a person clicks Replace", async () => {
     const zoomOut = keyOf("Zoom out");
     const store = await renderKeyboard({ keys: { [zoomOut]: ["Mod+-"] } });
