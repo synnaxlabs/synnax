@@ -10,6 +10,7 @@
 import type * as monacoT from "@codingame/monaco-vscode-editor-api";
 import type { status } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
+import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import { errors, TimeSpan } from "@synnaxlabs/x";
 import {
@@ -23,6 +24,7 @@ import {
 
 import { type Language, registerLanguage } from "@/code/language";
 import { useLanguageServer } from "@/code/lsp";
+import { useTheme } from "@/code/theme";
 import { Synnax } from "@/synnax";
 
 export type * as Monaco from "@codingame/monaco-vscode-editor-api";
@@ -272,3 +274,26 @@ export const usePreload = (): void => {
  * undefined if none is registered. */
 export const useLanguage = (name: string): Language | undefined =>
   useContext().getLanguage(name);
+
+/**
+ * Colors code the way an editor of its language colors it. It loads Monaco when needed,
+ * but starts no language server.
+ * @returns the colored code as HTML, or undefined until Monaco colors it.
+ */
+export const useColorized = (code: string, language: string): string | undefined => {
+  const { preload } = useContext();
+  const languageDef = useLanguage(language);
+  const theme = useTheme(languageDef?.theme != null);
+  const [html, setHTML] = useState<string>();
+  useAsyncEffect(
+    async (signal) => {
+      const monaco = await preload();
+      // Monaco keeps one theme for every editor and colored block.
+      monaco.editor.setTheme(theme);
+      const colored = await monaco.editor.colorize(code, language, {});
+      if (!signal.aborted) setHTML(colored);
+    },
+    [preload, code, language, theme],
+  );
+  return html;
+};
