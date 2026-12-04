@@ -13,8 +13,9 @@ questions.
 
 The pnpm and uv workspaces are installed, with the Playwright browsers. A Core of `main`
 runs on `localhost` at the port in `SYNNAX_TEST_PORT`, which the client tests read. Go
-and Bazel are installed. When a tool is missing, run the checks you can and name the
-missing one in the PR description.
+and Bazel are installed, and `golangci-lint` on the `PATH` (and `./custom-gcl` in each
+Go module) holds the repository's analyzers. When a tool is missing, run the checks you
+can and name the missing one in the PR description.
 
 ## What counts
 
