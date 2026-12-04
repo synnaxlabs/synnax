@@ -4888,3 +4888,29 @@ func (o *alignmentObserver) observe(fr cesium.Frame) {
 		o.upper[key] = ser.AlignmentBounds().Upper
 	}
 }
+
+var _ = DescribeTable(
+	"Should return the start of a writer from a commit before its first write",
+	func(ctx SpecContext, pointerLog bool) {
+		var opts []cesium.Option
+		if pointerLog {
+			opts = append(opts, cesium.WithPointerLog())
+		}
+		db := mustOpenDBOnFS(ctx, fs.NewMem(), opts...)
+		idx, data := GenerateChannelKey(), GenerateChannelKey()
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)).To(Succeed())
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    idx,
+			Channels: []cesium.ChannelKey{idx, data},
+			Start:    10 * telem.SecondTS,
+		}))
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(10 * telem.SecondTS))
+		Expect(w.Close()).To(Succeed())
+	},
+	Entry("on the old layout", false),
+	Entry("on the pointer log", true),
+)
