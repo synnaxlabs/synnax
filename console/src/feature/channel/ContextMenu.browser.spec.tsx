@@ -39,7 +39,7 @@ describe("Channel.ContextMenu", () => {
     );
     fireEvent.click(await screen.findByText("Rename"));
     expect(onRename).toHaveBeenCalledWith(expect.objectContaining({ key: ch.key }));
-    for (const item of ["Copy", "Copy link", "Copy properties", "Delete"])
+    for (const item of ["Copy", "Copy link", "Copy as JSON", "Delete"])
       expect(screen.getByText(item)).toBeTruthy();
   });
 

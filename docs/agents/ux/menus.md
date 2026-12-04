@@ -81,6 +81,9 @@
 - In a group, all items have an icon or none do.
 - "Copy" puts data on the clipboard. "Duplicate" makes a new resource. A menu never
   calls a duplicate "Copy".
+- Copy as JSON in a resource tree copies the stored record of the resource. The
+  schematic canvas keeps Copy properties for its own copy (`symbols.md`, "Schematic
+  editing").
 - An open select marks the current value and opens scrolled to it. The first arrow key
   moves on from the current value, as in a native dropdown.
 - An open select lists its current values first when it sets `selectedFirst`, as
