@@ -144,7 +144,7 @@ const PRO_OPTIONS: ProOptions = {
  * The keys that turn a click into a toggle of that element in the selection. Command
  * (Control) is not one of these keys: held during a drag, it inverts snapping.
  */
-export const MULTI_SELECT_KEY_CODES: Triggers.Key[] = ["Shift"];
+export const MULTI_SELECT_KEYS: Triggers.Key[] = ["Shift"];
 
 // A modified click on a node or edge belongs to the selection, so only a click on the
 // empty canvas resets the zoom.
@@ -698,7 +698,7 @@ export const create = ({
                 isValidConnection={isValidConnection}
                 connectionMode={ConnectionMode.Loose}
                 selectionMode={SelectionMode.Partial}
-                multiSelectionKeyCode={MULTI_SELECT_KEY_CODES}
+                multiSelectionKeyCode={MULTI_SELECT_KEYS}
                 proOptions={PRO_OPTIONS}
                 deleteKeyCode={null}
                 snapToGrid={snapToGrid}

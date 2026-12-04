@@ -213,6 +213,36 @@ describe("Layers", () => {
     });
   });
 
+  describe("renameOf", () => {
+    const renamed = (node: schematic.Node, name: string): schematic.Node => {
+      const rename = Layers.renameOf(node.key, node.config);
+      if (rename == null) throw new Error(`${node.key} takes no name`);
+      return schematic.reduceAll(createDoc([node]), rename(name)).next.nodes[0];
+    };
+
+    it("should set the name of a group", () => {
+      expect(renamed(createGroup("g"), "Feed").config).toMatchObject({ name: "Feed" });
+    });
+
+    it("should keep no name for a group given the name it shows by default", () => {
+      const shown = itemOf(createDoc([createGroup("x")]), "x")?.name ?? "";
+      expect(shown).toBe(Node.GroupBox.spec.name);
+      const group = createGroup("g", undefined, "Feed");
+      expect(renamed(group, shown).config).toMatchObject({ name: "" });
+    });
+
+    it("should set the label of a symbol", () => {
+      expect(renamed(createSymbol("v"), "Inlet").config).toMatchObject({
+        label: { label: "Inlet" },
+      });
+    });
+
+    it("should give no rename for a line", () => {
+      const line = createLine("p");
+      expect(Layers.renameOf(line.key, line.config)).toBeUndefined();
+    });
+  });
+
   describe("move", () => {
     const doc = createDoc([
       createGroup("g"),

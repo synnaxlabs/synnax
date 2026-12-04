@@ -202,8 +202,6 @@ func OpenService[
 	return s, nil
 }
 
-// resolveRead checks each entry of cfg against its ICD and its channels, read through
-// snap.
 func (s *Service[R, W]) resolveRead(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -223,8 +221,6 @@ func (s *Service[R, W]) detachRead(
 	return detachEntries(ctx, snap, s.reads, s.entries(cfg))
 }
 
-// checkRead checks each entry of cfg against its ICD and its channels, read through
-// snap.
 func (s *Service[R, W]) checkRead(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -257,8 +253,6 @@ func (s *Service[R, W]) hashRead(
 	return s.reads.Hash(ctx, snap, h, framedReads(s.entries(cfg)))
 }
 
-// resolveWrite checks each target of cfg against its ICD and its channels, read
-// through snap.
 func (s *Service[R, W]) resolveWrite(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -278,8 +272,6 @@ func (s *Service[R, W]) detachWrite(
 	return detachTargets(ctx, snap, s.writes, s.targets(cfg))
 }
 
-// checkWrite checks each target of cfg against its ICD and its channels, read through
-// snap.
 func (s *Service[R, W]) checkWrite(
 	ctx context.Context,
 	snap gorp.Snapshot,
