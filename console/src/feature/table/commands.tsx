@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Table } from "@synnaxlabs/pluto";
 
 import { Command } from "@/platform/command";
@@ -21,4 +22,12 @@ const CreateCommand = Command.create({
   useVisible: () => Access.useCreateGranted(table.TYPE_RESOURCE_ID),
 });
 
-export const COMMANDS = [CreateCommand];
+// A table provides it while cells are selected, so the palette lists it only then.
+const EraseCommand = Command.create({
+  key: Table.ERASE_COMMAND,
+  name: "Erase selected cells",
+  icon: <Icon.Eraser />,
+  keys: ["Delete", "Backspace"],
+});
+
+export const COMMANDS = [CreateCommand, EraseCommand];

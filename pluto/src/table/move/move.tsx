@@ -9,7 +9,6 @@
 
 import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import { box, type direction, math, xy } from "@synnaxlabs/x";
 import {
   type CSSProperties,
@@ -142,7 +141,7 @@ export const use = ({
       setHeld(heldRef.current);
       Cursor.setGlobalStyle("grabbing");
     },
-    onMove: (_: box.Box, __: Triggers.Key, e: PointerEvent) => {
+    onMove: (_: box.Box, e: PointerEvent) => {
       const current = heldRef.current;
       if (ref.current == null || current == null) return;
       const items = itemsRef.current;
@@ -155,7 +154,7 @@ export const use = ({
       heldRef.current = { keys: current.keys, to };
       setHeld(heldRef.current);
     },
-    onEnd: (_: box.Box, __: Triggers.Key, e: PointerEvent) => {
+    onEnd: (_: box.Box, e: PointerEvent) => {
       const current = heldRef.current;
       heldRef.current = null;
       Cursor.clearGlobalStyle();
