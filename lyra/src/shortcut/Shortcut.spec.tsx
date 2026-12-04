@@ -62,6 +62,12 @@ describe("Shortcut", () => {
       ]);
     });
 
+    it("should parse Click as the key of a mouse gesture", () => {
+      expect(Shortcut.parse("Shift+Click")).toEqual([
+        { key: "Click", mod: false, control: false, alt: false, shift: true },
+      ]);
+    });
+
     it("should parse a sequence of chords", () => {
       expect(Shortcut.parse("G G").map((c) => c.key)).toEqual(["G", "G"]);
     });

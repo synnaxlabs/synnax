@@ -85,7 +85,7 @@ export const createModalWrapper = ({
  * be reached, a Redux Provider backing the error Boundary, the modal keys, and the
  * per-window modal store Provider.
  */
-export const Wrapper = createModalWrapper();
+const Wrapper = createModalWrapper();
 
 export interface RenderWithModalsOptions {
   /** Connection status the Synnax context reports; defaults to disconnected. */
