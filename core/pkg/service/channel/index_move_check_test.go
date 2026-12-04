@@ -34,7 +34,6 @@ var _ = Describe(
 			db     *gorp.DB
 			svc    *channel.Service
 			folder group.Group
-			data   channel.Channel
 		)
 		BeforeAll(func(ctx SpecContext) {
 			ShouldNotLeakGoroutines()
@@ -45,22 +44,6 @@ var _ = Describe(
 			folder = MustSucceed(
 				groups.CreateOrRetrieve(ctx, "index_move", resource.TypeChannel),
 			)
-			idx := channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &idx)
-			})).To(Succeed())
-			data = channel.Channel{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Float32T,
-				LocalIndex: idx.LocalKey,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &data)
-			})).To(Succeed())
 		})
 		calculate := func(
 			ctx context.Context,
