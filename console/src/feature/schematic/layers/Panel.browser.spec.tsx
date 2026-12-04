@@ -183,7 +183,7 @@ describe("Layers.Panel", () => {
       const { key, store } = await renderLayers();
       fireEvent.click(getLayer("d"));
       await waitFor(() => expect(selectedIn(store, key)).toEqual(["d"]));
-      fireEvent.click(getLayer("g"), { shiftKey: true }, { shiftKey: true });
+      fireEvent.click(getLayer("g"), { shiftKey: true });
       await waitFor(() =>
         expect(selectedIn(store, key)).toEqual(["a", "ab", "b", "c", "d", "g"]),
       );
