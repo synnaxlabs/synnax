@@ -26,9 +26,6 @@ import { Search } from "@/platform/search";
 
 const ICON = <Icon.Channel />;
 
-const kindLabel = (ch: channel.Channel): string =>
-  PChannel.resolveKindName(ch.payload) ?? "Data";
-
 const useChannel = (item: resource.Resource): channel.Channel | undefined =>
   PChannel.useResult({ key: Number(item.id.key) }).data;
 
@@ -74,10 +71,10 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
 // Results mix kinds, so the icon says channel and the text says which channel.
 const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
   const ch = useChannel(item);
-  const kind = ch == null ? null : kindLabel(ch);
+  const kind = ch == null ? null : PChannel.resolveKindName(ch.payload);
   return (
     <Search.Row {...rest} name={item.name} icon={ICON}>
-      {kind != null && kind !== "Data" && (
+      {kind != null && (
         <Text.Text level="small" color={9}>
           {kind}
         </Text.Text>
@@ -102,7 +99,9 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
       <Search.Detail
         icon={ICON}
         title={item.name}
-        aside={ch == null ? undefined : kindLabel(ch)}
+        aside={
+          ch == null ? undefined : (PChannel.resolveKindName(ch.payload) ?? "Data")
+        }
       >
         {ch != null && (
           <Search.Fields
