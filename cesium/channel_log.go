@@ -124,7 +124,7 @@ func (db *DB) readChannel(key ChannelKey) (Channel, bool, error) {
 		if err = db.metaCodec.Decode(b[channelHeaderSize:], &ch); err != nil {
 			return Channel{}, false, errors.Wrapf(
 				place.ErrCorrupt,
-				"the channel file of key %d passes its check but does not decode: %w",
+				"the channel file of key %d passes its check but does not decode: %v",
 				key,
 				err,
 			)
