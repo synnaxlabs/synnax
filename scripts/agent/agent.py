@@ -26,7 +26,8 @@ Outputs:
 --recipient, with report, keeps the report private on a public repository: it writes
 only the report encrypted to the GPG public key file KEY, as the `report` step output.
 The agent gets no GitHub token, and its stderr, CLI state, and output files are
-discarded. It uses the agent's login in place.
+discarded. The log shows at most how Claude Code ended: counts and tool names that quote
+none of its text. It uses the agent's login in place.
 
 --sandbox runs the shell commands of Claude Code in its sandbox, which needs bubblewrap
 and socat. They get no network, no privilege change, and none of SECRETS. Outside the
@@ -76,6 +77,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -444,8 +446,8 @@ def claude_result(events: list[dict[str, Any]]) -> tuple[str, bool, int | None, 
 def run_summary(events: list[dict[str, Any]]) -> str:
     """Returns how a Claude Code stream-json run ended, in counts and names that quote
     none of its text, so a private run can print it to a public log."""
-    calls: dict[str, int] = {}
-    failures: dict[str, int] = {}
+    calls: Counter[str] = Counter()
+    failures: Counter[str] = Counter()
     tools: dict[str, str] = {}
     errors: list[str] = []
     end: dict[str, Any] = {}
@@ -453,17 +455,16 @@ def run_summary(events: list[dict[str, Any]]) -> str:
         if event["type"] == "result":
             end = event
         elif event["type"] == "assistant" and event.get("error"):
-            errors.append(str(event["error"]))
+            errors.append(event["error"])
         content = event.get("message", {}).get("content")
         for block in content if isinstance(content, list) else []:
             if block.get("type") == "tool_use":
                 tools[block["id"]] = block["name"]
-                calls[block["name"]] = calls.get(block["name"], 0) + 1
+                calls[block["name"]] += 1
             elif block.get("type") == "tool_result" and block.get("is_error"):
-                name = tools.get(block["tool_use_id"], "an unknown tool")
-                failures[name] = failures.get(name, 0) + 1
+                failures[tools[block["tool_use_id"]]] += 1
     used = ", ".join(
-        f"{name} {n}" + (f" ({failures[name]} failed)" if name in failures else "")
+        f"{name} {n}" + (f" ({failures[name]} failed)" if failures[name] else "")
         for name, n in sorted(calls.items())
     )
     return (
@@ -477,7 +478,8 @@ def run_summary(events: list[dict[str, Any]]) -> str:
 def run_cli(
     opts: Options, cmd: list[str], *, env: dict[str, str], quiet: bool = False
 ) -> str:
-    """Runs the agent CLI and returns its final message on stdout.
+    """Runs the agent CLI and returns its final message on stdout. Prints how a Claude
+    Code run ended to stderr.
 
     Raises UsageLimit when Claude Code fails at a usage limit, LoginRejected when
     Claude rejects its token, and CalledProcessError on any other failure.
