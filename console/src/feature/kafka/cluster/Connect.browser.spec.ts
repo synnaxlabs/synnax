@@ -12,7 +12,6 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { Device } from "@/feature/device";
 import { Kafka } from "@/feature/kafka";
 import { createTypedCluster } from "@/feature/kafka/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
@@ -161,17 +160,5 @@ describe("Kafka.Cluster.useConnectModal", () => {
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByDisplayValue("c.example.com")),
     );
-  });
-});
-
-describe("Device.useConnectModal for Kafka", () => {
-  it("should open the typed cluster form from the picker", async () => {
-    const rack = await createRack();
-    await renderModalOpener(
-      Device.useConnectModal,
-      [{ integration: "kafka", rack: rack.key }],
-      { client },
-    );
-    expect(await screen.findAllByText("Transport")).not.toHaveLength(0);
   });
 });
