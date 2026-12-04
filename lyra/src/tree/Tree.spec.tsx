@@ -15,7 +15,6 @@ import type { Haul } from "@/haul";
 import { List } from "@/list";
 import { createRenderCounter, mockGeometry } from "@/testutil";
 import { Tree } from "@/tree";
-import { Triggers } from "@/triggers";
 
 const KEY = "node-1";
 const OTHER: Haul.Item = { type: "other_type", key: "other" };
@@ -299,21 +298,19 @@ describe("Tree keys", () => {
   }: ComponentProps) => {
     const props = Tree.use({ nodes });
     return (
-      <Triggers.Provider>
-        <Tree.Tree
-          {...props}
-          getItem={getItem}
-          onKeyDown={onKeyDown}
-          onContextMenu={onContextMenu}
-        >
-          {({ key, ...rest }) => (
-            <Tree.Item key={key} {...rest} onDoubleClick={() => onDoubleClick?.(key)}>
-              {key}
-              {key === "b" && <input aria-label="b name" />}
-            </Tree.Item>
-          )}
-        </Tree.Tree>
-      </Triggers.Provider>
+      <Tree.Tree
+        {...props}
+        getItem={getItem}
+        onKeyDown={onKeyDown}
+        onContextMenu={onContextMenu}
+      >
+        {({ key, ...rest }) => (
+          <Tree.Item key={key} {...rest} onDoubleClick={() => onDoubleClick?.(key)}>
+            {key}
+            {key === "b" && <input aria-label="b name" />}
+          </Tree.Item>
+        )}
+      </Tree.Tree>
     );
   };
 
@@ -573,15 +570,13 @@ describe("Tree keys", () => {
     const Counter = () => {
       const props = Tree.use({ nodes });
       return (
-        <Triggers.Provider>
-          <Tree.Tree {...props} getItem={getItem}>
-            {({ key, ...rest }) => (
-              <Counted key={key} id={key}>
-                <Tree.Item {...rest}>{key}</Tree.Item>
-              </Counted>
-            )}
-          </Tree.Tree>
-        </Triggers.Provider>
+        <Tree.Tree {...props} getItem={getItem}>
+          {({ key, ...rest }) => (
+            <Counted key={key} id={key}>
+              <Tree.Item {...rest}>{key}</Tree.Item>
+            </Counted>
+          )}
+        </Tree.Tree>
       );
     };
     render(<Counter />);

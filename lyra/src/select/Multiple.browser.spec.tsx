@@ -19,7 +19,6 @@ import type { Menu } from "@/menu";
 import { Select } from "@/select";
 import { mockGeometry } from "@/testutil";
 import { Text } from "@/text";
-import { Triggers } from "@/triggers";
 
 describe("Select.Multiple", () => {
   beforeAll(() => mockGeometry(100, 100));
@@ -63,19 +62,17 @@ describe("Select.Multiple", () => {
         onChange(keys);
       };
       return (
-        <Triggers.Provider>
-          <Select.Multiple<string, TestEntry>
-            getItem={getItem}
-            data={dataKeys ?? data}
-            value={value}
-            onChange={handleChange}
-            resourceName="Test Item"
-            onSearch={search}
-            {...props}
-          >
-            {listItemRenderProp}
-          </Select.Multiple>
-        </Triggers.Provider>
+        <Select.Multiple<string, TestEntry>
+          getItem={getItem}
+          data={dataKeys ?? data}
+          value={value}
+          onChange={handleChange}
+          resourceName="Test Item"
+          onSearch={search}
+          {...props}
+        >
+          {listItemRenderProp}
+        </Select.Multiple>
       );
     };
     return {
@@ -249,20 +246,18 @@ describe("Select.Multiple", () => {
       const { data: keys, getItem } = List.useStaticData<string, TestEntry>({ data });
       const [value, setValue] = useState<string[]>([]);
       return (
-        <Triggers.Provider>
-          <Select.Multiple<string, TestEntry>
-            getItem={getItem}
-            data={keys}
-            value={value}
-            onChange={(next) => {
-              setValue(next);
-              onChange(next);
-            }}
-            resourceName="Row"
-          >
-            {renderItem}
-          </Select.Multiple>
-        </Triggers.Provider>
+        <Select.Multiple<string, TestEntry>
+          getItem={getItem}
+          data={keys}
+          value={value}
+          onChange={(next) => {
+            setValue(next);
+            onChange(next);
+          }}
+          resourceName="Row"
+        >
+          {renderItem}
+        </Select.Multiple>
       );
     };
     const c = render(<Harness />);

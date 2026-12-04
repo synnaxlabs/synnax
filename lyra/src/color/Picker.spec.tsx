@@ -15,12 +15,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Theming } from "@/theming";
-import { Triggers } from "@/triggers";
 
 const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
-  <Triggers.Provider>
-    <Theming.Provider>{children}</Theming.Provider>
-  </Triggers.Provider>
+  <Theming.Provider>{children}</Theming.Provider>
 );
 
 const renderPicker = (props: Color.PickerProps): RenderResult =>
@@ -309,9 +306,7 @@ describe("Picker", () => {
     const themed =
       (key: string) =>
       ({ children }: PropsWithChildren): ReactElement => (
-        <Triggers.Provider>
-          <Theming.Provider theme={{ key }}>{children}</Theming.Provider>
-        </Triggers.Provider>
+        <Theming.Provider theme={{ key }}>{children}</Theming.Provider>
       );
 
     const search = (c: RenderResult, term: string): void => {

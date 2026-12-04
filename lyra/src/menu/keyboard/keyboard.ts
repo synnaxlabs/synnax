@@ -9,13 +9,11 @@
 
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 
-import { Triggers } from "@/triggers";
-
 type MenuKeyEvent = KeyboardEvent | ReactKeyboardEvent;
 
 const keyboardMenuKey = (e: MenuKeyEvent): "F10" | "ContextMenu" | null => {
   if (e.altKey || e.ctrlKey || e.metaKey) return null;
-  const key = Triggers.eventKey(e);
+  const { key } = e;
   if (key === "ContextMenu" || (key === "F10" && e.shiftKey)) return key;
   return null;
 };

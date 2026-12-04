@@ -17,7 +17,6 @@ import { Input } from "@/input";
 import { Shortcut } from "@/shortcut";
 import { renderThemed } from "@/styletest";
 import { preloadTimeLanguage } from "@/testutil";
-import { Triggers } from "@/triggers";
 
 const HINT = "Try 2h 30min, 1:30:00, 90, or an hour and a half";
 
@@ -26,19 +25,17 @@ describe("Input.TimeSpan", () => {
   it("should close only its suggestions in a modal on one Escape", async () => {
     await renderThemed(
       <Shortcut.Provider>
-        <Triggers.Provider>
-          <Dialog.Frame variant="modal">
-            <Dialog.Trigger>Open</Dialog.Trigger>
-            <Dialog.Dialog>
-              <p>Modal content</p>
-              <Input.TimeSpan
-                inline
-                value={Number(TimeSpan.HOUR.valueOf())}
-                onChange={vi.fn()}
-              />
-            </Dialog.Dialog>
-          </Dialog.Frame>
-        </Triggers.Provider>
+        <Dialog.Frame variant="modal">
+          <Dialog.Trigger>Open</Dialog.Trigger>
+          <Dialog.Dialog>
+            <p>Modal content</p>
+            <Input.TimeSpan
+              inline
+              value={Number(TimeSpan.HOUR.valueOf())}
+              onChange={vi.fn()}
+            />
+          </Dialog.Dialog>
+        </Dialog.Frame>
       </Shortcut.Provider>,
     );
     await userEvent.click(page.getByText("Open"));
@@ -157,9 +154,7 @@ describe("Input.TimeSpan", () => {
       const onChange = vi.fn();
       render(
         <Shortcut.Provider>
-          <Triggers.Provider>
-            <Input.TimeSpan inline value={HOUR} onChange={onChange} />
-          </Triggers.Provider>
+          <Input.TimeSpan inline value={HOUR} onChange={onChange} />
         </Shortcut.Provider>,
       );
       // A real focus, so the blur that Escape causes reaches the editor.

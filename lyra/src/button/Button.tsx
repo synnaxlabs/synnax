@@ -27,7 +27,6 @@ import { Shortcut } from "@/shortcut";
 import { Text } from "@/text";
 import { Theming } from "@/theming";
 import { Tooltip } from "@/tooltip";
-import { Triggers } from "@/triggers";
 import { ownsEvent } from "@/util";
 
 /** The elements a Button can render as. `a` makes it a link, `label` a form control. */
@@ -56,10 +55,6 @@ export interface ExtensionProps
    * command name shows that command's keys, for a button whose key runs elsewhere.
    */
   shortcut?: boolean | string;
-  /** A keyboard trigger that clicks the button. New code uses `command`. */
-  trigger?: Triggers.Trigger;
-  /** Renders the keys of `trigger`, or of its own. New code uses `shortcut`. */
-  triggerIndicator?: boolean | Triggers.Trigger;
   /** Overrides the label color without moving the chassis off its variant. */
   textColor?: Text.TextProps["color"];
   /** The text variant of the label. */
@@ -98,15 +93,6 @@ const COLOR_VARIABLE = CSS.variable("btn-color");
 const TEXT_COLOR_VARIABLE = CSS.variable("btn-text-color");
 const DELAY_VARIABLE = CSS.variable("btn-delay");
 
-const resolveTriggerIndicator = (
-  triggerIndicator: boolean | Triggers.Trigger | undefined,
-  trigger: Triggers.Trigger | undefined,
-): Triggers.Trigger | undefined => {
-  if (triggerIndicator === true) return trigger;
-  if (triggerIndicator != null && triggerIndicator !== false) return triggerIndicator;
-  return undefined;
-};
-
 const resolveShortcut = (
   shortcut: boolean | string | undefined,
   command: string | undefined,
@@ -137,8 +123,6 @@ export const Button = <E extends ElementType = "button">(
     level: levelProp,
     command,
     shortcut,
-    trigger,
-    triggerIndicator,
     onClickDelay = 0,
     onClick,
     onKeyDown,
@@ -215,14 +199,6 @@ export const Button = <E extends ElementType = "button">(
     hold.onMouseDown(e);
   };
 
-  Triggers.use({
-    triggers: trigger,
-    callback: ({ stage }: Triggers.UseEvent) => {
-      if (stage !== "end" || isDisabled || preview === true) return;
-      elRef.current?.click();
-    },
-  });
-
   const res = color.colorZ.safeParse(colorVal);
   const hasCustomColor =
     res.success &&
@@ -252,7 +228,6 @@ export const Button = <E extends ElementType = "button">(
   const square = Text.isSquare(children);
 
   const shown = resolveShortcut(shortcut, command);
-  const shownTrigger = resolveTriggerIndicator(triggerIndicator, trigger);
 
   const element = (
     <Text.Text
@@ -301,17 +276,6 @@ export const Button = <E extends ElementType = "button">(
           aria-label="trigger-indicator"
           aria-hidden
           command={shown}
-          color={9}
-          gap="tiny"
-          level={text.downLevel(level)}
-        />
-      )}
-      {shownTrigger != null && (
-        <Triggers.Text
-          className={CSS.B("trigger-indicator")}
-          aria-label="trigger-indicator"
-          aria-hidden
-          trigger={shownTrigger}
           color={9}
           gap="tiny"
           level={text.downLevel(level)}

@@ -19,7 +19,6 @@ import { Menu } from "@/menu";
 import { Select } from "@/select";
 import { Shortcut } from "@/shortcut";
 import { computed, renderThemed, resolve } from "@/styletest";
-import { Triggers } from "@/triggers";
 
 const Labels = (): ReactElement => (
   <Menu.Sub itemKey="labels" textValue="Labels">
@@ -105,9 +104,7 @@ const openContextMenu = async (
 ): Promise<HTMLElement> => {
   const { getByText } = await renderThemed(
     <Shortcut.Provider>
-      <Triggers.Provider>
-        <ContextMenu onChange={onChange} menu={items} />
-      </Triggers.Provider>
+      <ContextMenu onChange={onChange} menu={items} />
     </Shortcut.Provider>,
   );
   await userEvent.click(getByText("Opener"), { button: "right" });
@@ -306,12 +303,10 @@ describe("menu filter", () => {
     it("should take the focus on open and filter as the user types", async () => {
       await renderThemed(
         <Shortcut.Provider>
-          <Triggers.Provider>
-            <Dialog.Frame initialVisible>
-              <Dialog.Trigger>Filter</Dialog.Trigger>
-              <Menu.Dialog aria-label="Filter">{items(() => {})}</Menu.Dialog>
-            </Dialog.Frame>
-          </Triggers.Provider>
+          <Dialog.Frame initialVisible>
+            <Dialog.Trigger>Filter</Dialog.Trigger>
+            <Menu.Dialog aria-label="Filter">{items(() => {})}</Menu.Dialog>
+          </Dialog.Frame>
         </Shortcut.Provider>,
       );
       const dialog = page.getByRole("dialog", { name: "Filter" });
@@ -379,9 +374,7 @@ describe("menu filter", () => {
   const open = (items: ReactElement = ITEMS): HTMLElement => {
     render(
       <Shortcut.Provider>
-        <Triggers.Provider>
-          <ContextMenu items={items} />
-        </Triggers.Provider>
+        <ContextMenu items={items} />
       </Shortcut.Provider>,
     );
     const opener = screen.getByText("Opener");
@@ -883,9 +876,7 @@ describe("menu filter", () => {
       };
       render(
         <Shortcut.Provider>
-          <Triggers.Provider>
-            <FieldMenu />
-          </Triggers.Provider>
+          <FieldMenu />
         </Shortcut.Provider>,
       );
       fireEvent.contextMenu(screen.getByText("Opener"));
@@ -900,11 +891,9 @@ describe("menu filter", () => {
     const renderDialog = (children: ReactElement): void => {
       render(
         <Shortcut.Provider>
-          <Triggers.Provider>
-            <Dialog.Frame visible>
-              <Menu.Dialog>{children}</Menu.Dialog>
-            </Dialog.Frame>
-          </Triggers.Provider>
+          <Dialog.Frame visible>
+            <Menu.Dialog>{children}</Menu.Dialog>
+          </Dialog.Frame>
         </Shortcut.Provider>,
       );
     };

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { runtime } from "@synnaxlabs/x";
 import { Fragment, type ReactElement } from "react";
 
 import type { Generic } from "@/generic";
@@ -17,8 +18,10 @@ import { useContext } from "@/shortcut/Provider";
 import { Text as Base } from "@/text";
 
 /** Props for {@link Text}. */
-export type TextProps<E extends Generic.ElementType = "p"> = Base.TextProps<E> &
-  (
+export type TextProps<E extends Generic.ElementType = "p"> = Base.TextProps<E> & {
+  /** The platform whose modifier symbols print. Defaults to the provider's. */
+  os?: runtime.OS;
+} & (
     | {
         /** The command whose first binding prints. */
         command: string;
@@ -89,9 +92,11 @@ export const Text = <E extends Generic.ElementType = "p">({
   binding: given,
   children,
   level,
+  os: givenOS,
   ...rest
 }: TextProps<E>): ReactElement | null => {
-  const { bindings, os } = useContext();
+  const { bindings, os: providerOS } = useContext();
+  const os = givenOS ?? providerOS;
   let binding = given;
   if (binding == null && command != null) [binding] = bindings(command);
   if (binding == null && children == null) return null;

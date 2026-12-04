@@ -21,7 +21,6 @@ import { Nav } from "@/nav";
 import { Shortcut } from "@/shortcut";
 import { computed, renderThemed } from "@/styletest";
 import { Tooltip } from "@/tooltip";
-import { Triggers } from "@/triggers";
 
 const renderModal = async (
   body: ReactNode = "Body",
@@ -29,19 +28,17 @@ const renderModal = async (
 ): Promise<Element> => {
   await renderThemed(
     <Shortcut.Provider>
-      <Triggers.Provider>
-        <Dialog.Frame variant="modal" visible>
-          <Modal.Frame>
-            {header}
-            <Modal.Body>{body}</Modal.Body>
-            <Modal.Footer>
-              <Nav.Bar.End>
-                <Button.Button>Save</Button.Button>
-              </Nav.Bar.End>
-            </Modal.Footer>
-          </Modal.Frame>
-        </Dialog.Frame>
-      </Triggers.Provider>
+      <Dialog.Frame variant="modal" visible>
+        <Modal.Frame>
+          {header}
+          <Modal.Body>{body}</Modal.Body>
+          <Modal.Footer>
+            <Nav.Bar.End>
+              <Button.Button>Save</Button.Button>
+            </Nav.Bar.End>
+          </Modal.Footer>
+        </Modal.Frame>
+      </Dialog.Frame>
     </Shortcut.Provider>,
   );
   const surface = page
@@ -106,11 +103,9 @@ describe("Modal", () => {
   const renderModal = (ui: ReactNode, onVisibleChange = vi.fn()) => ({
     ...render(
       <Shortcut.Provider>
-        <Triggers.Provider>
-          <Dialog.Frame variant="modal" visible onVisibleChange={onVisibleChange}>
-            {ui}
-          </Dialog.Frame>
-        </Triggers.Provider>
+        <Dialog.Frame variant="modal" visible onVisibleChange={onVisibleChange}>
+          {ui}
+        </Dialog.Frame>
       </Shortcut.Provider>,
     ),
     onVisibleChange,

@@ -15,7 +15,6 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { TimeSpan } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
@@ -95,40 +94,38 @@ const Harness = ({
   };
   return (
     <Theming.Provider theme={{ key: themeKey }} applyCSSVars={false}>
-      <Triggers.Provider>
-        <Shortcut.Provider bindings={BINDINGS} os="macOS">
-          <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
-            <div style={SIZE}>
-              <Base
-                nodes={NODES}
-                edges={[]}
-                onNodesChange={onNodesChange}
-                onEdgesChange={noop}
-                selected={selected}
-                onSelectionChange={handleSelectionChange}
-                editable={editable}
-                onEditableChange={noop}
-                onPaste={onPaste}
-                onCopy={onCopy}
-                onCut={onCut}
-                onDelete={onDelete}
-                viewport={VIEWPORT}
-                onViewportChange={onViewportChange}
-                fitViewOnResize={false}
-                setFitViewOnResize={noop}
-                viewportMode={viewportMode}
-                onViewportModeChange={noop}
-                gestures={Viewport.DEFAULT_GESTURES[viewportMode]}
-                snap={snap}
-                onSnapChange={handleSnapChange}
-                visible
-              >
-                {children}
-              </Base>
-            </div>
-          </Tooltip.Config>
-        </Shortcut.Provider>
-      </Triggers.Provider>
+      <Shortcut.Provider bindings={BINDINGS} os="macOS">
+        <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
+          <div style={SIZE}>
+            <Base
+              nodes={NODES}
+              edges={[]}
+              onNodesChange={onNodesChange}
+              onEdgesChange={noop}
+              selected={selected}
+              onSelectionChange={handleSelectionChange}
+              editable={editable}
+              onEditableChange={noop}
+              onPaste={onPaste}
+              onCopy={onCopy}
+              onCut={onCut}
+              onDelete={onDelete}
+              viewport={VIEWPORT}
+              onViewportChange={onViewportChange}
+              fitViewOnResize={false}
+              setFitViewOnResize={noop}
+              viewportMode={viewportMode}
+              onViewportModeChange={noop}
+              gestures={Viewport.DEFAULT_GESTURES[viewportMode]}
+              snap={snap}
+              onSnapChange={handleSnapChange}
+              visible
+            >
+              {children}
+            </Base>
+          </div>
+        </Tooltip.Config>
+      </Shortcut.Provider>
     </Theming.Provider>
   );
 };

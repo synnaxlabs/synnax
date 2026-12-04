@@ -9,7 +9,6 @@
 
 import { color as clientColor, log } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { color, id } from "@synnaxlabs/x";
 import { render, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -56,16 +55,14 @@ describe("log/Base", () => {
       });
       const { setState } = setupAether();
       render(
-        <Triggers.Provider>
-          <Log.Base
-            channels={[
-              log.channelEntryZ.parse({
-                channel: 1,
-                color: { type: "named", key: created.key },
-              }),
-            ]}
-          />
-        </Triggers.Provider>,
+        <Log.Base
+          channels={[
+            log.channelEntryZ.parse({
+              channel: 1,
+              color: { type: "named", key: created.key },
+            }),
+          ]}
+        />,
         { wrapper: SynnaxWrapper },
       );
       const sent = (): unknown => {

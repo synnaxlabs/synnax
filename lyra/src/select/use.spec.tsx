@@ -12,7 +12,6 @@ import { type PropsWithChildren, type ReactNode, useState } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Select } from "@/select";
-import { Triggers } from "@/triggers";
 
 const DATA = ["1", "2", "3"];
 
@@ -30,7 +29,7 @@ const renderFrame = <V,>(
   const Wrapper = ({ children }: PropsWithChildren): ReactNode => {
     const [value, onChange] = useState<V>(initial);
     state.value = value;
-    return <Triggers.Provider>{frame(value, onChange, children)}</Triggers.Provider>;
+    return <>{frame(value, onChange, children)}</>;
   };
   return renderHook(
     (): Harness<V> => {

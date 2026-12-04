@@ -37,7 +37,6 @@ import { Input } from "@/input";
 import { Menu } from "@/menu";
 import { renderThemed, treatment } from "@/styletest";
 import { Theming } from "@/theming";
-import { Triggers } from "@/triggers";
 
 const COLORS: Color.Named[] = Array.from({ length: 10 }, (_, i) => ({
   key: `c${i}`,
@@ -60,20 +59,18 @@ const renderLibrary = async ({
   footer,
 }: RenderLibraryOptions = {}): Promise<HTMLElement> => {
   const { container } = await renderThemed(
-    <Triggers.Provider>
-      <Color.Picker
-        value={value}
-        style={style}
-        onChange={() => {}}
-        library={{
-          palettes: [{ key: "p", name: "Palette", colors: COLORS }],
-          onNamedChange: () => {},
-          paletteEnd,
-          swatchMenu,
-          footer,
-        }}
-      />
-    </Triggers.Provider>,
+    <Color.Picker
+      value={value}
+      style={style}
+      onChange={() => {}}
+      library={{
+        palettes: [{ key: "p", name: "Palette", colors: COLORS }],
+        onNamedChange: () => {},
+        paletteEnd,
+        swatchMenu,
+        footer,
+      }}
+    />,
   );
   const picker = container.querySelector(`.${CSS.B("color-picker")}`);
   assert(picker instanceof HTMLElement);
@@ -140,9 +137,7 @@ describe("Picker", () => {
       };
 
       const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
-        <Triggers.Provider>
-          <Theming.Provider>{children}</Theming.Provider>
-        </Triggers.Provider>
+        <Theming.Provider>{children}</Theming.Provider>
       );
 
       const PaletteEnd = (): ReactElement => {

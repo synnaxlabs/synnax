@@ -27,13 +27,10 @@ import { Select } from "@/select";
 import { Shortcut } from "@/shortcut";
 import { mockGeometry } from "@/testutil";
 import { Text } from "@/text";
-import { Triggers } from "@/triggers";
 
-// Shortcut closes the dialog and menu on Escape; Triggers moves through the options.
+// Shortcut closes the dialog and menu on Escape.
 const Providers = ({ children }: PropsWithChildren): ReactElement => (
-  <Shortcut.Provider>
-    <Triggers.Provider>{children}</Triggers.Provider>
-  </Shortcut.Provider>
+  <Shortcut.Provider>{children}</Shortcut.Provider>
 );
 
 describe("Select.Single", () => {

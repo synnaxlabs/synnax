@@ -17,13 +17,10 @@ import { Icon } from "@/icon";
 import { Input } from "@/input";
 import { Shortcut } from "@/shortcut";
 import { Theming } from "@/theming";
-import { Triggers } from "@/triggers";
 
 const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
   <Shortcut.Provider>
-    <Triggers.Provider>
-      <Theming.Provider>{children}</Theming.Provider>
-    </Triggers.Provider>
+    <Theming.Provider>{children}</Theming.Provider>
   </Shortcut.Provider>
 );
 

@@ -11,7 +11,6 @@ import { type channel, DataType, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import {
   box,
   type direction,
@@ -389,41 +388,39 @@ const renderSchematic = async (
       onSelectionChange(next, options);
     };
     return (
-      <Triggers.Provider>
-        <Shortcut.Provider bindings={BINDINGS} os="Windows">
-          <Errors.SuspenseBoundary loading={null}>
-            <Schematic.Suspended schematicKey={key}>
-              <Undo />
-              <Add />
-              <button
-                type="button"
-                onClick={() => setEdit((e) => !e)}
-                style={{ position: "fixed", bottom: 0, left: 80 }}
-              >
-                Edit
-              </button>
-              <Schematic.Schematic
-                editable={edit}
-                visible
-                viewport={viewport}
-                onViewportChange={setViewport}
-                onEditableChange={() => {}}
-                fitViewOnResize={false}
-                setFitViewOnResize={() => {}}
-                viewportMode="zoom"
-                onViewportModeChange={() => {}}
-                selected={keys}
-                onSelectionChange={handleSelectionChange}
-                snap={snapState}
-                onSnapChange={setSnapState}
-                menu={<PartsMenu />}
-              >
-                <ArrangeCapture keys={keys} />
-              </Schematic.Schematic>
-            </Schematic.Suspended>
-          </Errors.SuspenseBoundary>
-        </Shortcut.Provider>
-      </Triggers.Provider>
+      <Shortcut.Provider bindings={BINDINGS} os="Windows">
+        <Errors.SuspenseBoundary loading={null}>
+          <Schematic.Suspended schematicKey={key}>
+            <Undo />
+            <Add />
+            <button
+              type="button"
+              onClick={() => setEdit((e) => !e)}
+              style={{ position: "fixed", bottom: 0, left: 80 }}
+            >
+              Edit
+            </button>
+            <Schematic.Schematic
+              editable={edit}
+              visible
+              viewport={viewport}
+              onViewportChange={setViewport}
+              onEditableChange={() => {}}
+              fitViewOnResize={false}
+              setFitViewOnResize={() => {}}
+              viewportMode="zoom"
+              onViewportModeChange={() => {}}
+              selected={keys}
+              onSelectionChange={handleSelectionChange}
+              snap={snapState}
+              onSnapChange={setSnapState}
+              menu={<PartsMenu />}
+            >
+              <ArrangeCapture keys={keys} />
+            </Schematic.Schematic>
+          </Schematic.Suspended>
+        </Errors.SuspenseBoundary>
+      </Shortcut.Provider>
     );
   };
   const container = document.createElement("div");
