@@ -600,6 +600,33 @@ describe("Schematic tab content", () => {
       );
     });
 
+    it("should straighten a line by its free end when the other end is locked", async () => {
+      const line = schematic.edgeZ.parse({
+        key: "ab",
+        source: { node: "a", param: "8" },
+        target: { node: "b", param: "7" },
+        config: { variant: "pipe" },
+      });
+      const { key } = await renderMenu(["a", "b"], {
+        nodes: [
+          tank("a", 0),
+          { ...tank("b", 200), position: { x: 200, y: 12 }, locked: true },
+        ],
+        edges: [line],
+      });
+      await open(getElement("a"));
+      clickItem("Arrange");
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "Straighten lines", hidden: true }),
+      );
+      await waitFor(async () =>
+        expect(await positionsOf(key)).toEqual({
+          a: { x: 0, y: 12 },
+          b: { x: 200, y: 12 },
+        }),
+      );
+    });
+
     describe("properties", () => {
       type Store = Awaited<ReturnType<typeof renderSchematic>>["store"];
       const RED: clientColor.Ref = { type: "fixed", value: color.construct("#ff0000") };
@@ -1316,6 +1343,38 @@ describe("Schematic tab content", () => {
       );
     });
 
+    it("should space the free symbols and leave a locked one on Alt+Shift+H", async () => {
+      const at = (x: number) => ({ x, y: 0 });
+      const { key } = await renderSchematic(Content, {
+        schematic: {
+          nodes: [
+            { key: "a", position: at(0), config: createValveNode() },
+            { key: "b", position: at(100), config: createValveNode() },
+            { key: "c", position: at(400), config: createValveNode() },
+            {
+              key: "d",
+              position: { x: 250, y: 200 },
+              config: createValveNode(),
+              locked: true,
+            },
+          ],
+        },
+        sessionState: { editable: true, selected: ["a", "b", "c", "d"] },
+        additionalRegistry: STUB_REGISTRY,
+        visible: true,
+      });
+      await waitForMeasured("a", "b", "c", "d");
+      getCanvas().focus();
+      await pressWith("KeyH", ["Alt", "Shift"]);
+      await waitFor(async () => {
+        const positions = await positionsOf(key);
+        expect(Math.abs(positions.b.x - 200)).toBeLessThanOrEqual(
+          Diagram.snap.GRID / 2,
+        );
+        expect(positions.d).toEqual({ x: 250, y: 200 });
+      });
+    });
+
     it.each([
       { trigger: "]", code: "BracketRight", modifiers: [], selected: "a" },
       { trigger: "[", code: "BracketLeft", modifiers: [], selected: "b" },
@@ -1516,6 +1575,52 @@ describe("Schematic tab content", () => {
       fireEvent.keyUp(document.body, { code: "AltLeft" });
       await waitFor(async () =>
         expect((await positionsOf(key)).b).toEqual({ x: 200 + 10, y: 0 }),
+      );
+    });
+
+    it("should leave a locked tank out of the gap", async () => {
+      const rendered = await renderSchematic(Bench, {
+        schematic: {
+          nodes: [
+            { key: "a", position: { x: 0, y: 0 }, config: TANK },
+            { key: "b", position: { x: 200, y: 0 }, config: TANK },
+            { key: "c", position: { x: 500, y: 0 }, config: TANK, locked: true },
+          ],
+        },
+        sessionState: {
+          editable: true,
+          toolbar: {
+            selectedTab: "properties",
+            selectedSymbolGroup: "general",
+            changing: false,
+          },
+        },
+        additionalRegistry: STUB_REGISTRY,
+        visible: true,
+      });
+      await waitForMeasured("a", "b", "c");
+      act(() => {
+        rendered.store.dispatch(
+          Session.Schematic.setSelected({
+            key: rendered.key,
+            selected: ["a", "b", "c"],
+          }),
+        );
+      });
+      fireEvent.click(await screen.findByRole("tab", { name: "Arrange" }));
+      const gap = await screen.findByLabelText<HTMLInputElement>("Gap across");
+      // The field shows the gap between the free tanks, and the locked one counts for
+      // nothing.
+      await waitFor(() => expect(gap.value).toMatch(/^\d+$/));
+      const width = 200 - Number(gap.value);
+      fireEvent.change(gap, { target: { value: "30" } });
+      fireEvent.blur(gap);
+      await waitFor(async () =>
+        expect(await positionsOf(rendered.key)).toEqual({
+          a: { x: 0, y: 0 },
+          b: { x: width + 30, y: 0 },
+          c: { x: 500, y: 0 },
+        }),
       );
     });
   });
