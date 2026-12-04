@@ -300,6 +300,17 @@ var _ = Describe("Tiers", func() {
 			Expect(t.Gate(0, nil)).To(Equal([]string{"pump", "a", "b", "valve"}))
 		})
 
+		It("Should leave out a refused full match when no full match of primary "+
+			"text exists", func() {
+			var checked []string
+			t := weighted.Match("pump inlet", func(k string) bool {
+				return k == "c" || k == "d"
+			})
+			Expect(t.Gate(0, refuse(&checked, "a"))).
+				To(Equal([]string{"pump", "b", "valve"}))
+			Expect(checked).To(Equal([]string{"a", "b"}))
+		})
+
 		It("Should merge with the tiers of an index with no secondary text as Merge "+
 			"does", func() {
 			plain := newIndex(map[string]string{"named": "pump inlet"})

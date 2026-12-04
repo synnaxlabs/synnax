@@ -61,8 +61,7 @@ type Filter[K Key, E Entry[K]] struct {
 // searchTiers reads the tiers of a search through snap.
 type searchTiers[K Key] func(ctx context.Context, snap Snapshot) (search.Tiers[K], error)
 
-// gate resolves a search filter to the keys of its full matches when kept accepts one
-// of them, and to the keys of every match otherwise.
+// gate resolves a search filter to the keys that search.Tiers.Gate returns for kept.
 func gate[K Key, E Entry[K]](
 	ctx context.Context,
 	snap Snapshot,

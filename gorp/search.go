@@ -136,8 +136,9 @@ func (s *SearchIndex[K, E]) tiers(
 
 // Filter returns a Filter matching the entries that Search returns for term. Under And,
 // the entries match every word of term when the other filters of the And keep an entry
-// that does, and match any word otherwise. A Retrieve returns the entries closest match
-// first, also when other filters narrow them, so Limit keeps the closest matches.
+// that matches every word in text, not secondary text, and match any word otherwise. A
+// Retrieve returns the entries closest match first, also when other filters narrow
+// them, so Limit keeps the closest matches.
 func (s *SearchIndex[K, E]) Filter(term string) Filter[K, E] {
 	tiers := func(ctx context.Context, snap Snapshot) (search.Tiers[K], error) {
 		return s.tiers(ctx, snap, term)

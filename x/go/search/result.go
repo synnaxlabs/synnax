@@ -137,7 +137,7 @@ func (r Result[K]) without(refused set.Set[K]) Result[K] {
 type Tiers[K comparable] struct {
 	full Result[K]
 	// primary marks the full matches whose primary text matches every word, in the
-	// order of full. It is nil when every full match is one.
+	// order of full. A nil primary marks every full match.
 	primary []bool
 	// rest holds every match, closest first, when matchRest is nil.
 	rest Result[K]
@@ -210,7 +210,7 @@ func MergeTiers[K comparable](tiers ...Tiers[K]) Tiers[K] {
 // refused full matches in Except. A nil kept accepts every key. Gate returns the error
 // of kept. It can take the read lock of each index, so a caller must not hold one.
 func (t Tiers[K]) Gate(limit int, kept func(K) (bool, error)) ([]K, error) {
-	var accepted []int
+	var accepted []K
 	for i, k := range t.full.Keys {
 		if kept != nil {
 			ok, err := kept(k)
@@ -222,30 +222,18 @@ func (t Tiers[K]) Gate(limit int, kept func(K) (bool, error)) ([]K, error) {
 			}
 		}
 		if t.primary != nil && !t.primary[i] {
-			accepted = append(accepted, i)
+			accepted = append(accepted, k)
 			continue
 		}
 		keys := t.full.Keys[i:]
 		if len(accepted) > 0 {
-			keys = make([]K, 0, len(accepted)+len(keys))
-			for _, a := range accepted {
-				keys = append(keys, t.full.Keys[a])
-			}
-			keys = append(keys, t.full.Keys[i:]...)
+			keys = slices.Concat(accepted, keys)
 		}
 		return keys[:limited(len(keys), limit)], nil
 	}
 	var refused set.Set[K]
-	if n := len(t.full.Keys) - len(accepted); n > 0 {
-		refused = make(set.Set[K], n)
-		next := 0
-		for i, k := range t.full.Keys {
-			if next < len(accepted) && accepted[next] == i {
-				next++
-				continue
-			}
-			refused.Add(k)
-		}
+	if len(accepted) < len(t.full.Keys) {
+		refused = set.New(t.full.Keys...).Remove(accepted...)
 	}
 	keys := t.others(refused).Keys
 	return keys[:limited(len(keys), limit)], nil
