@@ -69,8 +69,10 @@ type logWriter struct {
 	records []logRecord
 	commits []*log.Commit
 	// logged holds the Commits of entry. spent holds those of the entries since the
-	// last state call, which the state may still read: the log hands it the records of
-	// an entry before it answers the Append. free holds the Commits to fill again.
+	// last state commit that succeeded, which the state may still read: the log hands
+	// it
+	// the records of an entry before it answers the Append. free holds the Commits to
+	// fill again.
 	logged, spent, free []*log.Commit
 }
 
@@ -584,12 +586,10 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 		}
 		w.commits = append(w.commits, c)
 	}
-	err := w.st.Commit(w.commits...)
-	w.reclaim()
-	if err != nil {
-		w.free = append(w.free, w.commits...)
+	if err := w.st.Commit(w.commits...); err != nil {
 		return err
 	}
+	w.reclaim()
 	for i, c := range w.commits {
 		// A commit that goes on in a stretch changes the time from the end of the
 		// commit before it, as the domain of the old layout does.
@@ -618,15 +618,17 @@ func (w *logWriter) commitOf(rec *log.Commit) *log.Commit {
 		c = new(log.Commit)
 	}
 	slots := c.Slots[:0]
+	slots = append(slots, rec.Slots...)
 	*c = *rec
-	c.Slots = append(slots, rec.Slots...)
+	c.Slots = slots
 	return c
 }
 
-// reclaim frees the spent Commits once a state call returns. The state runs its calls
-// in order, so the call ran after each request that read the records of an entry that
-// the log answered before it. A build with invariants empties each freed Commit, so a
-// later read of it fails the state.
+// reclaim frees the spent Commits after a state commit that succeeded. The state runs
+// its calls in order, so the commit ran after each request that reads the records of
+// an entry that the log answered before it. A commit that the state refuses can return
+// while the state still runs those requests, so an error frees nothing. A build with
+// invariants empties each freed Commit, so a later read of it fails the state.
 func (w *logWriter) reclaim() {
 	if invariants.Enabled {
 		for _, c := range w.spent {

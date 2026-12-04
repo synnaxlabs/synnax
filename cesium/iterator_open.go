@@ -103,7 +103,6 @@ func (db *DB) openLogIterator(
 // live as long as the channel.
 type logChannel struct {
 	Channel
-	src   *logSource
 	reads *unary.Reads
 	// idx reads the stamps of an index channel, and is nil for a data channel.
 	idx *index.Domain
@@ -114,7 +113,6 @@ func (db *DB) newLogChannel(ch Channel) logChannel {
 	src := &logSource{e: db.engine, key: ch.Key}
 	lc := logChannel{
 		Channel: ch,
-		src:     src,
 		reads:   unary.NewReads(db.Instrumentation, ch, src),
 	}
 	if ch.IsIndex {

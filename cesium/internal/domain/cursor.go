@@ -191,11 +191,11 @@ func (c *Cursor) Size() telem.Size {
 	return c.ranges.Size()
 }
 
-// Location returns the location of the current range, and false on the old layout,
-// whose ranges have none.
+// Location returns the location of the current range, and false when its layout gives
+// its ranges none.
 func (c *Cursor) Location() (Location, bool) {
 	if c.ranges == nil {
-		return Location{}, false
+		return c.it.Location()
 	}
 	return c.ranges.Location()
 }

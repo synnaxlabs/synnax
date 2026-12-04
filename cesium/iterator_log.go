@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -238,12 +237,7 @@ func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 		return 0, io.EOF
 	}
 	n := int(min(int64(len(p)), int64(r.size)-off))
-	at := int64(r.offset) + off
-	if fileOff, ok := r.cfg.BlockOffset(at, n); ok {
-		if _, err := r.file.ReadAt(p[:n], fileOff); err != nil {
-			return 0, errors.Wrapf(err, "read of %d bytes at stream offset %d", n, at)
-		}
-	} else if err := r.cfg.ReadAt(r.file, p[:n], at); err != nil {
+	if err := r.cfg.ReadAt(r.file, p[:n], int64(r.offset)+off); err != nil {
 		return 0, err
 	}
 	if n < len(p) {

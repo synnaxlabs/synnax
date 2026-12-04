@@ -281,7 +281,7 @@ func (r *offsetResolver) tableFor(
 	iter *domain.Cursor,
 ) (offsetTable, error) {
 	if loc, ok := iter.Location(); ok {
-		return r.locatedTable(ctx, iter, loc)
+		return r.tableAt(ctx, iter, loc)
 	}
 	tr := iter.TimeRange()
 	// A pointer's Start is immutable; its End advances on commit. Match End
@@ -334,9 +334,9 @@ func (r *offsetResolver) tableFor(
 	return *table, nil
 }
 
-// locatedTable returns the offsets of the samples of the range of iter, which starts at
+// tableAt returns the offsets of the samples of the range of iter, which starts at
 // loc, from the table of loc, which it first grows to the size of the range.
-func (r *offsetResolver) locatedTable(
+func (r *offsetResolver) tableAt(
 	ctx context.Context,
 	iter *domain.Cursor,
 	loc domain.Location,
