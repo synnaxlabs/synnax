@@ -12,6 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -24,7 +25,6 @@ import { LinePlot } from "@/feature/lineplot";
 import { Search } from "@/feature/search";
 import { Palette } from "@/platform/palette";
 import { Search as PlatformSearch } from "@/platform/search";
-import { Triggers as PlatformTriggers } from "@/platform/triggers";
 import { createConsoleWrapper } from "@/testutil";
 
 const client = createTestClient();
@@ -225,7 +225,7 @@ describe("Search.List", () => {
         },
       });
       return (
-        <Button.Button trigger={PlatformTriggers.SAVE} onClick={save}>
+        <Button.Button command={Shortcut.SUBMIT_COMMAND} onClick={save}>
           Save
         </Button.Button>
       );
