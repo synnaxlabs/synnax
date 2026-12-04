@@ -25,14 +25,7 @@ import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { Group } from "@synnaxlabs/pluto";
 import { map, strings, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import {
-  act,
-  fireEvent,
-  render,
-  renderHook,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -1445,7 +1438,6 @@ describe("Tree.Tree search", () => {
         expect(countHiddenTrees()).toBe(1);
       },
     );
-
 
     it.each([
       ["an Enter", { key: "Enter", isComposing: true }],

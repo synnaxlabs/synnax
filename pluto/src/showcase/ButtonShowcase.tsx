@@ -10,8 +10,8 @@
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Text } from "@synnaxlabs/lyra/text";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Text } from "@synnaxlabs/lyra/text";
 
 import { SubcategorySection } from "@/showcase/SubcategorySection";
 

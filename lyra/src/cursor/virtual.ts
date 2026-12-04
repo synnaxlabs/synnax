@@ -15,7 +15,10 @@ import { useStateRef, useSyncedRef } from "@/hooks";
 
 export interface UseVirtualDragProps extends UseDragProps {
   ref: RefObject<HTMLElement | null>;
-  /** The mouse buttons that start a gesture, by `PointerEvent.button`. Defaults to left. */
+  /**
+   * The mouse buttons that start a gesture, by `PointerEvent.button`. Defaults to the
+   * left button.
+   */
   buttons?: number[];
 }
 

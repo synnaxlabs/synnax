@@ -17,8 +17,8 @@ import {
 import { Drift } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Text } from "@synnaxlabs/lyra/text";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Text } from "@synnaxlabs/lyra/text";
 import { Panel as PPanel } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -99,7 +99,10 @@ const KeyProbeContent: PlatformPanel.Content = () => {
   const tabKey = PPanel.useTabKey();
   return (
     <>
-      <Shortcut.Handler command={PROBE_COMMAND} onRun={() => commandRuns.push(tabKey)} />
+      <Shortcut.Handler
+        command={PROBE_COMMAND}
+        onRun={() => commandRuns.push(tabKey)}
+      />
       <Text.Text>{`tab-content-${tabKey}`}</Text.Text>
     </>
   );
@@ -440,7 +443,9 @@ describe("Panel.Mosaic overlay", () => {
     act(() => {
       store.dispatch(Session.Panel.select({ key: pan.key }));
     });
-    await waitFor(() => expect(screen.getByText(`tab-content-${tab.key}`)).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByText(`tab-content-${tab.key}`)).toBeTruthy(),
+    );
     act(() => {
       store.dispatch(
         Session.Panel.internalSelectTab({

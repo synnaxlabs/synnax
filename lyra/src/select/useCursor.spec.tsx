@@ -23,8 +23,8 @@ import {
 import { Dialog } from "@/dialog";
 import { List } from "@/list";
 import { Select } from "@/select";
+import type { Shortcut } from "@/shortcut";
 import { mockGeometry } from "@/testutil";
-import { Shortcut } from "@/shortcut";
 
 const row = ({ key, ...rest }: List.ItemProps<string>): ReactElement => (
   <Select.Item key={key} {...rest}>

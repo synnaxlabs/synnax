@@ -19,7 +19,7 @@ import { type KeyboardEvent, useEffect, useRef, useSyncExternalStore } from "rea
 import { Dialog } from "@/dialog";
 import { useDestructors, useInitializerRef, useSyncedRef } from "@/hooks";
 import { menuKeyDown, menuKeyUp } from "@/menu/keyboard";
-import { Shortcut } from "@/shortcut";
+import type { Shortcut } from "@/shortcut";
 import { isInputOrContentEditable, moveIndex } from "@/util";
 
 /**
@@ -272,7 +272,8 @@ export const useCursor = <K extends record.Key>(
     release();
     if (key === "Enter") return activate();
     stepRef.current(key, false);
-    // A late release is no hold, so the cursor repeats only once the OS repeats the key.
+    // A late release is no hold, so the cursor repeats only when the OS repeats the
+    // key.
     heldRef.current = false;
     let timer = setTimeout(() => {
       timer = setInterval(() => {

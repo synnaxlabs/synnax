@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import { log } from "@synnaxlabs/client";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Status } from "@synnaxlabs/lyra/status";
 import { stubClipboardUnavailable, stubCopyCommand } from "@synnaxlabs/lyra/testutil";
 import { box, color } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen } from "@testing-library/react";

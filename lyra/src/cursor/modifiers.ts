@@ -28,8 +28,8 @@ const NONE: Modifiers = {
 const EVENTS = ["keydown", "keyup", "pointerdown", "pointermove", "click"] as const;
 
 /**
- * Returns a ref that holds the modifier keys of the last key, pointer, or click event in
- * the window, for a handler that gets no event of its own, such as a list's select
+ * Returns a ref that holds the modifier keys of the last key, pointer, or click event
+ * in the window, for a handler that gets no event of its own, such as a list's select
  * callback. Each event sets every key, and a lost window focus clears them, so a key
  * released outside the window never stays held.
  */

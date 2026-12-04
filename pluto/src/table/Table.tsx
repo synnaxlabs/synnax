@@ -30,6 +30,7 @@ import { AddCountControl } from "@/table/AddCountControl";
 import { table as aetherTable } from "@/table/aether";
 import { Cell } from "@/table/cells";
 import { useClipboard } from "@/table/clipboard";
+import { ERASE_COMMAND } from "@/table/commands";
 import { ContextMenu } from "@/table/contextMenu";
 import { Indicator } from "@/table/indicator";
 import { Move } from "@/table/move";
@@ -44,19 +45,12 @@ import {
   useRows,
   useUndo,
 } from "@/table/queries";
-import { ERASE_COMMAND } from "@/table/commands";
 import { Row } from "@/table/Row";
 import { Selection } from "@/table/selection";
 import { useKey } from "@/table/Suspended";
 import { Canvas } from "@/vis/canvas";
 
-const NAV_KEYS = new Set([
-  "Tab",
-  "ArrowLeft",
-  "ArrowRight",
-  "ArrowUp",
-  "ArrowDown",
-]);
+const NAV_KEYS = new Set(["Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
 
 // The base sizes come from the schema, which declares the default size of a row and a
 // column.
