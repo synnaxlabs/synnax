@@ -61,7 +61,7 @@ type DB struct {
 }
 
 type dropState struct {
-	free func() error
+	free func()
 	mu   sync.Mutex
 }
 
@@ -102,6 +102,10 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	OnHistoryChange func(context.Context, telem.TimeRange)
+	// ErrorHandler receives each error that Open survives and does not return.
+	//
+	// [OPTIONAL] Default: logs the error as a warning.
+	ErrorHandler func(error)
 	// Clock times the AutoIndexPersistInterval of each writer. It must be monotonic, so
 	// that a change to the system clock does not delay a persist.
 	//
@@ -137,6 +141,7 @@ func (c Config) Override(other Config) Config {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.GCThreshold = override.Numeric(c.GCThreshold, other.GCThreshold)
 	c.OnHistoryChange = override.Nil(c.OnHistoryChange, other.OnHistoryChange)
+	c.ErrorHandler = override.Nil(c.ErrorHandler, other.ErrorHandler)
 	c.Clock = override.Nil(c.Clock, other.Clock)
 	// Store 80% of the desired maximum file size as file size since we must leave some
 	// buffer for when we stop acquiring a new writer on a file.
@@ -156,6 +161,11 @@ func Open(configs ...Config) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cfg.ErrorHandler == nil {
+		cfg.ErrorHandler = func(err error) {
+			cfg.L.Warn("domain open error", zap.Error(err))
+		}
+	}
 	idx := &index{onHistoryChange: cfg.OnHistoryChange}
 	idx.mu.rewrites = make(map[uint16]uint64)
 	idxPst, err := openIndexPersist(idx, cfg.FS)
@@ -173,11 +183,11 @@ func Open(configs ...Config) (*DB, error) {
 	// replaces the file unless it rewrites only the file's last pointer.
 	idx.persistHead = len(idx.mu.pointers)
 	if dropped := len(pointers) - len(idx.mu.pointers); dropped > 0 {
-		cfg.L.Warn(
-			"dropped the domain pointers that no write left whole",
-			zap.Int("kept", len(idx.mu.pointers)),
-			zap.Int("dropped", dropped),
-		)
+		cfg.ErrorHandler(errors.Mark(errors.Newf(
+			"dropped %d of %d domain pointers, because no write left them whole",
+			dropped,
+			len(pointers),
+		), ErrTorn))
 	}
 	var initialSize int64
 	for i := range idx.mu.pointers {
@@ -262,18 +272,17 @@ func (db *DB) Retain() (release func()) {
 func (db *DB) Holds() int64 { return db.resourceCount.Load() - db.retains.Load() }
 
 // Drop marks db closed, then releases its files and calls free once no writer,
-// iterator, delete, or retain pins db: in the call, or when the last pin goes. It
-// returns the error of a free that runs in the call, and logs the error of a later one.
-func (db *DB) Drop(free func() error) error {
+// iterator, delete, or retain pins db: in the call, or when the last pin goes.
+func (db *DB) Drop(free func()) {
 	db.drop.mu.Lock()
 	db.closed.Store(true)
 	if db.resourceCount.Load() > 0 {
 		db.drop.free = free
 		db.drop.mu.Unlock()
-		return nil
+		return
 	}
 	db.drop.mu.Unlock()
-	return db.releaseAndFree(free)
+	db.releaseAndFree(free)
 }
 
 // unpin ends one pin of db, and runs the free of Drop when it ends the last one.
@@ -285,21 +294,18 @@ func (db *DB) unpin() {
 	free := db.drop.free
 	db.drop.free = nil
 	db.drop.mu.Unlock()
-	if free == nil {
-		return
-	}
-	if err := db.releaseAndFree(free); err != nil {
-		db.cfg.L.Error("failed to remove the files of a dropped DB", zap.Error(err))
+	if free != nil {
+		db.releaseAndFree(free)
 	}
 }
 
 // releaseAndFree releases the files of a dropped db, then calls free. The files go
 // anyway, so a failed release only logs its error.
-func (db *DB) releaseAndFree(free func() error) error {
+func (db *DB) releaseAndFree(free func()) {
 	if err := db.Release(); err != nil {
 		db.cfg.L.Error("failed to release the files of a dropped DB", zap.Error(err))
 	}
-	return free()
+	free()
 }
 
 // Release frees the files of a DB that MarkClosed marked closed.

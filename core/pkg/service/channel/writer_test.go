@@ -12,7 +12,6 @@ package channel_test
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -1305,9 +1304,8 @@ var _ = Describe("Writer", func() {
 					Expect(faulty.DB.WithTx(ctx, func(tx gorp.Tx) error {
 						return faultySvc.NewWriter(tx).Create(ctx, &ch)
 					})).To(Succeed())
-					fsys.SetOptions(xfstestutil.WithFailRename(
-						strconv.FormatUint(uint64(ch.Key()), 10),
-					))
+					// The delete fails only when its intent fails to append.
+					fsys.SetOptions(xfstestutil.WithFailWriteAt("delete-intents"))
 					// A Core always has a reader of the commits.
 					disconnect := faultySvc.Observe().OnChange(func(
 						context.Context,

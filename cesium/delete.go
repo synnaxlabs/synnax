@@ -12,16 +12,18 @@ package cesium
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
+	"path"
 	"slices"
 	"strconv"
 	"time"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
@@ -75,13 +77,16 @@ func dirNameToKey(name string) (ChannelKey, error) {
 }
 
 // Delete deletes the channels with the given keys and skips keys with no channel. It
-// never refuses: a new writer or iterator on a deleted channel fails at once, and the
-// files of the channel go in the background once no writer, iterator, or hold is open
-// on it, in the call or at the close of the last one. The files of an index go only
-// after the files of each channel that it indexes. Delete also removes the directory
-// that an older Core wrote for a virtual channel with one of the keys. Close waits for
-// the removals, and starts none. Delete returns the error of each removal that starts
-// in the call, and logs a later one.
+// never refuses. It returns once the delete is durable, so a crash before the files go
+// leaves the next Open to remove them. When it cannot make the delete durable, Delete
+// returns the error before it drops a channel. Each later Delete then fails until the
+// next Open. A new writer or iterator on a deleted channel fails at once, and the files
+// of the channel go in the background once no writer, iterator, or hold is open on it,
+// in the call or at the close of the last one. The files of an index go only after the
+// files of each channel that it indexes. Delete also removes the directory that an
+// older Core wrote for a virtual channel with one of the keys, and the directory of a
+// key that Open skipped. Close waits for the removals. A removal that fails goes to the
+// error handler, and the next Open removes the files.
 func (db *DB) Delete(keys []ChannelKey) error {
 	db.guard.check()
 	db.mu.Lock()
@@ -89,72 +94,122 @@ func (db *DB) Delete(keys []ChannelKey) error {
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
-	var err error
-	for _, key := range lo.Uniq(keys) {
-		err = errors.Join(err, db.drop(key))
-	}
-	return err
-}
-
-// drop removes the channel key from db and drops its files. The caller must hold db.mu.
-func (db *DB) drop(key ChannelKey) error {
-	if db.mu.virtualDirs.Contains(key) {
-		db.mu.virtualDirs.Remove(key)
-		return db.startRemoval(key)
-	}
-	u, ok := db.mu.dbs.unary[key]
-	if !ok {
+	keys = lo.Filter(lo.Uniq(keys), func(key ChannelKey, _ int) bool {
+		_, ok := db.mu.dbs.unary[key]
+		return ok || db.mu.virtualDirs.Contains(key) || db.mu.skippedDirs.Contains(key)
+	})
+	if len(keys) == 0 {
 		return nil
 	}
+	if err := db.intents.add(keys); err != nil {
+		return err
+	}
+	for _, key := range keys {
+		db.drop(key)
+	}
+	return nil
+}
+
+// drop removes the channel key, which has a live intent, from db and drops its files.
+// The caller must hold db.mu.
+func (db *DB) drop(key ChannelKey) {
+	if db.mu.virtualDirs.Contains(key) || db.mu.skippedDirs.Contains(key) {
+		db.mu.virtualDirs.Remove(key)
+		db.mu.skippedDirs.Remove(key)
+		releaseIndex := db.mu.indexRetains[key]
+		delete(db.mu.indexRetains, key)
+		db.startRemoval(key, releaseIndex)
+		return
+	}
+	u := db.mu.dbs.unary[key]
 	delete(db.mu.dbs.unary, key)
 	releaseIndex := db.mu.indexRetains[key]
 	delete(db.mu.indexRetains, key)
 	db.drops.Lock()
 	db.drops.pending.Add(&u)
 	db.drops.Unlock()
-	return u.Drop(func() error { return db.free(&u, releaseIndex) })
+	u.Drop(func() { db.free(&u, releaseIndex) })
 }
 
-// free removes the files of the dropped channel u, then releases its retain on its
-// index. A failed removal keeps the retain until Close, so that the index stays for the
-// next Open, which loads both channels again. Once Close starts, free removes nothing
-// and the next Open loads the channel again.
-func (db *DB) free(u *unary.DB, releaseIndex func()) error {
+// free starts the removal of the files of the dropped channel u. Once Close starts,
+// free removes nothing, and the next Open removes the files, unless a removal that
+// Close waits for frees u as its index.
+func (db *DB) free(u *unary.DB, releaseIndex func()) {
 	db.drops.Lock()
+	defer db.drops.Unlock()
 	db.drops.pending.Remove(u)
-	var err error
-	if !db.closed.Load() {
-		err = db.startRemoval(u.Channel().Key)
+	if db.closed.Load() && db.releasing.Load() == 0 {
+		if releaseIndex != nil {
+			db.drops.kept = append(db.drops.kept, releaseIndex)
+		}
+		return
 	}
-	if err != nil && releaseIndex != nil {
-		db.drops.kept = append(db.drops.kept, releaseIndex)
-	}
-	db.drops.Unlock()
-	if err == nil && releaseIndex != nil {
-		releaseIndex()
-	}
-	return err
+	db.startRemoval(u.Channel().Key, releaseIndex)
 }
 
-// deletedDirInfix marks a channel directory that a delete renamed and that waits for
-// removal.
-const deletedDirInfix = "-DELETE-"
+// startRemoval removes the directory of key in the background, then clears the intent
+// of key and releases its retain on its index. A failed removal goes to the error
+// handler and keeps the retain until Close, so that the index stays for the next Open,
+// which loads both channels and removes the files.
+func (db *DB) startRemoval(key ChannelKey, releaseIndex func()) {
+	db.removals.Go(func() {
+		// The removal is durable only after the root syncs, so the clear waits for it.
+		err := removeChannelDir(db.fs, keyToDirName(key))
+		if err == nil {
+			err = db.fs.SyncDir("")
+		}
+		if err != nil {
+			db.errorHandler(channel.Wrap(key, errors.Mark(
+				errors.Wrap(err, "failed to remove the files of a deleted channel"),
+				ErrRemoveFailed,
+			)))
+			if releaseIndex != nil {
+				db.drops.Lock()
+				db.drops.kept = append(db.drops.kept, releaseIndex)
+				db.drops.Unlock()
+			}
+			return
+		}
+		if err := db.intents.clear(key); err != nil {
+			db.errorHandler(channel.Wrap(key, err))
+		}
+		if releaseIndex != nil {
+			// The free of the index runs in the release, and Close waits for this
+			// removal, so the index's removal can start after Close starts.
+			db.releasing.Add(1)
+			releaseIndex()
+			db.releasing.Add(-1)
+		}
+	})
+}
 
-// startRemoval renames the directory of key for removal and removes it in the
-// background. The random suffix lets a channel be created and deleted again while an
-// earlier removal runs.
-func (db *DB) startRemoval(key ChannelKey) error {
-	name := keyToDirName(key)
-	detached := name + deletedDirInfix + rand.Text()
-	if err := db.fs.Rename(name, detached); err != nil {
+// removeChannelDir removes the data files of the channel directory name in fs, then its
+// metadata, then the directory, so that a directory with no metadata holds no data.
+func removeChannelDir(fs xfs.FS, name string) error {
+	entries, err := fs.List(name)
+	if err != nil {
 		return err
 	}
-	db.removeDirs(detached)
-	return nil
+	for _, e := range entries {
+		if e.Name() == meta.File {
+			continue
+		}
+		if err = fs.Remove(path.Join(name, e.Name())); err != nil {
+			return err
+		}
+	}
+	if err = fs.Remove(path.Join(name, meta.File)); err != nil {
+		return err
+	}
+	return fs.Remove(name)
 }
 
-// removeDirs removes the named detached channel directories in the background. A
-// failed removal logs the error, and the next Open retries it.
+// deletedDirInfix marks a channel directory that a delete of an older Core renamed and
+// that waits for removal.
+const deletedDirInfix = "-DELETE-"
+
+// removeDirs removes the named directories in the background. A failed removal goes to
+// the error handler, and the next Open retries it.
 func (db *DB) removeDirs(names ...string) {
 	if len(names) == 0 {
 		return
@@ -162,11 +217,14 @@ func (db *DB) removeDirs(names ...string) {
 	db.removals.Go(func() {
 		for _, name := range names {
 			if err := db.fs.Remove(name); err != nil {
-				db.L.Error(
-					"failed to remove deleted channel data",
-					zap.String("dir", name),
-					zap.Error(err),
-				)
+				db.errorHandler(errors.Mark(
+					errors.Wrapf(
+						err,
+						"failed to remove the deleted channel directory %s",
+						name,
+					),
+					ErrRemoveFailed,
+				))
 			}
 		}
 	})

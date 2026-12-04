@@ -17,8 +17,10 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -64,6 +66,54 @@ var _ = Describe("Update", func() {
 		return "Update to Core " + version + " failed. The data is back at Core " +
 			"0.59.0. Run Core 0.59.0, or fix the cause and run `synnax update retry`."
 	}
+
+	// deleteAtClose creates a channel in the time-series engine of dir with no Core
+	// open, and deletes it while an iterator holds it, so its delete is still live at
+	// the close.
+	deleteAtClose := func(ctx SpecContext) cesium.ChannelKey {
+		GinkgoHelper()
+		ts := MustSucceed(cesium.Open(ctx, filepath.Join(dir, "cesium")))
+		key := cesium.ChannelKey(1)
+		Expect(ts.CreateChannel(ctx, cesium.Channel{
+			Key:      key,
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		})).To(Succeed())
+		i := MustSucceed(ts.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{key},
+		}))
+		Expect(ts.Delete([]cesium.ChannelKey{key})).To(Succeed())
+		Expect(ts.Close()).To(MatchError(cesium.ErrOpen))
+		Expect(i.Close()).To(Succeed())
+		Expect(ts.Close()).To(Succeed())
+		return key
+	}
+
+	It("Should clear the deletes of the time-series engine on an update from a Core "+
+		"that cannot read them", func(ctx SpecContext) {
+		key := deleteAtClose(ctx)
+		l := startUpdate(ctx, dir, "0.63.0")
+		MustSucceed(l.TS.RetrieveChannel(ctx, key))
+		Expect(l.Close(ctx)).To(Succeed())
+	})
+
+	DescribeTable(
+		"Should keep the deletes of the time-series engine on an update from "+
+			"a Core that reads them",
+		func(ctx SpecContext, from, to string) {
+			l := startUpdate(ctx, dir, from)
+			Expect(l.Update.Commit()).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+			key := deleteAtClose(ctx)
+			l = startUpdate(ctx, dir, to)
+			Expect(l.TS.RetrieveChannel(ctx, key)).Error().
+				To(MatchError(cesium.ErrChannelNotFound))
+			Expect(l.Close(ctx)).To(Succeed())
+		},
+		Entry("a release", "0.63.0", "0.64.0"),
+		Entry("a candidate", "0.63.0-rc.1", "0.63.0"),
+	)
 
 	It("Should start an update that a commit keeps", func(ctx SpecContext) {
 		l := startUpdate(ctx, dir, "0.60.0")

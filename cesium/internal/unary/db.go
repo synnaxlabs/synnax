@@ -151,8 +151,8 @@ func (db *DB) Holds() int64 { return db.domain.Holds() }
 
 // Drop marks the database closed, then releases its files and calls free once no
 // writer, iterator, delete, or hold is open on it: in the call, or when the last one
-// closes. It returns the error of a free that runs in the call, and logs a later one.
-func (db *DB) Drop(free func() error) error {
+// closes.
+func (db *DB) Drop(free func()) {
 	db.closed.Store(true)
-	return db.wrapError(db.domain.Drop(free))
+	db.domain.Drop(free)
 }

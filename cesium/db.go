@@ -19,6 +19,8 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/claim"
+	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/errors"
@@ -46,6 +48,19 @@ var (
 	// ErrOpen is wrapped by the refusal of Close while Run runs, or while a writer or
 	// iterator holds a channel.
 	ErrOpen = resource.ErrOpen
+	// ErrRemoveFailed marks an error of the error handler: a removal of the files of a
+	// deleted channel failed, and the next Open removes them.
+	ErrRemoveFailed = errors.New("failed to remove the files of a deleted channel")
+	// ErrDeletesDamaged marks an error of the error handler: Open found damaged records
+	// of deletes, and the channels that they deleted keep their data.
+	ErrDeletesDamaged = errors.New("damaged channel deletes")
+	// ErrMetaInvalid marks an error of the error handler: Open skipped a channel
+	// directory whose metadata is missing or invalid, or whose index Open could not
+	// load.
+	ErrMetaInvalid = meta.ErrInvalid
+	// ErrTornDomains marks an error of the error handler: Open dropped the domains of a
+	// channel that a crash left torn, with their data.
+	ErrTornDomains = domain.ErrTorn
 )
 
 // HeldError is the refusal of a writer open, a commit, or a delete that reaches the
@@ -62,10 +77,15 @@ type Metrics struct {
 type DB struct {
 	// removals tracks the background removals of deleted channel data.
 	removals sync.WaitGroup
+	// releasing counts the removals that are releasing their retain on an index, so
+	// that the free of that index starts its removal also after Close starts.
+	releasing atomic.Int32
 	// creates tracks the CreateChannel calls that started before Close, which Close
 	// waits for, since they write files with no lock held.
 	creates sync.WaitGroup
 	*options
+	// intents makes each delete durable until the files of its channels are gone.
+	intents        *intents
 	historyChanges observe.Observer[HistoryChange]
 	closed         *atomic.Bool
 	// guard catches a skip predicate of a writer that calls into the DB.
@@ -93,6 +113,9 @@ type DB struct {
 		// channel. A Core older than this Cesium wrote them, and an undo to it reads
 		// them, so Open leaves them in place.
 		virtualDirs set.Set[ChannelKey]
+		// skippedDirs holds the keys of the channel directories that Open skipped.
+		// Their files stay until a Delete of their key.
+		skippedDirs set.Set[ChannelKey]
 		// indexDeletes holds a record for each DeleteTimeRange running on an index.
 		indexDeletes []*indexDelete
 		// creating holds the keys of the channels that a CreateChannel writes with no
@@ -209,8 +232,9 @@ func (db *DB) Run(ctx context.Context) error {
 // channel with no open writer, iterator, or delete. While a channel, open or deleted,
 // refuses, Close returns an error wrapping ErrOpen. Call it again after closing what
 // holds the channel: it closes the channels still open, and returns nil once all are
-// closed. Close waits for the removals of deleted channels and starts none, so the next
-// Open loads again a deleted channel that is open when Close starts.
+// closed. Close waits for the removals of deleted channels. It starts none, except the
+// removal of an index that a removal it waits for frees, so the next Open removes the
+// files of a deleted channel that is open when Close starts.
 func (db *DB) Close() error {
 	db.guard.check()
 	first, err := db.run.Close()
@@ -223,6 +247,10 @@ func (db *DB) Close() error {
 	db.creates.Wait()
 	db.mu.Lock()
 	defer db.mu.Unlock()
+	// A running removal can free its index and start that index's removal, which this
+	// wait covers too. The releases below then find no removal running, so each keeps
+	// the files of its index for the next Open.
+	db.removals.Wait()
 	// A data channel releases its retain on its index once it closes, so the data
 	// channels close before the indexes.
 	for key, u := range db.mu.dbs.unary {
@@ -238,9 +266,14 @@ func (db *DB) Close() error {
 			release()
 		}
 	}
+	// A skipped directory has nothing to close, so its retain on its index goes here.
+	for key := range db.mu.skippedDirs {
+		if release, ok := db.mu.indexRetains[key]; ok {
+			delete(db.mu.indexRetains, key)
+			release()
+		}
+	}
 	db.drops.Lock()
-	kept := db.drops.kept
-	db.drops.kept = nil
 	for u := range db.drops.pending {
 		if holds := u.Holds(); holds > 0 {
 			err = errors.Join(err, channel.Wrap(u.Channel().Key, errors.Wrapf(
@@ -251,6 +284,11 @@ func (db *DB) Close() error {
 		}
 	}
 	db.drops.Unlock()
+	// A failed removal keeps its retain on its index until here.
+	db.drops.Lock()
+	kept := db.drops.kept
+	db.drops.kept = nil
+	db.drops.Unlock()
 	for _, release := range kept {
 		release()
 	}
@@ -260,7 +298,7 @@ func (db *DB) Close() error {
 		}
 	}
 	if first {
-		db.removals.Wait()
+		err = errors.Join(err, db.intents.Close())
 	}
 	return err
 }

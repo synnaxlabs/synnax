@@ -16,11 +16,11 @@ import (
 	"github.com/synnaxlabs/cesium/internal/resource"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/x/encoding/json"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("DB Metadata Operations", func() {
@@ -40,8 +40,7 @@ var _ = Describe("DB Metadata Operations", func() {
 				indexDBKey = GenerateChannelKey()
 				indexDBfs = MustSucceed(fs.Sub("index"))
 				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        indexDBfs,
-					MetaCodec: json.Codec,
+					FS: indexDBfs,
 					Channel: channel.Channel{
 						Key:      indexDBKey,
 						DataType: telem.TimestampT,
@@ -51,8 +50,7 @@ var _ = Describe("DB Metadata Operations", func() {
 				dataDBKey = GenerateChannelKey()
 				dataDBfs = MustSucceed(fs.Sub("data"))
 				dataDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        dataDBfs,
-					MetaCodec: json.Codec,
+					FS: dataDBfs,
 					Channel: channel.Channel{
 						Key:      dataDBKey,
 						DataType: telem.Int64T,
@@ -116,19 +114,15 @@ var _ = Describe("DB Metadata Operations", func() {
 		It("Should refuse to open a virtual channel", func(ctx SpecContext) {
 			key := GenerateChannelKey()
 			Expect(unary.Open(ctx, unary.Config{
-				FS:        xfs.NewMem(),
-				MetaCodec: json.Codec,
+				FS: xfs.NewMem(),
 				Channel: channel.Channel{
 					Key:      key,
 					DataType: telem.Int64T,
 					Virtual:  true,
 				},
 			})).Error().To(SatisfyAll(
-				MatchError(unary.ErrVirtual),
-				MatchError(ContainSubstring(
-					"channel <%d>: cannot open a unary database on a virtual channel",
-					key,
-				)),
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("channel: must not be virtual")),
 			))
 		})
 	})
@@ -140,8 +134,7 @@ var _ = Describe("DB Metadata Operations", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			cfg = unary.Config{
-				FS:        MustSucceed(xfs.NewMem().Sub("db")),
-				MetaCodec: json.Codec,
+				FS: MustSucceed(xfs.NewMem().Sub("db")),
 				Channel: channel.Channel{
 					Key:      GenerateChannelKey(),
 					DataType: telem.TimestampT,
@@ -206,8 +199,7 @@ var _ = Describe("DB Metadata Operations", func() {
 		var db *unary.DB
 		BeforeEach(func(ctx SpecContext) {
 			db = MustSucceed(unary.Open(ctx, unary.Config{
-				FS:        xfs.NewMem(),
-				MetaCodec: json.Codec,
+				FS: xfs.NewMem(),
 				Channel: channel.Channel{
 					Key:      GenerateChannelKey(),
 					DataType: telem.TimestampT,
@@ -233,8 +225,7 @@ var _ = Describe("DB Metadata Operations", func() {
 		var db *unary.DB
 		BeforeEach(func(ctx SpecContext) {
 			db = MustSucceed(unary.Open(ctx, unary.Config{
-				FS:        xfs.NewMem(),
-				MetaCodec: json.Codec,
+				FS: xfs.NewMem(),
 				Channel: channel.Channel{
 					Key:      GenerateChannelKey(),
 					DataType: telem.TimestampT,
@@ -262,10 +253,7 @@ var _ = Describe("DB Metadata Operations", func() {
 			func(ctx SpecContext) {
 				i := MustSucceed(db.OpenIterator(unary.IteratorConfig{}))
 				freed := false
-				Expect(db.Drop(func() error {
-					freed = true
-					return nil
-				})).To(Succeed())
+				db.Drop(func() { freed = true })
 				Expect(db.OpenWriter(ctx, unary.WriterConfig{})).Error().
 					To(MatchError(unary.ErrDBClosed))
 				Expect(db.OpenIterator(unary.IteratorConfig{})).Error().

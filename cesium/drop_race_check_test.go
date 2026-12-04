@@ -53,7 +53,7 @@ func (s *stall) wait(op, name string) {
 	<-s.free
 }
 
-// stallFS calls its stall before each Open and Rename, in each directory.
+// stallFS calls its stall before each Open and Remove, in each directory.
 type stallFS struct {
 	xfs.FS
 	s *stall
@@ -72,9 +72,9 @@ func (f stallFS) Open(name string, flag int) (xfs.File, error) {
 	return f.FS.Open(name, flag)
 }
 
-func (f stallFS) Rename(oldPath, newPath string) error {
-	f.s.wait("rename", newPath)
-	return f.FS.Rename(oldPath, newPath)
+func (f stallFS) Remove(name string) error {
+	f.s.wait("remove", name)
+	return f.FS.Remove(name)
 }
 
 var domainFileName = regexp.MustCompile(`^\d+\.domain$`)
@@ -151,9 +151,7 @@ var _ = Describe("Drop races", func() {
 
 	It("Should wait in Close for the removal that a last close starts as Close begins",
 		func(ctx SpecContext) {
-			s := newStall(func(op, name string) bool {
-				return op == "rename" && strings.Contains(name, "-DELETE-")
-			})
+			s := newStall(func(op, _ string) bool { return op == "remove" })
 			DeferCleanup(s.release)
 			fs := xfs.NewMem()
 			db := openDBOnFS(ctx, stallFS{FS: fs, s: s})

@@ -33,7 +33,8 @@ const metaWrites = 128
 // returns that failure. It waits for a DeleteTimeRange on the index of a channel in ch
 // to return, and returns ctx.Err() if ctx ends first. Each channel that it creates is
 // durable when it returns. It writes and syncs the channels' files with no lock held,
-// so reads and writes of other channels go on meanwhile.
+// so reads and writes of other channels go on meanwhile. It refuses a key whose delete
+// has not finished, and a key whose directory Open skipped.
 func (db *DB) CreateChannel(ctx context.Context, ch ...Channel) error {
 	db.guard.check()
 	if db.closed.Load() {
@@ -45,7 +46,7 @@ func (db *DB) CreateChannel(ctx context.Context, ch ...Channel) error {
 	}
 	defer db.creates.Done()
 	defer db.releaseNewChannels(valid)
-	written, writeErr := db.writeMeta(ctx, valid)
+	written, writeErr := db.writeMeta(valid)
 	syncErr := db.keepDirs(valid, len(written))
 	opened, openErr := db.openNewChannels(ctx, written)
 	if len(opened) < len(written) {
@@ -185,11 +186,11 @@ func (db *DB) validateNewChannels(ch []Channel) ([]Channel, error) {
 // writes the indexes that other channels of ch name first and syncs the root, so a
 // crash cannot keep a channel whose index has no metadata. It returns the channels
 // before the first whose write failed, and that failure.
-func (db *DB) writeMeta(ctx context.Context, ch []Channel) ([]Channel, error) {
+func (db *DB) writeMeta(ch []Channel) ([]Channel, error) {
 	errs := make([]error, len(ch))
 	indexes, rest := namedIndexes(ch)
 	if len(indexes) > 0 {
-		db.writeMetaAt(ctx, ch, indexes, errs)
+		db.writeMetaAt(ch, indexes, errs)
 		if err := db.fs.SyncDir(""); err != nil {
 			errs[indexes[0]] = errors.Combine(errs[indexes[0]], err)
 		}
@@ -201,7 +202,7 @@ func (db *DB) writeMeta(ctx context.Context, ch []Channel) ([]Channel, error) {
 			rest = rest[:n]
 		}
 	}
-	db.writeMetaAt(ctx, ch, rest, errs)
+	db.writeMetaAt(ch, rest, errs)
 	for i, err := range errs {
 		if err != nil {
 			db.logCreate(ch[i], err)
@@ -232,7 +233,7 @@ func namedIndexes(ch []Channel) (indexes, rest []int) {
 
 // writeMetaAt writes the metadata file of each channel of ch at the positions of at,
 // metaWrites at a time, and sets the error of each in errs.
-func (db *DB) writeMetaAt(ctx context.Context, ch []Channel, at []int, errs []error) {
+func (db *DB) writeMetaAt(ch []Channel, at []int, errs []error) {
 	var (
 		slots = make(chan struct{}, metaWrites)
 		wg    sync.WaitGroup
@@ -243,7 +244,7 @@ func (db *DB) writeMetaAt(ctx context.Context, ch []Channel, at []int, errs []er
 			defer func() { <-slots }()
 			fs, err := db.fs.Sub(keyToDirName(ch[i].Key))
 			if err == nil {
-				_, err = meta.Open(ctx, fs, ch[i], db.metaCodec)
+				err = meta.Write(fs, ch[i], db.metaCodec)
 			}
 			errs[i] = err
 		})
@@ -264,7 +265,7 @@ func (db *DB) openNewChannels(ctx context.Context, ch []Channel) ([]Channel, err
 	for i, c := range ch {
 		err := db.validateNewChannel(c, nil, nil)
 		if err == nil {
-			err = db.openChannel(ctx, c)
+			err = db.openNewChannel(ctx, c)
 		}
 		db.logCreate(c, err)
 		if err != nil {
@@ -272,6 +273,16 @@ func (db *DB) openNewChannels(ctx context.Context, ch []Channel) ([]Channel, err
 		}
 	}
 	return ch, nil
+}
+
+// openNewChannel opens ch, whose metadata file writeMeta wrote and synced, with no read
+// of the file.
+func (db *DB) openNewChannel(ctx context.Context, ch Channel) error {
+	fs, err := db.fs.Sub(keyToDirName(ch.Key))
+	if err != nil {
+		return err
+	}
+	return db.openUnary(ctx, ch, fs)
 }
 
 func (db *DB) logCreate(ch Channel, err error) {
@@ -317,6 +328,19 @@ func (db *DB) validateNewChannel(
 		return channel.Wrap(ch.Key, errors.Wrap(
 			validate.ErrValidation,
 			"cannot create the channel because it already exists",
+		))
+	}
+	if db.intents.has(ch.Key) {
+		return channel.Wrap(ch.Key, errors.Wrap(
+			validate.ErrValidation,
+			"cannot create the channel because its delete has not finished",
+		))
+	}
+	// A new channel must never open the old data files of a skipped directory.
+	if db.mu.skippedDirs.Contains(ch.Key) {
+		return channel.Wrap(ch.Key, errors.Wrap(
+			validate.ErrValidation,
+			"cannot create the channel because Open skipped a directory with its key",
 		))
 	}
 	if ch.Virtual {
