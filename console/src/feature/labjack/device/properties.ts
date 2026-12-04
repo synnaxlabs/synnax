@@ -110,29 +110,41 @@ const commanded = (
 
 const FIRST_MUX80_PORT = 48;
 
+const isMux80Port = (port: string): boolean =>
+  Number(port.replace("AIN", "")) >= FIRST_MUX80_PORT;
+
 const mapsMux80Port = (analogInput: Record<string, channel.Key>): boolean =>
-  Object.keys(analogInput).some(
-    (port) => Number(port.replace("AIN", "")) >= FIRST_MUX80_PORT,
-  );
+  Object.keys(analogInput).some(isMux80Port);
+
+// The T7 pins that address an attached Mux80.
+const MUX80_ADDRESS_LINES = ["DIO20", "DIO21", "DIO22"];
+
+const mapsAddressLine = ({ DI, DO }: Properties): boolean =>
+  MUX80_ADDRESS_LINES.some((line) => line in DI.channels || line in DO.channels);
 
 const toTyped = (
   stored: labjack.device.Device,
-  { readIndex, writeStateIndex, AI, AO, DI, DO }: Properties,
-): labjack.device.Device => ({
-  ...stored,
-  readIndex: orAbsent(readIndex),
-  writeStateIndex: orAbsent(writeStateIndex),
-  ports: labjack.device.portsZ.parse({
-    ...stored.ports,
-    ...(stored.ports.model === "t7" && {
-      mux80Attached: stored.ports.mux80Attached || mapsMux80Port(AI.channels),
+  properties: Properties,
+): labjack.device.Device => {
+  const { readIndex, writeStateIndex, AI, AO, DI, DO } = properties;
+  return {
+    ...stored,
+    readIndex: orAbsent(readIndex),
+    writeStateIndex: orAbsent(writeStateIndex),
+    ports: labjack.device.portsZ.parse({
+      ...stored.ports,
+      ...(stored.ports.model === "t7" && {
+        mux80Attached:
+          mapsMux80Port(AI.channels) ||
+          (stored.ports.mux80Attached && !mapsAddressLine(properties)),
+      }),
+      analogInput: AI.channels,
+      analogOutput: commanded(AO.channels),
+      digitalInput: DI.channels,
+      digitalOutput: commanded(DO.channels),
     }),
-    analogInput: AI.channels,
-    analogOutput: commanded(AO.channels),
-    digitalInput: DI.channels,
-    digitalOutput: commanded(DO.channels),
-  }),
-});
+  };
+};
 
 const PIN_KINDS = ["AI", "DI", "DO"] as const;
 
@@ -144,14 +156,12 @@ const pinOf = (model: labjack.device.Model, port: string): string => {
     : port;
 };
 
-// The T7 pins that address an attached Mux80.
-const MUX80_ADDRESS_LINES = ["DIO20", "DIO21", "DIO22"];
-
 /**
  * Removes from after the ports of other kinds whose pins a port that after newly maps
  * also uses, since the typed table refuses a pin with two roles. The latest configure
- * takes the pin. A T7 that maps a Mux80 port also takes the Mux80 address lines that
- * after does not newly map, so the Core refuses a write that newly maps both.
+ * takes the pin. On a T7, a newly mapped Mux80 port takes the Mux80 address lines that
+ * after does not newly map, and a newly mapped address line takes the pins of the
+ * Mux80 ports, so the Core refuses only a write that newly maps both.
  */
 const releasePins = (
   model: labjack.device.Model,
@@ -164,13 +174,19 @@ const releasePins = (
       if (!(port in before[kind].channels)) claimed.set(pinOf(model, port), kind);
     }),
   );
-  if (model === "t7" && mapsMux80Port(after.AI.channels))
+  const newMux80 = [...claimed].some(
+    ([pin, kind]) => kind === "AI" && isMux80Port(pin),
+  );
+  const newLine = MUX80_ADDRESS_LINES.some((line) => claimed.has(line));
+  const freesMux80 = model === "t7" && newLine && !newMux80;
+  if (model === "t7" && !freesMux80 && mapsMux80Port(after.AI.channels))
     MUX80_ADDRESS_LINES.forEach((line) => {
       if (!claimed.has(line)) claimed.set(line, "AI");
     });
   const keep = <V>(kind: (typeof PIN_KINDS)[number], channels: Record<string, V>) =>
     Object.fromEntries(
       Object.entries(channels).filter(([port]) => {
+        if (freesMux80 && kind === "AI" && isMux80Port(port)) return false;
         const owner = claimed.get(pinOf(model, port));
         return owner == null || owner === kind;
       }),
@@ -278,11 +294,12 @@ export const retrieveTarget = FLAGS.typedLabJackDevices
  * Writes the properties that changed from before to after, and keeps the channels that
  * another write stored since before. Writes the typed device table when
  * `typedLabJackDevices` is on. There, a port newly mapped takes its pin from a port of
- * another kind, a Mux80 port takes the Mux80 address lines DIO20 to DIO22 that the
- * write does not newly map, and a write to the same port map that lands between the
- * retrieve and the set is lost, as the set replaces the whole map.
- * @throws {ValidationError} if the write newly maps a Mux80 address line on a T7 that
- * maps a Mux80 port.
+ * another kind. On a T7, a newly mapped Mux80 port takes the Mux80 address lines DIO20
+ * to DIO22 that the write does not newly map, and a newly mapped address line removes
+ * the Mux80 ports and detaches the Mux80. A write to the same port map that lands
+ * between the retrieve and the set is lost, as the set replaces the whole map.
+ * @throws {ValidationError} if the write newly maps both a Mux80 port and a Mux80
+ * address line on a T7.
  */
 export const writeProperties = FLAGS.typedLabJackDevices ? writeTyped : writeGeneric;
 

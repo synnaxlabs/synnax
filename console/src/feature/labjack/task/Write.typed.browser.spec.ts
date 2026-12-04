@@ -78,11 +78,15 @@ const failDeploy = async (type: string, taskKey: string): Promise<void> => {
 };
 
 describe("Write with typed devices", () => {
-  it("should keep a new state index when the Core refuses the port write", async () => {
+  it("should keep a new state index when a later step of configure fails", async () => {
     const key = await createTypedLabJackDevice(client);
-    const read = await createReadDraft(key, [createAnalogReadChannel("AIN48")]);
-    await deploy(LabJack.Task.READ_TYPE, read.key);
-    const refused = await createWriteDraft(key, [createDigitalWriteChannel("DIO21")]);
+    const { identifier } = await client.labjack.devices.retrieve({ key });
+    await client.channels.create({
+      name: `${identifier}_DIO1_state`,
+      dataType: "timestamp",
+      isIndex: true,
+    });
+    const refused = await createWriteDraft(key, [createDigitalWriteChannel("DIO1")]);
     await failDeploy(LabJack.Task.WRITE_TYPE, refused.key);
     const { writeStateIndex } = await client.labjack.devices.retrieve({ key });
     expect(writeStateIndex).toBeDefined();
@@ -91,6 +95,17 @@ describe("Write with typed devices", () => {
     await deploy(LabJack.Task.WRITE_TYPE, allowed.key);
     const after = await client.labjack.devices.retrieve({ key });
     expect(after.writeStateIndex).toBe(writeStateIndex);
+  });
+
+  it("should detach the Mux80 when a write task maps an address line", async () => {
+    const key = await createTypedLabJackDevice(client);
+    const read = await createReadDraft(key, [createAnalogReadChannel("AIN48")]);
+    await deploy(LabJack.Task.READ_TYPE, read.key);
+    const write = await createWriteDraft(key, [createDigitalWriteChannel("DIO21")]);
+    await deploy(LabJack.Task.WRITE_TYPE, write.key);
+    const { ports } = await client.labjack.devices.retrieve({ key });
+    expect(ports).toMatchObject({ mux80Attached: false, analogInput: {} });
+    expect(Object.keys(ports.digitalOutput)).toEqual(["DIO21"]);
   });
 
   it("should refuse the channels of another device with the same identifier", async () => {

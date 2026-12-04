@@ -165,20 +165,43 @@ describe("LabJack.Device properties with typed devices", async () => {
     const [ain48, dio21] = await Promise.all(
       [0, 1].map(() => createChannel(false, index)),
     );
-    const withMux80 = {
-      ...properties,
-      readIndex: index,
-      AI: { channels: { AIN48: ain48 } },
-    };
-    await LabJack.Device.writeProperties(client, dev.key, properties, withMux80);
     await expect(
-      LabJack.Device.writeProperties(client, dev.key, withMux80, {
-        ...withMux80,
+      LabJack.Device.writeProperties(client, dev.key, properties, {
+        ...properties,
+        readIndex: index,
+        AI: { channels: { AIN48: ain48 } },
         DI: { channels: { DIO21: dio21 } },
       }),
     ).rejects.toThrow("DIO21 addresses the attached Mux80");
     const { ports } = await client.labjack.devices.retrieve({ key: dev.key });
+    expect(ports).toMatchObject({ mux80Attached: false, analogInput: {} });
     expect(ports.digitalInput).toEqual({});
+  });
+
+  it("should detach the Mux80 when a later write maps an address line", async () => {
+    const dev = await create();
+    const { properties } = await LabJack.Device.retrieveTarget(client, dev.key);
+    const index = await createChannel(true);
+    const [ain0, ain48, dio21] = await Promise.all(
+      [0, 1, 2].map(() => createChannel(false, index)),
+    );
+    const withMux80 = {
+      ...properties,
+      readIndex: index,
+      AI: { channels: { AIN0: ain0, AIN48: ain48 } },
+    };
+    await LabJack.Device.writeProperties(client, dev.key, properties, withMux80);
+    await LabJack.Device.writeProperties(client, dev.key, withMux80, {
+      ...withMux80,
+      DO: { channels: { DIO21: { command: dio21, state: 0 } } },
+    });
+    const { ports } = await client.labjack.devices.retrieve({ key: dev.key });
+    expect(ports).toMatchObject({
+      mux80Attached: false,
+      analogInput: { AIN0: ain0 },
+      digitalOutput: { DIO21: { command: dio21 } },
+    });
+    expect(ports.analogInput).not.toHaveProperty("AIN48");
   });
 
   it("should give a T4 analog input the pin of its digital port", async () => {
