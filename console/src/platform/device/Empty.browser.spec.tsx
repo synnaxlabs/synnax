@@ -19,7 +19,11 @@ import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Device } from "@/platform/device";
-import { createTestDevice, renderWithDeviceForm } from "@/platform/device/testutil";
+import {
+  CreateGrantProbe,
+  createTestDevice,
+  renderWithDeviceForm,
+} from "@/platform/device/testutil";
 import { createTestClientWithGrants } from "@/testutil";
 
 const client = createTestClient();
@@ -62,6 +66,7 @@ const renderNoneSelected = async ({
         />
       </Errors.SuspenseBoundary>
       <FormProbe />
+      <CreateGrantProbe resource={connect.resource ?? device.TYPE_RESOURCE_ID} />
     </>,
     { deviceKey: "", client: as, mode },
   );
@@ -181,6 +186,7 @@ describe("device empty states", () => {
         }),
       });
       await screen.findByText("No test devices connected");
+      await screen.findByText("create granted:false");
       expect(screen.queryByText("Connect test hardware")).toBeNull();
     });
 
