@@ -986,9 +986,9 @@ Tombstone struct {
 Each phase is a piece with its own issue. PRs group the pieces along the plan's PR
 lines, about 2,000 hand-written lines each. Phase 13 landed on `main` in #6416
 (SY-5020), and Phase 32, which drops the folder naming rules, in #9426 (SY-6393); the
-table keeps their numbers, which other RFCs cite. Phase 31 is a small switch, Phase 39
-is documentation, Phases 40 and 41 split the impact service, and Phase 42 brings the
-number rule to every lookup.
+table keeps their numbers, so the numbers of the later phases do not change. Phase 31 is
+a small switch, Phase 39 is documentation, Phases 40 and 41 split the impact service,
+and Phase 42 brings the number rule to every lookup.
 
 - **Names**: Phase 5 gives Arc the quoted token, and Phase 10 the path filter. Phases 25
   to 30 add bare paths, the two lists, the lookup at each compile, the text pass, the
