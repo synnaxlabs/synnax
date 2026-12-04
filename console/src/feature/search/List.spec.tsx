@@ -7,43 +7,78 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType } from "@synnaxlabs/client";
+import { type channel, DataType } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
+import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { type ReactElement, useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { type ReactElement, type ReactNode, useState } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
 import { LinePlot } from "@/feature/lineplot";
 import { Search } from "@/feature/search";
+import { Palette } from "@/platform/palette";
 import { Search as PlatformSearch } from "@/platform/search";
+import { Triggers as PlatformTriggers } from "@/platform/triggers";
 import { createConsoleWrapper } from "@/testutil";
 
 const client = createTestClient();
 
 const PLACEHOLDER = <>Search</>;
 
+interface HarnessProps {
+  items?: PlatformSearch.ListItems;
+  /** What the workspace under the palette mounts. */
+  children?: ReactNode;
+}
+
 const Harness = ({
   items = Channel.SEARCH_LIST_ITEMS,
-}: {
-  items?: PlatformSearch.ListItems;
-}): ReactElement => {
+  children,
+}: HarnessProps): ReactElement => {
   const [value, setValue] = useState("");
   return (
-    <Search.List
-      items={items}
-      value={value}
-      inputPlaceholder={PLACEHOLDER}
-      onChange={setValue}
-    />
+    <>
+      {children}
+      <Search.List
+        items={items}
+        value={value}
+        inputPlaceholder={PLACEHOLDER}
+        onChange={setValue}
+      />
+    </>
   );
 };
 
-const renderSearch = async (items?: PlatformSearch.ListItems): Promise<void> => {
+const renderSearch = async (
+  items?: PlatformSearch.ListItems,
+  workspace?: ReactNode,
+): Promise<void> => {
   const { wrapper } = await createConsoleWrapper({ client });
-  render(<Harness items={items} />, { wrapper });
+  render(<Harness items={items}>{workspace}</Harness>, { wrapper });
+};
+
+const press = (...codes: string[]): void => {
+  codes.forEach((code) => fireEvent.keyDown(window, { code }));
+  codes.toReversed().forEach((code) => fireEvent.keyUp(window, { code }));
+};
+
+const createChannels = async (count: number): Promise<channel.Channel[]> => {
+  // One word: the Core matches each word of a term on its own.
+  const token = uniqueName("ch").replace(/_/g, "");
+  return await Promise.all(
+    Array.from({ length: count }, async (_, i) =>
+      client.channels.create({
+        name: `${token}${i}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      }),
+    ),
+  );
 };
 
 const searchInput = (): HTMLInputElement => {
@@ -121,5 +156,102 @@ describe("Search.List", () => {
     fireEvent.click(screen.getByText(ch.name));
     await waitFor(() => expect(onSelect).toHaveBeenCalledTimes(1));
     expect(onSelect.mock.calls[0][0].name).toEqual(ch.name);
+  });
+
+  describe("actions", () => {
+    const onSelect = vi.fn();
+    const beside = vi.fn();
+    const rename = vi.fn();
+    const renameTab = vi.fn();
+    const save = vi.fn();
+    const { Counted, counts, reset } = createRenderCounter();
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      reset();
+    });
+
+    const Content = ({ item, ...rest }: PlatformSearch.ContentProps): ReactElement => (
+      <Counted id={item.name}>
+        <PlatformSearch.Row {...rest} name={item.name} icon={<Icon.Channel />} />
+      </Counted>
+    );
+
+    const Pane = ({ item }: PlatformSearch.PartProps): ReactElement => (
+      <>
+        <span>{`pane ${item.name}`}</span>
+        <Palette.ActionBar
+          actions={[
+            { slot: "enter", label: "Open", onClick: () => onSelect(item) },
+            { slot: "beside", label: "Open beside", onClick: beside },
+            { slot: "rename", label: "Rename", onClick: rename },
+          ]}
+        />
+      </>
+    );
+
+    const ContextMenu = (): null => null;
+
+    const TestItem = PlatformSearch.createListItem({
+      useOnSelect: () => onSelect,
+      Content,
+      Pane,
+      ContextMenu,
+    });
+
+    // A focused tab that renames on Cmd+E and saves on Cmd+Enter, at the default
+    // priority, as the workspace does.
+    const Workspace = (): ReactElement => {
+      Triggers.use({
+        triggers: [["Control", "E"]],
+        callback: ({ stage }) => {
+          if (stage === "start") renameTab();
+        },
+      });
+      return (
+        <Button.Button trigger={PlatformTriggers.SAVE} onClick={save}>
+          Save
+        </Button.Button>
+      );
+    };
+
+    const renderActions = async (count: number): Promise<channel.Channel[]> => {
+      const channels = await createChannels(count);
+      await renderSearch({ channel: TestItem }, <Workspace />);
+      fireEvent.change(searchInput(), {
+        target: { value: channels[0].name.slice(0, -1) },
+      });
+      await Promise.all(channels.map(async ({ name }) => screen.findByText(name)));
+      await screen.findByText("Open beside");
+      return channels;
+    };
+
+    it("renames the result and not the focused tab on Cmd+E", async () => {
+      await renderActions(1);
+      press("MetaLeft", "KeyE");
+      expect(rename).toHaveBeenCalledTimes(1);
+      expect(renameTab).not.toHaveBeenCalled();
+    });
+
+    it("opens beside on Cmd+Enter, and never runs Enter or a save", async () => {
+      await renderActions(1);
+      press("MetaLeft", "Enter");
+      expect(beside).toHaveBeenCalledTimes(1);
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it("renders only the pane and the two rows a highlight move touches", async () => {
+      await renderActions(3);
+      const first = document.querySelector(".console-palette__pane span")?.textContent;
+      reset();
+      press("ArrowDown");
+      await waitFor(() =>
+        expect(
+          document.querySelector(".console-palette__pane span")?.textContent,
+        ).not.toEqual(first),
+      );
+      expect([...counts.values()]).toEqual([1, 1]);
+    });
   });
 });
