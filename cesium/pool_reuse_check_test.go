@@ -70,6 +70,7 @@ var _ = Describe("Check: reads of keys after a read gives back its cursor", func
 		for from := 1; from <= samples; from += 50 {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
+				Clock:    idx,
 				Start:    telem.TimeStamp(from) * telem.SecondTS,
 			}))
 			stamps := make([]telem.TimeStamp, 0, 50)
