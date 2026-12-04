@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/gorp/testutil"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/search"
 	"github.com/synnaxlabs/x/testutil"
 )
 
@@ -53,12 +54,9 @@ func makeIndexBenchEntries(n int) []indexBenchEntry {
 	return entries
 }
 
-// indexSizes spans the range from "small enough to fit in cache" to "large
-// enough that scan vs index has a meaningful asymptotic gap". 100k is the
-// upper bound called out in the Gorp index RFC.
+// indexSizes spans tables small enough to fit in cache to tables large enough for a
+// scan and an index to differ asymptotically.
 var indexSizes = []int{100, 1_000, 10_000, 100_000}
-
-// --- Lookup index ---
 
 // BenchmarkLookupSetup measures the cost of opening a Table with a LookupIndex
 // index registered, populating it from N pre-existing entries, and tearing
@@ -304,7 +302,47 @@ func BenchmarkTableCreate(b *testing.B) {
 	}
 }
 
-// --- Sorted index ---
+// BenchmarkSearchStage stages 1,000 creates on a table whose search index holds no
+// secondary text, and searches them in the same transaction.
+func BenchmarkSearchStage(b *testing.B) {
+	db := openBenchDB(b)
+	ctx := context.Background()
+	idx := gorp.NewSearchIndex(
+		"search", func(e *indexBenchEntry) []string { return []string{e.Name} },
+	)
+	table, err := gorp.OpenTable(
+		ctx,
+		gorp.TableConfig[int32, indexBenchEntry]{
+			DB:      db,
+			Indexes: []gorp.Index[int32, indexBenchEntry]{idx},
+		},
+	)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer func() {
+		if err := table.Close(); err != nil {
+			b.Error(err)
+		}
+	}()
+	entries := makeIndexBenchEntries(1000)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		tx := db.OpenTx()
+		if err := table.NewCreate().Entries(&entries).Exec(ctx, tx); err != nil {
+			b.Fatal(err)
+		}
+		if _, err := idx.Search(
+			ctx, tx, search.Query[int32]{Term: "name", Limit: 10},
+		); err != nil {
+			b.Fatal(err)
+		}
+		if err := tx.Close(); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
 
 // BenchmarkSortedSetup is the cold-start path for a SortedIndex index. Asserts
 // that bulk-load + sort-once is O(N log N), not O(N²) per insert. Without
@@ -391,8 +429,6 @@ func BenchmarkSortedUpdate(b *testing.B) {
 		})
 	}
 }
-
-// --- Composition (And / Or) ---
 
 // openBenchDB opens a DB and runs it until the benchmark ends.
 func openBenchDB(b *testing.B) *gorp.DB {
@@ -649,8 +685,6 @@ func BenchmarkComposeNestedAnd(b *testing.B) {
 		})
 	}
 }
-
-// --- Dependents ---
 
 type dependentsBenchHolder struct {
 	Key     int32

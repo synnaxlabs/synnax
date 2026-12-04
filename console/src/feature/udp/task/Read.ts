@@ -7,17 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Device } from "@/feature/udp/device";
+import { DEVICE } from "@/feature/udp/task/device";
 import { READ_SCHEMAS } from "@/feature/udp/task/types";
 import { Bus } from "@/platform/bus";
 
-export const Read = Bus.createRead({
-  device: {
-    SCHEMAS: Device.SCHEMAS,
-    use: Device.use,
-    useConnectModal: Device.useConnectModal,
-    useNoneSelected: Device.useNoneSelected,
-    Select: Device.Select,
-  },
-  schemas: READ_SCHEMAS,
-});
+export const Read = Bus.createRead({ device: DEVICE, schemas: READ_SCHEMAS });

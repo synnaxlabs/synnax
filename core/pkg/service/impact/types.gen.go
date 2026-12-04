@@ -57,6 +57,9 @@ type Entry struct {
 	Choices []Effect `json:"choices" msgpack:"choices"`
 	// Default is the pick that applies when the caller makes none.
 	Default *Effect `json:"default,omitzero" msgpack:"default,omitempty"`
+	// Path is the path of the deleted channel of a tombstone entry, with its segments
+	// joined by a dot. Absent on other entries.
+	Path *string `json:"path,omitzero" msgpack:"path,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -71,8 +74,8 @@ func (e Entry) Validate() error {
 	return v.Error()
 }
 
-// Hidden counts the entries whose records the caller cannot see, by effect. Counts name
-// no record.
+// Hidden counts, by effect, the entries that the caller cannot see: their records, or a
+// folder on their paths. Counts name no record.
 type Hidden struct {
 	// Restrict is the number of hidden entries that stop the change.
 	Restrict uint32 `json:"restrict" msgpack:"restrict"`
@@ -101,13 +104,13 @@ type Plan struct {
 	// Kept is the number of records that hold a deleted record and keep it with no
 	// change. They need no pick, so they are not entries.
 	Kept uint32 `json:"kept" msgpack:"kept"`
-	// Hidden counts the entries whose records the caller cannot see. One pick covers
-	// the ones that stop the change.
+	// Hidden counts the entries that the caller cannot see: their records, or a folder
+	// on their paths. One pick covers each of them that offers it.
 	Hidden Hidden `json:"hidden" msgpack:"hidden"`
 	// Token is the hex form of a hash of the change, each visible entry, and the hidden
 	// counts, with the caller's picks. Apply refuses a token that no longer matches.
 	Token string `json:"token" msgpack:"token"`
-	// Records are the records that the caller deletes.
+	// Records are the records that the change names.
 	Records []resource.ID `json:"records" msgpack:"records"`
 }
 

@@ -125,7 +125,9 @@ type Channel struct {
 	// path is the names of the channel's folders from the top, then its name, joined by
 	// '.'. It is filled only when a retrieve request asks for it, and only when the
 	// caller can retrieve every folder on it.
-	Path          *string `protobuf:"bytes,15,opt,name=path,proto3,oneof" json:"path,omitempty"`
+	Path *string `protobuf:"bytes,15,opt,name=path,proto3,oneof" json:"path,omitempty"`
+	// description is free text that says what the channel holds.
+	Description   string `protobuf:"bytes,16,opt,name=description,proto3" json:"description,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -258,6 +260,13 @@ func (x *Channel) GetPath() string {
 	return ""
 }
 
+func (x *Channel) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
 // Cursor is a position in an order of channels: the sort value and the key of a
 // channel.
 type Cursor struct {
@@ -317,7 +326,7 @@ func (x *Cursor) GetName() string {
 // Order is a sort of channels.
 type Order struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// field is the field to sort by. Records with equal values sort by key.
+	// field is the field to sort by. Records with equal values sort in storage order.
 	Field OrderField `protobuf:"varint,1,opt,name=field,proto3,enum=api.channel.pb.OrderField" json:"field,omitempty"`
 	// descending sorts from the greatest value to the least.
 	Descending    bool `protobuf:"varint,2,opt,name=descending,proto3" json:"descending,omitempty"`
@@ -376,7 +385,7 @@ type RetrieveRequest struct {
 	Where *pb.Where `protobuf:"bytes,1,opt,name=where,proto3,oneof" json:"where,omitempty"`
 	// search_term keeps the channels that match the term, closest match first.
 	SearchTerm string `protobuf:"bytes,2,opt,name=search_term,json=searchTerm,proto3" json:"search_term,omitempty"`
-	// order sorts the channels. An absent order sorts them by key.
+	// order sorts the channels. An absent order returns them in no set order.
 	Order *Order `protobuf:"bytes,3,opt,name=order,proto3,oneof" json:"order,omitempty"`
 	// after starts the channels strictly past this position in their order.
 	After *Cursor `protobuf:"bytes,4,opt,name=after,proto3,oneof" json:"after,omitempty"`
@@ -385,7 +394,13 @@ type RetrieveRequest struct {
 	// include_status includes the status of each record.
 	IncludeStatus bool `protobuf:"varint,6,opt,name=include_status,json=includeStatus,proto3" json:"include_status,omitempty"`
 	// include_path includes the path of each record.
-	IncludePath   bool `protobuf:"varint,8,opt,name=include_path,json=includePath,proto3" json:"include_path,omitempty"`
+	IncludePath bool `protobuf:"varint,8,opt,name=include_path,json=includePath,proto3" json:"include_path,omitempty"`
+	// strict looks up each key, name, and path of the where as the Core does: a name is
+	// the channel of that name at the top level, and a missing one fails as not found. A
+	// strict where holds only key, name, and path matches, at the top level or as the
+	// branches of one or. A strict retrieve takes no search term, order, cursor, or
+	// limit.
+	Strict        bool `protobuf:"varint,9,opt,name=strict,proto3" json:"strict,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -469,6 +484,13 @@ func (x *RetrieveRequest) GetIncludePath() bool {
 	return false
 }
 
+func (x *RetrieveRequest) GetStrict() bool {
+	if x != nil {
+		return x.Strict
+	}
+	return false
+}
+
 // RetrieveResponse holds the channels a RetrieveRequest selects.
 type RetrieveResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -519,7 +541,7 @@ var File_core_pkg_api_channel_pb_channel_proto protoreflect.FileDescriptor
 
 const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\n" +
-	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a'core/pkg/service/status/pb/status.proto\x1a\x1dx/go/control/pb/control.proto\"\x80\x04\n" +
+	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a'core/pkg/service/status/pb/status.proto\x1a\x1dx/go/control/pb/control.proto\"\xa2\x04\n" +
 	"\aChannel\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -539,7 +561,8 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\vconcurrency\x18\v \x01(\x0e2\x19.x.control.pb.ConcurrencyR\vconcurrency\x126\n" +
 	"\x06status\x18\f \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
 	"\x05group\x18\r \x01(\tH\x01R\x05group\x88\x01\x01\x12\x17\n" +
-	"\x04path\x18\x0f \x01(\tH\x02R\x04path\x88\x01\x01B\t\n" +
+	"\x04path\x18\x0f \x01(\tH\x02R\x04path\x88\x01\x01\x12 \n" +
+	"\vdescription\x18\x10 \x01(\tR\vdescriptionB\t\n" +
 	"\a_statusB\b\n" +
 	"\x06_groupB\a\n" +
 	"\x05_pathJ\x04\b\x0e\x10\x0f\"<\n" +
@@ -551,7 +574,7 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\x05field\x18\x01 \x01(\x0e2\x1a.api.channel.pb.OrderFieldR\x05field\x12\x1e\n" +
 	"\n" +
 	"descending\x18\x02 \x01(\bR\n" +
-	"descending\"\xe0\x02\n" +
+	"descending\"\xf8\x02\n" +
 	"\x0fRetrieveRequest\x124\n" +
 	"\x05where\x18\x01 \x01(\v2\x19.service.channel.pb.WhereH\x00R\x05where\x88\x01\x01\x12\x1f\n" +
 	"\vsearch_term\x18\x02 \x01(\tR\n" +
@@ -560,7 +583,8 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\x05after\x18\x04 \x01(\v2\x16.api.channel.pb.CursorH\x02R\x05after\x88\x01\x01\x12\x19\n" +
 	"\x05limit\x18\x05 \x01(\rH\x03R\x05limit\x88\x01\x01\x12%\n" +
 	"\x0einclude_status\x18\x06 \x01(\bR\rincludeStatus\x12!\n" +
-	"\finclude_path\x18\b \x01(\bR\vincludePathB\b\n" +
+	"\finclude_path\x18\b \x01(\bR\vincludePath\x12\x16\n" +
+	"\x06strict\x18\t \x01(\bR\x06strictB\b\n" +
 	"\x06_whereB\b\n" +
 	"\x06_orderB\b\n" +
 	"\x06_afterB\b\n" +

@@ -38,9 +38,11 @@ const client = createTestClient();
 
 interface Make {
   name: string;
-  command: string;
+  /** The name of the make inside a sentence. */
+  sentenceName: string;
   task: {
     READ_TYPE: string;
+    WRITE_TYPE: string;
     INTEGRATION: Task.Integration;
     COMMANDS: Command.Command[];
   };
@@ -51,30 +53,34 @@ interface Make {
 const MAKES: Make[] = [
   {
     name: "Serial",
-    command: "Create serial read task",
+    sentenceName: "serial",
     task: Serial.Task,
     ContextMenuItems: Serial.ContextMenuItems,
     createDevice: createSerialDevice,
   },
   {
     name: "TCP",
-    command: "Create TCP read task",
+    sentenceName: "TCP",
     task: TCP.Task,
     ContextMenuItems: TCP.ContextMenuItems,
     createDevice: createTCPDevice,
   },
   {
     name: "UDP",
-    command: "Create UDP read task",
+    sentenceName: "UDP",
     task: UDP.Task,
     ContextMenuItems: UDP.ContextMenuItems,
     createDevice: createUDPDevice,
   },
 ];
 
+const VERBS = ["read", "write"] as const;
+
 describe.each(MAKES)(
-  "$name read task",
-  ({ command, task: t, ContextMenuItems, createDevice }) => {
+  "$name tasks",
+  ({ sentenceName, task: t, ContextMenuItems, createDevice }) => {
+    const TYPES = { read: t.READ_TYPE, write: t.WRITE_TYPE };
+
     it("should find the bound channels and fields of the enabled entries", () => {
       const plotChannels = t.INTEGRATION.plotChannels?.[t.READ_TYPE];
       assertDefined(plotChannels, "read tasks have no channels to plot");
@@ -99,43 +105,50 @@ describe.each(MAKES)(
       });
     });
 
-    it("should create a read draft and open its resource tab from the command", async () => {
-      const proj = await client.projects.create({ name: uniqueName("proj") });
-      const { store, openCommandPalette, selectCommand } = await renderPalette({
-        commands: t.COMMANDS,
-        client,
-      });
-      store.dispatch(Session.Project.select(proj.key));
-      await openCommandPalette(command);
-      await selectCommand(command);
-      const tab = await resolveFocusedTab(store, client);
-      if (tab.variant !== "resource") throw new Error("expected a resource tab");
-      expect(tab.resource.type).toBe(task.TYPE_RESOURCE_ID.type);
-      const created = await client.tasks.retrieve({ key: tab.resource.key });
-      expect(created.type).toBe(t.READ_TYPE);
-    });
+    it.each(VERBS)(
+      "should create a %s draft and open its resource tab from the command",
+      async (verb) => {
+        const command = `Create ${sentenceName} ${verb} task`;
+        const proj = await client.projects.create({ name: uniqueName("proj") });
+        const { store, openCommandPalette, selectCommand } = await renderPalette({
+          commands: t.COMMANDS,
+          client,
+        });
+        store.dispatch(Session.Project.select(proj.key));
+        await openCommandPalette(command);
+        await selectCommand(command);
+        const tab = await resolveFocusedTab(store, client);
+        if (tab.variant !== "resource") throw new Error("expected a resource tab");
+        expect(tab.resource.type).toBe(task.TYPE_RESOURCE_ID.type);
+        const created = await client.tasks.retrieve({ key: tab.resource.key });
+        expect(created.type).toBe(TYPES[verb]);
+      },
+    );
 
-    it("should create a read task draft bound to the device from its menu", async () => {
-      const dev = await createDevice(client);
-      const resource = createDeviceResource(dev);
-      const { store } = await renderMenuItem(
-        <ContextMenuItems
-          {...createBaseProps({ client, store: await createTestStore() })}
-          selection={createSelection({ ids: [resource.id] })}
-          state={createState([resource])}
-          onConfigure={vi.fn()}
-        />,
-        { client },
-      );
-      const proj = await client.projects.create({ name: uniqueName("proj") });
-      store.dispatch(Session.Project.select(proj.key));
-      fireEvent.click(await screen.findByText("Create read task"));
-      const tab = await resolveFocusedTab(store, client);
-      if (tab.variant !== "resource") throw new Error("expected a resource tab");
-      expect(tab.resource.type).toBe(task.TYPE_RESOURCE_ID.type);
-      const read = await client.tasks.retrieve({ key: tab.resource.key });
-      expect(read.type).toBe(t.READ_TYPE);
-      expect(read.config).toMatchObject({ device: dev.key });
-    });
+    it.each(VERBS)(
+      "should create a %s task draft bound to the device from its menu",
+      async (verb) => {
+        const dev = await createDevice(client);
+        const resource = createDeviceResource(dev);
+        const { store } = await renderMenuItem(
+          <ContextMenuItems
+            {...createBaseProps({ client, store: await createTestStore() })}
+            selection={createSelection({ ids: [resource.id] })}
+            state={createState([resource])}
+            onConfigure={vi.fn()}
+          />,
+          { client },
+        );
+        const proj = await client.projects.create({ name: uniqueName("proj") });
+        store.dispatch(Session.Project.select(proj.key));
+        fireEvent.click(await screen.findByText(`Create ${verb} task`));
+        const tab = await resolveFocusedTab(store, client);
+        if (tab.variant !== "resource") throw new Error("expected a resource tab");
+        expect(tab.resource.type).toBe(task.TYPE_RESOURCE_ID.type);
+        const created = await client.tasks.retrieve({ key: tab.resource.key });
+        expect(created.type).toBe(TYPES[verb]);
+        expect(created.config).toMatchObject({ device: dev.key });
+      },
+    );
   },
 );

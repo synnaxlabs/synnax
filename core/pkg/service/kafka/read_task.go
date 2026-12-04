@@ -125,12 +125,7 @@ func (f *factory) configureRead(
 	if err := cfg.Validate(); err != nil {
 		return nil, false, err
 	}
-	if _, err := resolveConnection(
-		ctx,
-		f.cfg.DB,
-		f.cfg.Device,
-		cfg.Device,
-	); err != nil {
+	if _, err := taskConnection(ctx, f.cfg, cfg.Device); err != nil {
 		return nil, false, err
 	}
 	rt := &readTask{
@@ -297,12 +292,7 @@ func (t *readTask) group() string {
 func (t *readTask) open(
 	ctx context.Context,
 ) (run func(context.Context) error, err error) {
-	conn, err := resolveConnection(
-		ctx,
-		t.factoryCfg.DB,
-		t.factoryCfg.Device,
-		t.cfg.Device,
-	)
+	conn, err := taskConnection(ctx, t.factoryCfg, t.cfg.Device)
 	if err != nil {
 		return nil, err
 	}

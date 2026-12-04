@@ -218,13 +218,15 @@ its own doc in place of the struct's. Generators keep the `SetPayload` name as a
 (in Go, a defined type that can carry `Handle`). The target must be a struct with no
 type parameters, and no two actions of a type may share one.
 
-## Duration defaults
+## Unit literals
 
-A field's own `telem.TimeSpan` default takes Go-style units: `ns`, `us`, `ms`, `s`, `m`,
-`h`, and compounds such as `1m30s`. Write `staleness_timeout telem.TimeSpan = 5s`, never
-`= 5000000000`. Struct and array literals take no units. The analyzer stores
-nanoseconds, so generated code does not change. It rejects a unit on any other type and
-a value that is not whole nanoseconds.
+A `telem.TimeSpan` default or `@validate` value takes Go-style units: `ns`, `us`, `ms`,
+`s`, `m`, `h`, and compounds such as `1m30s`. Write
+`staleness_timeout telem.TimeSpan = 5s`, never `= 5000000000`. A `telem.Rate` value
+takes `Hz`, `kHz`, or `MHz`: `sample_rate telem.Rate = 1kHz`. Struct and array literals
+take no units. The analyzer stores nanoseconds and Hz, so generated code does not
+change. It rejects a unit on any other type and a duration that is not whole
+nanoseconds.
 
 ## Union discriminators
 
@@ -298,8 +300,11 @@ is not a `{n}`, `{n,}`, or `{n,m}` repeat, `[[:`, `[[.`, `[[=`, `[]`, `[^`, an u
 lookaround or backreferences. Write `[0-9]`, `[A-Za-z0-9_]`, `[.]`, and explicit
 whitespace sets. Use it for a format that every client must refuse, such as a host.
 `@go validate pattern` is the same rule for Go only, so clients still read a stored
-value that breaks it. The analyzer rejects a field with both, and a regex Go cannot
-compile.
+value that breaks it. Use it for a format that a portable regex cannot state, such as a
+JSON Pointer. On an alias or a distinct string type, such as `payload.Pointer`, it
+applies to every field of that type. The analyzer rejects a field or type with both
+rules, a regex Go cannot compile, and a Go pattern on a field or type whose type already
+sets one.
 
 `{Name}` in a pattern stands for the pattern of the type `Name` in the same file,
 without its outer `^` and `$`, as a `(?:...)` group. Write a regex once on a type, such
@@ -393,6 +398,13 @@ line's value. A typed line of an operator type (`internal filter.Bool`) reads as
 line in every client, and Go calls `Match<Line>` once per value of the operator.
 `@go match <Func>` on a typed line calls an existing matcher instead, such as
 `nested bool { @go match MatchHasParent }`. A bare line cannot carry it.
+
+`@request <name> "<doc>"` on a filter adds a retrieve option to its request: a bool that
+is false by default, with doc as its doc comment.
+
+`@search secondary` on a field puts its text in a second text function: a match in it
+ranks below the same match in the other `@search` fields, and an empty value indexes
+nothing. A type needs one `@search` field that is not secondary.
 
 `@index sorted` with several values on a struct field declares one sorted index per
 sub-field: `@index sorted start end` on `time_range` gives `OrderByTimeRangeStart` and

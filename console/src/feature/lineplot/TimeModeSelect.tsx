@@ -13,7 +13,6 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { LinePlot } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { FLAGS } from "@/flags";
 import { CSS } from "@/platform/css";
 
 type Mode = lineplot.TimeMode;
@@ -61,7 +60,7 @@ export const TimeModeSelect = (): ReactElement | null => {
     </Select.Item>
   );
   const offered = timeMode === "relative" || refs.some(lineplot.hasZero);
-  if (!FLAGS.compare || type !== "time" || !offered) return null;
+  if (type !== "time" || !offered) return null;
   return (
     <Select.Buttons<Mode>
       variant="outlined"

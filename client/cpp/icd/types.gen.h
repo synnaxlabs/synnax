@@ -37,7 +37,6 @@
 namespace synnax::icd {
 
 struct JSONBaseMatch;
-struct Poll;
 struct Word;
 struct Where;
 struct Cursor;
@@ -52,9 +51,7 @@ struct JSONBaseField;
 struct BinaryBaseField;
 struct ReadMessage;
 struct RetrieveRequest;
-struct ReadEntry;
 struct WriteMessage;
-struct WriteTarget;
 struct Message;
 struct ICD;
 struct RetrieveResponse;
@@ -95,18 +92,6 @@ struct JSONBaseMatch {
     to_proto() const;
     static std::pair<JSONBaseMatch, x::errors::Error>
     from_proto(const ::service::icd::pb::JSONBaseMatch &pb);
-};
-
-/// @brief Poll is a query that a read task sends at a fixed rate.
-struct Poll {
-    /// @brief query is the request that the device must receive before it answers. The
-    /// task frames it with the framing of the ICD.
-    std::vector<std::uint8_t> query;
-    /// @brief rate is how often the task sends the query, in Hertz.
-    ::x::telem::Rate rate = ::x::telem::Rate(1);
-
-    static Poll parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
 };
 
 /// @brief Word maps one device word to one entry of an enumeration.
@@ -691,7 +676,8 @@ identifier_from_proto(const ::service::icd::pb::Identifier &pb);
 
 /// @brief Order is a sort of icds.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -931,7 +917,7 @@ framing_from_proto(const ::service::icd::pb::Framing &pb);
 struct RetrieveOptions {
     /// @brief search_term keeps the icds that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the icds. An absent order sorts them by key.
+    /// @brief order sorts the icds. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the icds strictly past this position in their order.
     std::optional<Cursor> after;
@@ -945,7 +931,7 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the icds that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the icds. An absent order sorts them by key.
+    /// @brief order sorts the icds. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the icds strictly past this position in their order.
     std::optional<Cursor> after;
@@ -1292,25 +1278,6 @@ binary_field_from_proto(const ::service::icd::pb::BinaryField &pb);
     );
 }
 
-/// @brief ReadEntry reads the messages of one device on a serial port or a socket.
-struct ReadEntry {
-    /// @brief key uniquely identifies the entry within the task.
-    std::string key;
-    /// @brief disabled is true when the entry is excluded from the task.
-    bool disabled = false;
-    /// @brief icd is the key of the ICD that holds the messages of the entry.
-    Key icd;
-    /// @brief messages are the messages the device sends. Each frame is read as the
-    /// message whose match rule it meets.
-    std::vector<ReadMessage> messages = {};
-    /// @brief poll is the query that asks the device to send. Absent when the device
-    /// sends on its own.
-    std::optional<Poll> poll;
-
-    static ReadEntry parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
 /// @brief WriteMessage sends one message of an ICD.
 struct WriteMessage {
     /// @brief message is the key of the ICD message to send.
@@ -1394,25 +1361,6 @@ Payload parse_payload(x::json::Parser parser);
 to_proto(const Payload &value);
 std::pair<Payload, x::errors::Error>
 payload_from_proto(const ::service::icd::pb::Payload &pb);
-
-/// @brief WriteTarget sends one message to one device on a serial port or a socket.
-struct WriteTarget {
-    /// @brief key uniquely identifies the target within the task.
-    std::string key;
-    /// @brief disabled is true when the target is excluded from the task.
-    bool disabled = false;
-    /// @brief icd is the key of the ICD that holds the message.
-    Key icd;
-    /// @brief message is the message the target sends.
-    WriteMessage message;
-    /// @brief period is how often the target sends the message, with the last command
-    /// of each bound channel. Absent when the target sends one message for each
-    /// command.
-    std::optional<::x::telem::TimeSpan> period;
-
-    static WriteTarget parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
 
 /// @brief Message is the layout of one message a system sends or receives.
 struct Message {

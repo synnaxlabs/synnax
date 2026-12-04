@@ -227,14 +227,10 @@ TEST(RetrieveRequest, RoundTripsThroughProto) {
     ASSERT_EQ(parsed.to_json(), req.to_json());
 }
 
-/// @brief it should reject a startup parameter or an update with no variant set.
+/// @brief it should reject a startup parameter with no variant set.
 TEST(Slave, RejectsProtoUnionWithoutVariant) {
     ASSERT_OCCURRED_AS_P(
         startup_parameter_from_proto(::service::ethercat_slave::pb::StartupParameter{}),
-        x::errors::VALIDATION
-    );
-    ASSERT_OCCURRED_AS_P(
-        update_from_proto(::service::ethercat_slave::pb::Update{}),
         x::errors::VALIDATION
     );
 }

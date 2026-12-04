@@ -60,82 +60,12 @@ var _ = Describe("Detach", func() {
 		}
 		return rm
 	}
-	// entry returns an entry of ic that reads msgs.
-	entry := func(msgs ...icd.ReadMessage) icd.ReadEntry {
-		return icd.ReadEntry{ICD: ic.Key, Messages: msgs}
-	}
 	BeforeEach(func() {
 		ts, temp, state = uuid.New(), uuid.New(), uuid.New()
 		status = icd.Message{Key: uuid.New(), Name: "Status"}
 		ic = icd.ICD{Key: uuid.New(), Name: "Plant", Messages: []icd.Message{status}}
 		withFields(ts, temp, state)
 		resolver = read.NewResolver(icdSvc, nil)
-	})
-
-	Describe("DetachEntries", func() {
-		It("Should leave entries that fit their ICD", func(ctx SpecContext) {
-			store(ctx)
-			entries := []icd.ReadEntry{entry(reading(ts, temp))}
-			before := entries[0]
-			Expect(resolver.DetachEntries(ctx, db, entries)).To(BeFalse())
-			Expect(entries).To(HaveExactElements(Equal(before)))
-		})
-
-		It("Should drop the bindings of fields that the message lacks", func(
-			ctx SpecContext,
-		) {
-			withFields(ts, state)
-			store(ctx)
-			entries := []icd.ReadEntry{entry(reading(ts, temp, state))}
-			Expect(resolver.DetachEntries(ctx, db, entries)).To(BeTrue())
-			Expect(entries[0].Messages).To(HaveExactElements(HaveField(
-				"Bindings",
-				HaveExactElements(HaveField("Field", ts), HaveField("Field", state)),
-			)))
-		})
-
-		It("Should clear an index that names a field that the message lacks", func(
-			ctx SpecContext,
-		) {
-			withFields(temp)
-			store(ctx)
-			entries := []icd.ReadEntry{entry(reading(temp))}
-			Expect(resolver.DetachEntries(ctx, db, entries)).To(BeTrue())
-			Expect(
-				entries[0].Messages,
-			).To(HaveExactElements(HaveField("Index", BeNil())))
-		})
-
-		It("Should leave a read whose message the ICD lacks", func(ctx SpecContext) {
-			store(ctx)
-			gone := icd.ReadMessage{
-				Message:  uuid.New(),
-				Bindings: []icd.ReadBinding{{Field: temp, Channel: 1}},
-			}
-			entries := []icd.ReadEntry{entry(gone, reading(temp))}
-			Expect(resolver.DetachEntries(ctx, db, entries)).To(BeFalse())
-			Expect(entries[0].Messages).To(HaveExactElements(
-				Equal(gone),
-				HaveField("Message", status.Key),
-			))
-		})
-
-		It("Should keep a read that loses its last binding", func(ctx SpecContext) {
-			withFields(ts)
-			store(ctx)
-			entries := []icd.ReadEntry{entry(reading(temp))}
-			Expect(resolver.DetachEntries(ctx, db, entries)).To(BeTrue())
-			Expect(entries[0].Messages).To(HaveExactElements(
-				HaveField("Bindings", BeEmpty()),
-			))
-		})
-
-		It("Should skip an entry whose ICD does not exist", func(ctx SpecContext) {
-			withFields(ts)
-			entries := []icd.ReadEntry{entry(reading(temp))}
-			Expect(resolver.DetachEntries(ctx, db, entries)).To(BeFalse())
-			Expect(entries[0].Messages[0].Bindings).To(HaveLen(1))
-		})
 	})
 
 	Describe("DetachEach", func() {
@@ -180,6 +110,61 @@ var _ = Describe("Detach", func() {
 			items := []item{{reads: reads}}
 			Expect(read.DetachEach(ctx, db, resolver, items, of, with)).To(BeTrue())
 			Expect(reads[0].Bindings).To(HaveLen(2))
+		})
+
+		It("Should leave reads that fit their ICD", func(ctx SpecContext) {
+			store(ctx)
+			items := []item{{reads: []icd.ReadMessage{reading(ts, temp)}}}
+			Expect(read.DetachEach(ctx, db, resolver, items, of, with)).To(BeFalse())
+			Expect(items[0].reads).To(HaveExactElements(
+				HaveField("Bindings", HaveLen(2)),
+			))
+		})
+
+		It("Should clear an index that names a field that the message lacks", func(
+			ctx SpecContext,
+		) {
+			withFields(temp)
+			store(ctx)
+			items := []item{{reads: []icd.ReadMessage{reading(temp)}}}
+			Expect(read.DetachEach(ctx, db, resolver, items, of, with)).To(BeTrue())
+			Expect(items[0].reads).To(HaveExactElements(SatisfyAll(
+				HaveField("Index", BeNil()),
+				HaveField("Bindings", HaveLen(1)),
+			)))
+		})
+
+		It("Should leave a read of a message that the ICD lacks", func(
+			ctx SpecContext,
+		) {
+			store(ctx)
+			gone := icd.ReadMessage{
+				Message:  uuid.New(),
+				Bindings: []icd.ReadBinding{{Field: temp, Channel: 1}},
+			}
+			items := []item{{reads: []icd.ReadMessage{gone, reading(temp)}}}
+			Expect(read.DetachEach(ctx, db, resolver, items, of, with)).To(BeFalse())
+			Expect(items[0].reads).To(HaveExactElements(
+				Equal(gone),
+				HaveField("Message", status.Key),
+			))
+		})
+
+		It("Should keep a read that loses its last binding", func(ctx SpecContext) {
+			withFields(ts)
+			store(ctx)
+			items := []item{{reads: []icd.ReadMessage{reading(temp)}}}
+			Expect(read.DetachEach(ctx, db, resolver, items, of, with)).To(BeTrue())
+			Expect(items[0].reads).To(HaveExactElements(
+				HaveField("Bindings", BeEmpty()),
+			))
+		})
+
+		It("Should skip an item whose ICD does not exist", func(ctx SpecContext) {
+			withFields(ts)
+			items := []item{{reads: []icd.ReadMessage{reading(temp)}}}
+			Expect(read.DetachEach(ctx, db, resolver, items, of, with)).To(BeFalse())
+			Expect(items[0].reads[0].Bindings).To(HaveLen(1))
 		})
 	})
 })

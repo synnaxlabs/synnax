@@ -152,6 +152,29 @@ var _ = Describe("Delete intents", func() {
 			Should(BeFalse())
 	})
 
+	DescribeTable("Should report a batch whose count is damaged before an intact one, "+
+		"and keep the intents after it", func(ctx SpecContext, count []byte) {
+		damaged, intact := create(ctx), create(ctx)
+		deleteAtClose(damaged, intact)
+		// The count of the first batch is its bytes 0 to 3.
+		writeAt(count, 0)
+		open(ctx)
+		Eventually(errs).Should(Receive(SatisfyAll(
+			MatchError(cesium.ErrDeletesDamaged),
+			MatchError(ContainSubstring(
+				"1 damaged batches of the delete intents come before an intact one",
+			)),
+		)))
+		MustSucceed(db.RetrieveChannel(ctx, damaged))
+		Expect(db.RetrieveChannel(ctx, intact)).Error().
+			To(MatchError(cesium.ErrChannelNotFound))
+		Eventually(fsys.Exists).WithArguments(channelKeyToPath(intact)).
+			Should(BeFalse())
+	},
+		Entry("a count past the bytes", []byte{0xFF, 0xFF, 0xFF, 0x7F}),
+		Entry("a zero count", []byte{0, 0, 0, 0}),
+	)
+
 	Describe("Across a crash", func() {
 		var disk *fault.FS
 		BeforeEach(func() { disk = MustSucceed(fault.New(fault.Config{})) })

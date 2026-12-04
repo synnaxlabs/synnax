@@ -102,8 +102,8 @@ BaseConnection struct {
     timeout       telem.TimeSpan = 1s {
         @doc value    "is the connect and response timeout."
         @ts type      telem.NumericTimeSpan
-        @validate max 60000000000
-        @validate min 1000000
+        @validate max 1m
+        @validate min 1ms
     }
     retries       uint8 = 1 {
         @doc value    "is the number of immediate retries after a temporary error."
@@ -194,7 +194,7 @@ RequestPolicy struct {
     delay                telem.TimeSpan = 0 {
         @doc value    "is the wait between two requests."
         @ts type      telem.NumericTimeSpan
-        @validate max 5000000000
+        @validate max 5s
         @validate min 0
     }
 

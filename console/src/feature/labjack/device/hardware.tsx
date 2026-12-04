@@ -13,6 +13,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { suggestIdentifiers } from "@/feature/labjack/device/identifier";
 import {
   useChangeIdentifier,
+  useRetrieveMultiple,
   useSave,
   useSuspended,
 } from "@/feature/labjack/device/queries";
@@ -67,14 +68,30 @@ export const HARDWARE: Device.Hardware = {
   location: { shape: "plain" },
   Configure: Device.createConfigure({ icon: ICON, adapter: ADAPTER }),
   checks: [
-    "LJM is installed on that computer. LabJack hardware needs Windows or macOS.",
+    "LJM is installed on that computer.",
     "Kipling and other LabJack programs are closed, because they hold the device.",
   ],
 };
 
-/** The hardware integration whose configure form writes the typed LabJack device
- * table. */
+const ALL = {};
+
+const useTypedFound = (): Device.Found[] | undefined =>
+  useRetrieveMultiple(ALL).data?.map((d) => ({
+    key: d.key,
+    name: d.name,
+    model: d.model,
+    rack: d.rack,
+    location: d.connection,
+    configured: d.identifier !== "",
+    connected: d.status?.details.connected === true,
+    status: d.status,
+  }));
+
+const ListFound = ({ children }: Device.ListFoundProps) => children(useTypedFound());
+
+/** The hardware integration that lists and configures typed LabJack devices. */
 export const TYPED_HARDWARE: Device.Hardware = {
   ...HARDWARE,
   Configure: Device.createConfigure({ icon: ICON, adapter: TYPED_ADAPTER }),
+  ListFound,
 };

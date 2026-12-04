@@ -438,6 +438,8 @@ func (s *Symbol) Add(ctx context.Context, sym Symbol) (*Symbol, error) {
 		child.ID = s.addIndex()
 	case KindChannel, KindFunction, KindBlock, KindSequence, KindStage, KindConstant,
 		KindLoop, KindModule, KindModuleAlias, KindAmbient:
+	default:
+		panic("unknown symbol kind " + sym.Kind.String())
 	}
 	s.children = append(s.children, child)
 	return child, nil
@@ -477,6 +479,8 @@ func (s *Symbol) appendValues(name string, values []*Symbol) []*Symbol {
 			}
 		case KindChannel, KindFunction, KindBlock, KindSequence, KindStage,
 			KindConstant, KindLoop, KindModule, KindModuleAlias, KindAmbient:
+		default:
+			panic("unknown symbol kind " + child.Kind.String())
 		}
 		values = child.appendValues(name, values)
 	}
@@ -506,8 +510,10 @@ func (k Kind) noun() string {
 	case KindModule, KindModuleAlias:
 		return "import"
 	case KindBlock, KindLoop, KindAmbient:
+		return "symbol"
+	default:
+		panic("unknown symbol kind " + k.String())
 	}
-	return "symbol"
 }
 
 // AddChild appends each already-constructed child to s.children and sets

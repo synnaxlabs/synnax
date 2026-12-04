@@ -1023,4 +1023,19 @@ var _ = Describe("Construction validation", func() {
 		Entry("logical or", "or"),
 		Entry("unary not", "not"),
 	)
+	It("Should error at construction for a data type that is not numeric", func() {
+		prog := ir.IR{Nodes: ir.Nodes{{
+			Key:  "op",
+			Type: "ge",
+			Inputs: types.Params{
+				{Name: ir.LHSInputParam, Type: types.String(), Value: "a"},
+				{Name: ir.RHSInputParam, Type: types.String(), Value: "b"},
+			},
+			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.U8()}},
+		}}}
+		s := MustSucceed(node.New(prog))
+		cfg := node.Config{Node: prog.Nodes[0], State: s.Node("op")}
+		Expect(op.NewHost().Create(cfg)).Error().
+			To(MatchError("ge does not support data type string"))
+	})
 })

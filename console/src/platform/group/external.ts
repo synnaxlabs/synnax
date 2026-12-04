@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/platform/group/ContextMenuItem";
+export * from "@/platform/group/CreateFromSelectionItem";
 export * from "@/platform/group/member";
 export * from "@/platform/group/RootContextMenu";
 export * from "@/platform/group/search";

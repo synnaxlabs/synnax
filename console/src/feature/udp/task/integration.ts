@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Device } from "@/feature/udp/device";
-import { PREFIX, READ_SCHEMAS } from "@/feature/udp/task/types";
+import { PREFIX, READ_SCHEMAS, WRITE_SCHEMAS } from "@/feature/udp/task/types";
 import { Bus } from "@/platform/bus";
 
 export const { INTEGRATION, COMMANDS, ContextMenuItems } = Bus.createIntegration({
@@ -16,4 +16,5 @@ export const { INTEGRATION, COMMANDS, ContextMenuItems } = Bus.createIntegration
   name: "UDP",
   network: Device.NETWORK,
   read: READ_SCHEMAS,
+  write: WRITE_SCHEMAS,
 });

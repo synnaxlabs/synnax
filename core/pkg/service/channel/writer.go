@@ -37,11 +37,12 @@ import (
 const calculatedIndexNameSuffix = "_time"
 
 // Writer creates, deletes, and renames channels within a single transaction. It infers
-// DataTypes for calculated channels before persisting. It changes storage channels when
+// DataTypes for calculated channels before persisting. It creates storage channels when
 // the transaction commits, before the channel records reach the store, and a storage
-// error aborts the commit. A failed commit does not undo the storage changes that ran
-// before the failure. Obtain one from Service.NewWriter. A Writer is not safe for
-// concurrent use.
+// error aborts the commit. A failed commit does not undo the storage creates that ran
+// before the failure. It deletes the storage of deleted channels after the commit, and
+// a failed storage delete raises a status. Obtain one from Service.NewWriter. A Writer
+// is not safe for concurrent use.
 type Writer struct {
 	svc        *Service
 	tx         gorp.Tx
@@ -129,6 +130,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err = next.Validate(); err != nil {
 		return nil, err
 	}
+	if err = validateDescription(next); err != nil {
+		return nil, err
+	}
 	if next.Name != prev.Name {
 		if err = w.checkRename(prev, next.Name, false); err != nil {
 			return nil, validate.PathedError(err, "0")
@@ -139,9 +143,12 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		return nil, nameTaken(err, []string{next.Name}, nil)
 	}
 	// Opening the service clears the index of a calculated channel when it is missing.
-	if next.IsCalculated() && next.LocalIndex != 0 &&
-		!sameGroup(prev.Group, next.Group) {
-		if err = w.regroupIndex(ctx, key, next); err != nil {
+	takes, err := w.svc.takesIndex(ctx, w.tx, key, prev.Group, next)
+	if err != nil {
+		return nil, err
+	}
+	if takes {
+		if err = w.SetGroup(ctx, next.Group, next.Index()); err != nil {
 			return nil, err
 		}
 	}
@@ -166,17 +173,24 @@ func (w Writer) checkGroup(ctx context.Context, prev, next Channel) error {
 	return group.CheckMember(ctx, w.tx, next.Group, resource.TypeChannel, nil)
 }
 
-// regroupIndex moves the index of ch, the calculated channel with key, to the group of
-// ch unless another channel uses the index.
-func (w Writer) regroupIndex(ctx context.Context, key Key, ch Channel) error {
-	used, err := w.svc.usedIndexes(ctx, w.tx, set.New(ch.Index()), set.New(key))
+// takesIndex reports whether a move of ch, the channel with key, from the folder from
+// to its own folder takes its index along, as snap sees it: ch is calculated, has an
+// index of its own, and no other channel uses that index.
+func (s *Service) takesIndex(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key Key,
+	from *group.Key,
+	ch Channel,
+) (bool, error) {
+	if !ch.IsCalculated() || ch.LocalIndex == 0 || sameGroup(from, ch.Group) {
+		return false, nil
+	}
+	used, err := s.usedIndexes(ctx, snap, set.New(ch.Index()), set.New(key))
 	if err != nil {
-		return err
+		return false, err
 	}
-	if used.Contains(ch.Index()) {
-		return nil
-	}
-	return w.SetGroup(ctx, ch.Group, ch.Index())
+	return !used.Contains(ch.Index()), nil
 }
 
 // dataTypeAction returns the action that sets the data type of a channel to dt.
@@ -295,34 +309,20 @@ func (w Writer) DeletePlanned(
 
 // DeleteManyByNames deletes the channels with the given names, compared in NFC. Unless
 // allowBuiltIn is true, deleting any built-in channel returns an error and no channels
-// are deleted. When a writer holds one of the channels, the commit of the transaction
-// fails with an error that wraps cesium.ErrOpen.
+// are deleted. It finds a channel past the license limit. When a writer holds one of
+// the channels, the commit of the transaction fails with an error that wraps
+// cesium.ErrOpen.
 func (w Writer) DeleteManyByNames(
 	ctx context.Context, names []string, allowBuiltIn bool,
 ) error {
-	keys, err := w.svc.KeysByNames(ctx, w.tx, names...)
-	if err != nil {
+	var res []Channel
+	if err := w.svc.newRetrieve().
+		Where(MatchNames(normalizeNames(names)...)).
+		Entries(&res).
+		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	return w.deleteMany(ctx, keys, allowBuiltIn)
-}
-
-// KeysByNames returns the keys of the channels with names, compared in NFC, as snap
-// sees them. Unlike NewRetrieve, it finds a channel past the license limit, so a delete
-// can name it. A name that no channel has adds no key.
-func (s *Service) KeysByNames(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	names ...string,
-) (Keys, error) {
-	var res []Channel
-	if err := s.newRetrieve().
-		Where(MatchNames(NormalizeNames(names)...)).
-		Entries(&res).
-		Exec(ctx, snap); err != nil {
-		return nil, err
-	}
-	return KeysFromChannels(res), nil
+	return w.deleteMany(ctx, KeysFromChannels(res), allowBuiltIn)
 }
 
 // deletion returns the keys of the channels that a delete of keys removes, as snap
@@ -407,7 +407,7 @@ func (w Writer) Rename(
 func (w Writer) RenameMany(
 	ctx context.Context, keys []Key, newNames []string, allowBuiltIn bool,
 ) error {
-	newNames = NormalizeNames(newNames)
+	newNames = normalizeNames(newNames)
 	if err := w.rename(ctx, keys, newNames, allowBuiltIn); err != nil {
 		return err
 	}
@@ -475,6 +475,9 @@ func (w Writer) create(
 	if err != nil {
 		return err
 	}
+	if err = w.heal(ctx, created(channels, written), nil); err != nil {
+		return err
+	}
 	linked, err := w.linkStoredIndexes(ctx, channels, calcNeedingIndex)
 	if err != nil {
 		return err
@@ -501,11 +504,23 @@ func atOwner(err error, owner int) error {
 	return validate.PathedError(pe.Err, path...)
 }
 
+// validateDescription returns a validation error when the description of ch is not
+// valid UTF-8, which has no length in characters.
+func validateDescription(ch Channel) error {
+	if utf8.ValidString(ch.Description) {
+		return nil
+	}
+	return validate.PathedError(validate.Errorf("must be valid UTF-8"), "description")
+}
+
 // validateCreate validates each channel and its group. checkCreatedNames checks the
 // names once the create knows which channels exist.
 func (w Writer) validateCreate(ctx context.Context, channels []Channel) error {
 	for i, ch := range channels {
 		if err := ch.Validate(); err != nil {
+			return validate.PathedError(err, strconv.Itoa(i))
+		}
+		if err := validateDescription(ch); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i))
 		}
 		if err := validateConcurrency(ch); err != nil {
@@ -655,13 +670,13 @@ func addPosition(positions set.Set[int], at int) set.Set[int] {
 
 // resetStoredNames resets each channel whose name exists to its stored record. Of
 // channels in two folders with the name, it takes the one with the highest key, which a
-// v0.62 Core retrieved and Arc binds the name to.
+// v0.62 Core retrieved.
 func (w Writer) resetStoredNames(
 	ctx context.Context,
 	channels []Channel,
 	reset set.Set[int],
 ) (set.Set[int], error) {
-	names := NormalizeNames(Names(channels))
+	names := normalizeNames(Names(channels))
 	var existing []Channel
 	if err := w.svc.newRetrieve().
 		Where(MatchNames(names...)).
@@ -1178,7 +1193,7 @@ func (w Writer) delete(
 	keys Keys,
 	planned *gorp.DeleteEffects,
 ) error {
-	del := w.svc.table.NewDelete()
+	del := w.svc.table.NewDelete().Held(w.svc.tombstones.held)
 	if planned != nil {
 		del = del.Planned(*planned)
 	}

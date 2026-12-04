@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -159,6 +160,17 @@ TEST(StableForModuleTest, CreatesStableForNode) {
     TestSetup setup(x::telem::SECOND.nanoseconds());
     Module module;
     auto node = ASSERT_NIL_P(module.create(
+        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_stable_node())
+    ));
+    ASSERT_NE(node, nullptr);
+}
+
+/// @brief it should create the deprecated bare stable_for through a MultiFactory.
+TEST(StableForModuleTest, CreatesNodeWithBareTypeViaMultiFactory) {
+    TestSetup setup(x::telem::SECOND.nanoseconds());
+    auto module = std::make_shared<Module>();
+    runtime::node::MultiFactory multi({module});
+    auto node = ASSERT_NIL_P(multi.create(
         runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_stable_node())
     ));
     ASSERT_NE(node, nullptr);

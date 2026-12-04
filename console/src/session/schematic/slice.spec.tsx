@@ -115,6 +115,15 @@ describe("Schematic Slice", () => {
       expect(read(Schematic.useGet).toolbar.selectedTab).toBe("symbols");
     });
 
+    it("should keep the toolbar tab when the selection is a placed symbol", () => {
+      store.dispatch(Schematic.create({ key: KEY }));
+      store.dispatch(
+        Schematic.setSelected({ key: KEY, selected: ["a"], placed: true }),
+      );
+      expect(read(Schematic.useGet).selected).toEqual(["a"]);
+      expect(read(Schematic.useGet).toolbar.selectedTab).toBe("symbols");
+    });
+
     it("should lazily create the entry when the key does not exist", () => {
       store.dispatch(Schematic.setSelected({ key: KEY, selected: ["a"] }));
       expect(read(Schematic.useGet).selected).toEqual(["a"]);
@@ -321,6 +330,30 @@ describe("Schematic Slice", () => {
     });
   });
 
+  describe("setSnap", () => {
+    it("should set the snap state of only the keyed schematic", () => {
+      store.dispatch(Schematic.create({ key: KEY }));
+      store.dispatch(Schematic.create({ key: "other" }));
+      const snap = { disabled: true, mode: "box" } as const;
+      store.dispatch(Schematic.setSnap({ key: KEY, snap }));
+      expect(read(Schematic.useGet).snap).toEqual(snap);
+      expect(read(Schematic.useGet, "other").snap).toEqual(Schematic.ZERO_STATE.snap);
+    });
+  });
+
+  describe("setLayers", () => {
+    it("should set the layers panel of only the keyed schematic", () => {
+      store.dispatch(Schematic.create({ key: KEY }));
+      store.dispatch(Schematic.create({ key: "other" }));
+      const layers = { hidden: true, width: 320 };
+      store.dispatch(Schematic.setLayers({ key: KEY, layers }));
+      expect(read(Schematic.useGet).layers).toEqual(layers);
+      expect(read(Schematic.useGet, "other").layers).toEqual(
+        Schematic.ZERO_STATE.layers,
+      );
+    });
+  });
+
   describe("viewport", () => {
     it("should merge the viewport over the existing one", () => {
       store.dispatch(Schematic.create({ key: KEY }));
@@ -377,6 +410,8 @@ describe("Schematic Slice", () => {
       expect(zero.editable).toBe(true);
       expect(zero.fitViewOnResize).toBe(false);
       expect(zero.tooltipsDisabled).toBe(false);
+      expect(zero.snap).toEqual({ disabled: false, mode: "partner" });
+      expect(zero.layers).toEqual({ hidden: false, width: 240 });
       expect(zero.selected).toEqual([]);
     });
   });
@@ -499,6 +534,8 @@ describe("sliceStateZ", () => {
         ...stored.legend,
         colors: { a: [255, 0, 0, 255], b: [0, 255, 0, 128], c: [1, 2, 3, 0] },
       },
+      snap: { disabled: false, mode: "partner" },
+      layers: { hidden: false, width: 240 },
     });
   });
 

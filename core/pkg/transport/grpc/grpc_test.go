@@ -29,6 +29,7 @@ func serviceNames(transports []fgrpc.BindableTransport) []string {
 
 // Keep this list sorted, one name per line.
 var expectedServiceNames = []string{
+	"grpc.arc.ArcCalculationsService",
 	"grpc.arc.ArcCreateService",
 	"grpc.arc.ArcRetrieveService",
 	"grpc.auth.AuthAPIKeyCreateService",
@@ -60,6 +61,8 @@ var expectedServiceNames = []string{
 	"grpc.ethercat_slave.EtherCATSlaveRetrieveService",
 	"grpc.framer.FrameStreamerService",
 	"grpc.framer.FrameWriterService",
+	"grpc.http_server.HTTPServerCreateService",
+	"grpc.http_server.HTTPServerRetrieveService",
 	"grpc.icd.ICDCreateService",
 	"grpc.icd.ICDRetrieveService",
 	"grpc.labjack_device.LabJackDeviceCreateService",
@@ -70,12 +73,10 @@ var expectedServiceNames = []string{
 	"grpc.ni_chassis.NIChassisDeleteService",
 	"grpc.ni_chassis.NIChassisDispatchService",
 	"grpc.ni_chassis.NIChassisRetrieveService",
-	"grpc.ni_chassis.NIChassisUpdateService",
 	"grpc.ni_device.NIDeviceCreateService",
 	"grpc.ni_device.NIDeviceDeleteService",
 	"grpc.ni_device.NIDeviceDispatchService",
 	"grpc.ni_device.NIDeviceRetrieveService",
-	"grpc.ni_device.NIDeviceUpdateService",
 	"grpc.opcua_server.OPCUAServerCreateService",
 	"grpc.opcua_server.OPCUAServerDispatchService",
 	"grpc.opcua_server.OPCUAServerRetrieveService",

@@ -45,7 +45,7 @@ func (o OrderField) IsValid() bool {
 
 // Order is a sort of servers.
 type Order struct {
-	// Field is the field to sort by. Records with equal values sort by key.
+	// Field is the field to sort by. Records with equal values sort in storage order.
 	Field OrderField `json:"field" msgpack:"field"`
 	// Descending sorts from the greatest value to the least.
 	Descending bool `json:"descending" msgpack:"descending"`
@@ -65,7 +65,7 @@ type RetrieveRequest struct {
 	Where *opcuaserver.Where `json:"where,omitzero" msgpack:"where,omitempty"`
 	// SearchTerm keeps the servers that match the term, closest match first.
 	SearchTerm string `json:"search_term" msgpack:"search_term"`
-	// Order sorts the servers. An absent order sorts them by key.
+	// Order sorts the servers. An absent order returns them in no set order.
 	Order *Order `json:"order,omitzero" msgpack:"order,omitempty"`
 	// After starts the servers strictly past this position in their order.
 	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`

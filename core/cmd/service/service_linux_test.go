@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -145,6 +146,82 @@ log-file-max-size: 50
 		Expect(service.Start()).To(Succeed())
 		Expect(service.Stop()).To(Succeed())
 		Expect(systemctl.Calls()).To(Equal([]string{"start synnax", "stop synnax"}))
+	})
+
+	Describe("MatchOwner", func() {
+		uid := func(path string) uint32 {
+			GinkgoHelper()
+			st, ok := MustSucceed(os.Stat(path)).Sys().(*syscall.Stat_t)
+			Expect(ok).To(BeTrue())
+			return st.Uid
+		}
+		It("Should change nothing when a user other than root runs it", func() {
+			if os.Geteuid() == 0 {
+				Skip("root gives its files to the owner of the directory")
+			}
+			dir := GinkgoT().TempDir()
+			file := filepath.Join(dir, "f")
+			Expect(os.WriteFile(file, nil, 0o600)).To(Succeed())
+			Expect(service.MatchOwner(dir)).To(Succeed())
+			Expect(uid(file)).To(BeEquivalentTo(os.Geteuid()))
+		})
+
+		It(
+			"Should give the owner of the directory each file of the Core's layout that "+
+				"root owns, one that an earlier command left included, and nothing else",
+			func() {
+				if os.Geteuid() != 0 {
+					Skip("only root writes files that another user must get back")
+				}
+				const nobody = 65534
+				dir := GinkgoT().TempDir()
+				Expect(os.Chown(dir, nobody, nobody)).To(Succeed())
+				// The files of an earlier root command that ended before it gave them
+				// back.
+				kv := filepath.Join(dir, "kv")
+				Expect(os.Mkdir(kv, 0o700)).To(Succeed())
+				manifest := filepath.Join(kv, "MANIFEST-000001")
+				Expect(os.WriteFile(manifest, nil, 0o600)).To(Succeed())
+				lock := filepath.Join(dir, "LOCK")
+				Expect(os.WriteFile(lock, nil, 0o600)).To(Succeed())
+				lostFound := filepath.Join(dir, "lost+found")
+				Expect(os.Mkdir(lostFound, 0o700)).To(Succeed())
+				recovered := filepath.Join(lostFound, "#1234")
+				Expect(os.WriteFile(recovered, nil, 0o600)).To(Succeed())
+				Expect(service.MatchOwner(dir)).To(Succeed())
+				for _, path := range []string{kv, manifest, lock} {
+					Expect(uid(path)).To(BeEquivalentTo(nobody), path)
+				}
+				for _, path := range []string{lostFound, recovered} {
+					Expect(uid(path)).To(BeZero(), path)
+				}
+			},
+		)
+
+		It("Should leave a layout name that is a symlink, such as a store on another "+
+			"disk, and its target as they are", func() {
+			if os.Geteuid() != 0 {
+				Skip("only root walks the directory")
+			}
+			const nobody = 65534
+			dir := GinkgoT().TempDir()
+			Expect(os.Chown(dir, nobody, nobody)).To(Succeed())
+			target := GinkgoT().TempDir()
+			file := filepath.Join(target, "MANIFEST-000001")
+			Expect(os.WriteFile(file, nil, 0o600)).To(Succeed())
+			Expect(os.Symlink(target, filepath.Join(dir, "kv"))).To(Succeed())
+			Expect(service.MatchOwner(dir)).To(Succeed())
+			Expect(uid(target)).To(BeZero())
+			Expect(uid(file)).To(BeZero())
+		})
+
+		It("Should do nothing for a directory that does not exist", func() {
+			if os.Geteuid() != 0 {
+				Skip("only root walks the directory")
+			}
+			Expect(service.MatchOwner(filepath.Join(GinkgoT().TempDir(), "missing"))).
+				To(Succeed())
+		})
 	})
 
 	Describe("DataDir", func() {

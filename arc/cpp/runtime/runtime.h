@@ -83,6 +83,9 @@ struct Config {
     /// and at the end of each cycle that changes them. Runs on the runtime thread.
     /// Optional.
     scheduler::ScopeHandler on_scopes;
+    /// @brief bytes of guest memory that each node's batch call can take. A longer
+    /// series runs in slices that fit.
+    std::uint32_t batch_capacity = wasm::DEFAULT_BATCH_CAPACITY;
 };
 
 /// @brief callback invoked when a fatal error occurs in the runtime.
@@ -159,7 +162,10 @@ public:
         bool started = false;
         while (this->breaker.running()) {
             auto wake_reason = loop::WakeReason::Timer;
-            if (started)
+            // Input that arrived after the last pop sent no signal, so it runs now.
+            if (started && !this->inputs.prepare_wait())
+                wake_reason = loop::WakeReason::Input;
+            else if (started)
                 wake_reason = this->loop->wait(this->breaker, timeout, deadline.span);
             started = true;
             const bool is_timer =
@@ -369,6 +375,7 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         .modules = stl_modules,
         .strings = str_st,
         .loop_budget = cfg.loop_budget,
+        .batch_capacity = cfg.batch_capacity,
     };
     auto [mod, mod_err] = wasm::Module::open(module_cfg);
     if (mod_err) return {nullptr, mod_err};

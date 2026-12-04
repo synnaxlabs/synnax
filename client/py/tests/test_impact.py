@@ -133,3 +133,64 @@ class TestImpact:
             keep=0,
             update_text=0,
         )
+
+    def test_folder_delete(self, client: sy.Synnax) -> None:
+        """Should plan and apply the delete of an empty channel folder"""
+        g = client.groups.create(str(uuid4()), scope="channel")
+        change = sy.impact.delete_groups([g.key])
+        planned = client.impact.plan(change)
+        assert planned.records == [sy.group.resource_id(g.key)]
+        assert planned.entries == []
+        applied = client.impact.apply(change, token=planned.token)
+        assert applied == planned
+        with pytest.raises(sy.NotFoundError):
+            client.impact.plan(change)
+
+    def test_folder_ungroup(self, client: sy.Synnax) -> None:
+        """Should ungroup a channel folder, moving its channel out of any folder"""
+        g = client.groups.create(str(uuid4()), scope="channel")
+        ch = client.channels.create(
+            name=f"test_{random_name()}",
+            data_type=sy.DataType.TIMESTAMP,
+            is_index=True,
+            group=g.key,
+        )
+        change = sy.impact.ungroup_groups([g.key])
+        planned = client.impact.plan(change)
+        assert planned.records == [sy.group.resource_id(g.key)]
+        assert planned.entries == []
+        applied = client.impact.apply(change, token=planned.token)
+        assert applied == planned
+        assert client.channels.retrieve(ch.key).group is None
+        with pytest.raises(sy.NotFoundError):
+            client.impact.plan(change)
+
+    def test_move_channels(self, client: sy.Synnax) -> None:
+        """Should move a channel into a channel folder"""
+        g = client.groups.create(str(uuid4()), scope="channel")
+        ch = client.channels.create(
+            name=f"test_{random_name()}",
+            data_type=sy.DataType.TIMESTAMP,
+            is_index=True,
+        )
+        change = sy.impact.move_channels([ch.key], g.key)
+        planned = client.impact.plan(change)
+        assert planned.records == [
+            ch.resource_id,
+            sy.group.resource_id(g.key),
+        ]
+        assert planned.entries == []
+        applied = client.impact.apply(change, token=planned.token)
+        assert applied == planned
+        assert client.channels.retrieve(ch.key).group == g.key
+
+    def test_folder_delete_pick(self, client: sy.Synnax) -> None:
+        """Should refuse a pick on a folder delete"""
+        g = client.groups.create(str(uuid4()), scope="channel")
+        with pytest.raises(sy.ValidationError):
+            client.impact.plan(
+                sy.impact.delete_groups([g.key]),
+                picks=[
+                    sy.impact.Pick(record=sy.resource.ID("channel:1"), effect="delete")
+                ],
+            )

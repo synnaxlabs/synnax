@@ -11,11 +11,11 @@
 
 from __future__ import annotations
 
-from typing import override as _override
+from typing import Annotated, override as _override
 
 from pydantic import BaseModel, Field
 
-from synnax import bus, device as device_, icd, task
+from synnax import bus, channel, device as device_, task
 
 
 class Properties(BaseModel):
@@ -27,11 +27,17 @@ class Properties(BaseModel):
         read: Holds the channels that deploying read tasks made for each message, keyed
             by the key of the read entry and the key of the message joined as
             <entry>#<message>. The next deploy reuses them.
+        write: Holds the command channel that deploying write tasks made for each bound
+            field, keyed by the key of the write target and the key of the field joined
+            as <target>#<field>. The next deploy reuses them.
     """
 
     host: str = Field(min_length=1)
     port: int = Field(ge=1, le=65535)
     read: dict[str, bus.ReadChannels] = Field(default_factory=dict)
+    write: dict[str, Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=dict
+    )
 
 
 class ReadConfig(task.PersistConfig):
@@ -44,7 +50,7 @@ class ReadConfig(task.PersistConfig):
     """
 
     device: device_.Key = ""
-    entries: list[icd.ReadEntry] = Field(default_factory=list)
+    entries: list[bus.ReadEntry] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:
@@ -61,7 +67,7 @@ class WriteConfig(task.StartConfig):
     """
 
     device: device_.Key = ""
-    targets: list[icd.WriteTarget] = Field(default_factory=list)
+    targets: list[bus.WriteTarget] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:

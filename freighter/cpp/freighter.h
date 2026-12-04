@@ -43,6 +43,9 @@ inline const x::errors::Error RESOURCE_EXHAUSTED = {
 inline const x::errors::Error CANCELLED = {"freighter.cancelled", "Cancelled"};
 /// @brief the request failed for a reason that the transport does not name.
 inline const x::errors::Error UNKNOWN = {"freighter.unknown", "Unknown"};
+/// @brief the target stopped while it handled the request. The request may or may not
+/// have taken effect, so it is not safe to resend it.
+inline const x::errors::Error INTERRUPTED = {"freighter.interrupted", "Interrupted"};
 
 enum TransportVariant { UNARY, STREAM };
 
@@ -260,6 +263,18 @@ public:
     /// @returns a pair containing the response and an error.
     virtual std::pair<RS, x::errors::Error>
     send(const std::string &target, RQ &request) = 0;
+
+    /// @brief sends the request to the target, and gives up at deadline. A transport
+    /// with no deadlines, such as a fake in a test, ignores deadline.
+    /// @returns the response and an error, which is TIMEOUT when the target does not
+    /// answer before deadline.
+    virtual std::pair<RS, x::errors::Error> send_until(
+        const std::string &target,
+        RQ &request,
+        std::chrono::system_clock::time_point /*deadline*/
+    ) {
+        return this->send(target, request);
+    }
 
     virtual ~UnaryClient() = default;
 };

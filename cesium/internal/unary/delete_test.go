@@ -10,6 +10,7 @@
 package unary_test
 
 import (
+	"context"
 	"strconv"
 	"time"
 
@@ -21,7 +22,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/resource"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -43,8 +43,7 @@ var _ = Describe("Delete", func() {
 				By("Creating channels")
 				fs = openFS()
 				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("index")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("index")),
 					Channel: channel.Channel{
 						Key:      index,
 						DataType: telem.TimestampT,
@@ -54,8 +53,7 @@ var _ = Describe("Delete", func() {
 					Instrumentation: PanicLogger(),
 				}))
 				dataDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("data")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("data")),
 					Channel: channel.Channel{
 						Key:      data,
 						DataType: telem.Int64T,
@@ -71,44 +69,7 @@ var _ = Describe("Delete", func() {
 					It(
 						"Should delete chunks of a channel with both exact timestamps",
 						func(ctx SpecContext) {
-							Expect(
-								unary.Write(
-									ctx,
-									indexDB,
-									10*telem.SecondTS,
-									telem.NewSeriesSecondsTSV(
-										10,
-										11,
-										12,
-										13,
-										14,
-										15,
-										16,
-										17,
-										18,
-										19,
-									),
-								),
-							).To(Succeed())
-							Expect(
-								unary.Write(
-									ctx,
-									dataDB,
-									10*telem.SecondTS,
-									telem.NewSeriesV[int64](
-										0,
-										1,
-										2,
-										3,
-										4,
-										5,
-										6,
-										7,
-										8,
-										9,
-									),
-								),
-							).To(Succeed())
+							writeStandardData(ctx, indexDB, dataDB)
 
 							By("Deleting channel data")
 							Expect(deleteRange(ctx, dataDB, telem.TimeRange{
@@ -224,44 +185,7 @@ var _ = Describe("Delete", func() {
 					It(
 						"Should delete chunks of a channel if the start is out of the pointer",
 						func(ctx SpecContext) {
-							Expect(
-								unary.Write(
-									ctx,
-									indexDB,
-									10*telem.SecondTS,
-									telem.NewSeriesSecondsTSV(
-										10,
-										11,
-										12,
-										13,
-										14,
-										15,
-										16,
-										17,
-										18,
-										19,
-									),
-								),
-							).To(Succeed())
-							Expect(
-								unary.Write(
-									ctx,
-									dataDB,
-									10*telem.SecondTS,
-									telem.NewSeriesV[int64](
-										0,
-										1,
-										2,
-										3,
-										4,
-										5,
-										6,
-										7,
-										8,
-										9,
-									),
-								),
-							).To(Succeed())
+							writeStandardData(ctx, indexDB, dataDB)
 
 							By("Deleting channel data")
 							Expect(deleteRange(ctx, dataDB, telem.TimeRange{
@@ -288,44 +212,7 @@ var _ = Describe("Delete", func() {
 					It(
 						"Should delete chunks of a channel if the end is out of the pointer",
 						func(ctx SpecContext) {
-							Expect(
-								unary.Write(
-									ctx,
-									indexDB,
-									10*telem.SecondTS,
-									telem.NewSeriesSecondsTSV(
-										10,
-										11,
-										12,
-										13,
-										14,
-										15,
-										16,
-										17,
-										18,
-										19,
-									),
-								),
-							).To(Succeed())
-							Expect(
-								unary.Write(
-									ctx,
-									dataDB,
-									10*telem.SecondTS,
-									telem.NewSeriesV[int64](
-										0,
-										1,
-										2,
-										3,
-										4,
-										5,
-										6,
-										7,
-										8,
-										9,
-									),
-								),
-							).To(Succeed())
+							writeStandardData(ctx, indexDB, dataDB)
 
 							By("Deleting channel data")
 							Expect(deleteRange(ctx, dataDB, telem.TimeRange{
@@ -352,25 +239,7 @@ var _ = Describe("Delete", func() {
 						},
 					)
 					It("Should delete the whole channel", func(ctx SpecContext) {
-						Expect(
-							unary.Write(
-								ctx,
-								indexDB,
-								10*telem.SecondTS,
-								telem.NewSeriesSecondsTSV(
-									10,
-									11,
-									12,
-									13,
-									14,
-									15,
-									16,
-									17,
-									18,
-									19,
-								),
-							),
-						).To(Succeed())
+						writeTenToNineteen(ctx, indexDB)
 						Expect(
 							unary.Write(
 								ctx,
@@ -398,25 +267,7 @@ var _ = Describe("Delete", func() {
 					It(
 						"Should delete chunks of a channel with both exact timestamps",
 						func(ctx SpecContext) {
-							Expect(
-								unary.Write(
-									ctx,
-									indexDB,
-									10*telem.SecondTS,
-									telem.NewSeriesSecondsTSV(
-										10,
-										11,
-										12,
-										13,
-										14,
-										15,
-										16,
-										17,
-										18,
-										19,
-									),
-								),
-							).To(Succeed())
+							writeTenToNineteen(ctx, indexDB)
 
 							By("Deleting channel data")
 							Expect(deleteRange(ctx, indexDB, telem.TimeRange{
@@ -453,25 +304,7 @@ var _ = Describe("Delete", func() {
 					It(
 						"Should delete chunks of a channel without exact timestamps",
 						func(ctx SpecContext) {
-							Expect(
-								unary.Write(
-									ctx,
-									indexDB,
-									10*telem.SecondTS,
-									telem.NewSeriesSecondsTSV(
-										10,
-										11,
-										12,
-										13,
-										14,
-										15,
-										16,
-										17,
-										18,
-										19,
-									),
-								),
-							).To(Succeed())
+							writeTenToNineteen(ctx, indexDB)
 
 							By("Deleting channel data")
 							Expect(deleteRange(ctx, indexDB, telem.TimeRange{
@@ -508,25 +341,7 @@ var _ = Describe("Delete", func() {
 					It(
 						"Should delete chunks of a channel if the start is out of the pointer",
 						func(ctx SpecContext) {
-							Expect(
-								unary.Write(
-									ctx,
-									indexDB,
-									10*telem.SecondTS,
-									telem.NewSeriesSecondsTSV(
-										10,
-										11,
-										12,
-										13,
-										14,
-										15,
-										16,
-										17,
-										18,
-										19,
-									),
-								),
-							).To(Succeed())
+							writeTenToNineteen(ctx, indexDB)
 
 							By("Deleting channel data")
 							Expect(deleteRange(ctx, indexDB, telem.TimeRange{
@@ -556,25 +371,7 @@ var _ = Describe("Delete", func() {
 					It(
 						"Should delete chunks of a channel if the end is out of the pointer",
 						func(ctx SpecContext) {
-							Expect(
-								unary.Write(
-									ctx,
-									indexDB,
-									10*telem.SecondTS,
-									telem.NewSeriesSecondsTSV(
-										10,
-										11,
-										12,
-										13,
-										14,
-										15,
-										16,
-										17,
-										18,
-										19,
-									),
-								),
-							).To(Succeed())
+							writeTenToNineteen(ctx, indexDB)
 
 							By("Deleting channel data")
 							Expect(deleteRange(ctx, indexDB, telem.TimeRange{
@@ -601,25 +398,7 @@ var _ = Describe("Delete", func() {
 						},
 					)
 					It("Should delete the whole channel", func(ctx SpecContext) {
-						Expect(
-							unary.Write(
-								ctx,
-								indexDB,
-								10*telem.SecondTS,
-								telem.NewSeriesSecondsTSV(
-									10,
-									11,
-									12,
-									13,
-									14,
-									15,
-									16,
-									17,
-									18,
-									19,
-								),
-							),
-						).To(Succeed())
+						writeTenToNineteen(ctx, indexDB)
 
 						By("Deleting channel data")
 						Expect(deleteRange(ctx, indexDB, telem.TimeRange{
@@ -1549,8 +1328,7 @@ var _ = Describe("Delete", func() {
 							iKey     = GenerateChannelKey()
 							dbKey    = GenerateChannelKey()
 							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
-								MetaCodec: json.Codec,
+								FS: MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
 								Channel: channel.Channel{
 									Key:      iKey,
 									DataType: telem.TimestampT,
@@ -1564,7 +1342,6 @@ var _ = Describe("Delete", func() {
 								FS: MustSucceed(
 									fs.Sub(strconv.Itoa(int(dbKey))),
 								),
-								MetaCodec: json.Codec,
 								Channel: channel.Channel{
 									Key:      dbKey,
 									DataType: telem.Int64T,
@@ -1639,8 +1416,7 @@ var _ = Describe("Delete", func() {
 							iKey     = GenerateChannelKey()
 							dbKey    = GenerateChannelKey()
 							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
-								MetaCodec: json.Codec,
+								FS: MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
 								Channel: channel.Channel{
 									Key:      iKey,
 									DataType: telem.TimestampT,
@@ -1654,7 +1430,6 @@ var _ = Describe("Delete", func() {
 								FS: MustSucceed(
 									fs.Sub(strconv.Itoa(int(dbKey))),
 								),
-								MetaCodec: json.Codec,
 								Channel: channel.Channel{
 									Key:      dbKey,
 									DataType: telem.Int64T,
@@ -1742,8 +1517,7 @@ var _ = Describe("Delete", func() {
 							iKey     = GenerateChannelKey()
 							dbKey    = GenerateChannelKey()
 							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
-								MetaCodec: json.Codec,
+								FS: MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
 								Channel: channel.Channel{
 									Key:      iKey,
 									DataType: telem.TimestampT,
@@ -1757,7 +1531,6 @@ var _ = Describe("Delete", func() {
 								FS: MustSucceed(
 									fs.Sub(strconv.Itoa(int(dbKey))),
 								),
-								MetaCodec: json.Codec,
 								Channel: channel.Channel{
 									Key:      dbKey,
 									DataType: telem.Int64T,
@@ -1842,8 +1615,7 @@ var _ = Describe("Delete", func() {
 							iKey     = GenerateChannelKey()
 							dbKey    = GenerateChannelKey()
 							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
-								MetaCodec: json.Codec,
+								FS: MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
 								Channel: channel.Channel{
 									Key:      iKey,
 									DataType: telem.TimestampT,
@@ -1857,7 +1629,6 @@ var _ = Describe("Delete", func() {
 								FS: MustSucceed(
 									fs.Sub(strconv.Itoa(int(dbKey))),
 								),
-								MetaCodec: json.Codec,
 								Channel: channel.Channel{
 									Key:      dbKey,
 									DataType: telem.Int64T,
@@ -2207,3 +1978,33 @@ var _ = Describe("Delete", func() {
 		})
 	}
 })
+
+// writeStandardData writes timestamps 10s to 19s to indexDB and values 0 to 9 to
+// dataDB.
+func writeStandardData(ctx context.Context, indexDB, dataDB *unary.DB) {
+	GinkgoHelper()
+	Expect(unary.Write(
+		ctx,
+		indexDB,
+		10*telem.SecondTS,
+		telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16, 17, 18, 19),
+	)).To(Succeed())
+	Expect(unary.Write(
+		ctx,
+		dataDB,
+		10*telem.SecondTS,
+		telem.NewSeriesV[int64](0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
+	)).To(Succeed())
+}
+
+// writeTenToNineteen writes the timestamps of seconds 10 through 19 to db, starting at
+// second 10.
+func writeTenToNineteen(ctx context.Context, db *unary.DB) {
+	GinkgoHelper()
+	Expect(unary.Write(
+		ctx,
+		db,
+		10*telem.SecondTS,
+		telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16, 17, 18, 19),
+	)).To(Succeed())
+}

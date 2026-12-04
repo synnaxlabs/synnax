@@ -277,6 +277,24 @@ var _ = Describe("Task", Ordered, func() {
 		return cfgMap
 	}
 
+	// startText stores a task named name, runs prog in it, and stops it on cleanup.
+	startText := func(ctx context.Context, prog arc.Text, name string) task.Task {
+		GinkgoHelper()
+		svcTask := task.Task{
+			Key:    uuid.New(),
+			Name:   name,
+			Type:   arctask.Type,
+			Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+		}
+		createTask(ctx, svcTask)
+		t := MustSucceed(
+			newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
+		)
+		Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+		DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
+		return svcTask
+	}
+
 	newTask := func(ctx context.Context, factory driver.Factory) driver.Task {
 		GinkgoHelper()
 		svcTask := task.Task{
@@ -981,15 +999,16 @@ var _ = Describe("Task", Ordered, func() {
 	Describe("FactoryConfig", func() {
 		full := func() arctask.FactoryConfig {
 			return arctask.FactoryConfig{
-				DB:           db,
-				Channel:      channelSvc,
-				Framer:       framerSvc,
-				Status:       statusSvc,
-				GetProgram:   func(context.Context, uuid.UUID) (svcarc.AutomationArc, error) { return svcarc.AutomationArc{}, nil },
-				Ranger:       rangerSvc,
-				Now:          telem.Now,
-				LoopBudget:   1000,
-				StatusWindow: telem.Second,
+				DB:            db,
+				Channel:       channelSvc,
+				Framer:        framerSvc,
+				Status:        statusSvc,
+				GetProgram:    func(context.Context, uuid.UUID) (svcarc.AutomationArc, error) { return svcarc.AutomationArc{}, nil },
+				Ranger:        rangerSvc,
+				Now:           telem.Now,
+				LoopBudget:    1000,
+				BatchCapacity: 4096,
+				StatusWindow:  telem.Second,
 			}
 		}
 
@@ -1059,6 +1078,7 @@ var _ = Describe("Task", Ordered, func() {
 				Expect(merged.GetProgram).ToNot(BeNil())
 				Expect(merged.Now).ToNot(BeNil())
 				Expect(merged.LoopBudget).To(Equal(src.LoopBudget))
+				Expect(merged.BatchCapacity).To(Equal(src.BatchCapacity))
 				Expect(merged.StatusWindow).To(Equal(src.StatusWindow))
 			})
 
@@ -1514,6 +1534,56 @@ var _ = Describe("Task", Ordered, func() {
 		})
 	})
 
+	Describe("User function named like a module member", func() {
+		It("Should run the user function and the module member", func(ctx SpecContext) {
+			trig := createVirtualCh(ctx, "user_set_trig", telem.Uint8T)
+			out := createVirtualCh(ctx, "user_set_out", telem.Uint8T)
+			name := "user_set_" + uuid.New().String()[:8]
+			responses, closeStreamer := openTestStreamer(
+				ctx,
+				channel.Keys{out.Key()},
+				2,
+			)
+			defer closeStreamer()
+			prog := arc.Text{Raw: fmt.Sprintf(`
+				import status
+
+				func set() {x u8} u8 {
+				    return x * 2
+				}
+
+				%[1]s -> set() -> %[2]s
+				%[1]s == 3 => status.set(key_or_name="%[3]s", message="m", variant="info")
+			`, trig.Name, out.Name, name)}
+			t := newTask(ctx, newTextFactory(ctx, prog))
+			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+			defer func() { Expect(t.Stop()).To(Succeed()) }()
+			time.Sleep(20 * time.Millisecond)
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           []channel.Key{trig.Key()},
+				Start:          telem.Now(),
+				ControlSubject: testSubject,
+			}))
+			Expect(
+				w.Write(frame.NewUnary(trig.Key(), telem.NewSeriesV[uint8](3))),
+			).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+			var res framer.StreamerResponse
+			Eventually(responses).Should(Receive(&res))
+			Expect(res.Frame.Get(out.Key()).Series[0].ValueAt[uint8](0)).
+				To(Equal(uint8(6)))
+			Eventually(func(g Gomega) {
+				var stat status.Status[struct{}]
+				g.Expect(statusSvc.NewRetrieve[struct{}]().
+					Where(status.Match(func(_ gorp.Context, _ status.Retrieve[struct{}], s *status.Status[struct{}]) (bool, error) {
+						return s.Name == name, nil
+					})).
+					Entry(&stat).Exec(ctx, db)).To(Succeed())
+				g.Expect(stat.Variant).To(Equal(status.VariantInfo))
+			}).Should(Succeed())
+		})
+	})
+
 	Describe("Sequence with consecutive status.set steps", func() {
 		It("Should advance through every status.set step", func(ctx SpecContext) {
 			trig := createVirtualCh(ctx, "seq_status_trig", telem.Uint8T)
@@ -1531,18 +1601,7 @@ var _ = Describe("Task", Ordered, func() {
 				%[2]s => main
 			`, base, trig.Name)}
 
-			svcTask := task.Task{
-				Key:    uuid.New(),
-				Name:   "test-status-sequence",
-				Type:   arctask.Type,
-				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
-			}
-			createTask(ctx, svcTask)
-			t := MustSucceed(
-				newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
-			)
-			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-			defer func() { Expect(t.Stop()).To(Succeed()) }()
+			startText(ctx, prog, "test-status-sequence")
 
 			time.Sleep(20 * time.Millisecond)
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
@@ -1836,18 +1895,7 @@ var _ = Describe("Task", Ordered, func() {
 					%s => main
 				`, name, trig.Name)}
 
-				svcTask := task.Task{
-					Key:    uuid.New(),
-					Name:   "test-entry-status-once",
-					Type:   arctask.Type,
-					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
-				}
-				createTask(ctx, svcTask)
-				t := MustSucceed(
-					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
-				)
-				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				startText(ctx, prog, "test-entry-status-once")
 
 				time.Sleep(20 * time.Millisecond)
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
@@ -1901,18 +1949,7 @@ var _ = Describe("Task", Ordered, func() {
 					%s => main
 				`, name, trig.Name)}
 
-				svcTask := task.Task{
-					Key:    uuid.New(),
-					Name:   "test-entry-range-once",
-					Type:   arctask.Type,
-					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
-				}
-				createTask(ctx, svcTask)
-				t := MustSucceed(
-					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
-				)
-				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				startText(ctx, prog, "test-entry-range-once")
 
 				time.Sleep(20 * time.Millisecond)
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
@@ -1955,18 +1992,7 @@ var _ = Describe("Task", Ordered, func() {
 				%s -> ranges.create(name=f"%s {n}")
 			`, trig.Name, name)}
 
-			svcTask := task.Task{
-				Key:    uuid.New(),
-				Name:   "test-fmt-range-name",
-				Type:   arctask.Type,
-				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
-			}
-			createTask(ctx, svcTask)
-			t := MustSucceed(
-				newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
-			)
-			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-			defer func() { Expect(t.Stop()).To(Succeed()) }()
+			startText(ctx, prog, "test-fmt-range-name")
 
 			time.Sleep(20 * time.Millisecond)
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
@@ -2003,18 +2029,7 @@ var _ = Describe("Task", Ordered, func() {
 					}
 				`, name)}
 
-				svcTask := task.Task{
-					Key:    uuid.New(),
-					Name:   "test-fmt-call-range-name",
-					Type:   arctask.Type,
-					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
-				}
-				createTask(ctx, svcTask)
-				t := MustSucceed(
-					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
-				)
-				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				startText(ctx, prog, "test-fmt-call-range-name")
 
 				Eventually(func(g Gomega) {
 					g.Expect(rangerSvc.NewRetrieve().
@@ -2044,18 +2059,7 @@ var _ = Describe("Task", Ordered, func() {
 					}
 				`, data.Name, name, out.Name)}
 
-				svcTask := task.Task{
-					Key:    uuid.New(),
-					Name:   "test-route-status-bare",
-					Type:   arctask.Type,
-					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
-				}
-				createTask(ctx, svcTask)
-				t := MustSucceed(
-					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
-				)
-				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				startText(ctx, prog, "test-route-status-bare")
 
 				time.Sleep(20 * time.Millisecond)
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
@@ -2118,18 +2122,7 @@ var _ = Describe("Task", Ordered, func() {
 					%s => main
 				`, data.Name, name, trig.Name)}
 
-				svcTask := task.Task{
-					Key:    uuid.New(),
-					Name:   "test-route-status-var",
-					Type:   arctask.Type,
-					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
-				}
-				createTask(ctx, svcTask)
-				t := MustSucceed(
-					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
-				)
-				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				startText(ctx, prog, "test-route-status-var")
 
 				time.Sleep(20 * time.Millisecond)
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
@@ -2197,18 +2190,7 @@ var _ = Describe("Task", Ordered, func() {
 					%s => main
 				`, out.Name, data.Name, name, trig.Name)}
 
-				svcTask := task.Task{
-					Key:    uuid.New(),
-					Name:   "test-route-status-alias",
-					Type:   arctask.Type,
-					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
-				}
-				createTask(ctx, svcTask)
-				t := MustSucceed(
-					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
-				)
-				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				startText(ctx, prog, "test-route-status-alias")
 
 				time.Sleep(20 * time.Millisecond)
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
@@ -2264,18 +2246,7 @@ var _ = Describe("Task", Ordered, func() {
 					}
 				`, data.Name, name, out.Name)}
 
-				svcTask := task.Task{
-					Key:    uuid.New(),
-					Name:   "test-route-range-bare",
-					Type:   arctask.Type,
-					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
-				}
-				createTask(ctx, svcTask)
-				t := MustSucceed(
-					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
-				)
-				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				startText(ctx, prog, "test-route-range-bare")
 
 				time.Sleep(20 * time.Millisecond)
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
@@ -2338,18 +2309,7 @@ var _ = Describe("Task", Ordered, func() {
 					%s => main
 				`, data.Name, name, trig.Name)}
 
-				svcTask := task.Task{
-					Key:    uuid.New(),
-					Name:   "test-route-range-var",
-					Type:   arctask.Type,
-					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
-				}
-				createTask(ctx, svcTask)
-				t := MustSucceed(
-					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
-				)
-				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				startText(ctx, prog, "test-route-range-var")
 
 				time.Sleep(20 * time.Millisecond)
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
@@ -2417,18 +2377,7 @@ var _ = Describe("Task", Ordered, func() {
 					%s => main
 				`, out.Name, data.Name, name, trig.Name)}
 
-				svcTask := task.Task{
-					Key:    uuid.New(),
-					Name:   "test-route-range-alias",
-					Type:   arctask.Type,
-					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
-				}
-				createTask(ctx, svcTask)
-				t := MustSucceed(
-					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
-				)
-				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				startText(ctx, prog, "test-route-range-alias")
 
 				time.Sleep(20 * time.Millisecond)
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
@@ -2493,18 +2442,7 @@ var _ = Describe("Task", Ordered, func() {
 				defer closeStreamer()
 				time.Sleep(10 * time.Millisecond)
 
-				svcTask := task.Task{
-					Key:    uuid.New(),
-					Name:   "test-route-range-val-chan",
-					Type:   arctask.Type,
-					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
-				}
-				createTask(ctx, svcTask)
-				t := MustSucceed(
-					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
-				)
-				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				startText(ctx, prog, "test-route-range-val-chan")
 
 				time.Sleep(20 * time.Millisecond)
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
@@ -2567,18 +2505,7 @@ var _ = Describe("Task", Ordered, func() {
 				defer closeStreamer()
 				time.Sleep(10 * time.Millisecond)
 
-				svcTask := task.Task{
-					Key:    uuid.New(),
-					Name:   "test-route-range-val-var",
-					Type:   arctask.Type,
-					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
-				}
-				createTask(ctx, svcTask)
-				t := MustSucceed(
-					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
-				)
-				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				startText(ctx, prog, "test-route-range-val-var")
 
 				time.Sleep(20 * time.Millisecond)
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
@@ -2639,18 +2566,7 @@ var _ = Describe("Task", Ordered, func() {
 				defer closeStreamer()
 				time.Sleep(10 * time.Millisecond)
 
-				svcTask := task.Task{
-					Key:    uuid.New(),
-					Name:   "test-computed-range-key",
-					Type:   arctask.Type,
-					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
-				}
-				createTask(ctx, svcTask)
-				t := MustSucceed(
-					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
-				)
-				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				startText(ctx, prog, "test-computed-range-key")
 
 				time.Sleep(20 * time.Millisecond)
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
@@ -2712,18 +2628,7 @@ var _ = Describe("Task", Ordered, func() {
 				defer closeStreamer()
 				time.Sleep(10 * time.Millisecond)
 
-				svcTask := task.Task{
-					Key:    uuid.New(),
-					Name:   "test-route-range-val-alias",
-					Type:   arctask.Type,
-					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
-				}
-				createTask(ctx, svcTask)
-				t := MustSucceed(
-					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
-				)
-				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				startText(ctx, prog, "test-route-range-val-alias")
 
 				time.Sleep(20 * time.Millisecond)
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
@@ -4249,6 +4154,43 @@ var _ = Describe("Task", Ordered, func() {
 	})
 
 	Describe("Runtime Error Handling", func() {
+		It("Should refuse to start a node that does not fit the batch capacity",
+			func(ctx SpecContext) {
+				src := createVirtualCh(ctx, "batch_src", telem.Float32T)
+				out := createVirtualCh(ctx, "batch_out", telem.Float32T)
+				prog := arc.Text{Raw: fmt.Sprintf(`
+					func double() {v f32} f32 {
+						return v * 2
+					}
+					%s -> double() -> %s
+				`, src.Name, out.Name)}
+				svcTask := task.Task{
+					Key:    uuid.New(),
+					Name:   "test-batch-capacity",
+					Type:   arctask.Type,
+					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+				}
+				createTask(ctx, svcTask)
+				factory := newTextFactory(
+					ctx,
+					prog,
+					arctask.FactoryConfig{BatchCapacity: 8},
+				)
+				t := MustSucceed(factory.ConfigureTask(ctx, svcTask, "cmd-1"))
+				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				var stat task.Status
+				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](svcTask.ResourceID())).
+					Entry(&stat).Exec(ctx, db)).To(Succeed())
+				Expect(stat.Variant).To(Equal(status.VariantError))
+				Expect(stat.Message).To(Equal("Failed to start task"))
+				Expect(stat.Description).To(ContainSubstring(
+					"needs a batch capacity of at least 16 bytes, but it is 8",
+				))
+				Expect(stat.Details.Running).To(BeFalse())
+			},
+		)
+
 		DescribeTable("Should stop a task whose cycle uses its whole loop budget", func(
 			ctx SpecContext,
 			source string,
@@ -4314,18 +4256,7 @@ var _ = Describe("Task", Ordered, func() {
 				}
 				interval(period=10ms) -> grow()
 			`}
-			svcTask := task.Task{
-				Key:    uuid.New(),
-				Name:   "test-string-limit",
-				Type:   arctask.Type,
-				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
-			}
-			createTask(ctx, svcTask)
-			t := MustSucceed(
-				newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
-			)
-			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-			defer func() { Expect(t.Stop()).To(Succeed()) }()
+			svcTask := startText(ctx, prog, "test-string-limit")
 			Eventually(func(g Gomega) {
 				var stat task.Status
 				g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
@@ -4352,20 +4283,7 @@ var _ = Describe("Task", Ordered, func() {
 				`, outputCh.Name, inputCh.Name, inputCh.Name),
 				}
 
-				svcTask := task.Task{
-					Key:    uuid.New(),
-					Name:   "test-div-zero",
-					Type:   arctask.Type,
-					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
-				}
-				createTask(ctx, svcTask)
-				t := MustSucceed(
-					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
-				)
-				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() {
-					Expect(t.Stop()).To(Succeed())
-				}()
+				svcTask := startText(ctx, prog, "test-div-zero")
 
 				time.Sleep(20 * time.Millisecond)
 
@@ -4411,18 +4329,7 @@ var _ = Describe("Task", Ordered, func() {
 				})).To(Succeed())
 				Expect(calc.DataType).To(Equal(telem.Int8T))
 				prog := arc.Text{Raw: fmt.Sprintf("%s -> %s", calc.Name, output.Name)}
-				svcTask := task.Task{
-					Key:    uuid.New(),
-					Name:   "test-out-of-range",
-					Type:   arctask.Type,
-					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
-				}
-				createTask(ctx, svcTask)
-				t := MustSucceed(
-					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
-				)
-				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				svcTask := startText(ctx, prog, "test-out-of-range")
 				// The task compiled the channel as int8, and a channel change does not
 				// recompile it.
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

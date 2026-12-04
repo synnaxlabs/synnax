@@ -19,7 +19,7 @@ import { Panel as PlutoPanel } from "@synnaxlabs/pluto";
 import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { ICD } from "@/feature/icd";
@@ -31,7 +31,13 @@ import {
   failTaskLookup,
 } from "@/feature/icd/testutil";
 import { Task } from "@/feature/task";
-import { createdIn, expectRefused, focusedIn, typeText } from "@/platform/icd/testutil";
+import {
+  createdIn,
+  expectRefused,
+  focusedIn,
+  typeCycle,
+  typeText,
+} from "@/platform/icd/testutil";
 import { Modals } from "@/platform/modals";
 import { findLastButton } from "@/platform/modals/testutil";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
@@ -46,20 +52,6 @@ import {
   renderSuspended,
   resolveFocusedTab,
 } from "@/testutil";
-
-const flags = vi.hoisted((): { bus: boolean } => ({ bus: true }));
-
-vi.mock("@/flags", async (importOriginal) => {
-  const { FLAGS } = await importOriginal<{ FLAGS: object }>();
-  return {
-    FLAGS: {
-      ...FLAGS,
-      get bus() {
-        return flags.bus;
-      },
-    },
-  };
-});
 
 const { Content } = ICD.TABS[icd.TYPE_RESOURCE_ID.type];
 
@@ -119,13 +111,6 @@ const commit = async (column: string, row: number, value: string): Promise<void>
   const input = cell(column, row);
   fireEvent.focus(input);
   fireEvent.change(input, { target: { value } });
-  fireEvent.blur(input);
-};
-
-const typeCycleTime = async (text: string): Promise<void> => {
-  const input = await screen.findByLabelText("Cycle time");
-  fireEvent.focus(input);
-  fireEvent.change(input, { target: { value: text } });
   fireEvent.blur(input);
 };
 
@@ -838,7 +823,7 @@ describe("ICD editor", () => {
   ])("should store a cycle time typed %s", async (_, text, cycleTime) => {
     const ic = await createICD([createMessage([])]);
     await renderEditor(ic);
-    await typeCycleTime(text);
+    await typeCycle("Cycle time", text);
     await waitFor(async () =>
       expect((await retrieveMessage(ic.key)).cycleTime).toEqual(cycleTime),
     );
@@ -858,7 +843,7 @@ describe("ICD editor", () => {
       { ...createMessage([]), cycleTime: TimeSpan.milliseconds(250) },
     ]);
     await renderEditor(ic);
-    await typeCycleTime("");
+    await typeCycle("Cycle time", "");
     await waitFor(async () =>
       expect((await retrieveMessage(ic.key)).cycleTime).toBeUndefined(),
     );
@@ -2210,17 +2195,6 @@ describe("ICD editor", () => {
   });
 
   describe("framing", () => {
-    afterEach(() => {
-      flags.bus = true;
-    });
-
-    it("should hide the framing while the bus flag is off", async () => {
-      flags.bus = false;
-      await renderEditor(await createFramedICD());
-      expect(screen.queryByText("Framing")).toBeNull();
-      expect(screen.queryByRole("button", { name: /^Framing/ })).toBeNull();
-    });
-
     it.each<[string, icd.Framing]>([
       ["Delimited", { type: "delimited", delimiter: "\n" }],
       ["Fixed length", { type: "fixed", length: 1 }],

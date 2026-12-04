@@ -208,7 +208,7 @@ class Client:
         :param owned: Keeps only drafts when True, and only shared panels when False.
         :param search_term: A fuzzy search term matched against panel names.
         :param limit: The maximum number of panels to retrieve.
-        :param order: The order of the panels. Defaults to key order.
+        :param order: The order of the panels. Defaults to no set order.
         :param after: Retrieves the panels past this position in the order: the key of
             the last panel of the page before, and its value of the order field.
         :param one: Returns one panel for any filter.

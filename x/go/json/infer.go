@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -746,7 +747,7 @@ func (g *inferGroup) shape() Shape {
 		Fields:     make([]InferredField, len(g.order)),
 		Containers: make([]string, len(g.containerOrder)),
 		Present:    g.present,
-		Count:      uint32(g.count),
+		Count:      xmath.MustNarrow[uint32](g.count),
 	}
 	for i, c := range g.containerOrder {
 		shape.Containers[i] = c.pointer.String()

@@ -7,16 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
+
 import { Arc } from "@/feature/arc";
 import { Channel } from "@/feature/channel";
 import { Core } from "@/feature/core";
 import { Device } from "@/feature/device";
 import { EtherCAT } from "@/feature/ethercat";
+import { HTTP } from "@/feature/http";
 import { ICD } from "@/feature/icd";
 import { LabJack } from "@/feature/labjack";
 import { LinePlot } from "@/feature/lineplot";
 import { Link } from "@/feature/link";
 import { Log } from "@/feature/log";
+import { Modbus } from "@/feature/modbus";
 import { NI } from "@/feature/ni";
 import { Project } from "@/feature/project";
 import { Range } from "@/feature/range";
@@ -37,25 +41,40 @@ const useTypedLabJackDeviceLinks = () => ({ labjack_device: LabJack.Device.useLi
 const useLabJackDeviceLinks = FLAGS.typedLabJackDevices
   ? useTypedLabJackDeviceLinks
   : useNoLinks;
+const useTypedHTTPLinks = () => ({ http_server: HTTP.Server.useLink() });
+const useHTTPLinks = FLAGS.typedHTTPServers ? useTypedHTTPLinks : useNoLinks;
+const useTypedModbusLinks = () => ({ modbus_server: Modbus.Server.useLink() });
+const useModbusLinks = FLAGS.typedModbusServers ? useTypedModbusLinks : useNoLinks;
 
-// Keyed by the resource type, the segment after the cluster key in a deep link.
+const DEPS =
+  Session.Runtime.ENGINE === "tauri"
+    ? Link.createTauriDeps({ getCurrent, onOpenUrl })
+    : Link.createWebDeps();
+
+// Keyed by the resource type a link names.
 const useLinks = (): void => {
-  Link.useDeep(Core.useLink(), {
-    arc: Arc.useLink(),
-    channel: Channel.useLink(),
-    device: Device.useLink(),
-    ...useEtherCATLinks(),
-    icd: ICD.useLink(),
-    ...useLabJackDeviceLinks(),
-    lineplot: LinePlot.useLink(),
-    log: Log.useLink(),
-    ...useNIDeviceLinks(),
-    project: Project.useLink(),
-    range: Range.useLink(),
-    schematic: Schematic.useLink(),
-    table: Table.useLink(),
-    task: Task.useLink(),
-  });
+  Link.useDeep(
+    Core.useLink(),
+    {
+      arc: Arc.useLink(),
+      channel: Channel.useLink(),
+      device: Device.useLink(),
+      ...useEtherCATLinks(),
+      ...useHTTPLinks(),
+      icd: ICD.useLink(),
+      ...useLabJackDeviceLinks(),
+      lineplot: LinePlot.useLink(),
+      log: Log.useLink(),
+      ...useModbusLinks(),
+      ...useNIDeviceLinks(),
+      project: Project.useLink(),
+      range: Range.useLink(),
+      schematic: Schematic.useLink(),
+      table: Table.useLink(),
+      task: Task.useLink(),
+    },
+    DEPS,
+  );
 };
 
 // Synnax Desktop takes one link, its login, and Account.Guard handles that one.

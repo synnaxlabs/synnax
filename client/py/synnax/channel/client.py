@@ -15,12 +15,8 @@ from pydantic import PrivateAttr
 
 from freighter import Empty, UnaryClient
 from synnax import framer, group as group_, node
-from synnax.channel.payload import (
-    Key,
-    Params,
-    normalize_params,
-)
-from synnax.channel.retrieve import Retriever, params_where
+from synnax.channel.payload import Key, Params
+from synnax.channel.retrieve import Retriever, list_where, lookup_request
 from synnax.channel.types_gen import (
     CountLimitedResponse,
     Cursor,
@@ -36,7 +32,7 @@ from synnax.channel.types_gen import (
     resource_id,
 )
 from synnax.channel.writer import Writer
-from synnax.exceptions import MultipleFoundError, ValidationError
+from synnax.exceptions import ValidationError
 from synnax.resource import ID
 from synnax.telem import (
     CrudeDataType,
@@ -77,6 +73,7 @@ class Channel(Payload):
         group: group_.Key | None = None,
         uses: list[Use] | None = None,
         path: str | None = None,
+        description: str = "",
         _frame_client: framer.Client | None = None,
         _client: Client | None = None,
     ) -> None:
@@ -105,6 +102,8 @@ class Channel(Payload):
             retrieve asks for them.
         :param path: The names of the channel's folders from the top, then its name,
             joined by '.', set only when a retrieve asks for it.
+        :param description: Free text that says what the channel holds, at most 1,024
+            characters.
         :returns: The created channel.
         :param _frame_client: The backing client for reading and writing data to and
         from the channel. This is provided by the Synnax py during calls to
@@ -129,6 +128,7 @@ class Channel(Payload):
             group=group,
             uses=uses,
             path=path,
+            description=description,
         )
         self._cached_frame_client = _frame_client
         self._client = _client
@@ -219,6 +219,7 @@ class Channel(Payload):
             operations=self.operations,
             concurrency=self.concurrency,
             group=self.group,
+            description=self.description,
         )
 
     def _to_new(self) -> New:
@@ -274,6 +275,7 @@ class Client:
         expression: str = "",
         operations: list[Operation] | None = None,
         group: group_.Key | None = None,
+        description: str = "",
         retrieve_if_name_exists: bool = False,
     ) -> Channel: ...
 
@@ -300,6 +302,7 @@ class Client:
         expression: str = "",
         operations: list[Operation] | None = None,
         group: group_.Key | None = None,
+        description: str = "",
         retrieve_if_name_exists: bool = False,
     ) -> Channel | list[Channel]:
         """Creates new channel(s) in the Synnax cluster.
@@ -322,6 +325,7 @@ class Client:
         set if expression is not an empty string. If expression is not an empty string,
         this should have at least one channel.
         :param group: The group to create the channel in, if any.
+        :param description: Free text that says what the channel holds.
         :param retrieve_if_name_exists: Boolean indicating whether to retrieve channels
         with the same name if they already exist in the cluster.
         :returns: The created channel.
@@ -358,6 +362,7 @@ class Client:
                     expression=expression,
                     operations=operations,
                     group=group,
+                    description=description,
                 )
             ]
         elif isinstance(channels, Channel):
@@ -448,7 +453,11 @@ class Client:
     @overload
     def retrieve(
         self,
-        channel: list[Key] | tuple[Key, ...] | list[str] | tuple[str, ...] | None = ...,
+        channel: list[Key]
+        | list[str]
+        | list[Key | str]
+        | tuple[Key | str, ...]
+        | None = ...,
         *,
         key: filter.SetInput[Key] = ...,
         name: filter.StringInput = ...,
@@ -477,7 +486,11 @@ class Client:
     @overload
     def retrieve(
         self,
-        channel: list[Key] | tuple[Key, ...] | list[str] | tuple[str, ...] | None = ...,
+        channel: list[Key]
+        | list[str]
+        | list[Key | str]
+        | tuple[Key | str, ...]
+        | None = ...,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
@@ -531,10 +544,12 @@ class Client:
         channel must match every field. A plain ``key`` or ``name``, or a single key
         or name as ``channel``, returns one channel.
 
-        :param channel: The key or name of one channel, or a list of keys or names. A
-            name matches exactly. To match a pattern, use where with a name regex. An
-            empty list retrieves no channels. To retrieve every channel, leave out
-            channel.
+        :param channel: The key or path of one channel, or a list of keys and paths.
+            The Core reads each string: one with no '.' is the channel of that name at
+            the top level, and one that holds only digits is a key. A path matches
+            exactly; to match a pattern, use where with a name regex. A list leaves out
+            the keys and paths that no channel holds. An empty list retrieves no
+            channels. To retrieve every channel, leave out channel.
         :param key: Keeps channels with this key.
         :param name: Keeps channels with this name.
         :param leaseholder: Keeps channels whose leaseholder is this node.
@@ -558,7 +573,7 @@ class Client:
         :param node_key: Keeps channels whose leaseholder is this node.
         :param search_term: Fuzzy matches channel names.
         :param limit: The maximum number of channels to retrieve.
-        :param order: The order of the channels. Defaults to key order.
+        :param order: The order of the channels. Defaults to no set order.
         :param after: Retrieves the channels past this position in the order: the key of
             the last channel of the page before, and its value of the order field.
         :param include_status: Attaches each channel's status. A channel with no
@@ -570,21 +585,43 @@ class Client:
         :param one: Returns one channel for any filter.
         :returns: One channel when one is wanted, otherwise a list of channels. The
             list leaves out keys that do not exist.
-        :raises NotFoundError: If one channel is wanted and none matches.
+        :raises NotFoundError: If one channel is wanted and none matches. For one path,
+            the error names the paths of the channels of its name that the caller can
+            see.
+        :raises AccessDenied: If channel names, by key or path, a channel that the
+            caller cannot retrieve.
         :raises MultipleFoundError: If one channel is wanted and more than one
             matches.
         :raises ValidationError: If a filter field is None, or if one channel is
             wanted beside a limit or a cursor.
         """
+        if isinstance(channel, str) and (
+            where is None
+            and not fields
+            and data_types is None
+            and not_data_types is None
+            and node_key is None
+            and not search_term
+            and limit is None
+            and order is None
+            and after is None
+        ):
+            lookup = lookup_request(channel)
+            lookup.include_status = include_status
+            lookup.include_uses = include_uses
+            lookup.include_path = include_path
+            return self._sugar(self._retriever.filter(lookup))[0]
+        positional = isinstance(channel, (Key, str))
         selected = Where()
-        positional = False
-        if channel is not None:
-            selected = params_where(channel)
-            positional = normalize_params(channel).single
+        if isinstance(channel, Key):
+            selected = Where(key=filter.Set[Key](eq=channel))
+        elif channel is not None:
+            selected = list_where(channel) or Where(key=filter.Set[Key](in_=[]))
         single = returns_one(fields, one or positional, limit=limit, after=after)
         flat = Where(
             key=selected.key,
-            name=selected.name,
+            path=selected.path,
+            or_=selected.or_,
             leaseholder=(
                 None if node_key is None else filter.Set[node.Key](eq=node_key)
             ),
@@ -615,8 +652,6 @@ class Client:
         sug = self._sugar(res)
         if not single:
             return sug
-        if channel is not None and positional and len(res) > 1:
-            raise _multiple_results_error(channel, res)
         return sole("channel", req, sug)
 
     @overload
@@ -685,26 +720,3 @@ class Client:
 
 def _data_types(data_types: list[CrudeDataType]) -> list[DataType]:
     return [DataType(dt) for dt in data_types]
-
-
-def _multiple_results_error(
-    channel: Params,
-    results: list[Payload],
-) -> MultipleFoundError:
-    msg = f"""
-
-{len(results)} channels matching '{channel}' found. If you'd like to retrieve all
-of them, pass in '{channel}' as an array i.e. ['{channel}'] instead of {channel}.
-
-The channels found were:
-    """
-
-    # append a max of five results to the error message. If we have more than five,
-    # we'll just say "and x more" at the end.
-    for i in range(min(5, len(results))):
-        msg += f"{results[i]!s}, "
-
-    if len(results) > 5:
-        msg += f"and {len(results) - 5} more."
-
-    return MultipleFoundError(msg)

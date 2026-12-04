@@ -12,19 +12,27 @@ package fault_test
 import (
 	"context"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/fault"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/encoding"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -84,6 +92,71 @@ var _ = Describe("Reporter", func() {
 		})).To(HaveLen(1))
 	})
 
+	It("Should delete in its first pass each condition status that this start did not "+
+		"report, and keep the rest", func(ctx SpecContext) {
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			w := layer.Status.NewWriter(tx)
+			for _, key := range []string{
+				"storage_fault/remove",
+				"storage_fault/metadata/7",
+				"storage_fault/torn/9",
+				"storage_fault/other",
+				"channel_kept_data",
+			} {
+				if err := w.Set(ctx, &status.Status[any]{
+					Key:     key,
+					Variant: status.VariantError,
+					Message: "From an earlier run",
+					Time:    telem.Now(),
+				}); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
+		reporter.Handle(cesium.ChannelError{
+			Key: 7,
+			Err: errors.Wrap(cesium.ErrMetaInvalid, "no metadata file"),
+		})
+		reporter.Bind(node.DB, layer.Status)
+		Eventually(func() error {
+			_, err := raised(ctx, "storage_fault/remove")
+			return err
+		}).Should(MatchError(query.ErrNotFound))
+		Expect(raised(ctx, "storage_fault/metadata/7")).
+			To(HaveField("Message", Not(Equal("From an earlier run"))))
+		MustSucceed(raised(ctx, "channel_kept_data"))
+		Expect(raised(ctx, "storage_fault/torn/9")).
+			To(HaveField("Message", "From an earlier run"))
+		Expect(raised(ctx, "storage_fault/other")).
+			To(HaveField("Message", "From an earlier run"))
+		reporter.Handle(errors.Wrap(cesium.ErrDeletesDamaged, "later in the run"))
+		Eventually(raised).WithArguments(ctx, "storage_fault/deletes").
+			Should(HaveField("Description", ContainSubstring("later in the run")))
+		MustSucceed(raised(ctx, "storage_fault/metadata/7"))
+	})
+
+	It("Should raise the statuses of a pass whose write failed at a later pass", func(
+		ctx SpecContext,
+	) {
+		flaky := &failingKV{DB: node.Storage.KV}
+		flaky.fail.Store(true)
+		reporter.Bind(gorp.Wrap(
+			flaky,
+			gorp.WithCodec(encoding.NewDecodeFallbackCodec(orc.Codec, msgpack.Codec)),
+		), layer.Status)
+		reporter.Handle(cesium.ChannelError{
+			Key: 7,
+			Err: errors.Wrap(cesium.ErrMetaInvalid, "no metadata file"),
+		})
+		Eventually(flaky.failed.Load).Should(BeNumerically(">", 0))
+		flaky.fail.Store(false)
+		Eventually(raised).
+			WithArguments(ctx, "storage_fault/metadata/7").
+			WithTimeout(5 * time.Second).
+			Should(HaveField("Variant", status.VariantError))
+	})
+
 	DescribeTable("Should raise the status of each kind of fault", func(
 		ctx SpecContext,
 		err error,
@@ -127,6 +200,22 @@ var _ = Describe("Reporter", func() {
 			),
 		),
 		Entry(
+			"domains that a crash left torn",
+			cesium.ChannelError{
+				Key: 7,
+				Err: errors.Mark(
+					errors.New("dropped 1 of 2 domain pointers"),
+					cesium.ErrTornDomains,
+				),
+			},
+			"storage_fault/torn/7",
+			"Dropped data that a crash left incomplete",
+			SatisfyAll(
+				ContainSubstring("channel 7 without the data"),
+				ContainSubstring("dropped 1 of 2 domain pointers"),
+			),
+		),
+		Entry(
 			"any other fault",
 			errors.New("disk failed a write"),
 			"storage_fault/other",
@@ -135,3 +224,26 @@ var _ = Describe("Reporter", func() {
 		),
 	)
 })
+
+// failingKV fails the commit of each transaction while fail is set, and counts the
+// commits that it fails.
+type failingKV struct {
+	kv.DB
+	fail   atomic.Bool
+	failed atomic.Int32
+}
+
+func (f *failingKV) OpenTx() kv.Tx { return failingTx{Tx: f.DB.OpenTx(), kv: f} }
+
+type failingTx struct {
+	kv.Tx
+	kv *failingKV
+}
+
+func (t failingTx) Commit(ctx context.Context, opts ...any) error {
+	if t.kv.fail.Load() {
+		t.kv.failed.Add(1)
+		return errors.New("commit failed")
+	}
+	return t.Tx.Commit(ctx, opts...)
+}

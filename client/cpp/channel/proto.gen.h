@@ -232,6 +232,22 @@ Operation::from_proto(const ::service::channel::pb::Operation &pb) {
     return {cpp, x::errors::NIL};
 }
 
+inline std::pair<::service::channel::pb::CommandStatePair, x::errors::Error>
+CommandStatePair::to_proto() const {
+    ::service::channel::pb::CommandStatePair pb;
+    pb.set_command(this->command);
+    if (this->state.has_value()) pb.set_state(*this->state);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<CommandStatePair, x::errors::Error>
+CommandStatePair::from_proto(const ::service::channel::pb::CommandStatePair &pb) {
+    CommandStatePair cpp;
+    cpp.command = pb.command();
+    if (pb.has_state()) cpp.state = pb.state();
+    return {cpp, x::errors::NIL};
+}
+
 inline std::pair<::api::channel::pb::Channel, x::errors::Error>
 Channel::to_proto() const {
     ::api::channel::pb::Channel pb;
@@ -260,6 +276,7 @@ Channel::to_proto() const {
         *pb.mutable_status() = v;
     }
     if (this->path.has_value()) pb.set_path(*this->path);
+    pb.set_description(this->description);
     return {pb, x::errors::NIL};
 }
 
@@ -291,6 +308,7 @@ Channel::from_proto(const ::api::channel::pb::Channel &pb) {
         cpp.status = v;
     }
     if (pb.has_path()) cpp.path = pb.path();
+    cpp.description = pb.description();
     return {cpp, x::errors::NIL};
 }
 
@@ -475,6 +493,7 @@ RetrieveRequest::to_proto() const {
     if (this->limit.has_value()) pb.set_limit(*this->limit);
     pb.set_include_status(this->include_status);
     pb.set_include_path(this->include_path);
+    pb.set_strict(this->strict);
     return {pb, x::errors::NIL};
 }
 
@@ -500,6 +519,7 @@ RetrieveRequest::from_proto(const ::api::channel::pb::RetrieveRequest &pb) {
     if (pb.has_limit()) cpp.limit = pb.limit();
     cpp.include_status = pb.include_status();
     cpp.include_path = pb.include_path();
+    cpp.strict = pb.strict();
     return {cpp, x::errors::NIL};
 }
 

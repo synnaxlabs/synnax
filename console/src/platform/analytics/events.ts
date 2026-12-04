@@ -24,7 +24,6 @@ const exitReasonZ = z.enum([
  */
 export const schemas = {
   app_opened: z.strictObject({
-    version: z.string(),
     os: z.string(),
     arch: z.string(),
     first_launch: z.boolean(),
@@ -61,6 +60,11 @@ export const schemas = {
    */
   core_waited: z.strictObject({ wait_ms: z.number() }),
   core_reset: z.strictObject({ data_size_bytes: z.number() }),
+  /**
+   * The Console showed an error. It carries no text: the recording shows it, and the
+   * text can hold names that a user typed.
+   */
+  error_shown: z.strictObject({}),
 } as const;
 
 export type Name = keyof typeof schemas;

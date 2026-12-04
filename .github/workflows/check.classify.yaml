@@ -164,7 +164,9 @@ jobs:
       - name: Set up pnpm and Node
         if: steps.base.outputs.touched == 'true' && matrix.node
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
 
+      # The head can predate .github/actions/setup-uv, so this calls setup-uv itself.
       - name: Set up uv
         if: steps.base.outputs.touched == 'true' && matrix.uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0

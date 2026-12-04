@@ -121,27 +121,31 @@ func Compile(ctx context.Context, program ir.IR, opts ...Option) (Output, error)
 	for _, t := range batchTargets {
 		compiled = append(compiled, compileBatchWrapper(compCtx, t))
 	}
-	indexFunctions := compileIndexFunctions(compCtx, len(compiled))
+	helpers := compileIndexFunctions(compCtx, len(compiled))
+	helpers = append(
+		helpers,
+		compileAbsFunctions(compCtx, len(compiled)+len(helpers))...,
+	)
 
 	resolver.FinalizeAndPatch(compCtx.Module)
 
 	return Output{
-		WASM:              generateModule(compCtx.Module, compiled, indexFunctions),
+		WASM:              generateModule(compCtx.Module, compiled, helpers),
 		OutputMemoryBases: mem.bases,
 	}, nil
 }
 
-// generateModule adds the compiled functions to m, exports each one but the index
-// functions, and returns the WASM bytes.
+// generateModule adds the compiled functions and the helpers to m, exports each
+// compiled function, and returns the WASM bytes.
 func generateModule(
 	m *wasm.Module,
-	compiled, indexFunctions []compiledFunction,
+	compiled, helpers []compiledFunction,
 ) []byte {
 	for _, cf := range compiled {
 		funcIdx := m.AddFunction(cf.typeIdx, cf.locals, cf.writer.Bytes())
 		m.AddExport(cf.scopeName, wasm.ExportKindFunc, funcIdx)
 	}
-	for _, cf := range indexFunctions {
+	for _, cf := range helpers {
 		m.AddFunction(cf.typeIdx, cf.locals, cf.writer.Bytes())
 	}
 	m.EnableMemory()
@@ -465,6 +469,8 @@ func collectLocals(scope *symbol.Symbol) []wasm.ValueType {
 		case symbol.KindChannel, symbol.KindFunction, symbol.KindInput,
 			symbol.KindSequence, symbol.KindStage, symbol.KindConstant,
 			symbol.KindModule, symbol.KindModuleAlias, symbol.KindAmbient:
+		default:
+			panic("unknown symbol kind " + child.Kind.String())
 		}
 	}
 	return locals

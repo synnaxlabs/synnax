@@ -47,18 +47,6 @@ class TestNIDeviceClient:
         one = client.ni.devices.retrieve(resource_name=first.resource_name, one=True)
         assert one.key == first.key
 
-    def test_update_configuration(self, client: sy.Synnax) -> None:
-        """Should write the configuration group and keep the identity group."""
-        rack = client.racks.create(name="ni_device_rack")
-        dev = _create_device(client, rack)
-        got = client.ni.devices.update(
-            dev.key,
-            ni.device.ConfigurationUpdate(name="Thermocouples", identifier="tc"),
-        )
-        assert got.name == "Thermocouples"
-        assert got.identifier == "tc"
-        assert got.resource_name == dev.resource_name
-
     def test_dispatch(self, client: sy.Synnax) -> None:
         """Should apply the actions and keep the other fields."""
         rack = client.racks.create(name="ni_device_rack")
@@ -106,20 +94,15 @@ class TestNIDeviceClient:
         with pytest.raises(sy.NotFoundError):
             client.ni.devices.retrieve(dev.key)
 
-    def test_update_identity(self, client: sy.Synnax) -> None:
-        """Should write the identity group and keep the configuration group."""
+    def test_dispatch_identity(self, client: sy.Synnax) -> None:
+        """Should set an identity field and keep the name."""
         rack = client.racks.create(name="ni_device_rack")
         dev = _create_device(client, rack)
         serial = str(uuid4())
-        got = client.ni.devices.update(
-            dev.key,
-            ni.device.IdentityUpdate(
-                rack=rack.key,
-                serial=serial,
-                resource_name=dev.resource_name,
-                model="9205",
-            ),
+        client.ni.devices.dispatch(
+            dev.key, ni.device.set(ni.device.SetPayload(path=["serial"], value=serial))
         )
+        got = client.ni.devices.retrieve(dev.key)
         assert got.serial == serial
         assert got.name == "NI 9205"
 
@@ -183,34 +166,23 @@ class TestNIChassisClient:
         rack = client.racks.create(name="ni_chassis_rack")
         chassis = _create_chassis(client, rack)
         name = f"NI {uuid4()}"
-        client.ni.chassis.update(chassis.key, ni.chassis.ConfigurationUpdate(name=name))
+        client.ni.chassis.dispatch(
+            chassis.key,
+            ni.chassis.set(ni.chassis.SetPayload(path=["name"], value=name)),
+        )
         assert client.ni.chassis.retrieve(name=name).key == chassis.key
 
-    def test_update_identity(self, client: sy.Synnax) -> None:
-        """Should write the identity group and keep the name."""
+    def test_dispatch_identity(self, client: sy.Synnax) -> None:
+        """Should set an identity field and keep the name."""
         rack = client.racks.create(name="ni_chassis_rack")
         chassis = _create_chassis(client, rack)
-        got = client.ni.chassis.update(
+        client.ni.chassis.dispatch(
             chassis.key,
-            ni.chassis.IdentityUpdate(
-                rack=rack.key,
-                serial="01A",
-                resource_name=chassis.resource_name,
-                model="cDAQ-9189",
-            ),
+            ni.chassis.set(ni.chassis.SetPayload(path=["serial"], value="01A")),
         )
+        got = client.ni.chassis.retrieve(chassis.key)
         assert got.serial == "01A"
         assert got.name == "NI cDAQ-9189"
-
-    def test_update_configuration(self, client: sy.Synnax) -> None:
-        """Should write the configuration group and keep the identity group."""
-        rack = client.racks.create(name="ni_chassis_rack")
-        chassis = _create_chassis(client, rack)
-        got = client.ni.chassis.update(
-            chassis.key, ni.chassis.ConfigurationUpdate(name="Chassis A")
-        )
-        assert got.name == "Chassis A"
-        assert got.resource_name == chassis.resource_name
 
     def test_dispatch(self, client: sy.Synnax) -> None:
         """Should apply the actions and keep the other fields."""

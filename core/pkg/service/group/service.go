@@ -47,6 +47,10 @@ type MoveMembers func(
 // scope cannot hold it.
 type NameRule func(name string) (string, error)
 
+// DeleteMembers deletes the records in groups that would keep the groups from being
+// deleted, in tx, before the delete of groups. Every group of groups has one scope.
+type DeleteMembers func(ctx context.Context, tx gorp.Tx, groups []Key) error
+
 type ServiceConfig struct {
 	alamos.Instrumentation
 	DB *gorp.DB
@@ -57,6 +61,9 @@ type ServiceConfig struct {
 	// and each namespaced scope needs one. Each create of a group of the scope runs it,
 	// and each change of its name.
 	NameRules map[resource.Type]NameRule
+	// DeleteMembers maps a scope to the hook that each delete of its groups runs first.
+	// A delete of a group whose scope has no hook removes only an empty group.
+	DeleteMembers map[resource.Type]DeleteMembers
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -67,6 +74,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.MoveMembers = override.Nil(c.MoveMembers, other.MoveMembers)
 	c.NameRules = override.Nil(c.NameRules, other.NameRules)
+	c.DeleteMembers = override.Nil(c.DeleteMembers, other.DeleteMembers)
 	return c
 }
 
@@ -199,6 +207,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		table:      s.table,
 		onMove:     s.cfg.MoveMembers,
 		rules:      s.cfg.NameRules,
+		onDelete:   s.cfg.DeleteMembers,
 		dispatcher: s.state.Dispatcher(),
 	}
 }
@@ -238,6 +247,7 @@ type Writer struct {
 	table      *gorp.Table[Key, Group]
 	onMove     MoveMembers
 	rules      map[resource.Type]NameRule
+	onDelete   map[resource.Type]DeleteMembers
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -461,13 +471,18 @@ func checkScope(g Group, parentScope resource.Type) error {
 	), "parent")
 }
 
-// Delete deletes the groups with keys. It returns a validation error when a group holds
-// a member or a group that keys does not name.
+// Delete deletes the groups with keys. It first runs the DeleteMembers hook of each
+// scope of the groups. The commit sends no action batch on the deleted groups. It
+// returns a validation error when a group still holds a member or a group that keys
+// does not name.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
+	if err := w.deleteMembers(ctx, keys); err != nil {
+		return err
+	}
 	named := set.New(
 		lo.Map(keys, func(k Key, _ int) string { return gorp.FormatKey(k) })...,
 	)
-	return w.table.NewDelete().
+	if err := w.table.NewDelete().
 		Where(gorp.MatchKeys[Key, Group](keys...)).
 		Guard(func(ctx gorp.Context, g Group) error {
 			deps, err := w.table.Dependents(ctx, ctx.Snapshot, g.Key)
@@ -487,7 +502,39 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 			}
 			return nil
 		}).
-		Exec(ctx, w.tx)
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Drop(w.tx, keys...)
+	return nil
+}
+
+// deleteMembers runs the DeleteMembers hook of each scope of the groups with keys, on
+// the groups of that scope.
+func (w Writer) deleteMembers(ctx context.Context, keys []Key) error {
+	if len(w.onDelete) == 0 {
+		return nil
+	}
+	var groups []Group
+	if err := w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, Group](keys...)).
+		SkipMissingKeys().
+		Entries(&groups).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	byScope := make(map[resource.Type][]Key)
+	for _, g := range groups {
+		if _, ok := w.onDelete[g.Scope]; ok {
+			byScope[g.Scope] = append(byScope[g.Scope], g.Key)
+		}
+	}
+	for _, scope := range slices.Sorted(maps.Keys(byScope)) {
+		if err := w.onDelete[scope](ctx, w.tx, byScope[scope]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Rename renames the group with the given key by applying a set of the name.

@@ -23,7 +23,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const oxTank = await fixtures.sineTelemetry({ prefix: "ox_tank", base: 40 });
   try {
     const { page } = session;
-    await capture.login(session);
+    await capture.logIn(session);
     await capture.clearPanel(session);
     // Fills the plot's recent window so the plot that opens has a full trace.
     await session.settleWall(20000);

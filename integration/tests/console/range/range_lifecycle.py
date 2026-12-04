@@ -16,6 +16,7 @@ from playwright.sync_api import expect
 import synnax as sy
 from console.case import ConsoleCase
 from console.plot import Plot
+from framework.utils import assert_link_format
 
 
 def _local_days_from_now(days: int) -> datetime:
@@ -510,9 +511,7 @@ class RangeLifecycle(ConsoleCase):
         self.console.ranges.overview.copy_link()
         key = self.client.ranges.retrieve(name=self.labeled_range_name).key
         clipboard = self.console.layout.read_clipboard()
-        assert f"range/{key}" in clipboard, (
-            f"Clipboard should hold a link to the range, got '{clipboard}'"
-        )
+        assert_link_format(clipboard, resource_type="range", resource_id=str(key))
 
     def test_download_csv(self) -> None:
         """Test downloading CSV data from the range overview."""

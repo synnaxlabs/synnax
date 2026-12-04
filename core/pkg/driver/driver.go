@@ -194,6 +194,9 @@ var (
 		"modbus",
 		"ni",
 		"opc",
+		"serial",
+		"tcp",
+		"udp",
 	}
 )
 

@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/domain"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -37,8 +36,7 @@ import (
 func filterDataFiles(l []os.FileInfo) []os.FileInfo {
 	return lo.Filter(l, func(item os.FileInfo, _ int) bool {
 		return item.Name() != "counter.domain" && item.Name() != "index.domain" &&
-			item.Name() != "tombstone.domain" &&
-			item.Name() != "meta.json"
+			item.Name() != "tombstone.domain"
 	})
 }
 
@@ -53,8 +51,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 				BeforeEach(func(ctx SpecContext) {
 					fs = openFS()
 					db = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        fs,
-						MetaCodec: json.Codec,
+						FS: fs,
 						Channel: channel.Channel{
 							Key:      2,
 							DataType: telem.TimestampT,
@@ -957,8 +954,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					fs := openFS()
 					indexFS = MustSucceed(fs.Sub("index"))
 					indexDB = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        indexFS,
-						MetaCodec: json.Codec,
+						FS: indexFS,
 						Channel: channel.Channel{
 							Key:      index,
 							DataType: telem.TimestampT,
@@ -971,8 +967,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					}))
 					dataFS = MustSucceed(fs.Sub("data"))
 					dataDB = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        dataFS,
-						MetaCodec: json.Codec,
+						FS: dataFS,
 						Channel: channel.Channel{
 							Key:      data,
 							DataType: telem.Int64T,
@@ -1628,8 +1623,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 				BeforeEach(func(ctx SpecContext) {
 					fs = openFS()
 					db = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        fs,
-						MetaCodec: json.Codec,
+						FS: fs,
 						Channel: channel.Channel{
 							Key:      2,
 							DataType: telem.TimestampT,
@@ -1667,6 +1661,118 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							))).To(BeTrue())
 						},
 					)
+					Specify(
+						"Held commit that another writer of the claim already stored",
+						func(ctx SpecContext) {
+							w1 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w1.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
+							)
+							w2 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 20 * telem.SecondTS,
+							}))
+							Expect(
+								MustSucceed(w2.Commit(ctx)),
+							).To(Equal(11*telem.SecondTS + 1))
+							left, skipped := MustSucceed2(w1.CommitHeldUnless(
+								ctx,
+								10*telem.SecondTS+1,
+								nil,
+								nil,
+							))
+							Expect(left).To(BeTrue())
+							Expect(skipped).To(BeFalse())
+							Expect(w2.Close()).To(Succeed())
+							Expect(w1.Close()).To(Succeed())
+						},
+					)
+					Specify(
+						"Held commit after another writer rolled the file over",
+						func(ctx SpecContext) {
+							rolled := MustOpen(unary.Open(ctx, unary.Config{
+								FS: openFS(),
+								Channel: channel.Channel{
+									Key:      3,
+									DataType: telem.TimestampT,
+									IsIndex:  true,
+								},
+								FileSize:        telem.Size(telem.TimestampT.Density()),
+								Instrumentation: PanicLogger(),
+							}))
+							w1 := MustSucceed(rolled.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w1.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
+							)
+							w2 := MustSucceed(rolled.OpenWriter(ctx, unary.WriterConfig{
+								Start: 20 * telem.SecondTS,
+							}))
+							Expect(
+								MustSucceed(w2.Commit(ctx)),
+							).To(Equal(11*telem.SecondTS + 1))
+							left, skipped := MustSucceed2(w1.CommitHeldUnless(
+								ctx,
+								11*telem.SecondTS+1,
+								nil,
+								nil,
+							))
+							Expect(left).To(BeTrue())
+							Expect(skipped).To(BeFalse())
+							Expect(w2.Close()).To(Succeed())
+							Expect(w1.Close()).To(Succeed())
+						},
+					)
+					Specify("Held commit that no other writer stored", func(
+						ctx SpecContext,
+					) {
+						w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						MustSucceed2(
+							w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
+						)
+						left, skipped := MustSucceed2(w.CommitHeldUnless(
+							ctx,
+							11*telem.SecondTS+1,
+							nil,
+							nil,
+						))
+						Expect(left).To(BeFalse())
+						Expect(skipped).To(BeFalse())
+						Expect(w.Close()).To(Succeed())
+						Expect(MustSucceed(hasDataFor(
+							ctx,
+							db,
+							(10 * telem.SecondTS).Range(11*telem.SecondTS+1),
+						))).To(BeTrue())
+					})
+					Specify("Held commit of a channel that skip holds", func(
+						ctx SpecContext,
+					) {
+						w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						MustSucceed2(
+							w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
+						)
+						left, skipped := MustSucceed2(w.CommitHeldUnless(
+							ctx,
+							11*telem.SecondTS+1,
+							nil,
+							func(channel.Key) bool { return true },
+						))
+						Expect(left).To(BeFalse())
+						Expect(skipped).To(BeTrue())
+						Expect(w.Close()).To(Succeed())
+						Expect(MustSucceed(hasDataFor(
+							ctx,
+							db,
+							(10 * telem.SecondTS).Range(11*telem.SecondTS+1),
+						))).To(BeFalse())
+					})
 				})
 				Describe("Waiting for a file descriptor", func() {
 					var (
@@ -1743,8 +1849,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 				BeforeEach(func(ctx SpecContext) {
 					fs = openFS()
 					db = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        fs,
-						MetaCodec: json.Codec,
+						FS: fs,
 						Channel: channel.Channel{
 							Key:      key,
 							DataType: telem.TimestampT,
@@ -1810,7 +1915,6 @@ var _ = Describe("Writer Persist", func() {
 			GinkgoHelper()
 			return MustSucceed(unary.Open(ctx, unary.Config{
 				FS:              mem,
-				MetaCodec:       json.Codec,
 				Channel:         ch,
 				Instrumentation: PanicLogger(),
 			}))
@@ -1858,7 +1962,6 @@ var _ = Describe("DB Persist", func() {
 				GinkgoHelper()
 				return MustSucceed(unary.Open(ctx, unary.Config{
 					FS:              mem,
-					MetaCodec:       json.Codec,
 					Channel:         ch,
 					Instrumentation: PanicLogger(),
 				}))

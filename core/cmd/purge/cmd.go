@@ -85,13 +85,18 @@ func parseKeys(args []string) ([]channel.Key, error) {
 
 // run lists the data of dir that no channel names, or removes the data of keys, as a
 // Core of version vsn. A failed removal of the data of a key of keys fails a purge, and
-// every other fault that storage survives goes to w. run writes no log.
+// every other fault that storage survives goes to w. run writes no log. When root runs
+// it, it gives the owner of dir each file that it wrote there, so a Core service that
+// runs as that owner can open them.
 func run(
 	ctx context.Context,
 	w io.Writer,
 	dir, vsn string,
 	keys []channel.Key,
-) error {
+) (err error) {
+	// An open writes files also when it fails, and each path below closes the layer
+	// before it returns.
+	defer func() { err = errors.Join(err, service.MatchOwner(dir)) }()
 	var faults faultLog
 	layer, err := storage.OpenLayer(ctx, storage.LayerConfig{
 		Dirname:        dir,
@@ -103,28 +108,7 @@ func run(
 		return err
 	}
 	if len(keys) > 0 {
-		err = channel.Purge(ctx, layer.Gorp, layer.TS, keys)
-		// Close waits for the removals, so a removal that fails reaches faults first.
-		if err = errors.Join(err, layer.Close(ctx)); err != nil {
-			return errors.Join(report(w, faults.all()), err)
-		}
-		purged := set.New(keys...)
-		failed, other := lo.FilterReject(faults.all(), func(err error, _ int) bool {
-			chErr, ok := errors.AsType[cesium.ChannelError](err)
-			return ok && purged.Contains(channel.Key(chErr.Key)) &&
-				errors.Is(err, cesium.ErrRemoveFailed)
-		})
-		if err = errors.Join(failed...); err != nil {
-			return errors.Join(report(w, other), err)
-		}
-		if _, err = fmt.Fprintf(
-			w,
-			"Removed the data of %s.\n",
-			channels(keys),
-		); err != nil {
-			return err
-		}
-		return report(w, other)
+		return purge(ctx, w, layer, &faults, keys)
 	}
 	kept, err := channel.KeptData(ctx, layer.Gorp, layer.TS)
 	if err = errors.Join(err, layer.Close(ctx)); err != nil {
@@ -192,6 +176,42 @@ func (f *faultLog) all() []error {
 	return slices.Clone(f.errs)
 }
 
+// purge removes the data of keys from layer, closes layer, and writes the result and
+// the reports of faults to w. A failed removal of the data of a key of keys fails it.
+func purge(
+	ctx context.Context,
+	w io.Writer,
+	layer *storage.Layer,
+	faults *faultLog,
+	keys []channel.Key,
+) error {
+	empty, err := channel.Purge(ctx, layer.Gorp, layer.TS, keys)
+	// Close waits for the removals, so a removal that fails reaches faults first.
+	if err = errors.Join(err, layer.Close(ctx)); err != nil {
+		return errors.Join(report(w, faults.all()), err)
+	}
+	purged := set.New(keys...)
+	failed, other := lo.FilterReject(faults.all(), func(err error, _ int) bool {
+		chErr, ok := errors.AsType[cesium.ChannelError](err)
+		return ok && purged.Contains(channel.Key(chErr.Key)) &&
+			errors.Is(err, cesium.ErrRemoveFailed)
+	})
+	if err = errors.Join(failed...); err != nil {
+		return errors.Join(report(w, other), err)
+	}
+	var result strings.Builder
+	if removed, _ := lo.Difference(keys, empty); len(removed) > 0 {
+		result.WriteString("Removed the data of " + channels(removed) + ".\n")
+	}
+	if len(empty) > 0 {
+		result.WriteString(noData(empty))
+	}
+	if _, err = io.WriteString(w, result.String()); err != nil {
+		return err
+	}
+	return report(w, other)
+}
+
 // channels names keys as prose: "channel 12", "channels 12 and 13", or "channels 12,
 // 13, and 14".
 func channels(keys []channel.Key) string {
@@ -206,4 +226,11 @@ func channels(keys []channel.Key) string {
 	}
 	return "channels " + strings.Join(names[:len(names)-1], ", ") + ", and " +
 		names[len(names)-1]
+}
+
+// noData returns the line that names keys as holding no data.
+func noData(keys []channel.Key) string {
+	names := channels(keys)
+	verb := lo.Ternary(len(keys) == 1, "holds", "hold")
+	return strings.ToUpper(names[:1]) + names[1:] + " " + verb + " no data.\n"
 }

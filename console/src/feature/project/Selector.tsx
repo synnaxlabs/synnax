@@ -64,14 +64,15 @@ const ListItem = (props: List.ItemProps<project.Key>): ReactElement | null => {
 
 export const listItem = Component.renderProp(ListItem);
 
-export interface ContextMenuProps extends Menu.ContextMenuMenuProps {
+export interface ListContextMenuProps extends Menu.ContextMenuMenuProps {
   getItem: (key: project.Key) => project.Project | undefined;
 }
 
-export const ContextMenu = ({
+/** The menu of a list of projects, which renames and deletes them. */
+export const ListContextMenu = ({
   keys,
   getItem,
-}: ContextMenuProps): ReactElement | null => {
+}: ListContextMenuProps): ReactElement | null => {
   const ids = project.resourceID(keys);
   const hasUpdatePermission = Access.useUpdateGranted(ids);
   const hasDeletePermission = Access.useDeleteGranted(ids);
@@ -146,7 +147,7 @@ export const Selector = (): ReactElement | null => {
   };
   const hasRetrievePermission = Access.useRetrieveGranted(project.TYPE_RESOURCE_ID);
   const contextMenu: NonNullable<Menu.ContextMenuProps["menu"]> = (props) => (
-    <ContextMenu {...props} getItem={getItem} />
+    <ListContextMenu {...props} getItem={getItem} />
   );
   const menuProps = Menu.useContextMenu();
   if (!hasRetrievePermission) return null;

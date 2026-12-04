@@ -30,11 +30,11 @@ import {
 } from "@/feature/task/types";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
-import { FLAGS } from "@/flags";
 import type { Command } from "@/platform/command";
 import type { Panel } from "@/platform/panel";
 import type { Task } from "@/platform/task";
 
+export * from "@/feature/task/ContextMenu";
 export * from "@/feature/task/link";
 export * from "@/feature/task/notifications";
 export * from "@/feature/task/search";
@@ -63,9 +63,9 @@ export const COMMANDS: Command.Command[] = [
   ...OPCUA.Task.COMMANDS,
   ...PagerDuty.Task.COMMANDS,
   ...Sift.Task.COMMANDS,
-  ...(FLAGS.bus
-    ? [...Serial.Task.COMMANDS, ...TCP.Task.COMMANDS, ...UDP.Task.COMMANDS]
-    : []),
+  ...Serial.Task.COMMANDS,
+  ...TCP.Task.COMMANDS,
+  ...UDP.Task.COMMANDS,
 ];
 
 export const TABS: Panel.Tabs = {
