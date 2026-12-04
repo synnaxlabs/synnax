@@ -12,13 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
-import {
-  bind,
-  commandChannel,
-  readChannel,
-  readLocation,
-  writeLocation,
-} from "@/feature/modbus/task/bindings";
+import { Modbus } from "@/feature/modbus";
 import { createModbusServer } from "@/feature/modbus/testutil";
 
 const client = createTestClient();
@@ -60,7 +54,7 @@ describe("Modbus task bindings", () => {
   describe("readLocation", () => {
     it("should read a register bit as a bit value of its table", () => {
       expect(
-        readLocation(
+        Modbus.Task.readLocation(
           modbus.inputRegisterBitReadChannelZ.parse({
             type: "input_register_bit",
             address: 4,
@@ -76,14 +70,16 @@ describe("Modbus task bindings", () => {
 
     it("should read a coil with no value", () => {
       expect(
-        readLocation(modbus.coilReadChannelZ.parse({ type: "coil", address: 2 })),
+        Modbus.Task.readLocation(
+          modbus.coilReadChannelZ.parse({ type: "coil", address: 2 }),
+        ),
       ).toEqual({ table: "coil", address: 2 });
     });
   });
 
   describe("writeLocation", () => {
     it("should write a holding register bit as a bit value", () => {
-      expect(writeLocation(bitWrite(7, 3))).toEqual({
+      expect(Modbus.Task.writeLocation(bitWrite(7, 3))).toEqual({
         table: "holding_register",
         address: 7,
         value: { type: "bit", bit: 3 },
@@ -97,23 +93,35 @@ describe("Modbus task bindings", () => {
       const fast = await createChannels(1);
       const slow = await createChannels(1);
       const ch = holdingRead(3);
-      await bind(client, server, {
+      await Modbus.Task.bind(client, server, {
         reads: [
-          { location: readLocation(ch), index: fast.index, channel: fast.channels[0] },
+          {
+            location: Modbus.Task.readLocation(ch),
+            index: fast.index,
+            channel: fast.channels[0],
+          },
         ],
       });
-      await bind(client, await client.modbus.servers.retrieve({ key: server.key }), {
-        reads: [
-          { location: readLocation(ch), index: slow.index, channel: slow.channels[0] },
-        ],
-      });
+      await Modbus.Task.bind(
+        client,
+        await client.modbus.servers.retrieve({ key: server.key }),
+        {
+          reads: [
+            {
+              location: Modbus.Task.readLocation(ch),
+              index: slow.index,
+              channel: slow.channels[0],
+            },
+          ],
+        },
+      );
       const stored = await client.modbus.servers.retrieve({ key: server.key });
       expect(stored.reads.map(({ channel }) => channel)).toEqual([
         fast.channels[0],
         slow.channels[0],
       ]);
-      expect(readChannel(stored, ch, fast.index)).toBe(fast.channels[0]);
-      expect(readChannel(stored, ch, slow.index)).toBe(slow.channels[0]);
+      expect(Modbus.Task.readChannel(stored, ch, fast.index)).toBe(fast.channels[0]);
+      expect(Modbus.Task.readChannel(stored, ch, slow.index)).toBe(slow.channels[0]);
     });
 
     it("should replace each write that sets an address of the new write", async () => {
@@ -126,16 +134,20 @@ describe("Modbus task bindings", () => {
         bitWrite(21, 1),
       ];
       for (const [i, ch] of writes.entries())
-        await bind(client, await client.modbus.servers.retrieve({ key: server.key }), {
-          writes: [{ location: writeLocation(ch), channel: channels[i] }],
-        });
+        await Modbus.Task.bind(
+          client,
+          await client.modbus.servers.retrieve({ key: server.key }),
+          {
+            writes: [{ location: Modbus.Task.writeLocation(ch), channel: channels[i] }],
+          },
+        );
       const stored = await client.modbus.servers.retrieve({ key: server.key });
       expect(stored.writes.map(({ channel }) => channel)).toEqual([
         channels[2],
         channels[3],
       ]);
-      expect(commandChannel(stored, bitWrite(21, 1))).toBe(channels[3]);
-      expect(commandChannel(stored, holdingWrite(20, "float32"))).toBe(0);
+      expect(Modbus.Task.commandChannel(stored, bitWrite(21, 1))).toBe(channels[3]);
+      expect(Modbus.Task.commandChannel(stored, holdingWrite(20, "float32"))).toBe(0);
     });
   });
 });
