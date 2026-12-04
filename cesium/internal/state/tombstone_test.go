@@ -351,7 +351,11 @@ var _ = Describe("Tombstone", func() {
 		})
 
 		// open opens a writer of key 6 from start in the background.
-		open := func(ctx context.Context, start telem.TimeStamp, bounded bool) chan opened {
+		open := func(
+			ctx context.Context,
+			start telem.TimeStamp,
+			bounded bool,
+		) chan opened {
 			ch := make(chan opened, 1)
 			go func() {
 				w, err := s.OpenWriter(ctx, state.WriterConfig{
@@ -396,8 +400,8 @@ var _ = Describe("Tombstone", func() {
 		})
 
 		It(
-			"Should return the error of ctx when ctx ends during the wait, and leave no "+
-				"claim",
+			"Should return the error of ctx when ctx ends during the wait, and "+
+				"leave no claim",
 			func() {
 				ctx, cancel := context.WithCancel(context.Background())
 				ch := open(ctx, 150, true)
