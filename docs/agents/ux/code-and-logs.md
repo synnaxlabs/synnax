@@ -18,3 +18,10 @@
 - Long lines wrap with a hanging indent. A log never scrolls sideways.
 - "Copy logs" copies a short header (product, version, state, time), then the lines as
   plain text with UTC ISO times.
+
+## Code previews
+
+- A preview of code, such as an Arc program in the search palette, takes the colors of
+  its editor and sits in the box of a code block.
+- A short pane cuts the code, never the box. Cut code fades at the edge, and the block
+  shows the total ("14 lines"), never "N more lines".

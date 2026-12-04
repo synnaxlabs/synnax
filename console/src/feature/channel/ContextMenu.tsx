@@ -21,11 +21,16 @@ import { Impact } from "@/platform/impact";
 import { Link } from "@/platform/link";
 import { Tree } from "@/platform/tree";
 
+/** An item of the channel menu that a surface can replace with its own. */
+export type MenuItemKey = "openCalculated";
+
 export interface ContextMenuProps {
   /** The keys of the channels the menu acts on. */
   keys: channel.Key[];
   /** Items the surface puts first, such as the actions of a search result. */
   primaryMenuItems?: ReactNode;
+  /** Items the menu leaves out because the primary items of the surface do the same. */
+  replacedItems?: readonly MenuItemKey[];
   /** Edits the name of the channel. Without it, Rename is absent. */
   onRename?: (record: channel.Channel) => void;
   /** The key that renames on this surface. Rename shows it and binds nothing. */
@@ -41,10 +46,13 @@ const toResource = Tree.toResource("channel");
 const retrieve: Tree.Retrieve = async (client, key) =>
   (await client.channels.retrieve(Number(key))).payload;
 
+const NO_ITEMS: readonly MenuItemKey[] = [];
+
 /** The menu for channels, wherever a channel shows. */
 export const ContextMenu = ({
   keys,
   primaryMenuItems,
+  replacedItems = NO_ITEMS,
   onRename,
   renameTrigger,
   editMenuItems,
@@ -70,15 +78,18 @@ export const ContextMenu = ({
     <Base.Menu>
       {primaryMenuItems}
       <Menu.Divider />
-      {canUpdate && single != null && isCalculated(single.payload) && (
-        <Menu.Item
-          itemKey="openCalculated"
-          onClick={() => openCalculated({ channelKey: single.key })}
-        >
-          <Icon.Edit />
-          Edit calculation
-        </Menu.Item>
-      )}
+      {canUpdate &&
+        single != null &&
+        isCalculated(single.payload) &&
+        !replacedItems.includes("openCalculated") && (
+          <Menu.Item
+            itemKey="openCalculated"
+            onClick={() => openCalculated({ channelKey: single.key })}
+          >
+            <Icon.Edit />
+            Edit calculation
+          </Menu.Item>
+        )}
       <Menu.Divider />
       {canUpdate && (
         <>

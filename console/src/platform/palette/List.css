@@ -9,9 +9,152 @@
  * included in the file licenses/APL.txt.
  */
 
+/* The dialog draws the outline and corners, and the pack hands its corners to the input
+   and the body. The input paints above the body it overlaps, so it draws the line
+   between them. */
+.console-palette__input {
+    border-bottom: var(--pluto-border-width) solid var(--console-palette-line-color);
+}
+
+.console-palette__body {
+    /* The height of a result, which ITEM_HEIGHT in List.tsx gives the list too. */
+    --console-palette-item-height: 36px;
+
+    /* Every icon takes the same room, so names line up whatever the width of the icon. */
+    --console-palette-icon-width: 13px;
+
+    overflow: hidden;
+}
+
 .console-palette__list {
-    overflow-y: auto;
-    border-bottom-left-radius: var(--pluto-border-radius-small);
-    border-bottom-right-radius: var(--pluto-border-radius-small);
     position: relative;
+    container: palette-list / inline-size;
+    flex: 1 1 auto;
+    overflow-y: auto;
+}
+
+.console-palette__body:not(.console-palette__body--paned) > .console-palette__list {
+    max-height: var(--console-palette-room);
+}
+
+/* Ten results, and the padding of the list, whatever the number of results. A short
+   window takes results away, never the actions. */
+.console-palette__body--paned {
+    height: min(
+        calc(10 * var(--console-palette-item-height) + 2rem),
+        var(--console-palette-room)
+    );
+
+    /* The list keeps room for a name, a start, and a span. */
+    & > .console-palette__list {
+        flex: 0 0 max(48%, 340px);
+    }
+}
+
+/* The name gives way before the facts beside it, which keep their width. */
+.console-palette__name {
+    min-width: 0;
+}
+
+.console-palette__name ~ * {
+    flex-shrink: 0;
+}
+
+.console-palette__icon {
+    display: flex;
+    flex-shrink: 0;
+    justify-content: center;
+    width: var(--console-palette-icon-width);
+}
+
+.console-palette__pane {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 6px;
+    border-left: var(--pluto-border-width) solid var(--console-palette-line-color);
+}
+
+/* With no result, the list takes the room of the pane. */
+.console-palette__pane--empty {
+    display: none;
+}
+
+.console-palette__body:has(.console-palette__pane--empty) > .console-palette__list {
+    flex: 1 1 auto;
+}
+
+/* A pane icon is secondary to its text, unless it carries the item's own color. */
+.console-palette__entry {
+    min-width: 0;
+    min-height: 3.5rem;
+    color: var(--pluto-gray-l9);
+
+    /* Icons match the size of the icons of the results. */
+    & > .console-palette__icon {
+        font-size: var(--pluto-p-size);
+    }
+
+    /* A marker wider than the slot, such as a swatch, centers on the same line. */
+    & > .console-palette__icon > * {
+        flex-shrink: 0;
+    }
+}
+
+/* More about the entry above, under its text. */
+.console-palette__entry-detail {
+    padding-left: calc(var(--console-palette-icon-width) + 1.5rem);
+}
+
+/* The head of the pane lines up with the first result. */
+.console-palette__pane-head {
+    flex-shrink: 0;
+    height: var(--console-palette-item-height);
+    padding: 0 12px;
+}
+
+/* Details give up room before the actions do, and keep a gap above them. */
+.console-palette__pane-body {
+    flex: 0 1 auto;
+    min-height: 0;
+    padding: 0 12px 1rem;
+    overflow: hidden;
+}
+
+/* The actions stay on one line, so their labels are short and never name the result. */
+.console-palette__action-bar {
+    flex-shrink: 0;
+    flex-wrap: nowrap;
+    margin: auto -6px 0;
+    padding: 6px 6px 0;
+    border-top: var(--pluto-border-width) solid var(--console-palette-line-color);
+}
+
+/* An action that does not fit folds into More, which lists every action. */
+.console-palette__action--folded {
+    position: absolute;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+/* A narrow palette puts the pane under the list, and grows to make room for it. */
+@container palette (width < 140rem) {
+    .console-palette__body--paned {
+        flex-direction: column;
+        height: min(
+            calc(10 * var(--console-palette-item-height) + 2rem + 220px),
+            var(--console-palette-room)
+        );
+
+        & > .console-palette__list {
+            flex: 1 1 0;
+            min-height: calc(3 * var(--console-palette-item-height) + 2rem);
+        }
+    }
+
+    .console-palette__pane {
+        flex: 0 1 220px;
+        min-height: 0;
+        border-top: var(--pluto-border-width) solid var(--console-palette-line-color);
+        border-left: none;
+    }
 }

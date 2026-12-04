@@ -185,3 +185,55 @@ export const retrieveSiblings = async (
   );
   return siblings.flat().filter(({ key }) => key !== resourceID.key);
 };
+
+/** How many visualizations of each type a project holds. */
+export type Contents = Record<VisualizationType, number>;
+
+type ContentWindow = query.list.Window<Visualization, unknown>;
+
+const contentLists = (client: Synnax, key: project.Key) =>
+  VISUALIZATION_TYPES.map((type) =>
+    VISUALIZATIONS[type](client).watch({ projects: [key] }),
+  );
+
+const count = (windows: ContentWindow[]): Contents =>
+  Object.fromEntries(
+    VISUALIZATION_TYPES.map((type, i) => [type, windows[i].records.length]),
+  ) as Contents;
+
+// Undefined until every list holds a window, so a partial count never shows.
+const countCached = (
+  lists: query.list.List<Visualization, unknown>[],
+): Contents | undefined => {
+  const windows: ContentWindow[] = [];
+  for (const list of lists) {
+    const window = list.getCached();
+    if (window == null) return undefined;
+    windows.push(window);
+  }
+  return count(windows);
+};
+
+/**
+ * Counts the visualizations of each type in a project, kept current as they are
+ * created, moved, and deleted.
+ */
+export const { useResult: useResultContents } = Flux.createRetrieve<
+  RetrieveQuery,
+  Contents
+>({
+  name: RESOURCE_NAME,
+  retrieve: async ({ client, query: { key } }) =>
+    count(
+      await Promise.all(
+        contentLists(client, key).map(async (list) => await list.retrieve()),
+      ),
+    ),
+  onChange: ({ client, query: { key } }, handler) => {
+    const lists = contentLists(client, key);
+    const stops = lists.map((list) => list.onChange(() => handler(countCached(lists))));
+    return () => stops.forEach((stop) => stop());
+  },
+  getCached: ({ client, query: { key } }) => countCached(contentLists(client, key)),
+  equal: (prev, next) => VISUALIZATION_TYPES.every((type) => prev[type] === next[type]),
+});
