@@ -38,7 +38,8 @@ export const childrenOf = (parentOf: Map<string, string>): Map<string, string[]>
   return children;
 };
 
-const rootOf = (parentOf: Map<string, string>, key: string): string => {
+/** rootOf returns the key of the outermost group that holds a key, or the key. */
+export const rootOf = (parentOf: Map<string, string>, key: string): string => {
   let current = key;
   for (let p = parentOf.get(key); p != null; p = parentOf.get(p)) current = p;
   return current;
@@ -229,6 +230,27 @@ export const withLines = (
   parentOf: Map<string, string>,
   lines: readonly Line[],
 ): string[] => unique.unique([...keys, ...coveredLines(keys, parentOf, lines)]);
+
+/**
+ * straightenableOf returns the lines that straightening a selection acts on: the
+ * selected lines, and the lines with one end in the selection. Keys that a lock holds
+ * in place count as outside the selection.
+ */
+export const straightenableOf = <L extends Line>(
+  keys: readonly string[],
+  lines: readonly L[],
+  parentOf: Map<string, string>,
+  pinned: ReadonlySet<string>,
+): L[] => {
+  const free = keys.filter((k) => !pinned.has(k));
+  const roots = new Set(free.map((k) => rootOf(parentOf, k)));
+  return lines.filter(
+    (l) =>
+      free.includes(l.key) ||
+      roots.has(rootOf(parentOf, l.source.node)) !==
+        roots.has(rootOf(parentOf, l.target.node)),
+  );
+};
 
 /**
  * unitsOf returns the selected items that act alone: each node whose group is not

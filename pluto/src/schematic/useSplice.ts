@@ -73,14 +73,7 @@ export const useSplice = (
     const inlineOf = (node: InternalNode): tee.Inline => ({
       key: node.id,
       position: node.position,
-      ports: [
-        ...(node.internals.handleBounds?.source ?? []),
-        ...(node.internals.handleBounds?.target ?? []),
-      ].flatMap((h) => {
-        const param = h.id ?? "";
-        const end = Base.resolveEndpoint(node.internals, param);
-        return end == null ? [] : [{ param, ...end }];
-      }),
+      ports: Base.portsOf(node.internals),
     });
 
     const tapAt = (l: Landing, cursor: xy.XY, reach: number): tee.Tap | null =>

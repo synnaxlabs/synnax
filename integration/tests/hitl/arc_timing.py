@@ -10,6 +10,9 @@
 """The timing of Arc timers and sequence waits on the Drivers of the HITL station."""
 
 import contextlib
+import os
+import subprocess
+import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 
@@ -165,6 +168,12 @@ _WINDOWS_IDLE = [
     Bound("medium", 100 * sy.Rate.HZ, 1000),
     Bound("high", 100 * sy.Rate.HZ, 500),
 ]
+_WINDOWS_LOADED = [
+    Bound("auto", 1000 * sy.Rate.HZ, 5000),
+    Bound("low", 1000 * sy.Rate.HZ, 2000),
+    Bound("medium", 1000 * sy.Rate.HZ, 5000),
+    Bound("high", 1000 * sy.Rate.HZ, 5000),
+]
 
 
 class _OnServer2(Server2Case):
@@ -221,6 +230,32 @@ class WindowsArcTimer(_OnEmbeddedDriver, _TimerSpacing):
     """An Arc timer at 100 Hz on the embedded Driver of the idle Windows machine."""
 
     bounds = _WINDOWS_IDLE
+
+
+class WindowsArcTimerLoaded(_OnEmbeddedDriver, _TimerSpacing):
+    """An Arc timer at 1 kHz on the embedded Driver while a busy process runs on each
+    core of the Windows machine. The conductor starts the processes, so it must run on
+    that machine."""
+
+    bounds = _WINDOWS_LOADED
+
+    @contextlib.contextmanager
+    def background_load(self) -> Iterator[None]:
+        seconds = len(self.bounds) * 60
+        # Each process stops on its own, so a run that dies leaves no load behind.
+        spin = (
+            f"import time\nend = time.time() + {seconds}\nwhile time.time() < end: pass"
+        )
+        procs = [
+            subprocess.Popen([sys.executable, "-c", spin])
+            for _ in range(os.cpu_count() or 1)
+        ]
+        try:
+            yield
+        finally:
+            for proc in procs:
+                proc.kill()
+                proc.wait()
 
 
 class WindowsWaitSamples(_OnEmbeddedDriver, _WaitSamples):

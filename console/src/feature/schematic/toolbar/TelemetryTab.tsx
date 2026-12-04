@@ -12,7 +12,7 @@ import { type Schematic, Staleness } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import {
-  declares,
+  declaresTab,
   Reach,
   type TabProps,
   useSelection,
@@ -21,7 +21,7 @@ import { MultiEdit } from "@/platform/multiedit";
 
 /** @returns whether the Telemetry tab has a field for any of the configs. */
 export const hasTelemetry = (configs: Map<string, Schematic.ElementConfig>): boolean =>
-  declares(configs, "stalenessTimeout") || declares(configs, "precision");
+  declaresTab(configs, "telemetry");
 
 /** The staleness and number format of several elements. */
 export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
