@@ -31,6 +31,15 @@ type segEntry struct {
 	dur     durable
 	// holder is the writer that holds the open segment, or nil.
 	holder *Writer
+	// commits holds the alignment and first stamp of the visible commits of the
+	// segment, from at least the first that no durable record covers, in commit order.
+	commits []commitStart
+}
+
+// commitStart is the alignment and the stamp of the first sample of a commit.
+type commitStart struct {
+	alignment telem.Alignment
+	first     telem.TimeStamp
 }
 
 // durable is the part of a segment that the log covers.

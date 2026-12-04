@@ -210,7 +210,9 @@ func hits(p Pointer, spans []alignSpan) bool {
 }
 
 // tombstone applies t to both views, which a durable Tombstone changes at once, and
-// buries each sealed segment that no live pointer is left in.
+// buries each sealed segment that no live pointer is left in. The visible samples that
+// no durable record covers stay, grown on the cut durable view as their records will
+// grow it.
 func (c *core) tombstone(t *log.Tombstone) error {
 	if err := c.checkTombstone(t, nil); err != nil {
 		return err
@@ -218,11 +220,17 @@ func (c *core) tombstone(t *log.Tombstone) error {
 	ch := c.channels[t.Key]
 	gone := false
 	for _, s := range ch.segs {
+		dur := cut(s.vis.ID, s.dur.pointers, t)
 		vis := cut(s.vis.ID, s.vis.Pointers, t)
+		if s.vis.Length > s.dur.length {
+			var err error
+			if vis, err = s.growPending(dur); err != nil {
+				return err
+			}
+		}
 		gone = gone || samples(vis) < samples(s.vis.Pointers)
 		s.vis.Pointers, s.visSpan = vis, spanOf(vis)
-		s.dur.pointers = cut(s.vis.ID, s.dur.pointers, t)
-		s.dur.span = spanOf(s.dur.pointers)
+		s.dur.pointers, s.dur.span = dur, spanOf(dur)
 	}
 	// Published Channels share the sealed views, so the cut views go in new arrays.
 	ch.split()
@@ -238,10 +246,36 @@ func (c *core) tombstone(t *log.Tombstone) error {
 	return nil
 }
 
+// growPending returns dur, the durable pointers of s with a Tombstone applied, in a new
+// array, with the visible samples of s that no durable record covers grown on. A sample
+// that extended a durable pointer extends the cut pointer only when it follows it, as a
+// replay of its record does. BeginDelete refuses a range that reaches these samples. It
+// returns an error when s lacks the first stamp of the commit after its durable view.
+func (s *segEntry) growPending(dur []Pointer) ([]Pointer, error) {
+	n := len(s.dur.pointers)
+	vis := make([]Pointer, len(dur), len(dur)+len(s.vis.Pointers)-n+1)
+	copy(vis, dur)
+	if n > 0 && s.vis.Pointers[n-1].Samples > s.dur.pointers[n-1].Samples {
+		d, v := s.dur.pointers[n-1], s.vis.Pointers[n-1]
+		a := d.Alignment.AddSamples(d.Samples)
+		i := slices.IndexFunc(s.commits, func(c commitStart) bool {
+			return c.alignment == a
+		})
+		if i < 0 {
+			return nil, errors.Newf("state: segment %d holds no first stamp of its "+
+				"commit at alignment %v", s.vis.ID, a)
+		}
+		p, extended := grow(vis, a, s.commits[i].first, v.Last, d.Offset+d.Length,
+			v.Offset+v.Length, v.Samples-d.Samples)
+		vis = extend(vis, p, extended, true)
+	}
+	return append(vis, s.vis.Pointers[n:]...), nil
+}
+
 // cut returns a new slice of ptrs, the pointers of segment seg, with the samples of t's
 // range taken out. A pointer that a cut names keeps its samples on the far side of the
-// cut. An open writer's claim keeps a delete from the range of its visible commits, so
-// the same cut applies to the visible and the durable view.
+// cut. BeginDelete refuses a range that reaches visible samples that are not durable,
+// so a cut names only durable samples.
 func cut(seg uint64, ptrs []Pointer, t *log.Tombstone) []Pointer {
 	start, end := telem.TimeStamp(t.Start), telem.TimeStamp(t.End)
 	out := make([]Pointer, 0, len(ptrs)+1)

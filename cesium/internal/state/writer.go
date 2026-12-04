@@ -691,6 +691,16 @@ func (s *State) commitVisible(w *Writer, commits []*log.Commit) error {
 			cl.end = max(cl.end, last)
 		}
 	}
+	for _, c := range commits {
+		start := commitStart{
+			alignment: telem.Alignment(c.Alignment),
+			first:     telem.TimeStamp(c.First),
+		}
+		for _, slot := range c.Slots {
+			seg := s.core.segments[slot.Segment]
+			seg.commits = append(seg.commits, start)
+		}
+	}
 	for _, g := range s.grown {
 		seg := g.seg
 		seg.vis.Pointers, seg.visSpan = g.ptrs, g.span
