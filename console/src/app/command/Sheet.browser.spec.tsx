@@ -11,32 +11,35 @@ import { arc, lineplot, type resource, schematic, table } from "@synnaxlabs/clie
 import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Diagram } from "@synnaxlabs/pluto";
-import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import type { ReactElement } from "react";
-import { describe, expect, it } from "vitest";
+import type { PropsWithChildren, ReactElement, ReactNode } from "react";
+import { describe, expect, it, vi } from "vitest";
 
 import { Command } from "@/app/command";
 import { Panel } from "@/app/panel";
 import { focusResource, primePanel } from "@/platform/panel/testutil";
 import { Session } from "@/session";
-import {
-  type ConsolePreloadedState,
-  createConsoleWrapper,
-  type TestStore,
-  withSelectedProject,
-} from "@/testutil";
+import { createConsoleWrapper, type TestStore } from "@/testutil";
 
-const Provide = ({ command }: { command: string }): null => {
-  Shortcut.useCommand(command, () => {});
+interface ProvideProps {
+  command: string;
+  onRun?: () => void;
+}
+
+const Provide = ({ command, onRun = () => {} }: ProvideProps): null => {
+  Shortcut.useCommand(command, onRun);
   return null;
 };
 
 // A focused schematic that undoes on Mod+Z and fits the view on Shift+1, beside the
 // sheet of the window.
-const Window = ({ area }: { area?: string }): ReactElement => (
+const Window = ({
+  area,
+  children,
+}: PropsWithChildren<{ area?: string }>): ReactElement => (
   <>
+    {children}
     {area != null && (
       <Shortcut.Area active name={area}>
         <Provide command={Shortcut.UNDO_COMMAND} />
@@ -47,16 +50,12 @@ const Window = ({ area }: { area?: string }): ReactElement => (
   </>
 );
 
-const renderSheet = async (
-  area?: string,
-  preloadedState?: ConsolePreloadedState,
-): Promise<void> => {
+const renderSheet = async (area?: string, children?: ReactNode): Promise<void> => {
   const { wrapper } = await createConsoleWrapper({
     client: null,
-    preloadedState,
     bindings: Command.BINDINGS,
   });
-  render(<Window area={area} />, { wrapper });
+  render(<Window area={area}>{children}</Window>, { wrapper });
 };
 
 // The wrapper names Linux as the OS, so Mod is Ctrl.
@@ -169,13 +168,21 @@ describe("Command.Sheet", () => {
     expect(screen.queryByPlaceholderText("Search shortcuts")).toBeNull();
   });
 
-  it("should offer to change the keys while a project is open", async () => {
-    await renderSheet(undefined, withSelectedProject(uuid.create()));
+  it("should close and change the keys while the window can change them", async () => {
+    const changeKeys = vi.fn();
+    await renderSheet(
+      undefined,
+      <Provide command="open_keyboard_settings" onRun={changeKeys} />,
+    );
     toggleSheet();
-    expect(screen.getByText("Change keys")).toBeTruthy();
+    fireEvent.click(screen.getByText("Change keys"));
+    expect(changeKeys).toHaveBeenCalledOnce();
+    expect(screen.queryByPlaceholderText("Search shortcuts")).toBeNull();
   });
 
-  it("should not offer to change the keys before a project is open", async () => {
+  // The window provides the command only while it shows the workspace, where a tab can
+  // open, so the button stays out of the login screen and the project splash.
+  it("should not offer to change the keys while the window cannot change them", async () => {
     await renderSheet();
     toggleSheet();
     expect(screen.getByText("Show keyboard shortcuts")).toBeTruthy();
