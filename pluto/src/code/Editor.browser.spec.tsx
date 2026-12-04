@@ -196,6 +196,12 @@ const quickFixTitle = async (title: string): Promise<Element> => {
       { timeout: 10_000, interval: 1000 },
     )
     .not.toBeNull();
+  // WebKit keeps the menu open after the editor unmounts, and the open menu takes
+  // Mod+Enter in the next editor.
+  onTestFinished(async () => {
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(shown).toBeNull();
+  });
   return shown() as Element;
 };
 
@@ -462,6 +468,26 @@ describe("Editor", () => {
           "editor.action.rename",
           null,
         );
+      },
+      MONACO_TIMEOUT,
+    );
+  });
+
+  describe("keys", () => {
+    // Monaco reads Mod as Cmd on macOS and as Ctrl elsewhere.
+    const MOD = navigator.userAgent.includes("Macintosh") ? "Meta" : "Control";
+
+    it(
+      "should give Mod+Enter to the page around the editor",
+      async () => {
+        const editor = await renderEditor();
+        const reached = vi.fn();
+        window.addEventListener("keydown", reached);
+        onTestFinished(() => window.removeEventListener("keydown", reached));
+        editor.focus();
+        await userEvent.keyboard(`{${MOD}>}{Enter}{/${MOD}}`);
+        expect(reached).toHaveBeenCalledWith(expect.objectContaining({ key: "Enter" }));
+        expect(editor.getValue()).toBe(CODE);
       },
       MONACO_TIMEOUT,
     );

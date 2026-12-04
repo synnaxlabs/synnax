@@ -12,6 +12,9 @@ import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Session } from "@/session";
 
 const PREVENT_DEFAULT_ON: Triggers.Trigger[] = [
+  // The palette keys print where no active area runs them, such as under a modal.
+  ["Control", "P"],
+  ["Control", "Shift", "P"],
   ["Control", "MouseLeft"],
   // Browsers bind Ctrl+G to find next and Ctrl+Shift+G to find previous.
   Triggers.GROUP,

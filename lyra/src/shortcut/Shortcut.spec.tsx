@@ -312,6 +312,16 @@ describe("Shortcut", () => {
       expect(handler.mock.calls).toEqual([["toolbar.open"], ["toolbar.pin"]]);
     });
 
+    it("should block the default of a held last chord of a sequence", () => {
+      const handler = bind({ save: ["Mod+K Mod+S"] });
+      press({ key: "k", code: "KeyK", ctrlKey: true });
+      expect(press({ key: "s", code: "KeyS", ctrlKey: true })).toBe(false);
+      expect(press({ key: "s", code: "KeyS", ctrlKey: true, repeat: true })).toBe(
+        false,
+      );
+      expect(handler).toHaveBeenCalledOnce();
+    });
+
     it("should run a chord bound alone that breaks a sequence", () => {
       const handler = bind({ "go.home": ["G H"], "palette.open": ["Mod+P"] });
       press({ key: "g", code: "KeyG" });
