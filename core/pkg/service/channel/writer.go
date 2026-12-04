@@ -78,11 +78,25 @@ func RetrieveIfNameExists() CreateOption {
 }
 
 // SetGroup applies a set of the group to each channel with keys, moving it into g, or
-// out of its group when g is nil.
+// out of its group when g is nil. It first deletes each free index that
+// Service.Displaced reports for the move.
 func (w Writer) SetGroup(ctx context.Context, g *group.Key, keys ...Key) error {
-	set := NewSetAction(SetPayload{Path: []string{"group"}, Value: g})
+	moves := make(map[Key]*group.Key, len(keys))
 	for _, k := range keys {
-		if _, err := w.Apply(ctx, k, set); err != nil {
+		moves[k] = g
+	}
+	gone, err := w.svc.Displaced(ctx, w.tx, moves)
+	if err != nil {
+		return err
+	}
+	if len(gone) > 0 {
+		if err = w.deleteMany(ctx, gone, false); err != nil {
+			return err
+		}
+	}
+	act := NewSetAction(SetPayload{Path: []string{"group"}, Value: g})
+	for _, k := range keys {
+		if _, err = w.apply(ctx, k, false, act); err != nil {
 			return err
 		}
 	}
@@ -93,10 +107,21 @@ func (w Writer) SetGroup(ctx context.Context, g *group.Key, keys ...Key) error {
 // transaction of w. An edit of the expression or operations infers the data type again,
 // and Apply attaches and returns a set of a changed data type. A rename writes only the
 // channel record. A move of a calculated channel takes its index along unless another
-// channel uses it, and deletes a free index at the index's new path that no record
-// holds. Apply returns an error wrapping validate.ErrValidation for an invalid action
-// or result, and query.ErrNotFound when no channel has the key.
+// channel uses it, and deletes each free index that Service.Displaced reports. Apply
+// returns an error wrapping validate.ErrValidation for an invalid action or result, and
+// query.ErrNotFound when no channel has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
+	return w.apply(ctx, key, true, acts...)
+}
+
+// apply applies acts to the channel with key, as Apply does. It deletes the free
+// indexes that a move displaces only when displace is true.
+func (w Writer) apply(
+	ctx context.Context,
+	key Key,
+	displace bool,
+	acts ...Action,
+) ([]Action, error) {
 	var prev Channel
 	if err := w.svc.table.NewRetrieve().
 		Where(gorp.MatchKeys[Key, Channel](key)).
@@ -150,8 +175,16 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		return nil, err
 	}
 	if takes {
-		if err = w.clearFreeIndex(ctx, next); err != nil {
-			return nil, err
+		if displace {
+			var gone Keys
+			if gone, err = w.svc.displaced(ctx, w.tx, next, nil); err != nil {
+				return nil, err
+			}
+			if len(gone) > 0 {
+				if err = w.deleteMany(ctx, gone, false); err != nil {
+					return nil, err
+				}
+			}
 		}
 		if err = w.SetGroup(ctx, next.Group, next.Index()); err != nil {
 			return nil, err
@@ -196,42 +229,6 @@ func (s *Service) takesIndex(
 		return false, err
 	}
 	return !used.Contains(ch.Index()), nil
-}
-
-// clearFreeIndex deletes the free index at the path that the index of ch, a calculated
-// channel, moves to when no record holds it, such as one that an older release left. A
-// held one stays, so the move fails on its path.
-func (w Writer) clearFreeIndex(ctx context.Context, ch Channel) error {
-	var idx Channel
-	if err := w.svc.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Channel](ch.Index())).
-		Entry(&idx).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	var atPath []Channel
-	if err := w.svc.newRetrieve().
-		Where(matchSiblings(siblingOf(ch.Group, idx.Name))).
-		Entries(&atPath).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	for _, h := range atPath {
-		if h.Key() == idx.Key() || !isFreeIndex(h) {
-			continue
-		}
-		deps, err := w.svc.table.Dependents(ctx, w.tx, h.Key())
-		if err != nil {
-			return err
-		}
-		if len(deps) > 0 {
-			continue
-		}
-		if err = w.deleteMany(ctx, Keys{h.Key()}, false); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // dataTypeAction returns the action that sets the data type of a channel to dt.

@@ -257,6 +257,102 @@ var _ = Describe("Heal", func() {
 		Entry("free, as the signal channels are", node.KeyFree),
 	)
 
+	createFree := func(ctx SpecContext, name string, g group.Group) channel.Channel {
+		GinkgoHelper()
+		free := channel.Channel{
+			Name:        name,
+			Group:       &g.Key,
+			DataType:    telem.TimestampT,
+			IsIndex:     true,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &free)
+		})).To(Succeed())
+		return free
+	}
+	exists := func(ctx SpecContext, k channel.Key) bool {
+		GinkgoHelper()
+		return MustSucceed(
+			svc.NewRetrieve().Where(channel.MatchKeys(k)).Exists(ctx, db),
+		)
+	}
+	setGroup := func(ctx SpecContext, g group.Group, keys ...channel.Key) error {
+		return db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).SetGroup(ctx, &g.Key, keys...)
+		})
+	}
+
+	Describe("Displaced", func() {
+		It("Should return the free index at the new path of a moved calculated "+
+			"channel's index", func(ctx SpecContext) {
+			g := createFolder(ctx)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", g)
+			calc := createCalculated(ctx, name)
+			Expect(svc.Displaced(ctx, db, map[channel.Key]*group.Key{
+				calc.Key(): &g.Key,
+			})).To(Equal(channel.Keys{free.Key()}))
+		})
+
+		It("Should return no free index that a record holds", func(ctx SpecContext) {
+			g := createFolder(ctx)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", g)
+			hold(ctx, free.Key())
+			calc := createCalculated(ctx, name)
+			Expect(svc.Displaced(ctx, db, map[channel.Key]*group.Key{
+				calc.Key(): &g.Key,
+			})).To(BeEmpty())
+		})
+
+		It("Should return no free index that the move moves", func(ctx SpecContext) {
+			g := createFolder(ctx)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", g)
+			calc := createCalculated(ctx, name)
+			Expect(svc.Displaced(ctx, db, map[channel.Key]*group.Key{
+				calc.Key(): &g.Key,
+				free.Key(): &g.Key,
+			})).To(BeEmpty())
+		})
+
+		It("Should return none for a calculated channel that keeps its folder", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx)
+			name := UniqueChannelName()
+			createFree(ctx, name+"_time", g)
+			calc := createCalculated(ctx, name)
+			Expect(svc.Displaced(ctx, db, map[channel.Key]*group.Key{
+				calc.Key(): nil,
+			})).To(BeEmpty())
+		})
+
+		It("Should let Writer.SetGroup delete the free index when the index moves "+
+			"before its calculated channel", func(ctx SpecContext) {
+			g := createFolder(ctx)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", g)
+			calc := createCalculated(ctx, name)
+			Expect(setGroup(ctx, g, calc.Index(), calc.Key())).To(Succeed())
+			Expect(exists(ctx, free.Key())).To(BeFalse())
+			Expect(nameOf(ctx, calc.Index())).To(Equal(free.Name))
+		})
+
+		It("Should let Writer.SetGroup keep a free index that the same move takes to "+
+			"the path", func(ctx SpecContext) {
+			g := createFolder(ctx)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", createFolder(ctx))
+			calc := createCalculated(ctx, name)
+			Expect(setGroup(ctx, g, free.Key(), calc.Key())).
+				To(MatchError(ContainSubstring(free.Name)))
+			Expect(exists(ctx, free.Key())).To(BeTrue())
+		})
+	})
+
 	Describe("Once Heal runs", func() {
 		BeforeEach(func(ctx SpecContext) { Expect(svc.Heal(ctx)).To(Succeed()) })
 
@@ -428,17 +524,7 @@ var _ = Describe("Heal", func() {
 			"index", func(ctx SpecContext) {
 			g := createFolder(ctx)
 			name := UniqueChannelName()
-			free := channel.Channel{
-				Name:        name + "_time",
-				Group:       &g.Key,
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Virtual:     true,
-				Leaseholder: node.KeyFree,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &free)
-			})).To(Succeed())
+			free := createFree(ctx, name+"_time", g)
 			display := hold(ctx, free.Key())
 			calc := createCalculated(ctx, name)
 			Expect(nameOf(ctx, calc.Index())).To(Equal(free.Name))
