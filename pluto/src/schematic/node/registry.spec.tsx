@@ -295,10 +295,10 @@ const channelBinding = (
 ): schematic.StateBinding =>
   schematic.stateBindingZ.parse({ key, source: { type: "channel", ...source } });
 
-describe("Schematic.Node.bindingsOf", () => {
+describe("Schematic.Node.slotChannelsOf", () => {
   it("should read the channel of a value as its state", () => {
     expect(
-      Node.bindingsOf(Node.createConfig({ variant: "value", channel: 4 })),
+      Node.slotChannelsOf(Node.createConfig({ variant: "value", channel: 4 })),
     ).toEqual({
       state: 4,
       command: undefined,
@@ -307,12 +307,12 @@ describe("Schematic.Node.bindingsOf", () => {
 
   it("should read the state and command channels of a setpoint", () => {
     expect(
-      Node.bindingsOf(createSetpoint({ stateChannel: 4, commandChannel: 5 })),
+      Node.slotChannelsOf(createSetpoint({ stateChannel: 4, commandChannel: 5 })),
     ).toEqual({ state: 4, command: 5 });
   });
 
   it("should leave out a slot that holds no channel", () => {
-    expect(Node.bindingsOf(createSetpoint())).toEqual({
+    expect(Node.slotChannelsOf(createSetpoint())).toEqual({
       state: undefined,
       command: undefined,
     });
@@ -323,7 +323,7 @@ describe("Schematic.Node.bindingsOf", () => {
       schematic.stateBindingZ.parse({ key: "a", source: { type: "local", value: 1 } }),
       channelBinding("active", { key: 4, command: 5 }),
     ]);
-    expect(Node.bindingsOf(config)).toEqual({ state: 4, command: 5 });
+    expect(Node.slotChannelsOf(config)).toEqual({ state: 4, command: 5 });
   });
 
   it("should read the binding of the first state of the spec", () => {
@@ -331,7 +331,7 @@ describe("Schematic.Node.bindingsOf", () => {
       channelBinding("other", { key: 6 }),
       channelBinding("active", { key: 4 }),
     ]);
-    expect(Node.bindingsOf(config, builtIn("valve"))).toEqual({
+    expect(Node.slotChannelsOf(config, builtIn("valve"))).toEqual({
       state: 4,
       command: undefined,
     });
