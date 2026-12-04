@@ -13,7 +13,6 @@ import {
   type lineplot,
   NotFoundError,
   query,
-  type schematic,
   type Synnax,
   type task,
 } from "@synnaxlabs/client";
@@ -79,28 +78,6 @@ export const createPlot = async (
     project: proj.key,
     name,
     channels: { y1: [ch] },
-  });
-};
-
-/**
- * Creates a schematic, in a project of its own, whose value symbol shows ch. A deleted
- * channel that a symbol shows leaves a tombstone at its path.
- */
-export const createSchematic = async (
-  client: Synnax,
-  ch: channel.Key,
-): Promise<schematic.Schematic> => {
-  const proj = await client.projects.create({ name: uniqueName("proj") });
-  return await client.schematics.create({
-    project: proj.key,
-    name: uniqueName("schematic"),
-    nodes: [
-      {
-        key: "value",
-        position: { x: 0, y: 0 },
-        config: { variant: "value", channel: ch },
-      },
-    ],
   });
 };
 
