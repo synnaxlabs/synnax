@@ -16,7 +16,8 @@
 #   scripts/fix.sh --staged   staged files, then stages the fixes again
 #   scripts/fix.sh <file...>  the files given
 #
-# A missing formatter is skipped with a warning. With --staged, a partially staged file
+# A missing Prettier fails the run when a file needs it, since CI checks those files.
+# Another missing formatter is skipped with a warning. With --staged, a partially staged file
 # has its staged copy fixed and staged, and its working copy fixed but not staged. A
 # fixer that fails on the working copy does not fail the run.
 
@@ -59,10 +60,16 @@ skip() {
 
 # Fixers write through a symlink to its target, so links are not fixed.
 fix() {
-    local f files=() go=() py=() cpp=()
+    local f files=() pretty=() go=() py=() cpp=()
     for f in "$@"; do
         [ -L "$f" ] && continue
         files+=("$f")
+        case "$f" in
+            *.md | *.mdx | *.yaml | *.yml | *.json | *.toml | *.ts | *.tsx | *.js | \
+                *.jsx | *.mjs | *.cjs | *.css | *.astro | *.html | *.xml | *.sh)
+                pretty+=("$f")
+                ;;
+        esac
         case "$f" in
             # A module run of golangci-lint fmt skips testdata, but a file argument does
             # not. Analyzer fixtures need their long lines for their want comments.
@@ -77,8 +84,9 @@ fix() {
     if [ -x node_modules/.bin/prettier ]; then
         node_modules/.bin/prettier --write --ignore-unknown --log-level warn -- \
             "${files[@]}"
-    else
-        skip "Prettier (run pnpm install)" "TypeScript, Markdown, and config"
+    elif [ ${#pretty[@]} -gt 0 ]; then
+        echo "fix.sh: Prettier not found. Run pnpm install to format ${pretty[0]}." >&2
+        return 1
     fi
     if [ ${#go[@]} -gt 0 ]; then
         if command -v golangci-lint > /dev/null; then

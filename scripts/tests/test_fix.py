@@ -19,7 +19,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class Repo:
-    """A Git repository with the fix scripts and no formatters on PATH."""
+    """A Git repository with the fix scripts, a Prettier that changes nothing, and no
+    other formatter on PATH."""
 
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -37,6 +38,11 @@ class Repo:
         self.git("add", ".")
         self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "i")
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.prettier = path / "node_modules/.bin/prettier"
+        self.prettier.parent.mkdir(parents=True)
+        self.prettier.write_text("#!/bin/bash\n")
+        self.prettier.chmod(0o755)
+        (path / ".git/info/exclude").write_text("node_modules/\n")
 
     def git(self, *args: str) -> str:
         return subprocess.run(
@@ -246,6 +252,20 @@ class TestFix:
         clang_format(repo, body="exit 1")
         repo.write("a.cpp", "int a;\n")
         assert repo.fix("a.cpp").returncode != 0
+
+    def test_should_fail_when_prettier_is_missing_for_a_file(self, repo: Repo) -> None:
+        repo.prettier.unlink()
+        repo.write("a.md", "# a\n")
+        result = repo.fix("a.md")
+        assert result.returncode != 0
+        assert "Run pnpm install to format a.md" in result.stderr
+
+    def test_should_pass_when_no_file_needs_the_missing_prettier(
+        self, repo: Repo
+    ) -> None:
+        repo.prettier.unlink()
+        repo.write("a.go", "package a\n")
+        assert repo.fix("a.go").returncode == 0
 
     def test_should_ignore_unstaged_files(self, repo: Repo) -> None:
         repo.write("a.sh", "echo a\n")
