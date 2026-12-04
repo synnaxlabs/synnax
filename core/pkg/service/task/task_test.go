@@ -1472,8 +1472,8 @@ var _ = Describe("Task", Ordered, func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return stat.NewWriter(tx).Delete(ctx, stWatch)
 				})).To(Succeed())
-				Expect(MustSucceed(store.Read(ctx, db, watched.Key))["device"]).
-					To(BeEmpty())
+				Expect(MustSucceed(store.Read(ctx, db, watched.Key))).
+					ToNot(HaveKey("device"))
 				st := taskStatus(ctx)
 				Expect(st.Variant).To(Equal(status.VariantError))
 				Expect(st.Description).To(Equal("The config does not fit: device: " +
