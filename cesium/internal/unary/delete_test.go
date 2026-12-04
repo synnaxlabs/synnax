@@ -39,6 +39,37 @@ var _ = Describe("Delete", func() {
 				data    uint32 = 2
 				fs      fs.FS
 			)
+			openSplitPair := func(
+				ctx SpecContext,
+				dataFileSize telem.Size,
+			) (*unary.DB, *unary.DB) {
+				GinkgoHelper()
+				iKey := GenerateChannelKey()
+				dbKey := GenerateChannelKey()
+				indexDB := MustSucceed(unary.Open(ctx, unary.Config{
+					FS: MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
+					Channel: channel.Channel{
+						Key:      iKey,
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+						Index:    iKey,
+					},
+					Instrumentation: PanicLogger(),
+					FileSize:        40 * telem.Byte,
+				}))
+				db := MustSucceed(unary.Open(ctx, unary.Config{
+					FS: MustSucceed(fs.Sub(strconv.Itoa(int(dbKey)))),
+					Channel: channel.Channel{
+						Key:      dbKey,
+						DataType: telem.Int64T,
+						Index:    iKey,
+					},
+					Instrumentation: PanicLogger(),
+					FileSize:        dataFileSize,
+				}))
+				db.SetIndex(indexDB.Index())
+				return indexDB, db
+			}
 			BeforeEach(func(ctx SpecContext) {
 				By("Creating channels")
 				fs = openFS()
@@ -1324,34 +1355,7 @@ var _ = Describe("Delete", func() {
 				It(
 					"Should work when the index is split into two domains",
 					func(ctx SpecContext) {
-						var (
-							iKey     = GenerateChannelKey()
-							dbKey    = GenerateChannelKey()
-							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS: MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
-								Channel: channel.Channel{
-									Key:      iKey,
-									DataType: telem.TimestampT,
-									IsIndex:  true,
-									Index:    iKey,
-								},
-								Instrumentation: PanicLogger(),
-								FileSize:        40 * telem.Byte,
-							}))
-							db2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS: MustSucceed(
-									fs.Sub(strconv.Itoa(int(dbKey))),
-								),
-								Channel: channel.Channel{
-									Key:      dbKey,
-									DataType: telem.Int64T,
-									Index:    iKey,
-								},
-								Instrumentation: PanicLogger(),
-								FileSize:        40 * telem.Byte,
-							}))
-						)
-						db2.SetIndex(indexDB2.Index())
+						indexDB2, db2 := openSplitPair(ctx, 40*telem.Byte)
 						w := MustSucceed(
 							indexDB2.OpenWriter(ctx, unary.WriterConfig{
 								Start: 10 * telem.SecondTS,
@@ -1412,34 +1416,7 @@ var _ = Describe("Delete", func() {
 				It(
 					"Should work when the index approximation is not exact",
 					func(ctx SpecContext) {
-						var (
-							iKey     = GenerateChannelKey()
-							dbKey    = GenerateChannelKey()
-							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS: MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
-								Channel: channel.Channel{
-									Key:      iKey,
-									DataType: telem.TimestampT,
-									IsIndex:  true,
-									Index:    iKey,
-								},
-								Instrumentation: PanicLogger(),
-								FileSize:        40 * telem.Byte,
-							}))
-							db2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS: MustSucceed(
-									fs.Sub(strconv.Itoa(int(dbKey))),
-								),
-								Channel: channel.Channel{
-									Key:      dbKey,
-									DataType: telem.Int64T,
-									Index:    iKey,
-								},
-								Instrumentation: PanicLogger(),
-								FileSize:        17 * telem.Byte,
-							}))
-						)
-						db2.SetIndex(indexDB2.Index())
+						indexDB2, db2 := openSplitPair(ctx, 17*telem.Byte)
 						w := MustSucceed(
 							indexDB2.OpenWriter(
 								ctx,
@@ -1513,34 +1490,7 @@ var _ = Describe("Delete", func() {
 				It(
 					"Should work when we delete before the first element in a cut-off domain",
 					func(ctx SpecContext) {
-						var (
-							iKey     = GenerateChannelKey()
-							dbKey    = GenerateChannelKey()
-							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS: MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
-								Channel: channel.Channel{
-									Key:      iKey,
-									DataType: telem.TimestampT,
-									IsIndex:  true,
-									Index:    iKey,
-								},
-								Instrumentation: PanicLogger(),
-								FileSize:        40 * telem.Byte,
-							}))
-							db2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS: MustSucceed(
-									fs.Sub(strconv.Itoa(int(dbKey))),
-								),
-								Channel: channel.Channel{
-									Key:      dbKey,
-									DataType: telem.Int64T,
-									Index:    iKey,
-								},
-								Instrumentation: PanicLogger(),
-								FileSize:        17 * telem.Byte,
-							}))
-						)
-						db2.SetIndex(indexDB2.Index())
+						indexDB2, db2 := openSplitPair(ctx, 17*telem.Byte)
 						w := MustSucceed(
 							indexDB2.OpenWriter(
 								ctx,
@@ -1611,34 +1561,7 @@ var _ = Describe("Delete", func() {
 				It(
 					"Should work when we delete at the first element in a cut-off domain",
 					func(ctx SpecContext) {
-						var (
-							iKey     = GenerateChannelKey()
-							dbKey    = GenerateChannelKey()
-							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS: MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
-								Channel: channel.Channel{
-									Key:      iKey,
-									DataType: telem.TimestampT,
-									IsIndex:  true,
-									Index:    iKey,
-								},
-								Instrumentation: PanicLogger(),
-								FileSize:        40 * telem.Byte,
-							}))
-							db2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS: MustSucceed(
-									fs.Sub(strconv.Itoa(int(dbKey))),
-								),
-								Channel: channel.Channel{
-									Key:      dbKey,
-									DataType: telem.Int64T,
-									Index:    iKey,
-								},
-								Instrumentation: PanicLogger(),
-								FileSize:        17 * telem.Byte,
-							}))
-						)
-						db2.SetIndex(indexDB2.Index())
+						indexDB2, db2 := openSplitPair(ctx, 17*telem.Byte)
 						w := MustSucceed(
 							indexDB2.OpenWriter(
 								ctx,

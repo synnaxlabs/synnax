@@ -19,10 +19,10 @@ import { Framer } from "@/platform/framer";
 import { Session } from "@/session";
 
 /**
- * The context menu of a schematic. Each part shows only the items for what the menu
- * acts on, and the menu hides a divider with no items on one side.
+ * The context menu of a schematic canvas. Each part shows only the items for what the
+ * menu acts on, and the menu hides a divider with no items on one side.
  */
-export const ContextMenu = (): ReactElement => {
+export const CanvasMenu = (): ReactElement => {
   const { canEdit } = Session.Schematic.useSelectEditable();
   const canCommand = Framer.useCanCommand();
   return (

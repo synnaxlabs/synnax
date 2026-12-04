@@ -9,6 +9,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import Platforms from "@/components/hardware/Platforms.astro";
+import { Video } from "@/components/media/Media";
 import { Problem } from "@/components/problem";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
@@ -52,6 +53,8 @@ listens on, with an optional remote address that it sends to. The
 
 The Console saves the device, but it does not open the port. The Driver opens the port
 when a task on the device starts, and closes it when the last task stops.
+
+<Video id="hardware/udp/connect-socket" label="Connect a UDP device" />
 
   </Fragment>
   <Fragment slot="python">

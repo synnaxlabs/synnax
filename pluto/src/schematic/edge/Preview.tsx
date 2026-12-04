@@ -7,15 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Schematic } from "@synnaxlabs/pluto";
+import "@/schematic/edge/Preview.css";
+
 import type { ReactElement } from "react";
 
-import { CSS } from "@/platform/css";
+import { CSS } from "@/css";
+import { resolveSpec } from "@/schematic/edge/registry";
+import type { Draw, Glyph } from "@/schematic/edge/spec";
 
 // The x positions of the two marks that a line with a glyph repeats.
 const MARKS = [8, 14];
 
-const markOf = (glyph: Schematic.Edge.Glyph, x: number): ReactElement => {
+const markOf = (glyph: Glyph, x: number): ReactElement => {
   switch (glyph) {
     case "slash":
       return (
@@ -40,13 +43,13 @@ const markOf = (glyph: Schematic.Edge.Glyph, x: number): ReactElement => {
           cx={x}
           cy={7}
           r={1.75}
-          className={CSS.BE("schematic-layers", "hub")}
+          className={CSS.BE("line-preview", "hub")}
         />
       );
   }
 };
 
-const bodyOf = (draw: Schematic.Edge.Draw): ReactElement => {
+const bodyOf = (draw: Draw): ReactElement => {
   if (draw === "tube") return <path d="M1,5H21M1,9H21" />;
   if (draw === "jacketed")
     return (
@@ -66,16 +69,17 @@ const bodyOf = (draw: Schematic.Edge.Draw): ReactElement => {
   );
 };
 
-export interface GlyphProps {
-  /** variant is the kind of a line. Without one, the glyph stands for many lines. */
+export interface PreviewProps {
+  /** variant is the kind of a line. Without one, the preview stands for many lines. */
   variant?: string;
+  className?: string;
 }
 
-/** Glyph draws a short sample of a line of the variant, as the canvas draws it. */
-export const Glyph = ({ variant }: GlyphProps): ReactElement => {
-  const spec = variant == null ? null : Schematic.Edge.resolveSpec(variant);
+/** Preview draws a short sample of a line of the variant, as the canvas draws it. */
+export const Preview = ({ variant, className }: PreviewProps): ReactElement => {
+  const spec = variant == null ? null : resolveSpec(variant);
   return (
-    <svg viewBox="0 0 22 14" className={CSS.BE("schematic-layers", "glyph")}>
+    <svg viewBox="0 0 22 14" className={CSS.cls(CSS.B("line-preview"), className)}>
       <title>{spec?.name ?? "Lines"}</title>
       {spec == null ? <path d="M1,10.5H9.5V3.5H21" /> : bodyOf(spec.draw)}
     </svg>
