@@ -53,12 +53,13 @@ not collide.
 
 ### 1.2 Create and replay
 
-A converted create binds with `bind.Create(s, create, replay)`. A Core middleware on
-every unary route, beside the one that reads `Authorization`, rejects the header with a
-validation error unless the route binds with `bind.Create`, so no route drops a key.
-`bind.Create` hashes the request with HMAC-SHA256, under a key derived with HKDF from
-the persisted `SecretsKey` (`core/pkg/service/layer.go:164`), without `dispatch_key`. In
-the create's transaction:
+A converted create binds with `bind.Create(s, t.RackCreate, create, replay)`, which
+binds the handler and adds the route's target to a set that the Core injects. A Core
+middleware on every unary route, beside the one that reads `Authorization`, rejects the
+header with a validation error when the target is not in the set. The set and the
+handlers change in the same call, so no route drops a key. `bind.Create` hashes the
+request with HMAC-SHA256, under a key derived with HKDF from the persisted `SecretsKey`
+(`core/pkg/service/layer.go:164`), without `dispatch_key`. In the create's transaction:
 
 1. A miss: the create runs as today and writes the index entry.
 2. A hit with another hash: `idempotency.ErrMismatch`.
