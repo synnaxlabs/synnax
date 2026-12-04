@@ -122,6 +122,7 @@ const INERT: ContextValue = {
   run: () => false,
   available: () => false,
   bindings: () => [],
+  commandOf: () => undefined,
   os: undefined,
 };
 
@@ -344,7 +345,7 @@ export const Provider = ({
     available: (command) => winner([command], false) != null,
     bindings: (command) => parsed.byCommand.get(command) ?? [],
     commandOf: (binding) =>
-      winner(parsed.byBinding.get(format(binding)) ?? [])?.command,
+      winner(parsed.byBinding.get(format(binding)) ?? [], true)?.command,
     os,
   };
 

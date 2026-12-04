@@ -756,6 +756,26 @@ describe("Shortcut", () => {
       expect(result.current.commandOf(Shortcut.parse("Mod+W"))).toBe("tab.close");
     });
 
+    it("should skip an area whose keys are off when it names a command", () => {
+      const { result } = renderHook(Shortcut.useContext, {
+        wrapper: ({ children }) => (
+          <Shortcut.Provider
+            bindings={{ "window.close": ["Mod+W"], "tab.close": ["Mod+W"] }}
+            os="Windows"
+          >
+            <Shortcut.Area active>
+              <Provides command="window.close" handler={vi.fn()} />
+              <Shortcut.Area active keysActive={false}>
+                <Provides command="tab.close" handler={vi.fn()} />
+              </Shortcut.Area>
+            </Shortcut.Area>
+            {children}
+          </Shortcut.Provider>
+        ),
+      });
+      expect(result.current.commandOf(Shortcut.parse("Mod+W"))).toBe("window.close");
+    });
+
     it("should name no command for a binding that no active area provides", () => {
       const { context } = setup(false);
       expect(context.commandOf(Shortcut.parse("Mod+P"))).toBeUndefined();
