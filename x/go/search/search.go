@@ -191,7 +191,8 @@ func (idx *Index[K]) Search(q Query[K]) Result[K] {
 
 // Match returns the tiers of the entries that match term, leaving out the keys for
 // which except returns true. A nil except leaves out nothing. Each tier holds every
-// such match, and Gate applies a limit after the full-match check.
+// such match, and Gate applies a limit after the full-match check. When some entry
+// matches every word, Gate matches the partial tier only if it needs it.
 func (idx *Index[K]) Match(term string, except func(K) bool) Tiers[K] {
 	words := tokenize(firstWords(term, maxQueryWords))
 	if len(words) == 0 {
@@ -200,25 +201,42 @@ func (idx *Index[K]) Match(term string, except func(K) bool) Tiers[K] {
 	idx.mu.RLock()
 	defer idx.mu.RUnlock()
 	s := idx.matchWords(words)
+	defer idx.release(s)
 	for _, m := range s.matches {
 		if int(m.matched) == len(words) && idx.kept(m.id, except) {
 			s.ranked = append(s.ranked, idx.rank(m.id, m.score))
 		}
 	}
-	full := len(s.ranked)
+	if len(s.ranked) == 0 {
+		return Tiers[K]{partial: idx.partialOf(s, len(words), except)}
+	}
+	slices.Sort(s.ranked)
+	return Tiers[K]{
+		full:         idx.resultOf(s.ranked),
+		matchPartial: func() Result[K] { return idx.matchPartial(words, except) },
+	}
+}
+
+// matchPartial returns the entries that match some but not every word, leaving out the
+// keys that except refuses.
+func (idx *Index[K]) matchPartial(words []string, except func(K) bool) Result[K] {
+	idx.mu.RLock()
+	defer idx.mu.RUnlock()
+	s := idx.matchWords(words)
+	defer idx.release(s)
+	return idx.partialOf(s, len(words), except)
+}
+
+// partialOf returns the matches in s of fewer than n words, leaving out the keys that
+// except refuses. The caller holds idx.mu, and s holds no ranked matches.
+func (idx *Index[K]) partialOf(s *scratch, n int, except func(K) bool) Result[K] {
 	for _, m := range s.matches {
-		if int(m.matched) < len(words) && idx.kept(m.id, except) {
+		if int(m.matched) < n && idx.kept(m.id, except) {
 			s.ranked = append(s.ranked, idx.rank(m.id, m.score))
 		}
 	}
-	slices.Sort(s.ranked[:full])
-	slices.Sort(s.ranked[full:])
-	t := Tiers[K]{
-		full:    idx.resultOf(s.ranked[:full]),
-		partial: idx.resultOf(s.ranked[full:]),
-	}
-	idx.release(s)
-	return t
+	slices.Sort(s.ranked)
+	return idx.resultOf(s.ranked)
 }
 
 // matchWords returns a scratch that holds the matches of each word. The caller holds

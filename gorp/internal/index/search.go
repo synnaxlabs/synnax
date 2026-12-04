@@ -142,8 +142,8 @@ func (s *Search[S, K]) Get(scope S, q search.Query[K]) (search.Result[K], error)
 }
 
 // Tiers returns the tiers of the entries that match term, with the changes of scope
-// applied, as Get reads them before its full-match check. It blocks until the bulk
-// load finishes.
+// applied, as Get reads them before its full-match check. It blocks until the bulk load
+// finishes.
 func (s *Search[S, K]) Tiers(scope S, term string) (search.Tiers[K], error) {
 	<-s.population.done
 	s.mu.RLock()

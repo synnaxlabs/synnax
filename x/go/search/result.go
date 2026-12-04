@@ -51,8 +51,8 @@ func Merge[K comparable](limit int, results ...Result[K]) Result[K] {
 	return merged
 }
 
-// merge ranks the keys of the results that keep accepts together, and keeps the
-// closest limit of them.
+// merge ranks the keys of the results that keep accepts together, and keeps the closest
+// limit of them.
 func merge[K comparable](
 	limit int,
 	results []Result[K],
@@ -94,21 +94,45 @@ func merge[K comparable](
 
 // Tiers holds the matches of a search before the full-match check: the entries that
 // match every word of the term, and the entries that match only some words, each
-// closest match first.
+// closest match first. The partial tier can hold writes made after Match.
 type Tiers[K comparable] struct {
 	full, partial Result[K]
+	// matchPartial returns the partial tier when the tiers hold a full match, and is
+	// nil otherwise. A search that keeps a full match never ranks the partial matches.
+	matchPartial func() Result[K]
 }
 
-// MergeTiers combines the tiers of one term matched in several indexes, and returns
-// the tiers that one index holding every entry would. Equal matches keep the order of
+// partials returns the partial tier.
+func (t Tiers[K]) partials() Result[K] {
+	if t.matchPartial != nil {
+		return t.matchPartial()
+	}
+	return t.partial
+}
+
+// MergeTiers combines the tiers of one term matched in several indexes, and returns the
+// tiers that one index holding every entry would. Equal matches keep the order of
 // tiers.
 func MergeTiers[K comparable](tiers ...Tiers[K]) Tiers[K] {
-	full, partial := make([]Result[K], len(tiers)), make([]Result[K], len(tiers))
-	for i, t := range tiers {
-		full[i], partial[i] = t.full, t.partial
-	}
 	every := func(Result[K]) bool { return true }
-	return Tiers[K]{full: merge(0, full, every), partial: merge(0, partial, every)}
+	full := make([]Result[K], len(tiers))
+	for i, t := range tiers {
+		full[i] = t.full
+	}
+	merged := Tiers[K]{full: merge(0, full, every)}
+	partials := func() Result[K] {
+		partial := make([]Result[K], len(tiers))
+		for i, t := range tiers {
+			partial[i] = t.partials()
+		}
+		return merge(0, partial, every)
+	}
+	if len(merged.full.Keys) > 0 {
+		merged.matchPartial = partials
+	} else {
+		merged.partial = partials()
+	}
+	return merged
 }
 
 // Gate returns the keys of the full matches when kept accepts one of them, and the keys
@@ -117,8 +141,10 @@ func MergeTiers[K comparable](tiers ...Tiers[K]) Tiers[K] {
 // stops at the first that kept accepts. It leaves out the full matches that kept
 // refuses, and keeps the full matches after the first accepted one unchecked: they
 // count toward limit. A nil kept accepts every key. Gate returns the error of kept.
+// When kept refuses every full match, Gate matches the partial tier then, so it can
+// hold writes made after Match. Gate then takes the read lock of each index, so a
+// caller must not hold one.
 func (t Tiers[K]) Gate(limit int, kept func(K) (bool, error)) ([]K, error) {
-	keys := t.partial.Keys
 	for i, k := range t.full.Keys {
 		if kept != nil {
 			ok, err := kept(k)
@@ -129,9 +155,10 @@ func (t Tiers[K]) Gate(limit int, kept func(K) (bool, error)) ([]K, error) {
 				continue
 			}
 		}
-		keys = t.full.Keys[i:]
-		break
+		keys := t.full.Keys[i:]
+		return keys[:limited(len(keys), limit)], nil
 	}
+	keys := t.partials().Keys
 	return keys[:limited(len(keys), limit)], nil
 }
 

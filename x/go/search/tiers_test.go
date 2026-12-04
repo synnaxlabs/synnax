@@ -77,6 +77,26 @@ var _ = Describe("Tiers", func() {
 		It("Should hold no matches for a term with no words", func() {
 			Expect(idx.Match(" _ ", nil).Gate(0, nil)).To(BeEmpty())
 		})
+
+		It(
+			"Should match the partial tier when Gate needs it after a full match",
+			func() {
+				var checked []string
+				t := idx.Match("pump inlet", nil)
+				idx.Set("7", "pump")
+				idx.Delete("3")
+				Expect(t.Gate(0, refuse(&checked, "1", "5", "6"))).
+					To(Equal([]string{"2", "7"}))
+			},
+		)
+
+		It("Should keep the partial tier of Match when no entry matches every word",
+			func() {
+				t := idx.Match("pump valve tank", nil)
+				idx.Set("7", "tank")
+				Expect(t.Gate(0, nil)).To(Equal([]string{"5", "6", "2", "4", "1", "3"}))
+			},
+		)
 	})
 
 	Describe("Tiers.Gate", func() {
@@ -144,6 +164,19 @@ var _ = Describe("Tiers", func() {
 				To(Equal([]string{"a1", "b2"}))
 		})
 
+		It("Should merge a partial tier matched in Gate with one from Match", func() {
+			a := newIndex(map[string]string{"a1": "pump", "a2": "pump inlet"})
+			c := newIndex(map[string]string{"c1": "inlet"})
+			merged := search.MergeTiers(
+				a.Match("pump inlet", nil),
+				c.Match("pump inlet", nil),
+			)
+			a.Set("a3", "pump")
+			var checked []string
+			Expect(merged.Gate(0, refuse(&checked, "a2"))).
+				To(Equal([]string{"a1", "a3", "c1"}))
+		})
+
 		It("Should keep the order of tiers for equal matches", func() {
 			a := newIndex(map[string]string{"a": "pump"})
 			b := newIndex(map[string]string{"b": "pump"})
@@ -161,9 +194,10 @@ var _ = Describe("Tiers", func() {
 	DescribeTable("Agreeing with Search and Merge",
 		func(seed int64) {
 			var (
-				rng   = rand.New(rand.NewPCG(uint64(seed), 0))
-				one   = search.New[int]()
-				split = [3]*search.Index[int]{
+				refuseEvery = func(int) (bool, error) { return false, nil }
+				rng         = rand.New(rand.NewPCG(uint64(seed), 0))
+				one         = search.New[int]()
+				split       = [3]*search.Index[int]{
 					search.New[int](),
 					search.New[int](),
 					search.New[int](),
@@ -194,6 +228,9 @@ var _ = Describe("Tiers", func() {
 				}
 				Expect(search.MergeTiers(tiers...).Gate(q.Limit, nil)).
 					To(Equal(search.Merge(q.Limit, results...).Keys))
+				Expect(search.MergeTiers(tiers...).Gate(0, refuseEvery)).To(ConsistOf(
+					MustSucceed(one.Match(q.Term, q.Except).Gate(0, refuseEvery)),
+				))
 			}
 		},
 		Entry("seed 1", int64(1)),
