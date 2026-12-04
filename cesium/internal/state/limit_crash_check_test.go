@@ -74,6 +74,7 @@ func replayInto(s *state.State, image *fault.FS, next uint64) (uint64, error) {
 	// its decode ends the valid frames, unless the log wrote a mark there and goes on
 	// at the next block boundary.
 	frame := func(at int64) (log.Frame, bool) {
+		GinkgoHelper()
 		b := make([]byte, log.FrameHeaderSize)
 		MustSucceed(f.ReadAt(b, at))
 		n, ok := log.FrameSize(b)
