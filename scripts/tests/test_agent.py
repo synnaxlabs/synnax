@@ -270,10 +270,14 @@ class TestInstructions:
     """Tests for the delivery instructions given to the agent."""
 
     def test_should_tell_a_sandboxed_agent_where_to_write(self, tmp_path: Path) -> None:
-        opts = Options(prompt="p", agent="claude", output="report", sandbox=True)
+        data = tmp_path / "data"
+        opts = Options(
+            prompt="p", agent="claude", output="report", sandbox=True, add_dirs=[data]
+        )
         text = instructions(opts, out=tmp_path)
         assert "no network" in text
         assert f"under `{tmp_path}`" in text
+        assert f"read only `{tmp_path}`, `{data}`. Name each path in full" in text
 
     def test_should_commit_to_the_pr_when_commenting(self, tmp_path: Path) -> None:
         text = instructions(
@@ -447,7 +451,22 @@ class TestMain:
         text = [{"type": "text", "text": "secret"}]
         events: list[dict[str, Any]] = [
             {"type": "system", "subtype": "init", "tools": ["Bash", "Read", "Write"]},
+            {"type": "system", "subtype": "init_milestone", "message": "secret"},
             {"type": "assistant", "message": {"content": calls}},
+            {
+                "type": "system",
+                "subtype": "permission_denied",
+                "tool_name": "Read",
+                "decision_reason_code": "outside_reads_blocked",
+                "message": "secret",
+            },
+            {
+                "type": "system",
+                "subtype": "permission_denied",
+                "tool_name": "secret",
+                "decision_reason_code": "secret",
+                "message": "secret",
+            },
             {"type": "user", "message": {"content": results}},
             {"type": "assistant", "message": {"content": text}, "error": "unknown"},
             {"type": "assistant", "message": {"content": text}, "error": "secret"},
@@ -466,9 +485,36 @@ class TestMain:
         assert captured.out == f"{message}\n"
         assert captured.err == (
             "Claude Code ended with success after 3 turns and 21 s. Tools: Bash 1 (1"
-            " failed), Read 1, other 1 (1 failed). API errors: unknown, other. Final"
-            " message: 14 characters.\n"
+            " failed), Read 1, other 1 (1 failed). Denied: Read (outside_reads_blocked)"
+            " 1, other (other) 1. API errors: unknown, other. Final message: 14"
+            " characters.\n"
         )
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_deliver_when_the_summary_cannot_read_an_event(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Should log only the type of the error and deliver the final message, so a
+        new event shape in Claude Code's stream never fails the agent."""
+        events: list[dict[str, Any]] = [
+            {"type": "system", "subtype": "init", "tools": ["Read"]},
+            {"type": "assistant", "message": "secret"},
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "result": "report",
+            },
+        ]
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+        assert main([*stream_agent(tmp_path, events), "--output", "report"]) == 0
+        captured = capsys.readouterr()
+        assert captured.out == "report\n"
+        assert captured.err == "Could not summarize how Claude Code ended: TypeError.\n"
 
     @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
     def test_should_log_how_a_run_ended_at_its_time_limit(
@@ -497,7 +543,8 @@ class TestMain:
         with pytest.raises(subprocess.TimeoutExpired):
             run_cli(opts, [str(fake)], env={"PATH": "/usr/bin:/bin"})
         assert capsys.readouterr().err == (
-            "Claude Code ended with no result. Tools: Read 1. API errors: none.\n"
+            "Claude Code ended with no result. Tools: Read 1. Denied: none. API errors:"
+            " none.\n"
         )
 
     @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
@@ -522,8 +569,8 @@ class TestMain:
         ]
         assert main([*stream_agent(tmp_path, events), "--output", "report"]) == 0
         assert capsys.readouterr().err == (
-            "Claude Code ended with success after 1 turns and 1 s. Tools: none. API"
-            " errors: none. Final message: 4 characters.\n"
+            "Claude Code ended with success after 1 turns and 1 s. Tools: none. Denied:"
+            " none. API errors: none. Final message: 4 characters.\n"
         )
 
     @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
