@@ -20,16 +20,6 @@ type ArrangeCommand = keyof typeof ARRANGE_COMMANDS;
 
 const ENTRIES = record.keys(ARRANGE_COMMANDS);
 
-interface ProvideProps {
-  command: ArrangeCommand;
-  onRun: (command: ArrangeCommand) => void;
-}
-
-const Provide = ({ command, onRun }: ProvideProps): null => {
-  Shortcut.useCommand(ARRANGE_COMMANDS[command].key, () => onRun(command));
-  return null;
-};
-
 /**
  * Provides the arrange commands of a schematic in edit mode. The palette runs them at
  * any time, and their keys act only while the canvas has the focus, so R opens the
@@ -44,7 +34,11 @@ export const ArrangeKeys = (): ReactElement => {
   return (
     <Shortcut.Area active keysActive={hasFocus}>
       {ENTRIES.map((command) => (
-        <Provide key={command} command={command} onRun={handleRun} />
+        <Shortcut.Handler
+          key={command}
+          command={ARRANGE_COMMANDS[command].key}
+          onRun={() => handleRun(command)}
+        />
       ))}
     </Shortcut.Area>
   );

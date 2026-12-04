@@ -11,12 +11,12 @@ import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { box, type xy } from "@synnaxlabs/x";
 import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
-import { useEffect } from "react";
+import { type ReactElement, useEffect } from "react";
 
 import { Edge } from "@/schematic/edge";
 import { Diagram } from "@/vis/diagram";
 
-export interface KeysProps extends Diagram.UseTriggersProps {
+export interface KeysProps extends Diagram.CommandsProps {
   /** The keys of the items that the menu key opens the menu on. */
   menuKeys: string[];
   /**
@@ -34,11 +34,11 @@ const overlaps = (a: box.Box, b: box.Box): boolean =>
   box.top(b) <= box.bottom(a);
 
 /**
- * Binds the keys of a schematic. Shift+F10 and the Menu key work in edit and view mode,
- * and only while the diagram has the focus. Render it inside the diagram.
+ * Provides the commands of a schematic, and binds the menu key. Shift+F10 and the Menu
+ * key work in edit and view mode, and only while the diagram has the focus. Render it
+ * inside the diagram.
  */
-export const Keys = ({ menuKeys, onOpenMenu, ...rest }: KeysProps): null => {
-  Diagram.useTriggers(rest);
+export const Keys = ({ menuKeys, onOpenMenu, ...rest }: KeysProps): ReactElement => {
   const { hasFocus } = Diagram.useContext();
   const flow = useReactFlow();
   const store = useReactFlowStoreApi();
@@ -93,5 +93,5 @@ export const Keys = ({ menuKeys, onOpenMenu, ...rest }: KeysProps): null => {
       window.removeEventListener("keyup", handleKeyUp);
     };
   }, [canOpen, hasFocus, openMenuRef]);
-  return null;
+  return <Diagram.Commands {...rest} />;
 };

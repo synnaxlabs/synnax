@@ -40,12 +40,14 @@ import {
   SYMBOL_FILE_DROP_PROMPT,
   symbolNames,
 } from "@/feature/schematic/testutil";
+import { Command } from "@/platform/command";
 import {
   findButton,
   findLastButton,
   pressSubmit,
   renderModalOpener,
 } from "@/platform/modals/testutil";
+import { Vis } from "@/platform/vis";
 import {
   awaitTextEditingElement,
   CaptureStatuses,
@@ -69,19 +71,26 @@ const SHAPELESS_SVG =
 
 // The triggers provider identifies a key by KeyboardEvent.code, not by the printed
 // character, so the zoom keys are pressed as Equal, Minus, and Digit0.
-const pressKey = (code: string): void => {
-  fireEvent.keyDown(window, { code });
-  fireEvent.keyUp(window, { code });
+const pressKey = (code: string, init: KeyboardEventInit = {}): void => {
+  const target = document.activeElement ?? document.body;
+  fireEvent.keyDown(target, { code, ...init });
+  fireEvent.keyUp(target, { code, ...init });
 };
 
 // pressGroup presses Control+G, which makes a part of the selected shapes.
-const pressGroup = (): void => withControlHeld(() => pressKey("KeyG"));
+const pressGroup = (): void => pressKey("KeyG", { ctrlKey: true });
 
 const createParentGroup = async (): Promise<group.Group> =>
   await client.groups.create({
     scope: "schematic_symbol",
     name: uniqueName("edit_grp"),
   });
+
+// The keys of the editor's commands: zoom, and group to make a part.
+const BINDINGS = Command.createBindings([
+  ...Schematic.Symbol.Edit.COMMANDS,
+  ...Vis.DIAGRAM_COMMANDS,
+]);
 
 interface OpenCreateModalParams {
   createKey?: string;
@@ -94,7 +103,7 @@ const openCreateModal = async ({ createKey, extra }: OpenCreateModalParams = {})
   const handle = await renderModalOpener(
     Schematic.Symbol.Edit.useModal,
     [{ group: grp.key, createKey }],
-    { client, additionalRegistry: theming.REGISTRY, extra },
+    { client, additionalRegistry: theming.REGISTRY, extra, bindings: BINDINGS },
   );
   return { grp, picker, handle };
 };
@@ -598,6 +607,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
           client,
           additionalRegistry: theming.REGISTRY,
           extra,
+          bindings: BINDINGS,
         },
       );
 
@@ -1839,7 +1849,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await expectHeading("Go");
       expect(lit()).toEqual([expect.stringMatching(/^Go/)]);
       await userEvent.click(screen.getByRole("tab", { name: "Drawing" }));
-      await userEvent.click(getTreeItem("Body"));
+      await userEvent.click(await waitFor(() => getTreeItem("Body")));
       await expectPart("Body");
       expect(lit()).toEqual([]);
     });

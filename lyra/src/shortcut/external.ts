@@ -9,11 +9,14 @@
 
 export { Area, type AreaProps, useCommand } from "@/shortcut/Area";
 export { type Binding, type Chord, format, parse } from "@/shortcut/chord";
+export { Handler, type HandlerProps } from "@/shortcut/Handler";
 export { Keys, type KeysProps } from "@/shortcut/Keys";
 export {
   CANCEL_COMMAND,
   type ContextValue,
   COPY_COMMAND,
+  CUT_COMMAND,
+  PASTE_COMMAND,
   Provider,
   type ProviderProps,
   REDO_COMMAND,

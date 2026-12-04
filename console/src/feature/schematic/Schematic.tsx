@@ -92,7 +92,6 @@ const Internal = (): ReactElement => {
   return (
     <Controller>
       <Base.Schematic
-        enableTriggers={isCurrentlyEditable}
         menu={<ContextMenu />}
         selected={selected}
         onSelectionChange={handleSelectionChange}

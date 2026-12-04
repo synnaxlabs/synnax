@@ -17,7 +17,6 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { binary, id, scheduler, TimeSpan } from "@synnaxlabs/x";
 import {
   type ReactNode,
@@ -35,8 +34,10 @@ import { text } from "@/code/text";
 import { CSS } from "@/css";
 import { Errors } from "@/errors";
 
-const RENAME_TRIGGER: Triggers.Trigger = ["F2"];
-const FORMAT_TRIGGER: Triggers.Trigger = ["Shift", "Alt", "F"];
+/** Renames the symbol at the cursor. */
+export const RENAME_COMMAND = "code_rename";
+/** Formats the code. */
+export const FORMAT_COMMAND = "code_format";
 
 const ZERO_OPTIONS: Monaco.editor.IEditorConstructionOptions = {
   automaticLayout: true,
@@ -535,8 +536,7 @@ const EditorInternal = ({
       <Menu.Menu gap="small">
         <Menu.Item
           itemKey="cut"
-          trigger={Triggers.CUT}
-          triggerIndicator
+          shortcut={Shortcut.CUT_COMMAND}
           disabled={!hasSelection}
           onClick={createMenuAction("cut")}
         >
@@ -545,8 +545,7 @@ const EditorInternal = ({
         </Menu.Item>
         <Menu.Item
           itemKey="copy"
-          trigger={Triggers.COPY}
-          triggerIndicator
+          shortcut={Shortcut.COPY_COMMAND}
           disabled={!hasSelection}
           onClick={createMenuAction("copy")}
         >
@@ -555,8 +554,7 @@ const EditorInternal = ({
         </Menu.Item>
         <Menu.Item
           itemKey="paste"
-          trigger={Triggers.PASTE}
-          triggerIndicator
+          shortcut={Shortcut.PASTE_COMMAND}
           onClick={createMenuAction("paste")}
         >
           <Icon.Paste />
@@ -567,8 +565,7 @@ const EditorInternal = ({
             <Menu.Divider />
             <Menu.Item
               itemKey="rename"
-              trigger={RENAME_TRIGGER}
-              triggerIndicator
+              shortcut={RENAME_COMMAND}
               onClick={createMenuAction("rename")}
             >
               <Icon.Rename />
@@ -579,8 +576,7 @@ const EditorInternal = ({
         <Menu.Divider />
         <Menu.Item
           itemKey="format"
-          trigger={FORMAT_TRIGGER}
-          triggerIndicator
+          shortcut={FORMAT_COMMAND}
           onClick={createMenuAction("format")}
         >
           <Icon.TextAlign.Left />
@@ -605,6 +601,16 @@ const EditorInternal = ({
     >
       <Shortcut.Area active={hasFocus}>
         <Blur />
+      </Shortcut.Area>
+      {/* The palette runs these at any time. In the editor, Monaco owns their keys. */}
+      <Shortcut.Area active keysActive={hasFocus}>
+        {cursorRenameable && (
+          <Shortcut.Handler
+            command={RENAME_COMMAND}
+            onRun={createMenuAction("rename")}
+          />
+        )}
+        <Shortcut.Handler command={FORMAT_COMMAND} onRun={createMenuAction("format")} />
       </Shortcut.Area>
       <Menu.ContextMenu
         className={CSS.cls(CSS.BE("editor", "context-menu"), className)}

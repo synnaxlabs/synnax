@@ -35,6 +35,7 @@ import { Task } from "@/feature/task";
 import { Theme } from "@/feature/theme";
 import { User } from "@/feature/user";
 import { Version } from "@/feature/version";
+import { Code } from "@/platform/code";
 import { FileBrowser } from "@/platform/file-browser";
 import { Modals } from "@/platform/modals";
 import { Window } from "@/platform/window";
@@ -70,6 +71,7 @@ export const COMMANDS: Command.Command[] = [
   ...Window.COMMANDS,
   ...Modals.COMMANDS,
   ...FileBrowser.COMMANDS,
+  ...Code.COMMANDS,
   ...Toolbars.COMMANDS,
 ];
 

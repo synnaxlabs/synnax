@@ -17,10 +17,11 @@ import {
   useSyncedRef,
 } from "@synnaxlabs/lyra/hooks";
 import { useMemoCompare, useMemoEach } from "@synnaxlabs/lyra/memo";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { blockActivation, isInputOrContentEditable } from "@synnaxlabs/lyra/util";
-import { box, type dimensions, TimeSpan, xy } from "@synnaxlabs/x";
+import { box, type dimensions, record, TimeSpan, xy } from "@synnaxlabs/x";
 import {
   type Connection as RFConnection,
   type ConnectionLineComponentProps as RFConnectionLineProps,
@@ -39,6 +40,7 @@ import {
   type ReactFlowProps,
   ReactFlowProvider,
   SelectionMode,
+  useReactFlow,
   type Viewport as RFViewport,
 } from "@xyflow/react";
 import {
@@ -63,6 +65,11 @@ import { Viewport as BaseViewport } from "@/viewport";
 import { Canvas } from "@/vis/canvas";
 import { diagram } from "@/vis/diagram/aether";
 import type { SelectionKeys } from "@/vis/diagram/clipboard";
+import {
+  DELETE_COMMAND,
+  TOGGLE_SNAP_COMMAND,
+  ZOOM_COMMANDS,
+} from "@/vis/diagram/Commands";
 import { Context } from "@/vis/diagram/Context";
 import type { snap } from "@/vis/diagram/snap";
 import { Guides, useSnap } from "@/vis/diagram/useSnap";
@@ -216,23 +223,9 @@ export interface DiagramProps
   onSnapChange?: (state: snap.State) => void;
 }
 
-/** The keys that delete the selection. Menus show the first. */
-export const DELETE_KEYS: Triggers.Key[] = ["Backspace", "Delete"];
 const FIT_VIEW_DEBOUNCE = TimeSpan.milliseconds(50);
 
-const ZOOM_COMMANDS = Object.keys(View.ZOOM_TRIGGERS) as View.ZoomCommand[];
-const ZOOM_TRIGGERS = Object.values(View.ZOOM_TRIGGERS).flat();
-
-// A browser zooms the page on Control (Command) with these keys, with or without Shift.
-// They zoom the diagram.
-const PAGE_ZOOM_KEYS = new Set<Triggers.Key | null>(["Equal", "Minus"]);
-
-const isPageZoom = (e: KeyboardEvent<HTMLDivElement>): boolean =>
-  (e.metaKey || e.ctrlKey) && PAGE_ZOOM_KEYS.has(Triggers.eventKey(e));
-
-// A browser bookmarks the page on Control (Command) with D. It duplicates in edit mode.
-const isDuplicate = (e: KeyboardEvent<HTMLDivElement>): boolean =>
-  (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && Triggers.eventKey(e) === "D";
+const ZOOMS = record.keys(ZOOM_COMMANDS);
 
 const NOOP = (): void => {};
 
@@ -544,19 +537,18 @@ export const create = ({
     };
 
     const applyZoom = View.useZoom(fitViewOptions);
-    Triggers.use({
-      triggers: ZOOM_TRIGGERS,
-      // A quick second press is a double press, and steps again.
-      double: true,
-      enabled: handleHasFocus,
-      callback: ({ stage, triggers: matched }: Triggers.UseEvent) => {
-        if (stage !== "start") return;
-        const command = ZOOM_COMMANDS.find((c) =>
-          Triggers.match(View.ZOOM_TRIGGERS[c], matched),
-        );
-        if (command != null) applyZoom(command);
-      },
-    });
+    const { getNodes, getEdges, deleteElements } = useReactFlow();
+    // Deletes as React Flow's own delete key would, so onDelete still decides.
+    const handleDeleteSelection = (): void => {
+      void deleteElements({
+        nodes: getNodes().filter((n) => n.selected === true),
+        edges: getEdges().filter((e) => e.selected === true),
+      });
+    };
+    const handleToggleSnap = (): void => {
+      if (snapState != null)
+        onSnapChange({ ...snapState, disabled: !snapState.disabled });
+    };
 
     const ctxValue = {
       visible,
@@ -617,8 +609,6 @@ export const create = ({
     const handleKeyDownCapture = (e: KeyboardEvent<HTMLDivElement>): void => {
       handleActivationKey(e);
       snapping.onKeyDownCapture(e);
-      if (!handleHasFocus()) return;
-      if (isPageZoom(e) || (editable && isDuplicate(e))) e.preventDefault();
     };
 
     return (
@@ -637,6 +627,24 @@ export const create = ({
         tabIndex={-1}
       >
         <Context value={ctxValue}>
+          <Shortcut.Area active keysActive={handleHasFocus}>
+            {ZOOMS.map((command) => (
+              <Shortcut.Handler
+                key={command}
+                command={ZOOM_COMMANDS[command]}
+                onRun={() => applyZoom(command)}
+              />
+            ))}
+            {editable && (
+              <Shortcut.Handler
+                command={DELETE_COMMAND}
+                onRun={handleDeleteSelection}
+              />
+            )}
+          </Shortcut.Area>
+          {editable && snapState != null && (
+            <Shortcut.Handler command={TOGGLE_SNAP_COMMAND} onRun={handleToggleSnap} />
+          )}
           <Aether.Composite path={path}>
             {visible && isSized && (
               <ReactFlow
@@ -670,7 +678,7 @@ export const create = ({
                 selectionMode={SelectionMode.Partial}
                 multiSelectionKeyCode={MULTI_SELECT_KEY_CODES}
                 proOptions={PRO_OPTIONS}
-                deleteKeyCode={DELETE_KEYS}
+                deleteKeyCode={null}
                 snapToGrid={snapToGrid}
                 forceColorMode={dark ? "dark" : "light"}
                 {...rest}
