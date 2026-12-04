@@ -79,5 +79,7 @@ to show.
 
 ## Report
 
-Your last message is the report. Keep it short: the PRs you opened, the suspected bugs
-you could not prove and why, and the parts of the area you did not read.
+Write the report to `$AGENT_OUT_DIR/report.md`, and rewrite it after each PR and each
+suspected bug, so it always covers the whole session. The job delivers that file, not
+your last message. Keep it short: the PRs you opened, the suspected bugs you could not
+prove and why, and the parts of the area you did not read.

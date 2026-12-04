@@ -299,8 +299,8 @@ def instructions(opts: Options, *, out: Path) -> str:
         )
     else:
         lines.append(
-            f"Your final message is the report, unless you write `{out}/report.md`,"
-            " which then replaces it. Keep it short."
+            "Your final message is the report. Keep it short. If your instructions ask"
+            f" for `{out}/report.md`, that file replaces it."
         )
     return "\n".join(f"- {line}" for line in lines)
 
