@@ -15,7 +15,6 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
-import { bind, readChannel, readLocation } from "@/feature/modbus/task/bindings";
 import { createModbusServer } from "@/feature/modbus/testutil";
 import {
   awaitEditableForm,
@@ -244,10 +243,10 @@ describe("Read", () => {
     const own = await createIndexed();
     const coil = (address: number) =>
       Modbus.Task.READ_CHANNEL_SCHEMAS.coil.parse({ type: "coil", address });
-    await bind(client, dev, {
+    await Modbus.Task.bind(client, dev, {
       reads: [
-        { location: readLocation(coil(5)), ...other },
-        { location: readLocation(coil(0)), ...own },
+        { location: Modbus.Task.readLocation(coil(5)), ...other },
+        { location: Modbus.Task.readLocation(coil(0)), ...own },
       ],
     });
     const draft = await createDraft(client, {
@@ -265,8 +264,8 @@ describe("Read", () => {
     );
     expect(deployed.config.channels[0].channel).toBe(own.channel);
     const stored = await client.modbus.servers.retrieve({ key: dev.key });
-    expect(readChannel(stored, coil(0), own.index)).toBe(own.channel);
-    expect(readChannel(stored, coil(0), other.index)).toBe(0);
+    expect(Modbus.Task.readChannel(stored, coil(0), own.index)).toBe(own.channel);
+    expect(Modbus.Task.readChannel(stored, coil(0), other.index)).toBe(0);
   });
 
   it("should deploy a string register to a string channel", async () => {
