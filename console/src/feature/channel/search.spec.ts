@@ -7,27 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  channel as channelClient,
-  DataType,
-  group,
-  lineplot,
-  log,
-  type resource,
-} from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
-import { List } from "@synnaxlabs/lyra/list";
-import { Select } from "@synnaxlabs/lyra/select";
+import { channel as channelClient, DataType, lineplot, log } from "@synnaxlabs/client";
+import { createChannelGroup, createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { Channel } from "@/feature/channel";
+import { renderSearchItems } from "@/feature/channel/testutil";
 import { createResource } from "@/platform/tree/testutil";
 import { Session } from "@/session";
-import { createConsoleWrapper, resolveFocusedTab } from "@/testutil";
+import { resolveFocusedTab } from "@/testutil";
 
 const client = createTestClient();
 
@@ -39,79 +29,46 @@ const createChannel = async (overrides: Partial<channelClient.New> = {}) =>
     ...overrides,
   });
 
-const SearchListItem = Channel.SEARCH_LIST_ITEMS.channel;
-if (SearchListItem == null) throw new Error("channel SearchListItem is not defined");
-
-const renderSearchItem = async (...items: resource.Resource[]) => {
-  const Harness = (): ReactElement => {
-    const staticProps = List.useStaticData<string, resource.Resource>({
-      data: items,
-    });
-    return (
-      <Select.Frame<string, resource.Resource>
-        {...staticProps}
-        value={undefined}
-        onChange={() => {}}
-      >
-        {items.map((item, i) => (
-          <SearchListItem key={item.key} itemKey={item.key} index={i} />
-        ))}
-      </Select.Frame>
-    );
-  };
-  const { wrapper, store } = await createConsoleWrapper({ client });
-  render(<Harness />, { wrapper });
-  return store;
-};
-
-const createFolder = async (parent?: group.Group): Promise<group.Group> =>
-  await client.groups.create(
-    parent == null
-      ? { name: uniqueName("folder"), scope: "channel" }
-      : { name: uniqueName("folder"), parent: group.resourceID(parent.key) },
-  );
-
-/** @returns the search item that shows the folder, with the text of its name. */
-const findItemOfFolder = async (folder: string): Promise<HTMLElement> => {
-  const item = (await screen.findByText(folder, { exact: true })).closest<HTMLElement>(
-    "[role='option']",
-  );
-  if (item == null) throw new Error(`no search item shows the folder ${folder}`);
-  return item;
-};
-
 describe("channel/search", () => {
   it("shows the folder path after the name, so two channels of one name differ", async () => {
-    const outer = await createFolder();
-    const inner = await createFolder(outer);
-    const other = await createFolder();
+    const outer = await createChannelGroup(client);
+    const inner = await createChannelGroup(client, outer);
+    const other = await createChannelGroup(client);
     const [nested, sibling] = await Promise.all([
       createChannel({ group: inner.key }),
       createChannel({ group: other.key }),
     ]);
     const name = uniqueName("pt");
-    await renderSearchItem(
-      createResource(channelClient.resourceID(nested.key), name),
-      createResource(channelClient.resourceID(sibling.key), name),
-    );
-    const nestedItem = await findItemOfFolder(`${outer.name}.${inner.name}`);
-    const siblingItem = await findItemOfFolder(other.name);
-    expect(nestedItem).not.toBe(siblingItem);
-    expect(within(nestedItem).getByText(name, { exact: true })).toBeDefined();
-    expect(within(siblingItem).getByText(name, { exact: true })).toBeDefined();
+    await renderSearchItems({
+      client,
+      items: [
+        createResource(channelClient.resourceID(nested.key), name),
+        createResource(channelClient.resourceID(sibling.key), name),
+      ],
+    });
+    await screen.findByText(`${outer.name}.${inner.name}`, { exact: true });
+    await screen.findByText(other.name, { exact: true });
+    const items = screen.getAllByRole("option");
+    expect(items.map((item) => item.textContent)).toEqual([
+      `${name}${outer.name}.${inner.name}`,
+      `${name}${other.name}`,
+    ]);
   });
 
   it("shows no folder for a channel at the top", async () => {
-    const folder = await createFolder();
+    const folder = await createChannelGroup(client);
     const [top, inFolder] = await Promise.all([
       createChannel(),
       createChannel({ group: folder.key }),
     ]);
-    await renderSearchItem(
-      createResource(channelClient.resourceID(top.key), top.name),
-      createResource(channelClient.resourceID(inFolder.key), inFolder.name),
-    );
-    await findItemOfFolder(folder.name);
+    await renderSearchItems({
+      client,
+      items: [
+        createResource(channelClient.resourceID(top.key), top.name),
+        createResource(channelClient.resourceID(inFolder.key), inFolder.name),
+      ],
+    });
+    await screen.findByText(folder.name, { exact: true });
     const items = screen.getAllByRole("option");
     expect(items.map((item) => item.textContent)).toEqual([
       top.name,
@@ -124,9 +81,10 @@ describe("channel/search", () => {
     const proj = await client.projects.create({
       name: uniqueName("proj"),
     });
-    const store = await renderSearchItem(
-      createResource(channelClient.resourceID(ch.key), ch.name),
-    );
+    const store = await renderSearchItems({
+      client,
+      items: [createResource(channelClient.resourceID(ch.key), ch.name)],
+    });
     store.dispatch(Session.Project.select(proj.key));
     fireEvent.click(await screen.findByText(ch.name), { detail: 0 });
     const tab = await resolveFocusedTab(store, client);
@@ -146,9 +104,10 @@ describe("channel/search", () => {
       project: proj.key,
       name: uniqueName("plot"),
     });
-    const store = await renderSearchItem(
-      createResource(channelClient.resourceID(ch.key), ch.name),
-    );
+    const store = await renderSearchItems({
+      client,
+      items: [createResource(channelClient.resourceID(ch.key), ch.name)],
+    });
     const tabKey = uuid.create();
     const pan = await client.panels.create({
       name: uniqueName("panel"),
@@ -181,9 +140,10 @@ describe("channel/search", () => {
     const proj = await client.projects.create({
       name: uniqueName("proj"),
     });
-    const store = await renderSearchItem(
-      createResource(channelClient.resourceID(ch.key), ch.name),
-    );
+    const store = await renderSearchItems({
+      client,
+      items: [createResource(channelClient.resourceID(ch.key), ch.name)],
+    });
     store.dispatch(Session.Project.select(proj.key));
     fireEvent.click(await screen.findByText(ch.name), { detail: 0 });
     const tab = await resolveFocusedTab(store, client);
@@ -203,9 +163,10 @@ describe("channel/search", () => {
       project: proj.key,
       name: uniqueName("log"),
     });
-    const store = await renderSearchItem(
-      createResource(channelClient.resourceID(ch.key), ch.name),
-    );
+    const store = await renderSearchItems({
+      client,
+      items: [createResource(channelClient.resourceID(ch.key), ch.name)],
+    });
     const tabKey = uuid.create();
     const pan = await client.panels.create({
       name: uniqueName("panel"),
@@ -240,9 +201,10 @@ describe("channel/search", () => {
     const proj = await client.projects.create({
       name: uniqueName("proj"),
     });
-    const store = await renderSearchItem(
-      createResource(channelClient.resourceID(ch.key), ch.name),
-    );
+    const store = await renderSearchItems({
+      client,
+      items: [createResource(channelClient.resourceID(ch.key), ch.name)],
+    });
     store.dispatch(Session.Project.select(proj.key));
     fireEvent.click(await screen.findByText(ch.name), { detail: 0 });
     const tab = await resolveFocusedTab(store, client);

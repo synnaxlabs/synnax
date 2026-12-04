@@ -23,6 +23,7 @@ export interface DetailsProps {
 interface BaseListItemProps extends Omit<Palette.ListItemProps, "onSelect"> {
   icon: Icon.ReactElement;
   onSelect: (item: resource.Resource) => void;
+  /** Follows the name, such as a channel's folders, so items of one name differ. */
   Details?: ComponentType<DetailsProps>;
 }
 
@@ -42,16 +43,20 @@ const BaseListItem = ({ icon, onSelect, Details, ...rest }: BaseListItemProps) =
   );
 };
 
-export interface ListItemProps extends Omit<BaseListItemProps, "icon" | "onSelect"> {}
+export interface ListItemProps extends Omit<
+  BaseListItemProps,
+  "icon" | "onSelect" | "Details"
+> {}
 
 export interface ListItem extends FC<ListItemProps> {}
 
 export interface ListItems extends Partial<Record<resource.Type, ListItem>> {}
 
-export interface CreateListItemParams extends Pick<BaseListItemProps, "icon"> {
+export interface CreateListItemParams extends Pick<
+  BaseListItemProps,
+  "icon" | "Details"
+> {
   useOnSelect?: () => (item: resource.Resource) => void;
-  /** Follows the name, such as a channel's folders, so items of one name differ. */
-  Details?: ComponentType<DetailsProps>;
 }
 
 export const createListItem = ({

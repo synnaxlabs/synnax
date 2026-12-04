@@ -7,9 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, group } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
-import { id } from "@synnaxlabs/x";
+import type { channel } from "@synnaxlabs/client";
+import {
+  createChannelGroup,
+  createTestClient,
+  newVirtualChannel,
+} from "@synnaxlabs/client/testutil";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -21,30 +24,15 @@ const FOLDER_CLASS = "pluto-channel__folder";
 describe("Channel.Folder", () => {
   const client = createTestClient();
 
-  const createFolder = async (parent?: group.Group): Promise<group.Group> =>
-    await client.groups.create(
-      parent == null
-        ? { name: id.create(), scope: "channel" }
-        : { name: id.create(), parent: group.resourceID(parent.key) },
-    );
-
-  const createChannel = async (folder?: group.Group): Promise<channel.Channel> =>
-    await client.channels.create({
-      name: `folder_${id.create()}`,
-      dataType: DataType.FLOAT32,
-      virtual: true,
-      group: folder?.key,
-    });
-
   const retrieveWithPaths = async (
     ...keys: channel.Key[]
   ): Promise<channel.Channel[]> =>
     await client.channels.retrieve({ where: { key: { in: keys } }, includePath: true });
 
   it("should show the folders of the channel's path, joined as the path joins them", async () => {
-    const outer = await createFolder();
-    const inner = await createFolder(outer);
-    const [ch] = await retrieveWithPaths((await createChannel(inner)).key);
+    const outer = await createChannelGroup(client);
+    const inner = await createChannelGroup(client, outer);
+    const [ch] = await retrieveWithPaths((await newVirtualChannel(client, inner)).key);
     render(<Channel.Folder channel={ch} />, {
       wrapper: await createAsyncSynnaxWrapper({ client }),
     });
@@ -53,8 +41,8 @@ describe("Channel.Folder", () => {
   });
 
   it("should read the path of a channel that came without it", async () => {
-    const folder = await createFolder();
-    const ch = await createChannel(folder);
+    const folder = await createChannelGroup(client);
+    const ch = await newVirtualChannel(client, folder);
     expect(ch.path).toBeUndefined();
     render(<Channel.Folder channel={ch} />, {
       wrapper: await createAsyncSynnaxWrapper({ client }),
@@ -64,7 +52,7 @@ describe("Channel.Folder", () => {
   });
 
   it("should show nothing for a channel at the top", async () => {
-    const [top] = await retrieveWithPaths((await createChannel()).key);
+    const [top] = await retrieveWithPaths((await newVirtualChannel(client)).key);
     expect(top.path).toBe(top.name);
     const { container } = render(<Channel.Folder channel={top} />, {
       wrapper: await createAsyncSynnaxWrapper({ client }),
