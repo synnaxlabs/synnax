@@ -128,6 +128,7 @@ var _ = Describe("Pointer log replay breaker", func() {
 		for range 3 {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
+				Clock:    idx,
 				Start:    (second + 1) * telem.SecondTS,
 			}))
 			for i := range 40 {
@@ -142,7 +143,7 @@ var _ = Describe("Pointer log replay breaker", func() {
 					Expect(w.Sync()).To(Succeed())
 				}
 				if i%17 == 0 {
-					Expect(w.EndDomain(ctx, nil, idx)).To(BeFalse())
+					Expect(w.EndDomain(ctx, nil)).To(BeFalse())
 				}
 			}
 			Expect(w.Close()).To(Succeed())

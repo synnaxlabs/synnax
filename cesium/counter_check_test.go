@@ -75,8 +75,9 @@ var _ = Describe("File counter after a crash", func() {
 	}
 	write := func(ctx SpecContext, db *cesium.DB, s telem.TimeStamp) {
 		GinkgoHelper()
-		Expect(db.Write(
+		Expect(commitFrame(
 			ctx,
+			db,
 			s*telem.SecondTS,
 			telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(s, s+1)),
 		)).To(Succeed())
