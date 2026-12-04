@@ -166,16 +166,44 @@ func (w Writer) checkGroup(ctx context.Context, prev, next Channel) error {
 }
 
 // regroupIndex moves the index of ch, the calculated channel with key, to the group of
-// ch unless another channel uses the index.
+// ch unless another channel uses the index. It first deletes a free index of the same
+// name in that group that no channel uses, such as one that an older release left.
 func (w Writer) regroupIndex(ctx context.Context, key Key, ch Channel) error {
-	used, err := w.svc.usedIndexes(ctx, w.tx, set.New(ch.Index()), set.New(key))
+	var idx Channel
+	if err := w.svc.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, Channel](ch.Index())).
+		Entry(&idx).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	var held []Channel
+	if err := w.svc.newRetrieve().
+		Where(matchSiblings(siblingOf(ch.Group, idx.Name))).
+		Entries(&held).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	indexes := set.New(idx.Key())
+	for _, h := range held {
+		if isFreeIndex(h) {
+			indexes.Add(h.Key())
+		}
+	}
+	used, err := w.svc.usedIndexes(ctx, w.tx, indexes, set.New(key))
 	if err != nil {
 		return err
 	}
-	if used.Contains(ch.Index()) {
+	if used.Contains(idx.Key()) {
 		return nil
 	}
-	return w.SetGroup(ctx, ch.Group, ch.Index())
+	for k := range indexes {
+		if k != idx.Key() && !used.Contains(k) {
+			if err = w.deleteMany(ctx, Keys{k}, false); err != nil {
+				return err
+			}
+		}
+	}
+	return w.SetGroup(ctx, ch.Group, idx.Key())
 }
 
 // dataTypeAction returns the action that sets the data type of a channel to dt.

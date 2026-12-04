@@ -140,6 +140,36 @@ var _ = Describe("Group", Ordered, func() {
 		Expect(retrieve(ctx, orphan).Group).To(BeNil())
 	})
 
+	It("Should delete a free index of the name in the folder that a calculated "+
+		"channel moves to", func(ctx SpecContext) {
+		name := UniqueChannelName()
+		calc := createCalculated(ctx, name, nil)
+		orphan := createOrphan(ctx, name, &g.Key)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).SetGroup(ctx, &g.Key, calc.Key())
+		})).To(Succeed())
+		Expect(retrieve(ctx, calc.Key()).Index()).To(Equal(calc.Index()))
+		Expect(retrieve(ctx, calc.Index()).Group).To(Equal(&g.Key))
+		Expect(svc.NewRetrieve().
+			Where(channel.MatchKeys(orphan)).
+			Exists(ctx, db)).To(BeFalse())
+	})
+
+	It("Should keep the index of a renamed calculated channel in the folder that a "+
+		"calculated channel of its old name moves to", func(ctx SpecContext) {
+		name := UniqueChannelName()
+		renamed := createCalculated(ctx, name, &g.Key)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).
+				Rename(ctx, renamed.Key(), UniqueChannelName(), false)
+		})).To(Succeed())
+		calc := createCalculated(ctx, name, nil)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).SetGroup(ctx, &g.Key, calc.Key())
+		})).To(MatchError(ContainSubstring(name + "_time")))
+		Expect(retrieve(ctx, renamed.Index()).Group).To(Equal(&g.Key))
+	})
+
 	It(
 		"Should delete a group once every calculated channel in it is deleted",
 		func(ctx SpecContext) {
