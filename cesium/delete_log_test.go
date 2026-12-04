@@ -393,6 +393,54 @@ var _ = Describe("Delete on the pointer log", func() {
 			Expect(values(ctx, idx)).To(Equal([]int64{10, 13, 14}))
 		})
 
+	DescribeTable("Should refuse a delete of samples that a live writer committed and "+
+		"has not synced, and delete them once they are durable",
+		func(ctx SpecContext, synced bool, held telem.TimeRange) {
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    10 * telem.SecondTS,
+			}))
+			if synced {
+				MustSucceed2(w.Write(ctx, frame(10), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Sync()).To(Succeed())
+				MustSucceed2(w.Write(ctx, frame(11), nil))
+			} else {
+				MustSucceed2(w.Write(ctx, frame(10, 11), nil))
+			}
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.EndDomain(ctx, nil)).To(BeFalse())
+			MustSucceed2(w.Write(ctx, frame(20, 21), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, span(10, 12))).
+				To(SatisfyAll(
+					MatchError(ContainSubstring("reaches samples of another writer "+
+						"that are not durable")),
+					matchHeld(data, held),
+					Not(MatchError(validate.ErrValidation)),
+				))
+			Expect(changes).To(BeEmpty())
+			Expect(w.Sync()).To(Succeed())
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, span(10, 12))).
+				To(Succeed())
+			Expect(w.Close()).To(Succeed())
+			Expect(values(ctx, data)).To(Equal([]int64{20, 21}))
+			stop()
+			Expect(db.Close()).To(Succeed())
+			open(ctx)
+			Expect(values(ctx, data)).To(Equal([]int64{20, 21}))
+		},
+		Entry("in a pointer with no durable part", false, telem.TimeRange{
+			Start: 10 * telem.SecondTS,
+			End:   11*telem.SecondTS + 1,
+		}),
+		Entry("in the part of a pointer past its durable end", true, telem.TimeRange{
+			Start: 10*telem.SecondTS + 1,
+			End:   11*telem.SecondTS + 1,
+		}),
+	)
+
 	It("Should refuse a delete of an index range that a data key outside it uses",
 		func(ctx SpecContext) {
 			write(ctx, 10, 11, 12)

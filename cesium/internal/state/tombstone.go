@@ -320,6 +320,38 @@ func (c *keyEntry) ends(start, end telem.TimeStamp) (Ends, bool) {
 	return e, found
 }
 
+// pending returns the writer of the first visible pointer of c that reaches the range
+// from start to last with samples that the durable view does not hold, and the span of
+// those samples. It returns false when the durable view holds every sample of c in the
+// range. A writer moves its claim to its new stretch before the old one is durable, so
+// its claim does not cover them.
+func (s *State) pending(
+	c *keyEntry,
+	start, last telem.TimeStamp,
+) (*Writer, span, bool) {
+	for _, seg := range c.segs {
+		dur := seg.dur.pointers
+		for i, p := range seg.vis.Pointers {
+			first := p.First
+			if i < len(dur) {
+				if dur[i].Last >= p.Last {
+					continue
+				}
+				first = dur[i].Last + 1
+			}
+			if first > last || p.Last < start {
+				continue
+			}
+			w := seg.holder
+			if w == nil {
+				w = s.sealing[seg.vis.ID]
+			}
+			return w, span{first: first, last: p.Last}, true
+		}
+	}
+	return nil, span{}, false
+}
+
 // Delete is a delete of a time range of keys that the state holds a claim for. Its
 // calls block until the owner runs them. A Delete is not safe for concurrent use.
 type Delete struct {
@@ -346,7 +378,7 @@ func (r *beginDeleteRequest) fail(err error) { r.d.done <- err }
 
 func (r *beginDeleteRequest) run(s *State) {
 	last := r.end - 1
-	claimed := make([]*keyEntry, 0, len(r.keys))
+	entries := make([]*keyEntry, 0, len(r.keys))
 	for _, key := range r.keys {
 		ch := s.core.channels[key]
 		if ch == nil {
@@ -366,15 +398,33 @@ func (r *beginDeleteRequest) run(s *State) {
 				return
 			}
 		}
-		claimed = append(claimed, ch)
+		if w, sp, ok := s.pending(ch, r.start, last); ok {
+			r.d.done <- errors.Wrapf(
+				heldBy(
+					w,
+					key,
+					claimed(sp.first, sp.last),
+					telem.TimeRange{Start: r.start, End: r.end},
+					false,
+				),
+				"delete of key %d from %d to %d reaches samples of another writer that "+
+					"are not durable, from %d",
+				key,
+				r.start,
+				r.end,
+				sp.first,
+			)
+			return
+		}
+		entries = append(entries, ch)
 	}
-	for _, ch := range claimed {
+	for _, ch := range entries {
 		ch.claims = append(ch.claims, r.d.c)
 		if e, ok := ch.ends(r.start, r.end); ok {
 			r.d.Keys = append(r.d.Keys, e)
 		}
 	}
-	r.d.claimed = claimed
+	r.d.claimed = entries
 	r.d.done <- nil
 }
 
@@ -385,7 +435,8 @@ func (r *beginDeleteRequest) run(s *State) {
 // wraps validate.ErrValidation, and a writer open whose claim reaches it waits, so the
 // durable view of the range does not change. It returns a claim.HeldError of the key,
 // and claims nothing, when the claim of a writer or another delete reaches the range of
-// one of keys. A key that the state does not hold gets no claim.
+// one of keys, or when the range of one of keys holds visible samples of a writer that
+// are not durable. A key that the state does not hold gets no claim.
 func (s *State) BeginDelete(
 	keys []uint32,
 	start, end telem.TimeStamp,

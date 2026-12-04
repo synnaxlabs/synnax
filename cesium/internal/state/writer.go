@@ -105,14 +105,17 @@ func claimed(start, end telem.TimeStamp) telem.TimeRange {
 // the holder of the writer of c, or none for a delete. The refusal of a commit also
 // matches validate.ErrValidation.
 func (c *claim) held(key uint32, refused telem.TimeRange, commit bool) error {
+	return heldBy(c.w, key, claimed(c.start, c.end), refused, commit)
+}
+
+// heldBy returns the refusal of refused, a time range of key that the time range held
+// of w reaches. It names the holder of w, or none when w is nil.
+func heldBy(w *Writer, key uint32, held, refused telem.TimeRange, commit bool) error {
 	var holders []any
-	if c.w != nil {
-		holders = []any{c.w.cfg.Holder}
+	if w != nil {
+		holders = []any{w.cfg.Holder}
 	}
-	return channel.Wrap(
-		key,
-		claims.NewHeldError(claimed(c.start, c.end), refused, holders, commit),
-	)
+	return channel.Wrap(key, claims.NewHeldError(held, refused, holders, commit))
 }
 
 // owner names what holds c in an error: a writer, or a delete, which has none.
