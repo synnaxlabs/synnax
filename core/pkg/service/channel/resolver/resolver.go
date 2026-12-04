@@ -98,7 +98,8 @@ func (r *symbolResolver) retrieve(ctx context.Context) (channel.Retrieve, error)
 
 // Resolve resolves a single cluster channel by name, compared in NFC, or by numeric
 // key. Of channels in two folders with the name, it resolves the one with the highest
-// key, as a v0.62 Core did.
+// key. A v0.62 Core took one in no fixed order, so this fixed pick is one that it could
+// make.
 func (r *symbolResolver) Resolve(
 	ctx context.Context,
 	name string,

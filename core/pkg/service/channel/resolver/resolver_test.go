@@ -243,7 +243,7 @@ var _ = Describe("New", func() {
 		) {
 			lower := create(ctx, UniqueChannelName(), nil)
 			higher := create(ctx, UniqueChannelName(), &folder.Key)
-			// A v0.62 Core can store one name twice. The highest key wins, as there.
+			// A v0.62 Core can store one name twice. The highest key wins.
 			higher.Name = lower.Name
 			Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, higher)).
 				To(Succeed())
