@@ -1,5 +1,7 @@
 C++ development rules: @../docs/agents/toolchains/cpp.md
 
+Status text: @../docs/agents/status.md
+
 # Driver system
 
 C++ real-time hardware integration connecting industrial hardware (LabJack, NI, OPC UA,

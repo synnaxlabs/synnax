@@ -57,8 +57,9 @@ class SimplePressValves(SimDaqCase, ConsoleCase):
                 command_channel="press_vlv_cmd",
             )
         )
-        press_valve.move(delta_x=-200, delta_y=0)
 
+        # In a left split the schematic is half as wide, and the layers panel covers its
+        # left side, so the vent valve moves right instead of the press valve left.
         vent_valve = schematic.create_symbol(
             Valve(
                 label="vent_vlv",
@@ -66,6 +67,7 @@ class SimplePressValves(SimDaqCase, ConsoleCase):
                 command_channel="vent_vlv_cmd",
             )
         )
+        vent_valve.move(delta_x=200, delta_y=0)
         schematic.connect_symbols(
             source_symbol=press_valve,
             source_handle="right",

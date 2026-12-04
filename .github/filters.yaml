@@ -498,6 +498,7 @@ protobuf:
 ci_scripts:
   - *py
   - .agents/skills/**
+  - .github/agents/**
   - .github/scripts/**
   - .github/workflows/**
   - deploy/preview/**
