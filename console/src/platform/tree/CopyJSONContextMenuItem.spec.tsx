@@ -24,7 +24,7 @@ const client = createTestClient();
 
 const createItem = (target: Tree.Resource, properties: unknown): ReactElement => (
   <PMenu.Menu>
-    <Tree.CopyPropertiesContextMenuItem
+    <Tree.CopyJSONContextMenuItem
       resource={target}
       retrieve={async () => await Promise.resolve(properties)}
     />
@@ -39,7 +39,7 @@ const renderCopyItem = async (
   await renderSuspended(createItem(target, properties), { wrapper });
 };
 
-describe("CopyPropertiesContextMenuItem", () => {
+describe("CopyJSONContextMenuItem", () => {
   const ch = createResource(resource.idZ.parse("channel:1"), "my_channel");
   const properties = { rate: 25, virtual: false };
   let writeText: Mock;
@@ -50,7 +50,7 @@ describe("CopyPropertiesContextMenuItem", () => {
 
   it("should copy the retrieved properties as JSON when clicked", async () => {
     await renderCopyItem(ch, properties);
-    fireEvent.click(await screen.findByText("Copy properties"));
+    fireEvent.click(await screen.findByText("Copy as JSON"));
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(JSON.stringify(properties)),
     );
@@ -59,7 +59,7 @@ describe("CopyPropertiesContextMenuItem", () => {
   it("should copy properties that hold a timestamp", async () => {
     const rack = createResource(resource.idZ.parse("rack:65537"), "my_rack");
     await renderCopyItem(rack, { key: 65537, status: { time: new TimeStamp(1000n) } });
-    fireEvent.click(await screen.findByText("Copy properties"));
+    fireEvent.click(await screen.findByText("Copy as JSON"));
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith('{"key":65537,"status":{"time":"1000"}}'),
     );
@@ -67,6 +67,6 @@ describe("CopyPropertiesContextMenuItem", () => {
 
   it("should render nothing without a Core to retrieve from", async () => {
     await renderWithConsole(createItem(ch, properties));
-    expect(screen.queryByText("Copy properties")).toBeNull();
+    expect(screen.queryByText("Copy as JSON")).toBeNull();
   });
 });

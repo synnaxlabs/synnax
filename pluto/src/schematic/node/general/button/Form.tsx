@@ -62,15 +62,23 @@ const ButtonTelemForm = (): ReactElement => {
 };
 
 export const ButtonForm = ({ tab, onTabChange }: FormProps): ReactElement => (
-  <Properties.Tabs tabs={["control", "style"]} tab={tab} onTabChange={onTabChange}>
+  <Properties.Tabs
+    tabs={["control", "style", "label"]}
+    tab={tab}
+    onTabChange={onTabChange}
+  >
     <Tabs.Content itemKey="style">
       <Base.Sections x>
-        <Base.Section title="Label">
-          <Label.Form path={path.label} omit={["level", "direction"]} multiline />
-        </Base.Section>
         <Base.Section title="Appearance">
           <Form.FillField fallback={colorFallbacks.fillColor} />
           <Form.SizeField />
+        </Base.Section>
+      </Base.Sections>
+    </Tabs.Content>
+    <Tabs.Content itemKey="label">
+      <Base.Sections x>
+        <Base.Section title="Label">
+          <Label.Form path={path.label} omit={["level", "direction"]} multiline />
         </Base.Section>
       </Base.Sections>
     </Tabs.Content>
