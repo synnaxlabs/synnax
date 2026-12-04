@@ -740,7 +740,7 @@ TEST_F(ModbusReadTest, testDiscreteInputRead) {
     auto cfg = create_base_config();
     cfg["channels"].push_back(create_channel_config("discrete_input", data_channel, 1));
 
-    this->run_until_writes("discrete_test", cfg, 1);
+    ASSERT_NO_FATAL_FAILURE(this->run_until_writes("discrete_test", cfg, 1));
 
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_EQ(fr.size(), 2); // Data channel + index channel
@@ -775,7 +775,7 @@ TEST_F(ModbusReadTest, testHoldingRegisterRead) {
         create_channel_config("holding_register", data_channel, 0)
     );
 
-    this->run_until_writes("holding_test", cfg, 1);
+    ASSERT_NO_FATAL_FAILURE(this->run_until_writes("holding_test", cfg, 1));
 
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_EQ(fr.size(), 2);
@@ -933,7 +933,7 @@ TEST_F(ModbusReadTest, testMultiChannelRead) {
     cfg["channels"].push_back(create_channel_config("holding_register", holding_ch, 2));
     cfg["channels"].push_back(create_channel_config("input_register", input_ch, 3));
 
-    this->run_until_writes("multi_test", cfg, 1);
+    ASSERT_NO_FATAL_FAILURE(this->run_until_writes("multi_test", cfg, 1));
 
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_EQ(fr.size(), 4); // 4 data channels + 1 index channel
@@ -1007,7 +1007,7 @@ TEST_F(ModbusReadTest, testMultipleUint8InputRegisters) {
     cfg["channels"].push_back(create_channel_config("input_register", input1, 1));
     cfg["channels"].push_back(create_channel_config("input_register", input2, 2));
 
-    this->run_until_writes("uint8_test", cfg, 1);
+    ASSERT_NO_FATAL_FAILURE(this->run_until_writes("uint8_test", cfg, 1));
 
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_EQ(fr.size(), 4); // 3 data channels + 1 index channel
@@ -1056,7 +1056,7 @@ TEST_F(ModbusReadTest, testMultipleUint8HoldingRegisters) {
     cfg["channels"].push_back(create_channel_config("holding_register", holding1, 1));
     cfg["channels"].push_back(create_channel_config("holding_register", holding2, 2));
 
-    this->run_until_writes("uint8_holding_test", cfg, 1);
+    ASSERT_NO_FATAL_FAILURE(this->run_until_writes("uint8_holding_test", cfg, 1));
 
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_EQ(fr.size(), 4); // 3 data channels + 1 index channel
@@ -1398,7 +1398,7 @@ TEST_F(ModbusReadTest, testStringAndBitRead) {
          {"address", 1},
          {"bit", 1}}
     );
-    this->run_until_writes("string_bit_test", cfg, 2);
+    ASSERT_NO_FATAL_FAILURE(this->run_until_writes("string_bit_test", cfg, 2));
 
     for (std::size_t i = 0; i < 2; i++) {
         const auto &fr = mock_factory->writes->at(i);
