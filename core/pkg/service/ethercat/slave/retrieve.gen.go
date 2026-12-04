@@ -189,6 +189,14 @@ func newIndexes() indexes {
 					return false
 				})
 			},
+			Drop: func(e *Slave, t channel.Key) {
+				e.ReadBindings = slices.DeleteFunc(e.ReadBindings, func(v6 ReadBinding) bool {
+					if v6.Channel == t {
+						return true
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -230,6 +238,14 @@ func newIndexes() indexes {
 			Detach: func(e *Slave, t channel.Key) {
 				e.WriteBindings = slices.DeleteFunc(e.WriteBindings, func(v2 WriteBinding) bool {
 					if v2.Command == t {
+						return true
+					}
+					return false
+				})
+			},
+			Drop: func(e *Slave, t channel.Key) {
+				e.WriteBindings = slices.DeleteFunc(e.WriteBindings, func(v6 WriteBinding) bool {
+					if v6.Command == t {
 						return true
 					}
 					return false
@@ -281,6 +297,14 @@ func newIndexes() indexes {
 						e.WriteBindings[i2].State = nil
 					}
 				}
+			},
+			Drop: func(e *Slave, t channel.Key) {
+				e.WriteBindings = slices.DeleteFunc(e.WriteBindings, func(v6 WriteBinding) bool {
+					if v6.State != nil && *v6.State == t {
+						return true
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,

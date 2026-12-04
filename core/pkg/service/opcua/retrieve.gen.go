@@ -13,6 +13,7 @@ package opcua
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"uuid"
 
@@ -85,6 +86,14 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 						e.Channels[i2].Channel = 0
 					}
 				}
+			},
+			Drop: func(e *ReadConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v6 ReadChannel) bool {
+					if v6.Channel == t {
+						return true
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,
@@ -167,6 +176,14 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 						e.Channels[i2].CmdChannel = 0
 					}
 				}
+			},
+			Drop: func(e *WriteConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v6 WriteChannel) bool {
+					if v6.CmdChannel == t {
+						return true
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,

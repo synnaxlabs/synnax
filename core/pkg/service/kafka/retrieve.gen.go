@@ -92,6 +92,16 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					})
 				}
 			},
+			Drop: func(e *ReadConfig, t icd.Key) {
+				for i11 := range e.Topics {
+					e.Topics[i11].Records = slices.DeleteFunc(e.Topics[i11].Records, func(v12 ReadRecord) bool {
+						if v12.ICD == t {
+							return true
+						}
+						return false
+					})
+				}
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -155,6 +165,20 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 									e.Topics[i5].Records[i6].Messages[i7].Bindings[i8].Channel = 0
 								}
 							}
+						}
+					}
+				}
+			},
+			Drop: func(e *ReadConfig, t channel.Key) {
+				for i21 := range e.Topics {
+					for i22 := range e.Topics[i21].Records {
+						for i23 := range e.Topics[i21].Records[i22].Messages {
+							e.Topics[i21].Records[i22].Messages[i23].Bindings = slices.DeleteFunc(e.Topics[i21].Records[i22].Messages[i23].Bindings, func(v24 icd.ReadBinding) bool {
+								if v24.Channel == t {
+									return true
+								}
+								return false
+							})
 						}
 					}
 				}
@@ -245,6 +269,14 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 					return false
 				})
 			},
+			Drop: func(e *WriteConfig, t icd.Key) {
+				e.Targets = slices.DeleteFunc(e.Targets, func(v6 WriteTarget) bool {
+					if v6.ICD == t {
+						return true
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -306,6 +338,19 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 							e.Targets[i4].Message.Bindings[i5].Variant = v6
 						}
 					}
+				}
+			},
+			Drop: func(e *WriteConfig, t channel.Key) {
+				for i15 := range e.Targets {
+					e.Targets[i15].Message.Bindings = slices.DeleteFunc(e.Targets[i15].Message.Bindings, func(v16 icd.WriteBinding) bool {
+						switch v17 := v16.Variant.(type) {
+						case icd.ChannelWriteBinding:
+							if v17.Channel == t {
+								return true
+							}
+						}
+						return false
+					})
 				}
 			},
 			Retarget: func(

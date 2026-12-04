@@ -13,6 +13,7 @@ package labjack
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"uuid"
 
@@ -127,6 +128,25 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 						e.Channels[i3].Variant = v4
 					}
 				}
+			},
+			Drop: func(e *ReadConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 ReadChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case AnalogReadChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case DigitalReadChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case ThermocoupleReadChannel:
+						if v11.Channel == t {
+							return true
+						}
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,
@@ -250,6 +270,21 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 					}
 				}
 			},
+			Drop: func(e *WriteConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 WriteChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case AnalogWriteChannel:
+						if v11.CmdChannel == t {
+							return true
+						}
+					case DigitalWriteChannel:
+						if v11.CmdChannel == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -331,6 +366,21 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 						e.Channels[i3].Variant = v4
 					}
 				}
+			},
+			Drop: func(e *WriteConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 WriteChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case AnalogWriteChannel:
+						if v11.StateChannel == t {
+							return true
+						}
+					case DigitalWriteChannel:
+						if v11.StateChannel == t {
+							return true
+						}
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,

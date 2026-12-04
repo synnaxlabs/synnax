@@ -81,6 +81,11 @@ func streamConfigReferences() []gorp.Reference[uuid.UUID, StreamConfig] {
 					return k2 == t
 				})
 			},
+			Drop: func(e *StreamConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(k6 channel.Key) bool {
+					return k6 == t
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,

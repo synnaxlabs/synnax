@@ -1615,6 +1615,21 @@ func newIndexes() indexes {
 					}
 				}
 			},
+			Drop: func(e *Schematic, t enumeration.Key) {
+				e.Nodes = slices.DeleteFunc(e.Nodes, func(v10 Node) bool {
+					switch v11 := v10.Config.Variant.(type) {
+					case SelectNodeConfig:
+						if v11.Enumeration != nil && *v11.Enumeration == t {
+							return true
+						}
+					case StateIndicatorNodeConfig:
+						if v11.Enumeration != nil && *v11.Enumeration == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -2261,6 +2276,20 @@ func newIndexes() indexes {
 					return false
 				})
 			},
+			Drop: func(e *Schematic, t symbol.Key) {
+				e.Nodes = slices.DeleteFunc(e.Nodes, func(v14 Node) bool {
+					switch v15 := v14.Config.Variant.(type) {
+					case SymbolNodeConfig:
+						switch v16 := v15.Spec.Variant.(type) {
+						case symbol.CustomRef:
+							if v16.Key == t {
+								return true
+							}
+						}
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -2616,6 +2645,20 @@ func newIndexes() indexes {
 							}
 						}
 						e.Nodes[i4].Config.Variant = v5
+					}
+				}
+			},
+			Drop: func(e *Schematic, t enumeration.Key) {
+				for i15 := range e.Nodes {
+					switch v16 := e.Nodes[i15].Config.Variant.(type) {
+					case SymbolNodeConfig:
+						v16.States = slices.DeleteFunc(v16.States, func(v17 StateBinding) bool {
+							if v17.Enumeration != nil && *v17.Enumeration == t {
+								return true
+							}
+							return false
+						})
+						e.Nodes[i15].Config.Variant = v16
 					}
 				}
 			},

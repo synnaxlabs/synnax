@@ -13,6 +13,7 @@ package modbus
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"uuid"
 
@@ -208,6 +209,45 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					}
 				}
 			},
+			Drop: func(e *ReadConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 ReadChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case CoilReadChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case DiscreteInputReadChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case HoldingRegisterReadChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case InputRegisterReadChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case HoldingRegisterStringReadChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case InputRegisterStringReadChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case HoldingRegisterBitReadChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case InputRegisterBitReadChannel:
+						if v11.Channel == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -370,6 +410,25 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 						e.Channels[i3].Variant = v4
 					}
 				}
+			},
+			Drop: func(e *WriteConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 WriteChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case CoilWriteChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case HoldingRegisterWriteChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case HoldingRegisterBitWriteChannel:
+						if v11.Channel == t {
+							return true
+						}
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,
