@@ -215,8 +215,8 @@ func outputError(format string, ch channel.Channel) error {
 // broadcasts them. It returns an error wrapping validate.ErrValidation when an action
 // is a create or the result is not valid, and an error wrapping query.ErrNotFound when
 // no calculation has the key. It fails as compile does, and sets the data type of the
-// output to the type of the expression. It returns the actions it adds to acts, such
-// as a set of the reads that the new expression changed.
+// output to the type of the expression. It returns the actions it adds to acts, such as
+// a set of the reads that the new expression changed.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var c Calculation
 	if err := w.table.NewRetrieve().
@@ -418,8 +418,7 @@ func (w Writer) cycleError(ctx context.Context, path channel.Keys) error {
 func (w Writer) newAnalyzer() *compiler.Analyzer { return w.svc.newAnalyzer(w.tx) }
 
 // SetReads stores reads, in order and each once, as the reads of c, and broadcasts a
-// set
-// of them. It writes nothing when c already holds the same channels.
+// set of them. It writes nothing when c already holds the same channels.
 func (w Writer) SetReads(
 	ctx context.Context,
 	c Calculation,

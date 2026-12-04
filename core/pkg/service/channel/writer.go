@@ -299,8 +299,8 @@ func (w Writer) DeleteManyByNames(
 
 // deletion returns the keys of the channels that a delete of keys removes, as snap
 // holds them: keys and the free index of each channel in keys that no channel outside
-// keys uses. Unless allowBuiltIn is true, it fails with a validation error when
-// keys holds a built-in channel.
+// keys uses. Unless allowBuiltIn is true, it fails with a validation error when keys
+// holds a built-in channel.
 func (s *Service) deletion(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -760,8 +760,8 @@ func (w Writer) allocateNew(
 }
 
 // linkStoredIndexes persists the index of each stored free channel at the positions
-// calcNeedingIndex whose index channel was just created. It returns the keys
-// of the channels it updates.
+// calcNeedingIndex whose index channel was just created. It returns the keys of the
+// channels it updates.
 func (w Writer) linkStoredIndexes(
 	ctx context.Context,
 	channels []Channel,

@@ -87,8 +87,8 @@ func (s *Service) createChannels(
 	return slices.Concat(stored, indexes), nil
 }
 
-// createPlain creates the channels at plainAt of channels, which no calculation
-// writes, and puts each created channel back at its position.
+// createPlain creates the channels at plainAt of channels, which no calculation writes,
+// and puts each created channel back at its position.
 func (s *Service) createPlain(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -237,11 +237,11 @@ func (s *Service) applyChannel(
 	if len(calcActs) == 0 {
 		return computed, nil
 	}
-	set, err := s.applyCalculation(ctx, tx, dispatchKey, key, calcActs)
-	if err != nil || set == nil {
+	dataType, err := s.applyCalculation(ctx, tx, dispatchKey, key, calcActs)
+	if err != nil || dataType == nil {
 		return computed, err
 	}
-	return slices.Concat(computed, []channel.Action{*set}), nil
+	return slices.Concat(computed, []channel.Action{*dataType}), nil
 }
 
 // applyCalculation applies acts on the expression or the operations to the calculation
@@ -298,11 +298,11 @@ func (s *Service) applyCalculation(
 	if err != nil || after.DataType == before.DataType {
 		return nil, err
 	}
-	set := channel.NewSetAction(channel.SetPayload{
+	dataType := channel.NewSetAction(channel.SetPayload{
 		Path:  []string{"data_type"},
 		Value: after.DataType,
 	})
-	return &set, nil
+	return &dataType, nil
 }
 
 // edited returns the document of c after acts, and its operations as the calculation

@@ -484,8 +484,7 @@ func materialize(a Arc) Arc {
 
 // compile compiles the source of an automation into its program and the calculated
 // channels that the program reads, as resolver.RetryChanged does, and leaves a module
-// as
-// is. Returns an error if parsing, analysis, or compilation fails.
+// as is. Returns an error if parsing, analysis, or compilation fails.
 func (s *Service) compile(ctx context.Context, a *Arc) error {
 	automation, ok := a.Variant.(arc.AutomationArc)
 	if !ok {

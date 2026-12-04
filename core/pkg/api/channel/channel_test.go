@@ -409,6 +409,7 @@ var _ = Describe("Service", func() {
 					deleter.ResourceID(),
 					[]access.Action{access.ActionRetrieve, access.ActionDelete},
 					resource.ID{Type: resource.TypeChannel},
+					resource.ID{Type: resource.TypeCalculation},
 				)
 				res := MustSucceed(deleteChannels(
 					AuthedCtx(ctx, deleter),

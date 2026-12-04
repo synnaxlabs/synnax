@@ -170,10 +170,9 @@ func (g *Graph) restoreOnError(err *error) func() {
 
 // Update recompiles ch with c, the calculation that now writes it, and updates its
 // dependencies and group assignment. Preserves reference counts - use this when a
-// channel's calculation
-// changes but the same users are still requesting it. If the channel's DataType
-// changes, all downstream channels that depend on it are recompiled in topological
-// order. A failed Update leaves the graph as it was.
+// channel's calculation changes but the same users are still requesting it. If the
+// channel's DataType changes, all downstream channels that depend on it are recompiled
+// in topological order. A failed Update leaves the graph as it was.
 func (g *Graph) Update(
 	ctx context.Context,
 	ch channel.Channel,

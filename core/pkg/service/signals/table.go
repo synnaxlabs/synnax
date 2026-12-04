@@ -67,9 +67,8 @@ type TableConfig[K gorp.Key, E gorp.Entry[K]] struct {
 	// [OPTIONAL] - Defaults to a check of Resource.
 	SetCheck func(E) check
 	// DeleteChecks returns the lookup of the check of each entry that c deleted, by
-	// key.
-	// It runs once for each commit with deletes. A streamer sends a delete only to a
-	// subject that passes its check, in place of a check of Resource.
+	// key. It runs once for each commit with deletes. A streamer sends a delete only
+	// to a subject that passes its check, in place of a check of Resource.
 	//
 	// [OPTIONAL] - Defaults to a check of Resource.
 	DeleteChecks func(c gorp.Commit) func(key K) (check, bool)

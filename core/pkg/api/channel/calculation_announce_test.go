@@ -74,6 +74,15 @@ var _ = Describe("Calculation announcements", func() {
 			RBAC:        rbacSvc,
 			Records:     layer.Signals.Records(),
 			Errors:      errors.NewCodec(),
+			User:        userSvc,
+			APIKey:      layer.APIKey,
+			Password:    layer.Password,
+			Rack:        layer.Rack,
+			Namer: MustSucceed(apichannel.NewNamer(apichannel.NamerConfig{
+				DB:      db,
+				Channel: channelSvc,
+				RBAC:    rbacSvc,
+			})),
 		}))
 		Expect(channelSvc.NewRetrieve().
 			Where(channel.MatchNames("sy_channel_action_set")).

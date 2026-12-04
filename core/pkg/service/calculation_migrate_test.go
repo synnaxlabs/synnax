@@ -172,6 +172,7 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 				Channel:     l.Channel,
 				Status:      l.Status,
 				Calculation: l.Calculation,
+				Impact:      l.Impact,
 			}))
 			binder := MustSucceed(bind.NewService(bind.ServiceConfig{
 				DB:   n.DB,

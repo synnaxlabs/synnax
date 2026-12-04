@@ -877,16 +877,17 @@ var _ = Describe("Framer", func() {
 		newValidating := func() *apiframer.Service {
 			GinkgoHelper()
 			return MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
-				Namer:    namer,
-				DB:       db,
-				Framer:   framerSvc,
-				Channel:  channelSvc,
-				RBAC:     rbacSvc,
-				Errors:   errors.NewCodec(validate.ErrorProvider()),
-				User:     userSvc,
-				APIKey:   svc.APIKey,
-				Password: svc.Password,
-				Rack:     svc.Rack,
+				Namer:       namer,
+				DB:          db,
+				Framer:      framerSvc,
+				Channel:     channelSvc,
+				Calculation: svc.Calculation,
+				RBAC:        rbacSvc,
+				Errors:      errors.NewCodec(validate.ErrorProvider()),
+				User:        userSvc,
+				APIKey:      svc.APIKey,
+				Password:    svc.Password,
+				Rack:        svc.Rack,
 			}))
 		}
 

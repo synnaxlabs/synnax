@@ -163,8 +163,8 @@ func (s *recordSender) carriesRecords(fr Frame) bool {
 }
 
 // admits returns whether a subject that allowed admits may receive sample, a sample of
-// the channel of record: by the check of record when it has one, and else by the
-// record of the sample.
+// the channel of record: by the check of record when it has one, and else by the record
+// of the sample.
 func admits(
 	record signals.Record,
 	allowed func(resource.ID) bool,

@@ -44,11 +44,11 @@ type cachingResolver struct {
 	readErr    error
 }
 
-// Analyzer parses and type-checks calculated channel expressions. It caches
-// previously analyzed channels so that later expressions can reference them by name
-// without hitting the backing symbol resolver. A name that a stored channel holds
-// resolves to that channel before an analyzed channel that is not stored yet.
-// Analyzer is not safe for concurrent use.
+// Analyzer parses and type-checks calculated channel expressions. It caches previously
+// analyzed channels so that later expressions can reference them by name without
+// hitting the backing symbol resolver. A name that a stored channel holds resolves to
+// that channel before an analyzed channel that is not stored yet. Analyzer is not safe
+// for concurrent use.
 type Analyzer struct {
 	symbols  arc.SymbolResolver
 	resolver *cachingResolver
@@ -58,8 +58,8 @@ type Analyzer struct {
 	stl []*symbol.Symbol
 }
 
-// NewAnalyzer returns an Analyzer that falls back to symbolResolver for
-// symbols not yet in the internal cache.
+// NewAnalyzer returns an Analyzer that falls back to symbolResolver for symbols not yet
+// in the internal cache.
 func NewAnalyzer(
 	symbolResolver arc.SymbolResolver,
 	cfgs ...parser.Config,
@@ -104,8 +104,8 @@ func (r *cachingResolver) Resolve(
 	return sym, nil
 }
 
-// AnalysisResult holds the output of a calculation analysis. On error,
-// Unresolved may be populated even though ChanDataType and Deps are zero-valued.
+// AnalysisResult holds the output of a calculation analysis. On error, Unresolved may
+// be populated even though ChanDataType and Deps are zero-valued.
 type AnalysisResult struct {
 	// ChanDataType is the inferred type of the expression when combined with
 	// operations. For example, a derivative operation will convert the channels return

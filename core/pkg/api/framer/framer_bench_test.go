@@ -219,13 +219,23 @@ func BenchmarkStreamKeyChange(b *testing.B) {
 // the calculation.
 func BenchmarkCalculationChange(b *testing.B) {
 	layer, db := openServiceLayer(b)
+	namer := xtestutil.MustSucceed(apichannel.NewNamer(apichannel.NamerConfig{
+		DB:      db,
+		Channel: layer.Channel,
+		RBAC:    layer.RBAC,
+	}))
 	api := xtestutil.MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
+		Namer:       namer,
 		DB:          db,
 		Framer:      layer.Framer,
 		Channel:     layer.Channel,
 		Calculation: layer.Calculation,
 		RBAC:        layer.RBAC,
 		Errors:      errors.NewCodec(),
+		User:        layer.User,
+		APIKey:      layer.APIKey,
+		Password:    layer.Password,
+		Rack:        layer.Rack,
 		Records:     layer.Signals.Records(),
 	}))
 	for _, name := range []string{"sy_calculation_set", "sy_calculation_action_set"} {
