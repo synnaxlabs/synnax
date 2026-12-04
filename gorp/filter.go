@@ -313,7 +313,7 @@ func keptBy[K Key, E Entry[K]](
 		if err != nil {
 			return false, err
 		}
-		ok, err := true, error(nil)
+		ok := true
 		if raw != nil {
 			ok, err = raw(encoded, value)
 		}
