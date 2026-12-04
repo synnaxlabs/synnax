@@ -128,8 +128,8 @@ class ProgramExit(ArcCase):
             self.fail(f"[{name}] the last status reports the task as running")
         if status.variant != variant or status.message != message:
             self.fail(
-                f"[{name}] expected a {variant} status '{message}', got a "
-                f"{status.variant} status '{status.message}'"
+                f"[{name}] expected {variant} '{message}', got {status.variant} "
+                f"'{status.message}'"
             )
         if status.description != EXIT_DESCRIPTION:
             self.fail(f"[{name}] unexpected description: {status.description}")
