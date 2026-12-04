@@ -45,7 +45,8 @@ runs:
   steps:
     # A failed earlier run can leave a draft under the same tag, and GitHub lets a
     # second release take a tag that another holds, so clear the tag first. The notes go
-    # in a file, since a long body passes the size limit of one argument.
+    # in a file, since a long body passes the size limit of one argument. The release
+    # token cannot read pull requests, so the notes keep the Actions token.
     - name: Draft release
       shell: bash
       env:

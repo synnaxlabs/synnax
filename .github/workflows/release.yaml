@@ -364,7 +364,8 @@ jobs:
       # GitHub refuses the Actions token when a release or tag points at a commit whose
       # workflow files differ from main's, as on a release branch. So each job that
       # creates or publishes a release, or creates a tag, mints this token.
-      - name: Mint the release token
+      - &mint
+        name: Mint the release token
         id: mint
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -461,14 +462,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Mint the release token
-        id: mint
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.RELEASE_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_PRIVATE_KEY }}
-          permission-contents: write
-          permission-workflows: write
+      - *mint
 
       - name: Draft release
         uses: ./.github/actions/draft-release
@@ -729,14 +723,7 @@ jobs:
             echo "tab on npmjs.com or with \`pnpm stage reject\`."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Mint the release token
-        id: mint
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.RELEASE_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_PRIVATE_KEY }}
-          permission-contents: write
-          permission-workflows: write
+      - *mint
 
       - name: Tag
         if: steps.claim.outputs.staged != 'true'
@@ -871,16 +858,9 @@ jobs:
           path: dist
           merge-multiple: true
 
-      # The tag claims the version before anything publishes.
-      - name: Mint the release token
-        id: mint
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.RELEASE_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_PRIVATE_KEY }}
-          permission-contents: write
-          permission-workflows: write
+      - *mint
 
+      # The tag claims the version before anything publishes.
       - name: Tag
         if: steps.claim.outputs.claimed != 'true'
         env:
@@ -942,14 +922,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Mint the release token
-        id: mint
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.RELEASE_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_PRIVATE_KEY }}
-          permission-contents: write
-          permission-workflows: write
+      - *mint
 
       - name: Draft release
         uses: ./.github/actions/draft-release
@@ -1088,14 +1061,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Mint the release token
-        id: mint
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.RELEASE_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_PRIVATE_KEY }}
-          permission-contents: write
-          permission-workflows: write
+      - *mint
 
       - name: Draft release
         uses: ./.github/actions/draft-release
@@ -1245,14 +1211,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Mint the release token
-        id: mint
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.RELEASE_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_PRIVATE_KEY }}
-          permission-contents: write
-          permission-workflows: write
+      - *mint
 
       # The repo has one Latest badge, and a publish takes it by default. It belongs to
       # the newest stable Core, so a Console, Driver, or Desktop publish declines it.
