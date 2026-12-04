@@ -36,8 +36,8 @@ func (s *logSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
 	if !ok {
 		c = &logCursor{}
 	}
-	*c = logCursor{src: s, bounds: cfg.Bounds}
-	return domain.NewCursor(c)
+	*c = logCursor{src: s}
+	return domain.NewCursor(c, cfg.Bounds)
 }
 
 // logCursor moves over the pointers of one key in time order. Each seek loads the
@@ -95,16 +95,6 @@ func (c *logCursor) seek(pos int) bool {
 func (c *logCursor) SetBounds(bounds telem.TimeRange) {
 	c.live()
 	c.bounds, c.valid = bounds, false
-}
-
-// SeekFirst implements domain.Ranges.
-func (c *logCursor) SeekFirst(ctx context.Context) bool {
-	return c.SeekGE(ctx, c.bounds.Start)
-}
-
-// SeekLast implements domain.Ranges.
-func (c *logCursor) SeekLast(ctx context.Context) bool {
-	return c.SeekLE(ctx, c.bounds.End-1)
 }
 
 // SeekLE implements domain.Ranges.
