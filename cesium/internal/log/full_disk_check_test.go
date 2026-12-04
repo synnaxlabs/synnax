@@ -107,8 +107,9 @@ var _ = Describe("Full disk check", func() {
 				frames := walk(fileBytes(fs))
 				Expect(frames[len(frames)-1].Clean).To(BeTrue())
 			} else {
+				// A failed sync fails the log, which Close returns, and Run stays up.
 				Expect(err).To(MatchError(failed))
-				Expect(runErr).To(MatchError(failed))
+				Expect(runErr).ToNot(HaveOccurred())
 			}
 			Expect(MustSucceed(fs.Stat(logName)).Size()).To(Equal(int64(logSize)))
 			Expect(entryCount(fs)).To(BeNumerically(">=", acked))
