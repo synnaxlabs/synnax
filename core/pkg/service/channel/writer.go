@@ -598,7 +598,8 @@ func addPosition(positions set.Set[int], at int) set.Set[int] {
 // that the request gave each channel, or is nil when the request gave none. A channel
 // whose key holds a stored channel of the same name resets to that channel. Any other
 // resets by name: of channels in two folders with the name, it takes the one with the
-// highest key, which a v0.62 Core retrieved.
+// highest key. A v0.62 Core took one in no fixed order, so this fixed pick is one that
+// it could make.
 func (w Writer) resetStored(
 	ctx context.Context,
 	channels []Channel,
