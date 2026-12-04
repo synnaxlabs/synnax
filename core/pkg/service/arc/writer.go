@@ -97,10 +97,8 @@ func (w Writer) Create(ctx context.Context, a *Arc) error {
 			"reads and writes: set by the Core at each compile",
 		)
 	}
-	if src, ok := b.Source.Variant.(TextSource); ok &&
-		len(src.Text.Doc.Inserts) == 0 && src.Text.Raw != "" {
-		src.Text.Doc = text.Create(src.Text.Raw)
-		b.Source.Variant = src
+	if src, ok := b.Source.Variant.(TextSource); ok {
+		b.Source.Variant = withDocument(src)
 	}
 	a.SetBase(b)
 	if err := a.Validate(); err != nil {
@@ -125,6 +123,15 @@ func (w Writer) Create(ctx context.Context, a *Arc) error {
 		NewCreateAction(CreatePayload{Arc: *a}),
 	)
 	return nil
+}
+
+// withDocument returns src with a document of its raw text when it has no document, as
+// a client or a file gives a text.
+func withDocument(src TextSource) TextSource {
+	if len(src.Text.Doc.Inserts) == 0 && src.Text.Raw != "" {
+		src.Text.Doc = text.Create(src.Text.Raw)
+	}
+	return src
 }
 
 // CreateMany creates the given Arcs. It returns an error wrapping

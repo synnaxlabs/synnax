@@ -17,11 +17,14 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/filter"
@@ -333,5 +336,43 @@ var _ = Describe("Paths over stored duplicates", func() {
 		}
 		Expect(at("pt_01")).To(ConsistOf(atTop.Key()))
 		Expect(at("stand.pt_01")).To(ConsistOf(inFolder.Key()))
+	})
+})
+
+var _ = Describe("PathRename", func() {
+	It("Should bind a name to the channel with the highest key and read its path", func(
+		ctx SpecContext,
+	) {
+		fresh := testutil.NewNode(ctx)
+		_, groupSvc := serviceConfig(ctx, fresh, fresh.DB)
+		dir := group.Group{Name: "stand", Scope: resource.TypeChannel}
+		Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return groupSvc.NewWriter(tx).Create(ctx, &dir)
+		})).To(Succeed())
+		atTop := channel.Channel{
+			Name:        "pt_01",
+			Leaseholder: node.KeyFree,
+			LocalKey:    7,
+			DataType:    telem.Float32T,
+			Virtual:     true,
+		}
+		inFolder := atTop
+		inFolder.LocalKey, inFolder.Group = 8, &dir.Key
+		createStored(ctx, fresh.DB, atTop, inFolder)
+		renames := MustSucceed(channel.PathRename(
+			ctx,
+			fresh.DB,
+			[]channel.Channel{atTop, inFolder},
+			parser.Config{},
+		))
+		Expect(MustBeOk(renames.Bound("pt_01"))).To(Equal(inFolder.Key()))
+		Expect(MustBeOk(renames.Path(inFolder.Key()))).To(Equal("stand.pt_01"))
+		_, folded := renames.Path(atTop.Key())
+		Expect(folded).To(BeFalse())
+		w := channelv1.Rewriter{Renames: renames, Ambient: stl.NewSymbols()}
+		Expect(MustSucceed(w.Rewrite(ctx, channelv1.Source{
+			Text: "return pt_01 * 2",
+			Form: channelv1.FormCalculation,
+		})).Text).To(Equal("return stand.pt_01 * 2"))
 	})
 })

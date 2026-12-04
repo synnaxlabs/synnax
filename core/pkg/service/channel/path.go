@@ -16,7 +16,9 @@ import (
 	"strings"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
@@ -196,6 +198,34 @@ func Paths(
 		}
 	}
 	return paths, nil
+}
+
+// PathRename returns how text that a Core wrote while a bare name read a channel in any
+// folder reads each channel name, read with cfg (channelv1.PathRename). channels holds
+// each channel that snap holds.
+func PathRename(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	channels []Channel,
+	cfg parser.Config,
+) (*channelv1.Renames, error) {
+	texts := make(map[Key]channelv1.TextChannel, len(channels))
+	var folded []Channel
+	for _, c := range channels {
+		texts[c.Key()] = channelv1.TextChannel{Name: c.Name, DataType: c.DataType}
+		if c.Group != nil {
+			folded = append(folded, c)
+		}
+	}
+	paths, err := Paths(ctx, snap, folded)
+	if err != nil {
+		return nil, err
+	}
+	byKey := make(map[Key]string, len(folded))
+	for i, path := range PathTexts(paths) {
+		byKey[folded[i].Key()] = path
+	}
+	return channelv1.PathRename(texts, byKey, cfg), nil
 }
 
 // visible reports whether a subject that allowed accepts can see each folder of p.

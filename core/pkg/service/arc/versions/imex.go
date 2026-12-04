@@ -18,9 +18,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions/legacy"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
+	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 )
+
+// PathVersion is the first version of an Arc file whose text reads a channel in a
+// folder by its path. In an older file, a bare name reads a channel in any folder.
+const PathVersion = v5.Version
 
 // FileType returns the type header of a file that holds an Arc of type t.
 func FileType(t Type) string { return v4.FileType(t) }

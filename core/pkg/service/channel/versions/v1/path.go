@@ -39,6 +39,7 @@ func PathRename(
 		bound:    make(map[string]binding, len(channels)),
 		channels: make(map[Key]TextChannel, len(channels)),
 		after:    make(map[string]Key),
+		paths:    paths,
 	}
 	for key, c := range channels {
 		if b, ok := r.bound[c.Name]; !ok || key > b.key {
@@ -68,6 +69,13 @@ func PathRename(
 func (r *Renames) Bound(name string) (Key, bool) {
 	b, ok := r.bound[name]
 	return b.key, ok
+}
+
+// Path returns the path of the channel with key, and false when the channel is not in a
+// folder.
+func (r *Renames) Path(key Key) (string, bool) {
+	path, ok := r.paths[key]
+	return path, ok
 }
 
 // pathClash reports whether name is a path that is also the member of a module that the

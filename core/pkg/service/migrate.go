@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
-	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
@@ -166,7 +165,7 @@ func newArcTextMigration(cfg parser.Config) gorp.Migration {
 						res,
 					)
 				}
-				renamed, err := renameSource(ctx, w, &b.Source, stage)
+				renamed, err := arc.RewriteSource(ctx, w, &b.Source, stage)
 				if err != nil {
 					return err
 				}
@@ -321,60 +320,6 @@ func storedTexts(src arc.Source) []channelv1.Source {
 		return texts
 	}
 	return nil
-}
-
-// renameSource rewrites each stored text of src with w, calls done with each text and
-// what the rewrite made of it, and reports whether it changed src.
-func renameSource(
-	ctx context.Context,
-	w channelv1.Rewriter,
-	src *arc.Source,
-	done func(channelv1.Source, channelv1.Result) error,
-) (bool, error) {
-	rewrite := func(source channelv1.Source) (string, error) {
-		res, err := w.Rewrite(ctx, source)
-		if err != nil {
-			return "", err
-		}
-		return res.Text, done(source, res)
-	}
-	changed := false
-	switch v := src.Variant.(type) {
-	case arc.TextSource:
-		raw := v.Text.Materialize().Raw
-		out, err := rewrite(channelv1.Source{Text: raw, Form: channelv1.FormProgram})
-		if err != nil {
-			return false, err
-		}
-		if out != raw {
-			v.Text = text.Text{Doc: text.Create(out)}
-			src.Variant, changed = v, true
-		}
-	case arc.GraphSource:
-		fns := make([]channelv1.GraphFunction, len(v.Graph.Functions))
-		for i, f := range v.Graph.Functions {
-			fns[i] = channelv1.GraphFunction{Key: f.Key, Bodiless: f.Body.Raw == ""}
-		}
-		for i, f := range v.Graph.Functions {
-			out, err := rewrite(channelv1.Source{
-				Text:      f.Body.Raw,
-				Form:      channelv1.FormBody,
-				Function:  f.Key,
-				Inputs:    f.Inputs,
-				Outputs:   f.Outputs,
-				Functions: fns,
-				Index:     i,
-			})
-			if err != nil {
-				return false, err
-			}
-			if out != f.Body.Raw {
-				v.Graph.Functions[i].Body.Raw = out
-				src.Variant, changed = v, true
-			}
-		}
-	}
-	return changed, nil
 }
 
 // newRenameReport returns a migration that writes a warning status for each rename that

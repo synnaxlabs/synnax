@@ -48,6 +48,8 @@ type Renames struct {
 	channels map[Key]TextChannel
 	// after holds the key of each renamed channel by its new name.
 	after map[string]Key
+	// paths holds the path of each channel in a folder, for a PathRename.
+	paths map[Key]string
 }
 
 // binding is the channel that a v0.62 Core bound a name to.

@@ -61,8 +61,6 @@ type pathPass struct {
 	renames *channelv1.Renames
 	// channels holds each channel in key order.
 	channels []channel.Channel
-	// paths holds the path of each channel in a folder.
-	paths map[channel.Key]string
 	// holders holds the channels that hold each name.
 	holders map[string][]channel.Key
 }
@@ -80,28 +78,17 @@ func newPathPass(
 		Exec(ctx, tx); err != nil {
 		return nil, err
 	}
-	texts := make(map[channel.Key]channelv1.TextChannel, len(p.channels))
-	var folded []channel.Channel
+	folded := false
 	for _, c := range p.channels {
-		texts[c.Key()] = channelv1.TextChannel{Name: c.Name, DataType: c.DataType}
 		p.holders[c.Name] = append(p.holders[c.Name], c.Key())
-		if c.Group != nil {
-			folded = append(folded, c)
-		}
+		folded = folded || c.Group != nil
 	}
-	if len(folded) == 0 {
+	if !folded {
 		return nil, nil
 	}
-	paths, err := channel.Paths(ctx, tx, folded)
-	if err != nil {
-		return nil, err
-	}
-	p.paths = make(map[channel.Key]string, len(folded))
-	for i, path := range channel.PathTexts(paths) {
-		p.paths[folded[i].Key()] = path
-	}
-	p.renames = channelv1.PathRename(texts, p.paths, cfg)
-	return p, nil
+	var err error
+	p.renames, err = channel.PathRename(ctx, tx, p.channels, cfg)
+	return p, err
 }
 
 // arcs rewrites the text of each Arc. Each channel in a folder that a text still reads
@@ -154,7 +141,7 @@ func (p *pathPass) arcs(ctx context.Context, tx gorp.Tx, w status.Writer) error 
 			read.Add(wr...)
 			return nil
 		}
-		renamed, err := renameSource(ctx, rw, &b.Source, done)
+		renamed, err := arc.RewriteSource(ctx, rw, &b.Source, done)
 		if err != nil {
 			return err
 		}
@@ -222,7 +209,7 @@ func (p *pathPass) calculations(
 // after the pass: the channel is in a folder that Arc can read, and the text kept no
 // reference. A channel that is not in a folder counts as written.
 func (p *pathPass) written(key channel.Key, kept bool) bool {
-	path, ok := p.paths[key]
+	path, ok := p.renames.Path(key)
 	if !ok {
 		return true
 	}
@@ -290,7 +277,7 @@ func (p *pathPass) reportRepeats(
 	keys := read.Slice()
 	slices.Sort(keys)
 	for _, k := range keys {
-		path, folded := p.paths[k]
+		path, folded := p.renames.Path(k)
 		if !folded {
 			continue
 		}
@@ -301,7 +288,7 @@ func (p *pathPass) reportRepeats(
 		}
 		var others []string
 		for _, h := range holders {
-			if other, ok := p.paths[h]; h != k {
+			if other, ok := p.renames.Path(h); h != k {
 				if !ok {
 					other = name
 				}
@@ -334,6 +321,6 @@ func (p *pathPass) reportRepeats(
 // pathName returns the name of the channel in a folder with key: the last segment of
 // its path.
 func (p *pathPass) pathName(key channel.Key) string {
-	path := p.paths[key]
+	path, _ := p.renames.Path(key)
 	return path[strings.LastIndex(path, ".")+1:]
 }

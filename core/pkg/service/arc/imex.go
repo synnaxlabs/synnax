@@ -12,8 +12,11 @@ package arc
 import (
 	"context"
 
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
@@ -51,9 +54,36 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if _, err := s.table.DropDangling(ctx, tx, &a); err != nil {
 			return resource.ID{}, err
 		}
+		if env.Version < versions.PathVersion {
+			if err := s.writePaths(ctx, tx, &a); err != nil {
+				return resource.ID{}, err
+			}
+		}
 		if err := s.NewWriter(tx).Create(ctx, &a); err != nil {
 			return resource.ID{}, err
 		}
 		return a.ResourceID(), nil
 	}, nil
+}
+
+// writePaths writes, in each text of a, the path of each channel of tx in a folder that
+// a bare name reads, as a Core read the name while a bare name read a channel in any
+// folder (channel.PathRename).
+func (s *Service) writePaths(ctx context.Context, tx gorp.Tx, a *Arc) error {
+	var channels []channel.Channel
+	if err := s.cfg.Channel.NewRetrieve().Entries(&channels).Exec(ctx, tx); err != nil {
+		return err
+	}
+	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
+	renames, err := channel.PathRename(ctx, tx, channels, cfg)
+	if err != nil {
+		return err
+	}
+	w := channelv1.Rewriter{Renames: renames, Config: cfg, Ambient: standardSymbols()}
+	b := a.Base()
+	if _, err = RewriteSource(ctx, w, &b.Source, nil); err != nil {
+		return err
+	}
+	a.SetBase(b)
+	return nil
 }

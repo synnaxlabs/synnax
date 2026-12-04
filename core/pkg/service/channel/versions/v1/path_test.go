@@ -114,7 +114,7 @@ var _ = Describe("Path rename", func() {
 		)
 	})
 
-	Describe("Bound", func() {
+	Describe("Bound and Path", func() {
 		renames := v1.PathRename(
 			map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("pt")},
 			map[v1.Key]string{1: "plant.pt"},
@@ -127,6 +127,15 @@ var _ = Describe("Path rename", func() {
 
 		It("Should return false for a name that no channel holds", func() {
 			_, ok := renames.Bound("ox")
+			Expect(ok).To(BeFalse())
+		})
+
+		It("Should return the path of a channel in a folder", func() {
+			Expect(MustBeOk(renames.Path(1))).To(Equal("plant.pt"))
+		})
+
+		It("Should return false for a channel that is not in a folder", func() {
+			_, ok := renames.Path(2)
 			Expect(ok).To(BeFalse())
 		})
 	})
