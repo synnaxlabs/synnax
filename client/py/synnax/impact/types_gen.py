@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-from synnax import channel, group as group_, resource
+from synnax import channel as channel_, group as group_, resource
 
 EFFECT_RESTRICT: Literal["restrict"] = "restrict"
 
@@ -125,10 +125,18 @@ class MoveChannelsChange(BaseModel):
     """Moves channels to a channel folder, and heals each tombstone at a new path."""
 
     type: Literal["move_channels"] = "move_channels"
-    channels: list[Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
+    channels: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
         default_factory=list
     )
     group: group_.Key | None = None
+
+
+class RenameChannelChange(BaseModel):
+    """Renames a channel, and heals the tombstone at its new path."""
+
+    type: Literal["rename_channel"] = "rename_channel"
+    channel: channel_.Key = Field(ge=0, le=4294967295)
+    name: str
 
 
 class RenameGroupChange(BaseModel):
@@ -153,6 +161,7 @@ Change = Annotated[
     | DeleteGroupsChange
     | UngroupGroupsChange
     | MoveChannelsChange
+    | RenameChannelChange
     | RenameGroupChange
     | MoveGroupsChange,
     Field(discriminator="type"),
@@ -239,6 +248,13 @@ class MoveChannelsResponse(BaseModel):
     plan: Plan
 
 
+class RenameChannelResponse(BaseModel):
+    """Answers a rename of a channel."""
+
+    type: Literal["rename_channel"] = "rename_channel"
+    plan: Plan
+
+
 class RenameGroupResponse(BaseModel):
     """Answers a rename of a channel folder."""
 
@@ -259,6 +275,7 @@ Response = Annotated[
     | DeleteGroupsResponse
     | UngroupGroupsResponse
     | MoveChannelsResponse
+    | RenameChannelResponse
     | RenameGroupResponse
     | MoveGroupsResponse,
     Field(discriminator="type"),

@@ -118,6 +118,16 @@ export const moveChannelsChangeZ = z.object({
 });
 export interface MoveChannelsChange extends z.infer<typeof moveChannelsChangeZ> {}
 
+/** RenameChannelChange renames a channel, and heals the tombstone at its new path. */
+export const renameChannelChangeZ = z.object({
+  type: z.literal("rename_channel"),
+  /** channel is the channel to rename. */
+  channel: channel.keyZ,
+  /** name is the new name of the channel. */
+  name: z.string(),
+});
+export interface RenameChannelChange extends z.infer<typeof renameChannelChangeZ> {}
+
 /** RenameGroupChange renames a channel folder. */
 export const renameGroupChangeZ = z.object({
   type: z.literal("rename_group"),
@@ -146,6 +156,7 @@ export const CHANGE_TYPES = [
   "delete_groups",
   "ungroup_groups",
   "move_channels",
+  "rename_channel",
   "rename_group",
   "move_groups",
 ] as const;
@@ -158,6 +169,7 @@ export const changeZ = z.discriminatedUnion("type", [
   deleteGroupsChangeZ,
   ungroupGroupsChangeZ,
   moveChannelsChangeZ,
+  renameChannelChangeZ,
   renameGroupChangeZ,
   moveGroupsChangeZ,
 ]);
@@ -166,6 +178,7 @@ export type Change =
   | DeleteGroupsChange
   | UngroupGroupsChange
   | MoveChannelsChange
+  | RenameChannelChange
   | RenameGroupChange
   | MoveGroupsChange;
 
@@ -176,6 +189,7 @@ export const CHANGE_SCHEMAS: {
   delete_groups: deleteGroupsChangeZ,
   ungroup_groups: ungroupGroupsChangeZ,
   move_channels: moveChannelsChangeZ,
+  rename_channel: renameChannelChangeZ,
   rename_group: renameGroupChangeZ,
   move_groups: moveGroupsChangeZ,
 };
@@ -260,6 +274,14 @@ export const moveChannelsResponseZ = z.object({
 });
 export interface MoveChannelsResponse extends z.infer<typeof moveChannelsResponseZ> {}
 
+/** RenameChannelResponse answers a rename of a channel. */
+export const renameChannelResponseZ = z.object({
+  type: z.literal("rename_channel"),
+  /** plan is the plan of the rename. */
+  plan: planZ,
+});
+export interface RenameChannelResponse extends z.infer<typeof renameChannelResponseZ> {}
+
 /** RenameGroupResponse answers a rename of a channel folder. */
 export const renameGroupResponseZ = z.object({
   type: z.literal("rename_group"),
@@ -281,6 +303,7 @@ export const RESPONSE_TYPES = [
   "delete_groups",
   "ungroup_groups",
   "move_channels",
+  "rename_channel",
   "rename_group",
   "move_groups",
 ] as const;
@@ -293,6 +316,7 @@ export const responseZ = z.discriminatedUnion("type", [
   deleteGroupsResponseZ,
   ungroupGroupsResponseZ,
   moveChannelsResponseZ,
+  renameChannelResponseZ,
   renameGroupResponseZ,
   moveGroupsResponseZ,
 ]);
@@ -301,6 +325,7 @@ export type Response =
   | DeleteGroupsResponse
   | UngroupGroupsResponse
   | MoveChannelsResponse
+  | RenameChannelResponse
   | RenameGroupResponse
   | MoveGroupsResponse;
 
@@ -311,6 +336,7 @@ export const RESPONSE_SCHEMAS: {
   delete_groups: deleteGroupsResponseZ,
   ungroup_groups: ungroupGroupsResponseZ,
   move_channels: moveChannelsResponseZ,
+  rename_channel: renameChannelResponseZ,
   rename_group: renameGroupResponseZ,
   move_groups: moveGroupsResponseZ,
 };

@@ -70,6 +70,7 @@ const (
 	deleteChange      = "delete_groups"
 	ungroupChange     = "ungroup_groups"
 	moveChange        = "move_channels"
+	renameChange      = "rename_channel"
 	renameGroupChange = "rename_group"
 	moveGroupsChange  = "move_groups"
 )

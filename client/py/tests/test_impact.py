@@ -184,6 +184,38 @@ class TestImpact:
         assert applied == planned
         assert client.channels.retrieve(ch.key).group == g.key
 
+    def test_rename_channel(self, client: sy.Synnax) -> None:
+        """Should rename a channel"""
+        ch = client.channels.create(
+            name=f"test_{random_name()}",
+            data_type=sy.DataType.TIMESTAMP,
+            is_index=True,
+        )
+        name = f"test_{random_name()}"
+        change = sy.impact.rename_channel(ch.key, name)
+        planned = client.impact.plan(change)
+        assert planned.records == [ch.resource_id]
+        assert planned.entries == []
+        applied = client.impact.apply(change, token=planned.token)
+        assert applied == planned
+        assert client.channels.retrieve(ch.key).name == name
+
+    def test_rename_channel_stale_name(self, client: sy.Synnax) -> None:
+        """Should refuse the token of a channel rename to another name"""
+        ch = client.channels.create(
+            name=f"test_{random_name()}",
+            data_type=sy.DataType.TIMESTAMP,
+            is_index=True,
+        )
+        planned = client.impact.plan(
+            sy.impact.rename_channel(ch.key, f"test_{random_name()}")
+        )
+        with pytest.raises(sy.impact.PlanChangedError):
+            client.impact.apply(
+                sy.impact.rename_channel(ch.key, f"test_{random_name()}"),
+                token=planned.token,
+            )
+
     def test_rename_group(self, client: sy.Synnax) -> None:
         """Should rename a channel folder"""
         g = client.groups.create(str(uuid4()), scope="channel")

@@ -27,6 +27,8 @@ from synnax.impact.types_gen import (
     MoveGroupsResponse,
     Plan,
     PlanRequest,
+    RenameChannelChange,
+    RenameChannelResponse,
     RenameGroupChange,
     RenameGroupResponse,
     UngroupGroupsChange,
@@ -84,6 +86,13 @@ def move_channels(
     return MoveChannelsChange(channels=keys, group=to)
 
 
+def rename_channel(key: channel.Key, name: str) -> RenameChannelChange:
+    """Returns the change that renames the channel with key to name, and heals the
+    tombstone at its new path.
+    """
+    return RenameChannelChange(channel=key, name=name)
+
+
 def rename_group(key: group.Key, name: str) -> RenameGroupChange:
     """Returns the change that renames the channel folder with key to name."""
     return RenameGroupChange(group=key, name=name)
@@ -105,6 +114,7 @@ def _response_type(
     | type[DeleteGroupsResponse]
     | type[UngroupGroupsResponse]
     | type[MoveChannelsResponse]
+    | type[RenameChannelResponse]
     | type[RenameGroupResponse]
     | type[MoveGroupsResponse]
 ):
@@ -115,6 +125,8 @@ def _response_type(
         return UngroupGroupsResponse
     if isinstance(change, MoveChannelsChange):
         return MoveChannelsResponse
+    if isinstance(change, RenameChannelChange):
+        return RenameChannelResponse
     if isinstance(change, RenameGroupChange):
         return RenameGroupResponse
     if isinstance(change, MoveGroupsChange):
