@@ -9,6 +9,7 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
+import { Video } from "@/components/media/Media";
 import { Problem } from "@/components/problem";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
@@ -65,15 +66,18 @@ one device on an RS-485 line.
    **Framing** at the top. See [framing](/reference/hardware/icds/reference#framing).
 5. Back in the task, click **Add field** for each value of the message. Select a field
    to set where it is in the message, such as its **Position** in a line of text.
-6. Under **Channel**, set the name and the **Data type** of the field's channel.
+6. Under **Channel**, set the **Data type** of the field's channel.
 7. Click the dot of a field to turn it on or off. The task does not read a field that is
    crossed out.
 8. Click <Icon.Play /> (**Start**).
 
 The Console creates a channel for each field that the task reads. It names the channel
 after the device, the position of the entry, and the field, such as `Scale_1_weight`.
+After the task creates the channel, you can rename it in the **Channel** field.
 
 To read more than one message in an entry, select the entry and click **Add message**.
+
+<Video id="hardware/serial/read-task" label="Create and start a serial read task" />
 
   </Fragment>
   <Fragment slot="python">

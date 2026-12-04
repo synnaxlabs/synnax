@@ -15,14 +15,13 @@ import {
 } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { ArrangeKeys } from "@/feature/schematic/ArrangeKeys";
 import { Controller } from "@/feature/schematic/Controller";
 import { Controls } from "@/feature/schematic/Controls";
+import { Keys } from "@/feature/schematic/Keys";
 import { Layers } from "@/feature/schematic/layers";
 import { Legend } from "@/feature/schematic/Legend";
 import { CanvasMenu } from "@/feature/schematic/menu/CanvasMenu";
 import { Navigate } from "@/feature/schematic/navigate";
-import { PropertiesKeys } from "@/feature/schematic/PropertiesKeys";
 import { Empty } from "@/platform/empty";
 import type { Panel } from "@/platform/panel";
 import { Vis } from "@/platform/vis";
@@ -117,8 +116,7 @@ const Internal = (): ReactElement => {
         emptyContent={isCurrentlyEditable ? undefined : <EmptyContent />}
       >
         {isCurrentlyEditable && <Diagram.Background />}
-        {isCurrentlyEditable && <ArrangeKeys />}
-        {isCurrentlyEditable && <PropertiesKeys />}
+        {isCurrentlyEditable && <Keys />}
         {isCurrentlyEditable && <Layers.Panel />}
         <Controls />
       </Base.Schematic>

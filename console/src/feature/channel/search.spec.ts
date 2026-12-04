@@ -15,29 +15,23 @@ import {
   type resource,
 } from "@synnaxlabs/client";
 import {
+  createChannelGroup,
   createPanelProject,
   createTestClient,
   newIndexedPair,
 } from "@synnaxlabs/client/testutil";
-import { List } from "@synnaxlabs/lyra/list";
-import { Select } from "@synnaxlabs/lyra/select";
 import { Channel as PChannel } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Channel } from "@/feature/channel";
 import { focusResource } from "@/platform/panel/testutil";
-import { renderPane } from "@/platform/search/testutil";
+import { renderPane, renderRows } from "@/platform/search/testutil";
 import { createResource } from "@/platform/tree/testutil";
 import { Session } from "@/session";
-import {
-  createConsoleWrapper,
-  createTestClientWithGrants,
-  resolveFocusedTab,
-} from "@/testutil";
+import { createTestClientWithGrants, resolveFocusedTab } from "@/testutil";
 
 const client = createTestClient();
 
@@ -50,29 +44,67 @@ const createChannel = async (overrides: Partial<channelClient.New> = {}) =>
   });
 
 const SearchListItem = Channel.SEARCH_LIST_ITEMS.channel;
-if (SearchListItem == null) throw new Error("channel SearchListItem is not defined");
 
-const renderSearchItem = async (item: resource.Resource) => {
-  const Harness = (): ReactElement => {
-    const staticProps = List.useStaticData<string, resource.Resource>({
-      data: [item],
-    });
-    return (
-      <Select.Frame<string, resource.Resource>
-        {...staticProps}
-        value={undefined}
-        onChange={() => {}}
-      >
-        <SearchListItem key={item.key} itemKey={item.key} index={0} />
-      </Select.Frame>
-    );
-  };
-  const { wrapper, store } = await createConsoleWrapper({ client });
-  render(<Harness />, { wrapper });
-  return store;
+const renderSearchItem = async (item: resource.Resource) =>
+  await renderRows({ client, listItem: SearchListItem, items: [item] });
+
+const rowTexts = (): Array<string | null> =>
+  screen.getAllByRole("option").map((row) => row.textContent);
+
+// A row reads its name, its folders, then the kind and data type of its channel.
+const rowText = (name: string, folder: string, ch: channelClient.Channel): string => {
+  const kind = PChannel.resolveKindName(ch.payload) ?? "";
+  return `${name}${folder}${kind}${ch.dataType.toString()}`;
 };
 
 describe("channel/search", () => {
+  it("shows the folder path after the name, so two channels of one name differ", async () => {
+    const outer = await createChannelGroup(client);
+    const inner = await createChannelGroup(client, outer);
+    const other = await createChannelGroup(client);
+    const [nested, sibling] = await Promise.all([
+      createChannel({ group: inner.key }),
+      createChannel({ group: other.key }),
+    ]);
+    const name = uniqueName("pt");
+    await renderRows({
+      client,
+      listItem: SearchListItem,
+      items: [
+        createResource(channelClient.resourceID(nested.key), name),
+        createResource(channelClient.resourceID(sibling.key), name),
+      ],
+    });
+    await waitFor(() =>
+      expect(rowTexts()).toEqual([
+        rowText(name, `${outer.name}.${inner.name}`, nested),
+        rowText(name, other.name, sibling),
+      ]),
+    );
+  });
+
+  it("shows no folder for a channel at the top", async () => {
+    const folder = await createChannelGroup(client);
+    const [top, inFolder] = await Promise.all([
+      createChannel(),
+      createChannel({ group: folder.key }),
+    ]);
+    await renderRows({
+      client,
+      listItem: SearchListItem,
+      items: [
+        createResource(channelClient.resourceID(top.key), top.name),
+        createResource(channelClient.resourceID(inFolder.key), inFolder.name),
+      ],
+    });
+    await waitFor(() =>
+      expect(rowTexts()).toEqual([
+        rowText(top.name, "", top),
+        rowText(inFolder.name, folder.name, inFolder),
+      ]),
+    );
+  });
+
   it("creates a line plot for the selection when no plot is focused", async () => {
     const [, ch] = await newIndexedPair(client);
     const proj = await client.projects.create({

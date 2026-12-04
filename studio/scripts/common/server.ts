@@ -13,10 +13,8 @@ import { capture, fixtures } from "@/index";
 
 import { DRIVER, fieldItem, rackItem, recordTask, type TaskShot } from "./task";
 
-/** A simulated server and how to connect it from the Console. */
-export interface Server {
-  /** The simulated server that the rack connects to. */
-  server: fixtures.SimulatorOptions;
+/** A device and how to connect it from the Console. */
+export interface Connection {
   /** The name of the rack that connects to the server. Defaults to the Driver. */
   rack?: string;
   /** The palette command that opens the connect dialog. */
@@ -27,6 +25,12 @@ export interface Server {
   name: string;
   /** Fills the fields of the protocol. */
   fill: (session: capture.CaptureSession, modal: Locator) => Promise<void>;
+}
+
+/** A simulated server and how to connect it from the Console. */
+export interface Server extends Connection {
+  /** The simulated server that the rack connects to. */
+  server: fixtures.SimulatorOptions;
 }
 
 /**
@@ -76,7 +80,7 @@ export const HTTP: Server = {
   title: "HTTP server",
   name: "Weather station",
   fill: async (session, modal) => {
-    await session.click(modal.getByPlaceholder("www.example.com").first());
+    await session.click(fieldItem(modal, "Host").locator("input").first());
     await session.type("127.0.0.1:8080");
     await session.hold(300);
     await session.click(checkboxField(modal, "HTTPS"));
@@ -84,7 +88,7 @@ export const HTTP: Server = {
     await session.click(modal.getByRole("tab", { name: "Health check" }), {
       text: true,
     });
-    const path = modal.getByPlaceholder("/health").first();
+    const path = fieldItem(modal, "Path").locator("input").first();
     await session.waitFor(path);
     await session.click(path);
     await session.type("/health");
@@ -149,7 +153,7 @@ export const browseNodes =
 const fillForm = async (
   session: capture.CaptureSession,
   modal: Locator,
-  { name, fill, rack = DRIVER }: Server,
+  { name, fill, rack = DRIVER }: Connection,
 ): Promise<void> => {
   const input = nameInput(modal);
   await session.waitFor(input);
@@ -175,7 +179,7 @@ const fillForm = async (
 /** connect connects a server through its palette command. */
 export const connect = async (
   session: capture.CaptureSession,
-  server: Server,
+  server: Connection,
 ): Promise<void> => {
   await capture.commandPalette(session, server.command);
   await fillForm(session, session.page.locator(capture.MODAL).first(), server);
@@ -200,18 +204,20 @@ export const serverTaskScript =
   };
 
 /**
- * connectServerScript returns a script that connects a simulated server on camera from
- * the devices toolbar. The server then shows under its rack. `open` reaches the Console
- * before recording, and defaults to the login form. The script module must export
- * `driver = true` when the server connects from the Driver.
+ * connectServerScript returns a script that connects a server on camera from the
+ * devices toolbar, with its simulator running when it has one. The server then shows
+ * under its rack. `open` reaches the Console before recording, and defaults to the
+ * login form. The script module must export `driver = true` when the server connects
+ * from the Driver.
  */
 export const connectServerScript =
   (
-    server: Server,
+    server: Connection | Server,
     open: (session: capture.CaptureSession) => Promise<void> = capture.logIn,
   ) =>
   async (session: capture.CaptureSession): Promise<void> => {
-    const sim = await fixtures.simulator(server.server);
+    // The serial, TCP, and UDP dialogs save a device untested, so they need no server.
+    const sim = "server" in server ? await fixtures.simulator(server.server) : null;
     try {
       const { page } = session;
       await open(session);
@@ -240,6 +246,6 @@ export const connectServerScript =
       await session.moveTo({ x: 1000, y: 500 });
       await session.hold(3000);
     } finally {
-      await sim.stop();
+      await sim?.stop();
     }
   };

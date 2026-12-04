@@ -168,6 +168,11 @@ export interface Transaction<Action> {
    * transaction.
    */
   add: (actions: Action | Action[]) => void;
+  /**
+   * @throws {NotCachedError} if the doc is no longer cached, before any send.
+   * @throws {Error} if the doc without the open transactions cannot hold the actions,
+   * before any send.
+   */
   commit: (opts?: CommitOptions) => Promise<boolean>;
   abort: () => void;
 }
@@ -307,6 +312,8 @@ interface Pending<Action> {
   deadline?: ReturnType<typeof setTimeout>;
   /** Whether the entry is a create. */
   create?: boolean;
+  /** Whether the entry is a transaction still open, which sends after the others. */
+  open?: boolean;
 }
 
 /** The dispatch state of a doc that has pending entries. */
@@ -1247,21 +1254,20 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * @throws {NotCachedError} if the doc isn't cached.
    */
   transaction(key: Key, kind?: string): Transaction<Action> {
-    const initial = this.cached(key);
-    const entry = this.createPending(id.create());
+    this.cached(key);
+    const entry = { ...this.createPending(id.create()), open: true };
     const opened: Opened<Action> = {
       tick: this.tick,
       below: this.undos.get(key)?.undo.at(-1),
     };
-    let done = false;
     const abort = (): void => {
-      if (done) return;
-      done = true;
+      if (!entry.open) return;
+      entry.open = false;
       this.discard(key, entry.dispatchKey);
     };
     return {
       add: (actions) => {
-        if (done) throw new Error("transaction finalized");
+        if (!entry.open) throw new Error("transaction finalized");
         const current = this.docs.get(key);
         if (current == null) {
           abort();
@@ -1273,8 +1279,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         this.track(key, current, entry, next);
       },
       commit: async ({ gathers = false } = {}) => {
-        if (done) return false;
-        done = true;
+        if (!entry.open) return false;
+        entry.open = false;
         if (entry.actions.length === 0) {
           // A state written for a doc with no undo stack would pin the doc.
           if (gathers && this.undos.has(key))
@@ -1286,9 +1292,25 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         }
         // The batch that adopts the entry adds to its actions.
         const actions = [...entry.actions];
-        // Inverse must be computed against the pre-transaction snapshot so
-        // undo restores to where the user started, not the last-add post-state.
-        const { inverse, targets } = this.params.reduce(initial, actions);
+        // The undo restores the doc without the transaction, so it keeps the edits made
+        // while the transaction was open. A transaction that is still open sends after
+        // this one, so the undo leaves it out too.
+        const r = this.rebases.get(key);
+        let applied: ReturnType<Reducer<State, Action>> | undefined;
+        try {
+          const before =
+            r == null
+              ? this.cached(key)
+              : this.rebuild(key, {
+                  ...r,
+                  pending: r.pending.filter((p) => p !== entry && p.open !== true),
+                });
+          applied = this.params.reduce(before, actions);
+        } finally {
+          // The commit fails before it sends, so the entry must not stay pending.
+          if (applied == null) this.discard(key, entry.dispatchKey);
+        }
+        const { inverse, targets } = applied;
         const commitStack = this.stackRecorder(key, kind, gathers ? opened : undefined);
         const edit: Queued<State, Action> = {
           actions,

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { connection, Synnax as Client } from "@synnaxlabs/client";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import type { aether } from "@synnaxlabs/pluto/ether";
 import { deep } from "@synnaxlabs/x";
@@ -25,6 +26,7 @@ import type { FC, PropsWithChildren, ReactElement, ReactNode } from "react";
 import { Provider } from "react-redux";
 
 import { Analytics } from "@/platform/analytics";
+import { Command } from "@/platform/command";
 import { Modals } from "@/platform/modals";
 import { Portal } from "@/platform/portal";
 import { createTestPortal } from "@/platform/portal/testutil";
@@ -34,10 +36,13 @@ import {
   createConsoleWrapper,
   createMinimalStore,
   createSynnaxWrapper,
+  SHORTCUT_OS,
   type TestStore,
 } from "@/testutil";
 
 const PORTAL = createTestPortal().client;
+
+const BINDINGS = Command.createBindings(Modals.COMMANDS);
 
 // Modal content mounts inside an error Boundary that reads the layout slice, so the
 // stack needs a Redux Provider even though modals themselves live in a separate store.
@@ -52,7 +57,9 @@ const createWrapper = (connectionStatus?: connection.Status): FC<PropsWithChildr
     <Base>
       <Portal.Provider client={PORTAL}>
         <Provider store={store}>
-          <Session.Modals.Context>{children}</Session.Modals.Context>
+          <Shortcut.Provider bindings={BINDINGS} os={SHORTCUT_OS}>
+            <Session.Modals.Context>{children}</Session.Modals.Context>
+          </Shortcut.Provider>
         </Provider>
       </Portal.Provider>
     </Base>
@@ -64,8 +71,8 @@ const createWrapper = (connectionStatus?: connection.Status): FC<PropsWithChildr
 /**
  * The provider stack every modal spec renders within: the proven Pluto-rendering Synnax
  * wrapper (with a null client, since modals never touch the Core), a portal that cannot
- * be reached, a Redux Provider backing the error Boundary, and the per-window modal
- * store Provider.
+ * be reached, a Redux Provider backing the error Boundary, the modal keys, and the
+ * per-window modal store Provider.
  */
 export const Wrapper = createWrapper();
 
@@ -276,6 +283,17 @@ export const findLastButton = (text: string): HTMLButtonElement => {
   const btn = buttons.at(-1);
   if (btn == null) throw new Error(`button with text ${text} not found`);
   return btn;
+};
+
+/**
+ * Finds the surface of the open modal: the box inside its native dialog that holds the
+ * modal's content and class names.
+ */
+export const findSurface = (): HTMLElement => {
+  const dialog = screen.getByRole("dialog", { hidden: true });
+  const surface = dialog.querySelector<HTMLElement>(":scope > .lyra--modal");
+  if (surface == null) throw new Error("modal surface not found");
+  return surface;
 };
 
 /** Finds the icon-only dismiss button a modal Header renders. */

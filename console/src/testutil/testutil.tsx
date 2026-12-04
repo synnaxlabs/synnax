@@ -19,12 +19,13 @@ import {
 } from "@synnaxlabs/client";
 import { Drift } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { Access, Synnax } from "@synnaxlabs/pluto";
+import { Access, Code, Synnax } from "@synnaxlabs/pluto";
 import { type aether, eraser } from "@synnaxlabs/pluto/ether";
-import { deep, id, TimeSpan, uuid } from "@synnaxlabs/x";
+import { deep, id, type runtime, TimeSpan, uuid } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -233,24 +234,36 @@ const WINDOW_STYLE: CSSProperties = {
   height: 800,
 };
 
+const NO_BINDINGS: Record<string, string[]> = {};
+
+/** The platform of every spec's Shortcut.Provider, so Mod is Ctrl wherever it runs. */
+export const SHORTCUT_OS: runtime.OS = "Linux";
+
 const composeConsole = (
   SynnaxWrapper: FC<PropsWithChildren>,
   store: EnhancedStore,
   portal: Portal.Client = createTestPortal().client,
+  bindings: Record<string, string[]> = NO_BINDINGS,
 ): FC<PropsWithChildren> => {
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <SynnaxWrapper>
       <Portal.Provider client={portal}>
         <Theming.Provider theme={Theming.SYNNAX_LIGHT}>
-          <FileBrowser.Provider>
-            <Triggers.Provider>
-              <Provider store={store}>
-                <Session.Modals.Context>
-                  <div style={WINDOW_STYLE}>{children}</div>
-                </Session.Modals.Context>
-              </Provider>
-            </Triggers.Provider>
-          </FileBrowser.Provider>
+          {/* No languages: a grammar starts Monaco's background tokenizer, which throws
+              when a spec unmounts its editor before the first tokens arrive. */}
+          <Code.Provider>
+            <FileBrowser.Provider>
+              <Triggers.Provider>
+                <Shortcut.Provider bindings={bindings} os={SHORTCUT_OS}>
+                  <Provider store={store}>
+                    <Session.Modals.Context>
+                      <div style={WINDOW_STYLE}>{children}</div>
+                    </Session.Modals.Context>
+                  </Provider>
+                </Shortcut.Provider>
+              </Triggers.Provider>
+            </FileBrowser.Provider>
+          </Code.Provider>
         </Theming.Provider>
       </Portal.Provider>
     </SynnaxWrapper>
@@ -356,6 +369,8 @@ export interface CreateConsoleWrapperParams {
   portal?: Portal.Client;
   /** Leaves the permissions unloaded, for a spec of a failed permissions load. */
   skipPermissionLoad?: boolean;
+  /** The keys of each command. Defaults to none. */
+  bindings?: Record<string, string[]>;
 }
 
 export const createConsoleWrapper = async ({
@@ -365,6 +380,7 @@ export const createConsoleWrapper = async ({
   additionalRegistry,
   portal,
   skipPermissionLoad = false,
+  bindings,
 }: CreateConsoleWrapperParams): Promise<{
   wrapper: FC<PropsWithChildren>;
   store: TestStore;
@@ -381,7 +397,7 @@ export const createConsoleWrapper = async ({
     additionalRegistry: { ...ADDITIONAL_REGISTRY, ...additionalRegistry },
   });
   return {
-    wrapper: composeConsole(SynnaxWrapper, resolvedStore, portal),
+    wrapper: composeConsole(SynnaxWrapper, resolvedStore, portal, bindings),
     store: resolvedStore,
   };
 };

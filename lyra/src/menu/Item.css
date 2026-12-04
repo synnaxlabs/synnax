@@ -23,7 +23,7 @@
 
         padding-left: 2rem;
 
-        & .lyra-triggers__keys {
+        & .lyra-shortcut__keys {
             gap: 0;
             height: auto;
             padding: 0;

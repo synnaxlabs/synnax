@@ -23,6 +23,7 @@ import {
   AreaContext,
   type AreaContextValue,
   isActive,
+  isFocused,
   type Node,
 } from "@/shortcut/Area";
 import { type Binding, type Chord, eventChords, format, parse } from "@/shortcut/chord";
@@ -62,13 +63,17 @@ const reachesCommands = (chord: Chord): boolean =>
   chord.key === "Escape" || (chord.mod && !fieldKeeps(chord));
 
 interface Handler {
+  command: string;
   node: Node;
   order: number;
   run: RefObject<() => void>;
 }
 
-// The deeper area wins, then the area mounted later, then the handler provided later.
+// An area that holds the focus wins, then the deeper area, then the area mounted
+// later, then the handler provided later.
 const outranks = (a: Handler, b: Handler): boolean => {
+  const focused = isFocused(a.node);
+  if (focused !== isFocused(b.node)) return focused;
   if (a.node.depth !== b.node.depth) return a.node.depth > b.node.depth;
   if (a.node !== b.node) return a.node.mounted.current > b.node.mounted.current;
   return a.order > b.order;
@@ -82,6 +87,10 @@ export interface ContextValue {
   available: (command: string) => boolean;
   /** @returns the bindings of the command. */
   bindings: (command: string) => Binding[];
+  /** @returns the command that the binding runs now, or undefined when none does. */
+  commandOf: (binding: Binding) => string | undefined;
+  /** The platform that decides what Mod means. */
+  os: runtime.OS | undefined;
 }
 
 const [Context, useContextValue] = context.create<ContextValue>({
@@ -148,11 +157,12 @@ export const Provider = ({
       parent: null,
       depth: 0,
       active: { current: true },
+      focus: null,
       mounted: { current: 0 },
     },
     next: () => ++order.current,
     provide: (command, node, run) => {
-      const handler: Handler = { node, order: order.current++, run };
+      const handler: Handler = { command, node, order: order.current++, run };
       handlers.current.set(command, [
         ...(handlers.current.get(command) ?? []),
         handler,
@@ -259,6 +269,9 @@ export const Provider = ({
     },
     available: (command) => winner([command]) != null,
     bindings: (command) => parsed.byCommand.get(command) ?? [],
+    commandOf: (binding) =>
+      winner(parsed.byBinding.get(format(binding)) ?? [])?.command,
+    os,
   };
 
   return (

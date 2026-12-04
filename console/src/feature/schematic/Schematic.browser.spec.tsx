@@ -30,7 +30,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
 import { Schematic } from "@/feature/schematic";
-import { ArrangeKeys } from "@/feature/schematic/ArrangeKeys";
+import { Keys } from "@/feature/schematic/Keys";
 import {
   client,
   createSymbolPayload,
@@ -706,26 +706,33 @@ describe("Schematic tab content", () => {
           edges: [],
         });
         const held = { ctrlKey: true, metaKey: true, altKey: true };
-        const tap = async (code: string): Promise<void> =>
-          await act(async () => {
-            fireEvent.keyDown(getCanvas(), { code, ...held });
-            fireEvent.keyUp(getCanvas(), { code, ...held });
-          });
-        // A second press of a modifier inside 300 ms reads as a double press, so the
-        // modifiers stay down for both keys.
+        const tap = (code: string): void => {
+          fireEvent.keyDown(getCanvas(), { code, ...held });
+          fireEvent.keyUp(getCanvas(), { code, ...held });
+        };
+        const select = (selected: string[]): void => {
+          store.dispatch(Session.Schematic.setSelected({ key, selected }));
+        };
         getCanvas().focus();
         fireEvent.keyDown(getCanvas(), { code: "ControlLeft", ...held });
         fireEvent.keyDown(getCanvas(), { code: "AltLeft", ...held });
-        await tap("KeyC");
-        act(() => {
-          store.dispatch(Session.Schematic.setSelected({ key, selected: ["b"] }));
+        await act(async () => tap("KeyC"));
+        // A quick second press of V is a double press, and pastes again.
+        await act(async () => {
+          select(["b"]);
+          tap("KeyV");
+          select(["c"]);
+          tap("KeyV");
         });
-        await tap("KeyV");
         fireEvent.keyUp(getCanvas(), { code: "AltLeft", ctrlKey: true });
         fireEvent.keyUp(getCanvas(), { code: "ControlLeft" });
-        await waitFor(async () =>
-          expect((await retrieveConfigs(key)).b).toMatchObject({ strokeColor: RED }),
-        );
+        await waitFor(async () => {
+          const configs = await retrieveConfigs(key);
+          expect([configs.b, configs.c]).toMatchObject([
+            { strokeColor: RED },
+            { strokeColor: RED },
+          ]);
+        });
         // The keys hold Cmd+C and Cmd+V, so the canvas must not copy and paste symbols.
         expect(Object.keys(await positionsOf(key)).sort()).toEqual(["a", "b", "c"]);
       });
@@ -1235,7 +1242,7 @@ describe("Schematic tab content", () => {
       const Bench = (): ReactElement => (
         <SchematicBench>
           <Counted id="keys">
-            <ArrangeKeys />
+            <Keys />
           </Counted>
         </SchematicBench>
       );

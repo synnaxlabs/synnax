@@ -17,6 +17,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Logo } from "@synnaxlabs/lyra/logo";
 import { Portal } from "@synnaxlabs/lyra/portal";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
@@ -26,6 +27,7 @@ import { type PropsWithChildren, type ReactElement, useState } from "react";
 import { useDispatch } from "react-redux";
 
 import { TabMenuItems } from "@/feature/panel/ContextMenu";
+import { TabCommands } from "@/feature/panel/TabCommands";
 import { useCreate } from "@/feature/panel/useCreate";
 import { Empty } from "@/platform";
 import { CSS } from "@/platform/css";
@@ -210,11 +212,19 @@ const LiveContent = (): ReactElement => {
   );
 };
 
-const Content = (): ReactElement => (
-  <PlatformPanel.ResourceGuard FallbackComponent={DeletedContent}>
-    <LiveContent />
-  </PlatformPanel.ResourceGuard>
-);
+// Only the focused tab mounts its commands, so background tabs run no access queries.
+// The area wraps the guard, so a tab whose resource was deleted still closes by key.
+const Content = (): ReactElement => {
+  const focused = Session.Panel.useSelectIsTabFocused();
+  return (
+    <Shortcut.Area active={focused}>
+      {focused && <TabCommands />}
+      <PlatformPanel.ResourceGuard FallbackComponent={DeletedContent}>
+        <LiveContent />
+      </PlatformPanel.ResourceGuard>
+    </Shortcut.Area>
+  );
+};
 
 const content = Component.renderProp(Content);
 const tabName = Component.renderProp(TabName);
@@ -242,7 +252,7 @@ const EmptyTabContent = ({
         level="h5"
         message="No components open"
         action={canEdit ? "Create component" : undefined}
-        trigger={Panel.CREATE_TAB_TRIGGER}
+        command={Panel.CREATE_TAB_COMMAND}
         onClick={handleCreate}
       />
     </Flex.Box>
