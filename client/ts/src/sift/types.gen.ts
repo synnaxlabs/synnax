@@ -13,10 +13,10 @@ import { telem } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { channel } from "@/channel";
-import { device } from "@/device";
 import { label } from "@/label";
 import { ranger } from "@/ranger";
 import { secret } from "@/secret";
+import { siftEnvironment } from "@/sift/environment";
 import { task } from "@/task";
 
 /** Properties configures the connection to a Sift device. */
@@ -35,7 +35,7 @@ export const scanConfigZ = task.scanConfigZ;
 export interface ScanConfig extends z.infer<typeof scanConfigZ> {}
 
 export const streamConfigZ = task.startConfigZ.extend({
-  device: device.keyZ.default(""),
+  device: siftEnvironment.keyZ.optional(),
   asset: z.string().default(""),
   channels: channel.keyZ.array().default(() => []),
   labels: label.keyZ.array().default(() => []),
@@ -67,8 +67,8 @@ export interface ChannelPosition extends z.infer<typeof channelPositionZ> {}
  * UploadDetails is the state of an upload to Sift, held in the details of its status.
  */
 export const uploadDetailsZ = z.object({
-  /** device is the key of the Sift device the upload sends to. */
-  device: device.keyZ,
+  /** device is the key of the Sift environment the upload sends to. */
+  device: siftEnvironment.keyZ,
   /**
    * range is the key of the range whose data the upload sends. An upload of a plain
    * time span has none.

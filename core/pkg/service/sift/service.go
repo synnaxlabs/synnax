@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/versions"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/sift/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -135,6 +136,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Instrumentation: cfg.Instrumentation,
 			Type:            StreamTaskType,
 			Ladder:          versions.StreamConfigLadder,
+			Migrations:      []gorp.Migration{v1.StreamMigration},
 			References:      streamConfigReferences(),
 			SetEntryKey:     (*StreamConfig).SetKey,
 			PatchEntry:      (*StreamConfig).Patch,
