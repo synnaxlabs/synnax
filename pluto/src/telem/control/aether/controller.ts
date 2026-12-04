@@ -86,6 +86,14 @@ interface AetherControllerTelem extends telem.Telem {
   needsControlOf: (client: Synnax) => Promise<channel.Key[]>;
 }
 
+type Frame = framer.CrudeFrame | Record<channel.Key | channel.Name, CrudeSeries>;
+
+interface Hold {
+  /** Resolves true once the press is written, and false when the press fails. */
+  landed: Promise<boolean>;
+  rest: Frame;
+}
+
 /**
  * @summary Acquires control over a set of channels by opening a writer to a Synnax
  * cluster, and then acts as a factory for telemetry that can be used to send commands
@@ -107,6 +115,7 @@ export class Controller
   override methods = controllerMethodsZ;
 
   private readonly registry = new Map<AetherControllerTelem, null>();
+  private readonly holds = new Set<Hold>();
   private readonly openWriter: OpenWriter;
   private writer?: framer.Writer;
   private acquirePromise?: Promise<void>;
@@ -247,7 +256,32 @@ export class Controller
   private async doRelease(): Promise<void> {
     // A writer still opening would otherwise outlive the release.
     if (this.acquirePromise != null) await this.acquirePromise;
+    await this.writeHeld();
     await this.closeAndRelease();
+  }
+
+  // Ends each held press with its rest value while the writer is still open. It writes
+  // to the writer itself, so a release never opens one. The Core drops a write from a
+  // writer that lost control to another operator.
+  private async writeHeld(): Promise<void> {
+    const holds = [...this.holds];
+    this.holds.clear();
+    for (const { landed, rest } of holds) {
+      if (!(await landed)) continue;
+      const { writer } = this;
+      if (writer == null) return;
+      try {
+        await writer.write(rest);
+      } catch (err) {
+        if (SessionEndedError.matches(err)) return;
+        this.internal.addStatus(
+          cstatus.fromException(err, {
+            message: "Failed to command channel",
+            name: this.state.name,
+          }),
+        );
+      }
+    }
   }
 
   private async closeAndRelease(): Promise<void> {
@@ -295,10 +329,29 @@ export class Controller
     }
   }
 
-  async set(
-    frame: framer.CrudeFrame | Record<channel.Key | channel.Name, CrudeSeries>,
-  ): Promise<void> {
+  async set(frame: Frame): Promise<void> {
     await this.withRetry(async () => await this.writer?.write(frame));
+  }
+
+  /**
+   * Keeps rest until the returned function or a release of control writes it. Neither
+   * writes rest before the press lands, or opens a writer to write it.
+   * @param pressed - The write of the press.
+   */
+  hold(pressed: Promise<void>, rest: Frame): () => Promise<void> {
+    const h: Hold = {
+      landed: pressed.then(
+        () => true,
+        () => false,
+      ),
+      rest,
+    };
+    this.holds.add(h);
+    return async () => {
+      const landed = await h.landed;
+      if (!this.holds.delete(h) || !landed || this.writer == null) return;
+      await this.set(rest);
+    };
   }
 
   async setAuthority(channels: channel.Key[], value: control.Authority): Promise<void> {
@@ -405,13 +458,22 @@ export class SetChannelValue
   }
 
   set(...values: number[]): void {
-    this.runAsync(async () => {
-      const { client } = this.controller.internal;
-      if (client == null) throw new DisconnectedError("No Core connected");
-      if (this.props.channel === 0)
-        throw new ValidationError("No command channel specified for actuator");
-      await this.controller.set({ [this.props.channel]: values });
-    }, "Failed to command channel");
+    this.runAsync(async () => await this.write(values), "Failed to command channel");
+  }
+
+  hold(value: number, rest: number): destructor.Destructor {
+    const pressed = this.write([value]);
+    this.runAsync(async () => await pressed, "Failed to command channel");
+    const end = this.controller.hold(pressed, { [this.props.channel]: [rest] });
+    return () => this.runAsync(end, "Failed to command channel");
+  }
+
+  private async write(values: number[]): Promise<void> {
+    const { client } = this.controller.internal;
+    if (client == null) throw new DisconnectedError("No Core connected");
+    if (this.props.channel === 0)
+      throw new ValidationError("No command channel specified for actuator");
+    await this.controller.set({ [this.props.channel]: values });
   }
 }
 

@@ -7,11 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { type channel } from "@synnaxlabs/client";
+import { createTestClient, testClientParams } from "@synnaxlabs/client/testutil";
+import { DataType, id, TimeRange } from "@synnaxlabs/x";
 import { renderHook } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
+import { control } from "@/telem/control/aether";
 import { TelemTest } from "@/telem/testutil";
 import { renderAether } from "@/testutil/internal";
 import { Button } from "@/vis/button";
@@ -29,6 +33,67 @@ const setup = (mode?: button.Mode) => {
     }),
   });
   return { h, sink };
+};
+
+const client = createTestClient();
+const POLL = { timeout: 5000 };
+
+const createIndexed = async (): Promise<channel.Channel> => {
+  const index = await client.channels.create({
+    name: `button_index_${id.create()}`,
+    dataType: DataType.TIMESTAMP,
+    isIndex: true,
+  });
+  return await client.channels.create({
+    name: `button_data_${id.create()}`,
+    dataType: DataType.FLOAT32,
+    index: index.key,
+  });
+};
+
+const valuesOf = async (key: channel.Key): Promise<number[]> =>
+  Array.from(await client.read(TimeRange.MAX, key), Number);
+
+// Mounts a momentary Button under a Controller on the test cluster, with the boolean
+// command pipeline that schematic buttons use.
+const setupControlled = async () => {
+  const ch = await createIndexed();
+  const sink = telem.sinkPipeline("boolean", {
+    connections: [{ from: "setpoint", to: "setter" }],
+    segments: {
+      setter: control.setChannelValue({ channel: ch.key }),
+      setpoint: telem.setpoint({ truthy: 1, falsy: 0 }),
+    },
+    inlet: "setpoint",
+  });
+  const h = renderAether(control.Colors, {
+    state: {},
+    synnax: { props: testClientParams() },
+    telem: { factories: [new telem.TransformerFactory()] },
+    registry: {
+      [control.Controller.TYPE]: control.Controller,
+      [button.Button.TYPE]: button.Button,
+    },
+    children: {
+      controller: {
+        type: control.Controller.TYPE,
+        state: control.controllerStateZ.parse({ name: "Valve Controller" }),
+        children: {
+          button: {
+            type: button.Button.TYPE,
+            state: button.buttonStateZ.parse({ sink, mode: "momentary" }),
+          },
+        },
+      },
+    },
+  });
+  const controller = h.child<control.Controller>("controller");
+  const btn = controller.getChild<button.Button>("button");
+  assert(controller.client != null && btn != null);
+  await controller.client.connect();
+  controller.acquire();
+  await expect.poll(() => controller.state.status, POLL).toEqual("acquired");
+  return { ch, controller, btn };
 };
 
 describe("button/aether/Button", () => {
@@ -95,6 +160,36 @@ describe("button/aether/Button", () => {
       const { h, sink } = setup("pulse");
       h.component.onMouseUp();
       expect(sink.values).toEqual([]);
+    });
+  });
+
+  describe("momentary mode under a controller", { timeout: 30_000 }, () => {
+    it("should write the release value before the controller releases control", async () => {
+      const { ch, controller, btn } = await setupControlled();
+      btn.onMouseDown();
+      await expect.poll(async () => await valuesOf(ch.key), POLL).toEqual([1]);
+      controller.release();
+      await expect.poll(() => controller.state.status, POLL).toEqual("released");
+      await expect.poll(async () => await valuesOf(ch.key), POLL).toEqual([1, 0]);
+    });
+
+    it("should not take control back at a mouse up after the release", async () => {
+      const { ch, controller, btn } = await setupControlled();
+      btn.onMouseDown();
+      await expect.poll(async () => await valuesOf(ch.key), POLL).toEqual([1]);
+      controller.release();
+      await expect.poll(() => controller.state.status, POLL).toEqual("released");
+      btn.onMouseUp();
+      await expect.poll(async () => await valuesOf(ch.key), POLL).toEqual([1, 0]);
+      expect(controller.state.status).toEqual("released");
+    });
+
+    it("should write the release value at mouse up while control is held", async () => {
+      const { ch, controller, btn } = await setupControlled();
+      btn.onMouseDown();
+      btn.onMouseUp();
+      await expect.poll(async () => await valuesOf(ch.key), POLL).toEqual([1, 0]);
+      expect(controller.state.status).toEqual("acquired");
     });
   });
 

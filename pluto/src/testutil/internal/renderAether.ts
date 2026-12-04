@@ -24,6 +24,8 @@ import {
 export interface MountChild {
   type: string;
   state: record.Unknown;
+  /** Children to mount under this child. */
+  children?: Record<string, MountChild>;
 }
 
 /** Constructor + static-schema shape every component passed to {@link renderAether}
@@ -127,8 +129,13 @@ export const renderAether = <C extends ComponentClass>(
   const componentPath = [...stack.basePath, key];
   stack.driver.update(componentPath, Component.TYPE, initialState as record.Unknown);
 
-  for (const [childKey, child] of Object.entries(children))
-    stack.driver.update([...componentPath, childKey], child.type, child.state);
+  const mount = (path: string[], mounted: Record<string, MountChild>): void => {
+    for (const [childKey, child] of Object.entries(mounted)) {
+      stack.driver.update([...path, childKey], child.type, child.state);
+      if (child.children != null) mount([...path, childKey], child.children);
+    }
+  };
+  mount(componentPath, children);
 
   const component = stack.driver.find<InstanceType<C>>(componentPath);
   // Component (the public type) and Leaf<S> (typed state access) are two views of the

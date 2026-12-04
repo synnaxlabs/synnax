@@ -153,7 +153,20 @@ export interface Source<V> extends Telem, observe.Observable<void> {
 
 export interface Sink<V> extends Telem {
   set: (...values: V[]) => void;
+  /**
+   * Writes value, and rest when the returned function is called. A sink that gives up
+   * control first writes rest before it does, and the returned function then writes
+   * nothing.
+   */
+  hold?: (value: V, rest: V) => destructor.Destructor;
 }
+
+/** Holds value on sink, or on a sink that cannot hold, sets value now and rest later. */
+export const hold = <V>(sink: Sink<V>, value: V, rest: V): destructor.Destructor => {
+  if (sink.hold != null) return sink.hold(value, rest);
+  sink.set(value);
+  return () => sink.set(rest);
+};
 
 export interface SourceTransformer<I, O> extends Telem, Source<O> {
   setSources: (sources: Record<string, Source<I>>) => void;
@@ -353,6 +366,11 @@ export abstract class UnarySinkTransformer<I, O, P extends z.ZodType>
 
   set(...values: I[]): void {
     return this.sink.set(...this.transform(...values));
+  }
+
+  hold(value: I, rest: I): destructor.Destructor {
+    const [held, rested] = this.transform(value, rest);
+    return hold(this.sink, held, rested);
   }
 
   setSinks(sinks: Record<string, Sink<O>>): void {
