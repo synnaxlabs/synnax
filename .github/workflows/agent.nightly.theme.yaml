@@ -49,6 +49,9 @@ jobs:
       output: report
       setup: .github/agents/setup.sh
       timeout-minutes: 180
+      # The rules stop work with 20 minutes left, so a session that ends sooner stopped
+      # early.
+      resume-minutes: 30
     secrets:
       CLAUDE_CODE_APP_PRIVATE_KEY: ${{ secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
       CODEX_APP_PRIVATE_KEY: ${{ secrets.CODEX_APP_PRIVATE_KEY }}

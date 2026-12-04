@@ -107,6 +107,12 @@ class TestParse:
         with pytest.raises(SystemExit):
             parse(["--prompt", "x", "--agent", "codex", "--sandbox"], env={})
 
+    def test_should_reject_a_resume_for_codex(self) -> None:
+        with pytest.raises(SystemExit):
+            parse(
+                ["--prompt", "x", "--agent", "codex", "--resume-minutes", "30"], env={}
+            )
+
     def test_should_take_a_sandbox_for_claude(self) -> None:
         argv = ["--prompt", "x", "--agent", "claude", "--sandbox"]
         assert parse(argv, env={}).sandbox
@@ -231,6 +237,16 @@ class TestAgentCommand:
         # An --add-dir directory is a source of skills, which a sandboxed command could
         # write.
         assert "--add-dir" not in cmd
+
+    def test_should_start_and_resume_a_named_claude_session(
+        self, tmp_path: Path
+    ) -> None:
+        opts = Options(prompt="x", agent="claude", output="report")
+        start = agent_command(opts, prompt="p", out=tmp_path, session="s")
+        assert start[start.index("--session-id") + 1] == "s"
+        again = agent_command(opts, prompt="p", out=tmp_path, session="s", resume=True)
+        assert again[again.index("--resume") + 1] == "s"
+        assert "--session-id" not in again
 
     def test_should_build_a_codex_command(self, tmp_path: Path) -> None:
         cmd = agent_command(
@@ -503,6 +519,36 @@ class TestMain:
         lines = output.read_text().splitlines()
         assert lines[0].startswith("report<<EOF_")
         assert lines[1:] == ["Done.", lines[0].removeprefix("report<<")]
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    @pytest.mark.parametrize(
+        ("resume", "runs"), [([], 1), (["--resume-minutes", "30"], 4)]
+    )
+    def test_should_resume_a_session_that_ends_early(
+        self, repo: Path, tmp_path: Path, resume: list[str], runs: int
+    ) -> None:
+        calls = tmp_path / "calls"
+        fake = tmp_path / "early-agent"
+        fake.write_text(
+            f"#!{sys.executable}\n"
+            "import json, sys\n"
+            f"with open({str(calls)!r}, 'a') as f:\n"
+            "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+            "end = {'type': 'result', 'is_error': False, 'result': 'Done.'}\n"
+            "print(json.dumps(end))\n"
+        )
+        fake.chmod(0o755)
+        args = ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
+        assert main([*args, "--output", "report", *resume]) == 0
+        argvs = [json.loads(line) for line in calls.read_text().splitlines()]
+        assert len(argvs) == runs
+        if runs == 1:
+            assert "--session-id" not in argvs[0]
+            return
+        session = argvs[0][argvs[0].index("--session-id") + 1]
+        for argv in argvs[1:]:
+            assert argv[argv.index("--resume") + 1] == session
+            assert "minutes are left before this session stops" in argv[-1]
 
     @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
     def test_should_open_no_pr_without_a_commit(
