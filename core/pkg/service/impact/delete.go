@@ -274,8 +274,8 @@ func compareRecords(a, b resource.ID) int {
 // effect, and path, and the hidden counts. kind names the change as its API arm does,
 // so two kinds of change never share a token. values are what the change holds beyond
 // its records, such as the new name of a rename, so two changes of one kind to the same
-// records never share a token. Each kind passes the same number of values. The token
-// detects a stale view, not a forged one, so it needs no cryptographic hash.
+// records never share a token. The token detects a stale view, not a forged one, so it
+// needs no cryptographic hash.
 func Token(kind string, records []resource.ID, p Plan, values ...string) string {
 	sorted := records
 	if !slices.IsSortedFunc(records, compareRecords) {
@@ -286,11 +286,9 @@ func Token(kind string, records []resource.ID, p Plan, values ...string) string 
 	})
 	h := content.NewHash()
 	h.String(kind)
-	if len(values) > 0 {
-		h.Len(len(values))
-		for _, v := range values {
-			h.String(v)
-		}
+	h.Len(len(values))
+	for _, v := range values {
+		h.String(v)
 	}
 	h.Len(len(sorted))
 	for _, r := range sorted {
