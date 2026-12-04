@@ -253,12 +253,15 @@ class TestFix:
         repo.write("a.cpp", "int a;\n")
         assert repo.fix("a.cpp").returncode != 0
 
-    def test_should_fail_when_prettier_is_missing_for_a_file(self, repo: Repo) -> None:
+    @pytest.mark.parametrize("name", ["a.md", "a.svg", "hooks/pre-commit"])
+    def test_should_fail_when_prettier_is_missing_for_a_file(
+        self, repo: Repo, name: str
+    ) -> None:
         repo.prettier.unlink()
-        repo.write("a.md", "# a\n")
-        result = repo.fix("a.md")
+        repo.write(name, "a\n")
+        result = repo.fix(name)
         assert result.returncode != 0
-        assert "Run pnpm install to format a.md" in result.stderr
+        assert f"Run pnpm install to format {name}" in result.stderr
 
     def test_should_pass_when_no_file_needs_the_missing_prettier(
         self, repo: Repo

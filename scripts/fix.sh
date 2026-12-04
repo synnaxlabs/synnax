@@ -16,10 +16,11 @@
 #   scripts/fix.sh --staged   staged files, then stages the fixes again
 #   scripts/fix.sh <file...>  the files given
 #
-# A missing Prettier fails the run when a file needs it, since CI checks those files.
-# Another missing formatter is skipped with a warning. With --staged, a partially staged file
-# has its staged copy fixed and staged, and its working copy fixed but not staged. A
-# fixer that fails on the working copy does not fail the run.
+# A missing Prettier fails the run when a file is not Go, Python, or C++, since CI
+# checks those files with it. Another missing formatter is skipped with a warning. With
+# --staged, a partially staged file has its staged copy fixed and staged, and its
+# working copy fixed but not staged. A fixer that fails on the working copy does not
+# fail the run.
 
 set -euo pipefail
 
@@ -65,18 +66,13 @@ fix() {
         [ -L "$f" ] && continue
         files+=("$f")
         case "$f" in
-            *.md | *.mdx | *.yaml | *.yml | *.json | *.toml | *.ts | *.tsx | *.js | \
-                *.jsx | *.mjs | *.cjs | *.css | *.astro | *.html | *.xml | *.sh)
-                pretty+=("$f")
-                ;;
-        esac
-        case "$f" in
             # A module run of golangci-lint fmt skips testdata, but a file argument does
             # not. Analyzer fixtures need their long lines for their want comments.
             testdata/*.go | */testdata/*.go) ;;
             *.go) go+=("$f") ;;
             *.py | *.pyi) py+=("$f") ;;
             *.cpp | *.hpp | *.h | *.cc) cpp+=("$f") ;;
+            *) pretty+=("$f") ;;
         esac
     done
     [ ${#files[@]} -gt 0 ] || return 0
