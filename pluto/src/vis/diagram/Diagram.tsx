@@ -65,6 +65,7 @@ import { diagram } from "@/vis/diagram/aether";
 import type { SelectionKeys } from "@/vis/diagram/clipboard";
 import { Context } from "@/vis/diagram/Context";
 import type { snap } from "@/vis/diagram/snap";
+import { DELETE_KEYS, MULTI_SELECT_KEYS, ZOOM_TRIGGERS } from "@/vis/diagram/triggers";
 import { Guides, useSnap } from "@/vis/diagram/useSnap";
 import {
   calculateCursorPosition,
@@ -132,12 +133,6 @@ const NOT_EDITABLE_PROPS: ReactFlowProps = {
 const PRO_OPTIONS: ProOptions = {
   hideAttribution: true,
 };
-
-/**
- * The keys that turn a click into a toggle of that element in the selection. Command
- * (Control) is not one of these keys: held during a drag, it inverts snapping.
- */
-export const MULTI_SELECT_KEY_CODES: Triggers.Key[] = ["Shift"];
 
 // A modified click on a node or edge belongs to the selection, so only a click on the
 // empty canvas resets the zoom.
@@ -221,23 +216,10 @@ export interface DiagramProps
   onSnapChange?: (state: snap.State) => void;
 }
 
-/** The keys that delete the selection. Menus show the first. */
-export const DELETE_KEYS: Triggers.Key[] = ["Backspace", "Delete"];
 const FIT_VIEW_DEBOUNCE = TimeSpan.milliseconds(50);
 
-const ZOOM_COMMANDS = Object.keys(View.ZOOM_TRIGGERS) as View.ZoomCommand[];
-const ZOOM_TRIGGERS = Object.values(View.ZOOM_TRIGGERS).flat();
-
-// A browser zooms the page on Control (Command) with these keys, with or without Shift.
-// They zoom the diagram.
-const PAGE_ZOOM_KEYS = new Set<Triggers.Key | null>(["Equal", "Minus"]);
-
-const isPageZoom = (e: KeyboardEvent<HTMLDivElement>): boolean =>
-  (e.metaKey || e.ctrlKey) && PAGE_ZOOM_KEYS.has(Triggers.eventKey(e));
-
-// A browser bookmarks the page on Control (Command) with D. It duplicates in edit mode.
-const isDuplicate = (e: KeyboardEvent<HTMLDivElement>): boolean =>
-  (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && Triggers.eventKey(e) === "D";
+const ZOOM_COMMANDS = Object.keys(ZOOM_TRIGGERS) as View.ZoomCommand[];
+const FLAT_ZOOM_TRIGGERS = Object.values(ZOOM_TRIGGERS).flat();
 
 const NOOP = (): void => {};
 
@@ -562,16 +544,19 @@ export const create = ({
 
     const applyZoom = View.useZoom(fitViewOptions);
     Triggers.use({
-      triggers: ZOOM_TRIGGERS,
+      triggers: FLAT_ZOOM_TRIGGERS,
       // A quick second press is a double press, and steps again.
       double: true,
       enabled: handleHasFocus,
-      callback: ({ stage, triggers: matched }: Triggers.UseEvent) => {
+      callback: ({ stage, triggers: matched, preventDefault }: Triggers.UseEvent) => {
         if (stage !== "start") return;
         const command = ZOOM_COMMANDS.find((c) =>
-          Triggers.match(View.ZOOM_TRIGGERS[c], matched),
+          Triggers.match(ZOOM_TRIGGERS[c], matched),
         );
-        if (command != null) applyZoom(command);
+        if (command == null) return;
+        // The diagram owns the key, so the browser does not zoom the page on ⌘= or ⌘-.
+        preventDefault();
+        applyZoom(command);
       },
     });
 
@@ -639,8 +624,6 @@ export const create = ({
     const handleKeyDownCapture = (e: KeyboardEvent<HTMLDivElement>): void => {
       handleActivationKey(e);
       snapping.onKeyDownCapture(e);
-      if (!handleHasFocus()) return;
-      if (isPageZoom(e) || (editable && isDuplicate(e))) e.preventDefault();
     };
 
     return (
@@ -690,7 +673,7 @@ export const create = ({
                 isValidConnection={isValidConnection}
                 connectionMode={ConnectionMode.Loose}
                 selectionMode={SelectionMode.Partial}
-                multiSelectionKeyCode={MULTI_SELECT_KEY_CODES}
+                multiSelectionKeyCode={MULTI_SELECT_KEYS}
                 proOptions={PRO_OPTIONS}
                 deleteKeyCode={DELETE_KEYS}
                 snapToGrid={snapToGrid}

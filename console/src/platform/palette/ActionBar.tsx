@@ -13,6 +13,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { type ReactElement, useLayoutEffect, useRef, useState } from "react";
 
@@ -39,24 +40,23 @@ const TRIGGERS: Record<Slot, Triggers.Trigger> = {
 /** Opens the full menu of the highlighted result. */
 const MORE_TRIGGER: Triggers.Trigger = ["Control", "K"];
 
-type Mode = Exclude<Slot, "enter"> | "more" | "none";
+type Mode = Exclude<Slot, "enter" | "rename"> | "more" | "none";
 
-// Enter is not here: it is the click of the highlighted row.
+// Enter is not here: it is the click of the highlighted row. Rename is a command.
 const CONFIG: Triggers.ModeConfig<Mode> = {
   defaultMode: "none",
   modes: {
     none: [],
     beside: [TRIGGERS.beside],
     alt: [TRIGGERS.alt],
-    rename: [TRIGGERS.rename],
     more: [MORE_TRIGGER],
   },
 };
 
 const FLATTENED = Triggers.flattenConfig(CONFIG);
 
-// Above the select cursor, which takes a modified Enter as Enter, and the Cmd+E that
-// renames the focused tab. Both listen at the default priority.
+// Above the select cursor, which takes a modified Enter as Enter at the default
+// priority.
 const PRIORITY = 1;
 
 /** @returns a ref for the bar, and how many actions fit on it from the left. */
@@ -101,7 +101,7 @@ export interface ActionBarProps {
  * actions and of More while it is mounted, and stops them from reaching the select
  * cursor or the workspace, even when the result has no action for a key. Actions that
  * do not fit fold into More, which opens the menu of the result. Render it at the foot
- * of a palette pane.
+ * of a palette pane, inside the palette's list.
  */
 export const ActionBar = ({ actions }: ActionBarProps): ReactElement => {
   const { close } = Dialog.useContext();
@@ -133,6 +133,10 @@ export const ActionBar = ({ actions }: ActionBarProps): ReactElement => {
       const action = actions.find(({ slot }) => slot === mode);
       if (action != null) run(action);
     },
+  });
+  Shortcut.useCommand(ContextMenu.RENAME_COMMAND, () => {
+    const action = actions.find(({ slot }) => slot === "rename");
+    if (action != null) run(action);
   });
   return (
     <Flex.Box

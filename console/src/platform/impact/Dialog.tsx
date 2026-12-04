@@ -33,9 +33,9 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Note } from "@synnaxlabs/lyra/note";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Triggers as PTriggers } from "@synnaxlabs/lyra/triggers";
 import { Synnax } from "@synnaxlabs/pluto";
 import { compare, type record, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import {
@@ -52,7 +52,6 @@ import {
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
-import { Triggers } from "@/platform/triggers";
 
 /** The inputs of the dialog: the channels to delete, and their names. */
 export interface DialogParams {
@@ -1314,7 +1313,7 @@ const Dialog = ({
         <Nav.Bar.End x align="center">
           <Button.Button
             variant="outlined"
-            triggerIndicator={PTriggers.ESCAPE}
+            shortcut={Shortcut.CANCEL_COMMAND}
             disabled={applying}
             onClick={() => close()}
           >
@@ -1324,8 +1323,8 @@ const Dialog = ({
             variant="filled"
             status={applying ? "loading" : "error"}
             disabled={shown == null || failure != null || planning || updating}
-            trigger={Triggers.SAVE}
-            triggerIndicator
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
             onClick={() => void handleDelete()}
           >
             Delete

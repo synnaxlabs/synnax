@@ -11,6 +11,7 @@ import { DataType, id } from "@synnaxlabs/x";
 
 import { channel } from "@/channel";
 import type Synnax from "@/client";
+import { group } from "@/group";
 import type { RequestCount, spyOnSend } from "@/testutil/client";
 
 export const newIndexedPair = async (
@@ -49,14 +50,30 @@ export const newIndexedBoolPair = async (
   return [index, data];
 };
 
-export const newVirtualChannel = async (client: Synnax): Promise<channel.Channel> => {
+/** @returns a new virtual channel, in folder when given, or at the top. */
+export const newVirtualChannel = async (
+  client: Synnax,
+  folder?: group.Group,
+): Promise<channel.Channel> => {
   const ch = await client.channels.create({
     name: id.create(),
     dataType: DataType.FLOAT64,
     virtual: true,
+    group: folder?.key,
   });
   return ch;
 };
+
+/** @returns a new channel folder, in parent when given, or at the top. */
+export const createChannelGroup = async (
+  client: Synnax,
+  parent?: group.Group,
+): Promise<group.Group> =>
+  await client.groups.create(
+    parent == null
+      ? { name: id.create(), scope: "channel" }
+      : { name: id.create(), parent: group.resourceID(parent.key) },
+  );
 
 export const newVirtualBoolChannel = async (
   client: Synnax,

@@ -119,11 +119,7 @@ const snapToGrid = (
   middle.forEach((l, i) => {
     shift += changes[i];
     const point = gridPoint(l, dir);
-    const move = Math.round((point + shift) / grid) * grid - point;
-    l.box = box.construct(
-      xy.translate(box.topLeft(l.box), xy.set(xy.ZERO, dir, move)),
-      box.dims(l.box),
-    );
+    l.box = box.translate(l.box, dir, snap.toGrid(point + shift, grid) - point);
   });
 };
 
@@ -210,9 +206,7 @@ export const keepStill = (
   const a = layouts.find((l) => l.key === anchor);
   if (a == null) return layouts;
   const shift = xy.sub(before, box.topLeft(a.box));
-  layouts.forEach((l) => {
-    l.box = box.construct(xy.translate(box.topLeft(l.box), shift), box.dims(l.box));
-  });
+  layouts.forEach((l) => (l.box = box.translate(l.box, shift)));
   return layouts;
 };
 

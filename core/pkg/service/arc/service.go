@@ -28,10 +28,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/program"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/ranges"
 	arcstatus "github.com/synnaxlabs/synnax/pkg/service/arc/status"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
@@ -64,6 +66,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
+	// Group reports the changes to channel folders, which change the channels that the
+	// paths in an open editor name.
+	//
+	// [REQUIRED]
+	Group *group.Service
 	// Task is used for creating and deleting the tasks that deploy Arcs to racks.
 	//
 	// [REQUIRED]
@@ -129,6 +136,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Table = override.Nil(c.Table, other.Table)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.Group = override.Nil(c.Group, other.Group)
 	c.Task = override.Nil(c.Task, other.Task)
 	c.MatchTasks = override.Nil(c.MatchTasks, other.MatchTasks)
 	c.Status = override.Nil(c.Status, other.Status)
@@ -154,6 +162,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("table", c.Table)
 	v.NotNil("channel", c.Channel)
+	v.NotNil("group", c.Group)
 	v.NotNil("task", c.Task)
 	v.NotNil("match_tasks", c.MatchTasks)
 	v.NotNil("status", c.Status)
@@ -213,18 +222,29 @@ func (s *Service) newRoot(
 	source func(context.Context, string) (arctext.Text, error),
 	paths func(context.Context) ([]string, error),
 ) *symbol.Symbol {
+	cfg := parser.Config{AllowDashedNames: s.AllowDashedNames()}
 	modules := arctext.NewLoader(arctext.LoaderConfig{
 		Source:   source,
 		Paths:    paths,
 		Channels: channels,
 		Ambient:  standardSymbols,
-		Config:   parser.Config{AllowDashedNames: s.AllowDashedNames()},
+		Config:   cfg,
 	})
-	return symbol.NewRoot(channels, standardSymbols(), symbol.WithModules(modules))
+	return symbol.NewRoot(
+		channels,
+		standardSymbols(),
+		symbol.WithModules(modules),
+		symbol.WithParserConfig(cfg),
+	)
 }
 
 func standardSymbols() []*symbol.Symbol {
-	return slices.Concat(stl.NewSymbols(), arcstatus.NewSymbols(), ranges.NewSymbols())
+	return slices.Concat(
+		stl.NewSymbols(),
+		arcstatus.NewSymbols(),
+		program.NewSymbols(),
+		ranges.NewSymbols(),
+	)
 }
 
 // LSPConfig configures the language server of one editor session.
@@ -289,8 +309,26 @@ func (s *Service) NewLSP(cfg LSPConfig) (*lsp.Server, error) {
 					return struct{}{}, true
 				},
 			},
+			observe.Translator[gorp.Commit, struct{}]{
+				Observable: s.cfg.DB.Observe(),
+				Translate:  s.channelFolderUpdated,
+			},
 		),
 	})
+}
+
+// channelFolderUpdated reports whether c updates a channel folder. A rename or a move
+// of a folder changes the channel that each path through it names.
+func (s *Service) channelFolderUpdated(
+	_ context.Context,
+	c gorp.Commit,
+) (struct{}, bool) {
+	for chg := range s.cfg.Group.Changes(c) {
+		if chg.Kind == gorp.ChangeUpdate && chg.Value.Scope == resource.TypeChannel {
+			return struct{}{}, true
+		}
+	}
+	return struct{}{}, false
 }
 
 // moduleChanged reports whether any change in r touches a module, whose importers'

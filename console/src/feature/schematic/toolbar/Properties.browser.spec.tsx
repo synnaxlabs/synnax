@@ -642,7 +642,7 @@ describe("Schematic toolbar Properties", () => {
       fireEvent.change(screen.getByLabelText("Hex"), {
         target: { value: BLUE.slice(1) },
       });
-      fireEvent.keyDown(document.body, { code: "Escape" });
+      fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
       await expect
         .poll(async () =>
           (
@@ -687,7 +687,7 @@ describe("Schematic toolbar Properties", () => {
       fireEvent.change(screen.getByLabelText("Hex"), {
         target: { value: BLUE.slice(1) },
       });
-      fireEvent.keyDown(document.body, { code: "Escape" });
+      fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
       await expect
         .poll(async () => {
           const [n1, n2, n3] = await Promise.all(

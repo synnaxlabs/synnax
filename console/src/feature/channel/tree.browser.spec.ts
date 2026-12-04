@@ -24,12 +24,10 @@ import {
   act,
   fireEvent,
   render,
-  type RenderOptions,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
-import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
@@ -119,17 +117,11 @@ const createChannelUser = async (ch: channelClient.Channel) => {
   };
 };
 
-const renderChannelTree = async (
-  host: ReturnType<typeof hostChannels>,
-  onCaughtError?: RenderOptions["onCaughtError"],
-  extra?: ReactNode,
-) =>
+const renderChannelTree = async (host: ReturnType<typeof hostChannels>) =>
   await renderLiveTree({
     client,
     root: HOST_ID,
     items: { ...Channel.TREE_ITEMS, ...host },
-    onCaughtError,
-    extra,
   });
 
 describe("channel/tree", () => {
@@ -736,7 +728,7 @@ describe("channel/tree", () => {
         expression: "return 1",
       });
       const host = hostChannels(calc);
-      await renderChannelTree(host, () => {});
+      await renderChannelTree(host);
       await openTreeRowContextMenu(calc.name);
       const edit = await screen.findByText("Edit calculation");
       await act(async () => fireEvent.click(edit));

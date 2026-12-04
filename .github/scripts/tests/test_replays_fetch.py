@@ -329,6 +329,15 @@ class TestDecode:
             (8.0, "removed", "Failed to start task"),
         ]
 
+    def test_should_split_lines_only_at_a_newline(self) -> None:
+        """Should keep an event whole when its text holds a character that Python also
+        reads as a line break, as the latin1 bytes of a gzip field can."""
+        href = "tauri://localhost/\x85\u2028"
+        line = ["w1", event(0, 4, {"href": href, "width": 800, "height": 600})]
+        [(window, decoded)] = parse_lines(json.dumps(line, ensure_ascii=False))
+        assert window == "w1"
+        assert decoded["data"]["href"] == href
+
     @pytest.mark.parametrize(
         ("field", "reason"),
         [
@@ -664,6 +673,7 @@ class TestWorkflow:
         public = {
             "AGENT",
             "AGENT_DEADLINE",
+            "AGENT_PROGRESS",
             "AGENT_GIT_EMAIL",
             "AGENT_GIT_NAME",
             "APP_CLIENT_ID",
@@ -675,6 +685,7 @@ class TestWorkflow:
             "PRIVATE",
             "PROMPT",
             "RECIPIENT",
+            "RESUME",
             "SANDBOX",
             "STARTED",
             "TITLE",
