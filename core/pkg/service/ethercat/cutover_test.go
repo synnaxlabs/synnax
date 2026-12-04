@@ -250,6 +250,36 @@ var _ = Describe("Cutover", func() {
 		Expect(s.Settings.Mode.Switch).To(HaveLen(1))
 	})
 
+	It("Should move catalog settings whose op mode holds zero cycles", func(
+		ctx SpecContext,
+	) {
+		d := create(ctx, "ethercat", map[string]any{
+			"network": "eth0",
+			"settings": map[string]any{
+				"device":   []any{},
+				"channels": []any{},
+				"mode": map[string]any{
+					"index":     0x8000,
+					"sub_index": 7,
+					"value":     1,
+					"switch":    []any{},
+					"op_mode": map[string]any{
+						"index":           1,
+						"assign_activate": 0x300,
+						"sync0_cycle":     0,
+						"sync1_cycle":     0,
+					},
+				},
+			},
+		})
+		s := slaveOf(ctx, open(ctx), d)
+		Expect(s.Settings).ToNot(BeNil())
+		Expect(s.Settings.Mode.OpMode).ToNot(BeNil())
+		Expect(s.Settings.Mode.OpMode.AssignActivate).To(Equal(uint16(0x300)))
+		Expect(s.Settings.Mode.OpMode.Sync0Cycle).To(BeNil())
+		Expect(s.Settings.Mode.OpMode.Sync1Cycle).To(BeNil())
+	})
+
 	It("Should drop catalog settings that are invalid", func(ctx SpecContext) {
 		bad := create(ctx, "ethercat", map[string]any{
 			"network":  "eth0",

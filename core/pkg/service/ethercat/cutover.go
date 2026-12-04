@@ -314,6 +314,16 @@ func (m move) settings(r legacyRow, next *slave.Slave) {
 		m.warn(r.Device, "dropped catalog settings that do not decode")
 		return
 	}
+	// The legacy scan wrote a zero cycle for a mode that sets none.
+	if s.Mode != nil && s.Mode.OpMode != nil {
+		op := s.Mode.OpMode
+		if op.Sync0Cycle != nil && *op.Sync0Cycle == 0 {
+			op.Sync0Cycle = nil
+		}
+		if op.Sync1Cycle != nil && *op.Sync1Cycle == 0 {
+			op.Sync1Cycle = nil
+		}
+	}
 	if err := s.Validate(); err != nil {
 		m.warn(r.Device, "dropped invalid catalog settings")
 		return
