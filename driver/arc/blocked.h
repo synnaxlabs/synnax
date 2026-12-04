@@ -17,6 +17,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -24,6 +25,7 @@
 
 #include "driver/common/common.h"
 #include "driver/control/state.h"
+#include "driver/pipeline/acquisition.h"
 
 namespace driver::arc::blocked {
 /// @brief the control state of a channel.
@@ -34,9 +36,12 @@ using State = x::control::State<synnax::channel::Key>;
 class Tracker {
     std::shared_ptr<control::States> states;
     x::control::Subject subject;
-    std::vector<synnax::channel::Key> channels;
+    /// @brief the channels of the writer, and the authority of the writer on each.
+    synnax::framer::WriterConfig writer;
+    /// @brief the channels whose writers share control.
+    std::unordered_set<synnax::channel::Key> shared;
     std::function<void(const std::vector<State> &)> on_change;
-    /// @brief guards running and blocked, and orders the calls to on_change.
+    /// @brief guards writer, running, and blocked, and orders the calls to on_change.
     std::mutex mu;
     bool running = false;
     std::vector<State> blocked;
@@ -54,13 +59,26 @@ class Tracker {
         this->on_change(this->blocked);
     }
 
+    /// @brief returns true when holder keeps the writes to the channel at index i out.
+    /// It follows the rule of the gate of the writer in the Core: on a shared channel,
+    /// a write goes through at the authority of the holder or above. Requires mu.
+    [[nodiscard]] bool blocks(const size_t i, const State &holder) const {
+        if (holder.subject == this->subject) return false;
+        if (!this->shared.contains(this->writer.channels[i])) return true;
+        const auto &auths = this->writer.authorities;
+        const auto own = auths.empty()     ? x::control::AUTHORITY_ABSOLUTE
+                       : auths.size() == 1 ? auths[0]
+                                           : auths[i];
+        return holder.authority > own;
+    }
+
     /// @brief checks each channel against the mirror. Requires mu.
     void refresh_locked() {
         if (!this->running) return;
         std::vector<State> next;
-        for (const auto key: this->channels)
-            if (const auto holder = this->states->holder(key);
-                holder.has_value() && holder->subject != this->subject)
+        for (size_t i = 0; i < this->writer.channels.size(); i++)
+            if (const auto holder = this->states->holder(this->writer.channels[i]);
+                holder.has_value() && this->blocks(i, *holder))
                 next.push_back(*holder);
         this->update(std::move(next));
     }
@@ -74,6 +92,9 @@ public:
     /// @param states the mirror of the control state of the Core.
     /// @param subject the writer whose channels the tracker checks.
     /// @param channels the channels of the writer.
+    /// @param authorities the authorities that the writer opens with, in the form of
+    /// synnax::framer::WriterConfig.
+    /// @param shared the channels whose writers share control: the virtual channels.
     /// @param on_change receives the state of each channel that another writer
     /// controls, in the order of channels, each time that set changes. An empty set
     /// means no channel is blocked. It runs under a lock that orders the calls, on the
@@ -82,11 +103,14 @@ public:
         std::shared_ptr<control::States> states,
         x::control::Subject subject,
         std::vector<synnax::channel::Key> channels,
+        std::vector<x::control::Authority> authorities,
+        std::unordered_set<synnax::channel::Key> shared,
         std::function<void(const std::vector<State> &)> on_change
     ):
         states(std::move(states)),
         subject(std::move(subject)),
-        channels(std::move(channels)),
+        writer{.channels = std::move(channels), .authorities = std::move(authorities)},
+        shared(std::move(shared)),
         on_change(std::move(on_change)),
         listener(this->states->watch([this] { this->refresh(); })) {}
 
@@ -100,6 +124,15 @@ public:
     void start() {
         std::lock_guard lock(this->mu);
         this->running = true;
+        this->refresh_locked();
+    }
+
+    /// @brief records the authorities that the writer applies next. A change that
+    /// leaves the writer out of control moves no control, so the mirror does not show
+    /// it.
+    void set_authorities(const pipeline::Authorities &authorities) {
+        std::lock_guard lock(this->mu);
+        authorities.apply(this->writer);
         this->refresh_locked();
     }
 

@@ -14,6 +14,8 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -311,6 +313,9 @@ class Task final : public task::Task {
                     authorities.keys.push_back(*c.channel_key);
                 authorities.authorities.push_back(c.authority);
             }
+            if (this->task.blocked != nullptr && !authorities.empty() &&
+                !authorities.validate())
+                this->task.blocked->set_authorities(authorities);
             return x::errors::NIL;
         }
 
@@ -586,18 +591,29 @@ public:
             .name = task_meta.name,
         };
         if (!task->runtime->write_channels.empty()) {
+            auto initial_authorities = ::arc::runtime::build_authorities(
+                cfg.program.authorities,
+                task->runtime->write_channels
+            );
             if (const auto states = ctx->control_states(); states != nullptr) {
                 auto [channels, ch_err] = ctx->client->channels.retrieve(
                     task->runtime->write_channels
                 );
                 if (ch_err) return {nullptr, ch_err};
                 std::unordered_map<synnax::channel::Key, std::string> names;
-                for (const auto &ch: channels)
+                std::unordered_set<synnax::channel::Key> shared;
+                for (const auto &ch: channels) {
                     names[ch.key] = ch.name;
+                    if (ch.is_virtual ||
+                        ch.concurrency == x::control::Concurrency::Shared)
+                        shared.insert(ch.key);
+                }
                 task->blocked = std::make_unique<blocked::Tracker>(
                     states,
                     subject,
                     task->runtime->write_channels,
+                    initial_authorities,
+                    std::move(shared),
                     [task_ptr = task.get(),
                      names = std::move(names)](const std::vector<blocked::State> &b) {
                         task_ptr->set_blocked(blocked::warning(b, names));
@@ -605,10 +621,6 @@ public:
                 );
             }
             auto source = std::make_unique<Source>(*task);
-            auto initial_authorities = ::arc::runtime::build_authorities(
-                cfg.program.authorities,
-                task->runtime->write_channels
-            );
             task->acquisition = std::make_unique<pipeline::Acquisition>(
                 writer_factory,
                 synnax::framer::WriterConfig{
