@@ -136,4 +136,22 @@ var _ = Describe("Calculation records upgrade checks", func() {
 			Expect(storedChannel(ctx, n, l.Channel, namesake).LocalIndex).To(BeZero())
 		},
 	)
+
+	It(
+		"Should start when a folder beside a calculated channel holds its index name",
+		func(ctx SpecContext) {
+			n := testutil.NewNode(ctx)
+			stored := storeV062(
+				ctx,
+				n,
+				[]string{"plain", "doubled"},
+				func(cs []channelv1.Channel) { cs[1].Expression = "return plain * 2" },
+				folder("doubled_time"),
+			)
+			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			Expect(l.Calculation.NewRetrieve().
+				Where(calculation.MatchOutputs(stored[1].Key())).
+				Exists(ctx, n.DB)).To(BeTrue())
+		},
+	)
 })
