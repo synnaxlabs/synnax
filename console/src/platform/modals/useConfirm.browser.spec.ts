@@ -41,6 +41,11 @@ describe("Confirm", () => {
     await waitFor(() => expect(screen.queryByText("Are you sure?")).toBeNull());
   });
 
+  it("should name the dialog by its message", async () => {
+    await openConfirm(BASE);
+    expect(await screen.findByRole("dialog", { name: "Are you sure?" })).toBeTruthy();
+  });
+
   it("should resolve false and close the modal when cancelled", async () => {
     const handle = await openConfirm(BASE);
     fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
