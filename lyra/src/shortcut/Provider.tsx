@@ -345,15 +345,15 @@ export const Provider = ({
     if (isInputOrContentEditable(e)) chords = chords.filter(reachesCommands);
     if (chords.length === 0) return;
     const texts = chords.map((c) => format([c]));
-    if (e.repeat) {
-      if (!texts.some((t) => claimed.current.has(t))) return;
-    } else {
-      const handled = press(chords);
+    let handled: boolean;
+    if (e.repeat) handled = texts.some((t) => claimed.current.has(t));
+    else {
+      handled = press(chords);
       claimed.current = new Set(handled ? texts : []);
-      if (!handled) {
-        if (texts.some((t) => blocked.has(t))) e.preventDefault();
-        return;
-      }
+    }
+    if (!handled) {
+      if (texts.some((t) => blocked.has(t))) e.preventDefault();
+      return;
     }
     e.preventDefault();
     e.stopPropagation();

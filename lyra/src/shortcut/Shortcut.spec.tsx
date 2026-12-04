@@ -251,6 +251,14 @@ describe("Shortcut", () => {
       );
     });
 
+    it("should prevent the default of a held listed chord", () => {
+      block();
+      press({ key: "g", code: "KeyG", ctrlKey: true });
+      expect(press({ key: "g", code: "KeyG", ctrlKey: true, repeat: true })).toBe(
+        false,
+      );
+    });
+
     it("should leave the default of a chord it does not list", () => {
       block();
       expect(press({ key: "j", code: "KeyJ", ctrlKey: true })).toBe(true);
