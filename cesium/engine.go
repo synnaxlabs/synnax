@@ -550,14 +550,24 @@ func (e *engine) cut(name string, size int64) error {
 }
 
 // reader returns a segment reader from the pool, with no block held from an earlier
-// read.
+// read, or nil, which reads as stored, when reads are not checked.
 func (e *engine) reader() *segment.Reader {
+	if !e.readsChecked {
+		return nil
+	}
 	rd, ok := e.readers.Get().(*segment.Reader)
 	if !ok {
 		panic("cesium: the segment reader pool holds another type")
 	}
 	rd.Reset()
 	return rd
+}
+
+// giveReader gives rd, a reader that reader returned, back to the pool.
+func (e *engine) giveReader(rd *segment.Reader) {
+	if rd != nil {
+		e.readers.Put(rd)
+	}
 }
 
 // committed returns the identity, block layout, and committed part of seg, a segment

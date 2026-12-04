@@ -12,7 +12,6 @@ package cesium
 import (
 	"cmp"
 	"context"
-	"encoding/binary"
 	"maps"
 	"os"
 	"path"
@@ -353,7 +352,9 @@ func (e *engine) cutPointer(
 	left bool,
 ) (*log.Cut, error) {
 	p := edge.Pointer
-	c, err := e.openStamps(clock, p.Alignment, p.Samples)
+	rd := e.reader()
+	defer e.giveReader(rd)
+	c, err := e.openStamps(rd, clock, p.Alignment, p.Samples)
 	if err != nil {
 		return nil, err
 	}
@@ -363,7 +364,7 @@ func (e *engine) cutPointer(
 	}
 	var offset uint32
 	if dt.IsVariable() {
-		if offset, err = e.variableOffset(key, edge, k); err != nil {
+		if offset, err = e.variableOffset(rd, key, edge, k); err != nil {
 			return nil, err
 		}
 	} else {
@@ -385,27 +386,23 @@ type stampSpan struct {
 	off    int64
 }
 
-// stampReader reads the stamps of samples of a clock for a search by time. It reads one
-// block of the clock at a time and keeps the last one, so a search reads a few blocks,
-// not every stamp.
+// stampReader reads the stamps of samples of a clock for a search by time, through rd.
 type stampReader struct {
 	e       *engine
+	rd      *segment.Reader
 	clock   ChannelKey
 	samples int
 	spans   []stampSpan
-	// h is the handle of segment hSeg. buf holds stream bytes of span from stream
-	// offset from, or nothing when span is -1.
+	// h is the handle of segment hSeg, or nil.
 	h    *segment.Handle
 	hSeg uint64
-	span int
-	from int64
-	buf  []byte
 }
 
 // openStamps returns the reader of the stamps of samples samples of clock from
-// alignment on, which the pointers of clock at the same domain hold. The caller closes
-// it.
+// alignment on, which the pointers of clock at the same domain hold, through rd. The
+// caller closes it.
 func (e *engine) openStamps(
+	rd *segment.Reader,
 	clock ChannelKey,
 	alignment telem.Alignment,
 	samples uint32,
@@ -414,7 +411,7 @@ func (e *engine) openStamps(
 	if ch == nil {
 		return nil, errors.Newf("clock %d holds no stamps", clock)
 	}
-	r := &stampReader{e: e, clock: clock, samples: int(samples), span: -1}
+	r := &stampReader{e: e, rd: rd, clock: clock, samples: int(samples)}
 	from, found := alignment.SampleIndex(), uint32(0)
 	for seg := range ch.All() {
 		for _, q := range seg.Pointers {
@@ -447,9 +444,8 @@ func (e *engine) openStamps(
 }
 
 // search returns k, the index of the first stamp at or after at, by a binary search
-// that reads one block at each step that leaves the block it holds. It also returns the
-// stamp at k-1 when left is true, and the stamp at k otherwise, or zero when that index
-// holds no stamp.
+// that reads one stamp at each step. It also returns the stamp at k-1 when left is
+// true, and the stamp at k otherwise, or zero when that index holds no stamp.
 func (r *stampReader) search(
 	at telem.TimeStamp,
 	left bool,
@@ -489,37 +485,17 @@ func (r *stampReader) at(i int) (telem.TimeStamp, error) {
 		}
 		return 0
 	})
-	off := r.spans[s].off + int64(i-r.spans[s].lo)*8
-	if s != r.span || off < r.from || off+8 > r.from+int64(len(r.buf)) {
-		if err := r.load(s, off); err != nil {
-			return 0, err
-		}
-	}
-	return telem.TimeStamp(binary.LittleEndian.Uint64(r.buf[off-r.from:])), nil
-}
-
-// load reads the bytes of span s in the block of stream offset off, and the rest of the
-// stamp at off when it crosses the end of that block.
-func (r *stampReader) load(s int, off int64) error {
 	sp := r.spans[s]
 	if r.h == nil || r.hSeg != sp.seg.ID {
 		if err := r.close(); err != nil {
-			return err
+			return 0, err
 		}
 		r.h = r.e.budget.Open(r.e.fs, segmentName(r.clock, sp.seg.ID))
 		r.hSeg = sp.seg.ID
 	}
-	start := off - off%segment.BlockSize
-	from := max(start, sp.off)
-	to := min(max(start+segment.BlockSize, off+8), sp.off+int64(sp.hi-sp.lo)*8)
-	r.buf = slices.Grow(r.buf[:0], int(to-from))[:to-from]
-	r.span = -1
-	com := r.e.committed(r.clock, sp.seg)
-	if err := com.ReadStored(r.h, r.buf, from); err != nil {
-		return err
-	}
-	r.span, r.from = s, from
-	return nil
+	off := sp.off + int64(i-sp.lo)*8
+	stamp, err := r.rd.Stamp(r.h, r.e.committed(r.clock, sp.seg), off)
+	return telem.TimeStamp(stamp), err
 }
 
 // close closes the handle of the segment that r reads.
@@ -533,9 +509,10 @@ func (r *stampReader) close() error {
 }
 
 // variableOffset returns the stream offset of sample k of the pointer of edge, whose
-// samples each hold a uint32 length and then that many bytes. It reads the trailers of
-// a few blocks, not the whole pointer.
+// samples each hold a uint32 length and then that many bytes, through rd. It reads the
+// trailers of a few blocks, not the whole pointer.
 func (e *engine) variableOffset(
+	rd *segment.Reader,
 	key ChannelKey,
 	edge *state.Edge,
 	k int,
@@ -544,7 +521,7 @@ func (e *engine) variableOffset(
 	h := e.budget.Open(e.fs, segmentName(key, edge.Segment.ID))
 	com := e.committed(key, edge.Segment)
 	buf := make([]byte, segment.BlockSize)
-	at, err := com.SeekFrom(h, buf, int64(p.Offset), uint32(k))
+	at, err := rd.SeekFrom(h, com, buf, int64(p.Offset), uint32(k))
 	if err = errors.Join(err, h.Close()); err != nil {
 		return 0, err
 	}
