@@ -1046,7 +1046,7 @@ var _ = Describe("Writer", func() {
 				Expect(iter.Close()).To(Succeed())
 			},
 		)
-		Describe("End of domain on a shared clock", func() {
+		Describe("Shared clock", func() {
 			var (
 				host testutil.Node
 				idx  channel.Channel
@@ -1146,6 +1146,38 @@ var _ = Describe("Writer", func() {
 					Expect(MustCommit(holder)).To(Equal(14*telem.SecondTS + 1))
 					Expect(holder.Close()).To(Succeed())
 				},
+			)
+			DescribeTable(
+				"Should start the next holder after the commits of the old one, across "+
+					"a stretch in which a stream-only session leads",
+				func(ctx SpecContext, oldCloses bool) {
+					openNode(ctx, true)
+					old := open(ctx, "old", 100)
+					write(old, 10, 11, 12, 13)
+					Expect(MustCommit(old)).To(Equal(13*telem.SecondTS + 1))
+					streamer := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+						ControlSubject: control.Subject{
+							Key:  "streamer",
+							Name: "streamer",
+						},
+						Keys:        keys,
+						Authorities: []control.Authority{200},
+						Mode:        writer.ModeStreamOnly,
+					}))
+					next := open(ctx, "next", 150)
+					if oldCloses {
+						Expect(old.Close()).To(Succeed())
+					}
+					Expect(streamer.Close()).To(Succeed())
+					write(next, 14)
+					Expect(MustCommit(next)).To(Equal(14*telem.SecondTS + 1))
+					Expect(next.Close()).To(Succeed())
+					if !oldCloses {
+						Expect(old.Close()).To(Succeed())
+					}
+				},
+				Entry("when the old holder closes in the stretch", true),
+				Entry("when the old holder stays open", false),
 			)
 		})
 		Describe("Lost control of the index", func() {

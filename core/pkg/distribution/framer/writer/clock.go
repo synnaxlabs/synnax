@@ -47,9 +47,7 @@ type clockEntry struct {
 	// end is the end of the last commit of a writer of the entry, as of the last
 	// transfer, which folds it in from the old holder.
 	end telem.TimeStamp
-	// handing is true when the holder left in the event that follow ends.
-	handing bool
-	ins     alamos.Instrumentation
+	ins alamos.Instrumentation
 }
 
 // clockMember is one session that writes the clock of an entry.
@@ -86,8 +84,6 @@ func (e *clockEntry) follow(ctx context.Context, ts *cesium.DB) {
 	if leader != nil && leader == e.holder {
 		return
 	}
-	handoff := e.holder != nil || e.handing
-	e.handing = false
 	if e.holder != nil {
 		e.end = max(e.end, e.holder.last)
 		e.holder = nil
@@ -103,13 +99,10 @@ func (e *clockEntry) follow(ctx context.Context, ts *cesium.DB) {
 	if leader.err != nil || (e.w != nil && e.owner == leader) {
 		return
 	}
-	// A writer opens after the session's own last commit. A handoff also starts it at
-	// the old writer's last commit end, and a first open at the session's own start,
-	// which refuses stored data there.
-	start := leader.end
-	if handoff {
-		start = max(e.end, start)
-	}
+	// A writer opens after the session's own last commit and after the commits of the
+	// entry's writers. A first open starts at the session's own start, which refuses
+	// stored data there.
+	start := max(e.end, leader.end)
 	cfg := cesium.WriterConfig{
 		Channels: leader.keys,
 		Clock:    e.clock,
@@ -182,7 +175,7 @@ func (e *clockEntry) leave(m *clockMember) error {
 		return err
 	}
 	e.end = max(e.end, m.last)
-	e.holder, e.handing = nil, true
+	e.holder = nil
 	if e.w != nil {
 		err = errors.Join(err, e.w.Sync())
 	}
