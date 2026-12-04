@@ -92,12 +92,13 @@ versions follow the Core minor again.
 ### 3.2 `PATCH`
 
 `PATCH /{collection}/{key}` takes `application/merge-patch+json` (RFC 7396) on each
-record whose `Set` action is or extends `patch.Set`. Passwords have only `SetUsername`,
-so they get no `PATCH`. The Core turns each leaf of the patch into one `patch.Set` on
-that path and applies them in one dispatch. A path outside the `@patch` fields, a `null`
-on a required field, or an array that replaces a list with `@patch` entries fails with
-`422` (RFC 5789 §2.2). The changes apply atomically, as RFC 5789 §2 requires. Merge
-patch is JSON only, so a MessagePack client sends JSON here.
+record that has a dispatch route and a `Set` action that is or extends `patch.Set`.
+Passwords have only `SetUsername`, and policies and roles have no dispatch, so none of
+them gets `PATCH`. The Core turns each leaf of the patch into one `patch.Set` on that
+path and applies them in one dispatch. A path outside the `@patch` fields, a `null` on a
+required field, or an array that replaces a list with `@patch` entries fails with `422`
+(RFC 5789 §2.2). The changes apply atomically, as RFC 5789 §2 requires. Merge patch is
+JSON only, so a MessagePack client sends JSON here.
 
 A `415` carries `Accept-Patch: application/merge-patch+json` (RFC 5789 §2.2), and so
 does an `OPTIONS` on the record (RFC 5789 §3.1). A merge patch sets values outright, so
