@@ -735,102 +735,11 @@ func (g *Graph) reconcile(
 		analyzer := g.newAnalyzer(tx)
 		queued := make(set.Set[channel.Key])
 		var unresolvedNames []string
-		calcs, err := g.calculations.Outputs(
-			ctx,
-			tx,
-			slices.Collect(maps.Keys(latest))...,
+		batch, unresolvedNames, updates, err = g.applyChanges(
+			ctx, tx, latest, analyzer, queued,
 		)
 		if err != nil {
 			return err
-		}
-		for _, chg := range latest {
-			ch, found, err := g.channelOf(ctx, tx, chg)
-			if err != nil {
-				g.L.Warn(
-					"failed to retrieve changed channel",
-					zap.Stringer("channel", chg.Key),
-					zap.Error(err),
-				)
-				continue
-			}
-			if !found {
-				batch = append(batch, channelChange{
-					Key:   chg.Key,
-					Value: chg.Value,
-					Kind:  gorp.ChangeDelete,
-				})
-				g.L.Debug(
-					"channel deleted, removing node and re-inspecting dependents",
-					zap.Stringer("channel", chg.Key),
-				)
-				g.removeNode(chg.Key)
-				delete(g.mu.reported, chg.Key)
-				if chg.Value.Name != "" {
-					unresolvedNames = append(unresolvedNames, chg.Value.Name)
-				}
-				g.enqueueDependents(chg.Key, queued)
-				g.mu.rejected.Remove(chg.Key)
-				continue
-			}
-			batch = append(batch, channelChange{
-				Key:   chg.Key,
-				Value: ch,
-				Kind:  gorp.ChangeUpdate,
-			})
-			if ch.Group == nil {
-				unresolvedNames = append(unresolvedNames, ch.Name)
-			}
-			prev, tracked := g.mu.nodes[chg.Key]
-			c, calculated := calcs[chg.Key]
-			if !calculated {
-				delete(g.mu.reported, chg.Key)
-				if tracked {
-					g.removeNode(chg.Key)
-					g.mu.rejected.Remove(chg.Key)
-				}
-				g.enqueueDependents(chg.Key, queued)
-				continue
-			}
-			if tracked && prev.Name != ch.Name {
-				g.renameStatus(ctx, tx, c, ch.Name)
-			}
-			nd, err := g.inspectNode(ctx, tx, ch, c, analyzer)
-			if err != nil {
-				g.L.Info("calculated channel has invalid expression",
-					zap.Stringer("channel", ch.Key()),
-					zap.String("name", ch.Name),
-					zap.Error(err),
-				)
-				g.setNodeStatus(
-					ctx,
-					tx,
-					calculation.StatusFromError(c.Key, ch.Name, err),
-				)
-			} else {
-				g.L.Debug("calculated channel inspected",
-					zap.Stringer("channel", ch.Key()),
-					zap.String("name", ch.Name),
-					zap.Stringers("deps", nd.deps),
-				)
-				var heldExpression *string
-				if tracked {
-					heldExpression = &prev.calculation.Expression
-				}
-				if (tracked && prev.invalid) || g.stale(chg.Key, heldExpression, c) {
-					g.clearNodeStatus(ctx, tx, c)
-				}
-			}
-			if !nd.invalid && nd.DataType != ch.DataType {
-				g.L.Debug(
-					"calculated channel DataType changed",
-					zap.Stringer("channel", ch.Key()),
-					zap.String("old", string(ch.DataType)),
-					zap.String("new", string(nd.DataType)),
-				)
-				updates = append(updates, nd.Channel)
-			}
-			g.upsertNode(nd)
-			g.enqueueDependents(ch.Key(), queued)
 		}
 		paths, err := foldedPaths(ctx, tx, batch)
 		if err != nil {
@@ -858,6 +767,151 @@ func (g *Graph) reconcile(
 	}
 	g.obs.Notify(ctx, slices.Values(batch))
 	g.changeDataTypes(ctx, updates)
+}
+
+// applyChanges applies each change in latest to the Graph and adds the dependents to
+// reconcile to queued. It returns the changes to notify, the names of the top-level
+// channels that a dependent may now resolve, and the calculated channels whose data
+// types changed.
+func (g *Graph) applyChanges(
+	ctx context.Context,
+	tx gorp.Tx,
+	latest map[channel.Key]channelChange,
+	analyzer *compiler.Analyzer,
+	queued set.Set[channel.Key],
+) ([]channelChange, []string, []channel.Channel, error) {
+	calcs, err := g.calculations.Outputs(ctx, tx, slices.Collect(maps.Keys(latest))...)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	var (
+		batch           []channelChange
+		unresolvedNames []string
+		updates         []channel.Channel
+	)
+	for _, chg := range latest {
+		ch, found, err := g.channelOf(ctx, tx, chg)
+		if err != nil {
+			g.L.Warn(
+				"failed to retrieve changed channel",
+				zap.Stringer("channel", chg.Key),
+				zap.Error(err),
+			)
+			continue
+		}
+		if !found {
+			batch = append(batch, channelChange{
+				Key:   chg.Key,
+				Value: chg.Value,
+				Kind:  gorp.ChangeDelete,
+			})
+			g.applyDelete(chg.Key, queued)
+			if chg.Value.Name != "" {
+				unresolvedNames = append(unresolvedNames, chg.Value.Name)
+			}
+			continue
+		}
+		batch = append(batch, channelChange{
+			Key:   chg.Key,
+			Value: ch,
+			Kind:  gorp.ChangeUpdate,
+		})
+		if ch.Group == nil {
+			unresolvedNames = append(unresolvedNames, ch.Name)
+		}
+		prev, tracked := g.mu.nodes[chg.Key]
+		c, calculated := calcs[chg.Key]
+		if !calculated {
+			delete(g.mu.reported, chg.Key)
+			if tracked {
+				g.removeNode(chg.Key)
+				g.mu.rejected.Remove(chg.Key)
+			}
+			g.enqueueDependents(chg.Key, queued)
+			continue
+		}
+		var held *node
+		if tracked {
+			held = &prev
+		}
+		if update, changed := g.applyCalculated(
+			ctx,
+			tx,
+			ch,
+			c,
+			held,
+			analyzer,
+		); changed {
+			updates = append(updates, update)
+		}
+		g.enqueueDependents(ch.Key(), queued)
+	}
+	return batch, unresolvedNames, updates, nil
+}
+
+// applyDelete removes the node of the deleted channel with key and adds its dependents
+// to queued.
+func (g *Graph) applyDelete(key channel.Key, queued set.Set[channel.Key]) {
+	g.L.Debug(
+		"channel deleted, removing node and re-inspecting dependents",
+		zap.Stringer("channel", key),
+	)
+	g.removeNode(key)
+	delete(g.mu.reported, key)
+	g.enqueueDependents(key, queued)
+	g.mu.rejected.Remove(key)
+}
+
+// applyCalculated inspects the calculated channel ch with calculation c and stores its
+// node. prev is the node that the Graph held for ch, or nil when it held none. It
+// returns ch with its new data type, and reports whether the data type changed.
+func (g *Graph) applyCalculated(
+	ctx context.Context,
+	tx gorp.Tx,
+	ch channel.Channel,
+	c calculation.Calculation,
+	prev *node,
+	analyzer *compiler.Analyzer,
+) (channel.Channel, bool) {
+	if prev != nil && prev.Name != ch.Name {
+		g.renameStatus(ctx, tx, c, ch.Name)
+	}
+	nd, err := g.inspectNode(ctx, tx, ch, c, analyzer)
+	if err != nil {
+		g.L.Info("calculated channel has invalid expression",
+			zap.Stringer("channel", ch.Key()),
+			zap.String("name", ch.Name),
+			zap.Error(err),
+		)
+		g.setNodeStatus(ctx, tx, calculation.StatusFromError(c.Key, ch.Name, err))
+	} else {
+		g.L.Debug("calculated channel inspected",
+			zap.Stringer("channel", ch.Key()),
+			zap.String("name", ch.Name),
+			zap.Stringers("deps", nd.deps),
+		)
+		var heldExpression *string
+		if prev != nil {
+			heldExpression = &prev.calculation.Expression
+		}
+		if (prev != nil && prev.invalid) || g.stale(ch.Key(), heldExpression, c) {
+			g.clearNodeStatus(ctx, tx, c)
+		}
+	}
+	changed := !nd.invalid && nd.DataType != ch.DataType
+	if changed {
+		g.L.Debug(
+			"calculated channel DataType changed",
+			zap.Stringer("channel", ch.Key()),
+			zap.String("old", string(ch.DataType)),
+			zap.String("new", string(nd.DataType)),
+		)
+	}
+	g.upsertNode(nd)
+	if !changed {
+		return channel.Channel{}, false
+	}
+	return nd.Channel, true
 }
 
 // changeDataTypes writes the data type of each channel in updates, each in its own
