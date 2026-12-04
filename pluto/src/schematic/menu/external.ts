@@ -9,7 +9,9 @@
 
 export * from "@/schematic/menu/ClipboardItems";
 export {
+  Context,
   type ContextValue,
+  OpenContext,
   type OpenParams,
   type Pointed,
   type Target,
@@ -22,4 +24,5 @@ export * from "@/schematic/menu/HistoryItems";
 export * from "@/schematic/menu/LineItems";
 export * from "@/schematic/menu/LockItems";
 export * from "@/schematic/menu/SelectItems";
+export * from "@/schematic/menu/target";
 export * from "@/schematic/menu/ZoomItems";

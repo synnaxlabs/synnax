@@ -117,7 +117,7 @@ export const configsOf = (channels: Channel[]): Node.Config[] => {
  * slot when not. A pair fills both. A full slot takes the new channel.
  * @param spec - The symbol of a symbol node.
  */
-export const bind = (
+export const fill = (
   config: Node.Config,
   channels: Channel[],
   spec?: Node.Bindable,

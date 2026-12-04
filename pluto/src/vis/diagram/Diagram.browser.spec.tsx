@@ -525,6 +525,13 @@ describe("Diagram", () => {
       "should keep the browser from zooming the page while the diagram has the focus (Shift: %s)",
       async (shiftKey) => {
         await renderFocused();
+        fireEvent.keyDown(container(), { code: "MetaLeft", metaKey: true });
+        if (shiftKey)
+          fireEvent.keyDown(container(), {
+            code: "ShiftLeft",
+            metaKey: true,
+            shiftKey,
+          });
         const event = new KeyboardEvent("keydown", {
           code: "Equal",
           key: shiftKey ? "+" : "=",
@@ -537,6 +544,28 @@ describe("Diagram", () => {
         expect(event.defaultPrevented).toBe(true);
       },
     );
+
+    // macOS sends no key up for Equal while Cmd is held, and a Cmd held when the window
+    // gets the focus sends no key down.
+    it.each([
+      { name: "after Cmd+Equal", earlier: true },
+      { name: "when Cmd went down before the focus", earlier: false },
+    ])("should keep the browser from zooming the page $name", async ({ earlier }) => {
+      await renderFocused();
+      if (earlier) {
+        fireEvent.keyDown(container(), { code: "MetaLeft", metaKey: true });
+        fireEvent.keyDown(container(), { code: "Equal", metaKey: true });
+      }
+      const event = new KeyboardEvent("keydown", {
+        code: "Minus",
+        key: "-",
+        metaKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      container().dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+    });
 
     it("should keep handles their size on screen up to 100% and grow them above it", async () => {
       const onViewportChange = await renderFocused();

@@ -96,7 +96,7 @@ export const useLocked = Scope.bindHook(
   createSelector<ReadonlySet<string>>(({ nodes }) => Group.lockedOf(nodes), setsEqual),
 );
 
-/** usePinned returns the keys of the nodes and lines that a lock holds in place. */
+/** usePinned returns the keys of the pinned items. See {@link Group.pinnedOf}. */
 export const usePinned = Scope.bindHook(
   createSelector<ReadonlySet<string>>(
     ({ nodes, edges }) => Group.pinnedOf(nodes, edges),
@@ -109,7 +109,7 @@ export const usePinned = Scope.bindHook(
  * keeps the reference stable across edits that change no layer, such as a drag.
  */
 export const useLayers = Scope.bindHook(
-  createSelector<Layers.Layers>((s) => Layers.build(s), deep.equal),
+  createSelector<Layers.Tree>((s) => Layers.build(s), deep.equal),
 );
 
 export interface ConfigParams extends KeyParams {

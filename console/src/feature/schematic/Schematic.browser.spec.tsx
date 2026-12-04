@@ -30,7 +30,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
 import { Schematic } from "@/feature/schematic";
-import { ArrangeKeys } from "@/feature/schematic/ArrangeKeys";
+import { Keys } from "@/feature/schematic/Keys";
 import {
   client,
   createSymbolPayload,
@@ -707,22 +707,31 @@ describe("Schematic tab content", () => {
         // The spec OS is Linux, where Mod is Ctrl.
         const held = { ctrlKey: true, altKey: true };
         let notBlocked = true;
-        const tap = async (code: string): Promise<void> =>
-          await act(async () => {
-            notBlocked = fireEvent.keyDown(getCanvas(), { code, ...held });
-            fireEvent.keyUp(getCanvas(), { code, ...held });
-          });
+        const tap = (code: string): void => {
+          notBlocked = fireEvent.keyDown(getCanvas(), { code, ...held });
+          fireEvent.keyUp(getCanvas(), { code, ...held });
+        };
+        const select = (selected: string[]): void => {
+          store.dispatch(Session.Schematic.setSelected({ key, selected }));
+        };
         getCanvas().focus();
-        await tap("KeyC");
+        await act(async () => tap("KeyC"));
         // The command blocks the browser's own action, such as Chrome's inspector.
         expect(notBlocked).toBe(false);
-        act(() => {
-          store.dispatch(Session.Schematic.setSelected({ key, selected: ["b"] }));
+        // A quick second press of V pastes again.
+        await act(async () => {
+          select(["b"]);
+          tap("KeyV");
+          select(["c"]);
+          tap("KeyV");
         });
-        await tap("KeyV");
-        await waitFor(async () =>
-          expect((await retrieveConfigs(key)).b).toMatchObject({ strokeColor: RED }),
-        );
+        await waitFor(async () => {
+          const configs = await retrieveConfigs(key);
+          expect([configs.b, configs.c]).toMatchObject([
+            { strokeColor: RED },
+            { strokeColor: RED },
+          ]);
+        });
         // The keys hold Mod+C and Mod+V, so the canvas must not copy and paste symbols.
         expect(Object.keys(await positionsOf(key)).sort()).toEqual(["a", "b", "c"]);
       });
@@ -1296,7 +1305,7 @@ describe("Schematic tab content", () => {
       const Bench = (): ReactElement => (
         <SchematicBench>
           <Counted id="keys">
-            <ArrangeKeys />
+            <Keys />
           </Counted>
         </SchematicBench>
       );

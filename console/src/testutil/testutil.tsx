@@ -22,7 +22,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { Access, Synnax } from "@synnaxlabs/pluto";
+import { Access, Code, Synnax } from "@synnaxlabs/pluto";
 import { type aether, eraser } from "@synnaxlabs/pluto/ether";
 import { deep, id, type runtime, TimeSpan, uuid } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
@@ -248,15 +248,19 @@ const composeConsole = (
     <SynnaxWrapper>
       <Portal.Provider client={portal}>
         <Theming.Provider theme={Theming.SYNNAX_LIGHT}>
-          <FileBrowser.Provider>
-            <Shortcut.Provider bindings={bindings} os={SHORTCUT_OS}>
-              <Provider store={store}>
-                <Session.Modals.Context>
-                  <div style={WINDOW_STYLE}>{children}</div>
-                </Session.Modals.Context>
-              </Provider>
-            </Shortcut.Provider>
-          </FileBrowser.Provider>
+          {/* No languages: a grammar starts Monaco's background tokenizer, which throws
+              when a spec unmounts its editor before the first tokens arrive. */}
+          <Code.Provider>
+            <FileBrowser.Provider>
+              <Shortcut.Provider bindings={bindings} os={SHORTCUT_OS}>
+                <Provider store={store}>
+                  <Session.Modals.Context>
+                    <div style={WINDOW_STYLE}>{children}</div>
+                  </Session.Modals.Context>
+                </Provider>
+              </Shortcut.Provider>
+            </FileBrowser.Provider>
+          </Code.Provider>
         </Theming.Provider>
       </Portal.Provider>
     </SynnaxWrapper>

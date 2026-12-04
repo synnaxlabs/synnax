@@ -144,7 +144,7 @@ const PRO_OPTIONS: ProOptions = {
  * The keys that turn a click into a toggle of that element in the selection. Command
  * (Control) is not one of these keys: held during a drag, it inverts snapping.
  */
-export const MULTI_SELECT_KEY_CODES: string[] = ["Shift"];
+export const MULTI_SELECT_KEYS: string[] = ["Shift"];
 
 const KEY_CODES: Record<BaseViewport.Modifier, string[]> = {
   Shift: ["Shift"],
@@ -703,7 +703,7 @@ export const create = ({
                 isValidConnection={isValidConnection}
                 connectionMode={ConnectionMode.Loose}
                 selectionMode={SelectionMode.Partial}
-                multiSelectionKeyCode={MULTI_SELECT_KEY_CODES}
+                multiSelectionKeyCode={MULTI_SELECT_KEYS}
                 proOptions={PRO_OPTIONS}
                 deleteKeyCode={null}
                 snapToGrid={snapToGrid}

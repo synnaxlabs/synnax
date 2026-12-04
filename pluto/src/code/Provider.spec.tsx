@@ -34,7 +34,7 @@ vi.mock("@codingame/monaco-vscode-api", () => ({
 }));
 vi.mock("@codingame/monaco-vscode-api/extensions", () => ({
   ExtensionHostKind: { LocalProcess: 1 },
-  registerExtension: () => ({ registerFileUrl: () => {} }),
+  registerExtension: () => ({ registerFileUrl: () => {}, whenReady: async () => {} }),
 }));
 vi.mock("@codingame/monaco-vscode-editor-api", () => ({
   editor: { registerLinkOpener },

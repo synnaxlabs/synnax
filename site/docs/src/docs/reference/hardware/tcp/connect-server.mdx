@@ -9,6 +9,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import Platforms from "@/components/hardware/Platforms.astro";
+import { Video } from "@/components/media/Media";
 import { Problem } from "@/components/problem";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
@@ -50,6 +51,8 @@ connects to it as a client. The [read task](/reference/hardware/tcp/read-task) a
 
 The Console saves the device, but it does not connect to it. The Driver connects when a
 task on the device starts, and closes the connection when the last task stops.
+
+<Video id="hardware/tcp/connect-server" label="Connect a TCP device" />
 
   </Fragment>
   <Fragment slot="python">
