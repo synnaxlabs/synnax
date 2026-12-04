@@ -33,6 +33,7 @@ type segEntry struct {
 	holder *Writer
 	// commits holds the alignment and first stamp of the visible commits of the
 	// segment, from at least the first that no durable record covers, in commit order.
+	// A durable Seal frees it.
 	commits []commitStart
 }
 

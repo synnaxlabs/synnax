@@ -274,8 +274,7 @@ func (s *segEntry) growPending(dur []Pointer) ([]Pointer, error) {
 
 // cut returns a new slice of ptrs, the pointers of segment seg, with the samples of t's
 // range taken out. A pointer that a cut names keeps its samples on the far side of the
-// cut. BeginDelete refuses a range that reaches visible samples that are not durable,
-// so a cut names only durable samples.
+// cut.
 func cut(seg uint64, ptrs []Pointer, t *log.Tombstone) []Pointer {
 	start, end := telem.TimeStamp(t.Start), telem.TimeStamp(t.End)
 	out := make([]Pointer, 0, len(ptrs)+1)

@@ -474,18 +474,24 @@ var _ = Describe("Writer", func() {
 				Expect(w.Commit(first())).To(Succeed())
 				durable(create(clk, 5, 5), create(data, 6, 5), first())
 				third := commit(1, number, 2, 120, 120, slot(clk, 24), slot(data, 12))
+				fourth := commit(1, number, 3, 130, 130, slot(clk, 32), slot(data, 16))
 				Expect(w.Commit(third)).To(Succeed())
+				Expect(w.Commit(fourth)).To(Succeed())
+				n := MustSucceed(w.NewAlignment())
+				fifth := commit(1, n, 0, 140, 140, slot(clk, 40), slot(data, 20))
+				Expect(w.Commit(fifth)).To(Succeed())
 				durable(tombstone())
-				Expect(segments(s.Channel(6))[0].Pointers).To(Equal(want()))
-				durable(third)
-				Expect(segments(s.Channel(6))[0].Pointers).To(Equal(want()))
+				ptrs := append(want(), pointer(n, 0, 140, 140, 16, 4, 1))
+				Expect(segments(s.Channel(6))[0].Pointers).To(Equal(ptrs))
+				durable(third, fourth, fifth)
+				Expect(segments(s.Channel(6))[0].Pointers).To(Equal(ptrs))
 				Expect(segments(MustSucceed(s.Snapshot()).Channels[1])[0].Pointers).
-					To(Equal(want()), "the durable view")
+					To(Equal(ptrs), "the durable view")
 			},
 			Entry("a range that holds the whole durable part", func() *log.Tombstone {
 				return &log.Tombstone{Key: 6, Start: 0, End: 111}
 			}, func() []state.Pointer {
-				return []state.Pointer{pointer(number, 2, 120, 120, 8, 4, 1)}
+				return []state.Pointer{pointer(number, 2, 120, 130, 8, 8, 2)}
 			}),
 			Entry("a left cut", func() *log.Tombstone {
 				return &log.Tombstone{Key: 6, Start: 105, End: 111, Left: &log.Cut{
@@ -497,7 +503,7 @@ var _ = Describe("Writer", func() {
 			}, func() []state.Pointer {
 				return []state.Pointer{
 					pointer(number, 0, 100, 100, 0, 4, 1),
-					pointer(number, 2, 120, 120, 8, 4, 1),
+					pointer(number, 2, 120, 130, 8, 8, 2),
 				}
 			}),
 			Entry("a right cut, which the samples follow", func() *log.Tombstone {
@@ -508,7 +514,7 @@ var _ = Describe("Writer", func() {
 					Stamp:     110,
 				}}
 			}, func() []state.Pointer {
-				return []state.Pointer{pointer(number, 1, 110, 120, 4, 8, 2)}
+				return []state.Pointer{pointer(number, 1, 110, 130, 4, 12, 3)}
 			}),
 		)
 
