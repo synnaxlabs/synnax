@@ -433,6 +433,9 @@ type beginDeleteRequest struct {
 	d          *Delete
 	keys       []uint32
 	start, end telem.TimeStamp
+	// released is that of the delete claim that the begin waits for, or nil when the
+	// begin claimed its keys.
+	released <-chan struct{}
 }
 
 func (r *beginDeleteRequest) fail(err error) { r.d.done <- err }
@@ -479,8 +482,8 @@ func (r *beginDeleteRequest) run(s *State) {
 		}
 		entries = append(entries, ch)
 	}
-	if deleting(entries) {
-		s.waiting = append(s.waiting, r)
+	if r.released = inFlight(entries); r.released != nil {
+		r.d.done <- nil
 		return
 	}
 	for _, ch := range entries {
@@ -520,14 +523,22 @@ func (s *State) BeginDelete(
 			released: make(chan struct{}),
 		},
 	}
-	r := &beginDeleteRequest{d: d, keys: keys, start: start, end: end}
-	if err := s.enqueue(r); err != nil {
-		return nil, err
+	for {
+		r := &beginDeleteRequest{d: d, keys: keys, start: start, end: end}
+		if err := s.enqueue(r); err != nil {
+			return nil, err
+		}
+		if err := wait(s, d.done); err != nil {
+			return nil, err
+		}
+		if r.released == nil {
+			return d, nil
+		}
+		select {
+		case <-r.released:
+		case <-s.exit:
+		}
 	}
-	if err := wait(s, d.done); err != nil {
-		return nil, err
-	}
-	return d, nil
 }
 
 type logDeleteRequest struct {
@@ -569,8 +580,8 @@ func (s *State) checkDelete(d *Delete, ts []*log.Tombstone) error {
 	return nil
 }
 
-// endDelete drops the claims of d, wakes each writer open that waits for them, answers
-// d with err, and runs again each BeginDelete that waits for a delete to end.
+// endDelete drops the claims of d, wakes each writer open and each BeginDelete that
+// waits for them, and answers d with err.
 func (s *State) endDelete(d *Delete, err error) {
 	for _, ch := range d.claimed {
 		ch.claims = slices.DeleteFunc(
@@ -580,29 +591,18 @@ func (s *State) endDelete(d *Delete, err error) {
 	}
 	close(d.c.released)
 	d.done <- err
-	waiting := s.waiting
-	s.waiting = nil
-	for _, r := range waiting {
-		r.run(s)
-	}
 }
 
-// deleting reports whether a delete holds a claim of one of entries.
-func deleting(entries []*keyEntry) bool {
-	return slices.ContainsFunc(entries, func(ch *keyEntry) bool {
-		return slices.ContainsFunc(
-			ch.claims,
-			func(c *claim) bool { return c.w == nil },
-		)
-	})
-}
-
-// failWaiting fails each BeginDelete that waits for a delete to end, with err.
-func (s *State) failWaiting(err error) {
-	for _, r := range s.waiting {
-		r.fail(err)
+// inFlight returns the released channel of a delete that claims one of entries, or nil.
+func inFlight(entries []*keyEntry) <-chan struct{} {
+	for _, ch := range entries {
+		for _, c := range ch.claims {
+			if c.w == nil {
+				return c.released
+			}
+		}
 	}
-	s.waiting = nil
+	return nil
 }
 
 // endDeletes ends each delete whose entry holds records, with err.
