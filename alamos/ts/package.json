@@ -15,7 +15,7 @@
     "control systems"
   ],
   "engines": {
-    "node": ">=22.12"
+    "node": "^22.20 || >=24.5"
   },
   "scripts": {
     "check-types": "tsc --noEmit",
