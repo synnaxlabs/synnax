@@ -331,14 +331,6 @@ func (e *engine) cutPointer(
 	if err = errors.Join(err, c.close()); err != nil {
 		return nil, err
 	}
-	if k == 0 || k == int(p.Samples) {
-		return nil, errors.Newf(
-			"stamps of segment %d of key %d do not hold %d inside its pointer",
-			edge.Segment.ID,
-			key,
-			at,
-		)
-	}
 	var offset uint32
 	if dt.IsVariable() {
 		if offset, err = e.variableOffset(key, edge, k); err != nil {
@@ -525,10 +517,6 @@ func (e *engine) variableOffset(
 	at, err := com.SeekFrom(h, buf, int64(p.Offset), uint32(k))
 	if err = errors.Join(err, h.Close()); err != nil {
 		return 0, err
-	}
-	if at >= int64(p.Offset)+int64(p.Length) {
-		return 0, errors.Newf("pointer of segment %d of key %d ends inside a sample",
-			edge.Segment.ID, key)
 	}
 	return uint32(at), nil
 }
