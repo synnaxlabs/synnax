@@ -661,6 +661,32 @@ var _ = Describe("Writer on the pointer log", func() {
 		Expect(w.Close()).To(Succeed())
 	})
 
+	It("Should close a writer at once after the DB closes, and keep its files", func(
+		ctx SpecContext,
+	) {
+		w := openWriter(ctx, 10*telem.SecondTS)
+		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		files := func() map[string]int64 {
+			GinkgoHelper()
+			sizes := make(map[string]int64)
+			for _, k := range keys {
+				dir := strconv.Itoa(int(k))
+				for _, i := range MustSucceed(fs.List(dir)) {
+					sizes[dir+"/"+i.Name()] = i.Size()
+				}
+			}
+			return sizes
+		}
+		stop()
+		Expect(db.Close()).To(Succeed())
+		before := files()
+		done := make(chan error, 1)
+		go func() { done <- w.Close() }()
+		Eventually(done).Should(Receive(MatchError(ContainSubstring("log is closed"))))
+		Expect(files()).To(Equal(before))
+	})
+
 	DescribeTable("Should write and commit through a writer that lists a key twice",
 		func(ctx SpecContext, listed func() []cesium.ChannelKey) {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
