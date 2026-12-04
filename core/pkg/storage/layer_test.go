@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/io/fs/testutil/pebblefs"
 	"github.com/synnaxlabs/x/query"
@@ -112,6 +113,32 @@ var _ = Describe("storage", func() {
 			"parent",
 		),
 	)
+
+	It("Should give each error that the time-series engine survives to the error "+
+		"handler", func(ctx SpecContext) {
+		tsFS := WrapFaultyFS(xfs.NewMem())
+		errs := make(chan error, 1)
+		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname:      "data",
+			Version:      "0.0.0",
+			KVFS:         vfs.NewMem(),
+			TSFS:         tsFS,
+			ErrorHandler: func(err error) { errs <- err },
+		}))
+		StartRun(l.Run)
+		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
+			Key: 1, IsIndex: true, DataType: telem.TimestampT,
+		})).To(Succeed())
+		tsFS.SetOptions(WithFailRemove())
+		Expect(l.TS.Delete([]cesium.ChannelKey{1})).To(Succeed())
+		Eventually(errs).Should(Receive(SatisfyAll(
+			MatchError(ErrFault),
+			MatchError(ContainSubstring(
+				"failed to remove the files of a deleted channel",
+			)),
+		)))
+		tsFS.SetOptions()
+	})
 
 	It("Should open and log a warning when a sync of the storage directory fails", func(
 		ctx SpecContext,
@@ -369,4 +396,14 @@ var _ = Describe("storage", func() {
 			),
 		)
 	})
+})
+
+var _ = Describe("Layout", func() {
+	It("Should name each file and directory that a layer writes in its directory",
+		func(ctx SpecContext) {
+			dir := GinkgoT().TempDir()
+			openAt(ctx, dir, "0.59.0")
+			Expect(entries(dir)).ToNot(BeEmpty())
+			Expect(storage.Layout()).To(ContainElements(entries(dir)))
+		})
 })

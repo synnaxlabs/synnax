@@ -180,3 +180,26 @@
         }
     }
 }
+
+/* A narrow palette list shortens the start of a range, then hides it. A result has no
+   star or indent, so the start stays longer than in the range list. On hover, a hidden
+   start shows in a tooltip. */
+@container palette-list (width < 60rem) {
+    .console-range-item__start {
+        width: 10rem;
+    }
+
+    .console-range-item__start-full {
+        display: none;
+    }
+
+    .console-range-item__start-compact {
+        display: inline;
+    }
+}
+
+@container palette-list (width < 45rem) {
+    .console-range-item__start {
+        display: none;
+    }
+}

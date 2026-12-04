@@ -1,0 +1,54 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { Arc, Code as PCode } from "@synnaxlabs/pluto";
+import type { ReactElement } from "react";
+import { describe, expect, it } from "vitest";
+
+import { Code } from "@/platform/code";
+import { renderWithConsole } from "@/testutil";
+
+const CODE = Array.from({ length: 30 }, (_, i) => `x${i} := ${i}`).join("\n");
+
+interface BoxProps {
+  height: string;
+  lines?: number;
+}
+
+/** A pane of a fixed height, which the preview shrinks to fit. */
+const Box = ({ height, lines }: BoxProps): ReactElement => (
+  <PCode.Provider>
+    <div style={{ display: "flex", flexDirection: "column", height }}>
+      <Code.Preview code={CODE} language={Arc.NAME} lines={lines} />
+    </div>
+  </PCode.Provider>
+);
+
+const nextFrame = async (): Promise<void> =>
+  await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+
+describe("Code.Preview", () => {
+  it("should show the line count when the height of its box cuts the code", async () => {
+    const { findByText } = await renderWithConsole(<Box height="10rem" />);
+    expect(await findByText("30 lines")).toBeTruthy();
+  });
+
+  it("should show the line count when its line limit cuts the code", async () => {
+    const { findByText } = await renderWithConsole(<Box height="200rem" lines={12} />);
+    expect(await findByText("30 lines")).toBeTruthy();
+  });
+
+  it("should show no line count when the code fits", async () => {
+    const { container, queryByText } = await renderWithConsole(<Box height="200rem" />);
+    await nextFrame();
+    await nextFrame();
+    expect(container.querySelector("pre")).not.toBeNull();
+    expect(queryByText("30 lines")).toBeNull();
+  });
+});
