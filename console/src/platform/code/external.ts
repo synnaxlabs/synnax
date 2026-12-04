@@ -8,4 +8,5 @@
 // included in the file licenses/APL.txt.
 
 export { COMMANDS } from "@/platform/code/commands";
+export * from "@/platform/code/Preview";
 export * from "@/platform/code/Snippet";

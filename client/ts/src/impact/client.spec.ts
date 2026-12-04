@@ -201,6 +201,27 @@ describe("impact", () => {
       await expect(client.impact.plan(change)).rejects.toThrow(NotFoundError);
     });
 
+    it("should move a channel into a channel folder", async () => {
+      const g = await createFolder();
+      const ch = await client.channels.create({
+        name: id.create(),
+        dataType: "timestamp",
+        isIndex: true,
+      });
+      const change = impact.moveChannels([ch.key], g.key);
+      const planned = await client.impact.plan(change);
+      expect(planned.records).toEqual([
+        channel.resourceID(ch.key),
+        group.resourceID(g.key),
+      ]);
+      expect(planned.entries).toEqual([]);
+      const applied = await client.impact.apply(change, { token: planned.token });
+      expect(applied).toEqual(planned);
+      await expect
+        .poll(async () => (await client.channels.retrieve(ch.key)).group)
+        .toEqual(g.key);
+    });
+
     it("should refuse a pick on a folder delete", async () => {
       const g = await createFolder();
       await expect(

@@ -16,7 +16,6 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Theming } from "@synnaxlabs/lyra/theming";
 import { binary, id, scheduler, TimeSpan } from "@synnaxlabs/x";
 import {
   type ReactNode,
@@ -28,9 +27,10 @@ import {
   useState,
 } from "react";
 
-import { BASE_THEMES, type EditorExtension } from "@/code/language";
+import type { EditorExtension } from "@/code/language";
 import { type Monaco, useLanguage, useMonaco } from "@/code/Provider";
 import { text } from "@/code/text";
+import { useTheme } from "@/code/theme";
 import { CSS } from "@/css";
 import { Errors } from "@/errors";
 
@@ -193,12 +193,6 @@ const tagHoverSeverity =
     observer.observe(widgets, { childList: true, subtree: true });
     return { dispose: () => observer.disconnect() };
   };
-
-const useTheme = (hasCustomTheme: boolean) => {
-  const theme = Theming.use();
-  if (hasCustomTheme) return theme.dark ? BASE_THEMES.dark : BASE_THEMES.light;
-  return theme.dark ? "vs-dark" : "vs";
-};
 
 interface UseReturn {
   containerRef: RefObject<HTMLDivElement | null>;

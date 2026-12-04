@@ -713,6 +713,7 @@ var _ = Describe("Delete cascades", func() {
 			h := create(ctx)
 			grant(ctx, access.ActionDelete, u.ResourceID(), r.ResourceID())
 			grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), h.id)
 			Expect(deleteRange(ctx)).Error().
 				To(denied(u, access.ActionDelete, h.id))
 			Expect(rangeExists(ctx, r.Key)).To(BeTrue())
