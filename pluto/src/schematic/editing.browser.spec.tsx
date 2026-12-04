@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, schematic } from "@synnaxlabs/client";
+import { type channel, DataType, schematic, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import type { Middleware } from "@synnaxlabs/freighter";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import {
@@ -315,13 +316,15 @@ interface RenderOptions {
   snap?: Diagram.snap.State;
   /** Whether the schematic is in edit mode. Defaults to true. */
   editable?: boolean;
+  /** The client that the schematic renders with. Defaults to the spec's client. */
+  viewer?: Synnax;
 }
 
 const renderSchematic = async (
   nodes: NewNode[],
   edges: NewEdge[] = [],
   selected: string[] = [],
-  { snap, editable = true }: RenderOptions = {},
+  { snap, editable = true, viewer = client }: RenderOptions = {},
 ): Promise<Rendered> => {
   const project = await client.projects.create({ name: `project_${uuid.create()}` });
   const { key } = await client.schematics.create({
@@ -331,7 +334,7 @@ const renderSchematic = async (
     edges,
   });
   const wrapper = await createAsyncSynnaxWrapper({
-    client,
+    client: viewer,
     additionalRegistry: {
       ...diagram.REGISTRY,
       ...symbolNode.REGISTRY,
@@ -1336,6 +1339,62 @@ describe("Schematic editing", () => {
       await waitFor(async () => expect(sharedOf(await s.stored())).toEqual([]));
     });
 
+    it("should skip the lines of a custom symbol that has not loaded, and convert them at the next edit", async () => {
+      const symbol = await client.schematics.symbols.create({
+        name: `valve_${uuid.create()}`,
+        data: Schematic.Node.BUILT_INS.get("valve"),
+      });
+      // The viewer connects after the symbol exists, so it must fetch it. The fetch
+      // waits until the spec lets it go.
+      let release = (): void => {};
+      const released = new Promise<void>((resolve) => (release = resolve));
+      const held: Middleware = async (ctx, next) => {
+        if (ctx.target.endsWith("/schematic/symbol/retrieve")) await released;
+        return await next(ctx);
+      };
+      const s = await renderSchematic(
+        [
+          valve("a", { x: 100, y: 100 }),
+          valve("b", { x: 400, y: 0 }),
+          valve("d", { x: 100, y: 400 }),
+          valve("e", { x: 400, y: 300 }),
+          valve("f", { x: 400, y: 500 }),
+        ],
+        [
+          pipe("p1", ["a", "2"], ["b", "1"]),
+          pipe("q1", ["d", "2"], ["e", "1"]),
+          pipe("q2", ["d", "2"], ["f", "1"]),
+        ],
+        [],
+        { editable: false, viewer: createTestClient({ middleware: [held] }) },
+      );
+      // The render waits for each symbol to draw, so the custom one comes after.
+      await client.schematics.dispatch(s.key, [
+        schematic.setNode({
+          node: {
+            key: "c",
+            position: { x: 400, y: 200 },
+            config: {
+              variant: "symbol",
+              spec: { type: "custom", key: symbol.key },
+              orientation: "left",
+            },
+          },
+        }),
+        schematic.addEdge({ edge: pipe("p2", ["a", "2"], ["c", "1"]) }),
+      ]);
+      await waitFor(() => query('.react-flow__node[data-id="c"]'));
+      await sleep.sleep(TimeSpan.milliseconds(300));
+      expect(sharedOf(await s.stored())).toEqual(["a:2", "d:2"]);
+      s.edit();
+      await waitFor(async () => expect(sharedOf(await s.stored())).toEqual(["a:2"]));
+      release();
+      await waitFor(() => expect(pointsOf("p2").length).toBeGreaterThan(1));
+      s.edit();
+      s.edit();
+      await waitFor(async () => expect(sharedOf(await s.stored())).toEqual([]));
+    });
+
     it("should leave the tees when a person undoes", async () => {
       const s = await convert();
       const converted = await s.stored();
@@ -1513,6 +1572,19 @@ describe("Schematic editing", () => {
       fireEvent.keyDown(target, { code: "KeyD", ctrlKey: true });
       fireEvent.keyUp(target, { code: "KeyD", ctrlKey: true });
       fireEvent.keyUp(target, { code: "ControlLeft" });
+      await frame();
+    });
+
+  // Copies the selection and pastes it at the pointer, through the clipboard events. A
+  // fireEvent call copies its clipboardData, so the events are built here to share one.
+  const copyAndPaste = async (): Promise<void> =>
+    await act(async () => {
+      const clipboardData = new DataTransfer();
+      const target = query(".pluto-diagram__container");
+      for (const type of ["copy", "paste"])
+        target.dispatchEvent(
+          new ClipboardEvent(type, { bubbles: true, cancelable: true, clipboardData }),
+        );
       await frame();
     });
 
@@ -1935,6 +2007,37 @@ describe("Schematic editing", () => {
       );
     });
 
+    it.each([
+      { how: "duplicate", copy: pressDuplicate },
+      { how: "paste", copy: copyAndPaste },
+    ])("should keep the channels of a bound valve on a $how", async ({ copy }) => {
+      const [cmd, state] = await createChannels(
+        ["_cmd", DataType.UINT8],
+        ["_state", DataType.UINT8],
+      );
+      const states = [
+        {
+          key: "active",
+          source: { type: "channel" as const, key: state.key, command: cmd.key },
+        },
+      ];
+      const bound: NewNode = {
+        key: "a",
+        position: { x: 102, y: 102 },
+        config: {
+          variant: "symbol",
+          spec: { type: "builtin", name: "valve" },
+          orientation: "left",
+          states,
+        },
+      };
+      const s = await renderSchematic([bound], [], ["a"]);
+      focusCanvas();
+      await copy();
+      const copied = (await nodesOf(s, 2)).find((n) => n.key !== "a");
+      expect(copied?.config).toMatchObject({ states });
+    });
+
     it("should bind a symbol in the selection box that the channels drop on", async () => {
       const [cmd, state] = await createChannels(
         ["_cmd", DataType.UINT8],
@@ -2110,6 +2213,26 @@ describe("Schematic editing", () => {
         getComputedStyle(query(`.react-flow__node[data-id="${key}"]`)).outlineOffset;
       expect(ring("g")).toBe("2px");
       expect(ring("a")).toBe("0px");
+    });
+
+    it("should select a pasted group with the line it holds", async () => {
+      const s = await renderSchematic(NODES, EDGES, ["a", "b", "g", "p"]);
+      focusCanvas();
+      await copyAndPaste();
+      let pasted: string[] = [];
+      await waitFor(async () => {
+        const { nodes, edges } = await s.stored();
+        pasted = [...nodes, ...edges]
+          .map(({ key }) => key)
+          .filter((key) => !["a", "b", "g", "p"].includes(key))
+          .sort();
+        expect(pasted).toHaveLength(4);
+      });
+      await waitFor(() =>
+        expect([...(s.onSelectionChange.mock.lastCall?.[0] ?? [])].sort()).toEqual(
+          pasted,
+        ),
+      );
     });
 
     it("should move the whole group on a drag of a member", async () => {
@@ -2323,6 +2446,23 @@ describe("Schematic editing", () => {
       valve("a", { x: 100, y: 100 }),
       { ...valve("c", { x: 400, y: 300 }), locked: true },
     ];
+
+    it("should take back a lock of the selection in one undo step", async () => {
+      const s = await renderSchematic(
+        [valve("a", { x: 100, y: 100 }), valve("b", { x: 400, y: 100 })],
+        [],
+        ["a", "b"],
+      );
+      const lockOf = async (): Promise<boolean[]> =>
+        (await s.stored()).nodes.map((n) => n.locked === true);
+      fireEvent.contextMenu(query('.react-flow__node[data-id="a"]'));
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: /^Lock/, hidden: true }),
+      );
+      await waitFor(async () => expect(await lockOf()).toEqual([true, true]));
+      s.undo();
+      await waitFor(async () => expect(await lockOf()).toEqual([false, false]));
+    });
 
     it("should let a press through a locked symbol, so a box selection starts on it", async () => {
       await renderSchematic(NODES);
