@@ -11,6 +11,8 @@ package bind_test
 
 import (
 	"context"
+	"math"
+	"strconv"
 	"time"
 	"uuid"
 
@@ -57,32 +59,42 @@ var _ = Describe("Write and records with many links", func() {
 				t.Reads = append(t.Reads, added...)
 			})
 		}
-		plainWrite, checkedWrite := doubled("plain"), doubled("checked")
 		u := newUser(ctx)
-		grant(
-			ctx,
-			u,
-			access.ActionUpdate,
-			resource.ID{Type: resource.TypeFramer, Key: "checked"},
-		)
 		grant(ctx, u, access.ActionRetrieve, resource.ID{Type: resource.TypeLabel})
-		unchecked := bind.WriteUnchecked(
-			db,
-			func(ctx context.Context, tx gorp.Tx, _ struct{}) (struct{}, error) {
-				return struct{}{}, plainWrite(ctx, tx)
-			},
-		)
 		timed := func(f func() error) time.Duration {
 			start := time.Now()
 			Expect(f()).To(Succeed())
 			return time.Since(start)
 		}
-		plain := timed(func() error {
-			_, err := unchecked(ctx, struct{}{})
-			return err
-		})
-		checked := timed(func() error { return write(ctx, u, checkedWrite) })
+		// Each side keeps the shortest of its writes, which alternate, so load and the
+		// race detector slow both sides alike.
+		const writes = 3
+		plain, checked := time.Duration(math.MaxInt64), time.Duration(math.MaxInt64)
+		for i := range writes {
+			plainWrite := doubled("plain-" + strconv.Itoa(i))
+			key := "checked-" + strconv.Itoa(i)
+			checkedWrite := doubled(key)
+			grant(
+				ctx,
+				u,
+				access.ActionUpdate,
+				resource.ID{Type: resource.TypeFramer, Key: key},
+			)
+			unchecked := bind.WriteUnchecked(
+				db,
+				func(ctx context.Context, tx gorp.Tx, _ struct{}) (struct{}, error) {
+					return struct{}{}, plainWrite(ctx, tx)
+				},
+			)
+			plain = min(plain, timed(func() error {
+				_, err := unchecked(ctx, struct{}{})
+				return err
+			}))
+			checked = min(checked, timed(func() error {
+				return write(ctx, u, checkedWrite)
+			}))
+		}
 		GinkgoWriter.Printf("unchecked %s, checked %s\n", plain, checked)
-		Expect(checked - plain).To(BeNumerically("<", time.Second))
+		Expect(checked).To(BeNumerically("<", 20*plain))
 	})
 })
