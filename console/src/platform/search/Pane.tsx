@@ -297,3 +297,23 @@ export const State = ({ status: s }: { status: status.Status }): ReactElement =>
     )}
   </Flex.Box>
 );
+
+const taskState = (s: status.Status, running: boolean): status.Status => {
+  if (s.variant === "error" || s.variant === "warning" || s.variant === "loading")
+    return s;
+  if (running) return { ...s, variant: "success", message: "Running" };
+  if (s.variant === "disabled") return s;
+  return { ...s, variant: "disabled", message: "Stopped", description: "" };
+};
+
+export interface TaskStateProps {
+  status: status.Status;
+  running: boolean;
+}
+
+/**
+ * The state of a task: a problem first, as its row shows it, then running or stopped.
+ */
+export const TaskState = ({ status: s, running }: TaskStateProps): ReactElement => (
+  <State status={taskState(s, running)} />
+);
