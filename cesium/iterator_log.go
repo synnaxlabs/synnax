@@ -69,7 +69,7 @@ type viewLoad struct {
 	uses  int
 }
 
-// init sets up v for e with clock as its first key.
+// init sets up v for e with clock as its first key. v must be zero.
 func (v *logView) init(e *engine, clock ChannelKey) {
 	v.e = e
 	v.keys, v.chs, v.next = v.keyArr[:0], v.chArr[:0], v.nextArr[:0]
