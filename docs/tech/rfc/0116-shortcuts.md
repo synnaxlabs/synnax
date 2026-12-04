@@ -87,11 +87,13 @@ pointer events, and clears on blur.
 `Shortcut.Area` grows out of `Triggers.Scope`: it is active while its condition holds
 and its parent is active. A key runs the command in the deepest active area that
 provides it; at equal depth, the one mounted last wins. The modal stack and the tab
-mosaic mount areas as they mount scopes today. In a text field, single keys and Shift or
-Alt chords go to the field, and the field keeps Mod+A, Mod+C, Mod+V, Mod+X, Mod+Y,
-Mod+Z, and Mod+Shift+Z. It also keeps Mod with an arrow, Home, End, Backspace, or
-Delete, with or without Shift, which move the caret and delete words and lines. Other
-Mod chords and Escape reach commands.
+mosaic mount areas as they mount scopes today. In a text field, single keys and Shift
+chords go to the field. So do Alt chords that type a character or move the caret: Alt
+with a character, Space, an arrow, Home, End, Backspace, or Delete. The field keeps
+Mod+A, Mod+C, Mod+V, Mod+X, Mod+Y, Mod+Z, and Mod+Shift+Z. It also keeps Mod with an
+arrow, Home, End, Backspace, or Delete, with or without Shift, which move the caret and
+delete words and lines. Other Mod chords, Alt with a key that types nothing (such as
+Alt+Enter), and Escape reach commands.
 
 ### 4.3 Hints, the sheet, and the menu bar
 
