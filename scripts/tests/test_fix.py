@@ -267,8 +267,11 @@ class TestFix:
         self, repo: Repo
     ) -> None:
         repo.prettier.unlink()
-        repo.write("a.go", "package a\n")
-        assert repo.fix("a.go").returncode == 0
+        repo.write(".prettierignore", "*.mod\n")
+        files = ["a.go", "go.mod", "go.sum", "b/go.sum"]
+        for name in files:
+            repo.write(name, "a\n")
+        assert repo.fix(*files).returncode == 0
 
     def test_should_ignore_unstaged_files(self, repo: Repo) -> None:
         repo.write("a.sh", "echo a\n")
