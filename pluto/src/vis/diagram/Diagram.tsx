@@ -166,8 +166,10 @@ export interface DiagramProps
       | "onNodeMouseMove"
       | "onNodeMouseLeave"
       | "onNodeDragStart"
+      | "onNodeDragStop"
       | "edgesReconnectable"
       | "isValidConnection"
+      | "elevateNodesOnSelect"
     > {
   edges: diagram.Edge[];
   nodes: diagram.Node[];
@@ -227,6 +229,10 @@ const PAGE_ZOOM_KEYS = new Set<Triggers.Key | null>(["Equal", "Minus"]);
 
 const isPageZoom = (e: KeyboardEvent<HTMLDivElement>): boolean =>
   (e.metaKey || e.ctrlKey) && PAGE_ZOOM_KEYS.has(Triggers.eventKey(e));
+
+// A browser bookmarks the page on Control (Command) with D. It duplicates in edit mode.
+const isDuplicate = (e: KeyboardEvent<HTMLDivElement>): boolean =>
+  (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && Triggers.eventKey(e) === "D";
 
 const NOOP = (): void => {};
 
@@ -611,7 +617,8 @@ export const create = ({
     const handleKeyDownCapture = (e: KeyboardEvent<HTMLDivElement>): void => {
       handleActivationKey(e);
       snapping.onKeyDownCapture(e);
-      if (handleHasFocus() && isPageZoom(e)) e.preventDefault();
+      if (!handleHasFocus()) return;
+      if (isPageZoom(e) || (editable && isDuplicate(e))) e.preventDefault();
     };
 
     return (

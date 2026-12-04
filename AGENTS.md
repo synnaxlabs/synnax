@@ -494,7 +494,7 @@ replace them in that maintainer's own sessions; they stay as written for everyon
 
 - Before you add a rule, you SHOULD sharpen the one that already covers the case.
 
-<!-- R-f30544 ruled Q2149 -->
+<!-- R-f30544 ruled Q2149 Q2165 -->
 
-- A package's own rules SHOULD live in its folder's `AGENTS.md`. Today that file is a
-  one-line pointer to a shared guide.
+- A package's own rules SHOULD live in its folder's `AGENTS.md`, below the lines that
+  import the shared guides.
