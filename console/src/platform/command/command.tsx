@@ -37,7 +37,10 @@ export interface Command extends FC<CommandProps> {
 }
 
 export interface HandlerProps {
-  /** Whether a menu runs the command, so the window provides it with no keys. */
+  /**
+   * Whether a menu or a button runs the command, so the window provides it with no
+   * keys.
+   */
   inMenu?: boolean;
 }
 
@@ -223,7 +226,8 @@ export const create = ({
   };
   const Visible = (): ReactElement | null => (useVisible() ? <Active /> : null);
   // A person can give keys to a command that has none by default, so every command the
-  // window provides gets a handler, mounted only while some key or a menu runs it.
+  // window provides gets a handler. It mounts only while a key, a menu, or a button
+  // runs the command.
   const Handler = ({ inMenu = false }: HandlerProps): ReactElement | null => {
     const { bindings } = Shortcut.useContext();
     return inMenu || bindings(key).length > 0 ? <Visible /> : null;

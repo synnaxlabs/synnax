@@ -255,5 +255,48 @@ describe("Window in the main window", () => {
       act(() => press("U"));
       expect(await screen.findByText("Color theme")).toBeTruthy();
     });
+
+    const toggleSheet = (): void => {
+      const init = { key: "/", code: "Slash", ctrlKey: true };
+      fireEvent.keyDown(document.body, init);
+      fireEvent.keyUp(document.body, init);
+    };
+
+    // The project stays selected when the guard shows the login screen again, as it
+    // does after an auth error.
+    it("should not offer to change the keys on the login screen", async () => {
+      const { container } = await renderMenus(null, {
+        [Session.Project.SLICE_NAME]: {
+          ...Session.Project.ZERO_SLICE_STATE,
+          selected: PROJECT_KEY,
+        },
+      });
+      expect(container.querySelector(WORKSPACE)).toBeNull();
+      act(toggleSheet);
+      expect(await screen.findByPlaceholderText("Search shortcuts")).toBeTruthy();
+      expect(screen.queryByText("Change keys")).toBeNull();
+    });
+
+    it("should change the keys from the shortcut sheet with no menu bar", async () => {
+      setEngine("web");
+      const proj = await client.projects.create({ name: uniqueName("sheet") });
+      const { wrapper } = await createConsoleWrapper({
+        client,
+        preloadedState: withWorkspace(proj.key),
+        bindings: Command.BINDINGS,
+      });
+      await renderSuspended(
+        <Panel.Context>
+          <Window.Window />
+        </Panel.Context>,
+        { wrapper },
+      );
+      expect(await screen.findByText("No panels open")).toBeTruthy();
+      act(toggleSheet);
+      fireEvent.click(await screen.findByText("Change keys"));
+      expect(
+        await screen.findByRole("heading", { name: "Keyboard shortcuts" }),
+      ).toBeTruthy();
+    });
   });
 });

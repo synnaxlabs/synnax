@@ -15,29 +15,43 @@ import { Command } from "@/feature/command";
 // The commands that act on nothing in the workspace, so they also run on the login
 // screen and the project splash. Each other command acts on the workspace, and many of
 // them throw while it does not show.
-const BEFORE_WORKSPACE = new Set([
+const BEFORE_WORKSPACE = [
   "window_close",
   "select_color_theme",
   "read_the_docs",
   "open_version_info",
   "clear_local_storage",
-  "open_usage_data",
-  "open-diagnostics",
-  "connect-from-code",
-  "restart-synnax",
-  "show-logs",
-  "show-data-folder",
-  "erase-all-data",
-  "logout",
-  "register_user",
+  ...(DESKTOP
+    ? [
+        "open_usage_data",
+        "open-diagnostics",
+        "connect-from-code",
+        "restart-synnax",
+        "show-logs",
+        "show-data-folder",
+        "erase-all-data",
+      ]
+    : ["logout", "register_user"]),
   "project_create",
   "project_import",
   "project_open_sample",
-]);
+];
 
-const WINDOW_COMMANDS = COMMANDS.filter(({ key }) => BEFORE_WORKSPACE.has(key));
+const findCommand = (key: string): Command.Command => {
+  const command = COMMANDS.find((c) => c.key === key);
+  if (command == null) throw new Error(`No command has the key ${key}`);
+  return command;
+};
 
-const WORKSPACE_COMMANDS = COMMANDS.filter(({ key }) => !BEFORE_WORKSPACE.has(key));
+const WINDOW_COMMANDS = BEFORE_WORKSPACE.map(findCommand);
+
+const WORKSPACE_COMMANDS = COMMANDS.filter((c) => !WINDOW_COMMANDS.includes(c));
+
+// The button of the shortcut sheet runs it on every platform, so the window provides it
+// with no keys.
+const CHANGE_KEYS_COMMAND = findCommand("open_keyboard_settings").key;
+
+const NO_KEYS: string[] = [];
 
 interface HandlersProps extends Pick<Command.HandlersProps, "menu"> {}
 
@@ -53,6 +67,9 @@ export const Handlers = ({ menu }: HandlersProps): ReactElement => (
  * Provides the window's other commands. Mount one per window, inside the guard that
  * holds the workspace back, so their keys and menu items work only while it shows.
  */
-export const WorkspaceHandlers = ({ menu }: HandlersProps): ReactElement => (
-  <Command.Handlers commands={WORKSPACE_COMMANDS} menu={menu} />
+export const WorkspaceHandlers = ({ menu = NO_KEYS }: HandlersProps): ReactElement => (
+  <Command.Handlers
+    commands={WORKSPACE_COMMANDS}
+    menu={[...menu, CHANGE_KEYS_COMMAND]}
+  />
 );

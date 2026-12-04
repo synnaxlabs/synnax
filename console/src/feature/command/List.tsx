@@ -63,7 +63,10 @@ List.displayName = "Command.List";
 
 export interface HandlersProps {
   commands: Command.Command[];
-  /** The keys of the commands a menu runs, which the window provides with no keys. */
+  /**
+   * The keys of the commands that a menu or a button runs, which the window provides
+   * with no keys.
+   */
   menu?: string[];
 }
 
