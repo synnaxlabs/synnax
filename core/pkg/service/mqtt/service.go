@@ -139,6 +139,7 @@ type Service struct {
 	Edge   *config.Service[EdgeConfig]
 	writes writeResolver
 	closer xio.MultiCloser
+	cfg    ServiceConfig
 }
 
 // OpenService opens the MQTT service with the provided configuration.
@@ -150,7 +151,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	channels := icd.ReadChannels(cfg.Channel)
-	s = &Service{writes: writeResolver{
+	s = &Service{cfg: cfg, writes: writeResolver{
 		icds:         cfg.ICD,
 		enumerations: cfg.Enumeration,
 		channels:     channels,
