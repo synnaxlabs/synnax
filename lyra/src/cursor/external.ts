@@ -9,4 +9,5 @@
 
 export * from "@/cursor/cursor";
 export * from "@/cursor/drag";
+export * from "@/cursor/modifiers";
 export * from "@/cursor/virtual";

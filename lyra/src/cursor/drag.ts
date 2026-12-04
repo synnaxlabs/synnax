@@ -13,7 +13,6 @@ import { box, xy } from "@synnaxlabs/x";
 import type { PointerEvent as ReactPointerEvent } from "react";
 
 import { CSS } from "@/css";
-import { Triggers } from "@/triggers";
 
 /**
  * Class applying the `touch-action`/`user-select` rules a cursor-drag element needs.
@@ -24,14 +23,14 @@ export const DRAG_CLASS = CSS.B("cursor-drag");
 export interface UseDragProps {
   /**
    * Called once when the pointer has moved past the activation threshold, marking the
-   * true start of a drag. Receives the press location, the mouse button, and the
-   * element the gesture started on.
+   * true start of a drag. Receives the press location, the element the gesture started
+   * on, and the press event.
    */
-  onStart?: (loc: xy.XY, mouseKey: Triggers.Key, el: HTMLElement) => void;
+  onStart?: (loc: xy.XY, el: HTMLElement, e: PointerEvent) => void;
   /** Called on every pointer move during a drag with the box from start to current. */
-  onMove?: (box: box.Box, mouseKey: Triggers.Key, e: PointerEvent) => void;
+  onMove?: (box: box.Box, e: PointerEvent) => void;
   /** Called once when the drag ends (pointer up or cancel). Not called for a click. */
-  onEnd?: (box: box.Box, mouseKey: Triggers.Key, e: PointerEvent) => void;
+  onEnd?: (box: box.Box, e: PointerEvent) => void;
   /**
    * Cancels the press's default action. WebKit otherwise anchors a text selection on
    * the press and extends it across whatever the pointer passes over. Only for an
@@ -62,7 +61,7 @@ export const useDrag =
     const el = e.currentTarget as HTMLElement;
     const { pointerId } = e;
     const start = xy.construct(e);
-    const mouseKey = Triggers.mouseKey(e.button);
+    const press = e.nativeEvent;
     let started = false;
     const listeners = new AbortController();
 
@@ -75,7 +74,7 @@ export const useDrag =
     const flush = (): void => {
       frame = null;
       if (latest == null) return;
-      onMove?.(box.construct(start, xy.construct(latest)), mouseKey, latest);
+      onMove?.(box.construct(start, xy.construct(latest)), latest);
     };
 
     const handleMove = (me: PointerEvent): void => {
@@ -85,7 +84,7 @@ export const useDrag =
         if (Math.hypot(next.x - start.x, next.y - start.y) < DRAG_THRESHOLD) return;
         started = true;
         el.setPointerCapture(pointerId);
-        onStart?.(start, mouseKey, el);
+        onStart?.(start, el, press);
       }
       latest = me;
       if (frame == null) frame = requestAnimationFrame(flush);
@@ -102,7 +101,7 @@ export const useDrag =
       }
       if (!started) return;
       if (el.hasPointerCapture(pointerId)) el.releasePointerCapture(pointerId);
-      onEnd?.(box.construct(start, xy.construct(ee)), mouseKey, ee);
+      onEnd?.(box.construct(start, xy.construct(ee)), ee);
     };
 
     const { signal } = listeners;
