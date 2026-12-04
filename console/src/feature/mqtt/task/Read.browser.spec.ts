@@ -2918,6 +2918,38 @@ describe("MQTT read form", () => {
         await screen.findByText("No part of the last payload has the tag L=.");
       });
 
+      it("should say that a field reads an empty part", async () => {
+        const scanner = await openSampled({
+          ...TEXT,
+          fields: [
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "humidity",
+              encoding: "delimited",
+              position: 1,
+            }),
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "pressure",
+              encoding: "tagged",
+              tag: "P=",
+            }),
+          ],
+        });
+        await scanner.answer(sampled("text", "$LN,, P= ,ok"));
+        await screen.findByText("ok");
+        fireEvent.click(screen.getByRole("treeitem", { name: /humidity/ }));
+        await screen.findByText("This field reads an empty part.");
+        expect(screen.queryByText(/^Last value/)).toBeNull();
+        fireEvent.click(screen.getByRole("treeitem", { name: /pressure/ }));
+        await waitFor(() =>
+          expect(screen.getByText("P=").parentElement?.className).toContain(
+            "console--marked",
+          ),
+        );
+        expect(screen.getByText("This field reads an empty part.")).toBeTruthy();
+      });
+
       it("should read only the whole parts of a cut payload", async () => {
         const scanner = await openSampled({
           ...TEXT,

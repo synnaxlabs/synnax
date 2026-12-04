@@ -1280,6 +1280,30 @@ describe("Kafka read form", () => {
         );
       });
 
+      it("should read only the whole parts of a cut record", async () => {
+        // The Core cut the record value inside its last part.
+        const records = [
+          { ...sampledRecord("", 1, "text", "$LN,21.7,o"), truncated: true },
+        ];
+        await openRecord(
+          {
+            ...TEXT,
+            fields: [
+              icd.textFieldZ.parse({
+                key: uuid.create(),
+                name: "status",
+                encoding: "delimited",
+                position: 2,
+              }),
+            ],
+          },
+          sampledOf({ records }),
+        );
+        await screen.findByText("Shows the start of the payload.");
+        fireEvent.click(screen.getByRole("treeitem", { name: /status/ }));
+        await screen.findByText("This field reads part 2, past the whole parts shown.");
+      });
+
       it("should show the bytes of a schema registry record", async () => {
         const records = [sampledRecord("", 1, "schema_registry", "000000002a0b")];
         await openRecord({ format: "binary", fields: [] }, sampledOf({ records }));

@@ -111,6 +111,8 @@ const Parts = ({ line, truncated, payload, field }: PartsProps) => {
         ? `No whole part shown has the tag ${marked.tag}.`
         : `No part of the last payload has the tag ${marked.tag}.`;
   }
+  // The Core reads no value from an empty part.
+  if (position >= 0 && value === "") missing = "This field reads an empty part.";
   return (
     <>
       <Flex.Box x wrap className={CSS.BE("icd-last-payload", "parts")}>
