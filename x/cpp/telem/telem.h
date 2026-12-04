@@ -1036,7 +1036,6 @@ const std::string STRING_T = DATA_TYPE_NAME_STRING;
 const std::string JSON_T = DATA_TYPE_NAME_JSON;
 const std::string BYTES_T = DATA_TYPE_NAME_BYTES;
 const std::string BOOLEAN_T = DATA_TYPE_NAME_BOOLEAN;
-const std::vector VARIABLE_TYPES = {JSON_T, STRING_T, BYTES_T};
 }
 
 /// @brief Holds the name and properties of a datatype.
@@ -1044,15 +1043,19 @@ class DataType {
     /// @brief Holds the id of the data type
     std::string value;
     size_t bytes_per_sample = 0;
+    bool variable = false;
+    DataTypeCode type_code = DataTypeCode::Unknown;
 
 public:
     DataType() = default;
 
     /// @brief constructs a data type from the provided string.
     explicit DataType(std::string data_type): value(std::move(data_type)) {
-        const auto cached_density_iter = DENSITIES.find(value);
-        if (cached_density_iter != DENSITIES.end())
-            this->bytes_per_sample = cached_density_iter->second;
+        const auto it = TRAITS.find(this->value);
+        if (it == TRAITS.end()) return;
+        this->bytes_per_sample = it->second.density;
+        this->variable = it->second.variable;
+        this->type_code = it->second.code;
     }
 
     /// @brief Infers the data type from a given C++ type along with an optional
@@ -1105,7 +1108,7 @@ public:
     }
 
     /// @property Gets type name.
-    [[nodiscard]] std::string name() const { return value; }
+    [[nodiscard]] const std::string &name() const { return value; }
 
     /// @brief Converts the data type to its protobuf representation.
     /// @returns The string name of the data type.
@@ -1127,9 +1130,11 @@ public:
     /// @property how many bytes in memory the data type holds.
     [[nodiscard]] size_t density() const { return this->bytes_per_sample; }
 
-    [[nodiscard]] bool is_variable() const {
-        return this->matches(details::VARIABLE_TYPES);
-    }
+    /// @returns true if samples of the data type have no fixed size.
+    [[nodiscard]] bool is_variable() const { return this->variable; }
+
+    /// @returns the wire code of the data type, or Unknown if it has none.
+    [[nodiscard]] DataTypeCode code() const { return this->type_code; }
 
     /// @brief Checks if this data type matches any of the provided data types.
     /// @param others Vector of data types to compare against
@@ -1274,22 +1279,29 @@ public:
     friend struct std::hash<telem::DataType>;
 
 private:
-    inline static std::unordered_map<std::string, size_t> DENSITIES = {
-        {details::FLOAT64_T, 8},
-        {details::FLOAT32_T, 4},
-        {details::INT8_T, 1},
-        {details::INT16_T, 2},
-        {details::INT32_T, 4},
-        {details::INT64_T, 8},
-        {details::UINT8_T, 1},
-        {details::UINT16_T, 2},
-        {details::UINT32_T, 4},
-        {details::UINT64_T, 8},
-        {details::TIMESTAMP_T, 8},
-        {details::UUID_T, 16},
-        {details::STRING_T, 0},
-        {details::JSON_T, 0},
-        {details::BOOLEAN_T, 1},
+    struct Traits {
+        size_t density;
+        bool variable;
+        DataTypeCode code;
+    };
+
+    inline static const std::unordered_map<std::string, Traits> TRAITS = {
+        {details::UINT8_T, {1, false, DataTypeCode::Uint8}},
+        {details::UINT16_T, {2, false, DataTypeCode::Uint16}},
+        {details::UINT32_T, {4, false, DataTypeCode::Uint32}},
+        {details::UINT64_T, {8, false, DataTypeCode::Uint64}},
+        {details::INT8_T, {1, false, DataTypeCode::Int8}},
+        {details::INT16_T, {2, false, DataTypeCode::Int16}},
+        {details::INT32_T, {4, false, DataTypeCode::Int32}},
+        {details::INT64_T, {8, false, DataTypeCode::Int64}},
+        {details::FLOAT32_T, {4, false, DataTypeCode::Float32}},
+        {details::FLOAT64_T, {8, false, DataTypeCode::Float64}},
+        {details::TIMESTAMP_T, {8, false, DataTypeCode::Timestamp}},
+        {details::UUID_T, {16, false, DataTypeCode::Uuid}},
+        {details::STRING_T, {0, true, DataTypeCode::String}},
+        {details::BYTES_T, {0, true, DataTypeCode::Bytes}},
+        {details::JSON_T, {0, true, DataTypeCode::Json}},
+        {details::BOOLEAN_T, {1, false, DataTypeCode::Boolean}},
     };
 
     /// @brief stores a map of C++ type indexes to their corresponding synnax data

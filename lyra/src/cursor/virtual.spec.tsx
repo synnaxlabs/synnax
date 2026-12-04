@@ -299,4 +299,58 @@ describe("Cursor.useVirtualDrag", () => {
     down(el, 0, 0);
     expect(onStart).not.toHaveBeenCalled();
   });
+
+  describe("drag scope", () => {
+    const renderInScope = (
+      props: VirtualProps,
+      scope: Cursor.DragListener,
+    ): { el: HTMLElement; unmount: () => void } => {
+      const c = render(
+        <Cursor.DragScope {...scope}>
+          <Harness {...props} />
+        </Cursor.DragScope>,
+      );
+      return { el: c.getByTestId("target"), unmount: c.unmount };
+    };
+
+    it("should tell the scope when a press starts and when it ends", () => {
+      const scope = { onStart: vi.fn(), onEnd: vi.fn() };
+      const { el } = renderInScope({}, scope);
+      down(el, 0, 0);
+      expect(scope.onStart).toHaveBeenCalledTimes(1);
+      move(el, 20, 0);
+      expect(scope.onEnd).not.toHaveBeenCalled();
+      up(el, 20, 0);
+      expect(scope.onEnd).toHaveBeenCalledTimes(1);
+    });
+
+    it("should hold the drag's own start and end inside the scope's", () => {
+      const calls: string[] = [];
+      const { el } = renderInScope(
+        { onStart: () => calls.push("start"), onEnd: () => calls.push("end") },
+        {
+          onStart: () => calls.push("scope start"),
+          onEnd: () => calls.push("scope end"),
+        },
+      );
+      down(el, 0, 0);
+      up(el, 20, 0);
+      expect(calls).toEqual(["scope start", "start", "end", "scope end"]);
+    });
+
+    it("should end the scope's drag when the element unmounts during a press", () => {
+      const scope = { onStart: vi.fn(), onEnd: vi.fn() };
+      const { el, unmount } = renderInScope({}, scope);
+      down(el, 0, 0);
+      unmount();
+      expect(scope.onEnd).toHaveBeenCalledTimes(1);
+    });
+
+    it("should tell the scope nothing when the element unmounts with no press", () => {
+      const scope = { onStart: vi.fn(), onEnd: vi.fn() };
+      const { unmount } = renderInScope({}, scope);
+      unmount();
+      expect(scope.onEnd).not.toHaveBeenCalled();
+    });
+  });
 });

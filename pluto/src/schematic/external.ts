@@ -9,6 +9,7 @@
 
 export * from "@/schematic/clipboard";
 export * from "@/schematic/controlKey";
+export * from "@/schematic/DragScope";
 export * from "@/schematic/edge";
 export * from "@/schematic/editor";
 export * from "@/schematic/element";

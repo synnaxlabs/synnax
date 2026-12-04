@@ -82,6 +82,8 @@ export interface SchematicProps extends Omit<
   | "onChange"
   | "onSelectionChange"
   | "onNodeDragStop"
+  | "onSelectionDragStart"
+  | "onSelectionDragStop"
 > {
   onSelectionChange?: (selected: string[], options?: SelectionOptions) => void;
   /**
@@ -448,8 +450,12 @@ export const Schematic = ({
     BaseDiagram.DiagramProps["onNodeDragStart"]
   > = (e, _node, dragged) => {
     clearHovered();
-    duplicating.onDragStart(e, dragged);
+    duplicating.onDragStart(dragged, { copy: e.altKey });
   };
+  // A drag of the selection box is one undo step too, and ⌥ does not copy it.
+  const handleSelectionDragStart: NonNullable<
+    BaseDiagram.DiagramProps["onSelectionDragStart"]
+  > = (_, dragged) => duplicating.onDragStart(dragged, { copy: false });
   const [hiders, setHiders] = useState(0);
   const hideTooltip: Tooltip.Hide = () => {
     setHiders((n) => n + 1);
@@ -660,6 +666,8 @@ export const Schematic = ({
             onNodeMouseLeave={clearHovered}
             onNodeDragStart={handleNodeDragStart}
             onNodeDragStop={duplicating.onDragStop}
+            onSelectionDragStart={handleSelectionDragStart}
+            onSelectionDragStop={duplicating.onDragStop}
             onContextMenu={handleContextMenu}
             pointedNode={pointedAt}
             onCopy={onCopy}

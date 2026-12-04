@@ -22,7 +22,7 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { Diagram, Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { canvas } from "@synnaxlabs/pluto/ether";
-import { box, color, location, type xy } from "@synnaxlabs/x";
+import { box, color, location, sleep, TimeSpan, type xy } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -35,6 +35,7 @@ import {
   client,
   createSymbolPayload,
   createValveNode,
+  dragHandle,
   getCanvas,
   getElement,
   getPane,
@@ -1488,28 +1489,6 @@ describe("Schematic tab content", () => {
       return { ...rendered, gap, shown: Number(gap.value) };
     };
 
-    const dragGap = (
-      gap: HTMLElement,
-      dx: number,
-      { altKey = false } = {},
-    ): (() => void) => {
-      const handle = gap
-        .closest(".lyra-input__container")
-        ?.querySelector<HTMLElement>(".lyra-input__drag-btn");
-      if (handle == null) throw new Error("no drag handle on the gap field");
-      const at = (x: number) => ({
-        pointerId: 1,
-        button: 0,
-        isPrimary: true,
-        clientX: x,
-        clientY: 0,
-        altKey,
-      });
-      fireEvent.pointerDown(handle, at(0));
-      fireEvent.pointerMove(handle, at(dx));
-      return () => fireEvent.pointerUp(handle, at(dx));
-    };
-
     it("should show the gap between the tanks", async () => {
       const { shown } = await renderArrange();
       const a = getElement("a").getBoundingClientRect();
@@ -1534,7 +1513,7 @@ describe("Schematic tab content", () => {
 
     it("should change the gap by grid steps on a drag", async () => {
       const { key, gap, shown } = await renderArrange();
-      const release = dragGap(gap, DRAG);
+      const { release } = dragHandle(gap, DRAG);
       // A change of 10 snaps to two grid steps.
       await waitFor(() => expect(gap.value).toBe(String(shown + 12)));
       release();
@@ -1543,10 +1522,31 @@ describe("Schematic tab content", () => {
       );
     });
 
+    it("should take back a gap drag with a pause in one undo step", async () => {
+      const { key, gap } = await renderArrange();
+      const { move, release } = dragHandle(gap, DRAG);
+      await waitFor(async () => expect((await positionsOf(key)).b.x).toBe(200 + 12));
+      // Longer than the window that joins moves.
+      await act(async () => await sleep.sleep(TimeSpan.milliseconds(600)));
+      // 24 px past the first 15 scale to a change of 30, five grid steps.
+      move(15 + 24);
+      await waitFor(async () => expect((await positionsOf(key)).b.x).toBe(200 + 30));
+      release();
+      await act(async () => {
+        await client.schematics.undo(key);
+      });
+      await waitFor(async () =>
+        expect(await positionsOf(key)).toEqual({
+          a: { x: 0, y: 0 },
+          b: { x: 200, y: 0 },
+        }),
+      );
+    });
+
     it("should change the gap by pixels on a drag while Alt is held", async () => {
       const { key, gap, shown } = await renderArrange();
       fireEvent.keyDown(document.body, { key: "Alt", code: "AltLeft", altKey: true });
-      const release = dragGap(gap, DRAG, { altKey: true });
+      const { release } = dragHandle(gap, DRAG, { altKey: true });
       await waitFor(() => expect(gap.value).toBe(String(shown + 10)));
       release();
       fireEvent.keyUp(document.body, { key: "Alt", code: "AltLeft" });
@@ -1559,7 +1559,7 @@ describe("Schematic tab content", () => {
       const { key, gap, shown } = await renderArrange();
       // The key up goes to another window, so the page never sees it.
       fireEvent.keyDown(document.body, { key: "Alt", code: "AltLeft", altKey: true });
-      const release = dragGap(gap, DRAG);
+      const { release } = dragHandle(gap, DRAG);
       await waitFor(() => expect(gap.value).toBe(String(shown + 12)));
       release();
       await waitFor(async () =>
