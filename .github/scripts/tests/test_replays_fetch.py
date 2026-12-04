@@ -673,6 +673,7 @@ class TestWorkflow:
         public = {
             "AGENT",
             "AGENT_DEADLINE",
+            "AGENT_PROGRESS",
             "AGENT_GIT_EMAIL",
             "AGENT_GIT_NAME",
             "APP_CLIENT_ID",

@@ -8,13 +8,15 @@
 #  included in the file licenses/APL.txt.
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from agent_progress import Progress, exists, load, start
+from agent_progress import Progress, exists, latest_run, load, merge, start
 
 SCRIPT = Path(__file__).parent.parent / "agent_progress.py"
 
@@ -27,27 +29,39 @@ def repo(tmp_path: Path) -> Path:
     return tmp_path
 
 
+def run(*args: str | Path, cwd: Path, **env: str) -> str:
+    return subprocess.run(
+        [sys.executable, SCRIPT, *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        cwd=cwd,
+        env={**os.environ, **env},
+    ).stdout
+
+
 class TestLoad:
-    """Tests for reading the progress file of the last run."""
+    """Tests for reading a progress file."""
 
     def test_should_read_both_lists(self, tmp_path: Path) -> None:
         path = tmp_path / "progress.json"
         path.write_text(json.dumps({"done": ["a"], "not_reached": ["b", " "]}))
         assert load(path) == Progress(done=["a"], not_reached=["b"])
 
-    def test_should_treat_a_missing_file_as_a_first_run(self, tmp_path: Path) -> None:
-        assert load(tmp_path / "progress.json") == Progress()
-        assert load(None) == Progress()
+    def test_should_read_a_missing_file_as_none(self, tmp_path: Path) -> None:
+        assert load(tmp_path / "progress.json") is None
+        assert load(None) is None
 
-    @pytest.mark.parametrize(
-        "text", ["{", "[]", '{"done": "a"}', '{"not_reached": [1, null]}']
-    )
-    def test_should_treat_a_bad_file_as_a_first_run(
-        self, tmp_path: Path, text: str
-    ) -> None:
+    @pytest.mark.parametrize("text", ["{", "[]"])
+    def test_should_read_a_bad_file_as_none(self, tmp_path: Path, text: str) -> None:
         path = tmp_path / "progress.json"
         path.write_text(text)
-        assert load(path) == Progress()
+        assert load(path) is None
+
+    def test_should_drop_entries_that_are_not_strings(self, tmp_path: Path) -> None:
+        path = tmp_path / "progress.json"
+        path.write_text('{"done": "a", "not_reached": [1, null, "b"]}')
+        assert load(path) == Progress(not_reached=["b"])
 
 
 class TestExists:
@@ -68,6 +82,50 @@ class TestExists:
         assert not exists(repo, "../x")
 
 
+class TestLatestRun:
+    """Tests for picking the run of the newest usable artifact."""
+
+    @staticmethod
+    def artifact(run: int, branch: str = "main", expired: bool = False) -> Any:
+        return {"expired": expired, "workflow_run": {"id": run, "head_branch": branch}}
+
+    def test_should_pick_the_first_unexpired_artifact_from_main(self) -> None:
+        artifacts = [
+            self.artifact(3, expired=True),
+            self.artifact(2, branch="fix"),
+            self.artifact(1),
+        ]
+        assert latest_run(artifacts) == 1
+
+    def test_should_return_none_with_no_usable_artifact(self) -> None:
+        assert latest_run([]) is None
+        assert latest_run([{"expired": False}]) is None
+
+
+class TestMerge:
+    """Tests for the progress saved after a run."""
+
+    def test_should_add_the_run_to_the_done_entries(self, repo: Path) -> None:
+        previous = Progress(done=["core/main.go", "core/pkg"], not_reached=["x/go"])
+        current = Progress(done=["x/go"], not_reached=["core/pkg"])
+        assert merge(previous, current, repo) == Progress(
+            done=["core/main.go", "x/go"], not_reached=["core/pkg"]
+        )
+
+    def test_should_drop_done_entries_that_no_longer_exist(self, repo: Path) -> None:
+        current = Progress(done=["gone", "x/go"])
+        assert merge(Progress(done=["old"]), current, repo).done == ["x/go"]
+
+    def test_should_keep_the_earlier_progress_with_no_file(self, repo: Path) -> None:
+        previous = Progress(done=["x/go"], not_reached=["core"])
+        assert merge(previous, None, repo) == previous
+        assert merge(None, None, repo) == Progress()
+
+    def test_should_start_from_the_run_on_a_first_run(self, repo: Path) -> None:
+        current = Progress(done=["x/go"], not_reached=["core"])
+        assert merge(None, current, repo) == current
+
+
 class TestStart:
     """Tests for the entries a run starts with."""
 
@@ -79,14 +137,14 @@ class TestStart:
         assert start(progress, repo) == ["core/pkg", "x/go/x.go"]
 
     def test_should_start_from_nothing_on_a_first_run(self, repo: Path) -> None:
-        assert start(Progress(), repo) == []
+        assert start(None, repo) == []
 
     def test_should_keep_the_unit_order_on_a_first_run(self, repo: Path) -> None:
-        assert start(Progress(), repo, ["b", "a", "c"]) == ["b", "a", "c"]
+        assert start(None, repo, ["b", "a", "c"]) == ["b", "a", "c"]
 
     def test_should_rotate_the_units(self, repo: Path) -> None:
         """Should put the units not reached first, the new ones next, and the done
-        ones last."""
+        ones last, oldest first."""
         progress = Progress(done=["a", "b"], not_reached=["d", "c"])
         assert start(progress, repo, ["a", "b", "c", "d", "e"]) == [
             "d",
@@ -106,6 +164,17 @@ class TestStart:
         progress = Progress(done=["a", "b"], not_reached=["b"])
         assert start(progress, repo, ["a", "b"]) == ["b", "a"]
 
+    def test_should_map_entries_to_their_units(self, repo: Path) -> None:
+        """Should read a trailing slash or star, a file in a unit, and a file
+        directly in a directory unit."""
+        units = ["core/pkg", "core/*", "x/go", "y"]
+        progress = Progress(done=["core/pkg/a.go", "x/go/", "core/main.go", "y/*"])
+        assert start(progress, repo, units) == ["core/pkg", "x/go", "core/*", "y"]
+
+    def test_should_match_units_by_the_text_before_a_tab(self, repo: Path) -> None:
+        progress = Progress(done=["a"], not_reached=["b"])
+        assert start(progress, repo, ["a\t10", "b\t20"]) == ["b\t20", "a\t10"]
+
 
 class TestMain:
     """Tests for the command line."""
@@ -115,21 +184,60 @@ class TestMain:
         previous.write_text(json.dumps({"done": ["a"], "not_reached": ["b"]}))
         units = tmp_path / "units.txt"
         units.write_text("a\n\nb\nc\n")
-        out = subprocess.run(
-            [sys.executable, SCRIPT, "start", "--previous", previous, "--units", units],
-            check=True,
-            capture_output=True,
-            text=True,
-            cwd=repo,
-        ).stdout
+        out = run("start", "--previous", previous, "--units", units, cwd=repo)
         assert out == "b\nc\na\n"
 
     def test_should_run_with_no_previous_file(self, repo: Path) -> None:
-        out = subprocess.run(
-            [sys.executable, SCRIPT, "start", "--previous", "missing.json"],
-            check=True,
-            capture_output=True,
-            text=True,
-            cwd=repo,
-        ).stdout
-        assert out == ""
+        assert run("start", "--previous", "missing.json", cwd=repo) == ""
+
+    def test_should_print_the_merged_progress(self, repo: Path, tmp_path: Path) -> None:
+        current = tmp_path / "current.json"
+        current.write_text(json.dumps({"done": ["x/go"], "not_reached": ["core"]}))
+        args = ["merge", "--previous", "missing.json", "--current", str(current)]
+        out = json.loads(run(*args, cwd=repo))
+        assert out == {"done": ["x/go"], "not_reached": ["core"]}
+
+
+class TestFetch:
+    """Tests for downloading the newest progress artifact."""
+
+    GH = """#!/usr/bin/env bash
+echo "$*" >> "$LOG"
+if [ "$1" = api ]; then
+    [ -n "$API_FAIL" ] && exit 1
+    echo '{"artifacts": [{"expired": false,
+        "workflow_run": {"id": 7, "head_branch": "main"}}]}'
+    exit 0
+fi
+dir="${@: -1}"
+mkdir -p "$dir"
+echo '{"done": ["x"]}' > "$dir/progress.json"
+"""
+
+    @pytest.fixture
+    def gh(self, tmp_path: Path) -> dict[str, str]:
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "gh").write_text(self.GH)
+        (bin_dir / "gh").chmod(0o755)
+        return {
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "LOG": str(tmp_path / "log"),
+        }
+
+    def test_should_download_the_newest_artifact(
+        self, tmp_path: Path, gh: dict[str, str]
+    ) -> None:
+        run("fetch", "progress-x", "out", "--repo", "o/r", cwd=tmp_path, **gh)
+        assert (tmp_path / "out/progress.json").is_file()
+        log = (tmp_path / "log").read_text().splitlines()
+        assert log == [
+            "api repos/o/r/actions/artifacts?name=progress-x&per_page=20",
+            "run download 7 --repo o/r -n progress-x --dir out",
+        ]
+
+    def test_should_leave_no_file_when_a_call_fails(
+        self, tmp_path: Path, gh: dict[str, str]
+    ) -> None:
+        run("fetch", "progress-x", "out", cwd=tmp_path, API_FAIL="1", **gh)
+        assert not (tmp_path / "out").exists()

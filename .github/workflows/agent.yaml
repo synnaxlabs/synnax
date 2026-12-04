@@ -231,6 +231,17 @@ jobs:
           PR: ${{ inputs.pr }}
         run: gh pr checkout "$PR"
 
+      # The caller's concurrency group holds the job by now, so no other run of the
+      # same progress changes it before this run saves its own.
+      - name: Read the last progress
+        if: inputs.progress != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          NAME: ${{ inputs.progress }}
+        run: |
+          python3 .github/scripts/agent_progress.py fetch "$NAME" \
+            "$RUNNER_TEMP/progress-last" --repo "$GITHUB_REPOSITORY"
+
       - name: Set up the task
         if: inputs.setup != ''
         env:
@@ -310,13 +321,23 @@ jobs:
           # key reaches it on a descriptor, so no process environment holds it.
           exec env -u APP_KEY "$RUNNER_TEMP/agent/run" "${args[@]}" 3<<< "$APP_KEY"
 
-      # A stopped agent can still leave the progress it wrote before the stop.
+      # A stopped agent can still leave the progress it wrote before the stop. The
+      # saved progress adds this run to the units that earlier runs finished.
+      - name: Merge the progress
+        if: always() && inputs.progress != ''
+        run: |
+          mkdir -p "$RUNNER_TEMP/progress-save"
+          python3 .github/scripts/agent_progress.py merge \
+            --previous "$RUNNER_TEMP/progress-last/progress.json" \
+            --current "$RUNNER_TEMP/progress.json" \
+            > "$RUNNER_TEMP/progress-save/progress.json"
+
       - name: Upload the progress
         if: always() && inputs.progress != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ inputs.progress }}
-          path: ${{ runner.temp }}/progress.json
+          path: ${{ runner.temp }}/progress-save/progress.json
           if-no-files-found: ignore
           overwrite: true
           retention-days: 30

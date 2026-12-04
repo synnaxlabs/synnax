@@ -85,21 +85,13 @@ jobs:
           [ "$THEME" = all ] || THEMES=("$THEME")
           echo "themes=$(jq --compact-output --null-input '$ARGS.positional' \
             --args "${THEMES[@]}")" >> "$GITHUB_OUTPUT"
-          # Prints what the last run of the theme on main did not reach. A run that saved
-          # no progress leaves the progress of the run before it.
+          # Prints what the last run of the theme on main did not reach.
           start() {
-            local name="progress-nightly-$1" dir="$RUNNER_TEMP/progress/$1" run
-            run=$(.github/scripts/gh_api.sh \
-              "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=20" \
-              --jq '[.artifacts[] | select((.expired | not) and
-                .workflow_run.head_branch == "main")][0].workflow_run.id // empty') ||
-              run=""
-            if [ -n "$run" ]; then
-              .github/scripts/download_run_artifacts.sh "$run" "$name" "$dir" >&2 ||
-                echo "Could not download $name of run $run" >&2
-            fi
+            local name="progress-nightly-$1" dir="$RUNNER_TEMP/progress/$1"
+            python3 -I .github/scripts/agent_progress.py fetch "$name" "$dir" \
+              --repo "$GITHUB_REPOSITORY"
             python3 -I .github/scripts/agent_progress.py start \
-              --previous "$dir/$name/progress.json"
+              --previous "$dir/progress.json"
           }
           for theme in "${THEMES[@]}"; do
             EOF=$(openssl rand -hex 16)
