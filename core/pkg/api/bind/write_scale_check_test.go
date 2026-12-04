@@ -61,18 +61,31 @@ var _ = Describe("Write and large records", func() {
 				Expect(f()).To(Succeed())
 				return time.Since(start)
 			}
-			plain := timed(func() error {
-				_, err := unchecked(ctx, struct{}{})
-				return err
-			})
-			checked := timed(func() error { return write(ctx, u, kept) })
+			// The writes alternate, and each keeps its shortest time, so load and the
+			// race detector slow both alike and a single pause counts for neither.
+			var plain, checked time.Duration
+			for i := range 3 {
+				p := timed(func() error {
+					_, err := unchecked(ctx, struct{}{})
+					return err
+				})
+				c := timed(func() error { return write(ctx, u, kept) })
+				if i == 0 || p < plain {
+					plain = p
+				}
+				if i == 0 || c < checked {
+					checked = c
+				}
+			}
 			GinkgoWriter.Printf(
 				"%d links: unchecked write %s, checked write %s\n",
 				n,
 				plain,
 				checked,
 			)
-			Expect(checked - plain).To(BeNumerically("<", 500*time.Millisecond))
+			// A check that compares each link with each other link took 360 times the
+			// write.
+			Expect(checked).To(BeNumerically("<", 20*plain))
 		},
 	)
 })
