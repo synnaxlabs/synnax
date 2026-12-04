@@ -4244,8 +4244,8 @@ std::string no_write(const std::string &header = "", const std::string &body = "
            body;
 }
 
-/// @brief an Arc task that writes an index and a data channel, and another writer that
-/// can control them.
+/// @brief an Arc task that writes an index and a data channel, or one virtual channel,
+/// and another writer that can control them.
 struct Run {
     std::shared_ptr<synnax::Synnax> client;
     synnax::channel::Channel idx;
@@ -4255,13 +4255,16 @@ struct Run {
     std::shared_ptr<task::MockContext> ctx;
     std::unique_ptr<arc::Task> task;
 
+    /// @brief returns the channels that the task writes.
+    [[nodiscard]] std::vector<synnax::channel::Key> keys() const {
+        if (this->cmd.is_virtual) return {this->cmd.key};
+        return {this->idx.key, this->cmd.key};
+    }
+
     /// @brief reads the control state of the Core into states, as the stream of
     /// control updates does in the Driver.
     void read_control() const {
-        this->states->set(ASSERT_NIL_P(this->client->control.retrieve({
-            this->idx.key,
-            this->cmd.key,
-        })));
+        this->states->set(ASSERT_NIL_P(this->client->control.retrieve(this->keys())));
     }
 
     /// @brief opens a writer named "Schematic 1" on the channels at authority.
@@ -4269,7 +4272,7 @@ struct Run {
         this->holder = std::make_unique<synnax::framer::Writer>(
             ASSERT_NIL_P(this->client->telem.open_writer(
                 synnax::framer::WriterConfig{
-                    .channels = {this->idx.key, this->cmd.key},
+                    .channels = this->keys(),
                     .authorities = {authority},
                     .subject = x::control::Subject{
                         .key = "holder",
@@ -4316,26 +4319,37 @@ struct Run {
 
 /// @brief starts an Arc task that runs source, in which %cmd% names the data channel.
 /// With a holder authority, another writer takes the channels at that authority first.
-/// The task writes at absolute authority unless source declares another.
+/// The task writes at absolute authority unless source declares another. A virtual
+/// task writes one virtual channel instead of an index and a data channel.
 void start(
     Run &r,
     const std::string &source,
     const std::optional<x::control::Authority> holder_authority =
-        x::control::AUTHORITY_ABSOLUTE
+        x::control::AUTHORITY_ABSOLUTE,
+    const bool is_virtual = false
 ) {
     r.client = std::make_shared<synnax::Synnax>(new_test_client());
-    r.idx = ASSERT_NIL_P(r.client->channels.create(
-        make_unique_channel_name("blocked_idx"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
-    r.cmd = ASSERT_NIL_P(r.client->channels.create(
-        make_unique_channel_name("blocked_cmd"),
-        x::telem::INT64_T,
-        r.idx.key,
-        false
-    ));
+    if (is_virtual) {
+        r.cmd = synnax::channel::Channel{
+            .name = make_unique_channel_name("blocked_cmd"),
+            .data_type = x::telem::INT64_T,
+            .is_virtual = true,
+        };
+        ASSERT_NIL(r.client->channels.create(r.cmd));
+    } else {
+        r.idx = ASSERT_NIL_P(r.client->channels.create(
+            make_unique_channel_name("blocked_idx"),
+            x::telem::TIMESTAMP_T,
+            0,
+            true
+        ));
+        r.cmd = ASSERT_NIL_P(r.client->channels.create(
+            make_unique_channel_name("blocked_cmd"),
+            x::telem::INT64_T,
+            r.idx.key,
+            false
+        ));
+    }
     if (holder_authority.has_value()) {
         ASSERT_NO_FATAL_FAILURE(r.open_holder(*holder_authority));
     }
@@ -4515,6 +4529,20 @@ TEST(ArcBlockedWrites, NoWarningAboveTheHolder) {
         )
     );
     ASSERT_EVENTUALLY_EQ(r.last().message, std::string("Started task"));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    EXPECT_EQ(r.warnings(), 0);
+    EXPECT_EQ(r.last().variant, synnax::status::VARIANT_SUCCESS);
+    r.task->stop("stop", true);
+}
+
+/// @brief it should not warn when another writer at equal authority holds a virtual
+/// channel of the task, since the Core lets both writers write a shared channel.
+TEST(ArcBlockedWrites, NoWarningForAnEqualHolderOfAVirtualChannel) {
+    blocked_writes::Run r;
+    ASSERT_NO_FATAL_FAILURE(
+        blocked_writes::start(r, blocked_writes::no_write("authority 100\n"), 100, true)
+    );
+    ASSERT_NO_FATAL_FAILURE(r.wait_for("Started task"));
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     EXPECT_EQ(r.warnings(), 0);
     EXPECT_EQ(r.last().variant, synnax::status::VARIANT_SUCCESS);
