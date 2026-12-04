@@ -161,7 +161,7 @@ export interface Sink<V> extends Telem {
   hold?: (value: V, rest: V) => destructor.Destructor;
 }
 
-/** Holds value on sink, or on a sink that cannot hold, sets value now and rest later. */
+/** Holds value on sink. A sink that cannot hold gets value now and rest later. */
 export const hold = <V>(sink: Sink<V>, value: V, rest: V): destructor.Destructor => {
   if (sink.hold != null) return sink.hold(value, rest);
   sink.set(value);

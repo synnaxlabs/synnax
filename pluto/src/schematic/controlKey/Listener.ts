@@ -14,7 +14,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { useEffect, useRef } from "react";
 
-import { press, type Press } from "@/schematic/controlKey/press";
+import { type Press, press } from "@/schematic/controlKey/press";
 import { useRegistry } from "@/schematic/controlKey/Provider";
 
 export interface ListenerProps {
