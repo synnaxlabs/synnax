@@ -13,13 +13,16 @@ import (
 	"context"
 	"math/rand/v2"
 	"os"
+	"path"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -33,6 +36,37 @@ func deleteKeys(db *cesium.DB, keys ...cesium.ChannelKey) {
 	GinkgoHelper()
 	Expect(db.Delete(keys)).To(Succeed())
 	Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", BeElementOf(keys))))
+}
+
+// errRootSyncRefused is the error of a sync of the root that syncRefuseFS refuses.
+var errRootSyncRefused = errors.New("root sync refused")
+
+// syncRefuseFS refuses the first sync of its root after the removal of target.
+type syncRefuseFS struct {
+	xfs.FS
+	dir, target string
+	removed     *atomic.Bool
+}
+
+func (f syncRefuseFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	f.FS, f.dir = sub, path.Join(f.dir, name)
+	return f, err
+}
+
+func (f syncRefuseFS) Remove(name string) error {
+	err := f.FS.Remove(name)
+	if err == nil && path.Join(f.dir, name) == f.target {
+		f.removed.Store(true)
+	}
+	return err
+}
+
+func (f syncRefuseFS) SyncDir(name string) error {
+	if path.Join(f.dir, name) == "" && f.removed.Swap(false) {
+		return errRootSyncRefused
+	}
+	return f.FS.SyncDir(name)
 }
 
 var _ = Describe("Delete on the pointer log", func() {
@@ -313,6 +347,24 @@ var _ = Describe("Delete on the pointer log", func() {
 			db = mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
 			Expect(fs.Exists(dir)).To(BeFalse())
 			Expect(db.Keys()).To(ConsistOf(HaveField("Key", idx)))
+		})
+
+		It("Should remove the directory at Open when the sync of its removal "+
+			"fails, and send the failure to the error handler", func(ctx SpecContext) {
+			Expect(iter.Close()).To(Succeed())
+			errs := make(chan error, 10)
+			opened := DeferClose(openDBOnFS(
+				ctx,
+				syncRefuseFS{FS: fs, target: dir, removed: &atomic.Bool{}},
+				cesium.WithPointerLog(),
+				cesium.WithErrorHandler(func(err error) { errs <- err }),
+			))
+			Eventually(errs).Should(Receive(SatisfyAll(
+				MatchError(errRootSyncRefused),
+				beMarked(cesium.ErrRemoveFailed),
+			)))
+			Expect(fs.Exists(dir)).To(BeFalse())
+			Expect(opened.Keys()).To(ConsistOf(HaveField("Key", idx)))
 		})
 	})
 
