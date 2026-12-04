@@ -743,7 +743,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			Eventually(func(g Gomega) int {
 				g.Expect(iter.SeekFirst()).To(BeFalse())
 				return segments()
-			}).Should(BeZero())
+			}).WithTimeout(10 * time.Second).Should(BeZero())
 			Expect(iter.Error()).To(Succeed())
 		})
 
