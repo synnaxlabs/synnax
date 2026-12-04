@@ -51,6 +51,8 @@ type engine struct {
 	log       *log.Log
 	ckpt      *checkpoint.Owner
 	budget    *segment.Budget
+	// fileSize is the stream length at which a commit seals the segment of a key.
+	fileSize int64
 	// readers pools the segment readers, which check their reads when the options check
 	// reads. A reader that checks holds a block.
 	readers sync.Pool
@@ -104,6 +106,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	e := &engine{
 		errorHandler: o.errorHandler,
 		fs:           o.fs,
+		fileSize:     int64(o.fileSize),
 		exec:         o.executor,
 		ready:        make(chan struct{}),
 		deletes:      make(chan struct{}, 1),

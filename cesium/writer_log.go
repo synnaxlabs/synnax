@@ -24,9 +24,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// segmentLimit is the stream length at which a commit seals the segment of a key.
-const segmentLimit = 1 << 30
-
 // entryLimit is the size of the records since the last sync at which a commit syncs, so
 // that the entry of a sync always fits in one log frame.
 const entryLimit = log.MaxFrame / 4
@@ -638,13 +635,13 @@ func (w *logWriter) record(r *keyRange) *logRecord {
 	return rec
 }
 
-// sealFull seals each segment that reached segmentLimit, so the next write creates
+// sealFull seals each segment that reached the file size cap, so the next write creates
 // another.
 func (w *logWriter) sealFull() error {
 	for _, lk := range w.keys {
 		// A seal ends the segment at its committed length, so a key with uncommitted
 		// samples keeps its segment.
-		if lk.w == nil || len(lk.ranges) > 0 || lk.w.Len() < segmentLimit {
+		if lk.w == nil || len(lk.ranges) > 0 || lk.w.Len() < w.e.fileSize {
 			continue
 		}
 		if err := w.seal(lk); err != nil {
