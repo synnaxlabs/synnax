@@ -1484,6 +1484,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Role", resource.TypeRole),
 		Entry("Schematic", resource.TypeSchematic),
 		Entry("SchematicSymbol", resource.TypeSchematicSymbol),
+		Entry("SerialPort", resource.TypeSerialPort),
 		Entry("SiftEnvironment", resource.TypeSiftEnvironment),
 		Entry("Status", resource.TypeStatus),
 		Entry("Table", resource.TypeTable),
