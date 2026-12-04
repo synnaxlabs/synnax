@@ -62,9 +62,15 @@ const renderSearch = async (
   render(<Harness items={items}>{workspace}</Harness>, { wrapper });
 };
 
+// Presses the keys in the search field, which keeps the focus while the palette is open.
 const press = (...codes: string[]): void => {
-  codes.forEach((code) => fireEvent.keyDown(window, { code }));
-  codes.toReversed().forEach((code) => fireEvent.keyUp(window, { code }));
+  const input = searchInput();
+  const modifiers = {
+    metaKey: codes.some((code) => code.startsWith("Meta")),
+    altKey: codes.some((code) => code.startsWith("Alt")),
+  };
+  codes.forEach((code) => fireEvent.keyDown(input, { code, ...modifiers }));
+  codes.toReversed().forEach((code) => fireEvent.keyUp(input, { code, ...modifiers }));
 };
 
 const createChannels = async (count: number): Promise<channel.Channel[]> => {
@@ -161,6 +167,7 @@ describe("Search.List", () => {
   describe("actions", () => {
     const onSelect = vi.fn();
     const beside = vi.fn();
+    const plot = vi.fn();
     const rename = vi.fn();
     const renameTab = vi.fn();
     const save = vi.fn();
@@ -184,6 +191,7 @@ describe("Search.List", () => {
           actions={[
             { slot: "enter", label: "Open", onClick: () => onSelect(item) },
             { slot: "beside", label: "Open beside", onClick: beside },
+            { slot: "alt", label: "Plot", onClick: plot },
             { slot: "rename", label: "Rename", onClick: rename },
           ]}
         />
@@ -239,6 +247,13 @@ describe("Search.List", () => {
       expect(beside).toHaveBeenCalledTimes(1);
       expect(onSelect).not.toHaveBeenCalled();
       expect(save).not.toHaveBeenCalled();
+    });
+
+    it("runs the type's own action on Alt+Enter, and never runs Enter", async () => {
+      await renderActions(1);
+      press("AltLeft", "Enter");
+      expect(plot).toHaveBeenCalledTimes(1);
+      expect(onSelect).not.toHaveBeenCalled();
     });
 
     it("renders only the pane and the two rows a highlight move touches", async () => {
