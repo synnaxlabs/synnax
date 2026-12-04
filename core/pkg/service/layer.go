@@ -1353,6 +1353,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if err = l.Task.SyncHashes(ctx); !ok(err, nil) {
 		return nil, err
 	}
+	// The composition migrations rewrite stored Arc text, so the Arcs fill their
+	// channel lists after them.
+	if err = l.Arc.FillLists(ctx); !ok(err, nil) {
+		return nil, err
+	}
 	if err = deleteRetiredChannels(
 		ctx,
 		cfg.Distribution.DB,

@@ -12,6 +12,7 @@ package arc_test
 import (
 	"context"
 	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -22,6 +23,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -198,6 +200,46 @@ var _ = Describe("Compile keys", Ordered, func() {
 				Should(Equal([2][]channel.Key{keys(in), keys(out)}))
 		},
 	)
+
+	It("Should fill the lists of a stored Arc only when FillLists runs", func(
+		ctx SpecContext,
+	) {
+		a := createArc(
+			ctx,
+			arc.TypeAutomation,
+			textBase("ck_fill", "ck_in * 2.0 -> ck_out"),
+		)
+		key := a.Base().Key
+		want := [2][]channel.Key{keys(in), keys(out)}
+		Eventually(lists(ctx, key)).Should(Equal(want))
+		var stored arc.Arc
+		Expect(svc.NewRetrieve().
+			Where(arc.MatchKeys(key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		b := stored.Base()
+		b.Reads, b.Writes = nil, nil
+		stored.SetBase(b)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, stored)
+		})).To(Succeed())
+		started := MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
+			DB:               db,
+			Table:            arcTable,
+			Channel:          channelSvc,
+			Group:            groupSvc,
+			Task:             taskSvc,
+			MatchTasks:       arcTaskSvc.MatchArcs,
+			Status:           statusSvc,
+			ImEx:             imex.NewService(),
+			TaskSyncDebounce: 5 * telem.Millisecond,
+		}))
+		Consistently(lists(ctx, key)).
+			WithTimeout(100 * time.Millisecond).
+			Should(Equal([2][]channel.Key{nil, nil}))
+		Expect(started.FillLists(ctx)).To(Succeed())
+		Eventually(lists(ctx, key)).Should(Equal(want))
+	})
 
 	It("Should keep the lists when an edit does not compile", func(ctx SpecContext) {
 		a := createArc(

@@ -744,9 +744,6 @@ func OpenService(
 		return nil, err
 	}
 	ok(nil, xio.NoFailCloserFunc(cfg.DB.Observe().OnChange(s.followCommit)))
-	if err = s.fillAll(ctx); !ok(err, nil) {
-		return nil, err
-	}
 	if err = s.registerImEx(ok); !ok(err, nil) {
 		return nil, err
 	}
