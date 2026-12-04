@@ -125,7 +125,7 @@ export const SelectionClicks = ({
       const item = start.inBox
         ? itemAtRef.current(client)
         : (e.target.closest(ITEM_SELECTOR)?.getAttribute("data-id") ?? null);
-      const shift = Diagram.MULTI_SELECT_KEY_CODES.some((k) => e.getModifierState(k));
+      const shift = Diagram.MULTI_SELECT_KEYS.some((k) => e.getModifierState(k));
       if (!onClickRef.current(item, shift, start.inBox)) return;
       e.stopPropagation();
       store.optionsStore.setState({ nodesSelectionActive: false });

@@ -12,7 +12,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import type { ReactElement } from "react";
 
-import { DUPLICATE_TRIGGER } from "@/vis/diagram/useTriggers";
+import { DUPLICATE_TRIGGER } from "@/vis/diagram/triggers";
 
 /** Props for {@link ClipboardItems}. */
 export interface ClipboardItemsProps {
