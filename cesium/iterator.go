@@ -52,8 +52,9 @@ type Iterator struct {
 	// writes can change the index between them.
 	cache *index.Cache
 	// views holds the view of each clock of a read on the pointer log, which each step
-	// loads again with the reset of cache.
-	views []*logView
+	// loads again with the reset of cache. viewArr backs it for a read on one clock.
+	views   []*logView
+	viewArr [1]*logView
 	// limited is true when the read has a limit reduction. A limited read is never
 	// chunked, because a chunk edge would cut its groups.
 	limited   bool

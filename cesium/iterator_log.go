@@ -32,12 +32,11 @@ import (
 type logView struct {
 	e *engine
 	// keys holds the clock and then each key of the read on it, and chs their Channels.
-	// next is the array that the next load fills.
-	keys      []ChannelKey
-	chs, next []*state.Channel
-	// frozen is true for each key that keeps its last Channel, and live counts the
-	// other keys, whose Channels came from the load of cur.
-	frozen []bool
+	// next is the array that the next load fills. live counts the keys that do not keep
+	// their last Channel, whose Channels came from the load of cur.
+	keys   []ChannelKey
+	chs    []viewKey
+	next   []*state.Channel
 	live   int
 	cur    uint64
 	loaded bool
@@ -50,6 +49,20 @@ type logView struct {
 	// readers counts the data cursors of the view. The Close of the last releases every
 	// use.
 	readers int
+	// The arrays back keys, chs, next, and loads for a clock and one key, and two
+	// loads,
+	// so a view that fits allocates none of them. A view must not be copied.
+	keyArr  [2]ChannelKey
+	chArr   [2]viewKey
+	nextArr [2]*state.Channel
+	loadArr [2]viewLoad
+}
+
+// viewKey is the Channel of a key of a view, and whether the key keeps it as its last
+// Channel for the rest of the read.
+type viewKey struct {
+	ch     *state.Channel
+	frozen bool
 }
 
 // viewLoad is the registered count of a load of a view, and the uses of its Channels.
@@ -58,18 +71,24 @@ type viewLoad struct {
 	uses  int
 }
 
-func newLogView(e *engine, clock ChannelKey) *logView {
-	v := &logView{e: e}
+// init sets up v for e with clock as its first key, and room for n keys in all.
+func (v *logView) init(e *engine, clock ChannelKey, n int) {
+	v.e = e
+	v.keys, v.chs, v.next = v.keyArr[:0], v.chArr[:0], v.nextArr[:0]
+	if n > len(v.keyArr) {
+		v.keys = make([]ChannelKey, 0, n)
+		v.chs = make([]viewKey, 0, n)
+		v.next = make([]*state.Channel, 0, n)
+	}
+	v.loads = v.loadArr[:0]
 	v.add(clock)
-	return v
 }
 
 // add adds key to the keys of v, and returns its index. It must come before the first
 // load.
 func (v *logView) add(key ChannelKey) int {
 	v.keys = append(v.keys, key)
-	v.chs = append(v.chs, nil)
-	v.frozen = append(v.frozen, false)
+	v.chs = append(v.chs, viewKey{})
 	v.live++
 	return len(v.keys) - 1
 }
@@ -78,10 +97,10 @@ func (v *logView) add(key ChannelKey) int {
 // that loads on, it also returns the registered count of that load, and true.
 func (v *logView) channel(i int) (*state.Channel, uint64, bool) {
 	v.load()
-	if v.frozen[i] {
-		return v.chs[i], 0, false
+	if v.chs[i].frozen {
+		return v.chs[i].ch, 0, false
 	}
-	return v.chs[i], v.cur, true
+	return v.chs[i].ch, v.cur, true
 }
 
 // load loads the live keys of v again when the step is new and the state published
@@ -109,8 +128,8 @@ func (v *logView) load() {
 		return
 	}
 	for i, ch := range v.next {
-		if !v.frozen[i] {
-			v.chs[i] = ch
+		if !v.chs[i].frozen {
+			v.chs[i].ch = ch
 		}
 	}
 	v.use(count, v.live)
@@ -124,14 +143,14 @@ func (v *logView) load() {
 // load drops the clock. Cover holds the segments of a frozen key in place of its use of
 // the last load.
 func (v *logView) freeze() {
-	all := v.chs[0] != nil && v.next[0] == nil
+	all := v.chs[0].ch != nil && v.next[0] == nil
 	n := 0
-	for i, ch := range v.chs {
-		if !v.frozen[i] && (all || (ch != nil && v.next[i] == nil)) {
-			if ch != nil {
-				v.e.hold(ch)
+	for i, k := range v.chs {
+		if !k.frozen && (all || (k.ch != nil && v.next[i] == nil)) {
+			if k.ch != nil {
+				v.e.hold(k.ch)
 			}
-			v.frozen[i] = true
+			v.chs[i].frozen = true
 			n++
 		}
 	}
@@ -181,14 +200,13 @@ func (v *logView) close() {
 	if v.loaded && v.live > 0 {
 		v.release(v.cur, v.live)
 	}
-	for i, frozen := range v.frozen {
-		if frozen && v.chs[i] != nil {
-			v.e.unhold(v.chs[i])
+	for _, k := range v.chs {
+		if k.frozen && k.ch != nil {
+			v.e.unhold(k.ch)
 		}
 	}
 	v.fresh, v.loaded, v.live = false, false, len(v.keys)
 	clear(v.chs)
-	clear(v.frozen)
 }
 
 // logSource opens the cursors of key nth of view on the pointer log layout. Key 0 is

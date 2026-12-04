@@ -50,7 +50,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			Cache:         cache,
 		}
 		if db.engine != nil {
-			iter, iterErr := db.openLogIterator(key, ucfg, clocks)
+			iter, iterErr := db.openLogIterator(key, ucfg, clocks, len(cfg.Channels))
 			if iterErr != nil {
 				return nil, iterErr
 			}
@@ -68,35 +68,38 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		internal = append(internal, u)
 	}
 	_, limited := cfg.Reduction.Variant.(telem.LimitReduction)
-	views := make([]*logView, 0, len(clocks))
-	for _, c := range clocks {
-		views = append(views, c.view)
-	}
-	return &Iterator{
+	iter = &Iterator{
 		internal:  internal,
 		cache:     cache,
-		views:     views,
 		limited:   limited,
 		chunkSize: db.chunkSize,
 		ins:       db.Instrumentation,
 		guard:     &db.guard,
-	}, nil
+	}
+	iter.views = iter.viewArr[:0]
+	for _, c := range clocks {
+		iter.views = append(iter.views, &c.view)
+	}
+	return iter, nil
 }
 
-// logClock is the view and the index of a clock, which the keys of a read on it share.
+// logClock is the view, the index, and the source of the index of a clock, which the
+// keys of a read on it share. A logClock must not be copied.
 type logClock struct {
-	view *logView
-	idx  *index.Domain
+	view logView
+	src  logSource
+	idx  index.Domain
 }
 
 // openLogIterator opens the iterator of key on the pointer log layout, which takes the
 // stamps of a data channel from its clock. The keys on one clock share its view and its
 // index in clocks, so they read one state in each step and share the lookups of
-// cfg.Cache. The caller holds db.mu.
+// cfg.Cache. A read has keys keys. The caller holds db.mu.
 func (db *DB) openLogIterator(
 	key ChannelKey,
 	cfg unary.IteratorConfig,
 	clocks map[ChannelKey]*logClock,
+	keys int,
 ) (*unary.Iterator, error) {
 	ch, ok := db.mu.channels[key]
 	if !ok {
@@ -105,14 +108,16 @@ func (db *DB) openLogIterator(
 	clock := ch.Clock()
 	c, ok := clocks[clock]
 	if !ok {
-		view := newLogView(db.engine, clock)
-		c = &logClock{view: view, idx: &index.Domain{
+		c = &logClock{}
+		c.view.init(db.engine, clock, 1+keys)
+		c.src.view = &c.view
+		c.idx = index.Domain{
 			Instrumentation: db.Instrumentation,
-			DB:              &logSource{view: view},
+			DB:              &c.src,
 			Channel:         db.mu.channels[clock],
-		}}
+		}
 		clocks[clock] = c
 	}
-	data := &logSource{view: c.view, nth: c.view.add(key)}
-	return unary.NewIterator(db.Instrumentation, ch, data, c.idx, cfg)
+	data := &logSource{view: &c.view, nth: c.view.add(key)}
+	return unary.NewIterator(db.Instrumentation, ch, data, &c.idx, cfg)
 }
