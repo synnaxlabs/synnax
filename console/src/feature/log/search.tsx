@@ -11,7 +11,7 @@ import type { channel, log, resource } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Color, Log } from "@synnaxlabs/pluto";
 import type { color } from "@synnaxlabs/x";
-import { type ReactElement, Suspense } from "react";
+import type { ReactElement } from "react";
 
 import { ContextMenu as LogContextMenu } from "@/feature/log/ContextMenu";
 import { Palette } from "@/platform/palette";
@@ -60,9 +60,7 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
   return (
     <>
       <Search.Detail icon={ICON} title={item.name} aside="Log">
-        <Suspense fallback={null}>
-          <Fields logKey={item.id.key} />
-        </Suspense>
+        <Fields logKey={item.id.key} />
       </Search.Detail>
       <Palette.ActionBar actions={actions} />
     </>

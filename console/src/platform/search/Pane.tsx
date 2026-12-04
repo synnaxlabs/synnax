@@ -14,17 +14,40 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel, Color as PColor, Project, Rack, Ranger } from "@synnaxlabs/pluto";
-import { type color, primitive, TimeRange, TimeSpan } from "@synnaxlabs/x";
-import { Fragment, type ReactElement, type ReactNode, Suspense } from "react";
+import {
+  Channel,
+  Color as PColor,
+  Errors,
+  Project,
+  Rack,
+  Ranger,
+} from "@synnaxlabs/pluto";
+import { type color, errors, primitive, TimeRange, TimeSpan } from "@synnaxlabs/x";
+import { Fragment, type ReactElement, type ReactNode } from "react";
 
 import { CSS } from "@/platform/css";
+
+// A result can be deleted while it is highlighted, and a read can fail.
+const Failed = ({ error }: Errors.FallbackProps): ReactElement => {
+  // A read wraps the error of the Core, which says why the read failed.
+  const cause = Array.from(errors.causes(error)).at(-1);
+  return (
+    <Status.Summary
+      variant="error"
+      level="small"
+      center={false}
+      message="Failed to load details"
+      description={errors.fromUnknown(cause ?? error).message}
+    />
+  );
+};
 
 export interface DetailProps {
   icon?: ReactNode;
   title: ReactNode;
   /** Names the kind of result, such as its type. */
   aside?: ReactNode;
+  /** The facts. They can suspend, and a failed read shows in their place. */
   children?: ReactNode;
 }
 
@@ -50,7 +73,9 @@ export const Detail = ({ icon, title, aside, children }: DetailProps): ReactElem
     </Flex.Box>
     {children != null && (
       <Flex.Box y gap="medium" className={CSS.BE("palette", "pane-body")}>
-        {children}
+        <Errors.SuspenseBoundary loading={null} FallbackComponent={Failed}>
+          {children}
+        </Errors.SuspenseBoundary>
       </Flex.Box>
     )}
   </>
@@ -229,15 +254,15 @@ const ProjectNameBase = ({ projectKey }: { projectKey: project.Key }): ReactElem
   );
 };
 
-/** The name of the project that holds a visualization. */
+/** The name of the project that holds a visualization, or why it failed to load. */
 export const ProjectName = ({
   projectKey,
 }: {
   projectKey: project.Key;
 }): ReactElement => (
-  <Suspense fallback={null}>
+  <Errors.SuspenseBoundary loading={null} FallbackComponent={Failed}>
     <ProjectNameBase projectKey={projectKey} />
-  </Suspense>
+  </Errors.SuspenseBoundary>
 );
 
 /** The name of the rack that runs a task. */

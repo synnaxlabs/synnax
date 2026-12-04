@@ -57,4 +57,41 @@ describe("Task.ContextMenu", () => {
     fireEvent.click(screen.getByText("Rename"));
     expect(onRename).toHaveBeenCalledWith(expect.objectContaining({ key: t.key }));
   });
+
+  describe("replaced items", () => {
+    it("should offer Edit configuration and Plot when the surface replaces nothing", async () => {
+      const t = await createTask();
+      await renderMenu(<Task.ContextMenu keys={[t.key]} onRename={() => {}} />);
+      expect(await screen.findByText("Edit configuration")).toBeTruthy();
+      expect(screen.getByText("Plot")).toBeTruthy();
+    });
+
+    it("should leave out the items the surface replaces", async () => {
+      const t = await createTask();
+      await renderMenu(
+        <Task.ContextMenu
+          keys={[t.key]}
+          onRename={() => {}}
+          replacedItems={["edit", "plot"]}
+        />,
+      );
+      // Rename needs the same grant as Edit configuration.
+      expect(await screen.findByText("Rename")).toBeTruthy();
+      expect(screen.queryByText("Edit configuration")).toBeNull();
+      expect(screen.queryByText("Plot")).toBeNull();
+    });
+
+    it("should pass Edit on to the menu of the Arc for the task of an Arc", async () => {
+      const { task: t } = await createBoundArc(client);
+      await renderMenu(
+        <Task.ContextMenu
+          keys={[t.key]}
+          onRename={() => {}}
+          replacedItems={["edit", "plot"]}
+        />,
+      );
+      expect(await screen.findByText("Rename")).toBeTruthy();
+      expect(screen.queryByText("Edit")).toBeNull();
+    });
+  });
 });

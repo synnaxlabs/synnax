@@ -11,7 +11,7 @@ import type { channel, resource, schematic } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Schematic } from "@synnaxlabs/pluto";
 import { strings } from "@synnaxlabs/x";
-import { type ReactElement, Suspense } from "react";
+import type { ReactElement } from "react";
 
 import { ContextMenu as SchematicContextMenu } from "@/feature/schematic/ContextMenu";
 import { Palette } from "@/platform/palette";
@@ -82,9 +82,7 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
   return (
     <>
       <Search.Detail icon={ICON} title={item.name} aside="Schematic">
-        <Suspense fallback={null}>
-          <Fields schematicKey={item.id.key} />
-        </Suspense>
+        <Fields schematicKey={item.id.key} />
       </Search.Detail>
       <Palette.ActionBar actions={actions} />
     </>

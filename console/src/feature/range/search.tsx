@@ -10,7 +10,7 @@
 import { DisconnectedError, lineplot, type resource } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Color, Ranger, Synnax } from "@synnaxlabs/pluto";
+import { Access, Color, Ranger, Synnax } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Card } from "@/feature/range/toolbar/card";
@@ -37,8 +37,8 @@ const useOpen = (): ((item: resource.Resource) => void) => {
 };
 
 /**
- * Alt+Enter adds the range to the plot that has focus, or plots it on a new one. Start
- * is in the menu only.
+ * Alt+Enter adds the range to the plot that has focus, or plots it on a new one. Like
+ * the menu, it needs the grant to create a plot. Start is in the menu only.
  */
 const useActions = (item: resource.Resource): Palette.Action[] => {
   const open = useOpen();
@@ -47,14 +47,17 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
   const focused = Panel.useFocusedResource();
   const plot = Range.useAddToNewPlot();
   const addToPlot = Range.useAddToPlot();
-  const alt: Palette.Action =
-    focused?.type === lineplot.TYPE_RESOURCE_ID.type
-      ? {
-          slot: "alt",
-          label: "Add to plot",
-          onClick: () => addToPlot(focused.key, [item.id.key]),
-        }
-      : { slot: "alt", label: "Plot", onClick: () => plot([item.id.key]) };
+  const canPlot = Access.useCreateGranted(lineplot.TYPE_RESOURCE_ID);
+  let alt: Palette.Action | null = null;
+  if (canPlot)
+    alt =
+      focused?.type === lineplot.TYPE_RESOURCE_ID.type
+        ? {
+            slot: "alt",
+            label: "Add to plot",
+            onClick: () => addToPlot(focused.key, [item.id.key]),
+          }
+        : { slot: "alt", label: "Plot", onClick: () => plot([item.id.key]) };
   return [enter, beside, alt, rename].filter((a) => a != null);
 };
 

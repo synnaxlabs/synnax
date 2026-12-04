@@ -11,7 +11,7 @@ import type { resource, table } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Table } from "@synnaxlabs/pluto";
 import { strings } from "@synnaxlabs/x";
-import { type ReactElement, Suspense } from "react";
+import type { ReactElement } from "react";
 
 import { ContextMenu as TableContextMenu } from "@/feature/table/ContextMenu";
 import { Palette } from "@/platform/palette";
@@ -60,9 +60,7 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
   return (
     <>
       <Search.Detail icon={ICON} title={item.name} aside="Table">
-        <Suspense fallback={null}>
-          <Fields tableKey={item.id.key} />
-        </Suspense>
+        <Fields tableKey={item.id.key} />
       </Search.Detail>
       <Palette.ActionBar actions={actions} />
     </>
