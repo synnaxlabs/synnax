@@ -12,6 +12,7 @@
 import { caseconv } from "@synnaxlabs/x";
 import { z } from "zod";
 
+import { channel } from "@/channel";
 import { group } from "@/group";
 import { resource } from "@/resource";
 
@@ -101,7 +102,28 @@ export const ungroupGroupsChangeZ = z.object({
 });
 export interface UngroupGroupsChange extends z.infer<typeof ungroupGroupsChangeZ> {}
 
-export const CHANGE_TYPES = ["delete", "delete_groups", "ungroup_groups"] as const;
+/**
+ * MoveChannelsChange moves channels to a channel folder, and heals each tombstone at a
+ * new path.
+ */
+export const moveChannelsChangeZ = z.object({
+  type: z.literal("move_channels"),
+  /** channels are the channels to move. */
+  channels: channel.keyZ.array().default(() => []),
+  /**
+   * group is the channel folder to move the channels to. Absent moves them out of any
+   * folder.
+   */
+  group: group.keyZ.optional(),
+});
+export interface MoveChannelsChange extends z.infer<typeof moveChannelsChangeZ> {}
+
+export const CHANGE_TYPES = [
+  "delete",
+  "delete_groups",
+  "ungroup_groups",
+  "move_channels",
+] as const;
 export const changeTypeZ = z.enum(CHANGE_TYPES);
 export type ChangeType = z.infer<typeof changeTypeZ>;
 
@@ -110,8 +132,10 @@ export const changeZ = z.discriminatedUnion("type", [
   deleteChangeZ,
   deleteGroupsChangeZ,
   ungroupGroupsChangeZ,
+  moveChannelsChangeZ,
 ]);
-export type Change = DeleteChange | DeleteGroupsChange | UngroupGroupsChange;
+export type Change =
+  DeleteChange | DeleteGroupsChange | UngroupGroupsChange | MoveChannelsChange;
 
 export const CHANGE_SCHEMAS: {
   [K in ChangeType]: z.ZodType<Extract<Change, { type: K }>>;
@@ -119,6 +143,7 @@ export const CHANGE_SCHEMAS: {
   delete: deleteChangeZ,
   delete_groups: deleteGroupsChangeZ,
   ungroup_groups: ungroupGroupsChangeZ,
+  move_channels: moveChannelsChangeZ,
 };
 
 /** Plan is every record that a change touches, with the picks for each. */
@@ -132,7 +157,7 @@ export const planZ = z.object({
   kept: z.uint32(),
   /**
    * hidden counts the entries that the caller cannot see: their records, or a folder on
-   * their paths. One pick covers the ones that stop the change.
+   * their paths. One pick covers each of them that offers it.
    */
   hidden: hiddenZ,
   /**
@@ -140,7 +165,7 @@ export const planZ = z.object({
    * counts, with the caller's picks. Apply refuses a token that no longer matches.
    */
   token: z.string(),
-  /** records are the records that the caller deletes. */
+  /** records are the records that the change names. */
   records: resource.idZ.array().default(() => []),
 });
 export interface Plan extends z.infer<typeof planZ> {}
@@ -151,7 +176,7 @@ export const planRequestZ = z.object({
   change: changeZ,
   /** picks maps the text form of the record of a visible entry to the pick for it. */
   picks: caseconv.preserveKeys(z.record(z.string(), effectZ).default(() => ({}))),
-  /** hidden is the pick for every hidden entry that stops the change. */
+  /** hidden is the pick for every hidden entry that offers it. */
   hidden: effectZ.optional(),
 });
 export interface PlanRequest extends z.infer<typeof planRequestZ> {}
@@ -164,7 +189,7 @@ export const applyRequestZ = z.object({
   token: z.string().default(""),
   /** picks maps the text form of the record of a visible entry to the pick for it. */
   picks: caseconv.preserveKeys(z.record(z.string(), effectZ).default(() => ({}))),
-  /** hidden is the pick for every hidden entry that stops the change. */
+  /** hidden is the pick for every hidden entry that offers it. */
   hidden: effectZ.optional(),
 });
 export interface ApplyRequest extends z.infer<typeof applyRequestZ> {}
@@ -193,7 +218,20 @@ export const ungroupGroupsResponseZ = z.object({
 });
 export interface UngroupGroupsResponse extends z.infer<typeof ungroupGroupsResponseZ> {}
 
-export const RESPONSE_TYPES = ["delete", "delete_groups", "ungroup_groups"] as const;
+/** MoveChannelsResponse answers a move of channels. */
+export const moveChannelsResponseZ = z.object({
+  type: z.literal("move_channels"),
+  /** plan is the plan of the move. */
+  plan: planZ,
+});
+export interface MoveChannelsResponse extends z.infer<typeof moveChannelsResponseZ> {}
+
+export const RESPONSE_TYPES = [
+  "delete",
+  "delete_groups",
+  "ungroup_groups",
+  "move_channels",
+] as const;
 export const responseTypeZ = z.enum(RESPONSE_TYPES);
 export type ResponseType = z.infer<typeof responseTypeZ>;
 
@@ -202,8 +240,10 @@ export const responseZ = z.discriminatedUnion("type", [
   deleteResponseZ,
   deleteGroupsResponseZ,
   ungroupGroupsResponseZ,
+  moveChannelsResponseZ,
 ]);
-export type Response = DeleteResponse | DeleteGroupsResponse | UngroupGroupsResponse;
+export type Response =
+  DeleteResponse | DeleteGroupsResponse | UngroupGroupsResponse | MoveChannelsResponse;
 
 export const RESPONSE_SCHEMAS: {
   [K in ResponseType]: z.ZodType<Extract<Response, { type: K }>>;
@@ -211,4 +251,5 @@ export const RESPONSE_SCHEMAS: {
   delete: deleteResponseZ,
   delete_groups: deleteGroupsResponseZ,
   ungroup_groups: ungroupGroupsResponseZ,
+  move_channels: moveChannelsResponseZ,
 };

@@ -11,12 +11,13 @@ import { NotFoundError, resource, type Synnax as Client } from "@synnaxlabs/clie
 import { Component } from "@synnaxlabs/lyra/component";
 import { context } from "@synnaxlabs/lyra/context";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { useCombinedStateAndRef } from "@synnaxlabs/lyra/hooks";
+import { useCombinedRefs, useCombinedStateAndRef } from "@synnaxlabs/lyra/hooks";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as Base } from "@synnaxlabs/lyra/tree";
+import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Access, Synnax } from "@synnaxlabs/pluto";
 import { array, state as xstate } from "@synnaxlabs/x";
 import {
@@ -24,12 +25,15 @@ import {
   type KeyboardEvent,
   type ReactElement,
   type ReactNode,
+  type RefObject,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 
 import { Clipboard } from "@/platform/clipboard";
+import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import type { Source } from "@/platform/tree/children";
 import { useContextMenus, useItems } from "@/platform/tree/context";
@@ -154,6 +158,59 @@ const TreeItem = (props: Base.ItemProps<string>) =>
   );
 
 const itemRenderProp = Component.renderProp(TreeItem);
+
+const RENAME_TRIGGERS: Triggers.Trigger[] = [ContextMenu.RENAME_TRIGGER];
+
+// Above the Cmd+E of the app shell, which renames the focused tab.
+const RENAME_PRIORITY = 1;
+
+interface RenameKeysProps {
+  /** The key acts only while the focus is inside this element. */
+  treeRef: RefObject<HTMLDivElement | null>;
+  /** Renames the selected item. Without it, the key renames nothing. */
+  onRename?: () => void;
+}
+
+// Owns Cmd+E while the tree has the focus. It stops the press and its release, so the
+// shell's Cmd+E never renames the focused tab from inside the tree. A press inside a
+// name that is being edited renames nothing.
+const RenameKeys = ({ treeRef, onRename }: RenameKeysProps): null => {
+  Triggers.use({
+    triggers: RENAME_TRIGGERS,
+    loose: true,
+    priority: RENAME_PRIORITY,
+    enabled: () => treeRef.current?.contains(document.activeElement) === true,
+    callback: ({ stage, target, stopPropagation }) => {
+      stopPropagation();
+      if (stage === "start" && onRename != null && !target.isContentEditable)
+        onRename();
+    },
+  });
+  return null;
+};
+
+interface SelectedRenameKeysProps extends Pick<RenameKeysProps, "treeRef"> {
+  id: resource.ID;
+  store: Store.Store;
+  onRename: (resource: Resource) => void;
+}
+
+// Renames the one selected item when the user may rename it.
+const SelectedRenameKeys = ({
+  id,
+  store,
+  treeRef,
+  onRename,
+}: SelectedRenameKeysProps): ReactElement => {
+  const canRename = Access.useUpdateGranted(id);
+  const handleRename = () => {
+    const renamed = store.get(resource.idToString(id));
+    if (renamed != null) onRename(renamed);
+  };
+  return (
+    <RenameKeys treeRef={treeRef} onRename={canRename ? handleRename : undefined} />
+  );
+};
 
 interface CreateStoreParams extends Pick<
   InternalProps,
@@ -296,10 +353,31 @@ const Internal = ({
     const resources = getItem(selectedRef.current);
     return resources.length === 0 ? null : content(resources);
   });
+  const treeRef = useRef<HTMLDivElement>(null);
+  const combinedRef = useCombinedRefs(ref, treeRef);
+  const renameID =
+    selected.length === 1 && !Store.isMoreKey(selected[0])
+      ? resource.parseID(selected[0])
+      : null;
+  const RenameItem = renameID == null ? null : resolveItem(renameID.type);
 
   return (
     <Context value={{ store, ...dragAndDrop }}>
       <Menu.ContextMenu menu={renderMenu} {...menuProps} />
+      {renameID != null && RenameItem?.renamable === true ? (
+        <RenameItem.OnRename>
+          {(onRename) => (
+            <SelectedRenameKeys
+              id={renameID}
+              store={store}
+              treeRef={treeRef}
+              onRename={onRename}
+            />
+          )}
+        </RenameItem.OnRename>
+      ) : (
+        <RenameKeys treeRef={treeRef} />
+      )}
       <Base.Tree<string, Resource>
         {...treeProps}
         showRules
@@ -317,7 +395,7 @@ const Internal = ({
         pinned={shape.keys.filter(store.isDraft)}
         onContextMenu={menuProps.open}
         {...copyProps}
-        ref={ref}
+        ref={combinedRef}
         onKeyDown={onKeyDown}
       >
         {itemRenderProp}

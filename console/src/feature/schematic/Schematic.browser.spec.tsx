@@ -661,7 +661,7 @@ describe("Schematic tab content", () => {
           ],
         },
         sessionState: { editable: true, selected: ["a", "b"] },
-        additionalRegistry: REGISTRY,
+        additionalRegistry: STUB_REGISTRY,
         visible: true,
       });
       await waitFor(() => getElement("b"));

@@ -15,7 +15,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/x/encoding/json"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -35,8 +34,7 @@ var _ = Describe("Variable-length channel", func() {
 				ShouldNotLeakGoroutines()
 				fs = openFS()
 				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("index")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("index")),
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
 						DataType: telem.TimestampT,
@@ -44,8 +42,7 @@ var _ = Describe("Variable-length channel", func() {
 					},
 				}))
 				dataDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("data")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("data")),
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
 						DataType: telem.StringT,
@@ -77,8 +74,7 @@ var _ = Describe("Variable-length channel", func() {
 				})
 				It("Should write and read JSON data", func(ctx SpecContext) {
 					jsonDB := MustSucceed(unary.Open(ctx, unary.Config{
-						FS:        MustSucceed(fs.Sub("json-data")),
-						MetaCodec: json.Codec,
+						FS: MustSucceed(fs.Sub("json-data")),
 						Channel: channel.Channel{
 							Key:      GenerateChannelKey(),
 							DataType: telem.JSONT,
@@ -113,8 +109,7 @@ var _ = Describe("Variable-length channel", func() {
 				})
 				It("Should write and read bytes data", func(ctx SpecContext) {
 					bytesDB := MustSucceed(unary.Open(ctx, unary.Config{
-						FS:        MustSucceed(fs.Sub("bytes-data")),
-						MetaCodec: json.Codec,
+						FS: MustSucceed(fs.Sub("bytes-data")),
 						Channel: channel.Channel{
 							Key:      GenerateChannelKey(),
 							DataType: telem.BytesT,
@@ -190,8 +185,7 @@ var _ = Describe("Variable-length channel", func() {
 					func(ctx SpecContext) {
 						subFS := MustSucceed(fs.Sub("flush-on-commit"))
 						idx := MustSucceed(unary.Open(ctx, unary.Config{
-							FS:        MustSucceed(subFS.Sub("idx")),
-							MetaCodec: json.Codec,
+							FS: MustSucceed(subFS.Sub("idx")),
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
 								DataType: telem.TimestampT,
@@ -201,8 +195,7 @@ var _ = Describe("Variable-length channel", func() {
 						defer func() { Expect(idx.Close()).To(Succeed()) }()
 						rec := NewRecorder(MustSucceed(subFS.Sub("data")))
 						data := MustSucceed(unary.Open(ctx, unary.Config{
-							FS:        rec,
-							MetaCodec: json.Codec,
+							FS: rec,
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
 								DataType: telem.StringT,
@@ -256,8 +249,7 @@ var _ = Describe("Variable-length channel", func() {
 						// which is the path the buffered scan optimizes.
 						subFS := MustSucceed(fs.Sub("cold-rebuild"))
 						seedIdx := MustSucceed(unary.Open(ctx, unary.Config{
-							FS:        MustSucceed(subFS.Sub("idx")),
-							MetaCodec: json.Codec,
+							FS: MustSucceed(subFS.Sub("idx")),
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
 								DataType: telem.TimestampT,
@@ -265,8 +257,7 @@ var _ = Describe("Variable-length channel", func() {
 							},
 						}))
 						seedData := MustSucceed(unary.Open(ctx, unary.Config{
-							FS:        MustSucceed(subFS.Sub("data")),
-							MetaCodec: json.Codec,
+							FS: MustSucceed(subFS.Sub("data")),
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
 								DataType: telem.StringT,
@@ -293,8 +284,7 @@ var _ = Describe("Variable-length channel", func() {
 
 						// Reopen against the same FS. Cache is empty.
 						reopenIdx := MustSucceed(unary.Open(ctx, unary.Config{
-							FS:        MustSucceed(subFS.Sub("idx")),
-							MetaCodec: json.Codec,
+							FS: MustSucceed(subFS.Sub("idx")),
 							Channel: channel.Channel{
 								Key:      seedIdx.Channel().Key,
 								DataType: telem.TimestampT,
@@ -304,8 +294,7 @@ var _ = Describe("Variable-length channel", func() {
 						defer func() { Expect(reopenIdx.Close()).To(Succeed()) }()
 						rec := NewRecorder(MustSucceed(subFS.Sub("data")))
 						reopenData := MustSucceed(unary.Open(ctx, unary.Config{
-							FS:        rec,
-							MetaCodec: json.Codec,
+							FS: rec,
 							Channel: channel.Channel{
 								Key:      seedData.Channel().Key,
 								DataType: telem.StringT,
@@ -342,8 +331,7 @@ var _ = Describe("Variable-length channel", func() {
 					func(ctx SpecContext) {
 						subFS := MustSucceed(fs.Sub("rollover-flush"))
 						idx := MustSucceed(unary.Open(ctx, unary.Config{
-							FS:        MustSucceed(subFS.Sub("idx")),
-							MetaCodec: json.Codec,
+							FS: MustSucceed(subFS.Sub("idx")),
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
 								DataType: telem.TimestampT,
@@ -354,8 +342,7 @@ var _ = Describe("Variable-length channel", func() {
 						defer func() { Expect(idx.Close()).To(Succeed()) }()
 						rec := NewRecorder(MustSucceed(subFS.Sub("data")))
 						data := MustSucceed(unary.Open(ctx, unary.Config{
-							FS:        rec,
-							MetaCodec: json.Codec,
+							FS: rec,
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
 								DataType: telem.StringT,
@@ -425,8 +412,7 @@ var _ = Describe("Variable-length channel", func() {
 					func(ctx SpecContext) {
 						subFS := MustSucceed(fs.Sub("multi-commit-flush"))
 						idx := MustSucceed(unary.Open(ctx, unary.Config{
-							FS:        MustSucceed(subFS.Sub("idx")),
-							MetaCodec: json.Codec,
+							FS: MustSucceed(subFS.Sub("idx")),
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
 								DataType: telem.TimestampT,
@@ -436,8 +422,7 @@ var _ = Describe("Variable-length channel", func() {
 						defer func() { Expect(idx.Close()).To(Succeed()) }()
 						rec := NewRecorder(MustSucceed(subFS.Sub("data")))
 						data := MustSucceed(unary.Open(ctx, unary.Config{
-							FS:        rec,
-							MetaCodec: json.Codec,
+							FS: rec,
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
 								DataType: telem.StringT,
@@ -490,8 +475,7 @@ var _ = Describe("Variable-length channel", func() {
 					func(ctx SpecContext) {
 						subFS := MustSucceed(fs.Sub("cache-refresh"))
 						idx2 := MustSucceed(unary.Open(ctx, unary.Config{
-							FS:        MustSucceed(subFS.Sub("idx")),
-							MetaCodec: json.Codec,
+							FS: MustSucceed(subFS.Sub("idx")),
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
 								DataType: telem.TimestampT,
@@ -500,8 +484,7 @@ var _ = Describe("Variable-length channel", func() {
 						}))
 						defer func() { Expect(idx2.Close()).To(Succeed()) }()
 						data2 := MustSucceed(unary.Open(ctx, unary.Config{
-							FS:        MustSucceed(subFS.Sub("data")),
-							MetaCodec: json.Codec,
+							FS: MustSucceed(subFS.Sub("data")),
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
 								DataType: telem.StringT,
@@ -602,8 +585,7 @@ var _ = Describe("Variable-length channel", func() {
 					func(ctx SpecContext) {
 						subFS := MustSucceed(fs.Sub("handoff-basic"))
 						idx := MustSucceed(unary.Open(ctx, unary.Config{
-							FS:        MustSucceed(subFS.Sub("idx")),
-							MetaCodec: json.Codec,
+							FS: MustSucceed(subFS.Sub("idx")),
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
 								DataType: telem.TimestampT,
@@ -613,8 +595,7 @@ var _ = Describe("Variable-length channel", func() {
 						defer func() { Expect(idx.Close()).To(Succeed()) }()
 						rec := NewRecorder(MustSucceed(subFS.Sub("data")))
 						data := MustSucceed(unary.Open(ctx, unary.Config{
-							FS:        rec,
-							MetaCodec: json.Codec,
+							FS: rec,
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
 								DataType: telem.StringT,
@@ -683,8 +664,7 @@ var _ = Describe("Variable-length channel", func() {
 					func(ctx SpecContext) {
 						subFS := MustSucceed(fs.Sub("handoff-uncommitted"))
 						idx := MustSucceed(unary.Open(ctx, unary.Config{
-							FS:        MustSucceed(subFS.Sub("idx")),
-							MetaCodec: json.Codec,
+							FS: MustSucceed(subFS.Sub("idx")),
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
 								DataType: telem.TimestampT,
@@ -693,8 +673,7 @@ var _ = Describe("Variable-length channel", func() {
 						}))
 						defer func() { Expect(idx.Close()).To(Succeed()) }()
 						data := MustSucceed(unary.Open(ctx, unary.Config{
-							FS:        MustSucceed(subFS.Sub("data")),
-							MetaCodec: json.Codec,
+							FS: MustSucceed(subFS.Sub("data")),
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
 								DataType: telem.StringT,
@@ -744,8 +723,7 @@ var _ = Describe("Variable-length channel", func() {
 					func(ctx SpecContext) {
 						subFS := MustSucceed(fs.Sub("handoff-roundtrip"))
 						idx := MustSucceed(unary.Open(ctx, unary.Config{
-							FS:        MustSucceed(subFS.Sub("idx")),
-							MetaCodec: json.Codec,
+							FS: MustSucceed(subFS.Sub("idx")),
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
 								DataType: telem.TimestampT,
@@ -754,8 +732,7 @@ var _ = Describe("Variable-length channel", func() {
 						}))
 						defer func() { Expect(idx.Close()).To(Succeed()) }()
 						data := MustSucceed(unary.Open(ctx, unary.Config{
-							FS:        MustSucceed(subFS.Sub("data")),
-							MetaCodec: json.Codec,
+							FS: MustSucceed(subFS.Sub("data")),
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
 								DataType: telem.StringT,
@@ -923,7 +900,6 @@ var _ = Describe("Variable-length channel", func() {
 				It("Should garbage collect after deletion", func(ctx SpecContext) {
 					gcDB := MustSucceed(unary.Open(ctx, unary.Config{
 						FS:          MustSucceed(fs.Sub("gc")),
-						MetaCodec:   json.Codec,
 						GCThreshold: 0.01,
 						Channel: channel.Channel{
 							Key:      GenerateChannelKey(),

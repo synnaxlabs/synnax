@@ -16,6 +16,7 @@ import { Panel } from "@/platform/panel";
 import type { Selector } from "@/platform/selector";
 
 export * from "@/feature/lineplot/commands";
+export * from "@/feature/lineplot/ContextMenu";
 export * from "@/feature/lineplot/link";
 export * from "@/feature/lineplot/search";
 export * from "@/feature/lineplot/tree";

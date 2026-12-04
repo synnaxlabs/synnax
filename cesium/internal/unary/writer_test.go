@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/domain"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -37,8 +36,7 @@ import (
 func filterDataFiles(l []os.FileInfo) []os.FileInfo {
 	return lo.Filter(l, func(item os.FileInfo, _ int) bool {
 		return item.Name() != "counter.domain" && item.Name() != "index.domain" &&
-			item.Name() != "tombstone.domain" &&
-			item.Name() != "meta.json"
+			item.Name() != "tombstone.domain"
 	})
 }
 
@@ -53,8 +51,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 				BeforeEach(func(ctx SpecContext) {
 					fs = openFS()
 					db = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        fs,
-						MetaCodec: json.Codec,
+						FS: fs,
 						Channel: channel.Channel{
 							Key:      2,
 							DataType: telem.TimestampT,
@@ -957,8 +954,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					fs := openFS()
 					indexFS = MustSucceed(fs.Sub("index"))
 					indexDB = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        indexFS,
-						MetaCodec: json.Codec,
+						FS: indexFS,
 						Channel: channel.Channel{
 							Key:      index,
 							DataType: telem.TimestampT,
@@ -971,8 +967,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					}))
 					dataFS = MustSucceed(fs.Sub("data"))
 					dataDB = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        dataFS,
-						MetaCodec: json.Codec,
+						FS: dataFS,
 						Channel: channel.Channel{
 							Key:      data,
 							DataType: telem.Int64T,
@@ -1628,8 +1623,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 				BeforeEach(func(ctx SpecContext) {
 					fs = openFS()
 					db = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        fs,
-						MetaCodec: json.Codec,
+						FS: fs,
 						Channel: channel.Channel{
 							Key:      2,
 							DataType: telem.TimestampT,
@@ -1698,8 +1692,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						"Held commit after another writer rolled the file over",
 						func(ctx SpecContext) {
 							rolled := MustOpen(unary.Open(ctx, unary.Config{
-								FS:        openFS(),
-								MetaCodec: json.Codec,
+								FS: openFS(),
 								Channel: channel.Channel{
 									Key:      3,
 									DataType: telem.TimestampT,
@@ -1856,8 +1849,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 				BeforeEach(func(ctx SpecContext) {
 					fs = openFS()
 					db = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        fs,
-						MetaCodec: json.Codec,
+						FS: fs,
 						Channel: channel.Channel{
 							Key:      key,
 							DataType: telem.TimestampT,
@@ -1923,7 +1915,6 @@ var _ = Describe("Writer Persist", func() {
 			GinkgoHelper()
 			return MustSucceed(unary.Open(ctx, unary.Config{
 				FS:              mem,
-				MetaCodec:       json.Codec,
 				Channel:         ch,
 				Instrumentation: PanicLogger(),
 			}))
@@ -1971,7 +1962,6 @@ var _ = Describe("DB Persist", func() {
 				GinkgoHelper()
 				return MustSucceed(unary.Open(ctx, unary.Config{
 					FS:              mem,
-					MetaCodec:       json.Codec,
 					Channel:         ch,
 					Instrumentation: PanicLogger(),
 				}))

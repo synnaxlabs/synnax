@@ -43,15 +43,19 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
   const handleDelete = useDeleteEnvironment(props);
-  const rename = useRenameEnvironment(props);
+  const resources = Tree.useResources(props.state, ids);
+  const rename = useRenameEnvironment();
   if (ids.length === 0) return null;
   return (
     <ContextMenu.Menu>
       {hasUpdatePermission && ids.length === 1 && (
-        <ContextMenu.RenameItem onClick={rename} />
+        <ContextMenu.RenameItem
+          onClick={() => rename(resources[0])}
+          triggerIndicator={ContextMenu.RENAME_TRIGGER}
+        />
       )}
       <Menu.Divider />
-      <Tree.CopyContextMenuItem {...props} />
+      <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />
       {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
       <Menu.Divider />
@@ -104,6 +108,7 @@ const Content = ({ resource, className, icon: _icon, ...rest }: Tree.ContentProp
 };
 
 const TreeItem = Tree.createItem({
+  useRename: useRenameEnvironment,
   icon: <Icon.Logo.Sift />,
   typeName: "Sift environment",
   Content,
