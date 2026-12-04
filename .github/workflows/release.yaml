@@ -96,6 +96,8 @@ jobs:
           bump: patch
           prerelease: ${{ inputs.prerelease }}
 
+      # A release from another run must have its tag, since a draft that a failed run
+      # left has none.
       - name: Resolve embedded versions
         id: embed
         if: inputs.core
@@ -103,13 +105,13 @@ jobs:
           MINOR: ${{ steps.core.outputs.minor }}
           PRERELEASE: ${{ inputs.prerelease }}
           CONSOLE: ${{ inputs.console_version || steps.console.outputs.version }}
+          RUN_CONSOLE: ${{ steps.console.outputs.version }}
         run: |
           latest() { .github/scripts/latest_version.sh "$1" "$MINOR" "$PRERELEASE"; }
           CONSOLE=${CONSOLE:-$(latest console)}
           DRIVER=$(latest driver)
-          for pair in "console=$CONSOLE" "driver=$DRIVER"; do
-            product=${pair%%=*}
-            version=${pair#*=}
+          for row in "console $CONSOLE $RUN_CONSOLE" "driver $DRIVER"; do
+            read -r product version run <<< "$row"
             if [ -z "$version" ]; then
               echo "no $product release exists on train $MINOR" >&2
               exit 1
@@ -121,6 +123,12 @@ jobs:
                 exit 1
                 ;;
             esac
+            tag="refs/tags/$product/v$version"
+            published() { git rev-parse -q --verify "$tag" > /dev/null; }
+            if [ "$version" != "$run" ] && ! published; then
+              echo "$product $version is not published" >&2
+              exit 1
+            fi
             echo "${product}_version=$version" >> "$GITHUB_OUTPUT"
           done
 
@@ -229,9 +237,12 @@ jobs:
             v${{ needs.resolve.outputs.core_driver_version }}.
           prerelease: ${{ inputs.prerelease }}
 
+  # A job with no status check skips when any ancestor skipped, so each Core job from
+  # here checks the job before it. Without one, a run with no Console skips the Core.
   build-core:
     name: Build Core (${{ matrix.os-name }})
     needs: [resolve, draft-core]
+    if: ${{ !cancelled() && needs.draft-core.result == 'success' }}
     timeout-minutes: 75
     strategy:
       fail-fast: false
@@ -275,8 +286,8 @@ jobs:
           CONSOLE: console/v${{ needs.resolve.outputs.core_console_version }}
         run: |
           gh release download "$CONSOLE" --pattern "console-web-*.tar.gz" \
-            --output "$RUNNER_TEMP/console-web.tar.gz"
-          tar -xzf "$RUNNER_TEMP/console-web.tar.gz" -C core/pkg/console/dist
+            --output console-web.tar.gz
+          tar -xzf console-web.tar.gz -C core/pkg/console/dist
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -379,6 +390,7 @@ jobs:
   build-core-image:
     name: Build Core Docker image
     needs: [resolve, build-core, build-core-installer]
+    if: ${{ !cancelled() && needs.build-core-installer.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -428,7 +440,7 @@ jobs:
         id: go-version
         run:
           echo "GO_VERSION=$(grep '^go ' core/go.mod | awk '{print $2}')" >>
-          $GITHUB_OUTPUT
+          "$GITHUB_OUTPUT"
 
       - name: Build and push Docker images
         uses: docker/build-push-action@v7
@@ -453,6 +465,7 @@ jobs:
   build-core-installer:
     name: Build Windows installer
     needs: [resolve, build-core]
+    if: ${{ !cancelled() && needs.build-core.result == 'success' }}
     runs-on: windows-latest
     env:
       TAG: ${{ needs.resolve.outputs.core_tag }}
@@ -505,6 +518,7 @@ jobs:
   publish-core:
     name: Publish Core
     needs: [resolve, build-core, build-core-image, build-core-installer]
+    if: ${{ !cancelled() && needs.build-core-image.result == 'success' }}
     runs-on: ubuntu-latest
     env:
       TAG: ${{ needs.resolve.outputs.core_tag }}
