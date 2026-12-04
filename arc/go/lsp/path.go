@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/antlr4-go/antlr/v4"
+	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/x/set"
 	"go.lsp.dev/protocol"
@@ -132,54 +133,62 @@ func tokenRange(t antlr.Token) protocol.Range {
 	return protocol.Range{Start: start, End: end}
 }
 
-// fmtStringTokens returns the string tokens of tokens that hold a placeholder.
-func fmtStringTokens(tokens []antlr.Token) []antlr.Token {
-	var out []antlr.Token
+// placeholderTokens returns the tokens of each placeholder of the format strings in
+// tokens, each at its line and column in the content.
+func placeholderTokens(tokens []antlr.Token, cfg parser.Config) [][]antlr.Token {
+	var out [][]antlr.Token
 	for _, t := range tokens {
 		switch t.GetTokenType() {
 		case parser.ArcLexerSTR_LITERAL, parser.ArcLexerSTR_LITERAL_MULTI:
-			if _, _, ok := fmtStrSegments(t.GetText()); ok {
-				out = append(out, t)
+		default:
+			continue
+		}
+		prefixLen, segs, ok := fmtStrSegments(t.GetText())
+		if !ok {
+			continue
+		}
+		at, bodyOff := tokenPositions(t), prefixLen+fmtStrDelimLen
+		for _, seg := range segs {
+			if seg.IsPlaceholder {
+				out = append(out, placedTokens(seg, at, bodyOff, cfg))
 			}
 		}
 	}
 	return out
 }
 
-// placeholderPathAt returns the dotted name at pos inside a placeholder of the format
-// string t.
-func placeholderPathAt(
-	t antlr.Token,
-	pos protocol.Position,
+// placedTokens returns the tokens of the placeholder seg, each at its line and column
+// in the content. at holds the position of each byte of the string token, whose body
+// starts at bodyOff.
+func placedTokens(
+	seg literal.FmtStrSegment,
+	at []protocol.Position,
+	bodyOff int,
 	cfg parser.Config,
-) (parser.Name, bool) {
-	prefixLen, segs, ok := fmtStrSegments(t.GetText())
-	if !ok {
-		return parser.Name{}, false
+) []antlr.Token {
+	inner := tokenizeContent(seg.Text, cfg)
+	// A token counts runes, and the offsets of a segment count bytes.
+	runeStart := make([]int, 0, len(seg.Text)+1)
+	for i := range seg.Text {
+		runeStart = append(runeStart, i)
 	}
-	at, bodyOff := tokenPositions(t), prefixLen+fmtStrDelimLen
-	for _, seg := range segs {
-		if !seg.IsPlaceholder {
+	runeStart = append(runeStart, len(seg.Text))
+	placed := make([]antlr.Token, 0, len(inner))
+	for _, t := range inner {
+		if t.GetTokenType() == antlr.TokenEOF {
 			continue
 		}
-		inner := tokenizeContent(seg.Text, cfg)
-		// A token counts runes, and the offsets of a segment count bytes.
-		runeStart := make([]int, 0, len(seg.Text)+1)
-		for i := range seg.Text {
-			runeStart = append(runeStart, i)
-		}
-		runeStart = append(runeStart, len(seg.Text))
-		offset := func(i int) int { return bodyOff + seg.Offsets[runeStart[i]] }
-		for _, p := range barePaths(inner, nil) {
-			first, last := inner[p.idents[0]], inner[p.idents[len(p.idents)-1]]
-			r := protocol.Range{
-				Start: at[offset(first.GetStart())],
-				End:   at[offset(last.GetStop()+1)],
-			}
-			if holds(r, pos) {
-				return p.name, true
-			}
-		}
+		p := at[bodyOff+seg.Offsets[runeStart[t.GetStart()]]]
+		placed = append(placed, antlr.CommonTokenFactoryDEFAULT.Create(
+			t.GetSource(),
+			t.GetTokenType(),
+			t.GetText(),
+			t.GetChannel(),
+			t.GetStart(),
+			t.GetStop(),
+			int(p.Line)+1,
+			int(p.Character),
+		))
 	}
-	return parser.Name{}, false
+	return placed
 }

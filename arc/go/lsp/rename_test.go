@@ -146,6 +146,39 @@ var _ = Describe("Rename", func() {
 			}
 		})
 
+		It(
+			"should rename a variable in a placeholder of a format string",
+			func(ctx SpecContext) {
+				content := `func test() {
+    count i32 := 42
+    s := f"{count}"
+}`
+				OpenArcDocument(server, ctx, uri, content)
+				result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: uri},
+					Position:     protocol.Position{Line: 1, Character: 4},
+					NewName:      "total",
+				}))
+				Expect(result).ToNot(BeNil())
+				Expect(result.Changes[uri]).To(Equal([]protocol.TextEdit{
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 1, Character: 4},
+							End:   protocol.Position{Line: 1, Character: 9},
+						},
+						NewText: "total",
+					},
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 2, Character: 12},
+							End:   protocol.Position{Line: 2, Character: 17},
+						},
+						NewText: "total",
+					},
+				}))
+			},
+		)
+
 		It("should rename function parameter", func(ctx SpecContext) {
 			content := `func multiply() {x f64, y f64} f64 {
     return x * y
@@ -593,6 +626,7 @@ func main() {
 		pathContent := `func test() {
     x f32 := pt_01 + 1.0
     y := stand.pt_01 * 2.0
+    s := f"{pt_01} {stand.pt_01}"
 }`
 		BeforeEach(func(ctx SpecContext) {
 			renamed = nil
@@ -646,17 +680,38 @@ func main() {
 						},
 						NewText: "pt_02",
 					},
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 3, Character: 12},
+							End:   protocol.Position{Line: 3, Character: 17},
+						},
+						NewText: "pt_02",
+					},
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 3, Character: 26},
+							End:   protocol.Position{Line: 3, Character: 31},
+						},
+						NewText: "pt_02",
+					},
 				}))
 				Expect(renamed).To(Equal([]int{7}))
 			},
 			Entry("from the bare name", protocol.Position{Line: 1, Character: 14}),
 			Entry("from the path", protocol.Position{Line: 2, Character: 16}),
+			Entry(
+				"from the bare name in a placeholder",
+				protocol.Position{Line: 3, Character: 13},
+			),
+			Entry(
+				"from the path in a placeholder",
+				protocol.Position{Line: 3, Character: 27},
+			),
 		)
 
-		It(
+		DescribeTable(
 			"Should not rename the channel from the folder segment of its path",
-			func(ctx SpecContext) {
-				at := protocol.Position{Line: 2, Character: 10}
+			func(ctx SpecContext, at protocol.Position) {
 				Expect(server.PrepareRename(ctx, &protocol.PrepareRenameParams{
 					TextDocument: protocol.TextDocumentIdentifier{URI: uri},
 					Position:     at,
@@ -668,6 +723,8 @@ func main() {
 				})).To(BeNil())
 				Expect(renamed).To(BeEmpty())
 			},
+			Entry("in code", protocol.Position{Line: 2, Character: 10}),
+			Entry("in a placeholder", protocol.Position{Line: 3, Character: 21}),
 		)
 	})
 })

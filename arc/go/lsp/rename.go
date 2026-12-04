@@ -14,6 +14,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/parser"
@@ -113,9 +114,9 @@ func (s *Server) Rename(
 	}, nil
 }
 
-// renameTextEdits walks every identifier token in doc, keeps the ones that
-// resolve to the same symbol as targetSym, and emits a TextEdit per
-// occurrence that replaces the token with newName.
+// renameTextEdits walks every identifier token in doc, in code and in the placeholders
+// of format strings, keeps the ones that resolve to the same symbol as targetSym, and
+// emits a TextEdit per occurrence that replaces the token with newName.
 func (s *Server) renameTextEdits(
 	ctx context.Context,
 	doc *document,
@@ -125,6 +126,32 @@ func (s *Server) renameTextEdits(
 	if doc.IR.Symbols == nil || targetSym == nil {
 		return nil
 	}
+	lexed := doc.tokens.of(doc.Content)
+	edits := s.tokenRenameEdits(ctx, doc, lexed.tokens, targetSym, newName)
+	for _, inner := range lexed.placeholders {
+		edits = append(
+			edits,
+			s.tokenRenameEdits(ctx, doc, inner, targetSym, newName)...,
+		)
+	}
+	slices.SortFunc(edits, func(a, b protocol.TextEdit) int {
+		return cmp.Or(
+			cmp.Compare(a.Range.Start.Line, b.Range.Start.Line),
+			cmp.Compare(a.Range.Start.Character, b.Range.Start.Character),
+		)
+	})
+	return edits
+}
+
+// tokenRenameEdits returns the edits of renameTextEdits in tokens, the tokens of the
+// code of doc or of one placeholder.
+func (s *Server) tokenRenameEdits(
+	ctx context.Context,
+	doc *document,
+	tokens []antlr.Token,
+	targetSym *symbol.Symbol,
+	newName string,
+) []protocol.TextEdit {
 	// Source-defined symbols match by AST identity. Global symbols (e.g.,
 	// channels) have no AST and instead match by kind + name, since every
 	// in-scope reference to the same name resolves to the same global symbol.
@@ -136,7 +163,6 @@ func (s *Server) renameTextEdits(
 	if channel {
 		name = name[strings.LastIndexByte(name, '.')+1:]
 	}
-	tokens := doc.tokens.of(doc.Content).tokens
 	imports := importContextIdents(tokens)
 	channels := pathChannelIdents(ctx, tokens, imports, doc.IR)
 	var edits []protocol.TextEdit
@@ -177,12 +203,6 @@ func (s *Server) renameTextEdits(
 			NewText: newName,
 		})
 	}
-	slices.SortFunc(edits, func(a, b protocol.TextEdit) int {
-		return cmp.Or(
-			cmp.Compare(a.Range.Start.Line, b.Range.Start.Line),
-			cmp.Compare(a.Range.Start.Character, b.Range.Start.Character),
-		)
-	})
 	return edits
 }
 
@@ -228,15 +248,14 @@ func (d *document) renameTarget(
 	if err != nil || sym == nil || sym.Kind != symbol.KindChannel {
 		return sym, err
 	}
-	for _, p := range d.tokens.of(d.displayContent()).paths {
-		if !holds(p.rng, pos) {
-			continue
-		}
-		path := p.name.String()
-		last := uint32(len(path) - strings.LastIndexByte(path, '.') - 1)
-		if pos.Character < p.rng.End.Character-last {
-			return nil, nil
-		}
+	p, ok := d.pathAt(pos)
+	if !ok {
+		return sym, nil
+	}
+	path := p.name.String()
+	last := uint32(utf8.RuneCountInString(path[strings.LastIndexByte(path, '.')+1:]))
+	if pos.Character < p.rng.End.Character-last {
+		return nil, nil
 	}
 	return sym, nil
 }
