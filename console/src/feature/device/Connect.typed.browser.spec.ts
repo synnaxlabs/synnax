@@ -18,12 +18,12 @@ import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 
 vi.mock("@/flags", async (importOriginal) => {
   const { FLAGS } = await importOriginal<{ FLAGS: object }>();
-  return { FLAGS: { ...FLAGS, typedModbusServers: true, typedSerialPorts: true } };
+  return { FLAGS: { ...FLAGS, typedSerialPorts: true } };
 });
 
 const client = createTestClient();
 
-describe("Device.useConnectModal with typed Modbus servers", () => {
+describe("Device.useConnectModal with Modbus servers", () => {
   it("should create a typed Modbus server from the picker", async () => {
     const rack = await createRunningRack(client, "modbus");
     const host = `${uniqueName("gateway")}.local`;
