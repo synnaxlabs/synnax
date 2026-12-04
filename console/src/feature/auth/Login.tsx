@@ -30,7 +30,13 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Credential, Synnax } from "@synnaxlabs/pluto";
 import { deep, errors } from "@synnaxlabs/x";
-import { type FormEvent, type ReactElement, useEffect, useRef, useState } from "react";
+import {
+  type ReactElement,
+  type SubmitEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { z } from "zod";
 
 import { Shell } from "@/feature/shell";
@@ -231,7 +237,7 @@ export const Login = (): ReactElement => {
     values: { username: selectedCore?.username ?? "", password: "" },
   });
 
-  const handleSubmit = (e: FormEvent<HTMLFormElement>): void => {
+  const handleSubmit = (e: SubmitEvent<HTMLFormElement>): void => {
     e.preventDefault();
     const coreToConnect = servingCore ?? selectedCore;
     if (!methods.validate() || coreToConnect == null) return;

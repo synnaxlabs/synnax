@@ -298,6 +298,8 @@ export const Provider = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => handleKeyDownRef.current(e);
     const onBlur = () => wait([]);
+    // The document hears a key before the window, so a key that runs a command stops
+    // here and never reaches a window listener too.
     document.addEventListener("keydown", onKeyDown);
     window.addEventListener("blur", onBlur);
     return () => {

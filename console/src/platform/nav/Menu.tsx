@@ -44,10 +44,10 @@ export interface UseItemReturn {
 }
 
 /**
- * Implements the interaction mechanics of a toolbar item that opens a drawer:
- * dwelling on the item starts a hover preview, moving along the bar dismisses it,
- * the command toggles the drawer, and a second press within 300 ms pins it. Returns handlers
- * to spread onto the item element; onClick only cancels a pending hover preview, so
+ * Implements the interaction mechanics of a toolbar item that opens a drawer: dwelling
+ * on the item starts a hover preview, moving along the bar dismisses it, the command
+ * toggles the drawer, and a second press within 300 ms pins it. Returns handlers to
+ * spread onto the item element; onClick only cancels a pending hover preview, so
  * compose it with the item's own select handler.
  */
 export const useItem = ({

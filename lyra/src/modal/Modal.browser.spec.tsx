@@ -18,8 +18,8 @@ import { Dialog } from "@/dialog";
 import { Icon } from "@/icon";
 import { Modal } from "@/modal";
 import { Nav } from "@/nav";
-import { computed, renderThemed } from "@/styletest";
 import { Shortcut } from "@/shortcut";
+import { computed, renderThemed } from "@/styletest";
 import { Tooltip } from "@/tooltip";
 import { Triggers } from "@/triggers";
 

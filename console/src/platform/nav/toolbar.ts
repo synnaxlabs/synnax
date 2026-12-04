@@ -19,7 +19,7 @@ export interface Toolbar extends Pick<Resize.SingleProps, "sizeBounds"> {
   initialSize?: number;
   icon: Icon.ReactElement;
   tooltip: string;
-  /** The keys that toggle the toolbar, such as "C". A second press within 300 ms pins it. */
+  /** The keys that toggle the toolbar, such as "C". A quick second press pins it. */
   keys: string[];
   useVisible?: () => boolean;
 }

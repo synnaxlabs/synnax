@@ -11,6 +11,7 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Mode } from "@synnaxlabs/site-common/consent";
 import { type ReactElement, useId, useState } from "react";
@@ -145,7 +146,8 @@ export const Link = ({
         justify="center"
         status={action.loading ? "loading" : undefined}
         onClick={action.run}
-        trigger={["Enter"]}
+        command={Shortcut.SUBMIT_COMMAND}
+        shortcut
       >
         Continue
         <Icon.Arrow.Right />

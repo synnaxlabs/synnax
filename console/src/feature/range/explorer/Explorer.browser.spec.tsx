@@ -888,7 +888,9 @@ describe("range/explorer/Explorer", () => {
       fireEvent.click(await screen.findByText("Custom"));
       const hex = await screen.findByLabelText("Hex");
       fireEvent.change(hex, { target: { value: "123456" } });
-      fireEvent.keyDown(hex, { code: "Escape" });
+      // The first Escape leaves the field, and the second closes the picker.
+      fireEvent.keyDown(hex, { key: "Escape", code: "Escape" });
+      fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
       await waitFor(async () => {
         const { color: stored } = await client.ranges.retrieve(rng.key);
         expect(stored).toEqual({ type: "fixed", value: color.construct("#123456") });

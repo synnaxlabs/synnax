@@ -23,8 +23,8 @@ const CreateCommand = Command.create({
 });
 
 /**
- * The commands that move or turn the selected symbols. The canvas provides them while it
- * has the focus, and the Arrange menu shows their keys.
+ * The commands that move or turn the selected symbols. The canvas provides them while
+ * it has the focus, and the Arrange menu shows their keys.
  */
 export const ARRANGE_COMMANDS = {
   alignLeft: Command.create({

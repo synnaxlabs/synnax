@@ -9,6 +9,7 @@
 
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { type ReactElement, useEffect } from "react";
 
@@ -166,7 +167,8 @@ const Join = ({
         justify="center"
         onClick={join.run}
         status={join.loading ? "loading" : undefined}
-        trigger={["Enter"]}
+        command={Shortcut.SUBMIT_COMMAND}
+        shortcut
       >
         Join {team.name}
         <Icon.Arrow.Right />

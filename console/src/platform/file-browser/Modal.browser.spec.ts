@@ -160,10 +160,7 @@ const pressEnter = (): void => {
 };
 
 const pressSave = (): void => {
-  fireEvent.keyDown(window, { code: "ControlLeft" });
-  fireEvent.keyDown(window, { code: "Enter" });
-  fireEvent.keyUp(window, { code: "Enter" });
-  fireEvent.keyUp(window, { code: "ControlLeft" });
+  fireEvent.keyDown(document.body, { key: "Enter", code: "Enter", ctrlKey: true });
 };
 
 const entryNames = (): string[] =>

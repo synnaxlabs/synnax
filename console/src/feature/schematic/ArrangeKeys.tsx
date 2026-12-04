@@ -31,8 +31,8 @@ const Provide = ({ command, onRun }: ProvideProps): null => {
 
 /**
  * Provides the arrange commands of a schematic in edit mode. They act only while the
- * canvas has the focus, so R opens the Ranges toolbar everywhere else. Render inside the
- * schematic.
+ * canvas has the focus, so R opens the Ranges toolbar everywhere else. Render inside
+ * the schematic.
  */
 export const ArrangeKeys = (): ReactElement => {
   const { hasFocus } = Diagram.useContext();

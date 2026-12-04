@@ -53,8 +53,8 @@ describe("useCreateModal", () => {
     fireEvent.click(findButton("Create"));
     await expect.poll(() => createKey.mock.calls.length).toBe(1);
     fireEvent.click(findDismissButton());
-    fireEvent.keyDown(window, { code: "Escape" });
-    fireEvent.keyUp(window, { code: "Escape" });
+    fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+    fireEvent.keyUp(window, { key: "Escape", code: "Escape" });
     expect(screen.queryByPlaceholderText("Rack name")).not.toBeNull();
     release();
     await screen.findByText(/^syk_/);

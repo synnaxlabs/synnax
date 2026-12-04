@@ -23,8 +23,8 @@ import { CSS } from "@/css";
 import type { Generic } from "@/generic";
 import { useCombinedRefs, useHold, type UseHoldProps } from "@/hooks";
 import { Icon } from "@/icon";
-import { Text } from "@/text";
 import { Shortcut } from "@/shortcut";
+import { Text } from "@/text";
 import { Theming } from "@/theming";
 import { Tooltip } from "@/tooltip";
 import { Triggers } from "@/triggers";
@@ -56,9 +56,9 @@ export interface ExtensionProps
    * command name shows that command's keys, for a button whose key runs elsewhere.
    */
   shortcut?: boolean | string;
-  /** @deprecated Use `command`. A keyboard trigger that clicks the button. */
+  /** A keyboard trigger that clicks the button. New code uses `command`. */
   trigger?: Triggers.Trigger;
-  /** @deprecated Use `shortcut`. Renders the keys of `trigger`, or of its own. */
+  /** Renders the keys of `trigger`, or of its own. New code uses `shortcut`. */
   triggerIndicator?: boolean | Triggers.Trigger;
   /** Overrides the label color without moving the chassis off its variant. */
   textColor?: Text.TextProps["color"];
