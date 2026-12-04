@@ -9,7 +9,8 @@
 
 # Runs an agent or Sedosaur job again when its seat stopped at the usage limit of its
 # login, or when Claude rejected the token of its login: the job found the limit or the
-# rejection, or the drain of such a seat stopped its runner. The fleet controller then
+# rejection, or the drain of such a seat stopped its runner. It also runs a job again
+# when the runner service of its seat restarted under it. The fleet controller then
 # starts a seat for it, on a shared login with usage left for Claude. When no Claude
 # login or Codex seat has usage left, or the run was already tried three times, this
 # workflow fails instead, and posts to Slack when the relay cancelled the run. Release
@@ -107,7 +108,8 @@ jobs:
                 # A runner service that restarts under its job annotates only "The
                 # operation was canceled." Its log tells why.
                 log="repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs"
-                gh api --allow-escape-sequences "$log" > "$RUNNER_TEMP/log" || true
+                gh api --allow-escape-sequences "$log" > "$RUNNER_TEMP/log" ||
+                  echo "::warning::Could not read the log of job $id."
                 shutdown='^[^ ]+ ##\[error\]The runner has received a shutdown signal'
                 grep -qE "$shutdown" "$RUNNER_TEMP/log" || continue
               fi
