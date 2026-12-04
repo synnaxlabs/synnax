@@ -31,7 +31,9 @@ import (
 
 var errTakeBackSync = errors.New("sync failed for the take back check")
 
-// takeBackFS fails each Sync of a file whose name ends with suffix while failing holds.
+// takeBackFS fails each Sync of a file whose name ends with suffix while failing holds,
+// and skips the Sync of the file to the disk while it does not. No spec here stops the
+// machine, so a sync to the disk only costs time.
 type takeBackFS struct {
 	xfs.FS
 	suffix  string
@@ -63,7 +65,7 @@ func (f takeBackFile) Sync() error {
 	if f.failing.Load() {
 		return errTakeBackSync
 	}
-	return f.File.Sync()
+	return nil
 }
 
 var _ = Describe("Check: a writer that takes back samples after a failed sync", func() {
@@ -190,21 +192,74 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 			big = 4 << 10
 			per = 1 << 14
 		)
+		durable := []string{"a1", "a2", "a3"}
 		// stamp is the stamp of sample i of the full segment, one millisecond apart
 		// from 100 s.
 		stamp := func(i int) telem.TimeStamp {
 			return 100*telem.SecondTS + telem.TimeStamp(i)*telem.MillisecondTS
+		}
+		tail := strings.Repeat("b", big-8)
+		// prefix is the first eight bytes of sample i of the full segment: i in digits.
+		prefix := func(i int) string {
+			n := strconv.Itoa(i)
+			return strings.Repeat("0", 8-len(n)) + n
+		}
+		// values returns the samples of the full segment from i to below j.
+		values := func(i, j int) []string {
+			vs := make([]string, 0, j-i)
+			for k := i; k < j; k++ {
+				vs = append(vs, prefix(k)+tail)
+			}
+			return vs
 		}
 		read := func(ctx context.Context, tr telem.TimeRange) []string {
 			GinkgoHelper()
 			fr := MustSucceed(db.Read(ctx, tr, data))
 			got := make([]string, 0, fr.Get(data).Len())
 			for _, s := range fr.Get(data).Series {
-				for j := range int(s.Len()) {
-					got = append(got, string(s.At(j)))
+				for b := range s.Samples() {
+					got = append(got, string(b))
 				}
 			}
 			return got
+		}
+		// scan reads data from the first sample of the full segment, per samples at a
+		// time, and returns the number of samples and the index of the first that is
+		// not the sample of its index, or -1.
+		scan := func() (int, int) {
+			GinkgoHelper()
+			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Bounds:        stamp(0).Range(telem.TimeStampMax),
+				Channels:      []cesium.ChannelKey{data},
+				AutoChunkSize: per,
+			}))
+			n, wrong := 0, -1
+			for ok := iter.SeekFirst(); ok; ok = iter.Next(cesium.AutoSpan) {
+				for _, s := range iter.Value().Get(data).Series {
+					for b := range s.Samples() {
+						if wrong < 0 && (len(b) != big ||
+							string(b[:8]) != prefix(n) || string(b[8:]) != tail) {
+							wrong = n
+						}
+						n++
+					}
+				}
+			}
+			Expect(iter.Close()).To(Succeed())
+			return n, wrong
+		}
+		// check fails unless data holds the durable samples and the samples of the full
+		// segment below sealed, and none after them.
+		check := func(ctx context.Context, sealed int) {
+			GinkgoHelper()
+			Expect(read(ctx, telem.TimeRangeMax.Start.Range(stamp(0)))).
+				To(Equal(durable))
+			Expect(read(ctx, stamp(0).Range(stamp(10)))).To(Equal(values(0, 10)))
+			Expect(read(ctx, stamp(sealed-5).Range(stamp(sealed+5)))).
+				To(Equal(values(sealed-5, sealed)))
+			n, wrong := scan()
+			Expect(wrong).To(Equal(-1))
+			Expect(n).To(Equal(sealed))
 		}
 		segments := func(fs xfs.FS) int {
 			GinkgoHelper()
@@ -217,10 +272,9 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 			return n
 		}
 
-		It("Should take back the samples of the full segment that no sync made "+
-			"durable, so no read sees them before or after the next Open", func(
-			ctx SpecContext,
-		) {
+		It("Should keep in view only the samples that the log holds after a failed "+
+			"sync that follows a full seal, and read each sample of the sealed "+
+			"segment after the next Open", func(ctx SpecContext) {
 			// The full segment needs a gibibyte of samples, so its files go on the
 			// disk.
 			fs := takeBackFS{
@@ -234,47 +288,41 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 				Channels: keys,
 				Start:    telem.SecondTS,
 			}))
-			durable := []string{"a1", "a2", "a3"}
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(1, 2, 3),
 				telem.NewSeries(durable),
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Sync()).To(Succeed())
-			sample := strings.Repeat("b", big)
-			strs := make([]string, per)
-			for i := range strs {
-				strs[i] = sample
-			}
 			stamps := make([]telem.TimeStamp, per)
 			// A commit seals the segment of data once its samples pass a gibibyte, and
-			// the last write goes to a new segment.
-			for n := 0; n*per*big <= 1<<30; n++ {
+			// the next write creates a new segment. sealed is the number of samples of
+			// the full segment before that write.
+			sealed := 0
+			for n := 0; segments(fs) < 2; n++ {
+				Expect(n).To(BeNumerically("<", 32))
+				sealed = n * per
 				for i := range stamps {
-					stamps[i] = stamp(n*per + i)
+					stamps[i] = stamp(sealed + i)
 				}
 				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 					telem.NewSeries(stamps),
-					telem.NewSeries(strs),
+					telem.NewSeries(values(sealed, sealed+per)),
 				}), nil))
 				MustSucceed2(w.Commit(ctx, nil))
 			}
-			Expect(segments(fs)).To(BeNumerically(">=", 2))
+			Expect(segments(fs)).To(Equal(2))
+			Expect(read(ctx, stamp(sealed).Range(stamp(sealed+5)))).
+				To(Equal(values(sealed, sealed+5)))
 			failing.Store(true)
 			Expect(w.Sync()).To(MatchError(errTakeBackSync))
-			full := stamp(0).Range(stamp(10))
-			Expect(read(ctx, full)).To(BeEmpty())
-			Expect(read(ctx, telem.TimeRangeMax.Start.Range(stamp(0)))).
-				To(Equal(durable))
+			check(ctx, sealed)
 			failing.Store(false)
 			Expect(w.Close()).To(MatchError(errTakeBackSync))
-			Expect(read(ctx, full)).To(BeEmpty())
 			stop()
 			Expect(db.Close()).To(Succeed())
 			open(ctx, fs)
-			Expect(read(ctx, full)).To(BeEmpty())
-			Expect(read(ctx, telem.TimeRangeMax.Start.Range(stamp(0)))).
-				To(Equal(durable))
+			check(ctx, sealed)
 		})
 	})
 })
