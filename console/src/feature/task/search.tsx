@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type rack, type resource, type status, task } from "@synnaxlabs/client";
+import { type resource, type status, task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Status } from "@synnaxlabs/lyra/status";
-import { Rack, Task } from "@synnaxlabs/pluto";
+import { Task } from "@synnaxlabs/pluto";
+import { strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import {
@@ -21,25 +21,6 @@ import { Palette } from "@/platform/palette";
 import { Panel } from "@/platform/panel";
 import { Search } from "@/platform/search";
 import { Task as PlatformTask } from "@/platform/task";
-
-interface State {
-  variant: status.Variant;
-  message: string;
-}
-
-/**
- * The state a person scans a list of tasks for: running, or something wrong. A task
- * that is stopped or not deployed shows nothing on its row.
- */
-const rowState = (tsk: task.Task | undefined): State | null => {
-  const s = tsk?.status;
-  if (s == null) return null;
-  if (s.variant === "error") return { variant: "error", message: "Error" };
-  if (s.variant === "warning") return { variant: "warning", message: "Warning" };
-  if (s.variant === "loading") return { variant: "loading", message: s.message };
-  if (s.details.running) return { variant: "success", message: "Running" };
-  return null;
-};
 
 /** The full state of a task, for its pane. */
 const paneState = (tsk: task.Task): status.Status | null => {
@@ -75,7 +56,7 @@ const channelCountOf = (config: unknown): number | null =>
 
 /** "4 channels at 100 Hz", or as much of it as the task has. */
 const channelsOf = (channels: number, sampleRate: number | null): string => {
-  const count = Search.count(channels, "channel");
+  const count = strings.count(channels, "channel");
   return sampleRate == null ? count : `${count} at ${sampleRate} Hz`;
 };
 
@@ -103,24 +84,15 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
 const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
   const tsk = Task.useResult({ key: item.id.key }).data;
   const { getIcon } = PlatformTask.useRegistry();
-  const state = rowState(tsk);
   return (
     <Search.Row
       {...rest}
       name={item.name}
       icon={tsk == null ? ICON : getIcon(tsk.type)}
     >
-      {state != null && (
-        <Status.Summary level="small" variant={state.variant} message={state.message} />
-      )}
+      <Search.TaskSummary status={tsk?.status} />
     </Search.Row>
   );
-};
-
-const RackName = ({ rackKey }: { rackKey: rack.Key }): ReactElement | null => {
-  const rck = Rack.useResult({ key: rackKey }).data;
-  if (rck == null) return null;
-  return <Search.Entry icon={<Icon.Rack />}>{rck.name}</Search.Entry>;
 };
 
 const Fields = ({ tsk }: { tsk: task.Task }): ReactElement => {
@@ -133,7 +105,7 @@ const Fields = ({ tsk }: { tsk: task.Task }): ReactElement => {
       fields={[
         { value: state == null ? null : <Search.State status={state} /> },
         { value: task.drifted(tsk.payload) ? <Search.Drifted /> : null },
-        { value: tsk.rack === 0 ? null : <RackName rackKey={tsk.rack} /> },
+        { value: tsk.rack === 0 ? null : <Search.RackName rackKey={tsk.rack} /> },
         {
           value:
             channels == null ? null : (

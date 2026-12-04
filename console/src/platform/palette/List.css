@@ -17,6 +17,12 @@
 }
 
 .console-palette__body {
+    /* The height of a result, which ITEM_HEIGHT in List.tsx gives the list too. */
+    --console-palette-item-height: 36px;
+
+    /* Every icon takes the same room, so names line up whatever the width of the icon. */
+    --console-palette-icon-width: 13px;
+
     overflow: hidden;
 }
 
@@ -34,7 +40,10 @@
 /* Ten results, and the padding of the list, whatever the number of results. A short
    window takes results away, never the actions. */
 .console-palette__body--paned {
-    height: min(calc(10 * 36px + 2rem), var(--console-palette-room));
+    height: min(
+        calc(10 * var(--console-palette-item-height) + 2rem),
+        var(--console-palette-room)
+    );
 
     /* The list keeps room for a name, a start, and a span. */
     & > .console-palette__list {
@@ -42,8 +51,7 @@
     }
 }
 
-/* The name gives way before the facts beside it. The facts keep their width: in Lyra,
-   shrink={false} leaves flex-shrink at 1, so they need shrink={0}. */
+/* The name gives way before the facts beside it, which keep their width. */
 .console-palette__name {
     min-width: 0;
 }
@@ -52,12 +60,11 @@
     flex-shrink: 0;
 }
 
-/* Every icon takes the same room, so names line up whatever the width of the icon. */
 .console-palette__icon {
     display: flex;
     flex-shrink: 0;
     justify-content: center;
-    width: 13px;
+    width: var(--console-palette-icon-width);
 }
 
 .console-palette__pane {
@@ -76,7 +83,7 @@
     flex: 1 1 auto;
 }
 
-/* An icon in a pane is secondary to its text, unless it carries the item's own color. */
+/* A pane icon is secondary to its text, unless it carries the item's own color. */
 .console-palette__entry {
     min-width: 0;
     min-height: 3.5rem;
@@ -87,7 +94,7 @@
         font-size: var(--pluto-p-size);
     }
 
-    /* A marker wider than the slot, such as a color swatch, centers on the same line. */
+    /* A marker wider than the slot, such as a swatch, centers on the same line. */
     & > .console-palette__icon > * {
         flex-shrink: 0;
     }
@@ -95,13 +102,13 @@
 
 /* More about the entry above, under its text. */
 .console-palette__entry-detail {
-    padding-left: calc(13px + 1.5rem);
+    padding-left: calc(var(--console-palette-icon-width) + 1.5rem);
 }
 
 /* The head of the pane lines up with the first result. */
 .console-palette__pane-head {
     flex-shrink: 0;
-    height: 36px;
+    height: var(--console-palette-item-height);
     padding: 0 12px;
 }
 
@@ -133,11 +140,14 @@
 @container palette (width < 140rem) {
     .console-palette__body--paned {
         flex-direction: column;
-        height: min(calc(10 * 36px + 2rem + 220px), var(--console-palette-room));
+        height: min(
+            calc(10 * var(--console-palette-item-height) + 2rem + 220px),
+            var(--console-palette-room)
+        );
 
         & > .console-palette__list {
             flex: 1 1 0;
-            min-height: calc(3 * 36px + 2rem);
+            min-height: calc(3 * var(--console-palette-item-height) + 2rem);
         }
     }
 
@@ -146,23 +156,5 @@
         min-height: 0;
         border-top: var(--pluto-border-width) solid var(--console-palette-line-color);
         border-left: none;
-    }
-}
-
-/* The range card fills the pane, and its head lines up with the first result. */
-.console-palette__pane > .console-range-card {
-    flex: 0 1 auto;
-    width: auto;
-    min-height: 0;
-    padding: 0;
-    overflow: hidden;
-
-    & > * {
-        margin: 0 12px;
-    }
-
-    & > .console-range-card__head {
-        height: 36px;
-        margin-bottom: -1rem;
     }
 }

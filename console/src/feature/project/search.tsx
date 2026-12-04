@@ -12,6 +12,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Project, Synnax } from "@synnaxlabs/pluto";
+import { strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { ContextMenu as ProjectContextMenu } from "@/feature/project/ContextMenu";
@@ -75,7 +76,7 @@ const Contents = ({ counts }: { counts: Project.Contents }): ReactElement => {
               <Flex.Box y gap={0}>
                 {held.map(({ type, one, icon }) => (
                   <Search.Entry key={type} icon={icon}>
-                    {Search.count(counts[type], one)}
+                    {strings.count(counts[type], one)}
                   </Search.Entry>
                 ))}
               </Flex.Box>

@@ -276,6 +276,21 @@ describe("Search.List", () => {
       expect(onSelect).not.toHaveBeenCalled();
     });
 
+    it("opens the menu of the highlighted result on Cmd+K", async () => {
+      const [ch] = await renderActions(1);
+      const opened: (string | null)[] = [];
+      // jsdom has no top layer for the menu, so the spec stops the event first.
+      const handleContextMenu = (e: MouseEvent): void => {
+        e.stopPropagation();
+        opened.push(e.target instanceof Element ? e.target.textContent : null);
+      };
+      document.addEventListener("contextmenu", handleContextMenu, { capture: true });
+      press("MetaLeft", "KeyK");
+      document.removeEventListener("contextmenu", handleContextMenu, { capture: true });
+      expect(opened).toEqual([expect.stringContaining(ch.name)]);
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+
     it("renders only the pane and the two rows a highlight move touches", async () => {
       await renderActions(3);
       const first = document.querySelector(".console-palette__pane span")?.textContent;

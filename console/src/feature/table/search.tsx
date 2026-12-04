@@ -10,6 +10,7 @@
 import type { resource, table } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Table } from "@synnaxlabs/pluto";
+import { strings } from "@synnaxlabs/x";
 import { type ReactElement, Suspense } from "react";
 
 import { ContextMenu as TableContextMenu } from "@/feature/table/ContextMenu";
@@ -37,7 +38,7 @@ const Fields = ({ tableKey }: { tableKey: table.Key }): ReactElement => {
         {
           value: (
             <Search.Entry icon={<Icon.Table />}>
-              {`${Search.count(rows.length, "row")}, ${Search.count(columns.length, "column")}`}
+              {`${strings.count(rows.length, "row")}, ${strings.count(columns.length, "column")}`}
             </Search.Entry>
           ),
         },

@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, project, ranger, status } from "@synnaxlabs/client";
+import type { channel, project, rack, ranger, status } from "@synnaxlabs/client";
 import { Color } from "@synnaxlabs/lyra/color";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel, Color as PColor, Project, Ranger } from "@synnaxlabs/pluto";
+import { Channel, Color as PColor, Project, Rack, Ranger } from "@synnaxlabs/pluto";
 import { type color, primitive, TimeRange, TimeSpan } from "@synnaxlabs/x";
 import { Fragment, type ReactElement, type ReactNode, Suspense } from "react";
 
@@ -240,9 +240,12 @@ export const ProjectName = ({
   </Suspense>
 );
 
-/** @returns "1 row" or "3 rows". */
-export const count = (n: number, one: string, other: string = `${one}s`): string =>
-  `${n} ${n === 1 ? one : other}`;
+/** The name of the rack that runs a task. */
+export const RackName = ({ rackKey }: { rackKey: rack.Key }): ReactElement | null => {
+  const rck = Rack.useResult({ key: rackKey }).data;
+  if (rck == null) return null;
+  return <Entry icon={<Icon.Rack />}>{rck.name}</Entry>;
+};
 
 /** Says that the saved configuration differs from the one the Driver has. */
 export const Drifted = (): ReactElement => (

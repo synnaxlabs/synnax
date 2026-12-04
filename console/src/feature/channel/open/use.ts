@@ -53,17 +53,17 @@ export const use = (): ((
     if (client == null) return;
     const channelKey = Number(item.id.key);
     handleError(async () => {
-      const virtual = opensInLog(await client.channels.retrieve(channelKey));
+      const inLog = opensInLog(await client.channels.retrieve(channelKey));
       const focusedTab = getFocusedTab();
       const panelKey = getSelectedPanel();
       if (!newView && focusedTab != null && panelKey != null) {
         const doc = await client.panels.retrieve(panelKey);
         const tab = panel.findTab(doc.root, focusedTab);
         if (tab?.variant === "resource")
-          if (virtual && tab.resource.type === "log") {
+          if (inLog && tab.resource.type === "log") {
             await Log.addChannelsToActiveLog(client, tab.resource.key, [channelKey]);
             return;
-          } else if (!virtual && tab.resource.type === "lineplot") {
+          } else if (!inLog && tab.resource.type === "lineplot") {
             await LinePlot.addChannelsToActivePlot(client, tab.resource.key, [
               channelKey,
             ]);
@@ -71,7 +71,7 @@ export const use = (): ((
           }
       }
       const project = getSelectedProject();
-      if (virtual) {
+      if (inLog) {
         const { key } = await client.logs.create({
           project,
           name: "Log",

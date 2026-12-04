@@ -7,10 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { arc, rack, resource, status } from "@synnaxlabs/client";
+import type { arc, resource, status } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Status } from "@synnaxlabs/lyra/status";
-import { Arc, Rack } from "@synnaxlabs/pluto";
+import { Arc } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Arc as PlatformArc } from "@/platform/arc";
@@ -33,18 +32,10 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
   return [enter, beside, rename].filter((a) => a != null);
 };
 
-/** Running, or something wrong, for an automation's row. Modules show nothing. */
-const RowState = ({ arcKey }: { arcKey: arc.Key }): ReactElement | null => {
-  const s = Arc.useResultTask({ arcKey }).data?.status;
-  if (s == null) return null;
-  let state: { variant: status.Variant; message: string } | null = null;
-  if (s.variant === "error") state = { variant: "error", message: "Error" };
-  else if (s.variant === "warning") state = { variant: "warning", message: "Warning" };
-  else if (s.details.running) state = { variant: "success", message: "Running" };
-  if (state == null) return null;
-  return (
-    <Status.Summary level="small" variant={state.variant} message={state.message} />
-  );
+/** The state of an automation's task. Modules show nothing. */
+const RowState = ({ arcKey }: { arcKey: arc.Key }): ReactElement => {
+  const tsk = Arc.useResultTask({ arcKey }).data;
+  return <Search.TaskSummary status={tsk?.status} />;
 };
 
 const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
@@ -55,12 +46,6 @@ const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
       {type === "automation" && <RowState arcKey={item.id.key} />}
     </Search.Row>
   );
-};
-
-const RackName = ({ rackKey }: { rackKey: rack.Key }): ReactElement | null => {
-  const rck = Rack.useResult({ key: rackKey }).data;
-  if (rck == null) return null;
-  return <Search.Entry icon={<Icon.Rack />}>{rck.name}</Search.Entry>;
 };
 
 interface AutomationFieldsProps {
@@ -81,7 +66,7 @@ const AutomationFields = ({ arcKey, name }: AutomationFieldsProps): ReactElement
       fields={[
         { value: <Search.State status={state} /> },
         { value: drifted ? <Search.Drifted /> : null },
-        { value: taskRack === 0 ? null : <RackName rackKey={taskRack} /> },
+        { value: taskRack === 0 ? null : <Search.RackName rackKey={taskRack} /> },
       ]}
     />
   );

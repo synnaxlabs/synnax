@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { resource } from "@synnaxlabs/client";
+import type { resource, status, task } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access } from "@synnaxlabs/pluto";
 import type { FC, ReactElement, ReactNode } from "react";
@@ -73,6 +74,31 @@ export const Row = ({
       )}
     </Palette.ListItem>
   );
+};
+
+type Summary = Pick<status.Status, "variant" | "message">;
+
+const summaryOf = (s: task.Payload["status"]): Summary | null => {
+  if (s == null) return null;
+  if (s.variant === "error") return { variant: "error", message: "Error" };
+  if (s.variant === "warning") return { variant: "warning", message: "Warning" };
+  if (s.variant === "loading") return { variant: "loading", message: s.message };
+  if (s.details.running) return { variant: "success", message: "Running" };
+  return null;
+};
+
+export interface TaskSummaryProps {
+  status: task.Payload["status"];
+}
+
+/**
+ * The state a person scans a list of tasks for: running, or something wrong. A task
+ * that is stopped or not deployed shows nothing.
+ */
+export const TaskSummary = ({ status: s }: TaskSummaryProps): ReactElement | null => {
+  const summary = summaryOf(s);
+  if (summary == null) return null;
+  return <Status.Summary level="small" {...summary} />;
 };
 
 export interface ContentProps extends ListItemProps {

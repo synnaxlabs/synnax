@@ -10,6 +10,7 @@
 import type { channel, resource, schematic } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Schematic } from "@synnaxlabs/pluto";
+import { strings } from "@synnaxlabs/x";
 import { type ReactElement, Suspense } from "react";
 
 import { ContextMenu as SchematicContextMenu } from "@/feature/schematic/ContextMenu";
@@ -35,41 +36,28 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
 const toList = (key: channel.Key | undefined): channel.Key[] =>
   key == null || key === 0 ? [] : [key];
 
-/** The channels of a symbol node's states that read from channels. */
-const sourcesOf = (
-  config: schematic.SymbolNodeConfig,
-  field: "key" | "command",
-): channel.Key[] =>
-  config.states.flatMap(({ source }) =>
-    source?.type === "channel" ? toList(source[field]) : [],
-  );
-
+/** The channels that a node writes commands to. */
 const controlsOf = (config: schematic.NodeConfig): channel.Key[] => {
-  if (config.variant === "symbol")
-    return [...sourcesOf(config, "command"), ...config.commands.map((c) => c.channel)];
-  return "commandChannel" in config ? toList(config.commandChannel) : [];
-};
-
-const readsOf = (config: schematic.NodeConfig): channel.Key[] => {
-  if (config.variant === "symbol") return sourcesOf(config, "key");
-  if ("stateChannel" in config) return toList(config.stateChannel);
-  return "channel" in config && typeof config.channel === "number"
-    ? toList(config.channel)
-    : [];
+  if (config.variant !== "symbol")
+    return "commandChannel" in config ? toList(config.commandChannel) : [];
+  const states = config.states.flatMap(({ source }) =>
+    source?.type === "channel" ? toList(source.command) : [],
+  );
+  return [...states, ...config.commands.map((c) => c.channel)];
 };
 
 /** What the schematic drives sets it apart from one that only shows values. */
 const Fields = ({ schematicKey }: { schematicKey: schematic.Key }): ReactElement => {
   const { nodes, project } = Schematic.use({ key: schematicKey });
   const controls = nodes.flatMap(({ config }) => controlsOf(config));
-  const reads = nodes.flatMap(({ config }) => readsOf(config));
+  const reads = nodes.flatMap(({ config }) => Schematic.Node.channelsOf(config));
   return (
     <Search.Fields
       fields={[
         {
           value: (
             <Search.Entry icon={ICON}>
-              {Search.count(nodes.length, "symbol")}
+              {strings.count(nodes.length, "symbol")}
             </Search.Entry>
           ),
         },

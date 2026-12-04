@@ -10,7 +10,6 @@
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import type { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
@@ -27,11 +26,10 @@ export type Slot = "enter" | "beside" | "alt" | "rename";
 export interface Action {
   slot: Slot;
   label: string;
-  icon?: Icon.ReactElement;
   onClick: () => void;
 }
 
-export const TRIGGERS: Record<Slot, Triggers.Trigger> = {
+const TRIGGERS: Record<Slot, Triggers.Trigger> = {
   enter: ["Enter"],
   beside: ["Control", "Enter"],
   alt: ["Alt", "Enter"],
@@ -39,7 +37,7 @@ export const TRIGGERS: Record<Slot, Triggers.Trigger> = {
 };
 
 /** Opens the full menu of the highlighted result. */
-export const MORE_TRIGGER: Triggers.Trigger = ["Control", "K"];
+const MORE_TRIGGER: Triggers.Trigger = ["Control", "K"];
 
 type Mode = Exclude<Slot, "enter"> | "more" | "none";
 
@@ -177,19 +175,22 @@ export interface ActionItemsProps {
   actions: Action[];
 }
 
-/** The actions as menu items with their keys, to lead the menu of the result. */
+/**
+ * The actions as menu items with their keys, to lead the menu of the result. They are
+ * a group of their own, since they show no icons.
+ */
 export const ActionItems = ({ actions }: ActionItemsProps): ReactElement => (
   <>
-    {actions.map(({ slot, label, icon, onClick }) => (
+    {actions.map(({ slot, label, onClick }) => (
       <Menu.Item
         key={slot}
         itemKey={`palette-${slot}`}
         onClick={onClick}
         triggerIndicator={TRIGGERS[slot]}
       >
-        {icon}
         {label}
       </Menu.Item>
     ))}
+    <Menu.Divider />
   </>
 );
