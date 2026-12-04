@@ -141,12 +141,13 @@ var _ = Describe("Path upgrade", func() {
 		Expect(expressionOf(ctx, n, stored[2].Key())).To(Equal("return rig.pt * 2"))
 		Expect(statusDescriptions(ctx, n, repeated)).To(ConsistOf(
 			`The text of Arc "text" reads "pt", which more than one channel holds. `+
-				`The upgrade kept the channel that the Core read before, "rig.pt". `+
-				`The others are "plant.pt". To read one of them, use its path.`,
+				`An older Core read any one of them, in no fixed order. The upgrade `+
+				`chose "rig.pt", the one with the highest key. The others are `+
+				`"plant.pt". To read another, use its path.`,
 			`The text of calculated channel "doubled" reads "pt", which more than `+
-				`one channel holds. The upgrade kept the channel that the Core read `+
-				`before, "rig.pt". The others are "plant.pt". To read one of them, `+
-				`use its path.`,
+				`one channel holds. An older Core read any one of them, in no fixed `+
+				`order. The upgrade chose "rig.pt", the one with the highest key. The `+
+				`others are "plant.pt". To read another, use its path.`,
 		))
 	})
 

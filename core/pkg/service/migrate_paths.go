@@ -32,12 +32,13 @@ import (
 // newPathMigration returns the migration that moves stored text to paths, since a bare
 // name now reads only a channel that is not in a folder. In the text of each Arc, each
 // graph function body, and the expression of each calculated channel, a bare name reads
-// the channel that it read before (channelv1.PathRename). When that channel is in a
-// folder, the name becomes its path, read with cfg. The name stays bare when Arc cannot
-// read the path, or when the text cannot take it, and then an Arc adds the channel to
-// its lists, so that its compile refuses the bare name. A warning status reports each
-// name kept bare, and each name read in a folder that channels in other folders also
-// hold. It runs after newRenameReport, so text holds the new names.
+// the channel of that name with the highest key (channelv1.PathRename), since an older
+// Core read any one of them, in no fixed order. When that channel is in a folder, the
+// name becomes its path, read with cfg. The name stays bare when Arc cannot read the
+// path, or when the text cannot take it, and then an Arc adds the channel to its lists,
+// which its compile checks. A warning status reports each name kept bare, and each name
+// read in a folder that channels in other folders also hold. It runs after
+// newRenameReport, so text holds the new names.
 func newPathMigration(cfg parser.Config, statuses *status.Service) gorp.Migration {
 	return migrate.New(
 		"v63_channel_paths",
@@ -107,58 +108,66 @@ func (p *pathPass) arcs(ctx context.Context, tx gorp.Tx, w status.Writer) error 
 	}
 	var changed []arc.Arc
 	for _, a := range arcs {
-		b := a.Base()
-		reads, writes := slices.Clone(b.Reads), slices.Clone(b.Writes)
-		read := make(set.Set[channel.Key])
-		done := func(src channelv1.Source, res channelv1.Result) error {
-			if err := p.reportKept(
-				ctx,
-				w,
-				"Arc",
-				b.Name,
-				src.Function,
-				res,
-			); err != nil {
-				return err
-			}
-			if !res.Parsed {
-				return nil
-			}
-			r, wr, err := rw.Channels(ctx, src)
-			if err != nil {
-				return err
-			}
-			kept := slices.ContainsFunc(
-				res.References,
-				func(r channelv1.Reference) bool {
-					return r.Kept
-				},
-			)
-			written := func(k channel.Key) bool { return p.written(k, kept) }
-			reads = append(reads, slices.DeleteFunc(slices.Clone(r), written)...)
-			writes = append(writes, slices.DeleteFunc(slices.Clone(wr), written)...)
-			read.Add(r...)
-			read.Add(wr...)
-			return nil
-		}
-		renamed, err := arc.RewriteSource(ctx, rw, &b.Source, done)
+		updated, err := p.arc(ctx, rw, w, &a)
 		if err != nil {
 			return err
 		}
-		slices.Sort(reads)
-		slices.Sort(writes)
-		reads, writes = slices.Compact(reads), slices.Compact(writes)
-		listed := !slices.Equal(reads, b.Reads) || !slices.Equal(writes, b.Writes)
-		if renamed || listed {
-			b.Reads, b.Writes = reads, writes
-			a.SetBase(b)
+		if updated {
 			changed = append(changed, a)
-		}
-		if err = p.reportRepeats(ctx, w, "Arc", b.Name, read); err != nil {
-			return err
 		}
 	}
 	return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, changed...)
+}
+
+// arc rewrites the text of a with rw, adds to its lists each channel in a folder that
+// the text still reads by a bare name, and reports whether it changed a.
+func (p *pathPass) arc(
+	ctx context.Context,
+	rw channelv1.Rewriter,
+	w status.Writer,
+	a *arc.Arc,
+) (bool, error) {
+	b := a.Base()
+	reads, writes := slices.Clone(b.Reads), slices.Clone(b.Writes)
+	read := make(set.Set[channel.Key])
+	done := func(src channelv1.Source, res channelv1.Result) error {
+		if err := p.reportKept(ctx, w, "Arc", b.Name, src.Function, res); err != nil {
+			return err
+		}
+		if !res.Parsed {
+			return nil
+		}
+		r, wr, err := rw.Channels(ctx, src)
+		if err != nil {
+			return err
+		}
+		kept := slices.ContainsFunc(
+			res.References,
+			func(r channelv1.Reference) bool { return r.Kept },
+		)
+		written := func(k channel.Key) bool { return p.written(k, kept) }
+		reads = append(reads, slices.DeleteFunc(slices.Clone(r), written)...)
+		writes = append(writes, slices.DeleteFunc(slices.Clone(wr), written)...)
+		read.Add(r...)
+		read.Add(wr...)
+		return nil
+	}
+	renamed, err := arc.RewriteSource(ctx, rw, &b.Source, done)
+	if err != nil {
+		return false, err
+	}
+	if err = p.reportRepeats(ctx, w, "Arc", b.Name, read); err != nil {
+		return false, err
+	}
+	slices.Sort(reads)
+	slices.Sort(writes)
+	reads, writes = slices.Compact(reads), slices.Compact(writes)
+	if !renamed && slices.Equal(reads, b.Reads) && slices.Equal(writes, b.Writes) {
+		return false, nil
+	}
+	b.Reads, b.Writes = reads, writes
+	a.SetBase(b)
+	return true, nil
 }
 
 // calculations rewrites the expression of each calculated channel.
@@ -300,9 +309,10 @@ func (p *pathPass) reportRepeats(
 			Variant: status.VariantWarning,
 			Message: "Chose one of several channels of a name",
 			Description: fmt.Sprintf(
-				"The text of %s %q reads %q, which more than one channel holds. The "+
-					"upgrade kept the channel that the Core read before, %q. The "+
-					"others are %s. To read one of them, use its path.",
+				"The text of %s %q reads %q, which more than one channel holds. An "+
+					"older Core read any one of them, in no fixed order. The upgrade "+
+					"chose %q, the one with the highest key. The others are %s. To "+
+					"read another, use its path.",
 				noun,
 				holder,
 				name,
