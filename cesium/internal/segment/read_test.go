@@ -318,11 +318,11 @@ var _ = Describe("Reader", func() {
 				},
 			)
 
-			It("Should read a changed byte as stored with a nil reader", func() {
+			It("Should read a changed byte as stored with an unchecked reader", func() {
 				stream := pattern(2 * segment.BlockSize)
 				com := write(cfg, stream)
 				bad := &flipReader{ReaderAt: h, at: 50, left: -1}
-				var unchecked *segment.Reader
+				unchecked := segment.NewReader(false)
 				p := make([]byte, 8)
 				Expect(unchecked.Read(bad, com, p, 48)).To(Succeed())
 				want := append([]byte{}, stream[48:56]...)
@@ -353,7 +353,7 @@ var _ = Describe("Reader", func() {
 					}
 				},
 				Entry("checked", true),
-				Entry("as stored with a nil reader", false),
+				Entry("as stored with an unchecked reader", false),
 			)
 
 			It("Should return a read error that is not corruption as it is", func() {
