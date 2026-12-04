@@ -11,6 +11,7 @@ package service_test
 
 import (
 	"fmt"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -25,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -491,6 +493,112 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				Expect(plan.Kept).To(Equal(uint32(1)))
 			},
 		)
+
+		// failure returns the description of the error status of the calculation with
+		// key k, or "" when it has none.
+		failure := func(ctx SpecContext, k calculation.Key) string {
+			GinkgoHelper()
+			var statuses []calculation.Status
+			Expect(layer.Status.NewRetrieve[struct{}]().
+				Where(status.MatchOwners[struct{}](calculation.ResourceID(k))).
+				Entries(&statuses).
+				Exec(ctx, db)).To(Succeed())
+			for _, s := range statuses {
+				if s.Variant == status.VariantError {
+					return s.Description
+				}
+			}
+			return ""
+		}
+
+		It("Should heal one of two deleted reads of a calculation", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx)
+			a := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
+			b := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
+			c := calculation.Calculation{
+				Expression: fmt.Sprintf("return %s + %s", a.Name, b.Name),
+			}
+			Expect(createOutput(ctx, &c, UniqueChannelName(), nil)).To(Succeed())
+			del(ctx, a.Key())
+			del(ctx, b.Key())
+			liveA := createIn(ctx, g, a.Name, telem.Float32T)
+			Expect(stored(ctx, c.Key).Reads).To(ConsistOf(liveA.Key(), b.Key()))
+			Eventually(func() string { return failure(ctx, c.Key) }).
+				WithTimeout(2 * time.Second).
+				Should(ContainSubstring(b.Name))
+			liveB := createIn(ctx, g, b.Name, telem.Float32T)
+			Expect(stored(ctx, c.Key).Reads).To(ConsistOf(liveA.Key(), liveB.Key()))
+			Eventually(func() string { return failure(ctx, c.Key) }).
+				WithTimeout(2 * time.Second).
+				Should(BeEmpty())
+		})
+
+		It("Should move the primary of a calculation that does not compile", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx)
+			a := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
+			b := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
+			c := calculation.Calculation{
+				Expression: fmt.Sprintf("return %s + %s", a.Name, b.Name),
+				Primary:    new(a.Key()),
+			}
+			Expect(createOutput(ctx, &c, UniqueChannelName(), nil)).To(Succeed())
+			del(ctx, a.Key())
+			del(ctx, b.Key())
+			liveA := createIn(ctx, g, a.Name, telem.Float32T)
+			healed := stored(ctx, c.Key)
+			Expect(healed.Primary).To(HaveValue(Equal(liveA.Key())))
+			Expect(healed.Reads).To(ConsistOf(liveA.Key(), b.Key()))
+		})
+
+		It("Should heal a read onto a channel of a type the expression refuses", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx)
+			dead := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
+			c := calculation.Calculation{
+				Expression: fmt.Sprintf("return %s * 2", dead.Name),
+			}
+			Expect(createOutput(ctx, &c, UniqueChannelName(), nil)).To(Succeed())
+			del(ctx, dead.Key())
+			live := createIn(ctx, g, dead.Name, telem.StringT)
+			Expect(stored(ctx, c.Key).Reads).To(Equal([]channel.Key{live.Key()}))
+			Eventually(func() string { return failure(ctx, c.Key) }).
+				WithTimeout(2 * time.Second).
+				Should(ContainSubstring("cannot use str"))
+		})
+
+		It("Should refuse an ungroup that heals a reset into a cycle while a read is "+
+			"missing", func(ctx SpecContext) {
+			p := createFolder(ctx)
+			g := createFolderIn(ctx, &p)
+			in := createIn(ctx, p, UniqueChannelName(), telem.Float32T)
+			dead := createIn(ctx, p, UniqueChannelName(), telem.BooleanT)
+			c := calculation.Calculation{
+				Expression: fmt.Sprintf("return %s * 2", in.Name),
+				Operations: resetOn(dead.Key()),
+			}
+			outputName := UniqueChannelName()
+			Expect(createOutput(ctx, &c, outputName, nil)).To(Succeed())
+			del(ctx, in.Key())
+			del(ctx, dead.Key())
+			loop := calculation.Calculation{
+				Expression: fmt.Sprintf("return %s > 3", outputName),
+			}
+			Expect(createOutput(ctx, &loop, dead.Name, &g.Key)).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := layer.Tree.ApplyUngroup(ctx, tx, []group.Key{g.Key}, "", nil)
+				return err
+			})).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("read each other")),
+			))
+			Expect(stored(ctx, c.Key).Operations).To(Equal(resetOn(dead.Key())))
+			Expect(tombstones(ctx)).To(ContainElement(HaveField("Key", dead.Key())))
+		})
 
 		It(
 			"Should refuse a channel at the path of a reset that would read itself",
