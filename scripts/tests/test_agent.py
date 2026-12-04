@@ -248,10 +248,14 @@ class TestInstructions:
     """Tests for the delivery instructions given to the agent."""
 
     def test_should_tell_a_sandboxed_agent_where_to_write(self, tmp_path: Path) -> None:
-        opts = Options(prompt="p", agent="claude", output="report", sandbox=True)
+        data = tmp_path / "data"
+        opts = Options(
+            prompt="p", agent="claude", output="report", sandbox=True, add_dirs=[data]
+        )
         text = instructions(opts, out=tmp_path)
         assert "no network" in text
         assert f"under `{tmp_path}`" in text
+        assert f"read only `{tmp_path}`, `{data}`. Write each path in full" in text
 
     def test_should_commit_to_the_pr_when_commenting(self, tmp_path: Path) -> None:
         text = instructions(

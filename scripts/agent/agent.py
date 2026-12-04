@@ -251,10 +251,14 @@ def skill_prompt(prompt: str, *, root: Path) -> str:
 def instructions(opts: Options, *, out: Path) -> str:
     lines = ["You run headless in CI. Nobody answers questions: decide and proceed."]
     if opts.sandbox:
-        lines.append(
+        dirs = ", ".join(f"`{d}`" for d in (out, *opts.add_dirs))
+        lines += [
             "Your shell commands have no network. Edit, Write, WebFetch, and WebSearch"
-            f" are off: write files with shell commands, under `{out}`."
-        )
+            f" are off: write files with shell commands, under `{out}`.",
+            f"Outside the repo, you can read only {dirs}. Write each path in full:"
+            " Claude Code refuses a command that takes a path from a variable, such as"
+            ' `cat "$DIR/file"`.',
+        ]
     if opts.dry_run:
         lines.append("This is a dry run: never push, open a PR, or comment on GitHub.")
     elif opts.output != "report":
