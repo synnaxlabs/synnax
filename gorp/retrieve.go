@@ -371,7 +371,7 @@ func (r Retrieve[K, E]) countScan(
 	for iter.First(); iter.Valid(); iter.Next() {
 		rawKey := iter.Key()
 		rawValue := iter.Iterator.Value()
-		rawMatched, rErr := r.matchRaw(rawKey, rawValue)
+		rawMatched, rErr := r.filter.matchRaw(rawKey, rawValue)
 		if rErr != nil {
 			return 0, rErr
 		}
@@ -407,21 +407,21 @@ func (r Retrieve[K, E]) match(ctx Context, e *E, key, value []byte) (bool, error
 	if !r.filter.keys.Contains((*e).GorpKey()) {
 		return false, nil
 	}
-	return r.matchEval(ctx, e, key, value)
+	return r.filter.matchEval(ctx, e, key, value)
 }
 
 // matchEval is match for an entry that the filter's keys contain.
-func (r Retrieve[K, E]) matchEval(ctx Context, e *E, key, value []byte) (bool, error) {
-	if r.filter.eval == nil {
+func (f Filter[K, E]) matchEval(ctx Context, e *E, key, value []byte) (bool, error) {
+	if f.eval == nil {
 		return true, nil
 	}
-	return r.filter.eval(ctx, e, key, value)
+	return f.eval(ctx, e, key, value)
 }
 
 // read decodes the entry at k into e and reports whether k has an entry and whether it
-// matches the filter. k must be in the filter's keys. It decodes only an entry whose
-// key starts with prefix and that passes the raw filter.
-func (r Retrieve[K, E]) read(
+// passes the raw and eval filters. It does not check the filter's keys. It decodes only
+// an entry whose key starts with prefix and that passes the raw filter.
+func (f Filter[K, E]) read(
 	ctx Context,
 	reader Reader[K, E],
 	k K,
@@ -438,13 +438,13 @@ func (r Retrieve[K, E]) read(
 	}
 	match = reader.keyCodec.HasPrefix(k, prefix)
 	if match {
-		match, err = r.matchRaw(encoded, value)
+		match, err = f.matchRaw(encoded, value)
 	}
 	if match && err == nil {
 		err = reader.snap.Decode(value, e)
 	}
 	if match && err == nil {
-		match, err = r.matchEval(ctx, e, encoded, value)
+		match, err = f.matchEval(ctx, e, encoded, value)
 	}
 	if err = errors.Combine(err, closer.Close()); err != nil {
 		return false, false, err
@@ -454,11 +454,11 @@ func (r Retrieve[K, E]) read(
 
 // matchRaw runs the filter's raw-byte pre-screen against key/value.
 // Returns true (don't skip) when no raw filter is set.
-func (r Retrieve[K, E]) matchRaw(key, value []byte) (bool, error) {
-	if r.filter.raw == nil {
+func (f Filter[K, E]) matchRaw(key, value []byte) (bool, error) {
+	if f.raw == nil {
 		return true, nil
 	}
-	return r.filter.raw(key, value)
+	return f.raw(key, value)
 }
 
 // execKeys fetches and matches each candidate key in turn. Returns the
@@ -493,7 +493,7 @@ func (r *Retrieve[K, E]) execKeys(ctx context.Context, snap Snapshot) ([]K, erro
 			break
 		}
 		e = zero
-		found, match, err := r.read(gorpCtx, reader, k, r.prefix, &e)
+		found, match, err := r.filter.read(gorpCtx, reader, k, r.prefix, &e)
 		if err != nil {
 			return nil, err
 		}
@@ -573,7 +573,7 @@ func (r *Retrieve[K, E]) execFilter(ctx context.Context, snap Snapshot) (err err
 	for iter.First(); iter.Valid(); iter.Next() {
 		rawKey := iter.Key()
 		rawValue := iter.Iterator.Value()
-		rawMatched, rErr := r.matchRaw(rawKey, rawValue)
+		rawMatched, rErr := r.filter.matchRaw(rawKey, rawValue)
 		if rErr != nil {
 			return rErr
 		}
@@ -638,7 +638,7 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 			continue
 		}
 		var e E
-		_, match, err := r.read(gorpCtx, reader, k, r.prefix, &e)
+		_, match, err := r.filter.read(gorpCtx, reader, k, r.prefix, &e)
 		if err != nil {
 			return err
 		}

@@ -21,17 +21,17 @@ export interface Retrieve {
   (client: Client, key: string): Promise<unknown>;
 }
 
-export interface CopyPropertiesContextMenuItemProps {
+export interface CopyJSONContextMenuItemProps {
   /** The resource whose record the item copies as JSON. */
   resource: Resource;
   retrieve: Retrieve;
 }
 
 /** Copies the record of a resource to the clipboard as JSON. */
-export const CopyPropertiesContextMenuItem = ({
+export const CopyJSONContextMenuItem = ({
   resource,
   retrieve,
-}: CopyPropertiesContextMenuItemProps): ReactElement | null => {
+}: CopyJSONContextMenuItemProps): ReactElement | null => {
   const client = Synnax.use();
   if (client == null) return null;
   return (
@@ -41,12 +41,12 @@ export const CopyPropertiesContextMenuItem = ({
         binary.JSON_CODEC.encodeString(await retrieve(client, resource.id.key))
       }
       successMessage={{
-        message: "Copied properties to clipboard",
+        message: "Copied JSON to clipboard",
         name: resource.name,
       }}
     >
       <Icon.JSON />
-      Copy properties
+      Copy as JSON
     </Menu.CopyItem>
   );
 };

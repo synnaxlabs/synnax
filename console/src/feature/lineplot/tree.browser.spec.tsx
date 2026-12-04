@@ -105,7 +105,7 @@ describe("lineplot/tree", () => {
       const writeText = stubClipboardWriteText();
       const plot = await createLinePlot();
       await renderMenu({ plots: [plot] });
-      fireEvent.click(await screen.findByText("Copy properties"));
+      fireEvent.click(await screen.findByText("Copy as JSON"));
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     });
 
@@ -249,7 +249,7 @@ describe("permission to write the line plot", () => {
       client: await roles.get("Viewer"),
       resources: [createResource(clientLineplot.resourceID(plot.key), plot.name)],
     });
-    expect(await screen.findByText("Copy properties")).toBeTruthy();
+    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Group selection")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();

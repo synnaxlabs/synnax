@@ -41,7 +41,7 @@ describe("Project.ContextMenu", () => {
       "Copy",
       "Export",
       "Copy link",
-      "Copy properties",
+      "Copy as JSON",
       "Delete",
     ])
       expect(screen.getByText(item)).toBeTruthy();

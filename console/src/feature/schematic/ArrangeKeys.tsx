@@ -33,14 +33,15 @@ const Provide = ({ command, onRun }: ProvideProps): null => {
 /**
  * Provides the arrange commands of a schematic in edit mode. The palette runs them at
  * any time, and their keys act only while the canvas has the focus, so R opens the
- * Ranges toolbar everywhere else. Render inside the schematic.
+ * Ranges toolbar everywhere else. The symbol under the pointer stays still. Render
+ * inside the schematic.
  */
 export const ArrangeKeys = (): ReactElement => {
-  const { hasFocus } = Diagram.useContext();
+  const { hasFocus, hoveredNode } = Diagram.useContext();
   const getState = Session.Schematic.useGet();
   const arrange = useCanvasArrange();
   const handleRun = (command: ArrangeCommand): void =>
-    arrange(command, getState().selected);
+    arrange(command, getState().selected, hoveredNode());
   return (
     <Shortcut.Area active keysActive={hasFocus}>
       {ENTRIES.map((command) => (

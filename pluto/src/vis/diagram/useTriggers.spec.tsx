@@ -198,6 +198,7 @@ describe("Diagram.useTriggers", () => {
       setFitViewOnResize: noop,
       fitViewOptions: {},
       hasFocus: () => false,
+      hoveredNode: () => null,
       zoom: noop,
       onSnapChange: noop,
       ...context,

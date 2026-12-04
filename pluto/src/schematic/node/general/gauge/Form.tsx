@@ -46,13 +46,13 @@ const handleLevelChange = (v: text.Level, { set }: Base.ContextValue): void => {
 };
 
 export const GaugeForm = ({ tab, onTabChange }: FormProps): ReactElement => (
-  <Properties.Tabs tabs={["telemetry", "style"]} tab={tab} onTabChange={onTabChange}>
+  <Properties.Tabs
+    tabs={["telemetry", "style", "label"]}
+    tab={tab}
+    onTabChange={onTabChange}
+  >
     <Tabs.Content itemKey="style">
       <Base.Sections x>
-        <Base.Section title="Label">
-          <Label.Form path={path.label} />
-          <Orientation.Field path={path} hideInner label="Position" />
-        </Base.Section>
         <Base.Section title="Appearance">
           <Form.ColorField
             path={path.strokeColor}
@@ -75,6 +75,14 @@ export const GaugeForm = ({ tab, onTabChange }: FormProps): ReactElement => (
             padHelpText={false}
             inputProps={GAUGE_BAR_WIDTH_INPUT_PROPS}
           />
+        </Base.Section>
+      </Base.Sections>
+    </Tabs.Content>
+    <Tabs.Content itemKey="label">
+      <Base.Sections x>
+        <Base.Section title="Label">
+          <Label.Form path={path.label} />
+          <Orientation.Field path={path} hideInner label="Position" />
         </Base.Section>
       </Base.Sections>
     </Tabs.Content>
