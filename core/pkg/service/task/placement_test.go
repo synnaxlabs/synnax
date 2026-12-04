@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
+	labjackdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
 	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
@@ -40,6 +41,7 @@ var _ = Describe("Placement", func() {
 		racks   *rack.Service
 		devices *device.Service
 		niSvc   *ni.Service
+		lj      *labjack.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
@@ -58,7 +60,7 @@ var _ = Describe("Placement", func() {
 			Status: stat,
 			Rack:   racks,
 		}))
-		lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
+		lj = MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
 			Status: stat,
 		}))
@@ -109,12 +111,31 @@ var _ = Describe("Placement", func() {
 		})).To(Succeed())
 		return d.Key
 	}
+	createLabJack := func(ctx SpecContext, serial uint32, r rack.Key) string {
+		GinkgoHelper()
+		d := labjackdevice.Device{
+			Rack:       r,
+			Name:       "T7",
+			Serial:     serial,
+			Connection: labjackdevice.ConnectionUSB,
+			Model:      labjackdevice.ModelT7,
+			Ports:      labjackdevice.Ports{Variant: labjackdevice.T7Ports{}},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return lj.Devices.NewWriter(tx).Create(ctx, &d)
+		})).To(Succeed())
+		return d.Key.String()
+	}
 	createTask := func(ctx SpecContext, r rack.Key, dev string) (task.Task, error) {
+		cfg := msgpack.EncodedJSON{"state_rate": 10}
+		if dev != "" {
+			cfg["device"] = dev
+		}
 		t := task.Task{
 			Type:   "labjack_write",
 			Rack:   r,
 			Name:   "LabJack Write",
-			Config: msgpack.EncodedJSON{"device": dev, "state_rate": 10},
+			Config: cfg,
 		}
 		if err := db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &t)
@@ -178,8 +199,8 @@ var _ = Describe("Placement", func() {
 
 	It("Should put a created task on the rack of its device", func(ctx SpecContext) {
 		devRack := createRack(ctx, "Device Rack")
-		createDevice(ctx, "470010001", devRack)
-		t := MustSucceed(createTask(ctx, createRack(ctx, "Other Rack"), "470010001"))
+		dev := createLabJack(ctx, 470010001, devRack)
+		t := MustSucceed(createTask(ctx, createRack(ctx, "Other Rack"), dev))
 		Expect(t.Rack).To(Equal(devRack))
 		Expect(retrieve(ctx, t.Key).Rack).To(Equal(devRack))
 	})
@@ -187,12 +208,10 @@ var _ = Describe("Placement", func() {
 	It("Should move a task to the rack of the device that an edit names",
 		func(ctx SpecContext) {
 			first, second := createRack(ctx, "First"), createRack(ctx, "Second")
-			createDevice(ctx, "470010001", first)
-			createDevice(ctx, "470010002", second)
-			t := MustSucceed(createTask(ctx, first, "470010001"))
-			added := MustSucceed(
-				apply(ctx, t.Key, []string{"config", "device"}, "470010002"),
-			)
+			a := createLabJack(ctx, 470010001, first)
+			b := createLabJack(ctx, 470010002, second)
+			t := MustSucceed(createTask(ctx, first, a))
+			added := MustSucceed(apply(ctx, t.Key, []string{"config", "device"}, b))
 			Expect(retrieve(ctx, t.Key).Rack).To(Equal(second))
 			Expect(added).To(ContainElement(task.NewSetAction(task.SetPayload{
 				Path:  []string{"rack"},
@@ -204,12 +223,10 @@ var _ = Describe("Placement", func() {
 	It("Should add no rack set when an edit keeps the task on its rack",
 		func(ctx SpecContext) {
 			r := createRack(ctx, "Rack")
-			createDevice(ctx, "470010001", r)
-			createDevice(ctx, "470010002", r)
-			t := MustSucceed(createTask(ctx, r, "470010001"))
-			added := MustSucceed(
-				apply(ctx, t.Key, []string{"config", "device"}, "470010002"),
-			)
+			a := createLabJack(ctx, 470010001, r)
+			b := createLabJack(ctx, 470010002, r)
+			t := MustSucceed(createTask(ctx, r, a))
+			added := MustSucceed(apply(ctx, t.Key, []string{"config", "device"}, b))
 			Expect(added).ToNot(ContainElement(task.NewSetAction(task.SetPayload{
 				Path:  []string{"rack"},
 				Value: r,

@@ -300,12 +300,12 @@ var _ = Describe("Service", func() {
 		DescribeTable(
 			"Should clear a device that the Core does not hold on import",
 			func(ctx SpecContext, version imex.Version) {
-				out := MustSucceed(svc.Read.Normalize(ctx, db, version,
+				out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, version,
 					msgpack.EncodedJSON{
 						"device":      uuid.New().String(),
 						"stream_rate": 10,
 					},
-				))
+				)).Normalize(ctx, db))
 				Expect(out).ToNot(HaveKey("device"))
 			},
 			Entry("a v2 legacy key", v2.Version),
@@ -315,9 +315,9 @@ var _ = Describe("Service", func() {
 		It("Should keep a device that the Core holds on import", func(
 			ctx SpecContext,
 		) {
-			out := MustSucceed(svc.Read.Normalize(ctx, db, v2.Version,
+			out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, v2.Version,
 				msgpack.EncodedJSON{"device": legacyKeys["T4"], "stream_rate": 10},
-			))
+			)).Normalize(ctx, db))
 			Expect(out["device"]).To(Equal(legacy.TypedKey(legacyKeys["T4"]).String()))
 		})
 
