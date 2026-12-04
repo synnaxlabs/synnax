@@ -105,6 +105,9 @@ class Sync {
     /// @brief the epoch of the last set or delete signal for each match key, so that
     /// a scan keeps a change that a signal made while the scan called the store.
     std::unordered_map<std::string, std::uint64_t> versions;
+    /// @brief the epoch of the delete signal for each deleted key, as a scan can find
+    /// hardware under the key of a resource that Sync does not track.
+    std::unordered_map<decltype(D::key), std::uint64_t> deleted;
     /// @brief counts every set and delete signal.
     std::uint64_t epoch = 0;
     /// @brief the last status time that another rack reported for each match key, and
@@ -171,8 +174,15 @@ class Sync {
     }
 
     /// @brief returns whether a signal after start dropped the resource with the match
-    /// key, as a delete or a move to another rack does. Requires mu.
-    [[nodiscard]] bool dropped(const std::string &match, const std::uint64_t start) {
+    /// key or the key, as a delete or a move to another rack does. Requires mu.
+    [[nodiscard]] bool dropped(
+        const std::string &match,
+        const decltype(D::key) &key,
+        const std::uint64_t start
+    ) {
+        if (const auto it = this->deleted.find(key);
+            it != this->deleted.end() && it->second > start)
+            return true;
         const auto it = this->versions.find(match);
         return it != this->versions.end() && it->second > start &&
                !this->tracked.contains(match);
@@ -266,7 +276,8 @@ public:
             std::unordered_set<std::string> seen;
             for (auto &res: std::views::reverse(found)) {
                 auto match = this->store->match_key(res);
-                if (!seen.insert(match).second || this->dropped(match, start)) continue;
+                if (!seen.insert(match).second || this->dropped(match, res.key, start))
+                    continue;
                 const auto it = this->tracked.find(match);
                 snapshot.push_back(
                     it == this->tracked.end() ? std::nullopt : std::optional(it->second)
@@ -305,7 +316,7 @@ public:
                 if (const auto err = this->store->update_identity(*stored, merged)) {
                     {
                         std::lock_guard lock(this->mu);
-                        if (this->dropped(res.match, start)) continue;
+                        if (this->dropped(res.match, stored->key, start)) continue;
                     }
                     LOG(WARNING) << this->log_prefix << "failed to update "
                                  << merged.name << ": " << err;
@@ -322,7 +333,7 @@ public:
         {
             std::lock_guard lock(this->mu);
             std::erase_if(to_create, [&](const Result &res) {
-                return this->dropped(res.match, start);
+                return this->dropped(res.match, res.resource.key, start);
             });
         }
         if (!to_create.empty()) {
@@ -410,9 +421,10 @@ public:
     template<typename Key>
     void on_delete(const Key &key) {
         std::lock_guard lock(this->mu);
+        this->deleted[key] = ++this->epoch;
         for (auto it = this->tracked.begin(); it != this->tracked.end(); ++it) {
             if (it->second.key != key) continue;
-            this->versions[it->first] = ++this->epoch;
+            this->versions[it->first] = this->epoch;
             // A scan can find a created resource under a match key from its key.
             this->versions[this->store->match_key(it->second)] = this->epoch;
             this->tracked.erase(it);

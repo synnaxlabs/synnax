@@ -470,6 +470,50 @@ TEST(Sync, SkipsTheFailedUpdateOfADeletedResource) {
     ASSERT_FALSE(sync->get("01A").has_value());
 }
 
+/// @brief it should not create hardware under the key of an untracked resource that a
+/// delete signal dropped after the scan began.
+TEST(Sync, SkipsUntrackedResourceDeletedSinceTheScanBegan) {
+    auto [sync, store] = new_sync();
+    store->keyed = true;
+    const auto since = sync->signals();
+    sync->on_delete(std::string("key-01A"));
+    auto keyed = found("01A");
+    keyed.key = "key-01A";
+    ASSERT_NIL(sync->sync({keyed}, since));
+    ASSERT_EQ(store->creates, 0);
+    ASSERT_FALSE(sync->get("key-01A").has_value());
+}
+
+/// @brief it should not create hardware whose key a delete signal drops while the scan
+/// finds it.
+TEST(Sync, SkipsResourceDeletedDuringFind) {
+    auto [sync, store] = new_sync();
+    store->keyed = true;
+    auto *s = sync.get();
+    store->during_find = [s] { s->on_delete(std::string("key-01A")); };
+    auto keyed = found("01A");
+    keyed.key = "key-01A";
+    ASSERT_NIL(sync->sync({keyed}));
+    ASSERT_EQ(store->creates, 0);
+    ASSERT_FALSE(sync->get("key-01A").has_value());
+}
+
+/// @brief it should not create hardware that a set signal moves to another rack while
+/// the scan finds it.
+TEST(Sync, SkipsResourceMovedDuringFind) {
+    auto [sync, store] = new_sync();
+    auto *s = sync.get();
+    store->during_find = [s] {
+        auto moved = found("01A");
+        moved.key = "key-01A";
+        moved.rack = 2;
+        s->on_set(moved);
+    };
+    ASSERT_NIL(sync->sync({found("01A")}));
+    ASSERT_EQ(store->creates, 0);
+    ASSERT_FALSE(sync->get("01A").has_value());
+}
+
 /// @brief it should create new hardware once when a second scan starts during a scan.
 TEST(Sync, CreatesOnceForConcurrentScans) {
     auto [sync, store] = new_sync();
