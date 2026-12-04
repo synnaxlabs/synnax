@@ -46,8 +46,8 @@ on:
         default: 60
       resume-minutes:
         description:
-          "Resume a Claude Code session that ends with more than this many minutes
-          left. 0 never resumes."
+          "Resume a Claude Code session that ends with more than this many minutes left.
+          0 never resumes."
         type: number
         default: 0
       setup:
