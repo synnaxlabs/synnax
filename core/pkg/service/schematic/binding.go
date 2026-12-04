@@ -207,7 +207,9 @@ func rebound(acts []Action) (set.Set[string], error) {
 		case ActionTypeSetNodePosition,
 			ActionTypeRemoveNode,
 			ActionTypeAddEdge,
-			ActionTypeRemoveEdge:
+			ActionTypeRemoveEdge,
+			ActionTypeAddControlKey,
+			ActionTypeRemoveControlKey:
 			continue
 		case ActionTypeSet:
 			path = a.Set.Path

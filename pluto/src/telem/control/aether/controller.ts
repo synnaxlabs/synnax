@@ -335,7 +335,9 @@ export class Controller
 
   /**
    * Keeps rest until the returned function or a release of control writes it. Neither
-   * writes rest before the press lands, or opens a writer to write it.
+   * writes rest before the press lands. A release writes rest through the open writer
+   * and never opens one. The returned function takes control again when an error
+   * dropped the writer.
    * @param pressed - The write of the press.
    */
   hold(pressed: Promise<void>, rest: Frame): () => Promise<void> {
@@ -349,7 +351,7 @@ export class Controller
     this.holds.add(h);
     return async () => {
       const landed = await h.landed;
-      if (!this.holds.delete(h) || !landed || this.writer == null) return;
+      if (!this.holds.delete(h) || !landed) return;
       await this.set(rest);
     };
   }

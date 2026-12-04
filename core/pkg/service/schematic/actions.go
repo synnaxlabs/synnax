@@ -94,6 +94,31 @@ func (p RemoveEdgePayload) Handle(state Schematic) (Schematic, error) {
 	return state, nil
 }
 
+// Handle appends the control key to the schematic. No-op when its node does not exist,
+// or when another control key has its function key and Shift.
+func (p AddControlKeyPayload) Handle(state Schematic) (Schematic, error) {
+	if !hasNode(state, p.Key.Node) ||
+		slices.ContainsFunc(state.ControlKeys, func(k ControlKey) bool {
+			return k.Function == p.Key.Function && k.Shifted == p.Key.Shifted
+		}) {
+		return state, nil
+	}
+	state.ControlKeys = append(state.ControlKeys, p.Key)
+	return state, nil
+}
+
+// Handle removes the control key with the matching function key and Shift. No-op if no
+// control key matches.
+func (p RemoveControlKeyPayload) Handle(state Schematic) (Schematic, error) {
+	state.ControlKeys = lo.Filter(
+		state.ControlKeys,
+		func(k ControlKey, _ int) bool {
+			return k.Function != p.Function || k.Shifted != p.Shifted
+		},
+	)
+	return state, nil
+}
+
 func hasNode(state Schematic, key string) bool {
 	return slices.ContainsFunc(state.Nodes, func(n Node) bool { return n.Key == key })
 }

@@ -13,7 +13,14 @@ import type { Draft } from "immer";
 import { z } from "zod";
 
 import { actions } from "@/actions";
-import { edgeZ, keyZ, nodeZ, type Schematic, schematicZ } from "@/schematic/types.gen";
+import {
+  controlKeyZ,
+  edgeZ,
+  keyZ,
+  nodeZ,
+  type Schematic,
+  schematicZ,
+} from "@/schematic/types.gen";
 
 /**
  * Create replaces the document with the given created state. Emitted by the Core on
@@ -72,6 +79,27 @@ export const removeEdgePayloadZ = z.object({
 export type RemoveEdgePayload = z.infer<typeof removeEdgePayloadZ>;
 
 /**
+ * AddControlKey appends the control key to the schematic. No-op when its node does not
+ * exist, or when another control key has its function key and Shift.
+ */
+export const addControlKeyPayloadZ = z.object({
+  key: controlKeyZ,
+});
+
+export type AddControlKeyPayload = z.infer<typeof addControlKeyPayloadZ>;
+
+/**
+ * RemoveControlKey removes the control key with the given function key and Shift, if
+ * present.
+ */
+export const removeControlKeyPayloadZ = z.object({
+  function: zod.uint8,
+  shifted: z.boolean(),
+});
+
+export type RemoveControlKeyPayload = z.infer<typeof removeControlKeyPayloadZ>;
+
+/**
  * Set replaces the value at a path in the schematic's name, group, project, or control
  * keys, in the config, parent, lock, or stacking order of a node, or in the config or
  * stacking order of an edge. No-op when no node or edge has the key.
@@ -112,6 +140,8 @@ export type Action =
   | { type: "remove_node"; removeNode: RemoveNodePayload }
   | { type: "add_edge"; addEdge: AddEdgePayload }
   | { type: "remove_edge"; removeEdge: RemoveEdgePayload }
+  | { type: "add_control_key"; addControlKey: AddControlKeyPayload }
+  | { type: "remove_control_key"; removeControlKey: RemoveControlKeyPayload }
   | { type: "set"; set: SetPayload }
   | { type: "remove"; remove: RemovePayload }
   | { type: "insert"; insert: InsertPayload }
@@ -127,6 +157,14 @@ export const actionZ: z.ZodType<Action> = z.discriminatedUnion("type", [
   z.object({ type: z.literal("remove_node"), removeNode: removeNodePayloadZ }),
   z.object({ type: z.literal("add_edge"), addEdge: addEdgePayloadZ }),
   z.object({ type: z.literal("remove_edge"), removeEdge: removeEdgePayloadZ }),
+  z.object({
+    type: z.literal("add_control_key"),
+    addControlKey: addControlKeyPayloadZ,
+  }),
+  z.object({
+    type: z.literal("remove_control_key"),
+    removeControlKey: removeControlKeyPayloadZ,
+  }),
   z.object({ type: z.literal("set"), set: setPayloadZ }),
   z.object({ type: z.literal("remove"), remove: removePayloadZ }),
   z.object({ type: z.literal("insert"), insert: insertPayloadZ }),
@@ -177,6 +215,24 @@ export const removeEdge = (payload: z.input<typeof removeEdgePayloadZ>): Action 
   }),
 });
 
+export const addControlKey = (
+  payload: z.input<typeof addControlKeyPayloadZ>,
+): Action => ({
+  type: "add_control_key",
+  addControlKey: zod.parse(addControlKeyPayloadZ, payload, {
+    label: "schematic add_control_key action payload",
+  }),
+});
+
+export const removeControlKey = (
+  payload: z.input<typeof removeControlKeyPayloadZ>,
+): Action => ({
+  type: "remove_control_key",
+  removeControlKey: zod.parse(removeControlKeyPayloadZ, payload, {
+    label: "schematic remove_control_key action payload",
+  }),
+});
+
 export const set = (payload: z.input<typeof setPayloadZ>): Action => ({
   type: "set",
   set: zod.parse(setPayloadZ, payload, {
@@ -219,6 +275,14 @@ export interface Handlers {
   removeNode: (state: Draft<Schematic>, payload: RemoveNodePayload) => HandlerResult;
   addEdge: (state: Draft<Schematic>, payload: AddEdgePayload) => HandlerResult;
   removeEdge: (state: Draft<Schematic>, payload: RemoveEdgePayload) => HandlerResult;
+  addControlKey: (
+    state: Draft<Schematic>,
+    payload: AddControlKeyPayload,
+  ) => HandlerResult;
+  removeControlKey: (
+    state: Draft<Schematic>,
+    payload: RemoveControlKeyPayload,
+  ) => HandlerResult;
   set: (state: Draft<Schematic>, payload: SetPayload) => HandlerResult;
   remove: (state: Draft<Schematic>, payload: RemovePayload) => HandlerResult;
   insert: (state: Draft<Schematic>, payload: InsertPayload) => HandlerResult;
@@ -240,6 +304,10 @@ export const createReduceAll = (handlers: Handlers) =>
         return handlers.addEdge(state, action.addEdge);
       case "remove_edge":
         return handlers.removeEdge(state, action.removeEdge);
+      case "add_control_key":
+        return handlers.addControlKey(state, action.addControlKey);
+      case "remove_control_key":
+        return handlers.removeControlKey(state, action.removeControlKey);
       case "set":
         return handlers.set(state, action.set);
       case "remove":

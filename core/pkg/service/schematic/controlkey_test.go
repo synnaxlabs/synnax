@@ -241,6 +241,47 @@ var _ = Describe("Control keys", func() {
 			To(Equal([]schematic.ControlKey{controlKey(2, "custom", "")}))
 	})
 
+	It("Should restore a removed node with its key", func(ctx SpecContext) {
+		s := diagram(controlKey(1, "button", ""), controlKey(2, "custom", ""))
+		Expect(create(ctx, &s)).To(Succeed())
+		Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+			schematic.NewRemoveNodeAction(schematic.RemoveNodePayload{Key: "button"}),
+		})).To(Succeed())
+		Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+			schematic.NewSetNodeAction(schematic.SetNodePayload{Node: s.Nodes[0]}),
+			schematic.NewAddControlKeyAction(schematic.AddControlKeyPayload{
+				Key: controlKey(1, "button", ""),
+			}),
+		})).To(Succeed())
+		Expect(stored(ctx, s.Key).ControlKeys).To(Equal([]schematic.ControlKey{
+			controlKey(2, "custom", ""),
+			controlKey(1, "button", ""),
+		}))
+	})
+
+	It("Should remove a key", func(ctx SpecContext) {
+		s := diagram(controlKey(1, "button", ""))
+		Expect(create(ctx, &s)).To(Succeed())
+		Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+			schematic.NewRemoveControlKeyAction(
+				schematic.RemoveControlKeyPayload{Function: 1},
+			),
+		})).To(Succeed())
+		Expect(stored(ctx, s.Key).ControlKeys).To(BeEmpty())
+	})
+
+	It("Should refuse an added key the schematic cannot press", func(ctx SpecContext) {
+		s := diagram(controlKey(1, "button", ""))
+		Expect(create(ctx, &s)).To(Succeed())
+		Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+			schematic.NewAddControlKeyAction(schematic.AddControlKeyPayload{
+				Key: controlKey(2, "custom", "gone"),
+			}),
+		})).To(MatchError(ContainSubstring(
+			`control_keys.1.interaction: "gone" names no part interaction`,
+		)))
+	})
+
 	Describe(
 		"A schematic with a key that a change outside a save leaves stale",
 		func() {
@@ -264,12 +305,14 @@ var _ = Describe("Control keys", func() {
 			DescribeTable(
 				"Should check the stale key only when an action changes it or its node",
 				func(ctx SpecContext, act func() schematic.Action, ok bool) {
-					err := dispatch(ctx, s.Key, "session-1", []schematic.Action{act()})
+					want := refused
 					if ok {
-						Expect(err).To(Succeed())
-					} else {
-						Expect(err).To(refused)
+						want = Succeed()
 					}
+					Expect(
+						dispatch(ctx, s.Key, "session-1", []schematic.Action{act()}),
+					).
+						To(want)
 				},
 				Entry("a rename", func() schematic.Action {
 					return schematic.NewSetAction(schematic.SetPayload{

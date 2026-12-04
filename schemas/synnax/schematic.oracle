@@ -991,6 +991,24 @@ Schematic struct {
         @doc value "removes the edge with the given key, if present."
     }
 
+    action AddControlKey {
+        key ControlKey
+
+        @doc value """
+            appends the control key to the schematic. No-op when its node does not
+            exist, or when another control key has its function key and Shift.
+        """
+    }
+
+    action RemoveControlKey {
+        function uint8
+        shifted  bool
+
+        @doc value """
+            removes the control key with the given function key and Shift, if present.
+        """
+    }
+
     action Set = patch.Set {
         @doc value """
             replaces the value at a path in the schematic's name, group, project, or

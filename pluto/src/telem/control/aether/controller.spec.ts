@@ -534,6 +534,24 @@ describe("control/aether/Controller", SUITE, () => {
       expect(controller.state.status).toEqual("acquired");
     });
 
+    it("should take control again to write the rest value after an error dropped the writer", async () => {
+      const intercept = interceptWrites((attempt) =>
+        attempt === 2 ? new StreamClosed() : null,
+      );
+      let opens = 0;
+      const openWriter: control.OpenWriter = async (c, config) => {
+        opens += 1;
+        if (opens === 2) throw new Error("Core unreachable");
+        return await intercept.openWriter(c, config);
+      };
+      const { controller, ch, end } = await holdPress(openWriter);
+      await controller.set({ [ch.key]: [1] });
+      expect(controller.state.status).toEqual("failed");
+      end();
+      await expect.poll(async () => await valuesOf(ch.key), POLL).toEqual([1, 0]);
+      expect(controller.state.status).toEqual("acquired");
+    });
+
     it("should write the rest value before it releases control", async () => {
       const { controller, ch } = await holdPress();
       controller.release();

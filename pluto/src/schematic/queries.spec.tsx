@@ -1033,16 +1033,18 @@ describe("schematic queries", () => {
       expect(dispatches).toHaveLength(1);
       const { actions } = dispatches[0][1] as { actions: schematic.Action[] };
       expect(actions.length).toBeGreaterThan(1);
-      expect(actions.at(-1)).toMatchObject({
-        type: "set",
-        set: { path: ["control_keys"] },
-      });
+      expect(actions.at(-1)).toEqual(
+        schematic.removeControlKey({ function: 1, shifted: false }),
+      );
       await act(async () => {
         result.current.undo.undo();
       });
       await waitFor(() => {
         expect(result.current.configs.v1?.variant).toEqual("symbol");
-        expect(result.current.keys).toEqual(KEYS);
+        // Undo appends the restored key, as it appends a restored edge.
+        expect(result.current.keys.toSorted((a, b) => a.function - b.function)).toEqual(
+          KEYS,
+        );
       });
     });
 

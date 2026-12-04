@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-from synnax.schematic.types_gen import Edge, Node, Schematic
+from synnax.schematic.types_gen import ControlKey, Edge, Node, Schematic
 from x import patch, spatial
 
 
@@ -63,6 +63,21 @@ class RemoveEdgePayload(BaseModel):
     """Removes the edge with the given key, if present."""
 
     key: str
+
+
+class AddControlKeyPayload(BaseModel):
+    """Appends the control key to the schematic. No-op when its node does not exist, or
+    when another control key has its function key and Shift.
+    """
+
+    key: ControlKey
+
+
+class RemoveControlKeyPayload(BaseModel):
+    """Removes the control key with the given function key and Shift, if present."""
+
+    function: int = Field(ge=0, le=255)
+    shifted: bool
 
 
 # Replaces the value at a path in the schematic's name, group, project, or
@@ -118,6 +133,16 @@ class RemoveEdgeAction(BaseModel):
     remove_edge: RemoveEdgePayload
 
 
+class AddControlKeyAction(BaseModel):
+    type: Literal["add_control_key"] = "add_control_key"
+    add_control_key: AddControlKeyPayload
+
+
+class RemoveControlKeyAction(BaseModel):
+    type: Literal["remove_control_key"] = "remove_control_key"
+    remove_control_key: RemoveControlKeyPayload
+
+
 class SetAction(BaseModel):
     type: Literal["set"] = "set"
     set: SetPayload
@@ -146,6 +171,8 @@ Action = Annotated[
     | RemoveNodeAction
     | AddEdgeAction
     | RemoveEdgeAction
+    | AddControlKeyAction
+    | RemoveControlKeyAction
     | SetAction
     | RemoveAction
     | InsertAction
@@ -176,6 +203,14 @@ def add_edge(payload: AddEdgePayload) -> AddEdgeAction:
 
 def remove_edge(payload: RemoveEdgePayload) -> RemoveEdgeAction:
     return RemoveEdgeAction(remove_edge=payload)
+
+
+def add_control_key(payload: AddControlKeyPayload) -> AddControlKeyAction:
+    return AddControlKeyAction(add_control_key=payload)
+
+
+def remove_control_key(payload: RemoveControlKeyPayload) -> RemoveControlKeyAction:
+    return RemoveControlKeyAction(remove_control_key=payload)
 
 
 def set(payload: SetPayload) -> SetAction:

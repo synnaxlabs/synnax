@@ -93,7 +93,6 @@ export const useChangeSymbol = () => {
   ) => {
     const s = client?.schematics.watch({ key }).getCached();
     if (client == null || !query.isLive(s)) return;
-    const orphaned: schematic.ControlKey[] = [];
     const actions = keys.flatMap((k) => {
       const config = s.nodes.find((n) => n.key === k)?.config;
       if (config == null || !Node.isConfig(config))
@@ -108,18 +107,15 @@ export const useChangeSymbol = () => {
         config.label.label === defaultLabel(client, config)
       )
         next.label.label = defaultLabel(client, next) ?? next.label.label;
-      orphaned.push(
-        ...schematic.keyOrphans(s.controlKeys, k, next, spec?.interactions),
-      );
-      return schematic.setChanged({ key: k, base: config, next });
+      return [
+        ...schematic.setChanged({ key: k, base: config, next }),
+        ...schematic
+          .keyOrphans(s.controlKeys, k, next, spec?.interactions)
+          .map((o) =>
+            schematic.removeControlKey({ function: o.function, shifted: o.shifted }),
+          ),
+      ];
     });
-    if (orphaned.length > 0)
-      actions.push(
-        schematic.set({
-          path: ["control_keys"],
-          value: s.controlKeys.filter((c) => !orphaned.includes(c)),
-        }),
-      );
     if (actions.length > 0) dispatch(actions);
   };
 };
