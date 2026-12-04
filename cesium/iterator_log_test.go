@@ -239,7 +239,8 @@ func (f *refuseFS) Remove(name string) error {
 
 var _ = Describe("Reads on the pointer log", func() {
 	It("Should close a read with no error when the unlink of a segment that it kept "+
-		"fails, and send the failure to the error handler", func(ctx SpecContext) {
+		"and the removal of its directory fail, send each failure to the error "+
+		"handler, and keep refusing a channel of the key", func(ctx SpecContext) {
 		fs := newRefuseFS(xfs.NewMem())
 		errs := make(chan error, 10)
 		db := mustOpenDBOnFS(
@@ -276,13 +277,22 @@ var _ = Describe("Reads on the pointer log", func() {
 		}))
 		Expect(iter.SeekFirst()).To(BeTrue())
 		deleteKeys(db, data)
-		prefix := strconv.FormatUint(uint64(data), 10) + "/"
+		prefix := strconv.FormatUint(uint64(data), 10)
 		fs.prefix.Store(&prefix)
 		Expect(iter.Close()).To(Succeed())
 		Eventually(errs).Should(Receive(SatisfyAll(
 			MatchError(errRemoveRefused),
 			MatchError(ContainSubstring("failed to unlink the file of a dead segment")),
 		)))
+		Eventually(errs).Should(Receive(SatisfyAll(
+			MatchError(errRemoveRefused),
+			beMarked(cesium.ErrRemoveFailed),
+			MatchError(ContainSubstring(prefix)),
+		)))
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)).To(MatchError(ContainSubstring("its delete has not finished")))
 	})
 
 	It("Should give a read of a segment its own open of the file while another read "+

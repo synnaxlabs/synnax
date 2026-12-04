@@ -35,11 +35,11 @@ func KeptData(
 	return keptData(ctx, db, stored)
 }
 
-// Purge removes from ts the data of each key of keys that KeptData lists, and returns
-// the keys of keys that hold no data, which it leaves as they are. It refuses a key
-// with a channel record, a key whose data a pending drop holds, and a key that another
-// channel of ts names as its index, and then removes nothing. No Core may run on db
-// or ts.
+// Purge removes from ts the files of each key of keys that KeptData lists or that holds
+// no bytes, with no channel record, pending drop, or live delete. It returns the keys
+// of keys that hold no data, which it leaves as they are. It refuses a key with a
+// channel record, a key whose data a pending drop holds, and a key that another channel
+// of ts names as its index, and then removes nothing. No Core may run on db or ts.
 func Purge(
 	ctx context.Context,
 	db *gorp.DB,
@@ -63,8 +63,8 @@ func Purge(
 	return empty, nil
 }
 
-// splitKeys returns the keys of keys whose data KeptData lists, and the keys that hold
-// no data. It refuses a key with a channel record and a key whose data a pending drop
+// splitKeys returns the keys of keys that unaccounted lists, and the keys that hold no
+// data. It refuses a key with a channel record and a key whose data a pending drop
 // holds.
 func splitKeys(
 	ctx context.Context,
@@ -72,7 +72,7 @@ func splitKeys(
 	stored []cesium.StoredKey,
 	keys []Key,
 ) (removed, empty Keys, err error) {
-	kept, err := keptData(ctx, db, stored)
+	kept, err := unaccounted(ctx, db, stored)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -103,7 +103,7 @@ func splitKeys(
 				k,
 			)
 		}
-		// Data with no record that KeptData does not list belongs to a pending drop.
+		// Data with no record that unaccounted does not list belongs to a pending drop.
 		if held.Contains(k) {
 			return nil, nil, errors.Wrapf(
 				validate.ErrValidation,
@@ -151,8 +151,26 @@ func checkIndexes(
 }
 
 // keptData returns each key of stored that holds data with no channel record in db and
-// no pending drop.
+// no pending drop. It leaves out a key with no bytes, such as the empty directory that
+// a crash during a delete can leave.
 func keptData(
+	ctx context.Context,
+	db *gorp.DB,
+	stored []cesium.StoredKey,
+) ([]cesium.StoredKey, error) {
+	keys, err := unaccounted(ctx, db, stored)
+	if err != nil {
+		return nil, err
+	}
+	return lo.Filter(
+		keys,
+		func(k cesium.StoredKey, _ int) bool { return k.Size > 0 },
+	), nil
+}
+
+// unaccounted returns each key of stored with no channel record in db, no pending drop,
+// and no live delete.
+func unaccounted(
 	ctx context.Context,
 	db *gorp.DB,
 	stored []cesium.StoredKey,

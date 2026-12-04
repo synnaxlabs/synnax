@@ -12,13 +12,10 @@ package cesium
 import (
 	"context"
 	"maps"
-	"os"
 	"path"
 	"slices"
-	"strings"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -81,13 +78,7 @@ func (db *DB) removeDeleted(ctx context.Context) {
 			pending.Remove(key)
 			if err = db.removeLogKey(ctx, key); err != nil {
 				if ctx.Err() == nil {
-					db.errorHandler(channel.Wrap(key, errors.Mark(
-						errors.Wrap(
-							err,
-							"failed to remove the files of a deleted channel",
-						),
-						ErrRemoveFailed,
-					)))
+					db.errorHandler(removeFailed(key, err))
 				}
 				continue
 			}
@@ -133,9 +124,8 @@ func (db *DB) namedAsIndex(index ChannelKey) bool {
 
 // removeLogKey removes the files of the deleted key: its channel file first, so that a
 // crash after the Drop leaves no channel to load, then the Drop, which takes its
-// segments out of the state and clears its intent. The engine unlinks each segment
-// file once the log covers the Drop and no read may use it, and removeLogKey then
-// removes the rest of the files of key with removeLogDir.
+// segments out of the state and clears its intent. Once the log covers the Drop, the
+// engine removes the directory of key when no read may use a segment file in it.
 func (db *DB) removeLogKey(ctx context.Context, key ChannelKey) error {
 	dir := keyToDirName(key)
 	exists, err := db.fs.Exists(dir)
@@ -163,41 +153,5 @@ func (db *DB) removeLogKey(ctx context.Context, key ChannelKey) error {
 	if err = db.engine.waitCovered(ctx, sequence); err != nil {
 		return err
 	}
-	return db.removeLogDir(ctx, key)
-}
-
-// removeLogDir removes the files of a dropped key but its segment files, which the
-// engine unlinks, and then the directory once no segment file is left in it. It waits
-// for the unlinks of the key in flight, or returns the error of ctx. A segment that a
-// read may still use keeps its file, and the next Open loads the directory that it or
-// ctx leaves as torn.
-func (db *DB) removeLogDir(ctx context.Context, key ChannelKey) error {
-	if err := db.engine.cover.waitKey(ctx, key); err != nil {
-		return err
-	}
-	dir := keyToDirName(key)
-	infos, err := db.fs.List(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	kept := false
-	for _, info := range infos {
-		if strings.HasSuffix(info.Name(), ".seg") {
-			kept = true
-			continue
-		}
-		if err = db.fs.Remove(path.Join(dir, info.Name())); err != nil {
-			return err
-		}
-	}
-	if kept {
-		return db.fs.SyncDir(dir)
-	}
-	if err = db.fs.Remove(dir); err != nil {
-		return err
-	}
-	return db.fs.SyncDir("")
+	return db.engine.dropDir(key)
 }

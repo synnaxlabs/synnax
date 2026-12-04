@@ -21,6 +21,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // deleteKeys deletes keys from db, and returns once Run has taken each of them out of
@@ -35,6 +36,7 @@ var _ = Describe("Delete on the pointer log", func() {
 	var (
 		fs        xfs.FS
 		db        *cesium.DB
+		stopRun   func()
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
@@ -47,7 +49,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			cesium.WithPointerLog(),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
-		StartRun(db.Run)
+		stopRun = StartRun(db.Run)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
 		Expect(db.CreateChannel(
@@ -188,29 +190,51 @@ var _ = Describe("Delete on the pointer log", func() {
 			})
 	})
 
-	It("Should finish a read that loaded the segments of a key before its Delete",
-		func(ctx SpecContext) {
-			write(ctx, 10, 11)
-			write(ctx, 20, 21)
-			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-				Bounds:   telem.TimeRangeMax,
-				Channels: []cesium.ChannelKey{data},
-			}))
-			Expect(iter.SeekFirst()).To(BeTrue())
-			deleteKeys(db, data)
-			var got []int64
-			for iter.Next(cesium.AutoSpan) {
-				for _, s := range iter.Value().Get(data).Series {
-					for i := range int(s.Len()) {
-						got = append(got, s.ValueAt[int64](i))
-					}
+	It("Should finish a read that loaded the segments of a key before its Delete, "+
+		"and remove the directory of the key once the read ends", func(ctx SpecContext) {
+		write(ctx, 10, 11)
+		write(ctx, 20, 21)
+		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{data},
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		deleteKeys(db, data)
+		dir := strconv.FormatUint(uint64(data), 10)
+		Expect(fs.Exists(dir)).To(BeTrue())
+		var got []int64
+		for iter.Next(cesium.AutoSpan) {
+			for _, s := range iter.Value().Get(data).Series {
+				for i := range int(s.Len()) {
+					got = append(got, s.ValueAt[int64](i))
 				}
 			}
-			Expect(iter.Error()).To(Succeed())
-			Expect(got).To(Equal([]int64{10, 11, 20, 21}))
-			Expect(iter.Close()).To(Succeed())
-			dir := strconv.FormatUint(uint64(data), 10)
-			Eventually(fs.List).WithArguments(dir).
-				Should(BeEmpty(), "the last reader unlinks the segments")
-		})
+		}
+		Expect(iter.Error()).To(Succeed())
+		Expect(got).To(Equal([]int64{10, 11, 20, 21}))
+		Expect(iter.Close()).To(Succeed())
+		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
+		stopRun()
+		Expect(db.Close()).To(Succeed())
+		db = mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+		Expect(db.Keys()).ToNot(ContainElement(HaveField("Key", data)))
+	})
+
+	It("Should refuse a channel of a deleted key until a read that holds its segments "+
+		"ends", func(ctx SpecContext) {
+		write(ctx, 10, 11)
+		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{data},
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		deleteKeys(db, data)
+		again := cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T}
+		Expect(db.CreateChannel(ctx, again)).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("its delete has not finished")),
+		))
+		Expect(iter.Close()).To(Succeed())
+		Eventually(db.CreateChannel).WithArguments(ctx, again).Should(Succeed())
+	})
 })

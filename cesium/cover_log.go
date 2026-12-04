@@ -17,6 +17,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 )
 
 // pushDead takes dead, which the owner of the state pushes from its step, into cover,
@@ -143,16 +144,32 @@ type cover struct {
 	// held counts the reads that froze each segment.
 	reads []readCount
 	held  map[uint64]int
-	// unlinking counts the segments of each key that free took and whose unlink has
-	// not ended. unlinked is closed and replaced each time an unlink ends.
+	// unlinking counts the unlinks of each key that have not ended: its segments that
+	// free took, and the removal of its directory. unlinked is closed and replaced each
+	// time an unlink ends.
 	unlinking map[ChannelKey]int
 	unlinked  chan struct{}
+	// dropped holds the keys that a Drop took out of the state and whose directory has
+	// not gone.
+	dropped set.Set[ChannelKey]
 }
 
-// waitKey returns once no unlink of a segment of key is in flight, or with the error of
-// ctx once ctx ends, also when no unlink is in flight.
-func (c *cover) waitKey(ctx context.Context, key ChannelKey) error {
-	return c.wait(ctx, func() bool { return c.unlinking[key] > 0 })
+// takeDir reports whether the directory of key is due: a Drop took key out of the
+// state, and no segment of key is dead or in an unlink. When it is due, takeDir counts
+// its removal as an unlink of key. The caller holds the lock.
+func (c *cover) takeDir(key ChannelKey) bool {
+	if !c.dropped.Contains(key) || c.unlinking[key] > 0 ||
+		slices.ContainsFunc(c.dead, func(d state.Dead) bool { return d.Key == key }) {
+		return false
+	}
+	c.unlinking[key] = 1
+	return true
+}
+
+// ended wakes each wait after an unlink ends. The caller holds the lock.
+func (c *cover) ended() {
+	close(c.unlinked)
+	c.unlinked = make(chan struct{})
 }
 
 // waitAll returns once no unlink is in flight, or with the error of ctx once ctx ends,
@@ -206,24 +223,31 @@ func (e *engine) unhold(ch *state.Channel) {
 	e.unlinkLater(free)
 }
 
-// unlinkLater unlinks dead, which free took, on the executor, and sends a failure to
-// the error handler.
+// unlinkLater unlinks dead, which free took, on the executor, then removes each
+// directory that is due, and sends each failure to the error handler.
 func (e *engine) unlinkLater(dead []state.Dead) {
 	if len(dead) == 0 {
 		return
 	}
 	e.exec(func() {
-		if err := e.unlink(dead); err != nil {
+		dirs, err := e.unlink(dead)
+		if err != nil {
 			e.errorHandler(
 				errors.Wrap(err, "failed to unlink the file of a dead segment"),
 			)
+		}
+		for _, key := range dirs {
+			if err = e.removeDir(key); err != nil {
+				e.errorHandler(removeFailed(key, err))
+			}
 		}
 	})
 }
 
 // unlink closes the read handles of each segment of dead, which free took, and removes
-// its file. It tries every removal, and then ends the unlink of each segment.
-func (e *engine) unlink(dead []state.Dead) error {
+// its file. It tries every removal, then ends the unlink of each segment, and returns
+// the keys whose directory is due.
+func (e *engine) unlink(dead []state.Dead) ([]ChannelKey, error) {
 	errs := make([]error, 0, 2*len(dead))
 	for _, d := range dead {
 		errs = append(
@@ -232,14 +256,58 @@ func (e *engine) unlink(dead []state.Dead) error {
 			e.fs.Remove(segmentName(d.Key, d.Segment)),
 		)
 	}
+	var dirs []ChannelKey
 	e.cover.Lock()
 	for _, d := range dead {
-		if e.cover.unlinking[d.Key]--; e.cover.unlinking[d.Key] == 0 {
-			delete(e.cover.unlinking, d.Key)
+		if e.cover.unlinking[d.Key]--; e.cover.unlinking[d.Key] > 0 {
+			continue
+		}
+		delete(e.cover.unlinking, d.Key)
+		if e.cover.takeDir(d.Key) {
+			dirs = append(dirs, d.Key)
 		}
 	}
-	close(e.cover.unlinked)
-	e.cover.unlinked = make(chan struct{})
+	e.cover.ended()
 	e.cover.Unlock()
-	return errors.Join(errs...)
+	return dirs, errors.Join(errs...)
+}
+
+// dropDir removes the directory of key, which a Drop that the log covers took out of
+// the state, once no segment of key is dead or in an unlink: at once, or after the last
+// unlink. Until the directory goes, dropping reports true for key.
+func (e *engine) dropDir(key ChannelKey) error {
+	e.cover.Lock()
+	e.cover.dropped.Add(key)
+	due := e.cover.takeDir(key)
+	e.cover.Unlock()
+	if !due {
+		return nil
+	}
+	return e.removeDir(key)
+}
+
+// removeDir removes the directory of key with the files in it, and ends its unlink,
+// which takeDir counted. A key whose directory fails to go stays dropped until the next
+// Open.
+func (e *engine) removeDir(key ChannelKey) error {
+	err := e.fs.Remove(keyToDirName(key))
+	if err == nil {
+		err = e.fs.SyncDir("")
+	}
+	e.cover.Lock()
+	delete(e.cover.unlinking, key)
+	if err == nil {
+		e.cover.dropped.Remove(key)
+	}
+	e.cover.ended()
+	e.cover.Unlock()
+	return err
+}
+
+// dropping reports whether a Drop took key out of the state and its directory has not
+// gone.
+func (e *engine) dropping(key ChannelKey) bool {
+	e.cover.Lock()
+	defer e.cover.Unlock()
+	return e.cover.dropped.Contains(key)
 }
