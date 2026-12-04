@@ -17,7 +17,7 @@ import type { ComponentType, ReactNode } from "react";
 import { ContextMenu as PlatformContextMenu } from "@/platform/context-menu";
 import { CreateFromSelectionItem } from "@/platform/group/CreateFromSelectionItem";
 import type { Member } from "@/platform/group/member";
-import { useOpenResource } from "@/platform/panel/useOpenResource";
+import { Panel } from "@/platform/panel";
 import { Tree } from "@/platform/tree";
 
 /** The props of the menu that a panel type shows in the tree. */
@@ -78,7 +78,7 @@ export const createPanelTree = <D extends record.KeyedNamed<string>>({
       linkable: true,
       icon,
       typeName,
-      useOnSelect: useOpenResource,
+      useOnSelect: Panel.useOpenResource,
       useRename,
       haulItems: ({ id }) => [Mosaic.createTabCreateHaulItem(resource.idToString(id))],
       ContextMenu: TreeContextMenu,
