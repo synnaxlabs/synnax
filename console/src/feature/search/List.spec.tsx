@@ -101,6 +101,15 @@ const searchInput = (): HTMLInputElement => {
   return input;
 };
 
+// The details pane also shows the name of the highlighted result, so a spec looks for
+// a result's name only in the list.
+const findListed = async (name: string): Promise<void> => {
+  await waitFor(() => {
+    const items = document.querySelectorAll(".console-palette__list .lyra-list__item");
+    expect([...items].some((item) => item.textContent?.includes(name))).toBe(true);
+  });
+};
+
 describe("Search.List", () => {
   it("shows the empty state once the search answers with nothing", async () => {
     await renderSearch({});
@@ -125,7 +134,7 @@ describe("Search.List", () => {
       limit: 1,
     });
     await renderSearch();
-    expect(await screen.findByText(first.name)).toBeTruthy();
+    await findListed(first.name);
     expect(screen.queryByText("No resources found")).toBeNull();
   });
 
@@ -137,12 +146,7 @@ describe("Search.List", () => {
     });
     await renderSearch();
     fireEvent.change(searchInput(), { target: { value: ch.name } });
-    // The details pane also shows the name of the highlighted result.
-    await waitFor(() =>
-      expect(
-        document.querySelector(".console-palette__list .lyra-list__item")?.textContent,
-      ).toContain(ch.name),
-    );
+    await findListed(ch.name);
   });
 
   it("shows the new name of a result renamed while the palette is open", async () => {
@@ -151,9 +155,9 @@ describe("Search.List", () => {
     const plot = await client.lineplots.create({ project: proj.key, name: token });
     await renderSearch(LinePlot.SEARCH_LIST_ITEMS);
     fireEvent.change(searchInput(), { target: { value: token } });
-    await screen.findByText(token);
+    await findListed(token);
     await client.lineplots.rename(plot.key, `${token} renamed`);
-    expect(await screen.findByText(`${token} renamed`)).toBeTruthy();
+    await findListed(`${token} renamed`);
   });
 
   it("fires a search item's onSelect exactly once per mouse click", async () => {
