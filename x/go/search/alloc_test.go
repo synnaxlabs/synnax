@@ -18,7 +18,7 @@ import (
 	"github.com/synnaxlabs/x/search"
 )
 
-var _ = Describe("Plain index", func() {
+var _ = Describe("Allocation", func() {
 	DescribeTable("Should allocate as much for a search whatever the count of entries",
 		func(text func(i int) search.Text) {
 			allocs := func(n int) float64 {
