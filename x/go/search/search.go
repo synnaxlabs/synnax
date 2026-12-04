@@ -80,13 +80,20 @@ type scratch struct {
 }
 
 // match is how one entry matches a search. word is one plus the index of the last
-// query word the entry matched.
+// query word the entry matched. In an index that holds secondary text, named counts the
+// words that the primary text of the entry matches, in any match class, and nameWord is
+// one plus the index of the last such word.
 type match struct {
-	id      uint32
-	score   int32
-	matched uint32
-	word    uint32
+	id       uint32
+	score    int32
+	matched  uint16
+	word     uint16
+	named    uint16
+	nameWord uint16
 }
+
+// A query word count fits in the 16-bit counts of a match.
+const _ uint16 = maxQueryWords
 
 // New returns an empty Index.
 func New[K comparable]() *Index[K] {
@@ -196,8 +203,9 @@ type Query[K comparable] struct {
 	Limit int
 }
 
-// Search returns the entries that match every word of q.Term, closest match first.
-// When no entry matches every word, it returns the entries that match any word.
+// Search returns the entries that match every word of q.Term in their primary or
+// secondary text, closest match first, when the primary text of some entry matches
+// every word. Otherwise, it returns the entries that match any word.
 func (idx *Index[K]) Search(q Query[K]) Result[K] {
 	words := tokenize(firstWords(q.Term, maxQueryWords))
 	if len(words) == 0 {
@@ -213,7 +221,7 @@ func (idx *Index[K]) Search(q Query[K]) Result[K] {
 		s.slots = append(s.slots, make([]uint32, n)...)
 	}
 	for i, word := range words {
-		s.match(&idx.trie, word, uint32(i+1))
+		s.match(&idx.trie, word, uint16(i+1))
 	}
 	complete := false
 	for _, m := range s.matches {
@@ -260,32 +268,40 @@ func (idx *Index[K]) searchWeighted(q Query[K], words []string) Result[K] {
 		s.slots = append(s.slots, make([]uint32, n)...)
 	}
 	for i, word := range words {
-		s.matchWeighted(&idx.trie, word, uint32(i+1))
+		s.matchWeighted(&idx.trie, word, uint16(i+1))
 	}
-	complete := false
+	complete, full := false, 0
 	for _, m := range s.matches {
-		if int(m.matched) == len(words) && idx.kept(m.id, q.Except) {
-			s.ranked = append(s.ranked, idx.rankWeighted(m.id, m.score))
-			complete = true
+		if !idx.kept(m.id, q.Except) {
+			continue
 		}
+		s.ranked = append(s.ranked, idx.rankWeighted(m.id, m.score))
+		if int(m.matched) == len(words) {
+			full++
+		}
+		complete = complete || int(m.named) == len(words)
 	}
-	if !complete {
-		for _, m := range s.matches {
-			if idx.kept(m.id, q.Except) {
-				s.ranked = append(s.ranked, idx.rankWeighted(m.id, m.score))
-			}
-		}
+	isFull := func(r uint64) bool {
+		id := uint32(r & math.MaxUint32)
+		return int(s.matches[s.slots[id]-1].matched) == len(words)
+	}
+	if complete {
+		s.ranked = slices.DeleteFunc(
+			s.ranked,
+			func(r uint64) bool { return !isFull(r) },
+		)
 	}
 	slices.Sort(s.ranked)
-	kept := s.ranked[:limited(len(s.ranked), q.Limit)]
-	res := Result[K]{
-		Keys:     make([]K, len(kept)),
-		ranks:    make([]uint32, len(kept)),
-		complete: complete,
-	}
-	for i, r := range kept {
-		res.Keys[i] = idx.entries[uint32(r&math.MaxUint32)].key
-		res.ranks[i] = uint32(r >> 32)
+	res := Result[K]{complete: complete}
+	res.Keys, res.ranks = idx.keysOf(s.ranked, limited(len(s.ranked), q.Limit), nil)
+	// A merge with a complete result keeps only the full matches, so they are kept
+	// apart from the limit that the partial matches fill.
+	if !complete && full > 0 {
+		res.fullKeys, res.fullRanks = idx.keysOf(
+			s.ranked,
+			limited(full, q.Limit),
+			isFull,
+		)
 	}
 	for _, m := range s.matches {
 		s.slots[m.id] = 0
@@ -296,6 +312,26 @@ func (idx *Index[K]) searchWeighted(q Query[K], words []string) Result[K] {
 	default:
 	}
 	return res
+}
+
+// keysOf returns the keys and ranks of the first n packed ranks of ranked that keep
+// accepts. A nil keep accepts every rank.
+func (idx *Index[K]) keysOf(
+	ranked []uint64,
+	n int,
+	keep func(uint64) bool,
+) ([]K, []uint32) {
+	keys, ranks := make([]K, 0, n), make([]uint32, 0, n)
+	for _, r := range ranked {
+		if len(keys) == n {
+			break
+		}
+		if keep == nil || keep(r) {
+			keys = append(keys, idx.entries[uint32(r&math.MaxUint32)].key)
+			ranks = append(ranks, uint32(r>>32))
+		}
+	}
+	return keys, ranks
 }
 
 // scratch returns an idle scratch, or a new one when none is idle.
@@ -334,7 +370,7 @@ func isSecondary(t term) bool { return t.pos&secondaryBit != 0 }
 // match adds the entries that match word, the word at index w-1 of the query. It adds
 // exact matches before prefixes, and prefixes before fuzzy matches, so the first match
 // of an entry for a word is its best.
-func (s *scratch) match(t *trie, word string, w uint32) {
+func (s *scratch) match(t *trie, word string, w uint16) {
 	exact := t.find(root, word)
 	if exact != none {
 		s.add(t, exact, exactWeight, w)
@@ -355,14 +391,14 @@ func (s *scratch) match(t *trie, word string, w uint32) {
 	}
 }
 
-func (s *scratch) addTree(t *trie, n, w uint32) {
+func (s *scratch) addTree(t *trie, n uint32, w uint16) {
 	s.add(t, n, prefixWeight, w)
 	for _, e := range t.node(n).edges {
 		s.addTree(t, e.node, w)
 	}
 }
 
-func (s *scratch) add(t *trie, n uint32, weight int32, w uint32) {
+func (s *scratch) add(t *trie, n uint32, weight int32, w uint16) {
 	for _, p := range t.node(n).postings {
 		slot := s.slots[p.id]
 		if slot == 0 {
@@ -381,7 +417,7 @@ func (s *scratch) add(t *trie, n uint32, weight int32, w uint32) {
 // descending score: exact primary, then exact secondary and prefix primary, then prefix
 // secondary and fuzzy primary, then fuzzy secondary. The first visit of an entry for a
 // word is then its best.
-func (s *scratch) matchWeighted(t *trie, word string, w uint32) {
+func (s *scratch) matchWeighted(t *trie, word string, w uint16) {
 	exact := t.find(root, word)
 	s.fuzzy = s.fuzzy[:0]
 	if utf8.RuneCountInString(word) >= minFuzzyRunes {
@@ -413,7 +449,7 @@ func (s *scratch) addTreeOnly(
 	t *trie,
 	n uint32,
 	weight int32,
-	w uint32,
+	w uint16,
 	secondary bool,
 ) {
 	s.addOnly(t, n, weight, w, secondary)
@@ -423,8 +459,9 @@ func (s *scratch) addTreeOnly(
 }
 
 // addOnly adds the postings of n whose token is secondary when secondary is true, and
-// primary otherwise.
-func (s *scratch) addOnly(t *trie, n uint32, weight int32, w uint32, secondary bool) {
+// primary otherwise. A primary posting counts word w as a name match, also when the
+// entry already matched w in secondary text.
+func (s *scratch) addOnly(t *trie, n uint32, weight int32, w uint16, secondary bool) {
 	for _, p := range t.node(n).postings {
 		if (p.slot&secondaryBit != 0) != secondary {
 			continue
@@ -435,8 +472,12 @@ func (s *scratch) addOnly(t *trie, n uint32, weight int32, w uint32, secondary b
 			slot = xmath.MustNarrow[uint32](len(s.matches))
 			s.slots[p.id] = slot
 		}
-		if m := &s.matches[slot-1]; m.word != w {
+		m := &s.matches[slot-1]
+		if m.word != w {
 			m.score, m.matched, m.word = m.score+weight, m.matched+1, w
+		}
+		if !secondary && m.nameWord != w {
+			m.named, m.nameWord = m.named+1, w
 		}
 	}
 }

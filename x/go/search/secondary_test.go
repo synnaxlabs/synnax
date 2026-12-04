@@ -12,6 +12,7 @@ package search_test
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 
@@ -20,9 +21,11 @@ import (
 	"github.com/synnaxlabs/x/search"
 )
 
-// weightedOracle ranks entries by brute force: per word, the best match over the
-// primary tokens (100, 10, 1) and the secondary tokens (10, 1, 0); a fuzzy secondary
-// match still counts; ties break on the count of primary tokens.
+// weightedOracle searches by brute force. Per word, an entry scores its best match over
+// the primary tokens (100, 10, 1) and the secondary tokens (10, 1, 0); a fuzzy
+// secondary match still counts; ties break on the count of primary tokens. When the
+// primary tokens of some entry match every word, it keeps the entries that match every
+// word with either text, and otherwise every entry that matches a word.
 type weightedOracle map[int][2][]string
 
 func (o weightedOracle) set(key int, primary, secondary string) {
@@ -40,13 +43,14 @@ func (o weightedOracle) set(key int, primary, secondary string) {
 	o[key] = [2][]string{p, s}
 }
 
-func (o weightedOracle) score(key int, words []string) int {
-	var total int
+// match returns the score of key for words, how many words key matches, and how many
+// its primary tokens match.
+func (o weightedOracle) match(key int, words []string) (score, matched, named int) {
 	for _, w := range words {
-		best, hit := 0, false
+		best, hit, primary := 0, false, false
 		for _, tok := range o[key][0] {
 			if wt := weight(w, tok); wt > 0 {
-				best, hit = max(best, wt), true
+				best, hit, primary = max(best, wt), true, true
 			}
 		}
 		for _, tok := range o[key][1] {
@@ -55,18 +59,45 @@ func (o weightedOracle) score(key int, words []string) int {
 			}
 		}
 		if hit {
-			total += best
+			score, matched = score+best, matched+1
+		}
+		if primary {
+			named++
 		}
 	}
-	return total
+	return score, matched, named
 }
 
+func (o weightedOracle) search(term string) []int {
+	words := oracleWords(term)
+	var full, some []int
+	gated := false
+	for key := range o {
+		_, matched, named := o.match(key, words)
+		if matched == 0 {
+			continue
+		}
+		some = append(some, key)
+		if matched == len(words) {
+			full = append(full, key)
+		}
+		gated = gated || named == len(words)
+	}
+	if gated {
+		return full
+	}
+	return some
+}
+
+// expectRanked asserts that keys are exactly what the oracle keeps for term, in an
+// order the oracle accepts.
 func (o weightedOracle) expectRanked(keys []int, term string) {
 	GinkgoHelper()
+	Expect(keys).To(ConsistOf(o.search(term)), "term %q", term)
 	words := oracleWords(term)
 	for i := 1; i < len(keys); i++ {
-		prev := o.score(keys[i-1], words)
-		next := o.score(keys[i], words)
+		prev, _, _ := o.match(keys[i-1], words)
+		next, _, _ := o.match(keys[i], words)
 		Expect(cmp.Or(
 			cmp.Compare(next, prev),
 			cmp.Compare(len(o[keys[i-1]][0]), len(o[keys[i]][0])),
@@ -105,6 +136,32 @@ var _ = Describe("Secondary text", func() {
 			Expect(find("press")).To(Equal([]int{2, 1}))
 		})
 
+	It("Should keep the name matches when an entry matches every word only with its "+
+		"secondary text", func() {
+		idx.SetText(1, search.Text{Primary: []string{"pump"}})
+		idx.SetText(
+			2,
+			search.Text{Primary: []string{"zz"}, Secondary: []string{"inlet pump"}},
+		)
+		// No name matches both words, so the entries that match one word stay.
+		Expect(find("pump inlet")).To(Equal([]int{1, 2}))
+		Expect(find("pump inlat")).To(Equal([]int{1, 2}))
+	})
+
+	It("Should count a word as a name match when the secondary text matches it "+
+		"closer than the name does", func() {
+		idx.SetText(
+			1,
+			search.Text{
+				Primary:   []string{"pumping inlet"},
+				Secondary: []string{"pump"},
+			},
+		)
+		idx.SetText(2, search.Text{Primary: []string{"pump"}})
+		// The name of 1 matches "pump" by a prefix, so it matches both words.
+		Expect(find("pump inlet")).To(Equal([]int{1}))
+	})
+
 	It("Should score a primary prefix match as a primary prefix when a secondary "+
 		"token is also a prefix of the word", func() {
 		idx.SetText(1, search.Text{Primary: []string{"temperature"}})
@@ -138,12 +195,16 @@ var _ = Describe("Secondary text", func() {
 	}
 	DescribeTable("Agreeing with a brute-force weighted search",
 		func(state int64) {
-			rng := rand.New(rand.NewPCG(uint64(state), 0))
-			o := weightedOracle{}
+			var (
+				rng   = rand.New(rand.NewPCG(uint64(state), 0))
+				o     = weightedOracle{}
+				split = [2]*search.Index[int]{search.New[int](), search.New[int]()}
+			)
 			for range 400 {
 				key := rng.IntN(40)
 				if rng.IntN(4) == 0 {
 					idx.Delete(key)
+					split[key%2].Delete(key)
 					delete(o, key)
 					continue
 				}
@@ -151,16 +212,43 @@ var _ = Describe("Secondary text", func() {
 				if rng.IntN(2) == 0 {
 					secondary = randomText(rng)
 				}
-				idx.SetText(
-					key,
-					search.Text{
-						Primary:   []string{primary},
-						Secondary: []string{secondary},
-					},
-				)
+				text := search.Text{
+					Primary:   []string{primary},
+					Secondary: []string{secondary},
+				}
+				idx.SetText(key, text)
+				split[key%2].SetText(key, text)
 				o.set(key, primary, secondary)
 				term := randomText(rng)
-				o.expectRanked(find(term), term)
+				full := find(term)
+				o.expectRanked(full, term)
+				n := 1 + rng.IntN(4)
+				Expect(
+					idx.Search(search.Query[int]{Term: term, Limit: n}).Keys,
+				).To(Equal(full[:min(n, len(full))]))
+				merged := search.Merge(
+					0,
+					split[0].Search(search.Query[int]{Term: term}),
+					split[1].Search(search.Query[int]{Term: term}),
+				)
+				o.expectRanked(merged.Keys, term)
+				Expect(
+					search.Merge(
+						n,
+						split[0].Search(search.Query[int]{Term: term, Limit: n}),
+						split[1].Search(search.Query[int]{Term: term, Limit: n}),
+					).Keys,
+				).To(Equal(merged.Keys[:min(n, len(merged.Keys))]))
+				except := rng.IntN(40)
+				without := maps.Clone(o)
+				delete(without, except)
+				without.expectRanked(
+					idx.Search(search.Query[int]{
+						Term:   term,
+						Except: func(k int) bool { return k == except },
+					}).Keys,
+					term,
+				)
 			}
 		},
 		states,

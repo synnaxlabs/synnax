@@ -111,6 +111,21 @@ var _ = Describe("Search", func() {
 			Expect(keys(s, nil, "valve")).To(Equal([]int{3, 4}))
 		})
 
+		It("Should keep a committed full secondary match beside a staged full name "+
+			"match", func() {
+			committed := &scope{}
+			s.Stage(committed, 4, search.Text{
+				Primary:   []string{"tank"},
+				Secondary: []string{"feed valve"},
+			})
+			committed.end(true)
+			txn := &scope{}
+			s.Stage(txn, 5, search.Text{Primary: []string{"valve feed"}})
+			// One index holding both would keep the two entries that match both words.
+			Expect(keys(s, txn, "valve feed")).To(Equal([]int{5, 4}))
+			Expect(keys(s, nil, "valve feed")).To(Equal([]int{3, 2, 4}))
+		})
+
 		It("Should drop the secondary text of a key staged again without it", func() {
 			txn := &scope{}
 			s.Stage(txn, 4, search.Text{
