@@ -93,6 +93,19 @@ describe("Login", () => {
     ).toBeTruthy();
   });
 
+  it("should not log in again while the first attempt is loading", async () => {
+    clerk.client.signIn.create.mockReturnValue(new Promise(() => {}));
+    render(<Auth.Login target="/" invited={INVITED} />);
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "hunter2" },
+    });
+    const submit = screen.getByText("Log in", { selector: "button" });
+    fireEvent.click(submit);
+    await waitFor(() => expect(submit.getAttribute("aria-disabled")).toBe("true"));
+    fireEvent.click(submit);
+    expect(clerk.client.signIn.create).toHaveBeenCalledTimes(1);
+  });
+
   describe("second step", () => {
     const logIn = async (): Promise<ReturnType<typeof vi.fn>> => {
       const prepareSecondFactor = vi.fn(async () => ({}));
