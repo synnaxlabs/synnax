@@ -15,6 +15,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/config"
@@ -127,6 +128,7 @@ func (db *DB) OpenWriter(
 	if err != nil {
 		return nil, err
 	}
+	cfg.Channels = lo.Uniq(cfg.Channels)
 	if db.engine != nil {
 		lw, err := db.openLogWriter(ctx, cfg)
 		if err != nil {

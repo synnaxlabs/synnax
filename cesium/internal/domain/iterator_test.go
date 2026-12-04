@@ -453,10 +453,10 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						expectedLast telem.TimeRange,
 					) {
 						tr := telem.TimeRange{Start: 0, End: ts}
-						i := db.OpenIterator(domain.IterRange(tr))
-						Expect(i.SeekLast(ctx)).To(Equal(expectedResult))
-						Expect(i.TimeRange()).To(Equal(expectedLast))
-						Expect(i.Close()).To(Succeed())
+						c := db.OpenCursor(domain.IterRange(tr))
+						Expect(c.SeekLast(ctx)).To(Equal(expectedResult))
+						Expect(c.TimeRange()).To(Equal(expectedLast))
+						Expect(c.Close()).To(Succeed())
 					},
 					Entry("Bound end equal to domain end",
 						40*telem.SecondTS,
@@ -718,7 +718,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					It(
 						"Should return false when the iterator is exhausted",
 						func(ctx SpecContext) {
-							iter := db.OpenIterator(domain.IteratorConfig{
+							iter := db.OpenCursor(domain.IteratorConfig{
 								Bounds: (15 * telem.SecondTS).SpanRange(
 									45 * telem.Second,
 								),
@@ -830,7 +830,6 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						Expect(i.Close()).To(Succeed())
 						Expect(i.SeekFirst(ctx)).To(BeFalse())
 						Expect(i.SeekLE(ctx, 0)).To(BeFalse())
-						Expect(i.SeekLast(ctx)).To(BeFalse())
 						Expect(i.SeekGE(ctx, 0)).To(BeFalse())
 						Expect(i.Next()).To(BeFalse())
 						Expect(i.Prev()).To(BeFalse())

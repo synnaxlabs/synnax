@@ -57,6 +57,7 @@ type logWriter struct {
 	from       uint32
 	first, end telem.TimeStamp
 	samples    uint32
+	// lastCommit is the end of the last commit, or the start of the writer.
 	lastCommit telem.TimeStamp
 	// since is the end of the last commit of the stretch, or zero before its first.
 	since    telem.TimeStamp
@@ -120,10 +121,11 @@ type keyRange struct {
 // reads the channels of cfg, since the open of the state writer can wait.
 func (db *DB) openLogWriter(ctx context.Context, cfg WriterConfig) (*logWriter, error) {
 	w := &logWriter{
-		e:        db.engine,
-		history:  db.historyChanges.Notify,
-		byKey:    make(map[ChannelKey]*logKey, len(cfg.Channels)),
-		unstored: cfg.Mode == WriterModeStreamOnly,
+		e:          db.engine,
+		history:    db.historyChanges.Notify,
+		byKey:      make(map[ChannelKey]*logKey, len(cfg.Channels)),
+		unstored:   cfg.Mode == WriterModeStreamOnly,
+		lastCommit: cfg.Start,
 	}
 	stateCfg, err := db.readLogChannels(w, cfg)
 	if err != nil {
@@ -790,16 +792,30 @@ func (w *logWriter) flush() error {
 	return err
 }
 
-// close syncs, releases the claims of w, and closes its segment files.
+// close syncs, releases the claims of w, and closes its segment files. After the engine
+// closes, it only closes the files, and returns ErrDBClosed.
 func (w *logWriter) close() error {
+	if w.e.closed.Load() {
+		return errors.Join(ErrDBClosed, w.closeFiles())
+	}
 	err := w.sync(context.Background())
-	err = errors.Join(err, w.st.Close())
+	err = errors.Join(err, w.st.Close(), w.closeFiles())
+	// A Delete of a key that w claims waits for this close.
+	w.e.askDelete()
+	return errors.Join(err, w.e.reap())
+}
+
+// closeFiles closes the segment files of w.
+func (w *logWriter) closeFiles() error {
+	var err error
+	for _, h := range w.sealed {
+		err = errors.Join(err, h.Close())
+	}
+	w.sealed = w.sealed[:0]
 	for _, lk := range w.keys {
 		if lk.h != nil {
 			err = errors.Join(err, lk.h.Close())
 		}
 	}
-	// A Delete of a key that w claims waits for this close.
-	w.e.askDelete()
-	return errors.Join(err, w.e.reap())
+	return err
 }
