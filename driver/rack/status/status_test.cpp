@@ -617,6 +617,7 @@ TEST(stateTests, ReportsRaisedAlert) {
     const auto ctx = std::make_shared<driver::task::SynnaxContext>(
         client,
         std::make_shared<driver::task::StatusCache>(client->statuses),
+        std::make_shared<driver::task::DeviceStatusCache>(client, rack.key),
         std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL}
     );
     const auto alert = std::make_shared<Alert>();

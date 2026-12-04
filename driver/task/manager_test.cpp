@@ -4829,6 +4829,7 @@ TEST_F(SynnaxContextTest, ReturnsInjectedOutbox) {
     const auto ctx = std::make_shared<SynnaxContext>(
         client,
         std::make_shared<StatusCache>(client->statuses),
+        std::make_shared<DeviceStatusCache>(client, rack.key),
         std::pair{outbox, x::errors::NIL}
     );
     ASSERT_EQ(ASSERT_NIL_P(ctx->outbox()), outbox);
@@ -4839,6 +4840,7 @@ TEST_F(SynnaxContextTest, ReturnsOutboxError) {
     const auto ctx = std::make_shared<SynnaxContext>(
         client,
         std::make_shared<StatusCache>(client->statuses),
+        std::make_shared<DeviceStatusCache>(client, rack.key),
         std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error>{
             nullptr,
             ::driver::outbox::CORRUPT
