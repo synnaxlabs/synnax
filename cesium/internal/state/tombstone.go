@@ -10,8 +10,10 @@
 package state
 
 import (
+	"fmt"
 	"slices"
 
+	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -27,8 +29,12 @@ type cutAt struct {
 // another key on the key's clock keeps a sample at an alignment that t takes out of the
 // clock, and each cut names a live pointer that the range reaches, inside it. A pointer
 // that holds an end of the range by time must be the one that the cut of that end
-// names.
-func (c *core) checkTombstone(t *log.Tombstone) error {
+// names. before maps each key to the Tombstone ahead of t in its entry, which the clock
+// check applies first.
+func (c *core) checkTombstone(
+	t *log.Tombstone,
+	before map[uint32]*log.Tombstone,
+) error {
 	start, end := telem.TimeStamp(t.Start), telem.TimeStamp(t.End)
 	ch := c.channels[t.Key]
 	var left, right, leftEnd, rightEnd cutAt
@@ -39,7 +45,7 @@ func (c *core) checkTombstone(t *log.Tombstone) error {
 	case ch == nil:
 		return refuse("tombstone of key %d, which holds no segment", t.Key)
 	}
-	if err := c.checkClock(t); err != nil {
+	if err := c.checkClock(t, before); err != nil {
 		return err
 	}
 	for _, s := range ch.segs {
@@ -74,18 +80,51 @@ func (c *core) checkTombstone(t *log.Tombstone) error {
 	return nil
 }
 
-// checkClock refuses t when a segment of another key that names the key of t as its
-// clock keeps a sample at an alignment that t takes out of the clock.
-func (c *core) checkClock(t *log.Tombstone) error {
+// ClockError refuses a Tombstone of a clock range in which a segment of another key
+// keeps a sample. It wraps ErrRefused.
+type ClockError struct {
+	// Clock is the key of the clock.
+	Clock uint32
+	// Key is the key that keeps a sample in the range of the clock.
+	Key         uint32
+	start, end  int64
+	first, last telem.TimeStamp
+}
+
+// Error implements error.
+func (e ClockError) Error() string {
+	return fmt.Sprintf(
+		"tombstone of clock %d from %d to %d, which key %d uses from %d to %d: %v",
+		e.Clock, e.start, e.end, e.Key, e.first, e.last, ErrRefused,
+	)
+}
+
+// Unwrap returns ErrRefused.
+func (ClockError) Unwrap() error { return ErrRefused }
+
+// checkClock returns a ClockError when a segment of another key that names the key of t
+// as its clock keeps a sample at an alignment that t takes out of the clock, once the
+// Tombstone of its key in before applies.
+func (c *core) checkClock(t *log.Tombstone, before map[uint32]*log.Tombstone) error {
 	gone := removed(c.channels[t.Key], t)
 	for s := range c.clocks[t.Key] {
 		if s.key == t.Key || !s.dur.created {
 			continue
 		}
-		for _, p := range s.dur.pointers {
+		ptrs := s.dur.pointers
+		if b := before[s.key]; b != nil {
+			ptrs = cut(s.vis.ID, ptrs, b)
+		}
+		for _, p := range ptrs {
 			if hits(p, gone) {
-				return refuse("tombstone of clock %d from %d to %d, which key %d uses "+
-					"from %d to %d", t.Key, t.Start, t.End, s.key, p.First, p.Last)
+				return ClockError{
+					Clock: t.Key,
+					Key:   s.key,
+					start: t.Start,
+					end:   t.End,
+					first: p.First,
+					last:  p.Last,
+				}
 			}
 		}
 	}
@@ -172,7 +211,7 @@ func hits(p Pointer, spans []alignSpan) bool {
 // tombstone applies t to both views, which a durable Tombstone changes at once, and
 // buries each sealed segment that no live pointer is left in.
 func (c *core) tombstone(t *log.Tombstone) error {
-	if err := c.checkTombstone(t); err != nil {
+	if err := c.checkTombstone(t, nil); err != nil {
 		return err
 	}
 	ch := c.channels[t.Key]
@@ -251,72 +290,118 @@ type Edge struct {
 	Pointer Pointer
 }
 
-// Delete is a delete of a time range of one key that the state holds a claim for. Its
-// calls block until the owner runs them. A Delete is not safe for concurrent use.
-type Delete struct {
-	s    *State
-	c    *claim
-	key  uint32
-	done chan error
+// Ends holds the durable pointers at the ends of the deleted range of one key.
+type Ends struct {
+	// Key is the key.
+	Key uint32
 	// Left and Right are the durable pointers that hold the start and the end of the
 	// range, or nil when no pointer holds that end.
 	Left, Right *Edge
-	// Empty is true when no durable pointer of the key lies in the range.
-	Empty bool
+}
+
+// ends returns the ends of the range from start to end in c, and false when no durable
+// pointer of c lies in the range.
+func (c *keyEntry) ends(start, end telem.TimeStamp) (Ends, bool) {
+	e, found := Ends{Key: c.key}, false
+	for _, seg := range c.segs {
+		for _, p := range seg.dur.pointers {
+			if p.First >= end || p.Last < start {
+				continue
+			}
+			found = true
+			if p.First < start {
+				e.Left = &Edge{Segment: seg.vis, Pointer: p}
+			}
+			if p.Last >= end {
+				e.Right = &Edge{Segment: seg.vis, Pointer: p}
+			}
+		}
+	}
+	return e, found
+}
+
+// Delete is a delete of a time range of keys that the state holds a claim for. Its
+// calls block until the owner runs them. A Delete is not safe for concurrent use.
+type Delete struct {
+	s    *State
+	done chan error
+	c    *claim
+	// claimed holds the entry of each key that c claims.
+	claimed []*keyEntry
+	// logged is the first Tombstone of the entry of the delete, which the owner matches
+	// to the entry once the log takes or refuses it.
+	logged log.Tombstone
+	// Keys holds the ends of the range of each key with durable data in it, in the
+	// order of the keys of BeginDelete.
+	Keys []Ends
 }
 
 type beginDeleteRequest struct {
 	d          *Delete
+	keys       []uint32
 	start, end telem.TimeStamp
 }
 
 func (r *beginDeleteRequest) fail(err error) { r.d.done <- err }
 
 func (r *beginDeleteRequest) run(s *State) {
-	ch := s.core.channels[r.d.key]
-	if ch == nil {
-		r.d.Empty = true
-		r.d.done <- nil
-		return
-	}
 	last := r.end - 1
-	for _, cl := range ch.claims {
-		if cl.reaches(r.start, last) {
-			r.d.done <- errors.Wrapf(errConflict, "delete of key %d from %d to %d "+
-				"reaches the claim of %s from %d", r.d.key, r.start, r.end, cl.owner(),
-				cl.start)
-			return
+	claimed := make([]*keyEntry, 0, len(r.keys))
+	for _, key := range r.keys {
+		ch := s.core.channels[key]
+		if ch == nil {
+			continue
 		}
-	}
-	r.d.Empty = true
-	for _, seg := range ch.segs {
-		for _, p := range seg.dur.pointers {
-			if p.First > last || p.Last < r.start {
-				continue
-			}
-			r.d.Empty = false
-			if p.First < r.start {
-				r.d.Left = &Edge{Segment: seg.vis, Pointer: p}
-			}
-			if p.Last >= r.end {
-				r.d.Right = &Edge{Segment: seg.vis, Pointer: p}
+		for _, cl := range ch.claims {
+			if cl.reaches(r.start, last) {
+				r.d.done <- errors.Wrapf(
+					cl.held(key, telem.TimeRange{Start: r.start, End: r.end}, false),
+					"delete of key %d from %d to %d reaches the claim of %s from %d",
+					key,
+					r.start,
+					r.end,
+					cl.owner(),
+					cl.start,
+				)
+				return
 			}
 		}
+		claimed = append(claimed, ch)
 	}
-	r.d.c = &claim{start: r.start, end: last, bounded: true}
-	ch.claims = append(ch.claims, r.d.c)
+	for _, ch := range claimed {
+		ch.claims = append(ch.claims, r.d.c)
+		if e, ok := ch.ends(r.start, r.end); ok {
+			r.d.Keys = append(r.d.Keys, e)
+		}
+	}
+	r.d.claimed = claimed
 	r.d.done <- nil
 }
 
-// BeginDelete claims the time range from start to end of key for a delete, and returns
-// the durable pointers at its ends, from which the caller builds the cuts of a
-// Tombstone. Until Release, a commit or a writer start that reaches the range gets an
-// error that wraps validate.ErrValidation, so the durable view of the range does not
-// change. It returns an error that wraps validate.ErrValidation when the claim of a
-// writer or another delete reaches the range.
-func (s *State) BeginDelete(key uint32, start, end telem.TimeStamp) (*Delete, error) {
-	d := &Delete{s: s, key: key, done: make(chan error, 1)}
-	if err := s.enqueue(&beginDeleteRequest{d: d, start: start, end: end}); err != nil {
+// BeginDelete claims the time range from start to end of each of keys for a delete, in
+// one step, and returns the durable pointers at the ends of the range of each key, from
+// which the caller builds the cuts of the Tombstones. keys holds no key twice. Until
+// the delete ends, a commit that reaches the range of a claimed key gets an error that
+// wraps validate.ErrValidation, and a writer open whose claim reaches it waits, so the
+// durable view of the range does not change. It returns a claim.HeldError of the key,
+// and claims nothing, when the claim of a writer or another delete reaches the range of
+// one of keys. A key that the state does not hold gets no claim.
+func (s *State) BeginDelete(
+	keys []uint32,
+	start, end telem.TimeStamp,
+) (*Delete, error) {
+	d := &Delete{
+		s:    s,
+		done: make(chan error, 1),
+		c: &claim{
+			start:    start,
+			end:      end - 1,
+			bounded:  true,
+			released: make(chan struct{}),
+		},
+	}
+	r := &beginDeleteRequest{d: d, keys: keys, start: start, end: end}
+	if err := s.enqueue(r); err != nil {
 		return nil, err
 	}
 	if err := wait(s, d.done); err != nil {
@@ -325,20 +410,88 @@ func (s *State) BeginDelete(key uint32, start, end telem.TimeStamp) (*Delete, er
 	return d, nil
 }
 
-type checkDeleteRequest struct {
-	d *Delete
-	t *log.Tombstone
+type logDeleteRequest struct {
+	d  *Delete
+	ts []*log.Tombstone
 }
 
-func (r *checkDeleteRequest) fail(err error) { r.d.done <- err }
+func (r *logDeleteRequest) fail(err error) { r.d.done <- err }
 
-func (r *checkDeleteRequest) run(s *State) { r.d.done <- s.core.checkTombstone(r.t) }
+func (r *logDeleteRequest) run(s *State) {
+	if err := s.checkDelete(r.d, r.ts); err != nil || len(r.ts) == 0 {
+		s.endDelete(r.d, err)
+		return
+	}
+	var e log.Entry
+	for _, t := range r.ts {
+		e.Add(t)
+	}
+	r.d.logged = *r.ts[0]
+	s.deletes = append(s.deletes, r.d)
+	s.cfg.Append(&e)
+}
 
-// Check checks t with the rule that a durable Tombstone must pass, so the caller logs
-// only a Tombstone that the state applies. It returns an error for a rule that t
-// breaks.
-func (d *Delete) Check(t *log.Tombstone) error {
-	if err := d.s.enqueue(&checkDeleteRequest{d: d, t: t}); err != nil {
+// checkDelete checks each of ts, in order, with the rules that a durable Tombstone must
+// pass after the Tombstones before it.
+func (s *State) checkDelete(d *Delete, ts []*log.Tombstone) error {
+	before := make(map[uint32]*log.Tombstone, len(ts))
+	for _, t := range ts {
+		ch := s.core.channels[t.Key]
+		if ch == nil || !slices.Contains(d.claimed, ch) ||
+			s.core.intents.Contains(t.Key) {
+			return channel.Wrap(t.Key, channel.ErrNotFound)
+		}
+		if err := s.core.checkTombstone(t, before); err != nil {
+			return err
+		}
+		before[t.Key] = t
+	}
+	return nil
+}
+
+// endDelete drops the claims of d, wakes each writer open that waits for them, and
+// answers d with err.
+func (s *State) endDelete(d *Delete, err error) {
+	for _, ch := range d.claimed {
+		ch.claims = slices.DeleteFunc(
+			ch.claims,
+			func(c *claim) bool { return c == d.c },
+		)
+	}
+	close(d.c.released)
+	d.done <- err
+}
+
+// endDeletes ends each delete whose entry holds records, with err.
+func (s *State) endDeletes(records []log.Record, err error) {
+	for _, rec := range records {
+		t, ok := rec.(*log.Tombstone)
+		if !ok {
+			continue
+		}
+		// A claim keeps a second delete of a key from the range of the first, so no
+		// two deletes in flight log a Tombstone of one key from one start.
+		i := slices.IndexFunc(s.deletes, func(d *Delete) bool {
+			return d.logged.Key == t.Key && d.logged.Start == t.Start
+		})
+		if i >= 0 {
+			d := s.deletes[i]
+			s.deletes = slices.Delete(s.deletes, i, i+1)
+			s.endDelete(d, err)
+		}
+	}
+}
+
+// Log checks ts, the Tombstones of d, in order, with the rules that a durable Tombstone
+// must pass, each after the ones before it, and logs them in one entry. It ends d: it
+// returns once the state applied the durable entry, or with the error of the log that
+// refused it, and then drops the claims of d. With no Tombstone, it ends d at once. It
+// returns an error that wraps channel.ErrNotFound when the key of a Tombstone went
+// since BeginDelete, a ClockError when a key that ts leaves keeps a sample in the
+// range of a clock that ts deletes, or an error that wraps ErrRefused for another
+// rule that a Tombstone breaks. Then it logs nothing.
+func (d *Delete) Log(ts []*log.Tombstone) error {
+	if err := d.s.enqueue(&logDeleteRequest{d: d, ts: ts}); err != nil {
 		return err
 	}
 	return wait(d.s, d.done)
@@ -348,19 +501,14 @@ type releaseDeleteRequest struct{ d *Delete }
 
 func (r *releaseDeleteRequest) fail(err error) { r.d.done <- err }
 
-func (r *releaseDeleteRequest) run(s *State) {
-	if ch := s.core.channels[r.d.key]; ch != nil && r.d.c != nil {
-		ch.claims = slices.DeleteFunc(
-			ch.claims,
-			func(c *claim) bool { return c == r.d.c },
-		)
-	}
-	r.d.done <- nil
-}
+func (r *releaseDeleteRequest) run(s *State) { s.endDelete(r.d, nil) }
 
-// Release drops the claim of d. The caller releases it after the ack of the Tombstone,
-// which comes after the state applies it.
+// Release ends d with nothing logged: it drops the claims of d, and wakes each writer
+// open that waits for them. A delete that claims no key ends at once.
 func (d *Delete) Release() error {
+	if len(d.claimed) == 0 {
+		return nil
+	}
 	if err := d.s.enqueue(&releaseDeleteRequest{d: d}); err != nil {
 		return err
 	}

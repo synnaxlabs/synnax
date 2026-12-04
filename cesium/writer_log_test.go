@@ -431,6 +431,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			conflict := SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("reaches the claim of another writer")),
+				matchHeld(idx, (12*telem.SecondTS).SpanRange(1)),
 			)
 			Expect(w.Commit(ctx, nil)).Error().To(conflict)
 			Expect(read(ctx, data).Len()).To(BeZero())
