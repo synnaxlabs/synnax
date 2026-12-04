@@ -70,6 +70,16 @@ describe("app/nav/bar/Left", () => {
       expect(left(store).hover).toBe(false);
     });
 
+    it("should keep a toolbar pinned on a third quick press", async () => {
+      const { container, store } = await renderBar(<Bar.Left />, withActiveProject());
+      await findItem(container, "range");
+      pressR();
+      pressR();
+      pressR();
+      await waitFor(() => expect(left(store).selected).toBe("range"));
+      expect(left(store).hover).toBe(false);
+    });
+
     it("should close a toolbar on a second press after 300 ms", async () => {
       const { container, store } = await renderBar(<Bar.Left />, withActiveProject());
       await findItem(container, "range");
