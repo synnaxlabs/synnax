@@ -64,20 +64,20 @@ func Purge(
 	return empty, nil
 }
 
-// splitKeys returns the keys of keys that unaccounted lists, and the keys that hold no
-// data. It refuses a key with a channel record and a key whose data a pending drop
-// holds.
+// splitKeys returns the keys of keys that unaccounted lists, and the keys of keys that
+// have no files or whose delete is in progress. It refuses a key with a channel record
+// and a key whose data a pending drop holds.
 func splitKeys(
 	ctx context.Context,
 	db *gorp.DB,
 	stored []cesium.StoredKey,
 	keys []Key,
 ) (removed, empty Keys, err error) {
-	kept, err := unaccounted(ctx, db, stored)
+	listed, err := unaccounted(ctx, db, stored)
 	if err != nil {
 		return nil, nil, err
 	}
-	keptKeys := set.New(lo.Map(kept, func(k cesium.StoredKey, _ int) Key {
+	removable := set.New(lo.Map(listed, func(k cesium.StoredKey, _ int) Key {
 		return Key(k.Key)
 	})...)
 	// A delete that a crash or a failed removal cut short has no data left to purge.
@@ -85,7 +85,7 @@ func splitKeys(
 		return Key(k.Key), !k.Deleted
 	})...)
 	for _, k := range keys {
-		if keptKeys.Contains(k) {
+		if removable.Contains(k) {
 			removed = append(removed, k)
 			continue
 		}

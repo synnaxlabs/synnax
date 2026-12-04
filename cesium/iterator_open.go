@@ -116,6 +116,6 @@ func (db *DB) openLogIterator(
 		}}
 		clocks[clock] = c
 	}
-	data := &logSource{view: c.view, slot: c.view.add(key)}
+	data := &logSource{view: c.view, nth: c.view.add(key)}
 	return unary.NewIterator(db.Instrumentation, ch, data, c.idx, cfg)
 }

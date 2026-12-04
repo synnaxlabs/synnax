@@ -121,6 +121,10 @@ func (e *engine) moved(old uint64) {
 // read may use: no read holds it, and no slot holds a count below its Count. The caller
 // holds e.cover, and passes the result to unlink.
 func (e *engine) free() []state.Dead {
+	// blocked is already 0 while no segment is dead.
+	if len(e.cover.dead) == 0 {
+		return nil
+	}
 	// blocked rises before the scan, so a view that moves its slot after the scan read
 	// it then loads a blocked past its old count, and calls free itself.
 	var top uint64

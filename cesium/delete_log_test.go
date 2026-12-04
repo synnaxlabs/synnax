@@ -121,11 +121,10 @@ var _ = Describe("Delete on the pointer log", func() {
 			})).To(Succeed())
 			all = []cesium.ChannelKey{idx, data, more}
 			writeAll(ctx, 10)
-			iter = MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			iter = MustOpen(db.OpenIterator(cesium.IteratorConfig{
 				Bounds:   telem.TimeRangeMax,
 				Channels: []cesium.ChannelKey{data, more},
 			}))
-			DeferCleanup(func() { Expect(iter.Close()).To(Succeed()) })
 		})
 		// step returns the values of each key in the next span. Each value is the
 		// second of its stamp, so a key whose samples and stamps came from two states
@@ -223,11 +222,10 @@ var _ = Describe("Delete on the pointer log", func() {
 	It("Should remove the directory of a deleted key once each open read loads past "+
 		"its Delete", func(ctx SpecContext) {
 		write(ctx, 10, 11)
-		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{idx},
 		}))
-		DeferCleanup(func() { Expect(iter.Close()).To(Succeed()) })
 		Expect(iter.SeekFirst()).To(BeTrue())
 		deleteKeys(db, data)
 		dir := strconv.FormatUint(uint64(data), 10)

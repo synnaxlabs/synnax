@@ -209,13 +209,12 @@ func (v *logView) close() {
 	clear(v.frozen)
 }
 
-// logSource opens the cursors of the key at index slot of view on the pointer log
-// layout. Slot 0 is the clock, whose source is that of the index. The calls of a read
-// never overlap, so the source gives the cursor and range reader that a call closed to
-// the next call.
+// logSource opens the cursors of key nth of view on the pointer log layout. Key 0 is
+// the clock, whose source is that of the index. The calls of a read never overlap, so
+// the source gives the cursor and range reader that a call closed to the next call.
 type logSource struct {
 	view *logView
-	slot int
+	nth  int
 	// closed is the cursor that the last Close gave back, or nil.
 	closed *logCursor
 	// spare is the range reader that the last reader Close gave back, or nil.
@@ -226,7 +225,7 @@ var _ domain.Source = (*logSource)(nil)
 
 // OpenCursor implements domain.Source.
 func (s *logSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
-	if s.slot != 0 {
+	if s.nth != 0 {
 		s.view.readers++
 	}
 	c := s.closed
@@ -236,10 +235,10 @@ func (s *logSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
 	}
 	*c = logCursor{
 		e:      s.view.e,
-		key:    s.view.keys[s.slot],
+		key:    s.view.keys[s.nth],
 		src:    s,
 		view:   s.view,
-		slot:   s.slot,
+		nth:    s.nth,
 		bounds: cfg.Bounds,
 		ranges: c.ranges[:0],
 	}
@@ -271,11 +270,11 @@ type logCursor struct {
 	e    *engine
 	key  ChannelKey
 	view *logView
-	slot int
+	nth  int
 	src  *logSource
 	// from is the count of the load that the ranges of a data cursor came from, while
-	// counted is true. The cursor uses that load until its next seek or
-	// Close, since another cursor can load the view again before then.
+	// counted is true. The cursor uses that load until its next seek or Close, since
+	// another cursor can load the view again before then.
 	from    uint64
 	counted bool
 	bounds  telem.TimeRange
@@ -293,8 +292,8 @@ var _ domain.Ranges = (*logCursor)(nil)
 // cursor moves its use to the load that they came from.
 func (c *logCursor) load() {
 	c.ranges = c.ranges[:0]
-	ch, from, counted := c.view.channel(c.slot)
-	if c.slot != 0 && (counted != c.counted || from != c.from) {
+	ch, from, counted := c.view.channel(c.nth)
+	if c.nth != 0 && (counted != c.counted || from != c.from) {
 		if counted {
 			c.view.use(from, 1)
 		}
@@ -449,7 +448,7 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 func (c *logCursor) Close() error {
 	c.valid = false
 	c.src.closed = c
-	if c.slot == 0 {
+	if c.nth == 0 {
 		return nil
 	}
 	if c.counted {
@@ -462,8 +461,8 @@ func (c *logCursor) Close() error {
 
 // logReader reads the bytes of one pointer from its segment file, through a handle that
 // no other read holds, which it holds open until Close. It adds no use: the use of its
-// cursor or its view keeps the segment for the call that opens and closes it.
-// With read checks on, it checks each block that it reads.
+// cursor or its view keeps the segment for the call that opens and closes it. With read
+// checks on, it checks each block that it reads.
 type logReader struct {
 	src    *logSource
 	rd     *segment.Reader
