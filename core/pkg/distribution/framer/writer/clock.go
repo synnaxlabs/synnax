@@ -25,9 +25,9 @@ import (
 // clockEntry is the Cesium writer of one live clock, which the session that holds the
 // clock's control writes through. Each transfer of the clock hands the writer to the
 // new holder as one event, under mu. A transfer drops the uncommitted samples of the
-// old holder with a warning, and the next commit of the old holder reports a refusal. A
-// transfer takes mu to write, and a call of a session takes it to read, so a session
-// that is refused does not wait for the holder.
+// old holder with a warning, and the next commit or end of domain of the old holder
+// reports a refusal. A transfer takes mu to write, and a call of a session takes it to
+// read, so a session that is refused does not wait for the holder.
 //
 // Lock order: mu, then a Cesium claim, then a gate region. The skip predicate of a
 // session never takes mu, and no path takes mu while it holds a claim or a region lock.
@@ -54,12 +54,11 @@ type clockMember struct {
 	// subject is the control subject of the session, which names it as the holder of
 	// the writer it opens.
 	subject control.Subject
-	// keys are the keys of the session on the clock, and start the start of its writer.
-	keys  []cesium.ChannelKey
-	start telem.TimeStamp
-	// end is the end of the last commit of the session, or start, which a commit
-	// without the clock returns, as a writer with nothing to commit does. last is the
-	// end of its last commit through the entry's writer, or zero.
+	// keys are the keys of the session on the clock.
+	keys []cesium.ChannelKey
+	// end is the end of the last commit of the session, or the session's start, which a
+	// commit without the clock returns, as a writer with nothing to commit does. last
+	// is the end of its last commit through the entry's writer, or zero.
 	end, last telem.TimeStamp
 	// pending is true when the session wrote samples since its last commit, and dropped
 	// is true when a handoff took them. The next commit then reports a refusal.
@@ -96,8 +95,8 @@ func (e *clockEntry) follow(ctx context.Context, ts *cesium.DB) {
 		return
 	}
 	// A writer opens after the session's own last commit and after the commits of the
-	// entry's writers. A first open starts at the session's own start, which refuses
-	// stored data there.
+	// entry's writers. On a fresh entry, e.end is zero, so the open starts at the
+	// session's own start and refuses stored data there.
 	start := max(e.end, leader.end)
 	cfg := cesium.WriterConfig{
 		Channels: leader.keys,
@@ -262,7 +261,7 @@ func (c *clockWriter) Commit(
 	switch {
 	case err != nil:
 		return 0, false, err
-	case c.dropped() || (w == nil && c.member.pending):
+	case c.takeDropped() || (w == nil && c.member.pending):
 		return 0, true, nil
 	case w == nil:
 		return c.member.end, false, nil
@@ -270,9 +269,9 @@ func (c *clockWriter) Commit(
 	return c.commit(ctx, w, skip)
 }
 
-// dropped reports, once, whether a handoff dropped samples of a session that shares
-// the writer of the clock.
-func (c *clockWriter) dropped() bool {
+// takeDropped reports, once, whether a handoff dropped samples of a session that shares
+// the writer of the clock, and clears the mark.
+func (c *clockWriter) takeDropped() bool {
 	if c.own != nil || !c.member.dropped {
 		return false
 	}
@@ -280,8 +279,8 @@ func (c *clockWriter) dropped() bool {
 	return true
 }
 
-// commit commits w, which the session may use, and records the end of the commit on
-// the member of a shared writer.
+// commit commits w, which the session may use, and records the end of the commit on the
+// member of a shared writer.
 func (c *clockWriter) commit(
 	ctx context.Context,
 	w *cesium.Writer,
@@ -319,7 +318,7 @@ func (c *clockWriter) EndDomain(
 	switch {
 	case err != nil:
 		return false, err
-	case w == nil || c.dropped():
+	case w == nil || c.takeDropped():
 		return true, nil
 	case c.own == nil:
 		if _, skipped, err := c.commit(ctx, w, skip); err != nil || skipped {
