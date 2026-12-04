@@ -94,8 +94,8 @@ const getOwner = (
 interface Problem {
   status: status.Status;
   /**
-   * Whether its thing is in use and no place on screen shows it. Undefined until the
-   * checks resolve.
+   * Whether its thing is in use and no place on screen showed it when it started.
+   * Undefined until the checks resolve.
    */
   notifies?: boolean;
   /** True until the delay of a rule with delayed warnings ends. */
@@ -165,7 +165,7 @@ const createForwarder = ({
       problem.notifies = notifies;
       show(problem);
     };
-    // Each check only filters noise, so a problem whose check fails still shows.
+    // Each check only filters noise, so a failed check lets the problem through.
     const checkPlace = (): void => {
       if (rule.statesInPlace == null) {
         settle(true);
