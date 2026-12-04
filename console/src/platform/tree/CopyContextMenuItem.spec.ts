@@ -129,7 +129,7 @@ describe("CopyContextMenuItem", () => {
   it("should show no key outside the tree, where no key copies", async () => {
     await render([rack]);
     expect(screen.getByText("Copy")).toBeTruthy();
-    expect(screen.queryByLabelText("trigger-indicator")).toBeNull();
+    expect(screen.queryByLabelText("shortcut")).toBeNull();
   });
 
   it("should render nothing when the tree no longer holds the resources", async () => {

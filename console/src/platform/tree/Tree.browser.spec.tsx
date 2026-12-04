@@ -1064,7 +1064,7 @@ describe("Tree.Tree", () => {
       fireEvent.contextMenu(getTreeRow(a.name));
       const copy = (await screen.findByText("Copy")).closest("[role='menuitem']");
       if (!(copy instanceof HTMLElement)) throw new Error("Copy is not a menu item");
-      expect(within(copy).getByLabelText("trigger-indicator")).toBeTruthy();
+      expect(within(copy).getByLabelText("shortcut")).toBeTruthy();
     });
 
     it("should drop a text selection outside the tree when the tree takes focus", async () => {
