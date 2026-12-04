@@ -130,7 +130,9 @@ class T7DigitalLoopback(_T7, LabJackDigitalRead):
             ),
         )
         write = sy.labjack.WriteTask(
-            name=f"{self.task_name} Write", device=self.tsk.config.device, channels=[output]
+            name=f"{self.task_name} Write",
+            device=self.tsk.config.device,
+            channels=[output],
         )
         self.client.tasks.configure(write)
         try:
