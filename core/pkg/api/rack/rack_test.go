@@ -579,6 +579,7 @@ var _ = Describe("Delete", func() {
 			r, token := createLoggedIn(ctx)
 			needs := deleteNeeds(ctx, r)
 			grantAll(ctx, u, slices.Delete(slices.Clone(needs), refused, refused+1)...)
+			grantAll(ctx, u, need{access.ActionRetrieve, needs[1].object})
 			Expect(del(
 				AuthedCtx(ctx, u),
 				apirack.DeleteRequest{Keys: []rack.Key{r.Key}},
