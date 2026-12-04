@@ -65,6 +65,9 @@ const NEXT_DRIVER_CERTIFICATE: OPCUA.Device.CertificateInfo = {
 
 const TEST_CONNECTION = { type: OPCUA.Device.TEST_CONNECTION_COMMAND_TYPE };
 
+const DEPRECATED_POLICY_WARNING =
+  "This policy uses SHA-1, which is not safe. Select a SHA-256 policy if the server supports one.";
+
 const ENDPOINTS: OPCUA.Device.Endpoint[] = [
   {
     url: "opc.tcp://localhost:4840",
@@ -396,7 +399,7 @@ describe("OPCUA.Device.useConnectModal", () => {
     expect(await screen.findByText("Connection refused")).toBeTruthy();
   });
 
-  it("should caution against a deprecated security policy", async () => {
+  it("should warn against a deprecated security policy", async () => {
     const dev = await createOPCDevice(client, {
       properties: {
         connection: {
@@ -409,9 +412,7 @@ describe("OPCUA.Device.useConnectModal", () => {
     await renderModalOpener(OPCUA.Device.useConnectModal, [{ deviceKey: dev.key }], {
       client,
     });
-    expect(
-      await screen.findByText("Use only if the server supports nothing newer."),
-    ).toBeTruthy();
+    expect(await screen.findByText(DEPRECATED_POLICY_WARNING)).toBeTruthy();
   });
 
   it("should show the thumbprint of the Driver certificate of the selected rack", async () => {
