@@ -180,6 +180,13 @@ export const useSelectedAmong = <K extends record.Key = record.Key>(
   keys: K[],
 ): K | undefined => Members.useMemberAmong(keys) as K | undefined;
 
+/**
+ * Returns the hovered key of the enclosing select, or undefined when nothing is
+ * hovered. The caller re-renders each time the hover moves.
+ */
+export const useHovered = <K extends record.Key = record.Key>(): K | undefined =>
+  Hover.usePresent() as K | undefined;
+
 /** useSelected returns the currently selected keys. */
 export const useSelected = <K extends record.Key = record.Key>(): K[] =>
   Members.useMembers() as K[];

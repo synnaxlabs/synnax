@@ -13,8 +13,8 @@ import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import type { ReactElement } from "react";
 
 /**
- * Renames in place: the focused tab, or the selected tree item while the tree has the
- * focus.
+ * Renames the focused tab, the selected tree item while the tree has the focus, or the
+ * highlighted search result.
  */
 export const RENAME_TRIGGER: Triggers.Trigger = ["Control", "E"];
 

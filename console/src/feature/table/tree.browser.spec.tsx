@@ -97,7 +97,7 @@ describe("table/tree", () => {
       expect(screen.getByText("Delete")).toBeDefined();
       expect(screen.getByText("Export")).toBeDefined();
       expect(screen.getByText("Copy link")).toBeDefined();
-      expect(screen.getByText("Copy properties")).toBeDefined();
+      expect(screen.getByText("Copy as JSON")).toBeDefined();
     });
 
     it("should offer Reload Console", async () => {

@@ -7,51 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { log, resource } from "@synnaxlabs/client";
+import { log } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Log as Base, Mosaic } from "@synnaxlabs/pluto";
+import { Log as Base } from "@synnaxlabs/pluto";
 
 import { ContextMenu } from "@/feature/log/ContextMenu";
-import { ContextMenu as PlatformContextMenu } from "@/platform/context-menu";
 import { Group } from "@/platform/group";
-import { Panel } from "@/platform/panel";
-import { Tree } from "@/platform/tree";
+import type { Tree } from "@/platform/tree";
 
-const toResource = Tree.toResource("log");
-
-const useRename = Tree.createUseRename({
-  useUpdate: Base.useRename,
-  resourceID: log.resourceID,
-  convertKey: String,
-});
-
-const TreeContextMenu: Tree.ContextMenu = (props) => {
-  const rename = useRename();
-  return (
-    <ContextMenu
-      keys={props.selection.ids.map(({ key }) => key)}
-      onRename={(record) => rename(toResource(record))}
-      renameTrigger={PlatformContextMenu.RENAME_TRIGGER}
-      editMenuItems={<Group.CreateFromSelectionItem {...props} />}
-    />
-  );
-};
-
-/** Lists the logs that sit in a group. */
-export const GROUP_MEMBER: Group.Member = {
+const tree = Group.createPanelTree({
   type: "log",
-  children: (client, key) =>
-    Tree.createSource(client.logs, { groups: [key] }, toResource),
-};
-
-const TreeItem = Tree.createItem({
-  linkable: true,
-  icon: <Icon.Log />,
   typeName: "Log",
-  useOnSelect: Panel.useOpenResource,
-  useRename,
-  haulItems: ({ id }) => [Mosaic.createTabCreateHaulItem(resource.idToString(id))],
-  ContextMenu: TreeContextMenu,
+  icon: <Icon.Log />,
+  resourceID: log.resourceID,
+  useUpdate: Base.useRename,
+  ContextMenu,
+  retriever: (client) => client.logs,
 });
 
-export const TREE_ITEMS = { log: TreeItem } satisfies Tree.Items;
+/** Lists the panels of the type that sit in a group. */
+export const GROUP_MEMBER = tree.GROUP_MEMBER;
+
+export const TREE_ITEMS = { log: tree.TreeItem } satisfies Tree.Items;

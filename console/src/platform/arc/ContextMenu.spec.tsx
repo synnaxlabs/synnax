@@ -32,6 +32,17 @@ const renderMenu = async (a: arc.Arc, as: Client = client): Promise<void> => {
 };
 
 describe("Arc.ContextMenu", () => {
+  it("should leave out Edit when the surface replaces it", async () => {
+    const a = await createArc();
+    await renderResourceMenu(
+      <Arc.ContextMenu keys={[a.key]} onRename={() => {}} replacedItems={["edit"]} />,
+      { client },
+    );
+    // Rename needs the same grant as Edit.
+    expect(await screen.findByText("Rename")).toBeTruthy();
+    expect(screen.queryByText("Edit")).toBeNull();
+  });
+
   it("should offer the write actions to an engineer", async () => {
     await renderMenu(await createArc(), await roles.get("Engineer"));
     expect(await screen.findByText("Edit")).toBeTruthy();

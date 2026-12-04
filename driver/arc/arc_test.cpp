@@ -108,6 +108,24 @@ IOChannels create_io_channels(
     return io;
 }
 
+/// @brief creates an automation that passes the input channel of io to its output
+/// channel, under a unique name built from the given one.
+synnax::arc::AutomationArc create_passthrough_automation(
+    const std::shared_ptr<synnax::Synnax> &client,
+    const std::string &name,
+    const IOChannels &io
+) {
+    synnax::arc::AutomationArc automation{{.name = make_unique_channel_name(name)}};
+    automation.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "func pass() {val f32} f32 { return val }\n" + io.input_ch.name +
+                   " -> pass() -> " + io.output_ch.name + "\n"
+        }
+    };
+    EXPECT_NIL(create_automation(client, automation));
+    return automation;
+}
+
 TEST(TaskConfigParsing, DefaultLoopConfig) {
     nlohmann::json cfg{{"arc_key", "12345678-1234-5678-1234-567812345678"}};
     auto parser = x::json::Parser(nlohmann::to_string(cfg));
@@ -1530,16 +1548,11 @@ TEST(ArcStatusVerification, StartStatusHasCorrectVariantAndRunning) {
         x::telem::FLOAT32_T
     );
 
-    synnax::arc::AutomationArc arc_prog{
-        {.name = make_unique_channel_name("status_verify_test")}
-    };
-    arc_prog.source = synnax::arc::TextSource{
-        .text = ::arc::text::Text{
-            .raw = "func pass() {val f32} f32 { return val }\n" + io.input_ch.name +
-                   " -> pass() -> " + io.output_ch.name + "\n"
-        }
-    };
-    ASSERT_NIL(create_automation(client, arc_prog));
+    const auto arc_prog = create_passthrough_automation(
+        client,
+        "status_verify_test",
+        io
+    );
 
     auto rack = ASSERT_NIL_P(
         client->racks.create(make_unique_channel_name("arc_status_verify_rack"))
@@ -1638,16 +1651,7 @@ TEST(ArcStatusVerification, StopCommandStatusCarriesCommandKey) {
         x::telem::FLOAT32_T
     );
 
-    synnax::arc::AutomationArc arc_prog{
-        {.name = make_unique_channel_name("stop_cmd_test")}
-    };
-    arc_prog.source = synnax::arc::TextSource{
-        .text = ::arc::text::Text{
-            .raw = "func pass() {val f32} f32 { return val }\n" + io.input_ch.name +
-                   " -> pass() -> " + io.output_ch.name + "\n"
-        }
-    };
-    ASSERT_NIL(create_automation(client, arc_prog));
+    const auto arc_prog = create_passthrough_automation(client, "stop_cmd_test", io);
 
     auto rack = ASSERT_NIL_P(
         client->racks.create(make_unique_channel_name("arc_stop_cmd_rack"))
@@ -1716,16 +1720,7 @@ TEST(ArcEdgeCases, RapidStartStop) {
         x::telem::FLOAT32_T
     );
 
-    synnax::arc::AutomationArc arc_prog{
-        {.name = make_unique_channel_name("rapid_test")}
-    };
-    arc_prog.source = synnax::arc::TextSource{
-        .text = ::arc::text::Text{
-            .raw = "func pass() {val f32} f32 { return val }\n" + io.input_ch.name +
-                   " -> pass() -> " + io.output_ch.name + "\n"
-        }
-    };
-    ASSERT_NIL(create_automation(client, arc_prog));
+    const auto arc_prog = create_passthrough_automation(client, "rapid_test", io);
 
     auto rack = ASSERT_NIL_P(
         client->racks.create(make_unique_channel_name("arc_rapid_test_rack"))
@@ -1779,16 +1774,7 @@ TEST(ArcEdgeCases, StopWithoutStart) {
         x::telem::FLOAT32_T
     );
 
-    synnax::arc::AutomationArc arc_prog{
-        {.name = make_unique_channel_name("nostart_test")}
-    };
-    arc_prog.source = synnax::arc::TextSource{
-        .text = ::arc::text::Text{
-            .raw = "func pass() {val f32} f32 { return val }\n" + io.input_ch.name +
-                   " -> pass() -> " + io.output_ch.name + "\n"
-        }
-    };
-    ASSERT_NIL(create_automation(client, arc_prog));
+    const auto arc_prog = create_passthrough_automation(client, "nostart_test", io);
 
     auto rack = ASSERT_NIL_P(
         client->racks.create(make_unique_channel_name("arc_nostart_test_rack"))
@@ -2132,16 +2118,11 @@ TEST(ArcEdgeCases, DoubleStart) {
         x::telem::FLOAT32_T
     );
 
-    synnax::arc::AutomationArc arc_prog{
-        {.name = make_unique_channel_name("double_start_test")}
-    };
-    arc_prog.source = synnax::arc::TextSource{
-        .text = ::arc::text::Text{
-            .raw = "func pass() {val f32} f32 { return val }\n" + io.input_ch.name +
-                   " -> pass() -> " + io.output_ch.name + "\n"
-        }
-    };
-    ASSERT_NIL(create_automation(client, arc_prog));
+    const auto arc_prog = create_passthrough_automation(
+        client,
+        "double_start_test",
+        io
+    );
 
     auto rack = ASSERT_NIL_P(
         client->racks.create(make_unique_channel_name("arc_double_start_rack"))
