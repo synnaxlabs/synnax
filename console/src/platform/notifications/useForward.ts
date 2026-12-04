@@ -44,10 +44,10 @@ export interface Rule {
    */
   inUse?: (params: InUseParams) => Promise<boolean>;
   /**
-   * @returns whether a place on screen shows the state of the thing. Runs when a
-   * problem starts on a thing in use, when a delayed warning is due, on each later
-   * write of a problem that notifies, and when a warning turns into an error. Leave it
-   * out when no place shows the state.
+   * @returns whether a place on screen shows the state of the thing. Runs only when a
+   * problem of a thing in use would notify: when it starts, or when it is due for a
+   * delayed warning; on each later write of a problem that notifies; and when a warning
+   * turns into an error. Leave it out when no place shows the state.
    */
   statesInPlace?: (params: PlaceParams) => Promise<boolean>;
   /**
@@ -97,8 +97,8 @@ interface Problem {
   /** Whether its thing is in use. Undefined while the check runs. */
   inUse?: boolean;
   /**
-   * Whether its thing is in use and no place on screen showed it at the latest place
-   * check. Undefined while a check runs.
+   * Whether no place on screen showed it at the latest place check. Undefined until a
+   * check answers, and while one runs.
    */
   notifies?: boolean;
   /** The count of place checks. Only the latest one settles the problem. */
@@ -135,10 +135,11 @@ const createForwarder = ({
   // The reply on each key whose check is in flight. A newer status on the key ends it.
   const replies = new Map<status.Key, status.Status>();
 
+  const held = (problem: Problem): boolean =>
+    !problem.shown && problem.delayed && problem.status.variant === "warning";
+
   const show = (problem: Problem): void => {
-    if (problem.notifies !== true) return;
-    const held = problem.delayed && problem.status.variant === "warning";
-    if (!problem.shown && held) return;
+    if (problem.notifies !== true || held(problem)) return;
     problem.shown = true;
     add(problem.status);
   };
@@ -163,6 +164,8 @@ const createForwarder = ({
 
   // Each check only filters noise, so a failed check lets the problem through.
   const checkPlace = (problem: Problem, { rule, key }: Owner): void => {
+    // A held warning would not notify now, so its place counts only when it is due.
+    if (held(problem)) return;
     if (rule.statesInPlace == null) {
       settle(problem, true);
       return;
@@ -195,8 +198,10 @@ const createForwarder = ({
     if (problem.delayed)
       problem.timer = setTimeout(() => {
         problem.delayed = false;
-        // The place can change during the delay.
-        if (!problem.shown && problem.inUse === true) checkPlace(problem, owner);
+        // A problem that notified, or that a place showed when it would notify, is
+        // decided.
+        const decided = problem.shown || problem.notifies === false;
+        if (!decided && problem.inUse === true) checkPlace(problem, owner);
       }, WARNING_DELAY.milliseconds);
     const markInUse = (): void => {
       problem.inUse = true;
@@ -210,10 +215,7 @@ const createForwarder = ({
       (inUse) => {
         if (!current(problem)) return;
         if (inUse) markInUse();
-        else {
-          problem.inUse = false;
-          problem.notifies = false;
-        }
+        else problem.inUse = false;
       },
       (exc: unknown) => {
         if (!current(problem)) return;

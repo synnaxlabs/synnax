@@ -14,8 +14,9 @@
   only if no focused window shows the task's tab when the toast would show. Where the
   tab shows, the footer shows it, and a toast would cover it. A warning waits 5 s, so
   the Console checks the tab when the wait ends. When the Console cannot check, it
-  toasts. A problem that the footer showed does not toast later when the tab closes,
-  unless it turns from a warning into an error while no focused window shows the tab.
+  toasts. A problem that did not toast because its tab showed does not toast later when
+  the tab closes, unless it turns from a warning into an error while no focused window
+  shows the tab.
 - The header stays compact: the rack name hangs under the utility buttons and adds no
   height.
 - A disabled channel dims to half strength. Its enabled dot stays at full strength, as

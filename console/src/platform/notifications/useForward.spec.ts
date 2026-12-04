@@ -531,7 +531,7 @@ describe("Notifications.useForward", () => {
       expect(screen.getByText(reply)).toBeTruthy();
     });
 
-    it("should not notify a warning that started in place after 5 s", async () => {
+    it("should check the place of a warning only when it is due", async () => {
       fakeTimers();
       const shown = await createOwner();
       const other = await createOwner();
@@ -541,11 +541,13 @@ describe("Notifications.useForward", () => {
         { owner: shown, variant: "warning" },
         { owner: other, variant: "warning" },
       );
-      await settleCheck(statesInPlace, shown.key);
-      await settleCheck(statesInPlace, other.key);
+      await settleWrites(client);
+      const checked = statesInPlace.mock.calls.map(([{ key }]) => key);
+      expect(checked).not.toContain(shown.key);
+      expect(checked).not.toContain(other.key);
       act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
       expect(await screen.findByText(elsewhere.message)).toBeTruthy();
-      await settleCheck(statesInPlace, shown.key, 2);
+      await settleCheck(statesInPlace, shown.key);
       expect(screen.queryByText(inPlace.message)).toBeNull();
     });
 
@@ -581,10 +583,10 @@ describe("Notifications.useForward", () => {
       );
       await renderForward(client, { channel: { ...DELAYED, statesInPlace } });
       const [warning] = await write({ owner, variant: "warning" });
-      await settleCheck(statesInPlace, owner.key);
+      await settleWrites(client);
       shown = true;
       act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
-      await settleCheck(statesInPlace, owner.key, 2);
+      await settleCheck(statesInPlace, owner.key);
       expect(screen.queryByText(warning.message)).toBeNull();
     });
 
@@ -597,11 +599,35 @@ describe("Notifications.useForward", () => {
       );
       await renderForward(client, { channel: { ...DELAYED, statesInPlace } });
       const [warning] = await write({ owner, variant: "warning" });
-      await settleCheck(statesInPlace, owner.key);
+      await settleWrites(client);
       shown = false;
       act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
       expect(await screen.findByText(warning.message)).toBeTruthy();
     });
+
+    it.each([
+      ["an error", ["error"]],
+      ["an error that turns into a warning", ["error", "warning"]],
+    ] as const)(
+      "should not notify %s that a place showed when no place shows it 5 s later",
+      async (_, variants) => {
+        fakeTimers();
+        const owner = await createOwner();
+        let shown = true;
+        const statesInPlace: PlaceCheck = vi.fn(
+          async ({ key }) => key === owner.key && shown,
+        );
+        await renderForward(client, { channel: { ...DELAYED, statesInPlace } });
+        const written = await write(...variants.map((variant) => ({ owner, variant })));
+        await settleWrites(client);
+        await settleCheck(statesInPlace, owner.key);
+        shown = false;
+        act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+        await settleWrites(client);
+        const notified = written.filter(({ message }) => screen.queryByText(message));
+        expect(notified).toEqual([]);
+      },
+    );
 
     it("should not notify a held warning whose status is deleted", async () => {
       fakeTimers();
