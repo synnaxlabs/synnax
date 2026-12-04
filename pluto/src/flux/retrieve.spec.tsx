@@ -19,7 +19,7 @@ import {
   createTestClient,
   testClientParams,
 } from "@synnaxlabs/client/testutil";
-import { array, color, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { array, color, id, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import {
   act,
   cleanup,
@@ -380,62 +380,88 @@ describe("use", () => {
     expect(retrieve).toHaveBeenCalledTimes(2);
   });
 
-  it("shows a change that lands after a suspended refetch answers", async () => {
-    let capturedHandler: query.ChangeHandler<number> | null = null;
-    let cached: query.Cached<number> | undefined;
-    let answer: (value: number) => void = () => {};
-    const retrieve = vi.fn(async () => {
-      if (retrieve.mock.calls.length === 1) {
-        cached = 1;
-        return 1;
-      }
-      return await new Promise<number>((resolve) => {
-        answer = resolve;
+  describe("a change that lands after a suspended refetch answers", () => {
+    // Refetches, then lands `change` after the refetch answers with 2 and before React
+    // renders the hook with that answer.
+    const renderChangeAfterRefetch = async (
+      key: string,
+      change: query.Cached<number>,
+    ): Promise<ReturnType<typeof render>> => {
+      let capturedHandler: query.ChangeHandler<number> | null = null;
+      let cached: query.Cached<number> | undefined;
+      let answer: (value: number) => void = () => {};
+      const retrieve = vi.fn(async () => {
+        if (retrieve.mock.calls.length === 1) {
+          cached = 1;
+          return 1;
+        }
+        return await new Promise<number>((resolve) => {
+          answer = resolve;
+        });
       });
-    });
-    const { use } = Flux.createRetrieve<{ key: string }, number>({
-      name: "Number",
-      retrieve,
-      onChange: (_, handler) => {
-        capturedHandler = handler;
-        return () => {};
-      },
-      getCached: () => cached,
-    });
+      const { use } = Flux.createRetrieve<{ key: string }, number>({
+        name: "Number",
+        retrieve,
+        onChange: (_, handler) => {
+          capturedHandler = handler;
+          return () => {};
+        },
+        getCached: () => cached,
+      });
 
-    const Display = (): ReactElement => {
-      const value = use({ key: "change-after-refetch-test" });
-      return <div data-testid="value">{value}</div>;
+      const Display = (): ReactElement => {
+        const value = use({ key });
+        return <div data-testid="value">{value}</div>;
+      };
+
+      let utils!: ReturnType<typeof render>;
+      await act(async () => {
+        utils = render(
+          <Wrapper>
+            <Errors.SuspenseBoundary
+              loading={<div>loading</div>}
+              FallbackComponent={({ error }) => (
+                <div data-testid="error">{error.message}</div>
+              )}
+            >
+              <Display />
+            </Errors.SuspenseBoundary>
+          </Wrapper>,
+          { onCaughtError: quiet },
+        );
+      });
+      await waitFor(() => expect(utils.queryByTestId("value")?.textContent).toBe("1"));
+
+      await act(async () => {
+        cached = undefined;
+        capturedHandler!(undefined);
+      });
+      await waitFor(() => expect(retrieve).toHaveBeenCalledTimes(2));
+
+      await act(async () => {
+        cached = 2;
+        answer(2);
+        await sleep.sleep(TimeSpan.ZERO);
+        cached = change;
+        capturedHandler!(change);
+      });
+      return utils;
     };
 
-    let utils!: ReturnType<typeof render>;
-    await act(async () => {
-      utils = render(
-        <Wrapper>
-          <Errors.SuspenseBoundary loading={<div>loading</div>}>
-            <Display />
-          </Errors.SuspenseBoundary>
-        </Wrapper>,
+    it("shows the change", async () => {
+      const utils = await renderChangeAfterRefetch("change-after-refetch", 3);
+      await waitFor(() => expect(utils.queryByTestId("value")?.textContent).toBe("3"));
+    });
+
+    it("throws a deleted error for a delete", async () => {
+      const utils = await renderChangeAfterRefetch(
+        "delete-after-refetch",
+        new query.Deleted<number>(2, TimeStamp.now()),
+      );
+      await waitFor(() =>
+        expect(utils.queryByTestId("error")?.textContent).toBe("Number was deleted"),
       );
     });
-    await waitFor(() => expect(utils.queryByTestId("value")?.textContent).toBe("1"));
-
-    await act(async () => {
-      cached = undefined;
-      capturedHandler!(undefined);
-    });
-    await waitFor(() => expect(retrieve).toHaveBeenCalledTimes(2));
-
-    // The change lands before React renders the hook with the refetch's answer.
-    await act(async () => {
-      cached = 2;
-      answer(2);
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      cached = 3;
-      capturedHandler!(3);
-    });
-
-    await waitFor(() => expect(utils.queryByTestId("value")?.textContent).toBe("3"));
   });
 
   describe("suspended mount replay", () => {
