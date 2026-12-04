@@ -489,7 +489,7 @@ var _ = Describe("PublishReferenceChanges after a bulk commit", func() {
 			Expect(holders.NewCreate().Entry(&h).Exec(ctx, db)).To(Succeed())
 			Eventually(holderCounts).Should(Receive(Equal(1)))
 		}
-		// A feed that keeps the room of the bulk commit holds about 22 MiB more.
+		// A feed that keeps the room of the bulk commit holds about 17 MiB more.
 		Expect(heapAfterGC() - before).To(BeNumerically("<", 6<<20))
 		runtime.KeepAlive(keys)
 	})
