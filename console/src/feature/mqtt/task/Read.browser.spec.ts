@@ -2790,12 +2790,14 @@ describe("MQTT read form", () => {
       };
 
       /** @returns the answer of a sample that heard one message with the payload. */
-      const sampled = (format: payload.Format, data: string) => ({
+      const sampled = (format: payload.Format, data: string, truncated = false) => ({
         data: {
           topics: [
             {
               topic: TOPIC,
-              messages: [{ time: 0, format, payload: data, retained: false }],
+              messages: [
+                { time: 0, format, payload: data, truncated, retained: false },
+              ],
             },
           ],
           shapes: [],
@@ -2913,6 +2915,44 @@ describe("MQTT read form", () => {
         await screen.findByText("No part of the last payload has the tag L=.");
       });
 
+      it("should read only the whole parts of a cut payload", async () => {
+        const scanner = await openSampled({
+          ...TEXT,
+          fields: [
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "station",
+              encoding: "delimited",
+              position: 0,
+            }),
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "humidity",
+              encoding: "delimited",
+              position: 2,
+            }),
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "level",
+              encoding: "tagged",
+              tag: "L=",
+            }),
+          ],
+        });
+        // The Core cut the payload inside its last part.
+        await scanner.answer(sampled("text", "$LN,21.7,L=4", true));
+        await screen.findByText("Shows the start of the payload.");
+        fireEvent.click(screen.getByRole("treeitem", { name: /station/ }));
+        await screen.findByText("Last value $LN");
+        fireEvent.click(screen.getByRole("treeitem", { name: /humidity/ }));
+        await screen.findByText("This field reads part 2, past the whole parts shown.");
+        fireEvent.click(screen.getByRole("treeitem", { name: /level/ }));
+        await screen.findByText("No whole part shown has the tag L=.");
+        expect(screen.getByText("L=4").parentElement?.className).not.toContain(
+          "console--marked",
+        );
+      });
+
       /** @returns an unsigned binary field that reads the bits from startBit. */
       const createBinaryField = (
         name: string,
@@ -2959,15 +2999,25 @@ describe("MQTT read form", () => {
         const scanner = await openSampled({
           format: "binary",
           fields: [
+            createBinaryField("edge", 8 * 255, 16),
             createBinaryField("tail", 8 * 290, 16),
             createBinaryField("beyond", 2400, 8),
           ],
         });
         await scanner.answer(sampled("binary", "ab".repeat(300)));
         await screen.findByText("Shows the first 256 bytes.");
+        fireEvent.click(screen.getByRole("treeitem", { name: /edge/ }));
+        await screen.findByText(
+          "This field reads bytes 255 to 256, and the bytes shown end at byte 255.",
+        );
+        expect(
+          screen
+            .getAllByText("AB")
+            .map(({ className }) => className.includes("console--marked")),
+        ).toEqual(Array.from({ length: 256 }, (_, i) => i === 255));
         fireEvent.click(screen.getByRole("treeitem", { name: /tail/ }));
         await screen.findByText(
-          "This field reads bytes 290 to 291, past the bytes shown.",
+          "This field reads bytes 290 to 291, and the bytes shown end at byte 255.",
         );
         fireEvent.click(screen.getByRole("treeitem", { name: /beyond/ }));
         await screen.findByText(

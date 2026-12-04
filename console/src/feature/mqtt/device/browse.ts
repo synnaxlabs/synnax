@@ -126,8 +126,8 @@ export const sampleTopic = async (
     null,
   );
   if (last == null) return null;
-  const { time, format, payload } = last;
-  return { time, format, payload };
+  const { time, format, payload, truncated } = last;
+  return { time, format, payload, truncated };
 };
 
 interface BrowseArgs {

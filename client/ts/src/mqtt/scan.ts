@@ -82,6 +82,8 @@ export const sampledMessageZ = z.object({
    * or text, and hex digits otherwise.
    */
   payload: z.string(),
+  /** truncated is true when the Core cut the payload at the sample limit. */
+  truncated: z.boolean().default(false),
   retained: z.boolean(),
 });
 

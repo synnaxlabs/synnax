@@ -335,6 +335,8 @@ type sampledMessage struct {
 	// Payload is the start of the payload, from at most 16 KiB: text when Format is
 	// json or text, and hex digits otherwise.
 	Payload string `json:"payload"`
+	// Truncated is true when the Core cut the payload at the sample limit.
+	Truncated bool `json:"truncated"`
 	// Retained is true when the message is the retained message of its topic.
 	Retained bool `json:"retained"`
 }
@@ -499,7 +501,11 @@ func newSampleResult(by map[string][]heardMessage) (sampleResult, [][]sampledMes
 				msg.Format = driver.FormatOf(m.payload)
 			}
 			d++
-			msg.Payload = driver.Display(m.payload, msg.Format, samplePayloadLimit)
+			msg.Payload, msg.Truncated = driver.Display(
+				m.payload,
+				msg.Format,
+				samplePayloadLimit,
+			)
 			sampled[i] = append(sampled[i], msg)
 		}
 	}

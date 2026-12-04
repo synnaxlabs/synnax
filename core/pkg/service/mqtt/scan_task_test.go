@@ -1341,9 +1341,10 @@ var _ = Describe("Scan task", func() {
 			Topics []struct {
 				Topic    string `json:"topic"`
 				Messages []struct {
-					Format   payload.Format `json:"format"`
-					Payload  string         `json:"payload"`
-					Retained bool           `json:"retained"`
+					Format    payload.Format `json:"format"`
+					Payload   string         `json:"payload"`
+					Truncated bool           `json:"truncated"`
+					Retained  bool           `json:"retained"`
 				} `json:"messages"`
 			} `json:"topics"`
 			Shapes    []xjson.Shape `json:"shapes"`
@@ -1434,6 +1435,27 @@ var _ = Describe("Scan task", func() {
 					payload.FormatText,
 				}))
 				Expect(payloads).To(Equal([]string{"fffe", `{"v":1}`, "open"}))
+			},
+		)
+
+		It("Should mark a payload that the sample cuts as truncated",
+			func(ctx SpecContext) {
+				long := strings.Repeat("x", 17<<10)
+				broker.publish("plant/long", long, true)
+				broker.publish("plant/short", "open", true)
+				res := sample(ctx, msgpack.EncodedJSON{
+					"topics": []string{"plant/long", "plant/short"},
+					"count":  1,
+				})
+				Expect(res.Topics).To(HaveLen(2))
+				Expect(res.Topics[0].Messages).To(HaveExactElements(SatisfyAll(
+					HaveField("Payload", long[:16<<10]),
+					HaveField("Truncated", BeTrue()),
+				)))
+				Expect(res.Topics[1].Messages).To(HaveExactElements(SatisfyAll(
+					HaveField("Payload", "open"),
+					HaveField("Truncated", BeFalse()),
+				)))
 			},
 		)
 

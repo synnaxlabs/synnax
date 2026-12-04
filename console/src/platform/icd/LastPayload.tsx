@@ -30,6 +30,8 @@ export interface Sample {
   format: payload.Format;
   /** The start of the payload: text when format is json or text, else hex digits. */
   payload: string;
+  /** True when payload holds only the start of the payload. */
+  truncated: boolean;
 }
 
 const BYTES_PER_ROW = 8;
@@ -70,13 +72,17 @@ const Note = ({ children }: { children: string }): ReactElement => (
 
 interface PartsProps {
   line: string;
+  /** True when line holds only the start of the payload. */
+  truncated: boolean;
   payload: icd.TextPayload;
   /** The key of the field whose part to mark. */
   field?: icd.FieldKey;
 }
 
-const Parts = ({ line, payload, field }: PartsProps) => {
+const Parts = ({ line, truncated, payload, field }: PartsProps) => {
   const parts = line.split(payload.delimiter);
+  // A cut line ends inside its last part.
+  const whole = truncated ? parts.length - 1 : parts.length;
   const tags = tagsOf(
     parts,
     // The Core refuses an empty tag, so it reads no part.
@@ -88,15 +94,22 @@ const Parts = ({ line, payload, field }: PartsProps) => {
   let position = -1;
   let value = "";
   let missing = "";
-  if (marked?.encoding === "delimited" && marked.position < parts.length) {
+  if (marked?.encoding === "delimited" && marked.position < whole) {
     position = marked.position;
     value = trim(parts[position]);
   } else if (marked?.encoding === "delimited")
-    missing = `This field reads part ${marked.position}, and the last payload has ${strings.count(parts.length, "part")}.`;
+    missing = truncated
+      ? `This field reads part ${marked.position}, past the whole parts shown.`
+      : `This field reads part ${marked.position}, and the last payload has ${strings.count(parts.length, "part")}.`;
   else if (marked?.encoding === "tagged" && marked.tag !== "") {
-    position = tags.indexOf(marked.tag);
-    if (position >= 0) value = trim(trim(parts[position]).slice(marked.tag.length));
-    else missing = `No part of the last payload has the tag ${marked.tag}.`;
+    const i = tags.indexOf(marked.tag);
+    if (i >= 0 && i < whole) {
+      position = i;
+      value = trim(trim(parts[i]).slice(marked.tag.length));
+    } else
+      missing = truncated
+        ? `No whole part shown has the tag ${marked.tag}.`
+        : `No part of the last payload has the tag ${marked.tag}.`;
   }
   return (
     <>
@@ -123,6 +136,7 @@ const Parts = ({ line, payload, field }: PartsProps) => {
       {parts.length > PART_LIMIT && (
         <Note>{`Shows the first ${PART_LIMIT} parts.`}</Note>
       )}
+      {truncated && <Note>Shows the start of the payload.</Note>}
       {value !== "" && <Note>{`Last value ${value}`}</Note>}
       {missing !== "" && <Note>{missing}</Note>}
     </>
@@ -165,8 +179,8 @@ const Bytes = ({ hex, marked }: BytesProps) => {
   let note = "";
   if (marked != null && marked.upper > bytes.length)
     note = `This field reads ${byteText(marked)}, and the last payload has ${strings.count(bytes.length, "byte")}.`;
-  else if (marked != null && marked.lower >= BYTE_LIMIT)
-    note = `This field reads ${byteText(marked)}, past the bytes shown.`;
+  else if (marked != null && marked.upper > BYTE_LIMIT)
+    note = `This field reads ${byteText(marked)}, and the bytes shown end at byte ${BYTE_LIMIT - 1}.`;
   return (
     <>
       <div className={CSS.BE("icd-last-payload", "bytes")}>
@@ -227,7 +241,14 @@ const Payload = ({ payload, sample, field }: PayloadProps): ReactElement => {
   }
   if (sample.format === "binary") return <Bytes hex={hexOf(sample)} />;
   if (payload.format === "text")
-    return <Parts line={sample.payload} payload={payload} field={field} />;
+    return (
+      <Parts
+        line={sample.payload}
+        truncated={sample.truncated}
+        payload={payload}
+        field={field}
+      />
+    );
   return (
     <Text.Text
       level="small"
