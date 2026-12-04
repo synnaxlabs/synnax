@@ -20,7 +20,10 @@ import { beforeEach, onTestFailed } from "vitest";
 
 import { traceResizeLoops } from "@/testutil/resizeLoop";
 
-failOnConsoleOutput();
+failOnConsoleOutput({
+  // Monaco warns when a startup step is slow, which depends on the machine.
+  ignore: [/Creation of workbench contribution '.+' took \d+ms/],
+});
 // Vitest prints the console output of passed tests, so only a failed test prints the
 // loop reports.
 const loopReports: string[] = [];
