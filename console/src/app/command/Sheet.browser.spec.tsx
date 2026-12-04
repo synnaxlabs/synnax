@@ -7,9 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { lineplot, type resource, table } from "@synnaxlabs/client";
+import { arc, lineplot, type resource, schematic, table } from "@synnaxlabs/client";
 import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Diagram } from "@synnaxlabs/pluto";
+import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -19,28 +21,39 @@ import { Command } from "@/app/command";
 import { Panel } from "@/app/panel";
 import { focusResource, primePanel } from "@/platform/panel/testutil";
 import { Session } from "@/session";
-import { createConsoleWrapper, type TestStore } from "@/testutil";
+import {
+  type ConsolePreloadedState,
+  createConsoleWrapper,
+  type TestStore,
+  withSelectedProject,
+} from "@/testutil";
 
-const Undo = (): null => {
-  Shortcut.useCommand(Shortcut.UNDO_COMMAND, () => {});
+const Provide = ({ command }: { command: string }): null => {
+  Shortcut.useCommand(command, () => {});
   return null;
 };
 
-// A focused schematic that undoes on Mod+Z, beside the sheet of the window.
+// A focused schematic that undoes on Mod+Z and fits the view on Shift+1, beside the
+// sheet of the window.
 const Window = ({ area }: { area?: string }): ReactElement => (
   <>
     {area != null && (
       <Shortcut.Area active name={area}>
-        <Undo />
+        <Provide command={Shortcut.UNDO_COMMAND} />
+        <Provide command={Diagram.ZOOM_COMMANDS.fit} />
       </Shortcut.Area>
     )}
     <Command.Sheet />
   </>
 );
 
-const renderSheet = async (area?: string): Promise<void> => {
+const renderSheet = async (
+  area?: string,
+  preloadedState?: ConsolePreloadedState,
+): Promise<void> => {
   const { wrapper } = await createConsoleWrapper({
     client: null,
+    preloadedState,
     bindings: Command.BINDINGS,
   });
   render(<Window area={area} />, { wrapper });
@@ -136,6 +149,39 @@ describe("Command.Sheet", () => {
     expect(screen.queryByText("Show keyboard shortcuts")).toBeNull();
   });
 
+  it("should find a shortcut by any chord of the pressed keys", async () => {
+    await renderSheet("Schematic");
+    toggleSheet();
+    fireEvent.click(screen.getByRole("button", { name: "Search by pressed keys" }));
+    // Shift and 1 on a US keyboard type "!", and the binding is "Shift+1".
+    press(
+      { key: "!", code: "Digit1", shiftKey: true },
+      screen.getByPlaceholderText("Press keys"),
+    );
+    expect(within(section("Schematic")).getByText("Zoom to fit")).toBeTruthy();
+    expect(screen.queryByText("Undo")).toBeNull();
+  });
+
+  it("should close on Escape", async () => {
+    await renderSheet();
+    toggleSheet();
+    press({ key: "Escape", code: "Escape" }, searchField());
+    expect(screen.queryByPlaceholderText("Search shortcuts")).toBeNull();
+  });
+
+  it("should offer to change the keys while a project is open", async () => {
+    await renderSheet(undefined, withSelectedProject(uuid.create()));
+    toggleSheet();
+    expect(screen.getByText("Change keys")).toBeTruthy();
+  });
+
+  it("should not offer to change the keys before a project is open", async () => {
+    await renderSheet();
+    toggleSheet();
+    expect(screen.getByText("Show keyboard shortcuts")).toBeTruthy();
+    expect(screen.queryByText("Change keys")).toBeNull();
+  });
+
   it("should close on Mod+/ and open with an empty search", async () => {
     await renderSheet();
     toggleSheet();
@@ -210,6 +256,63 @@ describe("Command.Sheet", () => {
       expect(gestureKeys("Pan")).toEqual(["Drag", "Middle drag"]);
       expect(gestureKeys("Zoom to an area")).toEqual(["ShiftDrag"]);
       expect(gestureKeys("Select a span")).toEqual(["AltDrag"]);
+    });
+
+    // The name of each gesture, in the order the sheet lists them.
+    const gestureNames = (): string[] =>
+      [...section("Mouse").querySelectorAll(".console-shortcut-sheet__name")].map(
+        (el) => el.textContent ?? "",
+      );
+
+    const createSchematic = async (): Promise<schematic.Key> =>
+      (
+        await client.schematics.create({
+          project: await createPanelProject(client),
+          name: uniqueName("schematic"),
+        })
+      ).key;
+
+    const createArc = async (mode: "text" | "graph"): Promise<arc.Key> =>
+      (
+        await client.arcs.create({
+          name: uniqueName("arc"),
+          type: "automation",
+          source: { mode },
+        })
+      ).key;
+
+    it("should list the selection gestures of a schematic a person can edit", async () => {
+      await renderFocused(schematic.resourceID(await createSchematic()));
+      toggleSheet();
+      expect(gestureNames()).toEqual([
+        "Select an area",
+        "Add to or remove from the selection",
+        "Pan",
+        "Zoom",
+        "Fit to view",
+      ]);
+    });
+
+    it("should list only pan, zoom, and fit for a schematic in view mode", async () => {
+      const key = await createSchematic();
+      await renderFocused(schematic.resourceID(key), (store) =>
+        store.dispatch(Session.Schematic.setEditable({ key, editable: false })),
+      );
+      toggleSheet();
+      expect(gestureNames()).toEqual(["Pan", "Zoom", "Fit to view"]);
+    });
+
+    it("should list the gestures of an Arc graph", async () => {
+      await renderFocused(arc.resourceID(await createArc("graph")));
+      toggleSheet();
+      expect(gestureNames()).toContain("Pan");
+    });
+
+    it("should show no gestures for an Arc in text mode", async () => {
+      await renderFocused(arc.resourceID(await createArc("text")));
+      toggleSheet();
+      expect(headings()).toContain("Everywhere");
+      expect(headings()).not.toContain("Mouse");
     });
 
     it("should show no gestures for a tab type that has none", async () => {
