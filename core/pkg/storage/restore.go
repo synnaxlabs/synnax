@@ -140,10 +140,18 @@ func (b *Backups) restore(name string) (res Restored, err error) {
 // ErrUndone is returned when an earlier undo already restored the newest backup.
 var ErrUndone = errors.New("update already undone")
 
-// Undo restores the newest backup, as Restore does. It returns an error when there is
-// no backup, and ErrUndone when an earlier undo already restored the newest backup.
+// Undo restores the newest backup, as Restore does. When a Restore did not finish, Undo
+// finishes it instead. It returns an error when there is no backup, and ErrUndone when
+// an earlier undo already restored the newest backup.
 func (b *Backups) Undo() (Restored, error) {
 	return b.locked(func() (Restored, error) {
+		pending, err := xfs.ReadFile(b.fs, restoreMarkerFile)
+		if err == nil {
+			return b.restore(string(pending))
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return Restored{}, err
+		}
 		backups, err := b.List()
 		if err != nil {
 			return Restored{}, err

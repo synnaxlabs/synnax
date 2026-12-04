@@ -165,7 +165,6 @@ var _ = Describe("Power loss", func() {
 	) {
 		base := MustSucceed(fault.New(fault.Config{}))
 		updateOnDisk(ctx, base, committed)
-		name := MustSucceed(diskBackups(base).List())[0].Name
 		failEachSync(
 			base,
 			func(disk *fault.FS) error {
@@ -181,7 +180,7 @@ var _ = Describe("Power loss", func() {
 				if diskExists(disk, restoreMarkerFile) {
 					Expect(storage.OpenLayer(ctx, diskConfig(disk, "0.60.0"))).
 						Error().To(beRefused())
-					MustSucceed(diskBackups(disk).Restore(name))
+					MustSucceed(diskBackups(disk).Undo())
 				}
 				Expect(diskExists(disk, failedUpdateFile)).To(BeFalse())
 				version := MustSucceed(
@@ -214,7 +213,6 @@ var _ = Describe("Power loss", func() {
 		"undo with the failed version", func(ctx SpecContext) {
 		base := MustSucceed(fault.New(fault.Config{}))
 		updateOnDisk(ctx, base, false)
-		name := MustSucceed(diskBackups(base).List())[0].Name
 		failEachSync(
 			base,
 			func(disk *fault.FS) error {
@@ -230,7 +228,7 @@ var _ = Describe("Power loss", func() {
 			func(disk *fault.FS) {
 				GinkgoHelper()
 				if diskExists(disk, restoreMarkerFile) {
-					MustSucceed(diskBackups(disk).Restore(name))
+					MustSucceed(diskBackups(disk).Undo())
 				}
 				Expect(storage.OpenLayer(ctx, diskConfig(disk, "0.60.0"))).
 					Error().To(And(
