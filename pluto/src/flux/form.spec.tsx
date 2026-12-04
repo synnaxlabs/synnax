@@ -11,10 +11,10 @@ import { label, PathError, query, ValidationError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Form } from "@synnaxlabs/lyra/form";
 import { Status } from "@synnaxlabs/lyra/status";
-import { color, deep, TimeSpan } from "@synnaxlabs/x";
+import { color, deep, sleep, TimeSpan } from "@synnaxlabs/x";
 import { expectAlways } from "@synnaxlabs/x/testutil";
-import { act, render, renderHook, waitFor } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { act, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
+import { type ReactElement, startTransition, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -198,6 +198,68 @@ describe("useForm", () => {
       expect(utils.queryByTestId("error")?.textContent).toBe("Failed to retrieve test");
     });
 
+    it("should fill the form from a change that lands after the fetch fails, before the replay", async () => {
+      const cat = { key: "123", name: "Late Cat", age: 3 };
+      let cached: typeof cat | undefined;
+      let fail: (error: Error) => void = () => {};
+      const useForm = Flux.createForm<Params, typeof formSchema>({
+        initialValues: { key: "", name: "", age: 0 },
+        schema: formSchema,
+        name: "test",
+        retrieve: async () =>
+          await new Promise<typeof cat>((_, reject) => {
+            fail = reject;
+          }),
+        getCached: () => cached,
+        update: vi.fn(),
+      });
+      const Display = (): ReactElement => {
+        const { form } = useForm({ query: { key: "123" } });
+        return <div data-testid="loaded">{form.value().name}</div>;
+      };
+      // React replays an attempt that suspends in a transition.
+      const Harness = (): ReactElement => {
+        const [mounted, setMounted] = useState(false);
+        return (
+          <>
+            <button
+              data-testid="mount"
+              onClick={() => startTransition(() => setMounted(true))}
+            />
+            <Errors.SuspenseBoundary
+              loading={<div>loading</div>}
+              FallbackComponent={({ error }) => (
+                <div data-testid="error">{error.message}</div>
+              )}
+            >
+              {mounted && <Display />}
+            </Errors.SuspenseBoundary>
+          </>
+        );
+      };
+      let utils!: ReturnType<typeof render>;
+      await act(async () => {
+        utils = render(
+          <Wrapper>
+            <Harness />
+          </Wrapper>,
+          { onCaughtError: () => {} },
+        );
+      });
+      await act(async () => {
+        fireEvent.click(utils.getByTestId("mount"));
+      });
+      await act(async () => {
+        fail(new Error("boom"));
+        await sleep.sleep(TimeSpan.ZERO);
+        cached = cat;
+      });
+      await waitFor(() =>
+        expect(utils.queryByTestId("loaded")?.textContent).toBe("Late Cat"),
+      );
+      expect(utils.queryByTestId("error")).toBeNull();
+    });
+
     it("should serve a cached answer without fetching", () => {
       const retrieve = vi.fn();
       const useForm = Flux.createForm<Params, typeof formSchema>({
@@ -217,25 +279,6 @@ describe("useForm", () => {
         name: "Cached Cat",
         age: 30,
       });
-    });
-
-    it("should read the cache once per query rather than once per render", () => {
-      const getCached = vi.fn(() => ({ key: "123", name: "Cached Cat", age: 30 }));
-      const useForm = Flux.createForm<Params, typeof formSchema>({
-        initialValues: { key: "", name: "", age: 0 },
-        schema: formSchema,
-        name: "test",
-        retrieve: vi.fn(),
-        getCached,
-        update: vi.fn(),
-      });
-      const { rerender } = renderHook(() => useForm({ query: { key: "123" } }), {
-        wrapper: Wrapper,
-      });
-      const onMount = getCached.mock.calls.length;
-      rerender();
-      rerender();
-      expect(getCached).toHaveBeenCalledTimes(onMount);
     });
 
     it("should not refetch when the fetch lands the answer in the cache", async () => {

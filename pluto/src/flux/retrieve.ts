@@ -435,6 +435,27 @@ const fetchParamsFor = <Query extends query.Params, Data extends query.Data>({
   },
 });
 
+/**
+ * @returns the answer the domain cache holds, then the settled one, or null when
+ * neither holds one.
+ * @throws {DeletedError} if the domain cache holds a tombstone.
+ * @throws the error the query settled to.
+ */
+const answerOf = <Data extends query.Data>(
+  name: string,
+  cached: query.Cached<Data> | undefined,
+  settled: Suspend.Settled<Data> | undefined,
+): { data: Data } | null => {
+  if (cached !== undefined) {
+    if (Deleted.matches<Data>(cached))
+      throw new DeletedError(`${strings.capitalize(name)} was deleted`, cached.corpse);
+    return { data: cached };
+  }
+  if (settled == null) return null;
+  if ("error" in settled) throw settled.error;
+  return settled;
+};
+
 const useSuspended = <Query extends query.Params, Data extends query.Data>(
   {
     locals,
@@ -461,43 +482,32 @@ const useSuspended = <Query extends query.Params, Data extends query.Data>(
     equal,
   });
   // A Suspend.refresh replaces the settled answer of a mounted reader.
-  useSettled<Query, Data>(locals, client, memoQuery);
-  const pending = Suspend.usePendingFetch<Query, Data>(memoQuery);
+  const settled = useSettled<Query, Data>(locals, client, memoQuery);
+  const pending = Suspend.usePendingFetch<Query>(memoQuery);
 
   if (client == null)
     throw new DisconnectedError(`Cannot retrieve ${name}: no Core connected.`);
 
-  const local = Suspend.localFor(locals, client);
   const params = { client, query: memoQuery };
-
-  // A replay resumes through the promise the suspended attempt holds, since React needs
-  // that `use` call to find the end of the recorded hook list.
-  if (pending.promise == null && cached !== undefined) {
-    if (Deleted.matches<Data>(cached))
-      throw new DeletedError(`${strings.capitalize(name)} was deleted`, cached.corpse);
-    return use(pending.fulfill(cached));
+  const fetchParams = fetchParamsFor({
+    name,
+    retrieve,
+    onChange,
+    getCached,
+    awaitCreation,
+    retryUnreachable,
+    local: Suspend.localFor(locals, client),
+  });
+  // A change can land after a fetch ends and before React replays the hook, so the
+  // answer comes from the state after each `use`, never from the fetch.
+  const answered = cached !== undefined || settled != null;
+  let index = 0;
+  while (true) {
+    use(Suspend.signalFor(params, fetchParams, pending, index, answered));
+    const answer = answerOf(name, cached, settled);
+    if (answer != null) return answer.data;
+    index++;
   }
-  const fetched = use(
-    Suspend.promiseFor(
-      params,
-      fetchParamsFor({
-        name,
-        retrieve,
-        onChange,
-        getCached,
-        awaitCreation,
-        retryUnreachable,
-        local,
-      }),
-      pending,
-    ),
-  );
-  // A change can land after the fetch answers and before the replay. Nothing renders
-  // the hook again for that change, so the replay returns the cached answer.
-  if (cached === undefined) return fetched;
-  if (Deleted.matches<Data>(cached))
-    throw new DeletedError(`${strings.capitalize(name)} was deleted`, cached.corpse);
-  return cached;
 };
 
 const useEnsure = <Query extends query.Params, Data extends query.Data>(
@@ -515,41 +525,31 @@ const useEnsure = <Query extends query.Params, Data extends query.Data>(
 ): void => {
   const memoQuery = Suspend.useMemoQuery(query, normalizeQuery);
   const client = Synnax.use();
-  const pending = Suspend.usePendingFetch<Query, Data>(memoQuery);
+  const pending = Suspend.usePendingFetch<Query>(memoQuery);
 
   if (client == null)
     throw new DisconnectedError(`Cannot retrieve ${name}: no Core connected.`);
 
   const local = Suspend.localFor(locals, client);
   const params = { client, query: memoQuery };
-
-  if (pending.promise == null) {
+  const fetchParams = fetchParamsFor({
+    name,
+    retrieve,
+    onChange,
+    getCached,
+    awaitCreation,
+    retryUnreachable,
+    local,
+  });
+  let index = 0;
+  while (true) {
     const cached = getCached?.(params);
-    if (cached !== undefined) {
-      if (Deleted.matches<Data>(cached))
-        throw new DeletedError(
-          `${strings.capitalize(name)} was deleted`,
-          cached.corpse,
-        );
-      use(pending.fulfill(cached));
-      return;
-    }
+    const settled = Suspend.settledFor(params, local);
+    const answered = cached !== undefined || settled != null;
+    use(Suspend.signalFor(params, fetchParams, pending, index, answered));
+    if (answerOf(name, cached, settled) != null) return;
+    index++;
   }
-  use(
-    Suspend.promiseFor(
-      params,
-      fetchParamsFor({
-        name,
-        retrieve,
-        onChange,
-        getCached,
-        awaitCreation,
-        retryUnreachable,
-        local,
-      }),
-      pending,
-    ),
-  );
 };
 
 const useInvalidate = <Query extends query.Params, Data extends query.Data>(

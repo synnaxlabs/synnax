@@ -367,14 +367,6 @@ const persist = async <
   }
 };
 
-const readCached = <Query extends query.Params, Data>(
-  getCached: ((params: Suspend.RetrieveParams<Query>) => Data | undefined) | undefined,
-  params: Suspend.RetrieveParams<Query>,
-): Promise<Data> | undefined => {
-  const cached = getCached?.(params);
-  return cached === undefined ? undefined : Suspend.fulfilled(cached);
-};
-
 export const createForm = <
   Query extends query.Params,
   Schema extends z.ZodType<query.Data>,
@@ -420,26 +412,35 @@ export const createForm = <
     const addStatus = Status.useAdder();
     const memoQuery = Suspend.useMemoQuery(query, normalizeQuery);
 
-    // One read per query. One call keeps the read and its promise in one memo block.
-    const cached =
-      memoQuery == null || client == null
-        ? undefined
-        : readCached(getCached, { client, query: memoQuery });
-
-    const pending = Suspend.usePendingFetch<Query, z.infer<Schema>>(memoQuery);
-    // A replay resumes through the promise the suspended attempt holds. Reading the
-    // answer from anywhere else would skip the `use` call React needs to find the
-    // end of the recorded hook list, corrupting every hook below.
-    let retrieved: z.infer<Schema> | undefined =
-      pending.promise == null && cached != null ? use(cached) : undefined;
-    if (retrieved == null && memoQuery != null && client != null && retrieve != null)
-      retrieved = use(
-        Suspend.promiseFor(
-          { client, query: memoQuery },
-          { name, retrieve, getCached, local: Suspend.localFor(locals, client) },
-          pending,
-        ),
-      );
+    const pending = Suspend.usePendingFetch<Query>(memoQuery);
+    let retrieved: z.infer<Schema> | undefined;
+    if (memoQuery != null && client != null) {
+      const params = { client, query: memoQuery };
+      if (retrieve == null) retrieved = getCached?.(params);
+      else {
+        const local = Suspend.localFor(locals, client);
+        const fetchParams = { name, retrieve, getCached, local };
+        // A change can land after a fetch ends and before React replays the form, so
+        // the data comes from the state after each `use`, never from the fetch.
+        let index = 0;
+        while (true) {
+          const cached = getCached?.(params);
+          const settled = Suspend.settledFor(params, local);
+          const answered = cached !== undefined || settled != null;
+          use(Suspend.signalFor(params, fetchParams, pending, index, answered));
+          if (cached !== undefined) {
+            retrieved = cached;
+            break;
+          }
+          if (settled != null) {
+            if ("error" in settled) throw settled.error;
+            retrieved = settled.data;
+            break;
+          }
+          index++;
+        }
+      }
+    }
 
     const abandonedRef = useRef(false);
     const [initialAbort] = useState(() => new AbortController());
