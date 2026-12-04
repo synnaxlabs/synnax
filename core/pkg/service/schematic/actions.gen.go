@@ -59,9 +59,9 @@ type SetNodePayload struct {
 	Node Node `json:"node" msgpack:"node"`
 }
 
-// RemoveNodePayload removes the node and the edges that connect to it. The children of
-// a removed group box move to the parent of the group box. No-op when no node has the
-// key.
+// RemoveNodePayload removes the node, the edges that connect to it, and its control
+// keys. The children of a removed group box move to the parent of the group box. No-op
+// when no node has the key.
 type RemoveNodePayload struct {
 	Key string `json:"key" msgpack:"key"`
 }
@@ -77,9 +77,9 @@ type RemoveEdgePayload struct {
 	Key string `json:"key" msgpack:"key"`
 }
 
-// SetPayload replaces the value at a path in the schematic's name, group, or project,
-// in the config, parent, lock, or stacking order of a node, or in the config or
-// stacking order of an edge. No-op when no node or edge has the key.
+// SetPayload replaces the value at a path in the schematic's name, group, project, or
+// control keys, in the config, parent, lock, or stacking order of a node, or in the
+// config or stacking order of an edge. No-op when no node or edge has the key.
 type SetPayload patch.Set
 
 // RemovePayload removes an entry from a list or a field from an object in the

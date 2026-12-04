@@ -247,6 +247,24 @@ class EdgeLabelPosition(BaseModel):
     below: bool = False
 
 
+class ControlKey(BaseModel):
+    """Binds a function key to one control of a schematic.
+
+    Attributes:
+        function: Is the number of the function key, 1 for F1 to 12 for F12.
+        shifted: Is true when the key is pressed with Shift.
+        node: Is the key of the node whose control the key presses.
+        interaction: Is the key of the part interaction of the node's custom symbol that
+            the key presses. When absent, the key presses the node's whole-drawing
+            control. It never names the whole-drawing interaction.
+    """
+
+    function: int = Field(ge=1, le=12)
+    shifted: bool = False
+    node: str
+    interaction: str | None = None
+
+
 class Order(BaseModel):
     """Is a sort of schematics.
 
@@ -898,6 +916,8 @@ class Schematic(BaseModel):
         edges: Contains all connections between nodes.
         group: Is the group the schematic sits in, if any.
         project: Is the project that holds the schematic.
+        control_keys: Are the function keys that press controls of the schematic while
+            an operator holds control of it. No two share a function key and Shift.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -906,6 +926,7 @@ class Schematic(BaseModel):
     edges: list[Edge] = Field(default_factory=list)
     group: group_.Key | None = None
     project: project_.Key | None = None
+    control_keys: list[ControlKey] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:

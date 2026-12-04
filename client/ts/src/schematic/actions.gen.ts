@@ -44,9 +44,9 @@ export const setNodePayloadZ = z.object({
 export type SetNodePayload = z.infer<typeof setNodePayloadZ>;
 
 /**
- * RemoveNode removes the node and the edges that connect to it. The children of a
- * removed group box move to the parent of the group box. No-op when no node has the
- * key.
+ * RemoveNode removes the node, the edges that connect to it, and its control keys. The
+ * children of a removed group box move to the parent of the group box. No-op when no
+ * node has the key.
  */
 export const removeNodePayloadZ = z.object({
   key: z.string(),
@@ -72,9 +72,9 @@ export const removeEdgePayloadZ = z.object({
 export type RemoveEdgePayload = z.infer<typeof removeEdgePayloadZ>;
 
 /**
- * Set replaces the value at a path in the schematic's name, group, or project, in the
- * config, parent, lock, or stacking order of a node, or in the config or stacking order
- * of an edge. No-op when no node or edge has the key.
+ * Set replaces the value at a path in the schematic's name, group, project, or control
+ * keys, in the config, parent, lock, or stacking order of a node, or in the config or
+ * stacking order of an edge. No-op when no node or edge has the key.
  */
 export const setPayloadZ = patch.setZ;
 

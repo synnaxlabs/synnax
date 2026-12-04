@@ -43,8 +43,9 @@ class SetNodePayload(BaseModel):
 
 
 class RemoveNodePayload(BaseModel):
-    """Removes the node and the edges that connect to it. The children of a removed
-    group box move to the parent of the group box. No-op when no node has the key.
+    """Removes the node, the edges that connect to it, and its control keys. The
+    children of a removed group box move to the parent of the group box. No-op when no
+    node has the key.
     """
 
     key: str
@@ -64,9 +65,10 @@ class RemoveEdgePayload(BaseModel):
     key: str
 
 
-# Replaces the value at a path in the schematic's name, group, or project, in
-# the config, parent, lock, or stacking order of a node, or in the config or
-# stacking order of an edge. No-op when no node or edge has the key.
+# Replaces the value at a path in the schematic's name, group, project, or
+# control keys, in the config, parent, lock, or stacking order of a node, or
+# in the config or stacking order of an edge. No-op when no node or edge has
+# the key.
 SetPayload = patch.Set
 
 

@@ -51,6 +51,48 @@ func (cb *CommandBinding) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (ck ControlKey) EncodeOrc(w *orc.Writer) error {
+	w.Uint8(uint8(ck.Function))
+	w.Bool(ck.Shifted)
+	w.String(ck.Node)
+	if ck.Interaction != nil {
+		w.Bool(true)
+		w.String(*ck.Interaction)
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (ck *ControlKey) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if ck.Function, err = r.Uint8(); err != nil {
+		return err
+	}
+	if ck.Shifted, err = r.Bool(); err != nil {
+		return err
+	}
+	if ck.Node, err = r.String(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv string
+			if hv, err = r.String(); err != nil {
+				return err
+			}
+			ck.Interaction = &hv
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (e Edge) EncodeOrc(w *orc.Writer) error {
 	w.String(e.Key)
 	if err := e.Source.EncodeOrc(w); err != nil {
@@ -2302,6 +2344,15 @@ func (s Schematic) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	w.Bool(s.ControlKeys != nil)
+	if s.ControlKeys != nil {
+		w.Uint32(uint32(len(s.ControlKeys)))
+		for i := range s.ControlKeys {
+			if err := s.ControlKeys[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
@@ -2374,6 +2425,24 @@ func (s *Schematic) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			s.Project = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			s.ControlKeys = make([]ControlKey, n)
+			for i := range s.ControlKeys {
+				if err = s.ControlKeys[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	return nil

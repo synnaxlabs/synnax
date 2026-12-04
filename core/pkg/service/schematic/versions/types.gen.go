@@ -333,3 +333,6 @@ type EdgeLabel = v14.EdgeLabel
 
 // EdgeLabelPosition is where one copy of an edge's label sits.
 type EdgeLabelPosition = v14.EdgeLabelPosition
+
+// ControlKey binds a function key to one control of a schematic.
+type ControlKey = v14.ControlKey
