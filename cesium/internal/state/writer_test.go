@@ -357,6 +357,14 @@ var _ = Describe("Writer", func() {
 		first := func() *log.Commit {
 			return commit(2, number, 0, 100, 110, slot(clk, 16), slot(data, 8))
 		}
+		// takenOf returns a Taken of each of keys from start to end.
+		takenOf := func(start, end telem.TimeStamp, keys ...uint32) []state.Taken {
+			taken := make([]state.Taken, len(keys))
+			for i, key := range keys {
+				taken[i] = state.Taken{Key: key, TimeRange: start.Range(end)}
+			}
+			return taken
+		}
 
 		It("Should make a commit visible at once, and durable once the log has it",
 			func() {
@@ -493,7 +501,9 @@ var _ = Describe("Writer", func() {
 			func() {
 				Expect(w.Commit(first())).To(Succeed())
 				durable(create(clk, 5, 5))
-				Expect(w.TakeBack()).To(Equal([]log.Seal{{Segment: clk}}))
+				seals, taken := MustSucceed2(w.TakeBack())
+				Expect(seals).To(Equal([]log.Seal{{Segment: clk}}))
+				Expect(taken).To(Equal(takenOf(100, 111, 5, 6)))
 				Expect(s.Channel(6)).To(BeNil())
 				Expect(s.TakeDead()).To(Equal([]state.Dead{{Segment: data, Key: 6}}))
 				durable(&log.Seal{Segment: clk})
@@ -506,7 +516,7 @@ var _ = Describe("Writer", func() {
 			"samples, after a take back with its entry unknown", func() {
 			Expect(w.Commit(first())).To(Succeed())
 			durable(create(clk, 5, 5))
-			Expect(w.TakeBackUnknown()).To(Succeed())
+			Expect(w.TakeBackUnknown()).To(Equal(takenOf(100, 111, 5, 6)))
 			Expect(segments(s.Channel(6))).To(Equal([]state.Segment{
 				{ID: data, Clock: 5, Version: 1, DataType: 4, Sealed: true},
 			}))
@@ -537,8 +547,9 @@ var _ = Describe("Writer", func() {
 			durable(create(clk, 5, 5), create(data, 6, 5), first())
 			Expect(w.Commit(commit(1, number, 2, 120, 120, slot(clk, 24),
 				slot(data, 12)))).To(Succeed())
-			seals := MustSucceed(w.TakeBack())
+			seals, taken := MustSucceed2(w.TakeBack())
 			Expect(seals).To(HaveLen(2))
+			Expect(taken).To(Equal(takenOf(111, 121, 5, 6)))
 			durable(&seals[0], &seals[1])
 			c5, c6 := MustSucceed(w.NewSegment(5)), MustSucceed(w.NewSegment(6))
 			n := MustSucceed(w.NewAlignment())
@@ -565,16 +576,18 @@ var _ = Describe("Writer", func() {
 			Expect(w.NewSegment(6)).To(BeNumerically(">", data))
 		})
 
-		It("Should take visible samples that no record covers back, and seal at the "+
-			"durable length", func() {
+		It("Should take visible samples that no record covers back, return their "+
+			"time ranges, and seal at the durable length", func() {
 			Expect(w.Commit(first())).To(Succeed())
 			durable(create(clk, 5, 5), create(data, 6, 5), first())
 			Expect(w.Commit(commit(1, number, 2, 120, 120, slot(clk, 24),
 				slot(data, 12)))).To(Succeed())
-			Expect(w.TakeBack()).To(Equal([]log.Seal{
+			seals, taken := MustSucceed2(w.TakeBack())
+			Expect(seals).To(Equal([]log.Seal{
 				{Segment: clk, Length: 16, TailCRC: 48},
 				{Segment: data, Length: 8, TailCRC: 24},
 			}))
+			Expect(taken).To(Equal(takenOf(111, 121, 5, 6)))
 			seg := segments(s.Channel(6))[0]
 			Expect(seg.Sealed).To(BeTrue())
 			Expect(seg.Length).To(Equal(uint32(8)))
@@ -874,6 +887,81 @@ var _ = Describe("Writer", func() {
 			id := MustSucceed(d.NewSegment(6))
 			n := MustSucceed(d.NewAlignment())
 			Expect(d.Commit(commit(1, n, 0, 150, 150, slot(id, 8)))).To(Succeed())
+		})
+	})
+
+	Describe("Stretch", func() {
+		var (
+			w         *state.Writer
+			clk, data uint64
+			number    uint32
+		)
+		BeforeEach(func() {
+			start(head(5, 3))
+			w = open(clockWriter(100, true, 5, 6))
+			clk, data = MustSucceed(w.NewSegment(5)), MustSucceed(w.NewSegment(6))
+			number = MustSucceed(w.NewAlignment())
+			Expect(w.Commit(commit(2, number, 0, 100, 110, slot(clk, 16),
+				slot(data, 8)))).To(Succeed())
+		})
+
+		// extend returns a commit of one sample at stamp that extends the stretch of w.
+		extend := func(stamp int64) *log.Commit {
+			return commit(1, number, 2, stamp, stamp, slot(clk, 24), slot(data, 12))
+		}
+
+		// other commits one sample at stamp through a bounded writer of its own, closes
+		// the writer, and returns its records.
+		other := func(stamp int64) []log.Record {
+			GinkgoHelper()
+			o := open(clockWriter(stamp, true, 5, 6))
+			c5, c6 := MustSucceed(o.NewSegment(5)), MustSucceed(o.NewSegment(6))
+			n := MustSucceed(o.NewAlignment())
+			c := commit(1, n, 0, stamp, stamp, slot(c5, 8), slot(c6, 4))
+			Expect(o.Commit(c)).To(Succeed())
+			Expect(o.Close()).To(Succeed())
+			return []log.Record{create(c5, 5, 5), create(c6, 6, 5), c}
+		}
+
+		It("Should refuse a commit that extends its stretch over the stored data of "+
+			"another writer, and change nothing", func() {
+			other(115)
+			Expect(w.Commit(extend(120))).To(SatisfyAll(
+				conflict(),
+				MatchError(ContainSubstring("commit of key 5 from 111 to 120 "+
+					"overlaps its stored data from 115 to 115")),
+			))
+			Expect(segments(s.Channel(5))[0].Pointers).
+				To(Equal([]state.Pointer{pointer(number, 0, 100, 110, 0, 16, 2)}))
+		})
+
+		It("Should refuse a commit that extends its stretch over the claim of an "+
+			"open writer with no commit", func() {
+			open(clockWriter(115, true, 5, 6))
+			Expect(w.Commit(extend(120))).To(SatisfyAll(
+				conflict(),
+				MatchError(ContainSubstring("commit of key 5 from 111 to 120 "+
+					"reaches the claim of another writer from 115")),
+			))
+		})
+
+		It("Should take a commit that extends its stretch to one stamp before the "+
+			"stored data of another writer", func() {
+			other(115)
+			Expect(w.Commit(extend(114))).To(Succeed())
+			Expect(segments(s.Channel(5))[0].Pointers).
+				To(Equal([]state.Pointer{pointer(number, 0, 100, 114, 0, 24, 3)}))
+		})
+
+		It("Should fail the state on a durable commit that extends a stretch over "+
+			"the pointer of another writer", func() {
+			durable(create(clk, 5, 5), create(data, 6, 5),
+				commit(2, number, 0, 100, 110, slot(clk, 16), slot(data, 8)))
+			durable(other(115)...)
+			Expect(a.durable([]log.Record{extend(120)})).To(Succeed())
+			Eventually(s.Err).Should(SatisfyAll(refused(), MatchError(ContainSubstring(
+				"commit of key 5 from 111 to 120 overlaps its pointer from 115 to 115",
+			))))
 		})
 	})
 

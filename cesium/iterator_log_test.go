@@ -409,6 +409,47 @@ var _ = Describe("Reads on the pointer log", func() {
 		Expect(iter.Value().Get(data).Series).To(BeEmpty())
 		Expect(iter.Error()).To(Succeed())
 	})
+
+	It("Should seek the first and the last range in bounds that SetBounds sets after "+
+		"the open", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		idx, data := GenerateChannelKey(), GenerateChannelKey()
+		keys := []cesium.ChannelKey{idx, data}
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{
+				Key: idx, IsIndex: true, DataType: telem.TimestampT,
+			},
+			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)).To(Succeed())
+		for _, s := range []telem.TimeStamp{10, 20, 30} {
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    s * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(s, s+1),
+				telem.NewSeries([]int64{int64(s), int64(s) + 1}),
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
+		}
+		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{data},
+		}))
+		iter.SetBounds((20 * telem.SecondTS).Range(22 * telem.SecondTS))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.Value().Get(data).Series).
+			To(ConsistOf(MatchSeriesDataV[int64](20, 21)))
+		Expect(iter.SeekLast()).To(BeTrue())
+		Expect(iter.Prev(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.Value().Get(data).Series).
+			To(ConsistOf(MatchSeriesDataV[int64](20, 21)))
+	})
+
 	It("Should fail the next read of an iterator open at a Delete, and read none of "+
 		"the bytes of the key when it is created again", func(ctx SpecContext) {
 		fs := xfs.NewMem()
