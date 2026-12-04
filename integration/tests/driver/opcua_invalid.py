@@ -23,6 +23,7 @@ from tests.driver.task import (
     DriverTask,
     assert_duplicate_channel_rejected,
     assert_start_rejected,
+    cleanup_task,
     create_channel,
     create_index,
 )
