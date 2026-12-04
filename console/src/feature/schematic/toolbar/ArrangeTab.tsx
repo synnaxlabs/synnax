@@ -18,12 +18,12 @@ import { Diagram, Schematic } from "@synnaxlabs/pluto";
 import type { direction } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 
+import { useArrange } from "@/feature/schematic/arrange";
 import {
   type Arrangeable,
   type Gaps,
-  useArrange,
   useOperations,
-} from "@/feature/schematic/arrange";
+} from "@/feature/schematic/arrangeOperations";
 import { LineRouteSection, linesOf } from "@/feature/schematic/toolbar/LineSections";
 import { Reach, type TabProps, useChange } from "@/feature/schematic/toolbar/tab";
 
