@@ -14,8 +14,8 @@
 # the client with require() in each Node.js version. The test writes channels and
 # projects to the Core at SYNNAX_TEST_HOST and SYNNAX_TEST_PORT (default
 # localhost:9090). When SYNNAX_TEST_CA_CERT_FILE names a CA certificate, the test also
-# runs in Node.js, Deno, and Bun against the TLS Core at SYNNAX_TEST_TLS_PORT (default
-# 9091) that the CA signs.
+# runs in each Node.js version, Deno, and Bun against the TLS Core at
+# SYNNAX_TEST_TLS_PORT (default 9091) that the CA signs.
 
 set -euo pipefail
 
@@ -33,7 +33,8 @@ node smoke.mjs
 node --eval "$require"
 # The workspace tooling needs a newer Node.js, so only this test covers the floor of
 # each line.
-for floor in 22.20.0 24.5.0; do
+floors=(22.20.0 24.5.0)
+for floor in "${floors[@]}"; do
     echo "Node.js $floor"
     pnpm --package="node@runtime:$floor" dlx node smoke.mjs
     pnpm --package="node@runtime:$floor" dlx node --eval "$require"
@@ -48,6 +49,11 @@ if [ -n "${SYNNAX_TEST_CA_CERT_FILE:-}" ]; then
     tls=(SYNNAX_TEST_PORT="${SYNNAX_TEST_TLS_PORT:-9091}" SYNNAX_TEST_SECURE=true)
     ca=$(cat "$SYNNAX_TEST_CA_CERT_FILE")
     env "${tls[@]}" SYNNAX_TEST_CA_CERT="$ca" node smoke.mjs
+    for floor in "${floors[@]}"; do
+        echo "Node.js $floor"
+        env "${tls[@]}" SYNNAX_TEST_CA_CERT="$ca" \
+            pnpm --package="node@runtime:$floor" dlx node smoke.mjs
+    done
     # A Deno WebSocket cannot trust a caCert, so Deno takes the CA with --cert.
     env "${tls[@]}" deno run --allow-net --allow-env="$allow_env" \
         --cert "$SYNNAX_TEST_CA_CERT_FILE" smoke.mjs
