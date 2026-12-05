@@ -50,16 +50,20 @@ signature ML-DSA-87 of "<header>.<payload>", pure mode, empty context
 ```
 
 - **`file` and `version`**: The ML-DSA half binds the name and the version itself. The
-  minisign trusted comment does this today, but only Ed25519 covers it.
+  minisign trusted comment does this today, but only Ed25519 covers it. For a Core or
+  Driver file, `file` is the asset name and `version` is `File.Version`. For a Console
+  bundle, `file` is the asset name and `version` is the manifest `version` without its
+  `v`, such as `0.63.0-2` (`publish-updater-manifest/action.yaml:46`); the Console
+  compares it with `Update::version`.
 - **`sha512`**: The SHA-512 hash of the file. Minisign hashes with BLAKE2b-512, so a
   break of one hash does not break both halves.
 - **Pure mode, empty context**: Go `crypto/mldsa` and `aws-lc-rs` 1.19 sign whole
   messages only, and `aws-lc-rs` supports only the empty context. The `typ` field and
   the separate keys keep a release statement apart from a license key.
 
-A verifier rejects a statement when `alg` is not `ML-DSA-87`, `typ` is not
-`synnax-release`, `kid` is not a trusted key, or `file`, `version`, or `sha512` do not
-match the file it downloaded.
+A verifier skips a statement whose `kid` it does not trust. It passes when one trusted
+statement has `alg` `ML-DSA-87`, `typ` `synnax-release`, a valid signature, and the
+`file`, `version`, and `sha512` of the file it downloaded.
 
 ### 3.1 Where the statement is stored
 
@@ -68,6 +72,8 @@ match the file it downloaded.
 | Core and Driver binaries    | `<name>.sig` release asset   | `<name>.mldsa` release asset        |
 | Console and Desktop bundles | `signature` in `latest.json` | `ml_dsa_signature` in `latest.json` |
 
+Both hold one statement per line, so a rotation can sign with two keys (§3.5).
+
 The plugin ignores unknown platform fields (`ReleaseManifestPlatform`,
 `updater.rs:80-87`, no `deny_unknown_fields`), so an old Console reads the new manifest.
 The Core's copy of the manifest drops unknown fields
@@ -75,8 +81,8 @@ The Core's copy of the manifest drops unknown fields
 
 ### 3.2 The Core
 
-`release.Download` fetches `<name>.mldsa` (cap 16 kB; the statement is about 6.5 kB)
-with the `.sig` file. It hashes the body with BLAKE2b-512 and SHA-512 in one pass, then
+`release.Download` fetches `<name>.mldsa` (cap 32 kB; a statement is about 6.5 kB) with
+the `.sig` file. It hashes the body with BLAKE2b-512 and SHA-512 in one pass, then
 checks both halves. `Config` gains `MLDSAKeys`, keyed by `kid`, as `license.Anchors`
 does. A missing `.mldsa` file fails with `ErrSignature` and says that the release
 predates ML-DSA signatures.
@@ -88,11 +94,20 @@ The plugin has no verification hook. Its config takes one minisign `pubkey` and
 always run the private `verify_signature` with that key (`updater.rs:819-931`). The
 `Update` exposes `raw_json`, `download_url`, and `version`.
 
-So a new Rust command, `updater_install`, replaces the plugin's download and install
-commands. It takes the update by its `rid`, calls `Update::download` (the minisign
-check), finds the platform entry whose `url` is `download_url`, checks its
-`ml_dsa_signature` with `aws-lc-rs` `signature::ML_DSA_87`, and then calls
-`Update::install`. `Updater.tsx:176-177` calls the command. The capabilities keep only
+So two Rust commands replace the plugin's download and install commands:
+
+- `updater_download` takes the update `rid` and the progress channel. It calls
+  `Update::download` (the minisign check), then checks the ML-DSA half with `aws-lc-rs`
+  `signature::ML_DSA_87`. Only then does it keep the bytes, as a verified resource.
+- `updater_install` takes that resource and calls `Update::install`.
+
+`Updater.tsx:176-177` keeps its two steps, so `installMiddleware`, which stops the
+embedded Core of Synnax Desktop (`console/src/feature/embedded/install.ts:19-27`), still
+wraps only the install. The ML-DSA half comes from the platform entries whose minisign
+`signature` equals `Update::signature`. Entries that share a file share its statement.
+The Linux placeholder has no bundle, so it gets no statement. A lookup by `url` was
+rejected: the placeholder and `darwin-aarch64` share a URL
+(`publish-updater-manifest/action.yaml:54-59`). The capabilities keep only
 `updater:allow-check` (`console/src-tauri/capabilities/migrated.json:63-65`), so the
 webview cannot install past the ML-DSA check.
 
@@ -106,32 +121,44 @@ webview cannot install past the ML-DSA check.
 | Hybrid Core or Console    | Release before hybrid | No ML-DSA half                          | Refused |
 
 The last row is a downgrade to an older minor (RFC 0102 §3.3). The root `AGENTS.md`
-upgrade rule lets an older minor fail with a newer one. The Console shows its `blocked`
-status and names the version to install by hand. Signing (phase 2) ships before any
-verifier, so every candidate of the first hybrid release has both halves.
+upgrade rule lets an older minor fail with a newer one. When the Core is older than the
+first hybrid release, `find` (`console/src/platform/version/check.ts:94-107`) returns
+`blocked` before any check, over TLS or not, and names the Console version to install by
+hand. `synnax update` fails as §3.2 says. Signing (phase 2) ships before any verifier,
+so every candidate of the first hybrid release has both halves.
 
 ### 3.5 Keys and signing
 
 - **Ed25519 half**: The key (`7B5E66A4F279E515`) does not change. It signs in
-  `build.synnax.yaml:1192-1205` and `build.tauri.yaml:343-344`. Today `ci.yaml:1192` and
-  `nightly.yaml:56` pass `TAURI_PRIVATE_KEY` to every CI and nightly run. Phase 2 moves
-  it and `TAURI_KEY_PASSWORD` to the `release-signing` environment, and those runs build
-  unsigned.
+  `build.synnax.yaml:1192-1205` and `build.tauri.yaml:343-344`. Today `ci.yaml:1192`,
+  `nightly.yaml:56`, and `test.integration.yaml:220` pass `TAURI_PRIVATE_KEY` to every
+  CI and nightly run. Phase 2 moves it and `TAURI_KEY_PASSWORD` to the `release-signing`
+  environment, and those runs build unsigned. The key stays in the whole Tauri build
+  job, because `tauri build` signs the bundles.
 - **ML-DSA half**: A new ML-DSA-87 key. The owner makes the 32-byte seed with the
   signing tool on a trusted computer and stores it in the secret `RELEASE_ML_DSA_KEY` of
   a new `release-signing` environment, open only to `main` and `release/*`. Only the
-  signing jobs of `release.yaml` get it. It never goes in a shell history or log.
+  ML-DSA signing jobs get it. It never goes in a shell history or log.
 - **Signing tool**: `core/cmd/release/sign`, a `main` package like
   `core/cmd/surface/dump`, with `release.Sign` beside the verifier, as `license.Sign`.
-- **Where it signs**: The `sign` job of `build.synnax.yaml` (Core and Driver) and the
-  `publish-updater-manifest` action (Console and Desktop bundles).
-- **ML-DSA rotation**: Add the new public key to both key lists in one release. After
-  that release is stable, switch the secret. Drop the old key one minor later. No bridge
-  release is needed, because both verifiers hold a list.
+- **Where it signs**: A new `sign-ml-dsa` job in `build.synnax.yaml` (Core and Driver),
+  and the manifest jobs of `release.yaml` that run `publish-updater-manifest` (Console
+  and Desktop bundles). These jobs read only `RELEASE_ML_DSA_KEY` and run only the
+  signing tool built from the checkout, so no job holds both keys. Both signing jobs of
+  `build.synnax.yaml` download the binaries by exact name, so a rerun signs no `.sig` or
+  `.mldsa` file.
+- **Environment**: A job that calls a reusable workflow cannot set `environment`. So the
+  signing jobs of `build.synnax.yaml` set it, and the build job of `build.tauri.yaml`
+  sets it only when `inputs.sign_binaries` is true, since CI calls that job from refs
+  that the branch rule rejects.
+- **ML-DSA rotation**: Add the new public key to both key lists in one release. From
+  then on, CI signs with both keys (one statement each), so an install that skips that
+  release, or a patch on an older `release/X.Y`, still checks. Stop signing with the old
+  key when no supported train trusts only it. No bridge release is needed.
 - **Ed25519 rotation**: The plugin takes one `pubkey`, so the SY-6241 bridge release
   stays the process.
 - **Leak of one key**: The other half still protects every install. This holds only
-  while the two keys stay in separate secrets, and only release runs get either.
+  because no job gets both keys, and only release runs get either.
 
 ## 4 Prior art
 
@@ -145,17 +172,18 @@ verifier, so every candidate of the first hybrid release has both halves.
 
 ## 5 Implementation phases
 
-| Phase | Scope                                              | Touches                                                                                                                                                                                                                  | Depends on |
-| ----- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
-| 1     | Add ML-DSA release statements and the signing tool | `core/pkg/release`, `core/cmd/release`                                                                                                                                                                                   | -          |
-| 2     | Sign with ML-DSA and keep signing keys to releases | `.github/workflows/build.synnax.yaml`, `.github/workflows/build.tauri.yaml`, `.github/workflows/release.yaml`, `.github/workflows/ci.yaml`, `.github/workflows/nightly.yaml`, `.github/actions/publish-updater-manifest` | 1          |
-| 3     | Carry the ML-DSA signature in the Core's manifest  | `core/pkg/console`                                                                                                                                                                                                       | -          |
-| 4     | Require both signatures in `synnax update`         | `core/pkg/release`, `core/cmd/update`                                                                                                                                                                                    | 2          |
-| 5     | Require both signatures in the Console updater     | `console/src-tauri`, `console/src/platform/version`                                                                                                                                                                      | 2, 3       |
+| Phase | Scope                                              | Touches                                                                                                                                                                                                                                                             | Depends on |
+| ----- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Add ML-DSA release statements and the signing tool | `core/pkg/release`, `core/cmd/release`                                                                                                                                                                                                                              | -          |
+| 2     | Sign with ML-DSA and keep signing keys to releases | `.github/workflows/build.synnax.yaml`, `.github/workflows/build.tauri.yaml`, `.github/workflows/release.yaml`, `.github/workflows/ci.yaml`, `.github/workflows/nightly.yaml`, `.github/workflows/test.integration.yaml`, `.github/actions/publish-updater-manifest` | 1          |
+| 3     | Carry the ML-DSA signature in the Core's manifest  | `core/pkg/console`                                                                                                                                                                                                                                                  | -          |
+| 4     | Require both signatures in `synnax update`         | `core/pkg/release`, `core/cmd/update`                                                                                                                                                                                                                               | 2          |
+| 5     | Require both signatures in the Console updater     | `console/src-tauri`, `console/src/platform/version`                                                                                                                                                                                                                 | 2, 3       |
 
 Before phase 2 merges, the owner makes the key and the `release-signing` environment.
 Compatibility: the first release with phases 4 and 5 is the first candidate checked by
-hand from Core 0.62 (`synnax update --to`) and from Console 0.62; §3.4 holds for each.
+hand from Core 0.62 (`synnax update <version>`) and from Console 0.62; §3.4 holds for
+each.
 
 ## 6 Resolved decisions
 
@@ -166,8 +194,8 @@ hand from Core 0.62 (`synnax update --to`) and from Console 0.62; §3.4 holds fo
    half fails and a binding composite adds nothing.
 3. **Sign a statement, not the whole file**: No library in reach does HashML-DSA, and
    pure mode needs the whole file in memory. The statement adds a second hash family.
-4. **Own install command, not a plugin fork**: A fork costs a rebase each plugin
-   release. Upstream has no hook for a second check.
+4. **Own download and install commands, not a plugin fork**: A fork costs a rebase each
+   plugin release. Upstream has no hook for a second check.
 5. **No Ed25519-only fallback for old releases**: A fallback gives no post-quantum
    protection. The cost is a manual install for a downgrade past the cutover (§3.4), and
    it is accepted. Signing the shipped 0.62 Core files again was rejected: it does not
@@ -180,6 +208,8 @@ hand from Core 0.62 (`synnax update --to`) and from Console 0.62; §3.4 holds fo
 8. **Only release runs get a signing key**: Both keys live in `release-signing`, and CI
    and nightly runs build unsigned. Keeping the Ed25519 key in every CI run was
    rejected: each run is one more place it can leak.
+9. **A list of statements, not one**: With one `kid` per file, the release that adds a
+   key becomes a bridge that every install must pass through.
 
 ## 7 Scope
 
