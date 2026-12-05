@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <mutex>
 
@@ -26,6 +28,9 @@ namespace details {
 extern std::mutex shutdown_mutex;
 extern std::condition_variable shutdown_cv;
 extern bool should_stop;
+/// @brief set by a signal handler, which cannot lock shutdown_mutex.
+extern std::atomic<bool> signaled;
+static_assert(std::atomic<bool>::is_always_lock_free);
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 /// @brief platform specific implementation that registers relevant signal
@@ -40,7 +45,7 @@ void listen_stdin();
 /// @brief returns true if the shutdown condition has been signaled.
 inline bool should_shutdown() {
     std::lock_guard lock(shutdown_mutex);
-    return should_stop;
+    return should_stop || signaled.load();
 }
 }
 
@@ -65,6 +70,8 @@ inline void listen(const bool sig_enabled = true, const bool stdin_enabled = tru
         return;
     }
     std::unique_lock lock(details::shutdown_mutex);
-    details::shutdown_cv.wait(lock, [] { return details::should_stop; });
+    // A signal handler cannot notify the condition variable, so the wait polls.
+    while (!details::should_stop && !details::signaled.load())
+        details::shutdown_cv.wait_for(lock, std::chrono::milliseconds(100));
 }
 }

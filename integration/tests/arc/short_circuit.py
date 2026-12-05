@@ -33,7 +33,11 @@ Phase 2: ss_temp_a=400
 import threading
 
 import synnax as sy
-from framework.utils import create_indexed_pair, create_virtual_channel
+from framework.utils import (
+    create_indexed_pair,
+    create_time_index,
+    create_virtual_channel,
+)
 from synnax.telem import SampleValue
 from tests.arc.arc import ArcCase
 from x.telem import to_int
@@ -149,11 +153,7 @@ class ShortCircuit(ArcCase):
 
         create_virtual_channel(client, "ss_heater_cmd", data_type=sy.DataType.UINT8)
 
-        self.ss_sensor_time = client.channels.create(
-            name="ss_sensor_time",
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
+        self.ss_sensor_time = create_time_index(client, "ss_sensor_time")
 
         client.channels.create(
             name="ss_temp_a",

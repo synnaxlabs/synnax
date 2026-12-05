@@ -14,7 +14,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 import synnax as sy
 from console.case import ConsoleCase
 from console.log import Log
-from framework.utils import assert_envelope, assert_link_format, hold
+from framework.utils import assert_envelope, assert_link_format, create_time_index, hold
 from x import random_name
 
 
@@ -45,11 +45,7 @@ class LogLifecycle(ConsoleCase):
         self.timestamp_name = f"log_timestamp_{self.suffix}"
         self.virtual_name = f"log_virtual_{self.suffix}"
 
-        index_ch = self.client.channels.create(
-            name=self.idx_name,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
+        index_ch = create_time_index(self.client, self.idx_name)
         self.client.channels.create(
             name=self.data_name,
             data_type=sy.DataType.FLOAT32,
