@@ -69,6 +69,7 @@ var _ = Describe("Task migration", func() {
 			Enumeration: enumerations,
 			Status:      statusSvc,
 			Secret:      secretSvc,
+			Certificate: certSvc,
 		}))
 		Expect(gorp.NewCreate[v2.Key, v2.Task]().Entry(&t).Exec(ctx, db)).
 			To(Succeed())
@@ -199,6 +200,7 @@ var _ = Describe("ICDMigration", func() {
 			Enumeration: enumerationSvc,
 			Status:      statusSvc,
 			Secret:      secretSvc,
+			Certificate: certSvc,
 		}))
 		names, asked = map[uuid.UUID]string{}, nil
 		var core zapcore.Core
@@ -417,6 +419,7 @@ var _ = Describe("WriteICDMigration", func() {
 			Enumeration: enumerationSvc,
 			Status:      statusSvc,
 			Secret:      secretSvc,
+			Certificate: certSvc,
 		}))
 		names, asked = map[uuid.UUID]string{}, nil
 		var core zapcore.Core

@@ -65,6 +65,7 @@ var _ = Describe("DeviceMigration bindings", func() {
 			Enumeration: enumerationSvc,
 			Status:      statusSvc,
 			Secret:      secretSvc,
+			Certificate: certSvc,
 		}))
 		dev = device.Device{
 			Key:        uuid.New().String(),

@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
@@ -45,6 +46,7 @@ var (
 	icdSvc         *icd.Service
 	enumerationSvc *enumeration.Service
 	secretSvc      *secret.Service
+	certSvc        *certificate.Service
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -71,6 +73,13 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Enumeration: enumerationSvc,
 	}))
 	secretSvc = secrettestutil.OpenService(ctx, db)
+	certSvc = MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
+		DB:      db,
+		Secret:  secretSvc,
+		Status:  statusSvc,
+		Rack:    secrettestutil.CoreRack,
+		HostKey: node.Identity.HostKey,
+	}))
 })
 
 // createChannel creates a channel of data type dt, indexed by idx, or an index channel

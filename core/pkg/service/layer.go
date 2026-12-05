@@ -1078,6 +1078,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Enumeration:     l.Enumeration,
 		Status:          l.Status,
 		Secret:          l.Secret,
+		Certificate:     l.Certificate,
 		Signals:         l.Signals,
 	}); !ok(err, l.HTTP) {
 		return nil, err

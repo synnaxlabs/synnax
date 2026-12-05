@@ -62,6 +62,7 @@ var _ = Describe("DeviceMigration", func() {
 			Enumeration: enumerationSvc,
 			Status:      statusSvc,
 			Secret:      secretSvc,
+			Certificate: certSvc,
 		}))
 	})
 

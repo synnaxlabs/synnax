@@ -54,6 +54,7 @@ var _ = Describe("Service", func() {
 			Enumeration: enumerationSvc,
 			Status:      statusSvc,
 			Secret:      secretSvc,
+			Certificate: certSvc,
 		}))
 		racks = openRacks(ctx)
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
@@ -75,6 +76,7 @@ var _ = Describe("Service", func() {
 					Enumeration: enumerationSvc,
 					Status:      statusSvc,
 					Secret:      secretSvc,
+					Certificate: certSvc,
 				}
 				unset(&cfg)
 				Expect(http.OpenService(ctx, cfg)).Error().To(MatchError(msg))
@@ -137,6 +139,7 @@ var _ = Describe("Service", func() {
 					Enumeration: enumerations,
 					Status:      statusSvc,
 					Secret:      secretSvc,
+					Certificate: certSvc,
 				}))
 				_, closer := MustSucceed2(db.Get(v5.StagedWriteFieldsKVKey(old.Key)))
 				Expect(closer.Close()).To(Succeed())
@@ -167,6 +170,7 @@ var _ = Describe("Service", func() {
 					Enumeration: enumerations,
 					Status:      statuses,
 					Secret:      secretSvc,
+					Certificate: certSvc,
 				}))
 				row := v2.Task{
 					Key:  uuid.New(),

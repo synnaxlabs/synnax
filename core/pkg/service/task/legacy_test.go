@@ -675,6 +675,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			Enumeration: enumerationSvc,
 			Status:      statusSvc,
 			Secret:      secretSvc,
+			Certificate: certSvc,
 		}))
 		// HTTP configs key each server by its typed key, so the HTTP fixtures need the
 		// servers that the device cutover makes.
