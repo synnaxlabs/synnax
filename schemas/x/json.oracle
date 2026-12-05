@@ -9,9 +9,8 @@
 
 import "schemas/x/payload"
 
-@cpp output "x/cpp/json"
-@go output  "x/go/json"
-@ts output  "x/ts/src/json"
+@go output "x/go/json"
+@ts output "x/ts/src/json"
 
 InferredField struct {
     pointer     payload.Pointer     {

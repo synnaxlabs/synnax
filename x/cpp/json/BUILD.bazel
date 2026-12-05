@@ -29,19 +29,6 @@ cc_library(
 )
 
 cc_library(
-    name = "types",
-    hdrs = [
-        "json.gen.h",
-        "types.gen.h",
-    ],
-    visibility = ["//visibility:public"],
-    deps = [
-        ":json",
-        "//x/cpp/payload",
-    ],
-)
-
-cc_library(
     name = "convert",
     srcs = [
         "convert.cpp",
@@ -133,7 +120,6 @@ cc_test(
         "//x/cpp/base64",
         "//x/cpp/json",
         "//x/cpp/json:convert",
-        "//x/cpp/json:types",
         "//x/cpp/json/testutil",
         "//x/cpp/payload",
         "//x/cpp/telem",
