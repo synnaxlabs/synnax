@@ -11,7 +11,12 @@ from typing import ClassVar, TypedDict
 
 from console.layout import LayoutClient
 from console.task.channels.labels import label as console_label
-from console.task.channels.utils import get_port, is_numeric_string, set_port
+from console.task.channels.utils import (
+    FormMixin,
+    get_port,
+    is_numeric_string,
+    set_port,
+)
 
 
 class Options(TypedDict, total=False):
@@ -22,7 +27,7 @@ class Options(TypedDict, total=False):
     max_val: float | None
 
 
-class Counter:
+class Counter(FormMixin):
     """Base class for counter read channel types in NI tasks."""
 
     name: str
@@ -139,47 +144,3 @@ class Counter:
                 self.form_values[label] = value
         elif track:
             self.form_values[label] = self.layout.get_dropdown_value(label)
-
-    def _configure_input(
-        self,
-        label: str,
-        value: str | float | int | None,
-        *,
-        track: bool = True,
-    ) -> None:
-        """Configure an input field.
-
-        :param label: The UI label for the input field
-        :param value: The value to set, or None to read current value
-        :param track: Whether to track the value in form_values
-        """
-        if value is not None:
-            self.layout.fill_input_field(label, str(value))
-            # Blur the input to trigger UI normalization (e.g., "4.0" -> "4")
-            self.layout.press_key("Escape")
-            if track:
-                self.form_values[label] = self.layout.get_input_field(label)
-        elif track:
-            self.form_values[label] = self.layout.get_input_field(label)
-
-    def _configure_toggle(
-        self,
-        label: str,
-        value: bool | None,
-        *,
-        track: bool = True,
-    ) -> None:
-        """Configure a toggle/checkbox field.
-
-        :param label: The UI label for the toggle
-        :param value: The desired state, or None to read current value
-        :param track: Whether to track the value in form_values
-        """
-        if value is not None:
-            current = self.layout.get_toggle(label)
-            if current != value:
-                self.layout.click_checkbox(label)
-            if track:
-                self.form_values[label] = value
-        elif track:
-            self.form_values[label] = self.layout.get_toggle(label)
