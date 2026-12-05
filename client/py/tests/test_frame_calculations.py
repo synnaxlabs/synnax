@@ -762,12 +762,7 @@ class TestCalculationOperations:
             rig.expect(streamer, 25.0)
 
     def test_operations_with_single_sample(self, client: sy.Synnax) -> None:
-        idx = client.channels.create(
-            name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        data = client.channels.create(
-            name=random_name(), data_type=sy.DataType.FLOAT32, index=idx.key
-        )
+        idx, data = _create_indexed_float32(client)
         calc_min = client.channels.create(
             name=random_name(),
             expression=f"return {data.name}",
@@ -823,12 +818,7 @@ class TestCalculationOperations:
             rig.expect(streamer, 35.0, single=False)
 
     def test_operations_with_identical_values(self, client: sy.Synnax) -> None:
-        idx = client.channels.create(
-            name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        data = client.channels.create(
-            name=random_name(), data_type=sy.DataType.FLOAT32, index=idx.key
-        )
+        idx, data = _create_indexed_float32(client)
         calc_min = client.channels.create(
             name=random_name(),
             expression=f"return {data.name}",
@@ -881,12 +871,7 @@ class TestCalculationOperations:
 
     def test_derivative_computes_rate_of_change(self, client: sy.Synnax) -> None:
         """Should compute pointwise derivative in units per second."""
-        idx = client.channels.create(
-            name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        data = client.channels.create(
-            name=random_name(), data_type=sy.DataType.FLOAT32, index=idx.key
-        )
+        idx, data = _create_indexed_float32(client)
         calc = client.channels.create(
             name=random_name(),
             expression=f"return {data.name}",
@@ -918,12 +903,7 @@ class TestCalculationOperations:
 
     def test_derivative_maintains_state_across_batches(self, client: sy.Synnax) -> None:
         """Should use previous batch state for derivative computation."""
-        idx = client.channels.create(
-            name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        data = client.channels.create(
-            name=random_name(), data_type=sy.DataType.FLOAT32, index=idx.key
-        )
+        idx, data = _create_indexed_float32(client)
         calc = client.channels.create(
             name=random_name(),
             expression=f"return {data.name}",
@@ -964,12 +944,7 @@ class TestCalculationOperations:
 
     def test_derivative_negative_rate_of_change(self, client: sy.Synnax) -> None:
         """Should correctly compute negative derivatives for decreasing signals."""
-        idx = client.channels.create(
-            name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        data = client.channels.create(
-            name=random_name(), data_type=sy.DataType.FLOAT32, index=idx.key
-        )
+        idx, data = _create_indexed_float32(client)
         calc = client.channels.create(
             name=random_name(),
             expression=f"return {data.name}",
@@ -1013,16 +988,7 @@ class TestCalculationsAcrossDomains:
     def test_basic_calculation_across_two_domains(self, client: sy.Synnax) -> None:
         """Should correctly calculate values across two separate write domains
         with correct alignment for each domain."""
-        idx = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        data = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx.key,
-        )
+        idx, data = _create_indexed_float32(client)
         calc = client.channels.create(
             name=random_name(),
             expression=f"return {data.name} * 2",
@@ -1100,16 +1066,7 @@ class TestCalculationsAcrossDomains:
     def test_nested_calculation_2_level_across_domains(self, client: sy.Synnax) -> None:
         """Should correctly handle 2-level nested calculations across domains
         with proper alignment preservation."""
-        idx = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        sensor = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx.key,
-        )
+        idx, sensor = _create_indexed_float32(client)
         # B depends on sensor (concrete)
         calc_b = client.channels.create(
             name=random_name(),
@@ -1157,16 +1114,7 @@ class TestCalculationsAcrossDomains:
     def test_nested_calculation_3_level_across_domains(self, client: sy.Synnax) -> None:
         """Should correctly handle 3-level nested calculations across domains
         with proper alignment preservation."""
-        idx = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        sensor = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx.key,
-        )
+        idx, sensor = _create_indexed_float32(client)
         # B depends on sensor (concrete)
         calc_b = client.channels.create(
             name=random_name(),
@@ -1231,16 +1179,7 @@ class TestCalculationsAcrossDomains:
         C depends on sensor (A)
         D depends on sensor (A)
         """
-        idx = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        sensor = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx.key,
-        )
+        idx, sensor = _create_indexed_float32(client)
         # C depends on sensor
         calc_c = client.channels.create(
             name=random_name(),
@@ -1301,16 +1240,7 @@ class TestCalculationsAcrossDomains:
     ) -> None:
         """Should correctly handle requesting both calculated and concrete channels
         with proper alignment for each."""
-        idx = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        sensor_1 = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx.key,
-        )
+        idx, sensor_1 = _create_indexed_float32(client)
         sensor_2 = client.channels.create(
             name=random_name(),
             data_type=sy.DataType.FLOAT32,
@@ -1444,16 +1374,7 @@ class TestCalculationsAcrossDomains:
     def test_three_domains_calculation(self, client: sy.Synnax) -> None:
         """Should correctly calculate values across three separate write domains
         with correct alignment for each."""
-        idx = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        data = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx.key,
-        )
+        idx, data = _create_indexed_float32(client)
         calc = client.channels.create(
             name=random_name(),
             expression=f"return {data.name} * 2",
@@ -1536,16 +1457,7 @@ class TestCalculationsAcrossDomains:
     def test_calculation_with_gap_between_domains(self, client: sy.Synnax) -> None:
         """Should correctly handle calculations when there's a large gap between domains
         while preserving proper alignment."""
-        idx = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        data = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx.key,
-        )
+        idx, data = _create_indexed_float32(client)
         calc = client.channels.create(
             name=random_name(),
             expression=f"return {data.name} + 100",
@@ -1614,16 +1526,7 @@ class TestCalculationsAcrossDomains:
     ) -> None:
         """Should correctly handle multiple calculations depending on the same source
         with consistent alignments across all calculated channels."""
-        idx = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        sensor = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx.key,
-        )
+        idx, sensor = _create_indexed_float32(client)
         # Multiple calculations on the same source
         calc_double = client.channels.create(
             name=random_name(),
@@ -1715,16 +1618,7 @@ class TestCalculationsAcrossDomains:
     ) -> None:
         """Should correctly handle conditional calculations across domains
         with proper alignment."""
-        idx = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        data = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx.key,
-        )
+        idx, data = _create_indexed_float32(client)
         calc = client.channels.create(
             name=random_name(),
             expression=f"""
@@ -1810,16 +1704,7 @@ class TestCalculationsAcrossDomains:
     ) -> None:
         """Should handle calculations with two source channels written together
         across domains with proper alignment - reading ONLY calculated channels."""
-        idx = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        sensor_a = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx.key,
-        )
+        idx, sensor_a = _create_indexed_float32(client)
         sensor_b = client.channels.create(
             name=random_name(),
             data_type=sy.DataType.FLOAT32,
@@ -1922,16 +1807,7 @@ class TestStatOperationsAlignment:
         expected: tuple[float, float],
     ) -> None:
         """Should correctly calculate the operation with proper alignment per domain."""
-        idx = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        data = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx.key,
-        )
+        idx, data = _create_indexed_float32(client)
         calc = client.channels.create(
             name=random_name(),
             expression=f"return {data.name}",
