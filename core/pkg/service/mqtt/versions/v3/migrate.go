@@ -37,8 +37,7 @@ var ReadMigration = migrate.NewEntry(
 )
 
 // MigrateEdgeConfig lifts a v2 edge config to v3, which names the broker that the
-// device
-// move gives its device.
+// device move gives its device.
 func MigrateEdgeConfig(ctx context.Context, old v2.EdgeConfig) (EdgeConfig, error) {
 	return autoMigrateEdgeConfig(ctx, old)
 }

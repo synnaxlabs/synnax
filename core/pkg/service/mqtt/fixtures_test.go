@@ -131,8 +131,7 @@ func (c *stallingClient) Publish(
 }
 
 // createRack creates a rack that runs the MQTT integration, for the brokers and tasks
-// of
-// one spec.
+// of one spec.
 func createRack(ctx context.Context) rack.Key {
 	GinkgoHelper()
 	r := rack.Rack{Name: "mqtt-rack", Integrations: []string{mqttbroker.Integration}}
