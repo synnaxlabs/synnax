@@ -32,7 +32,7 @@ var _ = Describe("Pointer log roll breaker", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithFileSizeCap(telem.Size(1<<20)),
+			cesium.WithFileSizeCap(1<<20),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
 		stop := StartRun(db.Run)
