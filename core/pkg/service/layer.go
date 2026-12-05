@@ -1368,7 +1368,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	if err = l.Signals.PublishReferenceChanges(
 		ctx,
-		taskconfig.RecordOf,
+		l.TaskHolders.RecordOf,
 	); !ok(err, nil) {
 		return nil, err
 	}

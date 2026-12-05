@@ -19,6 +19,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/http"
 	freightertestutil "github.com/synnaxlabs/freighter/testutil"
@@ -31,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
@@ -38,13 +40,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	httpframer "github.com/synnaxlabs/synnax/pkg/transport/http/framer"
 	xcolor "github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -431,6 +436,64 @@ var _ = Describe("Change channels", func() {
 			Table: string(resource.TypeSchematic),
 			Key:   sch.Key.String(),
 		}))))
+	})
+
+	It("Should send the reference changes of a deployed program through its task", func(
+		ctx SpecContext,
+	) {
+		chs := []channel.Channel{
+			{Name: "deployed_in", DataType: telem.Float64T, Virtual: true},
+			{Name: "deployed_out", DataType: telem.Float64T, Virtual: true},
+		}
+		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+			Name: "deployed",
+			Source: arc.Source{Variant: arc.TextSource{
+				Text: text.Text{Raw: "deployed_in * 2.0 -> deployed_out"},
+			}},
+		}}}
+		rk := rack.Rack{Name: "deployed"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := svc.Channel.NewWriter(tx).CreateMany(ctx, &chs); err != nil {
+				return err
+			}
+			if err := svc.Rack.NewWriter(tx).Create(ctx, &rk); err != nil {
+				return err
+			}
+			return svc.Arc.NewWriter(tx).Create(ctx, &a)
+		})).To(Succeed())
+		cfg := MustSucceed(msgpack.NewEncodedJSON(map[string]any{
+			"arc_key": a.Base().Key.String(),
+		}))
+		tsk := task.Task{
+			Rack:   rk.Key,
+			Name:   "deployed",
+			Type:   arc.TaskType,
+			Config: cfg,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Task.NewWriter(tx).Create(ctx, &tsk)
+		})).To(Succeed())
+		// The subject can read channels and tasks, but not drift records or Arcs.
+		stream(
+			ctx,
+			"sy_reference_change",
+			resource.ID{Type: resource.TypeChannel},
+			resource.ID{Type: resource.TypeTask},
+		)
+		MustSucceed(svc.Arc.DeployProgram(ctx, a.Base().Key, rk.Key))
+		res := MustSucceed(client.Receive())
+		var sent []string
+		for _, series := range res.Frame.Get(ch.Key()).Series {
+			for sample := range series.Samples() {
+				sent = append(sent, string(sample))
+			}
+		}
+		// The drift record that the deploy creates holds the channels and the task.
+		Expect(sent).To(ConsistOf(
+			chs[0].ResourceID().String(),
+			chs[1].ResourceID().String(),
+			tsk.ResourceID().String(),
+		))
 	})
 
 	Describe("reference changes on a stream", func() {
