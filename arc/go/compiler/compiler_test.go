@@ -1032,6 +1032,18 @@ var _ = Describe("Compiler", func() {
 			Expect(outValue).To(Equal(uint64(13))) // Should be 10 + 3
 		})
 
+		It("Should reject a named output that holds a series", func(ctx SpecContext) {
+			prog := MustSucceed(text.Parse(text.Text{
+				Raw: "func f() (out series i64) {\n\tout = [1, 2]\n}",
+			}))
+			inter, diag := text.Analyze(ctx, prog, NewRoot(nil))
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(compiler.Compile(ctx, inter)).Error().To(MatchError(ContainSubstring(
+				`function f has output "out" of type series i64, which a named output ` +
+					"cannot hold",
+			)))
+		})
+
 		It("Should compile a basic multi-output function", func(ctx SpecContext) {
 			output := MustSucceed(compile(ctx, `
 			func classifier() {value i64} (high i64, low i64) {
