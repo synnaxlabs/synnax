@@ -195,18 +195,29 @@ func (w Writer) rehome(ctx context.Context, h Channel) error {
 	})
 }
 
-// freeName returns name with the first suffix (_2, _3) that no channel holds and no
-// tombstone holds in the folder g.
+// freeName returns name with the first suffix (_2, _3) that no channel holds, and that
+// no folder or tombstone holds in the folder g.
 func (w Writer) freeName(
 	ctx context.Context,
 	name string,
 	g *group.Key,
 ) (string, error) {
+	var parent group.Key
+	if g != nil {
+		parent = *g
+	}
 	for i := 2; ; i++ {
 		candidate := fmt.Sprintf("%s_%d", name, i)
 		taken, err := w.svc.NewRetrieve().
 			Where(MatchNames(candidate)).
 			Exists(ctx, w.tx)
+		if err == nil && !taken {
+			_, taken, err = w.svc.indexes.sibling.Holder(
+				ctx,
+				w.tx,
+				group.Sibling{Parent: parent, Name: candidate},
+			)
+		}
 		if err == nil && !taken {
 			taken, err = w.hasTombstone(ctx, candidate, g)
 		}
