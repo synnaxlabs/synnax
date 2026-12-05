@@ -450,6 +450,15 @@ describe("ICD editor", () => {
     expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull();
   });
 
+  it("should offer a viewer no item that edits the messages", async () => {
+    const ic = await createICD([createMessage([], "A")]);
+    await renderEditor(ic, await createTestClientWithRole(client, "Viewer"));
+    await openContextMenu(await findMessageItem("A"));
+    await screen.findByRole("menuitem", { name: "Reload Console" });
+    for (const name of ["Rename", "Duplicate", "Remove"])
+      expect(screen.queryByRole("menuitem", { name })).toBeNull();
+  });
+
   it("should put a copy of each selected message after it and select the copies", async () => {
     const fields = [createBinaryField("Rpm", 0), createBinaryField("Temp", 8)];
     const a = createMessage(fields, "A");
@@ -459,9 +468,20 @@ describe("ICD editor", () => {
     await findMessageItem("A");
     const item = await findMessageItem("C");
     selectAlso(item);
+    const send = spyOnSend(client);
     await chooseFromContextMenu(item, "Duplicate");
     await waitFor(async () =>
       expect(await retrieveNames(ic.key)).toEqual(["A", "A copy", "B", "C", "C copy"]),
+    );
+    await waitFor(() =>
+      expect(
+        send.mock.calls.find(([target]) => target === "/icd/dispatch")?.[1],
+      ).toMatchObject({
+        actions: [
+          { type: "insert", insert: { path: ["messages"], after: a.key } },
+          { type: "insert", insert: { path: ["messages"], after: c.key } },
+        ],
+      }),
     );
     const { messages } = await client.icds.retrieve({ key: ic.key });
     const [copyOfA, copyOfC] = [messages[1], messages[4]];

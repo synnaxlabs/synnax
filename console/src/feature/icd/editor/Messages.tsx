@@ -18,7 +18,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { ICD as PICD } from "@synnaxlabs/pluto";
-import { deep, type payload, uuid } from "@synnaxlabs/x";
+import { type payload, uuid } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import type { ReactElement } from "react";
 
@@ -65,7 +65,7 @@ const describe = (message: icd.Message): string => {
   return match == null ? fields : `${match} · ${fields}`;
 };
 
-/** @returns the name of a copy of a message named name, which no name in taken has. */
+/** @returns "<name> copy", numbered from 2 while taken holds it. */
 const copyName = (name: string, taken: Set<string>): string => {
   const base = `${name} copy`;
   let copy = base;
@@ -155,25 +155,23 @@ export const Messages = ({
   onAdd,
 }: MessagesProps): ReactElement => {
   const messages = Form.useFieldList(PICD.formPath.messages);
-  const { mode } = Form.useContext();
+  const { mode, batch, insert } = Form.useContext();
   const menuProps = Menu.useContextMenu();
   const handleRemove = (keys: string[]) => onSelect(messages.remove(keys).slice(0, 1));
   const handleDuplicate = (keys: string[]) => {
     const current = messages.value();
     const taken = new Set(current.map(({ name }) => name));
-    const copies = current
-      .filter(({ key }) => keys.includes(key))
-      .map((message) => {
-        const copy = {
-          ...deep.copy(message),
-          key: uuid.create(),
-          name: copyName(message.name, taken),
-        };
-        taken.add(copy.name);
-        const at = messages.value().findIndex(({ key }) => key === message.key) + 1;
-        messages.add(copy, at);
-        return copy.key;
-      });
+    const copies: string[] = [];
+    batch(() => {
+      for (const message of current) {
+        if (!keys.includes(message.key)) continue;
+        const name = copyName(message.name, taken);
+        taken.add(name);
+        const key = uuid.create();
+        insert(PICD.formPath.messages, { ...message, key, name }, message.key);
+        copies.push(key);
+      }
+    });
     onSelect(copies);
   };
   return (
