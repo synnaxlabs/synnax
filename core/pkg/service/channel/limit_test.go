@@ -153,6 +153,31 @@ var _ = Describe("Channel limit", func() {
 				Expect(limitStatus(ctx)).To(BeEmpty())
 			})
 
+		It("Should delete the status when deletes in one transaction bring the count "+
+			"under the limit", func(ctx SpecContext) {
+			Expect(svc.ReportLimit(ctx)).To(Succeed())
+			Expect(write(ctx, func(w channel.Writer) error {
+				if err := w.Delete(ctx, created[0].Key(), false); err != nil {
+					return err
+				}
+				return w.Delete(ctx, created[1].Key(), false)
+			})).To(Succeed())
+			Expect(limitStatus(ctx)).To(BeEmpty())
+		})
+
+		It("Should keep the status when a delete names one channel twice",
+			func(ctx SpecContext) {
+				Expect(svc.ReportLimit(ctx)).To(Succeed())
+				Expect(write(ctx, func(w channel.Writer) error {
+					return w.DeleteManyByNames(
+						ctx,
+						[]string{created[0].Name, created[0].Name},
+						false,
+					)
+				})).To(Succeed())
+				Expect(limitStatus(ctx)).To(HaveLen(1))
+			})
+
 		It("Should keep the status when a delete rolls back", func(ctx SpecContext) {
 			Expect(svc.ReportLimit(ctx)).To(Succeed())
 			rollback := errors.New("rollback")

@@ -1212,7 +1212,7 @@ func (w Writer) delete(
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	if err := w.clearLimitStatus(ctx, keys); err != nil {
+	if err := w.clearLimitStatus(ctx); err != nil {
 		return err
 	}
 	pending := PendingDrop{Key: uuid.New(), Keys: claimed}

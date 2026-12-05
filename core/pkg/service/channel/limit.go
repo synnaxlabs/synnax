@@ -11,6 +11,7 @@ package channel
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -26,8 +27,11 @@ const limitStatusKey = "channel_limit"
 // exceed it, and deletes the status otherwise. A delete that brings the count under the
 // limit also deletes the status.
 func (s *Service) ReportLimit(ctx context.Context) error {
-	limitErr := s.cfg.Limit(types.Uint20(s.CountLimited()))
+	var limitErr error
+	// The count is read in the transaction, which runs after each earlier write
+	// commits and updates the count.
 	err := s.db.WithTx(ctx, func(tx gorp.Tx) error {
+		limitErr = s.cfg.Limit(types.Uint20(s.CountLimited()))
 		w := s.cfg.Status.NewWriter(tx)
 		if limitErr == nil {
 			return w.Delete(ctx, limitStatusKey)
@@ -49,24 +53,25 @@ func (s *Service) ReportLimit(ctx context.Context) error {
 	return err
 }
 
-// clearLimitStatus deletes the status of ReportLimit in tx when the status is raised
-// and the count after the delete of keys fits the limit.
-func (w Writer) clearLimitStatus(ctx context.Context, keys Keys) error {
+// clearLimitStatus deletes the status of ReportLimit in the transaction of w when the
+// status is raised and the counted channels that the transaction still holds fit the
+// limit. The count reads through the transaction, so it sees each earlier delete in it.
+func (w Writer) clearLimitStatus(ctx context.Context) error {
 	if !w.svc.overLimit.Load() {
 		return nil
 	}
 	w.svc.mu.RLock()
-	remaining := uint32(w.svc.mu.externalNonVirtualSet.Size())
-	for _, k := range keys {
-		if w.svc.mu.externalNonVirtualSet.Contains(k) {
-			remaining--
-		}
-	}
+	counted := slices.Clone(w.svc.mu.externalNonVirtualSet)
 	w.svc.mu.RUnlock()
-	if !w.svc.fitsLimit(remaining) {
-		return nil
+	remaining, err := w.svc.table.NewRetrieve().
+		Where(gorp.Match(func(_ gorp.Context, c *Channel) (bool, error) {
+			return counted.Contains(c.Key()), nil
+		})).
+		Count(ctx, w.tx)
+	if err != nil || !w.svc.fitsLimit(uint32(remaining)) {
+		return err
 	}
-	if err := w.svc.cfg.Status.NewWriter(w.tx).Delete(ctx, limitStatusKey); err != nil {
+	if err = w.svc.cfg.Status.NewWriter(w.tx).Delete(ctx, limitStatusKey); err != nil {
 		return err
 	}
 	gorp.AfterEnd(w.tx, func(committed bool) {
