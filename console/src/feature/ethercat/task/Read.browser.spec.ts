@@ -58,6 +58,8 @@ import {
   reportTaskRunning,
 } from "@/platform/task/testutil";
 import {
+  awaitTextEditingElement,
+  commitTextEdit,
   createTestClientWithGrants,
   findDialogTriggerByText,
   findIconButton,
@@ -2140,6 +2142,38 @@ describe("Read", () => {
       expect(
         await screen.findByText(/^Start creates no channels, \d+ channels? in use\.$/),
       ).toBeTruthy();
+    });
+
+    it("should bind only a taken-back channel that the user renames before deploying", async () => {
+      const { identifier, slave, statusChannel, deploy } = await createStatusSlave();
+      const [first] = await deploy(["uint16"]);
+      await deploy(["int16"]);
+      const { container, draft } = await renderRead({
+        ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
+        channels: [statusChannel("uint16")],
+      });
+      fireEvent.contextMenu(await findChannelListItem(`${identifier}_Status`));
+      fireEvent.click(await screen.findByText("Rename"));
+      const renamed = uniqueName("ecat_renamed");
+      commitTextEdit(await awaitTextEditingElement(), renamed);
+      await findChannelListItem(`${renamed}_uint16`);
+      const deployed = await deployAndAwaitTask(
+        client,
+        container,
+        draft.key,
+        EtherCAT.Task.READ_SCHEMAS,
+      );
+      const [bound] = deployed.config.channels.map(({ channel }) => channel);
+      expect(bound).not.toBe(first);
+      expect((await client.channels.retrieve(bound)).name).toBe(`${renamed}_uint16`);
+      expect((await client.channels.retrieve(first)).name).toBe(`${identifier}_Status`);
+      const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
+      expect(updated.readBindings).toEqual([
+        { index: 0x6000, subIndex: 1, samples: "raw", channel: bound },
+      ]);
+      expect(
+        await client.channels.retrieve({ name: [`${identifier}_Status_uint16`] }),
+      ).toEqual([]);
     });
 
     it("should show the name the user gave it in its type before deploying", async () => {
