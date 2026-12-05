@@ -22,7 +22,6 @@ export const makeZ = z.literal(MAKE);
 export const SLAVE_MODEL = "slave";
 export const modelZ = z.literal(SLAVE_MODEL);
 
-/** Schema for PDO collections (inputs and outputs). */
 const pdosZ = z.object({
   inputs: z.array(ethercat.pdoEntryZ).default(() => []),
   outputs: z.array(ethercat.pdoEntryZ).default(() => []),
