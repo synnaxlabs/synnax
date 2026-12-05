@@ -40,9 +40,6 @@ func (p MovePayload) Handle(t Task) (Task, error) {
 	return patch.Apply(t, patch.Move(p))
 }
 
-// apply applies a path action to the task's name or rack. The config store of the
-// task's type applies the actions on its config.
-
 // cursor returns the cursor of a path action, and false for a create.
 func (a Action) cursor() (patch.Cursor, bool, error) {
 	var (
