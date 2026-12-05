@@ -468,6 +468,7 @@ var _ = Describe("Factory", func() {
 			var (
 				brokers []string
 				caPEM   string
+				curves  func() []tls.CurveID
 			)
 			BeforeEach(func() {
 				certs := MustSucceed(
@@ -479,9 +480,11 @@ var _ = Describe("Factory", func() {
 					pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.Raw}),
 				)
 				leaf := MustSucceed(certs.SignNodeCert([]address.Address{"127.0.0.1"}))
+				serverCfg := &tls.Config{Certificates: []tls.Certificate{*leaf}}
+				curves = RecordCurves(serverCfg)
 				tlsCluster := MustSucceed(kfake.NewCluster(
 					kfake.NumBrokers(1),
-					kfake.TLS(&tls.Config{Certificates: []tls.Certificate{*leaf}}),
+					kfake.TLS(serverCfg),
 				))
 				DeferCleanup(tlsCluster.Close)
 				brokers = tlsCluster.ListenAddrs()
@@ -497,6 +500,23 @@ var _ = Describe("Factory", func() {
 							CaCertificate: caPEM,
 						}),
 					)
+				},
+			)
+
+			It(
+				"Should negotiate a hybrid post-quantum key exchange with each broker",
+				func(ctx SpecContext) {
+					expectSuccess(
+						testConnection(ctx, kafka.Properties{
+							Brokers:       brokers,
+							Secure:        true,
+							CaCertificate: caPEM,
+						}),
+					)
+					Eventually(curves).Should(SatisfyAll(
+						Not(BeEmpty()),
+						HaveEach(tls.X25519MLKEM768),
+					))
 				},
 			)
 
