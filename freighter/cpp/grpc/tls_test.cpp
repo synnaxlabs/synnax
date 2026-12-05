@@ -83,7 +83,7 @@ std::string auth_property(const ::grpc::AuthContext &ctx, const std::string &nam
     return {values.front().data(), values.front().size()};
 }
 
-/// @brief a secure pool agrees on the hybrid post-quantum key exchange group
+/// @brief it should agree on the hybrid post-quantum key exchange group
 /// X25519MLKEM768 with a TLS 1.3 server that supports it.
 TEST(testTLS, secureClientNegotiatesHybridPostQuantumKeyExchange) {
     const testutil::Server server(testutil::tls_credentials(CERT_PATH, KEY_PATH));
