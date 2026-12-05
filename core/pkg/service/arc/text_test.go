@@ -11,8 +11,8 @@ package arc_test
 
 import (
 	"context"
+	"uuid"
 
-	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -37,7 +37,7 @@ var _ = Describe("Text holder", func() {
 	}
 	named := func(raw string) arc.Arc {
 		b := textArc(raw)
-		b.Name = "text_" + uuid.NewString()[:8]
+		b.Name = "text_" + uuid.New().String()[:8]
 		return newAutomation(b)
 	}
 	createText := func(ctx SpecContext, raw string) arc.Key {
@@ -47,7 +47,7 @@ var _ = Describe("Text holder", func() {
 	createGraph := func(ctx SpecContext) arc.Key {
 		GinkgoHelper()
 		return create(ctx, newAutomation(arc.Base{
-			Name:   "graph_" + uuid.NewString()[:8],
+			Name:   "graph_" + uuid.New().String()[:8],
 			Source: arc.Source{Variant: arc.GraphSource{}},
 		}))
 	}
