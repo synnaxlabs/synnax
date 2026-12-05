@@ -157,6 +157,26 @@ var _ = Describe("Text holder", func() {
 			Expect(writtenSince(ctx, since)).To(BeEmpty())
 		})
 
+		It("Should list an Arc that the transaction has written so far", func(
+			ctx SpecContext,
+		) {
+			since := stamp(ctx)
+			a := named("x := 1")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := svc.NewWriter(tx).Create(ctx, &a); err != nil {
+					return err
+				}
+				keys, _, err := svc.TextWritten(ctx, tx, since)
+				Expect(keys).To(ContainElement(a.Base().Key))
+				return err
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Delete(ctx, a.Base().Key)
+				})).To(Succeed())
+			})
+		})
+
 		It("Should move the stamp before the write lock releases", func(
 			ctx SpecContext,
 		) {
@@ -185,8 +205,10 @@ var _ = Describe("Text holder", func() {
 				); err != nil {
 					return err
 				}
+				// The DB holds no writes of the transaction, so only the stamp lists
+				// it.
 				gorp.BeforeCommit(tx, func(ctx context.Context) error {
-					keys, _, err := svc.TextWritten(ctx, tx, since)
+					keys, _, err := svc.TextWritten(ctx, db, since)
 					seen = keys
 					return err
 				})

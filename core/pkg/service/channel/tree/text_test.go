@@ -517,6 +517,28 @@ var _ = Describe("Text pass", Ordered, func() {
 		Entry("in a folder whose name holds a space", true),
 	)
 
+	It("Should note a bare name that the delete's own transaction wrote", func(
+		ctx SpecContext,
+	) {
+		f := createFolder(ctx, spaced(), nil)
+		ch := createIn(ctx, &f)
+		a := textArc(fn(ch.Name))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Arc.NewWriter(tx).Create(ctx, &a); err != nil {
+				return err
+			}
+			planned, err := layer.Impact.Plan(
+				ctx,
+				tx,
+				[]resource.ID{channel.ResourceID(ch.Key())},
+				impact.PlanOptions{},
+			)
+			Expect(planned.Entries).
+				To(ContainElement(noted(a.ResourceID(), impact.NoteBareRebind)))
+			return err
+		})).To(Succeed())
+	})
+
 	It("Should count a hidden edited holder under update_text and a hidden noted "+
 		"holder under keep", func(ctx SpecContext) {
 		from := createFolder(ctx, spaced(), nil)

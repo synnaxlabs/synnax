@@ -179,8 +179,10 @@ var _ = Describe("PathsByKeys", func() {
 			return w.Create(ctx, &inFolder)
 		})).To(Succeed())
 		limited.Store(true)
+		var found []channel.Channel
 		Expect(limitSvc.NewRetrieve().
 			Where(channel.MatchKeys(inFolder.Key())).
+			Entries(&found).
 			Exec(ctx, node.DB)).To(MatchError(errLimit))
 		paths := MustSucceed(limitSvc.PathsByKeys(
 			ctx,

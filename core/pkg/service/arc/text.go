@@ -20,13 +20,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 )
 
 // TextWritten returns the keys of the text-mode Arcs whose text a commit changed after
-// the stamp since, and the newest stamp, for a later call to pass as since. A key can
-// name an Arc that a commit deleted. A zero since returns every text-mode Arc in snap,
-// and only a zero since reads snap. Called under a snapshot or the write lock, its
-// answer agrees with what snap reads.
+// the stamp since, and of every Arc that the transaction that snap reads through has
+// written so far, and the newest stamp, for a later call to pass as since. A key can
+// name an Arc that a commit deleted, or a graph-mode one. A zero since returns every
+// text-mode Arc in snap, and only a zero since reads snap. Called under a snapshot or
+// the write lock, its answer agrees with what snap reads.
 func (s *Service) TextWritten(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -34,7 +36,11 @@ func (s *Service) TextWritten(
 ) ([]Key, uint64, error) {
 	if since != 0 {
 		keys, now := s.written.Since(since)
-		return keys, now, nil
+		written := set.New(keys...)
+		for c := range s.table.Changes(gorp.Commit{Changes: gorp.ChangesIn(snap)}) {
+			written.Add(c.Key)
+		}
+		return written.Slice(), now, nil
 	}
 	now := s.written.Now()
 	var arcs []Arc

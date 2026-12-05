@@ -404,6 +404,7 @@ var _ = Describe("Routes", Ordered, func() {
 					impact.EffectDelete,
 				},
 				Default: new(impact.EffectCancel),
+				Notes:   []impact.Note{},
 			}},
 			Hidden: impact.Hidden{Restrict: 2},
 			Token:  "0123456789abcdef0123456789abcdef",

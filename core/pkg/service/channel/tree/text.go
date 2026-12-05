@@ -292,8 +292,8 @@ type holderText struct {
 }
 
 // TextPass is the text part of a plan, prepared outside the write lock so that the plan
-// or apply under the lock redoes only what changed since. A nil TextPass makes the plan
-// or apply do all of it under the lock.
+// or apply under the lock redoes only what changed since. With a nil TextPass, the plan
+// or apply reads and plans under the lock each record that the reference index finds.
 type TextPass struct {
 	change  change
 	stamps  map[resource.Type]uint64
@@ -415,9 +415,11 @@ func (s *Service) planSource(
 	return ht, true, nil
 }
 
-// checkTexts returns the text plan of c against tx, under the write lock, from p. It
-// plans again every holder when p is nil or p's change differs from c, each holder
-// written since p, and each holder of p whose lookups changed.
+// checkTexts returns the text plan of c against tx, under the write lock, from p. When
+// p is nil or p's change differs from c, it plans each holder that the index finds for
+// c, as of the index's stamps. Then it plans again each holder written since those
+// stamps, the writes of tx included, and each holder whose lookups changed. Only a
+// cold index, whose stamps are zero, makes it read every holder.
 func (s *Service) checkTexts(
 	ctx context.Context,
 	tx gorp.Snapshot,
@@ -427,13 +429,31 @@ func (s *Service) checkTexts(
 	if c.empty() {
 		return nil, nil
 	}
-	if p == nil || !p.change.equal(c) {
-		return s.planAll(ctx, tx, c)
+	var (
+		holders map[resource.ID]holderText
+		stamps  map[resource.Type]uint64
+	)
+	if p != nil && p.change.equal(c) {
+		holders, stamps = maps.Clone(p.holders), p.stamps
+	} else {
+		holders = make(map[resource.ID]holderText)
+		stamps = make(map[resource.Type]uint64, len(s.cfg.TextHolders))
+		for t := range s.cfg.TextHolders {
+			stamps[t] = s.index.stamp(t)
+		}
+		for _, id := range s.index.touched(c) {
+			ht, ok, err := s.planText(ctx, tx, c, id)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				holders[id] = ht
+			}
+		}
 	}
-	holders := maps.Clone(p.holders)
 	cfg := s.textConfig()
 	for t, h := range s.cfg.TextHolders {
-		ids, _, err := h.Written(ctx, tx, p.stamps[t])
+		ids, _, err := h.Written(ctx, tx, stamps[t])
 		if err != nil {
 			return nil, err
 		}
@@ -463,38 +483,6 @@ func (s *Service) checkTexts(
 		}
 		if holders[id], _, err = s.planText(ctx, tx, c, id); err != nil {
 			return nil, err
-		}
-	}
-	return holders, nil
-}
-
-// planAll plans the text of every holder record that c touches, against tx, lexing each
-// record's text under the lock.
-func (s *Service) planAll(
-	ctx context.Context,
-	tx gorp.Snapshot,
-	c change,
-) (map[resource.ID]holderText, error) {
-	cfg := s.textConfig()
-	holders := make(map[resource.ID]holderText)
-	for _, h := range s.cfg.TextHolders {
-		ids, _, err := h.Written(ctx, tx, 0)
-		if err != nil {
-			return nil, err
-		}
-		for _, id := range ids {
-			src, ok, err := h.Read(ctx, tx, id)
-			if err != nil {
-				return nil, err
-			}
-			if !ok || !c.touches(referenceTexts(src, cfg)) {
-				continue
-			}
-			ht, _, err := s.planSource(ctx, tx, c, id, src)
-			if err != nil {
-				return nil, err
-			}
-			holders[id] = ht
 		}
 	}
 	return holders, nil

@@ -20,14 +20,17 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
 // ExpressionsWritten returns the keys of the calculated channels whose expression a
-// commit wrote after the stamp since, and the newest stamp, for a later call to pass as
-// since. A key can name a channel that a commit deleted. A zero since returns every
-// calculated channel in snap, and only a zero since reads snap. Called under a snapshot
-// or the write lock, its answer agrees with what snap reads.
+// commit wrote after the stamp since, and of every channel that the transaction that
+// snap reads through has written so far, and the newest stamp, for a later call to pass
+// as since. A key can name a channel that a commit deleted, or one that is not
+// calculated. A zero since returns every calculated channel in snap, and only a zero
+// since reads snap. Called under a snapshot or the write lock, its answer agrees with
+// what snap reads.
 func (s *Service) ExpressionsWritten(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -35,7 +38,11 @@ func (s *Service) ExpressionsWritten(
 ) (Keys, uint64, error) {
 	if since != 0 {
 		keys, now := s.expressions.Since(since)
-		return keys, now, nil
+		written := set.New(keys...)
+		for c := range s.table.Changes(gorp.Commit{Changes: gorp.ChangesIn(snap)}) {
+			written.Add(c.Key)
+		}
+		return written.Slice(), now, nil
 	}
 	now := s.expressions.Now()
 	var channels []Channel

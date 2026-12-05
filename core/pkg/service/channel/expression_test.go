@@ -141,6 +141,25 @@ var _ = Describe("Expression holder", func() {
 			Expect(written(ctx, since)).To(BeEmpty())
 		})
 
+		It("Should list a calculated channel that the transaction has written so far",
+			func(ctx SpecContext) {
+				data := createData(ctx)
+				since := stamp(ctx)
+				calc := channel.Channel{
+					Name:       UniqueChannelName(),
+					Expression: "return " + data.Name,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := svc.NewWriter(tx).Create(ctx, &calc); err != nil {
+						return err
+					}
+					keys, _, err := svc.ExpressionsWritten(ctx, tx, since)
+					Expect(keys).To(ContainElement(calc.Key()))
+					return err
+				})).To(Succeed())
+			},
+		)
+
 		It("Should move the stamp before the write lock releases", func(
 			ctx SpecContext,
 		) {
@@ -155,8 +174,10 @@ var _ = Describe("Expression holder", func() {
 				if err := svc.NewWriter(tx).Create(ctx, &calc); err != nil {
 					return err
 				}
+				// The DB holds no writes of the transaction, so only the stamp lists
+				// it.
 				gorp.BeforeCommit(tx, func(ctx context.Context) error {
-					keys, _, err := svc.ExpressionsWritten(ctx, tx, since)
+					keys, _, err := svc.ExpressionsWritten(ctx, db, since)
 					seen = keys
 					return err
 				})
