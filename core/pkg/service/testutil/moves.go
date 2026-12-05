@@ -26,28 +26,40 @@ import (
 // MoveWriter writes the entries of a service whose entries sit in a project and can
 // sit in a group of that project.
 type MoveWriter[K gorp.Key, E gorp.Entry[K], A any] interface {
+	// Create creates e and sets its key.
 	Create(ctx context.Context, e *E) error
+	// Delete deletes the entries with the given keys.
 	Delete(ctx context.Context, keys ...K) error
+	// Apply applies acts to the entry with the given key and returns the actions that
+	// the service added.
 	Apply(ctx context.Context, key K, acts ...A) ([]A, error)
 }
 
 // Moves holds the parts of such a service that the move specs use.
 type Moves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, A]] struct {
-	DB       *gorp.DB
-	Groups   *group.Service
+	// DB is the database that the service stores its entries in.
+	DB *gorp.DB
+	// Groups creates the groups that the specs move entries into.
+	Groups *group.Service
+	// Projects creates the projects that the specs move entries into.
 	Projects *project.Service
 	// Project is the project that each new entry sits in.
-	Project   project.Key
+	Project project.Key
+	// NewWriter opens a writer of the service in tx.
 	NewWriter func(gorp.Tx) W
 	// New returns an entry with the given name in the project p.
 	New func(name string, p project.Key) E
 	// Retrieve reads the entry with the given key from snap.
 	Retrieve func(ctx context.Context, snap gorp.Snapshot, key K) (E, error)
 	// Location returns the group and the project of e.
-	Location   func(e E) (*group.Key, *project.Key)
-	SetGroup   func(group.Key) A
-	SetProject func(project.Key) A
-	SetName    func(string) A
+	Location func(e E) (*group.Key, *project.Key)
+	// SetGroup returns the action that moves an entry into the group with key g.
+	SetGroup func(g group.Key) A
+	// SetProject returns the action that moves an entry into the project with key p.
+	SetProject func(p project.Key) A
+	// SetName returns the action that renames an entry. The specs apply it beside
+	// moves, so it must not move the entry.
+	SetName func(name string) A
 }
 
 // ItKeepsConcurrentMoves adds the specs of moves in concurrent transactions. noun
@@ -56,6 +68,7 @@ func ItKeepsConcurrentMoves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, 
 	noun string,
 	moves func() Moves[K, E, A, W],
 ) {
+	ginkgo.GinkgoHelper()
 	ginkgo.It(
 		"Should keep the group that a move writes during concurrent applies",
 		func(ctx ginkgo.SpecContext) { moves().keepAppliedGroup(ctx) },
@@ -68,6 +81,7 @@ func ItKeepsConcurrentMoves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, 
 
 // keepAppliedGroup checks that a set of the group survives concurrent applies.
 func (m Moves[K, E, A, W]) keepAppliedGroup(ctx context.Context) {
+	ginkgo.GinkgoHelper()
 	groups := make([]group.Group, 50)
 	for i := range groups {
 		groups[i] = group.Group{
@@ -110,6 +124,7 @@ func (m Moves[K, E, A, W]) keepAppliedGroup(ctx context.Context) {
 // keepProjectOfGroup checks that an entry stays in the project of its group while
 // concurrent applies move it between groups and projects.
 func (m Moves[K, E, A, W]) keepProjectOfGroup(ctx context.Context) {
+	ginkgo.GinkgoHelper()
 	dest := project.Project{Name: "destination"}
 	gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		return m.Projects.NewWriter(tx).Create(ctx, &dest)
