@@ -36,9 +36,8 @@ type Provider interface {
 	VerifyCertHost(src cert.Source, host string) error
 	// VerifyCertForDriver confirms that the embedded Driver can verify the certificate
 	// src serves: it chains to one of the Core's trust anchors, and no certificate in
-	// the chain uses an ML-DSA key or signature, which the Driver's TLS library does
-	// not
-	// accept. No-op in insecure mode.
+	// the chain uses an ML-DSA key or signature, which the Driver's TLS library cannot
+	// verify. No-op in insecure mode.
 	VerifyCertForDriver(src cert.Source) error
 }
 
