@@ -3317,16 +3317,8 @@ func sum2() {x i32, y i32} i32 {
     return x + y
 }
 )";
-    auto str_st = std::make_shared<stl::strings::State>();
-    auto series_st = std::make_shared<stl::series::State>();
-    auto var_st = std::make_shared<stl::stateful::Variables>();
-    auto channel_st = std::make_shared<stl::channels::State>();
-    auto stl_modules = build_stl_modules(channel_st, str_st, series_st, var_st);
-
     auto mod = testutil::compile_text(client, func_def);
-    auto wasm_mod = ASSERT_NIL_P(
-        wasm::Module::open({.program = mod, .modules = stl_modules, .strings = str_st})
-    );
+    auto wasm_mod = open_with_stl(mod);
 
     arc::types::Param x;
     x.name = "x";
