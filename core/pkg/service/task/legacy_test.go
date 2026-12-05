@@ -133,6 +133,8 @@ var legacyRekeyed = set.New(
 	"ni_counter_read",
 	"ni_digital_read",
 	"ni_digital_write",
+	"opc_read",
+	"opc_write",
 )
 
 // legacyICD describes a task type whose import moves fields into the messages of a new
@@ -185,10 +187,6 @@ var legacyReimportErrors = map[string]string{
 	"ni_counter_read":    `unmarshal JSON string into Go float64 within "/meas_time"`,
 	"ni_counter_read_py": `unmarshal JSON string into Go float64 within "/meas_time"`,
 }
-
-// legacyRekeyed holds the task types whose import keys each device by its typed key.
-// An unversioned copy of an imported config would key the typed key again.
-var legacyRekeyed = set.New("opc_read", "opc_write")
 
 // legacyVariantDiscarded lists the keys a rewrite drops on purpose from one union
 // variant, keyed by the variant's type tag. It scopes a drop that legacyDiscarded
