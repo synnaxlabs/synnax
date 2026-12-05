@@ -23,6 +23,7 @@ cc_library(
         "code.h",
         "frame.h",
         "mono_clock.h",
+        "proto.gen.h",
         "series.h",
         "size.h",
         "telem.h",
