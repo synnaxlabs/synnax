@@ -87,8 +87,13 @@ func (x *textIndex) swap(t resource.Type, now uint64, refs map[resource.ID][]str
 	x.stamps[t] = now
 }
 
-// touched returns the records whose reference texts match.
-func (x *textIndex) touched(match func(refs []string) bool) []resource.ID {
+// touched returns the records whose reference texts match, and the stamp of each
+// holder type that those texts are current to. It reads both under one lock, so a
+// caller that plans the records written since the stamps misses no record that a
+// concurrent refresh moves into the index.
+func (x *textIndex) touched(
+	match func(refs []string) bool,
+) ([]resource.ID, map[resource.Type]uint64) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	var ids []resource.ID
@@ -97,7 +102,7 @@ func (x *textIndex) touched(match func(refs []string) bool) []resource.ID {
 			ids = append(ids, id)
 		}
 	}
-	return ids
+	return ids, maps.Clone(x.stamps)
 }
 
 // referenceTexts returns the distinct texts of the references of src, lexed with cfg.
@@ -197,11 +202,12 @@ func (s *Service) rebinds(
 		return nil, nil
 	}
 	cfg := s.textConfig()
-	candidates := set.New(s.index.touched(func(refs []string) bool {
+	touched, stamps := s.index.touched(func(refs []string) bool {
 		return slices.ContainsFunc(refs, rebind.Contains)
-	})...)
+	})
+	candidates := set.New(touched...)
 	for t, h := range s.cfg.TextHolders {
-		ids, _, err := h.Written(ctx, snap, s.index.stamp(t))
+		ids, _, err := h.Written(ctx, snap, stamps[t])
 		if err != nil {
 			return nil, err
 		}
