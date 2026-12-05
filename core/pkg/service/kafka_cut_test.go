@@ -34,7 +34,7 @@ var _ = Describe("Kafka cut", func() {
 	) {
 		probe := testutil.NewNode(ctx)
 		probeLayer := MustOpenContext(svctestutil.OpenLayer(ctx, probe))
-		coreName := fmt.Sprintf("Node %d", probe.Layer.Identity.HostKey)
+		coreName := fmt.Sprintf("Node %d", probe.Identity.HostKey)
 		var coreRack rack.Rack
 		Expect(probeLayer.Rack.NewRetrieve().
 			Where(rack.MatchNames(coreName)).
