@@ -236,7 +236,7 @@ var _ = Describe("Create", func() {
 		p := project.Project{Key: uuid.New(), Name: "Denied"}
 		Expect(create(AuthedCtx(ctx, u), apiproject.CreateRequest{
 			Projects: []project.Project{p},
-		})).Error().To(denied(u, access.ActionCreate, p.ResourceID()))
+		})).Error().To(Denied(u, access.ActionCreate, p.ResourceID()))
 		Expect(projectExists(ctx, p.Key)).To(BeFalse())
 	})
 	It(
@@ -282,7 +282,7 @@ var _ = Describe("Dispatch", func() {
 		Expect(dispatch(AuthedCtx(ctx, u), apiproject.DispatchRequest{
 			Key:     p.Key,
 			Actions: setGroup(g.Key),
-		})).Error().To(denied(u, access.ActionUpdate, p.ResourceID()))
+		})).Error().To(Denied(u, access.ActionUpdate, p.ResourceID()))
 		Expect(retrieveProject(ctx, p.Key).Group).To(BeNil())
 	})
 	It("Should refuse a group change without update on the group", func(
@@ -295,7 +295,7 @@ var _ = Describe("Dispatch", func() {
 		Expect(dispatch(AuthedCtx(ctx, u), apiproject.DispatchRequest{
 			Key:     p.Key,
 			Actions: setGroup(g.Key),
-		})).Error().To(denied(u, access.ActionUpdate, g.ResourceID()))
+		})).Error().To(Denied(u, access.ActionUpdate, g.ResourceID()))
 		Expect(retrieveProject(ctx, p.Key).Group).To(BeNil())
 	})
 	It("Should apply the actions with update on the project and the group", func(
@@ -340,7 +340,7 @@ var _ = Describe("Delete", func() {
 	) {
 		grantOn(ctx, u.ResourceID(), access.ActionDelete, l.ResourceID())
 		Expect(deleteAs(ctx)).Error().
-			To(denied(u, access.ActionDelete, p.ResourceID()))
+			To(Denied(u, access.ActionDelete, p.ResourceID()))
 		Expect(projectExists(ctx, p.Key)).To(BeTrue())
 	})
 	It("Should refuse the delete without delete on a log it cascades to", func(
@@ -349,7 +349,7 @@ var _ = Describe("Delete", func() {
 		grantOn(ctx, u.ResourceID(), access.ActionDelete, p.ResourceID())
 		grantOn(ctx, u.ResourceID(), access.ActionRetrieve, l.ResourceID())
 		Expect(deleteAs(ctx)).Error().
-			To(denied(u, access.ActionDelete, l.ResourceID()))
+			To(Denied(u, access.ActionDelete, l.ResourceID()))
 		Expect(projectExists(ctx, p.Key)).To(BeTrue())
 	})
 	It(
@@ -370,19 +370,6 @@ var _ = Describe("Delete", func() {
 		},
 	)
 })
-
-// denied matches an error that denies u the action on object.
-func denied(u user.User, action access.Action, object resource.ID) types.GomegaMatcher {
-	return SatisfyAll(
-		MatchError(access.ErrDenied),
-		MatchError(ContainSubstring(
-			"%s cannot %s %s",
-			u.ResourceID(),
-			action,
-			object,
-		)),
-	)
-}
 
 // deniedOnType matches an error that denies u the action on a record of type t.
 func deniedOnType(
