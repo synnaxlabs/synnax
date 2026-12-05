@@ -89,6 +89,10 @@ var _ = Describe("Calculation heal breaker", Ordered, func() {
 		}
 		return created[0], nil
 	}
+	// path returns the name by which a calculation reads ch in the folder g.
+	path := func(g group.Group, ch channel.Channel) string {
+		return g.Name + "." + ch.Name
+	}
 	stored := func(ctx SpecContext, key calculation.Key) calculation.Calculation {
 		GinkgoHelper()
 		var c calculation.Calculation
@@ -139,7 +143,9 @@ var _ = Describe("Calculation heal breaker", Ordered, func() {
 		"refuses", func(ctx SpecContext) {
 		g := createFolder(ctx)
 		a := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
-		c := calculation.Calculation{Expression: fmt.Sprintf("return %s * 2", a.Name)}
+		c := calculation.Calculation{
+			Expression: fmt.Sprintf("return %s * 2", path(g, a)),
+		}
 		MustSucceed(createOutput(ctx, &c, UniqueChannelName(), g))
 		del(ctx, a.Key())
 		str := createIn(ctx, g, a.Name, telem.StringT)
@@ -168,11 +174,11 @@ var _ = Describe("Calculation heal breaker", Ordered, func() {
 			x := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
 			y := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
 			first := calculation.Calculation{
-				Expression: fmt.Sprintf("return %s * 2", x.Name),
+				Expression: fmt.Sprintf("return %s * 2", path(g, x)),
 			}
 			out := MustSucceed(createOutput(ctx, &first, UniqueChannelName(), g))
 			reader := calculation.Calculation{
-				Expression: fmt.Sprintf("return %s + %s", out.Name, y.Name),
+				Expression: fmt.Sprintf("return %s + %s", path(g, out), path(g, y)),
 			}
 			readerOut := MustSucceed(createOutput(ctx, &reader, UniqueChannelName(), g))
 			del(ctx, out.Key())
@@ -188,7 +194,7 @@ var _ = Describe("Calculation heal breaker", Ordered, func() {
 				out, y, reader, _ := chain(ctx, g)
 				x := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
 				next := calculation.Calculation{
-					Expression: fmt.Sprintf("return %s * 3", x.Name),
+					Expression: fmt.Sprintf("return %s * 3", path(g, x)),
 				}
 				nextOut := MustSucceed(createOutput(ctx, &next, out.Name, g))
 				Expect(stored(ctx, reader.Key).Reads).
@@ -209,7 +215,7 @@ var _ = Describe("Calculation heal breaker", Ordered, func() {
 			g := createFolder(ctx)
 			out, y, reader, readerOut := chain(ctx, g)
 			loop := calculation.Calculation{
-				Expression: fmt.Sprintf("return %s * 3", readerOut.Name),
+				Expression: fmt.Sprintf("return %s * 3", path(g, readerOut)),
 			}
 			Expect(createOutput(ctx, &loop, out.Name, g)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -226,14 +232,14 @@ var _ = Describe("Calculation heal breaker", Ordered, func() {
 		in := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
 		reset := createIn(ctx, g, UniqueChannelName(), telem.BooleanT)
 		c := calculation.Calculation{
-			Expression: fmt.Sprintf("return %s * 2", in.Name),
+			Expression: fmt.Sprintf("return %s * 2", path(g, in)),
 			Operations: resetOn(reset.Key()),
 		}
 		out := MustSucceed(createOutput(ctx, &c, UniqueChannelName(), g))
 		del(ctx, in.Key())
 		del(ctx, reset.Key())
 		loop := calculation.Calculation{
-			Expression: fmt.Sprintf("return %s > 3", out.Name),
+			Expression: fmt.Sprintf("return %s > 3", path(g, out)),
 		}
 		Expect(createOutput(ctx, &loop, reset.Name, g)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
@@ -251,12 +257,12 @@ var _ = Describe("Calculation heal breaker", Ordered, func() {
 				a := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
 				b := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
 				ok := calculation.Calculation{
-					Expression: fmt.Sprintf("return %s * 2", a.Name),
+					Expression: fmt.Sprintf("return %s * 2", path(g, a)),
 					Primary:    new(a.Key()),
 				}
 				MustSucceed(createOutput(ctx, &ok, UniqueChannelName(), g))
 				bad := calculation.Calculation{
-					Expression: fmt.Sprintf("return %s + %s", a.Name, b.Name),
+					Expression: fmt.Sprintf("return %s + %s", path(g, a), path(g, b)),
 					Primary:    new(a.Key()),
 				}
 				MustSucceed(createOutput(ctx, &bad, UniqueChannelName(), g))
@@ -287,19 +293,19 @@ var _ = Describe("Calculation heal breaker", Ordered, func() {
 			z := createIn(ctx, g, UniqueChannelName(), telem.Float32T)
 			reset := createIn(ctx, g, UniqueChannelName(), telem.BooleanT)
 			bad := calculation.Calculation{
-				Expression: fmt.Sprintf("return %s * 2", b.Name),
+				Expression: fmt.Sprintf("return %s * 2", path(g, b)),
 				Operations: resetOn(reset.Key()),
 			}
 			MustSucceed(createOutput(ctx, &bad, UniqueChannelName(), g))
 			cyc := calculation.Calculation{
-				Expression: fmt.Sprintf("return %s * 2", z.Name),
+				Expression: fmt.Sprintf("return %s * 2", path(g, z)),
 				Operations: resetOn(reset.Key()),
 			}
 			cycOut := MustSucceed(createOutput(ctx, &cyc, UniqueChannelName(), g))
 			del(ctx, b.Key())
 			del(ctx, reset.Key())
 			loop := calculation.Calculation{
-				Expression: fmt.Sprintf("return %s > 3", cycOut.Name),
+				Expression: fmt.Sprintf("return %s > 3", path(g, cycOut)),
 			}
 			Expect(createOutput(ctx, &loop, reset.Name, g)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
