@@ -72,8 +72,8 @@ depends on the computer:
 
 - **Linux and the Core** -> The checks take at most half of each wait. At 1 kHz, Medium
   on the Core keeps half a core busy. On Linux with no real-time permission, Auto at a
-  timer under 1 ms checks the clock for 100 µs or more of each wait, so it can keep most
-  of a core busy.
+  timer under 1 ms sleeps in steps of about 100 µs and checks the clock for up to one
+  step of each wait, so it can keep most of a core busy.
 - **Windows** -> At about 1 kHz and faster, the checks fill each period, so Auto,
   Medium, and High each keep one core busy. Low uses almost no CPU, but the Windows
   timer fires up to 0.5 ms late. On a busy Windows 11 computer, Auto, Medium, and High
