@@ -258,7 +258,7 @@ Channel::to_proto() const {
     pb.set_is_index(this->is_index);
     pb.set_index(this->index);
     pb.set_virtual_(this->is_virtual);
-    pb.set_built_in(this->built_in);
+    pb.set_builtin(this->builtin);
     pb.set_expression(this->expression);
     for (const auto &item: this->operations) {
         auto [v, err] = item.to_proto();
@@ -290,7 +290,7 @@ Channel::from_proto(const ::api::channel::pb::Channel &pb) {
     cpp.is_index = pb.is_index();
     cpp.index = pb.index();
     cpp.is_virtual = pb.virtual_();
-    cpp.built_in = pb.built_in();
+    cpp.builtin = pb.builtin();
     cpp.expression = pb.expression();
     if (auto err = x::pb::from_proto_repeated<Operation>(
             cpp.operations,
@@ -361,10 +361,10 @@ Where::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_is_index() = v;
     }
-    if (this->built_in.has_value()) {
-        auto [v, err] = this->built_in->to_proto();
+    if (this->builtin.has_value()) {
+        auto [v, err] = this->builtin->to_proto();
         if (err) return {{}, err};
-        *pb.mutable_built_in() = v;
+        *pb.mutable_builtin() = v;
     }
     if (this->virtual_.has_value()) pb.set_virtual_(*this->virtual_);
     if (this->path.has_value()) {
@@ -418,10 +418,10 @@ Where::from_proto(const ::service::channel::pb::Where &pb) {
         if (err) return {{}, err};
         cpp.is_index = v;
     }
-    if (pb.has_built_in()) {
-        auto [v, err] = ::x::filter::Bool::from_proto(pb.built_in());
+    if (pb.has_builtin()) {
+        auto [v, err] = ::x::filter::Bool::from_proto(pb.builtin());
         if (err) return {{}, err};
-        cpp.built_in = v;
+        cpp.builtin = v;
     }
     if (pb.has_virtual_()) cpp.virtual_ = pb.virtual_();
     if (pb.has_path()) {

@@ -21,7 +21,7 @@ import { group } from "@/group";
  */
 export const createLines = (builtIns: () => Set<Key> | null): Lines => ({
   ...group.MEMBER_LINES,
-  get builtIn() {
+  get builtin() {
     const keys = builtIns();
     if (keys == null) return null;
     return (ch: Payload, value: filter.Bool) =>

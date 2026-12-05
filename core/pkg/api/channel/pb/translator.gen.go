@@ -44,7 +44,7 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 		IsIndex:     r.IsIndex,
 		Index:       uint32(r.Index),
 		Virtual:     r.Virtual,
-		BuiltIn:     r.BuiltIn,
+		Builtin:     r.Builtin,
 		Expression:  r.Expression,
 		Description: r.Description,
 		Operations:  operationsVal,
@@ -93,7 +93,7 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	r.IsIndex = pb.IsIndex
 	r.Index = servicechannel.Key(pb.Index)
 	r.Virtual = pb.Virtual
-	r.BuiltIn = pb.BuiltIn
+	r.Builtin = pb.Builtin
 	r.Expression = pb.Expression
 	r.Description = pb.Description
 	if pb.Status != nil {

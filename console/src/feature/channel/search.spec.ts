@@ -279,7 +279,7 @@ describe("channel/search pane", () => {
   });
 
   it("should not rename a built-in channel", async () => {
-    const [builtIn] = await client.channels.retrieve({ builtIn: true, limit: 1 });
+    const [builtIn] = await client.channels.retrieve({ builtin: true, limit: 1 });
     await renderChannelPane(builtIn);
     const kind = PChannel.resolveKindName(builtIn.payload) ?? "Data";
     expect(await screen.findByText(kind)).toBeTruthy();
