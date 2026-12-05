@@ -765,7 +765,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			inputs map[string]msgpack.EncodedJSON,
 		) arc.Key {
 			GinkgoHelper()
-			var nodes graph.Nodes
+			nodes := make(graph.Nodes, 0, len(inputs))
 			for key := range inputs {
 				nodes = append(nodes, graph.Node{Key: key})
 			}
