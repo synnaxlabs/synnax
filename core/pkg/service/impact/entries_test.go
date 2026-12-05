@@ -208,7 +208,11 @@ var _ = Describe("Entries", func() {
 
 		DescribeTable(
 			"Should give the note to the entry of the record's effect",
-			func(ctx SpecContext, k func(gorp.DeleteEffect) gorp.DeleteEffects, effect impact.Effect) {
+			func(
+				ctx SpecContext,
+				k func(gorp.DeleteEffect) gorp.DeleteEffects,
+				effect impact.Effect,
+			) {
 				kind = k
 				entries := plan(ctx, nil).Entries
 				Expect(entries).To(HaveLen(1))
@@ -234,16 +238,26 @@ var _ = Describe("Entries", func() {
 			Expect(p.Kept).To(BeZero())
 		})
 
-		It("Should count a hidden noted record once, under its effect", func(
-			ctx SpecContext,
-		) {
-			kind = func(e gorp.DeleteEffect) gorp.DeleteEffects {
+		DescribeTable(
+			"Should count a hidden noted record once, under its effect",
+			func(
+				ctx SpecContext,
+				k func(gorp.DeleteEffect) gorp.DeleteEffects,
+				hidden impact.Hidden,
+			) {
+				kind = k
+				p := plan(ctx, func(id resource.ID) bool { return id != note.Record })
+				Expect(p.Entries).To(BeEmpty())
+				Expect(p.Hidden).To(Equal(hidden))
+				Expect(p.Kept).To(BeZero())
+			},
+			Entry("a restrict", func(e gorp.DeleteEffect) gorp.DeleteEffects {
 				return gorp.DeleteEffects{Restricts: []gorp.DeleteEffect{e}}
-			}
-			p := plan(ctx, func(id resource.ID) bool { return id != note.Record })
-			Expect(p.Entries).To(BeEmpty())
-			Expect(p.Hidden).To(Equal(impact.Hidden{Restrict: 1}))
-		})
+			}, impact.Hidden{Restrict: 1}),
+			Entry("a weak link", func(e gorp.DeleteEffect) gorp.DeleteEffects {
+				return gorp.DeleteEffects{Weak: []gorp.DeleteEffect{e}}
+			}, impact.Hidden{Keep: 1}),
+		)
 	})
 
 	Describe("Token", func() {

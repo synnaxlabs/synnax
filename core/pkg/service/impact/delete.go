@@ -259,9 +259,9 @@ func (s *Service) countKept(
 }
 
 // foldNotes gives the notes of e, an entry that a Deleter adds beyond the holders, to
-// the entry that p already gives its record, and reports true, so each record keeps
-// one entry and a note never sets its effect. A record that p.Kept counts leaves the
-// count, and foldNotes reports false, so e takes its place.
+// the entry that p already gives its record, and reports true, so each record keeps one
+// entry and a note never sets its effect. A record that p.Kept counts leaves the count,
+// and foldNotes reports false, so e takes its place.
 func foldNotes(p *planned, held map[resource.ID]Effect, e Entry) bool {
 	effect, ok := held[e.Record]
 	if !ok {

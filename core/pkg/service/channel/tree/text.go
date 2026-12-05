@@ -78,9 +78,9 @@ type change struct {
 	prefixes map[string]string
 	// tombstones maps the path of each tombstone that the change moves to its new path.
 	tombstones map[string]string
-	// rebind maps the name of each channel that the change affects whose path before
-	// or after holds a segment that Arc cannot read bare to the channel's key.
-	rebind map[string]channel.Key
+	// rebind maps the name of each channel that the change affects whose path before or
+	// after holds a segment that Arc cannot read bare to the keys of those channels.
+	rebind map[string]set.Set[channel.Key]
 }
 
 // equal reports whether c and o make the same change.
@@ -88,7 +88,7 @@ func (c change) equal(o change) bool {
 	return maps.Equal(c.channels, o.channels) &&
 		maps.Equal(c.prefixes, o.prefixes) &&
 		maps.Equal(c.tombstones, o.tombstones) &&
-		maps.Equal(c.rebind, o.rebind)
+		maps.EqualFunc(c.rebind, o.rebind, set.Set[channel.Key].Equal)
 }
 
 // empty reports whether c changes no path and watches no name.
@@ -676,7 +676,7 @@ func (s *Service) renamePaths(
 	m := pathMove{from: join(dir, ch.Name), to: join(dir, name), bare: name}
 	c := change{channels: map[channel.Key]pathMove{key: m}}
 	if !s.readable(m.from) || !s.readable(m.to) {
-		c.rebind = map[string]channel.Key{ch.Name: key}
+		c.rebind = map[string]set.Set[channel.Key]{ch.Name: set.New(key)}
 	}
 	return c, nil
 }
@@ -734,9 +734,12 @@ func (s *Service) movePaths(
 		c.channels[ch.Key()] = m
 		if !s.readable(m.from) || !s.readable(m.to) {
 			if c.rebind == nil {
-				c.rebind = make(map[string]channel.Key)
+				c.rebind = make(map[string]set.Set[channel.Key])
 			}
-			c.rebind[ch.Name] = ch.Key()
+			if c.rebind[ch.Name] == nil {
+				c.rebind[ch.Name] = make(set.Set[channel.Key])
+			}
+			c.rebind[ch.Name].Add(ch.Key())
 		}
 	}
 	return c, nil
@@ -801,9 +804,12 @@ func (s *Service) folderPaths(
 		Exec(ctx, snap); err != nil {
 		return change{}, err
 	}
-	c.rebind = make(map[string]channel.Key, len(members))
+	c.rebind = make(map[string]set.Set[channel.Key], len(members))
 	for _, m := range members {
-		c.rebind[m.Name] = m.Key()
+		if c.rebind[m.Name] == nil {
+			c.rebind[m.Name] = make(set.Set[channel.Key])
+		}
+		c.rebind[m.Name].Add(m.Key())
 	}
 	return c, nil
 }
@@ -896,38 +902,42 @@ func (s *Service) rebinds(
 }
 
 // unreadableNames maps the name of each channel of byKey at a path that Arc cannot read
-// bare to its key.
+// bare to the keys of those channels.
 func (s *Service) unreadableNames(
 	byKey map[channel.Key]channel.Path,
-) map[string]channel.Key {
-	names := make(map[string]channel.Key)
+) map[string]set.Set[channel.Key] {
+	names := make(map[string]set.Set[channel.Key])
 	for k, p := range byKey {
-		if !s.readable(channel.PathTexts([]channel.Path{p})[0]) {
-			names[p.Name] = k
+		if s.readable(channel.PathTexts([]channel.Path{p})[0]) {
+			continue
 		}
+		if names[p.Name] == nil {
+			names[p.Name] = make(set.Set[channel.Key])
+		}
+		names[p.Name].Add(k)
 	}
 	return names
 }
 
-// rebound reports whether a bare reference of refs binds, at its scope, the channel
-// that names maps its name to: a key match, so a local or a parameter of that name
-// does not count.
+// rebound reports whether a bare reference of refs binds, at its scope, a channel of
+// the keys that names maps its name to: a key match, so a local or a parameter of that
+// name does not count.
 func rebound(
 	ctx context.Context,
 	scopeAt func(line, column int) *symbol.Symbol,
 	refs []text.Reference,
-	names map[string]channel.Key,
+	names map[string]set.Set[channel.Key],
 ) (bool, error) {
 	for _, r := range refs {
-		k, ok := names[r.Name.Head]
+		keys, ok := names[r.Name.Head]
 		if r.Name.Tail != "" || !ok {
 			continue
 		}
-		ch, bound, err := text.Bind(ctx, scopeAt(r.Line, r.Column), r.Name)
+		ch, _, err := text.Bind(ctx, scopeAt(r.Line, r.Column), r.Name)
 		if err != nil {
 			return false, err
 		}
-		if bound && ch != nil && channel.Key(ch.ID) == k {
+		if ch != nil && keys.Contains(channel.Key(ch.ID)) {
 			return true, nil
 		}
 	}

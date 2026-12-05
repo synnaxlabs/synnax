@@ -163,8 +163,7 @@ func (s *Service) ApplyDelete(
 // Each text-mode Arc and calculated channel whose text binds a removed channel at a
 // path that Arc cannot read bare through a bare name gets an entry with the effect keep
 // and the note bare_rebind, since that name can bind another channel at the next
-// compile. The function bodies of a graph-mode Arc keep their names, as a change to a
-// path keeps them. It is the impact.Deleter.Entries of channels.
+// compile. It skips graph-mode Arcs. It is the impact.Deleter.Entries of channels.
 func (s *Service) DeleteEntries(
 	ctx context.Context,
 	snap gorp.Snapshot,

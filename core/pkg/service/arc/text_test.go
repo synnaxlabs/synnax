@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/x/crdt"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -275,6 +276,13 @@ var _ = Describe("Text holder", func() {
 					Rename(ctx, ch.Key(), channeltestutil.UniqueChannelName(), false)
 			})).To(Succeed())
 			Expect(lookups.Unchanged(ctx, db)).To(BeFalse())
+		})
+
+		It("Should return query.ErrNotFound for an Arc that does not exist", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.AnalyzeText(ctx, db, &channel.Lookups{}, uuid.New(), "")).
+				Error().To(MatchError(query.ErrNotFound))
 		})
 	})
 

@@ -11,6 +11,7 @@
 package stamp
 
 import (
+	"cmp"
 	"slices"
 	"sync"
 )
@@ -22,9 +23,9 @@ type Set[K comparable] struct {
 	mu   sync.Mutex
 	last uint64
 	of   map[K]uint64
-	// log holds each key at each stamp it took, in stamp order. An entry is stale
-	// once its key takes a newer stamp; Since skips it, and Move drops the stale
-	// entries when they outnumber the keys.
+	// log holds each key at each stamp it took, in stamp order. An entry is stale once
+	// its key takes a newer stamp; Since skips it, and Move drops the stale entries
+	// when they outnumber the keys.
 	log []entry[K]
 }
 
@@ -67,13 +68,7 @@ func (s *Set[K]) Since(since uint64) ([]K, uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i, _ := slices.BinarySearchFunc(s.log, since+1, func(e entry[K], t uint64) int {
-		if e.stamp < t {
-			return -1
-		}
-		if e.stamp > t {
-			return 1
-		}
-		return 0
+		return cmp.Compare(e.stamp, t)
 	})
 	var keys []K
 	for _, e := range s.log[i:] {

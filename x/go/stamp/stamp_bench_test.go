@@ -10,6 +10,7 @@
 package stamp_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/synnaxlabs/x/stamp"
@@ -20,7 +21,7 @@ import (
 func BenchmarkSince(b *testing.B) {
 	for _, n := range []int{1_000, 100_000} {
 		b.Run(
-			map[int]string{1_000: "keys=1k", 100_000: "keys=100k"}[n],
+			fmt.Sprintf("keys=%d", n),
 			func(b *testing.B) {
 				s := stamp.New[int]()
 				for k := range n {
@@ -31,8 +32,7 @@ func BenchmarkSince(b *testing.B) {
 					s.Move(k)
 				}
 				b.ReportAllocs()
-				b.ResetTimer()
-				for range b.N {
+				for b.Loop() {
 					if keys, _ := s.Since(since); len(keys) != 16 {
 						b.Fatalf("got %d keys, want 16", len(keys))
 					}
