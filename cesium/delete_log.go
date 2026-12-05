@@ -54,11 +54,13 @@ func (db *DB) deleteLog(keys []ChannelKey) error {
 // removeDeleted removes the files of each key with a live delete intent that no open
 // writer claims. The close of a writer asks for it again. A clock goes only once no
 // other key stores a segment on it and no channel names it as its index, so it keeps
-// its intent until then. removeDeleted returns when ctx ends.
+// its intent until then. It first marks torn each key whose directory a removal on the
+// executor left. removeDeleted returns when ctx ends.
 func (db *DB) removeDeleted(ctx context.Context) {
-	db.mu.RLock()
+	db.mu.Lock()
+	db.mu.torn.Add(db.engine.takeFailed()...)
 	idle := len(db.mu.deleting) == 0
-	db.mu.RUnlock()
+	db.mu.Unlock()
 	if idle {
 		return
 	}

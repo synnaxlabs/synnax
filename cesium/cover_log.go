@@ -156,6 +156,9 @@ type cover struct {
 	// dropped holds the keys that a Drop took out of the state and whose directory has
 	// not gone.
 	dropped set.Set[ChannelKey]
+	// failed holds the dropped keys whose directory a removal on the executor failed to
+	// remove, until removeDeleted marks them torn.
+	failed set.Set[ChannelKey]
 	// closed is true once the engine closes. From then on, free takes no segment.
 	closed bool
 }
@@ -167,6 +170,7 @@ func newCover() cover {
 		unlinking: map[ChannelKey]int{},
 		unlinked:  make(chan struct{}),
 		dropped:   make(set.Set[ChannelKey]),
+		failed:    make(set.Set[ChannelKey]),
 	}
 }
 
@@ -240,7 +244,8 @@ func (e *engine) unhold(ch *state.Channel) {
 }
 
 // unlinkLater unlinks dead, which free took, on the executor, then removes each
-// directory that is due, and sends each failure to the error handler.
+// directory that is due, and sends each failure to the error handler. It asks Run to
+// mark torn each key whose directory stays.
 func (e *engine) unlinkLater(dead []state.Dead) {
 	if len(dead) == 0 {
 		return
@@ -252,12 +257,33 @@ func (e *engine) unlinkLater(dead []state.Dead) {
 				errors.Wrap(err, "failed to unlink the file of a dead segment"),
 			)
 		}
+		failed := false
 		for _, key := range dirs {
-			if err = e.removeDir(key); err != nil {
-				e.errorHandler(removeFailedError(key, err))
+			if err = e.removeDir(key); err == nil {
+				continue
+			}
+			e.errorHandler(removeFailedError(key, err))
+			if !errors.Is(err, errDirGone) {
+				e.cover.Lock()
+				e.cover.failed.Add(key)
+				e.cover.Unlock()
+				failed = true
 			}
 		}
+		if failed {
+			e.askDelete()
+		}
 	})
+}
+
+// takeFailed returns the keys whose directory a removal on the executor failed to
+// remove, and forgets them.
+func (e *engine) takeFailed() []ChannelKey {
+	e.cover.Lock()
+	defer e.cover.Unlock()
+	keys := e.cover.failed.Slice()
+	e.cover.failed = make(set.Set[ChannelKey])
+	return keys
 }
 
 // unlink closes the read handles of each segment of dead, which free took, and removes
