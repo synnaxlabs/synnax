@@ -9,7 +9,7 @@
 
 # Calls one agent per slice of code each day to find and fix real bugs. The plan job
 # splits the areas in .github/agents/bug-hunt-areas.json into slices of about 5,000
-# source lines, and each slice runs on the same weekday, so each week reads all the
+# source lines. Each unit of code runs on the same weekday, so each week reads all the
 # code. A slice that a run did not finish runs again the next day. Once every slice
 # ends, the run posts the PRs it opened to Slack.
 
@@ -61,8 +61,8 @@ jobs:
           fi
 
       # A run plans the day it was created, and the days after the last run's plan,
-      # since it can wait behind a long run. GitHub runs at most 256 jobs from one
-      # matrix, and the plan fails above that.
+      # since it can wait behind a long run. It runs at most 70 slices, about two days,
+      # and leaves the rest to the next run.
       - name: Plan the slices
         id: plan
         env:

@@ -31,6 +31,7 @@ from agent_progress import (
     start,
     unfinished,
     week,
+    weekday,
 )
 
 SCRIPT = Path(__file__).parent.parent / "agent_progress.py"
@@ -305,25 +306,26 @@ def _slice(id: str, day: int, units: list[str]) -> dict[str, Any]:
 
 
 class TestWeek:
-    """Tests for giving each slice of the areas a day of the week."""
+    """Tests for giving each unit of the areas a day of the week."""
 
-    def test_should_spread_the_slices_over_the_days_in_order(self) -> None:
-        areas = {"a": [(f"a/{i}", 60) for i in range(5)], "b": [("b", 10)]}
+    def test_should_pack_the_units_of_each_area_and_weekday(self) -> None:
+        areas = {"a": [(f"a/{i}", 60) for i in range(20)], "b": [("b", 10)]}
         got = week(areas, 100)
-        assert [(s["id"], s["day"]) for s in got] == [
-            ("a-1", 0),
-            ("a-2", 1),
-            ("a-3", 2),
-            ("a-4", 3),
-            ("a-5", 4),
-            ("b-1", 5),
-        ]
-        assert got[0]["units"] == ["a/0"]
-        assert got[0]["lines"] == [60]
+        for s in got:
+            assert all(weekday(s["area"], u) == s["day"] for u in s["units"])
+            assert sum(s["lines"]) <= 100
+            assert s["id"].startswith(f"{s['area']}-{s['day']}-")
+        units = sorted(u for s in got for u in s["units"])
+        assert units == sorted([*(f"a/{i}" for i in range(20)), "b"])
 
-    def test_should_wrap_after_seven_days(self) -> None:
-        areas = {"a": [(f"a/{i}", 60) for i in range(9)]}
-        assert [s["day"] for s in week(areas, 100)] == [0, 1, 2, 3, 4, 5, 6, 0, 1]
+    def test_should_keep_the_day_of_a_unit_when_other_units_change(self) -> None:
+        before = {s["units"][0]: s["day"] for s in week({"a": [("a/x", 1)]}, 1)}
+        after = week({"a": [("a/w", 900), ("a/x", 1), ("a/y", 5)]}, 1)
+        assert {u: s["day"] for s in after for u in s["units"]}["a/x"] == before["a/x"]
+
+    def test_should_give_a_unit_the_same_day_each_time(self) -> None:
+        assert weekday("go-core", "core/pkg") == weekday("go-core", "core/pkg")
+        assert {weekday("a", f"u{i}") for i in range(100)} == set(range(7))
 
 
 class TestUnfinished:
@@ -351,29 +353,36 @@ class TestUnfinished:
 
 
 class TestPlan:
-    """Tests for the slices that run on a day."""
+    """Tests for the slices that run, and the slices left for the next run."""
 
-    def test_should_run_the_carried_slices_first_then_the_day(self) -> None:
+    def test_should_run_the_waiting_slices_first_then_the_days(self) -> None:
         slices_of_week = [_slice("a-1", 0, ["x"]), _slice("a-2", 1, ["y"])]
-        carried = [_slice("b-1", 4, ["z"])]
-        assert plan(slices_of_week, {1}, carried) == [
-            _slice("b-1", 4, ["z"]),
-            _slice("a-2", 1, ["y"]),
-        ]
+        waiting = [_slice("b-1", 4, ["z"])]
+        assert plan(slices_of_week, [1], waiting, 70) == (
+            [_slice("b-1", 4, ["z"]), _slice("a-2", 1, ["y"])],
+            [],
+        )
 
-    def test_should_run_a_slice_of_the_day_whole_when_it_carried_over(self) -> None:
+    def test_should_run_a_slice_of_the_day_whole_when_it_waited(self) -> None:
         slices_of_week = [_slice("a-1", 0, ["x", "y"])]
-        carried = [_slice("a-1", 0, ["y"])]
-        assert plan(slices_of_week, {0}, carried) == slices_of_week
+        waiting = [_slice("a-1", 0, ["y"])]
+        assert plan(slices_of_week, [0], waiting, 70) == (slices_of_week, [])
 
-    def test_should_run_the_slices_of_each_weekday(self) -> None:
+    def test_should_run_the_slices_of_each_weekday_in_order(self) -> None:
         slices_of_week = [_slice(f"a-{i}", i, ["x"]) for i in range(7)]
-        assert plan(slices_of_week, {2, 3}, []) == slices_of_week[2:4]
+        ran, _ = plan(slices_of_week, [6, 0], [], 70)
+        assert ran == [slices_of_week[6], slices_of_week[0]]
 
-    def test_should_fail_above_the_matrix_limit(self) -> None:
-        slices_of_week = [_slice(f"a-{i}", 0, ["x"]) for i in range(257)]
+    def test_should_leave_the_slices_over_the_limit_for_the_next_run(self) -> None:
+        slices_of_week = [_slice(f"a-{i}", i % 2, ["x"]) for i in range(6)]
+        waiting = [_slice("b-1", 3, ["z"])]
+        ran, left = plan(slices_of_week, [0, 1], waiting, 4)
+        assert [s["id"] for s in ran] == ["b-1", "a-0", "a-2", "a-4"]
+        assert [s["id"] for s in left] == ["a-1", "a-3", "a-5"]
+
+    def test_should_fail_with_a_limit_above_the_matrix_limit(self) -> None:
         with pytest.raises(ValueError, match="257 slices"):
-            plan(slices_of_week, {0}, [])
+            plan([], [0], [], 257)
 
 
 class TestDays:
@@ -381,17 +390,17 @@ class TestDays:
 
     def test_should_plan_the_weekday_of_the_date(self) -> None:
         # 2026-12-04 is a Friday.
-        assert days(date(2026, 12, 4), None) == {5}
-        assert days(date(2026, 12, 6), date(2026, 12, 5)) == {0}
+        assert days(date(2026, 12, 4), None) == [5]
+        assert days(date(2026, 12, 6), date(2026, 12, 5)) == [0]
 
-    def test_should_plan_the_days_no_run_planned(self) -> None:
-        assert days(date(2026, 12, 4), date(2026, 12, 1)) == {3, 4, 5}
+    def test_should_plan_the_days_no_run_planned_oldest_first(self) -> None:
+        assert days(date(2026, 12, 4), date(2026, 12, 1)) == [3, 4, 5]
 
     def test_should_plan_at_most_a_week(self) -> None:
-        assert days(date(2026, 12, 4), date(2026, 11, 1)) == set(range(7))
+        assert days(date(2026, 12, 4), date(2026, 11, 1)) == [6, 0, 1, 2, 3, 4, 5]
 
     def test_should_plan_the_date_again_on_the_same_day(self) -> None:
-        assert days(date(2026, 12, 4), date(2026, 12, 4)) == {5}
+        assert days(date(2026, 12, 4), date(2026, 12, 4)) == [5]
 
 
 class TestMain:
@@ -431,16 +440,22 @@ class TestMain:
         subprocess.run(["git", "init", "-q"], check=True, cwd=repo)
         tracked = ["core/pkg", "core/main.go", "core/tests", "x"]
         subprocess.run(["git", "add", *tracked], check=True, cwd=repo)
+        # With the last plan a week before, the run plans every weekday.
+        last = repo / "last/bug-hunt-plan"
+        last.mkdir(parents=True)
+        (last / "plan.json").write_text(json.dumps({"date": "2026-11-29"}))
         out = repo / "plan/plan.json"
         args = ["plan", "--areas", "areas.json", "--date", "2026-12-06"]
-        printed = run(*args, "--max-lines", "3", "--run", "7", "--out", out, cwd=repo)
-        core = {"id": "core-1", "area": "core", "day": 0}
-        units = {"units": ["core/pkg", "core/tests"], "lines": [2, 1]}
-        assert json.loads(printed) == [{**core, **units}]
-        assert json.loads(out.read_text()) == {
+        args += ["--previous", "last", "--max-lines", "3", "--out", str(out)]
+        printed = json.loads(run(*args, "--run", "7", cwd=repo))
+        units = sorted(u for s in printed if s["area"] == "core" for u in s["units"])
+        assert units == ["core/pkg", "core/tests"]
+        saved = json.loads(out.read_text())
+        assert saved == {
             "run": "7",
             "date": "2026-12-06",
-            "slices": [{**core, **units}],
+            "slices": printed,
+            "left": [],
         }
 
     def test_should_plan_the_unfinished_slices_of_the_last_run(
@@ -453,7 +468,13 @@ class TestMain:
         (last / "bug-hunt-plan").mkdir(parents=True)
         old = {"id": "y-2", "area": "y", "day": 3, "units": ["y/a", "y/b"]}
         (last / "bug-hunt-plan/plan.json").write_text(
-            json.dumps({"run": "7", "slices": [{**old, "lines": [1, 2]}]})
+            json.dumps(
+                {
+                    "run": "7",
+                    "date": "2026-12-07",
+                    "slices": [{**old, "lines": [1, 2]}],
+                }
+            )
         )
         (last / "progress-bug-hunt-y-2").mkdir()
         (last / "progress-bug-hunt-y-2/progress.json").write_text(
@@ -466,16 +487,15 @@ class TestMain:
             {**old, "units": ["y/b"], "lines": [2]}
         ]
 
-    def test_should_fail_with_no_matrix_for_too_many_slices(self, repo: Path) -> None:
-        for i in range(7 * 257 - 1):  # With x/go/x.go, day 0 gets 257.
-            (repo / f"x/f{i}.go").write_text("package x\n")
+    def test_should_fail_with_no_matrix_above_the_matrix_limit(
+        self, repo: Path
+    ) -> None:
         (repo / "areas.json").write_text(json.dumps({"x": ["x"]}))
         subprocess.run(["git", "init", "-q"], check=True, cwd=repo)
         subprocess.run(["git", "add", "x"], check=True, cwd=repo)
         args = ["plan", "--areas", "areas.json", "--date", "2026-12-06"]
-        args += ["--max-lines", "1"]
         result = subprocess.run(
-            [sys.executable, SCRIPT, *args],
+            [sys.executable, SCRIPT, *args, "--limit", "257"],
             capture_output=True,
             text=True,
             cwd=repo,

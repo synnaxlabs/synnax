@@ -45,17 +45,19 @@ It skips generated files.
 into units of at most `--max-lines` lines. A file whose first lines hold `DO NOT EDIT`
 is generated. A unit is a directory, `<dir>/*` for the files directly in a directory
 over the limit, or one of those files when together they are over the limit too. A
-directory that holds files of other areas is never a unit. It packs the units of each
-area into slices of at most `--max-lines` lines, gives slice `i` of the week the weekday
-`i % 7` (Sunday is 0), and prints the slices of the weekday of `--date` as a JSON
-matrix. With `--previous`, the directory of the last run's plan
+directory that holds files of other areas is never a unit. Each unit gets a weekday
+from a hash of its area and path (Sunday is 0), and the units of each area and weekday
+pack into slices of at most `--max-lines` lines. It prints the slices of the weekday of
+`--date` as a JSON matrix. With `--previous`, the directory of the last run's plan
 (`bug-hunt-plan/plan.json`) and progress (`progress-bug-hunt-<id>/progress.json`), it
-adds the units of each slice of the last run that its attempts did not finish, and the
-slices of the days after the last run's date that no run planned. It writes the plan to
-`--out`, and fails when the matrix holds more than 256 slices.
+first adds the slices the last run left, then the units of each slice of the last run
+that its attempts did not finish, and then the slices of the days after the last run's
+date that no run planned. It prints at most `--limit` slices, saves the rest in the plan
+for the next run, and fails when the limit is over the 256 jobs of a matrix.
 """
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
@@ -351,23 +353,31 @@ def pack(units: list[tuple[str, int]], max_lines: int) -> list[list[tuple[str, i
     return packed
 
 
+def weekday(area: str, unit: str) -> int:
+    """Returns the weekday of a unit, which a change in line counts never moves."""
+    digest = hashlib.sha256(f"{area}:{unit}".encode()).digest()
+    return int.from_bytes(digest[:8], "big") % 7
+
+
 def week(
     areas: dict[str, list[tuple[str, int]]], max_lines: int
 ) -> list[dict[str, Any]]:
-    """Returns every slice of the areas, in area order, each with the day of the week
-    it runs on."""
+    """Returns every slice of the areas, by area and weekday. Each unit runs on its own
+    weekday, and the units of an area and weekday pack into slices."""
     out: list[dict[str, Any]] = []
     for area, units in areas.items():
-        for i, held in enumerate(pack(units, max_lines)):
-            out.append(
-                {
-                    "id": f"{area}-{i + 1}",
-                    "area": area,
-                    "day": len(out) % 7,
-                    "units": [u for u, _ in held],
-                    "lines": [n for _, n in held],
-                }
-            )
+        for day in range(7):
+            mine = [u for u in units if weekday(area, u[0]) == day]
+            for i, held in enumerate(pack(mine, max_lines)):
+                out.append(
+                    {
+                        "id": f"{area}-{day}-{i + 1}",
+                        "area": area,
+                        "day": day,
+                        "units": [u for u, _ in held],
+                        "lines": [n for _, n in held],
+                    }
+                )
     return out
 
 
@@ -389,26 +399,35 @@ def unfinished(
     return out
 
 
-def days(today: date, last: date | None) -> set[int]:
+def days(today: date, last: date | None) -> list[int]:
     """Returns the weekdays to plan on `today`, when the last plan was on `last`: each
-    day after `last`, up to a week, and at least `today`."""
+    day after `last`, oldest first, up to a week, and at least `today`."""
     missed = 1 if last is None else min(max((today - last).days, 1), 7)
-    return {(today - timedelta(days=k)).isoweekday() % 7 for k in range(missed)}
+    return [
+        (today - timedelta(days=k)).isoweekday() % 7 for k in reversed(range(missed))
+    ]
 
 
 def plan(
     slices_of_week: list[dict[str, Any]],
-    weekdays: set[int],
-    carried: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """Returns the slices that run: the unfinished slices of the last run, then the
-    slices of the weekdays."""
-    today = [s for s in slices_of_week if s["day"] in weekdays]
-    ids = {s["id"] for s in today}
-    out = [s for s in carried if s["id"] not in ids] + today
-    if len(out) > MAX_MATRIX:
-        raise ValueError(f"{len(out)} slices are more than {MAX_MATRIX} matrix jobs")
-    return out
+    weekdays: list[int],
+    waiting: list[dict[str, Any]],
+    limit: int,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Returns the slices that run, and the slices left for the next run. The waiting
+    slices (left over or unfinished) come first, then the slices of the weekdays in
+    order. A slice listed twice keeps its first place and its whole units."""
+    queue: dict[str, dict[str, Any]] = {}
+    for s in waiting:
+        queue.setdefault(s["id"], s)
+    for day in weekdays:
+        for s in slices_of_week:
+            if s["day"] == day:
+                queue[s["id"]] = s
+    ordered = list(queue.values())
+    if limit > MAX_MATRIX:
+        raise ValueError(f"{limit} slices are more than {MAX_MATRIX} matrix jobs")
+    return ordered[:limit], ordered[limit:]
 
 
 def _load_json(path: Path) -> dict[str, Any] | None:
@@ -445,6 +464,7 @@ def main() -> None:
     plan_parser.add_argument("--run", default="")
     plan_parser.add_argument("--out", type=Path)
     plan_parser.add_argument("--max-lines", type=int, default=5_000)
+    plan_parser.add_argument("--limit", type=int, default=70)
     plan_parser.add_argument("--root", type=Path, default=Path("."))
     args = parser.parse_args()
     if args.command == "plan":
@@ -460,7 +480,7 @@ def main() -> None:
             for s in previous.get("slices", []) if previous else []:
                 name = f"progress-bug-hunt-{s['id']}/progress.json"
                 progress[s["id"]] = load(args.previous / name)
-        carried = unfinished(previous, progress)
+        waiting = [*(previous or {}).get("left", []), *unfinished(previous, progress)]
         last = None
         if previous is not None:
             try:
@@ -469,12 +489,19 @@ def main() -> None:
                 last = None
         weekdays = days(args.date, last)
         try:
-            matrix = plan(week(areas, args.max_lines), weekdays, carried)
+            matrix, left = plan(
+                week(areas, args.max_lines), weekdays, waiting, args.limit
+            )
         except ValueError as e:
             sys.exit(str(e))
         if args.out is not None:
             args.out.parent.mkdir(parents=True, exist_ok=True)
-            saved = {"run": args.run, "date": args.date.isoformat(), "slices": matrix}
+            saved = {
+                "run": args.run,
+                "date": args.date.isoformat(),
+                "slices": matrix,
+                "left": left,
+            }
             args.out.write_text(json.dumps(saved))
         print(json.dumps(matrix, separators=(",", ":")))
         return
