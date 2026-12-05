@@ -119,5 +119,15 @@ describe("Kafka cluster tree context menu", async () => {
     const read = await client.tasks.retrieve({ key: readTab.resource.key });
     expect(read.type).toBe(Kafka.Task.READ_TYPE);
     expect(read.config).toMatchObject({ device: cluster.key });
+    fireEvent.click(screen.getByText("Create write task"));
+    const writeTab = await resolveFocusedTab(
+      store,
+      client,
+      (t) => t.variant === "resource" && t.resource.key !== readTab.resource.key,
+    );
+    if (writeTab.variant !== "resource") throw new Error("expected a resource tab");
+    const write = await client.tasks.retrieve({ key: writeTab.resource.key });
+    expect(write.type).toBe(Kafka.Task.WRITE_TYPE);
+    expect(write.config).toMatchObject({ device: cluster.key });
   });
 });
