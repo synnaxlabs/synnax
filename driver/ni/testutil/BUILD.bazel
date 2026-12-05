@@ -20,6 +20,7 @@ cc_library(
         "//driver/ni/daqmx:mock",
         "//x/cpp/json",
         "//x/cpp/testutil",
+        "//x/cpp/uuid",
         "@googletest//:gtest",
     ],
 )

@@ -17,6 +17,7 @@
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/ni/daqmx/mock.h"
 #include "driver/ni/daqmx/sugared.h"
@@ -38,17 +39,16 @@ protected:
         this->rack = ASSERT_NIL_P(this->client->racks.create("ni_split"));
     }
 
-    /// @brief creates an NI device on the rack at the location.
-    synnax::device::Device create_device(const std::string &location) {
-        auto dev = synnax::device::Device{
-            .key = make_unique_channel_name("ni_split_device"),
+    /// @brief creates an NI device on the rack with the alias.
+    synnax::ni::device::Device create_device(const std::string &alias) {
+        auto dev = synnax::ni::device::Device{
             .rack = this->rack.key,
-            .location = location,
-            .make = "ni",
+            .name = alias,
+            .resource_name = x::uuid::create().to_string(),
+            .alias = alias,
             .model = "PXI-6255",
-            .name = location,
         };
-        EXPECT_NIL(this->client->devices.create(dev));
+        EXPECT_NIL(this->client->ni.devices.create(dev));
         return dev;
     }
 

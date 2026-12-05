@@ -16,6 +16,7 @@
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/ni/daqmx/mock.h"
 #include "driver/ni/hardware/hardware.h"
@@ -62,15 +63,14 @@ protected:
             ::driver::outbox::testutil::open(client->statuses)
         );
         const auto rack = ASSERT_NIL_P(client->racks.create("ni_factory"));
-        auto dev = synnax::device::Device{
-            .key = make_unique_channel_name("ni_factory_device"),
+        auto dev = synnax::ni::device::Device{
             .rack = rack.key,
-            .location = "dev1",
-            .make = "ni",
-            .model = "PXI-6255",
             .name = "my_device",
+            .resource_name = x::uuid::create().to_string(),
+            .alias = "dev1",
+            .model = "PXI-6255",
         };
-        ASSERT_NIL(client->devices.create(dev));
+        ASSERT_NIL(client->ni.devices.create(dev));
         const auto ch = ASSERT_NIL_P(client->channels.create(
             make_unique_channel_name("ni_factory"),
             x::telem::FLOAT64_T,
@@ -100,7 +100,7 @@ protected:
                      {"custom_scale", {{"type", "none"}}},
                      {"units", "g"},
                      {"sensitivity_units", "mVoltsPerG"},
-                     {"device", dev.key},
+                     {"device", dev.key.to_string()},
                  }})},
             },
         };
@@ -217,7 +217,8 @@ TEST_F(MakeHardwareTest, FailedConfigureClearsCreatedTasks) {
         {"stream_rate", 25},
         {"channels",
          x::json::json::array(
-             {ci_frequency(0, ch_0.key, dev.key), ci_frequency(1, ch_1.key, dev.key)}
+             {ci_frequency(0, ch_0.key, dev.key.to_string()),
+              ci_frequency(1, ch_1.key, dev.key.to_string())}
          )},
     };
     auto p = x::json::Parser(j);

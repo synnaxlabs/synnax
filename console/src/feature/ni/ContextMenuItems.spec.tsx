@@ -73,7 +73,7 @@ describe("device tree context menu", () => {
     expect(tab.resource.type).toBe(task.TYPE_RESOURCE_ID.type);
     const created = await client.tasks.retrieve({ key: tab.resource.key });
     expect(created.type).toBe(NI.Task.DIGITAL_WRITE_TYPE);
-    expect(created.config).toMatchObject({ device: deviceKey });
+    expect(created.config).toMatchObject({ channels: [{ device: deviceKey }] });
   });
 
   it("should create an analog read draft with a channel on the device", async () => {

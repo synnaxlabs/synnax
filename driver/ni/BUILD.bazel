@@ -92,6 +92,7 @@ cc_test(
         "//driver/pipeline/testutil",
         "//x/cpp/defer",
         "//x/cpp/testutil",
+        "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
 )
@@ -123,6 +124,8 @@ cc_test(
     srcs = ["scan_task_test.cpp"],
     tags = ["requires-core"],
     deps = [
+        ":store",
+        "//client/cpp/ni/device",
         "//client/cpp/testutil",
         "//driver/ni",
         "//driver/ni/daqmx:mock",
@@ -131,6 +134,7 @@ cc_test(
         "//x/cpp/defer",
         "//x/cpp/lib",
         "//x/cpp/testutil",
+        "//x/cpp/uuid",
         "@abseil-cpp//absl/base:log_severity",
         "@abseil-cpp//absl/log:globals",
         "@abseil-cpp//absl/log:log_entry",
