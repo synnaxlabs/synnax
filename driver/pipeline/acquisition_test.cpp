@@ -444,12 +444,7 @@ TEST(AcquisitionPipeline, DoesNotRestartStartedPipeline) {
     auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
     const auto mock_factory = std::make_shared<testutil::WriterFactory>(writes);
     const auto source = std::make_shared<MockSource>(x::telem::TimeStamp::now());
-    auto pipeline = Acquisition(
-        mock_factory,
-        synnax::framer::WriterConfig(),
-        source,
-        x::breaker::Config()
-    );
+    auto pipeline = create_acquisition(mock_factory, source);
     ASSERT_TRUE(pipeline.start());
     x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_FALSE(pipeline.start());
@@ -462,12 +457,7 @@ TEST(AcquisitionPipeline, DoesNotStopStoppedPipeline) {
     auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
     const auto mock_factory = std::make_shared<testutil::WriterFactory>(writes);
     const auto source = std::make_shared<MockSource>(x::telem::TimeStamp::now());
-    auto pipeline = Acquisition(
-        mock_factory,
-        synnax::framer::WriterConfig(),
-        source,
-        x::breaker::Config()
-    );
+    auto pipeline = create_acquisition(mock_factory, source);
     ASSERT_TRUE(pipeline.start());
     x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
@@ -485,12 +475,7 @@ TEST(AcquisitionPipeline, StopsAndReportsCriticalReadError) {
         x::telem::TimeStamp::now(),
         critical_error
     );
-    auto pipeline = Acquisition(
-        mock_factory,
-        synnax::framer::WriterConfig(),
-        source,
-        x::breaker::Config()
-    );
+    auto pipeline = create_acquisition(mock_factory, source);
 
     ASSERT_TRUE(pipeline.start());
     x::defer::defer stop([&] { pipeline.stop(); });
@@ -547,12 +532,7 @@ TEST(AcquisitionPipeline, DoesNotStopUnstartedPipeline) {
     auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
     const auto mock_factory = std::make_shared<testutil::WriterFactory>(writes);
     const auto source = std::make_shared<MockSource>(x::telem::TimeStamp::now());
-    auto pipeline = Acquisition(
-        mock_factory,
-        synnax::framer::WriterConfig(),
-        source,
-        x::breaker::Config()
-    );
+    auto pipeline = create_acquisition(mock_factory, source);
     ASSERT_FALSE(pipeline.stop());
 }
 
@@ -583,12 +563,7 @@ TEST(AcquisitionPipeline, NominalShutdownDoesNotReportError) {
     auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
     const auto mock_factory = std::make_shared<testutil::WriterFactory>(writes);
     const auto source = std::make_shared<NominalShutdownSource>();
-    auto pipeline = Acquisition(
-        mock_factory,
-        synnax::framer::WriterConfig(),
-        source,
-        x::breaker::Config()
-    );
+    auto pipeline = create_acquisition(mock_factory, source);
     pipeline.start();
     x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_TRUE(source->read_called.load());
@@ -638,11 +613,9 @@ public:
 /// returns without waiting for the read.
 TEST(AcquisitionPipeline, StopInterruptsBlockedRead) {
     const auto source = std::make_shared<InterruptibleSource>();
-    auto pipeline = Acquisition(
+    auto pipeline = create_acquisition(
         std::make_shared<testutil::WriterFactory>(),
-        synnax::framer::WriterConfig(),
-        source,
-        x::breaker::Config()
+        source
     );
     ASSERT_TRUE(pipeline.start());
     x::defer::defer stop([&] { pipeline.stop(); });
@@ -669,11 +642,9 @@ public:
 /// @brief it should not interrupt the source when the pipeline already stopped itself.
 TEST(AcquisitionPipeline, StopSkipsInterruptAfterPipelineStopsItself) {
     const auto source = std::make_shared<FailingSource>();
-    auto pipeline = Acquisition(
+    auto pipeline = create_acquisition(
         std::make_shared<testutil::WriterFactory>(),
-        synnax::framer::WriterConfig(),
-        source,
-        x::breaker::Config()
+        source
     );
     ASSERT_TRUE(pipeline.start());
     x::defer::defer stop([&] { pipeline.stop(); });
