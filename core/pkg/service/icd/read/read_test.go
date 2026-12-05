@@ -643,7 +643,7 @@ var _ = Describe("Read", func() {
 				GinkgoHelper()
 				c := MustSucceed(checker(ctx, reads...))
 				for _, rd := range reads {
-					if _, err := c.Bind(rd); err != nil {
+					if _, err := c.Bind(rd, `topic "plant/status"`); err != nil {
 						return err
 					}
 				}
@@ -656,7 +656,9 @@ var _ = Describe("Read", func() {
 					readOf(status, bind(ts, timeKey), bind(temp, valueKey)),
 				))
 				c := MustSucceed(checker(ctx, rd))
-				Expect(MustSucceed(c.Bind(rd)).Groups()).To(Equal([]read.Group{{
+				Expect(
+					MustSucceed(c.Bind(rd, `topic "plant/status"`)).Groups(),
+				).To(Equal([]read.Group{{
 					Message:   "Status",
 					Index:     timeKey,
 					Stamped:   true,
@@ -670,7 +672,7 @@ var _ = Describe("Read", func() {
 			DescribeTable("Should refuse a read with the path of the problem",
 				func(ctx SpecContext, rd read.Read, msg string) {
 					c := MustSucceed(checker(ctx, rd))
-					Expect(c.Bind(rd)).Error().To(SatisfyAll(
+					Expect(c.Bind(rd, `topic "plant/status"`)).Error().To(SatisfyAll(
 						MatchError(validate.ErrValidation),
 						MatchError(msg),
 					))
@@ -681,7 +683,7 @@ var _ = Describe("Read", func() {
 				),
 				Entry("a read of no messages",
 					readAt(0, plant.Key),
-					"reads.0: reads no messages",
+					`reads.0: topic "plant/status": reads no messages`,
 				),
 				Entry("a message that binds no fields",
 					readAt(0, plant.Key, readOf(status)),
@@ -937,7 +939,7 @@ var _ = Describe("Read", func() {
 					enumerations,
 				))
 				Expect(c.Read(rd)).To(Succeed())
-				_, err := c.Bind(rd)
+				_, err := c.Bind(rd, `topic "plant/status"`)
 				return err
 			}
 
