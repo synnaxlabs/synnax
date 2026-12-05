@@ -715,9 +715,10 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		// its lists, deletes the first channel it reads and the first it writes, and
 		// makes one at each path in one transaction. It returns the Arc's key, the Arc
 		// before the delete, the Arc in the transaction of the heal, and the channels
-		// it
-		// made at the read path and the write path.
-		healText := func(ctx SpecContext) (arc.Key, arc.Base, arc.Base, []channel.Channel) {
+		// it made at the read path and the write path.
+		healText := func(
+			ctx SpecContext,
+		) (arc.Key, arc.Base, arc.Base, []channel.Channel) {
 			GinkgoHelper()
 			made := createChannels(
 				ctx,
@@ -758,8 +759,11 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			})).To(Succeed())
 			return k, before, healed.Base(), live
 		}
-		// graphArc creates a graph Arc with a node for each entry of inputs.
-		graphArc := func(ctx SpecContext, inputs map[string]msgpack.EncodedJSON) arc.Key {
+		// createGraphArc creates a graph Arc with a node for each entry of inputs.
+		createGraphArc := func(
+			ctx SpecContext,
+			inputs map[string]msgpack.EncodedJSON,
+		) arc.Key {
 			GinkgoHelper()
 			var nodes graph.Nodes
 			for key := range inputs {
@@ -796,13 +800,13 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		}
 
 		It(
-			"Should move the read node of a graph onto the channel made at its path and "+
-				"keep its write node on the deleted channel in one create",
+			"Should move the read node of a graph onto the channel made at its path "+
+				"and keep its write node on the deleted channel in one create",
 			func(
 				ctx SpecContext,
 			) {
 				dead := createChannels(ctx, UniqueChannelName(), UniqueChannelName())
-				k := graphArc(ctx, map[string]msgpack.EncodedJSON{
+				k := createGraphArc(ctx, map[string]msgpack.EncodedJSON{
 					"source": {"type": "on", "channel": float64(dead[0].Key())},
 					"sink":   {"type": "write", "channel": float64(dead[1].Key())},
 				})
@@ -842,7 +846,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			"node as kept in the plan of a move to its path", func(ctx SpecContext) {
 			g := createFolder(ctx)
 			dead := createChannelsIn(ctx, &g.Key, UniqueChannelName())
-			k := graphArc(ctx, map[string]msgpack.EncodedJSON{
+			k := createGraphArc(ctx, map[string]msgpack.EncodedJSON{
 				"sink": {"type": "write", "channel": float64(dead[0].Key())},
 			})
 			deleteChannels(ctx, dead...)
@@ -862,7 +866,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				UniqueChannelName(),
 				UniqueChannelName(),
 			)
-			k := graphArc(ctx, map[string]msgpack.EncodedJSON{
+			k := createGraphArc(ctx, map[string]msgpack.EncodedJSON{
 				"source": {"type": "on", "channel": float64(dead[0].Key())},
 				"sink":   {"type": "write", "channel": float64(dead[1].Key())},
 			})
