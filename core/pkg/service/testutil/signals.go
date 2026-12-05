@@ -11,7 +11,9 @@ package testutil
 
 import (
 	"context"
+	"encoding/json/v2"
 	"time"
+	"uuid"
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
@@ -142,4 +144,41 @@ func (s *Signals) OpenStreamer(
 	})
 	gomega.Eventually(responses.Outlet(), 5*time.Second).Should(gomega.Receive())
 	return responses
+}
+
+// ReceiveJSON waits for the next frame on responses and decodes each of its samples
+// into a T. A later sample overwrites the fields that an earlier one set.
+func ReceiveJSON[T any](responses confluence.Outlet[framer.StreamerResponse]) T {
+	ginkgo.GinkgoHelper()
+	var res framer.StreamerResponse
+	gomega.Eventually(responses.Outlet(), 5*time.Second).Should(gomega.Receive(&res))
+	var v T
+	for sample := range res.Frame.SeriesAt(0).Samples() {
+		gomega.Expect(json.Unmarshal(sample, &v)).To(gomega.Succeed())
+	}
+	return v
+}
+
+// ReceiveSetKey waits for the next frame on the set channel that responses streams and
+// returns the key of the record it sets.
+func ReceiveSetKey(responses confluence.Outlet[framer.StreamerResponse]) uuid.UUID {
+	ginkgo.GinkgoHelper()
+	return ReceiveJSON[struct {
+		Key uuid.UUID `json:"key"`
+	}](responses).Key
+}
+
+// ReceiveDeletedKeys waits for the next frame on the delete channel that responses
+// streams and returns the keys it deletes.
+func ReceiveDeletedKeys(
+	responses confluence.Outlet[framer.StreamerResponse],
+) []uuid.UUID {
+	ginkgo.GinkgoHelper()
+	var res framer.StreamerResponse
+	gomega.Eventually(responses.Outlet(), 5*time.Second).Should(gomega.Receive(&res))
+	var keys []uuid.UUID
+	for sample := range res.Frame.SeriesAt(0).Samples() {
+		keys = append(keys, uuid.UUID(sample))
+	}
+	return keys
 }

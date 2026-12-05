@@ -10,12 +10,11 @@
 package testutil_test
 
 import (
-	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -30,7 +29,9 @@ var _ = Describe("Signals", func() {
 			Signals: env.Provider,
 		}))
 		env.Run()
+		sets := env.OpenStreamer(ctx, "sy_labjack_device_set")
 		deletes := env.OpenStreamer(ctx, "sy_labjack_device_delete")
+		acts := env.OpenStreamer(ctx, "sy_labjack_device_action_set")
 		d := device.Device{
 			Rack:       env.Rack.EmbeddedKey,
 			Name:       "T7-0001",
@@ -42,11 +43,18 @@ var _ = Describe("Signals", func() {
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &d)
 		})).To(Succeed())
+		Expect(testutil.ReceiveSetKey(sets)).To(Equal(d.Key))
+		created := testutil.ReceiveJSON[struct {
+			Key     uuid.UUID `json:"key"`
+			Actions []struct {
+				Type string `json:"type"`
+			} `json:"actions"`
+		}](acts)
+		Expect(created.Key).To(Equal(d.Key))
+		Expect(created.Actions).To(HaveExactElements(HaveField("Type", "create")))
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Delete(ctx, d.Key)
 		})).To(Succeed())
-		var res framer.StreamerResponse
-		Eventually(deletes.Outlet(), 5*time.Second).Should(Receive(&res))
-		Expect(res.Frame.SeriesAt(0).Samples()).To(ContainElement(d.Key[:]))
+		Expect(testutil.ReceiveDeletedKeys(deletes)).To(Equal([]uuid.UUID{d.Key}))
 	})
 })

@@ -10,7 +10,6 @@
 package master_test
 
 import (
-	"encoding/json/v2"
 	"time"
 	"uuid"
 
@@ -53,26 +52,14 @@ var _ = Describe("Signals", Ordered, func() {
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return gorp.NewCreate[master.Key, master.Master]().Entry(&d).Exec(ctx, tx)
 		})).To(Succeed())
-		var res framer.StreamerResponse
-		Eventually(sets.Outlet(), 5*time.Second).Should(Receive(&res))
-		var written struct {
-			Key uuid.UUID `json:"key"`
-		}
-		for sample := range res.Frame.SeriesAt(0).Samples() {
-			Expect(json.Unmarshal(sample, &written)).To(Succeed())
-		}
-		Expect(written.Key).To(Equal(d.Key))
+		Expect(svctestutil.ReceiveSetKey(sets)).To(Equal(d.Key))
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return gorp.NewDelete[master.Key, master.Master]().
 				Where(gorp.MatchKeys[master.Key, master.Master](d.Key)).
 				Exec(ctx, tx)
 		})).To(Succeed())
-		Eventually(deletes.Outlet(), 5*time.Second).Should(Receive(&res))
-		var removed []uuid.UUID
-		for sample := range res.Frame.SeriesAt(0).Samples() {
-			removed = append(removed, uuid.UUID(sample))
-		}
-		Expect(removed).To(ContainElement(d.Key))
+		Expect(svctestutil.ReceiveDeletedKeys(deletes)).
+			To(ContainElement(d.Key))
 	})
 
 	It("Should name masters by their key and resource type", func() {
@@ -103,13 +90,7 @@ var _ = Describe("Signals", Ordered, func() {
 	}
 	receive := func(acts confluence.Outlet[framer.StreamerResponse]) scopedFrame {
 		GinkgoHelper()
-		var res framer.StreamerResponse
-		Eventually(acts.Outlet(), 5*time.Second).Should(Receive(&res))
-		var scoped scopedFrame
-		for sample := range res.Frame.SeriesAt(0).Samples() {
-			Expect(json.Unmarshal(sample, &scoped)).To(Succeed())
-		}
-		return scoped
+		return svctestutil.ReceiveJSON[scopedFrame](acts)
 	}
 
 	It("Should publish create and dispatched actions with their dispatch key", func(
