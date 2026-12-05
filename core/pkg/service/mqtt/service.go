@@ -280,6 +280,7 @@ func edgeServiceConfig(cfg ServiceConfig) config.ServiceConfig[EdgeConfig] {
 		Instrumentation: cfg.Instrumentation,
 		Type:            EdgeTaskType,
 		Ladder:          versions.EdgeConfigLadder,
+		Migrations:      []gorp.Migration{v3.EdgeMigration},
 		SetEntryKey:     (*EdgeConfig).SetKey,
 		PatchEntry:      (*EdgeConfig).Patch,
 		HashEntry:       (*EdgeConfig).HashContent,
