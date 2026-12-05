@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	labjackdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
 	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -36,12 +35,11 @@ import (
 
 var _ = Describe("Placement", func() {
 	var (
-		db      *gorp.DB
-		svc     *task.Service
-		racks   *rack.Service
-		devices *device.Service
-		niSvc   *ni.Service
-		lj      *labjack.Service
+		db    *gorp.DB
+		svc   *task.Service
+		racks *rack.Service
+		niSvc *ni.Service
+		lj    *labjack.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
@@ -54,11 +52,6 @@ var _ = Describe("Placement", func() {
 			HostKey:    1,
 			Status:     stat,
 			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
-		}))
-		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
-			DB:     db,
-			Status: stat,
-			Rack:   racks,
 		}))
 		lj = MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
@@ -83,20 +76,6 @@ var _ = Describe("Placement", func() {
 			return racks.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
 		return r.Key
-	}
-	createDevice := func(ctx SpecContext, key string, r rack.Key) {
-		GinkgoHelper()
-		d := device.Device{
-			Key:      key,
-			Rack:     r,
-			Name:     key,
-			Make:     "LabJack",
-			Model:    "LJM_dtT7",
-			Location: "USB",
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).Create(ctx, &d)
-		})).To(Succeed())
 	}
 	createNIDevice := func(ctx SpecContext, r rack.Key) nidevice.Key {
 		GinkgoHelper()
