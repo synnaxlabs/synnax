@@ -411,7 +411,7 @@ describe("Panel.Mosaic overlay", () => {
 
     fireEvent.contextMenu(screen.getAllByText("probe")[0]);
     await screen.findByText("Split horizontally");
-    fireEvent.keyDown(document.body, { code: "Escape" });
+    fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
 
     act(() => {
       store.dispatch(

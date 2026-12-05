@@ -10,6 +10,7 @@
 import asyncio
 import base64
 import threading
+import warnings
 from contextvars import ContextVar
 from uuid import UUID
 
@@ -147,7 +148,7 @@ class Client:
         if own and isinstance(self.proof, PasswordProof):
             self.proof = self.proof.model_copy(update={"username": username})
 
-    def logout(self) -> None:
+    def log_out(self) -> None:
         """Ends the client's own session and forgets it. A later request logs in
         again. A session the Core already ended counts as logged out.
         """
@@ -163,6 +164,15 @@ class Client:
             pass
         finally:
             self._logout_token.reset(reset)
+
+    def logout(self) -> None:
+        """Deprecated: use log_out. The next minor release removes it."""
+        warnings.warn(
+            "auth.Client.logout is deprecated. Use log_out.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        self.log_out()
 
     def _forget(self, token: str) -> None:
         # A failure on an older session must not erase one logged in since.

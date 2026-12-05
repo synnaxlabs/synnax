@@ -55,11 +55,11 @@ const keyEvent = (key: string): KeyboardEventInit => ({
 });
 
 const hold = (key: string): void => {
-  fireEvent.keyDown(window, keyEvent(key));
+  fireEvent.keyDown(document.body, keyEvent(key));
 };
 
 const release = (key: string): void => {
-  fireEvent.keyUp(window, keyEvent(key));
+  fireEvent.keyUp(document.body, keyEvent(key));
 };
 
 const press = (key: string): void => {

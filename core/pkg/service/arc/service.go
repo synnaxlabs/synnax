@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/program"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/ranges"
 	arcstatus "github.com/synnaxlabs/synnax/pkg/service/arc/status"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
@@ -238,7 +239,12 @@ func (s *Service) newRoot(
 }
 
 func standardSymbols() []*symbol.Symbol {
-	return slices.Concat(stl.NewSymbols(), arcstatus.NewSymbols(), ranges.NewSymbols())
+	return slices.Concat(
+		stl.NewSymbols(),
+		arcstatus.NewSymbols(),
+		program.NewSymbols(),
+		ranges.NewSymbols(),
+	)
 }
 
 // LSPConfig configures the language server of one editor session.
