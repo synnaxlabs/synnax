@@ -177,6 +177,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
         dataType: "timestamp",
         isIndex: true,
       })),
+      { retrieveIfNameExists: true },
     );
     const commands = await client.channels.create(
       commandsToCreate.map((c, i) => ({
@@ -184,6 +185,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
         dataType: commandDataType(c),
         index: commandIndexes[i].key,
       })),
+      { retrieveIfNameExists: true },
     );
     commands.forEach((ch, i) => bound.set(commandsToCreate[i].key, ch.key));
   }
