@@ -12,7 +12,9 @@ package metrics_test
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
+	"runtime"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -610,6 +612,9 @@ var _ = Describe("Metrics", func() {
 		It(
 			"Should keep writing metrics after a metric fails to collect",
 			func(ctx SpecContext) {
+				if runtime.GOOS != "linux" {
+					Skip("gopsutil reads HOST_PROC only on Linux")
+				}
 				// gopsutil reads the host's process files from HOST_PROC, so an empty
 				// directory makes the CPU and memory metrics fail.
 				Expect(os.Setenv("HOST_PROC", GinkgoT().TempDir())).To(Succeed())
@@ -628,10 +633,10 @@ var _ = Describe("Metrics", func() {
 				StartRun(svc.Run)
 				var channels []channel.Channel
 				Expect(channelSvc.NewRetrieve().
-					Where(channel.MatchNames(names[2], names[4])).
+					Where(channel.MatchNames(names[1], names[2], names[4])).
 					Entries(&channels).
 					Exec(ctx, dist.DB)).To(Succeed())
-				Expect(channels).To(HaveLen(2))
+				Expect(channels).To(HaveLen(3))
 				keyByName := make(map[string]channel.Key, len(channels))
 				for _, ch := range channels {
 					keyByName[ch.Name] = ch.Key()
@@ -649,21 +654,28 @@ var _ = Describe("Metrics", func() {
 					requests.Close()
 					Eventually(responses.Outlet()).Should(BeClosed())
 				})
-				received := func(name string, match func(float32) bool) func(Gomega) {
-					return func(g Gomega) {
-						var res framer.StreamerResponse
-						g.Eventually(responses.Outlet()).Should(Receive(&res))
-						s := res.Frame.Get(keyByName[name])
-						g.Expect(s.Series).ToNot(BeEmpty())
-						g.Expect(match(s.Series[0].ValueAt[float32](0))).To(BeTrue())
-					}
+				value := func(g Gomega, fr framer.Frame, name string) float32 {
+					s := fr.Get(keyByName[name])
+					g.Expect(s.Series).ToNot(BeEmpty())
+					return s.Series[0].ValueAt[float32](0)
 				}
-				Eventually(received(names[4], func(v float32) bool { return v > 0 })).
-					Should(Succeed())
+				Eventually(func(g Gomega) {
+					var res framer.StreamerResponse
+					g.Eventually(responses.Outlet()).Should(Receive(&res))
+					g.Expect(math.IsNaN(float64(value(g, res.Frame, names[1])))).
+						To(BeTrue())
+					g.Expect(math.IsNaN(float64(value(g, res.Frame, names[2])))).
+						To(BeTrue())
+					g.Expect(value(g, res.Frame, names[4])).To(BeNumerically(">", 0))
+				}).Should(Succeed())
 				Expect(os.Unsetenv("HOST_PROC")).To(Succeed())
-				Eventually(received(names[2], func(v float32) bool {
-					return v >= 0 && v <= 100
-				})).Should(Succeed())
+				Eventually(func(g Gomega) {
+					var res framer.StreamerResponse
+					g.Eventually(responses.Outlet()).Should(Receive(&res))
+					mem := value(g, res.Frame, names[2])
+					g.Expect(mem).To(BeNumerically(">=", 0))
+					g.Expect(mem).To(BeNumerically("<=", 100))
+				}).Should(Succeed())
 			},
 		)
 	})
