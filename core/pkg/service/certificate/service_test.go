@@ -17,6 +17,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
@@ -243,32 +244,64 @@ func newChain(
 		caPEM
 }
 
-// addCAExtension adds an extension list that holds only critical basic constraints
-// that mark a CA.
-func addCAExtension(b *cryptobyte.Builder) {
-	b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
+var (
+	oidBasicConstraints = asn1.ObjectIdentifier{2, 5, 29, 19}
+	oidSubjectKeyID     = asn1.ObjectIdentifier{2, 5, 29, 14}
+	oidECDSAWithSHA256  = asn1.ObjectIdentifier{1, 2, 840, 10045, 4, 3, 2}
+	oidSHA256WithRSA    = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 11}
+	// caConstraints is the DER of basic constraints that mark a CA.
+	caConstraints = []byte{0x30, 0x03, 0x01, 0x01, 0xff}
+)
+
+// extensions returns a builder of an extension list that holds each extension of
+// values, by OID, in order.
+func extensions(
+	ids []asn1.ObjectIdentifier,
+	values [][]byte,
+) func(*cryptobyte.Builder) {
+	return func(b *cryptobyte.Builder) {
 		b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
-			b.AddASN1ObjectIdentifier(asn1.ObjectIdentifier{2, 5, 29, 19})
-			b.AddASN1Boolean(true)
-			b.AddASN1(casn1.OCTET_STRING, func(b *cryptobyte.Builder) {
+			for i, id := range ids {
 				b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
-					b.AddASN1Boolean(true)
+					b.AddASN1ObjectIdentifier(id)
+					b.AddASN1OctetString(values[i])
 				})
-			})
+			}
 		})
-	})
+	}
 }
 
-// newRefusedCA returns a CA certificate for key, issued by issuer with issuerKey, with
-// a negative serial number, which x509.ParseCertificate refuses. Raw holds its DER,
-// and Subject and PublicKey let x509.CreateCertificate use it as a parent.
+// refusedShape sets the parts of a certificate from newRefusedCA that a spec varies.
+type refusedShape struct {
+	// extensions adds the extension list. Nil adds basic constraints that mark a CA.
+	extensions func(*cryptobyte.Builder)
+	// algorithm is the signature algorithm. Nil is ECDSA with SHA-256.
+	algorithm asn1.ObjectIdentifier
+	// signature replaces the signature of the issuer when it is not nil.
+	signature []byte
+	// unsigned leaves out the signature algorithm and the signature.
+	unsigned bool
+}
+
+// newRefusedCA returns a certificate for key, issued by issuer with issuerKey, with a
+// negative serial number, which x509.ParseCertificate refuses. Raw holds its DER, and
+// Subject and PublicKey let x509.CreateCertificate use it as a parent.
 func newRefusedCA(
 	issuer *x509.Certificate,
 	issuerKey *ecdsa.PrivateKey,
 	key *ecdsa.PrivateKey,
+	shape refusedShape,
 ) *x509.Certificate {
 	GinkgoHelper()
-	ecdsaWithSHA256 := asn1.ObjectIdentifier{1, 2, 840, 10045, 4, 3, 2}
+	if shape.extensions == nil {
+		shape.extensions = extensions(
+			[]asn1.ObjectIdentifier{oidBasicConstraints},
+			[][]byte{caConstraints},
+		)
+	}
+	if shape.algorithm == nil {
+		shape.algorithm = oidECDSAWithSHA256
+	}
 	subject := pkix.Name{CommonName: "Intermediate"}
 	rawSubject := MustSucceed(asn1.Marshal(subject.ToRDNSequence()))
 	spki := MustSucceed(x509.MarshalPKIXPublicKey(&key.PublicKey))
@@ -276,13 +309,11 @@ func newRefusedCA(
 	tbs.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
 		b.AddASN1(
 			casn1.Tag(0).Constructed().ContextSpecific(),
-			func(b *cryptobyte.Builder) {
-				b.AddASN1Int64(2)
-			},
+			func(b *cryptobyte.Builder) { b.AddASN1Int64(2) },
 		)
 		b.AddASN1Int64(-1)
 		b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
-			b.AddASN1ObjectIdentifier(ecdsaWithSHA256)
+			b.AddASN1ObjectIdentifier(shape.algorithm)
 		})
 		b.AddBytes(issuer.RawSubject)
 		b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
@@ -291,16 +322,22 @@ func newRefusedCA(
 		})
 		b.AddBytes(rawSubject)
 		b.AddBytes(spki)
-		b.AddASN1(casn1.Tag(3).Constructed().ContextSpecific(), addCAExtension)
+		b.AddASN1(casn1.Tag(3).Constructed().ContextSpecific(), shape.extensions)
 	})
 	tbsDER := MustSucceed(tbs.Bytes())
 	digest := sha256.Sum256(tbsDER)
-	signature := MustSucceed(ecdsa.SignASN1(rand.Reader, issuerKey, digest[:]))
+	signature := shape.signature
+	if signature == nil {
+		signature = MustSucceed(ecdsa.SignASN1(rand.Reader, issuerKey, digest[:]))
+	}
 	var cert cryptobyte.Builder
 	cert.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
 		b.AddBytes(tbsDER)
+		if shape.unsigned {
+			return
+		}
 		b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
-			b.AddASN1ObjectIdentifier(ecdsaWithSHA256)
+			b.AddASN1ObjectIdentifier(shape.algorithm)
 		})
 		b.AddASN1BitString(signature)
 	})
@@ -310,6 +347,13 @@ func newRefusedCA(
 		Subject:    subject,
 		PublicKey:  &key.PublicKey,
 	}
+}
+
+// emptySource presents a certificate with no chain.
+type emptySource struct{}
+
+func (emptySource) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	return &tls.Certificate{}, nil
 }
 
 // p256Warning is the description that a valid certificate whose chain holds a CA with
@@ -1091,7 +1135,12 @@ var _ = Describe("Service", func() {
 				rootKey := newCurveKey(rootCurve)
 				root, _ := newCA(rootKey)
 				intermediateKey := newCurveKey(intermediateCurve)
-				intermediate := newRefusedCA(root, rootKey, intermediateKey)
+				intermediate := newRefusedCA(
+					root,
+					rootKey,
+					intermediateKey,
+					refusedShape{},
+				)
 				Expect(x509.ParseCertificate(intermediate.Raw)).Error().
 					To(MatchError(ContainSubstring("negative serial number")))
 				leafKey := newCurveKey(elliptic.P384())
@@ -1132,6 +1181,126 @@ var _ = Describe("Service", func() {
 				status.VariantSuccess,
 			),
 		)
+
+		DescribeTable("Should read the parts of a refused intermediate that it can",
+			func(
+				ctx SpecContext,
+				intermediateCurve, rootCurve elliptic.Curve,
+				shape refusedShape,
+				variant status.Variant,
+			) {
+				rootKey := newCurveKey(rootCurve)
+				root, _ := newCA(rootKey)
+				intermediateKey := newCurveKey(intermediateCurve)
+				intermediate := newRefusedCA(root, rootKey, intermediateKey, shape)
+				leafKey := newCurveKey(elliptic.P384())
+				intermediatePEM := string(pem.EncodeToMemory(
+					&pem.Block{Type: "CERTIFICATE", Bytes: intermediate.Raw},
+				))
+				e := newEnv(ctx, telem.Hour, certificate.ServiceConfig{
+					Listeners: []certificate.Listener{
+						serve(
+							newChain(
+								intermediate,
+								intermediatePEM,
+								intermediateKey,
+								leafKey,
+							),
+							leafKey,
+						),
+					},
+				})
+				Expect(listenerStatus(ctx, e).Variant).To(Equal(variant))
+			},
+			Entry(
+				"basic constraints after another extension",
+				elliptic.P256(),
+				elliptic.P384(),
+				refusedShape{extensions: extensions(
+					[]asn1.ObjectIdentifier{oidSubjectKeyID, oidBasicConstraints},
+					[][]byte{{0x04, 0x01, 0x01}, caConstraints},
+				)},
+				status.VariantWarning,
+			),
+			Entry(
+				"basic constraints that do not mark a CA",
+				elliptic.P256(),
+				elliptic.P384(),
+				refusedShape{extensions: extensions(
+					[]asn1.ObjectIdentifier{oidBasicConstraints},
+					[][]byte{{0x30, 0x00}},
+				)},
+				status.VariantSuccess,
+			),
+			Entry(
+				"no basic constraints",
+				elliptic.P256(),
+				elliptic.P384(),
+				refusedShape{extensions: extensions(
+					[]asn1.ObjectIdentifier{oidSubjectKeyID},
+					[][]byte{{0x04, 0x01, 0x01}},
+				)},
+				status.VariantSuccess,
+			),
+			Entry(
+				"basic constraints that do not parse",
+				elliptic.P256(),
+				elliptic.P384(),
+				refusedShape{extensions: extensions(
+					[]asn1.ObjectIdentifier{oidBasicConstraints},
+					[][]byte{{0x05, 0x00}},
+				)},
+				status.VariantSuccess,
+			),
+			Entry(
+				"an extension list that does not parse",
+				elliptic.P256(),
+				elliptic.P384(),
+				refusedShape{extensions: func(b *cryptobyte.Builder) {
+					b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
+						b.AddASN1Int64(1)
+					})
+				}},
+				status.VariantSuccess,
+			),
+			Entry(
+				"a signature algorithm other than ECDSA",
+				elliptic.P384(),
+				elliptic.P256(),
+				refusedShape{algorithm: oidSHA256WithRSA},
+				status.VariantSuccess,
+			),
+			Entry(
+				"an ECDSA signature that does not parse",
+				elliptic.P384(),
+				elliptic.P256(),
+				refusedShape{signature: []byte{1, 2, 3}},
+				status.VariantSuccess,
+			),
+			Entry(
+				"no signature",
+				elliptic.P384(),
+				elliptic.P256(),
+				refusedShape{unsigned: true},
+				status.VariantSuccess,
+			),
+		)
+
+		It("Should not report a listener that presents no certificate",
+			func(ctx SpecContext) {
+				_, caPEM := newCA(newCurveKey(elliptic.P384()))
+				Expect(
+					os.WriteFile(filepath.Join(dir, "ca.crt"), []byte(caPEM), 0o600),
+				).To(Succeed())
+				e := newEnv(ctx, telem.Hour, certificate.ServiceConfig{
+					CA: MustSucceed(cert.NewLoader(cert.LoaderConfig{CertsDir: dir})),
+					Listeners: []certificate.Listener{
+						{Address: "localhost:9090", Source: emptySource{}},
+					},
+				})
+				Eventually(func() []status.Key { return lo.Keys(e.own(ctx)) }).
+					Should(ConsistOf("node:1:certificate:ca:" + fingerprint(caPEM)))
+			})
 
 		It("Should keep the expiry message and add the P-256 warning",
 			func(ctx SpecContext) {
