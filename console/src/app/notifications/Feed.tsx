@@ -63,7 +63,7 @@ const RULES: Notifications.Rules = {
   task: Task.createNotificationRule(Device.INTEGRATIONS, [
     FileBrowser.TASK_TYPE,
     HTTP.Device.SCAN_TYPE,
-    Kafka.Device.SCAN_TYPE,
+    Kafka.Cluster.SCAN_TYPE,
     MQTT.Device.SCAN_TYPE,
   ]),
 };
