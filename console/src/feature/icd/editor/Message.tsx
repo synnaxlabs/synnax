@@ -36,7 +36,7 @@ const FORMAT_NAMES: Record<payload.Format, string> = {
 };
 
 const USED_DESCRIPTION =
-  "A task that reads the message shows a warning until someone changes it.";
+  "A task that uses the message shows a warning until someone changes it.";
 
 const formatChangeDescription = (fields: number, used: boolean): string => {
   const sentences: string[] = [];
