@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { query } from "@synnaxlabs/client";
+import { NotFoundError, query } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Panel as PPanel, Task as Base } from "@synnaxlabs/pluto";
@@ -109,13 +109,15 @@ export const TAB: Panel.Tab = {
         );
     }
     const slaves = slavesOf(corpse.payload);
-    if (slaves.length > 0) {
-      const kept = await client.ethercat.slaves.retrieve(slaves);
-      if (kept.length < slaves.length)
+    if (slaves.length > 0)
+      try {
+        await client.ethercat.slaves.retrieve(slaves);
+      } catch (e) {
+        if (!NotFoundError.matches(e)) throw e;
         throw new Error(
           "The task uses slaves that were deleted. Create the task again.",
         );
-    }
+      }
     // The status goes with the instance, not the row: a restored task has
     // nothing running, so core seeds it as never deployed.
     await client.tasks.create({ ...corpse.payload, status: undefined });
