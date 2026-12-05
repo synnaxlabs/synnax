@@ -53,6 +53,8 @@ type engine struct {
 	log       *log.Log
 	ckpt      *checkpoint.Owner
 	budget    *segment.Budget
+	// fileSize is the stream length at which a commit seals the segment of a key.
+	fileSize int64
 	// cursors and readers pool the *logCursor and *logReader values that a Close gave
 	// back, for the reads of every key. A Close clears each value first, so a pooled
 	// value holds nothing of its key, and no value that a cursor or a reader returned
@@ -121,6 +123,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	e := &engine{
 		errorHandler: o.errorHandler,
 		fs:           o.fs,
+		fileSize:     int64(o.fileSize),
 		exec:         o.executor,
 		ready:        make(chan struct{}),
 		reaps:        make(chan struct{}, 1),

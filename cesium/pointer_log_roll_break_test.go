@@ -11,6 +11,8 @@ package cesium_test
 
 import (
 	"math/rand/v2"
+	"strconv"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -24,11 +26,13 @@ var _ = Describe("Pointer log roll breaker", func() {
 	It("Should read a data channel across a roll of its clock's segment", func(
 		ctx SpecContext,
 	) {
+		fs := xfs.NewMem()
 		db := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(xfs.NewMem()),
+			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
+			cesium.WithFileSizeCap(1<<20),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
 		stop := StartRun(db.Run)
@@ -50,9 +54,9 @@ var _ = Describe("Pointer log roll breaker", func() {
 			Start:    2,
 		}))
 		// Sample i has stamp 2(i + 1) and value i mod 251. The clock's segment reaches
-		// 2^30 bytes, and seals, after 2^27 samples, while the data segment holds 2^27
-		// bytes and stays open.
-		const chunk = 1 << 22
+		// the cap of 2^20 bytes, and seals, after 2^17 samples, while the data segment
+		// holds 2^17 bytes and stays open.
+		const chunk = 1 << 14
 		stamps := make([]telem.TimeStamp, chunk)
 		values := make([]uint8, chunk)
 		write := func(from, n int) {
@@ -67,12 +71,25 @@ var _ = Describe("Pointer log roll breaker", func() {
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 		}
-		const roll = 1 << 27
+		const roll = 1 << 17
 		for from := 0; from < roll; from += chunk {
 			write(from, chunk)
 		}
 		write(roll, 16)
 		Expect(w.Close()).To(Succeed())
+		segments := func(key cesium.ChannelKey) int {
+			GinkgoHelper()
+			n := 0
+			dir := strconv.FormatUint(uint64(key), 10)
+			for _, e := range MustSucceed(fs.List(dir)) {
+				if strings.HasSuffix(e.Name(), ".seg") {
+					n++
+				}
+			}
+			return n
+		}
+		Expect(segments(idx)).To(Equal(2))
+		Expect(segments(data)).To(Equal(1))
 		tr := telem.TimeRange{
 			Start: telem.TimeStamp(2 * (roll - 4 + 1)),
 			End:   telem.TimeStamp(2*(roll+4+1) + 1),
