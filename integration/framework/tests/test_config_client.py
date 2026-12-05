@@ -288,6 +288,21 @@ class TestConfigClient:
         _, defs = config_client.ConfigClient(tests_dir=cases_dir).load(loaded)
         assert [d.case for d in defs] == ["config_client_spec/plain"]
 
+    def test_exclude(self, cases_dir: Path) -> None:
+        """Should drop the tests whose case or name matches -x."""
+        tests = []
+        for name in ("alpha_read", "alpha_write", "alpha_slow"):
+            case = f"config_client_spec/{name}"
+            write_case(cases_dir, case=case, source=named_case(name.title()))
+            tests.append({"case": case})
+        (cases_dir / "spec_tests.json").write_text(
+            json.dumps({"sequences": [{"tests": tests}]})
+        )
+        _, defs = config_client.ConfigClient(tests_dir=cases_dir).load(
+            target_filter(parse_args(["spec", "-x", "slow,Alpha_Write"]))
+        )
+        assert [d.case for d in defs] == ["config_client_spec/alpha_read"]
+
     def test_filter_matches_nothing(self, cases_dir: Path) -> None:
         """Should name each case filter when no test matches all of them."""
         write_case(
