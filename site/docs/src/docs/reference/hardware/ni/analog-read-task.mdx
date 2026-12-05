@@ -54,7 +54,7 @@ module fails to start with an NI-DAQmx error that says the resource is reserved.
    **Port** grid.
 5. In **Signal**, select the **Channel type**, then set its fields. The list shows only
    the types that the port takes. See the [channel reference](#channel-reference).
-6. Click <Icon.Play /> (**Start**).
+6. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates the channels. For a device with the identifier `dev1`, port 0 gives
 `dev1_ai_0`, and the built-in temperature sensor gives `dev1_ai_temp`. Each device has
@@ -75,7 +75,7 @@ import synnax as sy
 from synnax import ni
 from x import spatial
 
-dev = client.devices.retrieve(key="<device key>")
+dev = client.ni.devices.retrieve(key="<device key>")
 time = client.channels.create(
     name="dev1_ai_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -85,7 +85,6 @@ pressure = client.channels.create(
 
 task = ni.AnalogReadTask(
     name="Tank sensors",
-    device=dev.key,
     sample_rate=1000,
     stream_rate=25,
     channels=[
@@ -93,6 +92,7 @@ task = ni.AnalogReadTask(
             port=0,
             range=spatial.ClosedBounds(lower=-10, upper=10),
             channel=pressure.key,
+            device=dev.key,
         ),
     ],
 )
@@ -112,7 +112,7 @@ TypeScript does not create channels. Create them first.
 ```typescript
 import { ni } from "@synnaxlabs/client";
 
-const dev = await client.devices.retrieve({ key: "<device key>" });
+const dev = await client.ni.devices.retrieve({ key: "<device key>" });
 const time = await client.channels.create({
   name: "dev1_ai_time",
   isIndex: true,
@@ -214,7 +214,7 @@ Do not use **Referenced single ended** with a grounded source: it makes a ground
 
 Every channel has a `channel`, the Synnax channel that records the value, a `device`,
 the key of the device (**Device**), and a `port` (**Port**). The built-in temperature
-sensor has no port. In Python, a channel with no `device` uses the `device` of the task.
+sensor has no port.
 
 Each table shows the Console label of a setting, with its Python field under it. The
 **Notes** column lists the values that code uses, such as `MetersPerSecondSquared`. The
@@ -895,7 +895,7 @@ Reads force from an IEPE force sensor.
 | --------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------ |
 | Range <small>`range`</small>                                    | `0` to `1`        | In **Force units**.                                                      |
 | Terminal configuration <small>`terminal_config`</small>         | `Cfg_Default`     | See [terminal configuration](#terminal-configuration).                   |
-| Force units <small>`units`</small>                              | `Newtons`         | `Newtons`, `Pounds`, `KilogramForce`.                                    |
+| Force units <small>`units`</small>                              | `Newtons`         | `Newtons` or `Pounds`.                                                   |
 | Sensitivity <small>`sensitivity`</small>                        | `0`               |                                                                          |
 | Sensitivity units <small>`sensitivity_units`</small>            | `mVoltsPerNewton` | The select next to **Sensitivity**: `mVoltsPerNewton`, `mVoltsPerPound`. |
 | Current excitation source <small>`current_excit_source`</small> | `Internal`        | `Internal`, `External`, `None`.                                          |
@@ -1061,15 +1061,15 @@ Lower the **Sample rate**, or move channels to another module.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"No device provided for channel ..."}>
+<Problem.Item message={"The device argument of this task is removed..."}>
 <Problem.Cause>
 
-A Python channel has no `device`, and the task has no `device` either.
+A Python task has a `device`.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Set one of them.
+Set `device` on each channel.
 
 </Problem.Fix>
 </Problem.Item>

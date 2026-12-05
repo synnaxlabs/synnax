@@ -57,20 +57,16 @@ type (
 )
 
 type (
-	createRequestTranslator    struct{}
-	createResponseTranslator   struct{}
-	retrieveRequestTranslator  struct{}
-	retrieveResponseTranslator struct{}
-	dispatchRequestTranslator  struct{}
-	deleteRequestTranslator    struct{}
+	createRequestTranslator   struct{}
+	createResponseTranslator  struct{}
+	dispatchRequestTranslator struct{}
+	deleteRequestTranslator   struct{}
 )
 
 var (
-	_ grpc.BackwardTranslator[chassis.CreateRequest, *CreateRequest]         = createRequestTranslator{}
-	_ grpc.ForwardTranslator[chassis.CreateResponse, *CreateResponse]        = createResponseTranslator{}
-	_ grpc.BackwardTranslator[chassis.RetrieveRequest, *pb.RetrieveRequest]  = retrieveRequestTranslator{}
-	_ grpc.ForwardTranslator[chassis.RetrieveResponse, *pb.RetrieveResponse] = retrieveResponseTranslator{}
-	_ grpc.BackwardTranslator[chassis.DeleteRequest, *DeleteRequest]         = deleteRequestTranslator{}
+	_ grpc.BackwardTranslator[chassis.CreateRequest, *CreateRequest]  = createRequestTranslator{}
+	_ grpc.ForwardTranslator[chassis.CreateResponse, *CreateResponse] = createResponseTranslator{}
+	_ grpc.BackwardTranslator[chassis.DeleteRequest, *DeleteRequest]  = deleteRequestTranslator{}
 )
 
 func (createRequestTranslator) Backward(
@@ -93,20 +89,6 @@ func (createResponseTranslator) Forward(
 		return nil, err
 	}
 	return &CreateResponse{Chassis: list}, nil
-}
-
-func (retrieveRequestTranslator) Backward(
-	_ context.Context,
-	req *pb.RetrieveRequest,
-) (chassis.RetrieveRequest, error) {
-	return pb.RetrieveRequestFromPB(req)
-}
-
-func (retrieveResponseTranslator) Forward(
-	_ context.Context,
-	res chassis.RetrieveResponse,
-) (*pb.RetrieveResponse, error) {
-	return pb.RetrieveResponseToPB(res)
 }
 
 func (deleteRequestTranslator) Backward(
@@ -160,10 +142,14 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	}
 	t.NIChassisCreate = create
 	retrieve := &retrieveServer{
-		RequestTranslator:  retrieveRequestTranslator{},
-		ResponseTranslator: retrieveResponseTranslator{},
-		ServiceDesc:        &NIChassisRetrieveService_ServiceDesc,
-		Errors:             errs,
+		RequestTranslator: grpc.BackwardFunc[chassis.RetrieveRequest, *pb.RetrieveRequest](
+			pb.RetrieveRequestFromPB,
+		),
+		ResponseTranslator: grpc.ForwardFunc[chassis.RetrieveResponse, *pb.RetrieveResponse](
+			pb.RetrieveResponseToPB,
+		),
+		ServiceDesc: &NIChassisRetrieveService_ServiceDesc,
+		Errors:      errs,
 	}
 	t.NIChassisRetrieve = retrieve
 	dispatch := &dispatchServer{

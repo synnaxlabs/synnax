@@ -11,6 +11,7 @@ import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import Setpoint, Value
 from console.schematic.schematic import Schematic
+from framework.utils import create_time_index
 from x import random_name
 
 
@@ -26,11 +27,7 @@ class SetOutput(ConsoleCase):
         INDEX_NAME = f"idx_channel_{random_name()}"
         self.log("Creating channels")
 
-        index_ch = client.channels.create(
-            name=INDEX_NAME,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
+        index_ch = create_time_index(client, INDEX_NAME)
         client.channels.create(
             name=CHANNEL_NAME,
             data_type=sy.DataType.FLOAT64,

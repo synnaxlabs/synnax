@@ -58,7 +58,7 @@ you set come first.
 This works in Node.js, Bun, and Deno. In Deno, give these flags:
 
 ```bash
-deno run --allow-sys=homedir \
+deno run --allow-net --allow-sys=homedir \
   --allow-read="${XDG_CONFIG_HOME:-$HOME/.config}/synnax,$HOME/.synnax" \
   --allow-run --allow-env my_script.ts
 ```
@@ -67,7 +67,7 @@ On macOS, replace `${XDG_CONFIG_HOME:-$HOME/.config}/synnax` with
 `$HOME/Library/Application Support/Synnax`. On Windows, in PowerShell:
 
 ```powershell
-deno run --allow-sys=homedir --allow-read="$env:LOCALAPPDATA\Synnax,$HOME\.synnax" `
+deno run --allow-net --allow-sys=homedir --allow-read="$env:LOCALAPPDATA\Synnax,$HOME\.synnax" `
   --allow-run --allow-env my_script.ts
 ```
 

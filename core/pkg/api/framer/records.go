@@ -104,7 +104,7 @@ func (s *recordSender) Send(res StreamerResponse) error {
 	}
 	res.Frame = frame.NewMulti(keys, series)
 	if res.Frame.Empty() {
-		s.applied += res.Applied
+		s.carry(res)
 	} else if err = s.send(res); err != nil {
 		return err
 	}
@@ -124,6 +124,9 @@ func (s *recordSender) missedRanges() map[channel.Key]telem.TimeRange {
 	return ranges
 }
 
+// carry drops res, and the next response that send sends carries its Applied.
+func (s *recordSender) carry(res StreamerResponse) { s.applied += res.Applied }
+
 // send sends res with the Applied of the responses that Send dropped before it.
 func (s *recordSender) send(res StreamerResponse) error {
 	res.Applied += s.applied
@@ -131,14 +134,39 @@ func (s *recordSender) send(res StreamerResponse) error {
 	return s.StreamSender.Send(res)
 }
 
+// referenceResponse returns a frame of key with the target of each change that the
+// subject can retrieve along with one of the holders that changed it, and false when it
+// would hold none. It leaves held alone, so it can run beside Send.
+func (s *recordSender) referenceResponse(
+	key channel.Key,
+	changes []signals.ReferenceChange,
+) (StreamerResponse, bool, error) {
+	policies, err := s.currentPolicies()
+	if err != nil {
+		return StreamerResponse{}, false, err
+	}
+	allowed := rbac.Allows(s.subject, policies, access.ActionRetrieve)
+	var data []byte
+	for _, c := range changes {
+		if allowed(c.Target) && slices.ContainsFunc(c.Holders, allowed) {
+			sample := telem.MarshalVariableSample([]byte(c.Target.String()))
+			data = append(data, sample...)
+		}
+	}
+	if len(data) == 0 {
+		return StreamerResponse{}, false, nil
+	}
+	series := telem.Series{DataType: telem.StringT, Data: data}
+	return StreamerResponse{
+		Frame: frame.NewMulti(channel.Keys{key}, []telem.Series{series}),
+	}, true, nil
+}
+
 // allowed returns the check of the subject's current policies, adds them to held, and
 // returns whether they grant other access than the policies of the last check.
 func (s *recordSender) allowed() (func(resource.ID) bool, bool, error) {
-	var policies []policy.Policy
-	if err := s.service.db.WithSnapshot(s.ctx, func(snap gorp.Snapshot) (err error) {
-		policies, err = s.service.access.NewEnforcer(snap).Policies(s.ctx, s.subject)
-		return err
-	}); err != nil {
+	policies, err := s.currentPolicies()
+	if err != nil {
 		return nil, false, err
 	}
 	// The policies come in no fixed order, and SameAccess compares them in order.
@@ -160,6 +188,16 @@ func (s *recordSender) carriesRecords(fr Frame) bool {
 		}
 	}
 	return false
+}
+
+// currentPolicies returns the current policies of the subject.
+func (s *recordSender) currentPolicies() ([]policy.Policy, error) {
+	var policies []policy.Policy
+	err := s.service.db.WithSnapshot(s.ctx, func(snap gorp.Snapshot) (err error) {
+		policies, err = s.service.access.NewEnforcer(snap).Policies(s.ctx, s.subject)
+		return err
+	})
+	return policies, err
 }
 
 // keepAllowed returns a copy of the series with only the samples whose record allowed
