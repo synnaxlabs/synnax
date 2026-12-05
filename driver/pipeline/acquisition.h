@@ -62,9 +62,8 @@ public:
     ) = 0;
 
     /// @brief communicates an error encountered by the acquisition pipeline that
-    /// caused it to shut down or occurred during commanded shutdown. Note that this
-    /// method will be called when the pipeline is stopped due to a call to read()
-    /// that returns an error.
+    /// caused it to shut down or occurred during commanded shutdown. It is also called
+    /// when the pipeline stops because a call to read() returns an error.
     ///
     /// After this method is called, the pipeline will NOT make any further calls to
     /// the source (read, stopped_with_err) until the pipeline is restarted.
@@ -177,7 +176,7 @@ class Acquisition final : public Base {
     /// @brief a factory used to instantiate Synnax writers to write acquired data
     /// to. This is typically backed by a synnax client, but can be mocked.
     const std::shared_ptr<WriterFactory> factory;
-    /// @brief the source that the acquisition pipeline reads from in order to push
+    /// @brief the source that the acquisition pipeline reads from to push
     /// new frames to synnax.
     const std::shared_ptr<Source> source;
     /// @brief the configuration for the Synnax writer.
