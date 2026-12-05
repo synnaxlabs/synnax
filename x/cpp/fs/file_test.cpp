@@ -14,6 +14,13 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+#include <chrono>
+#include <thread>
+
+#include <windows.h>
+#endif
+
 #ifndef _WIN32
 #include <csignal>
 
@@ -375,4 +382,64 @@ TEST_F(FileTest, DirectoryLockRemovesFileWhenOnCreateFails) {
     );
     EXPECT_FALSE(std::filesystem::exists(this->dir / "LOCK"));
 }
+
+#ifdef _WIN32
+/// @brief opens path the way a virus scanner can: with no delete sharing.
+HANDLE hold(const std::filesystem::path &path) {
+    return CreateFileW(
+        path.c_str(),
+        GENERIC_READ,
+        FILE_SHARE_READ,
+        nullptr,
+        OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr
+    );
+}
+
+/// @brief it should wait for another process to close a target that it holds with no
+/// delete sharing.
+TEST_F(FileTest, ReplaceWaitsForHeldTarget) {
+    ASSERT_NIL(create(this->dir / "a", "a", MODE));
+    ASSERT_NIL(create(this->dir / "b", "b", MODE));
+    const auto h = hold(this->dir / "b");
+    ASSERT_NE(h, INVALID_HANDLE_VALUE);
+    std::thread release([h] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        CloseHandle(h);
+    });
+    const auto err = replace(this->dir / "a", this->dir / "b");
+    release.join();
+    ASSERT_NIL(err);
+    EXPECT_EQ(read_file(this->dir / "b"), "a");
+}
+
+/// @brief it should wait for another process to close a source that it holds with no
+/// delete sharing.
+TEST_F(FileTest, ReplaceWaitsForHeldSource) {
+    ASSERT_NIL(create(this->dir / "a", "a", MODE));
+    const auto h = hold(this->dir / "a");
+    ASSERT_NE(h, INVALID_HANDLE_VALUE);
+    std::thread release([h] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        CloseHandle(h);
+    });
+    const auto err = replace(this->dir / "a", this->dir / "b");
+    release.join();
+    ASSERT_NIL(err);
+    EXPECT_EQ(read_file(this->dir / "b"), "a");
+}
+
+/// @brief it should fail when another process holds the target past the timeout.
+TEST_F(FileTest, ReplaceFailsWhenTargetStaysHeld) {
+    ASSERT_NIL(create(this->dir / "a", "a", MODE));
+    ASSERT_NIL(create(this->dir / "b", "b", MODE));
+    const auto h = hold(this->dir / "b");
+    ASSERT_NE(h, INVALID_HANDLE_VALUE);
+    const auto err = replace(this->dir / "a", this->dir / "b");
+    CloseHandle(h);
+    ASSERT_OCCURRED_AS(err, FS_ERROR);
+    EXPECT_EQ(read_file(this->dir / "b"), "b");
+}
+#endif
 }
