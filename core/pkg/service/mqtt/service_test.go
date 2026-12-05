@@ -511,12 +511,13 @@ var _ = Describe("Service", func() {
 					Path: []string{"messages", f.m.Key.String(), "payload", "fields"},
 					Key:  fieldKey(f.m, 1).String(),
 				})
-			}, "entries.0.messages.0: binds no fields"),
+			}, `The task reads no fields of message "Status". Change the config, then `+
+				"deploy the task."),
 			Entry("removing the message that it reads", func(f format) icd.Action {
 				return icd.NewRemoveAction(icd.RemovePayload{
 					Path: []string{"messages"}, Key: f.m.Key.String(),
 				})
-			}, "entries.0.messages.0.message: message "),
+			}, " does not exist in ICD Plant. Change the config, then deploy the task."),
 		)
 
 		It("Should save an entry of a message with no fields and report it on the "+
@@ -529,8 +530,9 @@ var _ = Describe("Service", func() {
 			st := taskStatus(ctx, key)
 			Expect(st.Variant).To(Equal(status.VariantError))
 			Expect(st.Message).To(Equal("Task cannot start"))
-			Expect(st.Description).
-				To(ContainSubstring("entries.0.messages.0: binds no fields"))
+			Expect(st.Description).To(Equal(
+				`Message "Ping" has no fields. Change the config, then deploy the task.`,
+			))
 		})
 
 		DescribeTable(
@@ -1256,7 +1258,8 @@ var _ = Describe("Service", func() {
 				st := taskStatus(ctx, key)
 				Expect(st.Variant).To(Equal(status.VariantError))
 				Expect(st.Description).To(ContainSubstring(
-					"targets.0.message: message Setpoint: field unit: needs a channel or a default",
+					"Message Setpoint: field unit: needs a channel or a default. Change " +
+						"the config, then deploy the task.",
 				))
 			},
 		)
@@ -1314,7 +1317,7 @@ var _ = Describe("Service", func() {
 			st := taskStatus(ctx, key)
 			Expect(st.Variant).To(Equal(status.VariantError))
 			Expect(st.Description).To(ContainSubstring(
-				"targets.0.message: message " + m.Key.String() + " does not exist in ICD",
+				"Message " + m.Key.String() + " does not exist in ICD",
 			))
 		})
 
@@ -1328,8 +1331,8 @@ var _ = Describe("Service", func() {
 			st := taskStatus(ctx, key)
 			Expect(st.Variant).To(Equal(status.VariantError))
 			Expect(st.Message).To(Equal("Task cannot start"))
-			Expect(st.Description).To(ContainSubstring(
-				"targets.0.message: message Ping binds no channels",
+			Expect(st.Description).To(Equal(
+				`Message "Ping" has no fields. Change the config, then deploy the task.`,
 			))
 		})
 	})

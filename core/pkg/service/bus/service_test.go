@@ -340,10 +340,10 @@ var _ = Describe("Service", func() {
 					levelField.Base().Key.String(),
 					"messages", reading.Key.String(), "payload", "fields",
 				)
-			}, "entries.0.messages.0: binds no fields"),
+			}, `Message "Reading" has no fields. Change the config, then deploy the task.`),
 			Entry("removing the message that it reads", func() icd.Action {
 				return remove(reading.Key.String(), "messages")
-			}, "entries.0.messages.0.message: message "),
+			}, " does not exist in ICD Pump. Change the config, then deploy the task."),
 		)
 
 		It("Should decode an entry that a save refuses", func(ctx SpecContext) {
@@ -549,7 +549,7 @@ var _ = Describe("Service", func() {
 			Expect(st.Variant).To(Equal(status.VariantError))
 			Expect(st.Message).To(Equal("Task cannot start"))
 			Expect(st.Description).To(ContainSubstring(
-				"targets.0.message: message Ping binds no channels",
+				`Message "Ping" has no fields. Change the config, then deploy the task.`,
 			))
 		})
 
@@ -607,7 +607,8 @@ var _ = Describe("Service", func() {
 				)))
 			st := taskStatus(ctx, key)
 			Expect(st.Variant).To(Equal(status.VariantError))
-			Expect(st.Description).To(ContainSubstring("binds no channels"))
+			Expect(st.Description).To(Equal(`Message "Command" has no field on a ` +
+				"channel. Change the config, then deploy the task."))
 		})
 
 		It("Should keep a target whose message an ICD edit removes and report it "+
@@ -622,8 +623,7 @@ var _ = Describe("Service", func() {
 			st := taskStatus(ctx, key)
 			Expect(st.Variant).To(Equal(status.VariantError))
 			Expect(st.Description).To(ContainSubstring(
-				"targets.0.message: message " + command.Key.String() +
-					" does not exist in ICD",
+				"Message " + command.Key.String() + " does not exist in ICD",
 			))
 		})
 
@@ -647,8 +647,8 @@ var _ = Describe("Service", func() {
 			Expect(st.Variant).To(Equal(status.VariantError))
 			Expect(st.Message).To(Equal("Task cannot start"))
 			Expect(st.Description).To(ContainSubstring(
-				"targets.0.message: message Command: field mode: needs a channel " +
-					"or a default",
+				"Message Command: field mode: needs a channel or a default. Change " +
+					"the config, then deploy the task.",
 			))
 		})
 

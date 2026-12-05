@@ -184,7 +184,7 @@ func openWatched(
 		) error {
 			if c.Device == "" {
 				return validate.PathedError(
-					validate.Errorf("names no status"),
+					validate.Errorf("the device names no status"),
 					"device",
 				)
 			}
@@ -197,7 +197,7 @@ func openWatched(
 			}
 			if st.Message == brokenMessage {
 				return validate.PathedError(
-					validate.Errorf("status is broken"),
+					validate.Errorf("the status of the device is broken"),
 					"device",
 				)
 			}
@@ -1333,8 +1333,8 @@ var _ = Describe("Task", Ordered, func() {
 					return stat.NewWriter(tx).Set(ctx, &st)
 				})).To(Succeed())
 			}
-			const unfitDescription = "The config does not fit: device: status is " +
-				"broken. Change the config, then deploy the task."
+			const unfitDescription = "The status of the device is broken. Change " +
+				"the config, then deploy the task."
 
 			It("Should report a record write that the config no longer fits on the "+
 				"task status", func(ctx SpecContext) {
@@ -1432,10 +1432,10 @@ var _ = Describe("Task", Ordered, func() {
 					status.VariantSuccess, "Task running", ""),
 				Entry("running an older config", true, "c",
 					status.VariantSuccess, "Task running",
-					"The config fits again. The task still runs its last deployed "+
-						"config. Deploy the task to run the new one."),
+					"The task still runs its last deployed config. Deploy the task "+
+						"to run the new one."),
 				Entry("stopped", false, "c", status.VariantInfo, "Task can start",
-					"The config fits again. Deploy the task to run it."),
+					"Deploy the task to run the new config."),
 			)
 
 			It("Should report a record delete that the config no longer fits, in "+
@@ -1448,8 +1448,8 @@ var _ = Describe("Task", Ordered, func() {
 					To(BeEmpty())
 				st := taskStatus(ctx)
 				Expect(st.Variant).To(Equal(status.VariantError))
-				Expect(st.Description).To(Equal("The config does not fit: device: " +
-					"names no status. Change the config, then deploy the task."))
+				Expect(st.Description).To(Equal("The device names no status. Change " +
+					"the config, then deploy the task."))
 			})
 
 			It("Should store, return, and broadcast the error status of a created "+

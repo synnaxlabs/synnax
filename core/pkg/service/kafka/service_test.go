@@ -665,12 +665,13 @@ var _ = Describe("Service", func() {
 						},
 						Key: fieldKey(f.m, 1).String(),
 					})
-				}, "topics.0.records.0.messages.0: binds no fields"),
+				}, `The task reads no fields of message "Status". Change the config, `+
+					"then deploy the task."),
 				Entry("removing the message that it reads", func() icd.Action {
 					return icd.NewRemoveAction(icd.RemovePayload{
 						Path: []string{"messages"}, Key: f.m.Key.String(),
 					})
-				}, "topics.0.records.0.messages.0.message: message "),
+				}, " does not exist in ICD Plant. Change the config, then deploy the task."),
 			)
 
 			It("Should not change when the name of the ICD changes", func(
@@ -907,8 +908,8 @@ var _ = Describe("Service", func() {
 			st := taskStatus(ctx, key)
 			Expect(st.Variant).To(Equal(status.VariantError))
 			Expect(st.Message).To(Equal("Task cannot start"))
-			Expect(st.Description).To(ContainSubstring(
-				"targets.0.message: message Ping binds no channels",
+			Expect(st.Description).To(Equal(
+				`Message "Ping" has no fields. Change the config, then deploy the task.`,
 			))
 		})
 
@@ -1143,8 +1144,8 @@ var _ = Describe("Service", func() {
 					st := taskStatus(ctx, key)
 					Expect(st.Variant).To(Equal(status.VariantError))
 					Expect(st.Description).To(ContainSubstring(
-						"targets.0.message: message Setpoint: field unit: needs a channel or a " +
-							"default",
+						"Message Setpoint: field unit: needs a channel or a default. " +
+							"Change the config, then deploy the task.",
 					))
 				},
 			)
@@ -1203,7 +1204,7 @@ var _ = Describe("Service", func() {
 					st := taskStatus(ctx, key)
 					Expect(st.Variant).To(Equal(status.VariantError))
 					Expect(st.Description).To(ContainSubstring(
-						"targets.0.message: message " + setpoint.Key.String() + " does not exist in ICD",
+						"Message " + setpoint.Key.String() + " does not exist in ICD",
 					))
 				},
 			)

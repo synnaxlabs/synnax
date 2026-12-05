@@ -229,20 +229,21 @@ var _ = Describe("CheckBound", func() {
 	)
 
 	DescribeTable("Should return an error at the path of the first message that binds "+
-		"no fields",
-		func(ctx SpecContext, m func() icd.Message) {
+		"no fields, which names the message",
+		func(ctx SpecContext, m func() icd.Message, expected string) {
 			Expect(resolver.CheckBound(ctx, db, reads(
 				bound(ic.Messages[0]),
 				icd.ReadMessage{Message: m().Key},
 				icd.ReadMessage{Message: ic.Messages[0].Key},
 			))).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("entries.0.messages.1: binds no fields")),
+				MatchError("entries.0.messages.1: "+expected),
 			))
 		},
-		Entry("a message with fields", func() icd.Message { return ic.Messages[0] }),
+		Entry("a message with fields", func() icd.Message { return ic.Messages[0] },
+			`the task reads no fields of message "Status"`),
 		Entry("a JSON message with no fields", func() icd.Message {
 			return ic.Messages[1]
-		}),
+		}, `message "Empty" has no fields`),
 	)
 })

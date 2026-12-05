@@ -268,7 +268,9 @@ var _ = Describe("Resolver", func() {
 				writeAt(0, given.Key, writeOf(setpoint, bind(temp))),
 				writeAt(1, given.Key, writeOf(tagged)),
 				writeAt(2, given.Key, writeOf(binary)),
-			)).To(MatchError("targets.1.message: message Tagged binds no channels"))
+			)).To(MatchError(
+				`targets.1.message: message "Tagged" has no field on a channel`,
+			))
 		})
 
 		Describe("A field with a zero scale", func() {
@@ -449,7 +451,7 @@ var _ = Describe("Resolver", func() {
 			},
 			Entry("no channel binding",
 				writeOf(counts, valueOf(unit.Base().Key, icd.UnsignedWriteValue{})),
-				"targets.0.message: message Counts binds no channels",
+				`targets.0.message: message "Counts" has no field on a channel`,
 			),
 			Entry("a value of another kind than its field",
 				writeOf(
@@ -590,7 +592,9 @@ var _ = Describe("Resolver", func() {
 			ctx SpecContext,
 		) {
 			Expect(check(ctx, writeAt(0, given.Key, writeOf(tagged)))).
-				To(MatchError("targets.0.message: message Tagged binds no channels"))
+				To(MatchError(
+					`targets.0.message: message "Tagged" has no field on a channel`,
+				))
 		})
 
 		It("Should refuse a write that binds a field of a message with no fields", func(
@@ -725,8 +729,8 @@ var _ = Describe("Resolver", func() {
 					writeAt(2, stored.Key, writeOf(empty)),
 				})).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError("targets.1.message: message "+m.Name+
-						" binds no channels"),
+					MatchError(`targets.1.message: message "`+m.Name+
+						`" has no fields`),
 				))
 			},
 			Entry("JSON", empty),

@@ -102,7 +102,7 @@ func DetachEach[T any](
 }
 
 // CheckBound returns a validation error at the path of the first message of reads that
-// binds no fields, since a task cannot start with one. It reads each ICD through snap,
+// reads no fields, since a task cannot start with one. It reads each ICD through snap,
 // and skips a read of an ICD or a message that does not exist, which the check of the
 // read reports.
 func (r Resolver) CheckBound(
@@ -131,14 +131,24 @@ func (r Resolver) CheckBound(
 			continue
 		}
 		for j, rm := range rd.Messages {
-			if _, ok := ic.Message(rm.Message); !ok || len(rm.Bindings) > 0 {
+			msg, ok := ic.Message(rm.Message)
+			if !ok || len(rm.Bindings) > 0 {
 				continue
 			}
 			return validate.PathedError(
-				validate.Errorf("binds no fields"),
+				unbound(msg),
 				slices.Concat(rd.Path, []string{"messages", strconv.Itoa(j)})...,
 			)
 		}
 	}
 	return nil
+}
+
+// unbound returns the validation error of a read of msg that binds no fields. It names
+// msg, and says whether msg has no fields or the read reads none of them.
+func unbound(msg icd.Message) error {
+	if len(fieldsOf(msg.Payload)) == 0 {
+		return validate.Errorf("message %q has no fields", msg.Name)
+	}
+	return validate.Errorf("the task reads no fields of message %q", msg.Name)
 }

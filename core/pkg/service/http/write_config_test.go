@@ -123,8 +123,8 @@ var _ = Describe("Write config", func() {
 		st := taskStatus(ctx, key)
 		Expect(st.Variant).To(Equal(status.VariantError))
 		Expect(st.Message).To(Equal("Task cannot start"))
-		Expect(st.Description).To(ContainSubstring(
-			"endpoints.0.message: message Ping binds no channels",
+		Expect(st.Description).To(Equal(
+			`Message "Ping" has no fields. Change the config, then deploy the task.`,
 		))
 	})
 
@@ -348,8 +348,8 @@ var _ = Describe("Write config", func() {
 				st := taskStatus(ctx, key)
 				Expect(st.Variant).To(Equal(status.VariantError))
 				Expect(st.Description).To(ContainSubstring(
-					"endpoints.0.message: message Setpoint: field unit: needs a channel or a " +
-						"default",
+					"Message Setpoint: field unit: needs a channel or a default. Change " +
+						"the config, then deploy the task.",
 				))
 			},
 		)
@@ -410,7 +410,7 @@ var _ = Describe("Write config", func() {
 				st := taskStatus(ctx, key)
 				Expect(st.Variant).To(Equal(status.VariantError))
 				Expect(st.Description).To(ContainSubstring(
-					"endpoints.0.message: message " + m.Key.String() + " does not exist in ICD",
+					"Message " + m.Key.String() + " does not exist in ICD",
 				))
 			},
 		)

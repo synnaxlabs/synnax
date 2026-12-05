@@ -898,7 +898,7 @@ var _ = Describe("Write task", func() {
 							dev,
 							messageTarget("plant/x", createICD(ctx, m), m),
 						),
-						"target plant/x: message Command binds no channels"
+						`target plant/x: message "Command" has no field on a channel`
 				},
 			),
 			Entry("a field with no binding and no default",

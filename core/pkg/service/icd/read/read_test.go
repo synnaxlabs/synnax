@@ -685,7 +685,7 @@ var _ = Describe("Read", func() {
 				),
 				Entry("a message that binds no fields",
 					readAt(0, plant.Key, readOf(status)),
-					"reads.0.messages.0: message Status binds no fields",
+					`reads.0.messages.0: the task reads no fields of message "Status"`,
 				),
 				Entry("a binding with no channel",
 					readAt(0, plant.Key, readOf(status, bind(temp, 0))),

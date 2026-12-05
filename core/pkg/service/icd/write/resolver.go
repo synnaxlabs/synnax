@@ -175,7 +175,7 @@ func (r Resolver) CheckBound(
 		}
 		msg, _ := ic.Message(w.Message.Message)
 		return validate.PathedError(
-			validate.Errorf("message %s binds no channels", msg.Name),
+			validate.Errorf("message %q has no fields", msg.Name),
 			slices.Concat(w.Path, []string{"message"})...,
 		)
 	}
