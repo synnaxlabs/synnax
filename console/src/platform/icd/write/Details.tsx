@@ -145,25 +145,22 @@ interface MultiplexorValueProps {
   onChange: (value: string) => void;
 }
 
-/** Edits the fixed value of a multiplexor, whose edit can change every binding. */
-const MultiplexorValue = ({ path, onChange }: MultiplexorValueProps): ReactElement => {
-  const { mode } = PForm.useContext();
-  const state = PForm.useFieldState(path, { optional: true });
-  return (
-    <Input.Item
-      label="Value"
-      padHelpText={false}
-      status={state?.status.variant}
-      helpText={state?.status.message}
-    >
+/**
+ * Edits the fixed value of a multiplexor, whose edit can change every binding. It
+ * commits on blur, so a partly typed value never moves a channel.
+ */
+const MultiplexorValue = ({ path, onChange }: MultiplexorValueProps): ReactElement => (
+  <PForm.Field<string> path={deep.present(path)} label="Value" padHelpText={false}>
+    {({ value, preview }) => (
       <Input.Text
-        value={state?.value ?? ""}
+        value={value}
         onChange={onChange}
-        preview={mode === "preview"}
+        preview={preview}
+        onlyChangeOnBlur
       />
-    </Input.Item>
-  );
-};
+    )}
+  </PForm.Field>
+);
 
 export interface FieldDetailsProps {
   /** The bindings of the message that the target sends. */

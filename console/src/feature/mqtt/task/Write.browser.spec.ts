@@ -1095,6 +1095,24 @@ describe("MQTT Write form", () => {
         await fix("2", high);
       });
 
+      it("should move no channel while the user types a fixed value of the multiplexor", async () => {
+        const { mode, low, fields } = createMultiplexed();
+        await renderPayload({ format: "binary", fields });
+        const group = await fieldGroup(mode.name);
+        fireEvent.click(group.getByRole("button", { name: "Value" }));
+        const input = await group.findByLabelText("Value");
+        fireEvent.change(input, { target: { value: "1" } });
+        fireEvent.blur(input);
+        const sent = () =>
+          within(
+            screen.getByRole("treeitem", { name: new RegExp(`^${low.name}`) }),
+          ).queryByText("Not sent") == null;
+        await waitFor(() => expect(sent()).toBe(true));
+        // An empty value reads as 0, which selects neither low nor high.
+        fireEvent.change(input, { target: { value: "" } });
+        expect(sent()).toBe(true);
+      });
+
       it("should let the user remove the channel of a field that a new default of the multiplexor never selects", async () => {
         const {
           mode,
