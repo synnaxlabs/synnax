@@ -42,7 +42,7 @@ describe("Sift environment tree item", async () => {
             Tree.toResource("sift_environment"),
           ),
         ]),
-        ...Sift.Environment.TREE_ITEMS,
+        ...Sift.TREE_ITEMS,
       },
     });
     return env;
@@ -72,7 +72,7 @@ describe("Sift environment tree item", async () => {
 
   it("should preview a dragged environment with its type name", () => {
     render(
-      Sift.Environment.TREE_ITEMS.sift_environment.haulPreview({
+      Sift.TREE_ITEMS.sift_environment.haulPreview({
         resource: createResource(sift.environment.resourceID(uuid.create()), "Env A"),
         client,
         count: 1,

@@ -14,14 +14,14 @@ import { fireEvent, screen } from "@testing-library/react";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { Sift } from "@/feature/sift";
-import { createSiftDevice } from "@/feature/sift/testutil";
+import { createSiftEnvironment } from "@/feature/sift/testutil";
 import { renderMenuItem } from "@/platform/device/testutil";
 
 const client = createTestClient();
 
 // The items show only once the Core has a Sift connection.
 beforeAll(async () => {
-  await createSiftDevice(client);
+  await createSiftEnvironment(client);
 });
 
 describe("Sift.Range.UploadMenuItem", () => {
