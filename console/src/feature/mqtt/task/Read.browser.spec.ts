@@ -5132,25 +5132,29 @@ describe("MQTT read form", () => {
       });
       const error = vi.spyOn(console, "error").mockImplementation(() => {});
       onTestFinished(() => error.mockRestore());
-      const { container, dev, statuses } = await renderRead({ entries: [entry] });
-      // Only the plan of the later message names a channel after its field.
+      // Only the plan of the later message names a channel after its field. The form
+      // plans on load, and the client cache answers a repeat of a load that succeeded,
+      // so the rejection starts before the form loads.
       const reject = rejectRequests(
         client,
         (target, req) =>
           target === "/channel/retrieve" && JSON.stringify(req).includes("rejected"),
         new Error("plan failed"),
       );
-      try {
-        await clickFailedDeploy(container);
-        // The deploy must fail while the plan is rejected.
-        await waitFor(() => expect(statuses).toContainEqual(START_FAILURE));
-      } finally {
-        reject.mockRestore();
-      }
-      const made = await client.channels.retrieve({ searchTerm: dev.name });
-      expect(
-        made.map(({ name }) => name).filter((n) => n.startsWith(dev.name)),
-      ).toEqual([]);
+      const prefix = await (async () => {
+        try {
+          const { container, dev, statuses } = await renderRead({ entries: [entry] });
+          await clickFailedDeploy(container);
+          await waitFor(() => expect(statuses).toContainEqual(START_FAILURE));
+          return dev.name;
+        } finally {
+          reject.mockRestore();
+        }
+      })();
+      const made = await client.channels.retrieve({ searchTerm: prefix });
+      expect(made.map(({ name }) => name).filter((n) => n.startsWith(prefix))).toEqual(
+        [],
+      );
     });
 
     it("should not give a new entry the stored channel that a disabled entry binds", async () => {
