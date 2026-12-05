@@ -11,7 +11,7 @@ import { NotFoundError, query } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Panel as PPanel, Task as Base } from "@synnaxlabs/pluto";
-import { unique } from "@synnaxlabs/x";
+import { errors, unique } from "@synnaxlabs/x";
 import { cloneElement } from "react";
 
 import { EtherCAT } from "@/feature/ethercat";
@@ -113,9 +113,10 @@ export const TAB: Panel.Tab = {
       try {
         await client.ethercat.slaves.retrieve(slaves);
       } catch (e) {
-        if (!NotFoundError.matches(e)) throw e;
+        if (!NotFoundError.matches(e)) throw errors.fromUnknown(e);
         throw new Error(
           "The task uses slaves that were deleted. Create the task again.",
+          { cause: e },
         );
       }
     // The status goes with the instance, not the row: a restored task has
