@@ -51,12 +51,12 @@ Each automation has a performance level. It sets how hard the automation works t
 on time. To change it, see
 [set the performance level](/reference/control/arc/automations#set-the-performance-level).
 
-| Level  | CPU                | Use when                                                   |
-| ------ | ------------------ | ---------------------------------------------------------- |
-| Auto   | Low                | Most automations. Auto is the default.                     |
-| Low    | Least              | The timing of each fire is not important, or CPU is short. |
-| Medium | Some               | Control loops that must hold timing closely.               |
-| High   | Up to one CPU core | Fast loops, or loops that need the most precise timing.    |
+| Level  | CPU                                                                     | Use when                                                   |
+| ------ | ----------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Auto   | Low. More on Linux for a timer under 1 ms with no real-time permission. | Most automations. Auto is the default.                     |
+| Low    | Least                                                                   | The timing of each fire is not important, or CPU is short. |
+| Medium | Some                                                                    | Control loops that must hold timing closely.               |
+| High   | Up to one CPU core                                                      | Fast loops, or loops that need the most precise timing.    |
 
 Each level waits in a different way on each computer:
 
