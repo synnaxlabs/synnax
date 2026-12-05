@@ -483,10 +483,11 @@ var _ = Describe("Change channels", func() {
 			shown, proj := setup(ctx)
 			stream(ctx, "sy_reference_change", grants...)
 			received := make(chan apiframer.StreamerResponse, 8)
+			c := client
 			go func() {
 				defer GinkgoRecover()
 				for {
-					res, err := client.Receive()
+					res, err := c.Receive()
 					if err != nil {
 						return
 					}
@@ -589,10 +590,11 @@ var _ = Describe("Change channels", func() {
 				Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
 			})
 			responses := make(chan apiframer.StreamerResponse, 8)
+			c := client
 			go func() {
 				defer GinkgoRecover()
 				for {
-					res, err := client.Receive()
+					res, err := c.Receive()
 					if err != nil {
 						return
 					}
