@@ -382,8 +382,6 @@ var _ = Describe("Replay", func() {
 			refused(), "drop of key 5, the clock of segment 3 of key 6"),
 		Entry("a clear of a key with no intent", &log.Intent{Key: 9, Cleared: true},
 			refused(), "intent of key 9 cleared, but it has none"),
-		Entry("a tombstone", &log.Tombstone{Key: 5}, MatchError(log.ErrUnknown),
-			"Tombstone"),
 		Entry("a replace", &log.Replace{Old: 2, New: 5}, MatchError(log.ErrUnknown),
 			"Replace"),
 		Entry("a check", &log.Check{Segment: 2}, MatchError(log.ErrUnknown), "Check"),

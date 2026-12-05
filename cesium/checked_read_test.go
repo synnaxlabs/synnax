@@ -42,6 +42,17 @@ func openSegment(fs xfs.FS, key cesium.ChannelKey) xfs.File {
 	return MustSucceed(fs.Open(dir+"/"+segs[0], os.O_RDWR))
 }
 
+// flip flips the low bit of the byte at file offset off of the one segment of key.
+func flip(fs xfs.FS, key cesium.ChannelKey, off int64) {
+	GinkgoHelper()
+	f := openSegment(fs, key)
+	b := make([]byte, 1)
+	MustSucceed(f.ReadAt(b, off))
+	b[0] ^= 1
+	MustSucceed(f.WriteAt(b, off))
+	Expect(f.Close()).To(Succeed())
+}
+
 var _ = Describe("Checked reads on the pointer log", func() {
 	It("Should refuse a read of a block whose bytes changed on disk, and name its key",
 		func(ctx SpecContext) {
@@ -83,13 +94,8 @@ var _ = Describe("Checked reads on the pointer log", func() {
 				MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Series,
 			).
 				To(HaveLen(1))
+			flip(fs, data, 8)
 			dir := strconv.FormatUint(uint64(data), 10)
-			f := openSegment(fs, data)
-			b := make([]byte, 1)
-			MustSucceed(f.ReadAt(b, 8))
-			b[0] ^= 1
-			MustSucceed(f.WriteAt(b, 8))
-			Expect(f.Close()).To(Succeed())
 			Expect(db.Read(ctx, telem.TimeRangeMax, data)).Error().To(SatisfyAll(
 				MatchError(place.ErrCorrupt),
 				MatchError(ContainSubstring("of key "+dir+" fails two reads")),
@@ -97,6 +103,64 @@ var _ = Describe("Checked reads on the pointer log", func() {
 			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx)).Get(idx).Series).
 				To(HaveLen(1), "another key reads on")
 		})
+
+	// The change is at stream offset 4 of the clock, in the first stamp, or of a key of
+	// variable density, in the bytes of its first sample. Neither change makes an
+	// unchecked cut fail.
+	DescribeTable(
+		"Should refuse a delete whose cut reads a block that changed on disk, "+
+			"and delete nothing",
+		func(ctx SpecContext, variable bool) {
+			fs := xfs.NewMem()
+			db := MustOpen(cesium.Open(
+				ctx,
+				"",
+				cesium.WithFS(fs),
+				cesium.WithPointerLog(),
+				cesium.WithReadsChecked(),
+				cesium.WithRandom(rand.NewPCG(1, 2)),
+			))
+			StartRun(db.Run)
+			idx, data := GenerateChannelKey(), GenerateChannelKey()
+			keys := []cesium.ChannelKey{idx, data}
+			dt, series := telem.Int64T, telem.NewSeriesV[int64](1, 2, 3, 4)
+			changed := idx
+			if variable {
+				dt, series = telem.StringT, telem.NewSeriesV("a", "bb", "ccc", "dddd")
+				changed = data
+			}
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: data, Index: idx, DataType: dt},
+			)).To(Succeed())
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    10 * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+				series,
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
+			flip(fs, changed, 4)
+			Expect(db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{data},
+				(11 * telem.SecondTS).Range(13*telem.SecondTS),
+			)).To(SatisfyAll(
+				MatchError(place.ErrCorrupt),
+				MatchError(ContainSubstring("fails two reads")),
+			))
+			flip(fs, changed, 4)
+			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Len()).
+				To(Equal(int64(4)))
+		},
+		Entry("in a stamp of its clock", false),
+		Entry("in a sample of a key of variable density", true),
+	)
 
 	It("Should refuse read checks without the pointer log", func(ctx SpecContext) {
 		fs := xfs.NewMem()

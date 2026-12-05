@@ -33,7 +33,9 @@ type core struct {
 	count    *pubCount
 	channels map[uint32]*keyEntry
 	segments map[uint64]*segEntry
-	intents  set.Set[uint32]
+	// clocks holds the segments of each clock key.
+	clocks  map[uint32]set.Set[*segEntry]
+	intents set.Set[uint32]
 	// sequence is the sequence of the last durable entry.
 	sequence uint64
 	// limits are the durable limits, below which the state gives out values. reserved
@@ -59,6 +61,7 @@ func newCore(versions set.Set[uint16]) *core {
 		count:    &pubCount{},
 		channels: map[uint32]*keyEntry{},
 		segments: map[uint64]*segEntry{},
+		clocks:   map[uint32]set.Set[*segEntry]{},
 		intents:  set.Set[uint32]{},
 		keys:     set.Set[uint32]{},
 		dropped:  map[uint32]uint64{},
@@ -78,6 +81,26 @@ func (c *core) channel(key uint32) *keyEntry {
 		c.keysChanged = true
 	}
 	return ch
+}
+
+// addSegment adds s to the segments of c and to those of its clock.
+func (c *core) addSegment(s *segEntry) {
+	c.segments[s.vis.ID] = s
+	timed, ok := c.clocks[s.vis.Clock]
+	if !ok {
+		timed = set.Set[*segEntry]{}
+		c.clocks[s.vis.Clock] = timed
+	}
+	timed.Add(s)
+}
+
+// removeSegment takes s out of the segments of c and out of those of its clock.
+func (c *core) removeSegment(s *segEntry) {
+	delete(c.segments, s.vis.ID)
+	timed := c.clocks[s.vis.Clock]
+	if timed.Remove(s); len(timed) == 0 {
+		delete(c.clocks, s.vis.Clock)
+	}
 }
 
 // apply applies the records of the durable entry of sequence, in order, or returns an
@@ -113,6 +136,8 @@ func (c *core) record(r log.Record) error {
 		return nil
 	case *log.Intent:
 		return c.intent(r)
+	case *log.Tombstone:
+		return c.tombstone(r)
 	default:
 		return errors.Wrapf(log.ErrUnknown, "the state does not apply a %T record", r)
 	}
@@ -157,7 +182,7 @@ func (c *core) create(r *log.Create) error {
 		Version:  r.Version,
 		DataType: r.DataType,
 	}, visSpan: noSpan(), dur: durable{created: true, span: noSpan()}}
-	c.segments[r.Segment] = s
+	c.addSegment(s)
 	c.channel(r.Key).insert(s)
 	return nil
 }
@@ -229,6 +254,7 @@ func (c *core) commit(r *log.Commit) error {
 		ch := c.channels[s.key]
 		ch.durSpan = ch.durSpan.cover(p)
 		s.dur.length, s.dur.tailCRC = slot.Length, slot.TailCRC
+		s.trimCommits(telem.Alignment(r.Alignment).AddSamples(r.Samples))
 	}
 	return nil
 }
@@ -252,6 +278,7 @@ func (c *core) seal(r *log.Seal) error {
 		)
 	}
 	s.dur.sealed = true
+	s.commits = nil
 	if s.vis.Sealed && s.vis.Length == s.dur.length {
 		s.dur.pointers, s.dur.span = s.vis.Pointers, s.visSpan
 	}
@@ -268,7 +295,7 @@ func (c *core) bury(s *segEntry) {
 	}
 	ch := c.channels[s.key]
 	ch.remove(s)
-	delete(c.segments, s.vis.ID)
+	c.removeSegment(s)
 	c.addDead(Dead{Segment: s.vis.ID, Key: s.key, Sequence: c.sequence + 1})
 	ch.publish()
 }
@@ -282,8 +309,8 @@ func (c *core) addDead(d Dead) {
 }
 
 func (c *core) drop(key uint32) error {
-	for _, s := range c.segments {
-		if s.key != key && s.vis.Clock == key && s.dur.created {
+	for s := range c.clocks[key] {
+		if s.key != key && s.dur.created {
 			return refuse("drop of key %d, the clock of segment %d of key %d", key,
 				s.vis.ID, s.key)
 		}
@@ -293,7 +320,7 @@ func (c *core) drop(key uint32) error {
 		// The database unlinks the file of each segment once the log covers the Drop
 		// and no read may use it.
 		for _, s := range ch.segs {
-			delete(c.segments, s.vis.ID)
+			c.removeSegment(s)
 			c.addDead(Dead{Segment: s.vis.ID, Key: key, Sequence: c.sequence + 1})
 		}
 		delete(c.channels, key)
