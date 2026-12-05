@@ -312,11 +312,18 @@ inline std::pair<ScaledUnits, x::errors::Error> resolve_scaled_units(
     return {{units, std::move(key)}, x::errors::NIL};
 }
 
-inline x::errors::Error apply(
-    const ::synnax::ni::AIAccelChannel &ch,
+/// @brief a SugaredAPI method that creates a current excited sensor channel with a
+/// sensitivity, such as an IEPE accelerometer.
+using CreateIEPEChan = decltype(&daqmx::SugaredAPI::CreateAIAccelChan);
+
+/// @brief applies a current excited sensor channel with a sensitivity through create.
+template<typename Channel>
+x::errors::Error apply_iepe(
+    const Channel &ch,
     const ApplyContext &ctx,
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-    TaskHandle task_handle
+    TaskHandle task_handle,
+    const CreateIEPEChan create
 ) {
     const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
     const ExcitationConfig excitation_config(
@@ -332,7 +339,7 @@ inline x::errors::Error apply(
     const auto terminal_config = parse_terminal_config(ch.terminal_config);
     auto [scaled, scaled_err] = resolve_scaled_units(ch.custom_scale, ch.units, dmx);
     if (scaled_err) return scaled_err;
-    return dmx->CreateAIAccelChan(
+    return ((*dmx).*create)(
         task_handle,
         loc.c_str(),
         ctx.cfg_path.c_str(),
@@ -346,6 +353,15 @@ inline x::errors::Error apply(
         excitation_config.val,
         scaled.scale_key()
     );
+}
+
+inline x::errors::Error apply(
+    const ::synnax::ni::AIAccelChannel &ch,
+    const ApplyContext &ctx,
+    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
+    TaskHandle task_handle
+) {
+    return apply_iepe(ch, ctx, dmx, task_handle, &daqmx::SugaredAPI::CreateAIAccelChan);
 }
 
 inline x::errors::Error apply(
@@ -642,33 +658,12 @@ inline x::errors::Error apply(
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
-    const ExcitationConfig excitation_config(
-        static_cast<const ::synnax::ni::CurrentExcitation &>(ch)
-    );
-    const auto max_val = ch.range.upper;
-    const auto min_val = ch.range.lower;
-    const auto sensitivity = ch.sensitivity;
-    const auto [sensitivity_units, sensitivity_units_err] = parse_units(
-        ch.sensitivity_units
-    );
-    if (sensitivity_units_err) return sensitivity_units_err;
-    const auto terminal_config = parse_terminal_config(ch.terminal_config);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch.custom_scale, ch.units, dmx);
-    if (scaled_err) return scaled_err;
-    return dmx->CreateAIForceIEPEChan(
+    return apply_iepe(
+        ch,
+        ctx,
+        dmx,
         task_handle,
-        loc.c_str(),
-        ctx.cfg_path.c_str(),
-        terminal_config,
-        min_val,
-        max_val,
-        scaled.units,
-        sensitivity,
-        sensitivity_units,
-        excitation_config.source,
-        excitation_config.val,
-        scaled.scale_key()
+        &daqmx::SugaredAPI::CreateAIForceIEPEChan
     );
 }
 
@@ -1144,33 +1139,12 @@ inline x::errors::Error apply(
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
-    const ExcitationConfig excitation_config(
-        static_cast<const ::synnax::ni::CurrentExcitation &>(ch)
-    );
-    const auto max_val = ch.range.upper;
-    const auto min_val = ch.range.lower;
-    const auto sensitivity = ch.sensitivity;
-    const auto [sensitivity_units, sensitivity_units_err] = parse_units(
-        ch.sensitivity_units
-    );
-    if (sensitivity_units_err) return sensitivity_units_err;
-    const auto terminal_config = parse_terminal_config(ch.terminal_config);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch.custom_scale, ch.units, dmx);
-    if (scaled_err) return scaled_err;
-    return dmx->CreateAIVelocityIEPEChan(
+    return apply_iepe(
+        ch,
+        ctx,
+        dmx,
         task_handle,
-        loc.c_str(),
-        ctx.cfg_path.c_str(),
-        terminal_config,
-        min_val,
-        max_val,
-        scaled.units,
-        sensitivity,
-        sensitivity_units,
-        excitation_config.source,
-        excitation_config.val,
-        scaled.scale_key()
+        &daqmx::SugaredAPI::CreateAIVelocityIEPEChan
     );
 }
 
