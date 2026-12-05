@@ -12,7 +12,7 @@ import numpy as np
 import synnax as sy
 from console.case import ConsoleCase
 from console.plot import Plot
-from framework.utils import assert_envelope, assert_link_format
+from framework.utils import assert_envelope, assert_link_format, create_time_index
 from x import random_name
 
 
@@ -108,11 +108,7 @@ class LinePlot(ConsoleCase):
         index_name = f"test_idx_{suffix}"
         data_name = f"test_data_{suffix}"
 
-        index_ch = self.client.channels.create(
-            name=index_name,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
+        index_ch = create_time_index(self.client, index_name)
         self.client.channels.create(
             name=data_name,
             data_type=sy.DataType.FLOAT32,

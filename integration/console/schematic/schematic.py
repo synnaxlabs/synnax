@@ -23,8 +23,6 @@ from console.schematic.symbol import (
     Properties,
     Symbol,
     box_bottom,
-    box_center_x,
-    box_center_y,
     box_left,
     box_right,
     box_top,
@@ -234,8 +232,7 @@ class Schematic(ConsolePage):
         # The channel tree is windowed, so the item must scroll into the DOM first.
         item = channels.tree.wait_for_name("channel:", channel_name)
         if onto is not None:
-            box = onto.position
-            x, y = box_center_x(box), box_center_y(box)
+            x, y = onto.center
         else:
             if self.pane_locator is None:
                 raise RuntimeError("Schematic pane locator not available")

@@ -16,6 +16,7 @@ from collections.abc import Callable
 import numpy as np
 
 import synnax as sy
+from framework.utils import create_time_index
 from tests.latency.latency import Latency
 
 PAIRS = 1000
@@ -49,20 +50,10 @@ class DriverStateWake(Latency):
         client = self.client
         cmds: list[sy.Channel] = []
         states: list[sy.Channel] = []
-        state_time = client.channels.create(
-            name="state_wake_state_time",
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-            retrieve_if_name_exists=True,
-        )
+        state_time = create_time_index(client, "state_wake_state_time")
         for i in range(2):
             # Each command has its own index, so one command can be written alone.
-            cmd_time = client.channels.create(
-                name=f"state_wake_{i}_cmd_time",
-                is_index=True,
-                data_type=sy.DataType.TIMESTAMP,
-                retrieve_if_name_exists=True,
-            )
+            cmd_time = create_time_index(client, f"state_wake_{i}_cmd_time")
             cmds.append(
                 client.channels.create(
                     name=f"state_wake_{i}_cmd",

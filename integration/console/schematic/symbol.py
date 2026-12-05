@@ -310,6 +310,12 @@ class Symbol(ABC):
         return box
 
     @property
+    def center(self) -> tuple[float, float]:
+        """The x and y of the center of the symbol's bounding box."""
+        box = self.position
+        return box_center_x(box), box_center_y(box)
+
+    @property
     def extent(self) -> FloatRect:
         """Get the symbol's bounding box with its labels and badges above and below
         it, the box that the Console distributes vertically.

@@ -12,13 +12,7 @@ from playwright.sync_api import expect
 import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import Schematic, Symbol, Valve
-from console.schematic.symbol import box_center_x, box_center_y
 from x import random_name
-
-
-def _center(symbol: Symbol) -> tuple[float, float]:
-    box = symbol.position
-    return box_center_x(box), box_center_y(box)
 
 
 def _node(stored: sy.Schematic, key: str) -> sy.schematic.Node | None:
@@ -127,7 +121,7 @@ class GroupsLocksOrder(ConsoleCase):
 
         a.click()
         schematic.wait_for_selection(keys | {group})
-        schematic.page.mouse.dblclick(*_center(a))
+        schematic.page.mouse.dblclick(*a.center)
         schematic.wait_for_selection({Schematic.node_key(a)})
         schematic.press("Escape")
         schematic.wait_for_selection(keys | {group})
@@ -182,7 +176,7 @@ class GroupsLocksOrder(ConsoleCase):
         self.log("Testing a drag that starts on a locked symbol")
         key = Schematic.node_key(locked)
         before = _node(schematic.stored(), key)
-        x, y = _center(locked)
+        x, y = locked.center
         box = target.position
         schematic.page.mouse.move(x, y)
         schematic.page.mouse.down()
@@ -218,7 +212,7 @@ class GroupsLocksOrder(ConsoleCase):
         schematic.wait_for_stored(
             lambda s: _z(s, key) < _z(s, other_key), what=f"{symbol.label} behind"
         )
-        schematic.ctx_menu.open_at(*_center(symbol)).click_sub_option(
+        schematic.ctx_menu.open_at(*symbol.center).click_sub_option(
             "Arrange", "Bring to front"
         )
         schematic.wait_for_stored(
@@ -235,7 +229,7 @@ class GroupsLocksOrder(ConsoleCase):
             if how.startswith("Shift"):
                 schematic.press(how)
             else:
-                schematic.ctx_menu.open_at(*_center(symbol)).click_sub_option(
+                schematic.ctx_menu.open_at(*symbol.center).click_sub_option(
                     "Arrange", how
                 )
 
@@ -293,7 +287,7 @@ class GroupsLocksOrder(ConsoleCase):
         member.click()
         schematic.wait_for_selection(members | {group})
 
-        menu = schematic.ctx_menu.open_at(*_center(locked))
+        menu = schematic.ctx_menu.open_at(*locked.center)
         assert menu.has_option("Unlock"), "Expected the lock after the reload"
         menu.close()
 

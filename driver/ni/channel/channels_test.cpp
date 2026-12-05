@@ -26,13 +26,14 @@ std::shared_ptr<daqmx::SugaredAPI> mock_dmx(std::shared_ptr<daqmx::MockAPI> &moc
 }
 
 /// @brief parses j as an enabled channel of the reader type on the device, applies it
-/// to a mock API, and sets call to the one call it made to fn.
+/// to a new mock API that it sets mock to, and sets call to the one call it made to fn.
 void apply_input(
     const x::json::json &j,
     const std::string &fn,
     nlohmann::json &call,
-    const std::string &reader = "ni_analog_read",
-    const std::string &device = "cDAQ1Mod2"
+    std::shared_ptr<daqmx::MockAPI> &mock,
+    const std::string &reader,
+    const std::string &device
 ) {
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, reader);
@@ -40,12 +41,41 @@ void apply_input(
     ASSERT_NE(chan, nullptr);
     EXPECT_EQ(chan->enabled, true);
     chan->bind_remote_info(synnax::channel::Channel(), device);
-    std::shared_ptr<daqmx::MockAPI> mock;
     const auto dmx = mock_dmx(mock);
     ASSERT_NIL(chan->apply(dmx, nullptr));
     const auto calls = mock->calls_to(fn);
     ASSERT_EQ(calls.size(), 1);
     call = calls[0];
+}
+
+/// @brief applies j like the overload above, to a mock API that the caller does not
+/// read.
+void apply_input(
+    const x::json::json &j,
+    const std::string &fn,
+    nlohmann::json &call,
+    const std::string &reader = "ni_analog_read",
+    const std::string &device = "cDAQ1Mod2"
+) {
+    std::shared_ptr<daqmx::MockAPI> mock;
+    apply_input(j, fn, call, mock, reader, device);
+}
+
+/// @brief applies j like apply_input as a counter channel on cDAQ1Mod3, and checks
+/// that it set a terminal of the channel when sets_terminal is true.
+void apply_counter_input(
+    const x::json::json &j,
+    const std::string &fn,
+    nlohmann::json &call,
+    const bool sets_terminal = false
+) {
+    std::shared_ptr<daqmx::MockAPI> mock;
+    ASSERT_NO_FATAL_FAILURE(
+        apply_input(j, fn, call, mock, "ni_counter_read", "cDAQ1Mod3")
+    );
+    if (sets_terminal) {
+        EXPECT_FALSE(mock->calls_to("SetChanAttributeString").empty());
+    }
 }
 }
 
@@ -67,18 +97,8 @@ TEST(ChannelsTest, ParseAIAccelChan) {
         {"sensitivity_units", "mVoltsPerG"},
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
-    x::json::Parser p(j);
-    const auto chan = channel::parse_input(p, "ni_analog_read");
-    ASSERT_NIL(p.error());
-    ASSERT_NE(chan, nullptr);
-    EXPECT_EQ(chan->enabled, true);
-    chan->bind_remote_info(synnax::channel::Channel(), "cDAQ1Mod2");
-    std::shared_ptr<daqmx::MockAPI> mock;
-    const auto dmx = mock_dmx(mock);
-    ASSERT_NIL(chan->apply(dmx, nullptr));
-    const auto calls = mock->calls_to("CreateAIAccelChan");
-    ASSERT_EQ(calls.size(), 1);
-    const auto &call = calls[0];
+    nlohmann::json call;
+    ASSERT_NO_FATAL_FAILURE(apply_input(j, "CreateAIAccelChan", call));
     EXPECT_EQ(call["args"]["physicalChannel"], "cDAQ1Mod2/ai0");
     EXPECT_EQ(call["args"]["terminalConfig"], DAQmx_Val_Cfg_Default);
     EXPECT_EQ(call["args"]["minVal"], 0);
@@ -689,18 +709,8 @@ TEST(ChannelsTest, ParseDIChan) {
         {"channel", 0},
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
-    x::json::Parser p(j);
-    const auto chan = channel::parse_input(p, "ni_digital_read");
-    ASSERT_NIL(p.error());
-    ASSERT_NE(chan, nullptr);
-    EXPECT_EQ(chan->enabled, true);
-    chan->bind_remote_info(synnax::channel::Channel(), "cDAQ1Mod2");
-    std::shared_ptr<daqmx::MockAPI> mock;
-    const auto dmx = mock_dmx(mock);
-    ASSERT_NIL(chan->apply(dmx, nullptr));
-    const auto calls = mock->calls_to("CreateDIChan");
-    ASSERT_EQ(calls.size(), 1);
-    const auto &call = calls[0];
+    nlohmann::json call;
+    ASSERT_NO_FATAL_FAILURE(apply_input(j, "CreateDIChan", call, "ni_digital_read"));
     EXPECT_EQ(call["args"]["lines"], "cDAQ1Mod2/port0/line1");
 }
 
@@ -753,9 +763,7 @@ TEST(ChannelsTest, ParseCIFrequencyChanHz) {
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     nlohmann::json call;
-    ASSERT_NO_FATAL_FAILURE(
-        apply_input(j, "CreateCIFreqChan", call, "ni_counter_read", "cDAQ1Mod3")
-    );
+    ASSERT_NO_FATAL_FAILURE(apply_counter_input(j, "CreateCIFreqChan", call));
     EXPECT_EQ(call["args"]["counter"], "cDAQ1Mod3/ctr0");
     EXPECT_EQ(call["args"]["minVal"], 2);
     EXPECT_EQ(call["args"]["maxVal"], 1000);
@@ -784,18 +792,8 @@ TEST(ChannelsTest, ParseCIFrequencyChanTicks) {
         {"custom_scale", {{"type", "none"}}},
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
-    x::json::Parser p(j);
-    const auto chan = channel::parse_input(p, "ni_counter_read");
-    ASSERT_NIL(p.error());
-    ASSERT_NE(chan, nullptr);
-    EXPECT_EQ(chan->enabled, true);
-    chan->bind_remote_info(synnax::channel::Channel(), "cDAQ1Mod3");
-    std::shared_ptr<daqmx::MockAPI> mock;
-    const auto dmx = mock_dmx(mock);
-    ASSERT_NIL(chan->apply(dmx, nullptr));
-    const auto calls = mock->calls_to("CreateCIFreqChan");
-    ASSERT_EQ(calls.size(), 1);
-    const auto &call = calls[0];
+    nlohmann::json call;
+    ASSERT_NO_FATAL_FAILURE(apply_counter_input(j, "CreateCIFreqChan", call, true));
     EXPECT_EQ(call["args"]["counter"], "cDAQ1Mod3/ctr1");
     EXPECT_EQ(call["args"]["minVal"], 100);
     EXPECT_EQ(call["args"]["maxVal"], 10000);
@@ -804,7 +802,6 @@ TEST(ChannelsTest, ParseCIFrequencyChanTicks) {
     EXPECT_EQ(call["args"]["measMethod"], DAQmx_Val_LowFreq1Ctr);
     EXPECT_EQ(call["args"]["measTime"], 0.01);
     EXPECT_EQ(call["args"]["divisor"], 1);
-    EXPECT_EQ(!mock->calls_to("SetChanAttributeString").empty(), true);
 }
 
 TEST(ChannelsTest, ParseCIEdgeCountChanRising) {
@@ -822,9 +819,7 @@ TEST(ChannelsTest, ParseCIEdgeCountChanRising) {
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     nlohmann::json call;
-    ASSERT_NO_FATAL_FAILURE(
-        apply_input(j, "CreateCICountEdgesChan", call, "ni_counter_read", "cDAQ1Mod3")
-    );
+    ASSERT_NO_FATAL_FAILURE(apply_counter_input(j, "CreateCICountEdgesChan", call));
     EXPECT_EQ(call["args"]["counter"], "cDAQ1Mod3/ctr0");
     EXPECT_EQ(call["args"]["edge"], DAQmx_Val_Rising);
     EXPECT_EQ(call["args"]["countDirection"], DAQmx_Val_CountUp);
@@ -845,23 +840,14 @@ TEST(ChannelsTest, ParseCIEdgeCountChanFalling) {
         {"terminal", "PFI11"},
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
-    x::json::Parser p(j);
-    const auto chan = channel::parse_input(p, "ni_counter_read");
-    ASSERT_NIL(p.error());
-    ASSERT_NE(chan, nullptr);
-    EXPECT_EQ(chan->enabled, true);
-    chan->bind_remote_info(synnax::channel::Channel(), "cDAQ1Mod3");
-    std::shared_ptr<daqmx::MockAPI> mock;
-    const auto dmx = mock_dmx(mock);
-    ASSERT_NIL(chan->apply(dmx, nullptr));
-    const auto calls = mock->calls_to("CreateCICountEdgesChan");
-    ASSERT_EQ(calls.size(), 1);
-    const auto &call = calls[0];
+    nlohmann::json call;
+    ASSERT_NO_FATAL_FAILURE(
+        apply_counter_input(j, "CreateCICountEdgesChan", call, true)
+    );
     EXPECT_EQ(call["args"]["counter"], "cDAQ1Mod3/ctr2");
     EXPECT_EQ(call["args"]["edge"], DAQmx_Val_Falling);
     EXPECT_EQ(call["args"]["countDirection"], DAQmx_Val_CountDown);
     EXPECT_EQ(call["args"]["initialCount"], 100);
-    EXPECT_EQ(!mock->calls_to("SetChanAttributeString").empty(), true);
 }
 
 TEST(ChannelsTest, ParseCIPeriodChanSeconds) {
@@ -883,9 +869,7 @@ TEST(ChannelsTest, ParseCIPeriodChanSeconds) {
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     nlohmann::json call;
-    ASSERT_NO_FATAL_FAILURE(
-        apply_input(j, "CreateCIPeriodChan", call, "ni_counter_read", "cDAQ1Mod3")
-    );
+    ASSERT_NO_FATAL_FAILURE(apply_counter_input(j, "CreateCIPeriodChan", call));
     EXPECT_EQ(call["args"]["counter"], "cDAQ1Mod3/ctr0");
     EXPECT_EQ(call["args"]["edge"], DAQmx_Val_Rising);
     EXPECT_EQ(call["args"]["measMethod"], DAQmx_Val_DynAvg);
@@ -909,22 +893,11 @@ TEST(ChannelsTest, ParseCIPeriodChanTicks) {
         {"custom_scale", {{"type", "none"}}},
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
-    x::json::Parser p(j);
-    const auto chan = channel::parse_input(p, "ni_counter_read");
-    ASSERT_NIL(p.error());
-    ASSERT_NE(chan, nullptr);
-    EXPECT_EQ(chan->enabled, true);
-    chan->bind_remote_info(synnax::channel::Channel(), "cDAQ1Mod3");
-    std::shared_ptr<daqmx::MockAPI> mock;
-    const auto dmx = mock_dmx(mock);
-    ASSERT_NIL(chan->apply(dmx, nullptr));
-    const auto calls = mock->calls_to("CreateCIPeriodChan");
-    ASSERT_EQ(calls.size(), 1);
-    const auto &call = calls[0];
+    nlohmann::json call;
+    ASSERT_NO_FATAL_FAILURE(apply_counter_input(j, "CreateCIPeriodChan", call, true));
     EXPECT_EQ(call["args"]["counter"], "cDAQ1Mod3/ctr1");
     EXPECT_EQ(call["args"]["edge"], DAQmx_Val_Falling);
     EXPECT_EQ(call["args"]["measMethod"], DAQmx_Val_LowFreq1Ctr);
-    EXPECT_EQ(!mock->calls_to("SetChanAttributeString").empty(), true);
 }
 
 TEST(ChannelsTest, ParseCIPulseWidthChanSeconds) {
@@ -943,9 +916,7 @@ TEST(ChannelsTest, ParseCIPulseWidthChanSeconds) {
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     nlohmann::json call;
-    ASSERT_NO_FATAL_FAILURE(
-        apply_input(j, "CreateCIPulseWidthChan", call, "ni_counter_read", "cDAQ1Mod3")
-    );
+    ASSERT_NO_FATAL_FAILURE(apply_counter_input(j, "CreateCIPulseWidthChan", call));
     EXPECT_EQ(call["args"]["counter"], "cDAQ1Mod3/ctr0");
 }
 
@@ -964,20 +935,11 @@ TEST(ChannelsTest, ParseCIPulseWidthChanTicks) {
         {"custom_scale", {{"type", "none"}}},
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
-    x::json::Parser p(j);
-    const auto chan = channel::parse_input(p, "ni_counter_read");
-    ASSERT_NIL(p.error());
-    ASSERT_NE(chan, nullptr);
-    EXPECT_EQ(chan->enabled, true);
-    chan->bind_remote_info(synnax::channel::Channel(), "cDAQ1Mod3");
-    std::shared_ptr<daqmx::MockAPI> mock;
-    const auto dmx = mock_dmx(mock);
-    ASSERT_NIL(chan->apply(dmx, nullptr));
-    const auto calls = mock->calls_to("CreateCIPulseWidthChan");
-    ASSERT_EQ(calls.size(), 1);
-    const auto &call = calls[0];
+    nlohmann::json call;
+    ASSERT_NO_FATAL_FAILURE(
+        apply_counter_input(j, "CreateCIPulseWidthChan", call, true)
+    );
     EXPECT_EQ(call["args"]["counter"], "cDAQ1Mod3/ctr1");
-    EXPECT_EQ(!mock->calls_to("SetChanAttributeString").empty(), true);
 }
 
 TEST(ChannelsTest, ParseCISemiPeriodChanSeconds) {
@@ -994,9 +956,7 @@ TEST(ChannelsTest, ParseCISemiPeriodChanSeconds) {
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     nlohmann::json call;
-    ASSERT_NO_FATAL_FAILURE(
-        apply_input(j, "CreateCISemiPeriodChan", call, "ni_counter_read", "cDAQ1Mod3")
-    );
+    ASSERT_NO_FATAL_FAILURE(apply_counter_input(j, "CreateCISemiPeriodChan", call));
     EXPECT_EQ(call["args"]["counter"], "cDAQ1Mod3/ctr0");
 }
 
@@ -1014,9 +974,7 @@ TEST(ChannelsTest, ParseCISemiPeriodChanTicks) {
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     nlohmann::json call;
-    ASSERT_NO_FATAL_FAILURE(
-        apply_input(j, "CreateCISemiPeriodChan", call, "ni_counter_read", "cDAQ1Mod3")
-    );
+    ASSERT_NO_FATAL_FAILURE(apply_counter_input(j, "CreateCISemiPeriodChan", call));
     EXPECT_EQ(call["args"]["counter"], "cDAQ1Mod3/ctr1");
 }
 
@@ -1036,9 +994,7 @@ TEST(ChannelsTest, ParseCITwoEdgeSepChanSeconds) {
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     nlohmann::json call;
-    ASSERT_NO_FATAL_FAILURE(
-        apply_input(j, "CreateCITwoEdgeSepChan", call, "ni_counter_read", "cDAQ1Mod3")
-    );
+    ASSERT_NO_FATAL_FAILURE(apply_counter_input(j, "CreateCITwoEdgeSepChan", call));
     EXPECT_EQ(call["args"]["counter"], "cDAQ1Mod3/ctr0");
     EXPECT_EQ(call["args"]["firstEdge"], DAQmx_Val_Rising);
     EXPECT_EQ(call["args"]["secondEdge"], DAQmx_Val_Falling);
@@ -1060,9 +1016,7 @@ TEST(ChannelsTest, ParseCITwoEdgeSepChanTicks) {
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     nlohmann::json call;
-    ASSERT_NO_FATAL_FAILURE(
-        apply_input(j, "CreateCITwoEdgeSepChan", call, "ni_counter_read", "cDAQ1Mod3")
-    );
+    ASSERT_NO_FATAL_FAILURE(apply_counter_input(j, "CreateCITwoEdgeSepChan", call));
     EXPECT_EQ(call["args"]["counter"], "cDAQ1Mod3/ctr1");
     EXPECT_EQ(call["args"]["firstEdge"], DAQmx_Val_Falling);
     EXPECT_EQ(call["args"]["secondEdge"], DAQmx_Val_Rising);
@@ -1085,25 +1039,16 @@ TEST(ChannelsTest, ParseCILinearVelocityChanMetersPerSecond) {
         {"custom_scale", {{"type", "none"}}},
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
-    x::json::Parser p(j);
-    const auto chan = channel::parse_input(p, "ni_counter_read");
-    ASSERT_NIL(p.error());
-    ASSERT_NE(chan, nullptr);
-    EXPECT_EQ(chan->enabled, true);
-    chan->bind_remote_info(synnax::channel::Channel(), "cDAQ1Mod3");
-    std::shared_ptr<daqmx::MockAPI> mock;
-    const auto dmx = mock_dmx(mock);
-    ASSERT_NIL(chan->apply(dmx, nullptr));
-    const auto calls = mock->calls_to("CreateCILinVelocityChan");
-    ASSERT_EQ(calls.size(), 1);
-    const auto &call = calls[0];
+    nlohmann::json call;
+    ASSERT_NO_FATAL_FAILURE(
+        apply_counter_input(j, "CreateCILinVelocityChan", call, true)
+    );
     EXPECT_EQ(call["args"]["counter"], "cDAQ1Mod3/ctr0");
     EXPECT_EQ(call["args"]["minVal"], 0);
     EXPECT_EQ(call["args"]["maxVal"], 10);
     EXPECT_EQ(call["args"]["units"], DAQmx_Val_MetersPerSecond);
     EXPECT_EQ(call["args"]["decodingType"], DAQmx_Val_X4);
     EXPECT_EQ(call["args"]["distPerPulse"], 0.001);
-    EXPECT_EQ(!mock->calls_to("SetChanAttributeString").empty(), true);
 }
 
 TEST(ChannelsTest, ParseCILinearVelocityChanInchesPerSecond) {
@@ -1124,9 +1069,7 @@ TEST(ChannelsTest, ParseCILinearVelocityChanInchesPerSecond) {
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     nlohmann::json call;
-    ASSERT_NO_FATAL_FAILURE(
-        apply_input(j, "CreateCILinVelocityChan", call, "ni_counter_read", "cDAQ1Mod3")
-    );
+    ASSERT_NO_FATAL_FAILURE(apply_counter_input(j, "CreateCILinVelocityChan", call));
     EXPECT_EQ(call["args"]["counter"], "cDAQ1Mod3/ctr1");
     EXPECT_EQ(call["args"]["minVal"], 0);
     EXPECT_EQ(call["args"]["maxVal"], 100);
@@ -1152,25 +1095,16 @@ TEST(ChannelsTest, ParseCIAngularVelocityChanRPM) {
         {"custom_scale", {{"type", "none"}}},
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
-    x::json::Parser p(j);
-    const auto chan = channel::parse_input(p, "ni_counter_read");
-    ASSERT_NIL(p.error());
-    ASSERT_NE(chan, nullptr);
-    EXPECT_EQ(chan->enabled, true);
-    chan->bind_remote_info(synnax::channel::Channel(), "cDAQ1Mod3");
-    std::shared_ptr<daqmx::MockAPI> mock;
-    const auto dmx = mock_dmx(mock);
-    ASSERT_NIL(chan->apply(dmx, nullptr));
-    const auto calls = mock->calls_to("CreateCIAngVelocityChan");
-    ASSERT_EQ(calls.size(), 1);
-    const auto &call = calls[0];
+    nlohmann::json call;
+    ASSERT_NO_FATAL_FAILURE(
+        apply_counter_input(j, "CreateCIAngVelocityChan", call, true)
+    );
     EXPECT_EQ(call["args"]["counter"], "cDAQ1Mod3/ctr0");
     EXPECT_EQ(call["args"]["minVal"], 0);
     EXPECT_EQ(call["args"]["maxVal"], 1000);
     EXPECT_EQ(call["args"]["units"], DAQmx_Val_RPM);
     EXPECT_EQ(call["args"]["decodingType"], DAQmx_Val_X4);
     EXPECT_EQ(call["args"]["pulsesPerRev"], 24);
-    EXPECT_EQ(!mock->calls_to("SetChanAttributeString").empty(), true);
 }
 
 TEST(ChannelsTest, ParseCIAngularVelocityChanRadiansPerSecond) {
@@ -1191,9 +1125,7 @@ TEST(ChannelsTest, ParseCIAngularVelocityChanRadiansPerSecond) {
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     nlohmann::json call;
-    ASSERT_NO_FATAL_FAILURE(
-        apply_input(j, "CreateCIAngVelocityChan", call, "ni_counter_read", "cDAQ1Mod3")
-    );
+    ASSERT_NO_FATAL_FAILURE(apply_counter_input(j, "CreateCIAngVelocityChan", call));
     EXPECT_EQ(call["args"]["counter"], "cDAQ1Mod3/ctr2");
     EXPECT_EQ(call["args"]["minVal"], 0);
     EXPECT_EQ(call["args"]["maxVal"], 100);
@@ -1224,18 +1156,10 @@ TEST(ChannelsTest, ParseCILinearPositionChanMeters) {
         {"custom_scale", {{"type", "none"}}},
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
-    x::json::Parser p(j);
-    const auto chan = channel::parse_input(p, "ni_counter_read");
-    ASSERT_NIL(p.error());
-    ASSERT_NE(chan, nullptr);
-    EXPECT_EQ(chan->enabled, true);
-    chan->bind_remote_info(synnax::channel::Channel(), "cDAQ1Mod3");
-    std::shared_ptr<daqmx::MockAPI> mock;
-    const auto dmx = mock_dmx(mock);
-    ASSERT_NIL(chan->apply(dmx, nullptr));
-    const auto calls = mock->calls_to("CreateCILinEncoderChan");
-    ASSERT_EQ(calls.size(), 1);
-    const auto &call = calls[0];
+    nlohmann::json call;
+    ASSERT_NO_FATAL_FAILURE(
+        apply_counter_input(j, "CreateCILinEncoderChan", call, true)
+    );
     EXPECT_EQ(call["args"]["counter"], "cDAQ1Mod3/ctr0");
     EXPECT_EQ(call["args"]["units"], DAQmx_Val_Meters);
     EXPECT_EQ(call["args"]["decodingType"], DAQmx_Val_X4);
@@ -1244,7 +1168,6 @@ TEST(ChannelsTest, ParseCILinearPositionChanMeters) {
     EXPECT_EQ(call["args"]["zidxEnable"], 1);
     EXPECT_EQ(call["args"]["zidxVal"], 0.0);
     EXPECT_EQ(call["args"]["zidxPhase"], DAQmx_Val_AHighBHigh);
-    EXPECT_EQ(!mock->calls_to("SetChanAttributeString").empty(), true);
 }
 
 TEST(ChannelsTest, ParseCILinearPositionChanInches) {
@@ -1270,9 +1193,7 @@ TEST(ChannelsTest, ParseCILinearPositionChanInches) {
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     nlohmann::json call;
-    ASSERT_NO_FATAL_FAILURE(
-        apply_input(j, "CreateCILinEncoderChan", call, "ni_counter_read", "cDAQ1Mod3")
-    );
+    ASSERT_NO_FATAL_FAILURE(apply_counter_input(j, "CreateCILinEncoderChan", call));
     EXPECT_EQ(call["args"]["counter"], "cDAQ1Mod3/ctr1");
     EXPECT_EQ(call["args"]["units"], DAQmx_Val_Inches);
     EXPECT_EQ(call["args"]["decodingType"], DAQmx_Val_X2);
@@ -1305,18 +1226,10 @@ TEST(ChannelsTest, ParseCIAngularPositionChanDegrees) {
         {"custom_scale", {{"type", "none"}}},
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
-    x::json::Parser p(j);
-    const auto chan = channel::parse_input(p, "ni_counter_read");
-    ASSERT_NIL(p.error());
-    ASSERT_NE(chan, nullptr);
-    EXPECT_EQ(chan->enabled, true);
-    chan->bind_remote_info(synnax::channel::Channel(), "cDAQ1Mod3");
-    std::shared_ptr<daqmx::MockAPI> mock;
-    const auto dmx = mock_dmx(mock);
-    ASSERT_NIL(chan->apply(dmx, nullptr));
-    const auto calls = mock->calls_to("CreateCIAngEncoderChan");
-    ASSERT_EQ(calls.size(), 1);
-    const auto &call = calls[0];
+    nlohmann::json call;
+    ASSERT_NO_FATAL_FAILURE(
+        apply_counter_input(j, "CreateCIAngEncoderChan", call, true)
+    );
     EXPECT_EQ(call["args"]["counter"], "cDAQ1Mod3/ctr0");
     EXPECT_EQ(call["args"]["units"], DAQmx_Val_Degrees);
     EXPECT_EQ(call["args"]["decodingType"], DAQmx_Val_X4);
@@ -1325,7 +1238,6 @@ TEST(ChannelsTest, ParseCIAngularPositionChanDegrees) {
     EXPECT_EQ(call["args"]["zidxEnable"], 1);
     EXPECT_EQ(call["args"]["zidxVal"], 0.0);
     EXPECT_EQ(call["args"]["zidxPhase"], DAQmx_Val_AHighBHigh);
-    EXPECT_EQ(!mock->calls_to("SetChanAttributeString").empty(), true);
 }
 
 TEST(ChannelsTest, ParseCIAngularPositionChanRadians) {
@@ -1351,9 +1263,7 @@ TEST(ChannelsTest, ParseCIAngularPositionChanRadians) {
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     nlohmann::json call;
-    ASSERT_NO_FATAL_FAILURE(
-        apply_input(j, "CreateCIAngEncoderChan", call, "ni_counter_read", "cDAQ1Mod3")
-    );
+    ASSERT_NO_FATAL_FAILURE(apply_counter_input(j, "CreateCIAngEncoderChan", call));
     EXPECT_EQ(call["args"]["counter"], "cDAQ1Mod3/ctr2");
     EXPECT_EQ(call["args"]["units"], DAQmx_Val_Radians);
     EXPECT_EQ(call["args"]["decodingType"], DAQmx_Val_X1);
@@ -1378,21 +1288,12 @@ TEST(ChannelsTest, ParseCIDutyCycleChanRising) {
         {"custom_scale", {{"type", "none"}}},
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
-    x::json::Parser p(j);
-    const auto chan = channel::parse_input(p, "ni_counter_read");
-    ASSERT_NIL(p.error());
-    ASSERT_NE(chan, nullptr);
-    EXPECT_EQ(chan->enabled, true);
-    chan->bind_remote_info(synnax::channel::Channel(), "cDAQ1Mod3");
-    std::shared_ptr<daqmx::MockAPI> mock;
-    const auto dmx = mock_dmx(mock);
-    ASSERT_NIL(chan->apply(dmx, nullptr));
-    const auto calls = mock->calls_to("CreateCIDutyCycleChan");
-    ASSERT_EQ(calls.size(), 1);
-    const auto &call = calls[0];
+    nlohmann::json call;
+    ASSERT_NO_FATAL_FAILURE(
+        apply_counter_input(j, "CreateCIDutyCycleChan", call, true)
+    );
     EXPECT_EQ(call["args"]["counter"], "cDAQ1Mod3/ctr0");
     EXPECT_EQ(call["args"]["edge"], DAQmx_Val_Rising);
-    EXPECT_EQ(!mock->calls_to("SetChanAttributeString").empty(), true);
 }
 
 TEST(ChannelsTest, ParseCIDutyCycleChanFalling) {
@@ -1410,9 +1311,7 @@ TEST(ChannelsTest, ParseCIDutyCycleChanFalling) {
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     nlohmann::json call;
-    ASSERT_NO_FATAL_FAILURE(
-        apply_input(j, "CreateCIDutyCycleChan", call, "ni_counter_read", "cDAQ1Mod3")
-    );
+    ASSERT_NO_FATAL_FAILURE(apply_counter_input(j, "CreateCIDutyCycleChan", call));
     EXPECT_EQ(call["args"]["counter"], "cDAQ1Mod3/ctr1");
     EXPECT_EQ(call["args"]["edge"], DAQmx_Val_Falling);
 }

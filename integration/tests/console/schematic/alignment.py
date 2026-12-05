@@ -20,8 +20,6 @@ from console.schematic import (
     Setpoint,
     Symbol,
     Valve,
-    ValveThreeWay,
-    ValveThreeWayBall,
 )
 from console.schematic.symbol import (
     box_bottom,
@@ -31,6 +29,7 @@ from console.schematic.symbol import (
     box_right,
     box_top,
 )
+from framework.utils import create_time_index
 from x.spatial import AngularDirection
 
 CHANNEL_NAME = "alignment_command_channel"
@@ -346,11 +345,7 @@ class Alignment(ConsoleCase):
 
     def setup(self) -> None:
         super().setup()
-        index_ch = self.client.channels.create(
-            name=INDEX_NAME,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
+        index_ch = create_time_index(self.client, INDEX_NAME)
         self.client.channels.create(
             name=CHANNEL_NAME,
             data_type=sy.DataType.FLOAT64,
@@ -367,19 +362,21 @@ class Alignment(ConsoleCase):
 
         # Set up Symbols
         valve_threeway = schematic.create_symbol(
-            ValveThreeWay(
+            Valve(
                 label=CHANNEL_NAME,
                 state_channel=CHANNEL_NAME,
                 command_channel=CHANNEL_NAME,
+                symbol_type="Three way",
             )
         )
         valve_threeway.move(delta_x=-150, delta_y=0)
 
         valve_threeway_ball = schematic.create_symbol(
-            ValveThreeWayBall(
+            Valve(
                 label=CHANNEL_NAME,
                 state_channel=CHANNEL_NAME,
                 command_channel=CHANNEL_NAME,
+                symbol_type="Three-way ball",
             )
         )
         valve_threeway_ball.move(delta_x=150, delta_y=-20)

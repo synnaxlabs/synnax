@@ -23,7 +23,8 @@ import ctypes
 import os
 import platform
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 import synnax as sy
@@ -211,6 +212,24 @@ def _restore_device_and_wait(
         log(f"Warning: restore failed: {e}")
 
 
+@contextmanager
+def _device_removed(
+    client: sy.Synnax,
+    log: Callable[[str], None],
+    alias: str,
+    device: sy.ni.device.Device,
+) -> Iterator[None]:
+    """Remove a device from NI MAX for the body of the block. The NI MAX config is
+    always restored, even if the removal or the body fails."""
+    saved_config = _export_ni_config()
+    try:
+        _remove_device_and_wait(client, log, alias, device.key)
+        yield
+    finally:
+        _restore_device_and_wait(client, log, saved_config, device.name)
+        os.unlink(saved_config)
+
+
 def _delete_replaced_device(
     client: sy.Synnax, alias: str, key: sy.ni.device.Key
 ) -> None:
@@ -266,23 +285,8 @@ class _NIReadDisconnectMixin[ReadTaskT: ReadTask](ReadTaskCase[ReadTaskT]):
         self.assert_sample_count(task=tsk, strict=False)
 
         # Phase 2: Device removal and recovery (always restores config)
-        saved_config = _export_ni_config()
-        try:
-            _remove_device_and_wait(
-                self.client,
-                self.log,
-                dev,
-                device.key,
-            )
+        with _device_removed(self.client, self.log, dev, device):
             self._assert_no_samples_after_removal(tsk)
-        finally:
-            _restore_device_and_wait(
-                self.client,
-                self.log,
-                saved_config,
-                device.name,
-            )
-            os.unlink(saved_config)
 
         # Phase 3: Verify task recovers after re-add
         self.log("Test 4 - Reconfigure and assert samples resume")
@@ -361,58 +365,29 @@ class _NIWriteDisconnectMixin[TaskT: Task](WriteTaskCase[TaskT]):
 
         # Phase 1: Verify normal operation and reset recovery
         self.log(f"Test 1 - Send commands ({dev})")
-        with tsk.run():
-            send_and_verify_commands(
-                self.client,
-                cmd_keys=self._channel_keys(tsk),
-                writer_name=f"{self.task_name}_pre_reset",
-                task_name=tsk.name,
-                task_key=tsk.key,
-                command_values=self.command_values,
-                state_keys=self._state_keys(tsk),
-            )
+        self._send_commands(tsk, "pre_reset")
 
         self.log(f"Test 2 - Reset {dev} via DAQmxResetDevice")
         _reset_device(dev)
 
         self.log("Test 3 - Send commands after reset")
-        with tsk.run():
-            send_and_verify_commands(
-                self.client,
-                cmd_keys=self._channel_keys(tsk),
-                writer_name=f"{self.task_name}_post_reset",
-                task_name=tsk.name,
-                task_key=tsk.key,
-                command_values=self.command_values,
-                state_keys=self._state_keys(tsk),
-            )
+        self._send_commands(tsk, "post_reset")
 
         # Phase 2: Device removal and recovery (always restores config)
-        saved_config = _export_ni_config()
-        try:
-            _remove_device_and_wait(
-                self.client,
-                self.log,
-                dev,
-                device.key,
-            )
-        finally:
-            _restore_device_and_wait(
-                self.client,
-                self.log,
-                saved_config,
-                device.name,
-            )
-            os.unlink(saved_config)
+        with _device_removed(self.client, self.log, dev, device):
+            pass
 
         # Phase 3: Verify task recovers after re-add
         self.log("Test 4 - Reconfigure and send commands after re-add")
         self.client.tasks.configure(tsk)
+        self._send_commands(tsk, "post_readd")
+
+    def _send_commands(self, tsk: TaskT, phase: str) -> None:
         with tsk.run():
             send_and_verify_commands(
                 self.client,
                 cmd_keys=self._channel_keys(tsk),
-                writer_name=f"{self.task_name}_post_readd",
+                writer_name=f"{self.task_name}_{phase}",
                 task_name=tsk.name,
                 task_key=tsk.key,
                 command_values=self.command_values,
