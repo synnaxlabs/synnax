@@ -591,6 +591,16 @@ def run_options(args: argparse.Namespace) -> RunOptions:
     )
 
 
+def target_filter(args: argparse.Namespace) -> TargetFilter:
+    """Returns the filter of the tests that the parsed command line selects."""
+    selected = parse_target(args.target) if args.target else TargetFilter()
+    if args.filter:
+        selected.flag_filter = split_csv(args.filter)
+    if args.exclude:
+        selected.exclude = split_csv(args.exclude)
+    return selected
+
+
 def main() -> None:
     """Main entry point for the test conductor."""
     args = parse_args()
@@ -622,19 +632,7 @@ def main() -> None:
     )
 
     try:
-        if args.target:
-            target_filter = parse_target(args.target)
-            if args.filter:
-                target_filter.case_filter = split_csv(args.filter)
-        elif args.filter:
-            target_filter = TargetFilter(case_filter=split_csv(args.filter))
-        else:
-            target_filter = TargetFilter()
-
-        if args.exclude:
-            target_filter.exclude = split_csv(args.exclude)
-
-        conductor.load(target_filter)
+        conductor.load(target_filter(args))
         conductor.run_sequence()
         conductor.wait_for_completion()
 
