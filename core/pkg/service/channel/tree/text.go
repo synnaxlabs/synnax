@@ -422,7 +422,7 @@ func (s *Service) planSource(
 // plans again each holder written since p's stamps, the writes of tx included, and each
 // holder of p whose lookups changed. When p is nil or p's change differs from c, it
 // takes the index's stamps instead, and plans each other holder that the index finds
-// for c. Only a cold index, whose stamps are zero, makes it read every holder.
+// for c.
 func (s *Service) checkTexts(
 	ctx context.Context,
 	tx gorp.Snapshot,
