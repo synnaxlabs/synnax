@@ -164,8 +164,8 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
     }
 };
 
-/// @brief sink is passed to the command pipeline to receive incoming
-/// data from Synnax, write it to the device, and update the state.
+/// @brief sink is passed to the command pipeline to receive incoming data
+/// from Synnax, write it to the device, and update the state.
 template<typename T>
 class WriteTaskSink final : public common::Sink {
     const WriteTaskConfig cfg;

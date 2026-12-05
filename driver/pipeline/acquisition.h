@@ -176,8 +176,8 @@ class Acquisition final : public Base {
     /// @brief a factory used to instantiate Synnax writers to write acquired data
     /// to. This is typically backed by a synnax client, but can be mocked.
     const std::shared_ptr<WriterFactory> factory;
-    /// @brief the source that the acquisition pipeline reads from to push
-    /// new frames to synnax.
+    /// @brief the source that the acquisition pipeline reads from to push new frames
+    /// to synnax.
     const std::shared_ptr<Source> source;
     /// @brief the configuration for the Synnax writer.
     synnax::framer::WriterConfig writer_config;
