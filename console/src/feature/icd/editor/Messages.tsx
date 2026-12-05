@@ -17,11 +17,12 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { ICD as PICD } from "@synnaxlabs/pluto";
+import { ICD as PICD, Panel } from "@synnaxlabs/pluto";
 import type { payload } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import type { ReactElement } from "react";
 
+import { useUses } from "@/feature/icd/editor/useUses";
 import { ContextMenu as PlatformContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { ICD } from "@/platform/icd";
@@ -88,6 +89,11 @@ const Item = (props: List.ItemRenderProps<string>): ReactElement | null => {
   );
 };
 
+const REMOVE_ONE_DESCRIPTION =
+  "A task that reads it shows a warning until someone changes the task.";
+const REMOVE_MANY_DESCRIPTION =
+  "A task that reads one of them shows a warning until someone changes the task.";
+
 interface ContextMenuProps extends Menu.ContextMenuMenuProps {
   onRemove: (keys: string[]) => void;
 }
@@ -116,7 +122,8 @@ export interface MessagesProps {
 
 /**
  * Lists the messages of the ICD and adds them. Shift selects a range and Cmd toggles a
- * message. The context menu removes the selected messages.
+ * message. The context menu removes the selected messages, and asks first when tasks
+ * use the ICD.
  */
 export const Messages = ({
   selected,
@@ -124,14 +131,39 @@ export const Messages = ({
   onAdd,
 }: MessagesProps): ReactElement => {
   const { data, remove } = Form.useFieldList(PICD.formPath.messages);
-  const { mode } = Form.useContext();
+  const { mode, get } = Form.useContext();
   const menuProps = Menu.useContextMenu();
-  const handleRemove = (keys: string[]) => onSelect(remove(keys).slice(0, 1));
+  const { key } = Panel.useTabResource();
+  const uses = useUses(key);
+  const confirm = ICD.useConfirm();
+  const handleRemove = async (keys: string[]): Promise<void> => {
+    // Uses that did not load can hold tasks, so the remove asks then too.
+    if (uses?.length !== 0) {
+      const name = get<string>(PICD.formPath.messages[keys[0]].name, {
+        optional: true,
+      })?.value;
+      let shown = pluralize("message", keys.length, true);
+      if (keys.length === 1)
+        shown = name == null || name.trim() === "" ? "this message" : name;
+      const confirmed = await confirm({
+        icd: { key, name: get<string>(PICD.formPath.name).value },
+        title: `ICD.Remove ${pluralize("message", keys.length)}`,
+        message: `Remove ${shown}?`,
+        description:
+          keys.length === 1 ? REMOVE_ONE_DESCRIPTION : REMOVE_MANY_DESCRIPTION,
+        confirm: { label: "Remove" },
+      });
+      if (confirmed !== true) return;
+    }
+    onSelect(remove(keys).slice(0, 1));
+  };
   return (
     <Flex.Box y empty grow className={CSS.BE("icd-editor", "messages")}>
       <Menu.ContextMenu
         {...menuProps}
-        menu={(p) => <ContextMenu {...p} onRemove={handleRemove} />}
+        menu={(p) => (
+          <ContextMenu {...p} onRemove={(keys) => void handleRemove(keys)} />
+        )}
       >
         <Select.Frame<string, icd.Message>
           multiple

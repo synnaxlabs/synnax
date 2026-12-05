@@ -34,6 +34,8 @@ export const dialogID = (key: string): string => `used-by-${key}`;
 
 type PopoverMode = "hover" | "pinned" | null;
 
+const defaultLabel = (count: number): string => `Used by ${count}`;
+
 export interface PopoverProps {
   /** The key of the item, which names its popover for {@link dialogID}. */
   itemKey: string;
@@ -48,6 +50,8 @@ export interface PopoverProps {
    * Keyed by the type.
    */
   selects?: Selects;
+  /** The text of the count. Defaults to "Used by" and the count. */
+  label?: (count: number) => string;
 }
 
 /**
@@ -60,6 +64,7 @@ export const Popover = ({
   uses,
   anchor,
   selects,
+  label = defaultLabel,
 }: PopoverProps): ReactElement => {
   const [mode, setMode] = useState<PopoverMode>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -98,7 +103,7 @@ export const Popover = ({
           onPointerLeave={scheduleClose}
           onClick={() => setMode("pinned")}
         >
-          Used by {count}
+          {label(count)}
         </Button.Button>
       )}
       <Dialog.Dialog
