@@ -7,6 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+Path = string {
+    @doc value   """
+        is the path of a URL, with no query or fragment. It may be empty, and it holds
+        no whitespace.
+    """
+    @go validate pattern "^[^?#[:space:]]*$" "Path must not hold a query, a fragment, or whitespace"
+}
+
 Method enum {
     get     = "GET" {
         @doc value "reads a resource."
