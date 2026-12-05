@@ -632,6 +632,7 @@ var _ = Describe("Change channels", func() {
 				RBAC:    svc.RBAC,
 				Channel: svc.Channel,
 				Status:  svc.Status,
+				Holders: svc.TaskHolders,
 				Impact:  svc.Impact,
 				Tree:    svc.Tree,
 			}))
