@@ -37,15 +37,15 @@ range:
   ```
 
 - Skip a file that a batch of another theme in this run changes before its PR opens.
-  Such a batch is a pushed branch with a commit of the last day and no PR:
+  Such a batch is a branch of this run (`$run` is the run ID of the `Nightly run` line)
+  with no PR:
 
   ```sh
-  git fetch -q origin '+refs/heads/agent/nightly-*:refs/remotes/origin/agent/nightly-*'
   prs=$(gh pr list --state all --limit 500 --json headRefName --jq '.[].headRefName')
-  for b in $(git branch -r --list 'origin/agent/nightly-*'); do
-    grep -qxF "${b#origin/}" <<< "$prs" && continue
-    [ "$(git log -1 --format=%ct "$b")" -gt "$(($(date +%s) - 86400))" ] || continue
-    git diff --name-only "main...$b" -- "<file>"
+  for b in $(git ls-remote --heads origin 'agent/nightly-*' \
+    | sed 's#.*refs/heads/##' | grep -F -- "-$run-"); do
+    grep -qxF "$b" <<< "$prs" && continue
+    git fetch -q origin "$b" && git diff --name-only main...FETCH_HEAD -- "<file>"
   done
   ```
 
@@ -117,7 +117,8 @@ change such code as a side effect of a cleanup. In your report, write only
 
 ## Opening a PR
 
-- Branch: `agent/nightly-<theme>-<short-slug>`.
+- Branch: `agent/nightly-<theme>-<run>-<short-slug>`, where `<run>` is the run ID of the
+  `Nightly run` line.
 - Title: `[<package>] Sentence case description` that names the batch, as in
   `[gorp] Fix three flaky create tests`.
 - Body: fill `.github/pull_request_template.md`. Write `None` for the Linear issue when
