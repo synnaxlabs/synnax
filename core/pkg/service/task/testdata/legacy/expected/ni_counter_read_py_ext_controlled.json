@@ -5,7 +5,7 @@
       "active_edge": "Falling",
       "channel": 3112,
       "count_direction": "CountUp",
-      "device": "fixture-ni-py-ctr-dev",
+      "device": "8de90c1a-790e-5034-a502-033802fe4e19",
       "disabled": false,
       "initial_count": 5,
       "key": "ch-py-ci-edge-count",

@@ -34,8 +34,6 @@ import {
 
 const { pem: PEM, privateKeyPem: PRIVATE_KEY } = CERTIFICATE;
 
-const USES_CHANNEL = "sy_secret_uses_test";
-
 const usesOf = (key: secret.Key) => [{ type: "certificate", key }];
 
 const movedUsesOf = (key: secret.Key) => [{ type: "certificate", key: `${key}-moved` }];
@@ -63,8 +61,8 @@ interface Request {
  * the stream opens only once `open` is called. With `streamless`, the cache has no
  * stream, as a client with no cache has.
  * @returns the client, the fake Core, the keys of each retrieve that asks for uses, and
- * functions that push a frame, send one change on the channel of uses, drop the stream
- * and wait for the reconnect, open a closed stream, and close the cache.
+ * functions that push a frame, send one reference change that names keys, drop the
+ * stream and wait for the reconnect, open a closed stream, and close the cache.
  */
 const createFakeSecrets = async ({
   recordCap,
@@ -73,6 +71,8 @@ const createFakeSecrets = async ({
 }: { recordCap?: number; closed?: boolean; streamless?: boolean } = {}) => {
   const usesRequests: secret.Key[][] = [];
   const listFetches = { count: 0 };
+  // The keys of the secrets that each create request names, in order.
+  const createKeys: string[] = [];
   // A spec takes the errors it expects, so any other error fails it.
   const errors: Error[] = [];
   onTestFinished(() => expect(errors).toEqual([]));
@@ -85,6 +85,7 @@ const createFakeSecrets = async ({
   };
   const send = async (target: string, req: Request, _: z.ZodType, res: z.ZodType) => {
     if (target === "/secret/create") {
+      (req.secrets ?? []).forEach(({ key }) => createKeys.push(key));
       await core.create;
       return res.parse({
         secrets: (req.secrets ?? []).map(({ key, name }) => ({
@@ -138,15 +139,21 @@ const createFakeSecrets = async ({
     clock,
   });
   onTestFinished(async () => await cache.close());
-  const secrets = new secret.Client({ unary, cache, usesChannels: [USES_CHANNEL] });
+  const secrets = new secret.Client({ unary, cache });
   if (!closed) await cache.ensureStreaming();
   const open = async (): Promise<void> => {
     gate.resolve();
     await cache.ensureStreaming();
   };
   const push = (frame: framer.Frame): void => streams.current.push(frame);
-  const change = (): void =>
-    push(new framer.Frame({ [USES_CHANNEL]: new Series(["changed"]) }));
+  const change = (...keys: string[]): void =>
+    push(
+      new framer.Frame({
+        [query.REFERENCE_CHANGE_CHANNEL_NAME]: new Series(
+          keys.map((key) => `${secret.TYPE_RESOURCE_ID.type}:${key}`),
+        ),
+      }),
+    );
   const reconnect = async (): Promise<void> => {
     const { epoch } = cache;
     const dropped = streams.current;
@@ -161,6 +168,7 @@ const createFakeSecrets = async ({
     errors,
     usesRequests,
     listFetches,
+    createKeys,
     push,
     change,
     reconnect,
@@ -1143,20 +1151,21 @@ describe("Secret", () => {
       await secrets.retrieve(stopped);
       off();
       await vi.advanceTimersByTimeAsync(PAST_GRACE);
-      change();
+      change(stopped.key);
       await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
       expect(usesRequests).toEqual([[stopped.key]]);
       const watched = { key: uuid.create(), includeUses: true };
       onTestFinished(secrets.watch(watched).onChange(() => {}));
       await secrets.retrieve(watched);
-      change();
+      change(stopped.key, watched.key);
       await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
       expect(usesRequests).toEqual([[stopped.key], [watched.key], [watched.key]]);
     });
 
     it("should keep the no uses of a secret that a refetch meets during its create", async () => {
       useFakeTimers();
-      const { secrets, core, listFetches, change } = await createFakeSecrets();
+      const { secrets, core, listFetches, change, createKeys } =
+        await createFakeSecrets();
       core.usesOf = () => [];
       const prefix = id.create();
       const list = secrets.watch({ name: { startsWith: prefix }, includeUses: true });
@@ -1169,7 +1178,8 @@ describe("Secret", () => {
         source: "stored",
         value: "a",
       });
-      change();
+      await expect.poll(() => createKeys.length).toBe(1);
+      change(createKeys[0]);
       await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
       create.resolve();
       const { key } = await created;
@@ -1186,7 +1196,7 @@ describe("Secret", () => {
       const q = { key: uuid.create(), includeUses: true };
       onTestFinished(secrets.watch(q).onChange(() => {}));
       await secrets.retrieve(q);
-      for (let i = 0; i < 10; i++) change();
+      for (let i = 0; i < 10; i++) change(q.key);
       await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
       expect(usesRequests).toEqual([[q.key], [q.key]]);
     });
@@ -1200,9 +1210,38 @@ describe("Secret", () => {
       const q = { key: watched, includeUses: true };
       onTestFinished(secrets.watch(q).onChange(() => {}));
       await secrets.retrieve(q);
-      change();
+      change(watched, unwatched);
       await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
       expect(usesRequests).toEqual([[unwatched], [watched], [watched]]);
+    });
+
+    it("should refetch only the watched uses that a change names", async () => {
+      useFakeTimers();
+      const { secrets, usesRequests, change } = await createFakeSecrets();
+      const [named, other] = [uuid.create(), uuid.create()];
+      for (const key of [named, other]) {
+        const q = { key, includeUses: true };
+        onTestFinished(secrets.watch(q).onChange(() => {}));
+        await secrets.retrieve(q);
+      }
+      change(named);
+      await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+      expect(usesRequests).toEqual([[named], [other], [named]]);
+    });
+
+    it("should retrieve no uses for a change to a record of another type", async () => {
+      useFakeTimers();
+      const { secrets, usesRequests, push } = await createFakeSecrets();
+      const q = { key: uuid.create(), includeUses: true };
+      onTestFinished(secrets.watch(q).onChange(() => {}));
+      await secrets.retrieve(q);
+      push(
+        new framer.Frame({
+          [query.REFERENCE_CHANGE_CHANNEL_NAME]: new Series([`channel:${q.key}`]),
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+      expect(usesRequests).toEqual([[q.key]]);
     });
 
     /**
@@ -1217,7 +1256,7 @@ describe("Secret", () => {
       off();
       await vi.advanceTimersByTimeAsync(PAST_GRACE);
       // Nothing watches the uses now, so the refetch that the change starts drops them.
-      fake.change();
+      fake.change(q.key);
       await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
       return { ...fake, q };
     };
@@ -1315,7 +1354,7 @@ describe("Secret", () => {
       await vi.advanceTimersByTimeAsync(PAST_GRACE);
       expect(expectLive(secrets.watch(q).getCached()).uses).toEqual(usesOf(q.key));
       expect(usesRequests).toEqual([[q.key]]);
-      change();
+      change(q.key);
       await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
       expect(usesRequests).toEqual([[q.key], [q.key]]);
     });
@@ -1341,7 +1380,7 @@ describe("Secret", () => {
       await list.retrieve();
       off();
       await vi.advanceTimersByTimeAsync(PAST_GRACE);
-      change();
+      change(key);
       await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
       expect(list.getCached()).toBeUndefined();
       onTestFinished(list.onChange(() => {}));
@@ -1363,7 +1402,7 @@ describe("Secret", () => {
       await list.retrieve();
       off();
       await vi.advanceTimersByTimeAsync(PAST_GRACE);
-      fake.change();
+      fake.change(key);
       await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
       return { ...fake, list };
     };
@@ -1397,7 +1436,7 @@ describe("Secret", () => {
     });
 
     it.each([
-      ["a change", async ({ change }: Fake) => change()],
+      ["a change", async ({ change }: Fake, key: secret.Key) => change(key)],
       ["a reconnect", async ({ reconnect }: Fake) => await reconnect()],
     ])("should not serve a closed query whose uses %s dropped", async (_, drop) => {
       useFakeTimers();
@@ -1407,7 +1446,7 @@ describe("Secret", () => {
       await fake.secrets.retrieve(q);
       off();
       await vi.advanceTimersByTimeAsync(PAST_GRACE);
-      await drop(fake);
+      await drop(fake, q.key);
       await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
       expect(fake.secrets.watch(q).getCached()).toBeUndefined();
     });
@@ -1432,7 +1471,7 @@ describe("Secret", () => {
       const off = secrets.watch(q).onChange(() => {});
       await secrets.retrieve(q);
       core.holding = true;
-      change();
+      change(q.key);
       await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
       off();
       await vi.advanceTimersByTimeAsync(PAST_GRACE);
