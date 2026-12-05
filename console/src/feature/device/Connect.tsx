@@ -17,7 +17,7 @@ import { Pane } from "@synnaxlabs/lyra/pane";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Rack as PRack } from "@synnaxlabs/pluto";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, startTransition, useState } from "react";
 
 import { ConfigureHardware } from "@/feature/device/Configure";
 import {
@@ -155,7 +155,8 @@ const FindStep = ({ hardware, rack, close, onBack }: FindStepProps): ReactElemen
         hardware={hardware}
         rack={rack}
         onBack={onBack}
-        onConfigure={setConfiguring}
+        // A form that suspends would hide the list and so close its native dialog.
+        onConfigure={(key) => startTransition(() => setConfiguring(key))}
       />
     );
   return (
