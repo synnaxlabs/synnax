@@ -56,7 +56,7 @@ export const NETWORK: Network[] = [
   { ...HTTP.Device.NETWORK, ContextMenuItems: HTTP.ContextMenuItems },
   { ...Kafka.Device.NETWORK, ContextMenuItems: Kafka.ContextMenuItems },
   { ...MQTT.Device.NETWORK, ContextMenuItems: MQTT.ContextMenuItems },
-  { ...Sift.Device.NETWORK, ContextMenuItems: Sift.ContextMenuItems },
+  { ...Sift.Environment.NETWORK, ContextMenuItems: Sift.ContextMenuItems },
   { ...Serial.Device.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
   { ...TCP.Device.NETWORK, ContextMenuItems: TCP.ContextMenuItems },
   { ...UDP.Device.NETWORK, ContextMenuItems: UDP.ContextMenuItems },
@@ -105,14 +105,15 @@ const typed = (h: Hardware): Hardware => {
  */
 export const FIND_HARDWARE: Hardware[] = HARDWARE.map(typed);
 
+const withTypedConnect = (n: Network): Network => {
+  if (FLAGS.typedModbusServers && n.key === Modbus.Device.INTEGRATION_KEY)
+    return { ...n, Connect: Modbus.Server.Connect };
+  return n;
+};
+
 /**
- * The integrations that the connect picker connects by address. With
- * `typedModbusServers` on, a new Modbus server goes to the typed server table.
+ * The integrations that the connect picker connects by address. A new Modbus server
+ * goes to its typed table with `typedModbusServers` on. Edit connection on a legacy
+ * device keeps the legacy form of {@link NETWORK}.
  */
-export const CONNECT_NETWORK: Network[] = FLAGS.typedModbusServers
-  ? NETWORK.map((n) =>
-      n.key === Modbus.Device.INTEGRATION_KEY
-        ? { ...n, Connect: Modbus.Server.Connect }
-        : n,
-    )
-  : NETWORK;
+export const CONNECT_NETWORK: Network[] = NETWORK.map(withTypedConnect);

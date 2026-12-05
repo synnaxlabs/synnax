@@ -9,6 +9,18 @@
  * included in the file licenses/APL.txt.
  */
 
-.console-sift-connect__sections {
-    grid-template-columns: minmax(18rem, max-content) minmax(0, 1fr);
+/* ITEM_HEIGHT in Select.tsx matches the height. */
+.console-sift-environment-select__item {
+    gap: 1.5rem;
+    height: 8rem;
+    padding-block: 0;
+}
+
+.console-sift-environment-select__item-text {
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.console-sift-environment-select__dialog {
+    min-width: 360px;
 }
