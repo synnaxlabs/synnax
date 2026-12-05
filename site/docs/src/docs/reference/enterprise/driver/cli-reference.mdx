@@ -63,8 +63,8 @@ service.
 ## login
 
 Asks for the address of the Core, the username, and the password. It creates an API key
-for the saved rack of the Driver, or for a new rack when the Driver saved none for this
-Core, and saves only the key in the
+for the saved rack of the Driver, or for a new rack when it cannot use the saved rack
+(see [install](/reference/enterprise/driver/install)), and saves only the key in the
 [state file](/reference/enterprise/driver/configuration#state-file).
 
 ```bash
