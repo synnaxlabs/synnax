@@ -31,7 +31,9 @@ A Dewesoft device runs in one of two setups. Each module stores its setup.
 
 If the Driver connects to bus 2 of a standalone IOLITE, the module shows the warning
 "Connected to EtherCAT bus 2 IN", and **Configure** tells you to connect Synnax to bus 1
-IN.
+IN. Right after a switch to standalone mode, the module shows "Waiting for a power
+restart" instead, and tells you to connect Synnax to EtherCAT bus 1 IN, then restart the
+power of the device.
 
 In dual mode, DewesoftX drives the digital outputs of an IOLITE 32xDO or 8xDI-4xDO. To
 drive them from Synnax, run the device in standalone mode.
