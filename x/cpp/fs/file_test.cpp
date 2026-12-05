@@ -430,6 +430,43 @@ TEST_F(FileTest, ReplaceWaitsForHeldSource) {
     EXPECT_EQ(read_file(this->dir / "b"), "a");
 }
 
+/// @brief it should wait for another process to close a source that rename_new moves.
+TEST_F(FileTest, RenameNewWaitsForHeldSource) {
+    ASSERT_NIL(create(this->dir / "a", "a", MODE));
+    const auto h = hold(this->dir / "a");
+    ASSERT_NE(h, INVALID_HANDLE_VALUE);
+    std::thread release([h] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        CloseHandle(h);
+    });
+    const auto err = rename_new(this->dir / "a", this->dir / "b");
+    release.join();
+    ASSERT_NIL(err);
+    EXPECT_EQ(read_file(this->dir / "b"), "a");
+}
+
+/// @brief it should fail at once, with no wait, when the target is read-only.
+TEST_F(FileTest, ReplaceFailsAtOnceForReadOnlyTarget) {
+    ASSERT_NIL(create(this->dir / "a", "a", MODE));
+    ASSERT_NIL(create(this->dir / "b", "b", MODE));
+    std::filesystem::permissions(
+        this->dir / "b",
+        perms::owner_write | perms::group_write | perms::others_write,
+        std::filesystem::perm_options::remove
+    );
+    const auto start = std::chrono::steady_clock::now();
+    const auto err = replace(this->dir / "a", this->dir / "b");
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    std::filesystem::permissions(
+        this->dir / "b",
+        perms::owner_write,
+        std::filesystem::perm_options::add
+    );
+    ASSERT_OCCURRED_AS(err, FS_ERROR);
+    EXPECT_LT(elapsed, std::chrono::milliseconds(500));
+    EXPECT_EQ(read_file(this->dir / "b"), "b");
+}
+
 /// @brief it should fail when another process holds the target past the timeout.
 TEST_F(FileTest, ReplaceFailsWhenTargetStaysHeld) {
     ASSERT_NIL(create(this->dir / "a", "a", MODE));
