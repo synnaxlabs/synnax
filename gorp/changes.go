@@ -64,6 +64,17 @@ func ChangesOf(tx Tx) Changes {
 	return state.changes.list()
 }
 
+// ChangesIn returns what the typed writes of the transaction that snap reads through
+// have changed so far, as ChangesOf does. It returns nothing when snap is a DB or a
+// snapshot, which hold no writes of their own.
+func ChangesIn(snap Snapshot) Changes {
+	state := snap.txIdentity()
+	if state == nil {
+		return nil
+	}
+	return state.changes.list()
+}
+
 // changeList merges the writes of one transaction into one entry per record.
 type changeList struct {
 	// seq is the number of writes the transaction made.

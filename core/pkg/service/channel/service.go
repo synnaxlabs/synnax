@@ -35,6 +35,7 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/stamp"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -145,6 +146,8 @@ type Service struct {
 	builtInFilters builtInFilters
 	// tombstones holds the paths of deleted channels that a display still holds.
 	tombstones *tombstones
+	// expressions stamps each calculated channel whose expression a commit writes.
+	expressions *stamp.Set[Key]
 	// healing is true once Heal runs, so each create heals at once.
 	healing atomic.Bool
 	// overLimit is true while the status of ReportLimit is raised.
@@ -178,6 +181,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		names:   newNameIndex(),
 		index:   indexReference(),
 		state:   actions.NewState[Key, Action](cfg.DB),
+
+		expressions: stamp.New[Key](),
 	}
 	s.builtIns.Store(&builtInSet{})
 	s.builtInFilters = newBuiltInFilters(&s.builtIns)

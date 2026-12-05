@@ -55,10 +55,12 @@ var _ = Describe("Folder edits", Ordered, func() {
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
 		}))
-		svc = MustSucceed(tree.OpenService(tree.ServiceConfig{
-			Channel:  channels,
-			Group:    groups,
-			RecordOf: recordOf,
+		svc = MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
+			Channel:     channels,
+			Group:       groups,
+			RecordOf:    recordOf,
+			DB:          db,
+			TextHolders: map[resource.Type]tree.TextHolder{},
 		}))
 	})
 

@@ -52,7 +52,7 @@ func BenchmarkDelete(b *testing.B) {
 		b.ReportAllocs()
 		for range b.N {
 			tx := node.DB.OpenTx()
-			_, err := svc.Delete(ctx, tx, req)
+			_, err := svc.Delete(ctx, tx, req, struct{}{})
 			if err = errors.Join(err, tx.Close()); err != nil {
 				b.Fatalf("failed to delete: %v", err)
 			}

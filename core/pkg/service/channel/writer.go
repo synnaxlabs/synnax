@@ -152,6 +152,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			return nil, err
 		}
 	}
+	if next.Expression != prev.Expression {
+		w.stampExpressions(key)
+	}
 	var computed []Action
 	if next.DataType != prev.DataType {
 		computed = append(computed, dataTypeAction(next.DataType))
@@ -488,6 +491,13 @@ func (w Writer) create(
 		}
 	}
 	*_channels = channels
+	var calculated Keys
+	for _, c := range channels {
+		if c.IsCalculated() {
+			calculated = append(calculated, c.Key())
+		}
+	}
+	w.stampExpressions(calculated...)
 	return w.attachCreates(ctx, lo.Uniq(written))
 }
 
@@ -1200,18 +1210,22 @@ func (w Writer) delete(
 	if planned != nil {
 		del = del.Planned(*planned)
 	}
-	var claimed Keys
+	var claimed, calculated Keys
 	if err := del.
 		Where(gorp.MatchKeys[Key, Channel](keys...)).
 		Guard(func(_ gorp.Context, c Channel) error {
 			if !c.Key().Free() {
 				claimed = append(claimed, c.Key())
 			}
+			if c.IsCalculated() {
+				calculated = append(calculated, c.Key())
+			}
 			return nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	w.stampExpressions(calculated...)
 	if err := w.clearLimitStatus(ctx); err != nil {
 		return err
 	}

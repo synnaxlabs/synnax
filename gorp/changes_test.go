@@ -244,6 +244,26 @@ var _ = Describe("Changes", func() {
 			To(PanicWith("[gorp] - ChangesOf needs a transaction, not a DB"))
 	})
 
+	Describe("ChangesIn", func() {
+		It("Should return the changes of the transaction that it reads through", func(
+			ctx SpecContext,
+		) {
+			tx := DeferClose(db.OpenTx())
+			Expect(records.NewCreate().Entry(&entry{ID: 1, Data: "a"}).Exec(ctx, tx)).
+				To(Succeed())
+			Expect(gorp.ChangesIn(tx)).To(Equal(gorp.ChangesOf(tx)))
+			Expect(gorp.ChangesIn(tx)).To(HaveLen(1))
+		})
+
+		It("Should return nothing for a DB or a snapshot", func(ctx SpecContext) {
+			Expect(gorp.ChangesIn(db)).To(BeEmpty())
+			Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+				Expect(gorp.ChangesIn(snap)).To(BeEmpty())
+				return nil
+			})).To(Succeed())
+		})
+	})
+
 	Describe("References", func() {
 		var (
 			labels  *gorp.Table[string, refLabel]
