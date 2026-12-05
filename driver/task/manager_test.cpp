@@ -5142,6 +5142,72 @@ TEST_F(TaskManagerTest, RackMoveDropsStatusFromResend) {
     expect_no_driver_status(moved);
 }
 
+/// @brief A factory that blocks the configure of an alternate synthetic task until
+/// released, then finds no integration for it.
+class BlockingUnhandledFactory final : public Factory {
+public:
+    std::shared_ptr<Context> captured_ctx;
+    std::atomic<bool> started{false};
+    std::atomic<bool> released{false};
+
+    std::pair<std::unique_ptr<Task>, bool> configure_task(
+        const std::shared_ptr<Context> &ctx,
+        const synnax::task::Task &task,
+        const std::string &cmd_key,
+        x::breaker::Breaker &
+    ) override {
+        if (task.type == SYNTHETIC_TASK_TYPE)
+            return {std::make_unique<MockEchoTask>(ctx, task), true};
+        this->started = true;
+        while (!this->released)
+            std::this_thread::sleep_for((10 * x::telem::MILLISECOND).chrono());
+        return {nullptr, false};
+    }
+
+    std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>>
+    configure_initial_tasks(
+        const std::shared_ptr<Context> &ctx,
+        const synnax::rack::Rack &,
+        x::breaker::Breaker &
+    ) override {
+        this->captured_ctx = ctx;
+        return {};
+    }
+};
+
+/// @brief it should drop the status of a task moved while a worker holds it.
+TEST_F(TaskManagerTest, RackMoveDuringDeployDropsStatusFromResend) {
+    auto factory = std::make_unique<BlockingUnhandledFactory>();
+    auto *f = factory.get();
+    start_manager(std::move(factory));
+    auto moved = synnax::task::Task{
+        .rack = rack.key,
+        .name = "moved",
+        .type = ALT_SYNTHETIC_TASK_TYPE,
+    };
+    ASSERT_NIL(rack.tasks.create(moved));
+    send_start(client, moved);
+    EVENTUALLY([&] { return f->started.load(); }, [] { return "not started"; });
+
+    auto other = ASSERT_NIL_P(client->racks.create("move_during_deploy_target"));
+    edit_task(
+        client,
+        moved,
+        {synnax::task::set({.path = {"rack"}, .value = other.key})}
+    );
+    // The set event finds the entry claimed and keeps it.
+    std::this_thread::sleep_for((200 * x::telem::MILLISECOND).chrono());
+    f->released = true;
+    WAIT_FOR_TASK_STATUS(streamer, moved, [](const synnax::task::Status &s) {
+        return s.message == "Failed to configure task";
+    });
+    ASSERT_EVENTUALLY_FALSE(f->captured_ctx->latest_status(moved.key).has_value());
+
+    const auto since = x::telem::TimeStamp::now();
+    ASSERT_NIL(f->captured_ctx->resend_statuses());
+    expect_no_driver_status(moved, false, since);
+}
+
 /// @brief it should write the statuses of a task that moves back to this rack.
 TEST_F(TaskManagerTest, RackMoveBackWritesStatusesAgain) {
     auto factory = std::make_unique<TrackingTaskFactory>();
