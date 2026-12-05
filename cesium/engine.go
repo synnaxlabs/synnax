@@ -242,17 +242,10 @@ func (e *engine) recover(r *recovery) (err error) {
 		DB:         r.db,
 		LogSize:    r.logSize,
 		OnPrepared: e.log.Prepared,
-		OnFailed:   e.headFailed,
+		OnFailed:   func(_ uint64, err error) { e.errorHandler(err) },
 		Executor:   e.exec,
 	})
 	return err
-}
-
-// headFailed hands a head that failed to write, or a failed clean, to the error
-// handler. The log goes on, and the next switch writes a head and tries the removals
-// again.
-func (e *engine) headFailed(generation uint64, err error) {
-	e.errorHandler(errors.Wrapf(err, "failed to write the head of log %d", generation))
 }
 
 func (e *engine) append(entry *log.Entry) { e.log.Append(entry) }

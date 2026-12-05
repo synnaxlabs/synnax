@@ -106,6 +106,18 @@ const TEST_CASES: TestCase[] = [
     expected: true,
   },
   {
+    name: "placeholder right after a doubled brace triggers",
+    buffer: 'f"{{{va',
+    typed: "l",
+    expected: true,
+  },
+  {
+    name: "two doubled braces do not trigger",
+    buffer: 'f"{{{{va',
+    typed: "l",
+    expected: false,
+  },
+  {
     name: "backslash adjacent to placeholder triggers",
     buffer: 'rf"C:\\path\\{na',
     typed: "m",

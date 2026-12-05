@@ -12,7 +12,12 @@ from playwright.sync_api import expect
 import synnax as sy
 from console.case import ConsoleCase
 from console.table import Table
-from framework.utils import assert_envelope, assert_link_format, get_fixture_path
+from framework.utils import (
+    assert_envelope,
+    assert_link_format,
+    create_time_index,
+    get_fixture_path,
+)
 from x import random_name
 
 
@@ -47,11 +52,7 @@ class TableLifecycle(ConsoleCase):
         self.idx_name = f"table_test_idx_{self.suffix}"
         self.data_name = f"table_test_data_{self.suffix}"
 
-        index_ch = self.client.channels.create(
-            name=self.idx_name,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
+        index_ch = create_time_index(self.client, self.idx_name)
         self.client.channels.create(
             name=self.data_name,
             data_type=sy.DataType.FLOAT32,

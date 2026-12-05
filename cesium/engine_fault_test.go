@@ -146,6 +146,12 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		commitUntil(ctx, MatchError(ContainSubstring("head of log")))
 		faults.headSyncs.Store(false)
 	}
+	cleanFails := func(ctx context.Context) {
+		GinkgoHelper()
+		faults.logRemoves.Store(true)
+		commitUntil(ctx, MatchError(errRemoveFault))
+		faults.logRemoves.Store(false)
+	}
 	// unlinkFails leaves an open segment with no commit, which the next writer of idx
 	// seals and the state buries, and fails the unlink of its file once the log covers
 	// the seal.
@@ -201,6 +207,18 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 			SatisfyAll(
 				MatchError(errSyncFault),
 				MatchError(ContainSubstring("failed to write the head of log 2")),
+			),
+			Succeed(),
+		),
+		Entry(
+			"a failed removal of a log that the switch no longer needs",
+			cleanFails,
+			SatisfyAll(
+				MatchError(errRemoveFault),
+				MatchError(ContainSubstring(
+					"failed to remove the heads and logs that log 3 no longer needs",
+				)),
+				Not(MatchError(ContainSubstring("failed to write the head"))),
 			),
 			Succeed(),
 		),

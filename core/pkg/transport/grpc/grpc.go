@@ -49,9 +49,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
+	apiserialport "github.com/synnaxlabs/synnax/pkg/api/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/api/sift/environment"
 	apistatus "github.com/synnaxlabs/synnax/pkg/api/status"
 	"github.com/synnaxlabs/synnax/pkg/api/table"
+	apitcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
+	apiudpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
@@ -234,6 +237,42 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	]{}
 	t.MQTTBrokerDispatch = noop.UnaryServer[mqttbroker.DispatchRequest, struct{}]{}
 	t.MQTTBrokerDelete = noop.UnaryServer[mqttbroker.DeleteRequest, struct{}]{}
+
+	// TCP SERVER
+	t.TCPServerCreate = noop.UnaryServer[
+		apitcpserver.CreateRequest,
+		apitcpserver.CreateResponse,
+	]{}
+	t.TCPServerRetrieve = noop.UnaryServer[
+		apitcpserver.RetrieveRequest,
+		apitcpserver.RetrieveResponse,
+	]{}
+	t.TCPServerDispatch = noop.UnaryServer[apitcpserver.DispatchRequest, struct{}]{}
+	t.TCPServerDelete = noop.UnaryServer[apitcpserver.DeleteRequest, struct{}]{}
+
+	// UDP SOCKET
+	t.UDPSocketCreate = noop.UnaryServer[
+		apiudpsocket.CreateRequest,
+		apiudpsocket.CreateResponse,
+	]{}
+	t.UDPSocketRetrieve = noop.UnaryServer[
+		apiudpsocket.RetrieveRequest,
+		apiudpsocket.RetrieveResponse,
+	]{}
+	t.UDPSocketDispatch = noop.UnaryServer[apiudpsocket.DispatchRequest, struct{}]{}
+	t.UDPSocketDelete = noop.UnaryServer[apiudpsocket.DeleteRequest, struct{}]{}
+
+	// SERIAL PORT
+	t.SerialPortCreate = noop.UnaryServer[
+		apiserialport.CreateRequest,
+		apiserialport.CreateResponse,
+	]{}
+	t.SerialPortRetrieve = noop.UnaryServer[
+		apiserialport.RetrieveRequest,
+		apiserialport.RetrieveResponse,
+	]{}
+	t.SerialPortDispatch = noop.UnaryServer[apiserialport.DispatchRequest, struct{}]{}
+	t.SerialPortDelete = noop.UnaryServer[apiserialport.DeleteRequest, struct{}]{}
 
 	// STATUS
 	t.StatusDispatch = noop.UnaryServer[
