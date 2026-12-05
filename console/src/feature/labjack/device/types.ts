@@ -7,11 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel } from "@synnaxlabs/client";
+import type { channel } from "@synnaxlabs/client";
 import { bounds, type record } from "@synnaxlabs/x";
-import { z } from "zod";
 
-import { Device } from "@/platform/device";
+import type { Device } from "@/platform/device";
 
 export const MAKE = "LabJack";
 
@@ -237,37 +236,17 @@ export const PORTS: Ports = {
   [T8_MODEL]: T8_PORTS,
 };
 
-export const propertiesZ = z.object({
-  identifier: Device.identifierZ.catch(""),
-  readIndex: channel.keyZ.catch(0),
-  thermocoupleIndex: channel.keyZ.catch(0),
-  writeStateIndex: channel.keyZ.catch(0),
-  [AI_PORT_TYPE]: z
-    .object({ channels: z.record(z.string(), channel.keyZ).default(() => ({})) })
-    .default(() => ({ channels: {} })),
-  [AO_PORT_TYPE]: z
-    .object({
-      channels: z.record(z.string(), Device.commandStatePairZ).default(() => ({})),
-    })
-    .default(() => ({ channels: {} })),
-  [DI_PORT_TYPE]: z
-    .object({ channels: z.record(z.string(), channel.keyZ).default(() => ({})) })
-    .default(() => ({ channels: {} })),
-  [DO_PORT_TYPE]: z
-    .object({
-      channels: z.record(z.string(), Device.commandStatePairZ).default(() => ({})),
-    })
-    .default(() => ({ channels: {} })),
-});
-export type Properties = z.infer<typeof propertiesZ>;
+interface Channels<V> {
+  channels: Record<string, V>;
+}
 
-export const ZERO_PROPERTIES: Properties = {
-  identifier: "",
-  readIndex: 0,
-  thermocoupleIndex: 0,
-  writeStateIndex: 0,
-  [AI_PORT_TYPE]: { channels: {} },
-  [AO_PORT_TYPE]: { channels: {} },
-  [DI_PORT_TYPE]: { channels: {} },
-  [DO_PORT_TYPE]: { channels: {} },
-};
+export interface Properties {
+  identifier: string;
+  readIndex: channel.Key;
+  thermocoupleIndex: channel.Key;
+  writeStateIndex: channel.Key;
+  [AI_PORT_TYPE]: Channels<channel.Key>;
+  [AO_PORT_TYPE]: Channels<Device.CommandStatePair>;
+  [DI_PORT_TYPE]: Channels<channel.Key>;
+  [DO_PORT_TYPE]: Channels<Device.CommandStatePair>;
+}

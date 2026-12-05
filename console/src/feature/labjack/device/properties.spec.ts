@@ -16,7 +16,16 @@ import { LabJack } from "@/feature/labjack";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
-const NONE = LabJack.Device.ZERO_PROPERTIES;
+const NONE: LabJack.Device.Properties = {
+  identifier: "",
+  readIndex: 0,
+  thermocoupleIndex: 0,
+  writeStateIndex: 0,
+  AI: { channels: {} },
+  AO: { channels: {} },
+  DI: { channels: {} },
+  DO: { channels: {} },
+};
 
 describe("LabJack.Device properties with typed devices", async () => {
   const rack = await client.racks.create({ name: uniqueName("labjack_rack") });
