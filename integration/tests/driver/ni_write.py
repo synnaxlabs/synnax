@@ -9,6 +9,8 @@
 
 """NI write task integration tests."""
 
+from typing import TypedDict
+
 from pydantic import ValidationError
 
 import synnax as sy
@@ -140,6 +142,36 @@ class NIDigitalWriteInvalidData(NIDigitalWriteTaskCase):
         self.log("Driver correctly rejected invalid digital data")
 
 
+class _AOPair(TypedDict):
+    cmd_channel: int
+    state_channel: int
+
+
+def _ao_pair(
+    client: sy.Synnax,
+    prefix: str,
+    port: int,
+    cmd_idx: sy.Channel,
+    state_idx: sy.Channel,
+) -> _AOPair:
+    """Create the float64 channels <prefix>_cmd_<port> and <prefix>_state_<port> of an
+    analog output, and return them as the cmd_channel and state_channel arguments."""
+    return _AOPair(
+        cmd_channel=create_channel(
+            client,
+            name=f"{prefix}_cmd_{port}",
+            data_type=sy.DataType.FLOAT64,
+            index=cmd_idx.key,
+        ),
+        state_channel=create_channel(
+            client,
+            name=f"{prefix}_state_{port}",
+            data_type=sy.DataType.FLOAT64,
+            index=state_idx.key,
+        ),
+    )
+
+
 def _ao_voltage_channels(
     client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
 ) -> list[sy.ni.AOVoltageChannel]:
@@ -167,53 +199,20 @@ def _ao_voltage_channels(
     )
     map_scaled = sy.ni.AOVoltageChannel(
         device=devices["E102Mod4"].key,
-        cmd_channel=create_channel(
-            client,
-            name="ni_ao_volt_cmd_0",
-            data_type=sy.DataType.FLOAT64,
-            index=cmd_idx.key,
-        ),
-        state_channel=create_channel(
-            client,
-            name="ni_ao_volt_state_0",
-            data_type=sy.DataType.FLOAT64,
-            index=state_idx.key,
-        ),
+        **_ao_pair(client, "ni_ao_volt", 0, cmd_idx, state_idx),
         port=0,
         range=spatial.ClosedBounds(lower=0, upper=100),
         custom_scale=map_scale,
     )
     nominal = sy.ni.AOVoltageChannel(
         device=devices["E102Mod4"].key,
-        cmd_channel=create_channel(
-            client,
-            name="ni_ao_volt_cmd_1",
-            data_type=sy.DataType.FLOAT64,
-            index=cmd_idx.key,
-        ),
-        state_channel=create_channel(
-            client,
-            name="ni_ao_volt_state_1",
-            data_type=sy.DataType.FLOAT64,
-            index=state_idx.key,
-        ),
+        **_ao_pair(client, "ni_ao_volt", 1, cmd_idx, state_idx),
         port=1,
         range=spatial.ClosedBounds(lower=-10, upper=10),
     )
     lin_scaled = sy.ni.AOVoltageChannel(
         device=devices["E102Mod4"].key,
-        cmd_channel=create_channel(
-            client,
-            name="ni_ao_volt_cmd_2",
-            data_type=sy.DataType.FLOAT64,
-            index=cmd_idx.key,
-        ),
-        state_channel=create_channel(
-            client,
-            name="ni_ao_volt_state_2",
-            data_type=sy.DataType.FLOAT64,
-            index=state_idx.key,
-        ),
+        **_ao_pair(client, "ni_ao_volt", 2, cmd_idx, state_idx),
         port=2,
         range=spatial.ClosedBounds(lower=0, upper=100),
         custom_scale=lin_scale,
@@ -248,53 +247,20 @@ def _ao_current_channels(
     )
     map_scaled = sy.ni.AOCurrentChannel(
         device=devices["E102Mod5"].key,
-        cmd_channel=create_channel(
-            client,
-            name="ni_ao_curr_cmd_0",
-            data_type=sy.DataType.FLOAT64,
-            index=cmd_idx.key,
-        ),
-        state_channel=create_channel(
-            client,
-            name="ni_ao_curr_state_0",
-            data_type=sy.DataType.FLOAT64,
-            index=state_idx.key,
-        ),
+        **_ao_pair(client, "ni_ao_curr", 0, cmd_idx, state_idx),
         port=0,
         range=spatial.ClosedBounds(lower=0, upper=100),
         custom_scale=map_scale,
     )
     nominal = sy.ni.AOCurrentChannel(
         device=devices["E102Mod5"].key,
-        cmd_channel=create_channel(
-            client,
-            name="ni_ao_curr_cmd_1",
-            data_type=sy.DataType.FLOAT64,
-            index=cmd_idx.key,
-        ),
-        state_channel=create_channel(
-            client,
-            name="ni_ao_curr_state_1",
-            data_type=sy.DataType.FLOAT64,
-            index=state_idx.key,
-        ),
+        **_ao_pair(client, "ni_ao_curr", 1, cmd_idx, state_idx),
         port=1,
         range=spatial.ClosedBounds(lower=0.004, upper=0.020),
     )
     lin_scaled = sy.ni.AOCurrentChannel(
         device=devices["E102Mod5"].key,
-        cmd_channel=create_channel(
-            client,
-            name="ni_ao_curr_cmd_2",
-            data_type=sy.DataType.FLOAT64,
-            index=cmd_idx.key,
-        ),
-        state_channel=create_channel(
-            client,
-            name="ni_ao_curr_state_2",
-            data_type=sy.DataType.FLOAT64,
-            index=state_idx.key,
-        ),
+        **_ao_pair(client, "ni_ao_curr", 2, cmd_idx, state_idx),
         port=2,
         range=spatial.ClosedBounds(lower=0, upper=100),
         custom_scale=lin_scale,
