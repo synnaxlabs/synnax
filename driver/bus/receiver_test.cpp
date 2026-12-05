@@ -170,20 +170,7 @@ std::pair<Receiver, x::errors::Error> receiver(
     const bool datagram,
     transport::Clock now = std::chrono::steady_clock::now
 ) {
-    std::vector<std::size_t> positions(entries.size());
-    std::ranges::copy(
-        std::views::iota(std::size_t{0}, entries.size()),
-        positions.begin()
-    );
-    return Receiver::create(
-        entries,
-        positions,
-        icds,
-        channels,
-        {},
-        datagram,
-        std::move(now)
-    );
+    return Receiver::create(entries, icds, channels, {}, datagram, std::move(now));
 }
 
 /// @brief returns the receiver of the entry of cfg on a stream.
@@ -710,29 +697,6 @@ TEST(Receiver, FramesQuery) {
     ASSERT_EQ(t.writes, (std::vector<std::vector<std::uint8_t>>{{'?', '\n'}}));
 }
 
-/// @brief it should name an entry in an error by its position in the task.
-TEST(Receiver, NamesEntryByPositionInTask) {
-    const auto cfg = pairs();
-    const auto
-        err = Receiver::create(
-                  {cfg.entry(
-                      synnax::bus::Poll{.query = {1, 2, 3}, .rate = x::telem::Rate(10)}
-                  )},
-                  {3},
-                  {cfg.ic},
-                  cfg.channels,
-                  {},
-                  false
-        )
-                  .second;
-    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    ASSERT_EQ(
-        err.data(),
-        "entry 3: the framing cannot hold the poll query: the frame has 3 bytes, not "
-        "the fixed length of 2"
-    );
-}
-
 /// @brief it should reject a query that the framing cannot hold.
 TEST(Receiver, RejectsQueryThatFramingCannotHold) {
     const auto cfg = pairs();
@@ -744,8 +708,9 @@ TEST(Receiver, RejectsQueryThatFramingCannotHold) {
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     ASSERT_EQ(
         err.data(),
-        "entry 0: the framing cannot hold the poll query: the frame has 3 bytes, not "
-        "the fixed length of 2"
+        "the framing of ICD " + cfg.ic.name +
+            " cannot hold the poll query: the frame has 3 bytes, not the fixed length "
+            "of 2"
     );
 }
 
@@ -1241,7 +1206,7 @@ TEST(Receiver, RejectsMissingICD) {
     const auto cfg = pairs();
     const auto err = refused({cfg.entry()}, {}, cfg.channels);
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    ASSERT_EQ(err.data(), "entry 0: ICD " + cfg.ic.key.to_string() + " does not exist");
+    ASSERT_EQ(err.data(), "ICD " + cfg.ic.key.to_string() + " does not exist");
 }
 
 /// @brief it should name the ICD of a message whose reader fails to create, when the

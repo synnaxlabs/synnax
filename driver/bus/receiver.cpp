@@ -68,7 +68,6 @@ x::json::json framing_of(const synnax::icd::ICD &ic) {
 
 std::pair<Receiver, x::errors::Error> Receiver::create(
     const std::vector<synnax::bus::ReadEntry> &entries,
-    const std::vector<std::size_t> &positions,
     const std::vector<synnax::icd::ICD> &icds,
     const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
     const codec::Enumerations &enumerations,
@@ -85,10 +84,7 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
         if (ic == icds.end())
             return {
                 Receiver{},
-                refuse(
-                    "entry " + std::to_string(positions[i]) + ": ICD " +
-                    entries[i].icd.to_string() + " does not exist"
-                ),
+                refuse("ICD " + entries[i].icd.to_string() + " does not exist"),
             };
         if (!datagram && !ic->framing.has_value())
             return {
@@ -119,7 +115,6 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
         const auto &entry_poll = entries[i].poll;
         if (!entry_poll.has_value()) continue;
         const auto &poll = *entry_poll;
-        const auto context = "entry " + std::to_string(positions[i]) + ": ";
         Poll p{.entry = i, .period = poll.rate.period()};
         if (r.framer == nullptr)
             p.query = poll.query;
@@ -127,7 +122,8 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
             return {
                 Receiver{},
                 refuse(
-                    context + "the framing cannot hold the poll query: " + err.data()
+                    "the framing of ICD " + sources[i].ic.name +
+                    " cannot hold the poll query: " + err.data()
                 ),
             };
         r.polls.push_back(std::move(p));

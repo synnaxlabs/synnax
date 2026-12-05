@@ -1804,7 +1804,7 @@ var _ = Describe("Read task", func() {
 					m := stampedMessage("Reading", nil)
 					return []kafka.ReadRecord{record("", createICD(ctx, m))}
 				},
-				"topics.0.records.0: reads no messages",
+				`topics.0.records.0: topic "t": reads no messages`,
 			),
 			Entry("a binding with no channel",
 				func(ctx context.Context, index, _ channel.Channel) []kafka.ReadRecord {

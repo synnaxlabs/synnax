@@ -188,7 +188,7 @@ func (f *factory) buildReadRecords(
 					rec.topic, rec.RecordKey,
 				)
 			}
-			source, err := c.Bind(rec.read)
+			source, err := c.Bind(rec.read, rec.name())
 			if err != nil {
 				return err
 			}
@@ -208,6 +208,14 @@ type topicRecord struct {
 	topic string
 	ReadRecord
 	read read.Read
+}
+
+// name names r in an error, by its topic and its record key.
+func (r topicRecord) name() string {
+	if r.RecordKey == "" {
+		return fmt.Sprintf("topic %q", r.topic)
+	}
+	return fmt.Sprintf("topic %q: record key %q", r.topic, r.RecordKey)
 }
 
 // enabledRecords returns the enabled records of cfg. It returns a validation error when

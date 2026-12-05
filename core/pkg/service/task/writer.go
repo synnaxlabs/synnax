@@ -13,9 +13,6 @@ import (
 	"context"
 	"maps"
 	"slices"
-	"strings"
-	"unicode"
-	"unicode/utf8"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
@@ -457,27 +454,14 @@ func (w Writer) reportFit(
 }
 
 // unfitDescription returns the description of the error status of a task whose config
-// does not fit, for the reason unfit, without the path of the value that unfit is
-// about. running says whether the task still runs.
+// does not fit, for the validation error unfit. running says whether the task still
+// runs.
 func unfitDescription(unfit error, running bool) string {
-	if p, ok := errors.AsType[validate.PathError](unfit); ok {
-		unfit = p.Err
-	}
-	d := sentence(errors.MessageWithout(unfit, validate.ErrValidation)) +
-		" Change the config, then deploy the task."
+	d := Describe(unfit) + " Change the config, then deploy the task."
 	if running {
 		return "The task still runs its last deployed config. " + d
 	}
 	return d
-}
-
-// sentence returns s with an upper case first letter and a period at its end.
-func sentence(s string) string {
-	r, n := utf8.DecodeRuneInString(s)
-	if n == 0 {
-		return s
-	}
-	return string(unicode.ToUpper(r)) + strings.TrimSuffix(s[n:], ".") + "."
 }
 
 // syncHash stores the hash of the config of the task with the given key, and attaches a

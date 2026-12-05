@@ -576,19 +576,20 @@ TEST(Sender, RefusesMissingICD) {
     auto cfg = setpoints();
     const auto key = x::uuid::create();
     cfg.target.icd = key;
-    assert_refuses(cfg, "target 0: ICD " + key.to_string() + " does not exist");
+    assert_refuses(cfg, "ICD " + key.to_string() + " does not exist");
 }
 
 /// @brief it should refuse an ICD with no framing on a stream.
 TEST(Sender, RefusesStreamICDWithNoFraming) {
     auto cfg = setpoints();
     cfg.ic.framing = std::nullopt;
-    assert_refuses(cfg, "target 0: ICD valves has no framing to split the stream with");
+    assert_refuses(cfg, "ICD valves has no framing to split the stream with");
 }
 
-/// @brief it should name the target of a message that the Writer refuses.
-TEST(Sender, NamesTargetOfRefusedMessage) {
+/// @brief it should refuse a target whose message the Writer refuses, with the error
+/// of the Writer.
+TEST(Sender, RefusesMessageThatWriterRefuses) {
     const Config cfg;
-    assert_refuses(cfg, "target 0: message cmd: binds no channels");
+    assert_refuses(cfg, "message \"cmd\" has no fields");
 }
 }

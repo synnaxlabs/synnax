@@ -156,7 +156,6 @@ public:
 /// Its source shares the connection that acquire gives with the other tasks on the
 /// device.
 /// @param cfg the options of the task.
-/// @param positions the position in the task of each of entries, which errors name.
 /// @param datagram true when each read on the connection gives one datagram.
 /// @param claims holds the device for the task.
 /// @returns the error of the retrieve of the ICDs of entries or their channels, the
@@ -166,7 +165,6 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const synnax::task::Task &task,
     const synnax::task::PersistConfig &cfg,
     const std::vector<synnax::bus::ReadEntry> &entries,
-    const std::vector<std::size_t> &positions,
     const std::string &device,
     Acquire acquire,
     bool datagram,
@@ -176,7 +174,6 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
 /// @brief configures a write task that sends targets to a device. Its sink shares the
 /// connection that acquire gives with the other tasks on the device.
 /// @param cfg the options of the task.
-/// @param positions the position in the task of each of targets, which errors name.
 /// @param datagram true when each write on the connection sends one datagram.
 /// @returns the error of the retrieve of the ICDs of targets or their channels, and the
 /// error of Sender::create.
@@ -185,7 +182,6 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
     const synnax::task::Task &task,
     const synnax::task::StartConfig &cfg,
     const std::vector<synnax::bus::WriteTarget> &targets,
-    const std::vector<std::size_t> &positions,
     Acquire acquire,
     bool datagram
 );

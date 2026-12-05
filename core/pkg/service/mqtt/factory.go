@@ -11,6 +11,7 @@ package mqtt
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"strconv"
 	"sync"
@@ -467,7 +468,7 @@ func (s *readSource) addEntry(
 		if entry.Disabled {
 			return nil
 		}
-		source, err := c.Bind(readOf(i, entry))
+		source, err := c.Bind(readOf(i, entry), fmt.Sprintf("topic %q", entry.Topic))
 		if err != nil {
 			return err
 		}

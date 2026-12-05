@@ -34,7 +34,6 @@
 namespace driver::bus {
 std::pair<Sender, x::errors::Error> Sender::create(
     const std::vector<synnax::bus::WriteTarget> &targets,
-    const std::vector<std::size_t> &positions,
     const std::vector<synnax::icd::ICD> &icds,
     const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
     const codec::Enumerations &enumerations,
@@ -43,34 +42,42 @@ std::pair<Sender, x::errors::Error> Sender::create(
 ) {
     Sender s;
     s.now = std::move(now);
-    for (std::size_t i = 0; i < targets.size(); i++) {
-        const auto &target = targets[i];
-        const auto context = "target " + std::to_string(positions[i]) + ": ";
-        const auto refuse = [&context](const x::errors::Error &err) {
-            return std::pair{Sender{}, x::errors::Error(err, context + err.data())};
-        };
+    for (const auto &target: targets) {
         const auto ic = std::ranges::find(icds, target.icd, &synnax::icd::ICD::key);
         if (ic == icds.end())
-            return refuse(
-                {driver::errors::CONFIGURATION_ERROR,
-                 "ICD " + target.icd.to_string() + " does not exist"}
-            );
+            return {
+                Sender{},
+                x::errors::Error(
+                    driver::errors::CONFIGURATION_ERROR,
+                    "ICD " + target.icd.to_string() + " does not exist"
+                ),
+            };
         if (!datagram && !ic->framing.has_value())
-            return refuse(
-                {driver::errors::CONFIGURATION_ERROR,
-                 "ICD " + ic->name + " has no framing to split the stream with"}
-            );
+            return {
+                Sender{},
+                x::errors::Error(
+                    driver::errors::CONFIGURATION_ERROR,
+                    "ICD " + ic->name + " has no framing to split the stream with"
+                ),
+            };
         auto [writer, err] = icd::Writer::create(
             target.message,
             *ic,
             channels,
             enumerations
         );
-        if (err) return refuse(err);
+        if (err) return {Sender{}, err};
         Delivery d{.writer = std::move(writer), .period = target.period};
         if (ic->framing.has_value()) {
             auto [framer, framer_err] = codec::framing::create(*ic->framing);
-            if (framer_err) return refuse(framer_err);
+            if (framer_err)
+                return {
+                    Sender{},
+                    x::errors::Error(
+                        framer_err,
+                        "ICD " + ic->name + ": " + framer_err.data()
+                    ),
+                };
             d.framer = std::move(framer);
         }
         s.deliveries.push_back(std::move(d));

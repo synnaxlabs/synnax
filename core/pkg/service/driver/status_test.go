@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/testutil/hookkv"
+	"github.com/synnaxlabs/x/validate"
 )
 
 type statusCall = func(context.Context, *driver.StatusHandler) error
@@ -538,6 +539,18 @@ var _ = Describe("StatusHandler", func() {
 			Expect(stat.Details.Cmd).To(Equal("cmd-9"))
 			Expect(stat.Details.Running).To(BeFalse())
 			Expect(stat.Details.ConfigHash).To(BeEmpty())
+		})
+		It("should describe a validation error with no config path", func(
+			ctx SpecContext,
+		) {
+			err := validate.PathedError(
+				validate.Errorf("topic plant/+/x: must not hold the wildcards + or #"),
+				"entries", "0",
+			)
+			reporter().Report(ctx, t, "cmd-9", err)
+			Expect(retrieve(ctx).Description).To(Equal(
+				"Topic plant/+/x: must not hold the wildcards + or #.",
+			))
 		})
 		It("should write an error status at boot", func(ctx SpecContext) {
 			reporter().Report(ctx, t, driver.NoCommand, cfgErr)

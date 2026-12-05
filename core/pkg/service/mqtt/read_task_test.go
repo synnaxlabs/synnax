@@ -817,7 +817,7 @@ var _ = Describe("Read task", func() {
 			stat := taskStatus(ctx, t)
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Message).To(Equal("Failed to configure task"))
-			Expect(stat.Description).To(ContainSubstring(message))
+			Expect(stat.Description).To(containSubstringFold(message))
 			Expect(stat.Details.Cmd).To(Equal("cmd-1"))
 		}
 
@@ -906,8 +906,7 @@ var _ = Describe("Read task", func() {
 						"pointer": "",
 					}
 					return readConfig(ctx, dev, plainEntry("plant/x", missing)),
-						"entries.0.messages.0.bindings.0.channel: channel 4000000 " +
-							"does not exist"
+						"channel 4000000 does not exist"
 				},
 			),
 			Entry("an entry value that does not fit the channel",
@@ -940,8 +939,7 @@ var _ = Describe("Read task", func() {
 							plainEntry("plant/x", field("v", data[0], "")),
 							plainEntry("plant/y", field("v", data[0], "")),
 						), fmt.Sprintf(
-							"entries.1.messages.0.bindings.0.channel: channel %d is "+
-								"also written by "+
+							"channel %d is also written by "+
 								"entries.0.messages.0.bindings.0.channel",
 							data[0].Key(),
 						)

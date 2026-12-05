@@ -56,14 +56,8 @@ x::errors::Error create(const nlohmann::json &doc) {
     for (auto &ch: parse_all<synnax::channel::Channel>(doc.at("channels")))
         channels.emplace(ch.key, std::move(ch));
     const auto entries = parse_all<synnax::bus::ReadEntry>(doc.at("entries"));
-    std::vector<std::size_t> positions(entries.size());
-    std::ranges::copy(
-        std::views::iota(std::size_t{0}, entries.size()),
-        positions.begin()
-    );
     return Receiver::create(
                entries,
-               positions,
                parse_all<synnax::icd::ICD>(doc.at("icds")),
                channels,
                {},

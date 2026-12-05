@@ -207,7 +207,9 @@ var _ = Describe("Factory", func() {
 				stat := taskStatus(ctx, t)
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to configure task"))
-				Expect(stat.Description).To(Equal(msg))
+				Expect(stat.Description).To(Equal(
+					"Targets: the task has no enabled targets.",
+				))
 				Expect(stat.Details.Cmd).To(Equal(cmd))
 			},
 			Entry("at boot", driver.NoCommand),

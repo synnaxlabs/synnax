@@ -251,7 +251,7 @@ func (r ConfigReporter) Report(
 			Name:        t.Name,
 			Variant:     status.VariantError,
 			Message:     "Failed to configure task",
-			Description: err.Error(),
+			Description: task.Describe(err),
 			Details:     task.StatusDetails{Rack: t.Rack},
 		}
 		var prev task.Status
