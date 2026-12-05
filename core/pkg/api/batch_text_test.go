@@ -58,6 +58,8 @@ var _ = Describe("A batch that writes text and then moves a folder", func() {
 			}
 			return svc.Arc.NewWriter(tx).Create(ctx, &a)
 		})).To(Succeed())
+		// With the index current, only the batch's own writes can name the Arc.
+		Expect(svc.Tree.Refresh(ctx)).To(Succeed())
 		fn := func(path string) string { return "func a() f64 {\n    return " + path + "\n}" }
 		ops := crdt.New(2).Insert(0, fn(f.Name+"."+ch.Name))
 		acts := make([]arc.Action, len(ops))

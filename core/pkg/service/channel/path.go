@@ -232,9 +232,10 @@ func (s *Service) KeysByPaths(
 	return keys, nil
 }
 
-// PathsByKeys returns the path of the channel of each of keys, as snap sees it. A key
-// with no channel has no entry. It reads a channel past the license limit, as
-// KeysByPaths finds one, so a plan of a delete can name what the delete removes.
+// PathsByKeys returns the path of the channel of each of keys, as snap sees it. It
+// reads a channel past the license limit, as KeysByPaths finds one, so a plan of a
+// delete can name what the delete removes. A key that holds no channel fails with a
+// query.ErrNotFound error.
 func (s *Service) PathsByKeys(
 	ctx context.Context,
 	snap gorp.Snapshot,

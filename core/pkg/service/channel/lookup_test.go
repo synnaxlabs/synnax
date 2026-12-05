@@ -136,8 +136,9 @@ var _ = Describe("KeysByPaths", func() {
 })
 
 var _ = Describe("PathsByKeys", func() {
-	It("Should return the path of each channel past the license limit, and none for "+
-		"a key that holds no channel", func(ctx SpecContext) {
+	It("Should return the path of each channel past the license limit", func(
+		ctx SpecContext,
+	) {
 		var (
 			errLimit = errors.New("channel limit exceeded")
 			limited  atomic.Bool
@@ -187,12 +188,17 @@ var _ = Describe("PathsByKeys", func() {
 		paths := MustSucceed(limitSvc.PathsByKeys(
 			ctx,
 			node.DB,
-			[]channel.Key{idx.Key(), inFolder.Key(), channel.Key(1 << 30)},
+			[]channel.Key{idx.Key(), inFolder.Key()},
 		))
 		Expect(paths).To(HaveLen(2))
 		Expect(
 			channel.PathTexts([]channel.Path{paths[idx.Key()], paths[inFolder.Key()]}),
 		).
 			To(Equal([]string{idx.Name, g.Name + "." + inFolder.Name}))
+	})
+
+	It("Should fail for a key that holds no channel", func(ctx SpecContext) {
+		Expect(svc.PathsByKeys(ctx, db, []channel.Key{channel.Key(1 << 30)})).
+			Error().To(MatchError(query.ErrNotFound))
 	})
 })
