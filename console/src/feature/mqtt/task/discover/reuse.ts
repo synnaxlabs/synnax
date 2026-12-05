@@ -10,6 +10,7 @@
 import type { icd } from "@synnaxlabs/client";
 import { json } from "@synnaxlabs/x";
 
+import type { HeldMessage } from "@/feature/mqtt/task/types";
 import { ICD } from "@/platform/icd";
 
 /**
@@ -37,14 +38,9 @@ export interface Resolved {
   tied: number;
 }
 
-/** The held messages that the documents of each shape of a new topic read. */
+/** The held messages that the new documents of each shape of a topic read. */
 export interface Reading {
-  /** The ICD that fits the shapes best, when one does. */
-  reading?: ICD.Reuse.Reading;
-  /**
-   * The messages that each shape can read, by position: those of the ICD that fits
-   * best, else of each ICD that ties for it, best first in each ICD.
-   */
+  /** The messages that each shape can read, by position, best first in each ICD. */
   options: ICD.Reuse.Option[][];
   /** What each shape reads, by position. */
   resolved: Resolved[];
@@ -57,8 +53,11 @@ export interface Target {
   fit?: ICD.Reuse.Fit;
 }
 
-const pointersOf = ({ fields }: { fields: icd.JSONField[] }): string[] =>
+const pointersOf = ({ fields }: { fields: { pointer: string }[] }): string[] =>
   fields.map(({ pointer }) => pointer);
+
+const isBlocked = ({ split, matches }: ICD.Route<unknown>): boolean =>
+  split != null || matches != null;
 
 /**
  * @returns whether the match rule of message takes no document of shape. A topic reads
@@ -130,7 +129,81 @@ export const findReading = (
       next.option = { icd: candidate.icd, name: candidate.name, fit: tied[0] };
     return next;
   });
-  return { reading, options, resolved };
+  return { options, resolved };
+};
+
+/** A topic that the task reads. */
+export interface HeldTopic {
+  /** The ICD of the messages that the topic reads. */
+  icd: Pick<icd.ICD, "key" | "name" | "messages">;
+  /** The messages that the topic reads, in order. */
+  messages: HeldMessage[];
+}
+
+/**
+ * @returns whether the documents of shapes[i], which go to no message of reads, can
+ * read message after reads. The Core must then give message the documents of
+ * shapes[i], and give the documents of each other shape what it gives them now.
+ */
+const isKindReusable = (
+  shapes: json.Shape[],
+  i: number,
+  message: icd.Message,
+  reads: HeldMessage[],
+): boolean => {
+  const { payload } = message;
+  if (payload.format !== "json") return false;
+  const appended = { match: payload.match, fields: payload.fields };
+  const after = [...reads, appended];
+  return shapes.every((shape, j) => {
+    const next = ICD.route(shape, after, pointersOf);
+    if (j === i) return !isBlocked(next) && next.message === appended;
+    const now = ICD.route(shape, reads, pointersOf);
+    return isBlocked(next) === isBlocked(now) && next.message === now.message;
+  });
+};
+
+/**
+ * @returns the held messages that the documents of each new kind of a topic that the
+ * task reads can read. A shape is a new kind when the Core gives its documents no
+ * message of the topic. Its documents can read a message of the ICD of the topic that
+ * the topic does not read, when the message would take them and no other documents. A
+ * kind reads its choice, else the message that fits it best, unless two fit equally.
+ * @param stored - The keys of the messages that the device stores channels for at the
+ * topic.
+ */
+export const findKinds = (
+  shapes: json.Shape[],
+  stored: ReadonlySet<icd.MessageKey>,
+  { icd: held, messages: reads }: HeldTopic,
+  choices: Choices,
+): Reading => {
+  const fits = shapes.map((shape, i): ICD.Reuse.Fits => {
+    const now = ICD.route(shape, reads, pointersOf);
+    if (now.message != null || isBlocked(now)) return { options: [], tied: 0 };
+    const messages = held.messages.filter(
+      (m) =>
+        isKindReusable(shapes, i, m, reads) &&
+        ICD.Reuse.isReusable(shape, ICD.jsonFields(m)),
+    );
+    const source = { shapes: [ICD.Reuse.shapeOf(shape)], stored };
+    const tied = ICD.Reuse.find(source, [{ ...held, messages }]).candidates.at(0)
+      ?.fits[0].length;
+    const options = ICD.Reuse.fitsOf(source.shapes[0], messages, stored).map((fit) => ({
+      icd: held.key,
+      name: held.name,
+      fit,
+    }));
+    return { options, best: tied === 1 ? options[0] : undefined, tied: tied ?? 0 };
+  });
+  return {
+    options: fits.map(({ options }) => options),
+    resolved: shapes.map((shape, i) => ({
+      icd: held.key,
+      option: ICD.Reuse.chosenOf(fits[i], choices.get(json.shapeKey(shape))),
+      tied: fits[i].tied,
+    })),
+  };
 };
 
 /**

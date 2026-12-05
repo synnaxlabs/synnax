@@ -24,6 +24,7 @@ import { useState } from "react";
 import type { Device } from "@/feature/mqtt/device";
 import {
   type Choices,
+  findKinds,
   findReading,
   type Reading,
   type Target,
@@ -65,8 +66,9 @@ export interface Picks {
   /** The held message that each whole topic sends. Absent, it sends a new one. */
   held: Map<string, ICD.Reuse.HeldFit>;
   /**
-   * What the documents of each shape of a new topic read, by topic, then shape key.
-   * Absent for a topic whose new messages go to the ICD that the most entries read.
+   * What the new documents of each shape of a topic read, by topic, then shape key.
+   * Absent for a topic whose new messages go to the ICD of its entry, else to the ICD
+   * that the most entries read.
    */
   targets: Map<string, Map<string, Target>>;
 }
@@ -170,15 +172,19 @@ export const Discover = <E,>({
     : undefined;
   const topicListen = useTopicListen(device);
   const [readChoices, setReadChoices] = useState<Map<string, Choices>>(() => new Map());
-  // A new topic of a read can read a held message. A held topic keeps its ICD.
+  // The new documents of a read can read a held message. A held topic keeps its ICD.
   const readingOf = ({ topic, shapes }: ListedTopic): Reading | undefined => {
     if (kind.whole === true || icds.length === 0) return undefined;
-    if (entries.some((e) => e.type === "plain" && e.topic === topic)) return undefined;
     const sources = shapes.map(({ source }) => source);
     if (!sources.every((s) => s != null)) return undefined;
     const stored = new Set(ICD.Stored.messagesAt(device.properties.read, topic));
     const chosen = readChoices.get(topic) ?? NO_CHOICES;
-    return findReading(sources, stored, { icds, home }, chosen);
+    const entry = entries.find((e) => e.type === "plain" && e.topic === topic);
+    if (entry?.type !== "plain")
+      return findReading(sources, stored, { icds, home }, chosen);
+    const held = icds.find(({ key }) => key === entry.icd);
+    if (held == null) return undefined;
+    return findKinds(sources, stored, { icd: held, messages: entry.messages }, chosen);
   };
   const reads: Reads = {
     readingOf,

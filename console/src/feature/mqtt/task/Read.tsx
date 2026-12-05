@@ -346,14 +346,14 @@ interface Destination {
   icd: icd.Key;
   /** The held message that the draft appends fields to. Absent for a new message. */
   extended?: icd.Message;
-  /** The held message that the new topic of the draft reads. */
+  /** The held message that the draft starts to read. */
   reused?: icd.Message;
 }
 
 /**
  * @returns where draft goes, or undefined when its new message goes to a new ICD.
  * @param home - The ICD that takes the new messages of new topics, if any.
- * @throws if the ICD of the target of draft has no message of its fit.
+ * @throws if the ICD of draft has no message of the fit of its target.
  */
 const destinationOf = (
   draft: Draft,
@@ -362,17 +362,19 @@ const destinationOf = (
   home?: icd.Key,
 ): Destination | undefined => {
   const entry = entries.find((e) => e.topic === draft.topic);
-  if (entry != null) {
-    const extended =
-      draft.read == null ? undefined : ICD.messageOf(messages, entry, draft.read);
-    return { entry, icd: entry.icd, extended };
-  }
-  if (draft.target == null) return home == null ? undefined : { icd: home };
-  const { icd: key, fit } = draft.target;
-  if (fit == null) return { icd: key };
+  if (entry != null && draft.read != null)
+    return {
+      entry,
+      icd: entry.icd,
+      extended: ICD.messageOf(messages, entry, draft.read),
+    };
+  const key = entry?.icd ?? draft.target?.icd ?? home;
+  if (key == null) return undefined;
+  const fit = draft.target?.fit;
+  if (fit == null) return { entry, icd: key };
   const reused = messages.get(key)?.find((m) => m.key === fit.message.key);
   if (reused == null) throw new Error(`No held message has the key ${fit.message.key}`);
-  return { icd: key, reused };
+  return { entry, icd: key, reused };
 };
 
 /** @returns where draft goes. @throws if it goes to a new ICD. */
@@ -466,9 +468,9 @@ interface Placement {
  * Appends each draft's fields to the held message of its topic, or inserts a new
  * message for it, through the inserter of its ICD. Binds only the fields that it
  * inserts, so a field whose pointer the message holds gets no binding. An index whose
- * pointer the message holds names and binds the held field. A new topic that reads a
- * held message appends the fields it lacks, and binds the field that holds each field
- * of the draft.
+ * pointer the message holds names and binds the held field. A draft that starts to
+ * read a held message appends the fields it lacks, and binds the field that holds each
+ * field of the draft.
  */
 const placeDrafts = ({
   drafts,
@@ -524,19 +526,18 @@ const placeDrafts = ({
         draft.fields.flatMap((f) => holderOf(fields, f, draft)?.key ?? []),
       );
       const stamp = draft.fields.find(({ key }) => key === index);
-      placement.reads.push({
-        topic: draft.topic,
-        icd: key,
-        read: {
-          message: grown.key,
-          index: stamp == null ? undefined : holderOf(fields, stamp, draft)?.key,
-          bindings: bind(
-            draft,
-            fields.filter(({ key }) => holders.has(key)),
-            grown.key,
-          ),
-        },
-      });
+      const started: Read = {
+        message: grown.key,
+        index: stamp == null ? undefined : holderOf(fields, stamp, draft)?.key,
+        bindings: bind(
+          draft,
+          fields.filter(({ key }) => holders.has(key)),
+          grown.key,
+        ),
+      };
+      if (entry == null)
+        placement.reads.push({ topic: draft.topic, icd: key, read: started });
+      else placement.held.push({ key: entry.key, ...started });
       continue;
     }
     const prior = messages.get(key) ?? [];
@@ -1002,11 +1003,17 @@ const Entries: FC<EntriesProps> = ({
       return {
         type: "plain",
         topic: e.topic,
-        messages: e.messages.map((_, r): HeldMessage => {
+        icd: e.icd,
+        messages: e.messages.map(({ message: key }, r): HeldMessage => {
           const message = ICD.messageOf(messages, e, r);
           const match =
             message?.payload.format === "json" ? message.payload.match : undefined;
-          return { name: message?.name ?? "", match, fields: ICD.jsonFields(message) };
+          return {
+            key,
+            name: message?.name ?? "",
+            match,
+            fields: ICD.jsonFields(message),
+          };
         }),
       };
     });
@@ -1054,14 +1061,15 @@ const Entries: FC<EntriesProps> = ({
     const added = [...(created?.added ?? []), ...(grew?.added ?? [])];
     const grown = [...(created?.held ?? []), ...(grew?.held ?? [])];
     push([...added, ...tags]);
-    // A held message that a new topic reads stays in its ICD when the topic goes.
+    // A held message that the add starts to read stays in its ICD when the read goes.
     const reused = new Set(
       drafts.flatMap(({ target }) => target?.fit?.message.key ?? []),
     );
     for (const { messages } of added)
       for (const { message } of messages)
         if (!reused.has(message)) made.current.add(message);
-    for (const { message } of grown) if (message != null) made.current.add(message);
+    for (const { message } of grown)
+      if (message != null && !reused.has(message)) made.current.add(message);
     grown.forEach(({ key, read: position, message, index, bindings }) => {
       const reads = plainPath(key).messages;
       if (position == null) {

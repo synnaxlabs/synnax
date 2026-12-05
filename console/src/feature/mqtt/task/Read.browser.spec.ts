@@ -81,13 +81,11 @@ const PAGE_SIZE = 50;
 const createField = (name: string, kind: payload.Kind): icd.JSONField =>
   icd.jsonFieldZ.parse({ name, pointer: `/${name}`, type: kind });
 
-const createTimeField = (name = "time"): icd.JSONField =>
-  icd.jsonFieldZ.parse({
-    name,
-    pointer: `/${name}`,
-    type: "timestamp",
-    timeFormat: "unix_ms",
-  });
+const createTimeField = (
+  name = "time",
+  timeFormat: payload.TimeFormat = "unix_ms",
+): icd.JSONField =>
+  icd.jsonFieldZ.parse({ name, pointer: `/${name}`, type: "timestamp", timeFormat });
 
 const createTagEntry = (
   tag: string,
@@ -353,6 +351,28 @@ const addMessage = async (
   entry.messages.push(icd.readMessageZ.parse({ message: message.key, bindings }));
   return message;
 };
+
+/** Inserts a message into the ICD of entry, which the entry does not read. */
+const insertMessage = async (
+  entry: MQTT.Task.PlainReadEntry,
+  name: string,
+  fields: icd.JSONField[],
+  match?: icd.JSONMatch,
+): Promise<icd.Message> => {
+  const message: icd.Message = {
+    key: uuid.create(),
+    name,
+    payload: { format: "json", match, fields },
+  };
+  await client.icds.dispatch(
+    entry.icd,
+    icd.insert({ path: ["messages"], value: message }),
+  );
+  return message;
+};
+
+/** @returns the name of a message select, which ends with the message that it shows. */
+const selectOf = (title: string) => new RegExp(`^Message of ${title} `);
 
 const KIND_MATCH: icd.JSONMatch = { type: "string", pointer: "/kind", value: "status" };
 
@@ -1200,6 +1220,212 @@ describe("MQTT read form", () => {
       });
     });
 
+    it("should read a held message that the topic does not read for a new kind, and append the picked values that it lacks", async () => {
+      const time = createTimeField();
+      const entry = await createEntry({
+        fields: [time, createField("temperature", "float")],
+        index: time.key,
+        match: { type: "present", pointer: "/temperature" },
+      });
+      const heldTime = createTimeField("time", "unix_ns");
+      const held = await insertMessage(
+        entry,
+        `${TOPIC} fault`,
+        [heldTime, createField("fault", "integer")],
+        { type: "present", pointer: "/fault" },
+      );
+      const { dev, draft } = await renderRead({ entries: [entry] });
+      const ic = await client.icds.retrieve({ key: entry.icd });
+      const fault = createShape("/fault", "integer", 11);
+      const code = { ...fault.fields[1], pointer: "/code" };
+      const dialog = await openKinds(
+        dev.rack,
+        createShape("/temperature", "float", 44),
+        { ...fault, fields: [...fault.fields, code] },
+      );
+      const select = await screen.findByRole("button", {
+        name: selectOf("Messages that have /fault"),
+      });
+      expect(select.textContent).toBe(`${TOPIC} fault of ${ic.name}`);
+      await dialog.findByText(`Adds to ${TOPIC} fault`);
+      fireEvent.click(dialog.getByRole("checkbox", { name: "Record fault" }));
+      fireEvent.click(dialog.getByRole("checkbox", { name: "Record code" }));
+      fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+      const reads = await waitFor(async () => {
+        const next = plainOf((await retrieveEntries(draft.key))[0]).messages;
+        expect(next).toHaveLength(2);
+        return next;
+      });
+      const { messages } = await client.icds.retrieve({ key: entry.icd });
+      expect(messages).toHaveLength(2);
+      const grown = messages.find(({ key }) => key === held.key);
+      if (grown?.payload.format !== "json")
+        throw new Error("expected the held message");
+      const { fields } = grown.payload;
+      expect(fields.map(({ pointer }) => pointer)).toEqual([
+        "/time",
+        "/fault",
+        "/code",
+      ]);
+      expect(reads[1]).toMatchObject({ message: held.key, index: heldTime.key });
+      expect(reads[1].bindings.map(({ field }) => field)).toEqual(
+        fields.map(({ key }) => key),
+      );
+    });
+
+    it("should offer no held message for a new kind when the message would take the documents of another kind", async () => {
+      const time = createTimeField();
+      const entry = await createEntry({
+        fields: [time, createField("temperature", "float")],
+        index: time.key,
+        match: { type: "present", pointer: "/temperature" },
+      });
+      const nsTime = () => createTimeField("time", "unix_ns");
+      // The rule of any code takes the documents of /fault and of /alarm.
+      await insertMessage(
+        entry,
+        "any code",
+        [nsTime(), createField("code", "integer")],
+        {
+          type: "present",
+          pointer: "/code",
+        },
+      );
+      await insertMessage(
+        entry,
+        `${TOPIC} fault`,
+        [nsTime(), createField("fault", "integer")],
+        { type: "present", pointer: "/fault" },
+      );
+      const { dev } = await renderRead({ entries: [entry] });
+      const ic = await client.icds.retrieve({ key: entry.icd });
+      const withCode = (shape: ReturnType<typeof createShape>) => ({
+        ...shape,
+        fields: [...shape.fields, { ...shape.fields[1], pointer: "/code" }],
+      });
+      await openKinds(
+        dev.rack,
+        createShape("/temperature", "float", 44),
+        withCode(createShape("/fault", "integer", 11)),
+        withCode(createShape("/alarm", "integer", 3)),
+      );
+      const select = await screen.findByRole("button", {
+        name: selectOf("Messages that have /fault"),
+      });
+      expect(select.textContent).toBe(`${TOPIC} fault of ${ic.name}`);
+      expect(
+        screen.queryByRole("button", { name: selectOf("Messages that have /alarm") }),
+      ).toBeNull();
+      fireEvent.click(select);
+      await screen.findByRole("option", { name: "New message" });
+      expect(
+        screen.queryByRole("option", { name: `any code of ${ic.name}` }),
+      ).toBeNull();
+    });
+
+    it("should offer no held message for a new kind whose value rule tests another pointer than the value rules of the topic", async () => {
+      const time = createTimeField();
+      const entry = await createEntry({
+        fields: [time, createField("temperature", "float")],
+        index: time.key,
+        match: KIND_MATCH,
+      });
+      const nsTime = () => createTimeField("time", "unix_ns");
+      // The Core refuses value rules of one topic at two pointers.
+      await insertMessage(
+        entry,
+        "type x",
+        [nsTime(), createField("fault", "integer")],
+        { type: "string", pointer: "/type", value: "x" },
+      );
+      await insertMessage(
+        entry,
+        `${TOPIC} fault`,
+        [nsTime(), createField("fault", "integer")],
+        { type: "string", pointer: "/kind", value: "fault" },
+      );
+      const { dev } = await renderRead({ entries: [entry] });
+      const ic = await client.icds.retrieve({ key: entry.icd });
+      const constant = (pointer: string, value: string) => ({
+        pointer,
+        type: "string",
+        sample: JSON.stringify(value),
+        kind: "string",
+        enumLabels: [],
+        optional: false,
+        constant: true,
+      });
+      const status = createShape("/temperature", "float", 44);
+      const fault = createShape("/fault", "integer", 11);
+      await openKinds(
+        dev.rack,
+        { ...status, fields: [...status.fields, constant("/kind", "status")] },
+        {
+          ...fault,
+          fields: [...fault.fields, constant("/kind", "fault"), constant("/type", "x")],
+        },
+      );
+      const select = await screen.findByRole("button", {
+        name: selectOf("Messages that have /fault"),
+      });
+      expect(select.textContent).toBe(`${TOPIC} fault of ${ic.name}`);
+      fireEvent.click(select);
+      await screen.findByRole("option", { name: "New message" });
+      expect(screen.queryByRole("option", { name: `type x of ${ic.name}` })).toBeNull();
+    });
+
+    it("should offer no held message for a new kind that holds the time of the kind in a field that is not a timestamp", async () => {
+      const time = createTimeField();
+      const entry = await createEntry({
+        fields: [time, createField("temperature", "float")],
+        index: time.key,
+        match: { type: "present", pointer: "/temperature" },
+      });
+      const match: icd.JSONMatch = { type: "present", pointer: "/fault" };
+      const fault = () => createField("fault", "integer");
+      await insertMessage(
+        entry,
+        "string time",
+        [createField("time", "string"), fault()],
+        match,
+      );
+      await insertMessage(
+        entry,
+        `${TOPIC} fault`,
+        [createTimeField("time", "iso8601"), fault()],
+        match,
+      );
+      const { dev } = await renderRead({ entries: [entry] });
+      const ic = await client.icds.retrieve({ key: entry.icd });
+      const isoTime = {
+        pointer: "/time",
+        type: "string",
+        sample: '"2026-11-23T10:00:00Z"',
+        kind: "timestamp",
+        timeFormat: "iso8601",
+        enumLabels: [],
+        optional: false,
+      };
+      const withIsoTime = ({ fields, ...rest }: ReturnType<typeof createShape>) => ({
+        ...rest,
+        fields: [isoTime, fields[1]],
+      });
+      await openKinds(
+        dev.rack,
+        withIsoTime(createShape("/temperature", "float", 44)),
+        withIsoTime(createShape("/fault", "integer", 11)),
+      );
+      const select = await screen.findByRole("button", {
+        name: selectOf("Messages that have /fault"),
+      });
+      expect(select.textContent).toBe(`${TOPIC} fault of ${ic.name}`);
+      fireEvent.click(select);
+      await screen.findByRole("option", { name: "New message" });
+      expect(
+        screen.queryByRole("option", { name: `string time of ${ic.name}` }),
+      ).toBeNull();
+    });
+
     it("should lock a shape that meets the present rules of two messages", async () => {
       const time = createTimeField();
       const entry = await createEntry({
@@ -1337,8 +1563,6 @@ describe("MQTT read form", () => {
   describe("reusing a held message", () => {
     // The task reads TOPIC, so the dialog lists a new topic.
     const PUMP = "plant/pump";
-    // The name of a message select ends with the message that it shows.
-    const selectOf = (title: string) => new RegExp(`^Message of ${title} `);
     const SELECT = selectOf(PUMP);
 
     const TIME = {
@@ -1378,24 +1602,6 @@ describe("MQTT read form", () => {
         },
       });
       return dialog;
-    };
-
-    /** Inserts a message into the ICD of entry, which the entry does not read. */
-    const insertMessage = async (
-      entry: MQTT.Task.PlainReadEntry,
-      name: string,
-      fields: icd.JSONField[],
-    ): Promise<icd.Message> => {
-      const message: icd.Message = {
-        key: uuid.create(),
-        name,
-        payload: { format: "json", fields },
-      };
-      await client.icds.dispatch(
-        entry.icd,
-        icd.insert({ path: ["messages"], value: message }),
-      );
-      return message;
     };
 
     /** @returns the entry of the task that reads PUMP, once the task saves it. */
@@ -1579,13 +1785,7 @@ describe("MQTT read form", () => {
     });
 
     it("should move each kind of a new topic to the ICD of the latest choice, and note the kind that moved", async () => {
-      const nsTime = () =>
-        icd.jsonFieldZ.parse({
-          name: "time",
-          pointer: "/time",
-          type: "timestamp",
-          timeFormat: "unix_ns",
-        });
+      const nsTime = () => createTimeField("time", "unix_ns");
       // Each ICD holds a message for each kind of PUMP, so the two tie.
       const createKinds = async (topic: string) => {
         const entry = await createEntry({

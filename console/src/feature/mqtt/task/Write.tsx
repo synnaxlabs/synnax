@@ -323,7 +323,7 @@ const DISCOVER_KIND: Kind<Addition> = {
 
 const heldEntry = (target: WriteTarget): HeldEntry =>
   target.type === "plain"
-    ? { type: "plain", topic: target.topic, messages: [] }
+    ? { type: "plain", topic: target.topic, icd: target.icd, messages: [] }
     : target;
 
 const useDiscoverModal = createDiscoverModal(DISCOVER_KIND);
