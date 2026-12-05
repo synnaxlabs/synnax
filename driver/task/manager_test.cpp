@@ -1383,7 +1383,8 @@ TEST_F(TaskManagerTest, BootAfterAFailedTaskReadSaysTheDriverRestarted) {
     manager = std::make_unique<Manager>(
         piped_rack,
         client,
-        std::make_unique<QuietEchoTaskFactory>()
+        std::make_unique<QuietEchoTaskFactory>(),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL}
     );
     bool served = false;
     ASSERT_OCCURRED_AS(manager->run([&] { served = true; }), freighter::UNREACHABLE);
