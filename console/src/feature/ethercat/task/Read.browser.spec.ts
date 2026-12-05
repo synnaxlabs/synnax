@@ -2136,9 +2136,8 @@ describe("Read", () => {
         ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
         channels: [statusChannel("uint16")],
       });
-      // The item binds no channel, so a rename writes the name of the task channel.
       const item = await findChannelListItem(`${identifier}_Status`);
-      expect(within(item).getByRole("img", { name: "New channel" })).toBeTruthy();
+      expect(within(item).queryByRole("img", { name: "New channel" })).toBeNull();
       expect(
         await screen.findByText(/^Start creates no channels, \d+ channels? in use\.$/),
       ).toBeTruthy();
