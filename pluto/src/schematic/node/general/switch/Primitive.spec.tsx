@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color } from "@synnaxlabs/x";
-import { fireEvent, render } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { color, TimeSpan } from "@synnaxlabs/x";
+import { act, fireEvent, render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Switch } from "@/schematic/node/general/switch/Primitive";
 
@@ -133,6 +133,48 @@ describe("switch symbol", () => {
       const { container } = render(<Switch onClick={onClick} />);
       fireEvent.click(getInput(container));
       expect(onClick).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe("click delay", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("should call onClick once a press on the input is held for the delay", () => {
+      const onClick = vi.fn();
+      const { container } = render(
+        <Switch onClick={onClick} onClickDelay={TimeSpan.milliseconds(500)} />,
+      );
+      const input = getInput(container);
+      fireEvent.mouseDown(input);
+      act(() => {
+        vi.advanceTimersByTime(499);
+      });
+      expect(onClick).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(onClick).toHaveBeenCalledOnce();
+    });
+
+    it("should not call onClick when the press ends before the delay", () => {
+      const onClick = vi.fn();
+      const { container } = render(
+        <Switch onClick={onClick} onClickDelay={TimeSpan.milliseconds(500)} />,
+      );
+      const input = getInput(container);
+      fireEvent.mouseDown(input);
+      fireEvent.mouseUp(input);
+      fireEvent.click(input);
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(onClick).not.toHaveBeenCalled();
     });
   });
 });
