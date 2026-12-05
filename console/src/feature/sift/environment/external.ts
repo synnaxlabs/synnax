@@ -10,4 +10,6 @@
 export * from "@/feature/sift/environment/commands";
 export * from "@/feature/sift/environment/Connect";
 export * from "@/feature/sift/environment/queries";
-export * from "@/feature/sift/environment/tree";
+export * from "@/feature/sift/environment/scan";
+export * from "@/feature/sift/environment/Select";
+export * from "@/feature/sift/environment/useConnected";
