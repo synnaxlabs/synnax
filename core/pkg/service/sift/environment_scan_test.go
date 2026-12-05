@@ -10,7 +10,12 @@
 package sift_test
 
 import (
+	xtls "crypto/tls"
+	"io"
+	"log"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"time"
 	"uuid"
@@ -188,6 +193,35 @@ var _ = Describe("Environment scan", func() {
 		Expect(stat.Message).To(Equal("Failed to connect to Sift"))
 		Expect(stat.Description).To(ContainSubstring("Failed to reach Sift"))
 	})
+
+	It("Should offer a hybrid post-quantum key exchange over TLS",
+		func(ctx SpecContext) {
+			tlsServer := httptest.NewUnstartedServer(http.NotFoundHandler())
+			tlsServer.Config.ErrorLog = log.New(io.Discard, "", 0)
+			tlsServer.TLS = &xtls.Config{NextProtos: []string{"h2"}}
+			curves := RecordCurves(tlsServer.TLS)
+			tlsServer.StartTLS()
+			DeferCleanup(tlsServer.Close)
+			e := newEnvironment(
+				ctx,
+				addressOf(tlsServer.Listener.Addr().String()),
+				fakeKey,
+			)
+			e.Transport = environment.Transport{Variant: environment.TLSTransport{
+				TLS: tls.TLS{ServerTrust: tls.ServerTrust{
+					Variant: tls.SystemRootsServerTrust{},
+				}},
+			}}
+			e = store(ctx, e)
+			start(ctx)
+			// The system roots do not hold the test server's certificate.
+			eventualStatus(ctx, e, status.VariantWarning)
+			Eventually(curves).Should(SatisfyAll(
+				Not(BeEmpty()),
+				HaveEach(xtls.X25519MLKEM768),
+			))
+		},
+	)
 
 	It("Should leave an environment of another rack unchecked", func(
 		ctx SpecContext,
