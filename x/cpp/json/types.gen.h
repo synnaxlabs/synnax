@@ -21,6 +21,7 @@
 namespace x::json {
 
 struct InferredField;
+struct InferredContainer;
 struct Shape;
 
 /// @brief InferredField is a scalar field that inference found in a set of JSON
@@ -44,8 +45,25 @@ struct InferredField {
     /// @brief sample is the start of the JSON text of the last value of the field: at
     /// most 64 bytes, cut at a rune boundary.
     std::string sample;
+    /// @brief constant is true when every document of the shape holds one value at the
+    /// field, not null, whose whole JSON text is sample. Numbers that are equal are one
+    /// value.
+    bool constant = false;
 
     static InferredField parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief InferredContainer is an array, or an object that holds no field or container,
+/// that inference found in a set of JSON documents.
+struct InferredContainer {
+    /// @brief pointer is the JSON Pointer of the container.
+    std::string pointer;
+    /// @brief optional is true when some documents of the shape lack the container or
+    /// hold null at it.
+    bool optional = false;
+
+    static InferredContainer parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -57,10 +75,10 @@ struct Shape {
     std::vector<std::string> sources;
     /// @brief fields are the fields of the documents, in the order first seen.
     std::vector<InferredField> fields;
-    /// @brief containers are the pointers of the arrays of the documents, and of the
-    /// objects that hold no field or container, in the order first seen. Inference
-    /// reads no field inside a container.
-    std::vector<std::string> containers;
+    /// @brief containers are the arrays of the documents, and the objects that hold no
+    /// field or container, in the order first seen. Inference reads no field inside a
+    /// container.
+    std::vector<InferredContainer> containers;
     /// @brief index is the pointer of the timestamp field that indexes the documents.
     /// Absent when no field can.
     std::optional<std::string> index;

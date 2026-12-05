@@ -3609,10 +3609,17 @@ describe("Kafka read form", () => {
         match: { type: "string", pointer: "/kind", value: "reading" },
       });
       await screen.findByRole("treeitem", { name: /^temperature/ });
-      const kind = createInferredField("/kind", "string", "string");
-      const shapeOf = (field: json.InferredField) => ({
+      // Each shape holds one record, so its /kind holds one value.
+      const shapeOf = (kind: string, field: json.InferredField) => ({
         sources: ["oven-2"],
-        fields: [kind, field],
+        fields: [
+          {
+            ...createInferredField("/kind", "string", "string"),
+            sample: JSON.stringify(kind),
+            constant: true,
+          },
+          field,
+        ],
         count: 1,
         present: field.pointer,
       });
@@ -3621,8 +3628,8 @@ describe("Kafka read form", () => {
         key: "oven-2",
       });
       const shapes = [
-        shapeOf(createInferredField("/temperature", "float", "number")),
-        shapeOf(createInferredField("/code", "string", "string")),
+        shapeOf("reading", createInferredField("/temperature", "float", "number")),
+        shapeOf("status", createInferredField("/code", "string", "string")),
       ];
       const records = [
         recordOf(1, { kind: "reading", temperature: 21 }),

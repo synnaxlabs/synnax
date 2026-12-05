@@ -37,6 +37,9 @@ type InferredField struct {
 	// Sample is the start of the JSON text of the last value of the field: at most 64
 	// bytes, cut at a rune boundary.
 	Sample string `json:"sample" msgpack:"sample"`
+	// Constant is true when every document of the shape holds one value at the field,
+	// not null, whose whole JSON text is sample. Numbers that are equal are one value.
+	Constant bool `json:"constant" msgpack:"constant"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -51,6 +54,16 @@ func (i InferredField) Validate() error {
 	return v.Error()
 }
 
+// InferredContainer is an array, or an object that holds no field or container, that
+// inference found in a set of JSON documents.
+type InferredContainer struct {
+	// Pointer is the JSON Pointer of the container.
+	Pointer string `json:"pointer" msgpack:"pointer"`
+	// Optional is true when some documents of the shape lack the container or hold null
+	// at it.
+	Optional bool `json:"optional" msgpack:"optional"`
+}
+
 // Shape is the layout of one cluster of JSON documents, from one or more sources.
 type Shape struct {
 	// Sources are the sources of the documents, such as record keys, in the order first
@@ -58,10 +71,9 @@ type Shape struct {
 	Sources []string `json:"sources" msgpack:"sources"`
 	// Fields are the fields of the documents, in the order first seen.
 	Fields []InferredField `json:"fields" msgpack:"fields"`
-	// Containers are the pointers of the arrays of the documents, and of the objects
-	// that hold no field or container, in the order first seen. Inference reads no
-	// field inside a container.
-	Containers []string `json:"containers" msgpack:"containers"`
+	// Containers are the arrays of the documents, and the objects that hold no field or
+	// container, in the order first seen. Inference reads no field inside a container.
+	Containers []InferredContainer `json:"containers" msgpack:"containers"`
 	// Index is the pointer of the timestamp field that indexes the documents. Absent
 	// when no field can.
 	Index *string `json:"index,omitzero" msgpack:"index,omitempty"`

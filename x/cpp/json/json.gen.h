@@ -32,6 +32,7 @@ inline InferredField InferredField::parse(x::json::Parser parser) {
         ),
         .optional = parser.field<bool>("optional"),
         .sample = parser.field<std::string>("sample"),
+        .constant = parser.field<bool>("constant", false),
     };
 }
 
@@ -44,6 +45,21 @@ inline x::json::json InferredField::to_json() const {
     j["enum_labels"] = this->enum_labels;
     j["optional"] = this->optional;
     j["sample"] = this->sample;
+    j["constant"] = this->constant;
+    return j;
+}
+
+inline InferredContainer InferredContainer::parse(x::json::Parser parser) {
+    return InferredContainer{
+        .pointer = parser.field<std::string>("pointer"),
+        .optional = parser.field<bool>("optional"),
+    };
+}
+
+inline x::json::json InferredContainer::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["pointer"] = this->pointer;
+    j["optional"] = this->optional;
     return j;
 }
 
@@ -57,9 +73,9 @@ inline Shape Shape::parse(x::json::Parser parser) {
             "fields",
             std::vector<InferredField>{}
         ),
-        .containers = parser.field<std::vector<std::string>>(
+        .containers = parser.field<std::vector<InferredContainer>>(
             "containers",
-            std::vector<std::string>{}
+            std::vector<InferredContainer>{}
         ),
         .index = parser.field<std::optional<std::string>>("index"),
         .present = parser.field<std::optional<std::string>>("present"),
@@ -71,7 +87,7 @@ inline x::json::json Shape::to_json() const {
     x::json::json j = x::json::json::object();
     j["sources"] = this->sources;
     j["fields"] = x::json::to_array(this->fields);
-    j["containers"] = this->containers;
+    j["containers"] = x::json::to_array(this->containers);
     if (this->index.has_value()) j["index"] = *this->index;
     if (this->present.has_value()) j["present"] = *this->present;
     j["count"] = this->count;

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type enumeration, icd, kafka } from "@synnaxlabs/client";
+import { icd, kafka } from "@synnaxlabs/client";
 import { json, map, unique, uuid } from "@synnaxlabs/x";
 
 import type { ReadRecord } from "@/feature/kafka/task/types";
@@ -15,77 +15,6 @@ import { ICD } from "@/platform/icd";
 
 /** The pointers of the fields picked from each shape of a sample, by shape key. */
 export type Picks = Map<string, Set<string>>;
-
-/** The text of the Default input of each picked field, by shape key, then pointer. */
-export type FieldDefaults = Map<string, Map<string, string>>;
-
-/**
- * The Default input of each field that an add creates and that takes a default, by
- * shape key, then pointer. Each says why its text spells no default, or is undefined
- * when the text spells one or is empty.
- */
-export type Inputs = Map<string, Map<string, string | undefined>>;
-
-/** The new enumerations that the fields an add creates link, by key. */
-export type Enumerations = Map<enumeration.Key, ICD.UnnamedEnumeration>;
-
-/** @returns read, after it adds its new enumeration, if any, to enumerations. */
-const collect = (read: ICD.ReadField, enumerations: Enumerations): ICD.ReadField => {
-  if (read.enumeration != null)
-    enumerations.set(read.enumeration.key, read.enumeration);
-  return read;
-};
-
-/**
- * @returns field with the default that the Default input of f in shape spells, or
- * field as it is when the text spells none. Adds the input to inputs.
- */
-const withInput = (
-  { field, enumeration }: ICD.ReadField,
-  f: json.InferredField,
-  shape: json.Shape,
-  defaults: FieldDefaults,
-  inputs: Inputs,
-): icd.JSONField => {
-  const key = json.shapeKey(shape);
-  const text = defaults.get(key)?.get(f.pointer) ?? "";
-  const shown = map.getOrInsert(inputs, key, () => new Map());
-  // One input can give its text to fields of both passes. The first problem stays.
-  try {
-    const parsed = ICD.parseDefault(field, text, enumeration?.entries);
-    if (!shown.has(f.pointer)) shown.set(f.pointer, undefined);
-    return parsed;
-  } catch (e) {
-    if (shown.get(f.pointer) == null)
-      shown.set(f.pointer, e instanceof Error ? e.message : String(e));
-    return field;
-  }
-};
-
-/**
- * @returns whether f of shape takes a default: some records lack it, and it is not the
- * timestamp of shape.
- */
-const takesDefault = (shape: json.Shape, f: json.InferredField): boolean =>
-  f.optional && f.pointer !== shape.index;
-
-/**
- * @returns a read field of f in shape named name. A field that some records lack takes
- * the default of its Default input.
- */
-const createField = (
-  f: json.InferredField,
-  name: string,
-  shape: json.Shape,
-  defaults: FieldDefaults,
-  inputs: Inputs,
-  enumerations: Enumerations,
-): icd.JSONField => {
-  const read = collect(ICD.createReadField(f, name), enumerations);
-  return takesDefault(shape, f)
-    ? withInput(read, f, shape, defaults, inputs)
-    : read.field;
-};
 
 /** A message that new records read, and those records. */
 export interface Addition {
@@ -353,23 +282,6 @@ const readOf = (
 export type Appends = Map<icd.MessageKey, icd.JSONField[]>;
 
 /**
- * @returns whether the new records of shape can read a message of fields. They cannot
- * when a field holds a field of the shape but cannot read its values, or holds the
- * timestamp of the shape in a field of another type.
- */
-export const isReusable = (shape: json.Shape, fields: icd.JSONField[]): boolean => {
-  const stamp = shape.fields.find(({ pointer }) => pointer === shape.index);
-  return shape.fields.every((f) =>
-    fields.every((h) => {
-      if (!ICD.Reuse.covers(h, f.pointer)) return true;
-      if (f === stamp && h.pointer === f.pointer && h.type !== "timestamp")
-        return false;
-      return ICD.Reuse.reads(h, f);
-    }),
-  );
-};
-
-/**
  * @returns the field of fields that holds the values of f, a field of a shape whose
  * timestamp is stamp. Only a timestamp field at its pointer holds stamp.
  */
@@ -398,9 +310,9 @@ const reuse = (
   carried: Map<string, icd.JSONField>,
   recordKeys: string[],
   appends: Appends,
-  defaults: FieldDefaults,
-  inputs: Inputs,
-  enumerations: Enumerations,
+  defaults: ICD.Reuse.FieldDefaults,
+  inputs: ICD.Reuse.Inputs,
+  enumerations: ICD.Reuse.Enumerations,
 ): Addition => {
   const gained = map.getOrInsert(appends, message.key, () => []);
   const stamp = shape.fields.find(({ pointer }) => pointer === shape.index);
@@ -416,8 +328,10 @@ const reuse = (
   const appended = lacking.map((f, i) => {
     const field = carried.get(f.pointer);
     if (field != null) return { ...field, key: uuid.create() };
-    const read = collect(ICD.createReadField(f, names[i]), enumerations);
-    return f === stamp ? read.field : withInput(read, f, shape, defaults, inputs);
+    const read = ICD.Reuse.collect(ICD.createReadField(f, names[i]), enumerations);
+    return f === stamp
+      ? read.field
+      : ICD.Reuse.withInput(read, f, shape, defaults, inputs);
   });
   gained.push(...appended);
   const fields = holds();
@@ -431,15 +345,6 @@ const reuse = (
     ...(index == null ? {} : { index }),
     fields: unique.unique(read.flatMap((f) => holderOf(fields, f, stamp)?.key ?? [])),
   };
-};
-
-/** @returns base, numbered from 2 until no message has the name. */
-export const uniqueName = (base: string, taken: icd.Message[]): string => {
-  const names = new Set(taken.map(({ name }) => name));
-  if (!names.has(base)) return base;
-  let n = 2;
-  while (names.has(`${base} ${n}`)) n++;
-  return `${base} ${n}`;
 };
 
 /** The ICD message that the records of a shape read, new records or those of a kind. */
@@ -467,9 +372,9 @@ export interface Target {
 export const createAdditions = (
   shapes: json.Shape[],
   picks: Picks,
-  defaults: FieldDefaults,
-  inputs: Inputs,
-  enumerations: Enumerations,
+  defaults: ICD.Reuse.FieldDefaults,
+  inputs: ICD.Reuse.Inputs,
+  enumerations: ICD.Reuse.Enumerations,
   reads: Reads,
   heldIn: (icdKey?: icd.Key) => icd.Message[],
   nameOf: (recordKey: string) => string,
@@ -490,7 +395,7 @@ export const createAdditions = (
       if (message == null)
         throw new Error(`No held message has the key ${fit.message.key}`);
       const gained = appends.get(message.key) ?? [];
-      if (isReusable(shape, [...ICD.jsonFields(message), ...gained]))
+      if (ICD.Reuse.isReusable(shape, [...ICD.jsonFields(message), ...gained]))
         return [
           {
             icd: target.icd,
@@ -519,7 +424,7 @@ export const createAdditions = (
     const named = new Map(
       picked.map((f, i) => [
         f,
-        createField(f, names[i], shape, defaults, inputs, enumerations),
+        ICD.Reuse.createField(f, names[i], shape, defaults, inputs, enumerations),
       ]),
     );
     const fields = shape.fields.flatMap((f): icd.JSONField[] => {
@@ -532,7 +437,7 @@ export const createAdditions = (
     const ofTarget = map.getOrInsert(made, target?.icd, () => []);
     const message: icd.Message = {
       key: uuid.create(),
-      name: uniqueName(ICD.kindName(nameOf(recordKeys[0]), shape.present), [
+      name: ICD.availableName(ICD.kindName(nameOf(recordKeys[0]), shape.present), [
         ...held,
         ...ofTarget,
       ]),
@@ -651,7 +556,7 @@ const readHeld = (
     ...ICD.jsonFields(message),
     ...draft.added.map(({ field }) => field),
   ];
-  if (!isReusable(shape, holds())) return false;
+  if (!ICD.Reuse.isReusable(shape, holds())) return false;
   drafts.set(key, draft);
   const stamp = shape.fields.find(({ pointer }) => pointer === shape.index);
   const read = shape.fields.filter((f) => f === stamp || picked.includes(f));
@@ -690,9 +595,9 @@ const readHeld = (
 export const createExtensions = (
   shapes: json.Shape[],
   picks: Picks,
-  defaults: FieldDefaults,
-  inputs: Inputs,
-  enumerations: Enumerations,
+  defaults: ICD.Reuse.FieldDefaults,
+  inputs: ICD.Reuse.Inputs,
+  enumerations: ICD.Reuse.Enumerations,
   records: ReadRecord[],
   messagesOf: MessagesOf,
   nameOf: (recordKey: string) => string,
@@ -788,12 +693,15 @@ export const createExtensions = (
     // The first pick that takes a default gives the merged field its input.
     fields: added.map(({ field, picks }) => {
       const [merged] = ICD.mergeFields(picks.map(({ f }) => f));
-      const read = collect(ICD.createReadField(merged, field.name), enumerations);
+      const read = ICD.Reuse.collect(
+        ICD.createReadField(merged, field.name),
+        enumerations,
+      );
       const built = { ...read, field: { ...read.field, key: field.key } };
-      const input = picks.find(({ f, shape }) => takesDefault(shape, f));
+      const input = picks.find(({ f, shape }) => ICD.Reuse.takesDefault(shape, f));
       return input == null
         ? built.field
-        : withInput(built, input.f, input.shape, defaults, inputs);
+        : ICD.Reuse.withInput(built, input.f, input.shape, defaults, inputs);
     }),
   }));
   return { extensions, kinds: [...kinds.values()], reused };
@@ -806,20 +714,23 @@ const createKindMessage = (
   record: ReadRecord,
   taken: icd.Message[],
   nameOf: (recordKey: string) => string,
-  defaults: FieldDefaults,
-  inputs: Inputs,
-  enumerations: Enumerations,
+  defaults: ICD.Reuse.FieldDefaults,
+  inputs: ICD.Reuse.Inputs,
+  enumerations: ICD.Reuse.Enumerations,
 ): KindMessage => {
   const kept = shape.fields.filter(
     (f) => f.pointer === shape.index || picked.includes(f),
   );
   const names = ICD.fieldNames(kept.map(({ pointer }) => pointer));
   const fields = kept.map((f, i) =>
-    createField(f, names[i], shape, defaults, inputs, enumerations),
+    ICD.Reuse.createField(f, names[i], shape, defaults, inputs, enumerations),
   );
   const message: icd.Message = {
     key: uuid.create(),
-    name: uniqueName(ICD.kindName(nameOf(record.recordKey), shape.present), taken),
+    name: ICD.availableName(
+      ICD.kindName(nameOf(record.recordKey), shape.present),
+      taken,
+    ),
     payload: { format: "json", fields, ...matchOf(shape) },
   };
   const index = fields.find(({ pointer }) => pointer === shape.index)?.key;

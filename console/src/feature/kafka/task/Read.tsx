@@ -42,12 +42,10 @@ import {
   type MessagesOf,
   readsOf,
   sourceKey,
-  uniqueName,
 } from "@/feature/kafka/task/additions";
 import { createDiscoverModal } from "@/feature/kafka/task/Discover";
 import { RecordLabel, TopicLabel } from "@/feature/kafka/task/Labels";
 import {
-  findProblem,
   type Plan,
   planAdd,
   type TopicPick,
@@ -601,7 +599,7 @@ const Records: FC<RecordsProps> = ({
       const all = ctx.get(root.config.topics).value;
       const topic = ctx.get(topicPath(topicOf(all, key))).value.name;
       const rec = ctx.get(pathOf(key)).value;
-      return uniqueName(
+      return ICD.availableName(
         `${topicMessageName(topic, rec.recordKey)} ${rec.messages.length + 1}`,
         held,
       );
@@ -833,7 +831,7 @@ const Records: FC<RecordsProps> = ({
     if (result == null) return;
     const planned = plan(result.topics, result.holders, result.record);
     // The dialog closes only when every Default input spells a default.
-    const problem = findProblem(planned);
+    const problem = ICD.Reuse.findProblem(planned.inputs);
     if (problem != null)
       throw new Error(
         `The default of ${problem.pointer} in ${problem.topic} is invalid: ${problem.message}`,

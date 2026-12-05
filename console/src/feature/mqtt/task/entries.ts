@@ -43,10 +43,10 @@ export interface Shape {
   key: string;
   leaves: Leaf[];
   /**
-   * The pointers of the containers of the messages: arrays, and objects that hold no
-   * field or container.
+   * The containers of the messages: arrays, and objects that hold no field or
+   * container.
    */
-  containers: string[];
+  containers: json.InferredContainer[];
   /** The last value heard at each pointer. */
   samples: Map<string, string>;
   /** The pointer of the timestamp that indexes the messages. */

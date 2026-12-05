@@ -1067,11 +1067,11 @@ describe("MQTT read form", () => {
       };
 
       // Holds a message of each value at /kind: status with /code and reading with
-      // /temperature. The shape holds count messages, and found sets the sample or the
-      // enum labels of /kind in it.
+      // /temperature. The shape holds count messages, and found sets the sample, the
+      // enum labels, or the constant flag of /kind in it.
       const renderKinds = async (
         count: number,
-        found: { sample?: string; enumLabels?: string[] },
+        found: { sample?: string; enumLabels?: string[]; constant?: boolean },
         ...pointers: string[]
       ) => {
         const time = createTimeField();
@@ -1115,7 +1115,7 @@ describe("MQTT read form", () => {
         // The status message reads more of the fields: /time, /kind, and /code.
         const { dialog, entry, reading } = await renderKinds(
           1,
-          { sample: '"reading"' },
+          { sample: '"reading"', constant: true },
           "/code",
           "/rpm",
         );
@@ -1243,7 +1243,7 @@ describe("MQTT read form", () => {
       const { dev } = await renderRead({ entries: [entry] });
       const dialog = await openKinds(dev.rack, {
         ...createShape("/temperature", "float", 5),
-        containers: ["/fault"],
+        containers: [{ pointer: "/fault", optional: false }],
       });
       await dialog.findByText(
         `Matches messages ${TOPIC} and ${TOPIC} fault. The Core refuses these documents. Change a match rule in the ICD editor.`,
@@ -1268,6 +1268,7 @@ describe("MQTT read form", () => {
         kind: "string",
         enumLabels: [],
         optional: false,
+        constant: true,
       };
       const dialog = await openKinds(dev.rack, {
         ...shape,

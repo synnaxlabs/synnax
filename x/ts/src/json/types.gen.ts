@@ -41,8 +41,28 @@ export const inferredFieldZ = z.object({
    * bytes, cut at a rune boundary.
    */
   sample: z.string(),
+  /**
+   * constant is true when every document of the shape holds one value at the field, not
+   * null, whose whole JSON text is sample. Numbers that are equal are one value.
+   */
+  constant: z.boolean().default(false),
 });
 export interface InferredField extends z.infer<typeof inferredFieldZ> {}
+
+/**
+ * InferredContainer is an array, or an object that holds no field or container, that
+ * inference found in a set of JSON documents.
+ */
+export const inferredContainerZ = z.object({
+  /** pointer is the JSON Pointer of the container. */
+  pointer: z.string(),
+  /**
+   * optional is true when some documents of the shape lack the container or hold null
+   * at it.
+   */
+  optional: z.boolean(),
+});
+export interface InferredContainer extends z.infer<typeof inferredContainerZ> {}
 
 /** Shape is the layout of one cluster of JSON documents, from one or more sources. */
 export const shapeZ = z.object({
@@ -57,14 +77,10 @@ export const shapeZ = z.object({
   /** fields are the fields of the documents, in the order first seen. */
   fields: inferredFieldZ.array().default(() => []),
   /**
-   * containers are the pointers of the arrays of the documents, and of the objects that
-   * hold no field or container, in the order first seen. Inference reads no field
-   * inside a container.
+   * containers are the arrays of the documents, and the objects that hold no field or
+   * container, in the order first seen. Inference reads no field inside a container.
    */
-  containers: z
-    .string()
-    .array()
-    .default(() => []),
+  containers: inferredContainerZ.array().default(() => []),
   /**
    * index is the pointer of the timestamp field that indexes the documents. Absent when
    * no field can.

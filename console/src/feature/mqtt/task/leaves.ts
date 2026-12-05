@@ -12,17 +12,18 @@ import type { json } from "@synnaxlabs/x";
 /** A value that a browsed payload offers. */
 export interface Leaf extends Pick<
   json.InferredField,
-  "pointer" | "type" | "kind" | "timeFormat" | "enumLabels"
+  "pointer" | "type" | "kind" | "timeFormat" | "enumLabels" | "constant"
 > {}
 
 /** @returns one leaf for each scalar of a browsed payload. */
 export const createLeaves = (scalars: json.InferredField[]): Leaf[] =>
-  scalars.map(({ pointer, type, kind, timeFormat, enumLabels }) => ({
+  scalars.map(({ pointer, type, kind, timeFormat, enumLabels, constant }) => ({
     pointer,
     type,
     kind,
     timeFormat,
     enumLabels,
+    constant,
   }));
 
 /** @returns the leaf of a payload that is not JSON, which reads it as one string. */
@@ -31,4 +32,5 @@ export const createRawLeaf = (): Leaf => ({
   type: "string",
   kind: "string",
   enumLabels: [],
+  constant: false,
 });
