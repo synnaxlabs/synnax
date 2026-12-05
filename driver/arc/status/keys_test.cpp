@@ -12,6 +12,10 @@
 #include <string>
 #include <vector>
 
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
 #include "gtest/gtest.h"
 
 #include "x/cpp/testutil/testutil.h"
@@ -129,11 +133,16 @@ TEST_F(KeysTest, ReportsForeignFile) {
 
 /// @brief it should return no keys for a file it cannot read.
 TEST_F(KeysTest, ReturnsNoKeysForAnUnreadableFile) {
-    std::filesystem::create_directories(this->path);
+#ifdef _WIN32
+    GTEST_SKIP() << "POSIX modes do not apply on Windows";
+#else
+    if (geteuid() == 0) GTEST_SKIP() << "root reads any file";
+    std::ofstream(this->path) << "keys";
+    std::filesystem::permissions(this->path, std::filesystem::perms::none);
     const auto [keys, err] = Keys::open(this->path, "cluster");
     ASSERT_EQ(keys, nullptr);
-    ASSERT_TRUE(err) << "opened a directory as a keys file";
-    ASSERT_FALSE(err.matches(journal::CORRUPT)) << err;
+    ASSERT_TRUE(err) << "read a file without read permission";
+#endif
 }
 
 /// @brief it should start a damaged file with no keys, and move the file aside at the

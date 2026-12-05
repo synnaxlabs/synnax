@@ -14,6 +14,10 @@
 #include <string>
 #include <vector>
 
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
 #include "absl/crc/crc32c.h"
 #include "gtest/gtest.h"
 
@@ -446,14 +450,21 @@ TEST(OpenOutboxTest, ReportsAnUncreatableDataDirectory) {
 TEST(OpenOutboxTest, ReportsAnUnreadableKeysFile) {
     auto cfg = open_outbox_config();
     x::defer::defer cleanup([&] { std::filesystem::remove_all(cfg.state_dir); });
+#ifdef _WIN32
+    GTEST_SKIP() << "POSIX modes do not apply on Windows";
+#else
+    if (geteuid() == 0) GTEST_SKIP() << "root reads any file";
     const auto path = cfg.state_dir / DATA_DIR / arc::status::KEYS_FILE;
-    std::filesystem::create_directories(path);
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream(path) << "keys";
+    std::filesystem::permissions(path, std::filesystem::perms::none);
     const auto outbox = open_outbox(cfg, cfg.new_client());
     ASSERT_NE(outbox, nullptr);
     const auto &[keys, err] = cfg.status_keys_store;
     ASSERT_EQ(keys, nullptr);
     ASSERT_TRUE(err.data().contains("can read " + path.string())) << err;
     ASSERT_FALSE(cfg.keys_alert->get().has_value());
+#endif
 }
 
 /// @brief it should save the key of each set that the Core resolves.
