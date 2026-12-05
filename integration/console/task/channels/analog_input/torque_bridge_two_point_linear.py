@@ -32,6 +32,8 @@ class TorqueBridgeTwoPointLinear(Analog):
         electrical_value_two (float): Second electrical calibration point
     """
 
+    chan_type = "Torque bridge two-point linear"
+
     def __init__(
         self,
         layout: LayoutClient,
@@ -51,13 +53,7 @@ class TorqueBridgeTwoPointLinear(Analog):
         electrical_value_two: float | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Torque bridge two-point linear",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Torque units", torque_units)
         self._configure_dropdown("Bridge configuration", bridge_configuration)

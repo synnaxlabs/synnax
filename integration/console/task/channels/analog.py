@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import Literal, TypedDict
+from typing import ClassVar, Literal, TypedDict
 
 import synnax as sy
 from console.layout import LayoutClient
@@ -39,6 +39,8 @@ class Analog:
     layout: LayoutClient
     device: str
     form_values: dict[str, str | bool]
+    chan_type: ClassVar[str]
+    """The channel type that the form names, such as "Voltage"."""
 
     def __init__(
         self,
@@ -46,7 +48,6 @@ class Analog:
         name: str,
         device: str,
         *,
-        chan_type: str,
         port: int | None = None,
         terminal_config: sy.ni.TerminalConfig | None = None,
         min_val: float | None = None,
@@ -59,13 +60,13 @@ class Analog:
         :param layout: LayoutClient for UI operations
         :param name: Channel name
         :param device: Device identifier
-        :param chan_type: Channel type (e.g., "Voltage", "Accelerometer")
         :param port: Physical port number
         :param terminal_config: Terminal configuration
         :param min_val: Minimum value
         :param max_val: Maximum value
         :param custom_scale: Custom scale type
         """
+        chan_type = self.chan_type
         self.layout = layout
         self.device = device
         self.name = name
