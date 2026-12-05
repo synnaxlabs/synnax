@@ -230,10 +230,13 @@ void Manager::close() {
 }
 
 x::errors::Error Manager::close_streamer() {
-    std::lock_guard<std::mutex> lock{this->mu};
-    const auto err = this->streamer->close();
-    this->streamer = nullptr;
-    return err;
+    std::unique_ptr<synnax::framer::Streamer> s;
+    {
+        std::lock_guard<std::mutex> lock{this->mu};
+        s = std::move(this->streamer);
+    }
+    // The close waits for the Core to end the stream, so it runs unlocked.
+    return s->close();
 }
 
 x::errors::Error Manager::serve(const std::function<void()> &on_started) {
