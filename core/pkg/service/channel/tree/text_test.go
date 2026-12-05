@@ -527,15 +527,15 @@ var _ = Describe("Text pass", Ordered, func() {
 			if err := layer.Arc.NewWriter(tx).Create(ctx, &a); err != nil {
 				return err
 			}
-			planned, err := layer.Impact.Plan(
+			planned := MustSucceed(layer.Impact.Plan(
 				ctx,
 				tx,
 				[]resource.ID{channel.ResourceID(ch.Key())},
 				impact.PlanOptions{},
-			)
+			))
 			Expect(planned.Entries).
 				To(ContainElement(noted(a.ResourceID(), impact.NoteBareRebind)))
-			return err
+			return nil
 		})).To(Succeed())
 	})
 

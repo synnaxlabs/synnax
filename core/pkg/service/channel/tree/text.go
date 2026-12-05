@@ -32,10 +32,11 @@ import (
 // TextHolder reads and edits the text of one type of record that names channels in Arc
 // text, such as an Arc or a calculated channel.
 type TextHolder struct {
-	// Written returns the records whose text a commit changed after since, and the
-	// stamp now. It reads snap only for a zero since, which returns every record that
-	// holds text. Called under a snapshot or the write lock, its answer agrees with
-	// what snap reads.
+	// Written returns the records whose text a commit changed after since, each record
+	// that the transaction snap reads through has written so far, and the stamp now.
+	// Only a zero since reads the records of snap, and returns every record that holds
+	// text. Called under a snapshot or the write lock, its answer agrees with what snap
+	// reads.
 	Written func(
 		ctx context.Context,
 		snap gorp.Snapshot,
@@ -415,11 +416,11 @@ func (s *Service) planSource(
 	return ht, true, nil
 }
 
-// checkTexts returns the text plan of c against tx, under the write lock, from p. When
-// p is nil or p's change differs from c, it plans each holder that the index finds for
-// c, as of the index's stamps. Then it plans again each holder written since those
-// stamps, the writes of tx included, and each holder whose lookups changed. Only a
-// cold index, whose stamps are zero, makes it read every holder.
+// checkTexts returns the text plan of c against tx, under the write lock, from p. It
+// plans again each holder written since p's stamps, the writes of tx included, and each
+// holder of p whose lookups changed. When p is nil or p's change differs from c, it
+// takes the index's stamps instead, and plans each other holder that the index finds
+// for c. Only a cold index, whose stamps are zero, makes it read every holder.
 func (s *Service) checkTexts(
 	ctx context.Context,
 	tx gorp.Snapshot,
@@ -432,6 +433,7 @@ func (s *Service) checkTexts(
 	var (
 		holders map[resource.ID]holderText
 		stamps  map[resource.Type]uint64
+		touched []resource.ID
 	)
 	if p != nil && p.change.equal(c) {
 		holders, stamps = maps.Clone(p.holders), p.stamps
@@ -441,22 +443,16 @@ func (s *Service) checkTexts(
 		for t := range s.cfg.TextHolders {
 			stamps[t] = s.index.stamp(t)
 		}
-		for _, id := range s.index.touched(c) {
-			ht, ok, err := s.planText(ctx, tx, c, id)
-			if err != nil {
-				return nil, err
-			}
-			if ok {
-				holders[id] = ht
-			}
-		}
+		touched = s.index.touched(c)
 	}
 	cfg := s.textConfig()
+	written := make(set.Set[resource.ID])
 	for t, h := range s.cfg.TextHolders {
 		ids, _, err := h.Written(ctx, tx, stamps[t])
 		if err != nil {
 			return nil, err
 		}
+		written.Add(ids...)
 		for _, id := range ids {
 			delete(holders, id)
 			src, ok, err := h.Read(ctx, tx, id)
@@ -483,6 +479,18 @@ func (s *Service) checkTexts(
 		}
 		if holders[id], _, err = s.planText(ctx, tx, c, id); err != nil {
 			return nil, err
+		}
+	}
+	for _, id := range touched {
+		if written.Contains(id) {
+			continue
+		}
+		ht, ok, err := s.planText(ctx, tx, c, id)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			holders[id] = ht
 		}
 	}
 	return holders, nil
@@ -784,14 +792,15 @@ func (s *Service) rebinds(
 	keys []channel.Key,
 	removed []resource.ID,
 ) ([]resource.ID, error) {
-	paths, err := s.cfg.Channel.PathsByKeys(ctx, snap, keys)
+	byKey, err := s.cfg.Channel.PathsByKeys(ctx, snap, keys)
 	if err != nil {
 		return nil, err
 	}
+	paths := slices.Collect(maps.Values(byKey))
 	c := change{rebind: make(set.Set[string])}
-	for _, p := range paths {
-		if !s.readable(channel.PathTexts([]channel.Path{p})[0]) {
-			c.rebind.Add(p.Name)
+	for i, pathText := range channel.PathTexts(paths) {
+		if !s.readable(pathText) {
+			c.rebind.Add(paths[i].Name)
 		}
 	}
 	if len(c.rebind) == 0 {

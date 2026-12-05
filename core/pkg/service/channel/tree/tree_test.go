@@ -103,7 +103,7 @@ var _ = Describe("Service", Ordered, func() {
 				),
 			},
 		}))
-		svc = MustSucceed(tree.OpenService(tree.ServiceConfig{
+		svc = MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
 			Channel:     channels,
 			Group:       groups,
 			RecordOf:    recordOf,
@@ -167,8 +167,10 @@ var _ = Describe("Service", Ordered, func() {
 	}
 
 	Describe("OpenService", func() {
-		It("Should refuse a config with no services or record lookup", func() {
-			Expect(tree.OpenService()).Error().To(SatisfyAll(
+		It("Should refuse a config with no services or record lookup", func(
+			ctx SpecContext,
+		) {
+			Expect(tree.OpenService(ctx)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("channel")),
 				MatchError(ContainSubstring("group")),

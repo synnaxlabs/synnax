@@ -153,9 +153,9 @@ var _ = Describe("Expression holder", func() {
 					if err := svc.NewWriter(tx).Create(ctx, &calc); err != nil {
 						return err
 					}
-					keys, _, err := svc.ExpressionsWritten(ctx, tx, since)
+					keys, _ := MustSucceed2(svc.ExpressionsWritten(ctx, tx, since))
 					Expect(keys).To(ContainElement(calc.Key()))
-					return err
+					return nil
 				})).To(Succeed())
 			},
 		)

@@ -92,13 +92,19 @@ const (
 	moveGroupsChange  = "move_groups"
 )
 
-// OpenService opens a Service with the provided configurations.
-func OpenService(cfgs ...ServiceConfig) (*Service, error) {
+// OpenService opens a Service with the provided configurations. It indexes the text of
+// every holder record, so that a plan with no prepared pass lexes under the write lock
+// only the records written since.
+func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
-	return &Service{cfg: cfg, index: newTextIndex()}, nil
+	s := &Service{cfg: cfg, index: newTextIndex()}
+	if err = s.Refresh(ctx); err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
 // PlanDelete returns the plan of the delete of the channel folders groups, as seen by

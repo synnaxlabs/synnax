@@ -1235,7 +1235,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	); !ok(err, l.Arc) {
 		return nil, err
 	}
-	if l.Tree, err = tree.OpenService(tree.ServiceConfig{
+	if l.Tree, err = tree.OpenService(ctx, tree.ServiceConfig{
 		Channel:  l.Channel,
 		Group:    l.Group,
 		RecordOf: taskconfig.RecordOf,
@@ -1245,11 +1245,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeChannel: expressionText(l.Channel),
 		},
 	}); !ok(err, nil) {
-		return nil, err
-	}
-	// A plan with no prepared pass, such as a folder move inside a batch, reads under
-	// the write lock only the records that the warm index finds.
-	if err = l.Tree.Refresh(ctx); !ok(err, nil) {
 		return nil, err
 	}
 

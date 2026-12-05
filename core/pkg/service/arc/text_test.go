@@ -166,9 +166,9 @@ var _ = Describe("Text holder", func() {
 				if err := svc.NewWriter(tx).Create(ctx, &a); err != nil {
 					return err
 				}
-				keys, _, err := svc.TextWritten(ctx, tx, since)
+				keys, _ := MustSucceed2(svc.TextWritten(ctx, tx, since))
 				Expect(keys).To(ContainElement(a.Base().Key))
-				return err
+				return nil
 			})).To(Succeed())
 			DeferCleanup(func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
