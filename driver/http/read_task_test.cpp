@@ -1672,7 +1672,7 @@ TEST(HTTPReadTask, ConfigureReadsStoredServer) {
         testutil::create_server(*client, rack.key, "http://localhost:1")
     );
     const auto ep = create_float_endpoint(*client, "/a");
-    auto [res, err] = configure_read(
+    const auto res = ASSERT_NIL_P(configure_read(
         std::make_shared<task::MockContext>(client),
         create_task(
             x::json::json::array({ep.endpoint.to_json()}),
@@ -1680,8 +1680,7 @@ TEST(HTTPReadTask, ConfigureReadsStoredServer) {
         ),
         std::make_shared<Processor>(),
         secret::Reader(client, secret::Config{})
-    );
-    ASSERT_NIL(err);
+    ));
     EXPECT_NE(res.task, nullptr);
 }
 

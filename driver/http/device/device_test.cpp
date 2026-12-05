@@ -185,7 +185,7 @@ TEST(ReadConnectionTest, ReadsCertificates) {
     );
     EXPECT_FALSE(conn.tls.verification_disabled);
     const auto has = [](const std::string &pem, const std::string &label) {
-        return pem.find("-----BEGIN " + label) != std::string::npos;
+        return pem.contains("-----BEGIN " + label);
     };
     EXPECT_TRUE(has(conn.tls.certificate_authority, "CERTIFICATE"));
     EXPECT_TRUE(has(conn.tls.certificate, "CERTIFICATE"));

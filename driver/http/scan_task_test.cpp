@@ -78,6 +78,19 @@ start_server(const std::string &body, const int status_code = 200) {
     return server;
 }
 
+/// @brief creates a server on rack whose health check sends GET /health.
+std::pair<srv::Server, x::errors::Error> create_rack_server(
+    const synnax::Synnax &client,
+    const synnax::rack::Key rack,
+    const std::string &base_url
+) {
+    auto server = make_server(base_url);
+    server.rack = rack;
+    server.name = "HTTP Server " + x::uuid::create().to_string();
+    auto err = client.http.servers.create(server);
+    return {std::move(server), err};
+}
+
 /// @returns the status of a server whose health check expects expected at pointer,
 /// from a mock server that answers body.
 srv::Status check_response(const std::string &body, srv::Response expected) {
@@ -199,7 +212,8 @@ TEST(HTTPScanTask, CheckResponseValueMatches) {
     boolean.expected_value = true;
     srv::NullResponse null;
     null.pointer = "/error";
-    const auto body = R"({"status": "ok", "count": 3, "alive": true, "error": null})";
+    const auto *const
+        body = R"({"status": "ok", "count": 3, "alive": true, "error": null})";
     for (const srv::Response &expected: {
              srv::Response{str},
              srv::Response{number},
@@ -366,13 +380,13 @@ TEST(HTTPScanTask, ScanSetsStatusesOfRackServers) {
         client->racks.create(make_unique_channel_name("http_scan_test_rack"))
     );
     const auto healthy = ASSERT_NIL_P(
-        testutil::create_server(*client, rack.key, mock->base_url())
+        create_rack_server(*client, rack.key, mock->base_url())
     );
     const auto down = ASSERT_NIL_P(
-        testutil::create_server(*client, rack.key, "http://127.0.0.1:1")
+        create_rack_server(*client, rack.key, "http://127.0.0.1:1")
     );
     const auto elsewhere = ASSERT_NIL_P(
-        testutil::create_server(*client, other.key, mock->base_url())
+        create_rack_server(*client, other.key, mock->base_url())
     );
     const auto status_of = [&](const srv::Server &server) {
         return ASSERT_NIL_P(
@@ -393,14 +407,14 @@ TEST(HTTPScanTask, ScanSetsStatusesOfRackServers) {
     EXPECT_TRUE(devices.empty());
     const auto healthy_status = status_of(healthy);
     ASSERT_TRUE(healthy_status.has_value());
-    EXPECT_EQ(healthy_status->variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(healthy_status.value().variant, synnax::status::VARIANT_SUCCESS);
     const auto down_status = status_of(down);
     ASSERT_TRUE(down_status.has_value());
-    EXPECT_EQ(down_status->message, "Failed to reach server");
+    EXPECT_EQ(down_status.value().message, "Failed to reach server");
     const auto elsewhere_after = status_of(elsewhere);
     ASSERT_EQ(elsewhere_after.has_value(), elsewhere_before.has_value());
     if (elsewhere_after.has_value()) {
-        EXPECT_EQ(elsewhere_after->time, elsewhere_before->time);
+        EXPECT_EQ(elsewhere_after.value().time, elsewhere_before.value().time);
     }
     mock->stop();
 }

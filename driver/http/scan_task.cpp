@@ -116,27 +116,28 @@ void set_reply(
         status.description = description;
     };
     // A status code means the server answered before the transfer failed.
-    if (err && resp.status_code != 0)
-        return fail(
-            true,
-            synnax::status::VARIANT_ERROR,
-            "Health check failed",
-            err.data()
-        );
-    if (err)
-        return fail(
+    if (err && resp.status_code != 0) {
+        fail(true, synnax::status::VARIANT_ERROR, "Health check failed", err.data());
+        return;
+    }
+    if (err) {
+        fail(
             false,
             synnax::status::VARIANT_WARNING,
             "Failed to reach server",
             err.data()
         );
-    if (errors::from_status(resp.status_code))
-        return fail(
+        return;
+    }
+    if (errors::from_status(resp.status_code)) {
+        fail(
             true,
             synnax::status::VARIANT_ERROR,
             "Health check failed",
             rejection_description(resp)
         );
+        return;
+    }
     if (const auto problem = validate_response(server.health_check.response, resp);
         !problem.empty())
         fail(true, synnax::status::VARIANT_ERROR, "Health check failed", problem);

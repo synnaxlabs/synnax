@@ -174,7 +174,7 @@ std::string base_url(const srv::Server &server) {
     std::string url = secure ? "https://" : "http://";
     const auto &host = server.address.host;
     // An IPv6 address needs brackets to set it apart from the port.
-    if (host.find(':') != std::string::npos && !host.starts_with('['))
+    if (host.contains(':') && !host.starts_with('['))
         url += "[" + host + "]";
     else
         url += host;
