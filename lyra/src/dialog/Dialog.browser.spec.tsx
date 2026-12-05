@@ -371,6 +371,26 @@ const GrowingBody = (): ReactElement => {
   );
 };
 
+/**
+ * A modal body that grows to most of the window, then grows again in an update that is
+ * still pending when the frame reads the first size.
+ */
+const TwiceGrowingBody = (): ReactElement => {
+  const [grown, setGrown] = useState(false);
+  const [extra, setExtra] = useState(false);
+  const grow = (): void => {
+    setGrown(true);
+    requestAnimationFrame(() => setExtra(true));
+  };
+  const height = (grown ? window.innerHeight * 0.7 : 20) + (extra ? 30 : 0);
+  return (
+    <>
+      <button onClick={grow}>Grow</button>
+      <div style={{ height }} />
+    </>
+  );
+};
+
 /** A button that removes itself, so the focus falls out of the modal. */
 const Vanishing = (): ReactElement => {
   const [shown, setShown] = useState(true);
@@ -993,6 +1013,25 @@ describe("Dialog", () => {
         await userEvent.click(button("Grow"));
         await expect.element(surface).toHaveClass(shifted);
         expect(seen).toEqual([false, true]);
+      });
+
+      it("should not commit other updates as it moves a modal that grows", async () => {
+        const loops: string[] = [];
+        const handleError = ({ message }: ErrorEvent): void => {
+          if (message.startsWith("ResizeObserver loop")) loops.push(message);
+        };
+        window.addEventListener("error", handleError);
+        onTestFinished(() => window.removeEventListener("error", handleError));
+        const { dialog } = await openModal(<TwiceGrowingBody />);
+        const surface = surfaceOf(dialog);
+        await userEvent.click(button("Grow"));
+        await expect
+          .poll(() => surface.offsetHeight)
+          .toBeGreaterThan(window.innerHeight * 0.7 + 20);
+        await expect
+          .element(surface)
+          .toHaveClass(CSS.BM("dialog", "modal", "position", "shifted"));
+        expect(loops).toEqual([]);
       });
     });
 
