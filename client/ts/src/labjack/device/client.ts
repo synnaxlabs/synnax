@@ -137,7 +137,9 @@ export class Client extends query.Retriever<
     const single = cache.queries<RetrieveSingleParams, Device, Key, Device>({
       name: "labjack.device",
       table: composed,
-      fetch: async (q) => [(await this.fetchSingle(q)).key],
+      fetch: async (q) => [
+        (await util.retrieveSingleWithStatus(this.store, "LabJack device", q)).key,
+      ],
       compose: (records, q) =>
         q.includeStatus === true ? records[0] : stripStatus(records[0]),
       keyOf: (q) => q.key,
@@ -277,36 +279,17 @@ export class Client extends query.Retriever<
   private async fetchThrough(
     req: RetrieveParams | OneParams | FilterParams,
   ): Promise<Device[]> {
-    const { store: statuses } = this.cfg.statuses;
-    return await this.store.track(
-      async (since) =>
-        await statuses.track(async (statusSince) => {
-          const { devices } = await this.cfg.unary.send(
+    return await util.fetchWithStatuses(
+      { store: this.store, statuses: this.cfg.statuses.store, strip: stripStatus },
+      async () =>
+        (
+          await this.cfg.unary.send(
             "/labjack/device/retrieve",
             req,
             retrieveParamsZ,
             retrieveResponseZ,
-          );
-          this.store.ingest(devices.map(stripStatus), { since });
-          devices.forEach(({ status: st }) => {
-            if (st != null) statuses.ingest(st, { since: statusSince });
-          });
-          return devices;
-        }),
+          )
+        ).devices,
     );
-  }
-
-  private async fetchSingle(q: RetrieveSingleParams): Promise<Stored> {
-    // The refresh covers a cached device whose status has not synced.
-    const devices = await this.store.retrieve([q.key], {
-      refresh: q.includeStatus === true,
-    });
-    util.checkForMultipleOrNoResults(
-      "LabJack device",
-      { where: { key: { eq: q.key } } },
-      devices,
-      true,
-    );
-    return devices[0];
   }
 }
