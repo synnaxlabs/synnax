@@ -74,6 +74,23 @@ describe("ChannelName", () => {
       expect(screen.queryByRole("img", { name: "New channel" })).toBeNull();
     });
 
+    it("should say that deploying skips a skipped channel", async () => {
+      await renderInTaskForm(
+        <Task.ChannelName
+          channel={0}
+          namePath={path.config.name}
+          defaultName="pressure_0"
+          reused
+          skipped
+        />,
+        { values: { config: { name: "" } } },
+      );
+      await waitFor(() => expect(screen.getByText("pressure_0")).toBeTruthy());
+      expect(await hoverTip("pressure_0")).toBe(
+        "Skipped channelDeploying the task does not create a disabled channel.",
+      );
+    });
+
     it("should write a committed rename to the form", async () => {
       const editID = Task.getChannelNameID("reused");
       const { form } = await renderInTaskForm(
