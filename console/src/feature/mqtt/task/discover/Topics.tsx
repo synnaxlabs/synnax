@@ -166,6 +166,27 @@ export interface Reads {
   onChoiceChange: (topic: string, shape: string, choice: icd.MessageKey | null) => void;
 }
 
+/** The Default inputs of the fields that an add creates. */
+export interface Defaults {
+  /** The text of each Default input, by topic. */
+  texts: Map<string, ICD.Reuse.FieldDefaults>;
+  /** The Default input of each field that the planned add creates, by topic. */
+  inputs: Map<string, ICD.Reuse.Inputs>;
+  onChange: (topic: string, shape: string, pointer: string, text: string) => void;
+  /** Selects the topic of the input and focuses it. */
+  focus: ICD.Reuse.Focus | null;
+  /** Called when the user selects a topic, which then takes no focus. */
+  onSelect: () => void;
+}
+
+/** The Default inputs of the fields of one topic. */
+interface TopicDefaults {
+  texts: ICD.Reuse.FieldDefaults;
+  inputs?: ICD.Reuse.Inputs;
+  onChange: (shape: string, pointer: string, text: string) => void;
+  focus?: Omit<ICD.Reuse.Focus, "topic">;
+}
+
 /** @returns the pick of the shape that the most messages had, which sets a format. */
 export const formatOf = (pick: TopicPick): ShapePick | undefined =>
   array.maxBy([...pick.values()], ({ shape }) => shape.count ?? 0);
@@ -387,9 +408,12 @@ interface TopicValuesProps {
   choices?: Choices;
   onChoiceChange?: (shape: string, choice: icd.MessageKey | null) => void;
   onChange: (value: TopicPick) => void;
+  defaults?: TopicDefaults;
 }
 
 const NO_CHOICES: Choices = new Map();
+
+const NO_TEXTS: ICD.Reuse.FieldDefaults = new Map();
 
 const TopicValues = ({
   topic,
@@ -403,11 +427,13 @@ const TopicValues = ({
   choices = NO_CHOICES,
   onChoiceChange,
   onChange,
+  defaults,
 }: TopicValuesProps) => {
   const [raw, setRaw] = useState(false);
   const { shapes } = topic;
   // Shapes can share a pointer, so the key of a value holds the position of its shape.
   const keyOf = (shape: number, pointer: string) => `${shape}${pointer}`;
+  const located = new Map<string, [shape: string, pointer: string]>();
   const free = defaultPick(topic, taken, indexed);
   // A whole pick writes the fields of one shape alone.
   const sent = whole ? formatOf(free)?.shape : undefined;
@@ -478,25 +504,42 @@ const TopicValues = ({
         if (block != null) lock = block.lock;
         else if (l.pointer === locked) lock = ICD.Picker.INDEX;
         else if (own?.pointers.has(l.pointer) === true) lock = ICD.Picker.TAKEN;
-        return {
-          key: keyOf(i, l.pointer),
+        const notes =
+          shape === sent
+            ? [sentNote(l.pointer)]
+            : [
+                readFit?.missing.includes(l.pointer) === true
+                  ? `Adds to ${readFit.message.name}`
+                  : undefined,
+                !whole && l.optional ? "Missing from some messages" : undefined,
+              ];
+        const key = keyOf(i, l.pointer);
+        located.set(key, [shape.key, l.pointer]);
+        const shown: ICD.Picker.Value = {
+          key,
           name: pointerLabel(l.pointer),
           sample: shape.samples.get(l.pointer) ?? null,
           dataType: ICD.VALUE_TYPES[whole ? l.kind : ICD.readKind(l)],
           lock,
-          note:
-            shape === sent
-              ? sentNote(l.pointer)
-              : readFit?.missing.includes(l.pointer) === true
-                ? `Adds to ${readFit.message.name}`
-                : undefined,
         };
+        const note = notes.filter((n) => n != null).join(" · ");
+        if (note !== "") shown.note = note;
+        const input = defaults?.inputs?.get(shape.key);
+        if (input?.has(l.pointer) === true) {
+          shown.default =
+            (defaults?.texts ?? NO_TEXTS).get(shape.key)?.get(l.pointer) ?? "";
+          const problem = input.get(l.pointer);
+          if (problem != null) shown.problem = problem;
+        }
+        return shown;
       }),
     };
   });
   const picked = shapes.flatMap((shape, i) =>
     [...(value.get(shape.key)?.pointers ?? [])].map((p) => keyOf(i, p)),
   );
+  const focus = defaults?.focus;
+  const focused = shapes.findIndex(({ key }) => key === focus?.shape);
   const handleChange = (keys: string[]) => {
     const keyed = new Set(keys);
     const next: TopicPick = new Map();
@@ -532,6 +575,20 @@ const TopicValues = ({
         groups={groups}
         value={picked}
         onChange={whole ? undefined : handleChange}
+        onDefaultChange={
+          defaults == null
+            ? undefined
+            : (key, text) => {
+                const value = located.get(key);
+                if (value == null) throw new Error(`No value has the key ${key}`);
+                defaults.onChange(...value, text);
+              }
+        }
+        focus={
+          focus == null || focused < 0
+            ? undefined
+            : { key: keyOf(focused, focus.pointer), request: focus.request }
+        }
       />
       <Flex.Box y align="start" className={CSS.BE("mqtt-discover", "raw")}>
         <Button.Button variant="text" size="small" onClick={() => setRaw((r) => !r)}>
@@ -615,6 +672,8 @@ export interface TopicPickerProps {
   held?: Held;
   /** Set, the documents of a new topic can read a held message that its pane picks. */
   reads?: Reads;
+  /** Set, a field that some documents lack takes a Default input in its pane. */
+  defaults?: Defaults;
 }
 
 /** Lists the topics the broker publishes, and the fields of the one selected. */
@@ -631,12 +690,24 @@ export const TopicPicker = ({
   children,
   held,
   reads,
+  defaults,
 }: TopicPickerProps) => {
   const [term, setTerm] = useState("");
   const [scopeDraft, setScopeDraft] = useState(scope);
   const [selected, setSelected] = useState<string | null>(null);
   const listing = result.data;
   const topics = listing?.topics ?? NO_TOPICS;
+  const focus = defaults?.focus;
+  // Each request selects the topic of its input, and shows it in the tree.
+  useEffect(() => {
+    if (focus == null) return;
+    setSelected(focus.topic);
+    if (!search.matches(focus.topic, term.trim())) setTerm("");
+  }, [focus?.request]);
+  const select = (topic: string) => {
+    setSelected(topic);
+    defaults?.onSelect();
+  };
 
   const taken = takenBy(entries, topics, whole);
   // A whole pick is its topic as last heard, so each listing picks it again.
@@ -669,7 +740,7 @@ export const TopicPicker = ({
       if (all) next.delete(t.topic);
       else next.set(t.topic, free);
     onChange(next);
-    if (folder.topic != null) setSelected(folder.path);
+    if (folder.topic != null) select(folder.path);
   };
 
   let tree: ReactNode;
@@ -681,7 +752,7 @@ export const TopicPicker = ({
         items={items}
         initialExpanded={initialExpanded}
         active={active}
-        onActivate={setSelected}
+        onActivate={select}
         onPick={handlePick}
         emptyContent={
           <ICD.Picker.Notice
@@ -724,6 +795,17 @@ export const TopicPicker = ({
           else next.set(activeTopic.topic, pick);
           onChange(next);
         }}
+        defaults={
+          defaults == null
+            ? undefined
+            : {
+                texts: defaults.texts.get(activeTopic.topic) ?? NO_TEXTS,
+                inputs: defaults.inputs.get(activeTopic.topic),
+                onChange: (shape, pointer, text) =>
+                  defaults.onChange(activeTopic.topic, shape, pointer, text),
+                focus: focus?.topic === activeTopic.topic ? focus : undefined,
+              }
+        }
       />
     );
   else if (listing == null && loading) pane = <ICD.Picker.PaneSkeleton noun="Field" />;

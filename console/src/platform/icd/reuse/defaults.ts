@@ -56,27 +56,27 @@ export const collect = (read: ReadField, enumerations: Enumerations): ReadField 
 };
 
 /**
- * @returns field with the default that the Default input of f in shape spells, or
- * field as it is when the text spells none. Adds the input to inputs.
+ * @returns field with the default that the Default input at pointer of the shape with
+ * the key shape spells, or field as it is when the text spells none. Adds the input to
+ * inputs.
  */
 export const withInput = (
   { field, enumeration }: ReadField,
-  f: json.InferredField,
-  shape: json.Shape,
+  shape: string,
+  pointer: string,
   defaults: FieldDefaults,
   inputs: Inputs,
 ): icd.JSONField => {
-  const key = json.shapeKey(shape);
-  const text = defaults.get(key)?.get(f.pointer) ?? "";
-  const shown = map.getOrInsert(inputs, key, () => new Map());
+  const text = defaults.get(shape)?.get(pointer) ?? "";
+  const shown = map.getOrInsert(inputs, shape, () => new Map());
   // One input can give its text to fields of both passes. The first problem stays.
   try {
     const parsed = parseDefault(field, text, enumeration?.entries);
-    if (!shown.has(f.pointer)) shown.set(f.pointer, undefined);
+    if (!shown.has(pointer)) shown.set(pointer, undefined);
     return parsed;
   } catch (e) {
-    if (shown.get(f.pointer) == null)
-      shown.set(f.pointer, e instanceof Error ? e.message : String(e));
+    if (shown.get(pointer) == null)
+      shown.set(pointer, e instanceof Error ? e.message : String(e));
     return field;
   }
 };
@@ -102,7 +102,7 @@ export const createField = (
 ): icd.JSONField => {
   const read = collect(createReadField(f, name), enumerations);
   return takesDefault(shape, f)
-    ? withInput(read, f, shape, defaults, inputs)
+    ? withInput(read, json.shapeKey(shape), f.pointer, defaults, inputs)
     : read.field;
 };
 

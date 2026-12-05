@@ -2174,6 +2174,203 @@ describe("MQTT read form", () => {
         });
       });
     });
+
+    describe("defaults", () => {
+      const createOptional = (name: string) => ({
+        ...createValue(name),
+        optional: true,
+      });
+
+      type Dialog = Awaited<ReturnType<typeof openPump>>;
+
+      /** Types text in the Default input of the value named name. */
+      const typeDefault = async (dialog: Dialog, name: string, text: string) =>
+        fireEvent.change(
+          await dialog.findByRole("textbox", { name: `Default of ${name}` }),
+          { target: { value: text } },
+        );
+
+      /** @returns the default of the field at pointer of the first message of key. */
+      const heldDefaultOf = async (key: icd.Key, pointer: string) =>
+        await waitFor(async () => {
+          const field = (await retrieveFields(key)).find((f) => f.pointer === pointer);
+          if (field == null) throw new Error(`No field is at ${pointer}`);
+          return field.default;
+        });
+
+      /** @returns the default of the field at pointer of the message PUMP reads. */
+      const pumpDefaultOf = async (task: string, pointer: string) =>
+        await waitFor(async () => {
+          const pump = await retrievePump(task);
+          const { messages } = await client.icds.retrieve({ key: pump.icd });
+          const read = messages.find(({ key }) => key === pump.messages[0].message);
+          const field = ICD.jsonFields(read).find((f) => f.pointer === pointer);
+          if (field == null) throw new Error(`No field is at ${pointer}`);
+          return field.default;
+        });
+
+      it("should append a field that the reused message lacks with the default of its Default input", async () => {
+        const { entry } = await createHeld();
+        const { dev } = await renderRead({ entries: [entry] });
+        const dialog = await openPump(
+          dev.rack,
+          createPumpShape("temperature", "pressure"),
+        );
+        fireEvent.click(
+          await dialog.findByRole("checkbox", { name: "Record temperature" }),
+        );
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Record pressure" }));
+        await typeDefault(dialog, "pressure", "0.5");
+        fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+        expect(await heldDefaultOf(entry.icd, "/pressure")).toBe(0.5);
+      });
+
+      it("should give no Default input to a field that the reused message holds", async () => {
+        // A held field that some messages lack fits only with a default.
+        const time = createTimeField();
+        const temperature = icd.jsonFieldZ.parse({
+          ...createField("temperature", "float"),
+          default: 1,
+        });
+        const entry = await createEntry({
+          fields: [time, temperature],
+          index: time.key,
+        });
+        const { dev } = await renderRead({ entries: [entry] });
+        const dialog = await openPump(dev.rack, {
+          fields: [TIME, createOptional("temperature"), createValue("pressure")],
+          index: "/time",
+          count: 1,
+        });
+        await dialog.findByText("Missing from some messages");
+        fireEvent.click(
+          await dialog.findByRole("checkbox", { name: "Record temperature" }),
+        );
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Record pressure" }));
+        await dialog.findByRole("textbox", { name: "Default of pressure" });
+        expect(
+          dialog.queryByRole("textbox", { name: "Default of temperature" }),
+        ).toBeNull();
+      });
+
+      it("should give no Default input to the timestamp that a reused message gains", async () => {
+        const entry = await createEntry({
+          fields: [createField("temperature", "float")],
+        });
+        const { dev } = await renderRead({ entries: [entry] });
+        const dialog = await openPump(
+          dev.rack,
+          createPumpShape("temperature", "pressure"),
+        );
+        fireEvent.click(
+          await dialog.findByRole("checkbox", { name: "Record pressure" }),
+        );
+        await dialog.findByRole("textbox", { name: "Default of pressure" });
+        expect(dialog.queryByRole("textbox", { name: "Default of time" })).toBeNull();
+      });
+
+      it("should give an optional field of a new message the default of its Default input, and no input to a field that every message holds", async () => {
+        const { dev, draft } = await renderRead();
+        const dialog = await openPump(dev.rack, {
+          fields: [TIME, createOptional("flow"), createValue("speed")],
+          index: "/time",
+          count: 1,
+        });
+        await dialog.findByText("Missing from some messages");
+        fireEvent.click(await dialog.findByRole("checkbox", { name: "Record flow" }));
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Record speed" }));
+        await typeDefault(dialog, "flow", "2");
+        expect(dialog.queryByRole("textbox", { name: "Default of speed" })).toBeNull();
+        fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+        expect(await pumpDefaultOf(draft.key, "/flow")).toBe(2);
+      });
+
+      it("should refuse an add while a Default input spells no default, and focus it in its topic", async () => {
+        const { dev, draft } = await renderRead();
+        const scanner = await openScanner(client, dev.rack);
+        const dialog = await openAddData();
+        const pump = {
+          fields: [TIME, createOptional("flow")],
+          index: "/time",
+          count: 1,
+        };
+        await scanner.answer({
+          data: {
+            topics: [
+              { topic: PUMP, payload: "{}", shapes: [pump], retained: true },
+              {
+                topic: "plant/kiln",
+                payload: "{}",
+                shapes: [{ fields: [createValue("level")], count: 1 }],
+                retained: true,
+              },
+            ],
+            truncated: false,
+          },
+        });
+        fireEvent.click(await dialog.findByRole("checkbox", { name: "Record flow" }));
+        await typeDefault(dialog, "flow", "fast");
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Pick kiln" }));
+        fireEvent.click(dialog.getByText("kiln"));
+        await dialog.findByRole("checkbox", { name: "Record level" });
+        fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+        const input = await dialog.findByRole("textbox", { name: "Default of flow" });
+        await waitFor(() => expect(document.activeElement).toBe(input));
+        await typeDefault(dialog, "flow", "2");
+        fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+        expect(await pumpDefaultOf(draft.key, "/flow")).toBe(2);
+      });
+
+      it("should give an optional field that extends a held message the default of its Default input", async () => {
+        const { entry } = await createHeld();
+        const { dev } = await renderRead({ entries: [entry] });
+        const scanner = await openScanner(client, dev.rack);
+        const dialog = await openAddData();
+        const shape = {
+          fields: [TIME, createValue("temperature"), createOptional("flow")],
+          index: "/time",
+          count: 1,
+        };
+        await scanner.answer({
+          data: {
+            topics: [{ topic: TOPIC, payload: "{}", shapes: [shape], retained: true }],
+            truncated: false,
+          },
+        });
+        fireEvent.click(await dialog.findByRole("checkbox", { name: "Record flow" }));
+        await typeDefault(dialog, "flow", "3");
+        fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+        expect(await heldDefaultOf(entry.icd, "/flow")).toBe(3);
+      });
+
+      it("should give one Default input to a field that two topics add to one message", async () => {
+        const { entry } = await createHeld();
+        const { dev } = await renderRead({ entries: [entry] });
+        const scanner = await openScanner(client, dev.rack);
+        const dialog = await openAddData();
+        const shapes = [createPumpShape("temperature", "pressure")];
+        await scanner.answer({
+          data: {
+            topics: [PUMP, "plant/kiln"].map((topic) => ({
+              topic,
+              payload: "{}",
+              shapes,
+              retained: true,
+            })),
+            truncated: false,
+          },
+        });
+        fireEvent.click(await dialog.findByRole("checkbox", { name: "Pick pump" }));
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Pick kiln" }));
+        await dialog.findByText("4 values from 2 topics selected");
+        await dialog.findByText(`Adds to ${TOPIC}`);
+        expect(
+          dialog.queryByRole("textbox", { name: "Default of pressure" }),
+        ).toBeNull();
+        fireEvent.click(dialog.getByText("pump"));
+        await dialog.findByRole("textbox", { name: "Default of pressure" });
+      });
+    });
   });
 
   describe("an ICD that the user cannot edit", () => {

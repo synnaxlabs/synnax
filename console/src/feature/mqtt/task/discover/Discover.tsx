@@ -71,6 +71,8 @@ export interface Picks {
    * that the most entries read.
    */
   targets: Map<string, Map<string, Target>>;
+  /** The text of each Default input, by topic. */
+  defaults: Map<string, ICD.Reuse.FieldDefaults>;
 }
 
 /** What a dialog adds to a task: the entries of a read or the targets of a write. */
@@ -93,6 +95,11 @@ export interface Kind<E> {
   formatPickable?: boolean;
   /** @returns what the picks add to a task that holds the entries. */
   create: (picks: Picks, entries: HeldEntry[]) => E[];
+  /**
+   * @returns the Default input of each field that additions create and that takes a
+   * default, by topic. Absent, no field takes one.
+   */
+  inputsOf?: (additions: E[]) => Map<string, ICD.Reuse.Inputs>;
   /** Says why the list can miss a topic. Set, adding a topic by name comes first. */
   unlistedHint?: string;
   /** @returns what a topic added by name adds. Absent, the dialog lists no topics. */
@@ -121,6 +128,8 @@ const NO_FORMATS: ICD.Formats = new Map();
 
 const NO_CHOICES: Choices = new Map();
 
+const NO_INPUTS: Map<string, ICD.Reuse.Inputs> = new Map();
+
 export type DiscoverProps<E> = Modals.ContentProps<Params<E>, E[]> & {
   kind: Kind<E>;
 };
@@ -142,6 +151,10 @@ export const Discover = <E,>({
   const [choices, setChoices] = useState<Map<string, icd.MessageKey | null>>(
     () => new Map(),
   );
+  const [defaults, setDefaults] = useState<Map<string, ICD.Reuse.FieldDefaults>>(
+    () => new Map(),
+  );
+  const [focus, setFocus] = useState<ICD.Reuse.Focus | null>(null);
   const client = Synnax.use();
   const icds = ICD.useValues(formats);
   // A picked format sends for every topic, so no topic sends a held message.
@@ -233,10 +246,19 @@ export const Discover = <E,>({
     const of = targetsOf(sources, reading, (shape) => pick.has(shape));
     if (of != null) targets.set(topic.topic, of);
   }
-  const picks: Picks = { topics: topicPicks, tags: tagPicks, format, held, targets };
+  const picks: Picks = {
+    topics: topicPicks,
+    tags: tagPicks,
+    format,
+    held,
+    targets,
+    defaults,
+  };
+  const planned = kind.create(picks, entries);
+  const inputs = kind.inputsOf?.(planned) ?? NO_INPUTS;
 
   const disabledReasonOf = (extra: E[]) =>
-    addDisabledReason?.([...kind.create(picks, entries), ...extra], holders.icds);
+    addDisabledReason?.([...planned, ...extra], holders.icds);
   const [queued, setQueued] = useState<{ extra: () => E[] } | null>(null);
   const waits = [...topicPicks.keys()].some(searchingIn);
   const add = (extra: () => E[]) => {
@@ -244,9 +266,21 @@ export const Discover = <E,>({
       setQueued({ extra });
       return;
     }
-    const additions = [...kind.create(picks, entries), ...extra()];
+    const additions = [...planned, ...extra()];
     // A finished search can find an ICD that the user cannot edit.
     if (addDisabledReason?.(additions, holders.icds) != null) return;
+    // An add refuses while a Default input spells no default, and focuses that input.
+    const problem = ICD.Reuse.findProblem(kind.inputsOf?.(additions) ?? NO_INPUTS);
+    if (problem != null) {
+      const { topic, shape, pointer } = problem;
+      setFocus((prev) => ({
+        topic,
+        shape,
+        pointer,
+        request: (prev?.request ?? 0) + 1,
+      }));
+      return;
+    }
     close(additions);
   };
   // An add that a search holds runs with the reading of the finished search.
@@ -314,6 +348,20 @@ export const Discover = <E,>({
             onAddByName={(term) => addTopic(term, createTopic)}
             held={heldPicker}
             reads={reads}
+            defaults={
+              kind.inputsOf == null
+                ? undefined
+                : {
+                    texts: defaults,
+                    inputs,
+                    onChange: (topic, shape, pointer, text) =>
+                      setDefaults((prev) =>
+                        ICD.Reuse.withDefault(prev, topic, shape, pointer, text),
+                      ),
+                    focus,
+                    onSelect: () => setFocus(null),
+                  }
+            }
           >
             {kind.formatPickable === true && (
               <Flex.Box y empty className={CSS.BE("mqtt-discover", "format")}>

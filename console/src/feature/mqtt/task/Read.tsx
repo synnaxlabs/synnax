@@ -125,6 +125,8 @@ interface Draft {
   read?: number;
   /** The ICD of a new topic, and the held message that the draft reads, if any. */
   target?: Target;
+  /** The Default input of each field that takes a default. */
+  inputs: ICD.Reuse.Inputs;
 }
 
 /** What the discovery dialog adds: topics to read and Sparkplug B tags. */
@@ -132,21 +134,43 @@ type Addition = Draft | SparkplugReadEntry;
 
 const isDraft = (addition: Addition): addition is Draft => addition.type === "plain";
 
+/** Which fields of a draft take a Default input, and the texts of the inputs. */
+interface DraftInputs {
+  /** The text of each Default input of the topic. */
+  texts: ICD.Reuse.FieldDefaults;
+  /**
+   * @returns the key of the shape whose Default input gives the field at pointer its
+   * default, or undefined when the field takes none.
+   */
+  shapeOf: (pointer: string) => string | undefined;
+}
+
 /** @param index - The pointer of the leaf that indexes the message. */
 const createDraft = (
   topic: string,
   leaves: Leaf[] = [],
   index?: string,
   present?: string,
+  defaults?: DraftInputs,
 ): Draft => {
-  const { fields, enumerations } = ICD.createReadFields(leaves);
+  const names = ICD.fieldNames(leaves.map(({ pointer }) => pointer));
+  const read = leaves.map((l, i) => ICD.createReadField(l, names[i]));
+  const inputs: ICD.Reuse.Inputs = new Map();
+  const fields = read.map((r, i) => {
+    const { pointer } = leaves[i];
+    const shape = defaults?.shapeOf(pointer);
+    return shape == null || defaults == null
+      ? r.field
+      : ICD.Reuse.withInput(r, shape, pointer, defaults.texts, inputs);
+  });
   return {
     type: "plain",
     topic,
     fields,
-    enumerations,
+    enumerations: read.flatMap(({ enumeration }) => enumeration ?? []),
     index: fields.find(({ pointer }) => pointer === index)?.key,
     present,
+    inputs,
   };
 };
 
@@ -154,30 +178,87 @@ const createDraft = (
 const pickedLeaves = ({ shape, pointers, index }: ShapePick): Leaf[] =>
   shape.leaves.filter((l) => pointers.has(l.pointer) || l.pointer === index);
 
+/** What the drafts of the topics of one add share. */
+interface DraftContext {
+  /** The text of each Default input of the topic. */
+  texts: ICD.Reuse.FieldDefaults;
+  /** The target of each shape of a new topic, by shape key. */
+  targets?: Map<string, Target>;
+  /** The messages that the entry of a held topic reads. */
+  held?: HeldMessage[];
+  /**
+   * The pointers that the drafts before append to each held message, by message key.
+   * Gains the pointers of the drafts of the topic.
+   */
+  gained: Map<icd.MessageKey, Set<string>>;
+}
+
 /**
  * @returns the drafts of the picks of a topic. The picks of the shapes whose documents
  * the Core gives one held message make one draft that extends it. Each other picked
- * shape reads the message of its target, else a new message.
- * @param targets - The target of each shape of a new topic, by shape key.
+ * shape reads the message of its target, else a new message. A field takes a Default
+ * input when some documents that its message reads lack it: an optional field of a
+ * new message or an extension, or a field that a reused message gains. The timestamp
+ * of a shape takes none, and neither does a field that an earlier draft adds to the
+ * same message.
  */
 const draftsOf = (
   topic: string,
   pick: TopicPick,
-  targets?: Map<string, Target>,
+  { texts, targets, held, gained }: DraftContext,
 ): Draft[] => {
   const { added, extended } = groupOf(pick);
+  const optional = ({ shape }: ShapePick, pointer: string): boolean =>
+    pointer !== shape.index &&
+    shape.leaves.some((l) => l.pointer === pointer && l.optional);
+  /** @returns the pointers that message gains and that no draft before adds to it. */
+  const gain = (message: icd.MessageKey | undefined, pointers: string[]): string[] => {
+    if (message == null) return pointers;
+    const had = map.getOrInsert(gained, message, () => new Set<string>());
+    const gains = pointers.filter((pointer) => !had.has(pointer));
+    gains.forEach((pointer) => had.add(pointer));
+    return gains;
+  };
   const drafts = added.map((p): Draft => {
-    const draft = createDraft(topic, pickedLeaves(p), p.index, p.shape.present);
     const target = targets?.get(p.shape.key);
+    const fit = target?.fit;
+    const leaves = pickedLeaves(p);
+    const pointers = leaves.map(({ pointer }) => pointer);
+    // The documents that a reused message read before lack each field that it gains.
+    const takes = new Set(
+      fit == null
+        ? pointers.filter((pointer) => optional(p, pointer))
+        : gain(
+            fit.message.key,
+            pointers.filter((pointer) => fit.missing.includes(pointer)),
+          ).filter((pointer) => pointer !== p.shape.index),
+    );
+    const draft = createDraft(topic, leaves, p.index, p.shape.present, {
+      texts,
+      shapeOf: (pointer) => (takes.has(pointer) ? p.shape.key : undefined),
+    });
     return target == null ? draft : { ...draft, target };
   });
   for (const [read, picks] of extended) {
     const leaves = ICD.mergeFields(picks.flatMap(pickedLeaves));
     const index = picks.find((p) => p.index != null)?.index;
-    drafts.push({ ...createDraft(topic, leaves, index), read });
+    const gains = gain(
+      held?.[read]?.key,
+      leaves.map(({ pointer }) => pointer),
+    );
+    // The first pick whose documents can lack a field gives its input.
+    const givers = new Map<string, string>();
+    for (const pointer of gains) {
+      const giver = picks.find((p) => p.pointers.has(pointer) && optional(p, pointer));
+      if (giver != null) givers.set(pointer, giver.shape.key);
+    }
+    const defaults = { texts, shapeOf: (pointer: string) => givers.get(pointer) };
+    drafts.push({ ...createDraft(topic, leaves, index, undefined, defaults), read });
   }
   return drafts;
 };
+
+const NO_TEXTS: ICD.Reuse.FieldDefaults = new Map();
 
 const DISCOVER_KIND: Kind<Addition> = {
   title: "Add data",
@@ -186,12 +267,31 @@ const DISCOVER_KIND: Kind<Addition> = {
   noun: "field",
   tagNoun: "tag",
   indexed: true,
-  create: ({ topics, tags, targets }) => [
-    ...[...topics].flatMap(([topic, pick]) =>
-      draftsOf(topic, pick, targets.get(topic)),
-    ),
-    ...[...tags.values()].map((t) => createSparkplugEntry(t)),
-  ],
+  create: ({ topics, tags, targets, defaults }, entries) => {
+    const gained = new Map<icd.MessageKey, Set<string>>();
+    return [
+      ...[...topics].flatMap(([topic, pick]) => {
+        const entry = entries.find((e) => e.type === "plain" && e.topic === topic);
+        return draftsOf(topic, pick, {
+          texts: defaults.get(topic) ?? NO_TEXTS,
+          targets: targets.get(topic),
+          held: entry?.type === "plain" ? entry.messages : undefined,
+          gained,
+        });
+      }),
+      ...[...tags.values()].map((t) => createSparkplugEntry(t)),
+    ];
+  },
+  inputsOf: (additions) => {
+    const inputs = new Map<string, ICD.Reuse.Inputs>();
+    for (const addition of additions) {
+      if (!isDraft(addition)) continue;
+      const ofTopic = map.getOrInsert(inputs, addition.topic, () => new Map());
+      for (const [shape, pointers] of addition.inputs)
+        ofTopic.set(shape, new Map([...(ofTopic.get(shape) ?? []), ...pointers]));
+    }
+    return inputs;
+  },
   // A topic that the task reads keeps its first message.
   createTopic: (topic) => ({ ...createDraft(topic), read: 0 }),
   createTag: () => createSparkplugEntry(),

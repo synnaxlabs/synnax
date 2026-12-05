@@ -331,7 +331,7 @@ const reuse = (
     const read = ICD.Reuse.collect(ICD.createReadField(f, names[i]), enumerations);
     return f === stamp
       ? read.field
-      : ICD.Reuse.withInput(read, f, shape, defaults, inputs);
+      : ICD.Reuse.withInput(read, json.shapeKey(shape), f.pointer, defaults, inputs);
   });
   gained.push(...appended);
   const fields = holds();
@@ -701,7 +701,13 @@ export const createExtensions = (
       const input = picks.find(({ f, shape }) => ICD.Reuse.takesDefault(shape, f));
       return input == null
         ? built.field
-        : ICD.Reuse.withInput(built, input.f, input.shape, defaults, inputs);
+        : ICD.Reuse.withInput(
+            built,
+            json.shapeKey(input.shape),
+            input.f.pointer,
+            defaults,
+            inputs,
+          );
     }),
   }));
   return { extensions, kinds: [...kinds.values()], reused };
