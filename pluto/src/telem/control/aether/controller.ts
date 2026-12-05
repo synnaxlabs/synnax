@@ -28,6 +28,7 @@ import {
   type CrudeSeries,
   type destructor,
   errors,
+  id,
   unique,
 } from "@synnaxlabs/x";
 import { z } from "zod";
@@ -113,6 +114,8 @@ export class Controller
   /** Set while an acquisition the user asked for is in flight. The disabled bar does
    * not apply to it: taking control is what clears the bar. */
   private acquireExplicit = false;
+  /** Failed channel lookups share one status, so a burst of failures shows once. */
+  private readonly lookupStatusKey = id.create();
 
   constructor(
     props: aether.ComponentConstructorProps,
@@ -183,9 +186,17 @@ export class Controller
   }
 
   private updateNeedsControlOf(): void {
-    this.internal.runAsync(() => this.doUpdateNeedsControlOf(), {
-      message: "Failed to retrieve the channels to control",
-      name: this.state.name,
+    void this.doUpdateNeedsControlOf().catch((err: unknown) => {
+      // A closing schematic removes its symbols before the controller, so their lookups
+      // fail after the operator has left it.
+      if (this.deleted) return;
+      this.internal.addStatus({
+        ...cstatus.fromException(err, {
+          message: "Failed to retrieve the channels to control",
+          name: this.state.name,
+        }),
+        key: this.lookupStatusKey,
+      });
     });
   }
 
