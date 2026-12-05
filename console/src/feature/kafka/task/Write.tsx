@@ -330,7 +330,8 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
       // One at a time, so each reuse of a message sees the edits of the last.
       for (const { topic, shape, fit } of whole) {
         if (fit != null) {
-          const message = await ICD.Write.reuse({ client, formats, fit, shape });
+          const fields = ICD.createFields(shape?.fields ?? []);
+          const message = await ICD.Write.reuse({ client, formats, fit, fields });
           sent.push({ icd: fit.icd, message });
           continue;
         }

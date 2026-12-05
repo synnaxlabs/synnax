@@ -55,6 +55,8 @@ export interface Shape {
   present?: string;
   /** The number of messages heard. Absent for a payload that is not JSON. */
   count?: number;
+  /** The browsed shape of the messages. Absent for a payload that is not JSON. */
+  source?: json.Shape;
 }
 
 /**
@@ -73,13 +75,17 @@ export const shapesOf = ({ payload, shapes }: Device.BrowsedTopic): Shape[] => {
             samples: new Map([["", payload]]),
           },
         ];
-  return shapes.map(({ fields, containers, index, present, count }) => ({
-    key: json.shapeKey({ fields, containers }),
-    leaves: createLeaves(fields),
-    containers,
-    samples: new Map(fields.map(({ pointer, sample }) => [pointer, sample])),
-    index,
-    present,
-    count,
-  }));
+  return shapes.map((source) => {
+    const { fields, containers, index, present, count } = source;
+    return {
+      key: json.shapeKey({ fields, containers }),
+      leaves: createLeaves(fields),
+      containers,
+      samples: new Map(fields.map(({ pointer, sample }) => [pointer, sample])),
+      index,
+      present,
+      count,
+      source,
+    };
+  });
 };

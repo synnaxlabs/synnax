@@ -16,7 +16,8 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { math, payload } from "@synnaxlabs/x";
+import { Synnax } from "@synnaxlabs/pluto";
+import { type json, math, payload } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import { useState } from "react";
 
@@ -24,6 +25,8 @@ import type { Device } from "@/feature/mqtt/device";
 import { TagPicker, type TagPicks } from "@/feature/mqtt/task/discover/Tags";
 import {
   countOf,
+  formatOf,
+  type Held,
   TopicPicker,
   type TopicPicks,
 } from "@/feature/mqtt/task/discover/Topics";
@@ -49,6 +52,8 @@ export interface Picks {
   tags: TagPicks;
   /** The message that each entry from a topic sends, when the dialog picked one. */
   format: Format | null;
+  /** The held message that each whole topic sends. Absent, it sends a new one. */
+  held: Map<string, ICD.Reuse.HeldFit>;
 }
 
 /** What a dialog adds to a task: the entries of a read or the targets of a write. */
@@ -88,7 +93,13 @@ export interface Params<E> {
    * added by name that the user has not named yet is "".
    */
   addDisabledReason?: (additions: E[]) => string | undefined;
+  /** The forms of the ICDs whose messages a topic picked whole can send. */
+  formats?: ICD.Formats;
+  /** The ICD that the most entries of the task use. */
+  home?: icd.Key;
 }
+
+const NO_FORMATS: ICD.Formats = new Map();
 
 export type DiscoverProps<E> = Modals.ContentProps<Params<E>, E[]> & {
   kind: Kind<E>;
@@ -98,6 +109,8 @@ export const Discover = <E,>({
   device,
   entries,
   addDisabledReason,
+  formats = NO_FORMATS,
+  home,
   close,
   kind,
 }: DiscoverProps<E>) => {
@@ -106,7 +119,39 @@ export const Discover = <E,>({
   const [topicPicks, setTopicPicks] = useState<TopicPicks>(() => new Map());
   const [tagPicks, setTagPicks] = useState<TagPicks>(() => new Map());
   const [format, setFormat] = useState<Format | null>(null);
-  const picks: Picks = { topics: topicPicks, tags: tagPicks, format };
+  const [choices, setChoices] = useState<Map<string, icd.MessageKey | null>>(
+    () => new Map(),
+  );
+  const client = Synnax.use();
+  const icds = ICD.useValues(formats);
+  // A picked format sends for every topic, so no topic sends a held message.
+  const reuses = kind.whole === true && format == null;
+  const fitsOf = (shape: json.Shape) =>
+    ICD.Reuse.findWhole(
+      shape,
+      icds,
+      (key) => ICD.editable({ client, formats, icd: key }),
+      home,
+    );
+  const held = new Map<string, ICD.Reuse.HeldFit>();
+  if (reuses)
+    for (const [topic, pick] of topicPicks) {
+      const shape = formatOf(pick)?.shape.source;
+      if (shape == null) continue;
+      const option = ICD.Reuse.chosenOf(fitsOf(shape), choices.get(topic));
+      if (option != null) held.set(topic, { icd: option.icd, ...option.fit });
+    }
+  const heldPicker: Held | undefined = reuses
+    ? {
+        fitsOf,
+        timed: (key, field) =>
+          ICD.Write.sendsWriteTime(field, { client, formats, icd: key }),
+        choices,
+        onChoiceChange: (topic, choice) =>
+          setChoices((prev) => new Map(prev).set(topic, choice)),
+      }
+    : undefined;
+  const picks: Picks = { topics: topicPicks, tags: tagPicks, format, held };
 
   const add = (extra: () => E[]) => close([...kind.create(picks, entries), ...extra()]);
   const disabledReasonOf = (extra: E[]) =>
@@ -167,6 +212,7 @@ export const Discover = <E,>({
             value={topicPicks}
             onChange={setTopicPicks}
             onAddByName={(term) => addTopic(term, createTopic)}
+            held={heldPicker}
           >
             {kind.formatPickable === true && (
               <Flex.Box y empty className={CSS.BE("mqtt-discover", "format")}>

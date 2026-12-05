@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { icd } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -14,7 +15,16 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Tree } from "@synnaxlabs/lyra/tree";
-import { array, compare, id, map, math, search, unique } from "@synnaxlabs/x";
+import {
+  array,
+  compare,
+  id,
+  type json,
+  map,
+  math,
+  search,
+  unique,
+} from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import { type ReactNode, useEffect, useState } from "react";
 
@@ -132,6 +142,17 @@ export interface ShapePick {
 export type TopicPick = Map<string, ShapePick>;
 
 export type TopicPicks = Map<string, TopicPick>;
+
+/** The held messages that a topic picked whole can send. */
+export interface Held {
+  /** @returns the held messages that the messages of shape can send. */
+  fitsOf: (shape: json.Shape) => ICD.Reuse.Fits;
+  /** @returns whether field, of a held message of the ICD icd, sends the write time. */
+  timed: (icd: icd.Key, field: icd.JSONField) => boolean;
+  /** The message that the user chose for each topic. Null chooses a new message. */
+  choices: Map<string, icd.MessageKey | null>;
+  onChoiceChange: (topic: string, choice: icd.MessageKey | null) => void;
+}
 
 /** @returns the pick of the shape that the most messages had, which sets a format. */
 export const formatOf = (pick: TopicPick): ShapePick | undefined =>
@@ -346,6 +367,7 @@ interface TopicValuesProps {
   taken: TopicTaken | undefined;
   indexed: boolean;
   whole: boolean;
+  held?: Held;
   onChange: (value: TopicPick) => void;
 }
 
@@ -355,6 +377,7 @@ const TopicValues = ({
   taken,
   indexed,
   whole,
+  held,
   onChange,
 }: TopicValuesProps) => {
   const [raw, setRaw] = useState(false);
@@ -363,16 +386,48 @@ const TopicValues = ({
   const keyOf = (shape: number, pointer: string) => `${shape}${pointer}`;
   const free = defaultPick(topic, taken, indexed);
   // A whole pick writes the fields of one shape alone.
-  const format = whole && shapes.length > 1 ? formatOf(free)?.shape : undefined;
+  const sent = whole ? formatOf(free)?.shape : undefined;
+  const format = shapes.length > 1 ? sent : undefined;
+  const fits =
+    held == null || sent?.source == null ? undefined : held.fitsOf(sent.source);
+  const choice = held?.choices.get(topic.topic);
+  const option = fits == null ? undefined : ICD.Reuse.chosenOf(fits, choice);
+  const heldFields = ICD.jsonFields(option?.fit.message);
+  const sentNote = (pointer: string): string | undefined => {
+    if (held == null || option == null) return undefined;
+    const { fit } = option;
+    if (fit.missing.includes(pointer)) return `Adds to ${fit.message.name}`;
+    const field = heldFields.find((f) => f.pointer === pointer);
+    if (field != null && held.timed(option.icd, field)) return "Sends the write time";
+    return undefined;
+  };
   const groups = shapes.map((shape, i): ICD.Picker.ValueGroup => {
     const own = taken?.get(shape.key);
     const block = own?.block;
     const locked = lockedIndex(shape.leaves, indexOf(shape, own, indexed));
     let note = block?.note;
     if (note == null && shape === format) note = "Used for the format";
+    let control: ReactNode;
+    if (shape === sent && fits != null && held != null) {
+      if (option == null && choice !== null)
+        note = ICD.Reuse.fitsNote(fits.tied) ?? note;
+      if (fits.options.length > 0)
+        control = (
+          <ICD.Reuse.MessageSelect
+            title={topic.topic}
+            options={fits.options}
+            value={option?.fit.message.key}
+            onChange={(next) => held.onChoiceChange(topic.topic, next)}
+          />
+        );
+    }
     return {
-      title: shapes.length > 1 || block != null ? titleOf(shape) : undefined,
+      title:
+        shapes.length > 1 || block != null || control != null
+          ? titleOf(shape)
+          : undefined,
       note,
+      control,
       dimmed: format != null && shape !== format,
       values: shape.leaves.map((l): ICD.Picker.Value => {
         let lock: ICD.Picker.Lock | undefined;
@@ -385,6 +440,7 @@ const TopicValues = ({
           sample: shape.samples.get(l.pointer) ?? null,
           dataType: ICD.VALUE_TYPES[whole ? l.kind : ICD.readKind(l)],
           lock,
+          note: shape === sent ? sentNote(l.pointer) : undefined,
         };
       }),
     };
@@ -477,6 +533,8 @@ export interface TopicPickerProps {
   addByNameDisabledReason?: (topic: string) => string | undefined;
   /** Shows at the foot of the list, such as a field that every pick shares. */
   children?: ReactNode;
+  /** Set, a topic picked whole can send a held message that its pane picks. */
+  held?: Held;
 }
 
 /** Lists the topics the broker publishes, and the fields of the one selected. */
@@ -491,6 +549,7 @@ export const TopicPicker = ({
   onAddByName,
   addByNameDisabledReason,
   children,
+  held,
 }: TopicPickerProps) => {
   const [term, setTerm] = useState("");
   const [scope, setScope] = useState("");
@@ -584,6 +643,7 @@ export const TopicPicker = ({
         taken={taken.get(activeTopic.topic)}
         indexed={indexed}
         whole={whole}
+        held={held}
         onChange={(pick) => {
           const next = new Map(value);
           if (pick.size === 0) next.delete(activeTopic.topic);

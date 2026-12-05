@@ -10,7 +10,7 @@
 import { channel, DisconnectedError, icd, type Synnax } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
-import { DataType, deep, type json } from "@synnaxlabs/x";
+import { DataType, deep } from "@synnaxlabs/x";
 
 import { bindingDataType, encodes, valueKind } from "@/platform/icd/dataType";
 import { ZERO_DEFAULTS } from "@/platform/icd/default";
@@ -24,7 +24,7 @@ import {
   useFormats,
   useMessages,
 } from "@/platform/icd/Formats";
-import { createFields, createMessage } from "@/platform/icd/inferred";
+import { createMessage } from "@/platform/icd/inferred";
 import {
   type Field,
   jsonFields,
@@ -273,20 +273,20 @@ export interface ReuseParams {
   formats: Formats;
   /** The held message to send. Its ICD must have an open form. */
   fit: Reuse.HeldFit;
-  /** The shape that the target sends, or null when no sample has one. */
-  shape: json.Shape | null;
+  /** The fields that the target sends, as a sample of its topic infers them. */
+  fields: icd.JSONField[];
 }
 
 /**
- * @returns the write of the held message of fit, as send gives it, for a target that
- * sends shape. The message gains each field of shape that it lacks. Each field of shape
- * takes a channel, but a timestamp sends the time of each write.
+ * @returns the write of the held message of fit, as send gives it. The message gains
+ * each of fields that it lacks. Each field of the message at a pointer of fields takes
+ * a channel, but a timestamp sends the time of each write.
  */
 export const reuse = async ({
   client,
   formats,
   fit,
-  shape,
+  fields,
 }: ReuseParams): Promise<icd.WriteMessage> => {
   const form = formatOf(formats, fit.icd);
   const messageOf = (): icd.Message => {
@@ -294,14 +294,13 @@ export const reuse = async ({
     if (message == null) throw new Error(`The ICD no longer has ${fit.message.name}`);
     return message;
   };
-  const sampled = createFields(shape?.fields ?? []);
-  append(form, messageOf(), sampled);
+  append(form, messageOf(), fields);
   const message = messageOf();
   const bound = jsonFields(message)
     .filter(
       (f) =>
         f.type !== "timestamp" &&
-        sampled.some(({ pointer }) => Reuse.covers(f, pointer)),
+        fields.some(({ pointer }) => Reuse.covers(f, pointer)),
     )
     .map(({ key }) => key);
   return await send({ client, formats, icd: fit.icd, message, bound });
