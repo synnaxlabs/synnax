@@ -55,6 +55,7 @@ var _ = Describe("Folder after a user change", func() {
 			DB:      node.DB,
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
+			Group:   groups,
 			Framer:  node.Framer,
 		}))
 		graph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
