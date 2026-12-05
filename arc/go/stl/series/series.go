@@ -232,10 +232,7 @@ func bindHandleOps(
 			}
 			length := int(ser.Len())
 			startIdx := sliceBound(start, length)
-			endIdx := sliceBound(end, length)
-			if startIdx >= endIdx {
-				return 0
-			}
+			endIdx := max(sliceBound(end, length), startIdx)
 			density := int(ser.DataType.Density())
 			return s.Store(telem.Series{
 				DataType: ser.DataType,
