@@ -10,10 +10,10 @@
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { id, sleep, TimeSpan } from "@synnaxlabs/x";
+import { id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, type Mock, vi } from "vitest";
 
 import { Arc } from "@/arc";
 import { Errors } from "@/errors";
@@ -84,6 +84,32 @@ const renderEditor = async () => {
   return { onViewportChange };
 };
 
+// Longer than the 200 ms that a zoom step animates.
+const SETTLE = TimeSpan.milliseconds(250);
+
+// Waits until the editor reports a viewport after the first `after` reports, then none
+// for SETTLE. Returns the last zoom it reported.
+const settledZoom = async (
+  onViewportChange: Mock<(viewport: Diagram.Viewport) => void>,
+  after: number,
+): Promise<number | undefined> => {
+  let count = after;
+  let last = TimeStamp.now();
+  await waitFor(
+    () => {
+      const { length } = onViewportChange.mock.calls;
+      if (length !== count) {
+        count = length;
+        last = TimeStamp.now();
+      }
+      expect(count).toBeGreaterThan(after);
+      expect(TimeStamp.since(last).greaterThan(SETTLE)).toBe(true);
+    },
+    { timeout: 5000 },
+  );
+  return onViewportChange.mock.lastCall?.[0].zoom;
+};
+
 // Holds Control, presses the key, and lets both go. It returns false when a handler
 // kept the browser from acting on the key.
 const pressControl = (code: string): boolean => {
@@ -112,10 +138,9 @@ describe("Arc graph editor", () => {
     "should step the zoom on Control+$code and stop at $limit",
     async ({ code, limit }) => {
       const { onViewportChange } = await renderEditor();
+      const before = onViewportChange.mock.calls.length;
       for (let i = 0; i < 4; i++) pressControl(code);
-      // A step animates for 200 ms, so the zoom settles after it.
-      await sleep.sleep(TimeSpan.milliseconds(400));
-      expect(onViewportChange.mock.lastCall?.[0].zoom).toBeCloseTo(limit);
+      expect(await settledZoom(onViewportChange, before)).toBeCloseTo(limit);
     },
   );
 
