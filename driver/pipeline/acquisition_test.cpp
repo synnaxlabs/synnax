@@ -183,6 +183,20 @@ void expect_writes_after_long_outage(const bool on_open) {
     ASSERT_EQ(factory->stack_min, factory->stack_max);
 }
 
+/// @brief creates an acquisition pipeline that writes from source through factory with
+/// the default writer and breaker configs.
+Acquisition create_acquisition(
+    const std::shared_ptr<WriterFactory> &factory,
+    const std::shared_ptr<Source> &source
+) {
+    return Acquisition(
+        factory,
+        synnax::framer::WriterConfig(),
+        source,
+        x::breaker::Config()
+    );
+}
+
 /// @brief it should retry opening the writer through a long outage.
 TEST(AcquisitionPipeline, RetriesWriterOpenThroughLongOutage) {
     expect_writes_after_long_outage(true);
@@ -708,12 +722,7 @@ TEST(AcquisitionPipeline, ForwardsAuthorityChanges) {
         auth
     );
 
-    auto pipe = Acquisition(
-        mock_factory,
-        synnax::framer::WriterConfig(),
-        source,
-        x::breaker::Config()
-    );
+    auto pipe = create_acquisition(mock_factory, source);
 
     ASSERT_TRUE(pipe.start());
     x::defer::defer stop([&] { pipe.stop(); });
@@ -755,12 +764,7 @@ TEST(AcquisitionPipeline, ReportsInvalidAuthorities) {
     auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
     const auto factory = std::make_shared<testutil::WriterFactory>(writes);
     const auto source = std::make_shared<InvalidAuthoritySource>();
-    auto pipe = Acquisition(
-        factory,
-        synnax::framer::WriterConfig(),
-        source,
-        x::breaker::Config()
-    );
+    auto pipe = create_acquisition(factory, source);
     ASSERT_TRUE(pipe.start());
     x::defer::defer stop([&] { pipe.stop(); });
     ASSERT_EVENTUALLY_FALSE(pipe.running());
@@ -810,12 +814,7 @@ TEST(AcquisitionPipeline, ForwardsSequentialAuthorityChanges) {
         changes
     );
 
-    auto pipe = Acquisition(
-        mock_factory,
-        synnax::framer::WriterConfig(),
-        source,
-        x::breaker::Config()
-    );
+    auto pipe = create_acquisition(mock_factory, source);
 
     ASSERT_TRUE(pipe.start());
     x::defer::defer stop([&] { pipe.stop(); });
@@ -844,12 +843,7 @@ TEST(AcquisitionPipeline, ForwardsGlobalAuthorityChanges) {
         auth
     );
 
-    auto pipe = Acquisition(
-        mock_factory,
-        synnax::framer::WriterConfig(),
-        source,
-        x::breaker::Config()
-    );
+    auto pipe = create_acquisition(mock_factory, source);
 
     ASSERT_TRUE(pipe.start());
     x::defer::defer stop([&] { pipe.stop(); });
@@ -906,12 +900,7 @@ TEST(AcquisitionPipeline, ForwardsAuthorityWithEmptyFrame) {
         auth
     );
 
-    auto pipe = Acquisition(
-        mock_factory,
-        synnax::framer::WriterConfig(),
-        source,
-        x::breaker::Config()
-    );
+    auto pipe = create_acquisition(mock_factory, source);
 
     ASSERT_TRUE(pipe.start());
     x::defer::defer stop([&] { pipe.stop(); });
@@ -968,12 +957,7 @@ TEST(AcquisitionPipeline, ForwardsAuthorityBeforeFirstFrame) {
             {.keys = {1}, .authorities = {50}},
         }
     );
-    auto pipe = Acquisition(
-        mock_factory,
-        synnax::framer::WriterConfig(),
-        source,
-        x::breaker::Config()
-    );
+    auto pipe = create_acquisition(mock_factory, source);
     ASSERT_TRUE(pipe.start());
     x::defer::defer stop([&] { pipe.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
@@ -1003,12 +987,7 @@ TEST(AcquisitionPipeline, SetsAuthorityBeforeWrite) {
         auth
     );
 
-    auto pipe = Acquisition(
-        mock_factory,
-        synnax::framer::WriterConfig(),
-        source,
-        x::breaker::Config()
-    );
+    auto pipe = create_acquisition(mock_factory, source);
 
     ASSERT_TRUE(pipe.start());
     x::defer::defer stop([&] { pipe.stop(); });
@@ -1041,12 +1020,7 @@ TEST(AcquisitionPipeline, ErrOnUnauthorizedDefaultsToTrue) {
     auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
     const auto mock_factory = std::make_shared<testutil::WriterFactory>(writes);
     const auto source = std::make_shared<MockSource>(x::telem::TimeStamp::now());
-    auto pipe = Acquisition(
-        mock_factory,
-        synnax::framer::WriterConfig(),
-        source,
-        x::breaker::Config()
-    );
+    auto pipe = create_acquisition(mock_factory, source);
     ASSERT_TRUE(pipe.start());
     x::defer::defer stop([&] { pipe.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
@@ -1101,12 +1075,7 @@ TEST(AcquisitionPipeline, OpensWriterBeforeFirstFrame) {
     auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
     const auto mock_factory = std::make_shared<testutil::WriterFactory>(writes);
     const auto source = std::make_shared<NeverProducesSource>();
-    auto pipe = Acquisition(
-        mock_factory,
-        synnax::framer::WriterConfig(),
-        source,
-        x::breaker::Config()
-    );
+    auto pipe = create_acquisition(mock_factory, source);
     ASSERT_TRUE(pipe.start());
     x::defer::defer stop([&] { pipe.stop(); });
     ASSERT_EVENTUALLY_GE(source->reads().load(), 3);
@@ -1121,12 +1090,7 @@ TEST(AcquisitionPipeline, ReopensWriterOnRestart) {
     auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
     const auto mock_factory = std::make_shared<testutil::WriterFactory>(writes);
     const auto source = std::make_shared<MockSource>(x::telem::TimeStamp::now());
-    auto pipe = Acquisition(
-        mock_factory,
-        synnax::framer::WriterConfig(),
-        source,
-        x::breaker::Config()
-    );
+    auto pipe = create_acquisition(mock_factory, source);
     ASSERT_TRUE(pipe.start());
     x::defer::defer stop([&] { pipe.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 3);
@@ -1152,12 +1116,7 @@ TEST(AcquisitionPipeline, InvalidAuthoritiesStopPipeline) {
         invalid_auth
     );
 
-    auto pipe = Acquisition(
-        mock_factory,
-        synnax::framer::WriterConfig(),
-        source,
-        x::breaker::Config()
-    );
+    auto pipe = create_acquisition(mock_factory, source);
 
     ASSERT_TRUE(pipe.start());
     x::defer::defer stop([&] { pipe.stop(); });
