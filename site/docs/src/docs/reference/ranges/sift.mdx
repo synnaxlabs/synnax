@@ -30,7 +30,7 @@ Before you start, get the address of your Sift gRPC API, such as
 `grpc-api.siftstack.com:443`, and a Sift API key. Synnax keeps the API key as a secret,
 never in plain text.
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. In the [devices toolbar](/reference/hardware/devices#devices-toolbar), click
@@ -49,26 +49,55 @@ never in plain text.
 
 ```python
 import synnax as sy
+from x import net
 
 client = sy.Synnax()
 
 api_key = client.secrets.create(name="Sift API key", value="<your-sift-api-key>")
 rack = client.racks.retrieve(embedded=True, integrations=sy.sift.INTEGRATION)[0]
-sift = client.devices.create(
-    sy.sift.Device(
-        uri="grpc-api.siftstack.com:443",
-        api_key=api_key.key,
-        rack=rack.key,
+sift = client.sift.environments.create(
+    sy.sift.environment.Environment(
         name="Sift",
+        rack=rack.key,
+        address=net.Address(host="grpc-api.siftstack.com", port=443),
+        api_key=api_key.key,
     )
 )
 ```
 
+The connection uses TLS. To connect without TLS, pass
+`transport=sy.sift.environment.PlaintextTransport()`.
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+import { Synnax } from "@synnaxlabs/client";
+
+const client = new Synnax();
+
+const apiKey = await client.secrets.create({
+  name: "Sift API key",
+  source: "stored",
+  value: "<your-sift-api-key>",
+});
+const [rack] = await client.racks.retrieve({ embedded: true, integrations: "sift" });
+const sift = await client.sift.environments.create({
+  name: "Sift",
+  rack: rack.key,
+  address: { host: "grpc-api.siftstack.com", port: 443 },
+  apiKey: apiKey.key,
+});
+```
+
+The connection uses TLS. To connect without TLS, pass
+`transport: { type: "plaintext" }`.
+
   </Fragment>
 </Client.Tabs>
 
-A URI on `localhost` or a loopback address, such as `127.0.0.1`, connects without TLS.
-Every other URI uses TLS.
+In the Console, a URI on `localhost` or a loopback address, such as `127.0.0.1`,
+connects without TLS. Every other URI uses TLS.
 
 <Divider.Divider x />
 
@@ -228,7 +257,7 @@ channels.
 
 | Console label   | Python field | Default | Notes                                                    |
 | --------------- | ------------ | ------- | -------------------------------------------------------- |
-| Sift connection | `device`     | -       | The Sift device to send to.                              |
+| Sift connection | `device`     | -       | The key of the Sift environment to send to.              |
 | Asset           | `asset`      | -       | The Sift asset that gets the data.                       |
 | Channels        | `channels`   | -       | At least one channel.                                    |
 | Labels          | `labels`     | Empty   | Labels that make a range a Sift run. Empty makes no run. |
