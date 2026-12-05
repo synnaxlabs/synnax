@@ -56,6 +56,13 @@ var _ = Describe("Built-in channels", func() {
 		})).To(Succeed())
 	}
 
+	createFolder := func(ctx SpecContext, g *group.Group) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return groupSvc.NewWriter(tx).Create(ctx, g)
+		})).To(Succeed())
+	}
+
 	retrieve := func(ctx SpecContext, name string) []channel.Channel {
 		GinkgoHelper()
 		var res []channel.Channel
@@ -247,28 +254,88 @@ var _ = Describe("Built-in channels", func() {
 	It("Should skip a suffix that a folder beside the renamed channel holds", func(
 		ctx SpecContext,
 	) {
-		createFolder := func(g *group.Group) {
-			GinkgoHelper()
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return groupSvc.NewWriter(tx).Create(ctx, g)
-			})).To(Succeed())
-		}
 		parent := group.Group{Name: "folder", Scope: resource.TypeChannel}
-		createFolder(&parent)
+		createFolder(ctx, &parent)
 		held := command()
 		held.Group = &parent.Key
 		create(ctx, &held)
 		beside := group.Group{Name: held.Name + "_2", Scope: resource.TypeChannel}
 		beside.Parent = new(group.ResourceID(parent.Key))
-		createFolder(&beside)
+		createFolder(ctx, &beside)
 		// A folder at the top holds no name in parent.
-		createFolder(&group.Group{Name: held.Name + "_3", Scope: resource.TypeChannel})
+		createFolder(
+			ctx,
+			&group.Group{Name: held.Name + "_3", Scope: resource.TypeChannel},
+		)
 		ch := command()
 		ch.Name = held.Name
 		Expect(declare(ctx, &ch)).To(Succeed())
 		renamed := retrieve(ctx, held.Name+"_3")
 		Expect(renamed).To(HaveLen(1))
 		Expect(renamed[0].Key()).To(Equal(held.Key()))
+	})
+
+	Describe("A folder that holds the name", func() {
+		retrieveFolder := func(ctx SpecContext, key group.Key) group.Group {
+			GinkgoHelper()
+			var g group.Group
+			Expect(groupSvc.NewRetrieve().
+				Where(group.MatchKeys(key)).
+				Entry(&g).
+				Exec(ctx, db)).To(Succeed())
+			return g
+		}
+
+		DescribeTable("Should rename a folder at the root with the first free suffix",
+			func(ctx SpecContext, channelHolds2 bool, suffix string) {
+				ch := command()
+				held := group.Group{Name: ch.Name, Scope: resource.TypeChannel}
+				createFolder(ctx, &held)
+				member := command()
+				member.Group = &held.Key
+				create(ctx, &member)
+				if channelHolds2 {
+					taken := command()
+					taken.Name = ch.Name + "_2"
+					create(ctx, &taken)
+				}
+				Expect(declare(ctx, &ch)).To(Succeed())
+				Expect(svc.IsBuiltIn(ch.Key())).To(BeTrue())
+				Expect(ch.Group).To(BeNil())
+				Expect(retrieveFolder(ctx, held.Key).Name).To(Equal(ch.Name + suffix))
+				members := retrieve(ctx, member.Name)
+				Expect(members).To(HaveLen(1))
+				Expect(members[0].Group).To(HaveValue(Equal(held.Key)))
+				var warnings []status.Status[any]
+				Expect(statusSvc.NewRetrieve[any]().
+					Where(status.MatchNames[any](ch.Name+suffix)).
+					Entries(&warnings).
+					Exec(ctx, db)).To(Succeed())
+				Expect(warnings).To(HaveLen(1))
+				Expect(warnings[0].Variant).To(Equal(status.VariantWarning))
+				Expect(warnings[0].Message).To(Equal("Renamed folder"))
+				Expect(warnings[0].Description).To(Equal(
+					"The Core needs the name " + ch.Name + " for a built-in channel, " +
+						"so the folder " + ch.Name + " is now " + ch.Name + suffix + ".",
+				))
+			},
+			Entry("when no record holds the first suffix", false, "_2"),
+			Entry("past a channel that holds the first suffix", true, "_3"),
+		)
+
+		It("Should leave a folder of the name inside another folder", func(
+			ctx SpecContext,
+		) {
+			ch := command()
+			parent := group.Group{Name: "folder", Scope: resource.TypeChannel}
+			createFolder(ctx, &parent)
+			inner := group.Group{Name: ch.Name, Scope: resource.TypeChannel}
+			inner.Parent = new(group.ResourceID(parent.Key))
+			createFolder(ctx, &inner)
+			Expect(declare(ctx, &ch)).To(Succeed())
+			Expect(svc.IsBuiltIn(ch.Key())).To(BeTrue())
+			Expect(retrieveFolder(ctx, inner.Key).Name).To(Equal(ch.Name))
+		})
 	})
 
 	It("Should refuse a calculated channel", func(ctx SpecContext) {
