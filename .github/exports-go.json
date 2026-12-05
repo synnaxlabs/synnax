@@ -685,60 +685,6 @@
     },
     {
       "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/tcp/server",
-      "name": "ResourceID",
-      "caller": "https://linear.app/synnax/issue/SY-5127"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/tcp/server",
-      "name": "Writer",
-      "caller": "https://linear.app/synnax/issue/SY-5127"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/tcp/server",
-      "receiver": "Service",
-      "name": "NewWriter",
-      "caller": "https://linear.app/synnax/issue/SY-5127"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/tcp/server",
-      "receiver": "Service",
-      "name": "NewRetrieve",
-      "caller": "https://linear.app/synnax/issue/SY-5127"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/tcp/server",
-      "receiver": "Writer",
-      "name": "WithDispatchKey",
-      "caller": "https://linear.app/synnax/issue/SY-5127"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/tcp/server",
-      "receiver": "Writer",
-      "name": "Create",
-      "caller": "https://linear.app/synnax/issue/SY-5127"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/tcp/server",
-      "receiver": "Writer",
-      "name": "Apply",
-      "caller": "https://linear.app/synnax/issue/SY-5127"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/tcp/server",
-      "receiver": "Writer",
-      "name": "Delete",
-      "caller": "https://linear.app/synnax/issue/SY-5127"
-    },
-    {
-      "module": "core",
       "package": "github.com/synnaxlabs/synnax/pkg/service/udp/socket",
       "name": "ResourceID",
       "caller": "https://linear.app/synnax/issue/SY-5127"

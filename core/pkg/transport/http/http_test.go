@@ -270,6 +270,26 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/labjack/device/delete",
 			),
 			Entry(
+				"unary TCP server create",
+				http.MethodPost,
+				"/api/v1/tcp/server/create",
+			),
+			Entry(
+				"unary TCP server retrieve",
+				http.MethodPost,
+				"/api/v1/tcp/server/retrieve",
+			),
+			Entry(
+				"unary TCP server dispatch",
+				http.MethodPost,
+				"/api/v1/tcp/server/dispatch",
+			),
+			Entry(
+				"unary TCP server delete",
+				http.MethodPost,
+				"/api/v1/tcp/server/delete",
+			),
+			Entry(
 				"unary MQTT broker dispatch",
 				http.MethodPost,
 				"/api/v1/mqtt/broker/dispatch",
