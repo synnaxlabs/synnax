@@ -229,6 +229,67 @@ var _ = Describe("Changes", func() {
 		})
 	})
 
+	Describe("Derive", func() {
+		derived := func(tx gorp.Tx) bool {
+			GinkgoHelper()
+			changes := gorp.ChangesOf(tx)
+			Expect(changes).To(HaveLen(1))
+			return changes[0].Derived
+		}
+		DescribeTable("Should record a write inside f as derived",
+			func(ctx SpecContext, w write) {
+				Expect(
+					records.NewCreate().Entry(&entry{ID: 1, Data: "a"}).Exec(ctx, db),
+				).
+					To(Succeed())
+				tx := DeferClose(db.OpenTx())
+				Expect(
+					gorp.Derive(tx, func() error { return w(ctx, tx) }),
+				).To(Succeed())
+				Expect(derived(tx)).To(BeTrue())
+			},
+			Entry("an update", update("b")),
+			Entry("a delete", remove),
+		)
+
+		DescribeTable("Should keep a record that tx also writes outside f not derived",
+			func(ctx SpecContext, outsideFirst bool) {
+				tx := DeferClose(db.OpenTx())
+				outside := func() { Expect(create("a")(ctx, tx)).To(Succeed()) }
+				if outsideFirst {
+					outside()
+				}
+				Expect(gorp.Derive(tx, func() error { return update("b")(ctx, tx) })).
+					To(Succeed())
+				if !outsideFirst {
+					outside()
+				}
+				Expect(derived(tx)).To(BeFalse())
+			},
+			Entry("written before f", true),
+			Entry("written after f", false),
+		)
+
+		It("Should record a write after f fails as not derived, and return its error",
+			func(ctx SpecContext) {
+				tx := DeferClose(db.OpenTx())
+				errF := errors.New("f failed")
+				Expect(
+					gorp.Derive(tx, func() error { return errF }),
+				).To(MatchError(errF))
+				Expect(create("a")(ctx, tx)).To(Succeed())
+				Expect(derived(tx)).To(BeFalse())
+			})
+
+		It("Should run f on a DB", func(ctx SpecContext) {
+			Expect(gorp.Derive(db, func() error { return create("a")(ctx, db) })).
+				To(Succeed())
+			Expect(records.NewRetrieve().
+				Where(gorp.MatchKeys[int32, entry](1)).
+				Exists(ctx, db)).To(BeTrue())
+		})
+	})
+
 	Describe("References", func() {
 		var (
 			labels  *gorp.Table[string, refLabel]
