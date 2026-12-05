@@ -114,7 +114,7 @@ export class Client extends query.Retriever<
       cache,
       table: store,
       key: keyZ,
-      retrieve: async (req) => (await this.execRetrieve(req)).records,
+      retrieve: async (req) => await this.execRetrieve(req),
       request: (key) => ({ where: { key }, includeUses: true }),
       channels: usesChannels,
     });

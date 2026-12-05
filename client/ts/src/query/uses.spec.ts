@@ -55,6 +55,42 @@ describe("Uses", () => {
     await cache.close();
   });
 
+  it("should hold the seq that a single fetch with uses answers", async () => {
+    const cache = new query.Cache({ openStreamer: null });
+    const table = cache.createTable<string, Rec>({ name: "recs" });
+    const uses = new query.Uses<string, Rec, Request>({
+      name: "recs",
+      cache,
+      table,
+      key: z.string(),
+      retrieve: async () => ({ records: [{ key: "a", uses: [] }], seq: 7 }),
+      request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
+      channels: ["recs_changes"],
+    });
+    await uses.single.space.retrieve({ key: "a", includeUses: true });
+    expect(table.seqOf("a")).toBe(7);
+    await cache.close();
+  });
+
+  it.each([
+    ["with uses", true],
+    ["without uses", false],
+  ])("should answer the seq of the read for a fetch %s", async (_, includeUses) => {
+    const cache = new query.Cache({ openStreamer: null });
+    const uses = new query.Uses<string, Rec, Request>({
+      name: "recs",
+      cache,
+      table: cache.createTable<string, Rec>({ name: "recs" }),
+      key: z.string(),
+      retrieve: async () => ({ records: [{ key: "a", uses: [] }], seq: 7 }),
+      request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
+      channels: ["recs_changes"],
+    });
+    const { seq } = await uses.fetch({ keys: ["a"], includeUses });
+    expect(seq).toBe(7);
+    await cache.close();
+  });
+
   it("should hold no uses for a record that the table already holds", async () => {
     const cache = new query.Cache({ openStreamer: null });
     const table = cache.createTable<string, Rec>({ name: "recs" });
