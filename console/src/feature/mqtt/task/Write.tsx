@@ -207,11 +207,7 @@ const PlainTargetPane = ({
           formats={payload.FORMATS}
           preview={isPreview}
         />
-        <ICD.MessageWarning
-          message={message}
-          missingDescription={ICD.Write.MISSING_DESCRIPTION}
-          written
-        />
+        <ICD.MessageWarning message={message} written />
       </PForm.Section>
     </PForm.Sections>
   );
@@ -559,6 +555,13 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   return [config, dev.rack];
 };
 
+const useRedeployTooltip = () => {
+  const targets = PForm.useFieldValue(root.config.targets);
+  return ICD.useRedeployTooltip(
+    targets.flatMap((t) => (t.type === "plain" ? [t.icd] : [])),
+  );
+};
+
 export const Write = Task.wrapForm({
   Properties,
   Form,
@@ -566,4 +569,5 @@ export const Write = Task.wrapForm({
   deployConfigZ: deployWriteConfigZ,
   type: "mqtt_write",
   onConfigure,
+  useRedeployTooltip,
 });

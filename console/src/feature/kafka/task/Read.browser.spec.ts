@@ -49,6 +49,7 @@ import {
   holdBatches,
   pickMessageFormat,
   pickNewMessage,
+  retrieveNames,
   retrieveStoredStates,
   retype,
   searchMessageFormats,
@@ -60,11 +61,13 @@ import {
   clickDeploy,
   type CommandAnswer,
   deployAndAwaitTask,
+  expectRedeployTooltip,
   findDetailsButton,
   findDetailsPane,
   findListButton,
   preloadForms,
   renderTaskFormTab,
+  reportTaskRunning,
   reportTaskStopped,
 } from "@/platform/task/testutil";
 import { findDialogTriggerByText } from "@/testutil";
@@ -5605,6 +5608,22 @@ describe("Kafka read form", () => {
   });
 
   describe("deploying against a live Core", () => {
+    it("should name the ICD of each record of each topic in the redeploy tooltip", async () => {
+      const first = await createRecord({
+        fields: [createField("temperature", "float")],
+      });
+      const second = await createRecord({ fields: [createField("pressure", "float")] });
+      const { draft } = await renderRead({
+        records: [first],
+        topics: [kafka.readTopicZ.parse({ name: "press", records: [second] })],
+      });
+      const [a, b] = await retrieveNames(client, [first.icd, second.icd]);
+      await reportTaskRunning(client, draft, "stale");
+      await expectRedeployTooltip(
+        `This task or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
+      );
+    });
+
     it("should preview the stored channel of a field that binds none", async () => {
       const index = await createTimeChannel();
       const ch = await client.channels.create({

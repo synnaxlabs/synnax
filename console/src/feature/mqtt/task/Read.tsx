@@ -50,7 +50,7 @@ import {
   type TopicPick,
 } from "@/feature/mqtt/task/discover/Topics";
 import { createSparkplugEntry, namePrefix } from "@/feature/mqtt/task/entries";
-import { describeMissing, EntryItem, EntryLabel } from "@/feature/mqtt/task/EntryLabel";
+import { EntryItem, EntryLabel } from "@/feature/mqtt/task/EntryLabel";
 import type { Leaf } from "@/feature/mqtt/task/leaves";
 import { QoSField } from "@/feature/mqtt/task/QoSField";
 import {
@@ -543,7 +543,6 @@ const useMessageProps = (
         read,
       )?.index ?? 0,
     sourceLabel: "Arrival time",
-    missingDescription: describeMissing(read),
   };
 };
 
@@ -832,7 +831,6 @@ const Entries: FC<EntriesProps> = ({
     sourceOf: (e) => (isPlain(e) ? e : null),
     pathOf: plainPath,
     SourceItem,
-    missingDescription: describeMissing,
     // Starting reuses the channel that the device stores for the field's pointer,
     // unless another field reads it. A topic that reads one message also reuses the
     // channels of its earlier messages, so a new message format keeps its channels.
@@ -1313,6 +1311,11 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   return [config, dev.rack];
 };
 
+const useRedeployTooltip = () => {
+  const entries = PForm.useFieldValue(root.config.entries);
+  return ICD.useRedeployTooltip(entries.filter(isPlain).map(({ icd }) => icd));
+};
+
 export const Read = Task.wrapForm({
   Properties,
   Form,
@@ -1320,4 +1323,5 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "mqtt_read",
   onConfigure,
+  useRedeployTooltip,
 });

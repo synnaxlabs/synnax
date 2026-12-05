@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { bus, device } from "@synnaxlabs/client";
-import type { record } from "@synnaxlabs/x";
+import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { deep, type record } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import type { DeviceModule, Properties } from "@/platform/bus/device";
@@ -24,6 +25,13 @@ export interface ReadConfig extends record.Unknown {
 /** The schemas of a read task, as createSchemas returns them. */
 export type ReadSchemas<Config extends z.ZodType<ReadConfig> = z.ZodType<ReadConfig>> =
   ReturnType<typeof createSchemas<string, Config>>;
+
+const ENTRIES = deep.path<{ config: { entries: bus.ReadEntry[] } }>().config.entries;
+
+const useRedeployTooltip = () => {
+  const entries = PForm.useFieldValue(ENTRIES);
+  return ICD.useRedeployTooltip(entries.map(({ icd }) => icd));
+};
 
 export interface CreateReadParams<
   P extends z.ZodType<Properties>,
@@ -54,4 +62,5 @@ export const createRead = <
     Content: ICD.Entries,
     configure: async (client, { entries }, dev) =>
       await ICD.configureEntries(client, entries, dev, dev.properties.read),
+    useRedeployTooltip,
   });

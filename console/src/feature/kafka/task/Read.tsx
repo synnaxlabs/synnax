@@ -185,9 +185,6 @@ const TopicItem = (props: Tree.ItemRenderProps<string>) => {
   return <Task.Views.TreeGroupItem {...props} label={<TopicLabel name={name} />} />;
 };
 
-const MISSING_DESCRIPTION =
-  "The ICD no longer has this message. Add a message to the record, then remove this one.";
-
 const RecordItem = (props: Tree.ItemRenderProps<string>) => {
   const ctx = PForm.useContext();
   const topic = topicOf(ctx.get(root.config.topics).value, props.itemKey);
@@ -214,7 +211,6 @@ const RecordItem = (props: Tree.ItemRenderProps<string>) => {
         <ICD.MessageMark
           icdKey={icdKey}
           messages={messages.map(({ message }) => message)}
-          missingDescription={() => MISSING_DESCRIPTION}
         />
       )}
       <Task.EnabledCheckbox path={path.disabled} />
@@ -238,7 +234,6 @@ const useMessageProps = (
     // A new index field keeps the channel of the old one.
     indexChannel: bindings.find(({ field }) => field === index)?.channel ?? 0,
     sourceLabel: "Kafka timestamp",
-    missingDescription: MISSING_DESCRIPTION,
   };
 };
 
@@ -575,7 +570,6 @@ const Records: FC<RecordsProps> = ({
     sourceOf: (r) => r,
     pathOf,
     SourceItem: RecordItem,
-    missingDescription: () => MISSING_DESCRIPTION,
     // Starting reuses the channel that the device stores for the field's pointer,
     // unless a record reads it, disabled ones too. A record that reads one message also
     // reuses the channels of its earlier messages, so a new message format keeps its
@@ -1145,6 +1139,11 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   return [config, dev.rack];
 };
 
+const useRedeployTooltip = () => {
+  const topics = PForm.useFieldValue(root.config.topics);
+  return ICD.useRedeployTooltip(topics.flatMap((t) => t.records).map(({ icd }) => icd));
+};
+
 export const Read = Task.wrapForm({
   Properties,
   Form,
@@ -1152,4 +1151,5 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: READ_TYPE,
   onConfigure,
+  useRedeployTooltip,
 });
