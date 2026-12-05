@@ -18,12 +18,6 @@ class Current(Analog):
     Current channel type for NI analog write/output tasks.
 
     Note: This is the output variant without terminal_config or shunt_resistor support.
-
-    Base kwargs:
-        port (int): Physical port number
-        min_val (float): Minimum current value
-        max_val (float): Maximum current value
-        custom_scale (str): "none", "Linear", "Map", "Table"
     """
 
     def __init__(

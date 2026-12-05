@@ -711,7 +711,6 @@ class TaskCase[TaskT: Task](TestCase):
     COMMAND_TIMEOUT: sy.TimeSpan = 5 * sy.TimeSpan.SECOND
     """How long a start or stop waits for the Driver to acknowledge it."""
 
-    @abstractmethod
     def create(
         self,
         *,
@@ -720,7 +719,19 @@ class TaskCase[TaskT: Task](TestCase):
         sample_rate: sy.Rate,
         stream_rate: sy.Rate,
     ) -> TaskT:
-        """Factory method to create protocol-specific task."""
+        """Create the protocol-specific task on device. A subclass overrides this or
+        create_task."""
+        raise NotImplementedError
+
+    def create_task(self) -> TaskT:
+        """Create the task that the test runs, through create with the device that
+        retrieve_device returns."""
+        return self.create(
+            device=self.retrieve_device(),
+            task_name=self.task_name,
+            sample_rate=self.SAMPLE_RATE,
+            stream_rate=self.STREAM_RATE,
+        )
 
     def retrieve_device(self) -> sy.Device:
         """Return the device that the task reads from or writes to."""
@@ -728,13 +739,7 @@ class TaskCase[TaskT: Task](TestCase):
 
     def setup(self) -> None:
         """Create and configure task."""
-        # Create task using child implementation
-        self.tsk = self.create(
-            device=self.retrieve_device(),
-            task_name=self.task_name,
-            sample_rate=self.SAMPLE_RATE,
-            stream_rate=self.STREAM_RATE,
-        )
+        self.tsk = self.create_task()
 
         # Configure task in Synnax
         try:

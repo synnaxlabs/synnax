@@ -243,7 +243,8 @@ Before you change a package's layout, dependencies, or published output, read
 
 - pnpm catalog: shared versions in `pnpm-workspace.yaml`; use `catalog:` prefix in
   package.json.
-- Turbo build cache issues: `pnpm exec turbo clean`.
+- Turbo build cache issues: rerun the task with `--force`, which ignores the cache, as
+  in `pnpm exec turbo build --force`. Turbo 2 has no `clean` command.
 - React 19 (19.3.1) — check for React 18 breaking changes.
 
 ## Visual verification (Playwright MCP)

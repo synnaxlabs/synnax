@@ -48,6 +48,23 @@ synnax::device::Device make_device(
     dev.properties = props;
     return dev;
 }
+
+/// @brief scans dev once with a new scanner on a mock context.
+auto scan_once(const synnax::device::Device &dev) {
+    const std::unordered_map<std::string, synnax::device::Device> devices{
+        {dev.key, dev}
+    };
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    task.rack = 1;
+    task.name = "HTTP Scanner";
+    Scanner scanner(
+        std::make_shared<task::MockContext>(nullptr),
+        task,
+        std::make_shared<Processor>()
+    );
+    return scanner.scan(common::ScannerContext{.devices = &devices});
+}
 }
 
 TEST(HTTPScanTask, ExpectedResponseConfigParsesFields) {
@@ -454,20 +471,7 @@ TEST(HTTPScanTask, ScanHealthyDevice) {
 
     auto dev = make_device(host_port_from_url(server.base_url()));
 
-    std::unordered_map<std::string, synnax::device::Device> devices;
-    devices[dev.key] = dev;
-    common::ScannerContext scan_ctx{.devices = &devices};
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.rack = 1;
-    task.name = "HTTP Scanner";
-
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-    auto processor = std::make_shared<Processor>();
-    Scanner scanner(ctx, task, processor);
-
-    const auto result = ASSERT_NIL_P(scanner.scan(scan_ctx));
+    const auto result = ASSERT_NIL_P(scan_once(dev));
     ASSERT_EQ(result.size(), 1);
     EXPECT_EQ(result[0].status.value().variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(result[0].status.value().message, "Device connected");
@@ -491,20 +495,7 @@ TEST(HTTPScanTask, ScanSuccessOnHTTP200) {
 
     auto dev = make_device(host_port_from_url(server.base_url()));
 
-    std::unordered_map<std::string, synnax::device::Device> devices;
-    devices[dev.key] = dev;
-    common::ScannerContext scan_ctx{.devices = &devices};
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.rack = 1;
-    task.name = "HTTP Scanner";
-
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-    auto processor = std::make_shared<Processor>();
-    Scanner scanner(ctx, task, processor);
-
-    const auto result = ASSERT_NIL_P(scanner.scan(scan_ctx));
+    const auto result = ASSERT_NIL_P(scan_once(dev));
     ASSERT_EQ(result.size(), 1);
     EXPECT_EQ(result[0].status.value().variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(result[0].status.value().message, "Device connected");
@@ -527,20 +518,7 @@ TEST(HTTPScanTask, ScanFailsOnNon2xxStatus) {
 
     auto dev = make_device(host_port_from_url(server.base_url()));
 
-    std::unordered_map<std::string, synnax::device::Device> devices;
-    devices[dev.key] = dev;
-    common::ScannerContext scan_ctx{.devices = &devices};
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.rack = 1;
-    task.name = "HTTP Scanner";
-
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-    auto processor = std::make_shared<Processor>();
-    Scanner scanner(ctx, task, processor);
-
-    const auto result = ASSERT_NIL_P(scanner.scan(scan_ctx));
+    const auto result = ASSERT_NIL_P(scan_once(dev));
     ASSERT_EQ(result.size(), 1);
     EXPECT_EQ(result[0].status.value().variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(result[0].status.value().message, "Health check failed");
@@ -614,20 +592,7 @@ TEST(HTTPScanTask, ScanServerThatStallsAfterHeaders) {
         {{"timeout_ms", 500}}
     );
 
-    std::unordered_map<std::string, synnax::device::Device> devices;
-    devices[dev.key] = dev;
-    common::ScannerContext scan_ctx{.devices = &devices};
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.rack = 1;
-    task.name = "HTTP Scanner";
-
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-    auto processor = std::make_shared<Processor>();
-    Scanner scanner(ctx, task, processor);
-
-    const auto result = ASSERT_NIL_P(scanner.scan(scan_ctx));
+    const auto result = ASSERT_NIL_P(scan_once(dev));
     ASSERT_EQ(result.size(), 1);
     EXPECT_EQ(result[0].status.value().variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(result[0].status.value().message, "Health check failed");
@@ -639,20 +604,7 @@ TEST(HTTPScanTask, ScanServerThatStallsAfterHeaders) {
 TEST(HTTPScanTask, ScanUnreachableDevice) {
     auto dev = make_device("127.0.0.1:1", {{"timeout_ms", 500}});
 
-    std::unordered_map<std::string, synnax::device::Device> devices;
-    devices[dev.key] = dev;
-    common::ScannerContext scan_ctx{.devices = &devices};
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.rack = 1;
-    task.name = "HTTP Scanner";
-
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-    auto processor = std::make_shared<Processor>();
-    Scanner scanner(ctx, task, processor);
-
-    const auto result = ASSERT_NIL_P(scanner.scan(scan_ctx));
+    const auto result = ASSERT_NIL_P(scan_once(dev));
     ASSERT_EQ(result.size(), 1);
     EXPECT_EQ(result[0].status.value().variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(result[0].status.value().message, "Failed to reach server");
@@ -690,20 +642,7 @@ TEST(HTTPScanTask, ScanHealthCheckValidationFailure) {
         }
     );
 
-    std::unordered_map<std::string, synnax::device::Device> devices;
-    devices[dev.key] = dev;
-    common::ScannerContext scan_ctx{.devices = &devices};
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.rack = 1;
-    task.name = "HTTP Scanner";
-
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-    auto processor = std::make_shared<Processor>();
-    Scanner scanner(ctx, task, processor);
-
-    const auto result = ASSERT_NIL_P(scanner.scan(scan_ctx));
+    const auto result = ASSERT_NIL_P(scan_once(dev));
     ASSERT_EQ(result.size(), 1);
     EXPECT_EQ(result[0].status.value().variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(result[0].status.value().message, "Health check failed");
@@ -743,20 +682,7 @@ TEST(HTTPScanTask, ScanHealthCheckValidationSuccess) {
         }
     );
 
-    std::unordered_map<std::string, synnax::device::Device> devices;
-    devices[dev.key] = dev;
-    common::ScannerContext scan_ctx{.devices = &devices};
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.rack = 1;
-    task.name = "HTTP Scanner";
-
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-    auto processor = std::make_shared<Processor>();
-    Scanner scanner(ctx, task, processor);
-
-    const auto result = ASSERT_NIL_P(scanner.scan(scan_ctx));
+    const auto result = ASSERT_NIL_P(scan_once(dev));
     ASSERT_EQ(result.size(), 1);
     EXPECT_EQ(result[0].status.value().variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(result[0].status.value().message, "Device connected");
@@ -795,20 +721,7 @@ TEST(HTTPScanTask, ScanConsoleSavedHealthCheckWithNullExpectedValue) {
         }
     );
 
-    std::unordered_map<std::string, synnax::device::Device> devices;
-    devices[dev.key] = dev;
-    common::ScannerContext scan_ctx{.devices = &devices};
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.rack = 1;
-    task.name = "HTTP Scanner";
-
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-    auto processor = std::make_shared<Processor>();
-    Scanner scanner(ctx, task, processor);
-
-    const auto result = ASSERT_NIL_P(scanner.scan(scan_ctx));
+    const auto result = ASSERT_NIL_P(scan_once(dev));
     ASSERT_EQ(result.size(), 1);
     EXPECT_EQ(result[0].status.value().variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(result[0].status.value().message, "Device connected");
@@ -888,20 +801,7 @@ TEST(HTTPScanTask, ScanInvalidHealthCheck) {
         {"health_check", x::json::json::object()},
     };
 
-    std::unordered_map<std::string, synnax::device::Device> devices;
-    devices[dev.key] = dev;
-    common::ScannerContext scan_ctx{.devices = &devices};
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.rack = 1;
-    task.name = "HTTP Scanner";
-
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-    auto processor = std::make_shared<Processor>();
-    Scanner scanner(ctx, task, processor);
-
-    const auto result = ASSERT_NIL_P(scanner.scan(scan_ctx));
+    const auto result = ASSERT_NIL_P(scan_once(dev));
     ASSERT_EQ(result.size(), 1);
     EXPECT_EQ(result[0].status.value().variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(result[0].status.value().message, "Invalid device properties");
@@ -919,20 +819,7 @@ TEST(HTTPScanTask, ScanInvalidDeviceProperties) {
     dev.make = INTEGRATION_NAME;
     dev.properties = x::json::json{{"secure", false}};
 
-    std::unordered_map<std::string, synnax::device::Device> devices;
-    devices[dev.key] = dev;
-    common::ScannerContext scan_ctx{.devices = &devices};
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.rack = 1;
-    task.name = "HTTP Scanner";
-
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-    auto processor = std::make_shared<Processor>();
-    Scanner scanner(ctx, task, processor);
-
-    const auto result = ASSERT_NIL_P(scanner.scan(scan_ctx));
+    const auto result = ASSERT_NIL_P(scan_once(dev));
     ASSERT_EQ(result.size(), 1);
     EXPECT_EQ(result[0].status.value().variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(result[0].status.value().message, "Invalid device properties");
@@ -968,20 +855,7 @@ TEST(HTTPScanTask, ScanWithPOSTHealthCheck) {
         }
     );
 
-    std::unordered_map<std::string, synnax::device::Device> devices;
-    devices[dev.key] = dev;
-    common::ScannerContext scan_ctx{.devices = &devices};
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.rack = 1;
-    task.name = "HTTP Scanner";
-
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-    auto processor = std::make_shared<Processor>();
-    Scanner scanner(ctx, task, processor);
-
-    const auto result = ASSERT_NIL_P(scanner.scan(scan_ctx));
+    const auto result = ASSERT_NIL_P(scan_once(dev));
     ASSERT_EQ(result.size(), 1);
     EXPECT_EQ(result[0].status.value().variant, synnax::status::VARIANT_SUCCESS);
 
@@ -1022,20 +896,7 @@ TEST(HTTPScanTask, ScanHealthCheckNonJSONResponse) {
         }
     );
 
-    std::unordered_map<std::string, synnax::device::Device> devices;
-    devices[dev.key] = dev;
-    common::ScannerContext scan_ctx{.devices = &devices};
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.rack = 1;
-    task.name = "HTTP Scanner";
-
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-    auto processor = std::make_shared<Processor>();
-    Scanner scanner(ctx, task, processor);
-
-    const auto result = ASSERT_NIL_P(scanner.scan(scan_ctx));
+    const auto result = ASSERT_NIL_P(scan_once(dev));
     ASSERT_EQ(result.size(), 1);
     EXPECT_EQ(result[0].status.value().variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(result[0].status.value().message, "Health check failed");
@@ -1074,20 +935,7 @@ TEST(HTTPScanTask, ScanHealthCheckMissingPointer) {
         }
     );
 
-    std::unordered_map<std::string, synnax::device::Device> devices;
-    devices[dev.key] = dev;
-    common::ScannerContext scan_ctx{.devices = &devices};
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.rack = 1;
-    task.name = "HTTP Scanner";
-
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-    auto processor = std::make_shared<Processor>();
-    Scanner scanner(ctx, task, processor);
-
-    const auto result = ASSERT_NIL_P(scanner.scan(scan_ctx));
+    const auto result = ASSERT_NIL_P(scan_once(dev));
     ASSERT_EQ(result.size(), 1);
     EXPECT_EQ(result[0].status.value().variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(result[0].status.value().message, "Health check failed");
@@ -1129,20 +977,7 @@ TEST(HTTPScanTask, ScanHealthCheckArrayIndexOverflow) {
         }
     );
 
-    std::unordered_map<std::string, synnax::device::Device> devices;
-    devices[dev.key] = dev;
-    common::ScannerContext scan_ctx{.devices = &devices};
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.rack = 1;
-    task.name = "HTTP Scanner";
-
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-    auto processor = std::make_shared<Processor>();
-    Scanner scanner(ctx, task, processor);
-
-    const auto result = ASSERT_NIL_P(scanner.scan(scan_ctx));
+    const auto result = ASSERT_NIL_P(scan_once(dev));
     ASSERT_EQ(result.size(), 1);
     EXPECT_EQ(result[0].status.value().variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(result[0].status.value().message, "Health check failed");

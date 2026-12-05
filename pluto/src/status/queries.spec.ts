@@ -652,7 +652,8 @@ describe("Status queries", () => {
     });
   });
   describe("useMultiple", () => {
-    it("should retrieve multiple statuses by keys", async () => {
+    /** Sets two statuses and renders useMultiple over them once both load. */
+    const renderTwo = async () => {
       const status1 = await client.statuses.set({
         name: "Retrieve Multiple 1",
         key: `retrieve-multiple-${id.create()}`,
@@ -675,30 +676,13 @@ describe("Status queries", () => {
       expect(result.current).toHaveLength(2);
       expect(result.current?.map((s) => s.key)).toContain(status1.key);
       expect(result.current?.map((s) => s.key)).toContain(status2.key);
+      return { status1, status2, result };
+    };
+    it("should retrieve multiple statuses by keys", async () => {
+      await renderTwo();
     });
     it("should update when a status changes", async () => {
-      const status1 = await client.statuses.set({
-        name: "Retrieve Multiple 1",
-        key: `retrieve-multiple-${id.create()}`,
-        variant: "info",
-        message: "First status",
-        time: TimeStamp.now(),
-      });
-      const status2 = await client.statuses.set({
-        name: "Retrieve Multiple 2",
-        key: `retrieve-multiple-${id.create()}`,
-        variant: "success",
-        message: "Second status",
-        time: TimeStamp.now(),
-      });
-      const { result } = await renderHookSuspended(
-        () => Status.useMultiple({ keys: [status1.key, status2.key] }),
-        { wrapper },
-      );
-      await waitFor(() => expect(result.current).not.toBeNull());
-      expect(result.current).toHaveLength(2);
-      expect(result.current?.map((s) => s.key)).toContain(status1.key);
-      expect(result.current?.map((s) => s.key)).toContain(status2.key);
+      const { status1, result } = await renderTwo();
       await act(async () => {
         await client.statuses.set({
           name: "Retrieve Multiple 1 Updated",

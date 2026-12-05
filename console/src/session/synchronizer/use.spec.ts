@@ -20,35 +20,37 @@ const client = createTestClient();
 // The reconnect spec expects retries while its proxy is severed.
 const quiet = (): void => {};
 
+/**
+ * Creates two entries that log to calls: the first waits on gate between its start and
+ * its end, and the second logs once.
+ */
+const createGatedEntries = (calls: string[], gate: Promise<void>) => [
+  {
+    name: "first",
+    use: () => ({
+      reconcile: async () => {
+        calls.push("first:start");
+        await gate;
+        calls.push("first:end");
+      },
+    }),
+  },
+  {
+    name: "second",
+    use: () => ({
+      reconcile: () => {
+        calls.push("second");
+      },
+    }),
+  },
+];
+
 describe("Synchronizer.use", () => {
   it("should run reconciles sequentially in declaration order", async () => {
     const calls: string[] = [];
     const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     const { wrapper } = await createConsoleWrapper({ client });
-    renderHook(
-      () =>
-        Synchronizer.use([
-          {
-            name: "first",
-            use: () => ({
-              reconcile: async () => {
-                calls.push("first:start");
-                await gate;
-                calls.push("first:end");
-              },
-            }),
-          },
-          {
-            name: "second",
-            use: () => ({
-              reconcile: () => {
-                calls.push("second");
-              },
-            }),
-          },
-        ]),
-      { wrapper },
-    );
+    renderHook(() => Synchronizer.use(createGatedEntries(calls, gate)), { wrapper });
     await waitFor(() => expect(calls).toContain("first:start"));
     expect(calls).not.toContain("second");
     release();
@@ -61,27 +63,7 @@ describe("Synchronizer.use", () => {
     const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     const { wrapper } = await createConsoleWrapper({ client });
     const { unmount } = renderHook(
-      () =>
-        Synchronizer.use([
-          {
-            name: "first",
-            use: () => ({
-              reconcile: async () => {
-                calls.push("first:start");
-                await gate;
-                calls.push("first:end");
-              },
-            }),
-          },
-          {
-            name: "second",
-            use: () => ({
-              reconcile: () => {
-                calls.push("second");
-              },
-            }),
-          },
-        ]),
+      () => Synchronizer.use(createGatedEntries(calls, gate)),
       { wrapper },
     );
     await waitFor(() => expect(calls).toContain("first:start"));

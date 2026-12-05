@@ -539,7 +539,7 @@ var _ = Describe("TS Filter Plugin", func() {
 					}
 				`, "counter", loader, p)
 				ExpectContent(resp, "where.gen.ts").ToContain(
-					"serial: filter.orderedInputZ(z.number()).exactOptional(),",
+					"serial: filter.orderedInputZ(z.int().nonnegative()).exactOptional(),",
 					"label: filter.orderedInputZ(z.string()).exactOptional(),",
 					"count: filter.orderedInputZ(z.int64()).exactOptional(),",
 				)

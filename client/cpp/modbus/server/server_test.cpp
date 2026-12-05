@@ -10,6 +10,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/modbus/server/json.gen.h"
+#include "client/cpp/modbus/server/proto.gen.h"
 #include "x/cpp/testutil/testutil.h"
 
 namespace synnax::modbus::server {
@@ -136,5 +137,129 @@ TEST(Server, RejectsDuplicateWriteChannel) {
     ASSERT_EQ(round.errors->size(), 1);
     ASSERT_EQ(round.errors->at(0)["path"], "writes.1.channel");
     ASSERT_EQ(round.errors->at(0)["message"], "must be unique");
+}
+
+/// @brief it should round trip a server with every location and value variant through
+/// protobuf.
+TEST(Server, RoundTripsProto) {
+    x::json::Parser parser(valid_server());
+    auto server = Server::parse(parser);
+    ASSERT_NIL(parser.error());
+    WholeValue whole;
+    whole.data_type = ::x::telem::NUMERIC_DATA_TYPE_FLOAT_32;
+    whole.words_swapped = true;
+    HoldingRegisterLocation holding;
+    holding.address = 40;
+    holding.value = whole;
+    StringValue text;
+    text.length = 8;
+    InputRegisterLocation input;
+    input.value = text;
+    DiscreteInputLocation discrete;
+    discrete.address = 7;
+    server.reads = {
+        Read{.location = holding, .index = 1, .channel = 2},
+        Read{.location = input, .index = 1, .channel = 3},
+        Read{.location = discrete, .index = 1, .channel = 4},
+        Read{.location = CoilLocation{}, .index = 1, .channel = 5},
+    };
+    BitWriteValue bit;
+    bit.bit = 3;
+    HoldingRegisterWriteLocation write;
+    write.value = bit;
+    server.writes = {
+        Write{.location = write, .channel = 6},
+        Write{.location = CoilWriteLocation{}, .channel = 7},
+    };
+    const auto pb = ASSERT_NIL_P(server.to_proto());
+    const auto parsed = ASSERT_NIL_P(Server::from_proto(pb));
+    ASSERT_EQ(parsed.to_json(), server.to_json());
+}
+
+/// @brief it should round trip an RTU connection through protobuf.
+TEST(Connection, RoundTripsRTUProto) {
+    RtuConnection rtu;
+    rtu.serial_port = "/dev/ttyUSB0";
+    rtu.baud_rate = BaudRate::B9600_;
+    rtu.parity = PARITY_NONE_;
+    rtu.stop_bits = StopBits::Two;
+    rtu.unit_id = 7;
+    const Connection conn = rtu;
+    const auto pb = ASSERT_NIL_P(to_proto(conn));
+    const auto parsed = ASSERT_NIL_P(connection_from_proto(pb));
+    ASSERT_EQ(to_json(parsed), to_json(conn));
+}
+
+/// @brief it should reject a union message with no variant set.
+TEST(Union, RejectsProtoWithoutVariant) {
+    namespace pb = ::service::modbus_server::pb;
+    ASSERT_OCCURRED_AS_P(
+        connection_from_proto(pb::Connection{}),
+        x::errors::VALIDATION
+    );
+    ASSERT_OCCURRED_AS_P(location_from_proto(pb::Location{}), x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS_P(value_from_proto(pb::Value{}), x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS_P(
+        write_location_from_proto(pb::WriteLocation{}),
+        x::errors::VALIDATION
+    );
+    ASSERT_OCCURRED_AS_P(
+        write_value_from_proto(pb::WriteValue{}),
+        x::errors::VALIDATION
+    );
+}
+
+/// @brief it should reject a data type that is not a fixed-width number.
+TEST(Number, RejectsUnknownDataType) {
+    Number number;
+    number.data_type = "string";
+    ASSERT_EQ(
+        number.to_proto().second.type(),
+        "unrecognized NumericDataType value: string"
+    );
+}
+
+/// @brief it should round trip a filter tree through protobuf.
+TEST(Where, RoundTripsProto) {
+    const auto where = (Where{.name = "PLC"} && Where{.rack = 1}) ||
+                       !Where{.key = x::uuid::create()};
+    const auto pb = ASSERT_NIL_P(where.to_proto());
+    const auto parsed = ASSERT_NIL_P(Where::from_proto(pb));
+    ASSERT_EQ(parsed.to_json(), where.to_json());
+}
+
+/// @brief it should round trip a retrieve request with every option through protobuf.
+TEST(RetrieveRequest, RoundTripsProto) {
+    const auto key = x::uuid::create();
+    const auto req = RetrieveRequest::from(
+        Where{.key = key},
+        {
+            .search_term = "PLC",
+            .order = Order{.field = ORDER_FIELD_NAME, .descending = true},
+            .after = Cursor{.key = key, .name = "PLC"},
+            .limit = 10,
+            .include_status = true,
+        }
+    );
+    const auto pb = ASSERT_NIL_P(req.to_proto());
+    const auto parsed = ASSERT_NIL_P(RetrieveRequest::from_proto(pb));
+    ASSERT_EQ(parsed.to_json(), req.to_json());
+}
+
+/// @brief it should round trip a retrieve response with a status through protobuf.
+TEST(RetrieveResponse, RoundTripsProto) {
+    x::json::Parser parser(valid_server());
+    auto server = Server::parse(parser);
+    ASSERT_NIL(parser.error());
+    Status status;
+    status.key = "status";
+    status.variant = "success";
+    status.message = "Connected";
+    status.details = StatusDetails{.rack = 1, .server = server.key, .connected = true};
+    server.status = status;
+    const RetrieveResponse res{.servers = {server}};
+    const auto pb = ASSERT_NIL_P(res.to_proto());
+    const auto parsed = ASSERT_NIL_P(RetrieveResponse::from_proto(pb));
+    ASSERT_EQ(parsed.to_json(), res.to_json());
 }
 }

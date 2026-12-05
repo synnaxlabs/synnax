@@ -38,7 +38,6 @@ func jsonField(name string, v icd.JSONFieldVariant) icd.JSONField {
 	return f
 }
 
-// withScale returns f with scale and offset.
 func withScale(f icd.JSONField, scale, offset float64) icd.JSONField {
 	b := f.Base()
 	b.Scale, b.Offset = scale, offset

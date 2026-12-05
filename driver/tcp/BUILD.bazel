@@ -85,6 +85,7 @@ cc_test(
         "//driver/bus:sender",
         "//driver/bus:tasks",
         "//driver/common",
+        "//driver/outbox/testutil",
         "//driver/pipeline/testutil",
         "//driver/task",
         "//driver/transport",

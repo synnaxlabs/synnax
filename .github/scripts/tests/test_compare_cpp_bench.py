@@ -21,6 +21,7 @@ from compare_cpp_bench import (
     change,
     confirm,
     duration,
+    identical,
     main,
     measure,
     regressed,
@@ -46,6 +47,21 @@ class TestBinaries:
         make_binary(tmp_path, "driver/codec/codec_bench")
         (tmp_path / "notes.txt").write_text("")
         assert binaries(tmp_path) == {"driver/codec/codec_bench"}
+
+
+class TestIdentical:
+    """Tests for finding the binaries the change cannot affect."""
+
+    def test_should_list_binaries_with_the_same_content(self, tmp_path: Path) -> None:
+        base, head = tmp_path / "base", tmp_path / "head"
+        make_binary(base, "same_bench", "exit 0")
+        make_binary(head, "same_bench", "exit 0")
+        make_binary(base, "changed_bench", "exit 0")
+        make_binary(head, "changed_bench", "exit 1")
+        make_binary(head, "new_bench")
+        make_binary(base, "gone_bench")
+        names = ["changed_bench", "gone_bench", "new_bench", "same_bench"]
+        assert identical(base, head, names) == ["same_bench"]
 
 
 class TestTimes:
@@ -102,6 +118,21 @@ class TestRun:
             --benchmark_out=*) printf '%s' '{report}' > "${{arg#*=}}";;
         esac; done"""
         assert run(make_binary(tmp_path, "a_bench", script), "0.1s") == {"BM_A": 4}
+
+    def test_should_run_a_new_copy_each_time(self, tmp_path: Path) -> None:
+        log = tmp_path / "runs.txt"
+        report = json.dumps({"benchmarks": []})
+        script = f"""echo "$0" >> {log}
+        for arg; do case $arg in
+            --benchmark_out=*) printf '%s' '{report}' > "${{arg#*=}}";;
+        esac; done"""
+        binary = make_binary(tmp_path / "build", "a_bench", script)
+        run(binary, "0.1s")
+        run(binary, "0.1s")
+        first, second = (Path(p) for p in log.read_text().splitlines())
+        assert first != second
+        assert binary not in (first, second)
+        assert first.name == second.name == "a_bench"
 
     def test_should_raise_when_the_binary_fails(self, tmp_path: Path) -> None:
         with pytest.raises(subprocess.CalledProcessError):
@@ -332,6 +363,7 @@ class TestTable:
                 ("d_bench", "BM_Gone"): Case([10], []),
             },
             {},
+            ["e_bench"],
             10,
         )
         rows = report.splitlines()[4:]
@@ -340,6 +372,7 @@ class TestTable:
             "| `a_bench` | `BM_Fast` | 100 ns | 100 ns | +0.0% | ok |",
             "| `c_bench` | `BM_New` | - | 10 ns | - | new |",
             "| `d_bench` | `BM_Gone` | 10 ns | - | - | removed |",
+            "| `e_bench` | - | - | - | - | unchanged |",
         ]
         assert report.startswith("Budget: 10%.")
 
@@ -347,6 +380,7 @@ class TestTable:
         report = table(
             {("a_bench", "BM_A"): Case([100], [300])},
             {("head", "a_bench"): "exit 1"},
+            [],
             10,
         )
         lines = report.splitlines()
@@ -433,6 +467,35 @@ class TestMain:
         self.fake_measure(monkeypatch, [150, 150, 150], {("base", "a_bench"): "boom"})
         assert main(["base", "head"]) == 0
         assert "::warning::base a_bench: boom" in capsys.readouterr().out
+
+    def test_should_skip_an_unchanged_binary(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        summary = tmp_path / "summary.md"
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+        base, head = tmp_path / "base", tmp_path / "head"
+        make_binary(base, "same_bench", "exit 0")
+        make_binary(head, "same_bench", "exit 0")
+        make_binary(base, "changed_bench", "exit 0")
+        make_binary(head, "changed_bench", "exit 1")
+        measured: list[list[str]] = []
+
+        def fake(
+            base: Path, head: Path, names: list[str], *_: object
+        ) -> tuple[dict[tuple[str, str], Case], dict[tuple[str, str], str]]:
+            measured.append(names)
+            return {}, {}
+
+        monkeypatch.setattr(compare_cpp_bench, "measure", fake)
+        assert main([str(base), str(head)]) == 0
+        assert measured == [["changed_bench"]]
+        assert "Skipping same_bench: the base and head binaries are identical" in (
+            capsys.readouterr().out
+        )
+        assert "| `same_bench` | - | - | - | - | unchanged |" in summary.read_text()
 
     def test_should_fail_on_a_head_failure(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

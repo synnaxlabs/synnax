@@ -102,7 +102,6 @@ func (b *Backups) checkVersion(current string, backupDisabled bool) (*Update, er
 // whose engine keeps them too.
 const deleteIntentsVersion = "0.63.0-0"
 
-// clearDeletes clears the deletes of the time-series engine.
 func (b *Backups) clearDeletes() error {
 	ts, err := b.fs.Sub(cesiumDir)
 	if err != nil {
