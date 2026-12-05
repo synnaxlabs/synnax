@@ -43,9 +43,8 @@ import (
 // A DB is safe for concurrent use, and multiple writers and iterators can access the DB
 // at once.
 //
-// It's important to note that a DB is heavily optimized for large (several megabytes to
-// gigabytes), append only writes. While small, out-of-order writes are valid, the user
-// will see a heavy performance hit.
+// A DB is optimized for large (several megabytes to gigabytes), append-only writes.
+// Small, out-of-order writes are valid but much slower.
 //
 // A DB must be closed after use to avoid leaking any underlying resources/locks.
 type DB struct {
