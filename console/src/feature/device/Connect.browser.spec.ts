@@ -16,8 +16,9 @@ import { describe, expect, it } from "vitest";
 import { Device } from "@/feature/device";
 import { EtherCAT } from "@/feature/ethercat";
 import { createSlaveDevice, STATUS_ENTRY } from "@/feature/ethercat/testutil";
+import { LabJack } from "@/feature/labjack";
 import { NI } from "@/feature/ni";
-import { createRunningRack, createTestDevice } from "@/platform/device/testutil";
+import { createRunningRack } from "@/platform/device/testutil";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
 import { createTaskStatus } from "@/platform/task/testutil";
 
@@ -26,12 +27,14 @@ const client = createTestClient();
 const open = async (params: Device.ConnectModalParams = {}) =>
   await renderModalOpener(Device.useConnectModal, [params], { client });
 
-const createNIDevice = async (rackKey: rack.Key) =>
-  await createTestDevice(client, {
-    configured: false,
-    name: uniqueName("pxi"),
-    make: NI.Device.MAKE,
+const createLabJackDevice = async (rackKey: rack.Key) =>
+  await client.labjack.devices.create({
     rack: rackKey,
+    name: uniqueName("t7"),
+    serial: Math.floor(Math.random() * 400_000) * 10_000 + 7,
+    connection: "LJM_ctUSB",
+    model: "t7",
+    ports: { model: "t7" },
   });
 
 describe("Device.useConnectModal", () => {
@@ -77,11 +80,11 @@ describe("Device.useConnectModal", () => {
 
   describe("find", () => {
     it("should list only the scoped rack's hardware and configure it in place", async () => {
-      const scoped = await createRunningRack(client, "ni");
-      const other = await createRunningRack(client, "ni");
-      const found = await createNIDevice(scoped.key);
-      const hidden = await createNIDevice(other.key);
-      await open({ integration: "ni", rack: scoped.key });
+      const scoped = await createRunningRack(client, LabJack.Device.INTEGRATION_KEY);
+      const other = await createRunningRack(client, LabJack.Device.INTEGRATION_KEY);
+      const found = await createLabJackDevice(scoped.key);
+      const hidden = await createLabJackDevice(other.key);
+      await open({ integration: LabJack.Device.INTEGRATION_KEY, rack: scoped.key });
       await screen.findByText(found.name);
       expect(screen.queryByText(hidden.name)).toBeNull();
       expect(screen.queryByText(other.name)).toBeNull();
