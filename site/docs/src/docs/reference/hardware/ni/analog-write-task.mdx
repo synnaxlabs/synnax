@@ -154,8 +154,10 @@ Each table shows the Console label of a setting, with its Python field under it.
 and current channels also have **Custom scaling**.
 
 NI-DAQmx uses **Range** to select the output range, and rejects a command outside it.
-With a [custom scale](#custom-scaling), the range is in the scaled units. Otherwise, the
-Console checks it against the output ranges that the device reports.
+With a [custom scale](#custom-scaling), the range is in the scaled units, and the
+Console first converts it to the prescaled units. The Console checks the range against
+the output ranges that the device reports. It skips the check for a table scale, or when
+**Prescaled units** is not volts (amps for current).
 
 <Channel.Types>
 
