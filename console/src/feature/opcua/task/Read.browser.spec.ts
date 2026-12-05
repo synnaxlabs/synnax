@@ -162,6 +162,25 @@ describe("Read", () => {
     vi.restoreAllMocks();
   });
 
+  it("should offer the server select when a typed server exists", async () => {
+    const rack = await client.racks.create({ name: uniqueName("rack") });
+    await client.opcua.servers.create({
+      rack: rack.key,
+      name: uniqueName("opc_server"),
+      connection: { endpoint: "opc.tcp://localhost:4840" },
+    });
+    // A draft with no server leaves the device out, as the create hook does.
+    const draft = await client.tasks.create({
+      ...ZERO_DRAFT,
+      config: OPCUA.Task.READ_SCHEMAS.config.parse({}),
+    });
+    await renderTaskFormTab(OPCUA.Task.FORMS[OPCUA.Task.READ_TYPE], {
+      client,
+      taskKey: draft.key,
+    });
+    expect(await screen.findByText("No device selected")).toBeTruthy();
+  });
+
   it("should tare a float channel from its button while the task runs", async () => {
     const dev = await createOPCDevice(client);
     const float = await client.channels.create({
@@ -201,12 +220,9 @@ describe("Read", () => {
     expect(config.channels).toHaveLength(2);
     config.channels.forEach(({ channel }) => expect(channel).not.toBe(0));
 
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: OPCUA.Device.SCHEMAS,
-    });
-    expect(updated.properties.read.indexes).toHaveLength(1);
-    const indexKey = updated.properties.read.indexes[0];
+    const { bindings } = await OPCUA.Device.retrieveTarget(client, dev.key);
+    expect(bindings.indexes).toHaveLength(1);
+    const indexKey = bindings.indexes[0];
     const index = await client.channels.retrieve(indexKey);
     expect(index.isIndex).toBe(true);
 
@@ -215,12 +231,12 @@ describe("Read", () => {
       expect(created.index).toBe(indexKey);
       expect(created.dataType.toString()).toBe("float32");
     }
-    expect(updated.properties.read.channels[chA.nodeId]).toBe(
-      config.channels[0].channel,
-    );
-    expect(updated.properties.read.channels[chB.nodeId]).toBe(
-      config.channels[1].channel,
-    );
+    expect(
+      OPCUA.Device.readChannel(bindings, { nodeId: chA.nodeId, field: "", channel: 0 }),
+    ).toBe(config.channels[0].channel);
+    expect(
+      OPCUA.Device.readChannel(bindings, { nodeId: chB.nodeId, field: "", channel: 0 }),
+    ).toBe(config.channels[1].channel);
   });
 
   it("should map structure field channels by node and field on deploy", async () => {
@@ -254,16 +270,14 @@ describe("Read", () => {
       "motor_speed",
       "Position.Y",
     ]);
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: OPCUA.Device.SCHEMAS,
-    });
+    const { bindings } = await OPCUA.Device.retrieveTarget(client, dev.key);
     expect(config.channels.every(({ channel }) => channel !== 0)).toBe(true);
-    expect(updated.properties.read.fields).toEqual([
-      { nodeId, field: "motor_speed", channel: config.channels[0].channel },
-      { nodeId, field: "Position.Y", channel: config.channels[1].channel },
-    ]);
-    expect(updated.properties.read.channels).toEqual({});
+    expect(bindings.reads).toHaveLength(2);
+    config.channels.forEach(({ field, channel }) =>
+      expect(OPCUA.Device.readChannel(bindings, { nodeId, field, channel: 0 })).toBe(
+        channel,
+      ),
+    );
   });
 
   it("should show the names of the channels it creates on deploy", async () => {
@@ -393,15 +407,14 @@ describe("Read", () => {
       OPCUA.Task.READ_SCHEMAS,
     );
 
-    const afterFirst = await client.devices.retrieve({
-      key: dev.key,
-      schemas: OPCUA.Device.SCHEMAS,
-    });
-    const indexKey = afterFirst.properties.read.channels[tsChannel.nodeId];
-    expect(afterFirst.properties.read.indexes).toContain(indexKey);
+    const { bindings: afterFirst } = await OPCUA.Device.retrieveTarget(client, dev.key);
+    const bound = (nodeId: string) =>
+      OPCUA.Device.readChannel(afterFirst, { nodeId, field: "", channel: 0 });
+    const indexKey = bound(tsChannel.nodeId);
+    expect(afterFirst.indexes).toContain(indexKey);
     const index = await client.channels.retrieve(indexKey);
     expect(index.isIndex).toBe(true);
-    const dataKey = afterFirst.properties.read.channels[dataChannel.nodeId];
+    const dataKey = bound(dataChannel.nodeId);
     const created = await client.channels.retrieve(dataKey);
     expect(created.index).toBe(indexKey);
     await reportTaskStopped(client, deployed.payload);
@@ -417,16 +430,12 @@ describe("Read", () => {
       draft.key,
       OPCUA.Task.READ_SCHEMAS,
     );
-    const afterSecond = await client.devices.retrieve({
-      key: dev.key,
-      schemas: OPCUA.Device.SCHEMAS,
-    });
-    expect(afterSecond.properties.read.indexes).toEqual(
-      afterFirst.properties.read.indexes,
+    const { bindings: afterSecond } = await OPCUA.Device.retrieveTarget(
+      client,
+      dev.key,
     );
-    expect(afterSecond.properties.read.channels).toEqual(
-      afterFirst.properties.read.channels,
-    );
+    expect(afterSecond.indexes).toEqual(afterFirst.indexes);
+    expect(afterSecond.reads).toEqual(afterFirst.reads);
   });
 
   it("should swap the stream rate field for an array size field in array mode", async () => {
@@ -564,8 +573,11 @@ describe("Read", () => {
     });
     await dragNode(folder.name, held);
     const { args } = await search.answered;
-    expect(args).toMatchObject({ device: device.key, nodeId: folder.nodeId });
-    expect(args).not.toHaveProperty("connection");
+    expect(args).toMatchObject({
+      serverConnection: { endpoint: device.connection.endpoint },
+      nodeId: folder.nodeId,
+    });
+    expect(args).not.toHaveProperty("device");
     await screen.findByText(`Add 1 variable from ${folder.name}?`);
     expect(statuses).toContainEqual(
       expect.objectContaining({
@@ -646,7 +658,7 @@ describe("Read", () => {
       data: { channels: [secondNode] },
     });
     fireEvent.click(await findDialogTriggerByText(first.device.name));
-    await pickOption(second.device.name, "Search devices...");
+    await pickOption(second.device.name, "Search OPC UA servers...");
     await secondRoot.answered;
     await screen.findByText(secondNode.name);
     expect(screen.queryByText(firstNode.name)).toBeNull();
@@ -686,7 +698,7 @@ describe("Read", () => {
       data: { channels: [] },
     });
     fireEvent.click(await findDialogTriggerByText(first.device.name));
-    await pickOption(second.device.name, "Search devices...");
+    await pickOption(second.device.name, "Search OPC UA servers...");
     await secondRoot.answered;
     await answerCommand(client, first.scan, search, {
       data: {
