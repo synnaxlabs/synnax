@@ -11,7 +11,8 @@ import type { runtime } from "@synnaxlabs/x";
 
 /**
  * One key plus the modifiers held with it. Mod is ⌘ on macOS and Ctrl elsewhere.
- * Control is ⌃, so a chord that holds it matches only on macOS.
+ * Control is ⌃ on macOS. Elsewhere it is the Ctrl key, so a binding with Control
+ * matches the same keys as one with Mod.
  */
 export interface Chord {
   key: string;

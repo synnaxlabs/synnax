@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { observe, scheduler, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import {
+  type destructor,
+  observe,
+  scheduler,
+  sleep,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import z from "zod";
 
@@ -147,6 +154,23 @@ const prime = (
   key: string,
   values: Record<string, number> = {},
 ) => docs.set(key, { values });
+
+/** Records an undo entry that sets the field to value, with an inverse to previous. */
+const recordSet = (
+  controller: actions.Controller<string, Doc, Action>,
+  key: string,
+  field: string,
+  value: number,
+  previous: number,
+  kind?: string,
+): destructor.Destructor =>
+  controller.recordEntry(
+    key,
+    [{ type: "set", key: field, value }],
+    [{ type: "set", key: field, value: previous }],
+    [field],
+    kind,
+  );
 
 describe("actions.Controller", () => {
   describe("dispatch", () => {
@@ -315,12 +339,7 @@ describe("actions.Controller", () => {
       const kindOf = vi.fn((acts: Action[]) => acts[0].type);
       const { docs, controller } = setupStore({ kindOf });
       prime(docs, "k");
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       expect(kindOf).toHaveBeenCalledTimes(1);
     });
 
@@ -328,34 +347,18 @@ describe("actions.Controller", () => {
       const kindOf = vi.fn(() => "auto");
       const { docs, controller } = setupStore({ kindOf });
       prime(docs, "k");
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-        "manual",
-      );
+      recordSet(controller, "k", "a", 1, 0, "manual");
       expect(kindOf).not.toHaveBeenCalled();
     });
 
     it("clears the redo stack on a new entry", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       const undo = controller.prepareUndo("k");
       undo?.commit();
       expect(controller.hasRedo("k")).toBe(true);
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 2 }],
-        [{ type: "set", key: "a", value: 1 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 2, 1);
       expect(controller.hasRedo("k")).toBe(false);
     });
   });
@@ -367,14 +370,7 @@ describe("actions.Controller", () => {
       target: string,
       value: number,
       kind: string,
-    ) =>
-      controller.recordEntry(
-        key,
-        [{ type: "set", key: target, value }],
-        [{ type: "set", key: target, value: value - 1 }],
-        [target],
-        kind,
-      );
+    ) => recordSet(controller, key, target, value, value - 1, kind);
 
     it("merges entries with same kind and same targets within the window", () => {
       const { docs, controller } = setupStore({ coalesceWindow: TimeSpan.SECOND });
@@ -505,12 +501,7 @@ describe("actions.Controller", () => {
     it("returns the top entry's inverse and pushes a redo on commit", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       const r = controller.prepareUndo("k");
       expect(r?.actions).toEqual([{ type: "set", key: "a", value: 0 }]);
       r?.commit();
@@ -522,18 +513,8 @@ describe("actions.Controller", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0, b: 0 });
       // Two entries, oldest first.
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "b", value: 1 }],
-        [{ type: "set", key: "b", value: 0 }],
-        ["b"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
+      recordSet(controller, "k", "b", 1, 0);
       // Mark "b" as remote-touched after its entry → top entry is stale.
       controller.markRemoteTouched("k", ["b"]);
       const r = controller.prepareUndo("k");
@@ -544,12 +525,7 @@ describe("actions.Controller", () => {
     it("returns null and drops stale entries when the entire stack is stale", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       controller.markRemoteTouched("k", ["a"]);
       expect(controller.prepareUndo("k")).toBeNull();
       expect(controller.hasUndo("k")).toBe(false);
@@ -560,12 +536,7 @@ describe("actions.Controller", () => {
       prime(docs, "k", { a: 0 });
       // Record the touch before the entry exists.
       controller.markRemoteTouched("k", ["a"]);
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       // The entry was pushed after the touch — it is not stale.
       expect(controller.prepareUndo("k")?.actions).toEqual([
         { type: "set", key: "a", value: 0 },
@@ -583,12 +554,7 @@ describe("actions.Controller", () => {
     it("returns the original forward to re-apply, and pushes back to undo on commit", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       controller.prepareUndo("k")?.commit();
       const r = controller.prepareRedo("k");
       // Redo must re-apply the original forward, not the inverse.
@@ -602,18 +568,8 @@ describe("actions.Controller", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0, b: 0 });
       // Two entries pushed then undone, oldest first into redo.
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "b", value: 1 }],
-        [{ type: "set", key: "b", value: 0 }],
-        ["b"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
+      recordSet(controller, "k", "b", 1, 0);
       controller.prepareUndo("k")?.commit();
       controller.prepareUndo("k")?.commit();
       // Mark "a" as remote-touched after its entry → top of redo is stale.
@@ -626,12 +582,7 @@ describe("actions.Controller", () => {
     it("returns null and drops stale entries when the entire redo stack is stale", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       controller.prepareUndo("k")?.commit();
       controller.markRemoteTouched("k", ["a"]);
       expect(controller.prepareRedo("k")).toBeNull();
@@ -642,12 +593,7 @@ describe("actions.Controller", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
       controller.markRemoteTouched("k", ["a"]);
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       controller.prepareUndo("k")?.commit();
       expect(controller.prepareRedo("k")?.actions).toEqual([
         { type: "set", key: "a", value: 1 },
@@ -991,19 +937,6 @@ describe("actions.Controller", () => {
       ]);
     });
 
-    it("joins a commit that follows to the entry before it", async () => {
-      const { docs, controller } = setupStore();
-      prime(docs, "k", { a: 0, b: 0 });
-      await controller.dispatch("k", [set("a", 1)]);
-      const tx = controller.transaction("k");
-      tx.add(set("b", 2));
-      expect(await tx.commit({ follows: true })).toBe(true);
-      const r = controller.prepareUndo("k");
-      expect(r?.actions).toEqual([set("b", 0), set("a", 0)]);
-      r?.commit();
-      expect(controller.hasUndo("k")).toBe(false);
-    });
-
     it("joins a commit that gathers to every entry made while it was open", async () => {
       const clock = createFakeClock();
       const { docs, controller } = setupStore({ now: clock.now });
@@ -1046,6 +979,159 @@ describe("actions.Controller", () => {
       expect(r?.actions).toEqual([set("b", 0), set("a", 1)]);
       r?.commit();
       expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("joins every entry made while a transaction with no actions was open", async () => {
+      const clock = createFakeClock();
+      const { docs, controller, send } = setupStore({ now: clock.now });
+      prime(docs, "k", { a: 0 });
+      const tx = controller.transaction("k");
+      await controller.dispatch("k", [set("a", 1)]);
+      clock.advance(TimeSpan.seconds(1));
+      await controller.dispatch("k", [set("a", 2)]);
+      expect(await tx.commit({ gathers: true })).toBe(false);
+      expect(send).toHaveBeenCalledTimes(2);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("a", 1), set("a", 0)]);
+      r?.commit();
+      expect(controller.hasUndo("k")).toBe(false);
+      expect(controller.prepareRedo("k")?.actions).toEqual([set("a", 1), set("a", 2)]);
+    });
+
+    it("takes an edit that merged into the entry before a transaction with no actions back out of it", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const tx = controller.transaction("k");
+      // Within the coalesce window, with the same kind and targets as the entry before.
+      await controller.dispatch("k", [set("a", 2)]);
+      expect(await tx.commit({ gathers: true })).toBe(false);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("a", 1)]);
+      r?.commit();
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("gathers into an outer transaction the edit that an inner one took back out", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const outer = controller.transaction("k");
+      const inner = controller.transaction("k");
+      // Within the coalesce window, with the same kind and targets as the entry before.
+      await controller.dispatch("k", [set("a", 2)]);
+      expect(await inner.commit({ gathers: true })).toBe(false);
+      outer.add(set("b", 1));
+      expect(await outer.commit({ gathers: true })).toBe(true);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("b", 0), set("a", 1)]);
+      r?.commit();
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("leaves the stack as it was when a transaction with no actions gathers nothing", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      expect(await controller.transaction("k").commit({ gathers: true })).toBe(false);
+      expect(controller.hasUndo("k")).toBe(false);
+      await controller.dispatch("k", [set("a", 1)]);
+      expect(await controller.transaction("k").commit({ gathers: true })).toBe(false);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("waits for a transaction that opened after it before it gathers", async () => {
+      const clock = createFakeClock();
+      const { docs, controller } = setupStore({ now: clock.now });
+      prime(docs, "k", { a: 0 });
+      const gesture = controller.transaction("k");
+      await controller.dispatch("k", [set("a", 1)]);
+      clock.advance(TimeSpan.seconds(1));
+      const held = controller.transaction("k");
+      held.add(set("a", 2));
+      const gathered = gesture.commit({ gathers: true });
+      clock.advance(TimeSpan.seconds(1));
+      expect(await held.commit()).toBe(true);
+      expect(await gathered).toBe(false);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("a", 1), set("a", 0)]);
+      r?.commit();
+      expect(controller.hasUndo("k")).toBe(false);
+    });
+
+    it("gathers without waiting for a transaction that opened before it", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      const before = controller.transaction("k");
+      before.add(set("b", 1));
+      const gesture = controller.transaction("k");
+      await controller.dispatch("k", [set("a", 1)]);
+      expect(await gesture.commit({ gathers: true })).toBe(false);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+      before.abort();
+    });
+
+    it("stops waiting when the transaction it waits for aborts", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const gesture = controller.transaction("k");
+      await controller.dispatch("k", [set("a", 1)]);
+      const held = controller.transaction("k");
+      held.add(set("a", 2));
+      const gathered = gesture.commit({ gathers: true });
+      held.abort();
+      expect(await gathered).toBe(false);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+      expect(docs.get("k")).toEqual({ values: { a: 1 } });
+    });
+
+    it("ignores an abort while its gather waits", async () => {
+      const clock = createFakeClock();
+      const { docs, controller } = setupStore({ now: clock.now });
+      prime(docs, "k", { a: 0 });
+      const gesture = controller.transaction("k");
+      await controller.dispatch("k", [set("a", 1)]);
+      clock.advance(TimeSpan.seconds(1));
+      const held = controller.transaction("k");
+      held.add(set("a", 2));
+      const gathered = gesture.commit({ gathers: true });
+      gesture.abort();
+      expect(await held.commit()).toBe(true);
+      expect(await gathered).toBe(false);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 1), set("a", 0)]);
+    });
+
+    it("takes no add or second commit while its gather waits", async () => {
+      const clock = createFakeClock();
+      const { docs, controller } = setupStore({ now: clock.now });
+      prime(docs, "k", { a: 0 });
+      const gesture = controller.transaction("k");
+      await controller.dispatch("k", [set("a", 1)]);
+      clock.advance(TimeSpan.seconds(1));
+      const held = controller.transaction("k");
+      held.add(set("a", 2));
+      const gathered = gesture.commit({ gathers: true });
+      expect(() => gesture.add(set("a", 3))).toThrow("transaction finalized");
+      expect(await gesture.commit()).toBe(false);
+      expect(await held.commit()).toBe(true);
+      expect(await gathered).toBe(false);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 1), set("a", 0)]);
+    });
+
+    it("does not wait for a transaction that opens while it waits", async () => {
+      const clock = createFakeClock();
+      const { docs, controller } = setupStore({ now: clock.now });
+      prime(docs, "k", { a: 0, b: 0 });
+      const gesture = controller.transaction("k");
+      const held = controller.transaction("k");
+      held.add(set("a", 1));
+      const gathered = gesture.commit({ gathers: true });
+      const next = controller.transaction("k");
+      next.add(set("b", 1));
+      expect(await held.commit()).toBe(true);
+      expect(await gathered).toBe(false);
+      clock.advance(TimeSpan.seconds(1));
+      expect(await next.commit()).toBe(true);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("b", 0)]);
     });
 
     it("keeps an edit made while it was open when it undoes", async () => {
@@ -1110,7 +1196,7 @@ describe("actions.Controller", () => {
       expect(docs.get("k")).toEqual({ values: { a: 0 } });
     });
 
-    it("keeps a commit that does not follow apart from the entry before it", async () => {
+    it("keeps a commit apart from the entry before it", async () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0, b: 0 });
       await controller.dispatch("k", [set("a", 1)]);
@@ -1408,6 +1494,15 @@ describe("actions.Controller", () => {
       expect(await done()).toBe(true);
     });
 
+    it("resolves at once while an open transaction holds no actions", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const tx = controller.transaction("k");
+      expect(controller.hasPending("k")).toBe(false);
+      expect(await watch(controller.settled("k"))()).toBe(true);
+      tx.abort();
+    });
+
     it("resolves when the cache resets", async () => {
       const { docs, epochs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
@@ -1475,12 +1570,7 @@ describe("actions.Controller", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
       // Push a local entry first so we can verify it gets marked stale.
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       controller.applyRemote("k", 1, "foreign-1", [
         { type: "set", key: "a", value: 99 },
       ]);
@@ -2477,12 +2567,7 @@ describe("actions.Controller", () => {
       prime(docs, "k", { a: 0 });
       // Touch, then entry, with no delay between them: the entry is live.
       controller.markRemoteTouched("k", ["a"]);
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       expect(controller.prepareUndo("k")).not.toBeNull();
       // Touch again immediately after: the entry is stale.
       controller.markRemoteTouched("k", ["a"]);
@@ -2494,12 +2579,7 @@ describe("actions.Controller", () => {
     it("drops the doc and its undo state for a single key", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       docs.delete("k");
       expect(docs.get("k")).toBeUndefined();
       expect(controller.hasUndo("k")).toBe(false);
@@ -2509,18 +2589,8 @@ describe("actions.Controller", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k1");
       prime(docs, "k2");
-      controller.recordEntry(
-        "k1",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
-      controller.recordEntry(
-        "k2",
-        [{ type: "set", key: "a", value: 2 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k1", "a", 1, 0);
+      recordSet(controller, "k2", "a", 2, 0);
       docs.delete(["k1", "k2"]);
       expect(docs.has("k1")).toBe(false);
       expect(docs.has("k2")).toBe(false);
@@ -2541,12 +2611,7 @@ describe("actions.Controller", () => {
       const { docs, controller } = setupStore();
       prime(docs, "keep", { a: 0 });
       prime(docs, "drop", { a: 0 });
-      controller.recordEntry(
-        "drop",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "drop", "a", 1, 0);
       docs.delete((_v, k) => k === "drop");
       expect(docs.get("drop")).toBeUndefined();
       expect(docs.get("keep")).toBeDefined();
@@ -2560,12 +2625,7 @@ describe("actions.Controller", () => {
       prime(docs, "k", { a: 0 });
       expect(controller.hasUndo("k")).toBe(false);
       expect(controller.hasRedo("k")).toBe(false);
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       expect(controller.hasUndo("k")).toBe(true);
       expect(controller.hasRedo("k")).toBe(false);
       controller.prepareUndo("k")?.commit();
@@ -2583,12 +2643,7 @@ describe("actions.Controller", () => {
       const cb = vi.fn();
       controller.onUndoStateChange(cb, "k");
       prime(docs, "k", { a: 0 });
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       expect(cb).toHaveBeenCalled();
       cb.mockClear();
       docs.delete("k");
@@ -2602,18 +2657,8 @@ describe("actions.Controller", () => {
       const cb = vi.fn();
       controller.onUndoStateChange(cb, "k");
       prime(docs, "k", { a: 0 });
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 2 }],
-        [{ type: "set", key: "a", value: 1 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
+      recordSet(controller, "k", "a", 2, 1);
       expect(cb).toHaveBeenCalledTimes(2);
     });
 
@@ -2623,12 +2668,7 @@ describe("actions.Controller", () => {
       const off = controller.onUndoStateChange(cb, "k");
       prime(docs, "k", { a: 0 });
       off();
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
       expect(cb).not.toHaveBeenCalled();
     });
   });
@@ -2767,18 +2807,8 @@ describe("actions.Controller", () => {
       prime(docs, "k", { a: 0 });
       // Two entries with different action types — both fall under the same
       // default kind and should coalesce when targets+window match.
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 1 }],
-        [{ type: "set", key: "a", value: 0 }],
-        ["a"],
-      );
-      controller.recordEntry(
-        "k",
-        [{ type: "set", key: "a", value: 2 }],
-        [{ type: "set", key: "a", value: 1 }],
-        ["a"],
-      );
+      recordSet(controller, "k", "a", 1, 0);
+      recordSet(controller, "k", "a", 2, 1);
       // Coalesced into one entry.
       controller.prepareUndo("k")?.commit();
       expect(controller.hasUndo("k")).toBe(false);

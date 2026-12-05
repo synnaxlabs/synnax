@@ -14,16 +14,7 @@ from console.task.channels.analog import Analog, Options
 
 
 class Voltage(Analog):
-    """
-    Voltage channel type for NI analog read tasks.
-
-    Base kwargs:
-        port (int): Physical port number
-        terminal_config (str): "Default", "Differential", etc.
-        min_val (float): Minimum voltage value
-        max_val (float): Maximum voltage value
-        custom_scale (str): "none", "Linear", "Map", "Table"
-    """
+    """Voltage channel type for NI analog read tasks."""
 
     def __init__(
         self,

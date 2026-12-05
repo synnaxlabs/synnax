@@ -26,7 +26,14 @@ import {
   isFocused,
   type Node,
 } from "@/shortcut/Area";
-import { type Binding, type Chord, eventChords, format, parse } from "@/shortcut/chord";
+import {
+  type Binding,
+  type Chord,
+  eventChords,
+  format,
+  isMac,
+  parse,
+} from "@/shortcut/chord";
 import { isInputOrContentEditable } from "@/util";
 
 /** How long a sequence waits for its next chord. */
@@ -69,9 +76,29 @@ interface Handler {
   run: RefObject<() => void>;
 }
 
-// An area that holds the focus wins, then the deeper area, then the area mounted
-// later, then the handler provided later.
+const overlayOf = (node: Node | null): Node | null => {
+  for (let n = node; n != null; n = n.parent) if (n.overlay) return n;
+  return null;
+};
+
+const within = (node: Node | null, ancestor: Node): boolean => {
+  for (let n = node; n != null; n = n.parent) if (n === ancestor) return true;
+  return false;
+};
+
+// An overlay shows over the page and over each overlay opened before it, so it wins
+// whatever its depth. Under the same overlay, an area that holds the focus wins, then
+// the deeper area, then the area mounted later, then the handler provided later.
 const outranks = (a: Handler, b: Handler): boolean => {
+  const overlayA = overlayOf(a.node);
+  const overlayB = overlayOf(b.node);
+  if (overlayA !== overlayB) {
+    if (overlayB == null) return true;
+    if (overlayA == null) return false;
+    if (within(overlayA, overlayB)) return true;
+    if (within(overlayB, overlayA)) return false;
+    return overlayA.mounted.current > overlayB.mounted.current;
+  }
   const focused = isFocused(a.node);
   if (focused !== isFocused(b.node)) return focused;
   if (a.node.depth !== b.node.depth) return a.node.depth > b.node.depth;
@@ -93,13 +120,47 @@ export interface ContextValue {
   os: runtime.OS | undefined;
 }
 
-const [Context, useContextValue] = context.create<ContextValue>({
+// Outside a provider, no command runs and none has keys.
+const INERT: ContextValue = {
+  run: () => false,
+  available: () => false,
+  bindings: () => [],
+  commandOf: () => undefined,
+  os: undefined,
+};
+
+const [Context, useContext] = context.create<ContextValue>({
+  defaultValue: INERT,
   displayName: "Shortcut.Context",
-  providerName: "Shortcut.Provider",
 });
 
 /** @returns the commands the {@link Provider} knows and the means to run them. */
-export const useContext = (): ContextValue => useContextValue("Shortcut.useContext");
+export { useContext };
+
+/**
+ * Closes the dialog or menu on top. Each open dialog and context menu provides it, and
+ * its keys default to Escape.
+ */
+export const CANCEL_COMMAND = "cancel";
+/** Submits the open form, as its primary button does. Its keys default to Mod+Enter. */
+export const SUBMIT_COMMAND = "submit";
+/** Undoes the last change of the focused document. Its keys default to Mod+Z. */
+export const UNDO_COMMAND = "undo";
+/** Redoes the last undone change. Its keys default to Mod+Shift+Z. */
+export const REDO_COMMAND = "redo";
+/**
+ * Copies the selection. Its keys default to Mod+C. Where no area provides it, Mod+C
+ * stays with the page, as a native copy.
+ */
+export const COPY_COMMAND = "copy";
+
+const DEFAULT_BINDINGS: Record<string, string[]> = {
+  [CANCEL_COMMAND]: ["Escape"],
+  [SUBMIT_COMMAND]: ["Mod+Enter"],
+  [UNDO_COMMAND]: ["Mod+Z"],
+  [REDO_COMMAND]: ["Mod+Shift+Z"],
+  [COPY_COMMAND]: ["Mod+C"],
+};
 
 const [PendingContext, usePending] = context.create<Binding>({
   defaultValue: [],
@@ -113,11 +174,17 @@ interface Index {
   byBinding: Map<string, string[]>;
 }
 
-const index = (bindings: Record<string, string[]>): Index => {
+// Off macOS, Control is the Ctrl key, the same key as Mod.
+const foldControl = (chord: Chord): Chord =>
+  chord.control ? { ...chord, mod: true, control: false } : chord;
+
+const index = (bindings: Record<string, string[]>, mac: boolean): Index => {
   const byCommand = new Map<string, Binding[]>();
   const byBinding = new Map<string, string[]>();
   for (const [command, texts] of Object.entries(bindings)) {
-    const list = texts.map(parse);
+    const list = texts.map((text) =>
+      mac ? parse(text) : parse(text).map(foldControl),
+    );
     byCommand.set(command, list);
     for (const binding of list) {
       const text = format(binding);
@@ -129,24 +196,29 @@ const index = (bindings: Record<string, string[]>): Index => {
 
 /** Props for {@link Provider}. */
 export interface ProviderProps extends PropsWithChildren {
-  /** The bindings of each command, such as { "palette.open": ["Mod+P"] }. */
-  bindings: Record<string, string[]>;
+  /**
+   * The bindings of each command, such as { "palette.open": ["Mod+P"] }. They replace
+   * the default bindings of the same command, such as Escape for
+   * {@link CANCEL_COMMAND}. Defaults to none.
+   */
+  bindings?: Record<string, string[]>;
   /** The platform that decides what Mod means. Defaults to the one the page runs on. */
   os?: runtime.OS;
 }
 
 /**
- * Listens for keydown on the window and runs the command a press is bound to. In a
- * text field, only Escape and Mod chords reach commands, and the field keeps its own
- * Mod chords: copy, paste, undo, redo, select all, and the caret and delete keys.
- * Mount one near the root.
+ * Listens for keydown on the document and runs the command a press is bound to. A key
+ * that runs a command or starts a sequence goes no further, so a listener on the
+ * window does not see it. In a text field, only Escape and Mod chords reach commands,
+ * and the field keeps its own Mod chords: copy, paste, undo, redo, select all, and the
+ * caret and delete keys. Mount one near the root.
  */
 export const Provider = ({
-  bindings,
+  bindings = {},
   os = runtime.getOS(),
   children,
 }: ProviderProps): ReactElement => {
-  const parsed = index(bindings);
+  const parsed = index({ ...DEFAULT_BINDINGS, ...bindings }, isMac(os));
   const handlers = useRef(new Map<string, Handler[]>());
   const order = useRef(0);
   const [pending, setPending, pendingRef] = useCombinedStateAndRef<Binding>([]);
@@ -157,6 +229,8 @@ export const Provider = ({
       parent: null,
       depth: 0,
       active: { current: true },
+      keysActive: { current: true },
+      overlay: false,
       focus: null,
       mounted: { current: 0 },
     },
@@ -174,16 +248,17 @@ export const Provider = ({
     },
   }));
 
-  const winner = (commands: string[]): Handler | undefined => {
+  // A key skips the areas whose keys are off, and run and available do not.
+  const winner = (commands: string[], keys: boolean): Handler | undefined => {
     let best: Handler | undefined;
     for (const command of commands)
       for (const h of handlers.current.get(command) ?? [])
-        if (isActive(h.node) && (best == null || outranks(h, best))) best = h;
+        if (isActive(h.node, keys) && (best == null || outranks(h, best))) best = h;
     return best;
   };
 
   const runBinding = (binding: Binding): boolean => {
-    const h = winner(parsed.byBinding.get(format(binding)) ?? []);
+    const h = winner(parsed.byBinding.get(format(binding)) ?? [], true);
     h?.run.current();
     return h != null;
   };
@@ -191,7 +266,7 @@ export const Provider = ({
   const continues = (binding: Binding): boolean => {
     const prefix = `${format(binding)} `;
     for (const [text, commands] of parsed.byBinding)
-      if (text.startsWith(prefix) && winner(commands) != null) return true;
+      if (text.startsWith(prefix) && winner(commands, true) != null) return true;
     return false;
   };
 
@@ -240,22 +315,26 @@ export const Provider = ({
     if (chords.length === 0) return;
     const texts = chords.map((c) => format([c]));
     if (e.repeat) {
-      if (texts.some((t) => claimed.current.has(t))) e.preventDefault();
-      return;
+      if (!texts.some((t) => claimed.current.has(t))) return;
+    } else {
+      const handled = press(chords);
+      claimed.current = new Set(handled ? texts : []);
+      if (!handled) return;
     }
-    const handled = press(chords);
-    claimed.current = new Set(handled ? texts : []);
-    if (handled) e.preventDefault();
+    e.preventDefault();
+    e.stopPropagation();
   };
   const handleKeyDownRef = useSyncedRef(handleKeyDown);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => handleKeyDownRef.current(e);
     const onBlur = () => wait([]);
-    window.addEventListener("keydown", onKeyDown);
+    // The document hears a key before the window, so a key that runs a command stops
+    // here and never reaches a window listener too.
+    document.addEventListener("keydown", onKeyDown);
     window.addEventListener("blur", onBlur);
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("blur", onBlur);
       clearTimeout(timeout.current);
     };
@@ -263,14 +342,14 @@ export const Provider = ({
 
   const value: ContextValue = {
     run: (command) => {
-      const h = winner([command]);
+      const h = winner([command], false);
       h?.run.current();
       return h != null;
     },
-    available: (command) => winner([command]) != null,
+    available: (command) => winner([command], false) != null,
     bindings: (command) => parsed.byCommand.get(command) ?? [],
     commandOf: (binding) =>
-      winner(parsed.byBinding.get(format(binding)) ?? [])?.command,
+      winner(parsed.byBinding.get(format(binding)) ?? [], true)?.command,
     os,
   };
 

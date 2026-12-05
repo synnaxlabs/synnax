@@ -53,13 +53,10 @@ describe("Confirm", () => {
     await waitFor(() => expect(screen.queryByText("Are you sure?")).toBeNull());
   });
 
-  it("should resolve true when confirmed via the save trigger", async () => {
+  it("should resolve true when confirmed with Mod+Enter", async () => {
     const handle = await openConfirm(BASE);
     await screen.findByRole("button", { name: "Confirm" });
-    fireEvent.keyDown(document.body, { code: "ControlLeft" });
-    fireEvent.keyDown(document.body, { code: "Enter" });
-    fireEvent.keyUp(document.body, { code: "Enter" });
-    fireEvent.keyUp(document.body, { code: "ControlLeft" });
+    fireEvent.keyDown(document.body, { key: "Enter", code: "Enter", ctrlKey: true });
     await expect(handle.result()).resolves.toBe(true);
   });
 

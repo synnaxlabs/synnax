@@ -278,11 +278,15 @@ func (c *Codec) Update(ctx context.Context, keys []channel.Key) error {
 
 // Stage resolves the state of keys as Update does, and holds it until Apply takes it,
 // so a stream can swap its state when its relay applies the request. States apply in
-// the order of their stages.
+// the order of their stages. Stage takes every request after the open, one with no keys
+// too.
 func (c *Codec) Stage(ctx context.Context, keys []channel.Key) error {
-	s, err := c.resolve(ctx, keys)
-	if err != nil {
-		return err
+	var s *state
+	if len(keys) > 0 {
+		var err error
+		if s, err = c.resolve(ctx, keys); err != nil {
+			return err
+		}
 	}
 	c.mu.pendingMu.Lock()
 	c.mu.staged = append(c.mu.staged, s)
@@ -290,8 +294,10 @@ func (c *Codec) Stage(ctx context.Context, keys []channel.Key) error {
 	return nil
 }
 
-// Apply makes the oldest state that Stage holds the state of the next Encode. It
-// returns an error when Stage holds none.
+// Apply makes the oldest state that Stage holds the state of the next Encode. The stage
+// of a request with no keys leaves the state and its sequence number as they are, since
+// clients advance only on a request that names keys. It returns an error when Stage
+// holds none.
 func (c *Codec) Apply() error {
 	c.mu.pendingMu.Lock()
 	if len(c.mu.staged) == 0 {
@@ -301,7 +307,9 @@ func (c *Codec) Apply() error {
 	s := c.mu.staged[0]
 	c.mu.staged = c.mu.staged[1:]
 	c.mu.pendingMu.Unlock()
-	c.update(s)
+	if s != nil {
+		c.update(s)
+	}
 	return nil
 }
 

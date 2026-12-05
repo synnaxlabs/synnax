@@ -28,10 +28,15 @@ import type { Input } from "@synnaxlabs/lyra/input";
 import { Note } from "@synnaxlabs/lyra/note";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Credential, Synnax } from "@synnaxlabs/pluto";
 import { deep, errors } from "@synnaxlabs/x";
-import { type ReactElement, useEffect, useRef, useState } from "react";
+import {
+  type ReactElement,
+  type SubmitEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { z } from "zod";
 
 import { Shell } from "@/feature/shell";
@@ -42,8 +47,6 @@ import { Shell as PlatformShell } from "@/platform/shell";
 import { Session } from "@/session";
 
 const path = deep.path<z.infer<typeof credentialsZ>>();
-
-const LOGIN_TRIGGER: Triggers.Trigger = ["Enter"];
 
 type Step = "cores" | "login";
 
@@ -234,7 +237,8 @@ export const Login = (): ReactElement => {
     values: { username: selectedCore?.username ?? "", password: "" },
   });
 
-  const handleSubmit = (): void => {
+  const handleSubmit = (e: SubmitEvent<HTMLFormElement>): void => {
+    e.preventDefault();
     const coreToConnect = servingCore ?? selectedCore;
     if (!methods.validate() || coreToConnect == null) return;
     const credentials = methods.value();
@@ -314,7 +318,15 @@ export const Login = (): ReactElement => {
               <PlatformShell.Mark />
               <Flex.Box y align="center" gap="medium" full="x">
                 {passwordAccepted ? (
-                  <>
+                  // A form, so Enter in either field logs in.
+                  <Flex.Box
+                    el="form"
+                    y
+                    align="center"
+                    gap="medium"
+                    full="x"
+                    onSubmit={handleSubmit}
+                  >
                     <Flex.Box y full="x" empty>
                       <Form.TextField
                         path={path.username}
@@ -328,8 +340,7 @@ export const Login = (): ReactElement => {
                       />
                     </Flex.Box>
                     <Button.Button
-                      onClick={handleSubmit}
-                      trigger={LOGIN_TRIGGER}
+                      type="submit"
                       variant="filled"
                       size="large"
                       full="x"
@@ -338,7 +349,7 @@ export const Login = (): ReactElement => {
                       Log in
                       <Icon.Arrow.Right />
                     </Button.Button>
-                  </>
+                  </Flex.Box>
                 ) : (
                   noLogin && (
                     <Flex.Box y align="center" gap="small">

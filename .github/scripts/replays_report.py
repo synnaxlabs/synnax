@@ -31,7 +31,8 @@ unlinked.
 --dry-run changes nothing in Linear but files one issue, with no labels, that lists
 what a real pass would do. Posts the counts, the issue links, and the failures to
 Slack. Prints counts and fixed reasons only, because logs on a public repository are
-public. Exits non-zero when the report does not decrypt or parse, or a problem failed.
+public. Exits non-zero when the report is missing or does not decrypt or parse, or a
+problem failed.
 
 Environment: REPORT, REPORT_PRIVATE_KEY, LINEAR_CLIENT_ID, LINEAR_CLIENT_SECRET,
 SLACK_WEBHOOK_URL, and RUN_URL.
@@ -271,17 +272,48 @@ def parse_problem(number: int, entry: Any) -> Problem:
     )
 
 
+FENCE = re.compile(r"^```(?:json)?[ \t]*\n(.*?)\n```[ \t]*$", re.MULTILINE | re.DOTALL)
+
+
+def is_report(value: Any) -> bool:
+    return isinstance(value, dict) and ("checked" in value or "problems" in value)
+
+
+def json_value(text: str) -> Any:
+    """Returns the JSON of the report: the whole text, else the last fenced block or
+    the first object in the text that has a report's keys, since a model can write
+    prose around its JSON. Raises Invalid with a reason that tells an empty report from
+    prose and from broken JSON, and quotes none of it."""
+    if not text:
+        raise Invalid("the report is empty")
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+    for block in reversed([m[1] for m in FENCE.finditer(text)]):
+        try:
+            if is_report(value := json.loads(block)):
+                return value
+        except json.JSONDecodeError:
+            pass
+    decoder = json.JSONDecoder()
+    start = text.find("{")
+    while start != -1:
+        try:
+            if is_report(value := decoder.raw_decode(text, start)[0]):
+                return value
+        except json.JSONDecodeError:
+            pass
+        start = text.find("{", start + 1)
+    if "{" in text:
+        raise Invalid(f"the report holds JSON that does not parse ({len(text)} chars)")
+    raise Invalid(f"the report is prose with no JSON ({len(text)} chars)")
+
+
 def parse(text: str) -> Report:
     """Parses the agent's report. Keeps each valid problem and the reason each other
     one was rejected. Raises Invalid when the report as a whole breaks the format."""
-    text = text.strip()
-    # A model often wraps its JSON in a fence.
-    if fenced := re.fullmatch(r"```(?:json)?\n(.*)\n```", text, re.DOTALL):
-        text = fenced[1]
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
-        raise Invalid("the report is not JSON") from None
+    data = json_value(text.strip())
     if not isinstance(data, dict):
         raise Invalid("the report is not an object")
     checked, entries = data.get("checked"), data.get("problems")
@@ -566,6 +598,8 @@ def main(
     args = p.parse_args(argv)
     env = dict(os.environ)
     try:
+        if not env.get("REPORT"):
+            raise Invalid("the agent run gave no report")
         report = parse(decrypt(env["REPORT"], env["REPORT_PRIVATE_KEY"]))
     except (Invalid, RuntimeError) as e:
         print(e, file=sys.stderr)

@@ -89,7 +89,10 @@ small and clear, and a spec can show it without hardware.
 
 ## Report
 
-Your last message is one JSON object and nothing else:
+Your last message is one JSON object and nothing else: no text before or after it and no
+code fence. A script reads it, and no person sees prose. Give the object even when a
+file is missing or a recording does not read: report what you could check. The example
+below has a fence only to show it here:
 
 ```json
 {

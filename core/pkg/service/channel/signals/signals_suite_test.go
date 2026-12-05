@@ -82,6 +82,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	Expect(sigs.PublishTable(ctx, signals.TableConfig(channelSvc))).To(Succeed())
 	StartRun(sigs.Run)
+	Eventually(sigs.Ready()).Should(BeClosed())
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

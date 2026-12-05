@@ -75,6 +75,10 @@
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
+          "case": "arc/program_exit",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
           "case": "arc/stage_routing",
           "parameters": { "rack_key": [65537, 65538] }
         },

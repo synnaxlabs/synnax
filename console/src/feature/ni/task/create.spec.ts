@@ -8,18 +8,23 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { NI } from "@/feature/ni";
-import { createHardware, createNIDevice } from "@/feature/ni/task/testutil";
-import { createTestDevice } from "@/platform/device/testutil";
+import {
+  createHardware,
+  createNIDevice,
+  createTypedNIDevice,
+} from "@/feature/ni/task/testutil";
 import { createWithHook } from "@/platform/task/testutil";
 
 const client = createTestClient();
 
 // A module whose inputs and outputs are on separate ports, as on the NI 9375.
-const createDIOModule = async (inputPort: number, outputPort: number) =>
+const createDIOModule = async (inputPort: number, outputPort: number, rack?: number) =>
   await createNIDevice(client, {
+    rack,
     properties: {
       hardware: {
         ...createHardware(),
@@ -31,7 +36,36 @@ const createDIOModule = async (inputPort: number, outputPort: number) =>
     },
   });
 
+const createOnRack = async (rack: number) =>
+  await createWithHook(NI.Task.useCreateAnalogWrite, NI.Task.ANALOG_WRITE_SCHEMAS, {
+    rackKey: rack,
+  });
+
 describe("NI.Task create", () => {
+  describe("with no device given", () => {
+    it("should start on the only configured NI device of the rack", async () => {
+      const rack = await client.racks.create({ name: uniqueName("ni_rack") });
+      const dev = await createTypedNIDevice(client, rack.key);
+      const tsk = await createOnRack(rack.key);
+      expect(tsk.config.channels[0].device).toBe(dev.key);
+    });
+
+    it("should leave the device empty when the rack has two NI devices", async () => {
+      const rack = await client.racks.create({ name: uniqueName("ni_rack") });
+      await createTypedNIDevice(client, rack.key);
+      await createTypedNIDevice(client, rack.key);
+      const tsk = await createOnRack(rack.key);
+      expect(tsk.config.channels[0].device).toBeUndefined();
+    });
+
+    it("should leave the device empty when the only NI device is not configured", async () => {
+      const rack = await client.racks.create({ name: uniqueName("ni_rack") });
+      await createTypedNIDevice(client, rack.key, { identifier: undefined });
+      const tsk = await createOnRack(rack.key);
+      expect(tsk.config.channels[0].device).toBeUndefined();
+    });
+  });
+
   it("should keep the channels of the given analog read config", async () => {
     const config = NI.Task.analogReadConfigZ.parse({
       channels: [{ ...NI.Task.createAIChannel(), key: "kept" }],
@@ -45,13 +79,13 @@ describe("NI.Task create", () => {
   });
 
   it("should create an analog write task on the given device", async () => {
-    const dev = await createTestDevice(client);
+    const dev = await createNIDevice(client);
     const tsk = await createWithHook(
       NI.Task.useCreateAnalogWrite,
       NI.Task.ANALOG_WRITE_SCHEMAS,
       { deviceKey: dev.key },
     );
-    expect(tsk.config.device).toBe(dev.key);
+    expect(tsk.config.channels[0].device).toBe(dev.key);
     expect(tsk.config.channels).toHaveLength(1);
   });
 
@@ -86,7 +120,7 @@ describe("NI.Task create", () => {
       NI.Task.DIGITAL_READ_SCHEMAS,
       { deviceKey: dev.key },
     );
-    expect(tsk.config.device).toBe(dev.key);
+    expect(tsk.config.channels[0].device).toBe(dev.key);
     expect(tsk.config.channels.map(({ port, line }) => [port, line])).toEqual([[1, 0]]);
   });
 
@@ -109,8 +143,25 @@ describe("NI.Task create", () => {
       NI.Task.DIGITAL_WRITE_SCHEMAS,
       { deviceKey: dev.key },
     );
-    expect(tsk.config.device).toBe(dev.key);
+    expect(tsk.config.channels[0].device).toBe(dev.key);
     expect(tsk.config.channels.map(({ port, line }) => [port, line])).toEqual([[1, 0]]);
+  });
+
+  it("should start a digital write task with one channel on each given device", async () => {
+    const a = await createDIOModule(0, 1);
+    // The Core takes a task only when its devices share a rack.
+    const b = await createDIOModule(0, 2, a.rack);
+    const tsk = await createWithHook(
+      NI.Task.useCreateDigitalWrite,
+      NI.Task.DIGITAL_WRITE_SCHEMAS,
+      { deviceKeys: [a.key, b.key] },
+    );
+    expect(
+      tsk.config.channels.map(({ device, port, line }) => [device, port, line]),
+    ).toEqual([
+      [a.key, 1, 0],
+      [b.key, 2, 0],
+    ]);
   });
 
   it("should keep the channels of the given digital write config", async () => {

@@ -15,7 +15,7 @@ import { Device } from "@/feature/ni/device";
 import { accepts } from "@/feature/ni/task/ports";
 
 interface ChannelSource {
-  device: string;
+  device?: string;
   port?: number;
 }
 

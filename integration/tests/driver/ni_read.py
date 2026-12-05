@@ -34,11 +34,12 @@ class NIAnalogReadHS(NIAnalogReadTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AIChannel]:
         idx = create_index(client, "ni_aiv_index")
         return [
             sy.ni.AIVoltageChannel(
+                device=devices["E101Mod1"].key,
                 port=i,
                 channel=create_channel(
                     client,
@@ -62,11 +63,10 @@ class NIAnalogReadHS(NIAnalogReadTaskCase):
         """
         assert self.tsk is not None
         self.log("Testing: Device hardware lists the read ports")
-        device = self.client.devices.retrieve(key=self._device_key)
-        if "hardware" not in device.properties:
+        device = self.client.ni.devices.retrieve(self.device.key)
+        if device.hardware is None:
             raise AssertionError(f"Device {device.key} has no hardware")
-        hardware = sy.ni.device.Hardware.model_validate(device.properties["hardware"])
-        ports = {p.port: p for p in hardware.analog_inputs}
+        ports = {p.port: p for p in device.hardware.analog_inputs}
         for ch in self.tsk.config.channels:
             assert isinstance(ch, sy.ni.AIVoltageChannel)
             if ch.port not in ports:
@@ -101,7 +101,7 @@ class NIAnalogReadScaled(NIAnalogReadTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AIVoltageChannel]:
         idx = create_index(client, "ni_scaled_index")
         map_scale = sy.ni.MapScale(
@@ -121,6 +121,7 @@ class NIAnalogReadScaled(NIAnalogReadTaskCase):
         )
         return [
             sy.ni.AIVoltageChannel(
+                device=devices["E101Mod4"].key,
                 port=0,
                 channel=create_channel(
                     client,
@@ -133,6 +134,7 @@ class NIAnalogReadScaled(NIAnalogReadTaskCase):
                 custom_scale=map_scale,
             ),
             sy.ni.AIVoltageChannel(
+                device=devices["E101Mod4"].key,
                 port=1,
                 channel=create_channel(
                     client,
@@ -145,6 +147,7 @@ class NIAnalogReadScaled(NIAnalogReadTaskCase):
                 custom_scale=lin_scale,
             ),
             sy.ni.AIVoltageChannel(
+                device=devices["E101Mod4"].key,
                 port=2,
                 channel=create_channel(
                     client,
@@ -341,7 +344,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AIChannel]:
         idx = create_index(client, "ni_temp_index")
         mod2 = devices["E101Mod2"]
@@ -647,11 +650,12 @@ class NIReadTempBuiltIn(NIAnalogReadTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AITempBuiltinChannel]:
         idx = create_index(client, "ni_temp_builtin_index")
         return [
             sy.ni.AITempBuiltinChannel(
+                device=devices["USB-6289"].key,
                 channel=create_channel(
                     client,
                     name="ni_usb6289_temp",
@@ -682,7 +686,7 @@ class NIReadCurrentVoltage(NIAnalogReadTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AIChannel]:
         idx = create_index(client, "ni_cur_volt_index")
         mod3 = devices["E101Mod3"]
@@ -760,11 +764,12 @@ class NIReadVoltageUSB(NIAnalogReadTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AIVoltageChannel]:
         idx = create_index(client, "ni_usb6000_index")
         return [
             sy.ni.AIVoltageChannel(
+                device=devices["USB-6000"].key,
                 port=0,
                 channel=create_channel(
                     client,
@@ -776,6 +781,7 @@ class NIReadVoltageUSB(NIAnalogReadTaskCase):
                 range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
             ),
             sy.ni.AIVoltageChannel(
+                device=devices["USB-6000"].key,
                 port=1,
                 channel=create_channel(
                     client,
@@ -811,7 +817,7 @@ class NIReadVoltageTerminalConfigs(NIAnalogReadTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AIVoltageChannel]:
         idx = create_index(client, "ni_terminal_cfg_index")
         mod1 = devices["E102Mod1"]
@@ -900,11 +906,12 @@ class NIDigitalRead(NIDigitalReadTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.DIChannel]:
         idx = create_index(client, "ni_di_index")
         return [
             sy.ni.DIChannel(
+                device=devices["E102Mod3"].key,
                 port=0,
                 line=i,
                 channel=create_channel(
@@ -933,11 +940,12 @@ class NICounterReadEdgeCount(NICounterReadTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.CIEdgeCountChannel]:
         idx = create_index(client, "ni_ci_edge_index")
         return [
             sy.ni.CIEdgeCountChannel(
+                device=devices["USB-6289"].key,
                 port=0,
                 channel=create_channel(
                     client,
@@ -967,11 +975,12 @@ class NICounterReadFrequency(NICounterReadTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.CIChannel]:
         idx = create_index(client, "ni_ci_freq_index")
         return [
             sy.ni.CIFrequencyChannel(
+                device=devices["USB-6289"].key,
                 port=1,
                 channel=create_channel(
                     client,

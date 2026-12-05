@@ -266,7 +266,7 @@ func (s *Service) Replaced(
 		return nil, nil
 	}
 	var deleted []Channel
-	if err := s.newRetrieve().
+	if err := s.NewRetrieve().
 		Where(MatchKeys(kept...)).
 		Entries(&deleted).
 		Exec(ctx, snap); err != nil {
@@ -352,7 +352,7 @@ func (s *Service) tombstoneMoves(
 		names[i] = t.Name
 	}
 	var live []Channel
-	if err = s.newRetrieve().
+	if err = s.NewRetrieve().
 		Where(MatchNames(names...)).
 		Entries(&live).
 		Exec(ctx, snap); err != nil {
@@ -583,7 +583,7 @@ func (s *Service) arrivals(
 		}
 	}
 	var moving []Channel
-	if err := s.newRetrieve().
+	if err := s.NewRetrieve().
 		Where(MatchKeys(keys...)).
 		Entries(&moving).
 		Exec(ctx, snap); err != nil {
@@ -612,7 +612,7 @@ func (s *Service) arrivals(
 	}
 	if len(taken) > 0 {
 		var indexes []Channel
-		if err := s.newRetrieve().
+		if err := s.NewRetrieve().
 			Where(MatchKeys(taken...)).
 			Entries(&indexes).
 			Exec(ctx, snap); err != nil {

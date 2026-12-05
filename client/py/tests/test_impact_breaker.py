@@ -32,7 +32,6 @@ EMPTY_APPLIED_PLAN = (
 )
 
 
-# The change that the specs below send.
 CHANGE = sy.impact.delete_channels([1048577])
 
 
