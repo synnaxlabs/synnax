@@ -1409,6 +1409,41 @@ TEST_F(TaskManagerTest, BootAfterAFailedTaskReadSaysTheDriverRestarted) {
     );
 }
 
+/// @brief it should end the run with the error of the task read when the stream also
+/// fails before the read ends.
+TEST_F(TaskManagerTest, EndsARunWhoseStreamAndTaskReadFail) {
+    // The task read goes through its own pipe, so it waits while the stream breaks.
+    CorePipe tasks_pipe(test_client_config().port);
+    auto conn = test_client_config();
+    conn.host = "127.0.0.1";
+    conn.port = tasks_pipe.port;
+    const auto held = std::make_shared<synnax::Synnax>(conn);
+    auto piped_rack = rack;
+    piped_rack.tasks = ASSERT_NIL_P(held->racks.retrieve(rack.key)).tasks;
+    tasks_pipe.hold();
+    pipe = std::make_unique<CorePipe>(test_client_config().port);
+    conn.port = pipe->port;
+    const auto piped = std::make_shared<synnax::Synnax>(conn);
+    manager = std::make_unique<Manager>(
+        piped_rack,
+        piped,
+        std::make_unique<QuietEchoTaskFactory>(),
+        std::pair{::driver::outbox::testutil::open(piped->statuses), x::errors::NIL}
+    );
+    bool served = false;
+    auto run = std::async(std::launch::async, [&] {
+        return manager->run([&] { served = true; });
+    });
+    EVENTUALLY(
+        [&] { return tasks_pipe.held() > 0; },
+        [] { return "the task read never started"; }
+    );
+    pipe->cut();
+    tasks_pipe.pause();
+    ASSERT_OCCURRED_AS(run.get(), freighter::UNREACHABLE);
+    EXPECT_FALSE(served);
+}
+
 /// @brief sends a start for a task from the boot of the factories, after the task
 /// manager read the tasks.
 class StartAtBootFactory final : public Factory {

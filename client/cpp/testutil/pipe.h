@@ -35,7 +35,7 @@
 /// @brief forwards local TCP connections to the Core. cut drops every open
 /// connection, as a short Core outage does. Later connections still go through. reset
 /// resets every open gRPC stream, as a Core or proxy fault does. The connections stay
-/// up.
+/// up. hold keeps new connections open and silent, as a hung Core does.
 class CorePipe {
 #ifdef _WIN32
     using Socket = SOCKET;
@@ -150,6 +150,8 @@ class CorePipe {
     sockaddr_in core{};
     std::atomic<bool> open{true};
     std::atomic<bool> paused{false};
+    std::atomic<bool> holding{false};
+    std::atomic<size_t> held_count{0};
     std::mutex mu;
     std::vector<Socket> sockets;
     std::vector<std::shared_ptr<Connection>> connections;
@@ -222,6 +224,12 @@ class CorePipe {
                 close_socket(client);
                 continue;
             }
+            if (this->holding) {
+                std::lock_guard lock{this->mu};
+                this->sockets.push_back(client);
+                this->held_count++;
+                continue;
+            }
             const Socket upstream = socket(AF_INET, SOCK_STREAM, 0);
             const auto *addr = reinterpret_cast<const sockaddr *>(&this->core);
             if (connect(upstream, addr, sizeof(this->core)) != 0) {
@@ -272,10 +280,21 @@ public:
     /// @brief cuts every connection and refuses new ones until resume.
     void pause() {
         this->paused = true;
+        this->holding = false;
         this->cut();
     }
 
     void resume() { this->paused = false; }
+
+    /// @brief cuts every connection and holds new ones open with no answer until
+    /// pause.
+    void hold() {
+        this->holding = true;
+        this->cut();
+    }
+
+    /// @returns the number of connections held since hold.
+    [[nodiscard]] size_t held() const { return this->held_count; }
 
     ~CorePipe() {
         this->open = false;
