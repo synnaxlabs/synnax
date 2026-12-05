@@ -299,6 +299,12 @@ export interface ControllerParams<
   now?: () => TimeStamp;
 }
 
+/** A read that wrote a doc, with the seq of the Core read and the tick of the write. */
+interface Read {
+  seq: number;
+  tick: number;
+}
+
 /** A dispatch applied to the cached doc whose echo has not arrived. */
 interface Pending<Action> {
   dispatchKey: string;
@@ -408,8 +414,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     >
   > &
     Pick<ControllerParams<Key, State, Action>, "encode" | "send">;
-  /** By doc, the tick when a fetch last wrote it. */
-  private readonly fetched = new Map<Key, number>();
+  /** By doc, the reads that wrote it, oldest first, each at a higher seq. */
+  private readonly reads = new Map<Key, Read[]>();
   /**
    * By doc, the dispatch keys of entries settled without their echo, each with the
    * epoch in which it settled.
@@ -467,7 +473,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     // dispatch bookkeeping goes with it.
     this.docs.subscribe((event) => {
       if (event.variant === "delete") this.drop(event.key);
-      else if (event.origin === "fetch") this.fetched.set(event.key, ++this.tick);
+      else if (event.origin === "fetch") this.addRead(event.key);
     });
     // A doc with local edits or undo history must stay cached.
     this.docs.hold({
@@ -488,7 +494,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
 
   private drop(key: Key): void {
     this.undos.delete(key);
-    this.fetched.delete(key);
+    this.reads.delete(key);
     this.unechoed.delete(key);
     this.stale.delete(key);
     this.release(key);
@@ -499,6 +505,9 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     this.live = epoch !== 0;
     // A new epoch fetches or discards every cached doc.
     this.stale.clear();
+    // The seqs of the reads can come from an earlier boot of the Core.
+    for (const [key, reads] of this.reads)
+      this.reads.set(key, [{ seq: 0, tick: reads[reads.length - 1].tick }]);
     if (epoch === 0) {
       this.unechoed.clear();
       [...this.rebases.keys()].forEach((key) => this.release(key));
@@ -1460,6 +1469,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     this.markFetch(key);
     // Until the fetch caches the doc, there is nothing to apply the frame to.
     if (this.fetching.has(key) && this.docs.get(key) == null) return;
+    if (seq !== 0) this.dropReads(key, seq);
     if (seq !== 0 && seq <= this.docs.seqOf(key)) {
       this.skipFrame(key, dispatchKey, actions);
       return;
@@ -1487,7 +1497,9 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     if (doc == null) return;
     // A list that skipped the fetch of the doc reads the write of the frame.
     this.set(key, doc, "stream");
-    const at = this.fetched.get(key);
+    // The first read that holds the frame, or the last read when a read that left the
+    // doc as it was holds it.
+    const at = this.reads.get(key)?.[0].tick;
     if (at == null || !this.undos.has(key)) return;
     let targets: readonly string[];
     try {
@@ -1497,6 +1509,23 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       return;
     }
     this.touchRemote(key, targets, at);
+  }
+
+  // Records a read that wrote the doc. A read at or below the seq of an earlier read
+  // holds no frame that the earlier read does not.
+  private addRead(key: Key): void {
+    const reads = map.getOrInsert(this.reads, key, () => []);
+    const seq = this.docs.seqOf(key);
+    const tick = ++this.tick;
+    if (reads.length === 0 || seq > reads[reads.length - 1].seq)
+      reads.push({ seq, tick });
+  }
+
+  // Forgets the reads below the seq of a frame, but the last one: later frames have
+  // higher seqs.
+  private dropReads(key: Key, seq: number): void {
+    const reads = this.reads.get(key);
+    while (reads != null && reads.length > 1 && reads[0].seq < seq) reads.shift();
   }
 
   // Forgets an entry that settled without its echo, and returns whether one did.

@@ -764,10 +764,11 @@ export class Table<
         this.ingestible(key, since) &&
         (mode !== "if-absent" || !this.entries.has(key))
       ) {
+        // Before the write, so its subscribers read the seq of the read.
+        this.holdSeq(key, seq, since);
         rollback =
           this.setOne(key, valueOrOptions as Value, "fetch", !changed) ??
           destructor.NOOP;
-        this.holdSeq(key, seq, since);
       }
       this.touch(key);
       return rollback;
@@ -782,11 +783,12 @@ export class Table<
     const arr = values.filter(({ key }) => this.ingestible(key, since));
     const written =
       mode === "if-absent" ? arr.filter(({ key }) => !this.entries.has(key)) : arr;
+    // Before the write, so its subscribers read the seq of the read.
+    written.forEach(({ key }) => this.holdSeq(key, seq, since));
     const rollback =
       mode === "if-absent"
         ? this.setIfAbsent(arr, !changed)
         : this.setMany(arr, "fetch", !changed);
-    written.forEach(({ key }) => this.holdSeq(key, seq, since));
     values.forEach(({ key }) => this.touch(key));
     return rollback;
   }

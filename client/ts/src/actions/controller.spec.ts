@@ -2132,6 +2132,31 @@ describe("actions.Controller", () => {
       expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
     });
 
+    it("keeps the undo entry of an edit when a later read holds an older frame", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, controller } = setupStore({ send });
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      docs.ingest("k", { values: { a: 1, b: 7 } }, { mode: "set", seq: 3 });
+      controller.applyRemote("k", 1, "foreign", [set("a", 0), set("b", 0)]);
+      controller.applyRemote("k", 2, calls[0].dispatchKey, [set("a", 1)]);
+      controller.applyRemote("k", 3, "other", [set("b", 7)]);
+      calls[0].resolve();
+      await dispatched;
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("marks the undo entry of an edit as stale when a read in a new epoch holds a newer frame", async () => {
+      const { docs, epochs, controller } = setupStore();
+      docs.ingest("k", { values: { a: 0 } }, { seq: 10 });
+      await controller.dispatch("k", [set("a", 1)]);
+      docs.streamOpened();
+      epochs.notify(2);
+      docs.ingest("k", { values: { a: 2 } }, { mode: "set", seq: 3 });
+      controller.applyRemote("k", 2, "foreign", [set("a", 2)]);
+      expect(controller.prepareUndo("k")).toBeNull();
+    });
+
     it("marks the undo entry of an edit made before the read as stale", async () => {
       const { send, calls } = createHeldSend();
       const { docs, controller } = setupStore({ send });
