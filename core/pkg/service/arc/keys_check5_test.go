@@ -58,6 +58,37 @@ var _ = Describe("Compile keys check 5", Ordered, ContinueOnFailure, func() {
 		})
 		return key
 	}
+	// createText creates a text Arc named name with raw, and waits until its lists hold
+	// reads and writes.
+	createText := func(
+		ctx SpecContext,
+		name, raw string,
+		reads, writes []channel.Key,
+	) arc.Key {
+		GinkgoHelper()
+		b := textArc(raw)
+		b.Name = name
+		a := newAutomation(b)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &a)
+		})).To(Succeed())
+		key := a.Base().Key
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Delete(ctx, key)
+			})).To(Succeed())
+		})
+		Eventually(func(g Gomega) {
+			var stored arc.Arc
+			g.Expect(svc.NewRetrieve().
+				Where(arc.MatchKeys(key)).
+				Entry(&stored).
+				Exec(ctx, db)).To(Succeed())
+			g.Expect(stored.Base().Reads).To(Equal(reads))
+			g.Expect(stored.Base().Writes).To(Equal(writes))
+		}).WithTimeout(10 * time.Second).Should(Succeed())
+		return key
+	}
 	digits := func(ch channel.Channel) string {
 		return strconv.FormatUint(uint64(ch.Key()), 10)
 	}
@@ -165,5 +196,63 @@ var _ = Describe("Compile keys check 5", Ordered, ContinueOnFailure, func() {
 			HaveKeyWithValue("source", holds),
 			HaveKeyWithValue("sink", holds),
 		))
+	})
+
+	It("Should keep a deleted channel in the writes list of a text Arc", func(
+		ctx SpecContext,
+	) {
+		w := channel.Channel{Name: "kc5_w", Virtual: true, DataType: telem.Float64T}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &w)
+		})).To(Succeed())
+		key := createText(
+			ctx,
+			"kc5_w",
+			"kc5_in * 2.0 -> kc5_w",
+			[]channel.Key{in.Key()},
+			[]channel.Key{w.Key()},
+		)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Delete(ctx, w.Key(), false)
+		})).To(Succeed())
+		Consistently(func(g Gomega) []channel.Key {
+			var stored arc.Arc
+			g.Expect(svc.NewRetrieve().
+				Where(arc.MatchKeys(key)).
+				Entry(&stored).
+				Exec(ctx, db)).To(Succeed())
+			return stored.Base().Writes
+		}).WithTimeout(500 * time.Millisecond).Should(Equal([]channel.Key{w.Key()}))
+	})
+
+	It("Should drop a channel the Core never issued from the writes list of a text "+
+		"Arc when the upgrade clears it", func(ctx SpecContext) {
+		key := createText(
+			ctx,
+			"kc5_text_clear",
+			"kc5_in * 2.0 -> kc5_out",
+			[]channel.Key{in.Key()},
+			[]channel.Key{out.Key()},
+		)
+		migration := svc.DanglingMigration(
+			"kc5_text_clear",
+			func(t gorp.Target) (bool, error) {
+				return t.Key != gorp.FormatKey(out.Key()), nil
+			},
+		)
+		var cleared arc.Arc
+		// A compile after the commit binds the text again, so the Arc is read in the
+		// transaction of the clear.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := migration.Run(ctx, tx, alamos.Instrumentation{}); err != nil {
+				return err
+			}
+			return svc.NewRetrieve().
+				Where(arc.MatchKeys(key)).
+				Entry(&cleared).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		Expect(cleared.Base().Reads).To(Equal([]channel.Key{in.Key()}))
+		Expect(cleared.Base().Writes).To(BeEmpty())
 	})
 })

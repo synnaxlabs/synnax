@@ -15,6 +15,7 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
+	arctypes "github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -80,6 +81,35 @@ var _ = Describe("Graph Arc heals of a written channel", Ordered, func() {
 	holds := func(k channel.Key) types.GomegaMatcher {
 		return HaveKeyWithValue("channel", BeNumerically("==", k))
 	}
+	// healIn deletes channels, makes a channel at the path of each in one transaction,
+	// and returns the Arc with key k as that transaction reads it.
+	healIn := func(ctx SpecContext, k arc.Key, channels ...channel.Channel) arc.Arc {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := layer.Channel.NewWriter(tx)
+			for _, ch := range channels {
+				if err := w.Delete(ctx, ch.Key(), false); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
+		live := make([]channel.Channel, len(channels))
+		for i, ch := range channels {
+			live[i] = newChannel(ch.Name)
+		}
+		var healed arc.Arc
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Channel.NewWriter(tx).CreateMany(ctx, &live); err != nil {
+				return err
+			}
+			return layer.Arc.NewRetrieve().
+				Where(arc.MatchKeys(k)).
+				Entry(&healed).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		return healed
+	}
 
 	It("Should keep both nodes on the deleted key of a channel that a graph reads and "+
 		"writes when a channel is made at its path", func(ctx SpecContext) {
@@ -133,4 +163,42 @@ var _ = Describe("Graph Arc heals of a written channel", Ordered, func() {
 			HaveKeyWithValue("sink", holds(x.Key())),
 		))
 	})
+
+	DescribeTable("A read node and a node whose param can write on one channel",
+		func(ctx SpecContext, d arctypes.ChanDirection) {
+			made := []channel.Channel{newChannel(UniqueChannelName())}
+			createChannels(ctx, made)
+			x := made[0]
+			target := arctypes.Chan(arctypes.F64())
+			target.ChanDirection = d
+			a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+				Name: UniqueChannelName(),
+				Source: arc.Source{Variant: arc.GraphSource{Graph: graph.Graph{
+					Functions: ir.Functions{{
+						Key:    "drive",
+						Inputs: arctypes.Params{{Name: "target", Type: target}},
+						Body:   ir.Body{Raw: "{ target = 1.0 }"},
+					}},
+					Nodes: graph.Nodes{{Key: "source"}, {Key: "drive"}},
+					Inputs: map[string]msgpack.EncodedJSON{
+						"source": {"type": "on", "channel": float64(x.Key())},
+						"drive":  {"type": "drive", "target": float64(x.Key())},
+					},
+				}}},
+			}}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Arc.NewWriter(tx).Create(ctx, &a)
+			})).To(Succeed())
+			healed := inputs(healIn(ctx, a.Base().Key, x))
+			Expect(healed["source"]).To(holds(x.Key()))
+			Expect(healed["drive"]).
+				To(HaveKeyWithValue("target", BeNumerically("==", x.Key())))
+		},
+		Entry("Should keep both on the deleted key with no direction",
+			arctypes.ChanDirectionNone,
+		),
+		Entry("Should keep both on the deleted key with both directions",
+			arctypes.ChanDirectionReadWrite,
+		),
+	)
 })
