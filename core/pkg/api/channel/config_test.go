@@ -16,10 +16,12 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 )
 
 var _ = Describe("ServiceConfig", func() {
@@ -29,6 +31,7 @@ var _ = Describe("ServiceConfig", func() {
 			RBAC:    &rbac.Service{},
 			Channel: &channel.Service{},
 			Status:  &status.Service{},
+			Holders: taskconfig.NewHolders(arc.DriftTable),
 			Impact:  &impact.Service{},
 			Tree:    &tree.Service{},
 		}
@@ -67,6 +70,11 @@ var _ = Describe("ServiceConfig", func() {
 				"status: must be non-nil",
 			),
 			Entry(
+				"holders",
+				func(c *apichannel.ServiceConfig) { c.Holders = nil },
+				"holders: must be non-nil",
+			),
+			Entry(
 				"impact",
 				func(c *apichannel.ServiceConfig) { c.Impact = nil },
 				"impact: must be non-nil",
@@ -87,6 +95,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 			Expect(merged.Channel).To(BeIdenticalTo(cfg.Channel))
 			Expect(merged.Status).To(BeIdenticalTo(cfg.Status))
+			Expect(merged.Holders).To(BeIdenticalTo(cfg.Holders))
 			Expect(merged.Impact).To(BeIdenticalTo(cfg.Impact))
 			Expect(merged.Tree).To(BeIdenticalTo(cfg.Tree))
 		})
