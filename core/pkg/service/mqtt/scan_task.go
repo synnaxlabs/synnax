@@ -14,7 +14,6 @@ import (
 	"time"
 	"uuid"
 
-	paho "github.com/eclipse/paho.mqtt.golang"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
@@ -179,9 +178,10 @@ func unmarshalArgs(cmd task.Command, args any) error {
 	return nil
 }
 
-// probe reports whether a client can connect to the broker of cfg.
+// probe reports whether a client can connect to the broker of cfg. Its error is a
+// driver.Failure that says why the broker is not reachable or refused the client.
 func probe(ctx context.Context, ins alamos.Instrumentation, cfg clientConfig) error {
-	_, disconnect, err := open(ctx, ins, paho.NewClient, newClientOptions(cfg))
+	_, disconnect, err := connect(ctx, ins, cfg, newClientOptions(cfg))
 	if err != nil {
 		return err
 	}

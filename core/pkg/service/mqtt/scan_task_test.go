@@ -350,7 +350,10 @@ var _ = Describe("Scan task", func() {
 					To(Equal(status.VariantSuccess))
 				stat := check(ctx, broker.port, login("wrong"))
 				Expect(stat.Variant).To(Equal(status.VariantWarning))
+				Expect(stat.Description).To(HavePrefix("Authentication failed: "))
 				Expect(stat.Description).To(ContainSubstring("not Authorized"))
+				Expect(stat.Description).
+					To(HaveSuffix("Check the username and the password."))
 			},
 		)
 
