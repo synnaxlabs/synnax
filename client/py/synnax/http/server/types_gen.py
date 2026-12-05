@@ -48,7 +48,7 @@ class Request(BaseModel):
     """
 
     method: http.Method = "POST"
-    path: str = ""
+    path: http.Path = ""
     query: list[http.QueryParam] = Field(default_factory=list)
 
 
@@ -62,7 +62,7 @@ class ReadRequest(BaseModel):
     """
 
     method: http.Method = "GET"
-    path: str = ""
+    path: http.Path = ""
     query: list[http.QueryParam] = Field(default_factory=list)
 
 
@@ -291,7 +291,7 @@ class HealthCheck(BaseModel):
     """
 
     method: http.Method = "GET"
-    path: str = ""
+    path: http.Path = ""
     headers: list[http.Header] = Field(default_factory=list)
     query_params: list[http.QueryParam] = Field(default_factory=list)
     body: str = ""

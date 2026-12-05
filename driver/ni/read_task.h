@@ -11,6 +11,7 @@
 
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
@@ -31,10 +32,6 @@
 namespace driver::ni {
 /// @brief the configuration for a read task.
 struct ReadTaskConfig : common::BaseReadTaskConfig {
-    /// @brief the device key that will be used for the channels in the task. Read
-    /// tasks can specify multiple devices, one per channel. In this case, the
-    /// device key field is absent and automatically set to "cross-device".
-    const std::string device_key;
     /// @brief sets the timing source for the task. If not provided, the task will
     /// use software timing on digital tasks and the sample clock on analog tasks.
     const std::string timing_source;
@@ -59,7 +56,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// @brief Move constructor to allow transfer of ownership
     ReadTaskConfig(ReadTaskConfig &&other) noexcept:
         common::BaseReadTaskConfig(std::move(other)),
-        device_key(other.device_key),
         timing_source(other.timing_source),
         samples_per_chan(other.samples_per_chan),
         software_timed(other.software_timed),
@@ -81,7 +77,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         common::TimingConfig timing_cfg = common::TimingConfig()
     ):
         BaseReadTaskConfig(cfg, timing_cfg),
-        device_key(cfg.field<std::string>("device", "cross-device")),
         timing_source(cfg.field<std::string>("timing_source", "")),
         samples_per_chan(sample_rate / stream_rate),
         software_timed(
@@ -127,47 +122,16 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             return;
         }
         auto remote_channels = map_channel_keys(channel_vec);
-        std::unordered_map<std::string, synnax::device::Device> devices;
-        if (this->device_key != "cross-device") {
-            auto [device, device_err] = client->devices.retrieve(this->device_key);
-            if (device_err) {
-                cfg.field_err(
-                    "device",
-                    "failed to retrieve device for task: " + device_err.data()
-                );
-                return;
-            }
-            devices[device.key] = device;
-        } else {
-            std::vector<std::string> dev_keys;
-            dev_keys.reserve(this->channels.size());
-            for (const auto &ch: this->channels)
-                dev_keys.push_back(ch->dev_key);
-            auto [devices_vec, dev_err] = client->devices.retrieve(dev_keys);
-            if (dev_err) {
-                cfg.field_err(
-                    "device",
-                    "failed to retrieve devices for task: " + dev_err.data()
-                );
-                return;
-            }
-            devices = map_device_keys(devices_vec);
-            for (const auto &key: dev_keys)
-                if (!devices.contains(key)) {
-                    cfg.field_err(
-                        "device",
-                        "failed to retrieve devices for task: device " + key +
-                            " not found"
-                    );
-                    return;
-                }
-        }
-        for (auto &ch: this->channels) {
+        std::vector<std::optional<::synnax::ni::device::Key>> dev_keys;
+        dev_keys.reserve(this->channels.size());
+        for (const auto &ch: this->channels)
+            dev_keys.push_back(ch->dev_key);
+        const auto aliases = retrieve_aliases(client, cfg, dev_keys);
+        if (aliases.empty()) return;
+        for (std::size_t i = 0; i < this->channels.size(); i++) {
+            auto &ch = this->channels[i];
             const auto &remote_ch = remote_channels.at(ch->synnax_key);
-            auto dev = this->device_key == "cross-device"
-                         ? devices.at(ch->dev_key)
-                         : devices.at(this->device_key);
-            ch->bind_remote_info(remote_ch, dev.location);
+            ch->bind_remote_info(remote_ch, aliases[i]);
             if (ch->ch.index != 0) this->indexes.insert(ch->ch.index);
         }
     }

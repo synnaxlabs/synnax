@@ -26,13 +26,6 @@ class PressureBridgeTable(Analog):
         excitation_value (float): Voltage excitation value
         physical_units (str): "Pascals", "PoundsPerSquareInch", etc.
         electrical_units (str): "mVoltsPerVolt", "VoltsPerVolt"
-
-    Base kwargs from Analog:
-        port (int): Physical port number
-        terminal_config (str): "Cfg_Default", "Diff", etc.
-        min_val (float): Minimum value
-        max_val (float): Maximum value
-        custom_scale (str): "none", "linear", "map", "table"
     """
 
     def __init__(
