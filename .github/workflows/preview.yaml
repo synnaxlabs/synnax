@@ -16,7 +16,9 @@ name: Preview
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled, closed]
+    # A label on a new pull request also sends labeled, so opened would start a second
+    # deploy in the same group and cancel one of them.
+    types: [synchronize, reopened, labeled, unlabeled, closed]
 
 # A new push or the close cancels the run it replaces. A removed label, or an added one
 # other than preview, gets a group of its own, so it never cancels a deploy or a
