@@ -234,8 +234,8 @@ export const readChannelOf = (
 
 /**
  * Maps the read channel to the Synnax channel with the key on the slave, in place of
- * the channel it replaces: the scaled channel of the entry with the same calibration,
- * or a deleted one. Adds the data type of the channel to dataTypes.
+ * the channel that the entry held for the same samples. Adds the data type of the
+ * channel to dataTypes.
  */
 export const bindReadChannel = (
   slave: Slave,
@@ -245,9 +245,8 @@ export const bindReadChannel = (
 ): void => {
   const at = isAt(ch);
   const samples = samplesOf(ch);
-  const scaled = SCALED_SAMPLES.includes(samples);
   slave.readBindings = slave.readBindings.filter(
-    (b) => !at(b) || b.samples !== samples || (!scaled && dataTypes.has(b.channel)),
+    (b) => !at(b) || b.samples !== samples,
   );
   const { index, subIndex } = ch;
   slave.readBindings.push({ index, subIndex, samples, channel: key });
@@ -476,14 +475,42 @@ export const readChannelName = (
   slave: Slave,
   ch: EntryReadChannel,
   dataTypes: DataTypes,
-): string => {
-  let name = ch.name;
-  if (primitive.isZero(name)) {
-    name = getEntryChannelName(slave.identifier, slave.pdos.inputs, ch);
-    if (isScaled(ch)) name = `${name}_scaled`;
-  }
-  return Task.withSuffix(name, readNameSuffix(slave, ch, dataTypes));
+): string =>
+  Task.withSuffix(baseNameOf(slave, ch), readNameSuffix(slave, ch, dataTypes));
+
+const baseNameOf = (slave: Slave, ch: EntryReadChannel): string => {
+  if (primitive.isNonZero(ch.name)) return ch.name;
+  const name = getEntryChannelName(slave.identifier, slave.pdos.inputs, ch);
+  return isScaled(ch) ? `${name}_scaled` : name;
 };
+
+/**
+ * @returns the name that deploying the read channel gives a new channel. An unscaled
+ * channel that changes the data type of its entry back takes the name of the entry's
+ * channel of that type, which byName holds.
+ * @param byName - The channels with the names that {@link readBaseNames} returns.
+ */
+export const deployedReadChannelName = (
+  slave: Slave,
+  ch: EntryReadChannel,
+  dataTypes: DataTypes,
+  byName: Map<string, channel.Channel>,
+): string => {
+  const name = readChannelName(slave, ch, dataTypes);
+  if (isScaled(ch)) return name;
+  const base = byName.get(baseNameOf(slave, ch));
+  return base?.dataType.toString() === readDataType(ch) ? base.name : name;
+};
+
+/** @returns the names without a suffix of the unscaled channels that take one. */
+export const readBaseNames = (
+  slave: Slave,
+  channels: EntryReadChannel[],
+  dataTypes: DataTypes,
+): string[] =>
+  channels
+    .filter((ch) => !isScaled(ch) && readNameSuffix(slave, ch, dataTypes) !== "")
+    .map((ch) => baseNameOf(slave, ch));
 
 /** The names deploying the task gives a write channel's command and state channels. */
 export const writeChannelNames = (
