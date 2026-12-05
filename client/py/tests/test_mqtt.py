@@ -147,6 +147,7 @@ class TestMQTTReadTask:
 
     def test_create_and_retrieve_read_task(
         self,
+        request: pytest.FixtureRequest,
         client: sy.Synnax,
         task_targets: TaskTargets,
         mqtt_broker: sy.mqtt.broker.Broker,
@@ -182,6 +183,7 @@ class TestMQTTReadTask:
             type="mqtt_read",
             config=task.config.model_dump(exclude_none=True),
         )
+        request.addfinalizer(lambda: client.tasks.delete(created.key))
         parsed = sy.mqtt.ReadTask(created)
         assert parsed.config.data_saving_disabled is True
         entry = parsed.config.entries[0]
@@ -305,6 +307,7 @@ class TestMQTTWriteTask:
 
     def test_create_and_retrieve_write_task(
         self,
+        request: pytest.FixtureRequest,
         client: sy.Synnax,
         task_targets: TaskTargets,
         mqtt_broker: sy.mqtt.broker.Broker,
@@ -342,6 +345,7 @@ class TestMQTTWriteTask:
             type="mqtt_write",
             config=task.config.model_dump(exclude_none=True),
         )
+        request.addfinalizer(lambda: client.tasks.delete(created.key))
         target = sy.mqtt.WriteTask(created).config.targets[0]
         assert isinstance(target, sy.mqtt.PlainWriteTarget)
         assert target.retained is True
@@ -382,6 +386,7 @@ class TestMQTTEdgeTask:
 
     def test_create_and_retrieve_edge_task(
         self,
+        request: pytest.FixtureRequest,
         client: sy.Synnax,
         task_targets: TaskTargets,
         mqtt_broker: sy.mqtt.broker.Broker,
@@ -407,6 +412,7 @@ class TestMQTTEdgeTask:
             type="mqtt_sparkplug_edge",
             config=task.config.model_dump(exclude_none=True),
         )
+        request.addfinalizer(lambda: client.tasks.delete(created.key))
         cfg = sy.mqtt.EdgeTask(created).config
         assert cfg.edge_node == "Line1"
         assert cfg.authority == 150
