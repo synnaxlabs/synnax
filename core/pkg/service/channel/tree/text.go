@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -24,8 +25,8 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-// TextHolder reads the text of one type of record that names channels in Arc text,
-// such as an Arc or a calculated channel.
+// TextHolder reads and analyzes the text of one type of record that names channels in
+// Arc text, such as a text-mode Arc or a calculated channel.
 type TextHolder struct {
 	// Written returns the records whose text a commit changed after since, each record
 	// that the transaction snap reads through has written so far, and the stamp now.
@@ -44,6 +45,17 @@ type TextHolder struct {
 		snap gorp.Snapshot,
 		id resource.ID,
 	) (string, bool, error)
+	// Analyze parses and analyzes src, the text of the record id, against snap, records
+	// each lookup in lookups, and returns the scope at a line and column and whether
+	// src parses. For src that does not parse, every position gets a root that holds
+	// only the channels.
+	Analyze func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		lookups *channel.Lookups,
+		id resource.ID,
+		src string,
+	) (scopeAt func(line, column int) *symbol.Symbol, parsed bool, err error)
 }
 
 // textIndex holds the reference texts of the text of every holder record, as of the
@@ -178,9 +190,10 @@ func (s *Service) readable(path string) bool {
 }
 
 // rebinds returns, sorted, each holder record that removed does not hold whose text
-// holds a bare name of a channel of keys at a path that Arc cannot read bare, as snap
-// sees it. It reads the index, and lexes under the caller's lock only the records
-// written since the index's stamps.
+// holds a bare reference that Arc binds, at its scope, to a channel of keys at a path
+// that Arc cannot read bare, as snap sees it. It reads the index, lexes under the
+// caller's lock only the records written since the index's stamps, and analyzes only
+// the records whose text holds such a name.
 func (s *Service) rebinds(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -191,19 +204,21 @@ func (s *Service) rebinds(
 	if err != nil {
 		return nil, err
 	}
-	paths := slices.Collect(maps.Values(byKey))
-	rebind := make(set.Set[string])
-	for i, pathText := range channel.PathTexts(paths) {
-		if !s.readable(pathText) {
-			rebind.Add(paths[i].Name)
+	names := make(map[string]channel.Key)
+	for k, p := range byKey {
+		if !s.readable(channel.PathTexts([]channel.Path{p})[0]) {
+			names[p.Name] = k
 		}
 	}
-	if len(rebind) == 0 {
+	if len(names) == 0 {
 		return nil, nil
 	}
 	cfg := s.textConfig()
 	touched, stamps := s.index.touched(func(refs []string) bool {
-		return slices.ContainsFunc(refs, rebind.Contains)
+		return slices.ContainsFunc(refs, func(r string) bool {
+			_, ok := names[r]
+			return ok
+		})
 	})
 	candidates := set.New(touched...)
 	for t, h := range s.cfg.TextHolders {
@@ -219,22 +234,55 @@ func (s *Service) rebinds(
 		if gone.Contains(id) {
 			continue
 		}
-		src, ok, err := s.cfg.TextHolders[id.Type].Read(ctx, snap, id)
+		h := s.cfg.TextHolders[id.Type]
+		src, ok, err := h.Read(ctx, snap, id)
 		if err != nil {
 			return nil, err
 		}
-		if !ok {
+		refs := text.References(src, cfg)
+		if !ok || !slices.ContainsFunc(refs, func(r text.Reference) bool {
+			_, named := names[r.Name.Head]
+			return r.Name.Tail == "" && named
+		}) {
 			continue
 		}
-		for _, r := range text.References(src, cfg) {
-			if r.Name.Tail == "" && rebind.Contains(r.Name.Head) {
-				out = append(out, id)
-				break
-			}
+		scopeAt, _, err := h.Analyze(ctx, snap, &channel.Lookups{}, id, src)
+		if err != nil {
+			return nil, err
+		}
+		if found, err := rebound(ctx, scopeAt, refs, names); err != nil {
+			return nil, err
+		} else if found {
+			out = append(out, id)
 		}
 	}
 	slices.SortFunc(out, func(a, b resource.ID) int {
 		return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Key, b.Key))
 	})
 	return out, nil
+}
+
+// rebound reports whether a bare reference of refs binds, at its scope, the channel
+// that names maps its name to: a key match, so a local or a parameter of that name
+// does not count.
+func rebound(
+	ctx context.Context,
+	scopeAt func(line, column int) *symbol.Symbol,
+	refs []text.Reference,
+	names map[string]channel.Key,
+) (bool, error) {
+	for _, r := range refs {
+		k, ok := names[r.Name.Head]
+		if r.Name.Tail != "" || !ok {
+			continue
+		}
+		ch, bound, err := text.Bind(ctx, scopeAt(r.Line, r.Column), r.Name)
+		if err != nil {
+			return false, err
+		}
+		if bound && ch != nil && channel.Key(ch.ID) == k {
+			return true, nil
+		}
+	}
+	return false, nil
 }

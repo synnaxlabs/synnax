@@ -12,6 +12,10 @@ package channel
 import (
 	"context"
 
+	acontext "github.com/synnaxlabs/arc/analyzer/context"
+	"github.com/synnaxlabs/arc/analyzer/statement"
+	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -71,6 +75,36 @@ func (s *Service) ReadExpression(
 		return "", false, err
 	}
 	return c.Expression, true, nil
+}
+
+// AnalyzeExpression parses and analyzes src, an expression of a calculated channel, as
+// a compile of the channel does, against channels that snap holds, and records each
+// lookup in lookups. It returns the scope at a line of src, counted from 1, and a
+// column in runes, counted from 0, and whether src parses. For src that does not parse,
+// each position gets a root that holds only the channels. A src that does not compile
+// is not an error.
+func (s *Service) AnalyzeExpression(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	lookups *Lookups,
+	src string,
+) (func(line, column int) *symbol.Symbol, bool, error) {
+	cfg := parser.Config{AllowDashedNames: !s.ShouldValidateNames()}
+	resolver := s.NewCheckedResolver(snap, lookups)
+	block, err := parser.ParseBlock("{"+src+"}", cfg)
+	if parses := err == nil; !parses {
+		channels := symbol.NewRoot(resolver, nil, symbol.WithParserConfig(cfg))
+		return func(int, int) *symbol.Symbol { return channels }, false, nil
+	}
+	root := NewCalculationRoot(resolver, cfg)
+	statement.AnalyzeFunctionBody(acontext.NewRoot(ctx, block, root).WithConfig(cfg))
+	return func(line, column int) *symbol.Symbol {
+		// The block's "{" shifts the first line one column right.
+		if line == 1 {
+			column++
+		}
+		return symbol.ScopeAt(root, line, column)
+	}, true, nil
 }
 
 // stampExpressions moves the expression stamp of each channel in keys when the

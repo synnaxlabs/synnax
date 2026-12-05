@@ -15,9 +15,13 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/x/crdt"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -219,6 +223,46 @@ var _ = Describe("Text holder", func() {
 		It("Should hold no text for an Arc that does not exist", func(ctx SpecContext) {
 			_, ok := MustSucceed2(svc.ReadText(ctx, db, uuid.New()))
 			Expect(ok).To(BeFalse())
+		})
+	})
+
+	Describe("AnalyzeText", func() {
+		It("Should give the scope of a position, where a local variable binds", func(
+			ctx SpecContext,
+		) {
+			src := "func f() f64 {\n    pt := 1.0\n    return pt\n}"
+			t := createText(ctx, src)
+			scopeAt, parsed := MustSucceed2(
+				svc.AnalyzeText(ctx, db, &channel.Lookups{}, t, src),
+			)
+			Expect(parsed).To(BeTrue())
+			sym := MustSucceed(scopeAt(3, 11).Resolve(ctx, "pt"))
+			Expect(sym.Kind).ToNot(Equal(symbol.KindChannel))
+		})
+
+		It("Should bind channels at the root, and record each lookup, for text "+
+			"that does not parse", func(ctx SpecContext) {
+			ch := channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			src := "func f( {"
+			t := createText(ctx, src)
+			lookups := &channel.Lookups{}
+			scopeAt, parsed := MustSucceed2(svc.AnalyzeText(ctx, db, lookups, t, src))
+			Expect(parsed).To(BeFalse())
+			sym := MustSucceed(scopeAt(1, 0).Resolve(ctx, ch.Name))
+			Expect(sym.Kind).To(Equal(symbol.KindChannel))
+			Expect(lookups.Unchanged(ctx, db)).To(BeTrue())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).
+					Rename(ctx, ch.Key(), channeltestutil.UniqueChannelName(), false)
+			})).To(Succeed())
+			Expect(lookups.Unchanged(ctx, db)).To(BeFalse())
 		})
 	})
 })

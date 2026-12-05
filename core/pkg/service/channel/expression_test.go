@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -199,6 +200,49 @@ var _ = Describe("Expression holder", func() {
 		) {
 			_, ok := MustSucceed2(svc.ReadExpression(ctx, db, channel.Key(1<<30)))
 			Expect(ok).To(BeFalse())
+		})
+	})
+
+	Describe("AnalyzeExpression", func() {
+		It("Should give the scope of a position, where a local variable binds", func(
+			ctx SpecContext,
+		) {
+			src := "pt := 1.0\nreturn pt"
+			scopeAt, parsed := MustSucceed2(
+				svc.AnalyzeExpression(ctx, db, &channel.Lookups{}, src),
+			)
+			Expect(parsed).To(BeTrue())
+			sym := MustSucceed(scopeAt(2, 7).Resolve(ctx, "pt"))
+			Expect(sym.Kind).ToNot(Equal(symbol.KindChannel))
+		})
+
+		It("Should bind a channel on the first line", func(ctx SpecContext) {
+			data := createData(ctx)
+			src := "return " + data.Name
+			scopeAt, parsed := MustSucceed2(
+				svc.AnalyzeExpression(ctx, db, &channel.Lookups{}, src),
+			)
+			Expect(parsed).To(BeTrue())
+			sym := MustSucceed(scopeAt(1, 7).Resolve(ctx, data.Name))
+			Expect(sym.Kind).To(Equal(symbol.KindChannel))
+		})
+
+		It("Should bind channels at the root, and record each lookup, for an "+
+			"expression that does not parse", func(ctx SpecContext) {
+			data := createData(ctx)
+			lookups := &channel.Lookups{}
+			scopeAt, parsed := MustSucceed2(
+				svc.AnalyzeExpression(ctx, db, lookups, "return ("),
+			)
+			Expect(parsed).To(BeFalse())
+			sym := MustSucceed(scopeAt(1, 0).Resolve(ctx, data.Name))
+			Expect(sym.Kind).To(Equal(symbol.KindChannel))
+			Expect(lookups.Unchanged(ctx, db)).To(BeTrue())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).
+					Rename(ctx, data.Key(), UniqueChannelName(), false)
+			})).To(Succeed())
+			Expect(lookups.Unchanged(ctx, db)).To(BeFalse())
 		})
 	})
 })

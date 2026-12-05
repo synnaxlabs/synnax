@@ -11,10 +11,15 @@ package text
 
 import (
 	"cmp"
+	"context"
 	"slices"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -109,4 +114,30 @@ func readsSymbol(tokens []antlr.Token, i int) bool {
 		)
 	}
 	return true
+}
+
+// Bind returns the channel that Arc reads n as at scope, and true. It returns nil and
+// true when no symbol takes n, and false when a symbol that is not a channel takes n or
+// Arc reports another error at n. It returns the error of a lookup that fails.
+func Bind(
+	ctx context.Context,
+	scope *symbol.Symbol,
+	n parser.Name,
+) (*symbol.Symbol, bool, error) {
+	sym, err := scope.ResolveName(ctx, n, symbol.WithoutUsageTracking)
+	if err == nil {
+		if sym.Kind != symbol.KindChannel {
+			return nil, false, nil
+		}
+		return sym, true, nil
+	}
+	if _, undefined := errors.AsType[*symbol.UndefinedSymbolError](err); undefined ||
+		errors.Is(err, query.ErrNotFound) {
+		return nil, true, nil
+	}
+	if errors.Is(err, diagnostics.ErrReported) ||
+		diagnostics.Error(err, nil).Code != "" {
+		return nil, false, nil
+	}
+	return nil, false, err
 }
