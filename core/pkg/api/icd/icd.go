@@ -134,7 +134,8 @@ func (r RetrieveRequest) Named() []resource.ID {
 	return bind.Keys(r.Where.Key, icd.ResourceID)
 }
 
-// Retrieve returns the ICDs that req selects and that the subject can retrieve.
+// Retrieve returns the ICDs that req selects and that the subject can retrieve, with
+// their uses when the request asks for them.
 func (s *Service) Retrieve(
 	ctx context.Context,
 	snap bind.Snapshot,
@@ -148,7 +149,29 @@ func (s *Service) Retrieve(
 	if err = q.Where(bind.Filter(snap, icd.Match)).Exec(ctx, snap); err != nil {
 		return RetrieveResponse{}, err
 	}
+	if req.IncludeUses {
+		if err = s.fillUses(ctx, snap, res.ICDs); err != nil {
+			return RetrieveResponse{}, err
+		}
+	}
 	return res, nil
+}
+
+// fillUses sets the uses of each ICD to the tasks that use it, leaving out the tasks
+// that the subject cannot retrieve. An ICD with no readable uses gets empty uses.
+func (s *Service) fillUses(
+	ctx context.Context,
+	snap bind.Snapshot,
+	icds []icd.ICD,
+) error {
+	for i := range icds {
+		uses, err := s.internal.Uses(ctx, snap, icds[i].Key)
+		if err != nil {
+			return err
+		}
+		icds[i].Uses = snap.Visible(uses)
+	}
+	return nil
 }
 
 type CheckRequest struct {
