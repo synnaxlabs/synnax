@@ -40,6 +40,8 @@ cc_library(
         "//client/cpp/icd",
         "//client/cpp/labjack:client",
         "//client/cpp/labjack/device",
+        "//client/cpp/modbus:client",
+        "//client/cpp/modbus/server",
         "//client/cpp/ni:client",
         "//client/cpp/ni/chassis",
         "//client/cpp/ni/device",

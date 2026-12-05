@@ -68,10 +68,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/api/secret"
+	serialport "github.com/synnaxlabs/synnax/pkg/api/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/api/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/api/status"
 	"github.com/synnaxlabs/synnax/pkg/api/table"
 	"github.com/synnaxlabs/synnax/pkg/api/task"
+	tcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
+	udpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -369,6 +372,41 @@ type Transport struct {
 	ModbusServerDispatch freighter.UnaryServer[modbusserver.DispatchRequest, struct{}]
 	ModbusServerDelete   freighter.UnaryServer[modbusserver.DeleteRequest, struct{}]
 
+	// TCP SERVER
+	TCPServerCreate freighter.UnaryServer[
+		tcpserver.CreateRequest,
+		tcpserver.CreateResponse,
+	]
+	TCPServerRetrieve freighter.UnaryServer[
+		tcpserver.RetrieveRequest,
+		tcpserver.RetrieveResponse,
+	]
+	TCPServerDispatch freighter.UnaryServer[tcpserver.DispatchRequest, struct{}]
+	TCPServerDelete   freighter.UnaryServer[tcpserver.DeleteRequest, struct{}]
+
+	// UDP SOCKET
+	UDPSocketCreate freighter.UnaryServer[
+		udpsocket.CreateRequest,
+		udpsocket.CreateResponse,
+	]
+	UDPSocketRetrieve freighter.UnaryServer[
+		udpsocket.RetrieveRequest,
+		udpsocket.RetrieveResponse,
+	]
+	UDPSocketDispatch freighter.UnaryServer[udpsocket.DispatchRequest, struct{}]
+	UDPSocketDelete   freighter.UnaryServer[udpsocket.DeleteRequest, struct{}]
+
+	// SERIAL PORT
+	SerialPortCreate freighter.UnaryServer[
+		serialport.CreateRequest,
+		serialport.CreateResponse,
+	]
+	SerialPortRetrieve freighter.UnaryServer[
+		serialport.RetrieveRequest,
+		serialport.RetrieveResponse,
+	]
+	SerialPortDispatch freighter.UnaryServer[serialport.DispatchRequest, struct{}]
+	SerialPortDelete   freighter.UnaryServer[serialport.DeleteRequest, struct{}]
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
 	AccessDeletePolicy   freighter.UnaryServer[policy.DeleteRequest, struct{}]
@@ -485,6 +523,9 @@ type Layer struct {
 	config         config.LayerConfig
 
 	SiftEnvironment *environment.Service
+	TCPServer       *tcpserver.Service
+	UDPSocket       *udpsocket.Service
+	SerialPort      *serialport.Service
 }
 
 // Errors returns the codec that encodes the errors the API sends to clients.
@@ -758,6 +799,24 @@ func (l *Layer) BindTo(t Transport) {
 		t.SiftEnvironmentRetrieve,
 		t.SiftEnvironmentDispatch,
 		t.SiftEnvironmentDelete,
+
+		// TCP SERVER
+		t.TCPServerCreate,
+		t.TCPServerRetrieve,
+		t.TCPServerDispatch,
+		t.TCPServerDelete,
+
+		// UDP SOCKET
+		t.UDPSocketCreate,
+		t.UDPSocketRetrieve,
+		t.UDPSocketDispatch,
+		t.UDPSocketDelete,
+
+		// SERIAL PORT
+		t.SerialPortCreate,
+		t.SerialPortRetrieve,
+		t.SerialPortDispatch,
+		t.SerialPortDelete,
 
 		// ACCESS
 		t.AccessCreatePolicy,
@@ -1110,6 +1169,24 @@ func (l *Layer) BindTo(t Transport) {
 		bind.Write(l.binder, l.SiftEnvironment.Delete),
 	)
 
+	// TCP SERVER
+	t.TCPServerCreate.BindHandler(bind.Write(l.binder, l.TCPServer.Create))
+	t.TCPServerRetrieve.BindHandler(bind.Read(l.binder, l.TCPServer.Retrieve))
+	t.TCPServerDispatch.BindHandler(bind.Write(l.binder, l.TCPServer.Dispatch))
+	t.TCPServerDelete.BindHandler(bind.Write(l.binder, l.TCPServer.Delete))
+
+	// UDP SOCKET
+	t.UDPSocketCreate.BindHandler(bind.Write(l.binder, l.UDPSocket.Create))
+	t.UDPSocketRetrieve.BindHandler(bind.Read(l.binder, l.UDPSocket.Retrieve))
+	t.UDPSocketDispatch.BindHandler(bind.Write(l.binder, l.UDPSocket.Dispatch))
+	t.UDPSocketDelete.BindHandler(bind.Write(l.binder, l.UDPSocket.Delete))
+
+	// SERIAL PORT
+	t.SerialPortCreate.BindHandler(bind.Write(l.binder, l.SerialPort.Create))
+	t.SerialPortRetrieve.BindHandler(bind.Read(l.binder, l.SerialPort.Retrieve))
+	t.SerialPortDispatch.BindHandler(bind.Write(l.binder, l.SerialPort.Dispatch))
+	t.SerialPortDelete.BindHandler(bind.Write(l.binder, l.SerialPort.Delete))
+
 	// ACCESS
 	t.AccessCreatePolicy.BindHandler(bind.Write(l.binder, l.Policy.Create))
 	t.AccessDeletePolicy.BindHandler(bind.Write(l.binder, l.Policy.Delete))
@@ -1260,6 +1337,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Channel:         cfg.Service.Channel,
 		RBAC:            cfg.Service.RBAC,
 		Records:         cfg.Service.Signals.Records(),
+		References:      cfg.Service.Signals.ReferenceChanges(),
 		Errors:          cfg.Errors,
 		User:            cfg.Service.User,
 		APIKey:          cfg.Service.APIKey,
@@ -1410,6 +1488,24 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	if l.EtherCATSlave, err = ethercatslave.NewService(ethercatslave.ServiceConfig{
 		Slave:  cfg.Service.EtherCAT.Slaves,
+		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.TCPServer, err = tcpserver.NewService(tcpserver.ServiceConfig{
+		Server: cfg.Service.TCP.Servers,
+		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.UDPSocket, err = udpsocket.NewService(udpsocket.ServiceConfig{
+		Socket: cfg.Service.UDP.Sockets,
+		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.SerialPort, err = serialport.NewService(serialport.ServiceConfig{
+		Port:   cfg.Service.Serial.Ports,
 		Status: cfg.Service.Status,
 	}); err != nil {
 		return nil, err

@@ -14,6 +14,7 @@ import { page, userEvent } from "vitest/browser";
 
 import { Dialog } from "@/dialog";
 import { Input } from "@/input";
+import { Shortcut } from "@/shortcut";
 import { renderThemed } from "@/styletest";
 import { preloadTimeLanguage } from "@/testutil";
 import { Triggers } from "@/triggers";
@@ -24,19 +25,21 @@ describe("Input.TimeSpan", () => {
   // Only a real key press lets React hide the editor before the modal sees the Escape.
   it("should close only its suggestions in a modal on one Escape", async () => {
     await renderThemed(
-      <Triggers.Provider>
-        <Dialog.Frame variant="modal">
-          <Dialog.Trigger>Open</Dialog.Trigger>
-          <Dialog.Dialog>
-            <p>Modal content</p>
-            <Input.TimeSpan
-              inline
-              value={Number(TimeSpan.HOUR.valueOf())}
-              onChange={vi.fn()}
-            />
-          </Dialog.Dialog>
-        </Dialog.Frame>
-      </Triggers.Provider>,
+      <Shortcut.Provider>
+        <Triggers.Provider>
+          <Dialog.Frame variant="modal">
+            <Dialog.Trigger>Open</Dialog.Trigger>
+            <Dialog.Dialog>
+              <p>Modal content</p>
+              <Input.TimeSpan
+                inline
+                value={Number(TimeSpan.HOUR.valueOf())}
+                onChange={vi.fn()}
+              />
+            </Dialog.Dialog>
+          </Dialog.Frame>
+        </Triggers.Provider>
+      </Shortcut.Provider>,
     );
     await userEvent.click(page.getByText("Open"));
     await userEvent.click(page.getByRole("textbox"));
@@ -153,9 +156,11 @@ describe("Input.TimeSpan", () => {
     it("should discard the edit on Escape", () => {
       const onChange = vi.fn();
       render(
-        <Triggers.Provider>
-          <Input.TimeSpan inline value={HOUR} onChange={onChange} />
-        </Triggers.Provider>,
+        <Shortcut.Provider>
+          <Triggers.Provider>
+            <Input.TimeSpan inline value={HOUR} onChange={onChange} />
+          </Triggers.Provider>
+        </Shortcut.Provider>,
       );
       // A real focus, so the blur that Escape causes reaches the editor.
       act(() => field().focus());

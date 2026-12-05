@@ -2793,12 +2793,14 @@ describe("MQTT read form", () => {
       };
 
       /** @returns the answer of a sample that heard one message with the payload. */
-      const sampled = (format: payload.Format, data: string) => ({
+      const sampled = (format: payload.Format, data: string, truncated = false) => ({
         data: {
           topics: [
             {
               topic: TOPIC,
-              messages: [{ time: 0, format, payload: data, retained: false }],
+              messages: [
+                { time: 0, format, payload: data, truncated, retained: false },
+              ],
             },
           ],
           shapes: [],
@@ -2885,6 +2887,189 @@ describe("MQTT read form", () => {
         await screen.findByText("Last value 101.2");
         expect(screen.getByText("P=101.2").parentElement?.className).toContain(
           "console--marked",
+        );
+      });
+
+      it("should say why a text field reads no part of the last payload", async () => {
+        const scanner = await openSampled({
+          ...TEXT,
+          fields: [
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "humidity",
+              encoding: "delimited",
+              position: 5,
+            }),
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "level",
+              encoding: "tagged",
+              tag: "L=",
+            }),
+          ],
+        });
+        await scanner.answer(sampled("text", "$LN,21.7"));
+        await screen.findByText("21.7");
+        fireEvent.click(screen.getByRole("treeitem", { name: /humidity/ }));
+        await screen.findByText(
+          "This field reads part 5, and the last payload has 2 parts.",
+        );
+        fireEvent.click(screen.getByRole("treeitem", { name: /level/ }));
+        await screen.findByText("No part of the last payload has the tag L=.");
+      });
+
+      it("should say that a field reads an empty part", async () => {
+        const scanner = await openSampled({
+          ...TEXT,
+          fields: [
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "humidity",
+              encoding: "delimited",
+              position: 1,
+            }),
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "pressure",
+              encoding: "tagged",
+              tag: "P=",
+            }),
+          ],
+        });
+        await scanner.answer(sampled("text", "$LN,, P= ,ok"));
+        await screen.findByText("ok");
+        fireEvent.click(screen.getByRole("treeitem", { name: /humidity/ }));
+        await screen.findByText("This field reads an empty part.");
+        expect(screen.queryByText(/^Last value/)).toBeNull();
+        fireEvent.click(screen.getByRole("treeitem", { name: /pressure/ }));
+        await waitFor(() =>
+          expect(screen.getByText("P=").parentElement?.className).toContain(
+            "console--marked",
+          ),
+        );
+        expect(screen.getByText("This field reads an empty part.")).toBeTruthy();
+      });
+
+      it("should read only the whole parts of a cut payload", async () => {
+        const scanner = await openSampled({
+          ...TEXT,
+          fields: [
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "station",
+              encoding: "delimited",
+              position: 0,
+            }),
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "humidity",
+              encoding: "delimited",
+              position: 2,
+            }),
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "level",
+              encoding: "tagged",
+              tag: "L=",
+            }),
+          ],
+        });
+        // The Core cut the payload inside its last part.
+        await scanner.answer(sampled("text", "$LN,21.7,L=4", true));
+        await screen.findByText("Shows the start of the payload.");
+        fireEvent.click(screen.getByRole("treeitem", { name: /station/ }));
+        await screen.findByText("Last value $LN");
+        fireEvent.click(screen.getByRole("treeitem", { name: /humidity/ }));
+        await screen.findByText("This field reads part 2, past the whole parts shown.");
+        fireEvent.click(screen.getByRole("treeitem", { name: /level/ }));
+        await screen.findByText("No whole part shown has the tag L=.");
+        expect(screen.getByText("L=4").parentElement?.className).not.toContain(
+          "console--marked",
+        );
+      });
+
+      /** @returns an unsigned binary field that reads the bits from startBit. */
+      const createBinaryField = (
+        name: string,
+        startBit: number,
+        bitLength: number,
+        byteOrder: icd.ByteOrder = "little_endian",
+      ): icd.BinaryField =>
+        icd.binaryFieldZ.parse({
+          key: uuid.create(),
+          name,
+          kind: "unsigned",
+          startBit,
+          bitLength,
+          byteOrder,
+        });
+
+      it("should mark the bytes of a binary field", async () => {
+        const scanner = await openSampled({
+          format: "binary",
+          fields: [
+            createBinaryField("flow", 8, 16),
+            // A big-endian start bit names the most significant bit of the field.
+            createBinaryField("level", 7, 16, "big_endian"),
+            // Bits 1 and 0 of byte 2, then bits 7 and 6 of byte 3.
+            createBinaryField("tilt", 17, 4, "big_endian"),
+          ],
+        });
+        await scanner.answer(sampled("binary", "0a1b2c3d"));
+        await screen.findByText("0A");
+        const marked = () =>
+          ["0A", "1B", "2C", "3D"].filter((byte) =>
+            screen.getByText(byte).className.includes("console--marked"),
+          );
+        expect(marked()).toEqual([]);
+        fireEvent.click(screen.getByRole("treeitem", { name: /flow/ }));
+        await waitFor(() => expect(marked()).toEqual(["1B", "2C"]));
+        fireEvent.click(screen.getByRole("treeitem", { name: /level/ }));
+        await waitFor(() => expect(marked()).toEqual(["0A", "1B"]));
+        fireEvent.click(screen.getByRole("treeitem", { name: /tilt/ }));
+        await waitFor(() => expect(marked()).toEqual(["2C", "3D"]));
+      });
+
+      it("should say where a binary field reads past the bytes shown", async () => {
+        const scanner = await openSampled({
+          format: "binary",
+          fields: [
+            createBinaryField("edge", 8 * 255, 16),
+            createBinaryField("tail", 8 * 290, 16),
+            createBinaryField("beyond", 2400, 8),
+          ],
+        });
+        await scanner.answer(sampled("binary", "ab".repeat(300)));
+        await screen.findByText("Shows the first 256 bytes.");
+        fireEvent.click(screen.getByRole("treeitem", { name: /edge/ }));
+        await screen.findByText(
+          "This field reads bytes 255 to 256, and the bytes shown end at byte 255.",
+        );
+        expect(
+          screen
+            .getAllByText("AB")
+            .map(({ className }) => className.includes("console--marked")),
+        ).toEqual(Array.from({ length: 256 }, (_, i) => i === 255));
+        fireEvent.click(screen.getByRole("treeitem", { name: /tail/ }));
+        await screen.findByText(
+          "This field reads bytes 290 to 291, and the bytes shown end at byte 255.",
+        );
+        fireEvent.click(screen.getByRole("treeitem", { name: /beyond/ }));
+        await screen.findByText(
+          "This field reads byte 300, and the last payload has 300 bytes.",
+        );
+      });
+
+      it("should not give the length of a cut binary payload", async () => {
+        const scanner = await openSampled({
+          format: "binary",
+          fields: [createBinaryField("beyond", 2400, 8)],
+        });
+        await scanner.answer(sampled("binary", "ab".repeat(300), true));
+        await screen.findByText("Shows the first 256 bytes.");
+        fireEvent.click(screen.getByRole("treeitem", { name: /beyond/ }));
+        await screen.findByText(
+          "This field reads byte 300, and the bytes shown end at byte 255.",
         );
       });
 

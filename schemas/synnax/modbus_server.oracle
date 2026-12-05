@@ -17,6 +17,7 @@ import "schemas/x/telem"
 
 @cpp output "client/cpp/modbus/server"
 @go output  "core/pkg/service/modbus/server"
+@pb
 @py output  "client/py/synnax/modbus/server"
 @ts output  "client/ts/src/modbus/server"
 

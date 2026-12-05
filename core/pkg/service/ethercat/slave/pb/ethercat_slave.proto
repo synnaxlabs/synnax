@@ -33,6 +33,8 @@ message StatusDetails {
   uint32 rack = 1;
   // slave is the key of the slave.
   string slave = 2;
+  // connected is true when the Driver found the slave on the bus in its last scan.
+  bool connected = 3;
 }
 
 // OpMode is a synchronization mode that a slave lists in its SII.

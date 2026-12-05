@@ -440,7 +440,19 @@ TEST(BuildRequestTest, MergesURLAndPath) {
     EXPECT_EQ(r.url, "http://example.com/api/data");
     EXPECT_EQ(r.method, Method::GET);
     EXPECT_EQ(r.timeout, conn.timeout);
-    EXPECT_EQ(r.verify_ssl, true);
+    EXPECT_FALSE(r.tls.verification_disabled);
+}
+
+/// @brief it should disable TLS verification for a connection that turns off
+/// verify_ssl.
+TEST(BuildRequestTest, DisablesVerification) {
+    auto conn = ConnectionConfig(
+        x::json::Parser(
+            json{{"base_url", "https://example.com"}, {"verify_ssl", false}}
+        )
+    );
+    const auto r = build_request(conn, RequestConfig{.method = Method::GET});
+    EXPECT_TRUE(r.tls.verification_disabled);
 }
 
 /// @brief it should append the request path to the base URL's path.

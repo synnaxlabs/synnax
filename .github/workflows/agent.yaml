@@ -44,6 +44,12 @@ on:
         description: "Job time budget, setup included"
         type: number
         default: 60
+      resume-minutes:
+        description:
+          "Resume a Claude Code session that ends with more than this many minutes left.
+          0 never resumes, and Codex is never resumed."
+        type: number
+        default: 0
       setup:
         description: "Repository script to run after checkout, before the agent"
         type: string
@@ -69,6 +75,14 @@ on:
           checkout. The job fails for Codex."
         type: boolean
         default: false
+      progress:
+        description:
+          "Artifact name. When set, the agent gets a file path as AGENT_PROGRESS, and
+          the job uploads the file it writes there, merged into the newest artifact of
+          the name, as this artifact. AGENT_PROGRESS_LAST names that newest artifact's
+          file."
+        type: string
+        default: ""
       posthog:
         description:
           "Repository Python script that reads PostHog into the directory in its first
@@ -82,7 +96,8 @@ on:
         description: "URL of the PR the agent opened, pushed to, or commented on"
         value: ${{ jobs.run.outputs.pr-url }}
       report:
-        description: "The agent's final message, for output report"
+        description:
+          "For output report, the agent's report.md, or else its final message"
         value: ${{ jobs.run.outputs.report }}
     secrets:
       CLAUDE_CODE_APP_PRIVATE_KEY:
@@ -225,6 +240,22 @@ jobs:
           PR: ${{ inputs.pr }}
         run: gh pr checkout "$PR"
 
+      # The caller's concurrency group holds the job by now, so no other run of the
+      # same progress changes it before this run saves its own. The agent can change
+      # the checkout, so the job keeps its own copy of the script. A failed read
+      # saves no progress, so the progress of earlier runs stays the newest.
+      - name: Read the last progress
+        id: progress
+        if: inputs.progress != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          NAME: ${{ inputs.progress }}
+        run: |
+          cp .github/scripts/agent_progress.py "$RUNNER_TEMP/agent_progress.py"
+          python3 -I "$RUNNER_TEMP/agent_progress.py" fetch "$NAME" \
+            "$RUNNER_TEMP/progress-last" --repo "$GITHUB_REPOSITORY"
+
       - name: Set up the task
         if: inputs.setup != ''
         env:
@@ -266,11 +297,18 @@ jobs:
           AGENT_GIT_NAME: ${{ steps.bot.outputs.name }}
           AGENT_GIT_EMAIL: ${{ steps.bot.outputs.email }}
           PROMPT: ${{ inputs.prompt }}
+          AGENT_PROGRESS:
+            ${{ inputs.progress != '' && format('{0}/progress.json', runner.temp) || ''
+            }}
+          AGENT_PROGRESS_LAST:
+            ${{ inputs.progress != '' && format('{0}/progress-last/progress.json',
+            runner.temp) || '' }}
           OUTPUT: ${{ inputs.output }}
           PR: ${{ inputs.pr }}
           TITLE: ${{ inputs.title }}
           LABELS: ${{ inputs.labels }}
           BUDGET: ${{ inputs.timeout-minutes }}
+          RESUME: ${{ inputs.resume-minutes }}
           RECIPIENT: ${{ inputs.recipient }}
           PRIVATE: ${{ inputs.private || inputs.posthog != '' }}
           SANDBOX: ${{ inputs.sandbox || inputs.posthog != '' }}
@@ -290,6 +328,10 @@ jobs:
           if [ -n "$TITLE" ]; then args+=(--title "$TITLE"); fi
           if [ -n "$LABELS" ]; then args+=(--labels "$LABELS"); fi
           if [ "$SANDBOX" = true ]; then args+=(--sandbox); fi
+          # The wrapper resumes only Claude Code.
+          if [ "$AGENT" = claude ] && [ "$RESUME" -gt 0 ]; then
+            args+=(--resume-minutes "$RESUME")
+          fi
           if [ -n "$POSTHOG_DIR" ]; then args+=(--add-dir "$POSTHOG_DIR"); fi
           if [ -n "$RECIPIENT" ]; then
             printf '%s\n' "$RECIPIENT" > "$RUNNER_TEMP/recipient.asc"
@@ -300,6 +342,26 @@ jobs:
           # The wrapper mints a token every 45 minutes, since one lives an hour. The
           # key reaches it on a descriptor, so no process environment holds it.
           exec env -u APP_KEY "$RUNNER_TEMP/agent/run" "${args[@]}" 3<<< "$APP_KEY"
+
+      # A stopped agent can still leave the progress it wrote before the stop. The
+      # saved progress adds this run to the units that earlier runs finished.
+      - name: Merge the progress
+        if: always() && steps.progress.outcome == 'success'
+        run: |
+          python3 -I "$RUNNER_TEMP/agent_progress.py" merge \
+            --previous "$RUNNER_TEMP/progress-last/progress.json" \
+            --current "$RUNNER_TEMP/progress.json" --run "$GITHUB_RUN_ID" \
+            --out "$RUNNER_TEMP/progress-save/progress.json"
+
+      - name: Upload the progress
+        if: always() && steps.progress.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ inputs.progress }}
+          path: ${{ runner.temp }}/progress-save/progress.json
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 30
 
       # The runners of a seat share its login, so at a usage limit every job on the
       # seat fails. The fleet controller moves the limit to the login, which no seat
