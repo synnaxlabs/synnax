@@ -16,7 +16,6 @@ import { createTestClient, createTestClientWithPolicy } from "@/testutil";
 
 const client = createTestClient();
 
-/** Creates an empty symbol named "test" in a new symbol group. */
 const createSymbol = async (): Promise<symbol.Symbol> => {
   const symbolGroup = await client.groups.create({
     name: "Test Symbols",
