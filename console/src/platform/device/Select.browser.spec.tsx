@@ -27,6 +27,7 @@ import { Modals } from "@/platform/modals";
 import { createTestClientWithGrants, findDialogTrigger } from "@/testutil";
 
 const path = deep.path<{ rack: number }>();
+const devicePath = deep.path<{ config: { device: string } }>().config.device;
 
 const client = createTestClient();
 
@@ -226,6 +227,44 @@ describe("Device.Select", () => {
     pending.get("first")?.({ rack: 1, configured: false });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.getByText("rack:2")).toBeTruthy();
+    expect(onConfigure).not.toHaveBeenCalled();
+  });
+
+  it("should drop a read when the form's device changes outside the select", async () => {
+    type Retrieve = Device.SelectSource["retrieve"];
+    type Selected = Awaited<ReturnType<Retrieve>>;
+    const pending = new Map<string, (selected: Selected) => void>();
+    const List = ({ onChange }: Device.SelectListProps): ReactElement => (
+      <button onClick={() => onChange("first", { clicked: "first" })}>
+        pick first
+      </button>
+    );
+    const SetDevice = (): ReactElement => {
+      const { set } = Form.useContext();
+      return <button onClick={() => set(devicePath, "second")}>set second</button>;
+    };
+    const retrieve: Retrieve = async (_, key) =>
+      await new Promise((resolve) => pending.set(key, resolve));
+    const onConfigure = vi.fn();
+    await renderWithDeviceForm(
+      <>
+        <Device.Select
+          icon={DEVICE_ICON}
+          make={uniqueName("make")}
+          onConfigure={onConfigure}
+          source={{ List, retrieve }}
+        />
+        <SetDevice />
+        <RackProbe />
+      </>,
+      { deviceKey: "", client },
+    );
+    fireEvent.click(await screen.findByText("pick first"));
+    await waitFor(() => expect(pending.size).toBe(1));
+    fireEvent.click(screen.getByText("set second"));
+    pending.get("first")?.({ rack: 1, configured: false });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText("rack:1")).toBeNull();
     expect(onConfigure).not.toHaveBeenCalled();
   });
 

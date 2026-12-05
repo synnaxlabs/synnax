@@ -127,7 +127,7 @@ export const Select = ({
   const canConnect = Access.useCreateGranted(
     connect?.resource ?? device.TYPE_RESOURCE_ID,
   );
-  const handleChange = useHandleChange(onConfigure, source?.retrieve);
+  const handleChange = useHandleChange(onConfigure, path, source?.retrieve);
   const [visible, setVisible] = useState(false);
   Form.useFocusHandler(path, () => setVisible(true));
   return (
