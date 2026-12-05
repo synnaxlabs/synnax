@@ -238,7 +238,8 @@ func toJSON(v any, opts ...json.Options) msgpack.EncodedJSON {
 
 // createCluster creates a Kafka cluster on the embedded rack, and makes the rack run
 // Kafka. The cluster reaches the brokers of props, over TLS with the system roots when
-// props is secure. It deletes the cluster when the spec ends.
+// props is secure, and with the PLAIN SASL of props. It deletes the cluster when the
+// spec ends.
 func createCluster(ctx context.Context, props kafka.Properties) kcluster.Cluster {
 	GinkgoHelper()
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -268,6 +269,24 @@ func createCluster(ctx context.Context, props kafka.Properties) kcluster.Cluster
 		var t kcluster.TLSTransport
 		t.SetDefaults()
 		c.Transport = kcluster.Transport{Variant: t}
+	}
+	if plain, ok := props.Sasl.Variant.(kafka.PlainSASL); ok {
+		password := secret.Secret{Variant: secret.StoredSecret{
+			Base: secret.Base{Name: "Cluster password"},
+		}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return secretSvc.NewWriter(tx).Create(
+				ctx,
+				&password,
+				[]byte(plain.Password),
+			)
+		})).To(Succeed())
+		c.Auth = kcluster.Auth{
+			Variant: kcluster.PlainAuth{Credentials: kcluster.Credentials{
+				Username: plain.Username,
+				Password: password.Base().Key,
+			}},
+		}
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return kafkaSvc.Clusters.NewWriter(tx).Create(ctx, &c)
