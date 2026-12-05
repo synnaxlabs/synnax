@@ -487,7 +487,6 @@ describe("Schematic", () => {
       // Clients a and b each hold the schematic, with nodes n1 and n2 at x 0.
       const setUp = async () => {
         const { schem } = await newProjectSchematic(client);
-        await client.schematics.dispatch(schem.key, setNodes("n1", "n2"));
         const a = createTestClient();
         const b = createTestClient();
         await a.schematics.retrieve(schem.key);
@@ -497,6 +496,11 @@ describe("Schematic", () => {
           expectLive(c.schematics.watch(schem.key).getCached()).nodes.find(
             (n) => n.key === node,
           )?.position.x;
+        // Each client sees the nodes arrive before it edits, as a person who opened
+        // the schematic does.
+        await client.schematics.dispatch(schem.key, setNodes("n1", "n2"));
+        for (const c of [a, b])
+          await expect.poll(() => [xOf(c, "n1"), xOf(c, "n2")]).toEqual([0, 0]);
         // A new client reads what the Core holds, not a cache.
         const stored = async (): Promise<Record<string, number>> =>
           Object.fromEntries(
