@@ -143,7 +143,7 @@ class TestStatusClient:
             removed=[labels[n] for n in removed],
         )
         stored = client.statuses.retrieve(key=created.key).labels
-        assert set(stored) == {labels[n] for n in expected}
+        assert sorted(stored) == sorted(labels[n] for n in expected)
 
     def test_edit_labels_empty(self, client: sy.Synnax) -> None:
         """Should send nothing for an empty edit."""
