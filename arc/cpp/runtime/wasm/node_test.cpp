@@ -64,21 +64,22 @@ node::Context make_context() {
     };
 }
 
-/// @brief creates an index channel and an int64 channel it indexes, named from the
-/// given prefix.
-std::pair<synnax::channel::Channel, synnax::channel::Channel>
-create_indexed_pair(const synnax::Synnax &client, const std::string &prefix) {
+/// @brief creates an index channel and a channel of the data type that it indexes,
+/// named from the given prefix.
+std::pair<synnax::channel::Channel, synnax::channel::Channel> create_indexed_pair(
+    const synnax::Synnax &client,
+    const std::string &prefix,
+    const x::telem::DataType &data_type = x::telem::INT64_T
+) {
     auto idx = ASSERT_NIL_P(client.channels.create(
         make_unique_channel_name(prefix + "_idx"),
         x::telem::TIMESTAMP_T,
         0,
         true
     ));
-    auto ch = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name(prefix),
-        x::telem::INT64_T,
-        idx.key
-    ));
+    auto ch = ASSERT_NIL_P(
+        client.channels.create(make_unique_channel_name(prefix), data_type, idx.key)
+    );
     return {idx, ch};
 }
 
@@ -281,21 +282,12 @@ TEST(NodeTest, NextReturnsEarlyWhenNoInputsRefreshed) {
 TEST(NodeTest, ResetKeepsConsumedEdgeFedInput) {
     const auto client = new_test_client();
 
-    auto input_idx_name = make_unique_channel_name("input_idx");
-    auto input_name = make_unique_channel_name("input_val");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(input_idx));
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::FLOAT32_T,
-        .index = input_idx.key,
-    };
-    ASSERT_NIL(client.channels.create(input_ch));
+    const auto [input_idx, input_ch] = create_indexed_pair(
+        client,
+        "input",
+        x::telem::FLOAT32_T
+    );
+    const auto &input_name = input_ch.name;
 
     const std::string source = R"(
 func double() {val f32} f32 {
@@ -380,36 +372,18 @@ func double() {val f32} f32 {
 TEST(NodeTest, NextExecutesFunctionAndProducesOutput) {
     const auto client = new_test_client();
 
-    auto input_idx_name = make_unique_channel_name("input_idx");
-    auto input_name = make_unique_channel_name("input_val");
-    auto output_idx_name = make_unique_channel_name("output_idx");
-    auto output_name = make_unique_channel_name("output_val");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::FLOAT32_T,
-        .index = input_idx.key,
-    };
-    ASSERT_NIL(client.channels.create(input_ch));
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::FLOAT32_T,
-        .index = output_idx.key,
-    };
-    ASSERT_NIL(client.channels.create(output_ch));
+    const auto [input_idx, input_ch] = create_indexed_pair(
+        client,
+        "input",
+        x::telem::FLOAT32_T
+    );
+    const auto &input_name = input_ch.name;
+    const auto [output_idx, output_ch] = create_indexed_pair(
+        client,
+        "output",
+        x::telem::FLOAT32_T
+    );
+    const auto &output_name = output_ch.name;
 
     const std::string source = R"(
 func double() {val f32} f32 {
@@ -1103,36 +1077,10 @@ TEST(NodeTest, DispatcherStampsEachSampleOfABatch) {
 TEST(NodeTest, NodeWithInputsExecutesNormally) {
     const auto client = new_test_client();
 
-    auto input_idx_name = make_unique_channel_name("input_idx");
-    auto input_name = make_unique_channel_name("input");
-    auto output_idx_name = make_unique_channel_name("output_idx");
-    auto output_name = make_unique_channel_name("output");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::INT64_T,
-        .index = input_idx.key,
-    };
-    ASSERT_NIL(client.channels.create(input_ch));
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::INT64_T,
-        .index = output_idx.key,
-    };
-    ASSERT_NIL(client.channels.create(output_ch));
+    const auto [input_idx, input_ch] = create_indexed_pair(client, "input");
+    const auto &input_name = input_ch.name;
+    const auto [output_idx, output_ch] = create_indexed_pair(client, "output");
+    const auto &output_name = output_ch.name;
 
     const std::string source = R"(
 func double() {val i64} i64 {
@@ -1370,36 +1318,18 @@ counter() -> )" + output_name;
 TEST(NodeTest, ConfigParametersPassedToWasm) {
     const auto client = new_test_client();
 
-    auto input_idx_name = make_unique_channel_name("input_idx");
-    auto input_name = make_unique_channel_name("input");
-    auto output_idx_name = make_unique_channel_name("output_idx");
-    auto output_name = make_unique_channel_name("output");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::INT32_T,
-        .index = input_idx.key,
-    };
-    ASSERT_NIL(client.channels.create(input_ch));
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::INT32_T,
-        .index = output_idx.key,
-    };
-    ASSERT_NIL(client.channels.create(output_ch));
+    const auto [input_idx, input_ch] = create_indexed_pair(
+        client,
+        "input",
+        x::telem::INT32_T
+    );
+    const auto &input_name = input_ch.name;
+    const auto [output_idx, output_ch] = create_indexed_pair(
+        client,
+        "output",
+        x::telem::INT32_T
+    );
+    const auto &output_name = output_ch.name;
 
     // Function with config parameter 'x' and input parameter 'y'
     // Use i32 since integer literals default to i32
@@ -1467,36 +1397,18 @@ func add_config(x i32){y i32} i32 {
 TEST(NodeTest, MultipleConfigParametersPassedToWasm) {
     const auto client = new_test_client();
 
-    auto input_idx_name = make_unique_channel_name("input_idx");
-    auto input_name = make_unique_channel_name("input");
-    auto output_idx_name = make_unique_channel_name("output_idx");
-    auto output_name = make_unique_channel_name("output");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::INT32_T,
-        .index = input_idx.key,
-    };
-    ASSERT_NIL(client.channels.create(input_ch));
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::INT32_T,
-        .index = output_idx.key,
-    };
-    ASSERT_NIL(client.channels.create(output_ch));
+    const auto [input_idx, input_ch] = create_indexed_pair(
+        client,
+        "input",
+        x::telem::INT32_T
+    );
+    const auto &input_name = input_ch.name;
+    const auto [output_idx, output_ch] = create_indexed_pair(
+        client,
+        "output",
+        x::telem::INT32_T
+    );
+    const auto &output_name = output_ch.name;
 
     // Function with two config parameters 'a', 'b' and input parameter 'c'
     const std::string source = R"(
@@ -1891,50 +1803,24 @@ counter() -> )" + output_a_name +
 TEST(NodeTest, ChannelConfigParamReadsChannelData) {
     const auto client = new_test_client();
 
-    auto trigger_idx_name = make_unique_channel_name("trigger_idx");
-    auto trigger_name = make_unique_channel_name("trigger");
-    auto data_idx_name = make_unique_channel_name("data_idx");
-    auto data_name = make_unique_channel_name("data");
-    auto output_idx_name = make_unique_channel_name("output_idx");
-    auto output_name = make_unique_channel_name("output");
-
-    auto trigger_idx = synnax::channel::Channel{
-        .name = trigger_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(trigger_idx));
-    auto data_idx = synnax::channel::Channel{
-        .name = data_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(data_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(output_idx));
-
-    auto trigger_ch = synnax::channel::Channel{
-        .name = trigger_name,
-        .data_type = x::telem::UINT8_T,
-        .index = trigger_idx.key,
-    };
-    ASSERT_NIL(client.channels.create(trigger_ch));
-    auto data_ch = synnax::channel::Channel{
-        .name = data_name,
-        .data_type = x::telem::FLOAT32_T,
-        .index = data_idx.key,
-    };
-    ASSERT_NIL(client.channels.create(data_ch));
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::FLOAT32_T,
-        .index = output_idx.key,
-    };
-    ASSERT_NIL(client.channels.create(output_ch));
+    const auto [trigger_idx, trigger_ch] = create_indexed_pair(
+        client,
+        "trigger",
+        x::telem::UINT8_T
+    );
+    const auto &trigger_name = trigger_ch.name;
+    const auto [data_idx, data_ch] = create_indexed_pair(
+        client,
+        "data",
+        x::telem::FLOAT32_T
+    );
+    const auto &data_name = data_ch.name;
+    const auto [output_idx, output_ch] = create_indexed_pair(
+        client,
+        "output",
+        x::telem::FLOAT32_T
+    );
+    const auto &output_name = output_ch.name;
 
     // Function with a channel-typed config param.
     // 'ch + f32(0.0)' forces a channel read (rather than a channel alias).
