@@ -36,11 +36,18 @@ import (
 // Signals is a node with the services that a test of the change channels of one service
 // needs. Open the service under test with Provider, then call Run.
 type Signals struct {
-	Node     disttestutil.Node
-	Status   *status.Service
-	Rack     *rack.Service
-	Channel  *channel.Service
-	Framer   *framer.Service
+	// Node holds the database and the distribution layer of the services.
+	Node disttestutil.Node
+	// Status stores the statuses of the service under test.
+	Status *status.Service
+	// Rack holds the embedded rack, where test records can sit.
+	Rack *rack.Service
+	// Channel holds the change channels that the Provider declares.
+	Channel *channel.Service
+	// Framer streams the change channels.
+	Framer *framer.Service
+	// Provider publishes the changes of the service under test. It writes nothing
+	// until Run.
 	Provider *signals.Provider
 }
 
