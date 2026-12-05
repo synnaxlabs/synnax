@@ -9,6 +9,7 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
+import { Video } from "@/components/media/Media";
 import { Problem } from "@/components/problem";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
@@ -64,7 +65,7 @@ A task holds entries. An entry reads the messages of one ICD.
    select **New JSON message**, **New text message**, or **New binary message**.
 4. Click **Add field** for each value of the message. Select a field to set where it is
    in the message, such as its **Start bit** and **Bit length** in a binary message.
-5. Under **Channel**, set the name and the **Data type** of the field's channel.
+5. Under **Channel**, set the **Data type** of the field's channel.
 6. If a datagram holds more than one message, click **Open in editor** next to **Message
    format**, and set the **Framing** of the ICD.
 7. Click the dot of a field to turn it on or off. The task does not read a field that is
@@ -72,9 +73,13 @@ A task holds entries. An entry reads the messages of one ICD.
 8. Click <Icon.Play /> (**Start**).
 
 The Console creates a channel for each field that the task reads. It names the channel
-after the device, the position of the entry, and the field, such as `Controller_1_flow`.
+after the device, the position of the entry, and the field, such as
+`Flow_controller_1_flow`. After the task creates the channel, you can rename it in the
+**Channel** field.
 
 To read more than one message in an entry, select the entry and click **Add message**.
+
+<Video id="hardware/udp/read-task" label="Create and start a UDP read task" />
 
   </Fragment>
   <Fragment slot="python">

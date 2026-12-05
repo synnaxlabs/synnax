@@ -16,6 +16,7 @@ import { Dialog } from "@/dialog";
 import { Flex } from "@/flex";
 import { Menu } from "@/menu";
 import { Select } from "@/select";
+import { Shortcut } from "@/shortcut";
 import { computed, renderThemed, resolve } from "@/styletest";
 import { Triggers } from "@/triggers";
 
@@ -407,7 +408,11 @@ describe("Menu.Sub", () => {
   };
 
   const renderWithTriggers = (element: ReactElement): void => {
-    render(<Triggers.Provider>{element}</Triggers.Provider>);
+    render(
+      <Shortcut.Provider>
+        <Triggers.Provider>{element}</Triggers.Provider>
+      </Shortcut.Provider>,
+    );
   };
 
   /** @returns the item of the closed submenu with the name. */
@@ -440,9 +445,9 @@ describe("Menu.Sub", () => {
 
   const escape = (): void => {
     act(() => {
-      fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+      fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
     });
-    fireEvent.keyUp(window, { key: "Escape", code: "Escape" });
+    fireEvent.keyUp(document.body, { key: "Escape", code: "Escape" });
   };
 
   /** Opens the dropdown menu, then holds the clock so its timers run on demand. */

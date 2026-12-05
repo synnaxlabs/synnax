@@ -13,6 +13,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/config"
@@ -30,9 +31,9 @@ type WriterConfig struct {
 	// [OPTIONAL] - Defaults to false.
 	EnableAutoCommit *bool
 	// Channels are the keys that the writer writes: its clock, the channels that the
-	// clock times, or both. On the old layout, a writer of channels without their clock
-	// writes against the stored stamps of the clock. On the pointer log layout,
-	// Channels must hold the clock.
+	// clock times, or both. The writer takes a key listed twice once. On the old
+	// layout, a writer of channels without their clock writes against the stored stamps
+	// of the clock. On the pointer log layout, Channels must hold the clock.
 	//
 	// [REQUIRED]
 	Channels []channel.Key
@@ -120,6 +121,7 @@ func (db *DB) OpenWriter(
 	if err != nil {
 		return nil, err
 	}
+	cfg.Channels = lo.Uniq(cfg.Channels)
 	if db.engine != nil {
 		lw, err := db.openLogWriter(ctx, cfg)
 		if err != nil {

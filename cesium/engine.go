@@ -15,6 +15,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
@@ -51,6 +52,8 @@ type engine struct {
 	log       *log.Log
 	ckpt      *checkpoint.Owner
 	budget    *segment.Budget
+	// fileSize is the stream length at which a commit seals the segment of a key.
+	fileSize int64
 	// cursors, readers, and clocks pool the *logCursor, *logReader, and *logClock
 	// values that a Close gave back, for the reads of every key. A Close clears each
 	// value first, so a pooled value holds nothing of its key or its read, and no value
@@ -85,6 +88,9 @@ type engine struct {
 	deletes  chan struct{}
 	shutdown sync.Once
 	closeErr error
+	// closed is set when close starts. A writer that closes after it only closes its
+	// own files.
+	closed atomic.Bool
 }
 
 // openEngine recovers the database of the root of o, or makes a new one in an empty
@@ -109,6 +115,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	e := &engine{
 		errorHandler: o.errorHandler,
 		fs:           o.fs,
+		fileSize:     int64(o.fileSize),
 		exec:         o.executor,
 		ready:        make(chan struct{}),
 		deletes:      make(chan struct{}, 1),
@@ -230,17 +237,10 @@ func (e *engine) recover(r *recovery) (err error) {
 		DB:         r.db,
 		LogSize:    r.logSize,
 		OnPrepared: e.log.Prepared,
-		OnFailed:   e.headFailed,
+		OnFailed:   func(_ uint64, err error) { e.errorHandler(err) },
 		Executor:   e.exec,
 	})
 	return err
-}
-
-// headFailed hands a head that failed to write, or a failed clean, to the error
-// handler. The log goes on, and the next switch writes a head and tries the removals
-// again.
-func (e *engine) headFailed(generation uint64, err error) {
-	e.errorHandler(errors.Wrapf(err, "failed to write the head of log %d", generation))
 }
 
 func (e *engine) append(entry *log.Entry) { e.log.Append(entry) }
@@ -264,8 +264,7 @@ func (e *engine) refused(records []log.Record, err error) {
 		e.logFailed.Do(func() {
 			e.errorHandler(errors.Wrap(
 				err,
-				"the log failed a sync, and no write is durable until the Core "+
-					"restarts once its storage is fixed",
+				"the log failed a sync, and no write is durable until the next Open",
 			))
 		})
 	}
@@ -453,6 +452,7 @@ func (e *engine) replay(sequence uint64, records []log.Record) error {
 // that a read still held.
 func (e *engine) close() error {
 	e.shutdown.Do(func() {
+		e.closed.Store(true)
 		logErr := e.log.Close()
 		e.ckpt.Close()
 		stateErr := e.state.Close()

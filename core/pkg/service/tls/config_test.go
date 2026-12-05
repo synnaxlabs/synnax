@@ -14,6 +14,10 @@ import (
 	gotls "crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing/fstest"
@@ -160,6 +164,25 @@ var _ = Describe("ClientConfig", func() {
 			MatchError(ContainSubstring("client_certificate: ")),
 		))
 	})
+
+	It("Should negotiate a hybrid post-quantum key exchange with a TLS 1.3 server",
+		func(ctx SpecContext) {
+			server := httptest.NewUnstartedServer(http.NotFoundHandler())
+			server.Config.ErrorLog = log.New(io.Discard, "", 0)
+			server.TLS = &gotls.Config{}
+			curves := RecordCurves(server.TLS)
+			server.StartTLS()
+			DeferCleanup(server.Close)
+			cfg := MustSucceed(tls.ClientConfig(
+				ctx, tx, certs, trust(tls.ValidationDisabledServerTrust{}),
+			))
+			conn := DeferClose(MustSucceed(
+				gotls.Dial("tcp", server.Listener.Addr().String(), cfg),
+			))
+			Expect(conn.ConnectionState().CurveID).To(Equal(gotls.X25519MLKEM768))
+			Eventually(curves).Should(Equal([]gotls.CurveID{gotls.X25519MLKEM768}))
+		},
+	)
 
 	It("Should return not found for a missing certificate authority", func(
 		ctx SpecContext,

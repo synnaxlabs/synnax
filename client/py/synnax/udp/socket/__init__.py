@@ -20,6 +20,7 @@ from synnax.udp.socket.actions_gen import (
     remove,
     set,
 )
+from synnax.udp.socket.client import Client
 from synnax.udp.socket.types_gen import (
     TYPE_RESOURCE_ID,
     Cursor,
@@ -30,12 +31,14 @@ from synnax.udp.socket.types_gen import (
     Status,
     StatusDetails,
     Where,
+    WhereInput,
     resource_id,
 )
 
 __all__ = [
     "TYPE_RESOURCE_ID",
     "Action",
+    "Client",
     "CreatePayload",
     "Cursor",
     "InsertPayload",
@@ -49,6 +52,7 @@ __all__ = [
     "Status",
     "StatusDetails",
     "Where",
+    "WhereInput",
     "create",
     "insert",
     "move",

@@ -187,9 +187,9 @@ class Symbol(ABC):
         self.layout.show_visualization_toolbar()
         # A symbol added from the Symbols tab keeps that tab open.
         self.open_properties_tab()
-        style_tab = self.page.get_by_text("Style", exact=True).first
-        style_tab.wait_for(state="visible", timeout=5000)
-        click_past(style_tab)
+        label_tab = self.page.locator("[data-tab-key='label']").last
+        label_tab.wait_for(state="visible", timeout=5000)
+        click_past(label_tab)
         self.layout.fill_input_field("Text", label)
         self.label = label
 
@@ -207,7 +207,8 @@ class Symbol(ABC):
     def open_form_tab(self, tab: str) -> None:
         """Select the symbol and open a tab of its form.
 
-        :param tab: The key of the tab, such as "telemetry", "control", or "style".
+        :param tab: The key of the tab, such as "telemetry", "control", "style", or
+            "label".
         """
         self.click()
         self.open_properties_tab()
@@ -307,6 +308,12 @@ class Symbol(ABC):
                 f"Could not get bounding box for symbol {self.symbol_id}"
             )
         return box
+
+    @property
+    def center(self) -> tuple[float, float]:
+        """The x and y of the center of the symbol's bounding box."""
+        box = self.position
+        return box_center_x(box), box_center_y(box)
 
     @property
     def extent(self) -> FloatRect:

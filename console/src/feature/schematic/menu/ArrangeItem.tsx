@@ -12,10 +12,12 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Schematic } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { arrangeableOf, TRIGGERS, useCanvasArrange } from "@/feature/schematic/arrange";
+import { useCanvasArrange } from "@/feature/schematic/arrange";
+import { arrangeableOf } from "@/feature/schematic/arrangeOperations";
+import { ARRANGE_COMMANDS } from "@/feature/schematic/commands";
 
 interface Entry {
-  command: keyof typeof TRIGGERS;
+  command: keyof typeof ARRANGE_COMMANDS;
   icon: ReactElement;
   label: string;
 }
@@ -59,34 +61,38 @@ const ORDER: Entry[] = [
 ];
 
 /**
- * The Arrange submenu in edit mode: Align and Space evenly for two and three symbols
- * that can move, then Rotate and Flip, then the order of symbols and lines. Renders
- * nothing for other targets, or when no command applies.
+ * The Arrange submenu in edit mode: Align for two symbols when one can move, Space
+ * evenly for three that can move, Straighten lines for the lines in or leaving the
+ * selection, then Rotate and Flip, then the order of symbols and lines. The symbol that
+ * the menu opened on stays still. Renders nothing on the canvas, or when no command
+ * applies.
  */
 export const ArrangeItem = (): ReactElement | null => {
-  const { editable, target, keys } = Schematic.Menu.useContext();
+  const { editable, target, keys, node } = Schematic.Menu.useContext();
   const nodeTarget = target === "symbol" || target === "symbols" || target === "group";
   const lineTarget = target === "line" || target === "lines";
   const selected = editable && (nodeTarget || lineTarget) ? keys : [];
   const configs = Schematic.useConfigs({ keys: selected });
   const parentOf = Schematic.useParentOf();
   const pinned = Schematic.usePinned();
+  const edges = Schematic.useAllEdges();
   const arrange = useCanvasArrange();
-  const { movable, rotatable, flippable, orderable } = arrangeableOf(
+  const { movable, alignable, rotatable, flippable, orderable } = arrangeableOf(
     selected,
     configs,
     parentOf,
     pinned,
   );
-  const align = movable.length >= 2;
   const space = movable.length >= 3;
-  if (!align && !rotatable && !flippable && !orderable) return null;
+  const straighten =
+    Schematic.Group.straightenableOf(selected, edges, parentOf, pinned).length > 0;
+  if (!alignable && !straighten && !rotatable && !flippable && !orderable) return null;
   const renderEntry = ({ command, icon, label }: Entry): ReactElement => (
     <Menu.Item
       key={command}
       itemKey={command}
-      onClick={() => arrange(command, keys)}
-      triggerIndicator={TRIGGERS[command]}
+      onClick={() => arrange(command, keys, node)}
+      shortcut={ARRANGE_COMMANDS[command].key}
     >
       {icon}
       {label}
@@ -100,7 +106,7 @@ export const ArrangeItem = (): ReactElement | null => {
       </Menu.SubTrigger>
       <Menu.Dialog aria-label="Arrange">
         <Menu.Menu gap="small">
-          {align && (
+          {alignable && (
             <Menu.Sub itemKey="align" textValue="Align">
               <Menu.SubTrigger>
                 <Icon.Align.XCenter />
@@ -125,6 +131,12 @@ export const ArrangeItem = (): ReactElement | null => {
                 <Menu.Menu gap="small">{SPACE.map(renderEntry)}</Menu.Menu>
               </Menu.Dialog>
             </Menu.Sub>
+          )}
+          {straighten && (
+            <Menu.Item itemKey="straighten" onClick={() => arrange("straighten", keys)}>
+              <Icon.Straighten />
+              Straighten lines
+            </Menu.Item>
           )}
           <Menu.Divider />
           {rotatable && ROTATE.map(renderEntry)}

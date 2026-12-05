@@ -221,13 +221,31 @@ While editing is on, the controls have two modes: **Select** and **Pan**. In **S
 mode, drag a box to select every symbol inside it. Hold **Shift** and click to add a
 symbol to the selection or remove it.
 
-With two or more symbols selected, the **Properties** tab shows:
+With two or more items selected, the **Properties** tab shows a tab for each kind of
+setting that a selected item has:
 
-- **Arrange** -> align, rotate, and, with three or more symbols, space them evenly.
-- **Colors** -> the **Stroke**, **Fill**, and **Text** colors. The **Selection**
-  swatches list each color in use. Change a swatch to recolor every symbol that uses it.
-- Each settings group that a selected symbol has, such as **Label**, **Staleness**, or
-  **Number format**. A change applies only to the symbols that have the group.
+- **Arrange** -> align and rotate the symbols, and space them evenly. **Route** resets
+  the paths of the selected lines.
+- **Style** -> one **Color** field that sets the main color of each item, such as the
+  color of a valve or the stroke of a line. **Stroke**, **Fill**, and **Text** show for
+  items where they are a second color, such as the fill of a tank. The **Selection**
+  swatches list each color in use. Change a swatch to recolor every item that uses it.
+  **Symbol size** and **Line style** are also on this tab.
+- **Label** -> the labels of the symbols and the lines.
+- **Telemetry** -> **Staleness** and **Number format**.
+- **Control** -> the control chip.
+
+A change applies only to the items that have the setting. A section that applies to some
+of the items tells how many, such as "2 of 5". A field shows **Mixed** when the items
+have different values.
+
+Align keeps one symbol still: the symbol that you right-click, or the symbol under the
+pointer when you press an align key. Otherwise, the others align to a locked symbol in
+the selection, which never moves. **Space evenly** keeps the first and last symbols
+still, and puts the others on the grid. Under **Spacing**, **Gap across** and **Gap
+down** show the space between the symbols. Type a gap to space them exactly from the
+symbol that stays still. Drag the field to change every gap in grid steps, or hold
+**Alt** (**Option** on macOS) to change it in pixels.
 
 ### Work with groups
 
@@ -248,9 +266,10 @@ so you can drag a selection box from it. Box selection, **Ctrl+A**, **Select
 connected**, and **Select same kind** skip locked symbols. You can still connect lines
 to a locked symbol.
 
-Right-click a locked symbol to select it. Its menu has **Copy**, **Unlock**, and the
-symbol actions, but no **Cut**, **Delete**, or **Arrange**. You can still change its
-channels, label, and colors in the **Properties** tab. A pasted copy is not locked.
+Right-click a locked symbol to select it. Its menu has **Copy**, **Copy properties**,
+**Unlock**, and the symbol actions, but no **Cut**, **Delete**, or **Arrange**. You can
+still change its channels, label, and colors in the **Properties** tab. A pasted copy is
+not locked.
 
 To unlock all symbols, right-click the empty schematic and select **Unlock all**. A lock
 has no effect while editing is off.
@@ -324,6 +343,19 @@ While snapping is off, the arrow keys move 1 px, and **Shift** moves one grid st
   label="Edit the properties of several symbols at one time"
 />
 
+### Copy properties to other symbols
+
+1. Turn on editing, right-click a symbol, and click **Copy properties**. Or select the
+   symbol and press **Ctrl+Alt+C** (**Cmd+Option+C** on macOS).
+2. Select the symbols to change, right-click one of them, and click **Paste
+   properties** > **All**, or press **Ctrl+Alt+V** (**Cmd+Option+V** on macOS).
+
+To paste only some of the properties, click **Style**, **Label**, **Telemetry**, or
+**Control** under **Paste properties**. A paste does not copy channels, label text, or
+the position, and skips each property that a symbol does not have. One undo reverses it.
+**Copy** and **Paste** keep their own clipboard, so copied properties do not replace
+copied symbols.
+
 <Divider.Divider x />
 
 ## Change the type of a symbol
@@ -395,26 +427,30 @@ These work while the schematic has the focus, with editing on or off. As in a br
 
 The **Properties** tab shows different tabs for each kind of symbol.
 
-| Tabs                      | Symbols                                                                                                                                                                                                           |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Telemetry, Control, Style | Valves other than check valves and regulators, pumps, compressors, agitators, rotary mixers, switches, the thruster, and custom symbols with a click or a command                                                 |
-| Telemetry, Style, Redline | Value                                                                                                                                                                                                             |
-| Telemetry, Style          | Gauge, state indicator, text display, scale, lights, check valves, regulators, flowmeters, heat exchangers, static mixers, junctions, safety symbols, other fittings, and custom symbols with no click or command |
-| Control, Style            | Buttons, setpoints, text inputs, selects                                                                                                                                                                          |
-| Style, Fill               | Tanks                                                                                                                                                                                                             |
-| No tabs                   | Shapes, such as lines and text boxes                                                                                                                                                                              |
+| Tabs                             | Symbols                                                                                                                                                                                                           |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Telemetry, Control, Style, Label | Valves other than check valves and regulators, pumps, compressors, agitators, rotary mixers, switches, the thruster, and custom symbols with a click or a command                                                 |
+| Telemetry, Style, Label, Redline | Value                                                                                                                                                                                                             |
+| Telemetry, Style, Label          | Gauge, state indicator, text display, scale, lights, check valves, regulators, flowmeters, heat exchangers, static mixers, junctions, safety symbols, other fittings, and custom symbols with no click or command |
+| Control, Style, Label            | Buttons, setpoints, text inputs, selects                                                                                                                                                                          |
+| Style, Label, Fill               | Tanks                                                                                                                                                                                                             |
+| No tabs                          | Shapes, such as lines and text boxes                                                                                                                                                                              |
 
 ### Style tab
 
-| Group      | Fields                                                                                                                           |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Label      | **Text**, **Wrap width**, **Size**, **Alignment**, **Direction**, and **Position**, the side of the symbol that the label is on. |
-| Appearance | **Stroke** and **Scale**. A value symbol also has **Fill**, **Text**, **Size**, and **Width**.                                   |
+| Group      | Fields                                                                                         |
+| ---------- | ---------------------------------------------------------------------------------------------- |
+| Appearance | **Stroke** and **Scale**. A value symbol also has **Fill**, **Text**, **Size**, and **Width**. |
 
 A valve, pump, switch, light, or custom symbol has **Color**, **Scale**, **Motion**, and
 **Orientation** under **Appearance**. **Motion** turns the motion of the symbol on or
 off. **Orientation** sets the direction of the symbol. For a normally open solenoid
 valve, add the **Normally open solenoid** symbol from the **Valves** group.
+
+### Label tab
+
+The **Label** tab has **Text**, **Wrap width**, **Size**, **Alignment**, **Direction**,
+and **Position**, the side of the symbol that the label is on.
 
 ### Telemetry tab
 
@@ -424,7 +460,7 @@ valve, add the **Normally open solenoid** symbol from the **Valves** group.
 | Source    | Averaging window | Shows the mean of the last N samples, from 1 to 100. The stored data does not change. |
 | Range     | Range            | On a gauge or a scale, the values at its start and its end.                           |
 | Format    | Notation         | Standard, scientific, or engineering.                                                 |
-| Format    | Precision        | The number of decimal places, from 0 to 10. Default 2.                                |
+| Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                |
 | Format    | Units            | The text after the value, such as `psi`.                                              |
 | Staleness | Timeout          | The time with no new sample before the symbol is stale, such as `5s` or `1min 30s`.   |
 
@@ -491,10 +527,9 @@ A button has these fields:
 | Actuation | Mode         | **Fire** (the default), **Momentary**, or **Pulse**.                                          |
 | Actuation | Delay        | The time that an operator must press and hold before the button writes. Not on **Momentary**. |
 
-A button has no label at first. Set its **Text** under **Label** on the **Style** tab.
-Press Enter in the field to start a new line. A label wraps at its **Wrap width**, which
-is 150 px at first. For what each mode writes, see
-[manual control](/reference/control/manual).
+A button has no label at first. Set its **Text** on the **Label** tab. Press Enter in
+the field to start a new line. A label wraps at its **Wrap width**, which is 150 px at
+first. For what each mode writes, see [manual control](/reference/control/manual).
 
 ### Enumerations
 
@@ -551,6 +586,7 @@ These work while editing is on. On macOS, use **Cmd** for **Ctrl** and **Option*
 | Alt+A, Alt+H, Alt+D      | Align left, center, and right.                |
 | Alt+W, Alt+V, Alt+S      | Align top, middle, and bottom.                |
 | Alt+Shift+H, Alt+Shift+V | Space evenly across and down.                 |
+| Ctrl+Alt+C, Ctrl+Alt+V   | Copy and paste properties.                    |
 | Shift+H, Shift+V         | Flip horizontal and vertical.                 |
 | ], [                     | Bring to front and send to back.              |
 | Alt+], Alt+[             | Bring forward and send backward.              |
@@ -558,9 +594,9 @@ These work while editing is on. On macOS, use **Cmd** for **Ctrl** and **Option*
 | Delete, Backspace        | Delete the selection.                         |
 | Ctrl+'                   | Turn snapping on or off.                      |
 
-R, the Alt keys, Ctrl+D, Ctrl+Alt+A, and the menu keys work only while the schematic has
-the focus. Elsewhere, R opens the Ranges toolbar. The menu keys also work while editing
-is off.
+R, the Alt keys, Ctrl+D, Ctrl+Alt+A, Ctrl+Alt+C, Ctrl+Alt+V, and the menu keys work only
+while the schematic has the focus. Elsewhere, R opens the Ranges toolbar. The menu keys
+also work while editing is off.
 
 Right-click a symbol, a line, or the empty schematic for a menu of the actions that
 apply to it. A symbol that reads a numeric channel has **Open line plot** at the top, in
@@ -568,6 +604,12 @@ view mode too. **Duplicate** copies the selected symbols to their right. **Arran
 holds the align, space evenly, and rotate actions. On a symbol or a line, **Select
 connected** adds the line joined to it, and a second click adds every symbol and line
 joined to that. **Select same kind** adds each symbol and line of the same kind.
+
+**Arrange** > **Straighten lines** straightens each selected line and each line that
+leaves the selection. It moves a selected symbol to the symbol at the other end of the
+line, and never moves a locked symbol or a symbol in a locked group. **Copy properties**
+and **Paste properties** copy the look of one item to others. See
+[copy properties to other symbols](#copy-properties-to-other-symbols).
 
 <Divider.Divider x />
 

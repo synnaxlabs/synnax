@@ -7,16 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { box, type xy } from "@synnaxlabs/x";
 import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
-import { useEffect } from "react";
 
 import { Edge } from "@/schematic/edge";
 import { Diagram } from "@/vis/diagram";
 
-export interface KeysProps extends Diagram.UseTriggersProps {
+export interface KeysProps extends Omit<Diagram.UseTriggersProps, "onMenuKey"> {
   /** The keys of the items that the menu key opens the menu on. */
   menuKeys: string[];
   /**
@@ -38,8 +35,6 @@ const overlaps = (a: box.Box, b: box.Box): boolean =>
  * and only while the diagram has the focus. Render it inside the diagram.
  */
 export const Keys = ({ menuKeys, onOpenMenu, ...rest }: KeysProps): null => {
-  Diagram.useTriggers(rest);
-  const { hasFocus } = Diagram.useContext();
   const flow = useReactFlow();
   const store = useReactFlowStoreApi();
   const lines = Edge.Lines.useStore("Schematic.Keys");
@@ -73,25 +68,9 @@ export const Keys = ({ menuKeys, onOpenMenu, ...rest }: KeysProps): null => {
         : canvas;
     onOpenMenu(menuKeys, box.center(at));
   };
-  const openMenuRef = useSyncedRef(openMenu);
-  const canOpen = onOpenMenu != null;
-
-  // The keys lose their default, so the webview does not open its own menu too.
-  useEffect(() => {
-    if (!canOpen) return;
-    const open = (): void => openMenuRef.current();
-    const handleKeyDown = (e: KeyboardEvent): void => {
-      if (hasFocus()) Menu.menuKeyDown(e, open);
-    };
-    const handleKeyUp = (e: KeyboardEvent): void => {
-      if (hasFocus()) Menu.menuKeyUp(e, open);
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("keyup", handleKeyUp);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("keyup", handleKeyUp);
-    };
-  }, [canOpen, hasFocus, openMenuRef]);
+  Diagram.useTriggers({
+    ...rest,
+    onMenuKey: onOpenMenu == null ? undefined : openMenu,
+  });
   return null;
 };

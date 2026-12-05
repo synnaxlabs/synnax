@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/cesium/internal/unary"
@@ -66,6 +67,10 @@ var (
 	// ErrTornDomains marks an error of the error handler: Open dropped the domains of a
 	// channel that a crash left torn, with their data.
 	ErrTornDomains = domain.ErrTorn
+	// ErrLogSyncFailed marks an error of the error handler, and of each later Sync,
+	// Close, or Commit of a writer that syncs: a sync of the pointer log failed, and no
+	// write is durable until the next Open.
+	ErrLogSyncFailed = log.ErrSyncFailed
 )
 
 // HeldError is the refusal of a writer open, a commit, or a delete that reaches the
@@ -117,10 +122,11 @@ type DB struct {
 		// channels is the channel list of the pointer log layout.
 		channels map[ChannelKey]logChannel
 		// torn holds the keys of the pointer log layout whose directory holds no
-		// segment that the state names and no channel file that passes its check, but
-		// holds a file other than a segment or check file, such as the channel file of
-		// a create that a crash cut short. A create of the key writes over its files,
-		// and a Delete of the key removes them.
+		// segment that the state names and no channel file that passes its check: a
+		// directory that Open finds with a file other than a segment or check file,
+		// such as the channel file of a create that a crash cut short, or one that a
+		// removal left when it failed or stopped after its Drop. A create of the key
+		// writes over its files, and a Delete removes them.
 		torn set.Set[ChannelKey]
 		// deleting holds the keys of the pointer log layout whose delete Run has not
 		// finished.
@@ -182,6 +188,12 @@ func (db *DB) Metrics() Metrics {
 	db.mu.RLock()
 	defer db.mu.RUnlock()
 	var size telem.Size
+	if db.engine != nil {
+		for key := range db.mu.channels {
+			size += storedSize(db.engine.state.Channel(key))
+		}
+		return Metrics{DiskSize: size}
+	}
 	for _, u := range db.mu.dbs.unary {
 		size += u.Size()
 	}
@@ -219,13 +231,16 @@ func (db *DB) Run(ctx context.Context) error {
 // ErrDBClosed and creates nothing. Close is not safe to call concurrently with any
 // other DB method.
 //
-// Close marks the database closed, so that it refuses new operations, and closes each
-// channel with no open writer, iterator, or delete. While a channel, open or deleted,
-// refuses, Close returns an error wrapping ErrOpen. Call it again after closing what
-// holds the channel: it closes the channels still open, and returns nil once all are
-// closed. Close waits for the removals of deleted channels. It starts none, except the
-// removal of an index that a removal it waits for frees, so the next Open removes the
-// files of a deleted channel that is open when Close starts.
+// Close marks the database closed, so that it refuses new operations. On the old
+// layout, it closes each channel with no open writer, iterator, or delete. While a
+// channel, open or deleted, refuses, Close returns an error wrapping ErrOpen. Call it
+// again after closing what holds the channel: it closes the channels still open, and
+// returns nil once all are closed. Close waits for the removals of deleted channels. It
+// starts none, except the removal of an index that a removal it waits for frees, so the
+// next Open removes the files of a deleted channel that is open when Close starts. On
+// the pointer log layout, neither Run's return nor Close waits for open writers and
+// iterators. After Run returns, make no call on them but Close: the Close of a writer
+// then returns ErrDBClosed at once, and only closes its own files.
 func (db *DB) Close() error {
 	db.guard.check()
 	first, err := db.run.Close()

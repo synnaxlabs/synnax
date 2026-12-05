@@ -18,6 +18,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 
 import type { Component } from "@/component";
 import { context } from "@/context";
@@ -28,7 +29,6 @@ import { useCombinedRefs, useResize, useSyncedRef, useWindowResize } from "@/hoo
 import { CONTEXT_MENU_CLASS } from "@/menu/types";
 import { position } from "@/position";
 import { state } from "@/state";
-import { Triggers } from "@/triggers";
 
 /**
  * How a dialog attaches to its trigger.
@@ -133,8 +133,6 @@ interface InternalContextValue extends Pick<
   id: string;
   /** The element that `triggerRef` holds. */
   trigger: RefObject<HTMLElement | null>;
-  /** Handles a `cancel` event of a modal, which the browser sends on Escape. */
-  cancel: () => void;
 }
 
 const [InternalContext, useInternalContext] = context.create<InternalContextValue>({
@@ -143,8 +141,6 @@ const [InternalContext, useInternalContext] = context.create<InternalContextValu
 });
 
 export { useInternalContext };
-
-const ESCAPE_TRIGGERS: Triggers.Trigger[] = [Triggers.ESCAPE];
 
 const FRAME_CLASS = CSS.BE("dialog", "frame");
 export const SURFACE_CLASS = CSS.BE("dialog", "dialog");
@@ -323,10 +319,14 @@ export const Frame = ({
         box.height(dialog),
         box.height(windowBox),
       );
-      return setState((prev) => {
-        if (modalPosition === prev.modalPosition) return prev;
-        return { ...prev, modalPosition };
-      });
+      // A render here commits every pending update, which can resize the dialog inside
+      // its own resize callback and loop the observer, so it renders only to move it.
+      // The committed class holds the current position.
+      const position = CSS.BM("dialog", "modal", "position", modalPosition);
+      if (dialogRef.current.classList.contains(position)) return;
+      // The position changes in the frame of the new size, so it never lags the size by
+      // a frame. The CSS then eases the top to the new position.
+      return flushSync(() => setState((prev) => ({ ...prev, modalPosition })));
     }
     let prefer = PREFERENCES;
     if (prevLocationPreference.current != null)
@@ -454,46 +454,6 @@ export const Frame = ({
     return e.target !== dialogRef.current.parentElement;
   };
 
-  // Whether an overlay over the dialog takes Escape: a child dialog, or a context menu
-  // that the dialog did not open in.
-  const overlayOpen = (dialog: HTMLElement): boolean =>
-    dialog.querySelector(`.${FRAME_CLASS}.${CSS.visible(true)}`) != null ||
-    contextMenus().some((menu) => !contains(menu, targetRef.current));
-
-  // A modal closes on an Escape that reaches Triggers from inside it. The browser then
-  // sends cancel to the top modal unless the page prevented the key, so cancel closes
-  // the modal only for an Escape that Triggers saw from outside every modal, such as
-  // the body after the focused element went away.
-  const closeOnCancel = useRef(false);
-  useEffect(() => {
-    if (!visible || variant !== "modal") return;
-    const handleKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") closeOnCancel.current = false;
-    };
-    window.addEventListener("keydown", handleKeyDown, { capture: true });
-    return () =>
-      window.removeEventListener("keydown", handleKeyDown, { capture: true });
-  }, [visible, variant]);
-
-  const handleEscape = ({ stage, target, stopPropagation }: Triggers.UseEvent) => {
-    const dialog = dialogRef.current;
-    if (stage !== "start" || visibleRef.current === false || dialog == null) return;
-    if (overlayOpen(dialog)) return;
-    // Triggers also hears a key dispatched on the window, which is no node.
-    const inModal = target instanceof Node && dialog.parentElement?.contains(target);
-    if (variant === "modal" && inModal !== true) {
-      closeOnCancel.current = true;
-      stopPropagation();
-      return;
-    }
-    close();
-    stopPropagation();
-  };
-
-  const cancel = (): void => {
-    if (closeOnCancel.current) close();
-  };
-
   useClickOutside({ ref: dialogRef, exclude, onClickOutside: close });
 
   useEffect(() => {
@@ -523,18 +483,10 @@ export const Frame = ({
     return () => document.removeEventListener("focusin", handleFocusIn);
   }, [visible, variant, anchor, close]);
 
-  Triggers.use({
-    triggers: ESCAPE_TRIGGERS,
-    callback: handleEscape,
-    loose: true,
-    priority: 100,
-  });
-
   const internalContextValue: InternalContextValue = {
     ref: combinedDialogRef,
     id,
     trigger,
-    cancel,
     targetCorner,
     dialogCorner,
     style,

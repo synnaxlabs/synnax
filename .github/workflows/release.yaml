@@ -120,12 +120,13 @@ jobs:
     # A lookup that failed set no output, so CI runs.
     if: ${{ !cancelled() && needs.green-run.outputs.green != 'true' }}
     # A called workflow gets no more than its caller grants. In CI, the fail-fast job
-    # asks for actions: write and checks: read, and the paths filter asks for
-    # pull-requests: read.
+    # asks for actions: write and checks: read, the shepherd job asks for issues: read,
+    # and the paths filter asks for pull-requests: read.
     permissions:
       actions: write
       checks: read
       contents: write
+      issues: read
       packages: write
       pull-requests: read
     uses: ./.github/workflows/ci.yaml
@@ -360,9 +361,23 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # GitHub refuses the Actions token when a release or tag points at a commit whose
+      # workflow files differ from main's, as on a release branch. So each job that
+      # creates or publishes a release, or creates a tag, mints this token.
+      - &mint
+        name: Mint the release token
+        id: mint
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
+
       - name: Draft release
         uses: ./.github/actions/draft-release
         with:
+          token: ${{ steps.mint.outputs.token }}
           tag: ${{ needs.resolve.outputs.console_tag }}
           title: Console v${{ needs.resolve.outputs.console_version }}
           previous_tag: ${{ needs.resolve.outputs.console_previous_tag }}
@@ -447,9 +462,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - *mint
+
       - name: Draft release
         uses: ./.github/actions/draft-release
         with:
+          token: ${{ steps.mint.outputs.token }}
           tag: ${{ needs.resolve.outputs.driver_tag }}
           title: Driver v${{ needs.resolve.outputs.driver_version }}
           previous_tag: ${{ needs.resolve.outputs.driver_previous_tag }}
@@ -651,6 +669,9 @@ jobs:
         with:
           persist-credentials: false
 
+      # Mint before the stage, so a failed mint leaves nothing on the registry.
+      - *mint
+
       # The stage reads only the tarballs, so no dependency code runs in this job.
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
@@ -709,6 +730,7 @@ jobs:
         if: steps.claim.outputs.staged != 'true'
         env:
           TAG: ${{ needs.resolve.outputs.ts_tag }}
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
         run:
           gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
 
@@ -837,11 +859,14 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - *mint
+
       # The tag claims the version before anything publishes.
       - name: Tag
         if: steps.claim.outputs.claimed != 'true'
         env:
           TAG: ${{ needs.resolve.outputs.py_tag }}
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
         run:
           gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
 
@@ -898,9 +923,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - *mint
+
       - name: Draft release
         uses: ./.github/actions/draft-release
         with:
+          token: ${{ steps.mint.outputs.token }}
           tag: ${{ needs.resolve.outputs.core_tag }}
           title: Core v${{ needs.resolve.outputs.core_version }}
           previous_tag: ${{ needs.resolve.outputs.core_previous_tag }}
@@ -1034,9 +1062,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - *mint
+
       - name: Draft release
         uses: ./.github/actions/draft-release
         with:
+          token: ${{ steps.mint.outputs.token }}
           tag: ${{ needs.resolve.outputs.desktop_tag }}
           title: Synnax Desktop v${{ needs.resolve.outputs.desktop_version }}
           previous_tag: ${{ needs.resolve.outputs.desktop_previous_tag }}
@@ -1181,23 +1212,28 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - *mint
+
       # The repo has one Latest badge, and a publish takes it by default. It belongs to
       # the newest stable Core, so a Console, Driver, or Desktop publish declines it.
       - name: Publish Driver
         if: inputs.driver
         env:
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
           TAG: ${{ needs.resolve.outputs.driver_tag }}
         run: gh release edit "$TAG" --draft=false --latest=false
 
       - name: Publish Console
         if: inputs.console
         env:
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
           TAG: ${{ needs.resolve.outputs.console_tag }}
         run: gh release edit "$TAG" --draft=false --latest=false
 
       - name: Publish Desktop
         if: inputs.desktop
         env:
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
           TAG: ${{ needs.resolve.outputs.desktop_tag }}
         run: gh release edit "$TAG" --draft=false --latest=false
 
@@ -1206,6 +1242,7 @@ jobs:
       - name: Publish Core
         if: inputs.core
         env:
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
           TAG: ${{ needs.resolve.outputs.core_tag }}
           LATEST:
             ${{ inputs.prerelease && 'false' || needs.resolve.outputs.core_latest }}

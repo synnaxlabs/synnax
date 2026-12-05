@@ -124,7 +124,7 @@ func (c *Cursor) SeekFirst(ctx context.Context) bool {
 // SeekLast moves to the last range in the bounds.
 func (c *Cursor) SeekLast(ctx context.Context) bool {
 	if c.ranges == nil {
-		return c.it.SeekLast(ctx)
+		return c.it.SeekLE(ctx, c.it.Bounds.End-1)
 	}
 	return c.ranges.SeekLE(ctx, c.bounds.End-1)
 }

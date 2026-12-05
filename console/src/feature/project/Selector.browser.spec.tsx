@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 
 import { Project } from "@/feature/project";
 import { createActiveState } from "@/platform/project/testutil";
+import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
 import {
   awaitTextEditingElement,
@@ -32,6 +33,13 @@ const roles = new RoleClients(client);
 
 const TRIGGER = ".console-project-selector__trigger";
 
+/** The selector in the tree provider that its project menu reads, as in the Console. */
+const SELECTOR = (
+  <Tree.Provider items={{}}>
+    <Project.Selector />
+  </Tree.Provider>
+);
+
 /** Opens the selector dialog with a freshly created project matched by `term`. */
 const openSelectorAt = async (term: string, as: Synnax = client) => {
   const active = await client.projects.create({
@@ -42,7 +50,7 @@ const openSelectorAt = async (term: string, as: Synnax = client) => {
     client: as,
     preloadedState: { [Session.Project.SLICE_NAME]: createActiveState(active) },
   });
-  const { container } = render(<Project.Selector />, { wrapper });
+  const { container } = render(SELECTOR, { wrapper });
   fireEvent.click(await waitFor(() => getBySelector(container, TRIGGER)));
   const search = await screen.findByPlaceholderText("Search projects...");
   fireEvent.change(search, { target: { value: term } });
@@ -74,7 +82,7 @@ describe("Project.Selector", () => {
       client,
       preloadedState: { [Session.Project.SLICE_NAME]: createActiveState(active) },
     });
-    const { container } = render(<Project.Selector />, { wrapper });
+    const { container } = render(SELECTOR, { wrapper });
 
     const trigger = await waitFor(() => getBySelector(container, TRIGGER));
     fireEvent.click(trigger);
@@ -96,7 +104,7 @@ describe("Project.Selector", () => {
       client,
       preloadedState: { [Session.Project.SLICE_NAME]: createActiveState(active) },
     });
-    const { container } = render(<Project.Selector />, { wrapper });
+    const { container } = render(SELECTOR, { wrapper });
 
     const trigger = await waitFor(() => getBySelector(container, TRIGGER));
     fireEvent.click(trigger);
@@ -126,6 +134,14 @@ describe("Project.Selector", () => {
     fireEvent.doubleClick(name);
     await act(async () => {});
     expect(name.getAttribute("contenteditable")).not.toBe("true");
+  });
+
+  it("shows the project menu of every other surface", async () => {
+    const { target } = await openSelectorAt(uniqueName("proj"));
+    fireEvent.contextMenu(await screen.findByText(target.name));
+    expect(await screen.findByText("Import components")).toBeTruthy();
+    expect(screen.getByText("Export")).toBeTruthy();
+    expect(screen.getByText("Delete")).toBeTruthy();
   });
 
   it("offers a menu when the create row is right-clicked", async () => {

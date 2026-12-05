@@ -25,9 +25,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// segmentLimit is the stream length at which a commit seals the segment of a key.
-const segmentLimit = 1 << 30
-
 // entryLimit is the size of the records since the last sync at which a commit syncs, so
 // that the entry of a sync always fits in one log frame.
 const entryLimit = log.MaxFrame / 4
@@ -57,6 +54,7 @@ type logWriter struct {
 	from       uint32
 	first, end telem.TimeStamp
 	samples    uint32
+	// lastCommit is the end of the last commit, or the start of the writer.
 	lastCommit telem.TimeStamp
 	// since is the end of the last commit of the stretch, or zero before its first.
 	since    telem.TimeStamp
@@ -120,11 +118,12 @@ type keyRange struct {
 // channels of cfg, since the open of the state writer can wait.
 func (db *DB) openLogWriter(ctx context.Context, cfg WriterConfig) (*logWriter, error) {
 	w := &logWriter{
-		e:        db.engine,
-		clock:    cfg.Clock,
-		history:  db.historyChanges.Notify,
-		byKey:    make(map[ChannelKey]*logKey, len(cfg.Channels)),
-		unstored: cfg.Unstored,
+		e:          db.engine,
+		clock:      cfg.Clock,
+		history:    db.historyChanges.Notify,
+		byKey:      make(map[ChannelKey]*logKey, len(cfg.Channels)),
+		unstored:   cfg.Unstored,
+		lastCommit: cfg.Start,
 	}
 	stateCfg, err := db.readLogChannels(w, cfg)
 	if err != nil {
@@ -504,18 +503,19 @@ func (w *logWriter) putBack() {
 	w.samples, w.number = 0, 0
 }
 
-// commit makes uncommitted samples visible, and returns the end of the samples of the
-// clock. When skip holds the clock with samples, it commits nothing. Otherwise it
-// commits the samples of each key that skip does not hold, and keeps the samples of a
-// held key for a later commit. It returns true when skip holds a key with samples. It
-// reports to history each key whose committed samples lie before data that readers see.
+// commit makes uncommitted samples visible, and returns the end of the last commit of
+// the clock's samples. When skip holds the clock with samples, it commits nothing.
+// Otherwise it commits the samples of each key that skip does not hold, and keeps the
+// samples of a held key for a later commit. It returns true when skip holds a key with
+// samples. It reports to history each key whose committed samples lie before data that
+// readers see.
 func (w *logWriter) commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
 	clock := w.keys[0]
 	if skip != nil && len(clock.ranges) > 0 && skip(w.clock) {
-		return 0, true, nil
+		return w.lastCommit, true, nil
 	}
 	held := false
 	w.batch = w.batch[:0]
@@ -531,10 +531,7 @@ func (w *logWriter) commit(
 		w.batch = append(w.batch, lk)
 	}
 	if len(w.batch) == 0 {
-		if held {
-			return 0, true, nil
-		}
-		return w.lastCommit, false, nil
+		return w.lastCommit, held, nil
 	}
 	if !w.unstored {
 		if err := w.commitRanges(ctx); err != nil {
@@ -557,10 +554,7 @@ func (w *logWriter) commit(
 	if err == nil && len(w.entry.Bytes()) > entryLimit {
 		err = w.sync(ctx)
 	}
-	if held {
-		return 0, true, err
-	}
-	return w.lastCommit, false, err
+	return w.lastCommit, held, err
 }
 
 // commitRanges commits the ranges of the keys of batch, with one record for each range
@@ -683,7 +677,7 @@ func (w *logWriter) record(r *keyRange) *logRecord {
 	return rec
 }
 
-// sealFull seals each segment that reached segmentLimit, so the next write creates
+// sealFull seals each segment that reached the file size cap, so the next write creates
 // another. It syncs before the first seal, because a take back after a later failed
 // sync reaches only the segments that w holds.
 func (w *logWriter) sealFull(ctx context.Context) error {
@@ -691,7 +685,7 @@ func (w *logWriter) sealFull(ctx context.Context) error {
 	for _, lk := range w.keys {
 		// A seal ends the segment at its committed length, so a key with uncommitted
 		// samples keeps its segment.
-		if lk.w == nil || len(lk.ranges) > 0 || lk.w.Len() < segmentLimit {
+		if lk.w == nil || len(lk.ranges) > 0 || lk.w.Len() < w.e.fileSize {
 			continue
 		}
 		if !synced {
@@ -798,19 +792,33 @@ func (w *logWriter) flush() error {
 }
 
 // close syncs, releases the claims of w, and closes its segment files. An unstored
-// writer holds none of them.
+// writer holds none of them. After the engine closes, close only closes the files, and
+// returns ErrDBClosed.
 func (w *logWriter) close() error {
+	if w.e.closed.Load() {
+		return errors.Join(ErrDBClosed, w.closeFiles())
+	}
 	if w.unstored {
 		return nil
 	}
 	err := w.sync(context.Background())
-	err = errors.Join(err, w.st.Close())
+	err = errors.Join(err, w.st.Close(), w.closeFiles())
+	// A Delete of a key that w claims waits for this close.
+	w.e.askDelete()
+	return err
+}
+
+// closeFiles closes the segment files of w.
+func (w *logWriter) closeFiles() error {
+	var err error
+	for _, h := range w.sealed {
+		err = errors.Join(err, h.Close())
+	}
+	w.sealed = w.sealed[:0]
 	for _, lk := range w.keys {
 		if lk.h != nil {
 			err = errors.Join(err, lk.h.Close())
 		}
 	}
-	// A Delete of a key that w claims waits for this close.
-	w.e.askDelete()
 	return err
 }

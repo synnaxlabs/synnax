@@ -115,6 +115,37 @@ var _ = Describe("Recovery", func() {
 		))
 	})
 
+	DescribeTable("Should be refused by the old layout, which leaves the root as it is",
+		func(ctx SpecContext, headless bool) {
+			cycle(ctx)
+			names := func() []string {
+				GinkgoHelper()
+				infos := MustSucceed(fs.List(""))
+				names := make([]string, 0, len(infos))
+				for _, i := range infos {
+					names = append(names, i.Name())
+				}
+				return names
+			}
+			if headless {
+				for _, name := range names() {
+					if strings.HasSuffix(name, ".head") {
+						Expect(fs.Remove(name)).To(Succeed())
+					}
+				}
+			}
+			before := names()
+			Expect(cesium.Open(ctx, "", cesium.WithFS(fs))).Error().To(And(
+				MatchError(xerrors.ErrUnsupported),
+				MatchError(ContainSubstring("cannot open a root of the pointer log")),
+			))
+			Expect(names()).To(Equal(before))
+			cycle(ctx)
+		},
+		Entry("a root with heads and logs", false),
+		Entry("a root with only the logs of a create cut short", true),
+	)
+
 	It("Should read a log of synced frames at most twice at open", func(
 		ctx SpecContext,
 	) {
@@ -251,6 +282,27 @@ var _ = Describe("Recovery", func() {
 		Entry("under 8 MiB", telem.Size(log.MinFileSize-log.BlockSize)),
 		Entry("not whole blocks", telem.Size(log.MinFileSize+1)),
 	)
+
+	It("Should refuse a file size cap above 1 GiB, and take a cap of 1 GiB", func(
+		ctx SpecContext,
+	) {
+		Expect(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(fs),
+			cesium.WithPointerLog(),
+			cesium.WithFileSizeCap(1<<30+1),
+		)).Error().To(MatchError(validate.ErrValidation))
+		Expect(fs.List("")).To(BeEmpty())
+		db := MustSucceed(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(fs),
+			cesium.WithPointerLog(),
+			cesium.WithFileSizeCap(1<<30),
+		))
+		Expect(db.Close()).To(Succeed())
+	})
 
 	It("Should cut a torn tail after the last frame", func(ctx SpecContext) {
 		cycle(ctx)
