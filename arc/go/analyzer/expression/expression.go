@@ -993,7 +993,6 @@ func wholeExpression(node antlr.Tree) bool {
 	}
 }
 
-// sourceText returns the source code of node.
 func sourceText(node antlr.ParserRuleContext) string {
 	start, stop := node.GetStart(), node.GetStop()
 	return start.GetInputStream().GetText(start.GetStart(), stop.GetStop())
