@@ -7,15 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { enumeration, icd } from "@synnaxlabs/client";
-import { json, map } from "@synnaxlabs/x";
+import type { icd } from "@synnaxlabs/client";
+import { map } from "@synnaxlabs/x";
 
 import { parseDefault } from "@/platform/icd/default";
-import {
-  createReadField,
-  type ReadField,
-  type UnnamedEnumeration,
-} from "@/platform/icd/inferred";
+import type { ReadField } from "@/platform/icd/inferred";
 
 /** The text of the Default input of each picked field, by shape key, then pointer. */
 export type FieldDefaults = Map<string, Map<string, string>>;
@@ -26,9 +22,6 @@ export type FieldDefaults = Map<string, Map<string, string>>;
  * when the text spells one or is empty.
  */
 export type Inputs = Map<string, Map<string, string | undefined>>;
-
-/** The new enumerations that the fields an add creates link, by key. */
-export type Enumerations = Map<enumeration.Key, UnnamedEnumeration>;
 
 /** A Default input whose text spells no default of its field. */
 export interface Problem {
@@ -47,13 +40,6 @@ export interface Focus {
   /** Counts the requests, so each new one focuses the input again. */
   request: number;
 }
-
-/** @returns read, after it adds its new enumeration, if any, to enumerations. */
-export const collect = (read: ReadField, enumerations: Enumerations): ReadField => {
-  if (read.enumeration != null)
-    enumerations.set(read.enumeration.key, read.enumeration);
-  return read;
-};
 
 /**
  * @returns field with the default that the Default input at pointer of the shape with
@@ -79,31 +65,6 @@ export const withInput = (
       shown.set(pointer, e instanceof Error ? e.message : String(e));
     return field;
   }
-};
-
-/**
- * @returns whether f of shape takes a default: some documents lack it, and it is not
- * the timestamp of shape.
- */
-export const takesDefault = (shape: json.Shape, f: json.InferredField): boolean =>
-  f.optional && f.pointer !== shape.index;
-
-/**
- * @returns a read field of f in shape named name. A field that some documents lack
- * takes the default of its Default input.
- */
-export const createField = (
-  f: json.InferredField,
-  name: string,
-  shape: json.Shape,
-  defaults: FieldDefaults,
-  inputs: Inputs,
-  enumerations: Enumerations,
-): icd.JSONField => {
-  const read = collect(createReadField(f, name), enumerations);
-  return takesDefault(shape, f)
-    ? withInput(read, json.shapeKey(shape), f.pointer, defaults, inputs)
-    : read.field;
 };
 
 /**

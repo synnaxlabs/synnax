@@ -173,10 +173,8 @@ export interface Defaults {
   /** The Default input of each field that the planned add creates, by topic. */
   inputs: Map<string, ICD.Reuse.Inputs>;
   onChange: (topic: string, shape: string, pointer: string, text: string) => void;
-  /** Selects the topic of the input and focuses it. */
+  /** The Default input to focus. */
   focus: ICD.Reuse.Focus | null;
-  /** Called when the user selects a topic, which then takes no focus. */
-  onSelect: () => void;
 }
 
 /** The Default inputs of the fields of one topic. */
@@ -660,6 +658,12 @@ export interface TopicPickerProps {
   unlistedHint?: string;
   value: TopicPicks;
   onChange: (value: TopicPicks) => void;
+  /** The topic whose fields show. Null shows the first topic. */
+  selected: string | null;
+  onSelect: (topic: string) => void;
+  /** The text that the listed topics match. */
+  term: string;
+  onTermChange: (term: string) => void;
   onAddByName: (topic: string) => void;
   /**
    * @returns why adding topic by name is off, or undefined when it is on. Topic is ""
@@ -685,6 +689,10 @@ export const TopicPicker = ({
   unlistedHint,
   value,
   onChange,
+  selected,
+  onSelect,
+  term,
+  onTermChange,
   onAddByName,
   addByNameDisabledReason,
   children,
@@ -692,22 +700,10 @@ export const TopicPicker = ({
   reads,
   defaults,
 }: TopicPickerProps) => {
-  const [term, setTerm] = useState("");
   const [scopeDraft, setScopeDraft] = useState(scope);
-  const [selected, setSelected] = useState<string | null>(null);
   const listing = result.data;
   const topics = listing?.topics ?? NO_TOPICS;
   const focus = defaults?.focus;
-  // Each request selects the topic of its input, and shows it in the tree.
-  useEffect(() => {
-    if (focus == null) return;
-    setSelected(focus.topic);
-    if (!search.matches(focus.topic, term.trim())) setTerm("");
-  }, [focus?.request]);
-  const select = (topic: string) => {
-    setSelected(topic);
-    defaults?.onSelect();
-  };
 
   const taken = takenBy(entries, topics, whole);
   // A whole pick is its topic as last heard, so each listing picks it again.
@@ -740,7 +736,7 @@ export const TopicPicker = ({
       if (all) next.delete(t.topic);
       else next.set(t.topic, free);
     onChange(next);
-    if (folder.topic != null) select(folder.path);
+    if (folder.topic != null) onSelect(folder.path);
   };
 
   let tree: ReactNode;
@@ -752,7 +748,7 @@ export const TopicPicker = ({
         items={items}
         initialExpanded={initialExpanded}
         active={active}
-        onActivate={select}
+        onActivate={onSelect}
         onPick={handlePick}
         emptyContent={
           <ICD.Picker.Notice
@@ -833,7 +829,7 @@ export const TopicPicker = ({
         {unlistedHint != null && addByName}
         <ICD.Picker.Search
           value={term}
-          onChange={setTerm}
+          onChange={onTermChange}
           placeholder="Search topics"
         />
         <ICD.Picker.SideList>{tree}</ICD.Picker.SideList>

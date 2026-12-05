@@ -20,7 +20,7 @@ import { ICD } from "@/platform/icd";
 export type Choices = Map<string, icd.MessageKey | null>;
 
 /** The ICDs whose held messages the new documents of a topic can read. */
-export interface Holders {
+export interface Candidates {
   icds: Pick<icd.ICD, "key" | "name" | "messages">[];
   /** The ICD that the most entries of the task read. */
   home?: icd.Key;
@@ -85,7 +85,7 @@ const takesNone = (shape: json.Shape, message: icd.Message): boolean => {
 export const findReading = (
   shapes: json.Shape[],
   stored: ReadonlySet<icd.MessageKey>,
-  { icds, home }: Holders,
+  { icds, home }: Candidates,
   choices: Choices,
 ): Reading => {
   const source = { shapes: shapes.map((s) => ICD.Reuse.shapeOf(s)), stored };
@@ -142,8 +142,8 @@ export interface HeldTopic {
 
 /**
  * @returns whether the documents of shapes[i], which go to no message of reads, can
- * read message after reads. The Core must then give message the documents of
- * shapes[i], and give the documents of each other shape what it gives them now.
+ * read message after reads. The Core must then give message the documents of shapes[i],
+ * and give the documents of each other shape what it gives them now.
  */
 const isKindReusable = (
   shapes: json.Shape[],

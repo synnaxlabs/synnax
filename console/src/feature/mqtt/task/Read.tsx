@@ -197,10 +197,10 @@ interface DraftContext {
  * @returns the drafts of the picks of a topic. The picks of the shapes whose documents
  * the Core gives one held message make one draft that extends it. Each other picked
  * shape reads the message of its target, else a new message. A field takes a Default
- * input when some documents that its message reads lack it: an optional field of a
- * new message or an extension, or a field that a reused message gains. The timestamp
- * of a shape takes none, and neither does a field that an earlier draft adds to the
- * same message.
+ * input when some documents that its message reads lack it: an optional field of a new
+ * message or an extension, or a field that a reused message gains. The timestamp of a
+ * shape takes none, and neither does a field that an earlier draft adds to the same
+ * message.
  */
 const draftsOf = (
   topic: string,
@@ -400,28 +400,21 @@ const enumerationsOf = (
 ): Map<enumeration.Key, ICD.UnnamedEnumeration> =>
   new Map(drafts.flatMap(({ enumerations }) => enumerations).map((e) => [e.key, e]));
 
-/**
- * Creates an ICD with a message for each draft, and the enumerations that their fields
- * link, in one batch.
- * @returns the entries that read the messages.
- */
-const createICD = async (
-  client: Synnax,
-  name: string,
-  drafts: Draft[],
-  bind: Bind,
-): Promise<AddTopicsResult> => {
+/** A new ICD with a message for each of a set of drafts. */
+interface NewICD {
+  icd: icd.New;
+  /** The new enumerations that the fields of the messages link. */
+  enumerations: enumeration.New[];
+  /** The entries that read the messages. */
+  added: PlainReadEntry[];
+}
+
+/** @returns an ICD named name with a message for each of drafts. */
+const planICD = (name: string, drafts: Draft[], bind: Bind): NewICD => {
   const messages: icd.Message[] = [];
   for (const draft of drafts) messages.push(createMessage(draft, messages));
   const key = uuid.create();
   const fields = messages.flatMap((m) => ICD.jsonFields(m));
-  const enumerations = ICD.nameEnumerations(name, fields, enumerationsOf(drafts));
-  await client.batch.send([
-    ...(enumerations.length === 0
-      ? []
-      : [client.enumerations.createRequest(enumerations)]),
-    client.icds.createRequest({ key, name, messages }),
-  ]);
   const added = entriesOf(
     drafts.map((d, i) => ({
       topic: d.topic,
@@ -433,7 +426,11 @@ const createICD = async (
       },
     })),
   );
-  return { added, held: [] };
+  return {
+    icd: { key, name, messages },
+    enumerations: ICD.nameEnumerations(name, fields, enumerationsOf(drafts)),
+    added,
+  };
 };
 
 /**
@@ -535,10 +532,12 @@ const editsOf = (
 interface AddTopicsParams {
   client: Synnax;
   /**
-   * The form of the ICD that takes the new messages of new topics. Absent, each draft
-   * of a new topic has a target.
+   * The form of the ICD that takes the new messages of new topics. Absent, a new ICD
+   * takes those of the drafts with no target.
    */
   format?: Format;
+  /** The name of the new ICD. */
+  name: string;
   entries: PlainReadEntry[];
   drafts: Draft[];
   bind: Bind;
@@ -568,9 +567,9 @@ interface Placement {
  * Appends each draft's fields to the held message of its topic, or inserts a new
  * message for it, through the inserter of its ICD. Binds only the fields that it
  * inserts, so a field whose pointer the message holds gets no binding. An index whose
- * pointer the message holds names and binds the held field. A draft that starts to
- * read a held message appends the fields it lacks, and binds the field that holds each
- * field of the draft.
+ * pointer the message holds names and binds the held field. A draft that starts to read
+ * a held message appends the fields it lacks, and binds the field that holds each field
+ * of the draft.
  */
 const placeDrafts = ({
   drafts,
@@ -668,13 +667,15 @@ const placeDrafts = ({
  * Appends each draft's fields to the message format of its topic, in the ICD of its
  * entry. A new topic reads the held message of its target, which gains the fields it
  * lacks. A topic with no format gets a new message, named after the topic, in the ICD
- * of its entry or target, or in the ICD of the form. One batch creates the enumerations
- * that the new fields link and edits the other ICDs. Then the edits to the ICD of the
- * form go through the form, planned from its value after the batch.
+ * of its entry or target, or in the ICD of the form, else in a new ICD. One batch
+ * creates the enumerations that the new fields link and the new ICD, and edits the
+ * other ICDs. Then the edits to the ICD of the form go through the form, planned from
+ * its value after the batch.
  */
 const addTopics = async ({
   client,
   format,
+  name,
   entries,
   drafts,
   bind,
@@ -685,10 +686,13 @@ const addTopics = async ({
     ...drafts.flatMap(({ target }) => target?.icd ?? []),
   ]);
   const byICD = new Map<icd.Key, Draft[]>();
+  const homeless: Draft[] = [];
   for (const draft of drafts) {
-    const { icd: key } = placeOf(draft, entries, messages, home);
-    map.getOrInsert(byICD, key, () => []).push(draft);
+    const destination = destinationOf(draft, entries, messages, home);
+    if (destination == null) homeless.push(draft);
+    else map.getOrInsert(byICD, destination.icd, () => []).push(draft);
   }
+  const created = homeless.length === 0 ? undefined : planICD(name, homeless, bind);
   const own = home == null ? [] : (byICD.get(home) ?? []);
   if (home != null) byICD.delete(home);
   const actions = new Map<icd.Key, icd.Action[]>();
@@ -716,6 +720,7 @@ const addTopics = async ({
   // readMessages read these ICDs, so the client cache serves them.
   const others = await client.icds.retrieve([...byICD.keys()]);
   const enumerations = [
+    ...(created?.enumerations ?? []),
     ...(format == null ? [] : named(format.key, format.form.value().name, planned)),
     ...others.flatMap(({ key, name }) => named(key, name, placement)),
   ];
@@ -723,6 +728,7 @@ const addTopics = async ({
     ...(enumerations.length === 0
       ? []
       : [client.enumerations.createRequest(enumerations)]),
+    ...(created == null ? [] : [client.icds.createRequest(created.icd)]),
     ...[...actions].map(([key, pending]) => client.icds.dispatchRequest(key, pending)),
   ];
   if (requests.length > 0) await client.batch.send(requests);
@@ -739,7 +745,10 @@ const addTopics = async ({
     placement.held.push(...held);
     placement.reads.push(...reads);
   });
-  return { added: entriesOf(placement.reads), held: placement.held };
+  return {
+    added: [...(created?.added ?? []), ...entriesOf(placement.reads)],
+    held: placement.held,
+  };
 };
 
 const SourceItem = (props: Tree.ItemRenderProps<string>) => (
@@ -1148,28 +1157,18 @@ const Entries: FC<EntriesProps> = ({
         dataTypes,
       );
     };
-    const homeFormat =
-      home == null || format == null ? undefined : { key: home, form: format };
-    // With no form of a home ICD, the drafts with no target make a new ICD.
-    const fresh =
-      homeFormat == null ? drafts.filter(({ target }) => target == null) : [];
-    const placed = drafts.filter((d) => !fresh.includes(d));
-    const created =
-      fresh.length === 0
-        ? undefined
-        : await createICD(client, device.name, fresh, bind);
-    const grew =
-      placed.length === 0
-        ? undefined
+    const { added, held: grown } =
+      drafts.length === 0
+        ? { added: [], held: [] }
         : await addTopics({
             client,
-            format: homeFormat,
+            format:
+              home == null || format == null ? undefined : { key: home, form: format },
+            name: device.name,
             entries: plain,
-            drafts: placed,
+            drafts,
             bind,
           });
-    const added = [...(created?.added ?? []), ...(grew?.added ?? [])];
-    const grown = [...(created?.held ?? []), ...(grew?.held ?? [])];
     push([...added, ...tags]);
     // A held message that the add starts to read stays in its ICD when the read goes.
     const reused = new Set(

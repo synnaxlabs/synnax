@@ -15,6 +15,7 @@ import {
   type Appends,
   createAdditions,
   createExtensions,
+  type Enumerations,
   type Extension,
   type KindMessage,
   type MessagesOf,
@@ -137,7 +138,7 @@ export const planAdd = ({
     reused: new Map(),
     enumerations: [],
   };
-  const created: ICD.Reuse.Enumerations = new Map();
+  const created: Enumerations = new Map();
   const inputsOf = (topic: string): ICD.Reuse.Inputs =>
     map.getOrInsert(plan.inputs, topic, () => new Map());
   const held = topics.map(({ topic }) => readsOf(recordsOf(topic), messagesOf));

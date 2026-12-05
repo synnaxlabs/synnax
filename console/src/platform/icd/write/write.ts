@@ -180,7 +180,7 @@ export const create = (
  * sends it.
  * @returns the fields it appends.
  */
-export const append = (
+const append = (
   to: Inserter,
   message: icd.Message,
   fields: icd.JSONField[],

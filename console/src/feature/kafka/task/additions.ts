@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { icd, kafka } from "@synnaxlabs/client";
+import { type enumeration, icd, kafka } from "@synnaxlabs/client";
 import { json, map, unique, uuid } from "@synnaxlabs/x";
 
 import type { ReadRecord } from "@/feature/kafka/task/types";
@@ -15,6 +15,41 @@ import { ICD } from "@/platform/icd";
 
 /** The pointers of the fields picked from each shape of a sample, by shape key. */
 export type Picks = Map<string, Set<string>>;
+
+/** The new enumerations that the fields an add creates link, by key. */
+export type Enumerations = Map<enumeration.Key, ICD.UnnamedEnumeration>;
+
+/** @returns read, after it adds its new enumeration, if any, to enumerations. */
+const collect = (read: ICD.ReadField, enumerations: Enumerations): ICD.ReadField => {
+  if (read.enumeration != null)
+    enumerations.set(read.enumeration.key, read.enumeration);
+  return read;
+};
+
+/**
+ * @returns whether f of shape takes a default: some records lack it, and it is not the
+ * timestamp of shape.
+ */
+const takesDefault = (shape: json.Shape, f: json.InferredField): boolean =>
+  f.optional && f.pointer !== shape.index;
+
+/**
+ * @returns a read field of f in shape named name. A field that some records lack takes
+ * the default of its Default input.
+ */
+const createField = (
+  f: json.InferredField,
+  name: string,
+  shape: json.Shape,
+  defaults: ICD.Reuse.FieldDefaults,
+  inputs: ICD.Reuse.Inputs,
+  enumerations: Enumerations,
+): icd.JSONField => {
+  const read = collect(ICD.createReadField(f, name), enumerations);
+  return takesDefault(shape, f)
+    ? ICD.Reuse.withInput(read, json.shapeKey(shape), f.pointer, defaults, inputs)
+    : read.field;
+};
 
 /** A message that new records read, and those records. */
 export interface Addition {
@@ -312,7 +347,7 @@ const reuse = (
   appends: Appends,
   defaults: ICD.Reuse.FieldDefaults,
   inputs: ICD.Reuse.Inputs,
-  enumerations: ICD.Reuse.Enumerations,
+  enumerations: Enumerations,
 ): Addition => {
   const gained = map.getOrInsert(appends, message.key, () => []);
   const stamp = shape.fields.find(({ pointer }) => pointer === shape.index);
@@ -328,7 +363,7 @@ const reuse = (
   const appended = lacking.map((f, i) => {
     const field = carried.get(f.pointer);
     if (field != null) return { ...field, key: uuid.create() };
-    const read = ICD.Reuse.collect(ICD.createReadField(f, names[i]), enumerations);
+    const read = collect(ICD.createReadField(f, names[i]), enumerations);
     return f === stamp
       ? read.field
       : ICD.Reuse.withInput(read, json.shapeKey(shape), f.pointer, defaults, inputs);
@@ -374,7 +409,7 @@ export const createAdditions = (
   picks: Picks,
   defaults: ICD.Reuse.FieldDefaults,
   inputs: ICD.Reuse.Inputs,
-  enumerations: ICD.Reuse.Enumerations,
+  enumerations: Enumerations,
   reads: Reads,
   heldIn: (icdKey?: icd.Key) => icd.Message[],
   nameOf: (recordKey: string) => string,
@@ -424,7 +459,7 @@ export const createAdditions = (
     const named = new Map(
       picked.map((f, i) => [
         f,
-        ICD.Reuse.createField(f, names[i], shape, defaults, inputs, enumerations),
+        createField(f, names[i], shape, defaults, inputs, enumerations),
       ]),
     );
     const fields = shape.fields.flatMap((f): icd.JSONField[] => {
@@ -597,7 +632,7 @@ export const createExtensions = (
   picks: Picks,
   defaults: ICD.Reuse.FieldDefaults,
   inputs: ICD.Reuse.Inputs,
-  enumerations: ICD.Reuse.Enumerations,
+  enumerations: Enumerations,
   records: ReadRecord[],
   messagesOf: MessagesOf,
   nameOf: (recordKey: string) => string,
@@ -693,12 +728,9 @@ export const createExtensions = (
     // The first pick that takes a default gives the merged field its input.
     fields: added.map(({ field, picks }) => {
       const [merged] = ICD.mergeFields(picks.map(({ f }) => f));
-      const read = ICD.Reuse.collect(
-        ICD.createReadField(merged, field.name),
-        enumerations,
-      );
+      const read = collect(ICD.createReadField(merged, field.name), enumerations);
       const built = { ...read, field: { ...read.field, key: field.key } };
-      const input = picks.find(({ f, shape }) => ICD.Reuse.takesDefault(shape, f));
+      const input = picks.find(({ f, shape }) => takesDefault(shape, f));
       return input == null
         ? built.field
         : ICD.Reuse.withInput(
@@ -722,14 +754,14 @@ const createKindMessage = (
   nameOf: (recordKey: string) => string,
   defaults: ICD.Reuse.FieldDefaults,
   inputs: ICD.Reuse.Inputs,
-  enumerations: ICD.Reuse.Enumerations,
+  enumerations: Enumerations,
 ): KindMessage => {
   const kept = shape.fields.filter(
     (f) => f.pointer === shape.index || picked.includes(f),
   );
   const names = ICD.fieldNames(kept.map(({ pointer }) => pointer));
   const fields = kept.map((f, i) =>
-    ICD.Reuse.createField(f, names[i], shape, defaults, inputs, enumerations),
+    createField(f, names[i], shape, defaults, inputs, enumerations),
   );
   const message: icd.Message = {
     key: uuid.create(),

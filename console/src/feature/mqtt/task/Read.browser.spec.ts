@@ -1979,6 +1979,43 @@ describe("MQTT read form", () => {
         expect(pump.messages.map(({ message }) => message)).toEqual([twin.key]);
       });
 
+      it("should make a new ICD and add to a found ICD in one batch when the task reads no entries", async () => {
+        const { dev, draft, twin, elsewhere } = await renderElsewhere();
+        const scanner = await openScanner(client, dev.rack);
+        const dialog = await openAddData();
+        const kiln = { fields: [createValue("pressure")], count: 1 };
+        await scanner.answer({
+          data: {
+            topics: [
+              {
+                topic: PUMP,
+                payload: "{}",
+                shapes: [createPumpShape("temperature", "pressure")],
+                retained: true,
+              },
+              { topic: "plant/kiln", payload: "{}", shapes: [kiln], retained: true },
+            ],
+            truncated: false,
+          },
+        });
+        fireEvent.click(await dialog.findByRole("checkbox", { name: "Pick pump" }));
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Pick kiln" }));
+        fireEvent.click(dialog.getByText("pump"));
+        await findTwin(elsewhere);
+        // A second batch could fail after the first made the new ICD.
+        const send = vi.spyOn(client.batch, "send");
+        onTestFinished(() => send.mockRestore());
+        fireEvent.click(dialog.getByRole("button", { name: "Add 3 fields" }));
+        const pump = await retrievePump(draft.key);
+        expect(pump.icd).toBe(elsewhere.key);
+        expect(pump.messages.map(({ message }) => message)).toEqual([twin.key]);
+        const entries = (await retrieveEntries(draft.key)).map(plainOf);
+        const added = entries.find(({ topic }) => topic === "plant/kiln");
+        assertDefined(added);
+        expect(added.icd).not.toBe(elsewhere.key);
+        expect(send).toHaveBeenCalledTimes(1);
+      });
+
       it("should link a new enumeration, named after a found ICD, from a field with labels that the ICD gains", async () => {
         const { dev, draft, elsewhere } = await renderElsewhere();
         const shape = createPumpShape("temperature");
@@ -2319,6 +2356,42 @@ describe("MQTT read form", () => {
         await typeDefault(dialog, "flow", "2");
         fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
         expect(await pumpDefaultOf(draft.key, "/flow")).toBe(2);
+      });
+
+      it("should clear a search that hides the topic of a refused Default input", async () => {
+        const { dev } = await renderRead();
+        const scanner = await openScanner(client, dev.rack);
+        const dialog = await openAddData();
+        const pump = {
+          fields: [TIME, createOptional("flow")],
+          index: "/time",
+          count: 1,
+        };
+        await scanner.answer({
+          data: {
+            topics: [
+              { topic: PUMP, payload: "{}", shapes: [pump], retained: true },
+              {
+                topic: "plant/kiln",
+                payload: "{}",
+                shapes: [{ fields: [createValue("level")], count: 1 }],
+                retained: true,
+              },
+            ],
+            truncated: false,
+          },
+        });
+        fireEvent.click(await dialog.findByRole("checkbox", { name: "Record flow" }));
+        await typeDefault(dialog, "flow", "fast");
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Pick kiln" }));
+        const search = dialog.getByPlaceholderText<HTMLInputElement>("Search topics");
+        fireEvent.change(search, { target: { value: "kiln" } });
+        await waitFor(() => expect(dialog.queryByText("pump")).toBeNull());
+        fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+        const input = await dialog.findByRole("textbox", { name: "Default of flow" });
+        await waitFor(() => expect(document.activeElement).toBe(input));
+        expect(search.value).toBe("");
+        expect(dialog.getByText("pump")).toBeTruthy();
       });
 
       it("should give an optional field that extends a held message the default of its Default input", async () => {

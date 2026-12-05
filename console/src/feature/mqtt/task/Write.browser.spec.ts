@@ -2457,6 +2457,27 @@ describe("MQTT Write form", () => {
         expect(first).toMatchObject({ message: { bindings: target.message.bindings } });
       });
 
+      it("should append no field inside a held JSON field", async () => {
+        const setpoint = createField("setpoint", "float");
+        const status = createField("status", "json");
+        const { ic, message, target } = await createFormatTarget([setpoint, status]);
+        const [shape] = PUMP.shapes;
+        const code = { ...shape.fields[0], pointer: "/status/code" };
+        const { dialog, draft } = await openOnPickedTopic([target], {
+          ...PUMP,
+          shapes: [{ ...shape, fields: [shape.fields[0], code] }],
+        });
+        await findMessageSelect();
+        fireEvent.click(addOf(dialog));
+        const added = await retrievePlainTarget(draft.key, PUMP.topic);
+        expect(added.message.message).toBe(message.key);
+        const [saved] = await client.icds.retrieve([ic.key]);
+        expect(ICD.jsonFields(saved.messages[0]).map(({ key }) => key)).toEqual([
+          setpoint.key,
+          status.key,
+        ]);
+      });
+
       it("should send the write time from a held timestamp field with no default", async () => {
         const setpoint = createField("setpoint", "float");
         const time = createField("time", "timestamp", { timeFormat: "unix_ms" });

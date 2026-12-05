@@ -88,8 +88,8 @@ export const pickNewMessage = async (current: string, text: string): Promise<voi
 /**
  * Picks option, such as "New message", in the select of the held message that the
  * fields of a shape read or send.
- * @param name - The name of the select. It ends with the message that the select
- * shows, so match its start, such as `/^Message of plant\/oven /`.
+ * @param name - The name of the select. It ends with the message that the select shows,
+ * so match its start, such as `/^Message of plant\/oven /`.
  */
 export const pickMessage = async (name: string | RegExp, option: string) => {
   fireEvent.click(await screen.findByRole("button", { name }));

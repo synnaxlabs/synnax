@@ -17,7 +17,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Synnax } from "@synnaxlabs/pluto";
-import { type json, math, payload } from "@synnaxlabs/x";
+import { type json, math, payload, search } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import { useEffect, useState } from "react";
 
@@ -155,6 +155,13 @@ export const Discover = <E,>({
     () => new Map(),
   );
   const [focus, setFocus] = useState<ICD.Reuse.Focus | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [term, setTerm] = useState("");
+  // A topic that the user selects takes no focus from a refused add.
+  const select = (topic: string) => {
+    setSelected(topic);
+    setFocus(null);
+  };
   const client = Synnax.use();
   const icds = ICD.useValues(formats);
   // A picked format sends for every topic, so no topic sends a held message.
@@ -273,6 +280,8 @@ export const Discover = <E,>({
     const problem = ICD.Reuse.findProblem(kind.inputsOf?.(additions) ?? NO_INPUTS);
     if (problem != null) {
       const { topic, shape, pointer } = problem;
+      setSelected(topic);
+      if (!search.matches(topic, term.trim())) setTerm("");
       setFocus((prev) => ({
         topic,
         shape,
@@ -293,11 +302,11 @@ export const Discover = <E,>({
   const promptTopic = Modals.useRename();
   const handleError = Status.useErrorHandler();
   // A topic added by name is named first, so a cancel creates no message.
-  const addTopic = (term: string, create: (topic: string, picks: Picks) => E) =>
+  const addTopic = (name: string, create: (topic: string, picks: Picks) => E) =>
     handleError(async () => {
       const topic =
-        term !== ""
-          ? term
+        name !== ""
+          ? name
           : (
               await promptTopic({
                 title: "Add topic",
@@ -345,7 +354,11 @@ export const Discover = <E,>({
             unlistedHint={kind.unlistedHint}
             value={topicPicks}
             onChange={setTopicPicks}
-            onAddByName={(term) => addTopic(term, createTopic)}
+            selected={selected}
+            onSelect={select}
+            term={term}
+            onTermChange={setTerm}
+            onAddByName={(name) => addTopic(name, createTopic)}
             held={heldPicker}
             reads={reads}
             defaults={
@@ -359,7 +372,6 @@ export const Discover = <E,>({
                         ICD.Reuse.withDefault(prev, topic, shape, pointer, text),
                       ),
                     focus,
-                    onSelect: () => setFocus(null),
                   }
             }
           >

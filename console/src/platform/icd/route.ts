@@ -43,8 +43,8 @@ export interface Route<M> {
 
 /**
  * @returns the values that the documents of shape hold at pointer: the enum labels of
- * the field there, or its sample when every document holds that value. [undefined]
- * when no field is at pointer, and undefined when the values are not known.
+ * the field there, or its sample when every document holds that value. [undefined] when
+ * no field is at pointer, and undefined when the values are not known.
  */
 const valuesAt = ({ fields }: Shape, pointer: string): unknown[] | undefined => {
   const field = fields.find((f) => f.pointer === pointer);
