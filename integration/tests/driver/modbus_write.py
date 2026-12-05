@@ -121,7 +121,7 @@ class ModbusWriteWordOrder(ModbusWriteTaskCase):
     command_values: list[list[float]] | None = [[1.5, 1.5], [1.5, 1.5]]
 
     @override
-    def build(self) -> sy.modbus.WriteTask:
+    def create_task(self) -> sy.modbus.WriteTask:
         self.client.modbus.servers.dispatch(
             self.client.modbus.servers.retrieve(name=self.device_name).key,
             modbus.server.set(
@@ -130,7 +130,7 @@ class ModbusWriteWordOrder(ModbusWriteTaskCase):
                 )
             ),
         )
-        return super().build()
+        return super().create_task()
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.modbus.WriteChannel]:
@@ -272,7 +272,7 @@ class ModbusWriteRegisterBitsMasked(ModbusWriteRegisterBits):
     task_name = "Modbus Write Register Bits Masked"
 
     @override
-    def build(self) -> sy.modbus.WriteTask:
+    def create_task(self) -> sy.modbus.WriteTask:
         masked = ModbusSim.create_server(self.client, self.device_rack().key)
         masked.name = "Modbus Mask Write Server"
         masked.request_policy.mask_write_supported = True

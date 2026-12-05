@@ -99,7 +99,7 @@ class ModbusReadTaskCase(SimulatorCase, ReadTaskCase[sy.modbus.ReadTask]):
         return [ch.channel for ch in task.config.channels]
 
     @override
-    def build(self) -> sy.modbus.ReadTask:
+    def create_task(self) -> sy.modbus.ReadTask:
         return sy.modbus.ReadTask(
             name=self.task_name,
             device=self.client.modbus.servers.retrieve(name=self.device_name).key,
@@ -122,7 +122,7 @@ class ModbusWriteTaskCase(SimulatorCase, WriteTaskCase[sy.modbus.WriteTask]):
         return [ch.channel for ch in task.config.channels]
 
     @override
-    def build(self) -> sy.modbus.WriteTask:
+    def create_task(self) -> sy.modbus.WriteTask:
         return sy.modbus.WriteTask(
             name=self.task_name,
             device=self.client.modbus.servers.retrieve(name=self.device_name).key,
