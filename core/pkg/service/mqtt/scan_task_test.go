@@ -450,6 +450,24 @@ var _ = Describe("Scan task", func() {
 		)
 
 		Describe("TLS", func() {
+			It("Should negotiate a hybrid post-quantum key exchange with the broker",
+				func(ctx SpecContext) {
+					tlsCfg, caFile := createCerts()
+					curves := RecordCurves(tlsCfg)
+					broker := startBrokerWith(brokerOptions{tls: tlsCfg})
+					stat := check(
+						ctx,
+						broker.port,
+						withTLS(tls.CertificateAuthorityServerTrust{
+							Certificate: createCA(ctx, caFile),
+						}),
+					)
+					Expect(stat.Variant).To(Equal(status.VariantSuccess))
+					Eventually(curves).ShouldNot(BeEmpty())
+					Expect(curves()).To(HaveEach(xtls.X25519MLKEM768))
+				},
+			)
+
 			It("Should verify the broker against a stored CA", func(ctx SpecContext) {
 				tlsCfg, caFile := createCerts()
 				broker := startBrokerWith(brokerOptions{tls: tlsCfg})
