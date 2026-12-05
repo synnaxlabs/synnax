@@ -35,15 +35,6 @@ class TargetFilter:
     exclude: list[str] | None = None
 
     @property
-    def is_empty(self) -> bool:
-        return (
-            not self.file_filter
-            and self.sequence_filter is None
-            and not self.case_filters
-            and self.exclude is None
-        )
-
-    @property
     def case_filters(self) -> list[list[str]]:
         """The case filters that a test must match each of."""
         return [f for f in (self.case_filter, self.flag_filter) if f is not None]

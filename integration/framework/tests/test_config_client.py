@@ -288,6 +288,24 @@ class TestConfigClient:
         _, defs = config_client.ConfigClient(tests_dir=cases_dir).load(loaded)
         assert [d.case for d in defs] == ["config_client_spec/plain"]
 
+    def test_filter_matches_nothing(self, cases_dir: Path) -> None:
+        """Should name each case filter when no test matches all of them."""
+        write_case(
+            cases_dir, case="config_client_spec/alpha", source=named_case("Alpha")
+        )
+        (cases_dir / "spec_tests.json").write_text(
+            json.dumps(
+                {"sequences": [{"tests": [{"case": "config_client_spec/alpha"}]}]}
+            )
+        )
+        with pytest.raises(
+            ValueError,
+            match=r"^No tests found matching filters: case='alpha', case='beta'$",
+        ):
+            config_client.ConfigClient(tests_dir=cases_dir).load(
+                target_filter(parse_args(["spec/alpha", "-f", "beta"]))
+            )
+
     def test_sequence_not_an_object(self, cases_dir: Path) -> None:
         """Should fail on a sequence entry that is not an object."""
         cases_dir.mkdir(parents=True)
