@@ -142,6 +142,108 @@ var _ = Describe("Entries", func() {
 		)).Error().To(MatchError(entriesErr))
 	})
 
+	Describe("A noted record that the delete holds", func() {
+		var (
+			noteSvc *impact.Service
+			kind    func(e gorp.DeleteEffect) gorp.DeleteEffects
+		)
+		held := gorp.Target{Table: "range", Key: "r"}
+		note := impact.Entry{
+			Record: rangeOf("r"),
+			Effect: impact.EffectKeep,
+			Notes:  []impact.Note{impact.NoteBareRebind},
+		}
+		BeforeEach(func() {
+			noteSvc = MustSucceed(impact.OpenService(impact.ServiceConfig{
+				Deleters: map[resource.Type]impact.Deleter{
+					label: {
+						Plan: func(
+							_ context.Context,
+							_ gorp.Snapshot,
+							ids []resource.ID,
+						) ([]resource.ID, gorp.DeleteEffects, error) {
+							e := gorp.DeleteEffect{Target: gorp.Target{Table: "label"}}
+							e.Holder = held
+							return ids, kind(e), nil
+						},
+						Delete: func(
+							context.Context,
+							gorp.Tx,
+							[]resource.ID,
+							gorp.DeleteEffects,
+						) error {
+							return nil
+						},
+						// Each delete notes the range that holds the label.
+						Entries: func(
+							_ context.Context,
+							_ gorp.Snapshot,
+							_ []resource.ID,
+							_ gorp.DeleteEffects,
+							visible func(resource.ID) bool,
+						) (shown, hidden []impact.Entry, err error) {
+							if visible != nil && !visible(note.Record) {
+								return nil, []impact.Entry{note}, nil
+							}
+							return []impact.Entry{note}, nil, nil
+						},
+					},
+				},
+				RecordOf: func(t gorp.Target) resource.ID {
+					return resource.ID{Type: resource.Type(t.Table), Key: t.Key}
+				},
+			}))
+		})
+		plan := func(ctx SpecContext, visible func(resource.ID) bool) impact.Plan {
+			GinkgoHelper()
+			return MustSucceed(noteSvc.Plan(
+				ctx,
+				db,
+				[]resource.ID{labelOf("1")},
+				impact.PlanOptions{Visible: visible},
+			))
+		}
+
+		DescribeTable(
+			"Should give the note to the entry of the record's effect",
+			func(ctx SpecContext, k func(gorp.DeleteEffect) gorp.DeleteEffects, effect impact.Effect) {
+				kind = k
+				entries := plan(ctx, nil).Entries
+				Expect(entries).To(HaveLen(1))
+				Expect(entries[0].Effect).To(Equal(effect))
+				Expect(entries[0].Notes).To(Equal([]impact.Note{impact.NoteBareRebind}))
+			},
+			Entry("a restrict", func(e gorp.DeleteEffect) gorp.DeleteEffects {
+				return gorp.DeleteEffects{Restricts: []gorp.DeleteEffect{e}}
+			}, impact.EffectRestrict),
+			Entry("a detach", func(e gorp.DeleteEffect) gorp.DeleteEffects {
+				return gorp.DeleteEffects{Detaches: []gorp.DeleteEffect{e}}
+			}, impact.EffectDetach),
+		)
+
+		It("Should list a record that keeps a weak link once, as the noted entry", func(
+			ctx SpecContext,
+		) {
+			kind = func(e gorp.DeleteEffect) gorp.DeleteEffects {
+				return gorp.DeleteEffects{Weak: []gorp.DeleteEffect{e}}
+			}
+			p := plan(ctx, nil)
+			Expect(p.Entries).To(Equal([]impact.Entry{note}))
+			Expect(p.Kept).To(BeZero())
+		})
+
+		It("Should count a hidden noted record once, under its effect", func(
+			ctx SpecContext,
+		) {
+			kind = func(e gorp.DeleteEffect) gorp.DeleteEffects {
+				return gorp.DeleteEffects{Restricts: []gorp.DeleteEffect{e}}
+			}
+			p := plan(ctx, func(id resource.ID) bool { return id != note.Record })
+			Expect(p.Entries).To(BeEmpty())
+			Expect(p.Hidden).To(Equal(impact.Hidden{Restrict: 1}))
+		})
+	})
+
 	Describe("Token", func() {
 		records := []resource.ID{labelOf("1")}
 		withPath := func(path *string) impact.Plan {

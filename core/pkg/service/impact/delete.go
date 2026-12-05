@@ -94,7 +94,7 @@ func (s *Service) planDelete(
 			return planned{}, err
 		}
 	}
-	s.addEntries(&p, removed)
+	held := s.addEntries(&p, removed)
 	added := false
 	for _, b := range p.batches {
 		if b.deleter.Entries == nil {
@@ -104,10 +104,16 @@ func (s *Service) planDelete(
 		if err != nil {
 			return planned{}, err
 		}
-		p.Entries = append(p.Entries, more...)
-		added = added || len(more) > 0
+		for _, e := range more {
+			if !foldNotes(&p, held, e) {
+				p.Entries = append(p.Entries, e)
+				added = true
+			}
+		}
 		for _, e := range hidden {
-			p.Hidden.count(e.Effect)
+			if !foldNotes(&p, held, e) {
+				p.Hidden.count(e.Effect)
+			}
 		}
 	}
 	if added {
@@ -170,8 +176,12 @@ func (s *Service) orderBatches(p *planned, removed map[resource.ID]int) error {
 // first of its effects in the order restrict, cascade, detach, and counts in p.Kept
 // each other record that keeps a weak link. A holder in removed gets neither, since p
 // deletes it. A restrict entry offers cancel, and delete only when the service has a
-// Deleter for the type of its record.
-func (s *Service) addEntries(p *planned, removed map[resource.ID]int) {
+// Deleter for the type of its record. It returns the effect of each record with an
+// entry, and no effect for each record that p.Kept counts.
+func (s *Service) addEntries(
+	p *planned,
+	removed map[resource.ID]int,
+) map[resource.ID]Effect {
 	var restricts, cascades, detaches int
 	for _, b := range p.batches {
 		restricts += len(b.effects.Restricts)
@@ -234,6 +244,28 @@ func (s *Service) addEntries(p *planned, removed map[resource.ID]int) {
 		}
 	}
 	slices.SortFunc(p.Entries, CompareEntries)
+	return effectOf
+}
+
+// foldNotes gives the notes of e, an entry that a Deleter adds beyond the holders, to
+// the entry that p already gives its record, and reports true, so each record keeps
+// one entry and a note never sets its effect. A record that p.Kept counts leaves the
+// count, and foldNotes reports false, so e takes its place.
+func foldNotes(p *planned, held map[resource.ID]Effect, e Entry) bool {
+	effect, ok := held[e.Record]
+	if !ok {
+		return false
+	}
+	if effect == "" {
+		delete(held, e.Record)
+		p.Kept--
+		return false
+	}
+	i := slices.IndexFunc(p.Entries, func(x Entry) bool { return x.Record == e.Record })
+	notes := slices.Concat(p.Entries[i].Notes, e.Notes)
+	slices.Sort(notes)
+	p.Entries[i].Notes = slices.Compact(notes)
+	return true
 }
 
 func hasKey[V any](m map[resource.ID]V, k resource.ID) bool {
