@@ -281,12 +281,13 @@ var _ = Describe("Changes", func() {
 				Expect(derived(tx)).To(BeFalse())
 			})
 
-		It("Should run f on a DB", func(ctx SpecContext) {
-			Expect(gorp.Derive(db, func() error { return create("a")(ctx, db) })).
-				To(Succeed())
-			Expect(records.NewRetrieve().
-				Where(gorp.MatchKeys[int32, entry](1)).
-				Exists(ctx, db)).To(BeTrue())
+		It("Should panic for a DB", func() {
+			derive := func() {
+				Expect(gorp.Derive(db, func() error { return nil })).To(Succeed())
+			}
+			Expect(
+				derive,
+			).To(PanicWith("[gorp] - Derive needs a transaction, not a DB"))
 		})
 	})
 

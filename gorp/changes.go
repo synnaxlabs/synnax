@@ -65,14 +65,14 @@ func ChangesOf(tx Tx) Changes {
 }
 
 // Derive runs f and records each typed write through tx while f runs as derived, as
-// Gorp records a cascade, a detach, or a Retarget: a write that follows from the
-// request, such as an edit of text that names a renamed record, and not one that the
-// request makes itself. A record that tx also writes outside f is not derived. Derive
-// returns the error of f. On a DB, which records no changes, it only runs f.
+// Gorp records a cascade, a detach, or a Retarget: a write that a change of another
+// record causes, such as an edit of text that names a renamed record. A record that tx
+// also writes outside f is not derived. Derive returns the error of f. Call it on the
+// goroutine that writes through tx. It panics when tx is a DB.
 func Derive(tx Tx, f func() error) error {
 	state := tx.txIdentity()
 	if state == nil {
-		return f()
+		panic("[gorp] - Derive needs a transaction, not a DB")
 	}
 	state.deriving++
 	defer func() { state.deriving-- }()
