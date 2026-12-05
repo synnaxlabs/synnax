@@ -78,6 +78,7 @@ describe("slaveZ", () => {
     ["an empty name", { name: "" }],
     ["a negative serial", { serial: -1 }],
     ["a fractional serial", { serial: 1.5 }],
+    ["a serial above 2^53 - 1", { serial: 2 ** 53 }],
     [
       "an entry without bits",
       { pdos: { inputs: [{ ...ENTRY, pdoIndex: 0x1a00, bitLength: 0 }] } },
