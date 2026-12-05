@@ -260,7 +260,17 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			s := newServer()
-			ca, cert := uuid.New(), uuid.New()
+			keys := make([]certificate.Key, 2)
+			for i := range keys {
+				c := certificate.Certificate{Variant: certificate.FileCertificate{
+					Name:            "Server certificate",
+					CertificatePath: "/certs/server.pem",
+					Rack:            rackSvc.EmbeddedKey,
+				}}
+				Expect(certs.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
+				keys[i] = c.Base().Key
+			}
+			ca, cert := keys[0], keys[1]
 			s.Transport = tls.Transport{Variant: tls.TLSTransport{TLS: tls.TLS{
 				ServerTrust: tls.ServerTrust{
 					Variant: tls.CertificateAuthorityServerTrust{Certificate: ca},
