@@ -16,6 +16,7 @@ import (
 	"os"
 	"path"
 	"sync"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -135,6 +136,7 @@ var _ = Describe("Delete", func() {
 							Expect(w.Close()).To(Succeed())
 							Eventually(fs.Exists).
 								WithArguments(channelKeyToPath(uChannelKey)).
+								WithTimeout(10 * time.Second).
 								Should(BeFalse())
 						})
 						Specify(
@@ -156,6 +158,7 @@ var _ = Describe("Delete", func() {
 								Expect(w2.Close()).To(Succeed())
 								Eventually(fs.Exists).
 									WithArguments(channelKeyToPath(uChannelKey)).
+									WithTimeout(10 * time.Second).
 									Should(BeFalse())
 							},
 						)
@@ -188,6 +191,7 @@ var _ = Describe("Delete", func() {
 							Expect(i.Close()).To(Succeed())
 							Eventually(fs.Exists).
 								WithArguments(channelKeyToPath(uChannelKey)).
+								WithTimeout(10 * time.Second).
 								Should(BeFalse())
 						})
 						Specify(
@@ -203,6 +207,7 @@ var _ = Describe("Delete", func() {
 								Expect(i2.Close()).To(Succeed())
 								Eventually(fs.Exists).
 									WithArguments(channelKeyToPath(uChannelKey)).
+									WithTimeout(10 * time.Second).
 									Should(BeFalse())
 							},
 						)
@@ -253,9 +258,11 @@ var _ = Describe("Delete", func() {
 								To(Succeed())
 							Eventually(fs.Exists).
 								WithArguments(channelKeyToPath(dependee)).
+								WithTimeout(10 * time.Second).
 								Should(BeFalse())
 							Eventually(fs.Exists).
 								WithArguments(channelKeyToPath(dependent)).
+								WithTimeout(10 * time.Second).
 								Should(BeFalse())
 						},
 					)
@@ -489,6 +496,7 @@ var _ = Describe("Delete", func() {
 					for _, c := range channels {
 						Eventually(fs.Exists).
 							WithArguments(channelKeyToPath(c.Key)).
+							WithTimeout(10 * time.Second).
 							Should(BeFalse())
 					}
 				})

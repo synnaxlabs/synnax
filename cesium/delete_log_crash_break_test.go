@@ -1,0 +1,76 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cesium_test
+
+import (
+	"context"
+	"math/rand/v2"
+	"strconv"
+	"strings"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+const (
+	breakIdx  cesium.ChannelKey = 1
+	breakData cesium.ChannelKey = 2
+)
+
+func breakOpen(ctx context.Context, fs xfs.FS) (*cesium.DB, func()) {
+	GinkgoHelper()
+	db := MustSucceed(cesium.Open(
+		ctx,
+		"",
+		cesium.WithFS(fs),
+		cesium.WithPointerLog(),
+		cesium.WithRandom(rand.NewPCG(1, 2)),
+	))
+	stop := StartRun(db.Run)
+	return db, func() {
+		stop()
+		Expect(db.Close()).To(Succeed())
+	}
+}
+
+func breakWrite(ctx context.Context, db *cesium.DB, seconds ...telem.TimeStamp) {
+	GinkgoHelper()
+	keys := []cesium.ChannelKey{breakIdx, breakData}
+	values := make([]int64, len(seconds))
+	for i, s := range seconds {
+		values[i] = int64(s)
+	}
+	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+		Channels: keys,
+		Clock:    breakIdx,
+		Start:    seconds[0] * telem.SecondTS,
+	}))
+	MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+		telem.NewSeriesSecondsTSV(seconds...),
+		telem.NewSeries(values),
+	}), nil))
+	MustSucceed2(w.Commit(ctx, nil))
+	Expect(w.Close()).To(Succeed())
+}
+
+func breakSegments(fs xfs.FS) []string {
+	GinkgoHelper()
+	var out []string
+	for _, e := range MustSucceed(fs.List(strconv.FormatUint(uint64(breakData), 10))) {
+		if strings.HasSuffix(e.Name(), ".seg") {
+			out = append(out, e.Name())
+		}
+	}
+	return out
+}
