@@ -475,9 +475,11 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       if (event.variant === "delete") this.drop(event.key);
       else if (event.origin === "fetch") this.addRead(event.key);
     });
-    // A doc with local edits or undo history must stay cached.
+    // A doc with local edits or undo history must stay cached. A trim drops the others
+    // with no delete event.
     this.docs.hold({
       held: () => [...this.rebases.keys(), ...this.queues.keys(), ...this.undos.keys()],
+      drop: (keys) => keys.forEach((key) => this.reads.delete(key)),
       creating: () => this.creating(),
     });
     this.docs.intercept({
