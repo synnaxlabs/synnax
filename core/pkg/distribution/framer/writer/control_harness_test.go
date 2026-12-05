@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
+	alamostestutil "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -31,7 +32,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -90,11 +90,7 @@ func mustOpenLogDBOnFS(ctx context.Context, fsys fs.FS) *testDB {
 // mustOpenLogDBOnFS does, and returns the warnings that its writers log.
 func mustOpenLogDBWithLogs(ctx context.Context) (*testDB, *observer.ObservedLogs) {
 	GinkgoHelper()
-	core, logs := observer.New(zapcore.WarnLevel)
-	logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-		ZapLogger: zap.New(core),
-	}))
-	ins := alamos.New("test", alamos.WithLogger(logger))
+	ins, logs := alamostestutil.ObservedInstrumentation(zapcore.WarnLevel)
 	return openTestDB(ctx, fs.NewMem(), true, ins), logs
 }
 

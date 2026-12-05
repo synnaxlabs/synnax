@@ -115,8 +115,8 @@ func (e *clockEntry) follow(ctx context.Context, ts *cesium.DB) {
 
 // handTo hands the writer of e to leader through a writer of cfg. A handoff that fails
 // drops the samples the writer held and logs a warning. When the handoff refused the
-// writer, leader then opens a writer of its own. When the open of the writer of cfg
-// failed, leader keeps that error. The caller holds e.mu.
+// writer, leader then opens a writer of its own. Otherwise, leader keeps the error of
+// the handoff. The caller holds e.mu.
 func (e *clockEntry) handTo(
 	ctx context.Context,
 	ts *cesium.DB,

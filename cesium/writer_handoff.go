@@ -22,7 +22,7 @@ import (
 // Handoff closes w and opens a writer of cfg on the clock of w in its place, in a new
 // stretch. It fails when w has uncommitted samples. On an error, Handoff closes w, and
 // its error names the clock and the time range of the samples it dropped. A handoff
-// refuses a start of cfg in stored data, as an open does. Handoff fails on the old
+// fails on a start of cfg in stored data, as an open does. Handoff fails on the old
 // layout, where each writer of a clock stays open. An error that refuses w before the
 // open of the next writer is marked with ErrHandoffRefused.
 func (db *DB) Handoff(
@@ -68,8 +68,8 @@ func (db *DB) Handoff(
 	return db.handoffLog(ctx, w, cfg)
 }
 
-// checkHandoff refuses a handoff of w to cfg that changes the clock or whether the
-// writer stores samples.
+// checkHandoff returns a validation error for a handoff of w to cfg that changes the
+// clock or whether the writer stores samples.
 func checkHandoff(w *Writer, cfg WriterConfig) error {
 	if cfg.Clock != w.cfg.Clock || !slices.Contains(cfg.Channels, cfg.Clock) {
 		return errors.Wrapf(
