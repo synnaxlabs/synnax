@@ -40,5 +40,16 @@ var _ = Describe("Describe", func() {
 			validate.Errorf("message %q has no fields.", "Ping"),
 			`Message "Ping" has no fields.`,
 		),
+		Entry("a joined validation error with a line for each member",
+			errors.Join(
+				validate.PathedError(
+					validate.Errorf("channel 4 does not exist"), "entries", "0",
+				),
+				validate.PathedError(
+					validate.Errorf("channel 5 does not exist"), "entries", "1",
+				),
+			),
+			"Channel 4 does not exist.\nChannel 5 does not exist.",
+		),
 	)
 })

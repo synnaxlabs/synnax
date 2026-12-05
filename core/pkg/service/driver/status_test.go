@@ -552,6 +552,19 @@ var _ = Describe("StatusHandler", func() {
 				"Topic plant/+/x: must not hold the wildcards + or #.",
 			))
 		})
+		It("should describe a validation error with no config path when the task "+
+			"still runs its last deployed config", func(ctx SpecContext) {
+			Expect(sendFirst(ctx, handler)).To(Succeed())
+			changed := t
+			changed.ConfigHash = "hash-2"
+			err := validate.PathedError(
+				validate.Errorf("channel 4 does not exist"), "entries", "0",
+			)
+			reporter().Report(ctx, changed, "cmd-2", err)
+			Expect(retrieve(ctx).Description).To(Equal(
+				"The task still runs its last deployed config. Channel 4 does not exist.",
+			))
+		})
 		It("should write an error status at boot", func(ctx SpecContext) {
 			reporter().Report(ctx, t, driver.NoCommand, cfgErr)
 			stat := retrieve(ctx)

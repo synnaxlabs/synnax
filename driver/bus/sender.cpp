@@ -32,6 +32,12 @@
 #include "driver/transport/transport.h"
 
 namespace driver::bus {
+namespace {
+x::errors::Error refuse(const std::string &text) {
+    return {driver::errors::CONFIGURATION_ERROR, text};
+}
+}
+
 std::pair<Sender, x::errors::Error> Sender::create(
     const std::vector<synnax::bus::WriteTarget> &targets,
     const std::vector<synnax::icd::ICD> &icds,
@@ -47,18 +53,12 @@ std::pair<Sender, x::errors::Error> Sender::create(
         if (ic == icds.end())
             return {
                 Sender{},
-                x::errors::Error(
-                    driver::errors::CONFIGURATION_ERROR,
-                    "ICD " + target.icd.to_string() + " does not exist"
-                ),
+                refuse("ICD " + target.icd.to_string() + " does not exist"),
             };
         if (!datagram && !ic->framing.has_value())
             return {
                 Sender{},
-                x::errors::Error(
-                    driver::errors::CONFIGURATION_ERROR,
-                    "ICD " + ic->name + " has no framing to split the stream with"
-                ),
+                refuse("ICD " + ic->name + " has no framing to split the stream with"),
             };
         auto [writer, err] = icd::Writer::create(
             target.message,

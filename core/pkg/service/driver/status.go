@@ -268,7 +268,7 @@ func (r ConfigReporter) Report(
 				stat.Details = prev.Details
 				stat.Message = "Failed to deploy changes"
 				stat.Description = "The task still runs its last deployed config. " +
-					err.Error()
+					stat.Description
 			}
 		}
 		stat.Details.Cmd = cmdKey
