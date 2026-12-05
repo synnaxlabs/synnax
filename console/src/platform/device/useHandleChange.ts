@@ -36,7 +36,7 @@ const retrieveGeneric: RetrieveSelected = async (client, key) =>
  */
 export const useHandleChange = (
   onConfigure: (key: device.Key) => void,
-  devicePath: deep.Target<device.Key>,
+  devicePath: deep.Target<device.Key | undefined>,
   retrieve: RetrieveSelected = retrieveGeneric,
 ): ((key: device.Key, ctx: Form.ContextValue) => void) => {
   const client = Synnax.use();
