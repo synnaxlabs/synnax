@@ -13,6 +13,7 @@ package ethercat
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"uuid"
 
@@ -82,6 +83,21 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 						e.Channels[i3].Variant = v4
 					}
 				}
+			},
+			Drop: func(e *ReadConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 ReadChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case EntryReadChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case UnresolvedReadChannel:
+						if v11.Channel == t {
+							return true
+						}
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,
@@ -164,6 +180,21 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					}
 				}
 			},
+			Drop: func(e *ReadConfig, t device.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 ReadChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case EntryReadChannel:
+						if v11.Device == t {
+							return true
+						}
+					case UnresolvedReadChannel:
+						if v11.Device == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -218,6 +249,14 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 						e.StartupParameters[i2].Device = ""
 					}
 				}
+			},
+			Drop: func(e *ReadConfig, t device.Key) {
+				e.StartupParameters = slices.DeleteFunc(e.StartupParameters, func(v6 SlaveStartupParameters) bool {
+					if v6.Device == t {
+						return true
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,
@@ -297,6 +336,21 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 						e.Channels[i3].Variant = v4
 					}
 				}
+			},
+			Drop: func(e *WriteConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 WriteChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case EntryWriteChannel:
+						if v11.CmdChannel == t {
+							return true
+						}
+					case UnresolvedWriteChannel:
+						if v11.CmdChannel == t {
+							return true
+						}
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,
@@ -380,6 +434,21 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 					}
 				}
 			},
+			Drop: func(e *WriteConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 WriteChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case EntryWriteChannel:
+						if v11.StateChannel == t {
+							return true
+						}
+					case UnresolvedWriteChannel:
+						if v11.StateChannel == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -460,6 +529,21 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 						e.Channels[i3].Variant = v4
 					}
 				}
+			},
+			Drop: func(e *WriteConfig, t device.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 WriteChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case EntryWriteChannel:
+						if v11.Device == t {
+							return true
+						}
+					case UnresolvedWriteChannel:
+						if v11.Device == t {
+							return true
+						}
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,
