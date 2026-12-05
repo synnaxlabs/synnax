@@ -680,6 +680,7 @@ class TestWorkflow:
             "APP_CLIENT_ID",
             "BUDGET",
             "LABELS",
+            "MODEL",
             "OUTPUT",
             "POSTHOG_DIR",
             "PR",
