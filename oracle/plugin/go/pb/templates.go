@@ -189,74 +189,7 @@ func {{.Name}}FromPB(pb *{{.PBType}}) ({{.GoType}}, error) {
 {{- range .Fields}}
 	r.{{.GoName}} = {{.BackwardExpr}}
 {{- end}}
-{{- range .OptionalFields}}
-{{- if .MapValueConversion}}
-	if pb.{{.PBName}} != nil {
-		r.{{.GoName}} = make({{.MapValueConversion.GoMapType}}, len(pb.{{.PBName}}))
-		for k, v := range pb.{{.PBName}} {
-{{- if .MapValueConversion.BackwardKeyExpr}}
-			key, err := {{.MapValueConversion.BackwardKeyExpr}}
-			if err != nil {
-				return {{$goType}}{}, err
-			}
-{{- end}}
-{{- if .MapValueConversion.BackwardHasError}}
-			converted, err := {{.MapValueConversion.BackwardValueExpr}}
-			if err != nil {
-				return {{$goType}}{}, err
-			}
-			r.{{.GoName}}[{{if .MapValueConversion.BackwardKeyExpr}}key{{else}}k{{end}}] = converted
-{{- else}}
-			r.{{.GoName}}[{{if .MapValueConversion.BackwardKeyExpr}}key{{else}}k{{end}}] = {{.MapValueConversion.BackwardValueExpr}}
-{{- end}}
-		}
-	}
-{{- else if .NeedsPtrConversion}}
-	if pb.{{.PBName}} != nil {
-{{- if .HasBackwardError}}
-		v, err := {{.BackwardExpr}}
-		if err != nil {
-			return {{$goType}}{}, err
-		}
-{{- else}}
-		v := {{.BackwardExpr}}
-{{- end}}
-{{- if .BackwardCast}}
-		r.{{.GoName}} = new({{.BackwardCast}}(v))
-{{- else}}
-		r.{{.GoName}} = &v
-{{- end}}
-	}
-{{- else if .IsOptionalArrayWrapper}}
-	if pb.{{.PBName}} != nil {
-{{- if .HasBackwardError}}
-		vals, err := {{.BackwardExpr}}
-		if err != nil {
-			return {{$goType}}{}, err
-		}
-		r.{{.GoName}} = xpb.ListValues(vals)
-{{- else}}
-		r.{{.GoName}} = xpb.ListValues({{.BackwardExpr}})
-{{- end}}
-	}
-{{- else}}
-	if pb.{{.PBName}} != nil {
-{{- if or .IsOptionalStruct .IsOptionalEnum}}
-		val, err := {{.BackwardExpr}}
-		if err != nil {
-			return {{$goType}}{}, err
-		}
-{{- if .BackwardCast}}
-		r.{{.GoName}} = {{.BackwardCast}}(&val)
-{{- else}}
-		r.{{.GoName}} = &val
-{{- end}}
-{{- else}}
-		r.{{.GoName}} = {{.BackwardExpr}}
-{{- end}}
-	}
-{{- end}}
-{{- end}}
+{{- template "optionalFieldsFromPB" .}}
 {{- if .Defaults}}
 	defaults.FillGroups(&r)
 {{- end}}
@@ -378,6 +311,77 @@ func {{.SliceName}}FromPB(pbs []*{{.PBType}}) ([]{{.GoType}}, error) {
 	}
 	return result, nil
 }
+{{- end}}
+{{- define "optionalFieldsFromPB"}}
+{{- $goType := .GoType}}
+{{- range .OptionalFields}}
+{{- if .MapValueConversion}}
+	if pb.{{.PBName}} != nil {
+		r.{{.GoName}} = make({{.MapValueConversion.GoMapType}}, len(pb.{{.PBName}}))
+		for k, v := range pb.{{.PBName}} {
+{{- if .MapValueConversion.BackwardKeyExpr}}
+			key, err := {{.MapValueConversion.BackwardKeyExpr}}
+			if err != nil {
+				return {{$goType}}{}, err
+			}
+{{- end}}
+{{- if .MapValueConversion.BackwardHasError}}
+			converted, err := {{.MapValueConversion.BackwardValueExpr}}
+			if err != nil {
+				return {{$goType}}{}, err
+			}
+			r.{{.GoName}}[{{if .MapValueConversion.BackwardKeyExpr}}key{{else}}k{{end}}] = converted
+{{- else}}
+			r.{{.GoName}}[{{if .MapValueConversion.BackwardKeyExpr}}key{{else}}k{{end}}] = {{.MapValueConversion.BackwardValueExpr}}
+{{- end}}
+		}
+	}
+{{- else if .NeedsPtrConversion}}
+	if pb.{{.PBName}} != nil {
+{{- if .HasBackwardError}}
+		v, err := {{.BackwardExpr}}
+		if err != nil {
+			return {{$goType}}{}, err
+		}
+{{- else}}
+		v := {{.BackwardExpr}}
+{{- end}}
+{{- if .BackwardCast}}
+		r.{{.GoName}} = new({{.BackwardCast}}(v))
+{{- else}}
+		r.{{.GoName}} = &v
+{{- end}}
+	}
+{{- else if .IsOptionalArrayWrapper}}
+	if pb.{{.PBName}} != nil {
+{{- if .HasBackwardError}}
+		vals, err := {{.BackwardExpr}}
+		if err != nil {
+			return {{$goType}}{}, err
+		}
+		r.{{.GoName}} = xpb.ListValues(vals)
+{{- else}}
+		r.{{.GoName}} = xpb.ListValues({{.BackwardExpr}})
+{{- end}}
+	}
+{{- else}}
+	if pb.{{.PBName}} != nil {
+{{- if or .IsOptionalStruct .IsOptionalEnum}}
+		val, err := {{.BackwardExpr}}
+		if err != nil {
+			return {{$goType}}{}, err
+		}
+{{- if .BackwardCast}}
+		r.{{.GoName}} = {{.BackwardCast}}(&val)
+{{- else}}
+		r.{{.GoName}} = &val
+{{- end}}
+{{- else}}
+		r.{{.GoName}} = {{.BackwardExpr}}
+{{- end}}
+	}
+{{- end}}
+{{- end}}
 {{- end}}
 {{- if .NeedsRecordArrayHelpers}}
 
@@ -579,74 +583,7 @@ func {{.Name}}FromPB{{if .TypeParams}}[{{range $i, $tp := .TypeParams}}{{if $i}}
 {{- range .Fields}}
 	r.{{.GoName}} = {{.BackwardExpr}}
 {{- end}}
-{{- range .OptionalFields}}
-{{- if .MapValueConversion}}
-	if pb.{{.PBName}} != nil {
-		r.{{.GoName}} = make({{.MapValueConversion.GoMapType}}, len(pb.{{.PBName}}))
-		for k, v := range pb.{{.PBName}} {
-{{- if .MapValueConversion.BackwardKeyExpr}}
-			key, err := {{.MapValueConversion.BackwardKeyExpr}}
-			if err != nil {
-				return {{$goType}}{}, err
-			}
-{{- end}}
-{{- if .MapValueConversion.BackwardHasError}}
-			converted, err := {{.MapValueConversion.BackwardValueExpr}}
-			if err != nil {
-				return {{$goType}}{}, err
-			}
-			r.{{.GoName}}[{{if .MapValueConversion.BackwardKeyExpr}}key{{else}}k{{end}}] = converted
-{{- else}}
-			r.{{.GoName}}[{{if .MapValueConversion.BackwardKeyExpr}}key{{else}}k{{end}}] = {{.MapValueConversion.BackwardValueExpr}}
-{{- end}}
-		}
-	}
-{{- else if .NeedsPtrConversion}}
-	if pb.{{.PBName}} != nil {
-{{- if .HasBackwardError}}
-		v, err := {{.BackwardExpr}}
-		if err != nil {
-			return {{$goType}}{}, err
-		}
-{{- else}}
-		v := {{.BackwardExpr}}
-{{- end}}
-{{- if .BackwardCast}}
-		r.{{.GoName}} = new({{.BackwardCast}}(v))
-{{- else}}
-		r.{{.GoName}} = &v
-{{- end}}
-	}
-{{- else if .IsOptionalArrayWrapper}}
-	if pb.{{.PBName}} != nil {
-{{- if .HasBackwardError}}
-		vals, err := {{.BackwardExpr}}
-		if err != nil {
-			return {{$goType}}{}, err
-		}
-		r.{{.GoName}} = xpb.ListValues(vals)
-{{- else}}
-		r.{{.GoName}} = xpb.ListValues({{.BackwardExpr}})
-{{- end}}
-	}
-{{- else}}
-	if pb.{{.PBName}} != nil {
-{{- if or .IsOptionalStruct .IsOptionalEnum}}
-		val, err := {{.BackwardExpr}}
-		if err != nil {
-			return {{$goType}}{}, err
-		}
-{{- if .BackwardCast}}
-		r.{{.GoName}} = {{.BackwardCast}}(&val)
-{{- else}}
-		r.{{.GoName}} = &val
-{{- end}}
-{{- else}}
-		r.{{.GoName}} = {{.BackwardExpr}}
-{{- end}}
-	}
-{{- end}}
-{{- end}}
+{{- template "optionalFieldsFromPB" .}}
 	return r, nil
 }
 
