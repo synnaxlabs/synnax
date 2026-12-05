@@ -20,6 +20,7 @@ import { z } from "zod";
 
 import { Errors } from "@/errors";
 import { Flux } from "@/flux";
+import { Synnax } from "@/synnax";
 import { createSynnaxWrapper, renderHookSuspended } from "@/testutil";
 
 const formSchema = z.object({
@@ -330,6 +331,53 @@ describe("useForm", () => {
         rerender({ key: "2" });
       });
       expect(result.current.form.value()).toEqual(cats["2"]);
+    });
+
+    it("should ask the new client for its answer when the client changes under the same query", async () => {
+      const next = createTestClient();
+      const retrieve = vi.fn(async () => ({ key: "1", name: "Banana Cat", age: 4 }));
+      const useForm = Flux.createForm<Params, typeof formSchema>({
+        initialValues: { key: "", name: "", age: 0 },
+        schema: formSchema,
+        name: "test",
+        retrieve,
+        getCached: ({ client: c }) =>
+          c === client ? { key: "1", name: "Apple Cat", age: 3 } : undefined,
+        update: vi.fn(),
+      });
+      const Display = (): ReactElement => {
+        useForm({ query: { key: "1" } });
+        return <div data-testid="loaded" />;
+      };
+      const tree = (c: typeof client): ReactElement => (
+        <Wrapper>
+          <Synnax.TestProvider client={c}>
+            <Errors.SuspenseBoundary
+              loading={<div>loading</div>}
+              FallbackComponent={({ error }) => (
+                <div data-testid="error">{error.message}</div>
+              )}
+            >
+              <Display />
+            </Errors.SuspenseBoundary>
+          </Synnax.TestProvider>
+        </Wrapper>
+      );
+      let utils!: ReturnType<typeof render>;
+      await act(async () => {
+        utils = render(tree(client));
+      });
+      expect(retrieve).not.toHaveBeenCalled();
+      await act(async () => {
+        utils.rerender(tree(next));
+      });
+      await waitFor(() =>
+        expect(retrieve).toHaveBeenCalledWith(
+          expect.objectContaining({ client: next, query: { key: "1" } }),
+        ),
+      );
+      await waitFor(() => expect(utils.queryByTestId("loaded")).not.toBeNull());
+      expect(utils.queryByTestId("error")).toBeNull();
     });
   });
 
