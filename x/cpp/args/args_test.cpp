@@ -126,7 +126,7 @@ TEST_F(ArgsTest, TestIntegerListTrailingText) {
 TEST_F(ArgsTest, TestUint64Max) {
     parser = Parser(std::vector<std::string>{"program", "--n", "18446744073709551615"});
     const auto n = parser.field<std::uint64_t>("--n");
-    ASSERT_FALSE(parser.error());
+    ASSERT_NIL(parser.error());
     ASSERT_EQ(n, std::numeric_limits<std::uint64_t>::max());
 }
 
