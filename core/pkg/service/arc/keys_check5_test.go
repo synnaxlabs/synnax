@@ -11,6 +11,7 @@ package arc_test
 
 import (
 	"strconv"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -112,5 +113,57 @@ var _ = Describe("Compile keys check 5", Ordered, ContinueOnFailure, func() {
 		Expect(src.Graph.Inputs["source"]["channel"]).To(Equal(digits(in)))
 		// The control: the clear removes a number input of an unissued channel.
 		Expect(src.Graph.Inputs["sink"]).ToNot(HaveKey("channel"))
+	})
+
+	It("Should clear the read node and the write node of a channel that a graph "+
+		"reads and writes when the upgrade clears it", func(ctx SpecContext) {
+		key := createGraph(ctx, "kc5_both", float64(ctl.Key()), float64(ctl.Key()))
+		migration := svc.DanglingMigration(
+			"kc5_both",
+			func(t gorp.Target) (bool, error) {
+				return t.Key != gorp.FormatKey(ctl.Key()), nil
+			},
+		)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return migration.Run(ctx, tx, alamos.Instrumentation{})
+		})).To(Succeed())
+		var a arc.Arc
+		Expect(svc.NewRetrieve().Where(arc.MatchKeys(key)).Entry(&a).Exec(ctx, db)).
+			To(Succeed())
+		src, ok := a.Base().Source.Variant.(arc.GraphSource)
+		Expect(ok).To(BeTrue())
+		Expect(src.Graph.Inputs["source"]).ToNot(HaveKey("channel"))
+		Expect(src.Graph.Inputs["sink"]).ToNot(HaveKey("channel"))
+	})
+
+	It("Should keep the key on the read node and the write node of a channel that a "+
+		"graph reads and writes when the channel is deleted", func(ctx SpecContext) {
+		gone := channel.Channel{
+			Name:     "kc5_gone",
+			Virtual:  true,
+			DataType: telem.Float64T,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &gone)
+		})).To(Succeed())
+		key := createGraph(ctx, "kc5_gone", float64(gone.Key()), float64(gone.Key()))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Delete(ctx, gone.Key(), false)
+		})).To(Succeed())
+		inputs := func(g Gomega) map[string]msgpack.EncodedJSON {
+			var a arc.Arc
+			g.Expect(svc.NewRetrieve().
+				Where(arc.MatchKeys(key)).
+				Entry(&a).
+				Exec(ctx, db)).To(Succeed())
+			src, ok := a.Base().Source.Variant.(arc.GraphSource)
+			g.Expect(ok).To(BeTrue())
+			return src.Graph.Inputs
+		}
+		holds := HaveKeyWithValue("channel", BeNumerically("==", gone.Key()))
+		Consistently(inputs).WithTimeout(300 * time.Millisecond).Should(SatisfyAll(
+			HaveKeyWithValue("source", holds),
+			HaveKeyWithValue("sink", holds),
+		))
 	})
 })
