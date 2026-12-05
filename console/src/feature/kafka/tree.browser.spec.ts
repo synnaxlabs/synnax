@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { kafka } from "@synnaxlabs/client";
+import { kafka, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { assertDefined } from "@synnaxlabs/x/testutil";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -24,6 +24,8 @@ import {
   renderLiveTree,
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
+import { Session } from "@/session";
+import { resolveFocusedTab } from "@/testutil";
 
 const client = createTestClient();
 
@@ -98,5 +100,24 @@ describe("Kafka cluster tree context menu", async () => {
     });
     await screen.findByText("Delete");
     expect(screen.queryByText("Create read task")).toBeNull();
+  });
+
+  it("should create read and write task drafts bound to the cluster", async () => {
+    const cluster = await createTypedCluster(client, rack.key);
+    const { ContextMenu } = Kafka.TREE_ITEMS.kafka_cluster;
+    assertDefined(ContextMenu);
+    const { store } = await renderTreeContextMenu(ContextMenu, {
+      client,
+      resources: [createResource(kafka.cluster.resourceID(cluster.key), cluster.name)],
+    });
+    const proj = await client.projects.create({ name: uniqueName("proj") });
+    store.dispatch(Session.Project.select(proj.key));
+    fireEvent.click(await screen.findByText("Create read task"));
+    const readTab = await resolveFocusedTab(store, client);
+    if (readTab.variant !== "resource") throw new Error("expected a resource tab");
+    expect(readTab.resource.type).toBe(task.TYPE_RESOURCE_ID.type);
+    const read = await client.tasks.retrieve({ key: readTab.resource.key });
+    expect(read.type).toBe(Kafka.Task.READ_TYPE);
+    expect(read.config).toMatchObject({ device: cluster.key });
   });
 });
