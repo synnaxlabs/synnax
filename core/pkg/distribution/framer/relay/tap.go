@@ -70,16 +70,13 @@ func (s *demandState) withdraw() bool {
 type tapper struct {
 	// UnarySink is where we receive demands from.
 	confluence.UnarySink[demand]
-	// AbstractUnarySource is where we send the frames that readers demand.
 	confluence.AbstractUnarySource[Response]
-	// writes is where we receive the frames that the writers of this node write.
 	writes confluence.Outlet[Response]
 	// demands track the current channels demanded by each entity.
 	demands map[address.Address]channel.Keys
 	// tap is the always-open tap of writes. sink applies key updates to it
 	// synchronously and lock-free (see writeTap.keys).
-	tap *writeTap
-	// closeTap hard-shuts down the tap.
+	tap      *writeTap
 	closeTap io.Closer
 	Config
 }
@@ -173,16 +170,12 @@ type writeTap struct {
 	confluence.AbstractUnarySink[Request]
 	confluence.AbstractUnarySource[Response]
 	writes confluence.Outlet[Response]
-	// keys is the set of channels currently being filtered in. It is updated
-	// synchronously by the tapper (setKeys) and read on every write, so it is an atomic
-	// pointer: the read path takes a single lock-free atomic load and the write path
-	// publishes a new set without blocking the tapper. nil means no channels are
-	// demanded yet, in which case all writes are filtered out.
+	// keys holds the demanded channels. The tapper sets it while Flow reads it. It is
+	// nil before the first demand, and the tap then drops every write.
 	keys atomic.Pointer[set.Set[channel.Key]]
 }
 
-// setKeys publishes the set of channels the tap should filter in. It is safe
-// to call from the tapper goroutine concurrently with the tap's own read loop.
+// setKeys sets the channels that the tap keeps.
 func (f *writeTap) setKeys(keys channel.Keys) {
 	s := set.New(keys...)
 	f.keys.Store(&s)
