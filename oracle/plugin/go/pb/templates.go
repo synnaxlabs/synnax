@@ -75,68 +75,7 @@ func {{.Name}}ToPB(r {{.GoType}}) (*{{.PBType}}, error) {
 {{- end}}
 {{- end}}
 	}
-{{- range .OptionalFields}}
-{{- if .MapValueConversion}}
-	if r.{{.GoName}} != nil {
-		pb.{{.PBName}} = make({{.MapValueConversion.PBMapType}}, len(r.{{.GoName}}))
-		for k, v := range r.{{.GoName}} {
-{{- if .MapValueConversion.ForwardHasError}}
-			converted, err := {{.MapValueConversion.ForwardValueExpr}}
-			if err != nil {
-				return nil, err
-			}
-			pb.{{.PBName}}[{{or .MapValueConversion.ForwardKeyExpr "k"}}] = converted
-{{- else}}
-			pb.{{.PBName}}[{{or .MapValueConversion.ForwardKeyExpr "k"}}] = {{.MapValueConversion.ForwardValueExpr}}
-{{- end}}
-		}
-	}
-{{- else if .NeedsPtrConversion}}
-	if r.{{.GoName}} != nil {
-{{- if .HasError}}
-		v, err := {{.ForwardExpr}}
-		if err != nil {
-			return nil, err
-		}
-{{- else}}
-		v := {{.ForwardExpr}}
-{{- end}}
-		pb.{{.PBName}} = {{if .PBIndirect}}&{{end}}v
-	}
-{{- else if .IsOptionalEnum}}
-	if r.{{.GoName}} != nil {
-		val, err := {{.ForwardExpr}}
-		if err != nil {
-			return nil, err
-		}
-		pb.{{.PBName}} = &val
-	}
-{{- else if .IsOptionalArrayWrapper}}
-	if r.{{.GoName}} != nil {
-{{- if .HasError}}
-		vals, err := {{.ForwardExpr}}
-		if err != nil {
-			return nil, err
-		}
-		pb.{{.PBName}} = &{{.WrapperName}}{Values: vals}
-{{- else}}
-		pb.{{.PBName}} = &{{.WrapperName}}{Values: {{.ForwardExpr}}}
-{{- end}}
-	}
-{{- else}}
-	if r.{{.GoName}} != nil {
-{{- if .HasError}}
-		var err error
-		pb.{{.PBName}}, err = {{.ForwardExpr}}
-		if err != nil {
-			return nil, err
-		}
-{{- else}}
-		pb.{{.PBName}} = {{.ForwardExpr}}
-{{- end}}
-	}
-{{- end}}
-{{- end}}
+{{- template "optionalFieldsToPB" .OptionalFields}}
 	return pb, nil
 }
 
@@ -221,6 +160,70 @@ func {{.SliceName}}FromPB(pbs []*{{.PBType}}) ([]{{.GoType}}, error) {
 	}
 	return result, nil
 }
+{{- end}}
+{{- define "optionalFieldsToPB"}}
+{{- range .}}
+{{- if .MapValueConversion}}
+	if r.{{.GoName}} != nil {
+		pb.{{.PBName}} = make({{.MapValueConversion.PBMapType}}, len(r.{{.GoName}}))
+		for k, v := range r.{{.GoName}} {
+{{- if .MapValueConversion.ForwardHasError}}
+			converted, err := {{.MapValueConversion.ForwardValueExpr}}
+			if err != nil {
+				return nil, err
+			}
+			pb.{{.PBName}}[{{or .MapValueConversion.ForwardKeyExpr "k"}}] = converted
+{{- else}}
+			pb.{{.PBName}}[{{or .MapValueConversion.ForwardKeyExpr "k"}}] = {{.MapValueConversion.ForwardValueExpr}}
+{{- end}}
+		}
+	}
+{{- else if .NeedsPtrConversion}}
+	if r.{{.GoName}} != nil {
+{{- if .HasError}}
+		v, err := {{.ForwardExpr}}
+		if err != nil {
+			return nil, err
+		}
+{{- else}}
+		v := {{.ForwardExpr}}
+{{- end}}
+		pb.{{.PBName}} = {{if .PBIndirect}}&{{end}}v
+	}
+{{- else if .IsOptionalEnum}}
+	if r.{{.GoName}} != nil {
+		val, err := {{.ForwardExpr}}
+		if err != nil {
+			return nil, err
+		}
+		pb.{{.PBName}} = &val
+	}
+{{- else if .IsOptionalArrayWrapper}}
+	if r.{{.GoName}} != nil {
+{{- if .HasError}}
+		vals, err := {{.ForwardExpr}}
+		if err != nil {
+			return nil, err
+		}
+		pb.{{.PBName}} = &{{.WrapperName}}{Values: vals}
+{{- else}}
+		pb.{{.PBName}} = &{{.WrapperName}}{Values: {{.ForwardExpr}}}
+{{- end}}
+	}
+{{- else}}
+	if r.{{.GoName}} != nil {
+{{- if .HasError}}
+		var err error
+		pb.{{.PBName}}, err = {{.ForwardExpr}}
+		if err != nil {
+			return nil, err
+		}
+{{- else}}
+		pb.{{.PBName}} = {{.ForwardExpr}}
+{{- end}}
+	}
+{{- end}}
+{{- end}}
 {{- end}}
 {{- range .UnionTranslators}}
 {{- $ut := .}}
@@ -472,68 +475,7 @@ func {{.Name}}ToPB{{if .TypeParams}}[{{range $i, $tp := .TypeParams}}{{if $i}}, 
 {{- end}}
 {{- end}}
 	}
-{{- range .OptionalFields}}
-{{- if .MapValueConversion}}
-	if r.{{.GoName}} != nil {
-		pb.{{.PBName}} = make({{.MapValueConversion.PBMapType}}, len(r.{{.GoName}}))
-		for k, v := range r.{{.GoName}} {
-{{- if .MapValueConversion.ForwardHasError}}
-			converted, err := {{.MapValueConversion.ForwardValueExpr}}
-			if err != nil {
-				return nil, err
-			}
-			pb.{{.PBName}}[{{or .MapValueConversion.ForwardKeyExpr "k"}}] = converted
-{{- else}}
-			pb.{{.PBName}}[{{or .MapValueConversion.ForwardKeyExpr "k"}}] = {{.MapValueConversion.ForwardValueExpr}}
-{{- end}}
-		}
-	}
-{{- else if .NeedsPtrConversion}}
-	if r.{{.GoName}} != nil {
-{{- if .HasError}}
-		v, err := {{.ForwardExpr}}
-		if err != nil {
-			return nil, err
-		}
-{{- else}}
-		v := {{.ForwardExpr}}
-{{- end}}
-		pb.{{.PBName}} = {{if .PBIndirect}}&{{end}}v
-	}
-{{- else if .IsOptionalEnum}}
-	if r.{{.GoName}} != nil {
-		val, err := {{.ForwardExpr}}
-		if err != nil {
-			return nil, err
-		}
-		pb.{{.PBName}} = &val
-	}
-{{- else if .IsOptionalArrayWrapper}}
-	if r.{{.GoName}} != nil {
-{{- if .HasError}}
-		vals, err := {{.ForwardExpr}}
-		if err != nil {
-			return nil, err
-		}
-		pb.{{.PBName}} = &{{.WrapperName}}{Values: vals}
-{{- else}}
-		pb.{{.PBName}} = &{{.WrapperName}}{Values: {{.ForwardExpr}}}
-{{- end}}
-	}
-{{- else}}
-	if r.{{.GoName}} != nil {
-{{- if .HasError}}
-		var err error
-		pb.{{.PBName}}, err = {{.ForwardExpr}}
-		if err != nil {
-			return nil, err
-		}
-{{- else}}
-		pb.{{.PBName}} = {{.ForwardExpr}}
-{{- end}}
-	}
-{{- end}}
-{{- end}}
+{{- template "optionalFieldsToPB" .OptionalFields}}
 	return pb, nil
 }
 
