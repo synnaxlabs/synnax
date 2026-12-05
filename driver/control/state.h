@@ -76,6 +76,9 @@ class States {
     std::vector<x::control::Update<synnax::channel::Key>> log;
     /// @brief the number of updates dropped from the front of log.
     uint64_t log_base = 0;
+    std::mutex listeners_mu;
+    std::unordered_map<uint64_t, std::function<void()>> listeners;
+    uint64_t next_listener = 0;
 
     /// @brief applies update to the mirror. Requires mu.
     void apply_locked(const x::control::Update<synnax::channel::Key> &update) {
