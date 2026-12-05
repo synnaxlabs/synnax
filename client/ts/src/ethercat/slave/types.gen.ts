@@ -298,6 +298,8 @@ export const statusDetailsZ = z.object({
   rack: rack.keyZ,
   /** slave is the key of the slave. */
   slave: keyZ,
+  /** connected is true when the Driver found the slave on the bus in its last scan. */
+  connected: z.boolean().default(false),
 });
 export interface StatusDetails extends z.infer<typeof statusDetailsZ> {}
 

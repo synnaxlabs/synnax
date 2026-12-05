@@ -15,11 +15,11 @@ from examples.serial_sim import SerialSim
 import synnax as sy
 from framework.test_case import Config
 from synnax import serial
-from tests.driver.bus_task import BusCase
+from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import WriteTaskCase, create_channel, create_index
 
 
-class SerialWrite(BusCase, WriteTaskCase[serial.WriteTask]):
+class SerialWrite(SimulatorCase, WriteTaskCase[serial.WriteTask]):
     """Sends a setpoint line to the serial simulator for each command, such as
     "SET,37.25"."""
 

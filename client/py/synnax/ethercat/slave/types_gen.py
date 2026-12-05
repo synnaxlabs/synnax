@@ -171,10 +171,12 @@ class StatusDetails(BaseModel):
     Attributes:
         rack: Is the key of the rack the slave belongs to.
         slave: Is the key of the slave.
+        connected: Is true when the Driver found the slave on the bus in its last scan.
     """
 
     rack: rack_.Key = Field(ge=0, le=4294967295)
     slave: Key
+    connected: bool = False
 
 
 class Where(BaseModel):

@@ -28,6 +28,7 @@
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -189,6 +190,9 @@ struct StatusDetails {
     ::synnax::rack::Key rack = 0;
     /// @brief slave is the key of the slave.
     Key slave;
+    /// @brief connected is true when the Driver found the slave on the bus in its last
+    /// scan.
+    bool connected = false;
 
     static StatusDetails parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
