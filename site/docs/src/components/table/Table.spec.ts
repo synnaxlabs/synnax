@@ -15,7 +15,7 @@ import { fromHtml } from "hast-util-from-html";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import Table from "@/components/table/Table.astro";
-import { elements, text } from "@/testutil/hast";
+import { elements, rawText, text } from "@/testutil/hast";
 
 const SHORT_NAME = "a".repeat(24);
 const LONG_NAME = "a".repeat(25);
@@ -146,7 +146,7 @@ describe("Table", () => {
         ["Current", "No"],
       );
       expect(columns[1].map(mark)).toEqual(["Yes", "No"]);
-      expect(columns[1].map(text)).toEqual(["", ""]);
+      expect(columns[1].map(rawText)).toEqual(["", ""]);
     });
 
     it("should keep Yes and No as text in the first column", async () => {

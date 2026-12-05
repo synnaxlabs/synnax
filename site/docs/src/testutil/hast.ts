@@ -15,7 +15,8 @@ export const elements = (node: Root | Element): Element[] =>
     child.type === "element" ? [child, ...elements(child)] : [],
   );
 
-const rawText = (node: Element): string =>
+/** @returns the text under node as it is in the tree. */
+export const rawText = (node: Element): string =>
   node.children
     .map((child) =>
       child.type === "text"
