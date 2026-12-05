@@ -36,23 +36,37 @@ range:
     --jq '.[] | select(any(.files[]; .path == "<file>")) | .number'
   ```
 
+- Skip a file that the pushed batch of another theme changes before its PR opens:
+
+  ```sh
+  git fetch -q origin '+refs/heads/agent/nightly-*:refs/remotes/origin/agent/nightly-*'
+  for b in $(git branch -r --list 'origin/agent/nightly-*'); do
+    git diff --name-only "main...$b" -- "<file>"
+  done
+  ```
+
 ## Batches
 
 Each PR is one batch: the fixes of your theme in one package, or in one top-level
 directory (such as `console/` or `site/`) when its packages are small. Each PR costs a
 CI run, a review, and a merge queue slot, so a PR of a few lines wastes them.
 
-- Add each fix to the open batch, and commit it there. Open the PR only when the batch
-  passes about 200 changed lines (`git diff --shortstat main`), or the next fix is
-  outside its package or directory. Then start the next batch from `main`.
+- Add each fix to the open batch, commit it there, and push the branch, so a stop loses
+  nothing. Open the PR when the batch passes about 200 changed lines
+  (`git diff --shortstat main`), when the next fix is outside its package or directory,
+  or when no candidate is left. Then start the next batch from `main`.
 - Work the candidates of one package or directory together, so that each batch fills
   before you move on.
 - Mechanical fixes of one kind, such as comment cuts or docs updates, never go in a PR
   of their own. A PR of a few lines is correct only for a fix that cannot wait, such as
   a fault that fails CI on `main`.
-- **The PR cap is 6 PRs a session**, a resumed session included. After the last PR the
-  cap allows, stop: put each candidate and each "Start here" entry you did not finish in
-  `not_reached`, so the next night continues, and write the report.
+- **The PR cap is 6 PRs a theme a run**, resumed sessions and earlier attempts of this
+  run included. Before each PR, count the PRs you opened and the PRs whose body has the
+  `Nightly run` line of this run and theme
+  (`gh pr list --state all --search "<line> in:body"`), and take the larger count. The
+  search lags new PRs, so it can miss your own. After the last PR the cap allows, stop:
+  put each candidate and each "Start here" entry you did not finish in `not_reached`, so
+  the next night continues, and write the report.
 
 ## Progress
 
@@ -60,8 +74,9 @@ Keep your progress in the file that `AGENT_PROGRESS` names, as the JSON object
 `{"done": [...], "not_reached": [...]}`. Each entry is a path from the repository root:
 the file or directory of a candidate, or an entry of "Start here" when your theme lists
 them. Write the file before your first candidate, and again after each one, since a
-stopped session keeps only what it wrote. `done` lists what you finished in this run,
-and `not_reached` what you did not, also what the PR cap left over. The next run of your
+stopped session keeps only what it wrote. `done` lists what you finished in this run and
+is in an open PR. `not_reached` lists the rest: what you did not reach, the fixes of a
+batch whose PR is not open yet, and what the PR cap left over. The next run of your
 theme starts with `not_reached`, under "Start here".
 
 ## Rules for every theme
