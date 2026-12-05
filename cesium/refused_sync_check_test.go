@@ -176,12 +176,14 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 			)).To(Succeed())
 			a := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keysA,
+				Clock:    idxA,
 				Start:    10 * telem.SecondTS,
 			}))
 			Expect(write(ctx, a, keysA, 10, 11)).To(Succeed())
 			Expect(a.Sync()).To(Succeed())
 			b := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keysB,
+				Clock:    idxB,
 				Start:    10 * telem.SecondTS,
 			}))
 			Expect(write(ctx, b, keysB, 10, 11, 12)).To(Succeed())
@@ -212,6 +214,7 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 			Eventually(func() error {
 				c, err := db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keysA,
+					Clock:    idxA,
 					Start:    20 * telem.SecondTS,
 				})
 				if err != nil {

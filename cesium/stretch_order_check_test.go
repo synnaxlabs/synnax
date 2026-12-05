@@ -76,6 +76,7 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Start:    ms(start),
+			Clock:    idx,
 		}))
 	}
 	// values returns the value of each sample of the series of fr.

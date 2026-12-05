@@ -62,6 +62,7 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 		keys := []cesium.ChannelKey{index, data}
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Clock:    index,
 			Start:    10 * telem.SecondTS,
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
@@ -98,6 +99,7 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 		keys := []cesium.ChannelKey{index, data}
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Clock:    index,
 			Start:    10 * telem.SecondTS,
 		}))
 		Expect(db.Delete(keys)).To(Succeed())
@@ -126,6 +128,7 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 		keys := []cesium.ChannelKey{index, data}
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Clock:    index,
 			Start:    10 * telem.SecondTS,
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
@@ -138,6 +141,7 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 		Expect(fs.Exists(dir(data))).To(BeTrue(), "the files of a key a writer holds")
 		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{data},
+			Clock:    index,
 			Start:    20 * telem.SecondTS,
 		})).Error().To(MatchError(cesium.ErrChannelNotFound))
 		Expect(db.Read(ctx, telem.TimeRangeMax, data)).Error().
@@ -163,6 +167,7 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 			keys := []cesium.ChannelKey{index, data}
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
+				Clock:    index,
 				Start:    10 * telem.SecondTS,
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{

@@ -153,6 +153,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 				}
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys,
+					Clock:    idx,
 					Start:    10 * telem.SecondTS,
 				}))
 				MustSucceed2(w.Write(ctx, frame(10), nil))
@@ -286,6 +287,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 			create(ctx, telem.StringT)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
+				Clock:    idx,
 				Start:    telem.SecondTS,
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{

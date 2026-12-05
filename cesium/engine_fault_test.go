@@ -93,6 +93,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 	write := func(ctx context.Context, committed bool) error {
 		GinkgoHelper()
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    idx,
 			Channels: []cesium.ChannelKey{idx},
 			Start:    next,
 		}))
@@ -113,6 +114,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 	commitUntil := func(ctx context.Context, fault types.GomegaMatcher) {
 		GinkgoHelper()
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    idx,
 			Channels: []cesium.ChannelKey{idx},
 			Start:    next,
 		}))
