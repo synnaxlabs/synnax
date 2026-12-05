@@ -62,8 +62,7 @@ class KafkaInvalidConfig(KafkaCase):
         assert_text(
             label,
             assert_start_rejected(self.client, task, label),
-            "Failed to configure task: targets: the task has no enabled targets: "
-            "validation error",
+            "Failed to configure task: Targets: the task has no enabled targets.",
         )
 
     def test_bad_icd_binding(self) -> None:
