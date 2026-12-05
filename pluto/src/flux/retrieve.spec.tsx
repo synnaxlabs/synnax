@@ -49,6 +49,25 @@ import { createAetherProvider, createSynnaxWrapper } from "@/testutil";
 const client = createTestClient();
 const Wrapper = createSynnaxWrapper({ client });
 
+/**
+ * Renders the children in a suspense boundary that shows the loading text while they
+ * suspend, and the message of an error they throw under the test ID "error".
+ */
+const renderInBoundary = (children: ReactElement, loading: string) =>
+  render(
+    <Wrapper>
+      <Errors.SuspenseBoundary
+        loading={<div>{loading}</div>}
+        FallbackComponent={({ error }) => (
+          <div data-testid="error">{error.message}</div>
+        )}
+      >
+        {children}
+      </Errors.SuspenseBoundary>
+    </Wrapper>,
+    { onCaughtError: quiet },
+  );
+
 // The client brings its change stream up in the background, and the connection epoch
 // advance that lands with it discards every settled failure a test is holding. Let the
 // advance land before the first test rather than under one.
@@ -197,19 +216,7 @@ describe("use", () => {
 
     let utils!: ReturnType<typeof render>;
     await act(async () => {
-      utils = render(
-        <Wrapper>
-          <Errors.SuspenseBoundary
-            loading={<div>loading-3</div>}
-            FallbackComponent={({ error }) => (
-              <div data-testid="error">{error.message}</div>
-            )}
-          >
-            <Display />
-          </Errors.SuspenseBoundary>
-        </Wrapper>,
-        { onCaughtError: quiet },
-      );
+      utils = renderInBoundary(<Display />, "loading-3");
     });
 
     // Drain microtasks so the rejected promise propagates to the error boundary.
@@ -237,19 +244,7 @@ describe("use", () => {
 
     let utils!: ReturnType<typeof render>;
     await act(async () => {
-      utils = render(
-        <Wrapper>
-          <Errors.SuspenseBoundary
-            loading={<div>loading-cached-error</div>}
-            FallbackComponent={({ error }) => (
-              <div data-testid="error">{error.message}</div>
-            )}
-          >
-            <Display />
-          </Errors.SuspenseBoundary>
-        </Wrapper>,
-        { onCaughtError: quiet },
-      );
+      utils = renderInBoundary(<Display />, "loading-cached-error");
     });
 
     await act(async () => {
@@ -419,19 +414,7 @@ describe("use", () => {
 
       let utils!: ReturnType<typeof render>;
       await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary
-              loading={<div>loading</div>}
-              FallbackComponent={({ error }) => (
-                <div data-testid="error">{error.message}</div>
-              )}
-            >
-              <Display />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-          { onCaughtError: quiet },
-        );
+        utils = renderInBoundary(<Display />, "loading");
       });
       await waitFor(() => expect(utils.queryByTestId("value")?.textContent).toBe("1"));
 
@@ -915,19 +898,7 @@ describe("use", () => {
       };
       let utils!: ReturnType<typeof render>;
       await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary
-              loading={<div>waiting</div>}
-              FallbackComponent={({ error }) => (
-                <div data-testid="error">{error.message}</div>
-              )}
-            >
-              <Display />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-          { onCaughtError: quiet },
-        );
+        utils = renderInBoundary(<Display />, "waiting");
       });
       return { utils, retrieve };
     };
@@ -1207,19 +1178,7 @@ describe("use", () => {
 
       let utils!: ReturnType<typeof render>;
       await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary
-              loading={<div>waiting</div>}
-              FallbackComponent={({ error }) => (
-                <div data-testid="error">{error.message}</div>
-              )}
-            >
-              <Display />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-          { onCaughtError: quiet },
-        );
+        utils = renderInBoundary(<Display />, "waiting");
       });
 
       await waitFor(() =>
@@ -1246,19 +1205,7 @@ describe("use", () => {
 
       let utils!: ReturnType<typeof render>;
       await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary
-              loading={<div>waiting</div>}
-              FallbackComponent={({ error }) => (
-                <div data-testid="error">{error.message}</div>
-              )}
-            >
-              <Display />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-          { onCaughtError: quiet },
-        );
+        utils = renderInBoundary(<Display />, "waiting");
       });
 
       await act(async () => {
@@ -1289,19 +1236,7 @@ describe("use", () => {
 
       let utils!: ReturnType<typeof render>;
       await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary
-              loading={<div>waiting</div>}
-              FallbackComponent={({ error }) => (
-                <div data-testid="error">{error.message}</div>
-              )}
-            >
-              <Display />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-          { onCaughtError: quiet },
-        );
+        utils = renderInBoundary(<Display />, "waiting");
       });
 
       await act(async () => {
@@ -1417,19 +1352,7 @@ describe("useEnsure", () => {
 
     let utils!: ReturnType<typeof render>;
     await act(async () => {
-      utils = render(
-        <Wrapper>
-          <Errors.SuspenseBoundary
-            loading={<div>loading-ensure-error</div>}
-            FallbackComponent={({ error }) => (
-              <div data-testid="error">{error.message}</div>
-            )}
-          >
-            <Display />
-          </Errors.SuspenseBoundary>
-        </Wrapper>,
-        { onCaughtError: quiet },
-      );
+      utils = renderInBoundary(<Display />, "loading-ensure-error");
     });
 
     await act(async () => {
