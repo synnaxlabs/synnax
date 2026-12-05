@@ -77,11 +77,6 @@ class States {
     std::vector<x::control::Update<synnax::channel::Key>> log;
     /// @brief the number of updates dropped from the front of log.
     uint64_t log_base = 0;
-    /// @brief guards listeners and next_listener. It is held while the listeners run,
-    /// so unwatch waits for a call in progress.
-    std::mutex listeners_mu;
-    std::unordered_map<uint64_t, std::function<void()>> listeners;
-    uint64_t next_listener = 0;
 
     /// @brief applies update to the mirror. Requires mu.
     void apply_locked(const x::control::Update<synnax::channel::Key> &update) {
@@ -224,23 +219,6 @@ public:
     /// @brief replaces the mirror and opens the bus, for a snapshot that is current.
     void set(const std::vector<x::control::State<synnax::channel::Key>> &next) {
         this->set(next, this->begin_read());
-    }
-
-    /// @brief calls listener after each change of the mirror, on the thread that made
-    /// the change. The listeners run under one lock, so a listener must not block, and
-    /// must not call watch or unwatch.
-    /// @returns the key to pass to unwatch.
-    uint64_t watch(std::function<void()> listener) {
-        std::lock_guard lock(this->listeners_mu);
-        const auto key = this->next_listener++;
-        this->listeners.emplace(key, std::move(listener));
-        return key;
-    }
-
-    /// @brief stops calling the listener of key, and waits for a call in progress.
-    void unwatch(const uint64_t key) {
-        std::lock_guard lock(this->listeners_mu);
-        this->listeners.erase(key);
     }
 
     /// @brief returns the state of channel, or nullopt when no subject controls it.
