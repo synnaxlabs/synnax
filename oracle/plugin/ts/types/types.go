@@ -1887,7 +1887,7 @@ func (p *Plugin) overrideSchema(
 		field.Type,
 		table,
 		data,
-		"",
+		typeOverride,
 		false,
 	)
 	fd.ZodSchemaType = defaultSchemaWrapper(

@@ -87,6 +87,24 @@ var _ = Describe("Validation Rules", func() {
 	)
 
 	It(
+		"Should write the tuple default of a fixed-size array with its ts type override",
+		func() {
+			resp := MustGenerate(`
+			@ts output "out"
+
+			Counter struct {
+				shown uint64[2] = [1, 1] { @ts type "number" }
+				wide int32[2] = [1, 1] { @ts type "int64" }
+			}
+		`, "counter", loader, p)
+			ExpectContent(resp, "types.gen.ts").ToContain(
+				"shown: z.tuple([z.int().nonnegative(), z.int().nonnegative()]).default([1, 1]),",
+				"wide: z.tuple([z.int64(), z.int64()]).default([1n, 1n]),",
+			)
+		},
+	)
+
+	It(
 		"Should write bigint literals for the gt and multiple_of bounds of int64",
 		func() {
 			resp := MustGenerate(`
