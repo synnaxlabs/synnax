@@ -78,8 +78,8 @@ type ServiceConfig struct {
 var (
 	_ config.Config[ServiceConfig] = ServiceConfig{}
 	// DefaultServiceConfig is the default configuration for opening a rack service.
-	// This configuration is not valid on its own. See the Config documentation for the
-	// fields that must be set.
+	// This configuration is not valid on its own. See ServiceConfig for the fields that
+	// must be set.
 	DefaultServiceConfig = ServiceConfig{
 		HealthCheckInterval: 5 * telem.Second,
 		Now:                 telem.Now,
