@@ -45,7 +45,7 @@ describe("Modbus server tree item", async () => {
             Tree.toResource("modbus_server"),
           ),
         ]),
-        ...Modbus.Server.TREE_ITEMS,
+        ...Modbus.TREE_ITEMS,
       },
     });
     return server;
@@ -70,7 +70,7 @@ describe("Modbus server tree item", async () => {
   it("should preview a dragged server with its type name", () => {
     const key = uuid.create();
     render(
-      Modbus.Server.TREE_ITEMS.modbus_server.haulPreview({
+      Modbus.TREE_ITEMS.modbus_server.haulPreview({
         resource: createResource(modbus.server.resourceID(key), "Server A"),
         client,
         count: 1,

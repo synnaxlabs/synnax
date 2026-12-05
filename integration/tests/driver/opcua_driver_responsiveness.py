@@ -98,11 +98,11 @@ class OPCUADriverResponsiveness(OPCUAReadTaskCase):
         self._setup_modbus_probe()
 
     def _setup_modbus_probe(self) -> None:
-        modbus_device = self.client.devices.retrieve(name=ModbusSim.device_name)
+        modbus_server = self.client.modbus.servers.retrieve(name=ModbusSim.device_name)
         channels = ModbusReadInputRegister.create_channels(self.client)
         self.modbus_task = modbus.ReadTask(
             name="Driver Responsiveness Modbus Probe",
-            device=modbus_device.key,
+            device=modbus_server.key,
             sample_rate=self.SAMPLE_RATE,
             stream_rate=self.STREAM_RATE,
             channels=channels,
