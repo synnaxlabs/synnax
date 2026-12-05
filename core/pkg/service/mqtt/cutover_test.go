@@ -585,6 +585,69 @@ var _ = Describe("DeviceMigration", func() {
 			Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(HaveLen(1))
 		})
 
+		storeWrite := func(ctx SpecContext, targets ...mqtt.WriteTarget) {
+			GinkgoHelper()
+			cfg := mqtt.WriteConfig{Key: uuid.New(), Device: &key, Targets: targets}
+			Expect(gorp.WrapWriter[uuid.UUID, mqtt.WriteConfig](db).Set(ctx, cfg)).
+				To(Succeed())
+		}
+		storeEdge := func(ctx SpecContext, tags ...mqtt.EdgeTag) {
+			GinkgoHelper()
+			cfg := mqtt.EdgeConfig{
+				Key: uuid.New(), Device: &key, Group: "g", EdgeNode: "n", Tags: tags,
+			}
+			Expect(gorp.WrapWriter[uuid.UUID, mqtt.EdgeConfig](db).Set(ctx, cfg)).
+				To(Succeed())
+		}
+		sparkplugTarget := func(ch channel.Channel) mqtt.WriteTarget {
+			return mqtt.WriteTarget{Variant: mqtt.SparkplugWriteTarget{
+				Group: "g", EdgeNode: "n", Tag: "w", Channel: ch.Key(),
+			}}
+		}
+
+		It("Should keep the first of two writes of the same place", func(
+			ctx SpecContext,
+		) {
+			other := createVirtual(ctx, telem.Float64T)
+			storeWrite(ctx, sparkplugTarget(cmd))
+			storeWrite(ctx, sparkplugTarget(other))
+			run(ctx)
+			Expect(MustSucceed(retrieve(ctx, dev)).Writes).To(HaveLen(1))
+		})
+
+		It("Should keep the first of two edge commands of the same tag", func(
+			ctx SpecContext,
+		) {
+			other := createVirtual(ctx, telem.Float64T)
+			storeEdge(ctx, mqtt.EdgeTag{Name: "valve", CommandChannel: virtual.Key()})
+			storeEdge(ctx, mqtt.EdgeTag{Name: "valve", CommandChannel: other.Key()})
+			run(ctx)
+			Expect(MustSucceed(retrieve(ctx, dev)).EdgeCommands).To(HaveLen(1))
+		})
+
+		It("Should copy no disabled write target and no unbound read field", func(
+			ctx SpecContext,
+		) {
+			disabled := mqtt.PlainWriteTarget{
+				BaseWriteTarget: mqtt.BaseWriteTarget{Disabled: true},
+				Topic:           "plant/cmd",
+				ICD:             ic.Key,
+				Message: icd.WriteMessage{
+					Message: m.Key,
+					Bindings: []icd.WriteBinding{{Variant: icd.ChannelWriteBinding{
+						WriteBaseBinding: icd.WriteBaseBinding{Field: fieldKey(m, 0)},
+						Channel:          cmd.Key(),
+					}}},
+				},
+			}
+			storeWrite(ctx, mqtt.WriteTarget{Variant: disabled})
+			storeRead(ctx, &key, plainEntry("plant/a", channel.Channel{}))
+			run(ctx)
+			b := MustSucceed(retrieve(ctx, dev))
+			Expect(b.Writes).To(BeEmpty())
+			Expect(b.Reads).To(BeEmpty())
+		})
+
 		It("Should copy no read of a config with no broker", func(ctx SpecContext) {
 			storeRead(ctx, nil, plainEntry("plant/a", data[0]))
 			run(ctx)
