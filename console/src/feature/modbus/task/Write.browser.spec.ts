@@ -321,7 +321,7 @@ describe("Write", () => {
       expect(stored.writes.map(({ channel }) => channel)).not.toContain(bound);
     });
 
-    it("should not reuse a channel that has the typed name", async () => {
+    it("should not reuse a channel that has the typed name, and keep no index", async () => {
       const dev = await createModbusServer(client);
       const name = uniqueName("modbus_sensor");
       const index = await client.channels.create({
@@ -337,6 +337,7 @@ describe("Write", () => {
       await expectDeployFails(await coilDraft(dev.key, name));
       const stored = await client.modbus.servers.retrieve({ key: dev.key });
       expect(stored.writes.map(({ channel }) => channel)).not.toContain(sensor.key);
+      expect(await client.channels.retrieve([`${name}_time`])).toHaveLength(0);
     });
   });
 
