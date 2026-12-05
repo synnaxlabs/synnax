@@ -49,6 +49,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
+	apiserialport "github.com/synnaxlabs/synnax/pkg/api/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/api/sift/environment"
 	apistatus "github.com/synnaxlabs/synnax/pkg/api/status"
 	"github.com/synnaxlabs/synnax/pkg/api/table"
@@ -260,6 +261,18 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	]{}
 	t.UDPSocketDispatch = noop.UnaryServer[apiudpsocket.DispatchRequest, struct{}]{}
 	t.UDPSocketDelete = noop.UnaryServer[apiudpsocket.DeleteRequest, struct{}]{}
+
+	// SERIAL PORT
+	t.SerialPortCreate = noop.UnaryServer[
+		apiserialport.CreateRequest,
+		apiserialport.CreateResponse,
+	]{}
+	t.SerialPortRetrieve = noop.UnaryServer[
+		apiserialport.RetrieveRequest,
+		apiserialport.RetrieveResponse,
+	]{}
+	t.SerialPortDispatch = noop.UnaryServer[apiserialport.DispatchRequest, struct{}]{}
+	t.SerialPortDelete = noop.UnaryServer[apiserialport.DeleteRequest, struct{}]{}
 
 	// STATUS
 	t.StatusDispatch = noop.UnaryServer[
