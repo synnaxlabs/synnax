@@ -30,9 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/crdt"
-	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -319,9 +317,8 @@ sequence main {
 		overwrite(ctx, a.Base().Key, "ck_in * -> ck_out")
 		// The resync of the edit hashes the text that does not compile.
 		Eventually(configHash(ctx, key)).ShouldNot(Equal(compiled))
-		_, err := svc.CompileProgram(ctx, a.Base().Key)
-		_, failed := errors.AsType[*diagnostics.Diagnostics](err)
-		Expect(failed).To(BeTrue(), "compile error: %v", err)
+		Expect(svc.CompileProgram(ctx, a.Base().Key)).Error().
+			To(MatchError(ContainSubstring("syntax error: extraneous input '->'")))
 		Expect(lists(ctx, a.Base().Key)()).To(Equal(want))
 	})
 
