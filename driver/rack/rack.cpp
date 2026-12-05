@@ -71,6 +71,18 @@ keys_warning(const std::filesystem::path &path, const x::errors::Error &err) {
     };
 }
 
+namespace {
+void raise_keys_warning(
+    const Config &cfg,
+    const std::filesystem::path &path,
+    const x::errors::Error &err
+) {
+    auto health = keys_warning(path, err);
+    LOG(WARNING) << health.message << ". " << health.description;
+    cfg.keys_alert->raise(std::move(health));
+}
+}
+
 status::Health outbox_stuck(
     const std::filesystem::path &dir,
     const x::telem::TimeSpan &stuck_after,
@@ -131,19 +143,25 @@ open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client) {
             outbox_cfg.on_create
         );
         cfg.status_keys_store = {keys, keys_err};
-        if (keys != nullptr)
-            outbox_cfg.on_resolved = [keys](
-                                         const std::string &key_or_name,
-                                         const std::string &key
-                                     ) {
-                const auto err = keys->set(key_or_name, key);
-                if (!err) return x::errors::NIL;
-                return x::errors::Error(
-                    err,
-                    "The Core took the set, but the Driver cannot save the key of \"" +
-                        key_or_name + "\": " + err.data()
-                );
-            };
+        if (keys == nullptr) return outbox::Outbox::open(outbox_cfg);
+        // Raised before the outbox opens, so the first saved key clears it.
+        if (keys_err) raise_keys_warning(cfg, keys_path, keys_err);
+        cfg.status_keys_store.second = x::errors::NIL;
+        outbox_cfg.on_resolved = [keys, alert = cfg.keys_alert](
+                                     const std::string &key_or_name,
+                                     const std::string &key
+                                 ) {
+            const auto err = keys->set(key_or_name, key);
+            if (!err) {
+                alert->clear();
+                return x::errors::NIL;
+            }
+            return x::errors::Error(
+                err,
+                "The Core took the set, but the Driver cannot save the key of \"" +
+                    key_or_name + "\": " + err.data()
+            );
+        };
         return outbox::Outbox::open(outbox_cfg);
     }();
     if (outbox_err) {
@@ -155,10 +173,8 @@ open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client) {
     } else if (auto &[keys, keys_err] = cfg.status_keys_store; keys == nullptr) {
         keys_err = arc::status::keys_failure(keys_path, keys_err);
         LOG(ERROR) << "[rack] " << keys_err.data();
-    } else if (const auto err = keys->remove_temps(); err || keys_err) {
-        cfg.keys_health = keys_warning(keys_path, keys_err ? keys_err : err);
-        LOG(WARNING) << cfg.keys_health.message << ". " << cfg.keys_health.description;
-        keys_err = x::errors::NIL;
+    } else if (const auto err = keys->remove_temps()) {
+        raise_keys_warning(cfg, keys_path, err);
     }
     return std::move(outbox);
 }

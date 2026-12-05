@@ -229,9 +229,9 @@ struct Config {
     x::errors::Error outbox_err;
     /// @brief the warning of a stuck outbox, which the rack status reports.
     std::shared_ptr<status::Alert> outbox_alert = std::make_shared<status::Alert>();
-    /// @brief what the rack status reports when no alert is raised: a warning when the
-    /// status keys file has a fault. Set by open_outbox.
-    status::Health keys_health;
+    /// @brief the warning of a fault in the status keys file, which the rack status
+    /// reports until a key saves.
+    std::shared_ptr<status::Alert> keys_alert = std::make_shared<status::Alert>();
     /// @brief the keys of resolved Arc status sets, or the error that kept them from
     /// loading. Set by open_outbox, which removes their temp files only once it holds
     /// the outbox lock.
@@ -517,7 +517,8 @@ inline bool waits_out(const x::errors::Error &err, const bool reconnecting) {
 }
 
 /// @brief opens the status keys and the outbox of client in the data directory of cfg,
-/// and sets cfg.outbox_err, cfg.status_keys_store, and cfg.keys_health.
+/// and sets cfg.outbox_err and cfg.status_keys_store. Raises cfg.keys_alert when the
+/// keys file has a fault.
 /// @returns the outbox, or null when it cannot open. The Driver then runs without it.
 std::unique_ptr<outbox::Outbox>
 open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client);

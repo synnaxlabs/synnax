@@ -403,7 +403,8 @@ TEST(OpenOutboxTest, RemovesAKeysTemp) {
     ASSERT_FALSE(std::filesystem::exists(temp));
 }
 
-/// @brief it should start a damaged keys file with no keys, and raise a warning.
+/// @brief it should start a damaged keys file with no keys, and warn until a key
+/// saves.
 TEST(OpenOutboxTest, WarnsOfADamagedKeysFile) {
     auto cfg = open_outbox_config();
     x::defer::defer cleanup([&] { std::filesystem::remove_all(cfg.state_dir); });
@@ -414,10 +415,18 @@ TEST(OpenOutboxTest, WarnsOfADamagedKeysFile) {
     const auto outbox = open_outbox(cfg, cfg.new_client());
     ASSERT_NE(outbox, nullptr);
     ASSERT_NE(ASSERT_NIL_P(cfg.status_keys_store), nullptr);
-    const auto &health = cfg.keys_health;
+    const auto health = cfg.keys_alert->get().value_or(status::Health{});
     EXPECT_EQ(health.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(health.message, KEYS_WARNING_MSG);
     EXPECT_TRUE(health.description.contains(path.string()));
+    ::grpc::status::SetByKeyOrNameRequest req;
+    req.set_key_or_name("open_outbox_" + x::uuid::create().to_string());
+    req.set_message("msg");
+    req.set_variant("info");
+    req.set_time(x::telem::TimeStamp::now().nanoseconds());
+    ASSERT_NIL(outbox->set_status(req, nullptr));
+    ASSERT_EVENTUALLY_FALSE(cfg.keys_alert->get().has_value());
+    EXPECT_TRUE(std::filesystem::exists(arc::status::damaged_path(path)));
 }
 
 /// @brief it should save the key of each set that the Core resolves.
