@@ -16,6 +16,7 @@ import (
 	"io"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -225,8 +226,9 @@ func enabledRecords(cfg ReadConfig) ([]topicRecord, error) {
 	var enabled []topicRecord
 	for t, topic := range cfg.Topics {
 		if topic.Name == "" {
-			return nil, errors.Wrapf(
-				validate.ErrValidation, "topics.%d.name: must not be empty", t,
+			return nil, validate.PathedError(
+				validate.Errorf("a topic has no name"),
+				"topics", strconv.Itoa(t), "name",
 			)
 		}
 		if names.Contains(topic.Name) {

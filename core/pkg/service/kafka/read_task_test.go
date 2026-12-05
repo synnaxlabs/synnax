@@ -1996,7 +1996,7 @@ var _ = Describe("Read task", func() {
 
 		DescribeTable(
 			"Should reject invalid topics",
-			func(ctx SpecContext, names []string, msg string) {
+			func(ctx SpecContext, names []string, msg, description string) {
 				index, data := createIndexed(ctx, telem.Float64T)
 				m := stampedMessage("Reading", nil)
 				ic := createICD(ctx, m)
@@ -2009,28 +2009,27 @@ var _ = Describe("Read task", func() {
 				}
 				dev := createDevice(ctx, clusterProperties())
 				cfg := kafka.ReadConfig{Device: dev.Key, Topics: topics}
-				Expect(
-					f.ConfigureTask(
-						ctx,
-						newTask(ctx, kafka.ReadTaskType, cfg),
-						"cmd-1",
-					),
-				).
+				t := newTask(ctx, kafka.ReadTaskType, cfg)
+				Expect(f.ConfigureTask(ctx, t, "cmd-1")).
 					Error().
 					To(SatisfyAll(
 						MatchError(validate.ErrValidation),
 						MatchError(ContainSubstring(msg)),
 					))
+				Expect(taskStatus(ctx, t).Description).To(Equal(description))
 			},
 			Entry(
 				"a topic with no name",
 				[]string{"t", ""},
-				"topics.1.name: must not be empty",
+				"topics.1.name: a topic has no name",
+				"A topic has no name. Change the config, then deploy the task.",
 			),
 			Entry(
 				"a repeated topic",
 				[]string{"t", "t"},
 				`topic "t": listed more than once`,
+				`Topic "t": listed more than once. Change the config, then deploy the `+
+					"task.",
 			),
 		)
 
