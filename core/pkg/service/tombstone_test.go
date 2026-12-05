@@ -543,6 +543,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			db,
 			keys,
 			&g.Key,
+			nil,
 			impact.PlanOptions{},
 		))
 		Expect(planned.Entries).To(ContainElement(SatisfyAll(
@@ -556,6 +557,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				tx,
 				keys,
 				&g.Key,
+				nil,
 				impact.ApplyOptions{Token: planned.Token},
 			)
 			return err
@@ -601,6 +603,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			db,
 			[]channel.Key{live.Key()},
 			&g.Key,
+			nil,
 			impact.PlanOptions{},
 		))
 		Expect(planned.Entries).ToNot(ContainElement(
