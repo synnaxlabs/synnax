@@ -288,9 +288,8 @@ var _ = Describe("Collaborative text", func() {
 			To(Succeed())
 		return got
 	}
-	// createText creates an automation with the given name and text, and returns it
-	// with
-	// a client that holds the stored text.
+	// createText creates an automation with the given name and text. It returns the
+	// automation and a client that holds the stored text.
 	createText := func(ctx SpecContext, name, raw string) (arc.Arc, *crdt.Text) {
 		GinkgoHelper()
 		a := newAutomation(arc.Base{
