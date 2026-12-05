@@ -14,10 +14,10 @@ import type { ReactElement } from "react";
 
 import { useCanvasArrange } from "@/feature/schematic/arrange";
 import { arrangeableOf } from "@/feature/schematic/arrangeOperations";
-import { ARRANGE_TRIGGERS } from "@/feature/schematic/triggers";
+import { ARRANGE_COMMANDS } from "@/feature/schematic/commands";
 
 interface Entry {
-  command: keyof typeof ARRANGE_TRIGGERS;
+  command: keyof typeof ARRANGE_COMMANDS;
   icon: ReactElement;
   label: string;
 }
@@ -92,7 +92,7 @@ export const ArrangeItem = (): ReactElement | null => {
       key={command}
       itemKey={command}
       onClick={() => arrange(command, keys, node)}
-      triggerIndicator={ARRANGE_TRIGGERS[command]}
+      shortcut={ARRANGE_COMMANDS[command].key}
     >
       {icon}
       {label}

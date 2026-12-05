@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -24,11 +23,9 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("KeysByPaths", func() {
@@ -136,22 +133,11 @@ var _ = Describe("KeysByPaths", func() {
 })
 
 var _ = Describe("PathsByKeys", func() {
-	It("Should return the path of each channel past the license limit", func(
+	It("Should return the path of each channel, at the top and in a folder", func(
 		ctx SpecContext,
 	) {
-		var (
-			errLimit = errors.New("channel limit exceeded")
-			limited  atomic.Bool
-		)
 		node := testutil.NewNode(ctx)
-		limitSvc := openService(ctx, node, channel.ServiceConfig{
-			Limit: func(types.Uint20) error {
-				if limited.Load() {
-					return errLimit
-				}
-				return nil
-			},
-		})
+		pathSvc := openService(ctx, node)
 		g := group.Group{
 			Key:   uuid.New(),
 			Name:  UniqueChannelName(),
@@ -172,20 +158,14 @@ var _ = Describe("PathsByKeys", func() {
 			Group:       &g.Key,
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			w := limitSvc.NewWriter(tx)
+			w := pathSvc.NewWriter(tx)
 			if err := w.Create(ctx, &idx); err != nil {
 				return err
 			}
 			inFolder.LocalIndex = idx.LocalKey
 			return w.Create(ctx, &inFolder)
 		})).To(Succeed())
-		limited.Store(true)
-		var found []channel.Channel
-		Expect(limitSvc.NewRetrieve().
-			Where(channel.MatchKeys(inFolder.Key())).
-			Entries(&found).
-			Exec(ctx, node.DB)).To(MatchError(errLimit))
-		paths := MustSucceed(limitSvc.PathsByKeys(
+		paths := MustSucceed(pathSvc.PathsByKeys(
 			ctx,
 			node.DB,
 			[]channel.Key{idx.Key(), inFolder.Key()},

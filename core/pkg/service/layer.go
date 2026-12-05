@@ -1025,6 +1025,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Status:          l.Status,
 		Signals:         l.Signals,
+		Legacy:          l.Device,
 	}); !ok(err, l.NI) {
 		return nil, err
 	}
@@ -1350,6 +1351,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	); !ok(err, nil) {
 		return nil, err
 	}
+	if err = l.Signals.PublishReferenceChanges(
+		ctx,
+		taskconfig.RecordOf,
+	); !ok(err, nil) {
+		return nil, err
+	}
 	arcFactory, err := arctask.NewFactory(arctask.FactoryConfig{
 		Instrumentation: cfg.Child("arc.task"),
 		DB:              cfg.Distribution.DB,
@@ -1499,6 +1506,17 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	); !ok(err, l.Metrics) {
 		return nil, err
 	}
+	// Every built-in channel is declared now, so the count holds only the channels
+	// that the limit counts.
+	reportLimit := func(ctx context.Context) {
+		if err := l.Channel.ReportLimit(ctx); err != nil {
+			cfg.L.Error("failed to report the channel limit", zap.Error(err))
+		}
+	}
+	reportLimit(ctx)
+	ok(nil, io.NoFailCloserFunc(l.License.OnChange(
+		func(ctx context.Context, _ string) { reportLimit(ctx) },
+	)))
 	return l, nil
 }
 
@@ -1514,19 +1532,21 @@ var typedDevices = []resource.Type{
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:
-// schematics and tables move onto the channel that takes the path, while task configs,
-// typed devices, Kafka clusters, the index, statuses, and path histories keep the
-// deleted key. Line plots and logs keep their links, since a delete detaches them
-// before any heal.
+// the display fields of schematics and tables move onto the channel that takes the
+// path, while schematic command fields, task configs, typed devices, Kafka clusters,
+// the index, statuses, and path histories keep the deleted key. A command field keeps
+// it because a heal with no dialog, such as a create, must never rebind an operator
+// control to a new channel. Line plots and logs keep their links, since a delete
+// detaches them before any heal.
 func channelPolicies() tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
 		Links: map[gorp.ReferenceID]tree.Policy{
 			{Table: "schematic", Name: "nodes.config.channel"}:               retarget,
-			{Table: "schematic", Name: "nodes.config.command_channel"}:       retarget,
+			{Table: "schematic", Name: "nodes.config.command_channel"}:       keep,
 			{Table: "schematic", Name: "nodes.config.state_channel"}:         retarget,
-			{Table: "schematic", Name: "nodes.config.commands.channel"}:      retarget,
-			{Table: "schematic", Name: "nodes.config.states.source.command"}: retarget,
+			{Table: "schematic", Name: "nodes.config.commands.channel"}:      keep,
+			{Table: "schematic", Name: "nodes.config.states.source.command"}: keep,
 			{Table: "schematic", Name: "nodes.config.states.source.key"}:     retarget,
 			{Table: "table", Name: "rows.cells.config.channel"}:              retarget,
 			{Table: "lineplot", Name: "channels"}:                            keep,

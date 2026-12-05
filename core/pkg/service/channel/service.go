@@ -150,7 +150,9 @@ type Service struct {
 	expressions *stamp.Set[Key]
 	// healing is true once Heal runs, so each create heals at once.
 	healing atomic.Bool
-	mu      struct {
+	// overLimit is true while the status of ReportLimit is raised.
+	overLimit atomic.Bool
+	mu        struct {
 		sync.RWMutex
 		// externalNonVirtualSet holds the keys of the non-virtual channels that are not
 		// built-in, which count toward the channel limit. It never holds fewer keys
@@ -250,10 +252,8 @@ func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, Channel], err
 	})
 }
 
-// newRetrieve returns a Retrieve without the channel limit validator. The create,
-// delete, and rename paths use it because they hold the lock validateChannels blocks
-// on, and they check the limit at commit time.
-func (s *Service) newRetrieve() Retrieve {
+// NewRetrieve opens a retrieve query for channels.
+func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{
 		gorp:    s.table.NewRetrieve(),
 		indexes: s.indexes,
@@ -272,14 +272,6 @@ func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Channel] {
 	return s.table.Changes(c)
 }
 
-// NewRetrieve opens a retrieve query that fails when a retrieved external channel is
-// past the channel limit.
-func (s *Service) NewRetrieve() Retrieve {
-	r := s.newRetrieve()
-	r.gorp = r.gorp.Validate(s.validateChannels)
-	return r
-}
-
 // CountLimited returns how many channels count against the license channel limit (not
 // built-in, not virtual).
 func (s *Service) CountLimited() uint32 {
@@ -290,24 +282,6 @@ func (s *Service) CountLimited() uint32 {
 
 // Close releases the resources held by the Service.
 func (s *Service) Close() error { return s.closer.Close() }
-
-// validateChannels fails a NewRetrieve query when a retrieved external non-virtual
-// channel is past the channel limit.
-func (s *Service) validateChannels(_ gorp.Context, channels []Channel) error {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for _, ch := range channels {
-		key := ch.Key()
-		if !s.mu.externalNonVirtualSet.Contains(key) {
-			continue
-		}
-		channelNumber := s.mu.externalNonVirtualSet.NumLessThan(key) + 1
-		if err := s.cfg.Limit(types.Uint20(channelNumber)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
 
 // NewArcSymbolResolver returns a resolver that maps channels to Arc symbols by path,
 // name, or key, for analyzing and compiling Arc expressions such as calculated

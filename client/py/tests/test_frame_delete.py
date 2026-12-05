@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import re
+from typing import Literal
 
 import numpy as np
 import pandas as pd
@@ -21,9 +22,15 @@ from x.telem import seconds_linspace
 @pytest.mark.framer
 @pytest.mark.delete
 class TestDeleter:
+    @pytest.mark.parametrize("by", ["key", "name"])
     def test_basic_delete(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self,
+        indexed_pair: tuple[sy.Channel, sy.Channel],
+        client: sy.Synnax,
+        by: Literal["key", "name"],
     ) -> None:
+        """Should delete the samples in a time range from a channel named by its key or
+        its name."""
         idx_ch, _ = indexed_pair
         with client.open_writer(sy.TimeSpan.SECOND * 1, idx_ch) as w:
             data = seconds_linspace(1, count=50)
@@ -31,28 +38,7 @@ class TestDeleter:
             w.commit()
 
         client.delete(
-            [idx_ch.key],
-            sy.TimeRange(0, sy.TimeStamp(25 * sy.TimeSpan.SECOND)),
-        )
-
-        series = idx_ch.read(sy.TimeRange.MAX)
-        assert series.to_numpy().size == 26
-        assert series.time_range == sy.TimeRange(
-            sy.TimeStamp(25 * sy.TimeSpan.SECOND),
-            sy.TimeStamp(50 * sy.TimeSpan.SECOND) + sy.TimeSpan.NANOSECOND,
-        )
-
-    def test_delete_by_name(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
-        idx_ch, _ = indexed_pair
-        with client.open_writer(sy.TimeSpan.SECOND * 1, idx_ch) as w:
-            data = seconds_linspace(1, count=50)
-            w.write(pd.DataFrame({idx_ch.key: data}))
-            w.commit()
-
-        client.delete(
-            [idx_ch.name],
+            [idx_ch.key if by == "key" else idx_ch.name],
             sy.TimeRange(0, sy.TimeStamp(25 * sy.TimeSpan.SECOND)),
         )
 

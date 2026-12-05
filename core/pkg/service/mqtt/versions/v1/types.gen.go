@@ -15,6 +15,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 	"strconv"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
@@ -27,6 +28,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^(/([^~/]|~[01])*)*$")
 
 // QoS is the MQTT quality of service of a subscription or a publish: level 0, 1, or 2.
 type QoS string
@@ -107,7 +110,7 @@ type ReadField struct {
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Pointer is the JSON Pointer to the value within the payload. An empty pointer
 	// takes the whole payload.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
 	// DataType is the data type of the extracted value.
 	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
 	// TimeFormat is the encoding of the JSON value when the target channel holds
@@ -148,6 +151,7 @@ func (r ReadField) Validate() error {
 	if r.TimeFormat != nil {
 		v.Ternaryf("time_format", !r.TimeFormat.IsValid(), "invalid time_format: %v", *r.TimeFormat)
 	}
+	v.Ternary("pointer", !validatePattern0.MatchString(string(r.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
 	return v.Error()
 }
 
@@ -384,7 +388,7 @@ type ChannelField struct {
 	// Pointer is the JSON Pointer where the channel value is placed in the payload. An
 	// empty pointer sends the bare value as the entire payload, in which case the
 	// target may not declare any additional fields.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
 	// JSONType is the JSON type the channel value is serialized as.
 	JSONType payload.JSONType `json:"json_type" msgpack:"json_type"`
 	// Channel is the Synnax command channel that triggers the publish.
@@ -434,6 +438,7 @@ func (c ChannelField) Validate() error {
 	if c.TimeFormat != nil {
 		v.Ternaryf("time_format", !c.TimeFormat.IsValid(), "invalid time_format: %v", *c.TimeFormat)
 	}
+	v.Ternary("pointer", !validatePattern0.MatchString(string(c.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
 	return v.Error()
 }
 
@@ -442,7 +447,15 @@ type BaseWriteField struct {
 	// Key uniquely identifies the field within the target.
 	Key string `json:"key" msgpack:"key"`
 	// Pointer is the JSON Pointer where the value is placed in the payload.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (b BaseWriteField) Validate() error {
+	v := validate.New("BaseWriteField")
+	v.Ternary("pointer", !validatePattern0.MatchString(string(b.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
+	return v.Error()
 }
 
 // WriteFieldType is the "type" value that selects a variant of WriteField.
@@ -482,6 +495,7 @@ func (s *StaticWriteField) SetDefaults() {
 func (s StaticWriteField) Validate() error {
 	v := validate.New("StaticWriteField")
 	v.Ternaryf("json_type", !s.JSONType.IsValid(), "invalid json_type: %v", s.JSONType)
+	v.Exec(s.BaseWriteField.Validate)
 	return v.Error()
 }
 
@@ -509,6 +523,7 @@ func (g GeneratedWriteField) Validate() error {
 	if g.TimeFormat != nil {
 		v.Ternaryf("time_format", !g.TimeFormat.IsValid(), "invalid time_format: %v", *g.TimeFormat)
 	}
+	v.Exec(g.BaseWriteField.Validate)
 	return v.Error()
 }
 

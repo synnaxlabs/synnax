@@ -33,6 +33,8 @@ constexpr const char *METHOD_PATCH = "PATCH";
 constexpr const char *METHOD_OPTIONS = "OPTIONS";
 constexpr const char *METHOD_QUERY = "QUERY";
 
+using Path = std::string;
+
 /// @brief Header is a single HTTP header sent with a request.
 struct Header {
     /// @brief name is the header name.

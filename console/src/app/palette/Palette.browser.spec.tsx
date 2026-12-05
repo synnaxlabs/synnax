@@ -61,10 +61,10 @@ const openPalette = async (): Promise<HTMLInputElement> => {
 const pressChord = async (key: string, shiftKey = false): Promise<HTMLInputElement> => {
   const init = { key, code: `Key${key.toUpperCase()}`, ctrlKey: true, shiftKey };
   await act(async () => {
-    fireEvent.keyDown(window, init);
+    fireEvent.keyDown(document.body, init);
   });
   await act(async () => {
-    fireEvent.keyUp(window, init);
+    fireEvent.keyUp(document.body, init);
   });
   return await paletteInput();
 };

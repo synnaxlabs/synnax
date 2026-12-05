@@ -17,6 +17,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Triggers as LyraTriggers } from "@synnaxlabs/lyra/triggers";
 import { Schematic } from "@synnaxlabs/pluto";
@@ -45,7 +46,6 @@ import { Spec } from "@/feature/schematic/symbol/spec";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 
 const path = Schematic.Symbol.formPath;
 
@@ -383,8 +383,8 @@ const Editor = ({
               disabled={!hasSVG || (!isCreate && stored.variant === "error")}
               tooltip={hasSVG ? undefined : "Add a drawing first"}
               onClick={() => void handleSave()}
-              trigger={Triggers.SAVE}
-              triggerIndicator
+              command={Shortcut.SUBMIT_COMMAND}
+              shortcut
             >
               {createSaveText}
             </Button.Button>

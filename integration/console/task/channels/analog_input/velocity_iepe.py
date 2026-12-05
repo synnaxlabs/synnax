@@ -25,13 +25,6 @@ class VelocityIEPE(Analog):
             "MilliVoltsPerInchPerSecond"
         current_excitation_source (str): "Internal", "External", "None"
         current_excitation_value (float): Current excitation value
-
-    Base kwargs from Analog:
-        port (int): Physical port number
-        terminal_config (str): "Cfg_Default", "Diff", etc.
-        min_val (float): Minimum value
-        max_val (float): Maximum value
-        custom_scale (str): "none", "linear", "map", "table"
     """
 
     def __init__(

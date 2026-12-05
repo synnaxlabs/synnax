@@ -86,7 +86,9 @@ type: `range(n, i64(100))` with an `i32` `n` fails with
 `range(i64(n), i64(100))`. Arc reads `end` and `step` once, before the first pass. A
 float argument fails with
 `type mismatch: range() argument 1 must be an integer type, got exact integer float`. Do
-not use a step of 0: the compiler accepts it, and the loop can run forever.
+not use a step of 0: the compiler accepts it. When `start` is past `end`, as in
+`range(10, 0, 0)`, the loop runs until the cycle uses its whole [loop budget](#limits).
+Otherwise, the body does not run.
 
 ### Loop variables
 
@@ -103,8 +105,8 @@ loop. Outside a loop, they fail with
 
 ### Limits
 
-The Core and the Driver do not limit the number of passes or the run time of a loop. A
-loop that does not end stops the automation: no new cycle starts.
+Each cycle of an automation gets a budget of 100,000,000 loop passes and function calls.
+A cycle that uses the whole budget stops the automation with **Program ran too long**.
 
 <Divider.Divider x />
 

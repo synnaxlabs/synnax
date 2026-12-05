@@ -25,7 +25,7 @@ export const readEndpointZ = z.object({
   /** method is the HTTP method used to poll the endpoint. */
   method: http.methodZ.default("GET"),
   /** path is the URL path appended to the device's base URL. */
-  path: z.string().default(""),
+  path: http.pathZ.default(""),
   /** headers contains additional headers merged into the request. */
   headers: http.headerZ.array().default(() => []),
   /** queryParams contains query parameters appended to the request URL. */
@@ -51,7 +51,7 @@ export const writeEndpointZ = z.object({
   /** method is the HTTP method used to send the request. */
   method: http.methodZ.default("POST"),
   /** path is the URL path appended to the device's base URL. */
-  path: z.string().default(""),
+  path: http.pathZ.default(""),
   /** headers contains additional headers merged into the request. */
   headers: http.headerZ.array().default(() => []),
   /** queryParams contains query parameters appended to the request URL. */

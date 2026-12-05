@@ -31,10 +31,12 @@
 #include "client/cpp/status/status.h"
 #include "client/cpp/testutil/pipe.h"
 #include "client/cpp/testutil/testutil.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/outbox/testutil/testutil.h"
 #include "driver/task/task.h"
 
 namespace driver::task {
@@ -653,7 +655,16 @@ protected:
         conn.port = pipe->port;
         const auto piped = std::make_shared<synnax::Synnax>(conn);
         const auto piped_rack = ASSERT_NIL_P(piped->racks.retrieve(rack.key));
-        manager = std::make_unique<Manager>(piped_rack, piped, std::move(factory), cfg);
+        manager = std::make_unique<Manager>(
+            piped_rack,
+            piped,
+            std::move(factory),
+            std::pair{
+                ::driver::outbox::testutil::open(piped->statuses),
+                x::errors::NIL
+            },
+            cfg
+        );
     }
 
     /// @brief starts a manager that reaches the Core through pipe, and runs it again
@@ -723,7 +734,16 @@ protected:
     }
 
     void start_manager(std::unique_ptr<Factory> factory, ManagerConfig cfg = {}) {
-        manager = std::make_unique<Manager>(rack, client, std::move(factory), cfg);
+        manager = std::make_unique<Manager>(
+            rack,
+            client,
+            std::move(factory),
+            std::pair{
+                ::driver::outbox::testutil::open(client->statuses),
+                x::errors::NIL
+            },
+            cfg
+        );
         std::promise<void> started;
         thread = std::thread([&] {
             ASSERT_NIL(manager->run([&] { started.set_value(); }));
@@ -1274,8 +1294,8 @@ TEST_F(TaskManagerTest, BootAfterFailedRunsSaysTheDriverRestarted) {
     );
 }
 
-/// @brief cuts the Core connection in the first run, after the task retrieve and before
-/// the streamer opens. A configure waits for the cut.
+/// @brief cuts the Core connection in the first run, during the boot of the factories,
+/// after the stream opens and the task retrieve. A configure waits for the cut.
 class CutAtBootFactory final : public Factory {
     std::unique_ptr<CorePipe> &pipe;
 
@@ -1312,8 +1332,8 @@ public:
 };
 
 /// @brief it should say that the Driver restarted when its first run lost the Core
-/// after the task retrieve, before it served.
-TEST_F(TaskManagerTest, BootAfterARunThatNeverServedSaysTheDriverRestarted) {
+/// during the boot of the factories.
+TEST_F(TaskManagerTest, CutDuringTheFactoryBootSaysTheDriverRestarted) {
     auto task = synnax::task::Task{
         .rack = rack.key,
         .name = "t",
@@ -1339,6 +1359,106 @@ TEST_F(TaskManagerTest, BootAfterARunThatNeverServedSaysTheDriverRestarted) {
         s.description,
         "The Driver restarted while the task was starting. Start the task again."
     );
+}
+
+/// @brief it should end a run whose task read fails after the stream opened with the
+/// error of the read, and say that the Driver restarted when a later run deploys.
+TEST_F(TaskManagerTest, BootAfterAFailedTaskReadSaysTheDriverRestarted) {
+    auto task = synnax::task::Task{
+        .rack = rack.key,
+        .name = "t",
+        .type = SYNTHETIC_TASK_TYPE,
+    };
+    ASSERT_NIL(rack.tasks.create(task));
+    store_status(client, task, synnax::status::VARIANT_LOADING, "Starting task", false);
+    // Only the task read goes through the pipe, so the stream opens.
+    pipe = std::make_unique<CorePipe>(test_client_config().port);
+    auto conn = test_client_config();
+    conn.host = "127.0.0.1";
+    conn.port = pipe->port;
+    const auto piped = std::make_shared<synnax::Synnax>(conn);
+    auto piped_rack = rack;
+    piped_rack.tasks = ASSERT_NIL_P(piped->racks.retrieve(rack.key)).tasks;
+    pipe->pause();
+    manager = std::make_unique<Manager>(
+        piped_rack,
+        client,
+        std::make_unique<QuietEchoTaskFactory>(),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL}
+    );
+    bool served = false;
+    ASSERT_OCCURRED_AS(manager->run([&] { served = true; }), freighter::UNREACHABLE);
+    EXPECT_FALSE(served);
+    pipe->resume();
+    std::promise<void> started;
+    thread = std::thread([&] { manager->run([&] { started.set_value(); }); });
+    ASSERT_EQ(
+        started.get_future().wait_for((5 * x::telem::SECOND).chrono()),
+        std::future_status::ready
+    );
+    const auto s = WAIT_FOR_TASK_STATUS(
+        streamer,
+        task,
+        [](const synnax::task::Status &s) {
+            return s.message == "Failed to start task";
+        }
+    );
+    EXPECT_EQ(
+        s.description,
+        "The Driver restarted while the task was starting. Start the task again."
+    );
+}
+
+/// @brief sends a start for a task from the boot of the factories, after the task
+/// manager read the tasks.
+class StartAtBootFactory final : public Factory {
+    const std::shared_ptr<synnax::Synnax> client;
+    const synnax::task::Task task;
+
+public:
+    StartAtBootFactory(std::shared_ptr<synnax::Synnax> client, synnax::task::Task task):
+        client(std::move(client)), task(std::move(task)) {}
+
+    std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>>
+    configure_initial_tasks(
+        const std::shared_ptr<Context> &,
+        const synnax::rack::Rack &,
+        x::breaker::Breaker &
+    ) override {
+        send_start(this->client, this->task, "boot-start");
+        return {};
+    }
+
+    std::pair<std::unique_ptr<Task>, bool> configure_task(
+        const std::shared_ptr<Context> &ctx,
+        const synnax::task::Task &task,
+        const std::string &,
+        x::breaker::Breaker &
+    ) override {
+        if (task.type != SYNTHETIC_TASK_TYPE) return {nullptr, false};
+        return {std::make_unique<MockEchoTask>(ctx, task, true), true};
+    }
+};
+
+/// @brief it should answer a start sent after it read the tasks and before it served.
+TEST_F(TaskManagerTest, AnswersAStartSentWhileItBoots) {
+    auto task = synnax::task::Task{
+        .rack = rack.key,
+        .name = "t",
+        .type = SYNTHETIC_TASK_TYPE,
+    };
+    ASSERT_NIL(rack.tasks.create(task));
+    start_manager(std::make_unique<StartAtBootFactory>(client, task));
+    const auto s = WAIT_FOR_TASK_STATUS(
+        streamer,
+        task,
+        [](const synnax::task::Status &s) {
+            return s.details.cmd == "boot-start" &&
+                   s.variant != synnax::status::VARIANT_LOADING;
+        }
+    );
+    EXPECT_EQ(s.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_TRUE(s.details.running);
 }
 
 /// @brief it should stop a task with no live instance left running when the Core
@@ -4325,7 +4445,12 @@ protected:
 TEST_F(ShutdownTest, DuringConfiguration) {
     auto factory = std::make_unique<BlockingTaskFactory>();
     auto *f = factory.get();
-    auto manager = std::make_unique<Manager>(rack, client, std::move(factory));
+    auto manager = std::make_unique<Manager>(
+        rack,
+        client,
+        std::move(factory),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL}
+    );
 
     std::promise<void> started;
     std::thread thread([&] { manager->run([&] { started.set_value(); }); });
@@ -4354,7 +4479,12 @@ TEST_F(ShutdownTest, DuringConfiguration) {
 TEST_F(ShutdownTest, WithPendingOps) {
     auto factory = std::make_unique<BlockingTaskFactory>();
     auto *f = factory.get();
-    auto manager = std::make_unique<Manager>(rack, client, std::move(factory));
+    auto manager = std::make_unique<Manager>(
+        rack,
+        client,
+        std::move(factory),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL}
+    );
 
     std::promise<void> started;
     std::thread thread([&] { manager->run([&] { started.set_value(); }); });
@@ -4444,6 +4574,7 @@ TEST_F(ShutdownTest, TimeoutDetachesStuckWorkers) {
         rack,
         client,
         std::move(factory),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL},
         ManagerConfig{
             .op_timeout = 60 * x::telem::SECOND,
             .poll_interval = 1 * x::telem::SECOND,
@@ -4530,7 +4661,12 @@ public:
 TEST_F(ShutdownTest, ParallelTaskStop) {
     // Each task takes 200ms to stop
     auto factory = std::make_unique<SlowStopFactory>(200 * x::telem::MILLISECOND);
-    auto manager = std::make_unique<Manager>(rack, client, std::move(factory));
+    auto manager = std::make_unique<Manager>(
+        rack,
+        client,
+        std::move(factory),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL}
+    );
 
     std::promise<void> started;
     std::thread thread([&] { manager->run([&] { started.set_value(); }); });
@@ -4598,6 +4734,7 @@ TEST_F(ShutdownTest, StuckWorkerDetach) {
         rack,
         client,
         std::move(factory),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL},
         ManagerConfig{
             .op_timeout = 60 * x::telem::SECOND,
             .poll_interval = 1 * x::telem::SECOND,
@@ -4787,12 +4924,39 @@ TEST_F(TaskManagerTest, RetrievesInitialControlStateOnStart) {
 
 using SynnaxContextTest = TaskManagerTest;
 
+/// @brief it should give tasks the outbox it was built with.
+TEST_F(SynnaxContextTest, ReturnsInjectedOutbox) {
+    const auto outbox = ::driver::outbox::testutil::open(client->statuses);
+    const auto ctx = std::make_shared<SynnaxContext>(
+        client,
+        std::make_shared<StatusCache>(client->statuses),
+        std::make_shared<DeviceStatusCache>(client, rack.key),
+        std::pair{outbox, x::errors::NIL}
+    );
+    ASSERT_EQ(ASSERT_NIL_P(ctx->outbox()), outbox);
+}
+
+/// @brief it should give tasks the error that kept the outbox from opening.
+TEST_F(SynnaxContextTest, ReturnsOutboxError) {
+    const auto ctx = std::make_shared<SynnaxContext>(
+        client,
+        std::make_shared<StatusCache>(client->statuses),
+        std::make_shared<DeviceStatusCache>(client, rack.key),
+        std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error>{
+            nullptr,
+            ::driver::outbox::CORRUPT
+        }
+    );
+    ASSERT_OCCURRED_AS_P(ctx->outbox(), ::driver::outbox::CORRUPT);
+}
+
 /// @brief it should send the latest status of each task again, with no command key.
 TEST_F(SynnaxContextTest, ResendsLatestStatuses) {
     const auto ctx = std::make_shared<SynnaxContext>(
         client,
         std::make_shared<StatusCache>(client->statuses),
         std::make_shared<DeviceStatusCache>(client, rack.key),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL},
         nullptr,
         nullptr,
         rack.key
@@ -4868,6 +5032,7 @@ TEST_F(SynnaxContextTest, ResendsDeviceStatuses) {
         client,
         std::make_shared<StatusCache>(client->statuses),
         std::make_shared<DeviceStatusCache>(client, rack.key),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL},
         nullptr,
         nullptr,
         rack.key
@@ -4913,6 +5078,7 @@ TEST_F(SynnaxContextTest, ForgetsStatusOfDeletedDevice) {
         client,
         std::make_shared<StatusCache>(client->statuses),
         std::make_shared<DeviceStatusCache>(client, rack.key),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL},
         nullptr,
         nullptr,
         rack.key
@@ -4951,6 +5117,7 @@ TEST_F(SynnaxContextTest, WritesTheCurrentNameOfARenamedDevice) {
         client,
         std::make_shared<StatusCache>(client->statuses),
         std::make_shared<DeviceStatusCache>(client, rack.key),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL},
         nullptr,
         nullptr,
         rack.key
@@ -4989,6 +5156,7 @@ TEST_F(SynnaxContextTest, RackMoveDropsDeviceStatusFromResend) {
         client,
         std::make_shared<StatusCache>(client->statuses),
         std::make_shared<DeviceStatusCache>(client, rack.key),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL},
         nullptr,
         nullptr,
         rack.key
@@ -5263,7 +5431,12 @@ TEST_F(TaskManagerTest, MissedTaskChangesSyncTasksInPlace) {
     // The open ack.
     stream->push({});
     const auto managed_rack = ASSERT_NIL_P(managed->racks.retrieve(rack.key));
-    manager = std::make_unique<Manager>(managed_rack, managed, std::move(factory));
+    manager = std::make_unique<Manager>(
+        managed_rack,
+        managed,
+        std::move(factory),
+        std::pair{::driver::outbox::testutil::open(managed->statuses), x::errors::NIL}
+    );
     std::promise<void> started;
     thread = std::thread([&] {
         ASSERT_NIL(manager->run([&] { started.set_value(); }));
@@ -5333,7 +5506,12 @@ TEST_F(TaskManagerTest, MissedChangesReadControlStateAndRackNameAgain) {
     // The open ack.
     stream->push({});
     const auto managed_rack = ASSERT_NIL_P(managed->racks.retrieve(rack.key));
-    manager = std::make_unique<Manager>(managed_rack, managed, std::move(factory));
+    manager = std::make_unique<Manager>(
+        managed_rack,
+        managed,
+        std::move(factory),
+        std::pair{::driver::outbox::testutil::open(managed->statuses), x::errors::NIL}
+    );
     std::promise<void> started;
     thread = std::thread([&] {
         ASSERT_NIL(manager->run([&] { started.set_value(); }));
@@ -5412,7 +5590,12 @@ TEST_F(TaskManagerTest, FailedControlReadOnAMissKeepsTheMirror) {
     auto factory = std::make_unique<ContextCaptureFactory>();
     auto *f = factory.get();
     const auto managed_rack = ASSERT_NIL_P(managed->racks.retrieve(rack.key));
-    manager = std::make_unique<Manager>(managed_rack, managed, std::move(factory));
+    manager = std::make_unique<Manager>(
+        managed_rack,
+        managed,
+        std::move(factory),
+        std::pair{::driver::outbox::testutil::open(managed->statuses), x::errors::NIL}
+    );
     std::promise<void> started;
     std::promise<x::errors::Error> ended;
     thread = std::thread([&] {
@@ -5619,6 +5802,10 @@ protected:
             managed_rack,
             managed,
             std::move(factory),
+            std::pair{
+                ::driver::outbox::testutil::open(managed->statuses),
+                x::errors::NIL
+            },
             ManagerConfig{.poll_interval = poll_interval}
         );
         std::promise<void> started;
