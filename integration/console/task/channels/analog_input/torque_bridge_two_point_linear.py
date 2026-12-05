@@ -30,13 +30,6 @@ class TorqueBridgeTwoPointLinear(Analog):
         physical_value_two (float): Second physical calibration point
         electrical_value_one (float): First electrical calibration point
         electrical_value_two (float): Second electrical calibration point
-
-    Base kwargs from Analog:
-        port (int): Physical port number
-        terminal_config (str): "Cfg_Default", "Diff", etc.
-        min_val (float): Minimum value
-        max_val (float): Maximum value
-        custom_scale (str): "none", "linear", "map", "table"
     """
 
     def __init__(
