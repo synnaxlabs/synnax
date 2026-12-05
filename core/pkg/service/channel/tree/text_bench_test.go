@@ -216,10 +216,10 @@ func BenchmarkTextPass(b *testing.B) {
 }
 
 // BenchmarkTextPassAfterEdits measures a folder rename with no prepared pass, as a
-// group
-// dispatch in a batch runs it, among 500 text-mode Arcs of which 10 name the folder's
-// channel, after 100 edits of other Arcs: with the index as those edits left it, and
-// with the index refreshed first, as the batch route does outside the write lock.
+// group dispatch in a batch runs it, among 500 text-mode Arcs of which 10 name the
+// folder's channel, after 100 edits of other Arcs: with the index as those edits left
+// it, and with the index refreshed first, as the batch route does outside the write
+// lock.
 func BenchmarkTextPassAfterEdits(b *testing.B) {
 	for _, refreshed := range []bool{false, true} {
 		b.Run(fmt.Sprintf("refreshed=%t", refreshed), func(b *testing.B) {
