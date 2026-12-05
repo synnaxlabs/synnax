@@ -87,7 +87,7 @@ class HTTPReadTaskCase(SimulatorCase, ReadTaskCase[sy.http.ReadTask]):
         ...
 
     @override
-    def build(self) -> sy.http.ReadTask:
+    def create_task(self) -> sy.http.ReadTask:
         endpoints, _ = self.create_channels(self.client)
         return sy.http.ReadTask(
             name=self.task_name,
@@ -153,7 +153,7 @@ class HTTPWriteTaskCase(SimulatorCase, WriteTaskCase[sy.http.WriteTask]):
         ...
 
     @override
-    def build(self) -> sy.http.WriteTask:
+    def create_task(self) -> sy.http.WriteTask:
         endpoints, _ = self.create_channels(self.client)
         return sy.http.WriteTask(
             name=self.task_name,
