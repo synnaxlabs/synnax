@@ -1354,6 +1354,45 @@ describe("MQTT Write form", () => {
         });
       });
 
+      it("should let the user reset a fixed value that stops suiting its kind", async () => {
+        const setpoint = createField("setpoint", "float");
+        const mode = createField("mode", "string");
+        const { target } = await createFormatTarget([setpoint, mode]);
+        const { draft } = await renderWrite([
+          {
+            ...target,
+            message: {
+              ...target.message,
+              bindings: [
+                { type: "channel", field: setpoint.key, channel: 0 },
+                {
+                  type: "value",
+                  field: mode.key,
+                  value: { type: "string", value: "auto" },
+                },
+              ],
+            },
+          },
+        ]);
+        const group = await fieldGroup(mode.name);
+        await retype(client, messageOf(target), mode, "float");
+        await group.findByText(
+          "The type of this field changed, so its value no longer fits.",
+        );
+        fireEvent.click(group.getByRole("button", { name: "Reset value" }));
+        await waitFor(async () =>
+          expect((await retrieveTargets(draft.key))[0]).toMatchObject({
+            message: {
+              bindings: [
+                { type: "channel", field: setpoint.key, channel: 0 },
+                { type: "value", field: mode.key, value: { type: "float" } },
+              ],
+            },
+          }),
+        );
+        await waitFor(() => expect(screen.queryByText("Task cannot start")).toBeNull());
+      });
+
       it("should say that the task cannot start when a field it does not send loses its default", async () => {
         const setpoint = createField("setpoint", "float");
         const mode = createField("mode", "string", { default: "auto" });

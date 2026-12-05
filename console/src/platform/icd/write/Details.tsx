@@ -139,6 +139,8 @@ const UNSENT_HELP =
 const UNSELECTED_CHANNEL_HELP =
   "A fixed multiplexor does not select this field, so it cannot take a channel.";
 
+const STALE_VALUE_HELP = "The type of this field changed, so its value no longer fits.";
+
 interface MultiplexorValueProps {
   /** The form path of the fixed value. */
   path: deep.Target<string | undefined>;
@@ -225,6 +227,8 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   const multiplexes =
     payload.format === "binary" && payload.fields.some((f) => f.multiplexor === key);
   const fixed = binding?.type === "value" ? binding.value.type : null;
+  // The Core takes a fixed value only of the kind of its field.
+  const stale = fixed != null && fixed !== valueKind(field);
   // A multiplexor holds a whole number.
   const multiplexorKind =
     multiplexes && (fixed === "unsigned" || fixed === "integer") ? fixed : null;
@@ -344,7 +348,18 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
           {!unsent &&
             bound &&
             binding.type === "value" &&
-            (json != null && hasWords(json) ? (
+            (stale ? (
+              <Flex.Box x align="center" justify="between">
+                <Text.Text status="error">{STALE_VALUE_HELP}</Text.Text>
+                <Button.Button
+                  variant="text"
+                  size="small"
+                  onClick={() => handleMode("value")}
+                >
+                  Reset value
+                </Button.Button>
+              </Flex.Box>
+            ) : json != null && hasWords(json) ? (
               <WordValue
                 path={deep.variant(valuePath, "type", json.type).value}
                 field={json}
