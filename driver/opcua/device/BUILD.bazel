@@ -38,6 +38,7 @@ cc_test(
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/testutil",
+        "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
 )
