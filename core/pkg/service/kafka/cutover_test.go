@@ -420,6 +420,120 @@ var _ = Describe("DeviceMigration", func() {
 			Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(BeEmpty())
 		})
 
+		It("Should keep the record key of a read", func(ctx SpecContext) {
+			dev := create(ctx, "kafka", props)
+			_, data := createIndexed(ctx, telem.Float64T)
+			m := reading()
+			rec := record("pump-1", createICD(ctx, m), read(m, data))
+			storeRead(ctx, dev, oneTopic("plant", []kafka.ReadRecord{rec}))
+			run(ctx)
+			reads := MustSucceed(retrieve(ctx, dev)).Reads
+			Expect(reads).To(HaveLen(1))
+			Expect(reads[0].RecordKey).To(HaveValue(Equal("pump-1")))
+		})
+
+		It("Should keep two reads of one pointer under different record keys",
+			func(ctx SpecContext) {
+				dev := create(ctx, "kafka", props)
+				_, first := createIndexed(ctx, telem.Float64T)
+				_, second := createIndexed(ctx, telem.Float64T)
+				m := reading()
+				ic := createICD(ctx, m)
+				storeRead(ctx, dev, oneTopic("plant", []kafka.ReadRecord{
+					record("pump-1", ic, read(m, first)),
+					record("pump-2", ic, read(m, second)),
+				}))
+				run(ctx)
+				Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(HaveLen(2))
+			},
+		)
+
+		It("Should drop a repeat read of one pointer into another channel",
+			func(ctx SpecContext) {
+				dev := create(ctx, "kafka", props)
+				_, first := createIndexed(ctx, telem.Float64T)
+				_, second := createIndexed(ctx, telem.Float64T)
+				m := reading()
+				ic := createICD(ctx, m)
+				storeRead(ctx, dev, oneTopic("plant", []kafka.ReadRecord{
+					record("", ic, read(m, first)),
+				}))
+				storeRead(ctx, dev, oneTopic("plant", []kafka.ReadRecord{
+					record("", ic, read(m, second)),
+				}))
+				run(ctx)
+				reads := MustSucceed(retrieve(ctx, dev)).Reads
+				Expect(reads).To(HaveLen(1))
+				Expect(reads[0].Channel).To(BeElementOf(first.Key(), second.Key()))
+			},
+		)
+
+		It("Should leave out a binding to no channel", func(ctx SpecContext) {
+			dev := create(ctx, "kafka", props)
+			m := reading()
+			rm := icd.ReadMessage{
+				Message:  m.Key,
+				Bindings: []icd.ReadBinding{{Field: fieldKey(m, 0)}},
+			}
+			rec := record("", createICD(ctx, m), rm)
+			storeRead(ctx, dev, oneTopic("plant", []kafka.ReadRecord{rec}))
+			run(ctx)
+			Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(BeEmpty())
+		})
+
+		It("Should leave out a read of a binary message", func(ctx SpecContext) {
+			dev := create(ctx, "kafka", props)
+			_, data := createIndexed(ctx, telem.Uint16T)
+			flow := icd.BinaryField{Variant: icd.UnsignedBinaryField{
+				BinaryBaseField: icd.BinaryBaseField{
+					BaseField: icd.BaseField{Key: uuid.New(), Name: "flow", Scale: 1},
+					BitLength: 16,
+					ByteOrder: icd.ByteOrderLittleEndian,
+				},
+			}}
+			m := icd.Message{
+				Key:  uuid.New(),
+				Name: "Frame",
+				Payload: icd.Payload{Variant: icd.BinaryPayload{
+					Fields: []icd.BinaryField{flow},
+				}},
+			}
+			rm := icd.ReadMessage{
+				Message: m.Key,
+				Bindings: []icd.ReadBinding{
+					{Field: flow.Base().Key, Channel: data.Key()},
+				},
+			}
+			rec := record("", createICD(ctx, m), rm)
+			storeRead(ctx, dev, oneTopic("plant", []kafka.ReadRecord{rec}))
+			run(ctx)
+			Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(BeEmpty())
+		})
+
+		It("Should drop a read of a channel that no longer exists",
+			func(ctx SpecContext) {
+				dev := create(ctx, "kafka", props)
+				_, data := createIndexed(ctx, telem.Float64T)
+				m := reading()
+				records := single(ctx, m, data)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Delete(ctx, data.Key(), false)
+				})).To(Succeed())
+				storeRead(ctx, dev, oneTopic("plant", records))
+				run(ctx)
+				Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(BeEmpty())
+			},
+		)
+
+		It("Should drop a read that the cluster cannot hold", func(ctx SpecContext) {
+			dev := create(ctx, "kafka", props)
+			_, data := createIndexed(ctx, telem.Float64T)
+			m := reading()
+			storeRead(ctx, dev, oneTopic("bad topic", single(ctx, m, data)))
+			run(ctx)
+			Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(BeEmpty())
+		})
+
 		It("Should leave out the reads of a disabled record", func(ctx SpecContext) {
 			dev := create(ctx, "kafka", props)
 			_, data := createIndexed(ctx, telem.Float64T)
