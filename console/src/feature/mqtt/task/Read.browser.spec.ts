@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device, icd, mqtt, type rack, type Synnax } from "@synnaxlabs/client";
+import { icd, mqtt, type rack, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
@@ -114,14 +114,14 @@ interface EntryParams {
 }
 
 interface RenderParams extends Partial<Omit<EntryParams, "topic">> {
-  properties?: Partial<MQTT.Device.Properties>;
+  properties?: Partial<MQTT.Task.StoredProperties>;
   /** The entries the task reads after the one that the fields make. */
   entries?: MQTT.Task.ReadEntry[];
   /**
    * Runs after the task is saved, before the form opens. The Core saves no task that an
    * ICD edit here would make invalid.
    */
-  beforeRender?: (dev: device.Device) => Promise<unknown>;
+  beforeRender?: (dev: mqtt.broker.Broker) => Promise<unknown>;
   /** The client that renders the form, when not the one that saves the task. */
   as?: Synnax;
 }
@@ -317,8 +317,7 @@ const edit = async (label: string | RegExp, value: string) => {
 };
 
 const retrieveRead = async (key: string) =>
-  (await client.devices.retrieve({ key, schemas: MQTT.Device.SCHEMAS })).properties
-    .read;
+  MQTT.Task.storedOf(await client.mqtt.brokers.retrieve({ key })).read;
 
 /** @returns the channels that the device stores for the message of the topic. */
 const retrieveStored = async (key: string, message: string) =>
@@ -3108,7 +3107,7 @@ describe("MQTT read form", () => {
         fireEvent.click(screen.getByRole("treeitem", { name: /TEXT.*plant\/b/ }));
         // The next topic shows no payload before its own listen answers.
         expect(screen.queryByText("21.7")).toBeNull();
-        expect(screen.getByText(MQTT.Device.LISTENING)).toBeTruthy();
+        expect(screen.getByText(MQTT.Broker.LISTENING)).toBeTruthy();
       });
 
       it("should say that the last payload is empty", async () => {
@@ -5339,10 +5338,9 @@ describe("MQTT read form", () => {
         ],
       });
       const created = await deploy(container, draft.key);
-      const updated = await client.devices.retrieve({
-        key: dev.key,
-        schemas: MQTT.Device.SCHEMAS,
-      });
+      const updated = MQTT.Task.storedBrokerOf(
+        await client.mqtt.brokers.retrieve({ key: dev.key }),
+      );
       const [deviceTag, nodeTag] = created.config.entries.map(sparkplugOf);
       const dataCh = await client.channels.retrieve(deviceTag.channel);
       const flowCh = await client.channels.retrieve(nodeTag.channel);

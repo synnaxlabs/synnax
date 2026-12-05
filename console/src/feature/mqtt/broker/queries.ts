@@ -19,7 +19,7 @@ const BASE_QUERY = { includeStatus: true } as const;
 export type RetrieveQuery = mqtt.broker.RetrieveSingleParams;
 
 /** The MQTT broker with the key, with its status. */
-export const { useResult: useRetrieve } = Flux.createRetrieve<
+export const { use, useResult: useRetrieve } = Flux.createRetrieve<
   RetrieveQuery,
   mqtt.broker.Broker
 >({
@@ -29,6 +29,21 @@ export const { useResult: useRetrieve } = Flux.createRetrieve<
   onChange: ({ client, query }, handler) =>
     client.mqtt.brokers.watch(query).onChange(handler),
   getCached: ({ client, query }) => client.mqtt.brokers.watch(query).getCached(),
+});
+
+/** The MQTT brokers that match the query, with their statuses. */
+export const { use: useMultiple } = Flux.createRetrieve<
+  mqtt.broker.RetrieveRequest,
+  mqtt.broker.Broker[]
+>({
+  name: "MQTT brokers",
+  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
+  retrieve: async ({ client, query }) =>
+    (await client.mqtt.brokers.watch(query).retrieve()).records,
+  onChange: ({ client, query }, handler) =>
+    client.mqtt.brokers.watch(query).onChange((w) => handler(w?.records)),
+  getCached: ({ client, query }) =>
+    client.mqtt.brokers.watch(query).getCached()?.records,
 });
 
 export interface RenameParams extends Pick<mqtt.broker.Broker, "key" | "name"> {}

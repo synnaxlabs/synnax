@@ -9,7 +9,7 @@
 
 import "@/feature/mqtt/task/discover/Discover.css";
 
-import type { icd } from "@synnaxlabs/client";
+import type { icd, mqtt } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
@@ -20,7 +20,6 @@ import { math, payload } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import { useState } from "react";
 
-import type { Device } from "@/feature/mqtt/device";
 import { TagPicker, type TagPicks } from "@/feature/mqtt/task/discover/Tags";
 import {
   countOf,
@@ -80,7 +79,7 @@ export interface Kind<E> {
 }
 
 export interface Params<E> {
-  device: Device.Device;
+  device: Pick<mqtt.broker.Broker, "key" | "name" | "rack">;
   /** What the task holds now. */
   entries: HeldEntry[];
   /**

@@ -52,7 +52,7 @@ describe("getIntegration", () => {
     ["kafka_read", Kafka.Device.INTEGRATION_KEY],
     ["labjack_read", LabJack.Device.INTEGRATION_KEY],
     ["modbus_read", Modbus.Device.INTEGRATION_KEY],
-    ["mqtt_read", MQTT.Device.INTEGRATION_KEY],
+    ["mqtt_read", MQTT.Broker.INTEGRATION_KEY],
     ["ni_analog_read", NI.Device.INTEGRATION_KEY],
     ["opc_read", OPCUA.Device.INTEGRATION_KEY],
     ["sift_stream", Sift.Device.INTEGRATION],

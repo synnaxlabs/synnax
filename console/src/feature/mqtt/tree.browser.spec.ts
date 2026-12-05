@@ -43,7 +43,7 @@ describe("MQTT broker tree context menu", async () => {
             Tree.toResource("mqtt_broker"),
           ),
         ]),
-        ...MQTT.Broker.TREE_ITEMS,
+        ...MQTT.TREE_ITEMS,
       },
     });
     await openTreeRowContextMenu(broker.name);
@@ -59,7 +59,7 @@ describe("MQTT broker tree context menu", async () => {
       await createTypedBroker(client, rack.key),
       await createTypedBroker(client, rack.key),
     ];
-    const { ContextMenu } = MQTT.Broker.TREE_ITEMS.mqtt_broker;
+    const { ContextMenu } = MQTT.TREE_ITEMS.mqtt_broker;
     assertDefined(ContextMenu);
     await renderTreeContextMenu(ContextMenu, {
       client,
