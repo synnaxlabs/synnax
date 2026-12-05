@@ -21,13 +21,6 @@ class Current(Analog):
     Supported kwargs (in addition to Analog base kwargs):
         shunt_resistor (str): "Default", "Internal", "External"
         resistance (float): Shunt resistance value
-
-    Base kwargs from Analog:
-        port (int): Physical port number
-        terminal_config (str): "Default", "Differential", etc.
-        min_val (float): Minimum value
-        max_val (float): Maximum value
-        custom_scale (str): "none", "Linear", "Map", "Table"
     """
 
     def __init__(
