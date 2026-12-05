@@ -14,7 +14,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Device } from "@/feature/device";
 import { createRunningRack } from "@/platform/device/testutil";
-import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 
 vi.mock("@/flags", async (importOriginal) => {
   const { FLAGS } = await importOriginal<{ FLAGS: object }>();
@@ -35,7 +35,7 @@ describe("Device.useConnectModal with typed Modbus servers", () => {
     fireEvent.change(await screen.findByPlaceholderText("localhost"), {
       target: { value: host },
     });
-    pressSaveTrigger();
+    pressSubmit();
     await waitFor(async () => {
       const servers = await client.modbus.servers.retrieve({ rack: rack.key });
       expect(servers.map(({ connection }) => connection)).toEqual([

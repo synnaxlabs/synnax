@@ -477,7 +477,7 @@ class Synnax(framer.Client):
         # again and leave that session open.
         self._finalizer()
         try:
-            self.auth.logout()
+            self.auth.log_out()
         except (Unreachable, Timeout):
             pass
 

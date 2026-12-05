@@ -17,7 +17,7 @@ import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
 import { Icon } from "@/icon";
 import { Nav } from "@/nav";
-import { Triggers } from "@/triggers";
+import { Shortcut } from "@/shortcut";
 
 export interface HeaderProps extends Omit<
   Nav.BarProps,
@@ -34,9 +34,9 @@ export interface HeaderProps extends Omit<
 }
 
 const CLOSE_TOOLTIP = (
-  <Triggers.Text trigger={Triggers.ESCAPE} level="small">
+  <Shortcut.Text command={Shortcut.CANCEL_COMMAND} level="small">
     Close
-  </Triggers.Text>
+  </Shortcut.Text>
 );
 
 /**

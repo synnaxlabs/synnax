@@ -9,8 +9,9 @@ easy to get wrong by hand.
 - `fix.sh` — adds copyright headers to files and formats them with Prettier, Ruff,
   `golangci-lint fmt`, and clang-format. With no arguments it fixes files changed
   against the merge base with `origin/main`; `--staged` fixes staged files and stages
-  the fixes; file arguments fix only those files. It skips a formatter it cannot find.
-  It leaves Go files under `testdata` unformatted, as a module run of
+  the fixes; file arguments fix only those files. With no Prettier, it fails for a file
+  that CI checks with Prettier: run `pnpm install`. It skips any other formatter it
+  cannot find. It leaves Go files under `testdata` unformatted, as a module run of
   `golangci-lint fmt` does, because analyzer fixtures need their long lines.
 - Go has no repo script: format with `golangci-lint fmt` in the module (dry run:
   `--diff`), driven by the formatters in the root `.golangci.yaml`.

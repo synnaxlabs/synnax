@@ -80,7 +80,7 @@ type ReadField struct {
 	// Channel is the Synnax channel the extracted value is written to.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Pointer is the JSON Pointer to the value within the response body.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
 	// DataType is the data type of the extracted value.
 	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
 	// TimeFormat is the encoding of the JSON value when the target channel holds
@@ -247,7 +247,7 @@ type ChannelField struct {
 	// Pointer is the JSON Pointer where the channel value is placed in the body. An
 	// empty pointer sends the bare value as the entire body, in which case the endpoint
 	// may not declare any additional fields.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
 	// JSONType is the JSON type the channel value is serialized as.
 	JSONType payload.JSONType `json:"json_type" msgpack:"json_type"`
 	// Channel is the Synnax command channel that triggers the request.

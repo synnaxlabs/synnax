@@ -43,14 +43,6 @@ inline const std::array<DataType, 16> &data_types_by_code() {
 }
 }
 
-/// @brief returns the type code of dt, or DataTypeCode::Unknown when it has none.
-inline DataTypeCode code_of(const DataType &dt) {
-    const auto &types = details::data_types_by_code();
-    for (std::size_t i = 0; i < types.size(); i++)
-        if (types[i] == dt) return static_cast<DataTypeCode>(i + 1);
-    return DataTypeCode::Unknown;
-}
-
 /// @brief returns the data type of code, or std::nullopt for a code with no data type.
 inline std::optional<DataType> data_type_of(const std::uint8_t code) {
     const auto &types = details::data_types_by_code();

@@ -33,7 +33,9 @@ Key = uuid {
 
 Node struct {
     key      string     {
-        @doc value "is the unique node identifier within the schematic."
+        @doc value """
+            is the key of the node, unique among the nodes and edges of the schematic.
+        """
     }
     position spatial.XY {
         @doc value "is the top-left position of the node."
@@ -86,7 +88,9 @@ Handle struct {
 
 Edge struct {
     key     string     {
-        @doc value "is the unique edge identifier within the schematic."
+        @doc value """
+            is the key of the edge, unique among the nodes and edges of the schematic.
+        """
     }
     source  Handle     {
         @doc value "is the source endpoint of the edge."
