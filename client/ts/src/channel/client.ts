@@ -980,21 +980,21 @@ export class Client extends query.Retriever<
     return ch;
   }
 
-  private async fetchRequest(req: RetrieveRequest): Promise<Channel[]> {
+  private async fetchRequest(req: RetrieveRequest): Promise<query.Answer<Channel>> {
     if (req.includeUses === true) return await this.fetchUses(req);
-    const { records: payloads } = await this.execRetrieve(req);
+    const { records: payloads, seq } = await this.execRetrieve(req);
     if (req.includePath === true) await this.paths.fill(payloads);
-    return payloads.map((p) => this.sugar(stripComposed(p)));
+    return { records: payloads.map((p) => this.sugar(stripComposed(p))), seq };
   }
 
   /** Fetches the channels of req with their uses, which it saves to the uses table. */
-  private async fetchUses(req: RetrieveRequest): Promise<Channel[]> {
+  private async fetchUses(req: RetrieveRequest): Promise<query.Answer<Channel>> {
     const changes = this.usesChanges.count;
-    const { records: payloads } = await this.execRetrieve(req);
+    const { records: payloads, seq } = await this.execRetrieve(req);
     this.usesStore.set(payloads.map(toUses));
     // A refetch that a change started can miss these keys or land first.
     if (this.usesChanges.count !== changes) this.refetchUses();
     if (req.includePath === true) await this.paths.fill(payloads);
-    return payloads.map((p) => this.sugar(stripComposed(p)));
+    return { records: payloads.map((p) => this.sugar(stripComposed(p))), seq };
   }
 }
