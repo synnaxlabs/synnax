@@ -225,7 +225,7 @@ private:
 
     /// @brief writes the status of s after a user enables or disables it, and keeps
     /// whether the last scan found it.
-    void set_enabled_status(const SlaveResource &s, bool connected) const;
+    void set_enabled_status(const SlaveResource &s) const;
 
     /// @brief handles the test_interface command.
     void test_interface(const synnax::task::Command &cmd) const;
