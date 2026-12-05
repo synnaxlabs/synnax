@@ -3093,22 +3093,39 @@ func applyStringRules(
 		}
 		addXImport(data, xImport{name: "zod", submodule: "zod"})
 		zodType = fmt.Sprintf(
-			"%s.refine((v) => /%s/.test(v), { error: %s, when: zod.filled })",
+			"%s.refine((v) => %s.test(v), { error: %s, when: zod.filled })",
 			zodType,
-			*rules.Pattern,
+			regexLiteral(*rules.Pattern),
 			tsStringLiteral(message),
 		)
 	case rules.PatternMessage != nil:
 		zodType = fmt.Sprintf(
-			"%s.regex(/%s/, %s)",
+			"%s.regex(%s, %s)",
 			zodType,
-			*rules.Pattern,
+			regexLiteral(*rules.Pattern),
 			tsStringLiteral(*rules.PatternMessage),
 		)
 	default:
-		zodType = fmt.Sprintf("%s.regex(/%s/)", zodType, *rules.Pattern)
+		zodType = fmt.Sprintf("%s.regex(%s)", zodType, regexLiteral(*rules.Pattern))
 	}
 	return zodType
+}
+
+// regexLiteral renders pattern as a JavaScript regex literal, escaping each slash that
+// would end it.
+func regexLiteral(pattern string) string {
+	var b strings.Builder
+	b.WriteByte('/')
+	escaped := false
+	for _, r := range pattern {
+		if r == '/' && !escaped {
+			b.WriteByte('\\')
+		}
+		escaped = r == '\\' && !escaped
+		b.WriteRune(r)
+	}
+	b.WriteByte('/')
+	return b.String()
 }
 
 func applyNumberRules(

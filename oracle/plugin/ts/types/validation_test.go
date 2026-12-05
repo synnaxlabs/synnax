@@ -60,6 +60,40 @@ var _ = Describe("Validation Rules", func() {
 			ToContain(`.regex(/^[a-z]+$/)`)
 	})
 
+	DescribeTable(
+		"Should escape a slash in a pattern so the regex literal stays valid",
+		func(field, expected string) {
+			resp := MustGenerate(`
+			@ts output "out"
+
+			Item struct {
+				`+field+`
+			}
+		`, "item", loader, p)
+			ExpectContent(resp, "types.gen.ts").ToContain(expected)
+		},
+		Entry(
+			"optional field",
+			`path string? @validate { pattern "^a/b$" }`,
+			`.regex(/^a\/b$/)`,
+		),
+		Entry(
+			"pattern with a message",
+			`path string? @validate { pattern "^[/]a/b$" "must be a path" }`,
+			`.regex(/^[\/]a\/b$/, "must be a path")`,
+		),
+		Entry(
+			"required field",
+			"path string @validate {\n required\n pattern \"^a/b$\"\n}",
+			`.refine((v) => /^a\/b$/.test(v)`,
+		),
+		Entry(
+			"slash that the pattern already escapes",
+			`path string? @validate { pattern "^a\\/b$" }`,
+			`.regex(/^a\/b$/)`,
+		),
+	)
+
 	It("Should emit min/max for number fields", func() {
 		source := `
 			@ts output "out"
