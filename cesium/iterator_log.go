@@ -16,7 +16,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -178,9 +177,19 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	if !ok {
 		lr = &logReader{}
 	}
+	var rd *segment.Reader
+	if e.readsChecked {
+		rd = e.segmentReader()
+	}
 	*lr = logReader{
-		e:      e,
-		cfg:    e.segmentConfig(*r.Segment),
+		e:  e,
+		rd: rd,
+		seg: segment.Committed{
+			Config:  e.segmentConfig(*r.Segment),
+			Key:     c.src.key,
+			Length:  int64(r.Segment.Length),
+			TailCRC: r.Segment.TailCRC,
+		},
 		hs:     hs,
 		h:      h,
 		file:   file,
@@ -201,10 +210,12 @@ func (c *logCursor) Close() error {
 }
 
 // logReader reads the bytes of one pointer from its segment file, through a handle that
-// no other read holds, which it holds open until Close.
+// no other read holds, which it holds open until Close. With read checks on, it checks
+// each block that it reads.
 type logReader struct {
 	e      *engine
-	cfg    segment.Config
+	rd     *segment.Reader
+	seg    segment.Committed
 	hs     *segmentHandles
 	h      *segment.Handle
 	file   io.ReaderAt
@@ -215,7 +226,8 @@ type logReader struct {
 var _ domain.RangeReader = (*logReader)(nil)
 
 // ReadAt implements domain.RangeReader. A read past the end of the pointer returns the
-// bytes before it with io.EOF.
+// bytes before it with io.EOF. A segment file shorter than the pointer, or a block that
+// fails its check on two reads, returns an error that wraps place.ErrCorrupt.
 func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 	r.live()
 	if off >= int64(r.size) {
@@ -223,11 +235,15 @@ func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 	}
 	n := int(min(int64(len(p)), int64(r.size)-off))
 	at := int64(r.offset) + off
-	if fileOff, ok := r.cfg.BlockOffset(at, n); ok {
-		if _, err := r.file.ReadAt(p[:n], fileOff); err != nil {
-			return 0, errors.Wrapf(err, "read of %d bytes at stream offset %d", n, at)
-		}
-	} else if err := r.cfg.ReadAt(r.file, p[:n], at); err != nil {
+	var err error
+	if r.rd != nil {
+		err = r.rd.Read(r.file, r.seg, p[:n], at)
+	} else if fileOff, ok := r.seg.BlockOffset(at, n); !ok {
+		err = r.seg.ReadStored(r.file, p[:n], at)
+	} else if _, rerr := r.file.ReadAt(p[:n], fileOff); rerr != nil {
+		err = r.seg.ReadError(rerr, at)
+	}
+	if err != nil {
 		return 0, err
 	}
 	if n < len(p) {
@@ -246,6 +262,9 @@ func (r *logReader) Size() telem.Size {
 // used after it.
 func (r *logReader) Close() error {
 	r.live()
+	if r.rd != nil {
+		r.e.segmentReaders.Put(r.rd)
+	}
 	r.h.Release()
 	r.hs.give(r.h)
 	e := r.e
