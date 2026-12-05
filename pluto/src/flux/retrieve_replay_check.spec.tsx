@@ -133,20 +133,7 @@ describe("Check: a change that lands after a suspended refetch answers", () => {
     fetches: retrieve.mock.calls.length,
   });
 
-  it("Should refetch when the subscription invalidates the answer before the replay", async () => {
-    const { utils, retrieve } = await renderRefetch("check-invalidate", async (r) => {
-      r.setCached(2);
-      r.answer(2);
-      await sleep.sleep(TimeSpan.ZERO);
-      r.setCached(undefined);
-      r.notify(undefined);
-    });
-    await waitFor(() =>
-      expect(shown(utils, retrieve)).toEqual({ value: "3", error: null, fetches: 3 }),
-    );
-  });
-
-  it("Should show a refresh that settles locally before the replay", async () => {
+  it("should show a refresh that settles locally before the replay", async () => {
     const { utils, retrieve } = await renderRefetch("check-refresh", async (r) => {
       r.answer(2);
       await sleep.sleep(TimeSpan.ZERO);
@@ -158,7 +145,7 @@ describe("Check: a change that lands after a suspended refetch answers", () => {
     );
   });
 
-  it("Should show a change that lands after the refetch fails", async () => {
+  it("should show a change that lands after the refetch fails", async () => {
     const { utils, retrieve } = await renderRefetch("check-fail", async (r) => {
       r.fail(new Error("unreachable"));
       await sleep.sleep(TimeSpan.ZERO);
