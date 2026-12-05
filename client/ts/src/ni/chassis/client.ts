@@ -139,7 +139,9 @@ export class Client extends query.Retriever<
     const single = cache.queries<RetrieveSingleParams, Chassis, Key, Chassis>({
       name: "ni.chassis",
       table: composed,
-      fetch: async (q) => [(await this.fetchSingle(q)).key],
+      fetch: async (q) => [
+        (await util.retrieveSingleWithStatus(this.store, "NI chassis", q)).key,
+      ],
       compose: (records, q) =>
         q.includeStatus === true ? records[0] : stripStatus(records[0]),
       keyOf: (q) => q.key,
@@ -284,36 +286,17 @@ export class Client extends query.Retriever<
   private async fetchThrough(
     req: RetrieveParams | OneParams | FilterParams,
   ): Promise<Chassis[]> {
-    const { store: statuses } = this.cfg.statuses;
-    return await this.store.track(
-      async (since) =>
-        await statuses.track(async (statusSince) => {
-          const { chassis } = await this.cfg.unary.send(
+    return await util.fetchWithStatuses(
+      { store: this.store, statuses: this.cfg.statuses.store, strip: stripStatus },
+      async () =>
+        (
+          await this.cfg.unary.send(
             "/ni/chassis/retrieve",
             req,
             retrieveParamsZ,
             retrieveResponseZ,
-          );
-          this.store.ingest(chassis.map(stripStatus), { since });
-          chassis.forEach(({ status: st }) => {
-            if (st != null) statuses.ingest(st, { since: statusSince });
-          });
-          return chassis;
-        }),
+          )
+        ).chassis,
     );
-  }
-
-  private async fetchSingle(q: RetrieveSingleParams): Promise<Stored> {
-    // The refresh covers a cached chassis whose status has not synced.
-    const chassis = await this.store.retrieve([q.key], {
-      refresh: q.includeStatus === true,
-    });
-    util.checkForMultipleOrNoResults(
-      "NI chassis",
-      { where: { key: { eq: q.key } } },
-      chassis,
-      true,
-    );
-    return chassis[0];
   }
 }

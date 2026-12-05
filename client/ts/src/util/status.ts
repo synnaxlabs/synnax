@@ -7,8 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { filter, type record } from "@synnaxlabs/x";
+import { filter, type record, type state } from "@synnaxlabs/x";
 import { z } from "zod";
+
+import type { query } from "@/query";
+import type { status } from "@/status";
+import { checkForMultipleOrNoResults } from "@/util/retrieve";
 
 /** SingleStatusParams queries one resource by key, with or without its status. */
 export type SingleStatusParams<K extends record.Key> = {
@@ -79,4 +83,61 @@ export const createStatusRetrieveSchemas = <
       .union([singleZ, cfg.key.transform((key) => ({ key }))])
       .transform((q) => normalizeSingle<z.output<K>>(q)),
   };
+};
+
+export interface FetchWithStatusesConfig<
+  K extends record.Key,
+  Stored extends state.State & record.Keyed<K>,
+  Fetched,
+> {
+  /** store caches the resources without their statuses. */
+  store: query.Table<K, Stored>;
+  /** statuses caches the statuses. */
+  statuses: query.Table<status.Key, status.Status>;
+  /** strip drops the status of a fetched resource. */
+  strip: (fetched: Fetched) => Stored;
+}
+
+/**
+ * Runs fetch, then ingests the fetched resources into the store and their statuses into
+ * the status table. A change that streams in during the fetch is newer than its reply.
+ * @returns the fetched resources.
+ */
+export const fetchWithStatuses = async <
+  K extends record.Key,
+  Stored extends state.State & record.Keyed<K>,
+  Fetched extends { status?: status.Status | null },
+>(
+  { store, statuses, strip }: FetchWithStatusesConfig<K, Stored, Fetched>,
+  fetch: () => Promise<Fetched[]>,
+): Promise<Fetched[]> =>
+  await store.track(
+    async (since) =>
+      await statuses.track(async (statusSince) => {
+        const fetched = await fetch();
+        store.ingest(fetched.map(strip), { since });
+        fetched.forEach(({ status: st }) => {
+          if (st != null) statuses.ingest(st, { since: statusSince });
+        });
+        return fetched;
+      }),
+  );
+
+/**
+ * Retrieves the resource of a single query through the store. A query that includes the
+ * status refreshes the resource, since its cached status may not have synced.
+ * @param name - The name of the resource type, such as "NI chassis".
+ * @throws {NotFoundError} if the resource does not exist.
+ */
+export const retrieveSingleWithStatus = async <
+  K extends record.Key,
+  Stored extends state.State & record.Keyed<K>,
+>(
+  store: query.Table<K, Stored>,
+  name: string,
+  { key, includeStatus }: SingleStatusParams<K>,
+): Promise<Stored> => {
+  const found = await store.retrieve([key], { refresh: includeStatus === true });
+  checkForMultipleOrNoResults(name, { where: { key: { eq: key } } }, found, true);
+  return found[0];
 };
