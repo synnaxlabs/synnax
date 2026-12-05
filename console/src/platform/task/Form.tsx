@@ -236,6 +236,9 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
       if (canEdit) {
         const flushed = await Promise.all([flush(), ...[...nested].map((f) => f())]);
         if (!flushed.every(Boolean)) return;
+        // The Core sets the config hash in its echo, and a failed deploy records the
+        // hash of the config that it tried.
+        await client.tasks.settled(taskKey);
         if (!deployChecked.current) {
           form.addCheck(formPath.config, deployConfigZ);
           deployChecked.current = true;
