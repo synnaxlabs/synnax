@@ -1149,6 +1149,61 @@ describe("MQTT Write form", () => {
           expect(bindings.map((b) => b.field)).toEqual([count.key]);
         });
       });
+
+      it("should let the user reset a fixed value of a field that the task does not send", async () => {
+        const { high, fields } = createMultiplexed({ default: "1" });
+        const message = icd.messageZ.parse({
+          name: "Command",
+          payload: { format: "binary", fields },
+        });
+        const ic = await client.icds.create({
+          name: uniqueName("format"),
+          messages: [message],
+        });
+        const created = ICD.Write.create(message);
+        const { draft } = await renderWrite([
+          mqtt.plainWriteTargetZ.parse({
+            type: "plain",
+            key: "t1",
+            topic: "plant/valve/set",
+            icd: ic.key,
+            message: {
+              ...created,
+              bindings: [
+                ...created.bindings,
+                {
+                  type: "value",
+                  field: high.key,
+                  value: { type: "unsigned", value: "2" },
+                },
+              ],
+            },
+          }),
+        ]);
+        await setField(
+          client,
+          { icd: ic.key, message: message.key },
+          icd.binaryFieldZ.parse({ ...high, kind: "integer" }),
+        );
+        await screen.findByText("Task cannot start");
+        const group = await fieldGroup(high.name);
+        await group.findByText(
+          "A fixed multiplexor does not select this field, so the task does not send it.",
+        );
+        await group.findByText(
+          "The type of this field changed, so its value no longer fits.",
+        );
+        fireEvent.click(group.getByRole("button", { name: "Reset value" }));
+        await waitFor(async () => {
+          const [saved] = await retrieveTargets(draft.key);
+          const bindings = saved.type === "plain" ? saved.message.bindings : [];
+          expect(bindings.find((b) => b.field === high.key)).toMatchObject({
+            type: "value",
+            value: { type: "integer" },
+          });
+        });
+        await waitFor(() => expect(screen.queryByText("Task cannot start")).toBeNull());
+      });
     });
 
     it("should say how the task writes a text field", async () => {

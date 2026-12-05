@@ -227,7 +227,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   const multiplexes =
     payload.format === "binary" && payload.fields.some((f) => f.multiplexor === key);
   const fixed = binding?.type === "value" ? binding.value.type : null;
-  // The Core takes a fixed value only of the kind of its field.
+  // The Core takes a fixed value only of the kind of its field, sent or not.
   const stale = fixed != null && fixed !== valueKind(field);
   // A multiplexor holds a whole number.
   const multiplexorKind =
@@ -345,21 +345,23 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
               />
             </>
           )}
+          {stale && (
+            <Flex.Box x align="center" justify="between">
+              <Text.Text status="error">{STALE_VALUE_HELP}</Text.Text>
+              <Button.Button
+                variant="text"
+                size="small"
+                onClick={() => handleMode("value")}
+              >
+                Reset value
+              </Button.Button>
+            </Flex.Box>
+          )}
           {!unsent &&
+            !stale &&
             bound &&
             binding.type === "value" &&
-            (stale ? (
-              <Flex.Box x align="center" justify="between">
-                <Text.Text status="error">{STALE_VALUE_HELP}</Text.Text>
-                <Button.Button
-                  variant="text"
-                  size="small"
-                  onClick={() => handleMode("value")}
-                >
-                  Reset value
-                </Button.Button>
-              </Flex.Box>
-            ) : json != null && hasWords(json) ? (
+            (json != null && hasWords(json) ? (
               <WordValue
                 path={deep.variant(valuePath, "type", json.type).value}
                 field={json}
