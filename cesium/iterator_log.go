@@ -40,8 +40,6 @@ type logView struct {
 	cur    uint64
 	loaded bool
 	fresh  bool
-	// count is the publish count that the last load returned.
-	count uint64
 	// loads holds the registered count of each load whose Channels a key or a data
 	// cursor uses, with its uses. The view unregisters a count after its last use.
 	loads []viewLoad
@@ -97,21 +95,22 @@ func (v *logView) channel(i int) (*state.Channel, uint64, bool) {
 }
 
 // load loads the live keys of v again when the step is new and the state published
-// since the last load. It registers the count of the load first, as register says.
+// since the count that the last load registered. It registers the count of the load
+// first, as register says.
 func (v *logView) load() {
 	if v.fresh || (v.loaded && v.live == 0) {
 		return
 	}
 	v.fresh = true
-	if v.loaded && v.e.state.Count() == v.count {
+	if v.loaded && v.e.state.Count() == v.cur {
 		return
 	}
 	count := v.e.register()
 	v.next = slices.Grow(v.next[:0], len(v.keys))[:len(v.keys)]
-	v.count = v.e.state.Load(v.keys, v.next)
-	if invariants.Enabled && count > v.count {
+	loaded := v.e.state.Load(v.keys, v.next)
+	if invariants.Enabled && count > loaded {
 		panic(errors.Newf("cesium: a read registered %d, above its load at %d",
-			count, v.count))
+			count, loaded))
 	}
 	if v.loaded {
 		v.freeze()
