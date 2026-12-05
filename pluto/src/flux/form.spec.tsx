@@ -267,6 +267,25 @@ describe("useForm", () => {
       });
     });
 
+    it("should read the cache once per query rather than once per render", () => {
+      const getCached = vi.fn(() => ({ key: "123", name: "Cached Cat", age: 30 }));
+      const useForm = Flux.createForm<Params, typeof formSchema>({
+        initialValues: { key: "", name: "", age: 0 },
+        schema: formSchema,
+        name: "test",
+        retrieve: vi.fn(),
+        getCached,
+        update: vi.fn(),
+      });
+      const { rerender } = renderHook(() => useForm({ query: { key: "123" } }), {
+        wrapper: Wrapper,
+      });
+      const onMount = getCached.mock.calls.length;
+      rerender();
+      rerender();
+      expect(getCached).toHaveBeenCalledTimes(onMount);
+    });
+
     it("should not refetch when the fetch lands the answer in the cache", async () => {
       const cat = { key: "123", name: "Apple Cat", age: 30 };
       let cached: typeof cat | undefined;

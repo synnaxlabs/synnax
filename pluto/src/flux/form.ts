@@ -367,6 +367,44 @@ const persist = async <
   }
 };
 
+interface Committed<Data> {
+  /** The answer the form committed for its client and query, if it committed one. */
+  answer: { data: Data } | null;
+  /** Keeps the answer of the render that commits. Call it in a layout effect. */
+  commit: (data: Data | undefined) => void;
+}
+
+/**
+ * Keeps the answer a form committed for its client and query. Once the form commits
+ * one, its state is built and its listeners carry later changes, so the form reads the
+ * cache again only for another client or query.
+ * @returns a new object on each render, read from the last commit.
+ */
+const useCommitted = <Query, Data>(
+  client: Client | null,
+  q: Query | null,
+): Committed<Data> => {
+  // Render must read what the last commit wrote, which only a ref holds.
+  "use no memo";
+  const held = useRef<{
+    client: Client | null;
+    query: Query | null;
+    data: Data;
+  } | null>(null);
+  /* eslint-disable synnax/react-compiler */
+  const last = held.current;
+  return {
+    answer:
+      last != null && last.client === client && last.query === q
+        ? { data: last.data }
+        : null,
+    commit: (data) => {
+      held.current = data === undefined ? null : { client, query: q, data };
+    },
+  };
+  /* eslint-enable synnax/react-compiler */
+};
+
 export const createForm = <
   Query extends query.Params,
   Schema extends z.ZodType<query.Data>,
@@ -412,11 +450,15 @@ export const createForm = <
     const addStatus = Status.useAdder();
     const memoQuery = Suspend.useMemoQuery(query, normalizeQuery);
 
+    const committed = useCommitted<Query, z.infer<Schema>>(client, memoQuery);
     const pending = Suspend.usePendingFetch<Query>(memoQuery);
     let retrieved: z.infer<Schema> | undefined;
     if (memoQuery != null && client != null) {
       const params = { client, query: memoQuery };
-      if (retrieve == null) retrieved = getCached?.(params);
+      // Once the form commits an answer, its state is built and its listeners carry
+      // later changes, so it reads the cache again only for another query.
+      const kept = committed.answer;
+      if (retrieve == null) retrieved = kept != null ? kept.data : getCached?.(params);
       else {
         const local = Suspend.localFor(locals, client);
         const fetchParams = { name, retrieve, getCached, local };
@@ -424,7 +466,7 @@ export const createForm = <
         // the data comes from the state after each `use`, never from the fetch.
         let index = 0;
         while (true) {
-          const cached = getCached?.(params);
+          const cached = kept != null ? kept.data : getCached?.(params);
           const settled = Suspend.settledFor(params, local);
           const answered = cached !== undefined || settled != null;
           use(Suspend.signalFor(params, fetchParams, pending, index, answered));
@@ -441,6 +483,8 @@ export const createForm = <
         }
       }
     }
+
+    useLayoutEffect(() => committed.commit(retrieved));
 
     const abandonedRef = useRef(false);
     const [initialAbort] = useState(() => new AbortController());
