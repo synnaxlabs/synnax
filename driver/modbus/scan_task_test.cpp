@@ -299,7 +299,7 @@ TEST(ScanTask, testScanReportsSilentUnit) {
     EXPECT_EQ(status.message, "Failed to reach server");
     EXPECT_EQ(status.description, modbus_strerror(ETIMEDOUT));
     ASSERT_TRUE(status.details.stats.has_value());
-    EXPECT_EQ(status.details.stats->timeouts, 1);
+    EXPECT_EQ(status.details.stats.value().timeouts, 1);
 }
 
 /// @brief it should report the request counters of a server in its status.
@@ -316,7 +316,7 @@ TEST(ScanTask, testScanReportsRequestStats) {
     const auto status = check(*scanner, server);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
     ASSERT_TRUE(status.details.stats.has_value());
-    const auto &stats = *status.details.stats;
+    const auto stats = status.details.stats.value();
     EXPECT_EQ(stats.requests, 2);
     EXPECT_EQ(stats.retries, 0);
     EXPECT_EQ(stats.timeouts, 0);
