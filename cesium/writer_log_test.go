@@ -1428,8 +1428,8 @@ var _ = Describe("Delete on the pointer log, with a removal that fails after its
 			Key: key, IsIndex: true, DataType: telem.TimestampT,
 		})).To(Succeed())
 	})
-	It("Should leave the key out of torn when the root sync after the removal of "+
-		"its directory fails", func(ctx SpecContext) {
+	It("Should leave the key out of torn and free to create when the root sync "+
+		"after the removal of its directory fails", func(ctx SpecContext) {
 		var (
 			mem    = xfs.NewMem()
 			key    = GenerateChannelKey()
@@ -1456,6 +1456,10 @@ var _ = Describe("Delete on the pointer log, with a removal that fails after its
 		)))
 		Expect(mem.Exists(dir)).To(BeFalse())
 		Expect(db.Keys()).To(BeEmpty())
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key: key, IsIndex: true, DataType: telem.TimestampT,
+		})).To(Succeed())
+		Expect(db.Keys()).To(ConsistOf(HaveField("Key", key)))
 	})
 })
 
