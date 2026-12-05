@@ -1405,6 +1405,52 @@ var _ = Describe("With a detach reference", func() {
 			})
 		})
 
+		Describe("Prepare and Edit", func() {
+			BeforeEach(func() {
+				svc.OnTargetSet(func(context.Context, gorp.Tx, uuid.UUID) error {
+					return nil
+				})
+			})
+
+			DescribeTable("Should remove the parts that the detach hook removes",
+				func(ctx SpecContext, name, performance string) {
+					setTarget(ctx, name)
+					rec := MustSucceed(
+						svc.Prepare(ctx, ldb, key, "", msgpack.EncodedJSON{
+							"arc_key": t.Key.String(),
+						}),
+					)
+					Expect(MustSucceed(rec.Data())).
+						To(HaveKeyWithValue("performance", performance))
+				},
+				Entry("for a target that the hook detaches", "detach", "high"),
+				Entry("for a target that the hook keeps", "b", "auto"),
+			)
+
+			It("Should store a created task without the parts that the hook removes",
+				func(ctx SpecContext) {
+					setTarget(ctx, "detach")
+					created := MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
+						"arc_key": t.Key.String(),
+					}))
+					Expect(MustSucceed(svc.Read(ctx, ldb, created))).
+						To(HaveKeyWithValue("performance", "high"))
+				},
+			)
+
+			DescribeTable("Should report a change when the detach hook removes a part",
+				func(ctx SpecContext, name string, changed bool, performance string) {
+					setTarget(ctx, name)
+					rec, edited := MustSucceed2(svc.Edit(ctx, ldb, key, "", nil))
+					Expect(edited).To(Equal(changed))
+					Expect(MustSucceed(rec.Data())).
+						To(HaveKeyWithValue("performance", performance))
+				},
+				Entry("for a target that the hook detaches", "detach", true, "high"),
+				Entry("for a target that the hook keeps", "b", false, "auto"),
+			)
+		})
+
 		Describe("Detach", func() {
 			// detach runs Detach on key in a transaction of its own.
 			detach := func(ctx context.Context, key uuid.UUID) (bool, error) {

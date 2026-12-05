@@ -478,6 +478,39 @@ var _ = Describe("Service", func() {
 			))
 		})
 
+		It("Should drop the binding of a field that the message lacks from a "+
+			"created task", func(ctx SpecContext) {
+			f := createFormat(ctx)
+			key := MustSucceed(tasks.Create(ctx, svc.Read, readConfigOf(icdEntry(
+				"plant/status", f.ic, readMessage(
+					f.m,
+					binding(f.m, 1, f.value),
+					map[string]any{"field": uuid.New(), "channel": f.text.Key()},
+				),
+			))))
+			Expect(MustSucceed(svc.Read.Read(ctx, db, key))["entries"]).To(
+				HaveExactElements(HaveKeyWithValue("messages", HaveExactElements(
+					HaveKeyWithValue("bindings", HaveExactElements(
+						HaveKeyWithValue("field", fieldKey(f.m, 1).String()),
+					)),
+				))),
+			)
+		})
+
+		It("Should report a created read whose bindings all drop on the task status",
+			func(ctx SpecContext) {
+				f := createFormat(ctx)
+				key := MustSucceed(tasks.Create(ctx, svc.Read, readConfigOf(icdEntry(
+					"plant/status", f.ic, readMessage(f.m, map[string]any{
+						"field": uuid.New(), "channel": f.value.Key(),
+					}),
+				))))
+				st := taskStatus(ctx, key)
+				Expect(st.Variant).To(Equal(status.VariantError))
+				Expect(st.Description).To(ContainSubstring("binds no fields"))
+			},
+		)
+
 		DescribeTable("Should keep an entry that an ICD edit breaks and report it on "+
 			"the task status",
 			func(ctx SpecContext, edit func(f format) icd.Action, expected string) {
@@ -531,12 +564,6 @@ var _ = Describe("Service", func() {
 				read := readMessage(other, binding(other, 0, f.value))
 				return []map[string]any{icdEntry("plant/x", f.ic, read)}
 			}, "entries.0.messages.0.message", "does not exist in ICD Plant"),
-			Entry("a field that the message lacks", func(f format) []map[string]any {
-				read := readMessage(f.m, map[string]any{
-					"field": uuid.New(), "channel": f.value.Key(),
-				})
-				return []map[string]any{icdEntry("plant/x", f.ic, read)}
-			}, "entries.0.messages.0.bindings.0.field", "does not exist in message Status"),
 			Entry("a bytes field at the root", func(f format) []map[string]any {
 				read := readMessage(f.m, map[string]any{"field": fieldKey(f.m, 3)})
 				return []map[string]any{icdEntry("plant/x", f.ic, read)}
@@ -1273,6 +1300,31 @@ var _ = Describe("Service", func() {
 					)),
 				)))
 			Expect(taskStatus(ctx, key).Variant).ToNot(Equal(status.VariantError))
+		})
+
+		It("Should drop the binding of a field that the message lacks from a "+
+			"created task", func(ctx SpecContext) {
+			ic, m, _ := createSetpoint(ctx)
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"targets": []any{messageTarget(
+					"plant/x",
+					ic,
+					m,
+					channelBinding(m, 0, createCommand(ctx, telem.Float64T)),
+					map[string]any{
+						"type":    "channel",
+						"field":   uuid.New(),
+						"channel": createCommand(ctx, telem.Float64T).Key(),
+					},
+				)},
+			}))
+			Expect(MustSucceed(svc.Write.Read(ctx, db, key))["targets"]).
+				To(HaveExactElements(HaveKeyWithValue(
+					"message",
+					HaveKeyWithValue("bindings", HaveExactElements(
+						HaveKeyWithValue("field", fieldKey(m, 0).String()),
+					)),
+				)))
 		})
 
 		It("Should keep a target whose message an ICD edit removes and report it on "+

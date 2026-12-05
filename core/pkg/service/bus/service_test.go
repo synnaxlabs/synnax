@@ -437,13 +437,12 @@ var _ = Describe("Service", func() {
 			))
 		})
 
-		// unbound returns an entry that binds the level channel to a field that reading
-		// lacks.
-		unbound := func(disabled bool) map[string]any {
+		// unread returns an entry that reads a message that the ICD lacks.
+		unread := func(disabled bool) map[string]any {
 			e := entry(nil)
 			e["disabled"] = disabled
 			e["messages"] = []any{map[string]any{
-				"message": reading.Key,
+				"message": missing,
 				"bindings": []any{map[string]any{
 					"field": missing, "channel": level,
 				}},
@@ -455,12 +454,12 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				Expect(svc.Read.Prepare(
 					ctx, db, uuid.New(), "Pump", msgpack.EncodedJSON{
-						"entries": []any{unbound(true), unbound(false)},
+						"entries": []any{unread(true), unread(false)},
 					},
 				)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError("entries.1.messages.0.bindings.0.field: field "+
-						missing.String()+" does not exist in message Reading"),
+					MatchError("entries.1.messages.0.message: message "+
+						missing.String()+" does not exist in ICD Pump"),
 				))
 			},
 		)
@@ -494,10 +493,10 @@ var _ = Describe("Service", func() {
 				},
 				"entries.0.poll.rate: must be less than or equal to 1e+09",
 			),
-			Entry("a binding to a field that the message lacks",
-				func() map[string]any { return unbound(false) },
-				"entries.0.messages.0.bindings.0.field: field "+missing.String()+
-					" does not exist in message Reading",
+			Entry("a message that the ICD lacks",
+				func() map[string]any { return unread(false) },
+				"entries.0.messages.0.message: message "+missing.String()+
+					" does not exist in ICD Pump",
 			),
 		)
 	})

@@ -409,15 +409,6 @@ var _ = Describe("Service", func() {
 				read := readMessage(other, binding(other, 0, f.value))
 				return []map[string]any{icdRecord("", f.ic, read)}
 			}, "topics.0.records.0.messages.0.message", "does not exist in ICD Plant"),
-			Entry("a field that the message lacks", func(f format) []map[string]any {
-				read := readMessage(f.m, map[string]any{
-					"field": uuid.New(), "channel": f.value.Key(),
-				})
-				return []map[string]any{icdRecord("", f.ic, read)}
-			},
-				"topics.0.records.0.messages.0.bindings.0.field",
-				"does not exist in message Status",
-			),
 			Entry("a bytes field at the root", func(f format) []map[string]any {
 				read := readMessage(f.m, map[string]any{"field": fieldKey(f.m, 3)})
 				return []map[string]any{icdRecord("", f.ic, read)}
@@ -465,11 +456,6 @@ var _ = Describe("Service", func() {
 				read["index"] = fieldKey(f.m, 0)
 				return []map[string]any{icdRecord("", f.ic, read)}
 			}, "topics.0.records.0.messages.0.index", "the index field ts has no binding"),
-			Entry("an index that names no field", func(f format) []map[string]any {
-				read := readMessage(f.m, binding(f.m, 1, f.value))
-				read["index"] = uuid.New()
-				return []map[string]any{icdRecord("", f.ic, read)}
-			}, "topics.0.records.0.messages.0.index", "does not exist in message Status"),
 			Entry("an index field on a data channel", func(f format) []map[string]any {
 				read := readMessage(f.m, binding(f.m, 0, f.stamp))
 				read["index"] = fieldKey(f.m, 0)

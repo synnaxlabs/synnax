@@ -171,7 +171,6 @@ var _ = Describe("Write config", func() {
 		)))
 	})
 
-	lacked := uuid.New()
 	DescribeTable(
 		"Should reject an endpoint whose message does not build from its bindings",
 		func(
@@ -196,16 +195,6 @@ var _ = Describe("Write config", func() {
 				MatchError(expected),
 			))
 		},
-		Entry(
-			"a binding to a field the message lacks",
-			func(_ icd.Message, ch channel.Channel) map[string]any {
-				return map[string]any{
-					"type": "channel", "field": lacked.String(), "channel": ch.Key(),
-				}
-			},
-			"endpoints.0.message: message Pair: field "+lacked.String()+
-				" does not exist: validation error",
-		),
 		Entry(
 			"a value that does not suit its field",
 			func(m icd.Message, _ channel.Channel) map[string]any {
