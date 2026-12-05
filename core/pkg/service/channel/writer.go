@@ -392,8 +392,9 @@ func (s *Service) usedIndexes(
 	return used, nil
 }
 
-// Rename renames the channel with the given key to newName. Unless allowBuiltIn is
-// true, renaming a built-in channel returns an error.
+// Rename renames the channel with the given key to newName, and checks only newName, as
+// RenameMany does. Unless allowBuiltIn is true, renaming a built-in channel returns an
+// error.
 func (w Writer) Rename(
 	ctx context.Context, key Key, newName string, allowBuiltIn bool,
 ) error {
@@ -402,7 +403,9 @@ func (w Writer) Rename(
 
 // RenameMany renames the channels with the given keys to the corresponding entries in
 // newNames, which must be parallel to keys, and attaches a rename action for each one.
-// Unless allowBuiltIn is true, renaming any built-in channel returns an error.
+// Unless allowBuiltIn is true, renaming any built-in channel returns an error. It
+// checks only the new names, so it also renames a stored channel that a newer rule
+// refuses, such as one with no data type.
 func (w Writer) RenameMany(
 	ctx context.Context, keys []Key, newNames []string, allowBuiltIn bool,
 ) error {
@@ -1281,9 +1284,6 @@ func (w Writer) rename(
 				return Channel{}, validate.PathedError(err, strconv.Itoa(i))
 			}
 			c.Name = next
-			if err := c.Validate(); err != nil {
-				return Channel{}, err
-			}
 			return c, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
@@ -1292,7 +1292,8 @@ func (w Writer) rename(
 	return nil
 }
 
-// checkRename returns a validation error when c cannot take the name next. A stored
+// checkRename returns a validation error when c cannot take the name next. It checks
+// only the name, so a rename keeps each other field that a newer rule refuses. A stored
 // name that the rule refuses stays writable while a rename keeps it, in any normal
 // form.
 func (w Writer) checkRename(c Channel, next string, allowBuiltIn bool) error {
@@ -1302,6 +1303,10 @@ func (w Writer) checkRename(c Channel, next string, allowBuiltIn bool) error {
 			"can't rename built-in channel %q",
 			c.Name,
 		)
+	}
+	v := validate.New("Channel")
+	if v.NotEmptyString("name", next) {
+		return v.Error()
 	}
 	if next == normalizeName(c.Name) {
 		return nil
