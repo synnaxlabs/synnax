@@ -300,6 +300,31 @@ describe("Read", () => {
     expect(ch.dataType.toString()).toBe("string");
   });
 
+  it("should delete the new index when a read channel name is taken", async () => {
+    const dev = await createModbusServer(client);
+    const name = uniqueName("modbus_taken");
+    const index = await client.channels.create({
+      name: `${name}_index`,
+      dataType: "timestamp",
+      isIndex: true,
+    });
+    await client.channels.create({ name, dataType: "uint8", index: index.key });
+    const draft = await createDraft(client, {
+      ...Modbus.Task.READ_SCHEMAS.config.parse({}),
+      device: dev.key,
+      channels: [
+        {
+          ...Modbus.Task.READ_CHANNEL_SCHEMAS.coil.parse({ type: "coil" }),
+          key: id.create(),
+          name,
+        },
+      ],
+    });
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    await clickFailedDeploy(container);
+    expect(await client.channels.retrieve([`${dev.name}_time`])).toHaveLength(0);
+  });
+
   it("should deploy a register bit to a uint8 channel named by its bit", async () => {
     const dev = await createModbusServer(client);
     const draft = await createDraft(client, {
