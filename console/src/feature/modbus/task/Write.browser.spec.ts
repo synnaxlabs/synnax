@@ -18,7 +18,7 @@ import { Modbus } from "@/feature/modbus";
 import { createModbusServer } from "@/feature/modbus/testutil";
 import {
   awaitEditableForm,
-  clickDeploy,
+  clickFailedDeploy,
   createChannelReadOnlyClient,
   createTaskReadOnlyClient,
   createWithHook,
@@ -289,8 +289,7 @@ describe("Write", () => {
 
     const expectDeployFails = async (draft: task.Task<Modbus.Task.WriteSchemas>) => {
       const { container } = await renderWrite({ client, taskKey: draft.key });
-      await clickDeploy(container);
-      await screen.findByText("Failed to start task");
+      await clickFailedDeploy(container);
     };
 
     it("should reuse the unbound channel of a generated name", async () => {

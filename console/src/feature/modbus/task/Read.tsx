@@ -14,7 +14,7 @@ import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { List } from "@synnaxlabs/lyra/list";
-import { DataType, deep, id, primitive } from "@synnaxlabs/x";
+import { DataType, deep, errors, id, primitive } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Server } from "@/feature/modbus/server";
@@ -175,6 +175,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   const server = await client.modbus.servers.retrieve({ key: config.device });
   const safeName = channel.escapeInvalidName(server.name);
   let index = await retrieveIndex(client, server, config.channels);
+  let createdIndex = false;
   if (index == null) {
     const created = await client.channels.create({
       name: `${safeName}_time`,
@@ -182,6 +183,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
       isIndex: true,
     });
     index = created.key;
+    createdIndex = true;
   }
   const bound = new Map<string, channel.Key>();
   const toCreate: ReadChannel[] = [];
@@ -191,13 +193,20 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     else toCreate.push(c);
   }
   if (toCreate.length > 0) {
-    const channels = await client.channels.create(
-      toCreate.map((c) => ({
-        name: primitive.isNonZero(c.name) ? c.name : readChannelName(safeName, c),
-        dataType: readDataType(c) ?? DataType.UINT8.toString(),
-        index,
-      })),
-    );
+    let channels: channel.Channel[];
+    try {
+      channels = await client.channels.create(
+        toCreate.map((c) => ({
+          name: primitive.isNonZero(c.name) ? c.name : readChannelName(safeName, c),
+          dataType: readDataType(c) ?? DataType.UINT8.toString(),
+          index,
+        })),
+      );
+    } catch (e) {
+      // Left in place, the new index would take its name from a retry.
+      if (createdIndex) await client.channels.delete(index);
+      throw errors.fromUnknown(e);
+    }
     channels.forEach((ch, i) => bound.set(toCreate[i].key, ch.key));
   }
   config.channels.forEach((c) => {
