@@ -204,12 +204,7 @@ func (s *Service) rebinds(
 	if err != nil {
 		return nil, err
 	}
-	names := make(map[string]channel.Key)
-	for k, p := range byKey {
-		if !s.readable(channel.PathTexts([]channel.Path{p})[0]) {
-			names[p.Name] = k
-		}
-	}
+	names := s.unreadableNames(byKey)
 	if len(names) == 0 {
 		return nil, nil
 	}
@@ -260,6 +255,20 @@ func (s *Service) rebinds(
 		return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Key, b.Key))
 	})
 	return out, nil
+}
+
+// unreadableNames maps the name of each channel of byKey at a path that Arc cannot read
+// bare to its key.
+func (s *Service) unreadableNames(
+	byKey map[channel.Key]channel.Path,
+) map[string]channel.Key {
+	names := make(map[string]channel.Key)
+	for k, p := range byKey {
+		if !s.readable(channel.PathTexts([]channel.Path{p})[0]) {
+			names[p.Name] = k
+		}
+	}
+	return names
 }
 
 // rebound reports whether a bare reference of refs binds, at its scope, the channel

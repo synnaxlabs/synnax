@@ -179,7 +179,7 @@ var _ = Describe("Routes", Ordered, func() {
 			return layer.Arc.NewWriter(tx).Create(ctx, &a)
 		})).To(Succeed())
 		u := createUser(ctx)
-		grant(ctx, u, access.AllActions, channel.ResourceID(ch.Key()))
+		grant(ctx, u, access.AllActions, channel.ResourceID(ch.Key()), g.ResourceID())
 		grant(ctx, u, retrieve, a.ResourceID())
 		noted := impact.Entry{
 			Record: a.ResourceID(),

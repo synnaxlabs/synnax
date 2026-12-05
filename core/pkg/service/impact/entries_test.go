@@ -162,8 +162,10 @@ var _ = Describe("Entries", func() {
 							_ gorp.Snapshot,
 							ids []resource.ID,
 						) ([]resource.ID, gorp.DeleteEffects, error) {
-							e := gorp.DeleteEffect{Target: gorp.Target{Table: "label"}}
-							e.Holder = held
+							e := gorp.DeleteEffect{
+								Target: gorp.Target{Table: "label"},
+								Holder: held,
+							}
 							return ids, kind(e), nil
 						},
 						Delete: func(
