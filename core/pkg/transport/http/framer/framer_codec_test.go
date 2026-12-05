@@ -96,22 +96,7 @@ var _ = Describe("FramerCodec", func() {
 		})
 
 		It("Should encode and decode open command", func(ctx SpecContext) {
-			channels := []channel.Channel{
-				{
-					Name:     UniqueChannelName(),
-					DataType: telem.Int64T,
-					Virtual:  true,
-				},
-				{
-					Name:     UniqueChannelName(),
-					DataType: telem.Int64T,
-					Virtual:  true,
-				},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
-			})).To(Succeed())
-			keys := channel.KeysFromChannels(channels)
+			keys := createVirtualChannels(ctx, 2)
 			cdec := codec.NewDynamic(apiChannelSvc)
 			v := framer.NewCodec(ctx, cdec)
 			req := framer.WriterRequest{
@@ -274,22 +259,7 @@ var _ = Describe("FramerCodec", func() {
 
 	Describe("Frame Streamer Request", func() {
 		It("Should encode and decode request", func(ctx SpecContext) {
-			channels := []channel.Channel{
-				{
-					Name:     UniqueChannelName(),
-					DataType: telem.Int64T,
-					Virtual:  true,
-				},
-				{
-					Name:     UniqueChannelName(),
-					DataType: telem.Int64T,
-					Virtual:  true,
-				},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
-			})).To(Succeed())
-			keys := channel.KeysFromChannels(channels)
+			keys := createVirtualChannels(ctx, 2)
 			cdec := codec.NewDynamic(apiChannelSvc)
 			v := framer.NewCodec(ctx, cdec)
 			req := framer.StreamerRequest{Keys: keys}
@@ -320,17 +290,7 @@ var _ = Describe("FramerCodec", func() {
 		It(
 			"Should preserve the existing codec state when a later request has no keys",
 			func(ctx SpecContext) {
-				channels := []channel.Channel{
-					{
-						Name:     UniqueChannelName(),
-						DataType: telem.Int64T,
-						Virtual:  true,
-					},
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
-				})).To(Succeed())
-				keys := channel.KeysFromChannels(channels)
+				keys := createVirtualChannels(ctx, 1)
 				cdec := codec.NewDynamic(apiChannelSvc)
 				Expect(cdec.Update(ctx, keys)).To(Succeed())
 				v := framer.NewCodec(ctx, cdec)
@@ -369,14 +329,7 @@ var _ = Describe("FramerCodec", func() {
 			func(
 				ctx SpecContext,
 			) {
-				channels := []channel.Channel{
-					{Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: true},
-					{Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: true},
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
-				})).To(Succeed())
-				both := channel.KeysFromChannels(channels)
+				both := createVirtualChannels(ctx, 2)
 				a, b := both[:1], both[1:]
 				server := framer.NewCodec(ctx, codec.NewDynamic(apiChannelSvc))
 				for _, keys := range []channel.Keys{a, both} {
@@ -549,22 +502,7 @@ var _ = Describe("FramerCodec", func() {
 		It(
 			"Should encode and decode an open request and update the codec",
 			func(ctx SpecContext) {
-				channels := []channel.Channel{
-					{
-						Name:     UniqueChannelName(),
-						DataType: telem.Int64T,
-						Virtual:  true,
-					},
-					{
-						Name:     UniqueChannelName(),
-						DataType: telem.Int64T,
-						Virtual:  true,
-					},
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
-				})).To(Succeed())
-				keys := channel.KeysFromChannels(channels)
+				keys := createVirtualChannels(ctx, 2)
 				cdec := codec.NewDynamic(apiChannelSvc)
 				v := framer.NewCodec(ctx, cdec)
 				req := framer.IteratorRequest{Keys: keys}
@@ -795,15 +733,7 @@ var _ = Describe("FramerCodec", func() {
 		It(
 			"Should keep the codec initialized across non-open iterator requests",
 			func(ctx SpecContext) {
-				channels := []channel.Channel{{
-					Name:     UniqueChannelName(),
-					DataType: telem.Int64T,
-					Virtual:  true,
-				}}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
-				})).To(Succeed())
-				keys := channel.KeysFromChannels(channels)
+				keys := createVirtualChannels(ctx, 1)
 				cdec := codec.NewDynamic(apiChannelSvc)
 				v := framer.NewCodec(ctx, cdec)
 
@@ -913,3 +843,20 @@ var _ = Describe("FramerCodec", func() {
 		)
 	})
 })
+
+// createVirtualChannels creates count virtual int64 channels and returns their keys.
+func createVirtualChannels(ctx context.Context, count int) channel.Keys {
+	GinkgoHelper()
+	channels := make([]channel.Channel, count)
+	for i := range channels {
+		channels[i] = channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Int64T,
+			Virtual:  true,
+		}
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
+	})).To(Succeed())
+	return channel.KeysFromChannels(channels)
+}
