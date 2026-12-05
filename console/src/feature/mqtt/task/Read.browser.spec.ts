@@ -1497,8 +1497,16 @@ describe("MQTT read form", () => {
 
   it("should offer no add in the empty details pane while it cannot bind", async () => {
     const missing = 2 ** 31 - 1;
+    const time = await createTimeChannel();
     await renderRead({
-      properties: { read: { stored: { index: 0, channels: { "/x": missing } } } },
+      properties: {
+        read: {
+          [`${TOPIC}#${uuid.create()}`]: {
+            index: time.key,
+            channels: { "/x": missing },
+          },
+        },
+      },
     });
     const details = await findDetailsPane();
     await within(details).findByText("No entry selected");
@@ -3588,10 +3596,11 @@ describe("MQTT read form", () => {
       const next = createField("temperature", kind);
       const { shared, message } = await createShared([next]);
       const stored = `${TOPIC}#${entry.messages[0].message}`;
+      const time = await createTimeChannel();
       const { draft } = await renderRead({
         entries: [entry],
         properties: {
-          read: { [stored]: { index: 0, channels: { "/temperature": ch.key } } },
+          read: { [stored]: { index: time.key, channels: { "/temperature": ch.key } } },
         },
       });
       await openTopic();
@@ -3622,13 +3631,14 @@ describe("MQTT read form", () => {
       // A new client has no channels cached, so the form fetches the stored one.
       const viewer = createTestClient();
       await viewer.connect();
+      const time = await createTimeChannel();
       const { release } = holdRequests(viewer, "/channel/retrieve");
       await renderRead({
         entries: [entry],
         properties: {
           read: {
             [`${TOPIC}#${entry.messages[0].message}`]: {
-              index: 0,
+              index: time.key,
               channels: { "/temperature": ch.key },
             },
           },
@@ -3681,12 +3691,13 @@ describe("MQTT read form", () => {
         scale: 0.5,
       });
       const entry = await createEntry({ fields: [count], bound: {} });
+      const time = await createTimeChannel();
       const { draft } = await renderRead({
         entries: [entry],
         properties: {
           read: {
             [`${TOPIC}#${entry.messages[0].message}`]: {
-              index: 0,
+              index: time.key,
               channels: { "/count": ch.key },
             },
           },
@@ -3826,11 +3837,20 @@ describe("MQTT read form", () => {
         virtual: true,
       });
       const temperature = createField("temperature", "float");
-      const { draft } = await renderRead({
+      const entry = await createEntry({
         fields: [temperature, createField("pressure", "float")],
         bound: { [temperature.key]: ch.key },
+      });
+      const time = await createTimeChannel();
+      const { draft } = await renderRead({
+        entries: [entry],
         properties: {
-          read: { [TOPIC]: { index: 0, channels: { "/temperature": ch.key } } },
+          read: {
+            [`${TOPIC}#${entry.messages[0].message}`]: {
+              index: time.key,
+              channels: { "/temperature": ch.key },
+            },
+          },
         },
       });
       await selectField("temperature");
@@ -4149,7 +4169,12 @@ describe("MQTT read form", () => {
           });
         },
         properties: {
-          read: { [TOPIC]: { index: time.key, channels: { "/count": countCh.key } } },
+          read: {
+            [`${TOPIC}#${entry.messages[0].message}`]: {
+              index: time.key,
+              channels: { "/count": countCh.key },
+            },
+          },
         },
       });
       // The numbered name of temperature shows that the plan of the message is done.
@@ -4830,11 +4855,20 @@ describe("MQTT read form", () => {
       ]);
       const mode = createField("mode", "string");
       const temperature = createField("temperature", "float");
-      const { container, dev, draft } = await renderRead({
+      const entry = await createEntry({
         fields: [mode, temperature],
         bound: { [mode.key]: boundCh.key, [temperature.key]: 0 },
+      });
+      const time = await createTimeChannel();
+      const { container, dev, draft } = await renderRead({
+        entries: [entry],
         properties: {
-          read: { [TOPIC]: { index: 0, channels: { "/mode": storedCh.key } } },
+          read: {
+            [`${TOPIC}#${entry.messages[0].message}`]: {
+              index: time.key,
+              channels: { "/mode": storedCh.key },
+            },
+          },
         },
       });
       await deploy(container, draft.key);
@@ -4875,7 +4909,12 @@ describe("MQTT read form", () => {
         entries: [entry],
         beforeRender: () => retype(client, messageOf(entry), mode, "float"),
         properties: {
-          read: { [TOPIC]: { index: 0, channels: { "/mode": streamed.key } } },
+          read: {
+            [`${TOPIC}#${entry.messages[0].message}`]: {
+              index: (await createTimeChannel()).key,
+              channels: { "/mode": streamed.key },
+            },
+          },
         },
       });
       const created = await deploy(container, draft.key);
@@ -4981,7 +5020,7 @@ describe("MQTT read form", () => {
           retype(client, messageOf(entry), count, "float", temperature.key),
         properties: {
           read: {
-            [TOPIC]: {
+            [`${TOPIC}#${entry.messages[0].message}`]: {
               index: time.key,
               channels: { "/temperature": temperatureCh.key, "/count": countCh.key },
             },
@@ -5022,7 +5061,12 @@ describe("MQTT read form", () => {
         entries: [entry],
         beforeRender: () => repoint(entry, temperature, "oven"),
         properties: {
-          read: { [TOPIC]: { index: time.key, channels: { "/temperature": ch.key } } },
+          read: {
+            [`${TOPIC}#${entry.messages[0].message}`]: {
+              index: time.key,
+              channels: { "/temperature": ch.key },
+            },
+          },
         },
       });
       await screen.findByRole("checkbox", { name: "Read oven" });
@@ -5046,10 +5090,7 @@ describe("MQTT read form", () => {
     });
 
     it("should keep the stored index of a message after the message before it is removed", async () => {
-      const [before, own] = await Promise.all([
-        createTimeChannel(),
-        createTimeChannel(),
-      ]);
+      const own = await createTimeChannel();
       const valueCh = await client.channels.create({
         name: uniqueName("value"),
         dataType: DataType.FLOAT64,
@@ -5070,7 +5111,6 @@ describe("MQTT read form", () => {
         entries: [entry],
         properties: {
           read: {
-            [TOPIC]: { index: before.key, channels: {} },
             [`${TOPIC}#${status.key}`]: {
               index: own.key,
               channels: { "/value": valueCh.key },
@@ -5080,29 +5120,6 @@ describe("MQTT read form", () => {
       });
       const created = await deploy(container, draft.key);
       expect(plainOf(created.config.entries[0]).messages[0].bindings).toEqual(bindings);
-    });
-
-    it("should move the channels stored under a topic to the message that binds them", async () => {
-      const time = await createTimeChannel();
-      const ch = await client.channels.create({
-        name: uniqueName("temperature"),
-        dataType: DataType.FLOAT64,
-        index: time.key,
-      });
-      const temperature = createField("temperature", "float");
-      const entry = await createEntry({
-        fields: [temperature],
-        bound: { [temperature.key]: ch.key },
-      });
-      const stored = { index: time.key, channels: { "/temperature": ch.key } };
-      const { container, dev, draft } = await renderRead({
-        entries: [entry],
-        properties: { read: { [TOPIC]: stored } },
-      });
-      await deploy(container, draft.key);
-      expect(await retrieveRead(dev.key)).toEqual({
-        [`${TOPIC}#${entry.messages[0].message}`]: stored,
-      });
     });
 
     it("should create no channel when a later message fails to plan", async () => {
@@ -5133,120 +5150,6 @@ describe("MQTT read form", () => {
       expect(
         made.map(({ name }) => name).filter((n) => n.startsWith(dev.name)),
       ).toEqual([]);
-    });
-
-    it("should store the channels under a topic for their message when an earlier message fails", async () => {
-      const time = await createTimeChannel();
-      const createFloat = async (name: string) =>
-        await client.channels.create({
-          name: uniqueName(name),
-          dataType: DataType.FLOAT64,
-          index: time.key,
-        });
-      const value = await createFloat("value");
-      const notIndex = await createFloat("not_index");
-      const entry = await createEntry({
-        fields: [createField("temperature", "float")],
-      });
-      const match = (value: string): icd.JSONMatch => ({ ...KIND_MATCH, value });
-      const failing = await addMessage(
-        entry,
-        "failing",
-        [createField("pressure", "float")],
-        match("failing"),
-      );
-      const valueField = createField("value", "float");
-      const owner = await addMessage(entry, "owner", [valueField], match("owner"));
-      entry.messages[2].bindings = [{ field: valueField.key, channel: value.key }];
-      const legacy = { index: time.key, channels: { "/value": value.key } };
-      const { container, dev, statuses } = await renderRead({
-        entries: [entry],
-        properties: {
-          read: {
-            [TOPIC]: legacy,
-            [`${TOPIC}#${failing.key}`]: { index: notIndex.key, channels: {} },
-          },
-        },
-      });
-      await clickDeploy(container);
-      await waitFor(() =>
-        expect(statuses).toContainEqual(
-          expect.objectContaining({ message: "Failed to start task" }),
-        ),
-      );
-      const read = await retrieveRead(dev.key);
-      expect(read[`${TOPIC}#${owner.key}`]).toEqual(legacy);
-      expect(read).not.toHaveProperty(TOPIC);
-    });
-
-    it("should give the index stored under a topic to an enabled entry before a disabled one", async () => {
-      const time = await createTimeChannel();
-      const [a, b] = await client.channels.create([
-        { name: uniqueName("a"), dataType: DataType.FLOAT64, index: time.key },
-        { name: uniqueName("b"), dataType: DataType.FLOAT64, index: time.key },
-      ]);
-      const aField = createField("a", "float");
-      const disabled = await createEntry({
-        fields: [aField],
-        bound: { [aField.key]: a.key },
-      });
-      disabled.disabled = true;
-      const bField = createField("b", "float");
-      const enabled = await createEntry({
-        fields: [bField],
-        bound: { [bField.key]: b.key },
-      });
-      const legacy = { index: time.key, channels: { "/a": a.key, "/b": b.key } };
-      const { container, dev, draft } = await renderRead({
-        entries: [disabled, enabled],
-        properties: { read: { [TOPIC]: legacy } },
-      });
-      const created = await deploy(container, draft.key);
-      expect(plainOf(created.config.entries[1]).messages[0].bindings[0].channel).toBe(
-        b.key,
-      );
-      const read = await retrieveRead(dev.key);
-      expect(read).not.toHaveProperty(TOPIC);
-      expect(read[`${TOPIC}#${disabled.messages[0].message}`]).toEqual({
-        index: 0,
-        channels: { "/a": a.key },
-      });
-      expect(read[`${TOPIC}#${enabled.messages[0].message}`]).toEqual(legacy);
-    });
-
-    it("should read a new index field into the index stored under the topic before a disabled entry", async () => {
-      const time = await createTimeChannel();
-      const [a, b] = await client.channels.create([
-        { name: uniqueName("a"), dataType: DataType.FLOAT64, index: time.key },
-        { name: uniqueName("b"), dataType: DataType.FLOAT64, index: time.key },
-      ]);
-      const aField = createField("a", "float");
-      const disabled = await createEntry({
-        fields: [aField],
-        bound: { [aField.key]: a.key },
-      });
-      disabled.disabled = true;
-      const bField = createField("b", "float");
-      const stamp = createTimeField();
-      const enabled = await createEntry({
-        fields: [bField, stamp],
-        bound: { [bField.key]: b.key },
-      });
-      const legacy = { index: time.key, channels: { "/a": a.key, "/b": b.key } };
-      const { draft } = await renderRead({
-        entries: [disabled, enabled],
-        properties: { read: { [TOPIC]: legacy } },
-      });
-      const topics = await screen.findAllByRole("treeitem", {
-        name: new RegExp(TOPIC),
-      });
-      fireEvent.click(topics[topics.length - 1]);
-      fireEvent.click(await screen.findByRole("button", { name: "Payload value" }));
-      await waitFor(async () =>
-        expect(
-          plainOf((await retrieveEntries(draft.key))[1]).messages[0].bindings,
-        ).toContainEqual({ field: stamp.key, channel: time.key }),
-      );
     });
 
     it("should not give a new entry the stored channel that a disabled entry binds", async () => {

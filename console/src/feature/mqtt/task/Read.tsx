@@ -198,33 +198,14 @@ const writtenChannels = (entries: ReadEntry[]): Set<channel.Key> =>
     entries.filter((e): e is SparkplugReadEntry => !isPlain(e)).map((t) => t.channel),
   );
 
-/**
- * @returns where the device stores the channels of the messages of entry. An older
- * Console stored the channels of a topic under the bare topic.
- */
+/** @returns where the broker stores the channels of the messages of entry. */
 const storedSource = ({
   topic,
   messages,
 }: Pick<PlainReadEntry, "topic" | "messages">): ICD.Stored.Source => ({
   key: topic,
-  legacy: topic,
   messages,
 });
-
-/**
- * @returns stored with the channels that an older Console stored under the topic of
- * entries split among the messages that read the topic.
- */
-const splitStored = (
-  stored: Record<string, Task.ReadChannelProps>,
-  entries: ReadEntry[],
-): Record<string, Task.ReadChannelProps> =>
-  ICD.Stored.split(
-    stored,
-    entries
-      .filter(isPlain)
-      .map((entry) => ({ ...storedSource(entry), disabled: entry.disabled })),
-  );
 
 /** @returns a message for the fields of a draft, named after its topic and kind. */
 const createMessage = (
@@ -536,18 +517,14 @@ const useMessageProps = (
 ): Omit<ICD.MessageSectionsProps, "format"> => {
   const topic = PForm.useFieldValue(path.topic);
   const messages = PForm.useFieldValue(path.messages);
-  const entries = PForm.useFieldValue(root.config.entries);
   const prefix = namePrefix(device.name, topic);
   return {
     path,
     read,
     prefix,
     indexChannel:
-      ICD.Stored.of(
-        splitStored(device.properties.read, entries),
-        storedSource({ topic, messages }),
-        read,
-      )?.index ?? 0,
+      ICD.Stored.of(device.properties.read, storedSource({ topic, messages }), read)
+        ?.index ?? 0,
     sourceLabel: "Arrival time",
     missingDescription: describeMissing(read),
   };
@@ -845,13 +822,11 @@ const Entries: FC<EntriesProps> = ({
     bindDisabled,
     bindingOf: (key, read, field) => {
       const entry = ctx.get(plainPath(key)).value;
-      const all = ctx.get(root.config.entries).value;
-      const held = splitStored(stored, all);
       const channels =
         entry.messages.length === 1
-          ? ICD.Stored.channels(held, storedSource(entry), entry.messages[0].message)
-          : (ICD.Stored.of(held, storedSource(entry), read)?.channels ?? {});
-      const written = writtenChannels(all);
+          ? ICD.Stored.channels(stored, storedSource(entry), entry.messages[0].message)
+          : (ICD.Stored.of(stored, storedSource(entry), read)?.channels ?? {});
+      const written = writtenChannels(ctx.get(root.config.entries).value);
       return ICD.Stored.bindingsOf(channels, [field], written, dataTypes)[0];
     },
     messageName: (entry, held) =>
@@ -898,11 +873,10 @@ const Entries: FC<EntriesProps> = ({
     const drafts = additions.filter(isDraft);
     const tags = additions.filter((a): a is SparkplugReadEntry => !isDraft(a));
     const written = writtenChannels(entries);
-    const split = splitStored(stored, entries);
     const bind: Bind = ({ topic }, fields, message) => {
       const entry = plain.find((e) => e.topic === topic) ?? { topic, messages: [] };
       return ICD.Stored.bindingsOf(
-        ICD.Stored.channels(split, storedSource(entry), message),
+        ICD.Stored.channels(stored, storedSource(entry), message),
         fields,
         written,
         dataTypes,
@@ -1116,7 +1090,7 @@ const Plans = ({ device, children }: PlansProps): ReactElement => {
     }),
   );
   const tags = enabled.filter((e) => e.type === "sparkplug");
-  const stored = splitStored(device.properties.read, entries);
+  const stored = device.properties.read;
   const sources = [
     ...bound.map((b) => ({
       key: b.source.key,
@@ -1224,7 +1198,7 @@ const planRead = (
   tags: SparkplugReadEntry[],
   entries: ReadEntry[],
 ): ReadPlan => {
-  const stored = splitStored(dev.properties.read, entries);
+  const stored = dev.properties.read;
   const messages = ICD.planMessages(
     planner,
     bound,
@@ -1295,9 +1269,6 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   );
   const before = deep.copy(dev.properties);
   try {
-    // Each entry gets its share of the channels stored under its topic, even when it is
-    // disabled or a create below fails.
-    dev.properties.read = splitStored(dev.properties.read, config.entries);
     const tags = enabled.filter((e) => e.type === "sparkplug");
     const plan = await Task.planChannels(client, (planner) =>
       planRead(planner, dev, bound, tags, config.entries),
