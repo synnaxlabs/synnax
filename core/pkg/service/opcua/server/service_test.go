@@ -661,7 +661,7 @@ var _ = Describe("Service", func() {
 		Expect(e.racks.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 		file := secret.Secret{Variant: secret.FileSecret{
 			Base:     secret.Base{Name: "PLC password"},
-			FileName: "plc",
+			Filename: "plc",
 			Rack:     other.Key,
 		}}
 		Expect(e.secret.NewWriter(tx).Create(ctx, &file, nil)).To(Succeed())

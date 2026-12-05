@@ -1945,7 +1945,7 @@ var _ = Describe("LayerConfig", func() {
 			Exec(ctx, node.DB)).To(Succeed())
 		s := secret.Secret{Variant: secret.FileSecret{
 			Base:     secret.Base{Name: "Token"},
-			FileName: "token",
+			Filename: "token",
 			Rack:     coreRack.Key,
 		}}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
