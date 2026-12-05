@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from collections.abc import Iterator
 from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
@@ -16,6 +17,22 @@ from pydantic import ValidationError
 import synnax as sy
 from tests.task_targets import TaskTargets
 from x import net
+
+
+@pytest.fixture
+def mqtt_broker(client: sy.Synnax) -> Iterator[sy.mqtt.broker.Broker]:
+    """Creates an MQTT broker on a rack that runs MQTT."""
+    rack = client.racks.retrieve(integration=sy.mqtt.INTEGRATION)[0]
+    broker = client.mqtt.brokers.create(
+        sy.mqtt.broker.Broker(
+            rack=rack.key,
+            name=f"Broker {uuid4()}",
+            address=net.Address(host="127.0.0.1"),
+        )
+    )
+    yield broker
+    client.mqtt.brokers.delete(broker.key)
+
 
 BROKER = UUID("22222222-2222-4222-8222-222222222222")
 
@@ -129,7 +146,10 @@ class TestMQTTReadTask:
         assert pld.name == "Line 1"
 
     def test_create_and_retrieve_read_task(
-        self, client: sy.Synnax, task_targets: TaskTargets
+        self,
+        client: sy.Synnax,
+        task_targets: TaskTargets,
+        mqtt_broker: sy.mqtt.broker.Broker,
     ) -> None:
         """Should store a read config that the task class parses again."""
         value = sy.icd.FloatJSONField(name="value", pointer="/v")
@@ -138,7 +158,7 @@ class TestMQTTReadTask:
         )
         ic = client.icds.create(name="Line 1", messages=[message])
         task = sy.mqtt.ReadTask(
-            device=uuid4(),
+            device=mqtt_broker.key,
             data_saving_disabled=True,
             entries=[
                 sy.mqtt.PlainReadEntry(
@@ -284,7 +304,10 @@ class TestMQTTWriteTask:
         assert task.to_payload().type == "mqtt_write"
 
     def test_create_and_retrieve_write_task(
-        self, client: sy.Synnax, task_targets: TaskTargets
+        self,
+        client: sy.Synnax,
+        task_targets: TaskTargets,
+        mqtt_broker: sy.mqtt.broker.Broker,
     ) -> None:
         """Should store a write config that the task class parses again."""
         state = sy.icd.BooleanJSONField(name="state", pointer="/state")
@@ -294,7 +317,7 @@ class TestMQTTWriteTask:
         )
         ic = client.icds.create(name="Valve", messages=[message])
         task = sy.mqtt.WriteTask(
-            device=uuid4(),
+            device=mqtt_broker.key,
             targets=[
                 sy.mqtt.PlainWriteTarget(
                     topic="plant/valve/set",
@@ -358,11 +381,14 @@ class TestMQTTEdgeTask:
             sy.mqtt.EdgeTask(device=BROKER, authority=256)
 
     def test_create_and_retrieve_edge_task(
-        self, client: sy.Synnax, task_targets: TaskTargets
+        self,
+        client: sy.Synnax,
+        task_targets: TaskTargets,
+        mqtt_broker: sy.mqtt.broker.Broker,
     ) -> None:
         """Should store an edge config that the task class parses again."""
         task = sy.mqtt.EdgeTask(
-            device=uuid4(),
+            device=mqtt_broker.key,
             group="Plant",
             edge_node="Line1",
             authority=150,
