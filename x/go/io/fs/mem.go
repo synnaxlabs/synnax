@@ -527,10 +527,10 @@ func (f *memFile) WriteAt(p []byte, ofs int64) (int, error) {
 	return len(p), nil
 }
 
-// Truncate resizes the file to the given size in bytes. The file offset does not
+// Truncate resizes the file to the given size in bytes. The write offset does not
 // change: if the file handle wrote 10 bytes and the file is then truncated to 5 bytes,
-// the offset stays at 10, so the next read returns EOF and the next write leaves null
-// bytes between. os.File behaves the same way.
+// the next write leaves null bytes between. The read offset is separate from the write
+// offset, unlike os.File, which has one offset for both.
 func (f *memFile) Truncate(size int64) error {
 	if !f.write {
 		return errors.New(
