@@ -30,6 +30,7 @@ CORE_FIXTURES = frozenset(
     (
         "client",
         "login_info",
+        "fresh_client",
         "counted_client",
         "proxy",
         "stalled_proxy",
