@@ -92,6 +92,18 @@ class HardwareCase(TestCase):
                 self.client.devices.delete([d.key for d in devices])
         self.client.racks.delete(keys)
 
+    def delete_test_http_servers(self, tasks: list[sy.task.Key]) -> None:
+        """Delete tasks, then the tracked HTTP servers. A server binds the channels of
+        its tasks, so it must go before a teardown deletes those channels.
+        """
+        with self._try_to("delete HTTP tasks"):
+            if tasks:
+                self.client.tasks.delete(tasks)
+        with self._try_to("delete test HTTP servers"):
+            if self._test_http_server_keys:
+                self.client.http.servers.delete(self._test_http_server_keys)
+                self._test_http_server_keys.clear()
+
     def teardown(self) -> None:
         """Run the chained teardown, then delete tracked tasks, ICDs, devices, HTTP
         servers, and racks.
@@ -118,9 +130,7 @@ class HardwareCase(TestCase):
                     self.client.devices.delete(self._test_device_keys)
                 if self._test_ni_device_keys:
                     self.client.ni.devices.delete(self._test_ni_device_keys)
-            with self._try_to("delete test HTTP servers"):
-                if self._test_http_server_keys:
-                    self.client.http.servers.delete(self._test_http_server_keys)
+            self.delete_test_http_servers([])
             with self._try_to("delete test racks"):
                 if self._test_rack_keys:
                     self.delete_racks(self._test_rack_keys)

@@ -96,6 +96,11 @@ class HTTPReadTaskCase(SimulatorCase, ReadTaskCase[sy.http.ReadTask]):
             endpoints=endpoints,
         )
 
+    @override
+    def teardown(self) -> None:
+        self.delete_test_http_servers([] if self.tsk is None else [self.tsk.key])
+        super().teardown()
+
     def _channel_keys(self, task: sy.http.ReadTask) -> list[int]:
         return read_channel_keys(task)
 
@@ -160,6 +165,11 @@ class HTTPWriteTaskCase(SimulatorCase, WriteTaskCase[sy.http.WriteTask]):
             device=self.client.http.servers.retrieve(name=self.device_name).key,
             endpoints=endpoints,
         )
+
+    @override
+    def teardown(self) -> None:
+        self.delete_test_http_servers([] if self.tsk is None else [self.tsk.key])
+        super().teardown()
 
     def _channel_keys(self, task: sy.http.WriteTask) -> list[int]:
         """Extract command channel keys from HTTP write task config."""
