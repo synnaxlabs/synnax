@@ -19,7 +19,9 @@ export const READ_TYPE = `${PREFIX}_read`;
 
 export const WRITE_TYPE = `${PREFIX}_write`;
 
-const slavesZ = z.object({ channels: z.array(z.object({ device: z.string() })) });
+const slavesZ = z.object({
+  channels: z.array(z.object({ device: z.string().optional() })),
+});
 
 /**
  * @returns the keys of the slaves that the channels of a read or write task config use,
@@ -29,6 +31,6 @@ export const slavesOf = (config: unknown): ethercat.slave.Key[] => {
   const parsed = slavesZ.safeParse(config);
   if (!parsed.success) return [];
   return unique
-    .unique(parsed.data.channels.map(({ device }) => device))
+    .unique(parsed.data.channels.map(({ device }) => device ?? ""))
     .filter((key) => key !== "");
 };

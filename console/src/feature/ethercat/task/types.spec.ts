@@ -446,3 +446,19 @@ describe("deploy configs", () => {
     expect(issuesOf([createUnresolvedReadChannel(DEV, "Input")])).toBeUndefined();
   });
 });
+
+describe("slavesOf", () => {
+  it("should return each slave of the channels once", () => {
+    const channels = [{ device: FIRST }, { device: LAST }, { device: FIRST }];
+    expect(EtherCAT.Task.slavesOf({ channels })).toEqual([FIRST, LAST]);
+  });
+
+  it("should keep the slaves of a config with a channel that has no slave", () => {
+    const channels = [{ device: FIRST }, {}, { device: "" }];
+    expect(EtherCAT.Task.slavesOf({ channels })).toEqual([FIRST]);
+  });
+
+  it("should return no slaves for a config without channels", () => {
+    expect(EtherCAT.Task.slavesOf({})).toEqual([]);
+  });
+});
