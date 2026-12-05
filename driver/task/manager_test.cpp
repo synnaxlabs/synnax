@@ -679,6 +679,12 @@ protected:
     ) {
         create_piped_manager(std::move(factory), cfg);
         if (paused) pipe->pause();
+        start_runs();
+    }
+
+    /// @brief runs the manager on a thread, and runs it again after each error, as the
+    /// rack does.
+    void start_runs() {
         thread = std::thread([this] {
             const auto started = [this] {
                 {
@@ -1393,12 +1399,10 @@ TEST_F(TaskManagerTest, BootAfterAFailedTaskReadSaysTheDriverRestarted) {
     ASSERT_OCCURRED_AS(manager->run([&] { served = true; }), freighter::UNREACHABLE);
     EXPECT_FALSE(served);
     pipe->resume();
-    std::promise<void> started;
-    thread = std::thread([&] { manager->run([&] { started.set_value(); }); });
-    ASSERT_EQ(
-        started.get_future().wait_for((5 * x::telem::SECOND).chrono()),
-        std::future_status::ready
-    );
+    // The failed read leaves the connection to the Core in a backoff, so a run soon
+    // after can fail the same way.
+    start_runs();
+    ASSERT_TRUE(wait_for_run(1));
     const auto s = WAIT_FOR_TASK_STATUS(
         streamer,
         task,
