@@ -262,7 +262,8 @@ func (e *engine) unlinkLater(dead []state.Dead) {
 
 // unlink closes the read handles of each segment of dead, which free took, and removes
 // its file. It tries every removal, then ends the unlink of each segment, and returns
-// the keys whose directory is due.
+// the keys whose directory is due. The orphan pass of the next Open removes a file that
+// unlink fails to remove.
 func (e *engine) unlink(dead []state.Dead) ([]ChannelKey, error) {
 	errs := make([]error, 0, 2*len(dead))
 	for _, d := range dead {

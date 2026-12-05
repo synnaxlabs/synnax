@@ -58,6 +58,17 @@ func (s *Server) Hover(
 	}
 
 	displayContent := d.displayContent()
+	// A dotted name is a channel or a member of an imported module, which the word
+	// hovers. A segment alone names neither.
+	if p, ok := d.pathAt(params.Position); ok {
+		scope := s.hoverScope(d, params.Position)
+		if h := s.channelHover(ctx, scope, p.name); h != nil {
+			return h, nil
+		}
+		if !importsModule(ctx, scope, p.name.Head) {
+			return nil, nil
+		}
+	}
 
 	operator := s.getOperatorAtPosition(displayContent, params.Position)
 	if operator != "" {
@@ -552,6 +563,33 @@ func variableTypeDetail(sym *symbol.Symbol) string {
 	}
 }
 
+// hoverScope returns the scope at pos, or a new root for a document with no symbols.
+func (s *Server) hoverScope(d *document, pos protocol.Position) *symbol.Symbol {
+	if d.IR.Symbols != nil {
+		return d.findScopeAtPosition(pos)
+	}
+	return s.cfg.NewRoot()
+}
+
+// channelHover returns the hover of the channel that n names in scope, or nil when n
+// names no channel.
+func (s *Server) channelHover(
+	ctx context.Context,
+	scope *symbol.Symbol,
+	n parser.Name,
+) *protocol.Hover {
+	sym, err := scope.ResolveName(ctx, n, symbol.WithoutUsageTracking)
+	if err != nil || sym.Kind != symbol.KindChannel {
+		return nil
+	}
+	return &protocol.Hover{
+		Contents: &protocol.MarkupContent{
+			Kind:  protocol.MarkupKindMarkdown,
+			Value: s.symbolHover(sym, n.String()),
+		},
+	}
+}
+
 func (s *Server) getUserSymbolHover(
 	ctx context.Context,
 	scope *symbol.Symbol,
@@ -561,7 +599,12 @@ func (s *Server) getUserSymbolHover(
 	if err != nil {
 		return ""
 	}
+	return s.symbolHover(sym, name)
+}
 
+// symbolHover returns the hover contents of sym, titled name or, when name is empty,
+// the name of sym.
+func (s *Server) symbolHover(sym *symbol.Symbol, name string) string {
 	docComment := s.extractDocComment(sym)
 
 	displayName := name
@@ -569,19 +612,38 @@ func (s *Server) getUserSymbolHover(
 		displayName = sym.Name
 	}
 
+	d := kindDoc(sym, displayName)
+	docSrc := sym
+	if sym.Kind == symbol.KindModuleAlias && sym.Target != nil {
+		docSrc = sym.Target
+	}
+	if docSrc.Deprecated != nil {
+		d = d.With(doc.Divider())
+		d = d.With(doc.Paragraph(fmt.Sprintf(
+			"**Deprecated.** Use `%s` instead.",
+			docSrc.Deprecated.QualifiedName(),
+		)))
+		if blocks := docSrc.Deprecated.Doc.Blocks(); len(blocks) > 0 {
+			d = d.With(doc.Divider())
+			d = d.With(blocks...)
+		}
+	} else if blocks := docSrc.Doc.Blocks(); len(blocks) > 0 {
+		d = d.With(doc.Divider())
+		d = d.With(blocks...)
+	}
+	if docComment != "" {
+		d = d.With(doc.Divider())
+		d = d.With(doc.Paragraph(docComment))
+	}
+	return d.Render()
+}
+
+// kindDoc returns the hover of sym for its kind, titled displayName.
+func kindDoc(sym *symbol.Symbol, displayName string) doc.Doc {
 	var d doc.Doc
 	switch sym.Kind {
 	case symbol.KindFunction:
-		kindDesc := formatFunctionKindDescription(sym)
-		if sym.Deprecated != nil {
-			kindDesc += " (deprecated)"
-		}
-		d = doc.New(doc.TitleWithKind(displayName, kindDesc))
-		d = d.With(doc.Divider())
-		d = d.With(doc.Code("arc", formatFunctionSignatureContent(sym)))
-		if sym.Trigger.Target != "" {
-			d = d.With(doc.Detail("Trigger", sym.Trigger.Target, true))
-		}
+		d = functionDoc(sym, displayName)
 	case symbol.KindModule, symbol.KindModuleAlias:
 		d = doc.New(doc.TitleWithKind(displayName, "Module"))
 		if members := formatModuleMembersList(sym); len(members) > 0 {
@@ -619,29 +681,22 @@ func (s *Server) getUserSymbolHover(
 	default:
 		panic("unknown symbol kind " + sym.Kind.String())
 	}
-	docSrc := sym
-	if sym.Kind == symbol.KindModuleAlias && sym.Target != nil {
-		docSrc = sym.Target
+	return d
+}
+
+// functionDoc returns the hover of the function sym, titled displayName.
+func functionDoc(sym *symbol.Symbol, displayName string) doc.Doc {
+	kindDesc := formatFunctionKindDescription(sym)
+	if sym.Deprecated != nil {
+		kindDesc += " (deprecated)"
 	}
-	if docSrc.Deprecated != nil {
-		d = d.With(doc.Divider())
-		d = d.With(doc.Paragraph(fmt.Sprintf(
-			"**Deprecated.** Use `%s` instead.",
-			docSrc.Deprecated.QualifiedName(),
-		)))
-		if blocks := docSrc.Deprecated.Doc.Blocks(); len(blocks) > 0 {
-			d = d.With(doc.Divider())
-			d = d.With(blocks...)
-		}
-	} else if blocks := docSrc.Doc.Blocks(); len(blocks) > 0 {
-		d = d.With(doc.Divider())
-		d = d.With(blocks...)
+	d := doc.New(doc.TitleWithKind(displayName, kindDesc))
+	d = d.With(doc.Divider())
+	d = d.With(doc.Code("arc", formatFunctionSignatureContent(sym)))
+	if sym.Trigger.Target != "" {
+		d = d.With(doc.Detail("Trigger", sym.Trigger.Target, true))
 	}
-	if docComment != "" {
-		d = d.With(doc.Divider())
-		d = d.With(doc.Paragraph(docComment))
-	}
-	return d.Render()
+	return d
 }
 
 // formatFunctionSignatureContent returns the function signature without code fences.

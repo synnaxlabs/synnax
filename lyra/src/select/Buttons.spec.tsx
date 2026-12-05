@@ -49,6 +49,20 @@ describe("Select.Item", () => {
     );
   });
 
+  it("should select no button for a required selection with no value", () => {
+    const onChange = vi.fn<(next: number) => void>();
+    const c = render(
+      <Select.Buttons value={undefined} onChange={onChange}>
+        <Select.Item itemKey={1}>Option 1</Select.Item>
+        <Select.Item itemKey={2}>Option 2</Select.Item>
+      </Select.Buttons>,
+    );
+    const buttons = c.getAllByRole("button");
+    buttons.forEach((b) => expect(b.classList).not.toContain("lyra--selected"));
+    fireEvent.click(c.getByText("Option 2"));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(2, { clicked: 2 });
+  });
+
   it("should render spaced text buttons by default", () => {
     const c = render(
       <Select.Buttons value={1} onChange={vi.fn()}>

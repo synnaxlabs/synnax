@@ -43,6 +43,7 @@ import { z } from "zod";
 
 import { Project } from "@/feature/project";
 import { Schematic } from "@/feature/schematic";
+import { Command } from "@/platform/command";
 import { Modals } from "@/platform/modals";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
 import { Tree } from "@/platform/tree";
@@ -212,7 +213,11 @@ export interface RenderSchematicOptions {
    * contents.
    */
   visible?: boolean;
+  /** Keys bound beside the schematic's own commands, by command. */
+  bindings?: Record<string, string[]>;
 }
+
+const BINDINGS = Command.createBindings(Schematic.COMMANDS);
 
 /**
  * renderSchematic creates a schematic on the server, mounts Component inside the panel
@@ -228,6 +233,7 @@ export const renderSchematic = async (
     additionalRegistry,
     as = client,
     visible = false,
+    bindings,
   }: RenderSchematicOptions = {},
 ) => {
   const created = await createSchematic(overrides);
@@ -235,6 +241,7 @@ export const renderSchematic = async (
     client: as,
     preloadedState: createPreloadedState(created.key, sessionState),
     additionalRegistry,
+    bindings: { ...BINDINGS, ...bindings },
   });
   await loadSchematic(Wrapper, created.key);
   const { panelKey, tabKey } = await createResourceTab(
@@ -297,6 +304,38 @@ export const renderSchematicTree = async (overrides: Partial<schematic.New> = {}
     { wrapper: Wrapper },
   );
   return { schematic: created, rootID, result, store };
+};
+
+/** A drag on the handle of a number input, which {@link dragHandle} starts. */
+export interface HandleDrag {
+  /** Moves the pointer to dx right of the press. */
+  move: (dx: number) => void;
+  release: () => void;
+}
+
+/** Presses the drag handle of a number input and moves the pointer dx to the right. */
+export const dragHandle = (input: HTMLElement, dx: number): HandleDrag => {
+  const handle = input
+    .closest(".lyra-input__container")
+    ?.querySelector<HTMLElement>(".lyra-input__drag-btn");
+  assertDefined(handle, "no drag handle on the input");
+  const at = (x: number) => ({
+    pointerId: 1,
+    button: 0,
+    isPrimary: true,
+    clientX: x,
+    clientY: 0,
+  });
+  let x = dx;
+  fireEvent.pointerDown(handle, at(0));
+  fireEvent.pointerMove(handle, at(x));
+  return {
+    move: (next) => {
+      x = next;
+      fireEvent.pointerMove(handle, at(x));
+    },
+    release: () => fireEvent.pointerUp(handle, at(x)),
+  };
 };
 
 const getEditorPart = (className: string, what: string): HTMLElement => {

@@ -77,7 +77,7 @@ var _ = Describe("Import of an old file with a symbol copy", func() {
 		})).To(Succeed())
 		fctx := AuthedCtx(ctx, u)
 		fctx.Set("params", fmt.Sprintf(
-			`{"file_name":"Panel.json","parent":"project:%s"}`, proj.Key,
+			`{"filename":"Panel.json","parent":"project:%s"}`, proj.Key,
 		))
 		return importFile(fctx, WireRoundTrip(env))
 	}

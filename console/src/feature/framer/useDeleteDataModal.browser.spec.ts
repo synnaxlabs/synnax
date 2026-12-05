@@ -22,7 +22,7 @@ import {
   findButton,
   getSwitch,
   type ModalOpenerHandle,
-  pressSaveTrigger,
+  pressSubmit,
   renderModalOpener,
 } from "@/platform/modals/testutil";
 import { pickOption } from "@/testutil";
@@ -117,7 +117,7 @@ describe("DeleteModal", () => {
       await selectChannel(data.name);
       await goToConfirmStep();
       await act(async () => {
-        pressSaveTrigger();
+        pressSubmit();
       });
       await waitFor(() =>
         expect(

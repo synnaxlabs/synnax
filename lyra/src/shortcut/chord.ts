@@ -11,7 +11,8 @@ import type { runtime } from "@synnaxlabs/x";
 
 /**
  * One key plus the modifiers held with it. Mod is ⌘ on macOS and Ctrl elsewhere.
- * Control is ⌃, so a chord that holds it matches only on macOS.
+ * Control is ⌃ on macOS. Elsewhere it is the Ctrl key, so a binding with Control
+ * matches the same keys as one with Mod.
  */
 export interface Chord {
   key: string;
@@ -119,7 +120,8 @@ const formatChord = (chord: Chord): string =>
 /** @returns the canonical text of a binding, with modifiers in a fixed order. */
 export const format = (binding: Binding): string => binding.map(formatChord).join(" ");
 
-const isMac = (os?: runtime.OS): boolean => os === "macOS";
+/** @returns whether Mod means Command on the platform. */
+export const isMac = (os?: runtime.OS): boolean => os === "macOS";
 
 const typedKey = (key: string): string | null => {
   if (key === " ") return "Space";

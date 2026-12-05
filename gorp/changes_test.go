@@ -41,6 +41,41 @@ func labelLink(k string) gorp.Link {
 	return gorp.Link{Target: gorp.NewTarget("label", k), Kind: gorp.Use}
 }
 
+// refReader reads and writes labels through two references with their own tags.
+type refReader struct {
+	Key    string
+	Reads  []string
+	Writes []string
+}
+
+func (r refReader) GorpKey() string { return r.Key }
+
+const (
+	readTag  uint8 = 1
+	writeTag uint8 = 2
+)
+
+func newReaderRefs() []gorp.Reference[string, refReader] {
+	ref := func(
+		name string,
+		tag uint8,
+		targets func(*refReader) []string,
+	) gorp.Reference[string, refReader] {
+		return gorp.NewKeyReference(gorp.KeyReferenceConfig[string, refReader, string]{
+			Name:     name,
+			Table:    "label",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      tag,
+			Targets:  targets,
+		})
+	}
+	return []gorp.Reference[string, refReader]{
+		ref("reads", readTag, func(r *refReader) []string { return r.Reads }),
+		ref("writes", writeTag, func(r *refReader) []string { return r.Writes }),
+	}
+}
+
 var errUndecodable = errors.New("undecodable")
 
 // deviceRefusingCodec fails to decode a refDevice, as a store does with a record that a
@@ -446,6 +481,34 @@ var _ = Describe("Changes", func() {
 				HaveField("Added", []gorp.Link{rackLink(1)}),
 			))
 		})
+
+		It(
+			"Should record a change of a link's tag alone as a removed and an added link",
+			func(ctx SpecContext) {
+				readers := MustOpen(
+					gorp.OpenTable(ctx, gorp.TableConfig[string, refReader]{
+						DB:         db,
+						Name:       "reader",
+						References: newReaderRefs(),
+					}),
+				)
+				Expect(readers.NewCreate().
+					Entry(&refReader{Key: "r", Reads: []string{"l1"}}).
+					Exec(ctx, db)).To(Succeed())
+				tx := DeferClose(db.OpenTx())
+				Expect(readers.NewCreate().
+					Entry(&refReader{Key: "r", Writes: []string{"l1"}}).
+					Exec(ctx, tx)).To(Succeed())
+				read, write := labelLink("l1"), labelLink("l1")
+				read.Tag, write.Tag = readTag, writeTag
+				Expect(gorp.ChangesOf(tx)).To(HaveExactElements(SatisfyAll(
+					HaveField("Kind", gorp.ChangeUpdate),
+					HaveField("Added", []gorp.Link{write}),
+					HaveField("Removed", []gorp.Link{read}),
+					HaveField("Links", []gorp.Link{write}),
+				)))
+			},
+		)
 
 		It("Should mark a cascaded delete as derived", func(ctx SpecContext) {
 			Expect(devices.NewCreate().Entries(&[]refDevice{

@@ -972,7 +972,7 @@ func (r *closeRequest) run(s *State) {
 func (w *Writer) Close() error { return w.call(&closeRequest{w: w}) }
 
 type claimedRequest struct {
-	keys    []uint32
+	snap    *Snapshot
 	claimed set.Set[uint32]
 	done    chan error
 }
@@ -980,8 +980,9 @@ type claimedRequest struct {
 func (r *claimedRequest) fail(err error) { r.done <- err }
 
 func (r *claimedRequest) run(s *State) {
+	r.snap = s.core.snapshot()
 	r.claimed = set.New[uint32]()
-	for _, key := range r.keys {
+	for _, key := range r.snap.Intents {
 		if ch := s.core.channels[key]; ch != nil && len(ch.claims) > 0 {
 			r.claimed.Add(key)
 		}
@@ -989,15 +990,17 @@ func (r *claimedRequest) run(s *State) {
 	r.done <- nil
 }
 
-// Claimed returns the keys of keys that an open writer claims, as a key that it writes
-// or as the clock that it pins, or that a delete claims.
-func (s *State) Claimed(keys []uint32) (set.Set[uint32], error) {
-	r := &claimedRequest{keys: keys, done: make(chan error, 1)}
+// Claimed returns the durable state, as Snapshot does, and the keys of its intents that
+// an open writer claims, as a key that it writes or as the clock that it pins, or that
+// a delete claims. It reads both at one point, so a writer that closes after its last
+// entry is durable shows in one of them.
+func (s *State) Claimed() (*Snapshot, set.Set[uint32], error) {
+	r := &claimedRequest{done: make(chan error, 1)}
 	if err := s.enqueue(r); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := wait(s, r.done); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return r.claimed, nil
+	return r.snap, r.claimed, nil
 }

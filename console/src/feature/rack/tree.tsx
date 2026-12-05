@@ -173,7 +173,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
       <Menu.Divider />
       <Tree.CopyContextMenuItem resources={resources} />
       {isSingle && (
-        <Tree.CopyPropertiesContextMenuItem resource={first} retrieve={retrieve} />
+        <Tree.CopyJSONContextMenuItem resource={first} retrieve={retrieve} />
       )}
       <Menu.Divider />
       {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
@@ -205,20 +205,16 @@ const TreeItem = Tree.createItem({
       { where: { rack: { eq: Number(id.key) }, grouped: false, nested: false } },
       Tree.toResource("device"),
     ),
-    ...(FLAGS.typedNIDevices
-      ? [
-          Tree.createSource(
-            client.ni.chassis,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("ni_chassis"),
-          ),
-          Tree.createSource(
-            client.ni.devices,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("ni_device"),
-          ),
-        ]
-      : []),
+    Tree.createSource(
+      client.ni.chassis,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("ni_chassis"),
+    ),
+    Tree.createSource(
+      client.ni.devices,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("ni_device"),
+    ),
     ...(FLAGS.typedOPCUAServers
       ? [
           Tree.createSource(

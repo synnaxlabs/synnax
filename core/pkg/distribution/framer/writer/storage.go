@@ -154,7 +154,6 @@ func (s *Service) clockWriters(
 			member: &clockMember{
 				subject: cfg.ControlSubject,
 				keys:    keys[clock],
-				start:   cfg.Start,
 				end:     cfg.Start,
 			},
 		}

@@ -316,6 +316,37 @@ def run_and_expect_rejection(
     return None
 
 
+def assert_duplicate_channel_rejected(
+    case: TestCase,
+    task_a: DriverTask[sy.task.StartConfig],
+    task_b: DriverTask[sy.task.StartConfig],
+) -> None:
+    """Run task A, then fail the case unless the Driver rejects starting task B, which
+    uses a channel that task A already holds. Both tasks are cleaned up."""
+    case.client.tasks.configure(task_a)
+    case.log("  Task A configured")
+
+    rejected = False
+    try:
+        with task_a.run():
+            case.log("  Task A running")
+            case.client.tasks.configure(task_b)
+            case.log("  Task B configured (attempting run)")
+            message = run_and_expect_rejection(case.client, task_b)
+            if message is not None:
+                case.log(f"  Correctly rejected on run: {message}")
+                rejected = True
+    finally:
+        cleanup_task(case.client, task_a)
+        cleanup_task(case.client, task_b)
+
+    if not rejected:
+        case.fail(
+            "Driver did not reject second task using the "
+            "same channel — both tasks ran simultaneously"
+        )
+
+
 def assert_configure_rejected(
     client: sy.Synnax, task: sy.task.Protocol, label: str
 ) -> str:
@@ -680,7 +711,6 @@ class TaskCase[TaskT: Task](TestCase):
     COMMAND_TIMEOUT: sy.TimeSpan = 5 * sy.TimeSpan.SECOND
     """How long a start or stop waits for the Driver to acknowledge it."""
 
-    @abstractmethod
     def create(
         self,
         *,
@@ -689,7 +719,19 @@ class TaskCase[TaskT: Task](TestCase):
         sample_rate: sy.Rate,
         stream_rate: sy.Rate,
     ) -> TaskT:
-        """Factory method to create protocol-specific task."""
+        """Create the protocol-specific task on device. A subclass overrides this or
+        create_task."""
+        raise NotImplementedError
+
+    def create_task(self) -> TaskT:
+        """Create the task that the test runs, through create with the device that
+        retrieve_device returns."""
+        return self.create(
+            device=self.retrieve_device(),
+            task_name=self.task_name,
+            sample_rate=self.SAMPLE_RATE,
+            stream_rate=self.STREAM_RATE,
+        )
 
     def retrieve_device(self) -> sy.Device:
         """Return the device that the task reads from or writes to."""
@@ -697,13 +739,7 @@ class TaskCase[TaskT: Task](TestCase):
 
     def setup(self) -> None:
         """Create and configure task."""
-        # Create task using child implementation
-        self.tsk = self.create(
-            device=self.retrieve_device(),
-            task_name=self.task_name,
-            sample_rate=self.SAMPLE_RATE,
-            stream_rate=self.STREAM_RATE,
-        )
+        self.tsk = self.create_task()
 
         # Configure task in Synnax
         try:

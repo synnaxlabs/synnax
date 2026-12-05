@@ -115,6 +115,37 @@ var _ = Describe("Recovery", func() {
 		))
 	})
 
+	DescribeTable("Should be refused by the old layout, which leaves the root as it is",
+		func(ctx SpecContext, headless bool) {
+			cycle(ctx)
+			names := func() []string {
+				GinkgoHelper()
+				infos := MustSucceed(fs.List(""))
+				names := make([]string, 0, len(infos))
+				for _, i := range infos {
+					names = append(names, i.Name())
+				}
+				return names
+			}
+			if headless {
+				for _, name := range names() {
+					if strings.HasSuffix(name, ".head") {
+						Expect(fs.Remove(name)).To(Succeed())
+					}
+				}
+			}
+			before := names()
+			Expect(cesium.Open(ctx, "", cesium.WithFS(fs))).Error().To(And(
+				MatchError(xerrors.ErrUnsupported),
+				MatchError(ContainSubstring("cannot open a root of the pointer log")),
+			))
+			Expect(names()).To(Equal(before))
+			cycle(ctx)
+		},
+		Entry("a root with heads and logs", false),
+		Entry("a root with only the logs of a create cut short", true),
+	)
+
 	It("Should read a log of synced frames at most twice at open", func(
 		ctx SpecContext,
 	) {

@@ -511,8 +511,8 @@ func (f *memFile) WriteAt(p []byte, ofs int64) (int, error) {
 	defer f.n.mu.Unlock()
 	f.n.touch()
 
-	for len(f.n.mu.data) < int(ofs)+len(p) {
-		f.n.mu.data = append(f.n.mu.data, 0)
+	if end := int(ofs) + len(p); end > len(f.n.mu.data) {
+		f.n.mu.data = append(f.n.mu.data, make([]byte, end-len(f.n.mu.data))...)
 	}
 
 	n := copy(f.n.mu.data[int(ofs):int(ofs)+len(p)], p)

@@ -67,25 +67,22 @@ const join = <A>(top: StackEntry<A>, next: StackEntry<A>): StackEntry<A> => ({
 const capped = <A>(stack: StackEntry<A>[], cap: number): StackEntry<A>[] =>
   stack.length > cap ? stack.slice(stack.length - cap) : stack;
 
-// A remade entry merges only into the entry it merged into the first time. An entry
-// that follows merges into the entry before it, whatever its kind, age, or targets.
+// A remade entry merges only into the entry it merged into the first time.
 const pushOnto = <A>(
   stack: StackEntry<A>[],
   next: StackEntry<A>,
   window: TimeSpan,
   cap: number,
   remade: boolean,
-  follows: boolean,
 ): StackEntry<A>[] => {
   const top = stack.at(-1);
   const mergeable =
     top != null &&
     (remade
       ? top.key === next.key
-      : follows ||
-        (top.kind === next.kind &&
-          next.ts.span(top.ts).lessThanOrEqual(window) &&
-          array.equalUnordered(top.targets, next.targets)));
+      : top.kind === next.kind &&
+        next.ts.span(top.ts).lessThanOrEqual(window) &&
+        array.equalUnordered(top.targets, next.targets));
   return capped(
     mergeable ? [...stack.slice(0, -1), join(top, next)] : [...stack, next],
     cap,
@@ -100,14 +97,15 @@ interface Opened<A> {
   below?: StackEntry<A>;
 }
 
-// Joins next to every entry pushed since the transaction opened, under the key of
-// next. An edit since then that merged into the entry below comes back out of it.
+// Joins every entry pushed since the transaction opened, and next when there is one,
+// under the key of the last. An edit since then that merged into the entry below comes
+// back out of it with a new key and the first tick after the open, so a transaction
+// that opened at the same tick or before also gathers it.
 const gatherOnto = <A>(
   stack: StackEntry<A>[],
-  next: StackEntry<A>,
+  next: StackEntry<A> | null,
   { tick, below }: Opened<A>,
   cap: number,
-  follows: boolean,
 ): StackEntry<A>[] => {
   let start = stack.length;
   while (start > 0 && stack[start - 1].tick > tick) start--;
@@ -122,19 +120,16 @@ const gatherOnto = <A>(
     rest[rest.length - 1] = below;
     since.unshift({
       ...under,
+      key: id.create(),
       forward: under.forward.slice(below.forward.length),
       inverse: under.inverse.slice(0, under.inverse.length - below.inverse.length),
-      tick,
+      tick: tick + 1,
     });
   }
-  const gathered = { ...[...since, next].reduce(join), key: next.key };
-  const top = rest.at(-1);
-  return capped(
-    follows && top != null
-      ? [...rest.slice(0, -1), join(top, gathered)]
-      : [...rest, gathered],
-    cap,
-  );
+  const gathered = next == null ? since : [...since, next];
+  const last = gathered.at(-1);
+  if (last == null) return stack;
+  return capped([...rest, { ...gathered.reduce(join), key: last.key }], cap);
 };
 
 export interface Reducer<State extends query.Data, Action> {
@@ -153,13 +148,12 @@ export interface Reversal<Action> {
 
 export interface CommitOptions {
   /**
-   * Joins the commit's undo entry to the entry before it, so one undo takes back both.
-   */
-  follows?: boolean;
-  /**
    * Joins the commit's undo entry to every entry made while the transaction was open,
    * so one undo takes back the transaction and the edits made during it. An entry from
-   * before the transaction stays apart, even when one of those edits merged into it.
+   * before the transaction stays apart, even when one of those edits merged into it. A
+   * transaction with no actions of its own sends nothing, and still joins the entries
+   * made while it was open. The commit first waits until each transaction on the doc
+   * that opened after this one, and is open at the commit, commits or aborts.
    */
   gathers?: boolean;
 }
@@ -175,6 +169,11 @@ export interface Transaction<Action> {
    * transaction.
    */
   add: (actions: Action | Action[]) => void;
+  /**
+   * @throws {NotCachedError} if the doc is no longer cached, before any send.
+   * @throws {Error} if the doc without the open transactions cannot hold the actions,
+   * before any send.
+   */
   commit: (opts?: CommitOptions) => Promise<boolean>;
   abort: () => void;
 }
@@ -316,6 +315,17 @@ interface Pending<Action> {
   create?: boolean;
 }
 
+/**
+ * A transaction that has not committed or aborted. A commit that gathers stays open
+ * while it waits.
+ */
+interface Open<Action> {
+  entry: Pending<Action>;
+  /** Resolves when the transaction commits or aborts. */
+  closed: Promise<void>;
+  resolve: () => void;
+}
+
 /** The dispatch state of a doc that has pending entries. */
 interface Rebase<State, Action> {
   /** The doc as the Core holds it, without the pending entries. */
@@ -409,6 +419,11 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   private readonly rebases = new Map<Key, Rebase<State, Action>>();
   /** Callers of settled, waiting for a doc to hold no pending entry. */
   private readonly settling = new Map<Key, Array<() => void>>();
+  /**
+   * By doc, the transactions that have not committed or aborted, in the order they
+   * opened. An open transaction sends after the other pending entries.
+   */
+  private readonly transactions = new Map<Key, Array<Open<Action>>>();
   private epoch = 0;
   /** Whether the change stream is live, so echoes can arrive. */
   private live = false;
@@ -865,7 +880,6 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     targets: readonly string[],
     kindOverride?: string,
     remakeOf?: string,
-    follows = false,
     opened?: Opened<Action>,
   ): { rollback: destructor.Destructor; entryKey?: string } {
     if (targets.length === 0) return { rollback: destructor.NOOP };
@@ -890,9 +904,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
               this.params.coalesceWindow,
               this.params.stackCap,
               remakeOf != null,
-              follows,
             )
-          : gatherOnto(s.undo, entry, opened, this.params.stackCap, follows),
+          : gatherOnto(s.undo, entry, opened, this.params.stackCap),
       redo: [],
     }));
     return { rollback, entryKey: this.undos.get(key)?.undo.at(-1)?.key };
@@ -903,7 +916,6 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   private stackRecorder(
     key: Key,
     kind?: string,
-    follows = false,
     opened?: Opened<Action>,
   ): (applied: Applied<Action>) => destructor.Destructor {
     let entryKey: string | undefined;
@@ -915,7 +927,6 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         targets,
         kind,
         entryKey,
-        follows,
         opened,
       );
       entryKey ??= recorded.entryKey;
@@ -1258,21 +1269,26 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * @throws {NotCachedError} if the doc isn't cached.
    */
   transaction(key: Key, kind?: string): Transaction<Action> {
-    const initial = this.cached(key);
+    this.cached(key);
     const entry = this.createPending(id.create());
     const opened: Opened<Action> = {
       tick: this.tick,
       below: this.undos.get(key)?.undo.at(-1),
     };
-    let done = false;
+    const { promise: closed, resolve } = Promise.withResolvers<void>();
+    const tx: Open<Action> = { entry, closed, resolve };
+    map.getOrInsert(this.transactions, key, () => []).push(tx);
+    // Set when commit or abort starts, so the caller cannot change a gather that waits.
+    let finalized = false;
     const abort = (): void => {
-      if (done) return;
-      done = true;
+      if (finalized) return;
+      finalized = true;
+      this.close(key, tx);
       this.discard(key, entry.dispatchKey);
     };
     return {
       add: (actions) => {
-        if (done) throw new Error("transaction finalized");
+        if (finalized) throw new Error("transaction finalized");
         const current = this.docs.get(key);
         if (current == null) {
           abort();
@@ -1283,21 +1299,45 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         entry.actions.push(...arr);
         this.track(key, current, entry, next);
       },
-      commit: async ({ follows = false, gathers = false } = {}) => {
-        if (done) return false;
-        done = true;
-        if (entry.actions.length === 0) return false;
+      commit: async ({ gathers = false } = {}) => {
+        if (finalized) return false;
+        finalized = true;
+        // A caller can hold an edit past the end of a gesture, so a gather also waits
+        // for the transactions that opened after it.
+        const later = gathers ? this.openedAfter(key, tx) : [];
+        if (later.length > 0) await Promise.all(later.map((t) => t.closed));
+        this.close(key, tx);
+        if (entry.actions.length === 0) {
+          // A state written for a doc with no undo stack would pin the doc.
+          if (gathers && this.undos.has(key))
+            this.updateUndo(key, (s) => ({
+              ...s,
+              undo: gatherOnto(s.undo, null, opened, this.params.stackCap),
+            }));
+          return false;
+        }
         // The batch that adopts the entry adds to its actions.
         const actions = [...entry.actions];
-        // Inverse must be computed against the pre-transaction snapshot so
-        // undo restores to where the user started, not the last-add post-state.
-        const { inverse, targets } = this.params.reduce(initial, actions);
-        const commitStack = this.stackRecorder(
-          key,
-          kind,
-          follows,
-          gathers ? opened : undefined,
-        );
+        // The undo restores the doc without the transaction, so it keeps the edits made
+        // while the transaction was open. A transaction that is still open sends after
+        // this one, so the undo leaves it out too.
+        const r = this.rebases.get(key);
+        let applied: ReturnType<Reducer<State, Action>> | undefined;
+        try {
+          const before =
+            r == null
+              ? this.cached(key)
+              : this.rebuild(key, {
+                  ...r,
+                  pending: r.pending.filter((p) => p !== entry && !this.isOpen(key, p)),
+                });
+          applied = this.params.reduce(before, actions);
+        } finally {
+          // The commit fails before it sends, so the entry must not stay pending.
+          if (applied == null) this.discard(key, entry.dispatchKey);
+        }
+        const { inverse, targets } = applied;
+        const commitStack = this.stackRecorder(key, kind, gathers ? opened : undefined);
         const edit: Queued<State, Action> = {
           actions,
           rollback: commitStack({ processed: actions, inverse, targets }),
@@ -1310,6 +1350,25 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       },
       abort,
     };
+  }
+
+  private isOpen(key: Key, entry: Pending<Action>): boolean {
+    return this.transactions.get(key)?.some((t) => t.entry === entry) === true;
+  }
+
+  /** @returns the transactions on the doc that opened after tx and are still open. */
+  private openedAfter(key: Key, tx: Open<Action>): Array<Open<Action>> {
+    const open = this.transactions.get(key) ?? [];
+    const i = open.indexOf(tx);
+    return i === -1 ? [] : open.slice(i + 1);
+  }
+
+  /** Takes the transaction out of the open list, and ends each wait on it. */
+  private close(key: Key, tx: Open<Action>): void {
+    const open = (this.transactions.get(key) ?? []).filter((t) => t !== tx);
+    if (open.length === 0) this.transactions.delete(key);
+    else this.transactions.set(key, open);
+    tx.resolve();
   }
 
   prepareUndo(key: Key): Reversal<Action> | null {
@@ -1332,8 +1391,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   /**
-   * Whether the cached doc holds a dispatch that the Core has not echoed, a create
-   * that it has not echoed, or an open transaction.
+   * Whether the cached doc holds a dispatch that the Core has not echoed, a create that
+   * it has not echoed, or an open transaction that holds actions.
    */
   hasPending(key: Key): boolean {
     return this.rebases.has(key);
@@ -1342,8 +1401,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   /**
    * Resolves once the cached doc holds no dispatch that the Core has not echoed. A
    * dispatch that the Core applied stops waiting for its echo when the change stream
-   * goes down, or when the echo is 10 seconds late. An open transaction is pending
-   * until it commits or aborts.
+   * goes down, or when the echo is 10 seconds late. An open transaction that holds
+   * actions is pending until it commits or aborts.
    */
   async settled(key: Key): Promise<void> {
     if (!this.rebases.has(key)) return;

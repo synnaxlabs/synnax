@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { TCP } from "@/feature/tcp";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { createRunningRack, createTestDevice } from "@/platform/device/testutil";
-import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
 
 const client = createTestClient();
@@ -51,7 +51,7 @@ describe("TCP.Device.useConnectModal", () => {
       target: { value: " fe80::1\n" },
     });
     commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("0"), "5030");
-    pressSaveTrigger();
+    pressSubmit();
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
     expect(await client.devices.retrieve({ key })).toMatchObject({
@@ -89,7 +89,7 @@ describe("TCP.Device.useConnectModal", () => {
       { client },
     );
     commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("5030"), "5031");
-    pressSaveTrigger();
+    pressSubmit();
     await result();
     const saved = await client.devices.retrieve({
       key: dev.key,
@@ -109,7 +109,7 @@ describe("TCP.Device.useConnectModal", () => {
     fireEvent.change(screen.getByPlaceholderText("192.168.1.20"), {
       target: { value: "   " },
     });
-    pressSaveTrigger();
+    pressSubmit();
     expect(await screen.findByText("Host is required")).toBeTruthy();
   });
 

@@ -4888,3 +4888,68 @@ func (o *alignmentObserver) observe(fr cesium.Frame) {
 		o.upper[key] = ser.AlignmentBounds().Upper
 	}
 }
+
+var _ = Describe("Writer on each layout", func() {
+	DescribeTable(
+		"Should return the start of a writer from a commit before its first write",
+		func(ctx SpecContext, opts ...cesium.Option) {
+			db := mustOpenDBOnFS(ctx, fs.NewMem(), opts...)
+			idx, data := GenerateChannelKey(), GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			)).To(Succeed())
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Clock:    idx,
+				Channels: []cesium.ChannelKey{idx, data},
+				Start:    10 * telem.SecondTS,
+			}))
+			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(10 * telem.SecondTS))
+			Expect(w.Close()).To(Succeed())
+		},
+		Entry("on the old layout"),
+		Entry("on the pointer log", cesium.WithPointerLog()),
+	)
+
+	DescribeTable("Should write through a writer that lists a key twice, and free the "+
+		"key at its close",
+		func(ctx SpecContext, clock bool, opts ...cesium.Option) {
+			db := DeferClose(openDBOnFS(ctx, fs.NewMem(), opts...))
+			stop := StartRun(db.Run)
+			idx, data := GenerateChannelKey(), GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			)).To(Succeed())
+			listed := []cesium.ChannelKey{idx, data, data}
+			if clock {
+				listed = []cesium.ChannelKey{data, idx, idx}
+			}
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Clock:    idx,
+				Channels: listed,
+				Start:    10 * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{idx, data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11),
+					telem.NewSeriesV[int64](1, 2),
+				},
+			), nil))
+			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
+			Expect(w.Close()).To(Succeed())
+			values := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
+			Expect(values.Series).To(HaveLen(1))
+			Expect(values.Series[0]).To(MatchSeriesDataV[int64](1, 2))
+			stop()
+			Expect(db.Close()).To(Succeed())
+		},
+		Entry("a data key on the old layout", false),
+		Entry("the clock on the old layout", true),
+		Entry("a data key on the pointer log", false, cesium.WithPointerLog()),
+		Entry("the clock on the pointer log", true, cesium.WithPointerLog()),
+	)
+})

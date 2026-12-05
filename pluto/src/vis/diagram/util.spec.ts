@@ -9,7 +9,7 @@
 
 import { box, xy } from "@synnaxlabs/x";
 import type { InternalNode, NodeChange as RFNodeChange } from "@xyflow/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { Diagram } from "@/vis/diagram";
 
@@ -105,6 +105,50 @@ describe("resolveEndpoint", () => {
       handle("b", "right"),
     );
     expect(Diagram.resolveEndpoint(geom, "")?.orientation).toEqual("left");
+  });
+});
+
+describe("portsOf", () => {
+  it("should return the key, point, and side of each handle", () => {
+    const geom = internals(
+      { x: 100, y: 50 },
+      handle("a", "left"),
+      handle("b", "right"),
+    );
+    expect(Diagram.portsOf(geom)).toEqual([
+      { param: "a", position: { x: 140, y: 64 }, orientation: "left" },
+      { param: "b", position: { x: 148, y: 64 }, orientation: "right" },
+    ]);
+  });
+
+  it("should give a handle with no key an empty param", () => {
+    const geom = {
+      positionAbsolute: { x: 100, y: 50 },
+      handleBounds: { source: [{ ...handle("a", "top"), id: null }] },
+    };
+    expect(Diagram.portsOf(geom)).toEqual([
+      { param: "", position: { x: 144, y: 60 }, orientation: "top" },
+    ]);
+  });
+
+  it("should leave out a handle with no side", () => {
+    const geom = internals({ x: 100, y: 50 }, handle("a", "center"));
+    expect(Diagram.portsOf(geom)).toEqual([]);
+  });
+});
+
+describe("snapHandlesOf", () => {
+  it("should place each handle with a key from the top left of the node", () => {
+    const geom = {
+      positionAbsolute: { x: 100, y: 50 },
+      handleBounds: {
+        source: [handle("a", "right")],
+        target: [{ ...handle("b", "left"), id: null }],
+      },
+    };
+    expect(Diagram.snapHandlesOf(geom)).toEqual([
+      { id: "a", offset: { x: 48, y: 14 }, side: "right" },
+    ]);
   });
 });
 
@@ -269,5 +313,56 @@ describe("selectNodesScreenBounds", () => {
       rect(appendNode(root), 100, 100, 50, 50);
       expect(Diagram.selectNodesScreenBounds(root, true)).toBeNull();
     });
+  });
+});
+
+describe("measureNode", () => {
+  const drawNode = (key: string): HTMLDivElement => {
+    const el = document.body.appendChild(document.createElement("div"));
+    el.setAttribute("data-id", key);
+    rect(el, 100, 50, 80, 40);
+    return el;
+  };
+
+  const appendHandle = (
+    el: HTMLElement,
+    className: string,
+    x: number,
+    y: number,
+    id?: string,
+  ): void => {
+    const h = el.appendChild(document.createElement("div"));
+    h.className = className;
+    if (id != null) h.setAttribute("data-handleid", id);
+    rect(h, x, y, 8, 8);
+  };
+
+  afterEach(() => document.body.replaceChildren());
+
+  it("should scale the drawn box and the handle centers to the diagram", () => {
+    const el = drawNode("n1");
+    appendHandle(el, "react-flow__handle react-flow__handle-left", 96, 66, "1");
+    appendHandle(el, "react-flow__handle react-flow__handle-right", 176, 66, "2");
+    const layout = Diagram.measureNode("n1", { x: 10, y: 20 }, 2);
+    expect(layout.box).toEqual(
+      box.construct({ x: 10, y: 20 }, { width: 40, height: 20 }),
+    );
+    expect(layout.handles.map((h) => [h.param, h.orientation, h.position])).toEqual([
+      ["1", "left", { x: 0, y: 10 }],
+      ["2", "right", { x: 40, y: 10 }],
+    ]);
+  });
+
+  it("should throw when the canvas does not draw the node", () => {
+    expect(() => Diagram.measureNode("missing", xy.ZERO, 1)).toThrow(
+      "cannot find node with key: missing",
+    );
+  });
+
+  it("should throw when a handle has no side", () => {
+    appendHandle(drawNode("n2"), "react-flow__handle", 0, 0);
+    expect(() => Diagram.measureNode("n2", xy.ZERO, 1)).toThrow(
+      "cannot find the side of a handle of node n2",
+    );
   });
 });

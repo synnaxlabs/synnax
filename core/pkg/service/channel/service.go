@@ -137,8 +137,9 @@ type Service struct {
 	names        *gorp.UniqueIndex[Key, Channel, string]
 	index        *gorp.KeyReference[Key, Channel, Key]
 	state        *actions.State[Key, Action]
-	// builtIns holds the keys that Writer.Declare declared. A commit replaces the set
-	// under mu, so a read takes no lock.
+	// builtIns holds the keys that Writer.Declare declared. A Declare adds its key
+	// before its commit and takes it out again when the commit fails. Each change
+	// replaces the set under mu, so a read takes no lock.
 	builtIns atomic.Pointer[builtInSet]
 	// builtInFilters holds the filters of MatchBuiltIn.
 	builtInFilters builtInFilters
@@ -146,10 +147,15 @@ type Service struct {
 	tombstones *tombstones
 	// healing is true once Heal runs, so each create heals at once.
 	healing atomic.Bool
-	mu      struct {
+	// overLimit is true while the status of ReportLimit is raised.
+	overLimit atomic.Bool
+	mu        struct {
 		sync.RWMutex
 		// externalNonVirtualSet holds the keys of the non-virtual channels that are not
-		// built-in, which count toward the channel limit.
+		// built-in, which count toward the channel limit. It never holds fewer keys
+		// than the committed channels. A write adds keys under the write lock of the DB
+		// and takes them out again when its commit fails. A write removes keys only
+		// after its commit.
 		externalNonVirtualSet set.Integer[Key]
 	}
 }
@@ -241,10 +247,8 @@ func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, Channel], err
 	})
 }
 
-// newRetrieve returns a Retrieve without the channel limit validator. The create,
-// delete, and rename paths use it because they hold the lock validateChannels blocks
-// on, and they check the limit at commit time.
-func (s *Service) newRetrieve() Retrieve {
+// NewRetrieve opens a retrieve query for channels.
+func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{
 		gorp:    s.table.NewRetrieve(),
 		indexes: s.indexes,
@@ -263,14 +267,6 @@ func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Channel] {
 	return s.table.Changes(c)
 }
 
-// NewRetrieve opens a retrieve query that fails when a retrieved external channel is
-// past the channel limit.
-func (s *Service) NewRetrieve() Retrieve {
-	r := s.newRetrieve()
-	r.gorp = r.gorp.Validate(s.validateChannels)
-	return r
-}
-
 // CountLimited returns how many channels count against the license channel limit (not
 // built-in, not virtual).
 func (s *Service) CountLimited() uint32 {
@@ -282,34 +278,17 @@ func (s *Service) CountLimited() uint32 {
 // Close releases the resources held by the Service.
 func (s *Service) Close() error { return s.closer.Close() }
 
-// validateChannels fails a NewRetrieve query when a retrieved external non-virtual
-// channel is past the channel limit.
-func (s *Service) validateChannels(_ gorp.Context, channels []Channel) error {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for _, ch := range channels {
-		key := ch.Key()
-		if !s.mu.externalNonVirtualSet.Contains(key) {
-			continue
-		}
-		channelNumber := s.mu.externalNonVirtualSet.NumLessThan(key) + 1
-		if err := s.cfg.Limit(types.Uint20(channelNumber)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// NewArcSymbolResolver returns a resolver that maps channels to Arc symbols by name or
-// numeric key, for analyzing and compiling Arc expressions such as calculated channels.
-// The resolver looks up channels in snap.
+// NewArcSymbolResolver returns a resolver that maps channels to Arc symbols by path,
+// name, or key, for analyzing and compiling Arc expressions such as calculated
+// channels. The resolver looks up channels in snap.
 func (s *Service) NewArcSymbolResolver(snap gorp.Snapshot) arc.SymbolResolver {
 	return &symbolResolver{svc: s, snap: snap}
 }
 
 // NewSubjectResolver returns a resolver like NewArcSymbolResolver that sees only the
-// channels that a subject can retrieve, in any folder. access returns whether the
-// subject can retrieve a record, and the resolver calls it at each lookup.
+// channels that a subject can retrieve. A name or a key finds a channel in any folder,
+// and a path passes only folders that the subject can retrieve. access returns whether
+// the subject can retrieve a record, and the resolver calls it at each lookup.
 func (s *Service) NewSubjectResolver(
 	snap gorp.Snapshot,
 	access func(context.Context) (func(resource.ID) bool, error),

@@ -21,11 +21,10 @@ from tests.driver.task import (
     DriverTask,
     assert_configure_rejected,
     assert_create_refused,
+    assert_duplicate_channel_rejected,
     assert_start_rejected,
-    cleanup_task,
     create_channel,
     create_index,
-    run_and_expect_rejection,
 )
 
 
@@ -204,28 +203,7 @@ class OPCUAInvalidConfig(SimulatorCase):
 
         task_a = _make_task("OPCUA Dup Channel Task A")
         task_b = _make_task("OPCUA Dup Channel Task B")
-        self.client.tasks.configure(task_a)
-        self.log("  Task A configured")
-
-        rejected = False
-        try:
-            with task_a.run():
-                self.log("  Task A running")
-                self.client.tasks.configure(task_b)
-                self.log("  Task B configured (attempting run)")
-                message = run_and_expect_rejection(self.client, task_b)
-                if message is not None:
-                    self.log(f"  Correctly rejected on run: {message}")
-                    rejected = True
-        finally:
-            cleanup_task(self.client, task_a)
-            cleanup_task(self.client, task_b)
-
-        if not rejected:
-            self.fail(
-                "Driver did not reject second task using the "
-                "same channel — both tasks ran simultaneously"
-            )
+        assert_duplicate_channel_rejected(self, task_a, task_b)
 
     def _assert_deploy_fails(
         self, task: DriverTask[sy.task.StartConfig], label: str

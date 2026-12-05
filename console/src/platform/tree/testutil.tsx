@@ -323,6 +323,8 @@ export interface RenderLiveTreeOptions extends Pick<RenderOptions, "onCaughtErro
   search?: Tree.UseSearch;
   preloadedState?: ConsolePreloadedState;
   contextMenus?: Tree.ContextMenus;
+  /** The keys of the commands, by command. */
+  bindings?: Record<string, string[]>;
 }
 
 export interface LiveTreeHandle extends RenderResult {
@@ -368,8 +370,13 @@ export const renderLiveTree = async ({
   contextMenus,
   onCaughtError,
   preloadedState,
+  bindings,
 }: RenderLiveTreeOptions): Promise<LiveTreeHandle> => {
-  const { wrapper, store } = await createConsoleWrapper({ client, preloadedState });
+  const { wrapper, store } = await createConsoleWrapper({
+    client,
+    preloadedState,
+    bindings,
+  });
   await selectTestProject(store, projectClient);
   const SearchableTree = search == null ? null : createSearchableTree(search);
   const rendered = render(

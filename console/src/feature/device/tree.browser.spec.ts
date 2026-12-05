@@ -326,7 +326,7 @@ describe("permission to write the device", () => {
       client: await roles.get("Viewer"),
       resources: [createResource(deviceClient.resourceID(dev.key), dev.name)],
     });
-    expect(await screen.findByText("Copy properties")).toBeTruthy();
+    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Group selection")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();

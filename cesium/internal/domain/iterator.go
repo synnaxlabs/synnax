@@ -86,15 +86,6 @@ func (i *Iterator) SeekFirst(ctx context.Context) bool {
 	return i.SeekGE(ctx, i.Bounds.Start)
 }
 
-// SeekLast seeks to the last domain in the iterator's bounds. If no such domain exists,
-// SeekLast returns false.
-func (i *Iterator) SeekLast(ctx context.Context) bool {
-	if i.closed {
-		return false
-	}
-	return i.SeekLE(ctx, i.Bounds.End-1)
-}
-
 // SeekLE seeks to the domain whose TimeRange contain the provided timestamp. If no such
 // domain exists, SeekLE seeks to the closest domain whose ending timestamp is less than
 // the provided timestamp. If no such domain exists, SeekLE returns false.

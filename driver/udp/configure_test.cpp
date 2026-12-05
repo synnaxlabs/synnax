@@ -17,11 +17,14 @@
 
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
+#include "client/cpp/device/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
+#include "client/cpp/task/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "client/cpp/udp/json.gen.h"
 #include "client/cpp/udp/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -267,5 +270,22 @@ TEST_F(UDPConfigure, ConfiguresWriteTaskOfUnframedICD) {
         {.icd = ic.key, .message = {.message = ic.messages[0].key, .bindings = {b}}}
     };
     EXPECT_NE(this->configure_write(cfg), nullptr);
+}
+
+/// @brief it should leave the status of the device alone while its read task reads,
+/// since an open socket says nothing about whether the device answers.
+TEST_F(UDPConfigure, LeavesDeviceStatusWhileReadTaskReads) {
+    synnax::udp::Properties props;
+    props.local_address = "127.0.0.1";
+    props.remote = synnax::udp::Remote{.host = "127.0.0.1", .port = 9};
+    this->dev.key = make_unique_channel_name("udp_device");
+    this->dev.properties = props.to_json();
+    ASSERT_NIL(this->client->devices.create(this->dev));
+    const auto tsk = this->configure_task(this->lines(this->channel().key));
+    ASSERT_NE(tsk, nullptr);
+    synnax::task::Command start{.type = "start", .key = "start"};
+    tsk->exec(start, this->cancel);
+    tsk->stop(false);
+    EXPECT_TRUE(this->ctx->device_snapshot().empty());
 }
 }

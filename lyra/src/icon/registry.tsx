@@ -293,6 +293,7 @@ import {
   TbShape,
   TbStack2,
   TbStack2Filled,
+  TbStrokeStraight,
   TbVariable,
 } from "react-icons/tb";
 import {
@@ -645,6 +646,7 @@ export const RotateAroundCenter = {
   CW: wrapSVGIcon(MdRotate90DegreesCw, "rotate-around-center-cw"),
   CCW: wrapSVGIcon(MdRotate90DegreesCcw, "rotate-around-center-ccw"),
 };
+export const Straighten = wrapSVGIcon(TbStrokeStraight, "straighten");
 // Tabler names a flip icon by its mirror axis, so a horizontal flip draws the vertical
 // axis.
 export const Flip = {

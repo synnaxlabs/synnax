@@ -100,6 +100,7 @@ var _ = Describe("Reporter", func() {
 				"storage_fault/remove",
 				"storage_fault/metadata/7",
 				"storage_fault/torn/9",
+				"storage_fault/log_sync",
 				"storage_fault/other",
 				"channel_kept_data",
 			} {
@@ -127,6 +128,8 @@ var _ = Describe("Reporter", func() {
 			To(HaveField("Message", Not(Equal("From an earlier run"))))
 		MustSucceed(raised(ctx, "channel_kept_data"))
 		Expect(raised(ctx, "storage_fault/torn/9")).
+			To(HaveField("Message", "From an earlier run"))
+		Expect(raised(ctx, "storage_fault/log_sync")).
 			To(HaveField("Message", "From an earlier run"))
 		Expect(raised(ctx, "storage_fault/other")).
 			To(HaveField("Message", "From an earlier run"))
@@ -246,6 +249,17 @@ var _ = Describe("Reporter", func() {
 				ContainSubstring("cut channel 7 to the samples"),
 				ContainSubstring("tries again at each start"),
 				ContainSubstring("disk failed a copy"),
+			),
+		),
+		Entry(
+			"a failed sync of the storage log",
+			errors.Wrap(cesium.ErrLogSyncFailed, "the log failed a sync"),
+			"storage_fault/log_sync",
+			"Failed to sync the storage log",
+			SatisfyAll(
+				ContainSubstring("Storage failed to sync its log"),
+				ContainSubstring("until the next restart of the Core"),
+				ContainSubstring("the log failed a sync"),
 			),
 		),
 		Entry(

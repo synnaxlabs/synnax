@@ -25,6 +25,7 @@ import {
 } from "react";
 
 import { CSS } from "@/css";
+import { DragScope } from "@/schematic/DragScope";
 import { Edge } from "@/schematic/edge";
 import type { ElementConfig } from "@/schematic/element";
 import { Group } from "@/schematic/group";
@@ -34,6 +35,7 @@ import {
   useHighlighted,
 } from "@/schematic/highlight";
 import { Keepout } from "@/schematic/keepout";
+import { useLock } from "@/schematic/lock";
 import { Node } from "@/schematic/node";
 import {
   inheritedColor,
@@ -113,9 +115,8 @@ const NodeRenderer = ({
   const covered = useAnySelected(parent == null ? [] : [parent], selected);
   const focused = useFocusContext() === nodeKey;
   const highlighted = useHighlighted(nodeKey);
-  const dispatch = useSingleDispatch();
-  const handleLockChange = (next: boolean) =>
-    dispatch(schematic.set({ path: ["nodes", nodeKey, "locked"], value: next }));
+  const lock = useLock();
+  const handleLockChange = (next: boolean) => lock.set([nodeKey], next);
   // React Flow re-measures handles only on a resize, and a symbol change, a turn, or a
   // flip may not resize. Its own hook waits a frame, so the lines would draw one frame
   // to the old handles. This measures before paint.
@@ -506,7 +507,9 @@ const Provider = ({ children }: PropsWithChildren): ReactElement => {
       <ParentOfContext value={parentOf}>
         <LockedContext value={locked}>
           <HighlightContext value={highlight}>
-            <LinesProvider>{children}</LinesProvider>
+            <DragScope>
+              <LinesProvider>{children}</LinesProvider>
+            </DragScope>
           </HighlightContext>
         </LockedContext>
       </ParentOfContext>
