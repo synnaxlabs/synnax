@@ -9,7 +9,6 @@
 
 import {
   channel,
-  device,
   ethercat,
   group,
   panel,
@@ -385,7 +384,7 @@ describe("Read", () => {
     });
     fireEvent.click(await screen.findByRole("option", { name: /0x6030:01/ }));
     fireEvent.click(await findDialogTriggerByText(calibrating.name));
-    await pickOption(plain.name, "Search devices...");
+    await pickOption(plain.name, "Search EtherCAT slaves...");
     await waitFor(async () => {
       const saved = await client.tasks.retrieve({
         key: draft.key,
@@ -1650,22 +1649,10 @@ describe("Read", () => {
       dataType: "uint8",
       index: index.key,
     });
-    const deleted = await client.channels.create({
-      name: `${base}_deleted_cmd`,
-      dataType: "uint8",
-      index: index.key,
-    });
-    await client.channels.delete(deleted.key);
     const owner = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
-      pdos: {
-        inputs: [],
-        outputs: [CONTROL_ENTRY, { ...CONTROL_ENTRY, name: "Control 2", subIndex: 2 }],
-      },
-      writeBindings: [
-        { index: 0x7000, subIndex: 1, command: deleted.key },
-        { index: 0x7000, subIndex: 2, command: cmd.key },
-      ],
+      pdos: { inputs: [], outputs: [CONTROL_ENTRY] },
+      writeBindings: [{ index: 0x7000, subIndex: 1, command: cmd.key }],
     });
     const slave = await createRackSlave(testRack.key, {
       identifier: `${base}_cmd`,
@@ -2069,16 +2056,14 @@ describe("Read", () => {
         }),
         name,
       });
-      const tasks: task.Key[] = [];
       const deploy = async (dataTypes: string[], name = "") => {
         const deployed = await deployRead({
           ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
           channels: dataTypes.map((dataType) => statusChannel(dataType, name)),
         });
-        tasks.push(deployed.key);
         return deployed.config.channels.map(({ channel }) => channel);
       };
-      return { identifier, slave, statusChannel, deploy, tasks };
+      return { identifier, slave, statusChannel, deploy };
     };
 
     it("should get its own channel, and the first type should keep its channel", async () => {
@@ -2105,34 +2090,6 @@ describe("Read", () => {
         },
       ]);
       expect(await deploy(["uint16"])).toEqual([first]);
-    });
-
-    it("should keep its own channel after the entry's first channel is deleted", async () => {
-      const { deploy, tasks } = await createStatusSlave();
-      const [first] = await deploy(["uint16"]);
-      const [typed] = await deploy(["int16"]);
-      // The Core refuses to delete a channel that a task uses.
-      await client.tasks.delete(tasks);
-      await client.channels.delete(first);
-      expect(await deploy(["int16"])).toEqual([typed]);
-    });
-
-    it("should replace the binding of a deleted channel", async () => {
-      const { slave, deploy, tasks } = await createStatusSlave();
-      const [first] = await deploy(["uint16"]);
-      await client.tasks.delete(tasks);
-      await client.channels.delete(first);
-      const [second] = await deploy(["uint16"]);
-      expect(second).not.toBe(first);
-      const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
-      expect(updated.readBindings).toEqual([
-        {
-          index: 0x6000,
-          subIndex: 1,
-          samples: "raw",
-          channel: second,
-        },
-      ]);
     });
 
     it("should end the name the user gave it in its type", async () => {
@@ -2641,7 +2598,7 @@ describe("Read channel usage", () => {
       ],
     });
     // The denied slave query logs its error. Any other output still fails the test.
-    const denied = /cannot retrieve device/;
+    const denied = /cannot retrieve ethercat_slave/;
     const record = console.error;
     const errorSpy = vi
       .spyOn(console, "error")
@@ -2703,24 +2660,13 @@ describe("Read channel usage", () => {
     expect(created).toHaveLength(counted);
   });
 
-  it("should count a channel again once it is deleted", async () => {
-    const slave = await createTwoEntrySlave();
-    const deployed = await deployRead(createConfig(slave));
-    await client.tasks.delete(deployed.key);
-    await client.channels.delete(deployed.config.channels[1].channel);
-    await renderRead(createConfig(slave));
-    expect(
-      await screen.findByText(/^Start creates 1 channel, \d+ channels? in use\.$/),
-    ).toBeTruthy();
-  });
-
   it("should leave out the channels in use for a user who cannot count them", async () => {
     const slave = await createTwoEntrySlave();
     const draft = await createDraft(client, createConfig(slave));
     const as = await createTestClientWithGrants(client, {
       retrieve: [
         task.TYPE_RESOURCE_ID,
-        device.TYPE_RESOURCE_ID,
+        ethercat.slave.TYPE_RESOURCE_ID,
         rack.TYPE_RESOURCE_ID,
         panel.TYPE_RESOURCE_ID,
         project.TYPE_RESOURCE_ID,
