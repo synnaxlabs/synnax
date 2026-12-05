@@ -1103,7 +1103,7 @@ func indexesFirst(a, b Channel) int {
 // checkNameRule returns a validation error when name breaks the name rule. A Core that
 // validates names takes identifiers only. Otherwise it takes any name but one that
 // holds a '.' or invalid UTF-8, which a path cannot hold. It leaves an empty name to
-// Channel.Validate.
+// its caller.
 func checkNameRule(name string, identifiers bool) error {
 	switch {
 	case name == "":
