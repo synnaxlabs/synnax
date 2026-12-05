@@ -44,6 +44,7 @@ from agent.agent import (
     private_env,
     render_body,
     run_agent,
+    run_cli,
     skill_prompt,
     upload,
 )
@@ -105,6 +106,18 @@ class TestParse:
     def test_should_reject_a_sandbox_for_codex(self) -> None:
         with pytest.raises(SystemExit):
             parse(["--prompt", "x", "--agent", "codex", "--sandbox"], env={})
+
+    def test_should_reject_a_resume_for_codex(self) -> None:
+        with pytest.raises(SystemExit):
+            parse(
+                ["--prompt", "x", "--agent", "codex", "--resume-minutes", "30"], env={}
+            )
+
+    def test_should_reject_a_resume_under_a_minute(self) -> None:
+        with pytest.raises(SystemExit):
+            parse(
+                ["--prompt", "x", "--agent", "claude", "--resume-minutes", "0"], env={}
+            )
 
     def test_should_take_a_sandbox_for_claude(self) -> None:
         argv = ["--prompt", "x", "--agent", "claude", "--sandbox"]
@@ -231,6 +244,16 @@ class TestAgentCommand:
         # write.
         assert "--add-dir" not in cmd
 
+    def test_should_start_and_resume_a_named_claude_session(
+        self, tmp_path: Path
+    ) -> None:
+        opts = Options(prompt="x", agent="claude", output="report")
+        start = agent_command(opts, prompt="p", out=tmp_path, session="s")
+        assert start[start.index("--session-id") + 1] == "s"
+        again = agent_command(opts, prompt="p", out=tmp_path, session="s", resume=True)
+        assert again[again.index("--resume") + 1] == "s"
+        assert "--session-id" not in again
+
     def test_should_build_a_codex_command(self, tmp_path: Path) -> None:
         cmd = agent_command(
             Options(prompt="p", agent="codex", output="report"),
@@ -247,10 +270,14 @@ class TestInstructions:
     """Tests for the delivery instructions given to the agent."""
 
     def test_should_tell_a_sandboxed_agent_where_to_write(self, tmp_path: Path) -> None:
-        opts = Options(prompt="p", agent="claude", output="report", sandbox=True)
+        data = tmp_path / "data"
+        opts = Options(
+            prompt="p", agent="claude", output="report", sandbox=True, add_dirs=[data]
+        )
         text = instructions(opts, out=tmp_path)
         assert "no network" in text
         assert f"under `{tmp_path}`" in text
+        assert f"read only `{tmp_path}`, `{data}`. Name each path in full" in text
 
     def test_should_commit_to_the_pr_when_commenting(self, tmp_path: Path) -> None:
         text = instructions(
@@ -286,6 +313,14 @@ class TestRenderBody:
         assert "## Linear issue\n\nNone\n" in render_body(
             TEMPLATE, issue="", description="d", labels=[]
         )
+
+
+@pytest.fixture(autouse=True)
+def no_job_log(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keeps the wrapper from reading the deadline of a job that runs the tests, and
+    from writing to its step summary."""
+    monkeypatch.delenv("AGENT_DEADLINE", raising=False)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
 
 
 @pytest.fixture
@@ -377,8 +412,218 @@ def erring_agent(tmp_path: Path, *, error: str) -> list[str]:
     return ["--prompt", "Fix it", "--agent", "claude", "--bin", str(fake)]
 
 
+def stream_agent(tmp_path: Path, events: list[dict[str, Any]]) -> list[str]:
+    """A fake Claude Code that prints events as stream-json, with each character
+    outside ASCII as it is, as Claude Code prints it."""
+    fake = tmp_path / "stream-agent"
+    lines = "\n".join(json.dumps(e, ensure_ascii=False) for e in events)
+    fake.write_text(f"#!/bin/sh\ncat << 'EOF'\n{lines}\nEOF\n", encoding="utf-8")
+    fake.chmod(0o755)
+    return ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
+
+
 class TestMain:
     """Tests for whole runs against a fake agent."""
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_log_how_a_run_ended_and_quote_none_of_it(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Should print counts that tell why a run ended, and keep the final message
+        whole when it holds characters that Python also reads as line breaks."""
+        message = "secret\x85\u2028report"
+        calls = [
+            {"type": "tool_use", "id": "t1", "name": "Read", "input": {"p": "secret"}},
+            {"type": "tool_use", "id": "t2", "name": "Bash", "input": {"c": "secret"}},
+            {"type": "tool_use", "id": "t3", "name": "secret", "input": {}},
+        ]
+        results = [
+            {"type": "tool_result", "tool_use_id": "t1", "content": "secret"},
+            {
+                "type": "tool_result",
+                "tool_use_id": "t2",
+                "is_error": True,
+                "content": "secret",
+            },
+            {
+                "type": "tool_result",
+                "tool_use_id": "t3",
+                "is_error": True,
+                "content": "No such tool available: secret",
+            },
+        ]
+        text = [{"type": "text", "text": "secret"}]
+        events: list[dict[str, Any]] = [
+            {"type": "system", "subtype": "init", "tools": ["Bash", "Read", "Write"]},
+            {"type": "system", "subtype": "init_milestone", "message": "secret"},
+            {"type": "assistant", "message": {"content": calls}},
+            {
+                "type": "system",
+                "subtype": "permission_denied",
+                "tool_name": "Read",
+                "decision_reason_code": "outside_reads_blocked",
+                "message": "secret",
+            },
+            {
+                "type": "system",
+                "subtype": "permission_denied",
+                "tool_name": "secret",
+                "decision_reason_code": "secret",
+                "message": "secret",
+            },
+            {"type": "user", "message": {"content": results}},
+            {"type": "assistant", "message": {"content": text}, "error": "unknown"},
+            {"type": "assistant", "message": {"content": text}, "error": "secret"},
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "num_turns": 3,
+                "duration_ms": 21500,
+                "result": message,
+            },
+        ]
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+        assert main([*stream_agent(tmp_path, events), "--output", "report"]) == 0
+        captured = capsys.readouterr()
+        assert captured.out == f"{message}\n"
+        assert captured.err == (
+            "Claude Code ended with success after 3 turns and 21 s. Tools: Bash 1 (1"
+            " failed), Read 1, other 1 (1 failed). Denied: Read (outside_reads_blocked)"
+            " 1, other (other) 1. API errors: unknown, other. Final message: 14"
+            " characters.\n"
+        )
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_deliver_when_the_summary_cannot_read_an_event(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Should log only the type of the error and deliver the final message, so a
+        new event shape in Claude Code's stream never fails the agent."""
+        events: list[dict[str, Any]] = [
+            {"type": "system", "subtype": "init", "tools": ["Read"]},
+            {"type": "assistant", "message": "secret"},
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "result": "report",
+            },
+        ]
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+        assert main([*stream_agent(tmp_path, events), "--output", "report"]) == 0
+        captured = capsys.readouterr()
+        assert captured.out == "report\n"
+        assert captured.err == "Could not summarize how Claude Code ended: TypeError.\n"
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_write_the_model_cost_and_budget_left_to_the_step_summary(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Should log the model, the stop reason, the cost, and the minutes left before
+        the deadline, then the report below them in the step summary."""
+        events: list[dict[str, Any]] = [
+            {
+                "type": "system",
+                "subtype": "init",
+                "tools": ["Read"],
+                "model": "claude-opus-5-5",
+            },
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "num_turns": 2,
+                "duration_ms": 60000,
+                "stop_reason": "end_turn",
+                "total_cost_usd": 1.234,
+                "result": "Done.",
+            },
+        ]
+        summary = tmp_path / "summary"
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+        monkeypatch.setenv("AGENT_DEADLINE", str(int(time.time()) + 170 * 60 + 30))
+        assert main([*stream_agent(tmp_path, events), "--output", "report"]) == 0
+        line = (
+            "Claude Code (claude-opus-5-5) ended with success (stop reason end_turn)"
+            " after 2 turns and 60 s. Tools: none. Denied: none. API errors: none."
+            " Cost: $1.23. Final message: 5 characters. Budget left: 170 min."
+        )
+        assert capsys.readouterr().err == f"{line}\n"
+        assert summary.read_text() == f"{line}\n\nDone.\n"
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_log_how_a_run_ended_at_its_time_limit(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Should print the summary of the events before the kill, without the line
+        the kill cut, and no budget below zero when the kill comes after the
+        deadline."""
+        monkeypatch.setenv("AGENT_DEADLINE", str(int(time.time()) - 5))
+        events: list[dict[str, Any]] = [
+            {"type": "system", "subtype": "init", "tools": ["Read"]},
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [{"type": "tool_use", "id": "t1", "name": "Read"}]
+                },
+            },
+        ]
+        fake = tmp_path / "slow-agent"
+        lines = "\n".join(json.dumps(e) for e in events)
+        fake.write_text(
+            f"#!/bin/sh\ncat << 'EOF'\n{lines}\nEOF\nprintf '{{\"type\"'\nsleep 30\n"
+        )
+        fake.chmod(0o755)
+        opts = Options(
+            prompt="p", agent="claude", output="report", timeout_minutes=0.02
+        )
+        with pytest.raises(subprocess.TimeoutExpired):
+            run_cli(opts, [str(fake)], env={"PATH": "/usr/bin:/bin"})
+        assert capsys.readouterr().err == (
+            "Claude Code ended with no result. Tools: Read 1. Denied: none. API errors:"
+            " none. Budget left: 0 min.\n"
+        )
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_log_a_run_with_a_string_message_and_an_unknown_tool_result(
+        self, repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Should count a system event that holds its message as a string, and a
+        tool result for a call it did not see, instead of failing the run."""
+        result = {"type": "tool_result", "tool_use_id": "t9", "is_error": True}
+        events: list[dict[str, Any]] = [
+            {"type": "system", "subtype": "init", "tools": ["Read"]},
+            {"type": "system", "subtype": "status", "message": "secret"},
+            {"type": "user", "message": {"content": [result]}},
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "num_turns": 1,
+                "duration_ms": 1000,
+                "result": "done",
+            },
+        ]
+        assert main([*stream_agent(tmp_path, events), "--output", "report"]) == 0
+        assert capsys.readouterr().err == (
+            "Claude Code ended with success after 1 turns and 1 s. Tools: none. Denied:"
+            " none. API errors: none. Final message: 4 characters.\n"
+        )
 
     @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
     def test_should_open_nothing_in_a_dry_run(
@@ -405,6 +650,100 @@ class TestMain:
         lines = output.read_text().splitlines()
         assert lines[0].startswith("report<<EOF_")
         assert lines[1:] == ["Done.", lines[0].removeprefix("report<<")]
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    @pytest.mark.parametrize(
+        ("resume", "runs"),
+        [
+            ([], 1),
+            (["--resume-minutes", "30"], 4),
+            (["--resume-minutes", "30", "--timeout-minutes", "30"], 1),
+        ],
+    )
+    def test_should_resume_a_session_that_ends_early(
+        self, repo: Path, tmp_path: Path, resume: list[str], runs: int
+    ) -> None:
+        calls = tmp_path / "calls"
+        fake = tmp_path / "early-agent"
+        fake.write_text(
+            f"#!{sys.executable}\n"
+            "import json, sys\n"
+            f"with open({str(calls)!r}, 'a') as f:\n"
+            "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+            "end = {'type': 'result', 'is_error': False, 'result': 'Done.'}\n"
+            "print(json.dumps(end))\n"
+        )
+        fake.chmod(0o755)
+        args = ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
+        assert main([*args, "--output", "report", *resume]) == 0
+        argvs = [json.loads(line) for line in calls.read_text().splitlines()]
+        assert len(argvs) == runs
+        assert "--resume" not in argvs[0]
+        if runs == 1:
+            return
+        session = argvs[0][argvs[0].index("--session-id") + 1]
+        for argv in argvs[1:]:
+            assert argv[argv.index("--resume") + 1] == session
+            assert "minutes are left before this session stops" in argv[-1]
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_deliver_the_last_report_when_a_resume_fails(
+        self, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        output = tmp_path / "github_output"
+        monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+        fake = tmp_path / "flaky-agent"
+        fake.write_text(
+            f"#!{sys.executable}\n"
+            "import json, sys\n"
+            "failed = '--resume' in sys.argv\n"
+            "end = {'type': 'result', 'is_error': failed, 'result': 'Opened #1.'}\n"
+            "print(json.dumps(end))\n"
+            "sys.exit(1 if failed else 0)\n"
+        )
+        fake.chmod(0o755)
+        args = ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
+        assert main([*args, "--output", "report", "--resume-minutes", "30"]) == 0
+        lines = output.read_text().splitlines()
+        assert lines[1:] == ["Opened #1.", lines[0].removeprefix("report<<")]
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_deliver_the_report_file_over_the_final_message(
+        self, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        output = tmp_path / "github_output"
+        monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+        fake = tmp_path / "report-agent"
+        fake.write_text(
+            "#!/bin/sh\n"
+            'printf "Opened #1." > "$AGENT_OUT_DIR/report.md"\n'
+            f"{RESULT} 'The log fetch timed out.'\n"
+        )
+        fake.chmod(0o755)
+        args = ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
+        assert main([*args, "--output", "report"]) == 0
+        lines = output.read_text().splitlines()
+        assert lines[1:] == ["Opened #1.", lines[0].removeprefix("report<<")]
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_deliver_the_report_file_of_a_failed_run(
+        self, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        output = tmp_path / "github_output"
+        monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+        fake = tmp_path / "failing-agent"
+        fake.write_text(
+            "#!/bin/sh\n"
+            'printf "Opened #1." > "$AGENT_OUT_DIR/report.md"\n'
+            """printf '{"type": "result", "is_error": true, "result": "x"}\\n'\n"""
+            "exit 1\n"
+        )
+        fake.chmod(0o755)
+        args = ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
+        with pytest.raises(subprocess.CalledProcessError):
+            main([*args, "--output", "report"])
+        lines = output.read_text().splitlines()
+        assert lines[1:] == ["Opened #1.", lines[0].removeprefix("report<<")]
 
     @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
     def test_should_open_no_pr_without_a_commit(
@@ -617,7 +956,9 @@ class TestPrivateReport:
         state = Path((tmp_path / "state").read_text().strip())
         assert state.is_relative_to(runner_temp)
         assert not state.exists()
-        assert not (tmp_path / "summary").exists()
+        summary = (tmp_path / "summary").read_text()
+        assert summary.startswith("Claude Code ended with no subtype after 0 turns")
+        assert "secret" not in summary
         assert (login / ".credentials.json").read_text() == "refreshed\n"
 
     def test_should_link_the_codex_login_to_the_seat(self, tmp_path: Path) -> None:

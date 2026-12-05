@@ -778,3 +778,95 @@ func BenchmarkDependents(b *testing.B) {
 		}
 	}
 }
+
+// searchFixture opens a Table with a SearchIndex over the names of size entries, with
+// their categories as secondary text when weighted. The caller closes the table.
+func searchFixture(b *testing.B, size int, weighted bool) (
+	*gorp.DB,
+	*gorp.Table[int32, indexBenchEntry],
+	*gorp.SearchIndex[int32, indexBenchEntry],
+) {
+	b.Helper()
+	db := openBenchDB(b)
+	ctx := context.Background()
+	entries := makeIndexBenchEntries(size)
+	if err := gorp.NewCreate[int32, indexBenchEntry]().
+		Entries(&entries).Exec(ctx, db); err != nil {
+		b.Fatal(err)
+	}
+	name := func(e *indexBenchEntry) []string { return []string{e.Name} }
+	idx := gorp.NewSearchIndex("name", name)
+	if weighted {
+		idx = gorp.NewWeightedSearchIndex(
+			"name",
+			name,
+			func(e *indexBenchEntry) []string { return []string{e.Category} },
+		)
+	}
+	table, err := gorp.OpenTable(
+		ctx,
+		gorp.TableConfig[int32, indexBenchEntry]{
+			DB:      db,
+			Indexes: []gorp.Index[int32, indexBenchEntry]{idx},
+		},
+	)
+	if err != nil {
+		b.Fatal(err)
+	}
+	return db, table, idx
+}
+
+// BenchmarkSearchFilter measures a search filter alone and beside a filter that reads
+// each entry, against which the search checks its full matches, on a plain and a
+// weighted index.
+func BenchmarkSearchFilter(b *testing.B) {
+	for _, bc := range []struct {
+		size     int
+		weighted bool
+	}{{1_000, false}, {1_000, true}, {10_000, false}, {10_000, true}} {
+		kind, size := "plain", bc.size
+		if bc.weighted {
+			kind = "weighted"
+		}
+		b.Run(fmt.Sprintf("n=%d/%s", size, kind), func(b *testing.B) {
+			db, table, idx := searchFixture(b, size, bc.weighted)
+			ctx := context.Background()
+			defer func() {
+				if err := table.Close(); err != nil {
+					b.Error(err)
+				}
+			}()
+			term := "name-" + strconv.Itoa(size/2)
+			even := gorp.Match(func(_ gorp.Context, e *indexBenchEntry) (bool, error) {
+				return e.Score%2 == 0, nil
+			})
+			for _, tc := range []struct {
+				name   string
+				filter func() gorp.Filter[int32, indexBenchEntry]
+			}{
+				{"alone", func() gorp.Filter[int32, indexBenchEntry] {
+					return idx.Filter(term)
+				}},
+				{"record sibling", func() gorp.Filter[int32, indexBenchEntry] {
+					return gorp.And(idx.Filter(term), even)
+				}},
+			} {
+				b.Run(tc.name, func(b *testing.B) {
+					b.ReportAllocs()
+					b.ResetTimer()
+					for range b.N {
+						var out []indexBenchEntry
+						if err := table.NewRetrieve().
+							Where(tc.filter()).
+							Entries(&out).Exec(ctx, db); err != nil {
+							b.Fatal(err)
+						}
+						if len(out) == 0 {
+							b.Fatal("expected a match")
+						}
+					}
+				})
+			}
+		})
+	}
+}

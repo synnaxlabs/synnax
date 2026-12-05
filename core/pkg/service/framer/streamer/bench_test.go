@@ -90,6 +90,7 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 		DB:      node.DB,
 		Channel: channelSvc,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	})
 	channelGraph = mustOpen(b, "channel calculation graph", channelGraph, err)
 	calc, err := calculation.OpenService(ctx, calculation.ServiceConfig{

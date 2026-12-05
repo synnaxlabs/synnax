@@ -36,6 +36,18 @@ def instance(state: str) -> dict:
     return {"state": state, "running": state == "running", "launched": LONG_AGO}
 
 
+def idle_poll() -> dict[str, Any]:
+    """Returns the poll of runner A alone on a running instance, with no queued jobs.
+    The caller adds the status of A."""
+    return {
+        "known": {A},
+        "labels": {A: LABELS},
+        "queued": {},
+        "found": {"i-0aaa": instance("running")},
+        "running": set(),
+    }
+
+
 def scaler(
     client: Client,
     *,
@@ -183,13 +195,7 @@ class TestScaler:
         self, client: Client
     ) -> None:
         s = scaler(client)
-        poll: dict[str, Any] = {
-            "known": {A},
-            "labels": {A: LABELS},
-            "queued": {},
-            "found": {"i-0aaa": instance("running")},
-            "running": set(),
-        }
+        poll = idle_poll()
         cycle(s, status={A: IDLE}, **poll)
         cycle(s, status={A: IDLE}, **poll)
         assert instance_commands(client) == []
@@ -203,13 +209,7 @@ class TestScaler:
         server = Server(Clock())
         server.registered[A] = 7
         s = scaler(client, server=server)
-        poll: dict[str, Any] = {
-            "known": {A},
-            "labels": {A: LABELS},
-            "queued": {},
-            "found": {"i-0aaa": instance("running")},
-            "running": set(),
-        }
+        poll = idle_poll()
         cycle(s, status={A: IDLE}, **poll)
         assert server.registered == {}
         assert runner_commands(client) == [True, False]
@@ -223,13 +223,7 @@ class TestScaler:
         server.registered[A] = 7
         server.busy.add(A)
         s = scaler(client, cooldown=sy.TimeSpan.HOUR, server=server)
-        poll: dict[str, Any] = {
-            "known": {A},
-            "labels": {A: LABELS},
-            "queued": {},
-            "found": {"i-0aaa": instance("running")},
-            "running": set(),
-        }
+        poll = idle_poll()
         s.idle_since[A] = LONG_AGO
         cycle(s, status={A: IDLE}, **poll)
         cycle(s, status={A: IDLE}, **poll)
@@ -244,13 +238,7 @@ class TestScaler:
         server = Server(Clock())
         server.registered[A] = 7
         s = scaler(client, cooldown=sy.TimeSpan.HOUR, server=server)
-        poll: dict[str, Any] = {
-            "known": {A},
-            "labels": {A: LABELS},
-            "queued": {},
-            "found": {"i-0aaa": instance("running")},
-            "running": set(),
-        }
+        poll = idle_poll()
         s.idle_since[A] = LONG_AGO
         cycle(s, status={A: IDLE}, **poll)
         # The runner registered again and took a job before it stopped.
@@ -288,13 +276,7 @@ class TestScaler:
         server = Server(Clock())
         server.registered[A] = 7
         s = scaler(client, server=server)
-        poll: dict[str, Any] = {
-            "known": {A},
-            "labels": {A: LABELS},
-            "queued": {},
-            "found": {"i-0aaa": instance("running")},
-            "running": set(),
-        }
+        poll = idle_poll()
         server.failures[f"{API}/repos/{REPO}/actions/runners/7"] = 403
         with pytest.raises(urllib.error.HTTPError):
             cycle(s, status={A: IDLE}, **poll)
@@ -565,13 +547,7 @@ class TestScaler:
         server = Server(Clock())
         server.registered[A] = 7
         s = scaler(client, server=server)
-        poll: dict[str, Any] = {
-            "known": {A},
-            "labels": {A: LABELS},
-            "queued": {},
-            "found": {"i-0aaa": instance("running")},
-            "running": set(),
-        }
+        poll = idle_poll()
         s.enabled = False
         cycle(s, status={A: IDLE}, **poll)
         cycle(s, status={A: OFFLINE}, **poll)

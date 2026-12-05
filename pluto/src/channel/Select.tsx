@@ -18,57 +18,14 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement, ReactNode } from "react";
 
+import { Folder } from "@/channel/Folder";
 import { getCachedIndex, HaulPreview } from "@/channel/HaulPreview";
-import {
-  type ListQuery,
-  useList,
-  type UseListReturn,
-  useResult,
-} from "@/channel/queries";
+import { type ListQuery, useList, type UseListReturn } from "@/channel/queries";
 import { resolveIcon } from "@/channel/resolveIcon";
 import { HAUL_TYPE } from "@/channel/types";
 import { CSS } from "@/css";
 import type { Flux } from "@/flux";
 import { Synnax } from "@/synnax";
-
-/**
- * @returns the names of the folders on the channel's path, joined as the path joins
- * them, or undefined for a channel at the top or with no path.
- */
-const folderOf = ({ name, path }: channel.Channel): string | undefined =>
-  path == null || path === name
-    ? undefined
-    : path.slice(0, path.length - name.length - 1);
-
-const FOLDER_CLASS = CSS.BE("channel", "folder");
-
-/** Shows the folders of a channel's path, so two channels of one name differ. */
-const Folder = ({ channel: ch }: { channel: channel.Channel }): ReactElement | null => {
-  const folder = folderOf(ch);
-  if (folder == null) return null;
-  return (
-    <Text.Text level="small" color={9} overflow="fade" className={FOLDER_CLASS}>
-      {folder}
-    </Text.Text>
-  );
-};
-
-/** Shows the folders of a channel that came without its path, once its path arrives. */
-const ReadFolder = ({ channel: ch }: { channel: channel.Channel }): ReactElement => {
-  const { data } = useResult({ key: ch.key, includePath: true });
-  return <Folder channel={data ?? ch} />;
-};
-
-/**
- * Shows the folders of a channel. A channel that came without its path, such as a
- * cached one outside the list's window, shows at once and reads its path on its own.
- */
-const Folders = ({ channel: ch }: { channel: channel.Channel }): ReactElement =>
-  ch.group != null && ch.path === undefined ? (
-    <ReadFolder channel={ch} />
-  ) : (
-    <Folder channel={ch} />
-  );
 
 const ListItem = ({
   itemKey,
@@ -82,7 +39,7 @@ const ListItem = ({
       <Text.Text el="span" overflow="fade" className={CSS.BE("channel", "name")}>
         {item?.name}
       </Text.Text>
-      {item != null && <Folders channel={item} />}
+      {item != null && <Folder channel={item} />}
     </Select.Item>
   );
 };
@@ -108,7 +65,7 @@ const renderTriggerIcon = (entry: unknown): Icon.ReactElement | undefined => {
 };
 
 const renderTriggerFolder = (entry: unknown): ReactNode =>
-  isChannel(entry) ? <Folders channel={entry} /> : undefined;
+  isChannel(entry) ? <Folder channel={entry} /> : undefined;
 
 /** Lists the channels with their paths. */
 const withPaths = (query: ListQuery | null | undefined): ListQuery | null =>

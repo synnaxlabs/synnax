@@ -31,9 +31,9 @@ var _ = Describe("Crash adapter, kept data", func() {
 		disk *fault.FS
 		e    *crashEngine
 	)
-	BeforeEach(func(ctx SpecContext) {
+	BeforeEach(func() {
 		disk = MustSucceed(fault.New(fault.Config{}))
-		e = MustSucceed(openCrashEngine(ctx, disk))
+		e = MustSucceed(openCrashEngine(GinkgoT().Context(), disk))
 		DeferCleanup(func() {
 			if e != nil {
 				Expect(e.Close()).To(Succeed())

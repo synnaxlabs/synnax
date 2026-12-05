@@ -17,6 +17,7 @@ import { z } from "zod";
 
 import type { Invited } from "@/server/invitation";
 import { Card } from "@/ui/auth/Card";
+import { Fields } from "@/ui/auth/Fields";
 import { OAuth } from "@/ui/auth/OAuth";
 import { withTarget } from "@/ui/auth/redirect";
 import { ReleaseNotes } from "@/ui/auth/ReleaseNotes";
@@ -116,24 +117,25 @@ export const Login = ({ target, invited }: LoginProps): ReactElement => {
         }
       >
         <Form.Form<typeof codeSchema> {...codeMethods}>
-          <Form.TextField
-            path={codePath.code}
-            label="Code"
-            required={false}
-            padHelpText={false}
-            inputProps={{ autoFocus: true, autoComplete: "one-time-code" }}
-          />
-          <Button.Button
-            variant="filled"
-            size="large"
-            full="x"
-            justify="center"
-            onClick={verify.run}
-            status={verify.loading ? "loading" : undefined}
-            trigger={["Enter"]}
-          >
-            Verify
-          </Button.Button>
+          <Fields onSubmit={verify.run} disabled={verify.loading}>
+            <Form.TextField
+              path={codePath.code}
+              label="Code"
+              required={false}
+              padHelpText={false}
+              inputProps={{ autoFocus: true, autoComplete: "one-time-code" }}
+            />
+            <Button.Button
+              type="submit"
+              variant="filled"
+              size="large"
+              full="x"
+              justify="center"
+              status={verify.loading ? "loading" : undefined}
+            >
+              Verify
+            </Button.Button>
+          </Fields>
         </Form.Form>
       </Card>
     );
@@ -166,52 +168,53 @@ export const Login = ({ target, invited }: LoginProps): ReactElement => {
     >
       <OAuth mode="login" target={target} onError={setOAuthError} />
       <Form.Form<typeof schema> {...methods}>
-        <Form.TextField
-          path={path.email}
-          label="Email"
-          required={false}
-          padHelpText={false}
-          inputProps={{
-            type: "email",
-            autoComplete: "username",
-            autoFocus: invited == null,
-            // Password managers skip a disabled field.
-            readOnly: invited != null,
-          }}
-        />
-        <Form.TextField
-          path={path.password}
-          label="Password"
-          required={false}
-          padHelpText={false}
-          inputProps={{
-            type: "password",
-            autoComplete: "current-password",
-            autoFocus: invited != null,
-          }}
-        />
-        <Button.Button
-          variant="filled"
-          size="large"
-          full="x"
-          justify="center"
-          onClick={login.run}
-          disabled={clerk == null}
-          status={login.loading ? "loading" : undefined}
-          trigger={["Enter"]}
-        >
-          Log in
-          <Icon.Arrow.Right />
-        </Button.Button>
-        <Text.Text
-          el="a"
-          level="small"
-          variant="link"
-          href={withTarget("/login/reset", target)}
-          className="portal-auth__reset"
-        >
-          Forgot your password?
-        </Text.Text>
+        <Fields onSubmit={login.run} disabled={clerk == null || login.loading}>
+          <Form.TextField
+            path={path.email}
+            label="Email"
+            required={false}
+            padHelpText={false}
+            inputProps={{
+              type: "email",
+              autoComplete: "username",
+              autoFocus: invited == null,
+              // Password managers skip a disabled field.
+              readOnly: invited != null,
+            }}
+          />
+          <Form.TextField
+            path={path.password}
+            label="Password"
+            required={false}
+            padHelpText={false}
+            inputProps={{
+              type: "password",
+              autoComplete: "current-password",
+              autoFocus: invited != null,
+            }}
+          />
+          <Button.Button
+            type="submit"
+            variant="filled"
+            size="large"
+            full="x"
+            justify="center"
+            disabled={clerk == null}
+            status={login.loading ? "loading" : undefined}
+          >
+            Log in
+            <Icon.Arrow.Right />
+          </Button.Button>
+          <Text.Text
+            el="a"
+            level="small"
+            variant="link"
+            href={withTarget("/login/reset", target)}
+            className="portal-auth__reset"
+          >
+            Forgot your password?
+          </Text.Text>
+        </Fields>
       </Form.Form>
     </Card>
   );

@@ -389,6 +389,52 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Expect(fr.SeriesAt(0)).To(MatchSeriesData(telem.NewSeriesV[int64](2)))
 		}, SpecTimeout(10*time.Second))
 
+		It(
+			"Should keep the keys of the frames at the Applied of an empty request",
+			func(
+				ctx SpecContext,
+			) {
+				a := createVirtualChannel(ctx, telem.Int64T)
+				b := createVirtualChannel(ctx, telem.Int64T)
+				serve(
+					transport.FrameStreamer,
+					3,
+					framer.StreamerResponse{
+						Frame: frame.NewMulti(
+							a,
+							[]telem.Series{telem.NewSeriesV[int64](1)},
+						),
+						Applied: 1,
+					},
+					framer.StreamerResponse{
+						Frame: frame.NewMulti(
+							b,
+							[]telem.Series{telem.NewSeriesV[int64](2)},
+						),
+						Applied: 1,
+					},
+				)
+				res := exchange(
+					MustSucceed(client.Exec(ctx)),
+					2,
+					&grpcframer.StreamerRequest{Keys: a.Uint32()},
+					&grpcframer.StreamerRequest{},
+					&grpcframer.StreamerRequest{Keys: b.Uint32()},
+				)
+				// A client advances its keys only on a request that names keys.
+				dec := newClientCodec(ctx, a)
+				Expect(dec.Update(ctx, b)).To(Succeed())
+				first := MustSucceed(dec.Decode(res[0].Buffer))
+				Expect(channel.Keys(first.KeysSlice())).To(Equal(a))
+				second := MustSucceed(dec.Decode(res[1].Buffer))
+				Expect(channel.Keys(second.KeysSlice())).To(Equal(b))
+				Expect(
+					second.SeriesAt(0),
+				).To(MatchSeriesData(telem.NewSeriesV[int64](2)))
+			},
+			SpecTimeout(10*time.Second),
+		)
+
 		It("Should send a protobuf frame before a request names keys", func(
 			ctx SpecContext,
 		) {

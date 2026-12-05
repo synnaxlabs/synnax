@@ -309,14 +309,13 @@ func (w Writer) DeletePlanned(
 
 // DeleteManyByNames deletes the channels with the given names, compared in NFC. Unless
 // allowBuiltIn is true, deleting any built-in channel returns an error and no channels
-// are deleted. It finds a channel past the license limit. When a writer holds one of
-// the channels, the commit of the transaction fails with an error that wraps
-// cesium.ErrOpen.
+// are deleted. When a writer holds one of the channels, the commit of the transaction
+// fails with an error that wraps cesium.ErrOpen.
 func (w Writer) DeleteManyByNames(
 	ctx context.Context, names []string, allowBuiltIn bool,
 ) error {
 	var res []Channel
-	if err := w.svc.newRetrieve().
+	if err := w.svc.NewRetrieve().
 		Where(MatchNames(normalizeNames(names)...)).
 		Entries(&res).
 		Exec(ctx, w.tx); err != nil {
@@ -678,7 +677,7 @@ func (w Writer) resetStoredNames(
 ) (set.Set[int], error) {
 	names := normalizeNames(Names(channels))
 	var existing []Channel
-	if err := w.svc.newRetrieve().
+	if err := w.svc.NewRetrieve().
 		Where(MatchNames(names...)).
 		Entries(&existing).
 		Exec(ctx, w.tx); err != nil {
@@ -767,7 +766,7 @@ func (w Writer) adoptIndexes(
 	}
 	indexNames := Names(indexChannels)
 	var existing []Channel
-	if err := w.svc.newRetrieve().
+	if err := w.svc.NewRetrieve().
 		Where(MatchNames(indexNames...)).
 		Entries(&existing).
 		Exec(ctx, w.tx); err != nil && !errors.Is(err, query.ErrNotFound) {
@@ -855,7 +854,7 @@ func (w Writer) linkStoredIndexes(
 		if ch.LocalKey == 0 || ch.LocalIndex == 0 {
 			continue
 		}
-		exists, err := w.svc.newRetrieve().Where(MatchKeys(ch.Key())).Exists(ctx, w.tx)
+		exists, err := w.svc.NewRetrieve().Where(MatchKeys(ch.Key())).Exists(ctx, w.tx)
 		if err != nil {
 			return nil, err
 		}
@@ -988,6 +987,14 @@ func (w Writer) allocateAndWrite(
 		w.svc.mu.Unlock()
 		return nil
 	})
+	gorp.AfterEnd(w.tx, func(committed bool) {
+		if committed {
+			return
+		}
+		w.svc.mu.Lock()
+		w.svc.mu.externalNonVirtualSet.Remove(externalCreatedKeys...)
+		w.svc.mu.Unlock()
+	})
 	return nil
 }
 
@@ -1032,7 +1039,8 @@ func (w Writer) refuseTakenNames(
 }
 
 // checkLimit checks that the channels at newIndices in channels that the limit counts
-// fit the channel limit.
+// fit the channel limit. A create that adds none of them passes, so a Core over the
+// limit still finds its stored channels.
 func (w Writer) checkLimit(
 	channels []Channel,
 	newIndices []int,
@@ -1043,6 +1051,9 @@ func (w Writer) checkLimit(
 		if opts.limited(channels[i]) {
 			externalNewCount++
 		}
+	}
+	if externalNewCount == 0 {
+		return nil
 	}
 	w.svc.mu.RLock()
 	count := w.svc.mu.externalNonVirtualSet.Size()
@@ -1201,39 +1212,39 @@ func (w Writer) delete(
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	if err := w.clearLimitStatus(ctx); err != nil {
+		return err
+	}
 	pending := PendingDrop{Key: uuid.New(), Keys: claimed}
+	var release func()
 	if len(claimed) > 0 {
 		if err := w.svc.pendingDrops.NewCreate().
 			Entry(&pending).
 			Exec(ctx, w.tx); err != nil {
 			return err
 		}
-	}
-	// The commit claims the stored and leased virtual channels, so a refused delete
-	// holds nothing.
-	var release func()
-	gorp.BeforeCommit(w.tx, func(context.Context) error {
-		if len(claimed) > 0 {
+		// The commit claims the stored and leased virtual channels, so a refused delete
+		// holds nothing.
+		gorp.BeforeCommit(w.tx, func(context.Context) error {
 			var err error
-			if release, err = w.svc.cfg.Framer.ClaimDelete(claimed); err != nil {
-				return err
+			release, err = w.svc.cfg.Framer.ClaimDelete(claimed)
+			return err
+		})
+	}
+	gorp.AfterEnd(w.tx, func(committed bool) {
+		if !committed {
+			if release != nil {
+				release()
 			}
+			return
 		}
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Remove(keys...)
 		w.svc.mu.Unlock()
-		return nil
-	})
-	// A hook must not commit, so the storage delete runs on the drops worker.
-	gorp.AfterEnd(w.tx, func(committed bool) {
-		if release == nil {
-			return
+		if release != nil {
+			// A hook must not commit, so the storage delete runs on the drops worker.
+			w.svc.drops.push(ctx, pending, release)
 		}
-		if !committed {
-			release()
-			return
-		}
-		w.svc.drops.push(ctx, pending, release)
 	})
 	return nil
 }

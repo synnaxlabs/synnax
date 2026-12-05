@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // deleteLog deletes keys as Delete does on the pointer log layout. It logs a delete
@@ -58,8 +59,7 @@ func (db *DB) deleteLog(keys []ChannelKey) error {
 // removeDeleted removes the files of each key with a live delete intent that no open
 // writer claims. The close of a writer asks for it again. A clock goes only once no
 // other key stores a segment on it and no channel names it as its index, so it keeps
-// its intent until then. A failed removal goes to the error handler, and the next Open
-// finishes it. removeDeleted returns when ctx ends, and the next Run goes on.
+// its intent until then. removeDeleted returns when ctx ends.
 func (db *DB) removeDeleted(ctx context.Context) {
 	db.mu.RLock()
 	idle := len(db.mu.deleting) == 0
@@ -67,17 +67,9 @@ func (db *DB) removeDeleted(ctx context.Context) {
 	if idle {
 		return
 	}
-	snapshot, err := db.engine.state.Snapshot()
-	if err != nil {
-		db.errorHandler(errors.Mark(
-			errors.Wrap(err, "failed to remove the files of the deleted channels"),
-			ErrRemoveFailed,
-		))
-		return
-	}
 	// A key with a live intent gains no writer claim, as OpenWriter refuses it. A
 	// delete may still claim it, and the state then refuses its Tombstone of the key.
-	claimed, err := db.engine.state.Claimed(snapshot.Intents)
+	snapshot, claimed, err := db.engine.state.Claimed()
 	if err != nil {
 		db.errorHandler(errors.Mark(
 			errors.Wrap(err, "failed to remove the files of the deleted channels"),
@@ -97,21 +89,45 @@ func (db *DB) removeDeleted(ctx context.Context) {
 				continue
 			}
 			pending.Remove(key)
-			if err = db.removeLogKey(ctx, key); err != nil {
-				if ctx.Err() == nil {
-					db.errorHandler(removeFailedError(key, err))
-				}
+			if !db.removeKey(ctx, key) {
 				continue
 			}
 			for _, u := range users {
 				u.Remove(key)
 			}
-			db.mu.Lock()
-			db.mu.deleting.Remove(key)
-			db.mu.Unlock()
 			progress = true
 		}
 	}
+}
+
+// removeKey removes the files of the deleted key, and reports whether its Drop is
+// durable. A failure goes to the error handler, and a stop of Run to the Debug log. A
+// key whose removal fails before its Drop keeps its intent, and the next Open finishes
+// it. A key whose directory a failed or stopped removal leaves after the Drop is torn,
+// and the next Open removes the directory.
+func (db *DB) removeKey(ctx context.Context, key ChannelKey) (dropped bool) {
+	sequence, err := db.dropKey(key)
+	if dropped = err == nil; dropped {
+		err = db.removeDropped(ctx, key, sequence)
+		db.mu.Lock()
+		db.mu.deleting.Remove(key)
+		if err != nil {
+			db.mu.torn.Add(key)
+		}
+		db.mu.Unlock()
+	}
+	switch {
+	case err == nil:
+	case ctx.Err() != nil && errors.Is(err, ctx.Err()):
+		db.L.Debug(
+			"removal of a deleted channel stopped with Run; the next Open removes its "+
+				"directory",
+			zap.Uint32("key", key),
+		)
+	default:
+		db.errorHandler(removeFailedError(key, err))
+	}
+	return dropped
 }
 
 // clockUsers returns, for each clock in s, the other keys that store a segment on it.
@@ -143,35 +159,41 @@ func (db *DB) namedAsIndex(index ChannelKey) bool {
 	return false
 }
 
-// removeLogKey removes the files of the deleted key: its channel file first, so that a
-// crash after the Drop leaves no channel to load, then the Drop, which takes its
-// segments out of the state and clears its intent. Once the log covers the Drop, the
-// engine removes the directory of key when no read may use a segment file in it.
-func (db *DB) removeLogKey(ctx context.Context, key ChannelKey) error {
+// dropKey removes the channel file of the deleted key, so that a crash after the Drop
+// leaves no channel to load, then logs the Drop, which takes the key's segments out of
+// the state and clears its intent. It returns the sequence of the Drop.
+func (db *DB) dropKey(key ChannelKey) (uint64, error) {
 	dir := keyToDirName(key)
 	exists, err := db.fs.Exists(dir)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if exists {
 		if err = db.fs.Remove(path.Join(dir, channelFile)); err != nil {
-			return err
+			return 0, err
 		}
 		if err = db.fs.SyncDir(dir); err != nil {
-			return err
+			return 0, err
 		}
 	}
 	var entry log.Entry
 	entry.Add(&log.Drop{Key: key})
-	sequence, err := db.engine.log.Append(&entry).Wait()
-	if err != nil {
-		return err
-	}
+	return db.engine.log.Append(&entry).Wait()
+}
+
+// removeDropped hands the directory of the dropped key to the engine once the log
+// covers the Drop of sequence. The engine removes the directory when no read may use a
+// segment file in it.
+func (db *DB) removeDropped(
+	ctx context.Context,
+	key ChannelKey,
+	sequence uint64,
+) error {
 	// Once Settle returns, the state has pushed the Deads of the Drop into cover.
-	if err = db.engine.state.Settle(); err != nil {
+	if err := db.engine.state.Settle(); err != nil {
 		return err
 	}
-	if err = db.engine.waitCovered(ctx, sequence); err != nil {
+	if err := db.engine.waitCovered(ctx, sequence); err != nil {
 		return err
 	}
 	return db.engine.dropDir(key)

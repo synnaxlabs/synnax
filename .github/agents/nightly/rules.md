@@ -6,13 +6,15 @@ rules. Nobody watches this session, so do not ask questions.
 ## How to work
 
 `AGENT_DEADLINE` holds the Unix time at which this session is stopped, and a stopped
-session loses its report. Check the time (`date +%s`) before each candidate and before
-each long check. Start a candidate only when more than 40 minutes are left, and when 20
-minutes are left, stop work and write the report, even mid-candidate. Also write the
-report when the theme's candidate list is empty. For the slop, test-quality, and
-docs-drift themes, the list is empty only when the search below finds nothing more. Push
-and open each PR as soon as its checks pass. One PR is not a stopping point: open as
-many as the list gives. Name any work you could not push in the report.
+session loses its report. Work until 20 minutes before it. Check the time (`date +%s`)
+before each candidate and before each long check. Start a candidate only when more than
+40 minutes are left. Between 40 and 20 minutes, finish the open candidate, open the PR
+of the open batch, and update the progress file. At 20 minutes, stop and write the
+report, even mid-candidate. A report that lists work not reached while more than 40
+minutes were left is a failed run, unless the session reached the PR cap. Write the
+report earlier only when the candidate list is empty or the session reached the PR cap.
+For the slop, test-quality, and docs-drift themes, the list is empty only when the
+search below finds nothing more. Name any work you could not push in the report.
 
 For each candidate, open the code and read it with its callers and tests. Then decide:
 fix it, or skip it with a reason that names what you read. "Did not read" and "did not
@@ -34,16 +36,63 @@ range:
     --jq '.[] | select(any(.files[]; .path == "<file>")) | .number'
   ```
 
+- Skip a file that a batch of another theme in this run changes before its PR opens.
+  Such a batch is a branch of this run (`$run` is the run ID of the `Nightly run` line)
+  with no PR:
+
+  ```sh
+  prs=$(gh pr list --state all --limit 500 --json headRefName --jq '.[].headRefName')
+  for b in $(git ls-remote --heads origin 'agent/nightly-*' \
+    | sed 's#.*refs/heads/##' | grep -F -- "-$run-"); do
+    grep -qxF "$b" <<< "$prs" && continue
+    git fetch -q origin "$b" && git diff --name-only main...FETCH_HEAD -- "<file>"
+  done
+  ```
+
+## Batches
+
+Each PR is one batch: the fixes of your theme in one package, or in one top-level
+directory (such as `console/` or `site/`) when its packages are small. Each PR costs a
+CI run, a review, and a merge queue slot, so a PR of a few lines wastes them.
+
+- Add each fix to the open batch, commit it there, and push the branch, so a stop loses
+  nothing. Open the PR when the batch passes about 200 changed lines
+  (`git diff --shortstat main`), when the next fix is outside its package or directory,
+  or when no candidate is left. Then start the next batch from `main`.
+- Work the candidates of one package or directory together, so that each batch fills
+  before you move on.
+- Mechanical fixes of one kind, such as comment cuts or docs updates, never go in a PR
+  of their own. A PR of a few lines is correct only for a fix that cannot wait, such as
+  a fault that fails CI on `main`.
+- **The PR cap is 6 PRs a theme a run**, resumed sessions and earlier attempts of this
+  run included. Before each PR, count the PRs you opened and the PRs whose body has the
+  `Nightly run` line of this run and theme
+  (`gh pr list --state all --search "<line> in:body"`), and take the larger count. The
+  search lags new PRs, so it can miss your own. After the last PR the cap allows, stop:
+  put each candidate and each "Start here" entry you did not finish in `not_reached`, so
+  the next night continues, and write the report.
+
+## Progress
+
+Keep your progress in the file that `AGENT_PROGRESS` names, as the JSON object
+`{"done": [...], "not_reached": [...]}`. Each entry is a path from the repository root:
+the file or directory of a candidate, or an entry of "Start here" when your theme lists
+them. Write the file before your first candidate, and again after each one, since a
+stopped session keeps only what it wrote. `done` lists what you finished in this run and
+is in an open PR. `not_reached` lists the rest: what you did not reach, the fixes of a
+batch whose PR is not open yet, and what the PR cap left over. The next run of your
+theme starts with `not_reached`, under "Start here".
+
 ## Rules for every theme
 
 1. Read `AGENTS.md`, `CONTRIBUTING.md`, and the guides they name for the code you touch.
    Follow them.
 2. Open a PR when the code, its callers, and its tests show the fix is correct. Skip a
    fix only when the code you read shows it is wrong or unsafe, and say what showed it.
-3. Each PR holds one idea and branches from `main`, or stacks on an open PR the change
-   needs (root `AGENTS.md`, "PR shape"). Aim for under 200 changed lines. There is no
-   limit on the number of PRs. Auto-merge skips every PR in a stack, the parent
-   included, so name each PR of a stack in the report for a person to queue.
+3. Each PR holds one batch (see "Batches") and branches from `main`, or stacks on an
+   open PR the change needs (root `AGENTS.md`, "PR shape"). Aim for about 200 changed
+   lines. Auto-merge skips every PR in a stack, the parent included, so name each PR of
+   a stack in the report for a person to queue.
 4. Keep each change mechanical. Change behavior only to remove the fault the theme
    names, such as a race. Never change stored shapes or wire formats, never bump
    versions, and never hand-edit generated code.
@@ -51,7 +100,9 @@ range:
    (`gh pr list --search "<words>"`). Skip a finding that already has one.
 6. Before you push, run the format check, the lint, and the tests of each package you
    touched. Push only when they pass. A Core of `main` runs on `localhost` at the port
-   in `SYNNAX_TEST_PORT`, which the client tests read. When a tool is missing, run the
+   in `SYNNAX_TEST_PORT`, which the client tests read. Check TypeScript with
+   `pnpm check-types:<package>` and `pnpm test:<package>`, which build the imported
+   packages first, not with a bare `tsc` or `vitest`. When a tool is missing, run the
    checks you can and name the missing one in the PR description.
 
 ## Security issues
@@ -66,11 +117,13 @@ change such code as a side effect of a cleanup. In your report, write only
 
 ## Opening a PR
 
-- Branch: `agent/nightly-<theme>-<short-slug>`.
-- Title: `[<package>] Sentence case description`, as in
-  `[gorp] Remove the flaky create allocation test`.
+- Branch: `agent/nightly-<theme>-<run>-<short-slug>`, where `<run>` is the run ID of the
+  `Nightly run` line.
+- Title: `[<package>] Sentence case description` that names the batch, as in
+  `[gorp] Fix three flaky create tests`.
 - Body: fill `.github/pull_request_template.md`. Write `None` for the Linear issue when
-  there is none. Say what changed and why in one short paragraph.
+  there is none. Say what changed and why in one short paragraph, then list the fixes,
+  one line each.
 - Label: `review/bot`. Use `review/human` instead when the change touches a user-facing
   interface: CLI commands or flags, a client API, how the Console looks or behaves, or
   anything under `schemas/`.
@@ -81,5 +134,7 @@ change such code as a side effect of a cleanup. In your report, write only
 
 ## Report
 
-Your last message is the report. Keep it short: the PRs you opened, each candidate you
-skipped with the reason, and the candidates you did not reach.
+Write the report to `$AGENT_OUT_DIR/report.md`, and rewrite it after each PR and each
+skip, so it always covers the whole session. The job delivers that file, not your last
+message. Keep it short: the PRs you opened, each candidate you skipped with the reason,
+and the candidates you did not reach.

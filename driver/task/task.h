@@ -32,6 +32,7 @@
 
 #include "driver/bypass/bypass.h"
 #include "driver/control/state.h"
+#include "driver/outbox/outbox.h"
 #include "driver/task/operation.h"
 #include "driver/task/status_cache.h"
 
@@ -88,6 +89,11 @@ public:
     /// @brief returns the shared control authority states.
     virtual std::shared_ptr<control::States> control_states() { return nullptr; }
 
+    /// @brief returns the Driver's queue of Core calls, or null and the error that kept
+    /// it from opening, whose data tells the user what to do.
+    virtual std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error>
+    outbox() = 0;
+
     /// @brief returns the rack key for this driver, used as the group identity for
     /// Core-side deduplication filtering.
     virtual synnax::rack::Key rack_key() { return 0; }
@@ -114,10 +120,21 @@ public:
         this->set_status(status);
     }
 
-    /// @brief sends the latest status of each task again, to repair statuses lost while
-    /// the Driver could not reach the Core.
+    /// @brief sends the latest status of each task and each device again, to repair
+    /// statuses lost while the Driver could not reach the Core.
     /// @returns the first error of the writes. Call it again on error.
     [[nodiscard]] virtual x::errors::Error resend_statuses() = 0;
+
+    /// @brief keeps the status as the latest status of its device, for the next flush
+    /// to write. Never waits for the Core.
+    virtual void set_device_status(synnax::device::Status status) = 0;
+
+    /// @brief writes the device statuses that changed since their last write, each with
+    /// the current name and rack of its device. Writes no status of a device on another
+    /// rack.
+    /// @returns the first error of the writes. A failed write goes out on the next
+    /// flush.
+    [[nodiscard]] virtual x::errors::Error flush_device_statuses() = 0;
 
     /// @brief returns true when a status write failed, a re-send included, and no
     /// re-send has started since.
@@ -131,12 +148,34 @@ public:
 /// @brief a mock context that can be used for testing tasks.
 class MockContext final : public Context {
     std::mutex mu;
+    std::vector<synnax::device::Status> device_statuses;
+    std::shared_ptr<::driver::outbox::Outbox> calls;
+    x::errors::Error calls_err;
 
 public:
     std::vector<synnax::task::Status> statuses;
 
-    explicit MockContext(const std::shared_ptr<synnax::Synnax> &client):
-        Context(client) {}
+    explicit MockContext(
+        const std::shared_ptr<synnax::Synnax> &client,
+        std::shared_ptr<::driver::outbox::Outbox> outbox
+    ):
+        Context(client), calls(std::move(outbox)) {}
+
+    /// @brief creates a context whose outbox failed to open with outbox_err, so a task
+    /// that queues Core calls fails to start. By default, it has no outbox.
+    explicit MockContext(
+        const std::shared_ptr<synnax::Synnax> &client,
+        const x::errors::Error &outbox_err = x::errors::Error(
+            ::driver::outbox::BASE_ERROR,
+            "the mock context has no outbox"
+        )
+    ):
+        Context(client), calls_err(outbox_err) {}
+
+    std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error>
+    outbox() override {
+        return {this->calls, this->calls_err};
+    }
 
     void set_status(synnax::task::Status &status) override {
         mu.lock();
@@ -145,6 +184,13 @@ public:
     }
 
     x::errors::Error resend_statuses() override { return x::errors::NIL; }
+
+    void set_device_status(synnax::device::Status status) override {
+        std::lock_guard lock(this->mu);
+        this->device_statuses.push_back(std::move(status));
+    }
+
+    x::errors::Error flush_device_statuses() override { return x::errors::NIL; }
 
     bool statuses_stale() override { return false; }
 
@@ -163,10 +209,18 @@ public:
         return this->statuses;
     }
 
+    /// @brief returns a copy of the device statuses, safe to read while tasks send
+    /// more.
+    std::vector<synnax::device::Status> device_snapshot() {
+        std::lock_guard lock(this->mu);
+        return this->device_statuses;
+    }
+
     /// @brief drops every status, safe to call while tasks send more.
     void clear() {
         std::lock_guard lock(this->mu);
         this->statuses.clear();
+        this->device_statuses.clear();
     }
 };
 
@@ -177,6 +231,8 @@ class SynnaxContext final : public Context {
     std::shared_ptr<control::States> states;
     synnax::rack::Key rack;
     std::shared_ptr<StatusCache> statuses;
+    std::shared_ptr<DeviceStatusCache> device_statuses;
+    std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error> calls;
     /// @brief guards operations and cancelled.
     std::mutex operations_mu;
     /// @brief the open operations and the cancelled ones, by the key of their command.
@@ -204,6 +260,8 @@ public:
     SynnaxContext(
         const std::shared_ptr<synnax::Synnax> &client,
         std::shared_ptr<StatusCache> statuses,
+        std::shared_ptr<DeviceStatusCache> device_statuses,
+        std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error> outbox,
         const std::shared_ptr<bypass::Bus> &bus = nullptr,
         const std::shared_ptr<control::States> &control_states = nullptr,
         const synnax::rack::Key rack_key = 0
@@ -212,13 +270,20 @@ public:
         bypass_bus(bus),
         states(control_states),
         rack(rack_key),
-        statuses(std::move(statuses)) {}
+        statuses(std::move(statuses)),
+        device_statuses(std::move(device_statuses)),
+        calls(std::move(outbox)) {}
 
     std::shared_ptr<bypass::Bus> bus() override { return this->bypass_bus; }
 
     std::shared_ptr<control::States> control_states() override { return this->states; }
 
     synnax::rack::Key rack_key() override { return this->rack; }
+
+    std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error>
+    outbox() override {
+        return this->calls;
+    }
 
     void set_status(synnax::task::Status &status) override {
         if (const auto op = this->operation(status); op != nullptr)
@@ -234,7 +299,19 @@ public:
             this->write(status);
     }
 
-    x::errors::Error resend_statuses() override { return this->statuses->resend(); }
+    x::errors::Error resend_statuses() override {
+        const auto err = this->statuses->resend();
+        const auto device_err = this->device_statuses->resend();
+        return err ? err : device_err;
+    }
+
+    void set_device_status(synnax::device::Status status) override {
+        this->device_statuses->set(std::move(status));
+    }
+
+    x::errors::Error flush_device_statuses() override {
+        return this->device_statuses->flush();
+    }
 
     bool statuses_stale() override { return this->statuses->stale(); }
 
@@ -452,14 +529,18 @@ public:
         synnax::rack::Rack rack,
         const std::shared_ptr<synnax::Synnax> &client,
         std::unique_ptr<Factory> factory,
+        std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error> outbox,
         const ManagerConfig &cfg = {}
     ):
         rack(std::move(rack)),
         control_states(std::make_shared<control::States>()),
         statuses(std::make_shared<StatusCache>(client->statuses)),
+        device_statuses(std::make_shared<DeviceStatusCache>(client, this->rack.key)),
         ctx(std::make_shared<SynnaxContext>(
             client,
             this->statuses,
+            this->device_statuses,
+            std::move(outbox),
             std::make_shared<bypass::Bus>(),
             this->control_states,
             this->rack.key
@@ -499,6 +580,8 @@ private:
     std::shared_ptr<control::States> control_states;
     /// @brief the latest status of each task on this Driver.
     std::shared_ptr<StatusCache> statuses;
+    /// @brief the latest status of each device that a task on this Driver reports.
+    std::shared_ptr<DeviceStatusCache> device_statuses;
     /// @brief shared context passed to all tasks.
     std::shared_ptr<SynnaxContext> ctx;
     /// @brief creates device-specific tasks.
@@ -612,6 +695,8 @@ private:
     x::errors::Error serve(const std::function<void()> &on_started);
     /// @brief opens the streamer for task set/delete/cmd channels.
     x::errors::Error open_streamer();
+    /// @brief closes the streamer and clears it.
+    x::errors::Error close_streamer();
     /// @brief reads the control state. A failed read ends a hold with the last mirror
     /// and leaves the read to the monitor loop, which tries again each poll.
     void read_control_states_or_retry();

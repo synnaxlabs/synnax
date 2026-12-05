@@ -17,7 +17,7 @@
 #include "client/cpp/icd/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
 
 #include "driver/codec/binary.h"
 #include "driver/codec/framing/framing.h"

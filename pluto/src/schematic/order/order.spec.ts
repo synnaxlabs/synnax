@@ -385,7 +385,7 @@ describe("Order", () => {
         createNode("j", { name: "cross_junction" }),
         createNode("c", { zIndex: 16 }),
       ]);
-      expect(Order.stackOf(doc.nodes)).toEqual(["b", Order.LINES, "a", "c"]);
+      expect(Order.stackOf(doc.nodes)).toEqual(["b", Order.LINES_LAYER, "a", "c"]);
     });
   });
 
@@ -399,7 +399,7 @@ describe("Order", () => {
     it("should write only the moved symbol when its neighbors leave room", () => {
       const actions = Order.restack({
         nodes: doc.nodes,
-        stack: [Order.LINES, "a", "c", "b"],
+        stack: [Order.LINES_LAYER, "a", "c", "b"],
         moved: new Set(["c"]),
       });
       expect(writtenKeys(actions)).toEqual(["c"]);
@@ -409,7 +409,7 @@ describe("Order", () => {
     it("should move a symbol under the lines", () => {
       const actions = Order.restack({
         nodes: doc.nodes,
-        stack: ["b", Order.LINES, "a", "c"],
+        stack: ["b", Order.LINES_LAYER, "a", "c"],
         moved: new Set(["b"]),
       });
       const next = apply(doc, actions);

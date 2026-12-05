@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Haul } from "@synnaxlabs/lyra/haul";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { canDisable, type CanDisabledProps } from "@synnaxlabs/lyra/util";
@@ -33,6 +34,8 @@ const CanDisableAether = canDisable<Aether.ProviderProps>(Aether.Provider);
 
 const ARC_LANGUAGES = [Arc.LANGUAGE];
 
+const NO_SHORTCUTS: Omit<Shortcut.ProviderProps, "children"> = { bindings: {} };
+
 export interface ProviderProps extends PropsWithChildren, Synnax.ProviderProps {
   theming?: Theming.ProviderProps;
   workerEnabled?: boolean;
@@ -40,6 +43,7 @@ export interface ProviderProps extends PropsWithChildren, Synnax.ProviderProps {
   alamos?: Alamos.ProviderProps;
   tooltip?: Tooltip.ConfigProps;
   triggers?: Triggers.ProviderProps;
+  shortcut?: Omit<Shortcut.ProviderProps, "children">;
   haul?: Haul.ProviderProps;
   telem?: CanDisabledProps<Telem.ProviderProps>;
   color?: Color.ProviderProps;
@@ -56,6 +60,7 @@ export const Provider = ({
   theming,
   tooltip,
   triggers,
+  shortcut = NO_SHORTCUTS,
   alamos,
   haul,
   telem,
@@ -68,33 +73,35 @@ export const Provider = ({
   <Custom.MotionProvider>
     <Placement.Provider>
       <Triggers.Provider {...triggers}>
-        <Tooltip.Config {...tooltip}>
-          <Tooltip.Overflow />
-          <Haul.Provider {...haul}>
-            <CanDisableAether
-              workerURL={workerURL ?? DefaultWorkerURL}
-              workerEnabled={workerEnabled}
-            >
-              <Alamos.Provider {...alamos}>
-                <Status.Aggregator {...status}>
-                  <Synnax.Provider connParams={connParams}>
-                    <Theming.Provider {...theming}>
-                      <Color.Provider {...color}>
-                        <Code.Provider languages={ARC_LANGUAGES} {...code}>
-                          <CanDisableTelem {...telem}>
-                            <Staleness.Provider {...staleness}>
-                              <Control.Colors>{children}</Control.Colors>
-                            </Staleness.Provider>
-                          </CanDisableTelem>
-                        </Code.Provider>
-                      </Color.Provider>
-                    </Theming.Provider>
-                  </Synnax.Provider>
-                </Status.Aggregator>
-              </Alamos.Provider>
-            </CanDisableAether>
-          </Haul.Provider>
-        </Tooltip.Config>
+        <Shortcut.Provider {...shortcut}>
+          <Tooltip.Config {...tooltip}>
+            <Tooltip.Overflow />
+            <Haul.Provider {...haul}>
+              <CanDisableAether
+                workerURL={workerURL ?? DefaultWorkerURL}
+                workerEnabled={workerEnabled}
+              >
+                <Alamos.Provider {...alamos}>
+                  <Status.Aggregator {...status}>
+                    <Synnax.Provider connParams={connParams}>
+                      <Theming.Provider {...theming}>
+                        <Color.Provider {...color}>
+                          <Code.Provider languages={ARC_LANGUAGES} {...code}>
+                            <CanDisableTelem {...telem}>
+                              <Staleness.Provider {...staleness}>
+                                <Control.Colors>{children}</Control.Colors>
+                              </Staleness.Provider>
+                            </CanDisableTelem>
+                          </Code.Provider>
+                        </Color.Provider>
+                      </Theming.Provider>
+                    </Synnax.Provider>
+                  </Status.Aggregator>
+                </Alamos.Provider>
+              </CanDisableAether>
+            </Haul.Provider>
+          </Tooltip.Config>
+        </Shortcut.Provider>
       </Triggers.Provider>
     </Placement.Provider>
   </Custom.MotionProvider>

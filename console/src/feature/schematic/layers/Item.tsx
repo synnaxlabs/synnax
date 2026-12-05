@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { schematic } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { context } from "@synnaxlabs/lyra/context";
 import { Haul } from "@synnaxlabs/lyra/haul";
@@ -18,7 +17,6 @@ import { Tree } from "@synnaxlabs/lyra/tree";
 import { Schematic } from "@synnaxlabs/pluto";
 import { type DragEvent, type MouseEvent, type ReactElement, useState } from "react";
 
-import { Glyph } from "@/feature/schematic/layers/Glyph";
 import { CSS } from "@/platform/css";
 
 type Zone = Schematic.Layers.Zone;
@@ -36,8 +34,6 @@ const DROP_CLASSES: Record<Zone, string> = {
   after: CSS.BEM("schematic-layers", "item", "drop-after"),
   inside: CSS.BEM("schematic-layers", "item", "drop-inside"),
 };
-
-const GROUP_NAME = Schematic.Node.resolveSpec(Schematic.Node.GroupBox.VARIANT).name;
 
 /** Actions are what an item of the layers asks of the panel. */
 export interface Actions {
@@ -73,45 +69,6 @@ const takesDrop = (item: Schematic.Layers.Item): boolean =>
   item.kind === "group" ||
   item.key === Schematic.Layers.LINES;
 
-interface ThumbProps {
-  config: Schematic.Node.Config;
-}
-
-const Thumb = ({ config }: ThumbProps): ReactElement => {
-  const { Preview } = Schematic.Node.resolveSpec(config.variant);
-  return (
-    <div className={CSS.BE("schematic-layers", "thumb")}>
-      <Preview {...config} scale={0.5} />
-    </div>
-  );
-};
-
-const renameOf = (
-  key: string,
-  config: Schematic.ElementConfig | undefined,
-  dispatch: (actions: schematic.Action[]) => void,
-): ((name: string) => void) | undefined => {
-  if (config == null) return undefined;
-  if (config.variant === Schematic.Node.GroupBox.VARIANT)
-    return (name) =>
-      dispatch(
-        schematic.setChanged({
-          key,
-          base: config,
-          next: { ...config, name: name === GROUP_NAME ? "" : name },
-        }),
-      );
-  if (!Schematic.Node.isConfig(config) || !("label" in config)) return undefined;
-  return (name) =>
-    dispatch(
-      schematic.setChanged({
-        key,
-        base: config,
-        next: { ...config, label: { ...config.label, label: name } },
-      }),
-    );
-};
-
 /** Item is one symbol, group, line, or Lines item of the layers. */
 export const Item = (props: Tree.ItemRenderProps<string>): ReactElement | null => {
   const { itemKey } = props;
@@ -119,6 +76,7 @@ export const Item = (props: Tree.ItemRenderProps<string>): ReactElement | null =
   const config = Schematic.useElementConfig({ elKey: itemKey });
   const actions = useActionsContext("Layers.Item");
   const dispatch = Schematic.useSingleDispatch();
+  const lock = Schematic.useLock();
   const highlight = Schematic.useHighlight();
   const [zone, setZone] = useState<Zone | null>(null);
   const { over, ...dragOverProps } = Haul.useDragOver();
@@ -138,13 +96,16 @@ export const Item = (props: Tree.ItemRenderProps<string>): ReactElement | null =
   if (item == null) return null;
   const { kind, name, locked, pinned } = item;
   const movable = kind === "symbol" || kind === "group";
-  const rename = movable ? renameOf(itemKey, config, dispatch) : undefined;
+  const renameActions =
+    movable && config != null ? Schematic.Layers.renameOf(itemKey, config) : undefined;
+  const rename =
+    renameActions == null ? undefined : (n: string) => dispatch(renameActions(n));
   const handleMouseEnter = () =>
     highlight(kind === "lines" ? (item.lines ?? []) : [itemKey]);
   const handleMouseLeave = () => highlight([]);
   const handleLock = (e: MouseEvent) => {
     e.stopPropagation();
-    dispatch(schematic.set({ path: ["nodes", itemKey, "locked"], value: !locked }));
+    lock.set([itemKey], !locked);
   };
   return (
     <Tree.Item
@@ -168,10 +129,15 @@ export const Item = (props: Tree.ItemRenderProps<string>): ReactElement | null =
         <span className={CSS.BE("schematic-layers", "caret-space")} />
       )}
       {kind === "symbol" && config != null && Schematic.Node.isConfig(config) && (
-        <Thumb config={config} />
+        <Schematic.Node.Thumbnail config={config} />
       )}
       {kind === "group" && <Icon.Group />}
-      {(kind === "lines" || kind === "line") && <Glyph variant={item.variant} />}
+      {(kind === "lines" || kind === "line") && (
+        <Schematic.Edge.Preview
+          variant={item.variant}
+          className={CSS.BE("schematic-layers", "glyph")}
+        />
+      )}
       <Text.MaybeEditable
         id={List.itemNameID(itemKey)}
         allowDoubleClick={false}

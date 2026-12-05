@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { Serial } from "@/feature/serial";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { createRunningRack, createTestDevice } from "@/platform/device/testutil";
-import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { commitFieldInput, selectFromDropdown } from "@/platform/task/testutil";
 import { findDialogTriggerByText } from "@/testutil";
 
@@ -76,7 +76,7 @@ describe("Serial.Device.useConnectModal", () => {
     await selectFromDropdown("None", "Even");
     await selectFromDropdown("1", "2");
     await selectFromDropdown("None", "RTS/CTS");
-    pressSaveTrigger();
+    pressSubmit();
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
     const dev = await client.devices.retrieve({ key, schemas: Serial.Device.SCHEMAS });
@@ -118,7 +118,7 @@ describe("Serial.Device.useConnectModal", () => {
       await screen.findByDisplayValue<HTMLInputElement>("115200"),
       "9600",
     );
-    pressSaveTrigger();
+    pressSubmit();
     await result();
     const saved = await client.devices.retrieve({
       key: dev.key,
@@ -138,7 +138,7 @@ describe("Serial.Device.useConnectModal", () => {
     fireEvent.change(screen.getByPlaceholderText("/dev/ttyUSB0"), {
       target: { value: "   " },
     });
-    pressSaveTrigger();
+    pressSubmit();
     expect(await screen.findByText("Port is required")).toBeTruthy();
   });
 
