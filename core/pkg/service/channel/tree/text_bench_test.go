@@ -1,0 +1,158 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package tree_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
+)
+
+// textBench is a Core with text-mode Arcs, some of which name one channel.
+type textBench struct {
+	layer *service.Layer
+	db    *gorp.DB
+	ch    channel.Key
+	name  string
+}
+
+// benchText returns the text of an Arc of about twenty lines that names target once.
+func benchText(target string) string {
+	var sb strings.Builder
+	sb.WriteString("func a() f64 {\n")
+	for i := range 20 {
+		fmt.Fprintf(&sb, "    v%d := %d.0\n", i, i)
+	}
+	sb.WriteString("    return v0 + " + target + "\n}\n")
+	return sb.String()
+}
+
+func openTextBench(b *testing.B, arcs, holders int) *textBench {
+	b.Helper()
+	gomega.RegisterTestingT(b)
+	ctx := b.Context()
+	node := testutil.OpenNode(ctx)
+	layer, err := svctestutil.OpenLayer(ctx, node)
+	if err != nil {
+		b.Fatalf("failed to open the layer: %v", err)
+	}
+	b.Cleanup(func() {
+		if err := errors.Join(layer.Close(ctx), node.Close()); err != nil {
+			b.Errorf("failed to close: %v", err)
+		}
+	})
+	t := &textBench{
+		layer: layer,
+		db:    node.DB,
+		name:  channeltestutil.UniqueChannelName(),
+	}
+	ch := channel.Channel{Name: t.name, DataType: telem.Float32T, Virtual: true}
+	all := make([]arc.Arc, arcs)
+	for i := range all {
+		target := fmt.Sprintf("other_%d", i)
+		if i < holders {
+			target = t.name
+		}
+		all[i] = arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+			Name: fmt.Sprintf("bench_%d", i),
+			Source: arc.Source{
+				Variant: arc.TextSource{Text: text.Text{Raw: benchText(target)}},
+			},
+		}}}
+	}
+	if err = t.db.WithTx(ctx, func(tx gorp.Tx) error {
+		if err := layer.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
+			return err
+		}
+		return layer.Arc.NewWriter(tx).CreateMany(ctx, &all)
+	}); err != nil {
+		b.Fatalf("failed to create the Arcs: %v", err)
+	}
+	t.ch = ch.Key()
+	return t
+}
+
+// rename renames the channel in a transaction of its own, with pass, and edits the
+// holders' text.
+func (t *textBench) rename(b *testing.B, name string, pass *tree.TextPass) {
+	b.Helper()
+	ctx := b.Context()
+	if err := t.db.WithTx(ctx, func(tx gorp.Tx) error {
+		_, err := t.layer.Tree.ApplyRename(
+			ctx,
+			tx,
+			t.ch,
+			name,
+			pass,
+			impact.ApplyOptions{},
+		)
+		return err
+	}); err != nil {
+		b.Fatalf("failed to rename: %v", err)
+	}
+	t.name = name
+}
+
+// BenchmarkTextPass measures a channel rename among 500 text-mode Arcs: the prepare
+// outside the write lock, and the apply inside it with and without a prepared pass.
+// Each apply edits the text of every holder.
+func BenchmarkTextPass(b *testing.B) {
+	for _, holders := range []int{10, 100} {
+		b.Run(fmt.Sprintf("holders=%d", holders), func(b *testing.B) {
+			t := openTextBench(b, 500, holders)
+			b.Run("prepare", func(b *testing.B) {
+				b.ReportAllocs()
+				name := channeltestutil.UniqueChannelName()
+				for b.Loop() {
+					if _, err := t.layer.Tree.PrepareRename(
+						b.Context(),
+						t.ch,
+						name,
+					); err != nil {
+						b.Fatalf("failed to prepare: %v", err)
+					}
+				}
+			})
+			b.Run("apply prepared", func(b *testing.B) {
+				b.ReportAllocs()
+				for b.Loop() {
+					b.StopTimer()
+					name := channeltestutil.UniqueChannelName()
+					pass, err := t.layer.Tree.PrepareRename(b.Context(), t.ch, name)
+					if err != nil {
+						b.Fatalf("failed to prepare: %v", err)
+					}
+					b.StartTimer()
+					t.rename(b, name, pass)
+				}
+			})
+			b.Run("apply inline", func(b *testing.B) {
+				b.ReportAllocs()
+				for b.Loop() {
+					t.rename(b, channeltestutil.UniqueChannelName(), nil)
+				}
+			})
+		})
+	}
+}
