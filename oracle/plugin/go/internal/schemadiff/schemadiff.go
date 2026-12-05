@@ -81,7 +81,9 @@ func structsEqual(
 	newFields := PersistedFields(newForm.Fields)
 	if len(oldFields) != len(newFields) ||
 		len(oldForm.Extends) != len(newForm.Extends) ||
-		!omittedEqual(oldForm, newForm) {
+		!droppedEqual(
+			oldForm, newForm, oldForm.Extends, newForm.Extends, oldTable, newTable,
+		) {
 		return false
 	}
 	for i := range oldFields {
@@ -328,7 +330,13 @@ func diffStruct(
 	}
 
 	selfChanged := structFieldsChanged(
-		oldStruct, newStruct, oldTable, newTable, func(qn string) string { return qn },
+		oldStruct,
+		newStruct,
+		oldStruct.Extends,
+		newStruct.Extends,
+		oldTable,
+		newTable,
+		func(qn string) string { return qn },
 	)
 
 	hasDescendantChange := false
@@ -476,7 +484,15 @@ func unionShapeChanged(
 				newTable,
 				counterpart,
 			) ||
-			structFieldsChanged(of, nf, oldTable, newTable, counterpart) {
+			structFieldsChanged(
+				of,
+				nf,
+				slices.Concat(old.Extends, of.Extends),
+				slices.Concat(next.Extends, nf.Extends),
+				oldTable,
+				newTable,
+				counterpart,
+			) {
 			return true
 		}
 	}
@@ -499,13 +515,17 @@ func refsListIdentityEqual(
 	return true
 }
 
+// structFieldsChanged reports whether the persisted fields of old and next differ.
+// oldBases and newBases are the types each struct inherits fields from.
 func structFieldsChanged(
 	old, next resolution.StructForm,
+	oldBases, newBases []resolution.TypeRef,
 	oldTable, newTable *resolution.Table,
 	counterpart func(string) string,
 ) bool {
 	oldFields, newFields := PersistedFields(old.Fields), PersistedFields(next.Fields)
-	if len(oldFields) != len(newFields) || !omittedEqual(old, next) {
+	if len(oldFields) != len(newFields) ||
+		!droppedEqual(old, next, oldBases, newBases, oldTable, newTable) {
 		return true
 	}
 	for i := range oldFields {
@@ -530,9 +550,42 @@ func structFieldsChanged(
 	return false
 }
 
-// omittedEqual reports whether two structs drop the same inherited fields.
-func omittedEqual(old, next resolution.StructForm) bool {
-	return set.New(old.OmittedFields...).Equal(set.New(next.OmittedFields...))
+// droppedEqual reports whether old and next drop the same persisted fields from the
+// bases they inherit from.
+func droppedEqual(
+	old, next resolution.StructForm,
+	oldBases, newBases []resolution.TypeRef,
+	oldTable, newTable *resolution.Table,
+) bool {
+	return droppedFields(old, oldBases, oldTable).
+		Equal(droppedFields(next, newBases, newTable))
+}
+
+// droppedFields returns the names of the persisted base fields that form drops and
+// does not declare again. A dropped memory-only field, or one the struct declares
+// again, leaves the stored shape as it was.
+func droppedFields(
+	form resolution.StructForm,
+	bases []resolution.TypeRef,
+	table *resolution.Table,
+) set.Set[string] {
+	persisted := make(set.Set[string])
+	for _, ext := range bases {
+		parent, _, ok := resolution.Dealias(ext, table)
+		if !ok {
+			continue
+		}
+		for _, f := range PersistedFields(resolution.UnifiedFields(parent, table)) {
+			persisted.Add(f.Name)
+		}
+	}
+	dropped := make(set.Set[string])
+	for _, name := range form.OmittedFields {
+		if _, declared := form.Field(name); !declared && persisted.Contains(name) {
+			dropped.Add(name)
+		}
+	}
+	return dropped
 }
 
 // refsIdentityEqual checks if two type references point to the same type by qualified

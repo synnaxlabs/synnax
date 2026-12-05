@@ -219,6 +219,22 @@ Payload union on type {
 		"X",
 		false,
 	),
+	Entry("struct that drops a memory-only field of its base",
+		"Base struct {\n\ta string\n\tb string @go marshal omit\n}\n"+
+			"X struct extends Base {}\n",
+		"Base struct {\n\ta string\n\tb string @go marshal omit\n}\n"+
+			"X struct extends Base {\n\t-b\n}\n",
+		"X",
+		true,
+	),
+	Entry("struct that drops a base field and declares it again",
+		"Base struct {\n\ta string\n\tb string\n}\n"+
+			"X struct extends Base {\n\tb string\n}\n",
+		"Base struct {\n\ta string\n\tb string\n}\n"+
+			"X struct extends Base {\n\t-b\n\tb string\n}\n",
+		"X",
+		true,
+	),
 )
 
 func unionSrc(variant, discriminator string) string {
