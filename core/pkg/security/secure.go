@@ -89,11 +89,10 @@ func (p *secureProvider) VerifyCertForDriver(src cert.Source) error {
 }
 
 func usesMLDSA(c *x509.Certificate) bool {
-	switch c.SignatureAlgorithm {
-	case x509.MLDSA44, x509.MLDSA65, x509.MLDSA87:
-		return true
-	}
-	return c.PublicKeyAlgorithm == x509.MLDSA
+	return c.PublicKeyAlgorithm == x509.MLDSA ||
+		c.SignatureAlgorithm == x509.MLDSA44 ||
+		c.SignatureAlgorithm == x509.MLDSA65 ||
+		c.SignatureAlgorithm == x509.MLDSA87
 }
 
 // chainOf returns src's leaf certificate and the intermediates it presents alongside.
