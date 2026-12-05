@@ -53,9 +53,9 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
     /// client to fetch any remote data from the Synnax cluster.
     /// @param client - Synnax client used to fetch remote data from the cluster.
     /// @param cfg - The JSON configuration for the task.
-    /// @details any errors encountered while parsing the configuration will be
-    /// added as field errors to the provided parser. The caller should use
-    /// cfg.error() after this constructor to check for these errors.
+    /// @details any errors encountered while parsing the configuration will be added
+    /// as field errors to the provided parser. The caller should use cfg.error() after
+    /// this constructor to check for these errors.
     explicit WriteTaskConfig(
         const std::shared_ptr<synnax::Synnax> &client,
         x::json::Parser &cfg,
@@ -164,8 +164,8 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
     }
 };
 
-/// @brief sink is passed to the command pipeline to receive incoming data
-/// from Synnax, write it to the device, and update the state.
+/// @brief sink is passed to the command pipeline to receive incoming data from Synnax,
+/// write it to the device, and update the state.
 template<typename T>
 class WriteTaskSink final : public common::Sink {
     const WriteTaskConfig cfg;
