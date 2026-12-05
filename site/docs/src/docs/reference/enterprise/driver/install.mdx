@@ -168,9 +168,10 @@ Password:
 ```
 
 The command then creates an API key for the rack of the Driver. It uses the rack that
-the Driver saved, or the rack of its saved API key, and creates a rack only when there
-is none. It saves only the API key, never the password, and the Driver logs in as its
-rack with the key. When the output shows
+the Driver saved for the same Core, if the rack still exists. It also uses the rack of
+the saved API key, but only at the same host and port, with TLS if the key was saved
+with TLS. Otherwise, it creates a new rack. It saves only the API key, never the
+password, and the Driver logs in as its rack with the key. When the output shows
 `enrolled rack <name> (<key>) and saved its API key`, the Driver is logged in.
 
 An upgraded Driver that saved a username and password does this at its first start, and

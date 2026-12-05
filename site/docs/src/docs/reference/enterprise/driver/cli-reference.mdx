@@ -63,8 +63,9 @@ service.
 ## login
 
 Asks for the address of the Core, the username, and the password. It creates an API key
-for the saved rack of the Driver, or for a new rack when there is none, and saves only
-the key in the [state file](/reference/enterprise/driver/configuration#state-file).
+for the saved rack of the Driver, or for a new rack when the Driver saved none for this
+Core, and saves only the key in the
+[state file](/reference/enterprise/driver/configuration#state-file).
 
 ```bash
 sudo synnax-driver login
