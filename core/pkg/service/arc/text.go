@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
+	"go.uber.org/zap"
 )
 
 // TextWritten returns the keys of the text-mode Arcs whose text a commit changed after
@@ -107,7 +108,7 @@ func (s *Service) AnalyzeText(
 	}
 	cfg := parser.Config{AllowDashedNames: s.AllowDashedNames()}
 	parsed, diag := arctext.Parse(arctext.Text{Raw: src}, cfg)
-	if diag != nil {
+	if parses := diag == nil || diag.Ok(); !parses {
 		channels := symbol.NewRoot(
 			s.cfg.Channel.NewCheckedResolver(snap, lookups),
 			nil,
@@ -119,8 +120,15 @@ func (s *Service) AnalyzeText(
 	if a.Type() == TypeModule {
 		analyze = arctext.AnalyzeModule
 	}
-	// A text that does not compile still holds the scopes that its edits bind in.
-	inter, _ := analyze(ctx, parsed, s.NewRoot(snap, lookups), cfg)
+	inter, diag := analyze(ctx, parsed, s.NewRoot(snap, lookups), cfg)
+	if diag != nil && !diag.Ok() {
+		// A text that does not compile still holds the scopes that its edits bind in.
+		s.cfg.L.Debug(
+			"analyzed Arc text that does not compile",
+			zap.Stringer("key", key),
+			zap.Error(diag),
+		)
+	}
 	return func(line, column int) *symbol.Symbol {
 		return symbol.ScopeAt(inter.Symbols, line, column)
 	}, true, nil

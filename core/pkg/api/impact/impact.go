@@ -260,100 +260,12 @@ func (s *Service) plan(
 			return Response{}, err
 		}
 		return respond(req.Change, plan), nil
-	case MoveChannelsChange:
-		picks, err := parsePicks(req.Picks)
-		if err != nil {
-			return Response{}, err
-		}
-		plan, err := s.cfg.Tree.PlanMove(
-			ctx,
-			snap,
-			v.Channels,
-			v.Group,
-			pass,
-			impact.PlanOptions{
-				Picks:   picks,
-				Hidden:  req.Hidden,
-				Visible: snap.Allowed,
-			},
-		)
-		if err != nil {
-			return Response{}, err
-		}
-		return respond(req.Change, plan), nil
-	case RenameChannelChange:
-		picks, err := parsePicks(req.Picks)
-		if err != nil {
-			return Response{}, err
-		}
-		plan, err := s.cfg.Tree.PlanRename(
-			ctx,
-			snap,
-			v.Channel,
-			v.Name,
-			pass,
-			impact.PlanOptions{
-				Picks:   picks,
-				Hidden:  req.Hidden,
-				Visible: snap.Allowed,
-			},
-		)
-		if err != nil {
-			return Response{}, err
-		}
-		return respond(req.Change, plan), nil
-	case RenameGroupChange:
-		picks, err := parsePicks(req.Picks)
-		if err != nil {
-			return Response{}, err
-		}
-		plan, err := s.cfg.Tree.PlanRenameGroup(
-			ctx,
-			snap,
-			v.Group,
-			v.Name,
-			pass,
-			impact.PlanOptions{
-				Picks:   picks,
-				Hidden:  req.Hidden,
-				Visible: snap.Allowed,
-			},
-		)
-		if err != nil {
-			return Response{}, err
-		}
-		return respond(req.Change, plan), nil
-	case MoveGroupsChange:
-		picks, err := parsePicks(req.Picks)
-		if err != nil {
-			return Response{}, err
-		}
-		plan, err := s.cfg.Tree.PlanMoveGroups(
-			ctx,
-			snap,
-			v.Groups,
-			v.Parent,
-			pass,
-			impact.PlanOptions{
-				Picks:   picks,
-				Hidden:  req.Hidden,
-				Visible: snap.Allowed,
-			},
-		)
-		if err != nil {
-			return Response{}, err
-		}
-		return respond(req.Change, plan), nil
-	}
-	records, err := deleted(req.Change)
-	if err != nil {
-		return Response{}, err
 	}
 	picks, err := parsePicks(req.Picks)
 	if err != nil {
 		return Response{}, err
 	}
-	plan, err := s.cfg.Impact.Plan(ctx, snap, records, impact.PlanOptions{
+	plan, err := s.planPicked(ctx, snap, req.Change, pass, impact.PlanOptions{
 		Picks:   picks,
 		Hidden:  req.Hidden,
 		Visible: snap.Allowed,
@@ -361,7 +273,33 @@ func (s *Service) plan(
 	if err != nil {
 		return Response{}, err
 	}
-	return Response{Variant: DeleteResponse{Plan: plan}}, nil
+	return respond(req.Change, plan), nil
+}
+
+// planPicked returns the plan of c, a change that takes picks, with opts, as snap sees
+// it, with the text part prepared as pass.
+func (s *Service) planPicked(
+	ctx context.Context,
+	snap bind.Snapshot,
+	c Change,
+	pass *tree.TextPass,
+	opts impact.PlanOptions,
+) (impact.Plan, error) {
+	switch v := c.Variant.(type) {
+	case MoveChannelsChange:
+		return s.cfg.Tree.PlanMove(ctx, snap, v.Channels, v.Group, pass, opts)
+	case RenameChannelChange:
+		return s.cfg.Tree.PlanRename(ctx, snap, v.Channel, v.Name, pass, opts)
+	case RenameGroupChange:
+		return s.cfg.Tree.PlanRenameGroup(ctx, snap, v.Group, v.Name, pass, opts)
+	case MoveGroupsChange:
+		return s.cfg.Tree.PlanMoveGroups(ctx, snap, v.Groups, v.Parent, pass, opts)
+	}
+	records, err := deleted(c)
+	if err != nil {
+		return impact.Plan{}, err
+	}
+	return s.cfg.Impact.Plan(ctx, snap, records, opts)
 }
 
 // ApplyHandler returns the apply route on binder. It plans and applies the change and

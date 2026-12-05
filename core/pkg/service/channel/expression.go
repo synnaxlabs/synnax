@@ -94,7 +94,7 @@ func (s *Service) AnalyzeExpression(
 	cfg := parser.Config{AllowDashedNames: !s.ShouldValidateNames()}
 	resolver := s.NewCheckedResolver(snap, lookups)
 	block, err := parser.ParseBlock("{"+src+"}", cfg)
-	if err != nil {
+	if parses := err == nil; !parses {
 		channels := symbol.NewRoot(resolver, nil, symbol.WithParserConfig(cfg))
 		return func(int, int) *symbol.Symbol { return channels }, false, nil
 	}

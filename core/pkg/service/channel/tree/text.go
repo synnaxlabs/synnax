@@ -160,8 +160,8 @@ func (c change) touches(refs []string) bool {
 
 // lastSegment returns the name of the channel at path.
 func lastSegment(path string) string {
-	if i := strings.LastIndexByte(path, '.'); i >= 0 {
-		return path[i+1:]
+	if _, name, ok := strings.CutLast(path, "."); ok {
+		return name
 	}
 	return path
 }
@@ -430,21 +430,54 @@ func (s *Service) checkTexts(
 	if c.empty() {
 		return nil, nil
 	}
-	var (
-		holders map[resource.ID]holderText
-		stamps  map[resource.Type]uint64
-		touched []resource.ID
-	)
-	if p != nil && p.change.equal(c) {
-		holders, stamps = maps.Clone(p.holders), p.stamps
-	} else {
-		holders = make(map[resource.ID]holderText)
-		stamps = make(map[resource.Type]uint64, len(s.cfg.TextHolders))
-		for t := range s.cfg.TextHolders {
-			stamps[t] = s.index.stamp(t)
-		}
-		touched = s.index.touched(c)
+	holders, stamps, touched := s.startTexts(c, p)
+	written, err := s.planWritten(ctx, tx, c, holders, stamps)
+	if err != nil {
+		return nil, err
 	}
+	if err = s.planChanged(ctx, tx, c, holders); err != nil {
+		return nil, err
+	}
+	for _, id := range touched {
+		if written.Contains(id) {
+			continue
+		}
+		ht, ok, err := s.planText(ctx, tx, c, id)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			holders[id] = ht
+		}
+	}
+	return holders, nil
+}
+
+// startTexts returns the holders that p planned and p's stamps when p plans c, and
+// otherwise no holders, the index's stamps, and the records that the index finds for c.
+func (s *Service) startTexts(
+	c change,
+	p *TextPass,
+) (map[resource.ID]holderText, map[resource.Type]uint64, []resource.ID) {
+	if p != nil && p.change.equal(c) {
+		return maps.Clone(p.holders), p.stamps, nil
+	}
+	stamps := make(map[resource.Type]uint64, len(s.cfg.TextHolders))
+	for t := range s.cfg.TextHolders {
+		stamps[t] = s.index.stamp(t)
+	}
+	return make(map[resource.ID]holderText), stamps, s.index.touched(c)
+}
+
+// planWritten plans again in holders, against tx, each record written since stamps, and
+// returns the records that it read.
+func (s *Service) planWritten(
+	ctx context.Context,
+	tx gorp.Snapshot,
+	c change,
+	holders map[resource.ID]holderText,
+	stamps map[resource.Type]uint64,
+) (set.Set[resource.ID], error) {
 	cfg := s.textConfig()
 	written := make(set.Set[resource.ID])
 	for t, h := range s.cfg.TextHolders {
@@ -462,38 +495,34 @@ func (s *Service) checkTexts(
 			if !ok || !c.touches(referenceTexts(src, cfg)) {
 				continue
 			}
-			ht, _, err := s.planSource(ctx, tx, c, id, src)
-			if err != nil {
+			if holders[id], _, err = s.planSource(ctx, tx, c, id, src); err != nil {
 				return nil, err
 			}
-			holders[id] = ht
 		}
 	}
+	return written, nil
+}
+
+// planChanged plans again in holders, against tx, each record whose lookups changed.
+func (s *Service) planChanged(
+	ctx context.Context,
+	tx gorp.Snapshot,
+	c change,
+	holders map[resource.ID]holderText,
+) error {
 	for id, ht := range holders {
 		same, err := ht.lookups.Unchanged(ctx, tx)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if same {
 			continue
 		}
 		if holders[id], _, err = s.planText(ctx, tx, c, id); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	for _, id := range touched {
-		if written.Contains(id) {
-			continue
-		}
-		ht, ok, err := s.planText(ctx, tx, c, id)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			holders[id] = ht
-		}
-	}
-	return holders, nil
+	return nil
 }
 
 // texting is the text part of a plan, and the records whose edits applying it writes.
@@ -517,30 +546,50 @@ func mergeTexts(
 		edited = make(set.Set[resource.ID])
 	)
 	for id, ht := range holders {
-		if len(ht.edits) == 0 && len(ht.notes) == 0 {
-			continue
-		}
-		e := impact.Entry{Record: id, Effect: impact.EffectKeep, Notes: ht.notes}
-		if len(ht.edits) > 0 {
-			e.Effect = impact.EffectUpdateText
-			if choices {
-				e.Choices = []impact.Effect{impact.EffectUpdateText, impact.EffectKeep}
-				e.Default = new(impact.EffectUpdateText)
-				if chosen != nil {
-					var err error
-					if e.Effect, err = chosen.Of(e); err != nil {
-						return nil, texting{}, err
-					}
-				}
+		switch {
+		case len(ht.edits) > 0:
+			e, err := textEntry(id, ht, chosen, choices)
+			if err != nil {
+				return nil, texting{}, err
 			}
 			if e.Effect == impact.EffectUpdateText {
 				edited.Add(id)
 			}
+			all = append(all, e)
+		case len(ht.notes) > 0:
+			all = append(all, impact.Entry{
+				Record: id,
+				Effect: impact.EffectKeep,
+				Notes:  ht.notes,
+			})
 		}
-		all = append(all, e)
 	}
 	slices.SortFunc(all, impact.CompareEntries)
 	return all, texting{holders: holders, edited: edited}, nil
+}
+
+// textEntry returns the entry of the record id, whose text plan ht holds an edit:
+// update_text, or keep when picked, with both as choices when choices is true.
+func textEntry(
+	id resource.ID,
+	ht holderText,
+	chosen *impact.Picks,
+	choices bool,
+) (impact.Entry, error) {
+	e := impact.Entry{Record: id, Effect: impact.EffectUpdateText, Notes: ht.notes}
+	if !choices {
+		return e, nil
+	}
+	e.Choices = []impact.Effect{impact.EffectUpdateText, impact.EffectKeep}
+	e.Default = new(impact.EffectUpdateText)
+	if chosen == nil {
+		return e, nil
+	}
+	var err error
+	if e.Effect, err = chosen.Of(e); err != nil {
+		return impact.Entry{}, err
+	}
+	return e, nil
 }
 
 // apply writes the edits of each record that t edits in tx through holders, in record
