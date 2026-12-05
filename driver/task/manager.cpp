@@ -471,7 +471,7 @@ void Manager::process_stop(const synnax::task::Command &cmd) {
         }
     }
     // Written here and not by a worker, because every worker may be busy. The stop
-    // queues after them, so it never answers before the starts that it removed.
+    // queues after these writes, so it never answers before the starts that it removed.
     for (auto &status: answers)
         this->ctx->set_status(status);
     if (answered) return;

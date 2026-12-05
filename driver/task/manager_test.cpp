@@ -2727,9 +2727,9 @@ TEST_F(TaskManagerTest, CommandForUnconfigured) {
 class FailingConfigureFactory final : public Factory {
 public:
     synnax::task::Task initial;
-    /// @brief when valid, the configure for a command holds its worker until it is
-    /// ready, after the configure error answers the command.
-    std::shared_future<void> hold;
+    /// @brief while true, the configure for a command holds its worker after the
+    /// configure error answers the command.
+    std::atomic<bool> held{false};
 
     std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>>
     configure_initial_tasks(
@@ -2768,7 +2768,8 @@ public:
             .owner = synnax::task::resource_id(task.key),
         };
         ctx->set_status(status);
-        if (this->hold.valid() && cmd_key != NO_COMMAND) this->hold.wait();
+        while (this->held && cmd_key != NO_COMMAND)
+            std::this_thread::sleep_for((10 * x::telem::MILLISECOND).chrono());
         return {nullptr, true};
     }
 };
@@ -2832,16 +2833,10 @@ TEST_F(TaskManagerTest, CommandAfterRefusedPinnedStartAnswersNotRunning) {
 /// @brief it should answer a stop that removed a queued start after the answer of that
 /// start, and say that the task is not running.
 TEST_F(TaskManagerTest, StopAnswersAfterTheQueuedStartItRemoved) {
-    std::promise<void> release;
     auto factory = std::make_unique<FailingConfigureFactory>();
-    factory->hold = release.get_future().share();
-    bool released = false;
-    const auto release_worker = [&] {
-        if (released) return;
-        released = true;
-        release.set_value();
-    };
-    x::defer::defer release_at_end([&] { release_worker(); });
+    auto *f = factory.get();
+    f->held = true;
+    x::defer::defer release([f] { f->held = false; });
     start_manager(std::move(factory));
     auto task = synnax::task::Task{
         .rack = rack.key,
@@ -2865,7 +2860,7 @@ TEST_F(TaskManagerTest, StopAnswersAfterTheQueuedStartItRemoved) {
     );
     EXPECT_EQ(removed.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(removed.message, "Stopped task");
-    release_worker();
+    f->held = false;
     const auto s = WAIT_FOR_TASK_STATUS(
         streamer,
         task,
