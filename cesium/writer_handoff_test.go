@@ -142,6 +142,7 @@ var _ = Describe("Handoff", func() {
 				To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring("inside its stored data")),
+					Not(beMarked(cesium.ErrHandoffRefused)),
 				))
 			Expect(stored(ctx, clock)).To(Equal(int64(6)))
 		},
@@ -183,6 +184,7 @@ var _ = Describe("Handoff", func() {
 			To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("inside its stored data")),
+				Not(beMarked(cesium.ErrHandoffRefused)),
 			))
 		Expect(stored(ctx, clock)).To(Equal(int64(4)))
 	})
@@ -209,10 +211,27 @@ var _ = Describe("Handoff", func() {
 					MatchError(ContainSubstring(
 						"dropped the uncommitted samples of clock",
 					)),
+					beMarked(cesium.ErrHandoffRefused),
 				),
 			)
 		Expect(stored(ctx, clock)).To(BeZero())
 		Expect(stored(ctx, data)).To(BeZero())
+	})
+
+	It("Should refuse a writer that failed, and close it", func(ctx SpecContext) {
+		first := MustSucceed(db.OpenWriter(ctx, config(clock, data)))
+		outOfOrder := MatchError(ContainSubstring("index out of order"))
+		Expect(first.Write(ctx, telem.MultiFrame(
+			[]cesium.ChannelKey{clock, data},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(11, 10),
+				telem.NewSeriesV[int64](1, 2),
+			},
+		), nil)).Error().To(outOfOrder)
+		Expect(db.Handoff(ctx, first, config(clock))).Error().
+			To(SatisfyAll(outOfOrder, beMarked(cesium.ErrHandoffRefused)))
+		w := MustSucceed(db.OpenWriter(ctx, config(clock)))
+		Expect(w.Close()).To(Succeed())
 	})
 
 	It("Should open the next writer when there is nothing to move", func(
@@ -238,6 +257,7 @@ var _ = Describe("Handoff", func() {
 			To(SatisfyAll(
 				MatchError(errors.ErrUnsupported),
 				MatchError(ContainSubstring("the old layout hands off no writer")),
+				beMarked(cesium.ErrHandoffRefused),
 			))
 		Expect(first.Write(ctx, telem.Frame[cesium.ChannelKey]{}, nil)).Error().
 			To(MatchError(cesium.ErrWriterClosed))
