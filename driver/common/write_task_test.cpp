@@ -932,6 +932,10 @@ TEST(TestCommonWriteTask, StateWriterReopenErrorFailsWrite) {
         std::vector{freighter::UNREACHABLE},
         std::vector{1}
     );
+    // A writer error before the command streamer opens fails the start, so the writer
+    // opens only after the start answer.
+    std::promise<void> open;
+    writer_factory->open_gate = open.get_future().share();
     auto write_task = create_state_write_task(
         ctx,
         writer_factory,
@@ -940,8 +944,20 @@ TEST(TestCommonWriteTask, StateWriterReopenErrorFailsWrite) {
         std::make_shared<std::vector<x::errors::Error>>()
     );
 
+    bool released = false;
+    const auto release = [&] {
+        if (released) return;
+        released = true;
+        open.set_value();
+    };
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
-    x::defer::defer stop([&] { write_task->stop("stop_cmd", true); });
+    x::defer::defer stop([&] {
+        release();
+        write_task->stop("stop_cmd", true);
+    });
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Started task");
+    release();
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     const auto status = ctx->snapshot()[1];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
