@@ -396,9 +396,6 @@ const Endpoints = ({
           onClick={handleAdd}
         />
       )}
-      {sending.map(({ key, icd: icdKey }) => (
-        <ICD.Write.Suit key={key} icdKey={icdKey} path={icdPath(key).message} />
-      ))}
     </Task.Views.Panes>
   );
 };

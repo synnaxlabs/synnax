@@ -91,6 +91,45 @@ export const unselected = (
   return new Set(fields.filter(never).map(({ key }) => key));
 };
 
+/** @returns the fields of message that a fixed multiplexor never selects, by key. */
+const unsentOf = (
+  message: icd.Message,
+  bindings: icd.WriteBinding[],
+): Set<icd.FieldKey> =>
+  message.payload.format === "binary"
+    ? unselected(message.payload, bindings)
+    : new Set<icd.FieldKey>();
+
+/**
+ * @returns bindings with no channel on a field in never, and a new channel on each
+ * other field of fields that has no default and no binding.
+ */
+const complete = (
+  bindings: icd.WriteBinding[],
+  fields: Field[],
+  never: Set<icd.FieldKey>,
+): icd.WriteBinding[] => {
+  const bound = new Set(bindings.map(({ field }) => field));
+  return [
+    ...bindings.filter((b) => b.type !== "channel" || !never.has(b.field)),
+    ...fields
+      .filter((f) => !never.has(f.key) && f.default == null && !bound.has(f.key))
+      .map((f) => channelBinding(f.key)),
+  ];
+};
+
+/**
+ * @returns bindings, changed to suit the fields that the multiplexors of message
+ * select: no channel on a field that a fixed multiplexor never selects, and a new
+ * channel on each selected field with no default and no binding. An edit of a
+ * multiplexor applies it, so the edit leaves a write that the Core accepts.
+ */
+export const select = (
+  message: icd.Message,
+  bindings: icd.WriteBinding[],
+): icd.WriteBinding[] =>
+  complete(bindings, writeFields(message), unsentOf(message, bindings));
+
 /**
  * @returns bindings, changed to suit the fields that a write binds of message: no
  * binding of a field that is gone, no fixed value of another kind, and no data type
@@ -112,18 +151,9 @@ export const suit = (
     if (b.dataType == null || encodes(field, b.dataType)) return [b];
     return [{ type: "channel", field: b.field, channel: b.channel }];
   });
-  const { payload } = message;
-  const never =
-    payload.format === "binary" ? unselected(payload, kept) : new Set<icd.FieldKey>();
-  const selected = fields.filter(({ key }) => !never.has(key));
-  const bound = new Set(kept.map(({ field }) => field));
-  const suited = [
-    ...kept.filter((b) => b.type !== "channel" || !never.has(b.field)),
-    ...selected
-      .filter((f) => f.default == null && !bound.has(f.key))
-      .map((f) => channelBinding(f.key)),
-  ];
-  const first = selected.at(0);
+  const never = unsentOf(message, kept);
+  const suited = complete(kept, fields, never);
+  const first = fields.find(({ key }) => !never.has(key));
   if (first == null || suited.some(({ type }) => type === "channel")) return suited;
   return [channelBinding(first.key), ...suited.filter((b) => b.field !== first.key)];
 };

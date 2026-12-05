@@ -482,9 +482,6 @@ const Targets = ({
           onClick={handleAdd}
         />
       )}
-      {plain.map(({ key, icd: icdKey }) => (
-        <ICD.Write.Suit key={key} icdKey={icdKey} path={plainPath(key).message} />
-      ))}
     </Task.Views.Panes>
   );
 };

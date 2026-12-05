@@ -18,14 +18,12 @@ import {
 import {
   createTestClient,
   createTestClientWithRole,
-  holdResponses,
-  rejectRequests,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { scheduler, uuid } from "@synnaxlabs/x";
+import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 
 import { MQTT } from "@/feature/mqtt";
 import { createBroker, openScanner } from "@/feature/mqtt/testutil";
@@ -44,7 +42,6 @@ import {
 } from "@/platform/icd/testutil";
 import {
   clickDeploy,
-  countFailedSaves,
   deployAndAwaitTask,
   findDetailsButton,
   findDetailsPane,
@@ -53,7 +50,6 @@ import {
   renderTaskFormTab,
   type RenderTaskFormTabOptions,
   selectFromDropdown,
-  toggleRefused,
 } from "@/platform/task/testutil";
 import { getSwitchInput } from "@/testutil";
 
@@ -765,19 +761,29 @@ describe("MQTT Write form", () => {
       );
     });
 
-    /** Renders a target whose message has the payload, and waits for its tree item. */
-    const renderPayload = async (value: icd.Message["payload"]) => {
-      const target = await createPlainTarget("t1", "plant/valve/set");
+    /**
+     * Renders a target that sends a message of the payload, with the bindings that a
+     * pick of the message starts with, and waits for its tree item.
+     */
+    const renderPayload = async (payload: icd.Message["payload"]) => {
+      const message = icd.messageZ.parse({ name: "Command", payload });
+      const ic = await client.icds.create({
+        name: uniqueName("format"),
+        messages: [message],
+      });
+      const target = mqtt.plainWriteTargetZ.parse({
+        type: "plain",
+        key: "t1",
+        topic: "plant/valve/set",
+        icd: ic.key,
+        message: { message: message.key, bindings: ICD.Write.suit([], message) },
+      });
       const rendered = await renderWrite([target]);
-      await screen.findByRole("treeitem", { name: /JSON.*plant\/valve\/set/ });
-      await client.icds.dispatch(
-        target.icd,
-        icd.set({ path: ["messages", target.message.message, "payload"], value }),
-      );
+      await screen.findByRole("treeitem", { name: /plant\/valve\/set/ });
       return rendered;
     };
 
-    it("should send each field of a binary message but its identifier from a channel", async () => {
+    it("should list each field of a binary message but its identifier", async () => {
       const id = icd.binaryFieldZ.parse({
         key: uuid.create(),
         name: "id",
@@ -792,7 +798,7 @@ describe("MQTT Write form", () => {
         startBit: 8,
         bitLength: 8,
       });
-      const { draft } = await renderPayload({
+      await renderPayload({
         format: "binary",
         identifier: {
           type: "field",
@@ -804,11 +810,6 @@ describe("MQTT Write form", () => {
       await fieldGroup(valve.name);
       expect(screen.getByLabelText("Start bit")).toBeTruthy();
       expect(screen.queryByRole("treeitem", { name: /^id/ })).toBeNull();
-      await waitFor(async () =>
-        expect((await retrieveTargets(draft.key))[0]).toMatchObject({
-          message: { bindings: [{ type: "channel", field: valve.key, channel: 0 }] },
-        }),
-      );
     });
 
     it("should send a fixed float value for a text field set to Value", async () => {
@@ -976,22 +977,31 @@ describe("MQTT Write form", () => {
       expect(screen.getByLabelText("Position")).toHaveProperty("value", "2");
     });
 
-    it("should warn about a binary message whose only field is its identifier", async () => {
-      const id = icd.binaryFieldZ.parse({
-        name: "id",
-        kind: "unsigned",
-        startBit: 0,
-        bitLength: 8,
-      });
-      await renderPayload({
+    it("should warn about a binary message whose only other field leaves its ICD", async () => {
+      const [id, valve] = ["id", "valve"].map((name, i) =>
+        icd.binaryFieldZ.parse({
+          name,
+          kind: "unsigned",
+          startBit: i * 8,
+          bitLength: 8,
+        }),
+      );
+      const { draft } = await renderPayload({
         format: "binary",
         identifier: {
           type: "field",
           field: id.key,
           value: { type: "unsigned", value: "4" },
         },
-        fields: [id],
+        fields: [id, valve],
       });
+      const [target] = await retrieveTargets(draft.key);
+      if (target.type !== "plain") throw new Error("expected a plain target");
+      await removeField(
+        client,
+        { icd: target.icd, message: target.message.message },
+        valve,
+      );
       const item = await screen.findByRole("treeitem", {
         name: /BINARY.*plant\/valve\/set/,
       });
@@ -1083,6 +1093,43 @@ describe("MQTT Write form", () => {
         await fix("2", high);
         await fix("1", low);
         await fix("2", high);
+      });
+
+      it("should let the user remove the channel of a field that a new default of the multiplexor never selects", async () => {
+        const {
+          mode,
+          low,
+          high,
+          fields: created,
+        } = createMultiplexed({
+          default: "1",
+        });
+        const count = created[3];
+        const fields = [
+          mode,
+          low,
+          icd.binaryFieldZ.parse({ ...high, default: "0" }),
+          count,
+        ];
+        const { draft } = await renderPayload({ format: "binary", fields });
+        const [target] = await retrieveTargets(draft.key);
+        if (target.type !== "plain") throw new Error("expected a plain target");
+        await setField(
+          client,
+          { icd: target.icd, message: target.message.message },
+          icd.binaryFieldZ.parse({ ...mode, default: "2" }),
+        );
+        await screen.findByText("Task cannot start");
+        const group = await fieldGroup(low.name);
+        await group.findByText(
+          "A fixed multiplexor does not select this field, so it cannot take a channel.",
+        );
+        fireEvent.click(group.getByRole("button", { name: "Remove channel" }));
+        await waitFor(async () => {
+          const [saved] = await retrieveTargets(draft.key);
+          const bindings = saved.type === "plain" ? saved.message.bindings : [];
+          expect(bindings.map((b) => b.field)).toEqual([count.key]);
+        });
       });
     });
 
@@ -1256,7 +1303,7 @@ describe("MQTT Write form", () => {
         );
       });
 
-      it("should put a field on a channel when its fixed value stops suiting its kind", async () => {
+      it("should keep a fixed value that stops suiting its kind, and say that the task cannot start", async () => {
         const setpoint = createField("setpoint", "float");
         const mode = createField("mode", "string");
         const { target } = await createFormatTarget([setpoint, mode]);
@@ -1278,19 +1325,18 @@ describe("MQTT Write form", () => {
         ]);
         await fieldGroup(mode.name);
         await retype(client, messageOf(target), mode, "float");
-        await waitFor(async () =>
-          expect((await retrieveTargets(draft.key))[0]).toMatchObject({
-            message: {
-              bindings: [
-                { type: "channel", field: setpoint.key, channel: 0 },
-                { type: "channel", field: mode.key, channel: 0 },
-              ],
-            },
-          }),
-        );
+        await screen.findByText("Task cannot start");
+        expect((await retrieveTargets(draft.key))[0]).toMatchObject({
+          message: {
+            bindings: [
+              { type: "channel", field: setpoint.key, channel: 0 },
+              { type: "value", field: mode.key, value: { value: "auto" } },
+            ],
+          },
+        });
       });
 
-      it("should put a field on a channel when it loses its default", async () => {
+      it("should say that the task cannot start when a field it does not send loses its default", async () => {
         const setpoint = createField("setpoint", "float");
         const mode = createField("mode", "string", { default: "auto" });
         const { ic, message, target } = await createFormatTarget([setpoint, mode]);
@@ -1303,19 +1349,13 @@ describe("MQTT Write form", () => {
             value: { ...mode, default: undefined },
           }),
         );
-        await waitFor(async () =>
-          expect((await retrieveTargets(draft.key))[0]).toMatchObject({
-            message: {
-              bindings: [
-                { type: "channel", field: setpoint.key, channel: 0 },
-                { type: "channel", field: mode.key, channel: 0 },
-              ],
-            },
-          }),
-        );
+        await screen.findByText("Task cannot start");
+        expect((await retrieveTargets(draft.key))[0]).toMatchObject({
+          message: { bindings: [{ type: "channel", field: setpoint.key, channel: 0 }] },
+        });
       });
 
-      it("should unbind a channel whose data type its field stops taking", async () => {
+      it("should keep a channel whose data type its field stops taking, and say that the task cannot start", async () => {
         const setpoint = createField("setpoint", "float");
         const count = createField("count", "integer");
         const [{ target }, cmd] = await Promise.all([
@@ -1340,219 +1380,15 @@ describe("MQTT Write form", () => {
         ]);
         await (await fieldGroup(count.name)).findByDisplayValue(cmd.name);
         await retype(client, messageOf(target), count, "string");
-        await waitFor(async () =>
-          expect((await retrieveTargets(draft.key))[0]).toMatchObject({
-            message: {
-              bindings: [
-                { type: "channel", field: setpoint.key, channel: 0 },
-                { type: "channel", field: count.key, channel: 0 },
-              ],
-            },
-          }),
-        );
-      });
-
-      it("should send a refused binding once, and again on the next format change", async () => {
-        const setpoint = createField("setpoint", "float");
-        const { target } = await createFormatTarget([setpoint]);
-        let statuses: Status.NotificationSpec[] = [];
-        const { draft } = await renderWrite([target], {
-          onStatuses: (s) => (statuses = s),
+        await screen.findByText("Task cannot start");
+        expect((await retrieveTargets(draft.key))[0]).toMatchObject({
+          message: {
+            bindings: [
+              { type: "channel", field: setpoint.key, channel: 0 },
+              { type: "channel", field: count.key, channel: cmd.key },
+            ],
+          },
         });
-        await screen.findByRole("treeitem", { name: /^setpoint/ });
-        // Pointer "" reads the whole document, which holds the value of setpoint.
-        const whole = createField("whole", "float", { pointer: "" });
-        await client.icds.dispatch(
-          target.icd,
-          icd.insert({
-            path: ["messages", target.message.message, "payload", "fields"],
-            value: whole,
-            after: setpoint.key,
-          }),
-        );
-        await waitFor(() => expect(countFailedSaves(statuses)).toBeGreaterThan(0));
-        await toggleRefused("Retain");
-        expect(countFailedSaves(statuses)).toBe(2);
-        await setField(client, messageOf(target), { ...whole, pointer: "/whole" });
-        await waitFor(async () =>
-          expect((await retrieveTargets(draft.key))[0]).toMatchObject({
-            message: {
-              bindings: [
-                { type: "channel", field: setpoint.key, channel: 0 },
-                { type: "channel", field: whole.key, channel: 0 },
-              ],
-            },
-          }),
-        );
-        expect(countFailedSaves(statuses)).toBe(2);
-      });
-
-      it("should send a refused unbind once, and again on the next format change", async () => {
-        const setpoint = createField("setpoint", "float");
-        const count = createField("count", "integer");
-        const [{ target }, cmd] = await Promise.all([
-          createFormatTarget([setpoint, count]),
-          client.channels.create({
-            name: uniqueName("mqtt_cmd"),
-            dataType: "int64",
-            virtual: true,
-          }),
-        ]);
-        let statuses: Status.NotificationSpec[] = [];
-        const { draft } = await renderWrite(
-          [
-            {
-              ...target,
-              message: {
-                ...target.message,
-                bindings: [
-                  { type: "channel", field: setpoint.key, channel: 0 },
-                  { type: "channel", field: count.key, channel: cmd.key },
-                ],
-              },
-            },
-          ],
-          { onStatuses: (s) => (statuses = s) },
-        );
-        await (await fieldGroup(count.name)).findByDisplayValue(cmd.name);
-        // Pointer /count/x reads inside count, so the Core refuses each save.
-        await setField(client, messageOf(target), { ...setpoint, pointer: "/count/x" });
-        await retype(client, messageOf(target), count, "string", setpoint.key);
-        await waitFor(() => expect(countFailedSaves(statuses)).toBeGreaterThan(0));
-        fireEvent.click(screen.getByRole("treeitem", { name: /plant\/valve\/set/ }));
-        await toggleRefused("Retain");
-        expect(countFailedSaves(statuses)).toBe(2);
-        await setField(client, messageOf(target), setpoint);
-        await waitFor(async () =>
-          expect((await retrieveTargets(draft.key))[0]).toMatchObject({
-            message: {
-              bindings: [
-                { type: "channel", field: setpoint.key, channel: 0 },
-                { type: "channel", field: count.key, channel: 0 },
-              ],
-            },
-          }),
-        );
-        expect(countFailedSaves(statuses)).toBe(2);
-      });
-
-      it("should correct for a format that changes while a refused save is in flight", async () => {
-        const setpoint = createField("setpoint", "float");
-        const count = createField("count", "integer");
-        const [{ target }, cmd] = await Promise.all([
-          createFormatTarget([setpoint, count]),
-          client.channels.create({
-            name: uniqueName("mqtt_cmd"),
-            dataType: "int64",
-            virtual: true,
-          }),
-        ]);
-        let statuses: Status.NotificationSpec[] = [];
-        const { draft } = await renderWrite(
-          [
-            {
-              ...target,
-              message: {
-                ...target.message,
-                bindings: [
-                  { type: "channel", field: setpoint.key, channel: 0 },
-                  { type: "channel", field: count.key, channel: cmd.key },
-                ],
-              },
-            },
-          ],
-          { onStatuses: (s) => (statuses = s) },
-        );
-        await (await fieldGroup(count.name)).findByDisplayValue(cmd.name);
-        const { responded, release } = holdResponses(client, "/task/dispatch");
-        // Pointer /count/x reads inside count, so the Core refuses the unbind of count.
-        await setField(client, messageOf(target), { ...setpoint, pointer: "/count/x" });
-        await retype(client, messageOf(target), count, "string", setpoint.key);
-        await responded;
-        const renamed = { ...setpoint, name: "target" };
-        await setField(client, messageOf(target), renamed);
-        await fieldGroup(renamed.name);
-        // The form corrects for the format a task after it renders the format.
-        await act(async () => await scheduler.nextTask());
-        release();
-        await waitFor(async () =>
-          expect((await retrieveTargets(draft.key))[0]).toMatchObject({
-            message: {
-              bindings: [
-                { type: "channel", field: setpoint.key, channel: 0 },
-                { type: "channel", field: count.key, channel: 0 },
-              ],
-            },
-          }),
-        );
-        expect(countFailedSaves(statuses)).toBe(1);
-      });
-
-      it("should suit the bindings when the channels of the message fail to load", async () => {
-        const setpoint = createField("setpoint", "float");
-        const count = createField("count", "integer");
-        const [{ target }, cmd, dev] = await Promise.all([
-          createFormatTarget([setpoint, count]),
-          client.channels.create({
-            name: uniqueName("mqtt_cmd"),
-            dataType: "int64",
-            virtual: true,
-          }),
-          createBroker(client),
-        ]);
-        const draft = await createDraft(
-          client,
-          createWriteConfig(dev.key, [
-            {
-              ...target,
-              message: {
-                ...target.message,
-                bindings: [
-                  { type: "channel", field: setpoint.key, channel: 0 },
-                  { type: "channel", field: count.key, channel: cmd.key },
-                ],
-              },
-            },
-          ]),
-        );
-        await removeField(client, messageOf(target), setpoint);
-        // A new client caches no channel, so its retrievals of cmd reach the Core.
-        const as = createTestClient();
-        const reject = rejectRequests(
-          as,
-          (t, req) =>
-            t === "/channel/retrieve" && JSON.stringify(req).includes(`${cmd.key}`),
-          new Error("channels unavailable"),
-        );
-        onTestFinished(() => reject.mockRestore());
-        // The plan of the command channel names fails on the same retrieval.
-        const error = vi.spyOn(console, "error").mockImplementation(() => {});
-        onTestFinished(() => error.mockRestore());
-        let statuses: Status.NotificationSpec[] = [];
-        await renderTaskFormTab(MQTT.Task.FORMS[MQTT.Task.WRITE_TYPE], {
-          client,
-          as,
-          taskKey: draft.key,
-          onStatuses: (s) => (statuses = s),
-        });
-        await waitFor(async () =>
-          expect((await retrieveTargets(draft.key))[0]).toMatchObject({
-            message: {
-              bindings: [{ type: "channel", field: count.key, channel: cmd.key }],
-            },
-          }),
-        );
-        await waitFor(() =>
-          expect(statuses).toContainEqual(
-            expect.objectContaining({
-              message: "Failed to retrieve the channels of a message",
-              description: "channels unavailable",
-            }),
-          ),
-        );
-        expect(error).toHaveBeenCalledWith(
-          expect.objectContaining({ message: "channels unavailable" }),
-        );
       });
     });
 

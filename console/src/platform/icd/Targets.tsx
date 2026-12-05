@@ -349,9 +349,6 @@ const Panes = ({
           onClick={handleAdd}
         />
       )}
-      {targets.map(({ key, icd: icdKey }) => (
-        <Write.Suit key={key} icdKey={icdKey} path={TARGETS[key].message} />
-      ))}
     </Task.Views.Panes>
   );
 };

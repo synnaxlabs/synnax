@@ -8,8 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { channel, icd } from "@synnaxlabs/client";
+import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { ICD as PICD } from "@synnaxlabs/pluto";
@@ -41,7 +43,7 @@ import { type Field, fieldsPath, jsonFields } from "@/platform/icd/read";
 import { useStartValue, WordValue } from "@/platform/icd/States";
 import { ValueField } from "@/platform/icd/ValueField";
 import { hasWords } from "@/platform/icd/words";
-import { unselected } from "@/platform/icd/write/write";
+import { select, unselected } from "@/platform/icd/write/write";
 import { Task } from "@/platform/task";
 
 /** What fills a field: a command channel, a fixed value, or the field's default. */
@@ -134,6 +136,35 @@ const ONLY_CHANNEL_HELP = "A message needs at least one field on a channel.";
 const UNSENT_HELP =
   "A fixed multiplexor does not select this field, so the task does not send it.";
 
+const UNSELECTED_CHANNEL_HELP =
+  "A fixed multiplexor does not select this field, so it cannot take a channel.";
+
+interface MultiplexorValueProps {
+  /** The form path of the fixed value. */
+  path: deep.Target<string | undefined>;
+  onChange: (value: string) => void;
+}
+
+/** Edits the fixed value of a multiplexor, whose edit can change every binding. */
+const MultiplexorValue = ({ path, onChange }: MultiplexorValueProps): ReactElement => {
+  const { mode } = PForm.useContext();
+  const state = PForm.useFieldState(path, { optional: true });
+  return (
+    <Input.Item
+      label="Value"
+      padHelpText={false}
+      status={state?.status.variant}
+      helpText={state?.status.message}
+    >
+      <Input.Text
+        value={state?.value ?? ""}
+        onChange={onChange}
+        preview={mode === "preview"}
+      />
+    </Input.Item>
+  );
+};
+
 export interface FieldDetailsProps {
   /** The bindings of the message that the target sends. */
   path: deep.Path<icd.WriteBinding[]>;
@@ -192,10 +223,25 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   const only =
     binding?.type === "channel" &&
     bindings.filter(({ type }) => type === "channel").length === 1;
+  const payload = PForm.useFieldValue(payloadPath, { ctx: format });
+  const unsent = payload.format === "binary" && unselected(payload, bindings).has(key);
+  const multiplexes =
+    payload.format === "binary" && payload.fields.some((f) => f.multiplexor === key);
+  const fixed = binding?.type === "value" ? binding.value.type : null;
+  // A multiplexor holds a whole number.
+  const multiplexorKind =
+    multiplexes && (fixed === "unsigned" || fixed === "integer") ? fixed : null;
+  // An edit of a multiplexor also moves the channels to the fields that it selects.
+  const setBindings = (next: icd.WriteBinding[]) => {
+    const held = multiplexes ? heldMessage(formats, icdKey, message) : null;
+    if (multiplexes && held == null)
+      throw new Error(`ICD ${icdKey} has no message ${message}`);
+    set(path, held == null ? next : select(held, next));
+  };
   const handleMode = (mode: Mode) => {
     const others = bindings.filter((b) => b.field !== key);
     if (mode === "default") {
-      set(path, others);
+      setBindings(others);
       return;
     }
     const next: icd.WriteBinding =
@@ -206,7 +252,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
             field: key,
             value: INITIAL_VALUES[valueKind(field)](field, start),
           };
-    set(path, bound ? bindings.with(i, next) : [...bindings, next]);
+    setBindings(bound ? bindings.with(i, next) : [...bindings, next]);
   };
   const rename = (renamed: icd.JSONField, name: string) => {
     const pointer = renamedPointer(
@@ -220,8 +266,6 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
         pointer,
       );
   };
-  const payload = PForm.useFieldValue(payloadPath, { ctx: format });
-  const unsent = payload.format === "binary" && unselected(payload, bindings).has(key);
   const modes = (
     <Select.Buttons<Mode>
       value={bound ? binding.type : "default"}
@@ -258,17 +302,34 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
         </PForm.Form>
         <PForm.Section
           title="Source"
-          actions={unsent ? undefined : modes}
+          actions={
+            unsent
+              ? binding?.type === "channel" && (
+                  <Button.Button
+                    variant="text"
+                    size="small"
+                    onClick={() => set(path, bindings.toSpliced(i, 1))}
+                  >
+                    Remove channel
+                  </Button.Button>
+                )
+              : modes
+          }
           role="group"
           aria-label="Source"
         >
-          {unsent && <Text.Text color={9}>{UNSENT_HELP}</Text.Text>}
+          {unsent &&
+            (binding?.type === "channel" ? (
+              <Text.Text status="error">{UNSELECTED_CHANNEL_HELP}</Text.Text>
+            ) : (
+              <Text.Text color={9}>{UNSENT_HELP}</Text.Text>
+            ))}
           {only && (
             <Text.Text level="small" color={9}>
               {ONLY_CHANNEL_HELP}
             </Text.Text>
           )}
-          {bound && binding.type === "channel" && (
+          {!unsent && bound && binding.type === "channel" && (
             <>
               <Task.ChannelNameField
                 channel={shown}
@@ -291,6 +352,19 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
                 path={deep.variant(valuePath, "type", json.type).value}
                 field={json}
                 label="Value"
+              />
+            ) : multiplexorKind != null ? (
+              <MultiplexorValue
+                path={deep.variant(valuePath, "type", multiplexorKind).value}
+                onChange={(value) =>
+                  setBindings(
+                    bindings.with(i, {
+                      type: "value",
+                      field: key,
+                      value: { type: multiplexorKind, value },
+                    }),
+                  )
+                }
               />
             ) : (
               <ValueField type={valueKind(field)} path={valuePath.value} />

@@ -1080,17 +1080,6 @@ const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device.Device>)
         onExpand={setExpanded}
         made={made}
       />
-      {topics.flatMap((topic) =>
-        topic.records.flatMap(({ key, messages }) =>
-          messages.map(({ message }, read) => (
-            <ICD.SuitRead
-              key={`${key}/${message}`}
-              path={recordPath(topic.key, key)}
-              read={read}
-            />
-          )),
-        ),
-      )}
     </Plans>
   );
   return <ICD.WithFormats icdKeys={records.map((r) => r.icd)}>{body}</ICD.WithFormats>;

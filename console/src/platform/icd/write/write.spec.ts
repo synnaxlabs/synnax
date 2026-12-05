@@ -170,18 +170,19 @@ describe("ICD.Write.suit of text and binary fields", () => {
   });
 });
 
-describe("ICD.Write.suit of a multiplexed binary message", () => {
-  const createSelected = (
-    name: string,
-    startBit: number,
-    multiplexor: icd.BinaryField,
-    multiplexValues: number[],
-  ): icd.BinaryField => ({
-    ...createBinaryField(name, "unsigned", startBit),
-    multiplexor: multiplexor.key,
-    multiplexValues,
-  });
+/** Creates an unsigned field that multiplexor selects when it holds one of values. */
+const createSelected = (
+  name: string,
+  startBit: number,
+  multiplexor: icd.BinaryField,
+  multiplexValues: number[],
+): icd.BinaryField => ({
+  ...createBinaryField(name, "unsigned", startBit),
+  multiplexor: multiplexor.key,
+  multiplexValues,
+});
 
+describe("ICD.Write.suit of a multiplexed binary message", () => {
   it("should put no field on a channel that a fixed multiplexor never selects", () => {
     const mode = icd.binaryFieldZ.parse({
       key: uuid.create(),
@@ -227,6 +228,36 @@ describe("ICD.Write.suit of a multiplexed binary message", () => {
       value: { type: "unsigned", value: "4" },
     });
     expect(ICD.Write.suit([], message)).toEqual([onChannel(valve)]);
+  });
+});
+
+describe("ICD.Write.select", () => {
+  const mode = createBinaryField("mode", "unsigned", 0);
+  const low = createSelected("low", 8, mode, [1]);
+  const high = createSelected("high", 8, mode, [2]);
+  const count = createBinaryField("count", "unsigned", 16);
+  const message = createBinaryMessage([mode, low, high, count]);
+
+  it("should move the channels to the fields that a fixed multiplexor selects", () => {
+    const fixed: icd.WriteBinding = {
+      type: "value",
+      field: mode.key,
+      value: { type: "unsigned", value: "2" },
+    };
+    expect(
+      ICD.Write.select(message, [fixed, onChannel(low, 7), onChannel(count, 9)]),
+    ).toEqual([fixed, onChannel(count, 9), onChannel(high)]);
+  });
+
+  it("should put each field on a channel when the multiplexor takes a channel", () => {
+    expect(
+      ICD.Write.select(message, [onChannel(mode, 3), onChannel(count, 9)]),
+    ).toEqual([
+      onChannel(mode, 3),
+      onChannel(count, 9),
+      onChannel(low),
+      onChannel(high),
+    ]);
   });
 });
 

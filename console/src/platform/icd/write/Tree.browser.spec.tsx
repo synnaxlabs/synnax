@@ -366,7 +366,7 @@ describe("ICD.Write.useTree", () => {
   });
 
   it("should add a field to a target from its menu, and select the field", async () => {
-    await renderTargets(["a", "b"]);
+    const { retrieveTargets, retrieveFields } = await renderTargets(["a", "b"]);
     fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /^Target t1/ }));
     fireEvent.click(await screen.findByText("Add field"));
     // The targets send one message, so the field shows under each.
@@ -375,6 +375,20 @@ describe("ICD.Write.useTree", () => {
       false,
       true,
     ]);
+    await waitFor(async () => {
+      const fields = await retrieveFields();
+      const targets = await retrieveTargets();
+      expect(targets.map((t) => bindingsOf(t, fields))).toEqual([
+        [
+          ["setpoint", 0],
+          ["Field 2", 0],
+        ],
+        [
+          ["setpoint", 0],
+          ["Field 2", 0],
+        ],
+      ]);
+    });
   });
 
   it("should keep a selected target in view when it moves to a new group", async () => {
