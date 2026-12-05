@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { mqtt } from "@synnaxlabs/client";
+import { mqtt, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { assertDefined } from "@synnaxlabs/x/testutil";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -24,8 +24,22 @@ import {
   renderLiveTree,
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
+import { Session } from "@/session";
+import { resolveFocusedTab } from "@/testutil";
 
 const client = createTestClient();
+
+const renderBrokerMenu = async (broker: mqtt.broker.Broker) => {
+  const { ContextMenu } = MQTT.TREE_ITEMS.mqtt_broker;
+  assertDefined(ContextMenu);
+  const { store } = await renderTreeContextMenu(ContextMenu, {
+    client,
+    resources: [createResource(mqtt.broker.resourceID(broker.key), broker.name)],
+  });
+  const proj = await client.projects.create({ name: uniqueName("proj") });
+  store.dispatch(Session.Project.select(proj.key));
+  return store;
+};
 
 describe("MQTT broker tree context menu", async () => {
   const rack = await createRack(client);
@@ -69,5 +83,38 @@ describe("MQTT broker tree context menu", async () => {
     });
     await screen.findByText("Delete");
     expect(screen.queryByText("Edit connection")).toBeNull();
+  });
+
+  it("should create read and write task drafts bound to the broker", async () => {
+    const broker = await createTypedBroker(client, rack.key);
+    const store = await renderBrokerMenu(broker);
+    fireEvent.click(await screen.findByText("Create read task"));
+    const readTab = await resolveFocusedTab(store, client);
+    if (readTab.variant !== "resource") throw new Error("expected a resource tab");
+    expect(readTab.resource.type).toBe(task.TYPE_RESOURCE_ID.type);
+    const read = await client.tasks.retrieve({ key: readTab.resource.key });
+    expect(read.type).toBe(MQTT.Task.READ_TYPE);
+    expect(read.config).toMatchObject({ device: broker.key });
+    fireEvent.click(screen.getByText("Create write task"));
+    const writeTab = await resolveFocusedTab(
+      store,
+      client,
+      (t) => t.variant === "resource" && t.resource.key !== readTab.resource.key,
+    );
+    if (writeTab.variant !== "resource") throw new Error("expected a resource tab");
+    const write = await client.tasks.retrieve({ key: writeTab.resource.key });
+    expect(write.type).toBe(MQTT.Task.WRITE_TYPE);
+    expect(write.config).toMatchObject({ device: broker.key });
+  });
+
+  it("should create an edge node draft bound to the broker", async () => {
+    const broker = await createTypedBroker(client, rack.key);
+    const store = await renderBrokerMenu(broker);
+    fireEvent.click(await screen.findByText("Create Sparkplug edge node"));
+    const tab = await resolveFocusedTab(store, client);
+    if (tab.variant !== "resource") throw new Error("expected a resource tab");
+    const edge = await client.tasks.retrieve({ key: tab.resource.key });
+    expect(edge.type).toBe(MQTT.Task.EDGE_TYPE);
+    expect(edge.config).toMatchObject({ device: broker.key });
   });
 });
