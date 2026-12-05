@@ -53,6 +53,17 @@ def client() -> sy.Synnax:
     )
 
 
+@pytest.fixture
+def fresh_client() -> Iterator[sy.Synnax]:
+    """A client of the test's own, closed after the test, for a test that changes the
+    state of a client, such as its middleware or signal handlers."""
+    c = sy.Synnax(
+        host=HOST, port=PORT, username=USERNAME, password=PASSWORD, secure=False
+    )
+    yield c
+    c.close()
+
+
 @pytest.fixture(scope="session")
 def empty_role(client: sy.Synnax) -> sy.Role:
     """A role with no policies, for users that need no permissions."""
