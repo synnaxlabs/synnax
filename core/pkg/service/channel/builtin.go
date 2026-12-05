@@ -65,6 +65,23 @@ func (b *builtInSet) with(k Key) *builtInSet {
 	return next
 }
 
+// without returns a copy of b that does not hold k.
+func (b *builtInSet) without(k Key) *builtInSet {
+	next := &builtInSet{free: b.free, leased: b.leased}
+	if !k.Free() {
+		if i, found := slices.BinarySearch(b.leased, k); found {
+			next.leased = slices.Delete(slices.Clone(b.leased), i, i+1)
+		}
+		return next
+	}
+	local := uint32(k.LocalKey())
+	if word := int(local / 64); word < len(b.free) {
+		next.free = slices.Clone(b.free)
+		next.free[word] &^= 1 << (local % 64)
+	}
+	return next
+}
+
 // keys returns the keys of b.
 func (b *builtInSet) keys() []Key {
 	keys := slices.Clone(b.leased)
@@ -123,12 +140,24 @@ func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 		return err
 	}
 	key := ch.Key()
+	var added bool
 	gorp.BeforeCommit(w.tx, func(context.Context) error {
 		w.svc.mu.Lock()
 		defer w.svc.mu.Unlock()
-		w.svc.builtIns.Store(w.svc.builtIns.Load().with(key))
-		w.svc.mu.externalNonVirtualSet.Remove(key)
+		set := w.svc.builtIns.Load()
+		if added = !set.contains(key); added {
+			w.svc.builtIns.Store(set.with(key))
+		}
 		return nil
+	})
+	gorp.AfterEnd(w.tx, func(committed bool) {
+		w.svc.mu.Lock()
+		defer w.svc.mu.Unlock()
+		if committed {
+			w.svc.mu.externalNonVirtualSet.Remove(key)
+		} else if added {
+			w.svc.builtIns.Store(w.svc.builtIns.Load().without(key))
+		}
 	})
 	return nil
 }

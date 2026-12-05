@@ -42,6 +42,20 @@ describe("Crossings.cross", () => {
     );
   });
 
+  it("should bridge the line of higher rank over a wider line", () => {
+    const thin = { ...horizontal("h", 8), rank: 1 };
+    expect(Crossings.cross([vertical("v", 14), thin]).bridges).toEqual(
+      new Map([["h", [{ at: { x: 50, y: 50 }, under: 14, direction: DOWN }]]]),
+    );
+  });
+
+  it("should bridge a steep line of higher rank over a flat line", () => {
+    const steep = { ...vertical("v"), rank: 2 };
+    expect(Crossings.cross([steep, { ...horizontal("h"), rank: 1 }]).bridges).toEqual(
+      new Map([["v", [{ at: { x: 50, y: 50 }, under: 10, direction: ACROSS }]]]),
+    );
+  });
+
   it("should not bridge a line that ends on another", () => {
     const tee = run("tee", 10, { x: 50, y: 50 }, { x: 50, y: 100 });
     expect(Crossings.cross([horizontal("h"), tee]).bridges.size).toBe(0);

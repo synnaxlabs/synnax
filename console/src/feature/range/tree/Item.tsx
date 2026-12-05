@@ -242,7 +242,7 @@ const startShown = (when: HTMLElement): boolean => {
 };
 
 /** The start of a range and how long it ran, or how long it has run so far. */
-const When = ({ range }: { range: ranger.Range }): ReactElement => {
+export const When = ({ range }: { range: ranger.Range }): ReactElement => {
   const now = Ranger.useClock(range.timeRange);
   const { start, end } = range.timeRange.makeValid();
   const stage = Ranger.getStage(range.timeRange, now);

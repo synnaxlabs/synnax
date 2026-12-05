@@ -27,6 +27,8 @@ import (
 	graph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -40,6 +42,7 @@ var (
 	db         *gorp.DB
 	statusSvc  *status.Service
 	channelSvc *channel.Service
+	groupSvc   *group.Service
 	creator    calctestutil.Creator
 	// channelLimit is the number of external channels that channelSvc allows.
 	channelLimit atomic.Int64
@@ -54,6 +57,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: node.DB,
+	}))
+	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        node.DB,
+		NameRules: channeltestutil.NameRules(),
 	}))
 	channelLimit.Store(math.MaxInt64)
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
@@ -87,6 +94,7 @@ func openGraph(ctx context.Context) *graph.Graph {
 		Channel:     channelSvc,
 		Calculation: creator.Calculation,
 		Status:      statusSvc,
+		Group:       groupSvc,
 	}))
 }
 
@@ -2024,6 +2032,77 @@ var _ = Describe("Graph", func() {
 		)
 	})
 
+	Describe("Folder changes", func() {
+		folder := func(ctx SpecContext, name string) group.Group {
+			GinkgoHelper()
+			g := group.Group{Name: name, Scope: resource.TypeChannel}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return groupSvc.NewWriter(tx).Create(ctx, &g)
+			})).To(Succeed())
+			return g
+		}
+		renameFolder := func(ctx SpecContext, key group.Key, name string) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return groupSvc.NewWriter(tx).Rename(ctx, key, name)
+			})).To(Succeed())
+		}
+		createIn := func(ctx SpecContext, name string, key group.Key) {
+			GinkgoHelper()
+			ch := channel.Channel{
+				Name:     name,
+				DataType: telem.Int64T,
+				Virtual:  true,
+				Group:    &key,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+		}
+
+		It("Should clear the status when a renamed folder takes its name back",
+			func(ctx SpecContext) {
+				openGraph(ctx)
+				f := folder(ctx, "fc_back")
+				createIn(ctx, "fc_back_x", f.Key)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name: "fc_back_calc", DataType: telem.Int64T,
+					Expression: "return fc_back.fc_back_x + 1",
+				}))
+				Consistently(func() bool {
+					_, ok := fetchStatus(ctx, calc.Key())
+					return ok
+				}, 200*time.Millisecond).Should(BeFalse())
+				renameFolder(ctx, f.Key, "fc_back_2")
+				expectStatus(ctx, calc.Key())
+				renameFolder(ctx, f.Key, "fc_back")
+				eventuallyExpectNoStatus(ctx, calc.Key())
+			})
+
+		// A v0.62 Core moved a folder with no check of its own chain, so an upgraded
+		// store can hold a cycle of folders.
+		It("Should keep reconciling after an update to a folder in a stored cycle",
+			func(ctx SpecContext) {
+				openGraph(ctx)
+				f := folder(ctx, "fc_loop_stand")
+				createIn(ctx, "fc_loop_x", f.Key)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name: "fc_loop_calc", DataType: telem.Int64T,
+					Expression: "return fc_loop_stand.fc_loop_x + 1",
+				}))
+				first, second := folder(ctx, "fc_loop_a"), folder(ctx, "fc_loop_b")
+				first.Parent = new(group.ResourceID(second.Key))
+				second.Parent = new(group.ResourceID(first.Key))
+				Expect(gorp.WrapWriter[group.Key, group.Group](db).Set(
+					ctx,
+					first,
+					second,
+				)).To(Succeed())
+				renameFolder(ctx, f.Key, "fc_loop_stand_2")
+				expectStatus(ctx, calc.Key())
+			})
+	})
+
 	Describe("Lifecycle", func() {
 		It("Should open and close without error", func(ctx SpecContext) {
 			Expect(MustOpen(graph.Open(ctx, graph.Config{
@@ -2031,6 +2110,7 @@ var _ = Describe("Graph", func() {
 				Channel:     channelSvc,
 				Calculation: creator.Calculation,
 				Status:      statusSvc,
+				Group:       groupSvc,
 			}))).ToNot(BeNil())
 		})
 
@@ -2040,6 +2120,7 @@ var _ = Describe("Graph", func() {
 				Channel:     channelSvc,
 				Calculation: creator.Calculation,
 				Status:      statusSvc,
+				Group:       groupSvc,
 			}))
 			base := channel.Channel{
 				Name:     "lc_disc_base",
@@ -2090,7 +2171,16 @@ var _ = Describe("Graph", func() {
 			Expect(graph.Open(ctx, graph.Config{
 				Channel: channelSvc,
 				Status:  statusSvc,
+				Group:   groupSvc,
 			})).Error().To(MatchError(ContainSubstring("db: must be non-nil")))
+		})
+
+		It("Should fail to open with nil Group", func(ctx SpecContext) {
+			Expect(graph.Open(ctx, graph.Config{
+				DB:      db,
+				Channel: channelSvc,
+				Status:  statusSvc,
+			})).Error().To(MatchError(ContainSubstring("group: must be non-nil")))
 		})
 
 		It("Should handle Close being called twice", func(ctx SpecContext) {
@@ -2099,6 +2189,7 @@ var _ = Describe("Graph", func() {
 				Channel:     channelSvc,
 				Calculation: creator.Calculation,
 				Status:      statusSvc,
+				Group:       groupSvc,
 			}))
 			Expect(g.Close()).To(Succeed())
 		})

@@ -164,6 +164,7 @@ const Edge: Edge = ({
   edgeKey,
   config,
   selected = false,
+  highlighted = false,
   sourceNode,
   targetNode,
   onChange,
@@ -356,6 +357,7 @@ const Edge: Edge = ({
           className={CSS.cls(
             CSS.BE("diagram-edge", "band"),
             (sourceHot || targetHot) && CSS.BEM("diagram-edge", "band", "follows"),
+            highlighted && CSS.BEM("diagram-edge", "band", "highlighted"),
           )}
           style={{ strokeWidth: line.width + 2 * HALO }}
           interactionWidth={line.width + 4}

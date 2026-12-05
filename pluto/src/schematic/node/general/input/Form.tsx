@@ -15,9 +15,8 @@ import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
+import { withCommand } from "@/schematic/node/command";
 import { Form } from "@/schematic/node/common/form";
-import { Label } from "@/schematic/node/common/label";
-import { Orientation } from "@/schematic/node/common/orientation";
 import type { ColorFallbacks, FormProps } from "@/schematic/node/spec";
 import { Properties } from "@/vis/properties";
 import { Staleness } from "@/vis/staleness";
@@ -30,14 +29,8 @@ export const colorFallbacks = {
 
 const InputTelemForm = (): ReactElement => {
   const { value, onChange } = Base.useField(path);
-  const handleSinkChange = (v: channel.Key | null): void => {
-    const commandChannel = v ?? 0;
-    onChange({
-      ...value,
-      commandChannel,
-      disabled: commandChannel === 0,
-    });
-  };
+  const handleSinkChange = (v: channel.Key | null): void =>
+    onChange(withCommand(value, v ?? 0));
 
   return (
     <Base.Sections x>
@@ -61,13 +54,13 @@ const InputTelemForm = (): ReactElement => {
 };
 
 export const InputForm = ({ tab, onTabChange }: FormProps): ReactElement => (
-  <Properties.Tabs tabs={["control", "style"]} tab={tab} onTabChange={onTabChange}>
+  <Properties.Tabs
+    tabs={["control", "style", "label"]}
+    tab={tab}
+    onTabChange={onTabChange}
+  >
     <Tabs.Content itemKey="style">
       <Base.Sections x>
-        <Base.Section title="Label">
-          <Label.Form path={path.label} />
-          <Orientation.Field path={path} hideInner label="Position" />
-        </Base.Section>
         <Base.Section title="Appearance">
           <Form.FillField fallback={colorFallbacks.fillColor} />
           <Form.SizeField />
@@ -79,6 +72,9 @@ export const InputForm = ({ tab, onTabChange }: FormProps): ReactElement => (
           />
         </Base.Section>
       </Base.Sections>
+    </Tabs.Content>
+    <Tabs.Content itemKey="label">
+      <Form.LabelSections />
     </Tabs.Content>
     <Tabs.Content itemKey="control">
       <InputTelemForm />

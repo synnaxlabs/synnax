@@ -49,7 +49,8 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
   const handleDelete = useDeleteSlave(props);
-  const rename = useRenameSlave(props);
+  const resources = Tree.useResources(props.state, ids);
+  const rename = useRenameSlave();
   const configure = PlatformDevice.useConfigureModal();
   if (ids.length === 0) return null;
   return (
@@ -65,10 +66,13 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
         </>
       )}
       {hasUpdatePermission && ids.length === 1 && (
-        <ContextMenu.RenameItem onClick={rename} />
+        <ContextMenu.RenameItem
+          onClick={() => rename(resources[0])}
+          triggerIndicator={ContextMenu.RENAME_TRIGGER}
+        />
       )}
       <Menu.Divider />
-      <Tree.CopyContextMenuItem {...props} />
+      <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />
       {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
       <Menu.Divider />
@@ -102,6 +106,7 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
 };
 
 const TreeItem = Tree.createItem({
+  useRename: useRenameSlave,
   icon: <Icon.Logo.EtherCAT />,
   typeName: "EtherCAT slave",
   linkable: true,

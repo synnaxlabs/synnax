@@ -72,7 +72,8 @@ var _ = Describe("Create order", func() {
 	}
 
 	It("Should never keep the meta file of a data channel without the meta file of "+
-		"its index, and should open, after a crash at any step of a create of both",
+		"its index, and should open and report each channel it skips, after a crash "+
+		"at any step of a create of both",
 		func(ctx SpecContext) {
 			disk := MustSucceed(fault.New(fault.Config{}))
 			m := &createImager{disk: disk}
@@ -110,29 +111,55 @@ var _ = Describe("Create order", func() {
 						img.step,
 					)
 				}
-				// A channel directory that a crash left with no meta file stops the
-				// open, as the crash harness records.
-				whole := true
+				// Open skips and reports each channel directory that a crash left with
+				// no whole meta file, and opens the others.
+				var (
+					kept     []cesium.ChannelKey
+					skipped  []any
+					reported []error
+				)
 				for _, info := range MustSucceed(img.disk.List("")) {
-					if _, err := strconv.Atoi(info.Name()); err == nil && info.IsDir() {
-						whole = whole && metaIn(img.disk, info.Name())
+					key, err := strconv.Atoi(info.Name())
+					if err != nil || !info.IsDir() {
+						continue
 					}
-				}
-				if !whole {
-					continue
+					if metaIn(img.disk, info.Name()) {
+						kept = append(kept, cesium.ChannelKey(key))
+						continue
+					}
+					skipped = append(skipped, SatisfyAll(
+						MatchError(cesium.ErrMetaInvalid),
+						MatchError(ContainSubstring("channel <%d>", key)),
+					))
 				}
 				recovered, err := cesium.Open(
 					ctx,
 					"",
 					cesium.WithFS(img.disk),
 					cesium.WithInstrumentation(PanicLogger()),
+					cesium.WithErrorHandler(func(err error) {
+						reported = append(reported, err)
+					}),
 				)
 				Expect(err).ToNot(
 					HaveOccurred(),
 					"open after a crash at the %s",
 					img.step,
 				)
+				for _, key := range kept {
+					Expect(recovered.RetrieveChannel(ctx, key)).To(
+						HaveField("Key", key),
+						"channel %d after a crash at the %s",
+						key,
+						img.step,
+					)
+				}
 				Expect(recovered.Close()).To(Succeed())
+				Expect(reported).To(
+					ConsistOf(skipped...),
+					"the channels that the open after a crash at the %s skipped",
+					img.step,
+				)
 			}
 		})
 })

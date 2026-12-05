@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
+	symboltestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -354,7 +355,7 @@ var _ = Describe("Name upgrade", func() {
 			prog := MustSucceed(arc.CompileText(
 				ctx,
 				arc.Text{Raw: "pt -> out"},
-				arc.NewRoot(resolver.New(l.Channel, n.DB)),
+				symboltestutil.NewRoot(resolver.New(l.Channel, n.DB)),
 			))
 			deps := MustSucceed(runtime.NewDependencies(ctx, n.DB, l.Channel, prog))
 			Expect(deps.Reads.Contains(bound)).To(BeTrue())

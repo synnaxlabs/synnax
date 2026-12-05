@@ -911,6 +911,23 @@ var _ = Describe("BindTo", func() {
 		)))
 	})
 
+	It("Should delete a channel whose storage the Core holds", func(ctx SpecContext) {
+		ch := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		Expect(post(rootToken, "/api/v1/channel/delete", apichannel.DeleteRequest{
+			Keys: channel.Keys{ch.Key()},
+		}, nil)).To(Succeed())
+		Expect(svc.Channel.NewRetrieve().
+			Where(channel.MatchKeys(ch.Key())).
+			Exists(ctx, db)).To(BeFalse())
+	})
+
 	It("Should name the key of a create whose index does not exist", func() {
 		missing := distchannel.NewKey(node.Identity.HostKey, 1<<19)
 		Expect(post(rootToken, "/api/v1/channel/create", apichannel.CreateRequest{

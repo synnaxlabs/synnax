@@ -98,6 +98,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Calculation: calcSvc,
 		Channel:     channelSvc,
 		Status:      statusSvc,
+		Group:       groupSvc,
 	}))
 	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           node.DB,
@@ -116,6 +117,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Signals: sigs,
 	}))
 	StartRun(sigs.Run)
+	Eventually(sigs.Ready()).Should(BeClosed())
 	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
 		DB: node.DB,
 	}))

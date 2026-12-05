@@ -37,6 +37,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/fault"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -368,6 +369,9 @@ func BootupCore(
 	}
 	cfg.L.Info("using working directory", zap.String("dir", workDir))
 
+	// The storage layer reports its faults before the status service opens, so the
+	// reporter holds them until the service layer binds it.
+	faults := fault.New(fault.Config{Instrumentation: cfg.Child("fault")})
 	var storageLife context.Context
 	storageLayer, err := storage.OpenLayer(stop, storage.LayerConfig{
 		Instrumentation:      cfg.Child("storage"),
@@ -375,6 +379,7 @@ func BootupCore(
 		Dirname:              cfg.dataPath,
 		Version:              vsn,
 		UpdateBackupDisabled: cfg.updateBackupDisabled,
+		ErrorHandler:         faults.Handle,
 	})
 	if err == nil {
 		update = storageLayer.Update
@@ -434,12 +439,22 @@ func BootupCore(
 		SecretsDir:             cfg.secretsDir,
 		EmbeddedDriverDisabled: !cfg.driverEnabled() || !driver.Bundled(),
 	})
+	var serviceLife context.Context
 	if err == nil {
-		lifetimes.Go(distributionLife, "service", serviceLayer.Run, serviceLayer.Close)
+		serviceLife = lifetimes.Go(
+			distributionLife,
+			"service",
+			serviceLayer.Run,
+			serviceLayer.Close,
+		)
 	}
 	if !ok(err, nil) {
 		return err
 	}
+	faults.Bind(distributionLayer.DB, serviceLayer.Status)
+	// The reporter writes through the service and storage layers, so it stops before
+	// they close.
+	lifetimes.Go(serviceLife, "fault", faults.Run, nil)
 
 	// No client reaches the data before the commit, so an undo loses no writes.
 	if update != nil {
@@ -494,12 +509,13 @@ func BootupCore(
 		return err
 	}
 
-	// The framer drops a command sent before the Driver takes commands.
-	select {
-	case <-serviceLayer.Driver.Ready():
-	case <-stop.Done():
-		return nil
-	case <-lifetimes.Failed():
+	// The framer drops a command sent before the Driver takes commands, and a change
+	// committed before the signals writer opens publishes nothing.
+	if !lifetimes.Await(
+		stop,
+		serviceLayer.Driver.Ready(),
+		serviceLayer.Signals.Ready(),
+	) {
 		return nil
 	}
 	rootServer, err := server.Serve(

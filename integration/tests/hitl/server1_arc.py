@@ -22,7 +22,7 @@ from tests.driver.ni_task import retrieve_present_device
 from tests.driver.task import DriverTask, create_channel, create_index
 from tests.hitl.arc_loop_case import SAMPLE_RATE, STREAM_RATE, ArcLoopCase
 from tests.hitl.ethercat import START_TIMEOUT
-from tests.hitl.labjack import retrieve_t4
+from tests.hitl.labjack import T4_SERIAL, retrieve_labjack
 
 _USB6000_LOCATION = "Dev1"
 """The NI MAX alias of the real USB-6000. The alias USB-6000 is a simulated device."""
@@ -111,7 +111,7 @@ class MixedArcLoop(_EmbeddedArcLoop):
     max_round_trip = 70 * sy.TimeSpan.MILLISECOND
 
     def create_tasks(self) -> list[DriverTask[sy.task.StartConfig]]:
-        t4 = retrieve_t4(self.client).key
+        t4 = retrieve_labjack(self.client, T4_SERIAL).key
         usb6000 = retrieve_present_device(self.client, _USB6000_LOCATION).key
         read = sy.labjack.ReadTask(
             name=f"HITL {self.arc_name_prefix} AIN0 Read",

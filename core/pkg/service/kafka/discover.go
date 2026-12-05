@@ -407,6 +407,8 @@ type sampledRecord struct {
 	// Payload is the start of the record value, from at most 16 KiB: text when Format
 	// is json or text, and hex digits otherwise.
 	Payload string `json:"payload"`
+	// Truncated is true when the Core cut the record value at the sample limit.
+	Truncated bool `json:"truncated"`
 }
 
 // sampledTopic is the sample of one topic.
@@ -696,7 +698,7 @@ func shapeTopic(t *sampledTopic, rs []*kgo.Record) []sampledRecord {
 		if !isJSON[j] {
 			s.Format = formatOf(r.Value)
 		}
-		s.Payload = driver.Display(r.Value, s.Format, samplePayloadLimit)
+		s.Payload, s.Truncated = driver.Display(r.Value, s.Format, samplePayloadLimit)
 	}
 	return sampled
 }

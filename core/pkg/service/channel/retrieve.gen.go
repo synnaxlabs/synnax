@@ -122,10 +122,16 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		search: gorp.NewSearchIndex[Key, Channel](
+		search: gorp.NewWeightedSearchIndex[Key, Channel](
 			"search",
 			func(e *Channel) []string {
 				return []string{string(e.Name)}
+			},
+			func(e *Channel) []string {
+				if e.Description == "" {
+					return nil
+				}
+				return []string{e.Description}
 			},
 		),
 		sibling: group.NewMemberIndex[Key, Channel](

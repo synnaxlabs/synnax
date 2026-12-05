@@ -19,7 +19,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/control"
@@ -62,6 +64,10 @@ func newFramerConfig(ctx context.Context, n testutil.Node) framer.ServiceConfig 
 		HostKey: n.Identity.HostKey,
 		Status:  statusSvc,
 	}))
+	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        n.DB,
+		NameRules: channeltestutil.NameRules(),
+	}))
 	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      n.DB,
 		Channel: channelSvc,
@@ -71,6 +77,7 @@ func newFramerConfig(ctx context.Context, n testutil.Node) framer.ServiceConfig 
 		Calculation: calcSvc,
 		Channel:     channelSvc,
 		Status:      statusSvc,
+		Group:       groups,
 	}))
 	return framer.ServiceConfig{
 		DB:           n.DB,

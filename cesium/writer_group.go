@@ -40,9 +40,6 @@ type idxWriter struct {
 		// db is the unary database of the index channel. Consulted for the current
 		// write cursor when this group does not write the index itself.
 		db *unary.DB
-		// release lets db close. A group that does not write the index retains db, so
-		// that db stays open for the group's commits and persists. Nil otherwise.
-		release func()
 		// highWaterMark is the last timestamp written to the index. Drives commit
 		// resolution (resolveCommitEnd). Only relevant when writingToIdx is true.
 		highWaterMark telem.TimeStamp
@@ -438,9 +435,6 @@ func (w *idxWriter) Close() error {
 	var err error
 	for _, uWriter := range w.internal {
 		err = errors.Join(err, uWriter.Close())
-	}
-	if w.idx.release != nil {
-		w.idx.release()
 	}
 	return err
 }

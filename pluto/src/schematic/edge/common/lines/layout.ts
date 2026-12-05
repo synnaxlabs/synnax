@@ -81,6 +81,9 @@ export interface Pipe {
   tubular: boolean;
   /** width is the full width the line draws, extra lines included. */
   width: number;
+  /** rank sets which pipe passes over where two pipes cross: the higher rank. Pipes of
+   * equal rank cross by the default rule. Defaults to 0. */
+  rank?: number;
   /** label is the text written along the pipe, and where a person placed each copy of
    * it. Absent or blank text writes none. */
   label?: { text: string; size: number; positions: schematic.EdgeLabelPosition[] };
@@ -98,6 +101,8 @@ export interface Line {
   strokeWidth: number;
   /** width is the full width the line draws. */
   width: number;
+  /** rank sets which line passes over where two lines cross. */
+  rank?: number;
   color?: color.Ref;
   tubular: boolean;
   /** labels are the copies of the line's label that it draws. */
@@ -451,6 +456,7 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
       variant: pipe.variant,
       strokeWidth: pipe.strokeWidth,
       width: pipe.width,
+      rank: pipe.rank,
       color: pipe.color,
       tubular: pipe.tubular,
       labels: [],

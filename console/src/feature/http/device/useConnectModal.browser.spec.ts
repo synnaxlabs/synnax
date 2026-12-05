@@ -16,7 +16,7 @@ import { HTTP } from "@/feature/http";
 import { createHTTPDevice } from "@/feature/http/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
-import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { answerNextCommand } from "@/platform/task/testutil";
 import { getSwitchInput } from "@/testutil";
 
@@ -171,7 +171,7 @@ describe("useConnectModal", () => {
     });
     clickButton("API key");
     clickTab("Health check");
-    pressSaveTrigger();
+    pressSubmit();
     expect(await screen.findByText("Key is required")).toBeTruthy();
     expect(screen.getByText("Header is required")).toBeTruthy();
   });
@@ -193,7 +193,7 @@ describe("useConnectModal", () => {
     await screen.findByText(/valid JSON pointer/);
     clickTab("Authentication");
     clickButton("API key");
-    pressSaveTrigger();
+    pressSubmit();
     expect(await screen.findByText("Key is required")).toBeTruthy();
     // The form asks a part to take focus after it shows the errors.
     await act(async () => {});
@@ -245,7 +245,7 @@ describe("useConnectModal", () => {
     fireEvent.change(values[1], { target: { value: "abc" } });
     expect(values[0].getAttribute("aria-invalid")).toBeNull();
     const { answered } = await answerNextCommand(client, scan);
-    pressSaveTrigger();
+    pressSubmit();
     await waitFor(() => expect(values[0].getAttribute("aria-invalid")).toBe("true"));
     expect(names[1].getAttribute("aria-invalid")).toBe("true");
     expect(names[0].getAttribute("aria-invalid")).toBeNull();
@@ -282,7 +282,7 @@ describe("useConnectModal", () => {
       target: { value: "localhost:8080" },
     });
     const { answered } = await answerNextCommand(client, scan);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
@@ -305,7 +305,7 @@ describe("useConnectModal", () => {
       target: { value: "localhost:8080" },
     });
     const { answered } = await answerNextCommand(client, scan);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
@@ -329,7 +329,7 @@ describe("useConnectModal", () => {
       target: { value: "localhost:8080" },
     });
     const { answered } = await answerNextCommand(client, scan);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     await waitFor(() =>
       expect(analytics.capture).toHaveBeenCalledWith("device_connected", {
@@ -353,7 +353,7 @@ describe("useConnectModal", () => {
     });
     await screen.findByDisplayValue(dev.name);
     const { answered } = await answerNextCommand(client, scan);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     await waitFor(() => expect(screen.queryByDisplayValue(dev.name)).toBeNull());
     expect(analytics.capture).not.toHaveBeenCalled();
@@ -376,7 +376,7 @@ describe("useConnectModal", () => {
       variant: "error",
       message: "Connection refused",
     });
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     expect(await screen.findByText("Connection refused")).toBeTruthy();
   });

@@ -16,6 +16,7 @@ import (
 	"encoding/json/v2"
 	"strconv"
 
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	serviceimpact "github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -34,6 +35,9 @@ const (
 	// UngroupGroupsChangeType moves the channels, folders, and tombstones in channel
 	// folders to their parents, then deletes the folders.
 	UngroupGroupsChangeType ChangeType = "ungroup_groups"
+	// MoveChannelsChangeType moves channels to a channel folder, and heals each
+	// tombstone at a new path.
+	MoveChannelsChangeType ChangeType = "move_channels"
 )
 
 // ChangeVariant is implemented by every Change variant.
@@ -76,6 +80,18 @@ type UngroupGroupsChange struct {
 
 func (UngroupGroupsChange) isChangeVariant() {}
 
+// MoveChannelsChange moves channels to a channel folder, and heals each tombstone at a
+// new path.
+type MoveChannelsChange struct {
+	// Channels are the channels to move.
+	Channels []channel.Key `json:"channels" msgpack:"channels"`
+	// Group is the channel folder to move the channels to. Absent moves them out of any
+	// folder.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+}
+
+func (MoveChannelsChange) isChangeVariant() {}
+
 // Change is a change that a plan covers.
 type Change struct {
 	Variant ChangeVariant
@@ -101,6 +117,11 @@ func (u Change) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type ChangeType `json:"type"`
 			UngroupGroupsChange
 		}{Type: UngroupGroupsChangeType, UngroupGroupsChange: v})
+	case MoveChannelsChange:
+		return json.MarshalEncode(enc, struct {
+			Type ChangeType `json:"type"`
+			MoveChannelsChange
+		}{Type: MoveChannelsChangeType, MoveChannelsChange: v})
 	default:
 		return errors.Newf("Change: unknown variant %T", v)
 	}
@@ -153,6 +174,15 @@ func (u *Change) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.UngroupGroupsChange
+	case MoveChannelsChangeType:
+		var v struct {
+			Type ChangeType `json:"type"`
+			MoveChannelsChange
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.MoveChannelsChange
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -172,6 +202,8 @@ func (u Change) Type() ChangeType {
 		return DeleteGroupsChangeType
 	case UngroupGroupsChange:
 		return UngroupGroupsChangeType
+	case MoveChannelsChange:
+		return MoveChannelsChangeType
 	}
 	return ""
 }
@@ -198,6 +230,8 @@ const (
 	DeleteGroupsResponseType ResponseType = "delete_groups"
 	// UngroupGroupsResponseType answers an ungroup of channel folders.
 	UngroupGroupsResponseType ResponseType = "ungroup_groups"
+	// MoveChannelsResponseType answers a move of channels.
+	MoveChannelsResponseType ResponseType = "move_channels"
 )
 
 // ResponseVariant is implemented by every Response variant.
@@ -253,6 +287,22 @@ func (u UngroupGroupsResponse) Validate() error {
 	return v.Error()
 }
 
+// MoveChannelsResponse answers a move of channels.
+type MoveChannelsResponse struct {
+	// Plan is the plan of the move.
+	Plan serviceimpact.Plan `json:"plan" msgpack:"plan"`
+}
+
+func (MoveChannelsResponse) isResponseVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (m MoveChannelsResponse) Validate() error {
+	v := validate.New("MoveChannelsResponse")
+	v.Exec(func() error { return validate.PathedError(m.Plan.Validate(), "plan") })
+	return v.Error()
+}
+
 // Response is the plan of a change, under the type of the change.
 type Response struct {
 	Variant ResponseVariant
@@ -278,6 +328,11 @@ func (u Response) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type ResponseType `json:"type"`
 			UngroupGroupsResponse
 		}{Type: UngroupGroupsResponseType, UngroupGroupsResponse: v})
+	case MoveChannelsResponse:
+		return json.MarshalEncode(enc, struct {
+			Type ResponseType `json:"type"`
+			MoveChannelsResponse
+		}{Type: MoveChannelsResponseType, MoveChannelsResponse: v})
 	default:
 		return errors.Newf("Response: unknown variant %T", v)
 	}
@@ -330,6 +385,15 @@ func (u *Response) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.UngroupGroupsResponse
+	case MoveChannelsResponseType:
+		var v struct {
+			Type ResponseType `json:"type"`
+			MoveChannelsResponse
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.MoveChannelsResponse
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -349,6 +413,8 @@ func (u Response) Type() ResponseType {
 		return DeleteGroupsResponseType
 	case UngroupGroupsResponse:
 		return UngroupGroupsResponseType
+	case MoveChannelsResponse:
+		return MoveChannelsResponseType
 	}
 	return ""
 }
@@ -365,6 +431,8 @@ func (u Response) Validate() error {
 		v.Exec(variant.Validate)
 	case UngroupGroupsResponse:
 		v.Exec(variant.Validate)
+	case MoveChannelsResponse:
+		v.Exec(variant.Validate)
 	}
 	return v.Error()
 }
@@ -375,7 +443,7 @@ type PlanRequest struct {
 	Change Change `json:"change" msgpack:"change"`
 	// Picks maps the text form of the record of a visible entry to the pick for it.
 	Picks map[string]serviceimpact.Effect `json:"picks" msgpack:"picks"`
-	// Hidden is the pick for every hidden entry that stops the change.
+	// Hidden is the pick for every hidden entry that offers it.
 	Hidden *serviceimpact.Effect `json:"hidden,omitzero" msgpack:"hidden,omitempty"`
 }
 
@@ -398,7 +466,7 @@ type ApplyRequest struct {
 	Token string `json:"token" msgpack:"token"`
 	// Picks maps the text form of the record of a visible entry to the pick for it.
 	Picks map[string]serviceimpact.Effect `json:"picks" msgpack:"picks"`
-	// Hidden is the pick for every hidden entry that stops the change.
+	// Hidden is the pick for every hidden entry that offers it.
 	Hidden *serviceimpact.Effect `json:"hidden,omitzero" msgpack:"hidden,omitempty"`
 }
 

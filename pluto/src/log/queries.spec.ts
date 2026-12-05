@@ -303,6 +303,39 @@ describe("log queries", () => {
     });
   });
 
+  describe("useMultiple", () => {
+    it("should retrieve the logs with the keys", async () => {
+      const [a, b] = await Promise.all([createLog(), createLog()]);
+      const { result } = await renderHookSuspended(
+        () => Log.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() =>
+        expect(result.current?.map(({ key }) => key).sort()).toEqual(
+          [a.key, b.key].sort(),
+        ),
+      );
+    });
+
+    it("should update when one of the logs is renamed", async () => {
+      const [a, b] = await Promise.all([createLog(), createLog()]);
+      const { result } = await renderHookSuspended(
+        () => Log.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current).toHaveLength(2));
+      const name = `renamed_${a.key}`;
+      await act(async () => {
+        await client.logs.rename(a.key, name);
+      });
+      await waitFor(() =>
+        expect(result.current).toContainEqual(
+          expect.objectContaining({ key: a.key, name }),
+        ),
+      );
+    });
+  });
+
   describe("useCreate", () => {
     it("should create a new log and cache it", async () => {
       const project = await client.projects.create({

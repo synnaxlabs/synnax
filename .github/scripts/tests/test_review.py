@@ -603,8 +603,19 @@ class TestSummary:
         run, body = f"repos/{REPO}/check-runs/55", f"repos/{REPO}/pulls/7"
         assert [at for at, _ in patches] == [run, body, run]
         assert list(patches[0][1]) == ["output"]
-        assert patches[2][1] == {"status": "completed", "conclusion": "success"}
         assert gh.writes[0][:2] == ("PATCH", run)
+
+    def test_should_keep_the_text_when_it_completes_the_check_run(
+        self, gh: FakeGH
+    ) -> None:
+        post(record(finding()), target=TARGET, gh=gh)
+        [recorded, done] = gh.written("PATCH", "check-runs/55")
+        assert done == {
+            "status": "completed",
+            "conclusion": "success",
+            "output": recorded["output"],
+        }
+        assert render.RULES in done["output"]["text"]
 
 
 class TestListing:

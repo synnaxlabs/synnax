@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
+#include <chrono>
+#include <future>
 #include <memory>
 
 #include "gtest/gtest.h"
@@ -31,6 +34,27 @@ grpc::auth::SessionCreateResponse session_response(const std::string &token) {
     res.mutable_session()->mutable_subject()->set_key("u");
     return res;
 }
+
+/// @brief a login transport whose first login waits for release.
+class HeldCreateClient final : public SessionCreateClient {
+    std::atomic<int> logins = 0;
+
+public:
+    std::promise<void> entered;
+    std::promise<void> released;
+    std::shared_future<void> release = released.get_future().share();
+
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<grpc::auth::SessionCreateResponse, x::errors::Error>
+    send(const std::string &, grpc::auth::SessionCreateRequest &) override {
+        if (this->logins++ == 0) {
+            this->entered.set_value();
+            this->release.wait();
+        }
+        return {session_response("abc"), x::errors::NIL};
+    }
+};
 
 std::shared_ptr<Middleware> middleware_with(
     std::unique_ptr<SessionCreateClient> create,
@@ -72,6 +96,49 @@ TEST(TestAuth, LoginUsesTheDeadlineOfTheRequest) {
     ASSERT_NIL_P(mock_client.send_until("", v, deadline));
     ASSERT_EQ(create->deadlines.size(), 1);
     ASSERT_EQ(create->deadlines[0], deadline);
+}
+
+/// @brief it should not send the login of a request whose canceler cancelled.
+TEST(TestAuth, LoginCancelledWithRequest) {
+    auto mock_create_client = std::make_unique<freighter::testutil::UnaryClient<
+        grpc::auth::SessionCreateRequest,
+        grpc::auth::SessionCreateResponse>>(session_response("abc"), x::errors::NIL);
+    auto *create = mock_create_client.get();
+    const auto mw = middleware_with(std::move(mock_create_client));
+    auto mock_client = freighter::testutil::UnaryClient<int, int>{1, x::errors::NIL};
+    mock_client.use(mw);
+    const auto canceler = std::make_shared<freighter::Canceler>();
+    canceler->cancel();
+    auto v = 1;
+    ASSERT_OCCURRED_AS_P(
+        mock_client.send_cancellable("", v, canceler),
+        x::errors::CANCELLED
+    );
+    ASSERT_EQ(create->requests.size(), 0);
+    ASSERT_EQ(ASSERT_NIL_P(mock_client.send("", v)), 1);
+    ASSERT_EQ(create->requests.size(), 1);
+}
+
+/// @brief it should end the wait of a cancelled login on the login of another thread.
+TEST(TestAuth, LoginCancelledWhileOtherLoginRuns) {
+    auto create = std::make_unique<HeldCreateClient>();
+    auto *held = create.get();
+    auto entered = held->entered.get_future();
+    const auto mw = middleware_with(std::move(create));
+    auto first = std::async(std::launch::async, [&] { return mw->authenticate(); });
+    entered.wait();
+    const auto canceler = std::make_shared<freighter::Canceler>();
+    auto second = std::async(std::launch::async, [&] {
+        return mw->authenticate({}, canceler);
+    });
+    EXPECT_EQ(
+        second.wait_for(std::chrono::milliseconds(50)),
+        std::future_status::timeout
+    );
+    canceler->cancel();
+    ASSERT_OCCURRED_AS(second.get(), x::errors::CANCELLED);
+    held->released.set_value();
+    ASSERT_NIL(first.get());
 }
 
 /// @brief it should send a password proof when logging in.
@@ -219,12 +286,12 @@ TEST(TestAuth, Logout) {
     );
     ASSERT_NIL(mw->authenticate());
     const auto key = mw->current_session().key;
-    ASSERT_NIL(mw->logout());
+    ASSERT_NIL(mw->log_out());
     ASSERT_EQ(del->requests.size(), 1);
     ASSERT_EQ(del->requests[0].keys_size(), 1);
     ASSERT_EQ(del->requests[0].keys(0), key.to_string());
     ASSERT_TRUE(mw->current_session().key.is_nil());
-    ASSERT_NIL(mw->logout());
+    ASSERT_NIL(mw->log_out());
     ASSERT_EQ(del->requests.size(), 1);
 }
 
@@ -255,7 +322,7 @@ TEST(TestAuth, LogoutCarriesDeadline) {
     const auto probe = std::make_shared<DeadlineProbe>();
     del->use(probe);
     ASSERT_NIL(mw->authenticate());
-    ASSERT_NIL(mw->logout());
+    ASSERT_NIL(mw->log_out());
     ASSERT_EQ(probe->deadlines, std::vector{true});
 }
 
@@ -275,7 +342,7 @@ TEST(TestAuth, LogoutAfterSessionEnded) {
         std::move(mock_delete_client)
     );
     ASSERT_NIL(mw->authenticate());
-    ASSERT_NIL(mw->logout());
+    ASSERT_NIL(mw->log_out());
     ASSERT_TRUE(mw->current_session().key.is_nil());
 }
 

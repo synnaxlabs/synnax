@@ -38,8 +38,11 @@ Channel struct extends v1.Channel {
     -internal
     -operations
     -expression
-    rewires Rewire[]? {
+    rewires     Rewire[]? {
         @doc value "are the channels that held the path before this one, oldest first."
+    }
+    description string = "" {
+        @doc value "is free text that says what the channel holds."
     }
 }
 
@@ -67,4 +70,27 @@ Tombstone struct {
     """
     @go entry   "channel_tombstone"
     @go marshal
+}
+
+PendingDrop struct {
+    key  uuid  {
+        @doc value "is the key of the pending drop, made by the delete."
+        @key
+    }
+    keys Key[] {
+        @doc value """
+            are the channels whose records the delete removed and whose storage it
+            drops.
+        """
+    }
+
+    @doc value  """
+        is a channel delete whose storage drop has not finished. The delete saves it in
+        the transaction that removes the records, and the drop clears it once the
+        storage is gone. Each start drops the storage of every pending drop left, then
+        clears it.
+    """
+    @go entry
+    @go marshal
+    @go migrate
 }

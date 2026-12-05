@@ -21,6 +21,8 @@ from synnax.impact.types_gen import (
     DeleteGroupsResponse,
     DeleteResponse,
     Effect,
+    MoveChannelsChange,
+    MoveChannelsResponse,
     Plan,
     PlanRequest,
     UngroupGroupsChange,
@@ -69,14 +71,30 @@ def ungroup_groups(keys: list[group.Key]) -> UngroupGroupsChange:
     return UngroupGroupsChange(groups=keys)
 
 
+def move_channels(
+    keys: list[channel.Key], to: group.Key | None = None
+) -> MoveChannelsChange:
+    """Returns the change that moves the channels with keys to the channel folder to, or
+    out of any folder for None, and heals each tombstone at a new path.
+    """
+    return MoveChannelsChange(channels=keys, group=to)
+
+
 def _response_type(
     change: Change,
-) -> type[DeleteResponse] | type[DeleteGroupsResponse] | type[UngroupGroupsResponse]:
+) -> (
+    type[DeleteResponse]
+    | type[DeleteGroupsResponse]
+    | type[UngroupGroupsResponse]
+    | type[MoveChannelsResponse]
+):
     """Returns the type of the response to change."""
     if isinstance(change, DeleteGroupsChange):
         return DeleteGroupsResponse
     if isinstance(change, UngroupGroupsChange):
         return UngroupGroupsResponse
+    if isinstance(change, MoveChannelsChange):
+        return MoveChannelsResponse
     return DeleteResponse
 
 

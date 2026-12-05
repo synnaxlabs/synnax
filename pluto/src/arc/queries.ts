@@ -62,6 +62,21 @@ export const {
 
 export const useResultType = createResultSelector(({ type }) => type);
 
+export type RetrieveMultipleQuery = {
+  keys: arc.Key[];
+};
+
+export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRetrieve<
+  RetrieveMultipleQuery,
+  arc.Arc[]
+>({
+  name: PLURAL_RESOURCE_NAME,
+  retrieve: async ({ client, query: { keys } }) => await client.arcs.retrieve(keys),
+  onChange: ({ client, query: { keys } }, handler) =>
+    client.arcs.watch(keys).onChange(handler),
+  getCached: ({ client, query: { keys } }) => client.arcs.watch(keys).getCached(),
+});
+
 export const { useResult: useResultList } = Flux.createRetrieve<
   arc.RetrieveMultipleParams,
   arc.Arc[]

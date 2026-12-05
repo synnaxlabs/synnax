@@ -20,8 +20,8 @@ import (
 
 // OpenDelete holds tr so that del deletes it, and returns an error that wraps
 // claim.ErrHeld if a writer claims part of tr. Writers that open on tr wait until the
-// caller calls release, and MarkClosed refuses until then. del returns the time ranges
-// whose history it changed, as domain.DB.Delete does.
+// caller calls release, and Close refuses until then. del returns the time ranges whose
+// history it changed, as domain.DB.Delete does.
 func (db *DB) OpenDelete(
 	tr telem.TimeRange,
 ) (del func(context.Context) ([]telem.TimeRange, error), release func(), err error) {
@@ -87,20 +87,19 @@ func (db *DB) resolveByteOffset(
 // openNonWriteOp holds tr for an operation that does not write. It returns
 // ErrDBClosed if db is closed.
 func (db *DB) openNonWriteOp(tr telem.TimeRange) (release func(), err error) {
-	// MarkClosed sets closed before it reads pending, so one of the two sees the other.
-	db.pending.Add(1)
+	unpin := db.domain.Pin()
 	if db.closed.Load() {
-		db.pending.Add(-1)
+		unpin()
 		return nil, ErrDBClosed
 	}
 	unhold, err := db.claims.Hold(tr)
 	if err != nil {
-		db.pending.Add(-1)
+		unpin()
 		return nil, db.wrapError(err)
 	}
 	return func() {
 		unhold()
-		db.pending.Add(-1)
+		unpin()
 	}, nil
 }
 

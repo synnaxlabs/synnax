@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -23,8 +24,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -72,9 +74,16 @@ func loadTask(path string) taskFixture {
 	return f
 }
 
-// checkTask checks the entries of f with its ICDs and channels.
-func checkTask(ctx context.Context, f taskFixture) error {
-	channels := lo.SliceToMap(
+// prepareTask stores the ICDs of f, and prepares the entries of f as the config of a
+// read task that binds the channels of f.
+func prepareTask(ctx context.Context, f taskFixture) (config.Record, error) {
+	GinkgoHelper()
+	for _, ic := range f.ICDs {
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return icdSvc.NewWriter(tx).Create(ctx, &ic)
+		})).To(Succeed())
+	}
+	chs := channels(lo.SliceToMap(
 		f.Channels,
 		func(ch taskChannel) (channel.Key, icdv0.Channel) {
 			return ch.Key, icdv0.Channel{
@@ -84,18 +93,15 @@ func checkTask(ctx context.Context, f taskFixture) error {
 				IndexKey: ch.Index,
 			}
 		},
+	))
+	svc := MustOpen(bus.OpenService(ctx, newTestConfig(chs)))
+	return svc.Read.Prepare(
+		ctx,
+		db,
+		uuid.New(),
+		"Task",
+		msgpack.EncodedJSON{"entries": f.Entries},
 	)
-	resolver := read.NewResolver(icdSvc, func(
-		context.Context,
-		gorp.Snapshot,
-		[]channel.Key,
-	) (map[channel.Key]icdv0.Channel, error) {
-		return channels, nil
-	})
-	icds := lo.SliceToMap(f.ICDs, func(ic icd.ICD) (icd.Key, icd.ICD) {
-		return ic.Key, ic
-	})
-	return resolver.Check(ctx, db, bus.Reads(f.Entries), icds, nil)
 }
 
 var _ = Describe("Task fixtures", func() {
@@ -105,13 +111,13 @@ var _ = Describe("Task fixtures", func() {
 	) {
 		f := loadTask(path)
 		Expect(f.Error).To(BeEmpty())
-		Expect(checkTask(ctx, f)).To(Succeed())
+		MustSucceed(prepareTask(ctx, f))
 	}, taskFixtureEntries("valid"))
 
 	DescribeTable("Should refuse an invalid bus read task with its error at its path",
 		func(ctx SpecContext, path string) {
 			f := loadTask(path)
-			Expect(checkTask(ctx, f)).To(SatisfyAll(
+			Expect(prepareTask(ctx, f)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(f.Path+": "+f.Error),
 			))

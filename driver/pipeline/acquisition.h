@@ -9,8 +9,12 @@
 
 #pragma once
 
+#include <chrono>
+#include <optional>
+
 #include "client/cpp/synnax.h"
 #include "x/cpp/breaker/breaker.h"
+#include "x/cpp/telem/telem.h"
 
 #include "driver/pipeline/base.h"
 
@@ -120,7 +124,10 @@ public:
     /// @brief opens the writer with the given configuration. If the writer cannot be
     /// opened, the method should return an error. After a transient error
     /// (synnax::errors::classify), the acquisition pipeline backs off and retries with
-    /// no retry limit. Any other error is permanent, and the pipeline exits.
+    /// no retry limit. If the Core refuses the writer because another writer holds its
+    /// control subject (x::errors::SUBJECT_TAKEN), it retries until the pipeline's
+    /// subject wait has passed since the first refusal. Any other error is permanent,
+    /// and the pipeline exits.
     virtual std::pair<std::unique_ptr<Writer>, x::errors::Error>
     open_writer(const synnax::framer::WriterConfig &config) = 0;
 
@@ -182,6 +189,10 @@ class Acquisition final : public Base {
     /// may compete for the same channels at different authority levels and need
     /// to remain open to accept authority handoff.
     bool err_on_unauthorized;
+    /// @brief how long the pipeline reopens a writer that the Core refuses because
+    /// another writer holds its control subject. The Core holds the subject of a writer
+    /// whose connection broke until it drops that connection.
+    x::telem::TimeSpan subject_wait;
 
     void run() override;
 
@@ -200,7 +211,14 @@ class Acquisition final : public Base {
         Authorities authorities;
         /// @brief true when a write of fr already failed.
         bool rewrite = false;
+        /// @brief when the Core first refused the writer for its control subject, with
+        /// no other open result since.
+        std::optional<std::chrono::steady_clock::time_point> refused_since;
     };
+
+    /// @brief backs off after an open of the writer fails with err.
+    /// @returns true if the pipeline should open the writer again.
+    bool wait_to_reopen(Run &run, const x::errors::Error &err);
 
     /// @brief runs the pipeline until it stops. A run writes what run holds before
     /// it reads the source again, and leaves it in place when its write fails.
@@ -222,13 +240,17 @@ public:
     /// @param thread_name optional name for the pipeline thread (visible in debuggers).
     /// @param err_on_unauthorized whether to reject writes when the writer does
     /// not have sufficient authority. Defaults to true.
+    /// @param subject_wait how long to reopen a writer that the Core refuses because
+    /// another writer holds its control subject, from the first refusal. Past it, the
+    /// pipeline stops with the refusal.
     Acquisition(
         std::shared_ptr<synnax::Synnax> client,
         synnax::framer::WriterConfig writer_config,
         std::shared_ptr<Source> source,
         const x::breaker::Config &breaker_config,
         std::string thread_name = "",
-        bool err_on_unauthorized = true
+        bool err_on_unauthorized = true,
+        x::telem::TimeSpan subject_wait = x::telem::MINUTE
     );
 
     /// @brief construct an acquisition pipeline that opens writers using a writer
@@ -244,13 +266,17 @@ public:
     /// @param thread_name optional name for the pipeline thread (visible in debuggers).
     /// @param err_on_unauthorized whether to reject writes when the writer does
     /// not have sufficient authority. Defaults to true.
+    /// @param subject_wait how long to reopen a writer that the Core refuses because
+    /// another writer holds its control subject, from the first refusal. Past it, the
+    /// pipeline stops with the refusal.
     Acquisition(
         std::shared_ptr<WriterFactory> factory,
         synnax::framer::WriterConfig writer_config,
         std::shared_ptr<Source> source,
         const x::breaker::Config &breaker_config,
         std::string thread_name = "",
-        bool err_on_unauthorized = true
+        bool err_on_unauthorized = true,
+        x::telem::TimeSpan subject_wait = x::telem::MINUTE
     );
 };
 }

@@ -16,7 +16,6 @@ import (
 	"strconv"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -26,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
@@ -71,6 +71,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Impact *impact.Service
+	// Tree applies dispatched actions and heals the tombstones at the new paths that
+	// they give.
+	//
+	// [REQUIRED]
+	Tree *tree.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -83,6 +88,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Calculation = override.Nil(c.Calculation, other.Calculation)
 	c.Impact = override.Nil(c.Impact, other.Impact)
+	c.Tree = override.Nil(c.Tree, other.Tree)
 	return c
 }
 
@@ -95,6 +101,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("status", c.Status)
 	v.NotNil("calculation", c.Calculation)
 	v.NotNil("impact", c.Impact)
+	v.NotNil("tree", c.Tree)
 	return v.Error()
 }
 
@@ -106,6 +113,7 @@ type Service struct {
 	status       *status.Service
 	calculations *calculation.Service
 	impact       *impact.Service
+	tree         *tree.Service
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
@@ -120,6 +128,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		status:       cfg.Status,
 		calculations: cfg.Calculation,
 		impact:       cfg.Impact,
+		tree:         cfg.Tree,
 	}, nil
 }
 
@@ -189,45 +198,10 @@ func (r CreateResponse) Returned() []resource.ID {
 	})
 }
 
-// CreateHandler returns the create route on binder, which runs create as bind.Write
-// does. A create at the path of a deleted channel moves the links of displays to the
-// new channel, so it needs update on each display. A denial on a record that the heal
-// changes and the subject cannot retrieve names no record.
-func (s *Service) CreateHandler(
-	binder *bind.Service,
-) freighter.UnaryHandler[CreateRequest, CreateResponse] {
-	return func(ctx context.Context, req CreateRequest) (CreateResponse, error) {
-		var visible bind.Retrievable
-		res, err := bind.WriteRetrievable(binder, func(
-			ctx context.Context,
-			tx gorp.Tx,
-			retrievable bind.Retrievable,
-			req CreateRequest,
-		) (CreateResponse, error) {
-			res, err := s.create(ctx, tx, req)
-			healed := make(set.Set[resource.ID])
-			for _, c := range gorp.ChangesOf(tx) {
-				if c.Kind == gorp.ChangeUpdate && c.Derived {
-					healed.Add(resource.ID{
-						Type: resource.Type(c.Record.Table),
-						Key:  c.Record.Key,
-					})
-				}
-			}
-			visible = func(id resource.ID) bool {
-				return retrievable(id) || !healed.Contains(id)
-			}
-			return res, err
-		})(ctx, req)
-		if err != nil {
-			return CreateResponse{}, bind.Redact(err, visible)
-		}
-		return res, nil
-	}
-}
-
-// create creates a Channel based on the parameters given in the request.
-func (s *Service) create(
+// Create creates the channels of the request in tx. A create at the path of a deleted
+// channel moves the links of displays to the new channel, so it needs update on each
+// display.
+func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
 	req CreateRequest,
@@ -331,7 +305,8 @@ func (r RetrieveRequest) Named() []resource.ID {
 
 // Retrieve retrieves the channels that the request selects and that the subject can
 // retrieve. A channel that the top level of Where names by exact name or path, or that
-// an or of key, name, and path lookups names, needs retrieve, as a named key does.
+// an or of key, name, and path lookups names, needs retrieve, as a named key does,
+// whatever else the request holds.
 func (s *Service) Retrieve(
 	ctx context.Context,
 	snap bind.Snapshot,
@@ -465,8 +440,12 @@ func (s *Service) retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) ([]channel.Channel, error) {
+	if req.Where != nil {
+		where := channel.NormalizeWhere(*req.Where)
+		req.Where = &where
+	}
 	// The rewrite of the virtual line moves a top-level name under an and.
-	named := namedExactly(req.Where)
+	lookups := exactLookups(req.Where)
 	if req.Where != nil && hasVirtual(*req.Where) {
 		outputs, err := s.outputs(ctx, snap)
 		if err != nil {
@@ -476,10 +455,6 @@ func (s *Service) retrieve(
 		req.Where = &where
 	}
 	var res []channel.Channel
-	if req.Where != nil {
-		where := channel.NormalizeWhere(*req.Where)
-		req.Where = &where
-	}
 	if req.Strict {
 		if err := checkStrict(req); err != nil {
 			return nil, err
@@ -493,16 +468,15 @@ func (s *Service) retrieve(
 	if err != nil {
 		return nil, err
 	}
-	if !named {
+	if len(lookups) > 0 {
+		if err = s.enforceLookups(ctx, snap, lookups); err != nil {
+			return nil, err
+		}
+	} else {
 		q = q.Where(bind.Filter(snap, channel.Match))
 	}
 	if err = q.Exec(ctx, snap.Snapshot); err != nil {
 		return nil, err
-	}
-	if named {
-		if err = snap.Enforce(channel.ResourceIDsFromChannels(res)...); err != nil {
-			return nil, err
-		}
 	}
 	return res, nil
 }
@@ -563,6 +537,30 @@ func withOldVirtual(w channel.Where, outputs []channel.Key) channel.Where {
 		return channel.Where{And: []channel.Where{rest, virtual}}
 	}
 	return channel.Where{And: []channel.Where{rest, {Not: &virtual}}}
+}
+
+// enforceLookups returns access denied when the subject of snap cannot retrieve a
+// channel that one of lookups finds. Each lookup finds its channels alone, so the
+// denial does not depend on the other matches of the where that holds them.
+func (s *Service) enforceLookups(
+	ctx context.Context,
+	snap bind.Snapshot,
+	lookups []channel.Where,
+) error {
+	f, err := channel.MatchWhere(channel.Where{Or: lookups})
+	if err != nil {
+		return validate.PathedError(err, "where")
+	}
+	var found []channel.Channel
+	if err = s.internal.NewRetrieve().
+		AllowFolders(snap.Allowed).
+		SkipMissingKeys().
+		Where(f).
+		Entries(&found).
+		Exec(ctx, snap); err != nil {
+		return err
+	}
+	return snap.Enforce(channel.ResourceIDsFromChannels(found)...)
 }
 
 // refuseNamed returns the error of the strict lookups that missed with notFound. The
@@ -739,16 +737,26 @@ func lookupsOnly(w channel.Where) bool {
 		w.Virtual == nil && len(w.Groups) == 0 && w.Grouped == nil
 }
 
-// namedExactly reports whether the top level of where names channels by exact name or
-// path, or holds an or whose every branch looks up keys, names, or paths. Clients name
-// channels by name or path as they do by key, so each match needs retrieve.
-func namedExactly(where *channel.Where) bool {
+// exactLookups returns a where for each line of where that names channels: an exact
+// name or path line of its top level, and each key, name, and path line of the branches
+// of an or whose every branch looks up. Clients name channels by name or path as they
+// do by key, so each match needs retrieve. Named holds the keys of the top level.
+func exactLookups(where *channel.Where) []channel.Where {
 	if where == nil {
-		return false
+		return nil
 	}
-	return where.Name != nil && (where.Name.Eq != nil || len(where.Name.In) > 0) ||
-		where.Path != nil && (where.Path.Eq != nil || len(where.Path.In) > 0) ||
-		len(where.Or) > 0 && lo.EveryBy(where.Or, isLookup)
+	lines := []channel.Where{{Name: where.Name}, {Path: where.Path}}
+	if len(where.Or) > 0 && lo.EveryBy(where.Or, isLookup) {
+		for _, b := range where.Or {
+			lines = append(
+				lines,
+				channel.Where{Key: b.Key},
+				channel.Where{Name: b.Name},
+				channel.Where{Path: b.Path},
+			)
+		}
+	}
+	return lo.Filter(lines, func(l channel.Where, _ int) bool { return looksUp(l) })
 }
 
 // translateForward returns the old API form of channels. Each channel that a
@@ -847,6 +855,7 @@ func translateChannelsForward(
 			Concurrency: ch.Concurrency,
 			BuiltIn:     builtIn(ch.Key()),
 			Group:       ch.Group,
+			Description: ch.Description,
 		}
 	}
 	return translated
@@ -867,6 +876,7 @@ func translateChannelsBackward(channels []Channel) []channel.Channel {
 			Virtual:     ch.Virtual,
 			Concurrency: ch.Concurrency,
 			Group:       ch.Group,
+			Description: ch.Description,
 		}
 		if ch.IsIndex {
 			tCh.LocalIndex = tCh.LocalKey
@@ -1022,8 +1032,9 @@ func (s *Service) editedInputs(
 	}})
 }
 
-// Dispatch applies the action sequence to the target channel atomically. Subscribers to
-// the channel action channel receive the sequence after the transaction commits.
+// Dispatch applies the action sequence to the target channel atomically, and heals the
+// tombstone at each new path that it gives with the defaults. Subscribers to the
+// channel action channel receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,

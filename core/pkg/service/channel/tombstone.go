@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/types"
 )
 
 const (
@@ -34,8 +35,11 @@ const (
 )
 
 // MirrorTables returns the tables of the records that a channel change writes beside
-// the channel: its tombstones. Pass them as bind.ServiceConfig.Mirrors.
-func MirrorTables() []string { return []string{tombstoneTableName} }
+// the channel: its tombstones, and the pending drops of a delete. Pass them as
+// bind.ServiceConfig.Mirrors.
+func MirrorTables() []string {
+	return []string{tombstoneTableName, types.Name[PendingDrop]()}
+}
 
 // path is the folder and the name of a channel.
 type path struct {
@@ -393,11 +397,16 @@ func movedGroup(g *group.Key, moves map[group.Key]*group.Key) *group.Key {
 	return g
 }
 
-// Heal heals the channels with keys at their current paths with the defaults, as a
-// create does, in the transaction of w. A caller that moves channels onto tombstone
-// paths calls it, since a plain move does not heal. Service.Heal instead starts healing
-// at open and heals the built-in channels. Until Service.Heal runs, Heal does nothing.
-func (w Writer) Heal(ctx context.Context, keys ...Key) error {
+// Heal heals the channels with keys at their current paths, as a create does, in the
+// transaction of w, and leaves each holder that keep accepts on the deleted channel.
+// Nil keep leaves none. A caller that moves channels onto tombstone paths calls it,
+// since a plain move does not heal. Service.Heal instead starts healing at open and
+// heals the built-in channels. Until Service.Heal runs, Heal does nothing.
+func (w Writer) Heal(
+	ctx context.Context,
+	keep func(holder gorp.Target) bool,
+	keys ...Key,
+) error {
 	if len(keys) == 0 {
 		return nil
 	}
@@ -408,14 +417,19 @@ func (w Writer) Heal(ctx context.Context, keys ...Key) error {
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	return w.heal(ctx, channels)
+	return w.heal(ctx, channels, keep)
 }
 
 // heal moves the links that cfg.Retargets accepts from the deleted channel of each
-// tombstone at the path of one of channels onto that channel, and deletes those
-// tombstones. A tombstone's list drops, since before a rewire it holds only gaps. Until
-// Heal runs, heal does nothing.
-func (w Writer) heal(ctx context.Context, channels []Channel) error {
+// tombstone at the path of one of channels onto that channel, except those of the
+// holders that keep accepts, and deletes those tombstones. Nil keep leaves no holder. A
+// tombstone's list drops, since before a rewire it holds only gaps. Until Heal runs,
+// heal does nothing.
+func (w Writer) heal(
+	ctx context.Context,
+	channels []Channel,
+	keep func(holder gorp.Target) bool,
+) error {
 	if !w.svc.healing.Load() {
 		return nil
 	}
@@ -423,17 +437,14 @@ func (w Writer) heal(ctx context.Context, channels []Channel) error {
 	if err != nil || len(moves) == 0 {
 		return err
 	}
-	only := w.svc.cfg.Retargets
-	if only == nil {
-		only = func(gorp.ReferenceID) bool { return false }
-	}
-	if err = w.svc.table.Retarget(
-		ctx,
-		w.tx,
-		moves,
-		gorp.RetargetOnly(only),
+	opts := []gorp.RetargetOption{
+		gorp.RetargetOnly(w.svc.retargets()),
 		gorp.RetargetFromMissing(),
-	); err != nil {
+	}
+	if keep != nil {
+		opts = append(opts, gorp.RetargetKeep(keep))
+	}
+	if err = w.svc.table.Retarget(ctx, w.tx, moves, opts...); err != nil {
 		return err
 	}
 	dead := make([]Key, 0, len(moves))
@@ -473,6 +484,137 @@ func (w Writer) takenTombstones(
 	return moves, nil
 }
 
+// retargets returns cfg.Retargets, or a function that accepts no reference when it is
+// nil.
+func (s *Service) retargets() func(gorp.ReferenceID) bool {
+	if s.cfg.Retargets == nil {
+		return func(gorp.ReferenceID) bool { return false }
+	}
+	return s.cfg.Retargets
+}
+
+// Heal is the heal of a tombstone by the channel that moves onto its path.
+type Heal struct {
+	// Channel is the key of the channel that moves onto the path.
+	Channel Key
+	// Tombstone is the tombstone at the path, which the heal deletes.
+	Tombstone Tombstone
+	// Holders are the entries that hold the deleted channel through a reference that
+	// the heal points at Channel.
+	Holders []gorp.Target
+	// Kept are the entries that hold the deleted channel through a reference that the
+	// heal leaves.
+	Kept []gorp.Target
+}
+
+// Heals returns the heals that Writer.Heal makes after each channel in moves moves to
+// the folder that it maps to, or out of any folder for nil, as snap sees them, sorted
+// by tombstone key. An index that a moved channel takes along, as Writer.Apply moves
+// it, counts as moved to the same folder. A channel that keeps its path heals nothing.
+// Until Service.Heal runs, Heals returns none.
+func (s *Service) Heals(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	moves map[Key]*group.Key,
+) ([]Heal, error) {
+	if !s.healing.Load() || len(moves) == 0 {
+		return nil, nil
+	}
+	arrivals, err := s.arrivals(ctx, snap, moves)
+	if err != nil || len(arrivals) == 0 {
+		return nil, err
+	}
+	var taken []Tombstone
+	if err = s.tombstones.table.NewRetrieve().
+		Where(s.tombstones.paths.Filter(slices.Collect(maps.Keys(arrivals))...)).
+		Entries(&taken).
+		Exec(ctx, snap); err != nil || len(taken) == 0 {
+		return nil, err
+	}
+	slices.SortFunc(
+		taken,
+		func(a, b Tombstone) int { return cmp.Compare(a.Key, b.Key) },
+	)
+	dead := make([]Key, len(taken))
+	for i, t := range taken {
+		dead[i] = t.Key
+	}
+	deps, err := s.table.DependentsEach(ctx, snap, dead)
+	if err != nil {
+		return nil, err
+	}
+	only := s.retargets()
+	heals := make([]Heal, len(taken))
+	for i := range taken {
+		p, _ := tombstonePath(&taken[i])
+		h := Heal{Channel: arrivals[p], Tombstone: taken[i]}
+		for _, d := range deps[i] {
+			if isRewire(d) {
+				continue
+			}
+			if only(gorp.ReferenceID{Table: d.Holder.Table, Name: d.Reference}) {
+				if !slices.Contains(h.Holders, d.Holder) {
+					h.Holders = append(h.Holders, d.Holder)
+				}
+			} else if !slices.Contains(h.Kept, d.Holder) {
+				h.Kept = append(h.Kept, d.Holder)
+			}
+		}
+		heals[i] = h
+	}
+	return heals, nil
+}
+
+// arrivals maps the new path of each channel that moves takes off its path, and of
+// each index that such a channel takes along, to the key of that channel or index.
+func (s *Service) arrivals(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	moves map[Key]*group.Key,
+) (map[path]Key, error) {
+	var moving []Channel
+	if err := s.newRetrieve().
+		Where(MatchKeys(slices.Collect(maps.Keys(moves))...)).
+		Entries(&moving).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	to := maps.Clone(moves)
+	var taken Keys
+	for _, c := range moving {
+		from := c.Group
+		c.Group = moves[c.Key()]
+		takes, err := s.takesIndex(ctx, snap, c.Key(), from, c)
+		if err != nil {
+			return nil, err
+		}
+		if !takes {
+			continue
+		}
+		if _, ok := moves[c.Index()]; !ok {
+			taken = append(taken, c.Index())
+		}
+		to[c.Index()] = c.Group
+	}
+	if len(taken) > 0 {
+		var indexes []Channel
+		if err := s.newRetrieve().
+			Where(MatchKeys(taken...)).
+			Entries(&indexes).
+			Exec(ctx, snap); err != nil {
+			return nil, err
+		}
+		moving = append(moving, indexes...)
+	}
+	arrivals := make(map[path]Key, len(moving))
+	for _, c := range moving {
+		if g := to[c.Key()]; !sameGroup(c.Group, g) {
+			arrivals[pathOf(c.Name, g)] = c.Key()
+		}
+	}
+	return arrivals, nil
+}
+
 // created returns the channels of channels whose keys written holds.
 func created(channels []Channel, written Keys) []Channel {
 	if len(written) == len(channels) {
@@ -502,6 +644,6 @@ func (s *Service) Heal(ctx context.Context) error {
 			Exec(ctx, tx); err != nil {
 			return err
 		}
-		return s.NewWriter(tx).heal(ctx, builtIns)
+		return s.NewWriter(tx).heal(ctx, builtIns, nil)
 	})
 }

@@ -194,6 +194,79 @@ export const waitForCacheCurrent = async (
   await expect.poll(() => client[field].current).toBe(true);
 };
 
+const RECONCILED =
+  "the cache reconciled during the request count, so the count is void";
+
+/** Thrown by a {@link RequestCount} when the client's cache reconciled during it. */
+export class CacheReconciledError extends Error {
+  constructor() {
+    super(RECONCILED);
+    this.name = CacheReconciledError.name;
+  }
+}
+
+/**
+ * Retries a test that threw a {@link CacheReconciledError}, and no other error, so the
+ * test counts its requests again. The condition is a pattern on the message: under
+ * Node, Vitest does not call a function condition, so it would retry every failure.
+ */
+export const RECONCILE_RETRY = { count: 2, condition: new RegExp(`^${RECONCILED}$`) };
+
+/** Longer than the 100 ms debounce of the refetch that a miss or a go-live starts. */
+const QUIET = TimeSpan.milliseconds(250);
+
+/** The requests that a client sent while its cache stayed current. */
+export interface RequestCount {
+  /**
+   * @returns the bodies of the requests to target since the count started.
+   * @throws {CacheReconciledError} if the change stream missed changes or dropped
+   * during the count.
+   */
+  to: (target: string) => unknown[];
+  /** Starts the count again, as {@link countRequests} starts it. */
+  clear: () => Promise<void>;
+}
+
+/**
+ * Counts the requests that the client sends until the test finishes. The count starts
+ * when the cache is current and no miss or drop came for longer than a refetch
+ * debounce, so a refetch that a miss or a reconnect started is not in it. A miss or a
+ * drop during the count starts a reconcile that fetches what the cache holds, so the
+ * count is then void.
+ */
+export const countRequests = async (
+  client: Synnax,
+  field: "cache" = "cache",
+): Promise<RequestCount> => {
+  const cache = client[field];
+  const send = spyOnSend(client);
+  let reconciled = false;
+  const reconcile = (): void => {
+    reconciled = true;
+  };
+  const stops = [cache.onMissed(reconcile), cache.onStreamDown(reconcile)];
+  onTestFinished(() => {
+    stops.forEach((stop) => stop());
+    send.mockRestore();
+  });
+  const clear = async (): Promise<void> => {
+    do {
+      await waitForCacheCurrent(client, field);
+      reconciled = false;
+      await sleep.sleep(QUIET);
+    } while (reconciled || !cache.current);
+    send.mockClear();
+  };
+  await clear();
+  return {
+    to: (target) => {
+      if (reconciled) throw new CacheReconciledError();
+      return requestsTo(send, target);
+    },
+    clear,
+  };
+};
+
 export interface RequestHold {
   /** Holds each matching request while engaged. Give it to the client as middleware. */
   middleware: Middleware;

@@ -208,6 +208,11 @@ Channel struct {
     rewires     Rewire[]?           {
         @doc value "are the channels that held the path before this one, oldest first."
     }
+    description string = "" {
+        @doc value           "is free text that says what the channel holds."
+        @search secondary
+        @validate max_length 1024
+    }
 
     action Create {
         channel Created
@@ -393,6 +398,10 @@ APIChannel struct {
         """
         @include
     }
+    description string = "" {
+        @doc value           "is free text that says what the channel holds."
+        @validate max_length 1024
+    }
 
     @cpp name      "Channel"
     @create
@@ -514,4 +523,32 @@ Where filter Channel {
         limit.
     """
     @response type     APIChannel
+}
+
+PendingDrop struct {
+    key  uuid  {
+        @doc value "is the key of the pending drop, made by the delete."
+        @key
+    }
+    keys Key[] {
+        @doc value """
+            are the channels whose records the delete removed and whose storage it
+            drops.
+        """
+    }
+
+    @cpp omit
+    @doc value  """
+        is a channel delete whose storage drop has not finished. The delete saves it in
+        the transaction that removes the records, and the drop clears it once the
+        storage is gone. Each start drops the storage of every pending drop left, then
+        clears it.
+    """
+    @go entry
+    @go marshal
+    @go migrate
+    @go output  "core/pkg/service/channel"
+    @pb omit
+    @py omit
+    @ts omit
 }

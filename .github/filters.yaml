@@ -228,6 +228,10 @@ console: &console
   - core/pkg/service/icd/testdata/data_types.json
   - core/pkg/service/icd/testdata/routes.json
 
+desktop_shell:
+  - *console
+  - .github/scripts/apt_install.sh
+
 site_common: &site_common
   - *lyra
   - *ts
@@ -498,6 +502,7 @@ protobuf:
 ci_scripts:
   - *py
   - .agents/skills/**
+  - .github/agents/**
   - .github/scripts/**
   - .github/workflows/**
   - deploy/preview/**

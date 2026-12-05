@@ -193,8 +193,9 @@ def post(rec: dict[str, Any], *, target: Target, gh: GH) -> None:
     reported = {(f.path, render.title(render.heading(f))) for f in review.findings}
     review = _drop(review, gone)
     run = f"repos/{t.repo}/check-runs/{t.check_run}"
+    output = render.check(review)
     # The summary links the check run, so its output lands first.
-    write(gh, "PATCH", run, {"output": render.check(review)})
+    write(gh, "PATCH", run, {"output": output})
     blob = f"https://github.com/{t.repo}/blob/{t.head}"
     diff = _diff_lines(t, gh)
     # GitHub threads only the files of the diff. A finding on another file goes in the
@@ -240,7 +241,10 @@ def post(rec: dict[str, Any], *, target: Target, gh: GH) -> None:
     )
     body = render.splice(body.removesuffix("\n"), block)
     write(gh, "PATCH", f"repos/{t.repo}/pulls/{t.pr}", {"body": body})
-    write(gh, "PATCH", run, {"status": "completed", "conclusion": "success"})
+    # A write without the output clears its text, which the skip, the carry, and a
+    # rescore read.
+    done = {"status": "completed", "conclusion": "success", "output": output}
+    write(gh, "PATCH", run, done)
     try:
         fixed = {
             (f.path, f.title): f.reason

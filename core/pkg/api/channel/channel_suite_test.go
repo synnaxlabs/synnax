@@ -93,6 +93,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Status:      statusSvc,
 		Calculation: layer.Calculation,
 		Impact:      layer.Impact,
+		Tree:        layer.Tree,
 	}))
 	binder := MustSucceed(
 		bind.NewService(bind.ServiceConfig{
@@ -102,7 +103,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			Mirrors: channel.MirrorTables(),
 		}),
 	)
-	createChannels = apiSvc.CreateHandler(binder)
+	createChannels = bind.Write(binder, apiSvc.Create)
 	deleteChannels = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieveChannels = bind.Read(binder, apiSvc.Retrieve)

@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 """The Linux Driver, run on synnax-server-2 of the HITL station: a tower with a
-real-time kernel and an Arduino Mega on USB."""
+real-time kernel, and an Arduino Mega and a LabJack T7 on USB."""
 
 import pathlib
 

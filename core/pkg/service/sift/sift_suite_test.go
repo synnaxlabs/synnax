@@ -122,6 +122,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Calculation: calcSvc,
 		Channel:     channelSvc,
 		Status:      statusSvc,
+		Group:       groupSvc,
 	}))
 	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           db,

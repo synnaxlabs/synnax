@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 // Package bus holds what serial, TCP, and UDP tasks share: the read entries and write
-// targets of their configs, and the channels that a deploy made for each message read.
+// targets of their configs, the channels that a deploy made for each message read, and
+// the service that stores their configs.
 package bus
 
 import (
@@ -20,9 +21,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 )
 
-// Reads returns the framed read of each enabled entry of entries, at entries.i of a
-// config.
-func Reads(entries []ReadEntry) []read.Read {
+// framedReads returns the framed read of each enabled entry of entries, at entries.i of
+// a config.
+func framedReads(entries []ReadEntry) []read.Read {
 	var reads []read.Read
 	for i, e := range entries {
 		if e.Disabled {
@@ -38,8 +39,7 @@ func Reads(entries []ReadEntry) []read.Read {
 	return reads
 }
 
-// DetachEntries detaches the reads of each of entries with r, as read.DetachEach does.
-func DetachEntries(
+func detachEntries(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	r read.Resolver,

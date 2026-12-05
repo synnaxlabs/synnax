@@ -44,7 +44,9 @@ const bindStates = (
 });
 
 interface DrawnProps
-  extends Resolved, Pick<Config, "color" | "orientation" | "scale" | "motionDisabled"> {
+  extends
+    Resolved,
+    Pick<Config, "color" | "orientation" | "mirrored" | "scale" | "motionDisabled"> {
   value: Custom.StateValues;
   readings?: Record<string, Custom.Reading>;
   onClick?: () => void;
@@ -62,6 +64,7 @@ const Drawn = ({
   invalid,
   color,
   orientation,
+  mirrored,
   scale,
   motionDisabled,
   value,
@@ -82,6 +85,7 @@ const Drawn = ({
       spec={spec}
       builtIn={builtIn}
       orientation={orientation}
+      mirrored={mirrored}
       scale={scale}
       paints={paints}
       readings={readings}
@@ -178,8 +182,16 @@ export const Node = ({
   selected,
   onConfigChange,
 }: NodeProps<Config>): ReactElement => {
-  const { label, orientation, scale, color, states, stalenessTimeout, motionDisabled } =
-    config;
+  const {
+    label,
+    orientation,
+    mirrored,
+    scale,
+    color,
+    states,
+    stalenessTimeout,
+    motionDisabled,
+  } = config;
   const resolved = useResolved(config.spec);
   const bound = bindStates(resolved, states);
   const commandChannels =
@@ -250,6 +262,7 @@ export const Node = ({
         {...bound}
         color={color}
         orientation={orientation}
+        mirrored={mirrored}
         scale={scale}
         motionDisabled={motionDisabled}
         value={value}
@@ -285,6 +298,7 @@ const NO_VALUES: Custom.StateValues = new Map();
 export const Preview = ({
   color,
   orientation,
+  mirrored,
   scale,
   motionDisabled,
   ...rest
@@ -295,6 +309,7 @@ export const Preview = ({
       {...bound}
       color={color}
       orientation={orientation}
+      mirrored={mirrored}
       scale={scale}
       motionDisabled={motionDisabled}
       value={NO_VALUES}

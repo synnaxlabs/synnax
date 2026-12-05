@@ -15,10 +15,10 @@ import { z } from "zod";
 
 import { group } from "@/group";
 import {
+  countRequests,
   createTestClient,
-  requestsTo,
-  spyOnSend,
-  waitForCacheCurrent,
+  RECONCILE_RETRY,
+  retrievesOf,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -86,24 +86,24 @@ describe("channel paths shared with the Core", () => {
 
   it.each(cases)(
     "should look up $name from the cache once the Core answers it",
+    { retry: RECONCILE_RETRY },
     async (c) => {
       const { ch, path, parent } = await createCase(c);
       // The change stream told this client of no folder and no channel.
       const local = createTestClient();
       await waitForStreamLive(local.connection);
-      await waitForCacheCurrent(local);
-      const send = spyOnSend(local);
+      const count = await countRequests(local);
       const [first] = await local.channels.lookUp([path]);
       expect(first.key).toEqual(ch.key);
-      expect(requestsTo(send, "/channel/retrieve")).toHaveLength(1);
+      expect(retrievesOf(count, [ch.key])).toHaveLength(1);
       // The client reads the folders on the path after the Core answers.
       if (parent != null)
         await expect.poll(() => local.groups.getCachedPath(parent.key)).toBeDefined();
-      send.mockClear();
+      await count.clear();
       const [again] = await local.channels.lookUp([path], { includePath: true });
       expect(again.key).toEqual(ch.key);
       expect(again.path).toEqual(path);
-      expect(requestsTo(send, "/channel/retrieve")).toHaveLength(0);
+      expect(retrievesOf(count, [ch.key])).toEqual([]);
     },
   );
 });

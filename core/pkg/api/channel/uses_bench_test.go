@@ -89,6 +89,7 @@ func benchRetrieve(
 		Status:      layer.Status,
 		Calculation: layer.Calculation,
 		Impact:      layer.Impact,
+		Tree:        layer.Tree,
 	})
 	if err != nil {
 		b.Fatalf("failed to open the API service: %v", err)

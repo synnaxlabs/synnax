@@ -73,6 +73,8 @@ export const isAlphanumericKey = (key: Key): key is AlphanumericKey =>
 // The printable keys outside the alphanumeric set. Every other Key names an action
 // (Enter, Escape, the arrows) rather than a character.
 const PUNCTUATION_KEYS_SET = new Set<Key>([
+  "BracketLeft",
+  "BracketRight",
   "Equal",
   "Minus",
   "Period",
@@ -101,6 +103,8 @@ export const KEYS = [
   "Minus",
   "Period",
   "Quote",
+  "BracketLeft",
+  "BracketRight",
   "PageUp",
   "PageDown",
   "End",
@@ -209,6 +213,12 @@ export interface Event {
    * level that have not yet been notified still receive the event.
    */
   stopPropagation: () => void;
+  /**
+   * Stops the browser default of the press or release, such as the page zoom on Control
+   * and =. The repeats of a held key keep the default of their press stopped. A release
+   * that has no event of its own ignores the call.
+   */
+  preventDefault: () => void;
 }
 
 /** A callback that is fired when a trigger is activated. */

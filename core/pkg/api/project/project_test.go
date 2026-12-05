@@ -337,6 +337,7 @@ var _ = Describe("Delete", func() {
 		ctx SpecContext,
 	) {
 		grantOn(ctx, u.ResourceID(), access.ActionDelete, p.ResourceID())
+		grantOn(ctx, u.ResourceID(), access.ActionRetrieve, l.ResourceID())
 		Expect(deleteAs(ctx)).Error().
 			To(denied(u, access.ActionDelete, l.ResourceID()))
 		Expect(projectExists(ctx, p.Key)).To(BeTrue())

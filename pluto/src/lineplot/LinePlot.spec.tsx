@@ -1490,6 +1490,93 @@ describe("LinePlot", () => {
         ).rejects.toThrow();
       });
     });
+
+    describe("channel of a type that a plot cannot draw", () => {
+      const TYPES = ["string", "json", "bytes", "uuid"];
+      const unplottable = new Map<string, channel.Channel>();
+      let virtual: channel.Channel;
+      beforeAll(async () => {
+        const created = await client.channels.create(
+          TYPES.map((dataType) => ({ name: id.create(), dataType, virtual: true })),
+        );
+        created.forEach((ch, i) => unplottable.set(TYPES[i], ch));
+        virtual = await client.channels.create({
+          name: id.create(),
+          dataType: DataType.FLOAT32,
+          virtual: true,
+        });
+      });
+
+      const json = (): channel.Channel => {
+        const ch = unplottable.get("json");
+        if (ch == null) throw new Error("no json channel");
+        return ch;
+      };
+
+      it.each(TYPES)(
+        "should take no %s channel dropped on the plot area",
+        async (t) => {
+          const ch = unplottable.get(t);
+          if (ch == null) throw new Error(`no ${t} channel`);
+          const { drop, getByTestId, lastDropped } = await renderPlot([
+            Channel.createHaulItem(ch.key),
+          ]);
+          await drop();
+          expect(lastDropped()).toBeUndefined();
+          expect(getByTestId("y1").textContent).toBe("");
+        },
+      );
+
+      it.each([
+        ["X axis", "xAxis"],
+        ["Y axis", "yAxis"],
+      ] as const)(
+        "should take no JSON channel dropped on the %s",
+        async (_, target) => {
+          const rendered = await renderPlot([Channel.createHaulItem(json().key)]);
+          await rendered.drop(rendered[target]);
+          expect(rendered.lastDropped()).toBeUndefined();
+          expect(rendered.getByTestId("x1").textContent).toBe("0");
+          expect(rendered.getByTestId("y1").textContent).toBe("");
+        },
+      );
+
+      it("should add only the channels of one drop that a plot can draw", async () => {
+        const [first] = channels;
+        const { drop, getByTestId, lastDropped } = await renderPlot([
+          Channel.createHaulItem(json().key),
+          Channel.createHaulItem(first.key),
+        ]);
+        await drop();
+        await waitFor(() =>
+          expect(getByTestId("y1").textContent).toBe(String(first.key)),
+        );
+        expect(lastDropped()).toEqual([first.key]);
+      });
+
+      it("should mark no target for a drag of a JSON channel", async () => {
+        const { viewport, xAxis, yAxis } = await renderPlot([
+          Channel.createHaulItem(json().key),
+        ]);
+        await act(async () => {
+          fireEvent.dragStart(screen.getByTestId("source"));
+        });
+        expect(
+          [viewport, xAxis, yAxis].some((el) => el.hasAttribute("data-droppable")),
+        ).toBe(false);
+      });
+
+      it("should add a virtual channel of a type that a plot can draw", async () => {
+        const { drop, getByTestId, lastDropped } = await renderPlot([
+          Channel.createHaulItem(virtual.key),
+        ]);
+        await drop();
+        await waitFor(() =>
+          expect(getByTestId("y1").textContent).toBe(String(virtual.key)),
+        );
+        expect(lastDropped()).toEqual([virtual.key]);
+      });
+    });
   });
 });
 

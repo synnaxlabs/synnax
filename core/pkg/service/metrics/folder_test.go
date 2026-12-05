@@ -65,6 +65,7 @@ var _ = Describe("Folder", func() {
 			Calculation: calcs,
 			Channel:     channels,
 			Status:      statuses,
+			Group:       groups,
 		}))
 		framers := MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 			DB:           node.DB,

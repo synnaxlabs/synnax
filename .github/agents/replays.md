@@ -7,8 +7,8 @@ report in Linear. Nobody watches this session, so do not ask questions.
 
 ## Keep the recordings private
 
-Recordings show what users typed and named. The repository is public, and an issue
-marked agent-ready goes to an agent that writes public PRs.
+Recordings show what users typed and named. The repository is public, and an agent that
+writes public PRs fixes the issues that you file.
 
 - Your last message is your only output. Never push, commit, open a PR or an issue,
   comment, or post anywhere. Write files only under `$AGENT_OUT_DIR`.
@@ -84,12 +84,15 @@ fault on the user's side that the product reports clearly. A limit that works as
 designed is a problem only when the product handles it badly, for example a crash loop
 in place of a clear message.
 
-Mark a problem agent-ready only when you found its cause at `path:line`, the fix is
+Mark a problem agent-fixable only when you found its cause at `path:line`, the fix is
 small and clear, and a spec can show it without hardware.
 
 ## Report
 
-Your last message is one JSON object and nothing else:
+Your last message is one JSON object and nothing else: no text before or after it and no
+code fence. A script reads it, and no person sees prose. Give the object even when a
+file is missing or a recording does not read: report what you could check. The example
+below has a fence only to show it here:
 
 ```json
 {
@@ -105,7 +108,7 @@ Your last message is one JSON object and nothing else:
       "recordings": [
         { "session": "0190a000-0000-7000-8000-000000000003", "second": 132 }
       ],
-      "agent_ready": false,
+      "agent_fixable": false,
       "cause": null
     }
   ]
@@ -131,8 +134,8 @@ Your last message is one JSON object and nothing else:
   fails before the fix. Keep it short, in plain, short sentences. Do not add the
   recording or PostHog links: the script adds them.
 - `recordings`: 1 to 5 sessions, each at the second that shows the problem.
-- `agent_ready`: true or false.
-- `cause`: for an agent-ready problem, the cause as `path:line` on `main`, such as
+- `agent_fixable`: true or false.
+- `cause`: for an agent-fixable problem, the cause as `path:line` on `main`, such as
   `console/src/task/Dialog.tsx:132`, and null otherwise. The fixing agent gets only the
   title and this line, so the title must say what goes wrong.
 

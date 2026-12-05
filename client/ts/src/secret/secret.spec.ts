@@ -20,11 +20,13 @@ import { secret } from "@/secret";
 import { task } from "@/task";
 import {
   CERTIFICATE,
+  countRequests,
   createTestClient,
   expectDeleted,
   expectLive,
   holdResponses,
   PushStreamer,
+  RECONCILE_RETRY,
   requestsTo,
   spyOnSend,
   waitForStreamLive,
@@ -501,39 +503,41 @@ describe("Secret", () => {
       }
     });
 
-    it("should list a secret that the client creates with no fetch", async () => {
-      const prefix = id.create();
-      const client = createTestClient();
-      await waitForStreamLive(client.connection);
-      const list = client.secrets.watch({
-        name: { startsWith: prefix },
-        includeUses: true,
-      });
-      const off = list.onChange(() => {});
-      try {
-        await list.retrieve();
-        const send = spyOnSend(client);
-        const created = await client.secrets.create({
-          name: `${prefix}-0`,
-          source: "stored",
-          value: "abc",
+    it(
+      "should list a secret that the client creates with no fetch",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const prefix = id.create();
+        const client = createTestClient();
+        await waitForStreamLive(client.connection);
+        const list = client.secrets.watch({
+          name: { startsWith: prefix },
+          includeUses: true,
         });
-        expect(
-          list.getCached()?.records.map(({ key, uses }) => ({ key, uses })),
-        ).toEqual([{ key: created.key, uses: [] }]);
-        // Past the debounce of a refetch that the echo of the set could start.
-        await sleep.sleep(TimeSpan.milliseconds(500));
-        // A refetch of uses selects by key, and a fetch of the list by name.
-        const listFetches = send.mock.calls.filter(
-          ([target, req]) =>
-            target === "/secret/retrieve" &&
-            (req as { where: { name?: unknown } }).where.name != null,
-        );
-        expect(listFetches).toHaveLength(0);
-      } finally {
-        off();
-      }
-    });
+        const off = list.onChange(() => {});
+        try {
+          await list.retrieve();
+          const count = await countRequests(client);
+          const created = await client.secrets.create({
+            name: `${prefix}-0`,
+            source: "stored",
+            value: "abc",
+          });
+          expect(
+            list.getCached()?.records.map(({ key, uses }) => ({ key, uses })),
+          ).toEqual([{ key: created.key, uses: [] }]);
+          // Past the debounce of a refetch that the echo of the set could start.
+          await sleep.sleep(TimeSpan.milliseconds(500));
+          // A refetch of uses selects by key, and a fetch of the list by name.
+          const listFetches = count
+            .to("/secret/retrieve")
+            .filter((req) => (req as { where: { name?: unknown } }).where.name != null);
+          expect(listFetches).toHaveLength(0);
+        } finally {
+          off();
+        }
+      },
+    );
 
     it("should refetch the uses of a secret for a new subscriber", async () => {
       const client = createTestClient({ clock });

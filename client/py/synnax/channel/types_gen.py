@@ -234,6 +234,7 @@ class Payload(BaseModel):
         path: Is the names of the channel's folders from the top, then its name, joined
             by '.'. It is filled only when a retrieve request asks for it, and only when
             the caller can retrieve every folder on it.
+        description: Is free text that says what the channel holds.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -252,6 +253,7 @@ class Payload(BaseModel):
     uses: list[Use] | None = None
     calculated: bool = False
     path: str | None = None
+    description: str = Field(max_length=1024, default="")
 
     @_override
     def __hash__(self) -> int:
@@ -325,6 +327,7 @@ class New(BaseModel):
         path: Is the names of the channel's folders from the top, then its name, joined
             by '.'. It is filled only when a retrieve request asks for it, and only when
             the caller can retrieve every folder on it.
+        description: Is free text that says what the channel holds.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -343,6 +346,7 @@ class New(BaseModel):
     uses: list[Use] | None = Field(default=None, exclude=True)
     calculated: bool = False
     path: str | None = Field(default=None, exclude=True)
+    description: str = Field(max_length=1024, default="")
 
     @_override
     def __hash__(self) -> int:

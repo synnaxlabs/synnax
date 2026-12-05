@@ -64,8 +64,7 @@ var _ = Describe("Delete claim", func() {
 		Expect(db.svc.ClaimDelete(keys)).Error().To(SatisfyAll(
 			MatchError(cesium.ErrOpen),
 			MatchError(fmt.Sprintf(
-				"channel <%d>: cannot close channel because there are 1 unclosed "+
-					"writers accessing it: %v",
+				"channel <%d>: there are 1 unclosed writers/iterators accessing it: %v",
 				key,
 				cesium.ErrOpen,
 			)),
@@ -134,4 +133,66 @@ var _ = Describe("Delete claim", func() {
 		cancel()
 		Expect(db.svc.Open(openCtx, cfg)).Error().To(MatchError(context.Canceled))
 	})
+})
+
+var _ = Describe("Delete claim on a stored channel", func() {
+	var (
+		db   *testDB
+		key  cesium.ChannelKey
+		keys channel.Keys
+		cfg  writer.Config
+	)
+	BeforeEach(func(ctx SpecContext) {
+		db = mustOpenDBOnFS(ctx, fs.NewMem())
+		key = GenerateChannelKey()
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key:      key,
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		})).To(Succeed())
+		keys = channel.Keys{channel.Key(key)}
+		cfg = writer.Config{
+			ControlSubject: testSubject,
+			Keys:           keys,
+			Start:          10 * telem.SecondTS,
+			Sync:           new(true),
+		}
+	})
+
+	It("Should refuse a claim on a stored channel that a writer holds", func(
+		ctx SpecContext,
+	) {
+		w := MustSucceed(db.svc.Open(ctx, cfg))
+		Expect(db.svc.ClaimDelete(keys)).Error().To(SatisfyAll(
+			MatchError(cesium.ErrOpen),
+			MatchError(fmt.Sprintf(
+				"channel <%d>: there are 1 unclosed writers/iterators accessing it: %v",
+				key,
+				cesium.ErrOpen,
+			)),
+		))
+		Expect(w.Close()).To(Succeed())
+		release := MustSucceed(db.svc.ClaimDelete(keys))
+		release()
+	})
+
+	It(
+		"Should fail as not found a writer that waits out a claim whose delete "+
+			"removed the channel",
+		func(ctx SpecContext) {
+			release := MustSucceed(db.svc.ClaimDelete(keys))
+			opened := make(chan error, 1)
+			go func() {
+				w, err := db.svc.Open(context.WithoutCancel(ctx), cfg)
+				if err == nil {
+					err = w.Close()
+				}
+				opened <- err
+			}()
+			Consistently(opened).ShouldNot(Receive())
+			Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
+			release()
+			Eventually(opened).Should(Receive(MatchError(cesium.ErrChannelNotFound)))
+		},
+	)
 })
