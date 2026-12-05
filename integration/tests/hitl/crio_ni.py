@@ -51,11 +51,12 @@ class CRIOAnalogRead(CRIOCase, NIAnalogReadTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AIChannel]:
         idx = create_index(client, "hitl_crio_ai_time")
         return [
             sy.ni.AIVoltageChannel(
+                device=devices["Mod1"].key,
                 port=i,
                 channel=create_channel(
                     client,
@@ -81,12 +82,13 @@ class CRIOAnalogWrite(CRIOCase, NIAnalogWriteTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AOVoltageChannel]:
         cmd_idx = create_index(client, "hitl_crio_ao_cmd_time")
         state_idx = create_index(client, "hitl_crio_ao_state_time")
         return [
             sy.ni.AOVoltageChannel(
+                device=devices["Mod2"].key,
                 cmd_channel=create_channel(
                     client,
                     name=f"hitl_crio_ao_cmd_{i}",
@@ -119,7 +121,6 @@ class CRIOAnalogLoopback(CRIOAnalogRead):
         outputs = CRIOAnalogWrite.create_channels(self.client, {"Mod2": output})
         write = sy.ni.AnalogWriteTask(
             name="HITL cRIO Analog Loopback Write",
-            device=output.key,
             state_rate=self.SAMPLE_RATE,
             channels=outputs,
         )
@@ -187,11 +188,12 @@ class CRIOThermocoupleRead(CRIOCase, NIAnalogReadTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AIChannel]:
         idx = create_index(client, "hitl_crio_tc_time")
         return [
             sy.ni.AIThermocoupleChannel(
+                device=devices["Mod3"].key,
                 port=0,
                 channel=create_channel(
                     client,

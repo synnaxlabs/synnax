@@ -53,8 +53,8 @@ class DriverNIDigitalWrite(Latency):
 
         self.log("Searching for NI DO device: SYMod1")
         # Sim device must be set up in NI MAX
-        dev = client.devices.retrieve(location="SYMod1", one=True)
-        self.log(f"Found NI DO device: {dev.location}")
+        dev = client.ni.devices.retrieve(alias="SYMod1", one=True)
+        self.log(f"Found NI DO device: {dev.key}")
 
         self.log("Creating Channels")
 
@@ -92,10 +92,10 @@ class DriverNIDigitalWrite(Latency):
         # Create Task
         tsk = sy.ni.DigitalWriteTask(
             name="Basic Digital Write",
-            device=dev.key,
             state_rate=sy.Rate.HZ * 2000,
             channels=[
                 sy.ni.DOChannel(
+                    device=dev.key,
                     cmd_channel=do_1_cmd.key,
                     state_channel=do_1_state.key,
                     port=0,

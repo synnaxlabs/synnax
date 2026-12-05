@@ -185,6 +185,34 @@ class Sync {
         it->second = std::move(merged);
     }
 
+    /// @brief tracks the resources that the Core holds on the rack, except those that a
+    /// signal changed while it read them. Requires scan_mu.
+    x::errors::Error track_held() {
+        std::uint64_t start = 0;
+        {
+            std::lock_guard lock(this->mu);
+            start = this->epoch;
+        }
+        auto [held, err] = this->store->retrieve(this->rack);
+        if (err) return err;
+        std::lock_guard lock(this->mu);
+        const auto signaled = [&](const std::string &match) {
+            const auto it = this->versions.find(match);
+            return it != this->versions.end() && it->second > start;
+        };
+        // The Core can lose or gain a row without a signal, such as on a restart.
+        std::unordered_set<std::string> stored;
+        for (auto &res: held) {
+            auto match = this->store->match_key(res);
+            stored.insert(match);
+            if (!signaled(match)) this->tracked[match] = std::move(res);
+        }
+        std::erase_if(this->tracked, [&](const auto &entry) {
+            return !stored.contains(entry.first) && !signaled(entry.first);
+        });
+        return x::errors::NIL;
+    }
+
 public:
     Sync(
         std::unique_ptr<Store<D>> store,
@@ -210,31 +238,11 @@ public:
         const auto keep = [&](const x::errors::Error &err) {
             if (err && !first_err) first_err = err;
         };
-        std::uint64_t start = 0;
-        {
-            std::lock_guard lock(this->mu);
-            start = this->epoch;
-        }
-        auto [held, held_err] = this->store->retrieve(this->rack);
-        if (held_err) return held_err;
+        if (const auto err = this->track_held()) return err;
         std::vector<Result> results;
         std::vector<std::optional<D>> snapshot;
         {
             std::lock_guard lock(this->mu);
-            const auto signaled = [&](const std::string &match) {
-                const auto it = this->versions.find(match);
-                return it != this->versions.end() && it->second > start;
-            };
-            // The Core can lose or gain a row without a signal, such as on a restart.
-            std::unordered_set<std::string> stored;
-            for (auto &res: held) {
-                auto match = this->store->match_key(res);
-                stored.insert(match);
-                if (!signaled(match)) this->tracked[match] = std::move(res);
-            }
-            std::erase_if(this->tracked, [&](const auto &entry) {
-                return !stored.contains(entry.first) && !signaled(entry.first);
-            });
             // The last report wins, as hardware that moves can show up in two places
             // for one scan.
             std::unordered_set<std::string> seen;
@@ -329,6 +337,14 @@ public:
         }
         if (!statuses.empty()) keep(this->store->set_statuses(statuses));
         return first_err;
+    }
+
+    /// @brief tracks the resources that the Core holds on the rack, so that get sees
+    /// them before the first sync.
+    /// @returns the error of the rack retrieve.
+    x::errors::Error load() {
+        std::lock_guard scan_lock(this->scan_mu);
+        return this->track_held();
     }
 
     /// @brief returns the tracked resource with the match key.

@@ -122,7 +122,8 @@ jobs:
           - surface: client-cpp
             paths: client/cpp scripts/surface_cpp.py
             uv: true
-    # The Core surfaces build the Core twice without a cache, in up to 21 minutes.
+    # The Core surfaces build the Core once without a cache, in about 20 minutes on
+    # Windows. The base build then reuses each package the pull request did not change.
     timeout-minutes: 45
     steps:
       - name: Checkout repository
