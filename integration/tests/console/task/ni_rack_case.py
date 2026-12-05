@@ -18,8 +18,9 @@ class NIRackCase(HardwareCase, ConsoleCase):
     """ConsoleCase with a helper to create the NI test rack the form tests share."""
 
     def create_test_ni_rack(self, rack_name: str, *, device_name: str) -> None:
-        """Create a rack holding one unconfigured NI 9229 module, both deleted in
-        teardown."""
+        """Create a rack holding one NI 9229 module, both deleted in teardown. The
+        module has an identifier, so no configure form renames it on the first
+        channel, and later channels still find it by name."""
         rack = self.create_test_rack(rack_name)
         self.create_test_ni_devices(
             [
@@ -29,6 +30,7 @@ class NIRackCase(HardwareCase, ConsoleCase):
                     model="NI 9229",
                     resource_name=str(uuid4()),
                     alias=device_name,
+                    identifier=f"{device_name}Mod1",
                 )
             ]
         )
