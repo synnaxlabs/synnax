@@ -196,6 +196,39 @@ describe("Device.Select", () => {
     await waitFor(() => expect(screen.getByText(`rack:${dev.rack}`)).toBeTruthy());
   });
 
+  it("should keep the rack of the last selected device when an earlier read ends later", async () => {
+    type Retrieve = Device.SelectSource["retrieve"];
+    type Selected = Awaited<ReturnType<Retrieve>>;
+    const pending = new Map<string, (selected: Selected) => void>();
+    const List = ({ onChange }: Device.SelectListProps): ReactElement => (
+      <>
+        <button onClick={() => onChange("first", { clicked: "first" })}>
+          pick first
+        </button>
+        <button onClick={() => onChange("second", { clicked: "second" })}>
+          pick second
+        </button>
+      </>
+    );
+    const retrieve: Retrieve = async (_, key) =>
+      await new Promise((resolve) => pending.set(key, resolve));
+    const onConfigure = vi.fn();
+    await renderSelect({
+      make: uniqueName("make"),
+      onConfigure,
+      source: { List, retrieve },
+    });
+    fireEvent.click(await screen.findByText("pick first"));
+    fireEvent.click(screen.getByText("pick second"));
+    await waitFor(() => expect(pending.size).toBe(2));
+    pending.get("second")?.({ rack: 2, configured: true });
+    await screen.findByText("rack:2");
+    pending.get("first")?.({ rack: 1, configured: false });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByText("rack:2")).toBeTruthy();
+    expect(onConfigure).not.toHaveBeenCalled();
+  });
+
   it("should show the empty content when no devices match the make", async () => {
     await renderSelect({ make: uniqueName("make"), onConfigure: vi.fn() });
     fireEvent.click(await findDialogTrigger());

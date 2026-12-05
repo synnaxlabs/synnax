@@ -12,6 +12,7 @@ import type { Form } from "@synnaxlabs/lyra/form";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
 import { deep, primitive } from "@synnaxlabs/x";
+import { useRef } from "react";
 
 const path = deep.path<{ rack: number }>();
 
@@ -30,7 +31,8 @@ const retrieveGeneric: RetrieveSelected = async (client, key) =>
 
 /**
  * Returns what a task form runs after its device changes: it sets the task's rack to
- * the device's rack, and calls onConfigure when the device is not configured.
+ * the device's rack, and calls onConfigure when the device is not configured. A read
+ * that ends after a later change does nothing.
  */
 export const useHandleChange = (
   onConfigure: (key: device.Key) => void,
@@ -38,10 +40,13 @@ export const useHandleChange = (
 ): ((key: device.Key, ctx: Form.ContextValue) => void) => {
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
+  const latest = useRef<device.Key>(undefined);
   return (key, { set }) => {
+    latest.current = key;
     if (client == null || primitive.isZero(key)) return;
     handleError(async () => {
       const { configured, rack } = await retrieve(client, key);
+      if (latest.current !== key) return;
       set(path.rack, rack);
       if (!configured) onConfigure(key);
     }, "Failed to retrieve device");
