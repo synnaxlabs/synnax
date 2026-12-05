@@ -11,6 +11,7 @@
 #include <limits>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1496,9 +1497,10 @@ std::vector<int32_t> slice_of_four(Fixture &f, const int32_t start, const int32_
                           {wasmtime::Val(h), wasmtime::Val(start), wasmtime::Val(end)}
                       )
                       .unwrap();
-    std::vector<int32_t> values;
     const auto *s = f.state->get(result[0].i32());
     if (s == nullptr) throw std::runtime_error("slice returned no series");
+    std::vector<int32_t> values;
+    values.reserve(s->size());
     for (size_t i = 0; i < s->size(); i++)
         values.push_back(s->at<int32_t>(static_cast<int>(i)));
     return values;
