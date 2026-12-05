@@ -10,6 +10,7 @@
 import { modbus, type Synnax, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -17,6 +18,7 @@ import { Modbus } from "@/feature/modbus";
 import { createModbusServer } from "@/feature/modbus/testutil";
 import {
   awaitEditableForm,
+  clickDeploy,
   createChannelReadOnlyClient,
   createTaskReadOnlyClient,
   createWithHook,
@@ -256,6 +258,86 @@ describe("Write", () => {
     const cmd = await client.channels.retrieve(second);
     expect(cmd.dataType.toString()).toBe("float32");
     expect(await deployRegister("uint16")).toBe(first);
+  });
+
+  describe("command channel names", () => {
+    const coilDraft = async (device: modbus.server.Key, name = "") =>
+      await createDraft(client, {
+        ...Modbus.Task.WRITE_SCHEMAS.config.parse({}),
+        device,
+        channels: [
+          {
+            ...Modbus.Task.WRITE_CHANNEL_SCHEMAS.coil.parse({ type: "coil" }),
+            key: id.create(),
+            name,
+          },
+        ],
+      });
+
+    const deployCoil = async (draft: task.Task<Modbus.Task.WriteSchemas>) => {
+      const { container, unmount } = await renderWrite({ client, taskKey: draft.key });
+      const deployed = await deployAndAwaitTask(
+        client,
+        container,
+        draft.key,
+        Modbus.Task.WRITE_SCHEMAS,
+      );
+      await reportTaskStopped(client, deployed.payload);
+      unmount();
+      return deployed.config.channels[0].channel;
+    };
+
+    const expectDeployFails = async (draft: task.Task<Modbus.Task.WriteSchemas>) => {
+      const { container } = await renderWrite({ client, taskKey: draft.key });
+      await clickDeploy(container);
+      await screen.findByText("Failed to start task");
+    };
+
+    it("should reuse the unbound channel of a generated name", async () => {
+      const dev = await createModbusServer(client);
+      const index = await client.channels.create({
+        name: `${dev.name}_coil_output_0_cmd_time`,
+        dataType: "timestamp",
+        isIndex: true,
+      });
+      const existing = await client.channels.create({
+        name: `${dev.name}_coil_output_0_cmd`,
+        dataType: "uint8",
+        index: index.key,
+      });
+      expect(await deployCoil(await coilDraft(dev.key))).toBe(existing.key);
+    });
+
+    it("should not reuse a channel that another server binds", async () => {
+      const first = await createModbusServer(client);
+      const bound = await deployCoil(await coilDraft(first.key));
+      const second = await client.modbus.servers.create({
+        rack: first.rack,
+        name: first.name,
+        connection: first.connection,
+      });
+      await expectDeployFails(await coilDraft(second.key));
+      const stored = await client.modbus.servers.retrieve({ key: second.key });
+      expect(stored.writes.map(({ channel }) => channel)).not.toContain(bound);
+    });
+
+    it("should not reuse a channel that has the typed name", async () => {
+      const dev = await createModbusServer(client);
+      const name = uniqueName("modbus_sensor");
+      const index = await client.channels.create({
+        name: `${name}_index`,
+        dataType: "timestamp",
+        isIndex: true,
+      });
+      const sensor = await client.channels.create({
+        name,
+        dataType: "uint8",
+        index: index.key,
+      });
+      await expectDeployFails(await coilDraft(dev.key, name));
+      const stored = await client.modbus.servers.retrieve({ key: dev.key });
+      expect(stored.writes.map(({ channel }) => channel)).not.toContain(sensor.key);
+    });
   });
 
   it("should rename and remove a channel through the context menu", async () => {
