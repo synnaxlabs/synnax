@@ -173,8 +173,8 @@ class MQTTBrokerCase(SimulatorCase):
     broker: mqtt.broker.Broker | None = None
 
     def setup(self) -> None:
-        super().setup()
         self.broker = self._connect_broker()
+        super().setup()
 
     def _connect_broker(self) -> mqtt.broker.Broker:
         """Get or create the broker of the simulator on the device rack."""
