@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type device } from "@synnaxlabs/client";
+import { channel } from "@synnaxlabs/client";
 import { bounds, type record } from "@synnaxlabs/x";
 import { z } from "zod";
 
@@ -20,8 +20,6 @@ export const INTEGRATION_KEY = "labjack";
 
 export const SCAN_TYPE = "labjack_scan";
 
-export const makeZ = z.literal(MAKE);
-
 export const T4_MODEL = "LJM_dtT4";
 export type T4Model = typeof T4_MODEL;
 
@@ -32,7 +30,6 @@ export const T8_MODEL = "LJM_dtT8";
 export type T8Model = typeof T8_MODEL;
 
 export type Model = T4Model | T7Model | T8Model;
-export const modelZ = z.enum([T4_MODEL, T7_MODEL, T8_MODEL]);
 
 /** A connector on an accessory board, such as X3 of a Mux80. */
 export interface Connector {
@@ -274,19 +271,3 @@ export const ZERO_PROPERTIES: Properties = {
   [DI_PORT_TYPE]: { channels: {} },
   [DO_PORT_TYPE]: { channels: {} },
 };
-
-export interface Device extends device.Device<
-  typeof propertiesZ,
-  typeof makeZ,
-  typeof modelZ
-> {}
-
-export const SCHEMAS = {
-  properties: propertiesZ,
-  make: makeZ,
-  model: modelZ,
-} as const satisfies device.DeviceSchemas<
-  typeof propertiesZ,
-  typeof makeZ,
-  typeof modelZ
->;

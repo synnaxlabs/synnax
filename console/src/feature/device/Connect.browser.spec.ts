@@ -43,7 +43,8 @@ describe("Device.useConnectModal", () => {
       });
       await open({ rack: rack.key });
       const reasons = await screen.findAllByText("Driver not running");
-      expect(reasons).toHaveLength(Device.INTEGRATIONS.length);
+      // LabJack lists from its typed device table, outside INTEGRATIONS.
+      expect(reasons).toHaveLength(Device.INTEGRATIONS.length + 1);
     });
 
     it("should name only the integrations the scoped Driver does not run", async () => {
@@ -61,6 +62,7 @@ describe("Device.useConnectModal", () => {
         (await screen.findByText(title)).closest("button")?.querySelector("svg")?.style
           .color;
       expect(await logo("NI hardware")).toEqual("rgb(3, 181, 133)");
+      expect(await logo("LabJack hardware")).toEqual("rgb(141, 2, 0)");
     });
 
     it("should open a connect form at the scoped rack, then go back", async () => {
