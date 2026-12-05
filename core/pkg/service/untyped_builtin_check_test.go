@@ -12,6 +12,7 @@ package service_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -20,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -192,4 +194,47 @@ var _ = Describe("Untyped built-in holders at start", func() {
 					Not(Equal(channelv1.MetricsFolder)),
 				))
 		})
+
+	It("Should move two top-level folders off two built-in names once across a "+
+		"restart", func(ctx SpecContext) {
+		const lineplotSet = "sy_lineplot_set"
+		n := testutil.NewNode(ctx)
+		cmd, set := folder(taskCmd), folder(lineplotSet)
+		storeV062(
+			ctx,
+			n,
+			[]string{UniqueChannelName()},
+			func([]channelv1.Channel) {},
+			cmd,
+			set,
+		)
+		// folderWarnings returns the number of folder rename warnings.
+		folderWarnings := func() int {
+			GinkgoHelper()
+			isFolder := func(_ gorp.Context, s *status.Status[any]) (bool, error) {
+				return s.Message == "Renamed folder", nil
+			}
+			var statuses []status.Status[any]
+			Expect(gorp.NewRetrieve[status.Key, status.Status[any]]().
+				Where(gorp.Match(isFolder)).
+				Entries(&statuses).
+				Exec(ctx, n.DB)).To(Succeed())
+			return len(statuses)
+		}
+		first := MustSucceed(svctestutil.OpenLayer(ctx, n))
+		expectBuiltIn(ctx, n, first, taskCmd)
+		expectBuiltIn(ctx, n, first, lineplotSet)
+		Expect(folderName(ctx, n, cmd.Key)).To(Equal(taskCmd + "_2"))
+		Expect(folderName(ctx, n, set.Key)).To(Equal(lineplotSet + "_2"))
+		Expect(renameStatuses(ctx, n)).
+			To(SatisfyAll(HaveKey(taskCmd+"_2"), HaveKey(lineplotSet+"_2")))
+		Expect(folderWarnings()).To(Equal(2))
+		Expect(first.Close(ctx)).To(Succeed())
+		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		expectBuiltIn(ctx, n, l, taskCmd)
+		expectBuiltIn(ctx, n, l, lineplotSet)
+		Expect(folderName(ctx, n, cmd.Key)).To(Equal(taskCmd + "_2"))
+		Expect(folderName(ctx, n, set.Key)).To(Equal(lineplotSet + "_2"))
+		Expect(folderWarnings()).To(Equal(2))
+	})
 })
