@@ -683,6 +683,31 @@ var _ = Describe("A store from core/v0.62.0", func() {
 		}))
 	})
 
+	It("Should keep each line on the handle that it shares", func(ctx SpecContext) {
+		db := openShipped(ctx)
+		stored := decodeReleased[v13.Schematic]("shared_points.hex")
+		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		openService(ctx, db)
+		sc := retrieveSchematic(ctx, db, stored.Key)
+		at := func(node, param string) schematic.Handle {
+			return schematic.Handle{Node: node, Param: param}
+		}
+		ends := lo.Map(sc.Edges, func(e schematic.Edge, _ int) [2]schematic.Handle {
+			return [2]schematic.Handle{e.Source, e.Target}
+		})
+		Expect(ends).To(Equal([][2]schematic.Handle{
+			{at("vent_a", "2"), at("tank", "1")},
+			{at("vent_b", "2"), at("tank", "1")},
+			{at("tank", "1"), at("vent_c", "1")},
+			{at("tank", "4"), at("drain_a", "2")},
+			{at("drain_b", "1"), at("tank", "4")},
+			{at("vent_a", "1"), at("drain_a", "1")},
+		}))
+		Expect(sc.Nodes).To(HaveLen(len(stored.Nodes)))
+	})
+
 	It("Should give each line that has the key of a valve a new key", func(
 		ctx SpecContext,
 	) {
