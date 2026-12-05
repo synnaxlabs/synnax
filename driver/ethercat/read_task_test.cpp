@@ -175,6 +175,17 @@ protected:
         };
     }
 
+    /// @brief returns the base config with one input channel that reads the int16 at
+    /// 0x6000:1 into a new data channel.
+    x::json::json create_int16_config() {
+        const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
+        auto cfg = this->create_base_config();
+        cfg["channels"].push_back(
+            this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
+        );
+        return cfg;
+    }
+
     x::json::json create_input_channel_config(
         const synnax::channel::Channel &channel,
         uint16_t index,
@@ -519,11 +530,7 @@ TEST_F(EtherCATReadTest, SlaveOnAnotherNetworkIsInvalid) {
     other.key += "_eth1";
     other.properties["network"] = "eth1";
     ASSERT_NIL(this->client->devices.create(other));
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
-    );
+    auto cfg = this->create_int16_config();
     auto off_network = this->create_input_channel_config(
         this->create_data_channel("analog", x::telem::INT16_T),
         0x6000,
@@ -586,11 +593,7 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsATaskWithNoEnabledChannel) {
 /// @brief it should write the cycle time of each sample to the index channel of the
 /// frame.
 TEST_F(EtherCATReadTest, SourceWritesTheSampleTimesToTheIndexChannel) {
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
-    );
+    auto cfg = this->create_int16_config();
     auto parser = x::json::Parser(cfg);
     ReadTaskConfig task_cfg(this->client, parser);
     ASSERT_NIL(parser.error());
@@ -614,11 +617,7 @@ TEST_F(EtherCATReadTest, SourceWritesTheSampleTimesToTheIndexChannel) {
 /// @brief it should start a task past the start timeout while another task brings the
 /// slaves to OP.
 TEST_F(EtherCATReadTest, SourceStartBehindAnotherStartWaitsWhileTheSlavesReachOP) {
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
-    );
+    auto cfg = this->create_int16_config();
     engine::Config engine_cfg;
     engine_cfg.start_timeout = x::telem::MILLISECOND * 100;
     this->engine = std::make_shared<engine::Engine>(
@@ -669,11 +668,7 @@ TEST_F(EtherCATReadTest, StreamRateThatDoesNotDivideSampleRateIsInvalid) {
 /// @brief it should report samples that failed bus cycles dropped as a warning with a
 /// message and a description.
 TEST_F(EtherCATReadTest, SourceReportsDroppedSamplesAsAWarning) {
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
-    );
+    auto cfg = this->create_int16_config();
     auto parser = x::json::Parser(cfg);
     ReadTaskConfig task_cfg(this->client, parser);
     ASSERT_NIL(parser.error());
@@ -744,11 +739,7 @@ TEST_F(EtherCATReadTest, SourceWarnsOfSkippedStartupSettings) {
 /// @brief it should return an empty frame and a warning that names the slave while the
 /// bus lost the only slave of the task.
 TEST_F(EtherCATReadTest, SourceWarnsWithAnEmptyFrameWhileItsSlaveIsLost) {
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
-    );
+    auto cfg = this->create_int16_config();
     auto parser = x::json::Parser(cfg);
     ReadTaskConfig task_cfg(this->client, parser);
     ASSERT_NIL(parser.error());
@@ -981,11 +972,7 @@ TEST_F(EtherCATReadTest, SourceReadsMultipleChannelValues) {
 /// @brief it should retry a read task without a limit while every bus cycle fails,
 /// because the bus recovers a lost device without a limit.
 TEST_F(EtherCATReadTest, ReadTaskRetriesFailedCyclesWithoutALimit) {
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
-    );
+    auto cfg = this->create_int16_config();
     auto manager = std::make_unique<testutil::Manager>();
     manager->configure(NETWORK_INTERFACE, this->mock_master);
     Factory factory(std::move(manager), this->client, this->rack.key);
@@ -1028,11 +1015,7 @@ TEST_F(EtherCATReadTest, ReadTaskRetriesFailedCyclesWithoutALimit) {
 /// @brief it should give a bus start three quarters of the task operation timeout, so
 /// the start returns its own error before the operation times out.
 TEST_F(EtherCATReadTest, FactoryGivesABusStartThreeQuartersOfTheOperationTimeout) {
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
-    );
+    auto cfg = this->create_int16_config();
     auto manager = std::make_unique<testutil::Manager>();
     manager->configure(NETWORK_INTERFACE, this->mock_master);
     // One more try needs up to the 5 s longest retry wait, which fits in 6 s but not in
@@ -1065,11 +1048,7 @@ TEST_F(EtherCATReadTest, FactoryGivesABusStartThreeQuartersOfTheOperationTimeout
 /// @brief it should send only the steps that a fast start reached, each as a loading
 /// status of the start command, and always its latest step before it answers the start.
 TEST_F(EtherCATReadTest, FactoryStartSendsTheStepsItReachedThenStarted) {
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
-    );
+    auto cfg = this->create_int16_config();
     auto manager = std::make_unique<testutil::Manager>();
     manager->configure(NETWORK_INTERFACE, this->mock_master);
     Factory factory(std::move(manager), this->client, this->rack.key);
@@ -1175,11 +1154,7 @@ public:
 /// @brief it should start the bus while the Core does not answer a step, and send the
 /// latest step before the start returns.
 TEST_F(EtherCATReadTest, StartDoesNotWaitOnTheCoreForAStep) {
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
-    );
+    auto cfg = this->create_int16_config();
     auto parser = x::json::Parser(cfg);
     ReadTaskConfig task_cfg(this->client, parser);
     ASSERT_NIL(parser.error());
@@ -1212,11 +1187,7 @@ TEST_F(EtherCATReadTest, StartDoesNotWaitOnTheCoreForAStep) {
 /// @brief it should send no status for a start that a stop ends while it waits for the
 /// start of another task, so the stop answers it.
 TEST_F(EtherCATReadTest, StopDuringAStartSendsNoStatusForTheStart) {
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
-    );
+    auto cfg = this->create_int16_config();
     auto manager = std::make_unique<testutil::Manager>();
     manager->configure(NETWORK_INTERFACE, this->mock_master);
     Factory factory(std::move(manager), this->client, this->rack.key);
@@ -1258,11 +1229,7 @@ TEST_F(EtherCATReadTest, StopDuringAStartSendsNoStatusForTheStart) {
 /// the bus starts, including a setting saved after configure and a slave the task does
 /// not read, and ignore an invalid slave on another network.
 TEST_F(EtherCATReadTest, StartAppliesSavedSlaveSettingsOnTheNetwork) {
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
-    );
+    auto cfg = this->create_int16_config();
     auto manager = std::make_unique<testutil::Manager>();
     manager->configure(NETWORK_INTERFACE, this->mock_master);
     Factory factory(std::move(manager), this->client, this->rack.key);
@@ -1436,11 +1403,7 @@ TEST_F(EtherCATReadTest, StartPassesTheStartupParametersOfASavedDevice) {
 TEST_F(EtherCATReadTest, StartDropsTheSettingsOfADeletedDevice) {
     auto saved = this->create_configured_slave(NETWORK_INTERFACE, 1, false);
     ASSERT_NIL(this->client->devices.create(saved));
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
-    );
+    auto cfg = this->create_int16_config();
     auto manager = std::make_unique<testutil::Manager>();
     manager->configure(NETWORK_INTERFACE, this->mock_master);
     Factory factory(std::move(manager), this->client, this->rack.key);
@@ -1473,11 +1436,7 @@ TEST_F(EtherCATReadTest, StartFailsWhenASlaveOnTheNetworkIsInvalid) {
     auto invalid = this->create_configured_slave(NETWORK_INTERFACE, 1, nullptr);
     invalid.name = "EL3102";
     ASSERT_NIL(this->client->devices.create(invalid));
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
-    );
+    auto cfg = this->create_int16_config();
     auto manager = std::make_unique<testutil::Manager>();
     manager->configure(NETWORK_INTERFACE, this->mock_master);
     Factory factory(std::move(manager), this->client, this->rack.key);
@@ -1509,11 +1468,7 @@ TEST_F(EtherCATReadTest, StartFailsWhenTheSlaveSettingsCannotBeRead) {
     auto client_cfg = test_client_config();
     client_cfg.password = "not-the-password";
     auto unauthorized = std::make_shared<synnax::Synnax>(client_cfg);
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
-    );
+    auto cfg = this->create_int16_config();
     auto manager = std::make_unique<testutil::Manager>();
     manager->configure(NETWORK_INTERFACE, this->mock_master);
     Factory factory(std::move(manager), std::move(unauthorized), this->rack.key);
@@ -1627,11 +1582,7 @@ TEST_F(EtherCATReadTest, StartFailsWhenDevicesAtAPositionDisagree) {
     replacement.properties["serial"] = 0;
     ASSERT_NIL(this->client->devices.create(replacement));
     this->add_bus_slave(2, 54321);
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
-    );
+    auto cfg = this->create_int16_config();
     auto manager = std::make_unique<testutil::Manager>();
     manager->configure(NETWORK_INTERFACE, this->mock_master);
     Factory factory(std::move(manager), this->client, this->rack.key);
