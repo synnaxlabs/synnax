@@ -140,20 +140,13 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Vi
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/view/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/view/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   /** Subscribes to every view set delivered to the cache. */
