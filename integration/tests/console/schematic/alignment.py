@@ -20,8 +20,6 @@ from console.schematic import (
     Setpoint,
     Symbol,
     Valve,
-    ValveThreeWay,
-    ValveThreeWayBall,
 )
 from console.schematic.symbol import (
     box_bottom,
@@ -367,19 +365,21 @@ class Alignment(ConsoleCase):
 
         # Set up Symbols
         valve_threeway = schematic.create_symbol(
-            ValveThreeWay(
+            Valve(
                 label=CHANNEL_NAME,
                 state_channel=CHANNEL_NAME,
                 command_channel=CHANNEL_NAME,
+                symbol_type="Three way",
             )
         )
         valve_threeway.move(delta_x=-150, delta_y=0)
 
         valve_threeway_ball = schematic.create_symbol(
-            ValveThreeWayBall(
+            Valve(
                 label=CHANNEL_NAME,
                 state_channel=CHANNEL_NAME,
                 command_channel=CHANNEL_NAME,
+                symbol_type="Three-way ball",
             )
         )
         valve_threeway_ball.move(delta_x=150, delta_y=-20)
