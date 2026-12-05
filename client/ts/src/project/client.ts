@@ -57,7 +57,7 @@ const createReqZ = z.object({ projects: projectZ.array(), dispatchKey: z.string(
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const exportReqZ = z.object({ key: keyZ, encoding: imex.encodingZ });
 
-/** The import request params. They go on the wire as `file_name`. */
+/** The import request params. */
 const importParamsZ = z
   .object({
     filename: z.string().min(1).optional(),
@@ -67,7 +67,7 @@ const importParamsZ = z
     message: "required",
     path: ["filename"],
   })
-  .transform(({ filename, fileName }) => ({ fileName: filename ?? fileName }));
+  .transform(({ filename, fileName }) => ({ filename: filename ?? fileName }));
 
 const createResZ = z.object({ projects: projectZ.array() });
 const importResZ = z.object({ project: projectZ });

@@ -34,7 +34,7 @@ export interface Options {
 /** The standard options for a JSON import or export. */
 export const JSON_OPTIONS: Options = { encoding: "JSON" };
 
-/** The per-import request params. They go on the wire as `file_name`. */
+/** The per-import request params. */
 const importParamsZ = z
   .object({
     filename: z.string().min(1).optional(),
@@ -48,7 +48,7 @@ const importParamsZ = z
   })
   .transform(({ filename, fileName, ...rest }) => ({
     ...rest,
-    fileName: filename ?? fileName,
+    filename: filename ?? fileName,
   }));
 
 /** The name of the file that an import reads. */
