@@ -64,4 +64,9 @@ export {
 } from "@/query/table";
 export type { Data, FetchOptions, Params, WriteOptions } from "@/query/types";
 export { Uses, type UsesConfig } from "@/query/uses";
-export { optimistic, type OptimisticParams } from "@/query/write";
+export {
+  optimistic,
+  optimisticDelete,
+  type OptimisticDeleteParams,
+  type OptimisticParams,
+} from "@/query/write";
