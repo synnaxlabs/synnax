@@ -289,6 +289,7 @@ public:
     /// @brief cuts every connection and holds new ones open with no answer until
     /// pause.
     void hold() {
+        this->held_count = 0;
         this->holding = true;
         this->cut();
     }

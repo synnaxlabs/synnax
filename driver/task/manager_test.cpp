@@ -1409,8 +1409,8 @@ TEST_F(TaskManagerTest, BootAfterAFailedTaskReadSaysTheDriverRestarted) {
     );
 }
 
-/// @brief it should end the run with the error of the task read when the stream also
-/// fails before the read ends.
+/// @brief it should end the run unserved when the task read fails and the stream close
+/// also fails.
 TEST_F(TaskManagerTest, EndsARunWhoseStreamAndTaskReadFail) {
     // The task read goes through its own pipe, so it waits while the stream breaks.
     CorePipe tasks_pipe(test_client_config().port);
@@ -1440,7 +1440,9 @@ TEST_F(TaskManagerTest, EndsARunWhoseStreamAndTaskReadFail) {
     );
     pipe->cut();
     tasks_pipe.pause();
-    ASSERT_OCCURRED_AS(run.get(), freighter::UNREACHABLE);
+    const auto err = run.get();
+    manager->close();
+    ASSERT_OCCURRED_AS(err, freighter::UNREACHABLE);
     EXPECT_FALSE(served);
 }
 
