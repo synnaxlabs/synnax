@@ -27,12 +27,10 @@ type File interface {
 	io.Writer
 	io.WriterAt
 
-	// Truncate resizes the file to the given size in bytes. It is important to note
-	// that the file offset is NOT changed: i.e. if the file handle was used to write 10
-	// bytes and the file is then truncated to 5 bytes, the file offset will still be at
-	// 10 bytes, rendering the next read to EOF and write to leave null bytes between.
-	// This is the default behavior of the os.File implementation, and the memFS
-	// implementation has been adapted to match this behavior.
+	// Truncate resizes the file to the given size in bytes. The file offset does not
+	// change: if the file handle wrote 10 bytes and the file is then truncated to 5
+	// bytes, the offset stays at 10, so the next read returns EOF and the next write
+	// leaves null bytes between. os.File behaves the same way.
 	//
 	// In addition, the Windows implementation of FS allows a file without write
 	// permissions to be truncated whereas Unix and our memFS implementation do not.
