@@ -54,11 +54,11 @@ const onChannel = (
   channel,
 });
 
-describe("ICD.Write.suit", () => {
+describe("ICD.Write.create bindings", () => {
   it("should put each field with no default on a channel, and leave the rest unbound", () => {
     const setpoint = createField("setpoint", "float");
     const mode = createField("mode", "string", { default: "auto" });
-    expect(ICD.Write.suit([], createJSONMessage([setpoint, mode]))).toEqual([
+    expect(ICD.Write.create(createJSONMessage([setpoint, mode])).bindings).toEqual([
       onChannel(setpoint),
     ]);
   });
@@ -66,107 +66,46 @@ describe("ICD.Write.suit", () => {
   it("should put the first field on a channel when every field has a default", () => {
     const mode = createField("mode", "string", { default: "auto" });
     const open = createField("open", "boolean", { default: false });
-    expect(ICD.Write.suit([], createJSONMessage([mode, open]))).toEqual([
+    expect(ICD.Write.create(createJSONMessage([mode, open])).bindings).toEqual([
       onChannel(mode),
     ]);
   });
 
-  it("should put the first field on a channel when only fixed values remain", () => {
+  it("should put the first field on a channel when only a rule value remains", () => {
     const mode = createField("mode", "string", { default: "auto" });
     const open = createField("open", "boolean", { default: false });
-    const fixed: icd.WriteBinding = {
-      type: "value",
-      field: open.key,
-      value: { type: "boolean", value: true },
-    };
-    expect(ICD.Write.suit([fixed], createJSONMessage([mode, open]))).toEqual([
+    const message = icd.messageZ.parse({
+      name: "command",
+      payload: {
+        format: "json",
+        match: { type: "boolean", pointer: "/open", value: true },
+        fields: [mode, open],
+      },
+    });
+    expect(ICD.Write.create(message).bindings).toEqual([
       onChannel(mode),
-      fixed,
+      { type: "value", field: open.key, value: { type: "boolean", value: true } },
     ]);
   });
 
-  it("should keep the bindings that suit their fields", () => {
-    const setpoint = createField("setpoint", "float");
-    const mode = createField("mode", "string");
-    const bindings: icd.WriteBinding[] = [
-      { ...onChannel(setpoint, 12), dataType: "int32" },
-      { type: "value", field: mode.key, value: { type: "string", value: "auto" } },
-    ];
-    expect(ICD.Write.suit(bindings, createJSONMessage([setpoint, mode]))).toEqual(
-      bindings,
-    );
-  });
-
-  it("should drop the binding of a field that the message no longer has", () => {
+  it("should drop a bound field that the message does not have", () => {
     const setpoint = createField("setpoint", "float");
     const gone = createField("gone", "float");
     expect(
-      ICD.Write.suit(
-        [onChannel(setpoint, 12), onChannel(gone, 13)],
-        createJSONMessage([setpoint]),
-      ),
-    ).toEqual([onChannel(setpoint, 12)]);
+      ICD.Write.create(createJSONMessage([setpoint]), [setpoint.key, gone.key])
+        .bindings,
+    ).toEqual([onChannel(setpoint)]);
   });
 
-  it("should put a field on a channel when its fixed value is of another kind", () => {
-    const mode = createField("mode", "integer");
-    const bindings: icd.WriteBinding[] = [
-      { type: "value", field: mode.key, value: { type: "string", value: "auto" } },
-    ];
-    expect(ICD.Write.suit(bindings, createJSONMessage([mode]))).toEqual([
-      onChannel(mode),
-    ]);
-  });
-
-  it("should drop a data type that a scaled field does not take", () => {
-    const count = createField("count", "integer", { scale: 0.5 });
-    expect(
-      ICD.Write.suit(
-        [{ ...onChannel(count, 12), dataType: "int64" }],
-        createJSONMessage([count]),
-      ),
-    ).toEqual([onChannel(count, 12)]);
-  });
-});
-
-describe("ICD.Write.suit of text and binary fields", () => {
-  it("should keep a fixed value of the kind of a binary field", () => {
-    const valve = createBinaryField("valve", "unsigned", 0);
-    const fixed: icd.WriteBinding = {
-      type: "value",
-      field: valve.key,
-      value: { type: "unsigned", value: "1" },
-    };
-    const setpoint = createBinaryField("setpoint", "float", 8);
-    expect(ICD.Write.suit([fixed], createBinaryMessage([valve, setpoint]))).toEqual([
-      fixed,
-      onChannel(setpoint),
-    ]);
-  });
-
-  it("should put a text field on a channel when its fixed value is not a float", () => {
+  it("should put each field of a text message on a channel", () => {
     const level = createTextField("level", 1);
-    const bindings: icd.WriteBinding[] = [
-      { type: "value", field: level.key, value: { type: "integer", value: "3" } },
-    ];
-    expect(
-      ICD.Write.suit(
-        bindings,
-        createMessage({ format: "text", delimiter: ",", prefix: "", fields: [level] }),
-      ),
-    ).toEqual([onChannel(level)]);
-  });
-
-  it("should keep a numeric data type of a binary field and drop any other", () => {
-    const count = createBinaryField("count", "unsigned", 0);
-    const gear = createBinaryField("gear", "unsigned", 8);
-    const kept: icd.WriteBinding = { ...onChannel(count, 12), dataType: "uint8" };
-    expect(
-      ICD.Write.suit(
-        [kept, { ...onChannel(gear, 13), dataType: "string" }],
-        createBinaryMessage([count, gear]),
-      ),
-    ).toEqual([kept, onChannel(gear, 13)]);
+    const message = createMessage({
+      format: "text",
+      delimiter: ",",
+      prefix: "",
+      fields: [level],
+    });
+    expect(ICD.Write.create(message).bindings).toEqual([onChannel(level)]);
   });
 });
 
@@ -182,7 +121,7 @@ const createSelected = (
   multiplexValues,
 });
 
-describe("ICD.Write.suit of a multiplexed binary message", () => {
+describe("ICD.Write.create bindings of a multiplexed binary message", () => {
   it("should put no field on a channel that a fixed multiplexor never selects", () => {
     const mode = icd.binaryFieldZ.parse({
       key: uuid.create(),
@@ -196,26 +135,9 @@ describe("ICD.Write.suit of a multiplexed binary message", () => {
     const high = createSelected("high", 8, mode, [2]);
     const sub = createSelected("sub", 16, high, [0]);
     expect(
-      ICD.Write.suit(
-        [onChannel(high, 12)],
-        createBinaryMessage([mode, low, high, sub]),
-      ),
+      ICD.Write.create(createBinaryMessage([mode, low, high, sub]), [high.key])
+        .bindings,
     ).toEqual([onChannel(low)]);
-  });
-
-  it("should select the fields of the fixed value of a multiplexor", () => {
-    const mode = createBinaryField("mode", "unsigned", 0);
-    const low = createSelected("low", 8, mode, [1]);
-    const high = createSelected("high", 8, mode, [2]);
-    const fixed: icd.WriteBinding = {
-      type: "value",
-      field: mode.key,
-      value: { type: "unsigned", value: "2" },
-    };
-    expect(ICD.Write.suit([fixed], createBinaryMessage([mode, low, high]))).toEqual([
-      fixed,
-      onChannel(high),
-    ]);
   });
 
   it("should select the fields of the identifier value", () => {
@@ -227,7 +149,7 @@ describe("ICD.Write.suit of a multiplexed binary message", () => {
       field: id.key,
       value: { type: "unsigned", value: "4" },
     });
-    expect(ICD.Write.suit([], message)).toEqual([onChannel(valve)]);
+    expect(ICD.Write.create(message).bindings).toEqual([onChannel(valve)]);
   });
 });
 

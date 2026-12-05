@@ -12,7 +12,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { DataType, deep } from "@synnaxlabs/x";
 
-import { bindingDataType, encodes, valueKind } from "@/platform/icd/dataType";
+import { bindingDataType, encodes } from "@/platform/icd/dataType";
 import { ZERO_DEFAULTS } from "@/platform/icd/default";
 import {
   appendFields,
@@ -131,26 +131,18 @@ export const select = (
   complete(bindings, writeFields(message), unsentOf(message, bindings));
 
 /**
- * @returns bindings, changed to suit the fields that a write binds of message: no
- * binding of a field that is gone, no fixed value of another kind, and no data type
- * that its field does not take. A field that a fixed multiplexor never selects takes no
- * channel. Each other field with no default and no binding takes a channel. When no
- * field takes one, the first field does, because the Core refuses a message that binds
- * no channels.
+ * @returns bindings, without the binding of a field that message lacks. A field that a
+ * fixed multiplexor never selects takes no channel. Each other field with no default
+ * and no binding takes a channel. When no field takes one, the first field does,
+ * because the Core refuses a message that binds no channels.
  */
-export const suit = (
+const suit = (
   bindings: icd.WriteBinding[],
   message: icd.Message,
 ): icd.WriteBinding[] => {
   const fields = writeFields(message);
-  const byKey = new Map(fields.map((f) => [f.key, f]));
-  const kept = bindings.flatMap((b): icd.WriteBinding[] => {
-    const field = byKey.get(b.field);
-    if (field == null) return [];
-    if (b.type === "value") return b.value.type === valueKind(field) ? [b] : [];
-    if (b.dataType == null || encodes(field, b.dataType)) return [b];
-    return [{ type: "channel", field: b.field, channel: b.channel }];
-  });
+  const keys = new Set(fields.map(({ key }) => key));
+  const kept = bindings.filter(({ field }) => keys.has(field));
   const never = unsentOf(message, kept);
   const suited = complete(kept, fields, never);
   const first = fields.find(({ key }) => !never.has(key));

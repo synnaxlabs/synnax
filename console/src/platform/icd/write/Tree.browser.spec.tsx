@@ -134,7 +134,7 @@ describe("ICD.Write.useTree", () => {
     topics: string[],
     fields: icd.JSONField[] = [createSetpoint()],
     bindingsOf: (i: number, message: icd.Message) => icd.WriteBinding[] = (_, m) =>
-      ICD.Write.suit([], m),
+      ICD.Write.create(m).bindings,
   ) => {
     const message: icd.Message = {
       key: uuid.create(),
@@ -215,7 +215,7 @@ describe("ICD.Write.useTree", () => {
       value: { type: "float", value: 5 },
     };
     await renderTargets(["a", "b"], [setpoint, mode], (i, message) => [
-      ...ICD.Write.suit([], message),
+      ...ICD.Write.create(message).bindings,
       ...(i === 0 ? [value] : []),
     ]);
     const [valued, defaulted] = await screen.findAllByRole("treeitem", {

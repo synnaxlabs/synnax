@@ -187,7 +187,7 @@ const createFormatTarget = async (fields: icd.JSONField[]) => {
     key: "t1",
     topic: "plant/valve/set",
     icd: ic.key,
-    message: { message: message.key, bindings: ICD.Write.suit([], message) },
+    message: ICD.Write.create(message),
   });
   return { ic, message, target };
 };
@@ -776,7 +776,7 @@ describe("MQTT Write form", () => {
         key: "t1",
         topic: "plant/valve/set",
         icd: ic.key,
-        message: { message: message.key, bindings: ICD.Write.suit([], message) },
+        message: ICD.Write.create(message),
       });
       const rendered = await renderWrite([target]);
       await screen.findByRole("treeitem", { name: /plant\/valve\/set/ });
@@ -2106,7 +2106,7 @@ describe("MQTT Write form", () => {
         key: "t1",
         topic: "plant/other/set",
         icd: ic.key,
-        message: { message: held.key, bindings: ICD.Write.suit([], held) },
+        message: ICD.Write.create(held),
       });
       const { dialog, draft } = await openOnPickedTopic([other]);
       fireEvent.click(dialog.getByRole("button", { name: "Add 1 target" }));
