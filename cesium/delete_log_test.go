@@ -119,61 +119,6 @@ var _ = Describe("Delete on the pointer log", func() {
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close()).To(Succeed())
 	}
-	It("Should unlink the files of a deleted key once open reads of another key on "+
-		"its clock seek past its Drop, when they seek during its publish", func(
-		ctx SpecContext,
-	) {
-		gone := GenerateChannelKey()
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key: gone, Index: idx, DataType: telem.Int64T,
-		})).To(Succeed())
-		all := []cesium.ChannelKey{idx, data, gone}
-		// Each writer seals the segments that it takes over, so gone gets one segment
-		// for each, and its Drop buries them all in one publish.
-		for i := range 100 {
-			start := telem.TimeStamp(10 + i)
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: all,
-				Clock:    idx,
-				Start:    start * telem.SecondTS,
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(all, []telem.Series{
-				telem.NewSeriesSecondsTSV(start),
-				telem.NewSeriesV(int64(i)),
-				telem.NewSeriesV(int64(i)),
-			}), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
-		}
-		var (
-			stop  = make(chan struct{})
-			seeks sync.WaitGroup
-		)
-		for range 4 {
-			iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
-				Bounds:   telem.TimeRangeMax,
-				Channels: []cesium.ChannelKey{data},
-			}))
-			seeks.Go(func() {
-				for {
-					select {
-					case <-stop:
-						return
-					default:
-						iter.SeekFirst()
-					}
-				}
-			})
-		}
-		Expect(db.Delete([]cesium.ChannelKey{gone})).To(Succeed())
-		Eventually(fs.Exists).
-			WithArguments(strconv.FormatUint(uint64(gone), 10)).
-			WithTimeout(10 * time.Second).
-			Should(BeFalse())
-		close(stop)
-		seeks.Wait()
-	})
-
 	Describe("Reads of the keys on one clock", func() {
 		var (
 			more cesium.ChannelKey
@@ -329,6 +274,59 @@ var _ = Describe("Delete on the pointer log", func() {
 		Expect(iter.SeekFirst()).To(BeTrue())
 		Eventually(fs.Exists).
 			WithArguments(dir).
+			WithTimeout(10 * time.Second).
+			Should(BeFalse())
+	})
+
+	It("Should unlink the files of a deleted key once open reads of another key on "+
+		"its clock seek past its Drop, when they seek during its publish", func(
+		ctx SpecContext,
+	) {
+		gone := GenerateChannelKey()
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key: gone, Index: idx, DataType: telem.Int64T,
+		})).To(Succeed())
+		all := []cesium.ChannelKey{idx, data, gone}
+		// Each writer seals the segments that it takes over, so gone gets one segment
+		// for each, and its Drop buries them all in one publish.
+		for i := range 100 {
+			start := telem.TimeStamp(10 + i)
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: all,
+				Clock:    idx,
+				Start:    start * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(all, []telem.Series{
+				telem.NewSeriesSecondsTSV(start),
+				telem.NewSeriesV(int64(i)),
+				telem.NewSeriesV(int64(i)),
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
+		}
+		var (
+			stop  atomic.Bool
+			seeks sync.WaitGroup
+		)
+		for range 4 {
+			iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+				Bounds:   telem.TimeRangeMax,
+				Channels: []cesium.ChannelKey{data},
+			}))
+			// Cleanups run last in, first out, so the seeks stop before iter closes.
+			DeferCleanup(func() {
+				stop.Store(true)
+				seeks.Wait()
+			})
+			seeks.Go(func() {
+				for !stop.Load() {
+					iter.SeekFirst()
+				}
+			})
+		}
+		Expect(db.Delete([]cesium.ChannelKey{gone})).To(Succeed())
+		Eventually(fs.Exists).
+			WithArguments(strconv.FormatUint(uint64(gone), 10)).
 			WithTimeout(10 * time.Second).
 			Should(BeFalse())
 	})
