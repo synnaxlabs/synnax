@@ -18,6 +18,7 @@ import (
 )
 
 var _ = Describe("Describe", func() {
+	const change = " Change the config, then deploy the task."
 	DescribeTable("Should return the text of an error for a task status",
 		func(err error, description string) {
 			Expect(task.Describe(err)).To(Equal(description))
@@ -25,20 +26,20 @@ var _ = Describe("Describe", func() {
 		Entry("an error that is not a validation error",
 			errors.New("connection refused"), "connection refused",
 		),
-		Entry("a validation error as a sentence",
+		Entry("a validation error as a sentence that says to change the config",
 			validate.Errorf("the task has no enabled targets"),
-			"The task has no enabled targets.",
+			"The task has no enabled targets."+change,
 		),
 		Entry("a validation error with no config path",
 			validate.PathedError(
 				validate.Errorf("channel 4 does not exist"),
 				"entries", "0", "channel",
 			),
-			"Channel 4 does not exist.",
+			"Channel 4 does not exist."+change,
 		),
 		Entry("a validation error that ends in a period with one period",
 			validate.Errorf("message %q has no fields.", "Ping"),
-			`Message "Ping" has no fields.`,
+			`Message "Ping" has no fields.`+change,
 		),
 		Entry("a joined validation error with a line for each member",
 			errors.Join(
@@ -49,7 +50,7 @@ var _ = Describe("Describe", func() {
 					validate.Errorf("channel 5 does not exist"), "entries", "1",
 				),
 			),
-			"Channel 4 does not exist.\nChannel 5 does not exist.",
+			"Channel 4 does not exist.\nChannel 5 does not exist."+change,
 		),
 	)
 })

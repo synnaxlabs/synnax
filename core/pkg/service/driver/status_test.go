@@ -549,7 +549,8 @@ var _ = Describe("StatusHandler", func() {
 			)
 			reporter().Report(ctx, t, "cmd-9", err)
 			Expect(retrieve(ctx).Description).To(Equal(
-				"Topic plant/+/x: must not hold the wildcards + or #.",
+				"Topic plant/+/x: must not hold the wildcards + or #. Change the " +
+					"config, then deploy the task.",
 			))
 		})
 		It("should describe a validation error with no config path when the task "+
@@ -562,7 +563,8 @@ var _ = Describe("StatusHandler", func() {
 			)
 			reporter().Report(ctx, changed, "cmd-2", err)
 			Expect(retrieve(ctx).Description).To(Equal(
-				"The task still runs its last deployed config. Channel 4 does not exist.",
+				"The task still runs its last deployed config. Channel 4 does not " +
+					"exist. Change the config, then deploy the task.",
 			))
 		})
 		It("should write an error status at boot", func(ctx SpecContext) {

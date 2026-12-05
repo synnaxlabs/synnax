@@ -774,7 +774,8 @@ var _ = Describe("Write task", func() {
 			Expect(stat.Message).To(Equal("Failed to deploy changes"))
 			Expect(stat.Description).To(Equal(
 				"The task still runs its last deployed config. Target plant/edit: " +
-					"message Command: field unit: needs a channel or a default.",
+					"message Command: field unit: needs a channel or a default. " +
+					"Change the config, then deploy the task.",
 			))
 			Expect(stat.Details.Running).To(BeTrue())
 		})

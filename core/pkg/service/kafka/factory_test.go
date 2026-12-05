@@ -208,7 +208,8 @@ var _ = Describe("Factory", func() {
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to configure task"))
 				Expect(stat.Description).To(Equal(
-					"Targets: the task has no enabled targets.",
+					"Targets: the task has no enabled targets. Change the config, " +
+						"then deploy the task.",
 				))
 				Expect(stat.Details.Cmd).To(Equal(cmd))
 			},

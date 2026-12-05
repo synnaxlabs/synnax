@@ -30,16 +30,22 @@ func NewStatusDetails(t Task, running bool) StatusDetails {
 }
 
 // Describe returns the text of err for the description of a task status. A validation
-// error reads as a sentence with no config path, so its text must name its subject. A
-// joined error gives one line for each member. Any other error keeps its text.
+// error reads as one sentence per member with no config path, so its text must name its
+// subject, then says to change the config. Any other error keeps its text.
 func Describe(err error) string {
 	if !errors.Is(err, validate.ErrValidation) {
 		return err.Error()
 	}
+	return sentences(err) + " Change the config, then deploy the task."
+}
+
+// sentences returns one line for each member of err, each a sentence with no config
+// path.
+func sentences(err error) string {
 	if members := errors.UnwrapMulti(err); members != nil {
 		lines := make([]string, len(members))
 		for i, m := range members {
-			lines[i] = Describe(m)
+			lines[i] = sentences(m)
 		}
 		return strings.Join(lines, "\n")
 	}

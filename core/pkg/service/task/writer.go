@@ -457,11 +457,10 @@ func (w Writer) reportFit(
 // does not fit, for the validation error unfit. running says whether the task still
 // runs.
 func unfitDescription(unfit error, running bool) string {
-	d := Describe(unfit) + " Change the config, then deploy the task."
 	if running {
-		return "The task still runs its last deployed config. " + d
+		return "The task still runs its last deployed config. " + Describe(unfit)
 	}
-	return d
+	return Describe(unfit)
 }
 
 // syncHash stores the hash of the config of the task with the given key, and attaches a
