@@ -233,7 +233,7 @@ var _ = Describe("Text holder", func() {
 		})
 
 		It("Should hold no text for an Arc that does not exist", func(ctx SpecContext) {
-			_, ok := MustSucceed2(svc.ReadText(ctx, db, arc.Key(uuid.New())))
+			_, ok := MustSucceed2(svc.ReadText(ctx, db, uuid.New()))
 			Expect(ok).To(BeFalse())
 		})
 	})
