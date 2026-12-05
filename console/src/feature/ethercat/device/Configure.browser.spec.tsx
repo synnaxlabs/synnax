@@ -10,7 +10,7 @@
 import { ethercat } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { id, TimeStamp } from "@synnaxlabs/x";
+import { caseconv, id, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1198,8 +1198,12 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       slave: ethercat.slave.Slave,
       settings = createDewesoftXSettings(false),
     ) => {
+      // An action carries its value in the snake case of the Core.
+      const { path, convert } = caseconv.camelToSnakePath(["settings"], {
+        schema: ethercat.slave.slaveZ,
+      });
       await client.ethercat.slaves.dispatch(slave.key, [
-        ethercat.slave.set({ path: ["settings"], value: settings }),
+        ethercat.slave.set({ path, value: convert(settings) }),
         ethercat.slave.set({ path: ["switched_at"], value: SWITCHED_AT }),
       ]);
     };

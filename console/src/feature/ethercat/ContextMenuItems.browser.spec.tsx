@@ -375,7 +375,7 @@ describe("EtherCAT device ContextMenuItems", () => {
       expect(screen.queryByRole("textbox", { name: "SYNC0 cycle" })).toBeNull();
       await pickMode(DC_DESCRIPTION);
       expect(screen.getByRole("textbox", { name: "SYNC0 cycle" })).toBeTruthy();
-      fireEvent.click(findButton("Save"));
+      await act(async () => fireEvent.click(findButton("Save")));
       await waitFor(async () =>
         expect(await retrieveOpMode(slave.key)).toEqual({
           index: 1,
@@ -411,7 +411,7 @@ describe("EtherCAT device ContextMenuItems", () => {
       fireEvent.click(
         await screen.findByText("The Driver uses SM sync", { exact: false }),
       );
-      fireEvent.click(findButton("Save"));
+      await act(async () => fireEvent.click(findButton("Save")));
       await waitFor(async () =>
         expect(await retrieveOpMode(slave.key)).toBeUndefined(),
       );
@@ -444,7 +444,7 @@ describe("EtherCAT device ContextMenuItems", () => {
     it("should show the cycles in auto when its mode needs one typed", async () => {
       const slave = await openConfigure({ opModes: [NO_CYCLE_MODE] });
       typeCycle("SYNC0 cycle", "300");
-      fireEvent.click(findButton("Save"));
+      await act(async () => fireEvent.click(findButton("Save")));
       await waitFor(async () =>
         expect(await retrieveOpMode(slave.key)).toEqual({
           index: 0,
@@ -501,7 +501,7 @@ describe("EtherCAT device ContextMenuItems", () => {
       const sync0 = screen.getByRole("textbox", { name: "SYNC0 cycle" });
       expect(sync0).toHaveProperty("value", "62μs 500ns");
       typeCycle("SYNC0 cycle", "62.6");
-      fireEvent.click(findButton("Save"));
+      await act(async () => fireEvent.click(findButton("Save")));
       await waitFor(async () =>
         expect(await retrieveOpMode(slave.key)).toEqual({
           index: 0,
@@ -524,7 +524,7 @@ describe("EtherCAT device ContextMenuItems", () => {
       expect(
         screen.getByText("SYNC0 ticks each bus cycle. SYNC1 is off."),
       ).toBeTruthy();
-      fireEvent.click(findButton("Save"));
+      await act(async () => fireEvent.click(findButton("Save")));
       await waitFor(async () =>
         expect(await retrieveOpMode(slave.key)).toEqual({
           index: 0,
@@ -542,7 +542,7 @@ describe("EtherCAT device ContextMenuItems", () => {
           exact: false,
         }),
       ).toBeTruthy();
-      fireEvent.click(findButton("Save"));
+      await act(async () => fireEvent.click(findButton("Save")));
       await waitFor(async () =>
         expect(await retrieveOpMode(slave.key)).toEqual({
           index: 0,
@@ -560,7 +560,7 @@ describe("EtherCAT device ContextMenuItems", () => {
       expect(
         screen.getByText("SYNC1 cycle must be a multiple of the SYNC0 cycle"),
       ).toBeTruthy();
-      fireEvent.click(findButton("Save"));
+      await act(async () => fireEvent.click(findButton("Save")));
       await act(async () => {});
       expect(saving()).toBe(false);
       expect(await retrieveOpMode(slave.key)).toBeUndefined();
@@ -573,7 +573,7 @@ describe("EtherCAT device ContextMenuItems", () => {
       expect(
         screen.getByText("SYNC1 cycle must be a multiple of the SYNC0 cycle"),
       ).toBeTruthy();
-      fireEvent.click(findButton("Save"));
+      await act(async () => fireEvent.click(findButton("Save")));
       await act(async () => {});
       expect(saving()).toBe(false);
       expect(await retrieveOpMode(slave.key)).toBeUndefined();
@@ -586,7 +586,7 @@ describe("EtherCAT device ContextMenuItems", () => {
       expect(
         screen.getByText("SYNC0 cycle of 5s is over the limit of 4s 294ms 967μs 295ns"),
       ).toBeTruthy();
-      fireEvent.click(findButton("Save"));
+      await act(async () => fireEvent.click(findButton("Save")));
       await act(async () => {});
       expect(saving()).toBe(false);
       expect(await retrieveOpMode(slave.key)).toBeUndefined();
@@ -600,7 +600,7 @@ describe("EtherCAT device ContextMenuItems", () => {
       expect(
         screen.getByText("SYNC1 cycle of 6s is over the limit of 5s 294ms 967μs 295ns"),
       ).toBeTruthy();
-      fireEvent.click(findButton("Save"));
+      await act(async () => fireEvent.click(findButton("Save")));
       await act(async () => {});
       expect(saving()).toBe(false);
       expect(await retrieveOpMode(slave.key)).toBeUndefined();
@@ -614,7 +614,7 @@ describe("EtherCAT device ContextMenuItems", () => {
       expect(
         screen.getByText("SYNC1 shift of -1μs is under the limit of 0s"),
       ).toBeTruthy();
-      fireEvent.click(findButton("Save"));
+      await act(async () => fireEvent.click(findButton("Save")));
       await act(async () => {});
       expect(saving()).toBe(false);
       expect(await retrieveOpMode(slave.key)).toBeUndefined();
@@ -635,7 +635,7 @@ describe("EtherCAT device ContextMenuItems", () => {
       );
       const help = screen.getByText("This mode gives no SYNC0 cycle. Type one.");
       expect(help.classList.contains("lyra--status-warning")).toBe(true);
-      fireEvent.click(findButton("Save"));
+      await act(async () => fireEvent.click(findButton("Save")));
       await waitFor(async () =>
         expect(await retrieveOpMode(slave.key)).toBeUndefined(),
       );
@@ -651,7 +651,7 @@ describe("EtherCAT device ContextMenuItems", () => {
       const help = screen.getByText("This mode gives no SYNC0 cycle. Type one.");
       expect(help.classList.contains("lyra--status-error")).toBe(true);
       expect(screen.queryByText("each bus cycle", { exact: false })).toBeNull();
-      fireEvent.click(findButton("Save"));
+      await act(async () => fireEvent.click(findButton("Save")));
       await act(async () => {});
       expect(saving()).toBe(false);
       expect(await retrieveOpMode(slave.key)).toEqual(smChoice);
@@ -659,7 +659,7 @@ describe("EtherCAT device ContextMenuItems", () => {
       expect(
         screen.queryByText("This mode gives no SYNC0 cycle. Type one."),
       ).toBeNull();
-      fireEvent.click(findButton("Save"));
+      await act(async () => fireEvent.click(findButton("Save")));
       await waitFor(async () =>
         expect(await retrieveOpMode(slave.key)).toEqual({
           index: 1,
@@ -680,7 +680,7 @@ describe("EtherCAT device ContextMenuItems", () => {
         },
       });
       expect(screen.getByText("The device sets its own clock ticks.")).toBeTruthy();
-      fireEvent.click(findButton("Save"));
+      await act(async () => fireEvent.click(findButton("Save")));
       await waitFor(async () =>
         expect(await retrieveOpMode(slave.key)).toEqual({
           index: 1,
@@ -700,7 +700,7 @@ describe("EtherCAT device ContextMenuItems", () => {
         opModes: [SM_MODE, DC_MODE],
         opMode: STALE_CHOICE,
       });
-      fireEvent.click(findButton("Save"));
+      await act(async () => fireEvent.click(findButton("Save")));
       await act(async () => {});
       expect(saving()).toBe(false);
       expect(screen.getByText(STALE_ERROR)).toBeTruthy();
@@ -715,7 +715,7 @@ describe("EtherCAT device ContextMenuItems", () => {
       await pickMode(DC_DESCRIPTION);
       expect(screen.queryByText(STALE_ERROR)).toBeNull();
       expect(screen.getByRole("textbox", { name: "SYNC0 cycle" })).toBeTruthy();
-      fireEvent.click(findButton("Save"));
+      await act(async () => fireEvent.click(findButton("Save")));
       await waitFor(async () =>
         expect(await retrieveOpMode(slave.key)).toEqual({
           index: 1,
