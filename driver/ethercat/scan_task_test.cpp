@@ -1682,6 +1682,13 @@ TEST_F(EtherCATScanSignalTest, ReportsASlaveThatAUserDisables) {
     EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
     EXPECT_EQ(status.message, "Device disabled");
     EXPECT_EQ(status.details.slave, s.key);
+    EXPECT_TRUE(status.details.connected);
+}
+
+/// @brief it should mark a slave that a scan finds as connected.
+TEST_F(EtherCATScanSignalTest, MarksAFoundSlaveConnected) {
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    EXPECT_TRUE(this->status(this->slave_at(1).key).details.connected);
 }
 
 /// @brief it should report a disabled slave that a user enables.
@@ -1709,7 +1716,9 @@ TEST_F(EtherCATScanSignalTest, KeepsTheStatusOfASlaveDisabledDuringAScan) {
         this->master->on_scan(nullptr);
     });
     ASSERT_NIL_P(this->scanner->scan({.count = 2}));
-    EXPECT_EQ(this->status(s.key).message, "Device disabled");
+    const auto status = this->status(s.key);
+    EXPECT_EQ(status.message, "Device disabled");
+    EXPECT_TRUE(status.details.connected);
 }
 
 /// @brief it should write no status for a slave of another rack that a user disables.

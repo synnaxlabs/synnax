@@ -123,6 +123,11 @@ bool same_mode(
     return found->mode->value == stored->mode->value;
 }
 
+/// @brief whether the last scan found the slave on its bus.
+bool is_connected(const SlaveResource &s) {
+    return s.status.has_value() && s.status->details.connected;
+}
+
 /// @brief whether the catalog of the slave marks an entry that only other software
 /// reads, so a scan can show that a switch to Synnax took effect.
 bool marks_entries(const slave::Properties &props) {
@@ -576,7 +581,7 @@ Scanner::scan(const common::ScannerContext &scan_ctx) {
     for (const auto &[match, disabled]: scanned_disabled)
         if (const auto got = this->slaves.get(match);
             got.has_value() && got->disabled != disabled)
-            this->set_enabled_status(*got);
+            this->set_enabled_status(*got, is_connected(*got));
     for (std::size_t i = 0; i < buses.size(); i++) {
         if (!orders[i].has_value()) continue;
         const auto &bus_slaves = orders[i]->slaves;
@@ -757,7 +762,11 @@ void Scanner::on_signal(
             if (s.rack != this->task.rack) return;
             // A slave that a scan just created is not tracked by its key yet.
             const bool was_disabled = before.has_value() && before->disabled;
-            if (s.disabled != was_disabled) this->set_enabled_status(s);
+            if (s.disabled != was_disabled)
+                this->set_enabled_status(
+                    s,
+                    before.has_value() && is_connected(*before)
+                );
         });
     else if (ch.name == synnax::ethercat::master::DELETE_CHANNEL)
         for (const auto &key: series.uuids())
@@ -769,13 +778,13 @@ void Scanner::on_signal(
         throw std::invalid_argument("unknown EtherCAT signal channel " + ch.name);
 }
 
-void Scanner::set_enabled_status(const SlaveResource &s) const {
+void Scanner::set_enabled_status(const SlaveResource &s, const bool connected) const {
     SlaveStatus status{
         .name = s.name,
         .variant = s.disabled ? synnax::status::VARIANT_DISABLED
                               : synnax::status::VARIANT_SUCCESS,
         .message = s.disabled ? "Device disabled" : "Device enabled",
-        .details = {.rack = s.rack, .slave = s.key},
+        .details = {.rack = s.rack, .slave = s.key, .connected = connected},
         .owner = synnax::ethercat::slave::resource_id(s.key),
     };
     if (const auto err = this->ctx->client->statuses.set(status))
