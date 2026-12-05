@@ -458,7 +458,7 @@ class TestMain:
             "left": [],
         }
 
-    def test_should_plan_the_unfinished_slices_of_the_last_run(
+    def test_should_plan_the_left_then_unfinished_slices_of_the_last_run(
         self, repo: Path
     ) -> None:
         (repo / "areas.json").write_text(json.dumps({"x": ["x"]}))
@@ -467,12 +467,14 @@ class TestMain:
         last = repo / "last"
         (last / "bug-hunt-plan").mkdir(parents=True)
         old = {"id": "y-2", "area": "y", "day": 3, "units": ["y/a", "y/b"]}
+        left = {"id": "z-4-1", "area": "z", "day": 4, "units": ["z"], "lines": [5]}
         (last / "bug-hunt-plan/plan.json").write_text(
             json.dumps(
                 {
                     "run": "7",
                     "date": "2026-12-07",
                     "slices": [{**old, "lines": [1, 2]}],
+                    "left": [left],
                 }
             )
         )
@@ -482,9 +484,10 @@ class TestMain:
         )
         args: list[str | Path] = ["plan", "--areas", "areas.json"]
         args += ["--date", "2026-12-07"]
-        args += ["--previous", last]
+        args += ["--previous", last, "--limit", "2"]
         assert json.loads(run(*args, cwd=repo)) == [
-            {**old, "units": ["y/b"], "lines": [2]}
+            left,
+            {**old, "units": ["y/b"], "lines": [2]},
         ]
 
     def test_should_fail_with_no_matrix_above_the_matrix_limit(
