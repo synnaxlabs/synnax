@@ -35,14 +35,14 @@ import (
 )
 
 // parseChain parses the leaf-first chain of CERTIFICATE blocks in text. It returns the
-// chain encoded again as PEM, so no text outside the blocks is kept, and the parsed
-// chain, leaf first. It returns a validation error when text holds no certificate,
-// holds a block of another type, or holds a certificate that does not parse.
-func parseChain(text string) (string, []*x509.Certificate, error) {
+// chain encoded again as PEM, so no text outside the blocks is kept, and the leaf. It
+// returns a validation error when text holds no certificate, holds a block of another
+// type, or holds a certificate that does not parse.
+func parseChain(text string) (string, *x509.Certificate, error) {
 	var (
-		out   bytes.Buffer
-		certs []*x509.Certificate
-		rest  = []byte(text)
+		out  bytes.Buffer
+		leaf *x509.Certificate
+		rest = []byte(text)
 	)
 	for {
 		var block *pem.Block
@@ -62,7 +62,9 @@ func parseChain(text string) (string, []*x509.Certificate, error) {
 		if err != nil {
 			return "", nil, pemError("%s", err.Error())
 		}
-		certs = append(certs, cert)
+		if leaf == nil {
+			leaf = cert
+		}
 		if err = pem.Encode(&out, &pem.Block{
 			Type:  "CERTIFICATE",
 			Bytes: block.Bytes,
@@ -70,10 +72,10 @@ func parseChain(text string) (string, []*x509.Certificate, error) {
 			return "", nil, err
 		}
 	}
-	if len(certs) == 0 {
+	if leaf == nil {
 		return "", nil, pemError("holds no certificate")
 	}
-	return out.String(), certs, nil
+	return out.String(), leaf, nil
 }
 
 // ParseDetails returns the details of the leaf of the certificate chain in data. data

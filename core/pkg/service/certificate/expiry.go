@@ -10,12 +10,14 @@
 package certificate
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/tls"
 	"crypto/x509"
 	"io/fs"
+	"math/big"
 	"strings"
 	"time"
 
@@ -29,6 +31,8 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
+	"golang.org/x/crypto/cryptobyte"
+	casn1 "golang.org/x/crypto/cryptobyte/asn1"
 )
 
 // expiryWarning is how long before a certificate expires that its status becomes a
@@ -43,46 +47,59 @@ var p256Distrust = telem.NewTimeStamp(
 )
 
 // expiryStatus returns the status that reports the validity of c at now, and false when
-// the expiry of c is unknown. The status also warns when the chain of a stored
-// certificate holds a CA with an ECDSA P-256 key. The Core does not read the chain of a
-// file certificate.
-func expiryStatus(
-	c Certificate,
-	now telem.TimeStamp,
-) (status.Status[any], bool, error) {
+// the expiry of c is unknown.
+func expiryStatus(c Certificate, now telem.TimeStamp) (status.Status[any], bool) {
 	details, ok := c.Details()
 	if !ok {
-		return status.Status[any]{}, false, nil
+		return status.Status[any]{}, false
 	}
 	s := validityStatus(c.Base().Name, details, now)
 	s.Owner = new(c.ResourceID())
-	if stored, ok := c.Variant.(StoredCertificate); ok {
-		_, chain, err := parseChain(stored.Pem)
-		if err != nil {
-			return status.Status[any]{}, false, err
-		}
-		if hasP256CA(chain) {
-			s = addP256CA(s, now, p256Distrust)
-		}
-	}
-	return s, true, nil
+	return s, true
 }
 
-// hasP256CA reports whether a CA in the leaf-first chain has an ECDSA key on P-256.
-// Each certificate after the leaf is a CA, and the leaf is one when its basic
-// constraints say so. A leaf with a P-256 key under another CA is not affected.
+// hasP256CA reports whether a CA in the leaf-first chain has an ECDSA key on P-256, or
+// whether the issuer that the chain leaves out signed its last certificate with one. A
+// certificate is a CA when its basic constraints say so. A leaf with a P-256 key under
+// another CA is not affected.
 func hasP256CA(chain []*x509.Certificate) bool {
-	for i, c := range chain {
-		if (i > 0 || c.IsCA) && isP256(c) {
+	for _, c := range chain {
+		if c.IsCA && isP256(c) {
 			return true
 		}
 	}
-	return false
+	return signedByP256(chain[len(chain)-1])
 }
 
 func isP256(c *x509.Certificate) bool {
 	key, ok := c.PublicKey.(*ecdsa.PublicKey)
 	return ok && key.Curve == elliptic.P256()
+}
+
+// signedByP256 reports whether the issuer of c signed it with an ECDSA P-256 key. A
+// self-signed c has no other issuer. Both integers of an ECDSA signature are less than
+// the order of the curve. They fit in 256 bits for P-256, and for a larger curve only
+// with a chance of about 2^-256.
+func signedByP256(c *x509.Certificate) bool {
+	switch c.SignatureAlgorithm {
+	case x509.ECDSAWithSHA1, x509.ECDSAWithSHA256, x509.ECDSAWithSHA384,
+		x509.ECDSAWithSHA512:
+	default:
+		return false
+	}
+	if bytes.Equal(c.RawIssuer, c.RawSubject) {
+		return false
+	}
+	var (
+		sig   = cryptobyte.String(c.Signature)
+		inner cryptobyte.String
+		r, s  big.Int
+	)
+	if !sig.ReadASN1(&inner, casn1.SEQUENCE) || !inner.ReadASN1Integer(&r) ||
+		!inner.ReadASN1Integer(&s) {
+		return false
+	}
+	return r.BitLen() <= 256 && s.BitLen() <= 256
 }
 
 // addP256CA adds to s, the validity status of a certificate at now, the warning that
@@ -161,11 +178,7 @@ func (s *Service) writeExpiry(ctx context.Context) error {
 		now := s.cfg.Now()
 		next := make(map[resource.ID]status.Status[any], len(certs))
 		for _, c := range certs {
-			st, ok, err := expiryStatus(c, now)
-			if err != nil {
-				return err
-			}
-			if ok {
+			if st, ok := expiryStatus(c, now); ok {
 				next[*st.Owner] = st
 			}
 		}
@@ -271,7 +284,8 @@ func (s *Service) readOwn(now telem.TimeStamp) ownCheck {
 }
 
 // readChain returns the leaf-first chain that src presents to a client that sends no
-// server name.
+// server name. It leaves out each intermediate that does not parse, which the TLS
+// server still presents, as only the P-256 check reads the intermediates.
 func readChain(src cert.Source) ([]*x509.Certificate, error) {
 	c, err := src.GetCertificate(&tls.ClientHelloInfo{})
 	if err != nil {
@@ -283,12 +297,9 @@ func readChain(src cert.Source) ([]*x509.Certificate, error) {
 	}
 	chain := []*x509.Certificate{leaf}
 	for i := 1; i < len(c.Certificate); i++ {
-		der := c.Certificate[i]
-		ca, err := x509.ParseCertificate(der)
-		if err != nil {
-			return nil, err
+		if ca, err := parseCertificate(c.Certificate[i]); err == nil {
+			chain = append(chain, ca)
 		}
-		chain = append(chain, ca)
 	}
 	return chain, nil
 }

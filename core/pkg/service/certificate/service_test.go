@@ -757,114 +757,6 @@ var _ = Describe("Service", func() {
 		)
 	})
 
-	Describe("P-256 CA", func() {
-		caKey := func(algorithm cert.KeyAlgorithm) func() crypto.Signer {
-			return func() crypto.Signer {
-				return MustSucceed(algorithm.GenerateKey(2048))
-			}
-		}
-		curveKey := func(curve elliptic.Curve) func() crypto.Signer {
-			return func() crypto.Signer { return newCurveKey(curve) }
-		}
-		DescribeTable("Should warn only when a CA in the chain has a P-256 key",
-			func(
-				ctx SpecContext,
-				newCAKey, newLeafKey func() crypto.Signer,
-				variant status.Variant,
-				message string,
-				description string,
-			) {
-				e := newEnv(ctx, telem.Hour)
-				key := newCAKey()
-				ca, caPEM := newCA(key)
-				c := e.create(
-					ctx,
-					stored("Plant", newChain(ca, caPEM, key, newLeafKey())),
-					nil,
-				)
-				s := e.expiry(ctx, c.Base().Key)
-				Expect(s.Variant).To(Equal(variant))
-				Expect(s.Message).To(Equal(message))
-				Expect(s.Description).To(Equal(description))
-			},
-			Entry(
-				"P-256 CA",
-				curveKey(elliptic.P256()),
-				curveKey(elliptic.P384()),
-				status.VariantWarning,
-				"CA uses a P-256 key",
-				"The certificate expires on November 3, 2027. "+p256Warning,
-			),
-			Entry(
-				"RSA CA",
-				caKey(cert.KeyAlgorithmRSA),
-				curveKey(elliptic.P384()),
-				status.VariantSuccess,
-				"Certificate valid",
-				"The certificate expires on November 3, 2027.",
-			),
-			Entry(
-				"P-384 CA",
-				curveKey(elliptic.P384()),
-				curveKey(elliptic.P384()),
-				status.VariantSuccess,
-				"Certificate valid",
-				"The certificate expires on November 3, 2027.",
-			),
-			Entry(
-				"ML-DSA CA",
-				caKey(cert.KeyAlgorithmMLDSA44),
-				caKey(cert.KeyAlgorithmMLDSA44),
-				status.VariantSuccess,
-				"Certificate valid",
-				"The certificate expires on November 3, 2027.",
-			),
-			Entry(
-				"P-256 leaf under an RSA CA",
-				caKey(cert.KeyAlgorithmRSA),
-				curveKey(elliptic.P256()),
-				status.VariantSuccess,
-				"Certificate valid",
-				"The certificate expires on November 3, 2027.",
-			),
-		)
-		It("Should warn for a stored CA certificate with a P-256 key",
-			func(ctx SpecContext) {
-				e := newEnv(ctx, telem.Hour)
-				_, caPEM := newCA(newKey())
-				c := e.create(ctx, stored("Plant CA", caPEM), nil)
-				s := e.expiry(ctx, c.Base().Key)
-				Expect(s.Variant).To(Equal(status.VariantWarning))
-				Expect(s.Message).To(Equal("CA uses a P-256 key"))
-			})
-		It("Should keep the expiry message and add the P-256 warning",
-			func(ctx SpecContext) {
-				e := newEnv(ctx, 5*telem.Millisecond)
-				key := newKey()
-				ca, caPEM := newCA(key)
-				c := e.create(
-					ctx,
-					stored("Plant", newChain(ca, caPEM, key, newKey())),
-					nil,
-				)
-				e.advance(340 * telem.Day)
-				Eventually(func(g Gomega) {
-					s := e.expiry(ctx, c.Base().Key)
-					g.Expect(s.Variant).To(Equal(status.VariantWarning))
-					g.Expect(s.Message).To(Equal("Certificate expires soon"))
-					g.Expect(s.Description).To(Equal(
-						"The certificate expires on November 3, 2027. Replace it " +
-							"before then. The certificate chain holds a CA with an " +
-							"ECDSA P-256 key. Chrome does not trust these CAs after " +
-							"March 15, 2027. Get a certificate from a CA that does " +
-							"not use a P-256 key. Google has not said if this " +
-							"applies to a CA that your organization installs on " +
-							"its computers.",
-					))
-				}).Should(Succeed())
-			})
-	})
-
 	Describe("Expiry of the Core's certificates", func() {
 		var dir string
 		BeforeEach(func() { dir = GinkgoT().TempDir() })
@@ -965,35 +857,183 @@ var _ = Describe("Service", func() {
 				}).Should(Succeed())
 			})
 
-		It("Should warn for a listener whose chain holds a P-256 CA",
-			func(ctx SpecContext) {
-				caKey := newKey()
+		// serve returns a listener at localhost:9090 that presents chain, a PEM chain
+		// whose leaf has key.
+		serve := func(chain string, key crypto.Signer) certificate.Listener {
+			GinkgoHelper()
+			keyDER := MustSucceed(x509.MarshalPKCS8PrivateKey(key))
+			for name, data := range map[string][]byte{
+				"node.crt": []byte(chain),
+				"node.key": pem.EncodeToMemory(
+					&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER},
+				),
+			} {
+				Expect(
+					os.WriteFile(filepath.Join(dir, name), data, 0o600),
+				).To(Succeed())
+			}
+			src := MustSucceed(certfile.NewSource(
+				xfs.Default,
+				filepath.Join(dir, "node.crt"),
+				filepath.Join(dir, "node.key"),
+			))
+			return certificate.Listener{Address: "localhost:9090", Source: src}
+		}
+		// listenerStatus returns the status of the listener at localhost:9090 once
+		// the check writes it.
+		listenerStatus := func(ctx SpecContext, e *env) status.Status[any] {
+			GinkgoHelper()
+			key := "node:1:certificate:localhost:9090"
+			Eventually(func() map[status.Key]status.Status[any] {
+				return e.own(ctx)
+			}).Should(HaveKey(key))
+			return e.own(ctx)[key]
+		}
+		signer := func(algorithm cert.KeyAlgorithm) func() crypto.Signer {
+			return func() crypto.Signer {
+				return MustSucceed(algorithm.GenerateKey(2048))
+			}
+		}
+		curveKey := func(curve elliptic.Curve) func() crypto.Signer {
+			return func() crypto.Signer { return newCurveKey(curve) }
+		}
+		const validText = "The certificate expires on November 3, 2027."
+
+		DescribeTable("Should warn only when a CA in a listener chain has a P-256 key",
+			func(
+				ctx SpecContext,
+				newCAKey, newLeafKey func() crypto.Signer,
+				variant status.Variant,
+				message string,
+				description string,
+			) {
+				caKey := newCAKey()
+				leafKey := newLeafKey()
 				ca, caPEM := newCA(caKey)
+				e := newEnv(ctx, telem.Hour, certificate.ServiceConfig{
+					Listeners: []certificate.Listener{
+						serve(newChain(ca, caPEM, caKey, leafKey), leafKey),
+					},
+				})
+				s := listenerStatus(ctx, e)
+				Expect(s.Variant).To(Equal(variant))
+				Expect(s.Message).To(Equal(message))
+				Expect(s.Description).To(Equal(description))
+			},
+			Entry(
+				"P-256 CA",
+				curveKey(elliptic.P256()),
+				curveKey(elliptic.P384()),
+				status.VariantWarning,
+				"CA uses a P-256 key",
+				validText+" "+p256Warning,
+			),
+			Entry(
+				"RSA CA",
+				signer(cert.KeyAlgorithmRSA),
+				curveKey(elliptic.P384()),
+				status.VariantSuccess,
+				"Certificate valid",
+				validText,
+			),
+			Entry(
+				"P-384 CA",
+				curveKey(elliptic.P384()),
+				curveKey(elliptic.P384()),
+				status.VariantSuccess,
+				"Certificate valid",
+				validText,
+			),
+			Entry(
+				"ML-DSA CA",
+				signer(cert.KeyAlgorithmMLDSA44),
+				curveKey(elliptic.P384()),
+				status.VariantSuccess,
+				"Certificate valid",
+				validText,
+			),
+			Entry(
+				"P-256 leaf under an RSA CA",
+				signer(cert.KeyAlgorithmRSA),
+				curveKey(elliptic.P256()),
+				status.VariantSuccess,
+				"Certificate valid",
+				validText,
+			),
+		)
+
+		DescribeTable("Should read the key of an issuer that the chain leaves out",
+			func(ctx SpecContext, caCurve elliptic.Curve, variant status.Variant) {
+				caKey := newCurveKey(caCurve)
 				leafKey := newCurveKey(elliptic.P384())
-				Expect(os.WriteFile(
-					filepath.Join(dir, "node.crt"),
-					[]byte(newChain(ca, caPEM, caKey, leafKey)),
-					0o600,
-				)).To(Succeed())
-				Expect(os.WriteFile(
-					filepath.Join(dir, "node.key"),
-					encodeKey(leafKey),
-					0o600,
-				)).To(Succeed())
-				src := MustSucceed(certfile.NewSource(
-					xfs.Default,
-					filepath.Join(dir, "node.crt"),
-					filepath.Join(dir, "node.key"),
+				ca, _ := newCA(caKey)
+				e := newEnv(ctx, telem.Hour, certificate.ServiceConfig{
+					Listeners: []certificate.Listener{
+						serve(newChain(ca, "", caKey, leafKey), leafKey),
+					},
+				})
+				Expect(listenerStatus(ctx, e).Variant).To(Equal(variant))
+			},
+			Entry("P-256 issuer", elliptic.P256(), status.VariantWarning),
+			Entry("P-384 issuer", elliptic.P384(), status.VariantSuccess),
+		)
+
+		It("Should not count a certificate that is not a CA as a CA",
+			func(ctx SpecContext) {
+				caKey := MustSucceed(rsa.GenerateKey(rand.Reader, 2048))
+				leafKey := newCurveKey(elliptic.P384())
+				ca, caPEM := newCA(caKey)
+				extra := newCertificate(newKey(), "extra", 365*24*time.Hour)
+				e := newEnv(ctx, telem.Hour, certificate.ServiceConfig{
+					Listeners: []certificate.Listener{
+						serve(newChain(ca, caPEM+extra, caKey, leafKey), leafKey),
+					},
+				})
+				Expect(listenerStatus(ctx, e).Variant).To(Equal(status.VariantSuccess))
+			})
+
+		It("Should report the expiry of a listener whose intermediate Go refuses",
+			func(ctx SpecContext) {
+				caKey := newCurveKey(elliptic.P384())
+				leafKey := newCurveKey(elliptic.P384())
+				ca, _ := newCA(caKey)
+				refused := string(pem.EncodeToMemory(
+					&pem.Block{Type: "CERTIFICATE", Bytes: []byte("x")},
 				))
 				e := newEnv(ctx, telem.Hour, certificate.ServiceConfig{
 					Listeners: []certificate.Listener{
-						{Address: "localhost:9090", Source: src},
+						serve(newChain(ca, refused, caKey, leafKey), leafKey),
 					},
 				})
+				s := listenerStatus(ctx, e)
+				Expect(s.Message).To(Equal("Certificate valid"))
+				Expect(s.Description).To(Equal(validText))
+			})
+
+		It("Should keep the expiry message and add the P-256 warning",
+			func(ctx SpecContext) {
+				caKey := newKey()
+				leafKey := newCurveKey(elliptic.P384())
+				ca, caPEM := newCA(caKey)
+				e := newEnv(ctx, 5*telem.Millisecond, certificate.ServiceConfig{
+					Listeners: []certificate.Listener{
+						serve(newChain(ca, caPEM, caKey, leafKey), leafKey),
+					},
+				})
+				e.advance(340 * telem.Day)
 				Eventually(func(g Gomega) {
 					s := e.own(ctx)["node:1:certificate:localhost:9090"]
 					g.Expect(s.Variant).To(Equal(status.VariantWarning))
-					g.Expect(s.Message).To(Equal("CA uses a P-256 key"))
+					g.Expect(s.Message).To(Equal("Certificate expires soon"))
+					g.Expect(s.Description).To(Equal(
+						"The certificate expires on November 3, 2027. Replace it " +
+							"before then. The certificate chain holds a CA with an " +
+							"ECDSA P-256 key. Chrome does not trust these CAs after " +
+							"March 15, 2027. Get a certificate from a CA that does " +
+							"not use a P-256 key. Google has not said if this " +
+							"applies to a CA that your organization installs on " +
+							"its computers.",
+					))
 				}).Should(Succeed())
 			})
 
