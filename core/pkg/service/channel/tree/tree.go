@@ -41,11 +41,12 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	RecordOf func(holder gorp.Target) resource.ID
-	// DB is the store that Refresh reads text from outside the write lock.
+	// DB is the store that the text pass reads text from outside the write lock.
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// TextHolders holds the records that name channels in Arc text, by type.
+	// TextHolders holds the records that name channels in Arc text, by type. A change
+	// of channel paths edits their text.
 	//
 	// [REQUIRED]
 	TextHolders map[resource.Type]TextHolder
@@ -92,8 +93,8 @@ const (
 )
 
 // OpenService opens a Service with the provided configurations. It indexes the text of
-// every holder record, so that a delete plan lexes under the write lock only the
-// records written since.
+// every holder record, so that a plan with no prepared pass lexes under the write lock
+// only the records written since.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {

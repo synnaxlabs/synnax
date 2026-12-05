@@ -171,7 +171,8 @@ func (w *Writer[K, E]) bind(tx Tx) Writer[K, E] {
 func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 	k := entry.GorpKey()
 	encoded := w.keyCodec.Encode(k)
-	changes := &w.tx.txIdentity().changes
+	state := w.tx.txIdentity()
+	changes := &state.changes
 	s, err := w.find(changes, k, encoded, nil)
 	if err != nil {
 		return err
@@ -214,7 +215,7 @@ func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 	if !current || !indexed {
 		links = w.links(k, &entry)
 	}
-	changes.set(s, data, links, w.derived)
+	changes.set(s, data, links, w.derived || state.deriving > 0)
 	db := txDB(w.tx)
 	if db == nil {
 		return nil
@@ -231,7 +232,8 @@ func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 // nil to read it.
 func (w *Writer[K, E]) delete(ctx context.Context, k K, e *E) error {
 	encoded := w.keyCodec.Encode(k)
-	changes := &w.tx.txIdentity().changes
+	state := w.tx.txIdentity()
+	changes := &state.changes
 	s, err := w.find(changes, k, encoded, e)
 	if err != nil {
 		return err
@@ -239,7 +241,7 @@ func (w *Writer[K, E]) delete(ctx context.Context, k K, e *E) error {
 	if err = w.tx.Delete(ctx, encoded); err != nil {
 		return err
 	}
-	changes.delete(s, w.derived)
+	changes.delete(s, w.derived || state.deriving > 0)
 	for _, idx := range w.indexes {
 		idx.stageDelete(w.tx, k)
 	}

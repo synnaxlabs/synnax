@@ -238,7 +238,7 @@ var _ = Describe("Move", func() {
 		if to != nil {
 			g = &to.Key
 		}
-		return MustSucceed(svc.PlanMove(ctx, db, keys, g, opts))
+		return MustSucceed(svc.PlanMove(ctx, db, keys, g, nil, opts))
 	}
 	move := func(
 		ctx SpecContext,
@@ -254,7 +254,7 @@ var _ = Describe("Move", func() {
 			g = &to.Key
 		}
 		err := db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			applied, err = svc.ApplyMove(ctx, tx, keys, g, opts)
+			applied, err = svc.ApplyMove(ctx, tx, keys, g, nil, opts)
 			return err
 		})
 		return applied, err
@@ -339,18 +339,22 @@ var _ = Describe("Move", func() {
 				g := createFolder(ctx, nil)
 				dead, p, _ := deletedAt(ctx, &g)
 				live := create(ctx, dead.Name, nil)
-				Expect(svc.PlanMove(
-					ctx,
-					db,
-					[]channel.Key{live.Key()},
-					&g.Key,
-					impact.PlanOptions{
-						Picks: map[resource.ID]impact.Effect{panelID(p): pick},
-					},
-				)).Error().To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(message)),
-				))
+				Expect(
+					svc.PlanMove(
+						ctx,
+						db,
+						[]channel.Key{live.Key()},
+						&g.Key,
+						nil,
+						impact.PlanOptions{
+							Picks: map[resource.ID]impact.Effect{panelID(p): pick},
+						},
+					),
+				).Error().
+					To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(message)),
+					))
 			},
 			Entry(
 				"a choice of another kind",
@@ -435,16 +439,20 @@ var _ = Describe("Move", func() {
 				return groups.NewWriter(tx).Create(ctx, &g)
 			})).To(Succeed())
 			live := create(ctx, UniqueChannelName(), nil)
-			Expect(svc.PlanMove(
-				ctx,
-				db,
-				[]channel.Key{live.Key()},
-				&g.Key,
-				impact.PlanOptions{},
-			)).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("is not a channel folder")),
-			))
+			Expect(
+				svc.PlanMove(
+					ctx,
+					db,
+					[]channel.Key{live.Key()},
+					&g.Key,
+					nil,
+					impact.PlanOptions{},
+				),
+			).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("is not a channel folder")),
+				))
 		})
 	})
 
@@ -553,13 +561,16 @@ var _ = Describe("Move", func() {
 			g := createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
 			live := create(ctx, UniqueChannelName(), &g)
-			planned := MustSucceed(svc.PlanRename(
-				ctx,
-				db,
-				live.Key(),
-				dead.Name,
-				impact.PlanOptions{},
-			))
+			planned := MustSucceed(
+				svc.PlanRename(
+					ctx,
+					db,
+					live.Key(),
+					dead.Name,
+					nil,
+					impact.PlanOptions{},
+				),
+			)
 			Expect(planned.Entries).To(Equal([]impact.Entry{
 				deleteOf(dead, g.Name+"."+dead.Name),
 				retargetOf(p, impact.EffectRetarget),
@@ -575,13 +586,16 @@ var _ = Describe("Move", func() {
 			ctx SpecContext,
 		) {
 			live := create(ctx, UniqueChannelName(), nil)
-			planned := MustSucceed(svc.PlanRename(
-				ctx,
-				db,
-				live.Key(),
-				UniqueChannelName(),
-				impact.PlanOptions{},
-			))
+			planned := MustSucceed(
+				svc.PlanRename(
+					ctx,
+					db,
+					live.Key(),
+					UniqueChannelName(),
+					nil,
+					impact.PlanOptions{},
+				),
+			)
 			Expect(planned.Entries).To(BeEmpty())
 			Expect(planned.Kept).To(BeZero())
 		})
@@ -589,13 +603,16 @@ var _ = Describe("Move", func() {
 		It("Should give each name a token of its own", func(ctx SpecContext) {
 			live := create(ctx, UniqueChannelName(), nil)
 			tokenOf := func(name string) string {
-				return MustSucceed(svc.PlanRename(
-					ctx,
-					db,
-					live.Key(),
-					name,
-					impact.PlanOptions{},
-				)).Token
+				return MustSucceed(
+					svc.PlanRename(
+						ctx,
+						db,
+						live.Key(),
+						name,
+						nil,
+						impact.PlanOptions{},
+					),
+				).Token
 			}
 			Expect(
 				tokenOf(UniqueChannelName()),
@@ -608,17 +625,20 @@ var _ = Describe("Move", func() {
 				g := createFolder(ctx, &outer)
 				dead, p, _ := deletedAt(ctx, &g)
 				live := create(ctx, UniqueChannelName(), &g)
-				planned := MustSucceed(svc.PlanRename(
-					ctx,
-					db,
-					live.Key(),
-					dead.Name,
-					impact.PlanOptions{
-						Visible: func(id resource.ID) bool {
-							return id != outer.ResourceID()
+				planned := MustSucceed(
+					svc.PlanRename(
+						ctx,
+						db,
+						live.Key(),
+						dead.Name,
+						nil,
+						impact.PlanOptions{
+							Visible: func(id resource.ID) bool {
+								return id != outer.ResourceID()
+							},
 						},
-					},
-				))
+					),
+				)
 				Expect(planned.Entries).To(Equal([]impact.Entry{
 					retargetOf(p, impact.EffectRetarget),
 				}))
@@ -630,20 +650,17 @@ var _ = Describe("Move", func() {
 			g := createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
 			live := create(ctx, UniqueChannelName(), &g)
-			Expect(svc.PlanRename(
-				ctx,
-				db,
-				live.Key(),
-				dead.Name,
-				impact.PlanOptions{
+			Expect(
+				svc.PlanRename(ctx, db, live.Key(), dead.Name, nil, impact.PlanOptions{
 					Picks: map[resource.ID]impact.Effect{
 						panelID(p): impact.EffectDelete,
 					},
-				},
-			)).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("cannot take delete")),
-			))
+				}),
+			).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("cannot take delete")),
+				))
 		})
 
 		It("Should list no heal for the index of a renamed calculated channel", func(
@@ -679,13 +696,16 @@ var _ = Describe("Move", func() {
 				return w.Rename(ctx, calc.Index(), dead.Name, false)
 			})).To(Succeed())
 			Expect(groupOf(ctx, calc.Index())).To(Equal(&g.Key))
-			planned := MustSucceed(svc.PlanRename(
-				ctx,
-				db,
-				calc.Key(),
-				UniqueChannelName(),
-				impact.PlanOptions{},
-			))
+			planned := MustSucceed(
+				svc.PlanRename(
+					ctx,
+					db,
+					calc.Key(),
+					UniqueChannelName(),
+					nil,
+					impact.PlanOptions{},
+				),
+			)
 			Expect(planned.Entries).To(BeEmpty())
 		})
 	})
@@ -699,7 +719,7 @@ var _ = Describe("Move", func() {
 		) (impact.Plan, error) {
 			var applied impact.Plan
 			err := db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				applied, err = svc.ApplyRename(ctx, tx, k, name, opts)
+				applied, err = svc.ApplyRename(ctx, tx, k, name, nil, opts)
 				return err
 			})
 			return applied, err
@@ -720,13 +740,16 @@ var _ = Describe("Move", func() {
 			g := createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
 			live := create(ctx, UniqueChannelName(), &g)
-			planned := MustSucceed(svc.PlanRename(
-				ctx,
-				db,
-				live.Key(),
-				dead.Name,
-				impact.PlanOptions{},
-			))
+			planned := MustSucceed(
+				svc.PlanRename(
+					ctx,
+					db,
+					live.Key(),
+					dead.Name,
+					nil,
+					impact.PlanOptions{},
+				),
+			)
 			applied := MustSucceed(
 				rename(ctx, live.Key(), dead.Name, impact.ApplyOptions{
 					Token: planned.Token,
@@ -745,13 +768,16 @@ var _ = Describe("Move", func() {
 			dead, p, _ := deletedAt(ctx, &g)
 			live := create(ctx, UniqueChannelName(), &g)
 			picks := map[resource.ID]impact.Effect{panelID(p): impact.EffectKeep}
-			planned := MustSucceed(svc.PlanRename(
-				ctx,
-				db,
-				live.Key(),
-				dead.Name,
-				impact.PlanOptions{Picks: picks},
-			))
+			planned := MustSucceed(
+				svc.PlanRename(
+					ctx,
+					db,
+					live.Key(),
+					dead.Name,
+					nil,
+					impact.PlanOptions{Picks: picks},
+				),
+			)
 			MustSucceed(rename(ctx, live.Key(), dead.Name, impact.ApplyOptions{
 				Token: planned.Token,
 				Picks: picks,
@@ -764,13 +790,16 @@ var _ = Describe("Move", func() {
 			ctx SpecContext,
 		) {
 			live := create(ctx, UniqueChannelName(), nil)
-			planned := MustSucceed(svc.PlanRename(
-				ctx,
-				db,
-				live.Key(),
-				UniqueChannelName(),
-				impact.PlanOptions{},
-			))
+			planned := MustSucceed(
+				svc.PlanRename(
+					ctx,
+					db,
+					live.Key(),
+					UniqueChannelName(),
+					nil,
+					impact.PlanOptions{},
+				),
+			)
 			name := UniqueChannelName()
 			_, err := rename(ctx, live.Key(), name, impact.ApplyOptions{
 				Token: planned.Token,
@@ -928,7 +957,9 @@ var _ = Describe("Move", func() {
 			f := createFolder(ctx, &parent)
 			dead, p, _ := deletedAt(ctx, &parent)
 			live := create(ctx, dead.Name, &f)
-			planned := MustSucceed(svc.PlanUngroup(ctx, db, []group.Key{f.Key}, nil))
+			planned := MustSucceed(
+				svc.PlanUngroup(ctx, db, []group.Key{f.Key}, nil, nil),
+			)
 			Expect(planned.Entries).To(Equal([]impact.Entry{
 				deleteOf(dead, parent.Name+"."+dead.Name),
 				{Record: panelID(p), Effect: impact.EffectRetarget},
@@ -939,6 +970,7 @@ var _ = Describe("Move", func() {
 					ctx,
 					tx,
 					[]group.Key{f.Key},
+					nil,
 					planned.Token,
 					nil,
 				)

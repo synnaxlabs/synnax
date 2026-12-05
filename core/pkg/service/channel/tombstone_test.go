@@ -377,6 +377,48 @@ var _ = Describe("Tombstone", Ordered, func() {
 		})
 	})
 
+	Describe("Moving", func() {
+		It("Should add the index that a moved calculated channel takes along", func(
+			ctx SpecContext,
+		) {
+			f, g := createFolder(ctx), createFolder(ctx)
+			idx := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			data := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
+			calc := channel.Channel{Name: UniqueChannelName()}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := svc.NewWriter(tx)
+				if err := w.Create(ctx, &idx); err != nil {
+					return err
+				}
+				data.LocalIndex = idx.LocalKey
+				if err := w.Create(ctx, &data); err != nil {
+					return err
+				}
+				calc.Expression = "return " + data.Name
+				if err := w.Create(ctx, &calc); err != nil {
+					return err
+				}
+				return w.SetGroup(ctx, &f.Key, calc.Key())
+			})).To(Succeed())
+			Expect(svc.Moving(ctx, db, map[channel.Key]*group.Key{calc.Key(): &g.Key})).
+				To(Equal(map[channel.Key]*group.Key{
+					calc.Key():   &g.Key,
+					calc.Index(): &g.Key,
+				}))
+		})
+
+		It("Should move a channel that is not calculated alone", func(ctx SpecContext) {
+			g := createFolder(ctx)
+			ch := create(ctx, channel.Channel{})
+			Expect(svc.Moving(ctx, db, map[channel.Key]*group.Key{ch.Key(): &g.Key})).
+				To(Equal(map[channel.Key]*group.Key{ch.Key(): &g.Key}))
+		})
+	})
+
 	Describe("Replaced", func() {
 		// replaced plans the delete of a channel at the path of a tombstone and returns
 		// the tombstones that the delete replaces.

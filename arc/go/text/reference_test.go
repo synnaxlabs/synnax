@@ -10,11 +10,32 @@
 package text_test
 
 import (
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/symbol"
+	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/testutil"
 )
+
+// failingResolver fails every lookup with context.Canceled.
+type failingResolver struct{}
+
+func (failingResolver) Resolve(context.Context, string) (*symbol.Symbol, error) {
+	return nil, context.Canceled
+}
+
+func (failingResolver) ResolveKey(context.Context, uint32) (*symbol.Symbol, error) {
+	return nil, context.Canceled
+}
+
+func (failingResolver) Search(context.Context, string) ([]*symbol.Symbol, error) {
+	return nil, context.Canceled
+}
 
 var _ = Describe("References", func() {
 	// names returns the name of each reference of src.
@@ -72,5 +93,177 @@ var _ = Describe("References", func() {
 			parser.Config{AllowDashedNames: true},
 		)
 		Expect(refs[1].Name.String()).To(Equal("stand-b.pt"))
+	})
+})
+
+var _ = Describe("EditPaths", func() {
+	const key = 7
+	var resolver StaticResolver
+	BeforeEach(func() {
+		channel := func(name string) symbol.Symbol {
+			return symbol.Symbol{
+				Name: name,
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F64()),
+				ID:   key,
+			}
+		}
+		resolver = StaticResolver{channel("pt"), channel("stand.pt")}
+	})
+	// scopes analyzes src and returns the scope at each line and column.
+	scopes := func(
+		ctx context.Context,
+		src string,
+	) func(line, column int) *symbol.Symbol {
+		GinkgoHelper()
+		inter, diag := text.Analyze(
+			ctx,
+			MustSucceed(text.Parse(text.Text{Raw: src})),
+			NewRoot(resolver),
+		)
+		Expect(inter.Symbols).ToNot(BeNil(), diag.String())
+		return func(line, column int) *symbol.Symbol {
+			return symbol.ScopeAt(inter.Symbols, line, column)
+		}
+	}
+	// rename gives the channel the bare name bare in the folder folder, and moves the
+	// dead path stand.old to stand.new.
+	rename := func(
+		folder, bare string,
+	) func(text.Reference, *symbol.Symbol) (string, bool) {
+		return func(r text.Reference, ch *symbol.Symbol) (string, bool) {
+			switch {
+			case ch == nil:
+				return "stand.new", r.Name.String() == "stand.old"
+			case ch.ID != key:
+				return "", false
+			case r.Name.Tail == "":
+				return bare, true
+			}
+			return folder + "." + bare, true
+		}
+	}
+	edit := func(
+		ctx context.Context,
+		src string,
+		to func(text.Reference, *symbol.Symbol) (string, bool),
+	) (string, []string) {
+		GinkgoHelper()
+		edits, refused := MustSucceed2(text.EditPaths(
+			ctx,
+			src,
+			parser.Config{},
+			scopes(ctx, src),
+			true,
+			to,
+		))
+		if len(refused) == 0 {
+			return text.Rewrite(src, edits), nil
+		}
+		names := make([]string, 0, len(refused))
+		for _, r := range refused {
+			names = append(names, r.Name.String())
+		}
+		return text.Rewrite(src, edits), names
+	}
+
+	It("Should give a bare and a dotted reference that bind the channel new text", func(
+		ctx SpecContext,
+	) {
+		Expect(edit(
+			ctx,
+			"func f() f64 {\n    return pt + stand.pt\n}",
+			rename("rig", "tc"),
+		)).To(Equal("func f() f64 {\n    return tc + rig.tc\n}"))
+	})
+
+	It("Should give a reference that binds no symbol the new text that to gives", func(
+		ctx SpecContext,
+	) {
+		Expect(edit(
+			ctx,
+			"func f() f64 {\n    return stand.old + stand.gone\n}",
+			rename("rig", "tc"),
+		)).To(Equal("func f() f64 {\n    return stand.new + stand.gone\n}"))
+	})
+
+	It("Should not edit a local variable named like the channel", func(
+		ctx SpecContext,
+	) {
+		src := "func f() f64 {\n    pt := 1.0\n    return pt\n}"
+		Expect(edit(ctx, src, rename("rig", "tc"))).To(Equal(src))
+	})
+
+	It("Should edit a name in a placeholder", func(ctx SpecContext) {
+		Expect(edit(
+			ctx,
+			"func f() str {\n    return f\"{stand.pt:.2f} {pt}\"\n}",
+			rename("rig", "tc"),
+		)).To(Equal("func f() str {\n    return f\"{rig.tc:.2f} {tc}\"\n}"))
+	})
+
+	It(
+		"Should refuse a new path whose head an import alias holds with the member",
+		func(
+			ctx SpecContext,
+		) {
+			src := "import math\n\nfunc f() f64 {\n    return stand.pt + pt\n}"
+			out, refused := edit(ctx, src, rename("math", "inf"))
+			Expect(refused).To(Equal([]string{"stand.pt"}))
+			Expect(out).To(Equal(
+				"import math\n\nfunc f() f64 {\n    return stand.pt + inf\n}",
+			))
+		},
+	)
+
+	It("Should refuse a new bare name where a variable takes it, and edit it elsewhere",
+		func(ctx SpecContext) {
+			src := "func f() f64 {\n    x := 1.0\n    return pt + x\n}\n" +
+				"func g() f64 {\n    return pt\n}"
+			out, refused := edit(ctx, src, rename("stand", "x"))
+			Expect(refused).To(Equal([]string{"pt"}))
+			Expect(
+				out,
+			).To(Equal("func f() f64 {\n    x := 1.0\n    return pt + x\n}\n" +
+				"func g() f64 {\n    return x\n}"))
+		},
+	)
+
+	It("Should refuse a new path that Arc cannot read", func(ctx SpecContext) {
+		src := "func f() f64 {\n    return stand.pt\n}"
+		out, refused := edit(ctx, src, rename("Stand A", "pt"))
+		Expect(refused).To(Equal([]string{"stand.pt"}))
+		Expect(out).To(Equal(src))
+	})
+
+	It("Should edit text that does not parse by its tokens against the root alone",
+		func(ctx SpecContext) {
+			src := "func f() f64 {\n    len := 1.0\n    return pt + stand.pt +\n}"
+			root := NewRoot(resolver)
+			edits, refused := MustSucceed2(text.EditPaths(
+				ctx,
+				src,
+				parser.Config{},
+				func(int, int) *symbol.Symbol { return root },
+				false,
+				rename("rig", "len"),
+			))
+			Expect(refused).To(BeEmpty())
+			Expect(text.Rewrite(src, edits)).To(Equal(
+				"func f() f64 {\n    len := 1.0\n    return len + rig.len +\n}",
+			))
+		},
+	)
+
+	It("Should return the error of a lookup that fails", func(ctx SpecContext) {
+		root := symbol.NewRoot(failingResolver{}, nil)
+		Expect(text.EditPaths(
+			ctx,
+			"x := pt",
+			parser.Config{},
+			func(int, int) *symbol.Symbol { return root },
+			false,
+			rename("rig", "tc"),
+		)).Error().To(MatchError(context.Canceled))
 	})
 })

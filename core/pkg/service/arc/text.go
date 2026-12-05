@@ -11,11 +11,17 @@ package arc
 
 import (
 	"context"
+	"math/rand/v2"
 
+	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/symbol"
+	arctext "github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
+	"go.uber.org/zap"
 )
 
 // TextWritten returns the keys of the text-mode Arcs whose text a commit changed after
@@ -78,6 +84,89 @@ func (s *Service) ReadText(
 		return "", false, nil
 	}
 	return src.Text.Materialize().Raw, true, nil
+}
+
+// AnalyzeText parses and analyzes src, a text of the Arc with key, as a compile of the
+// Arc does, against a root that reads snap and records each lookup in lookups. It
+// returns the scope at a line, counted from 1, and a column in runes, counted from 0,
+// and whether src parses. For src that does not parse, each position gets a root that
+// holds only the channels. A src that does not compile is not an error. AnalyzeText
+// returns query.ErrNotFound when snap holds no Arc with key.
+func (s *Service) AnalyzeText(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	lookups *channel.Lookups,
+	key Key,
+	src string,
+) (func(line, column int) *symbol.Symbol, bool, error) {
+	var a Arc
+	if err := s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, Arc](key)).
+		Entry(&a).
+		Exec(ctx, snap); err != nil {
+		return nil, false, err
+	}
+	cfg := parser.Config{AllowDashedNames: s.AllowDashedNames()}
+	parsed, diag := arctext.Parse(arctext.Text{Raw: src}, cfg)
+	if parses := diag == nil || diag.Ok(); !parses {
+		channels := symbol.NewRoot(
+			s.cfg.Channel.NewCheckedResolver(snap, lookups),
+			nil,
+			symbol.WithParserConfig(cfg),
+		)
+		return func(int, int) *symbol.Symbol { return channels }, false, nil
+	}
+	analyze := arctext.Analyze
+	if a.Type() == TypeModule {
+		analyze = arctext.AnalyzeModule
+	}
+	inter, diag := analyze(ctx, parsed, s.NewRoot(snap, lookups), cfg)
+	if diag != nil && !diag.Ok() {
+		// A text that does not compile still holds the scopes that its edits bind in.
+		s.cfg.L.Debug(
+			"analyzed Arc text that does not compile",
+			zap.Stringer("key", key),
+			zap.Error(diag),
+		)
+	}
+	return func(line, column int) *symbol.Symbol {
+		return symbol.ScopeAt(inter.Symbols, line, column)
+	}, true, nil
+}
+
+// EditText applies edits, whose offsets count the runes of the text of the Arc with
+// key, through Apply. It writes them as InsertChar and DeleteChar actions of a replica
+// that the Arc's document does not hold, with an empty dispatch key, so every open
+// editor applies them, the one that sent the write included. The edits must not
+// overlap. EditText returns a validation error for a graph-mode Arc, and
+// query.ErrNotFound when no Arc has key.
+func (w Writer) EditText(ctx context.Context, key Key, edits []arctext.Edit) error {
+	var a Arc
+	if err := w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, Arc](key)).
+		Entry(&a).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	b := a.Base()
+	src, ok := b.Source.Variant.(TextSource)
+	if !ok {
+		return errWrongMode(b, ModeText)
+	}
+	inserts, deletes := arctext.EditDocument(src.Text.Doc, edits, rand.Uint32)
+	acts := make([]Action, 0, len(deletes)+len(inserts))
+	for _, op := range deletes {
+		acts = append(acts, NewDeleteCharAction(DeleteCharPayload{ID: op.ID}))
+	}
+	for _, op := range inserts {
+		acts = append(acts, NewInsertCharAction(InsertCharPayload{
+			ID:     op.ID,
+			Origin: op.Origin,
+			Side:   op.Side,
+			Char:   op.Char,
+		}))
+	}
+	return w.WithDispatchKey("").Apply(ctx, key, acts...)
 }
 
 // moveStamps moves the write stamp of each Arc in keys when the transaction of w

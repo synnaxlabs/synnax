@@ -11,10 +11,15 @@ package text
 
 import (
 	"cmp"
+	"context"
 	"slices"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -109,4 +114,77 @@ func readsSymbol(tokens []antlr.Token, i int) bool {
 		)
 	}
 	return true
+}
+
+// EditPaths returns an edit for each reference of src that to gives new text, in the
+// order of the text, and the references whose new text Arc would not read as a channel
+// there. scopeAt returns the scope at a line and a column, and parsed reports whether
+// src parses. For text that does not parse, scopeAt returns a root that holds only the
+// channel resolver, and only the segments of each new text are checked. to takes a
+// reference and the channel that it binds, or nil when no symbol takes it, and returns
+// the new text of the reference, or false for none. EditPaths returns the error of a
+// lookup that fails.
+func EditPaths(
+	ctx context.Context,
+	src string,
+	cfg parser.Config,
+	scopeAt func(line, column int) *symbol.Symbol,
+	parsed bool,
+	to func(Reference, *symbol.Symbol) (string, bool),
+) ([]Edit, []Reference, error) {
+	var (
+		edits   []Edit
+		refused []Reference
+	)
+	for _, ref := range References(src, cfg) {
+		scope := scopeAt(ref.Line, ref.Column)
+		channel, bound, err := bind(ctx, scope, ref.Name)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !bound {
+			continue
+		}
+		next, ok := to(ref, channel)
+		if !ok {
+			continue
+		}
+		taken := scope.Captures
+		if !parsed {
+			taken = func(string) bool { return false }
+		}
+		text, ok := parser.ChannelText(next, cfg, taken)
+		if !ok {
+			refused = append(refused, ref)
+			continue
+		}
+		edits = append(edits, Edit{Start: ref.Start, End: ref.End, Text: text})
+	}
+	return edits, refused, nil
+}
+
+// bind returns the channel that Arc reads n as at scope, and true. It returns nil and
+// true when no symbol takes n, and false when a symbol that is not a channel takes n or
+// Arc reports another error at n.
+func bind(
+	ctx context.Context,
+	scope *symbol.Symbol,
+	n parser.Name,
+) (*symbol.Symbol, bool, error) {
+	sym, err := scope.ResolveName(ctx, n, symbol.WithoutUsageTracking)
+	if err == nil {
+		if sym.Kind != symbol.KindChannel {
+			return nil, false, nil
+		}
+		return sym, true, nil
+	}
+	if _, undefined := errors.AsType[*symbol.UndefinedSymbolError](err); undefined ||
+		errors.Is(err, query.ErrNotFound) {
+		return nil, true, nil
+	}
+	if errors.Is(err, diagnostics.ErrReported) ||
+		diagnostics.Error(err, nil).Code != "" {
+		return nil, false, nil
+	}
+	return nil, false, err
 }

@@ -13,10 +13,9 @@ package versions
 
 import v1 "github.com/synnaxlabs/arc/text/versions/v1"
 
-// SeedReplica is the replica id the server uses when seeding or materializing a
-// document. The server never authors characters of its own (clients do), so the replica
-// only needs to be stable and distinct from the zero root sentinel; clients must choose
-// a different replica.
+// SeedReplica is the replica of the characters of a document seeded from raw text, and
+// the replica that materializes a document. Each later author of characters, a client
+// session or an edit of the Core, uses a replica of its own, above SeedReplica.
 const SeedReplica = v1.SeedReplica
 
 // Create builds a Document from raw source text, attributing every character to the
