@@ -29,8 +29,9 @@ The body of each endpoint is the payload of one message of an
 [JSON](/reference/hardware/icds/reference#json-messages),
 [text](/reference/hardware/icds/reference#text-messages), or
 [binary](/reference/hardware/icds/reference#binary-messages), sent as
-`application/json`, `text/plain`, or `application/octet-stream`. Each field of the
-message sends a command from a command channel, a fixed value, or its
+`application/json`, `text/plain`, or `application/octet-stream`. A `Content-Type` header
+that you set on the endpoint replaces this type. Each field of the message sends a
+command from a command channel, a fixed value, or its
 [default](/reference/hardware/icds/reference#defaults).
 
 - **Commands** -> request 1 holds the first new command of each channel of the message,
