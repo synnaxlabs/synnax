@@ -23,8 +23,8 @@
 #include "driver/ethercat/ethercat.h"
 #include "driver/ethercat/read_task.h"
 #include "driver/ethercat/testutil/master.h"
-#include "driver/outbox/testutil/testutil.h"
 #include "driver/ethercat/testutil/slave.h"
+#include "driver/outbox/testutil/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
 #include "engine/engine.h"
 
