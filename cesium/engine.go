@@ -19,7 +19,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/segment"
@@ -29,7 +28,6 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
-	"go.uber.org/zap"
 )
 
 const (
@@ -44,9 +42,10 @@ const (
 // engine is the pointer log layout of a DB: the state owner, the log owner, the
 // checkpointer, and the budget of the segment file handles.
 type engine struct {
+	// errorHandler gets each error that the engine survives and no call returns.
+	errorHandler func(error)
 	// logFailed reports the first storage fault of the log once.
 	logFailed sync.Once
-	ins       alamos.Instrumentation
 	fs        xfs.FS
 	db        uint64
 	exec      func(f func())
@@ -122,14 +121,14 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		return nil, nil, err
 	}
 	e := &engine{
-		ins:      o.Instrumentation,
-		fs:       o.fs,
-		fileSize: int64(o.fileSize),
-		exec:     o.executor,
-		ready:    make(chan struct{}),
-		reaps:    make(chan struct{}, 1),
-		deletes:  make(chan struct{}, 1),
-		unstored: telem.NewAlignmentCounter(telem.LeadingDomain),
+		errorHandler: o.errorHandler,
+		fs:           o.fs,
+		fileSize:     int64(o.fileSize),
+		exec:         o.executor,
+		ready:        make(chan struct{}),
+		reaps:        make(chan struct{}, 1),
+		deletes:      make(chan struct{}, 1),
+		unstored:     telem.NewAlignmentCounter(telem.LeadingDomain),
 	}
 	e.cover.advanced = make(chan struct{})
 	e.handles.m = make(map[ChannelKey]map[uint64]*segmentHandles)
@@ -243,51 +242,39 @@ func (e *engine) recover(r *recovery) (err error) {
 		DB:         r.db,
 		LogSize:    r.logSize,
 		OnPrepared: e.log.Prepared,
-		OnFailed:   e.headFailed,
+		OnFailed:   func(_ uint64, err error) { e.errorHandler(err) },
 		Executor:   e.exec,
 	})
 	return err
 }
 
-// headFailed logs a head that failed to write, or a failed clean. The log goes on, and
-// the next switch writes a head and tries the removals again.
-func (e *engine) headFailed(generation uint64, err error) {
-	e.ins.L.Error(
-		"failed to write the head of a log",
-		zap.Uint64("generation", generation),
-		zap.Error(err),
-	)
-}
-
 func (e *engine) append(entry *log.Entry) { e.log.Append(entry) }
 
 // durable hands a durable entry to the state. A refusal fails the state, whose later
-// calls return the error, so the hook only logs it.
+// calls return the error, so the hook only hands it to the error handler.
 func (e *engine) durable(sequence uint64, records []log.Record) {
 	if err := e.state.Durable(sequence, records); err != nil {
-		e.ins.L.Error(
-			"state refused a durable log entry",
-			zap.Uint64("sequence", sequence),
-			zap.Error(err),
+		e.errorHandler(
+			errors.Wrapf(err, "state refused the durable log entry %d", sequence),
 		)
 	}
 }
 
 // refused hands an entry that the log refused to the state. The state fails the
 // requests that wait for it, and returns no error of its own. The first failed sync of
-// the log is logged once, since no write is durable after it until a restart.
+// the log goes to the error handler once, since no write is durable after it until a
+// restart.
 func (e *engine) refused(records []log.Record, err error) {
 	if errors.Is(err, log.ErrSyncFailed) {
 		e.logFailed.Do(func() {
-			e.ins.L.Error(
-				"the log failed a sync, and no write is durable until the Core "+
-					"restarts once its storage is fixed",
-				zap.Error(err),
-			)
+			e.errorHandler(errors.Wrap(
+				err,
+				"the log failed a sync, and no write is durable until the next Open",
+			))
 		})
 	}
 	if stateErr := e.state.Refused(records, err); stateErr != nil {
-		e.ins.L.Error("state failed a refused log entry", zap.Error(stateErr))
+		e.errorHandler(errors.Wrap(stateErr, "state failed a refused log entry"))
 	}
 }
 
@@ -297,10 +284,8 @@ func (e *engine) prepare(next uint64) { e.ckpt.Prepare(next) }
 // head there. The state fails itself on an error, and its later calls return it.
 func (e *engine) switchedTo(generation uint64) {
 	if err := e.state.Switch(generation); err != nil {
-		e.ins.L.Error(
-			"state failed the switch to a log",
-			zap.Uint64("generation", generation),
-			zap.Error(err),
+		e.errorHandler(
+			errors.Wrapf(err, "state failed the switch to log %d", generation),
 		)
 	}
 }
@@ -317,7 +302,7 @@ func (e *engine) onHead(
 func (e *engine) reap() error {
 	dead, err := e.state.TakeDead()
 	if err != nil {
-		return err
+		return errors.Wrap(err, "state failed to give its dead segments")
 	}
 	return e.unlink(e.uncover(0, dead))
 }
@@ -329,10 +314,7 @@ func (e *engine) covered(sequence uint64) {
 	if free := e.uncover(sequence, nil); len(free) > 0 {
 		e.exec(func() {
 			if err := e.unlink(free); err != nil {
-				e.ins.L.Error(
-					"failed to unlink the file of a dead segment",
-					zap.Error(err),
-				)
+				e.errorHandler(err)
 			}
 		})
 	}
@@ -399,14 +381,15 @@ func (e *engine) waitCovered(ctx context.Context, sequence uint64) error {
 	}
 }
 
-// unlink closes the read handles of each segment of dead and removes its file.
+// unlink closes the read handles of each segment of dead and removes its file. The
+// orphan pass of the next Open removes a file that unlink fails to remove.
 func (e *engine) unlink(dead []state.Dead) error {
 	for _, d := range dead {
 		if err := errors.Join(
 			e.closeHandle(d.Key, d.Segment),
 			e.fs.Remove(segmentName(d.Key, d.Segment)),
 		); err != nil {
-			return err
+			return errors.Wrap(err, "failed to unlink the file of a dead segment")
 		}
 	}
 	return nil
@@ -528,10 +511,10 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 		orphaned := make(chan error, 1)
 		e.exec(func() { orphaned <- e.orphans(snapshot) })
 		if orphanErr := <-orphaned; orphanErr != nil {
-			e.ins.L.Error(
+			e.errorHandler(errors.Wrap(
+				orphanErr,
 				"the orphan pass failed, and the next start runs it again",
-				zap.Error(orphanErr),
-			)
+			))
 		}
 	}
 	close(e.ready)
@@ -558,10 +541,7 @@ func (e *engine) serve(
 			removeDeleted(ctx)
 		case <-e.reaps:
 			if err := e.reap(); err != nil {
-				e.ins.L.Error(
-					"failed to unlink the file of a dead segment",
-					zap.Error(err),
-				)
+				e.errorHandler(err)
 			}
 		}
 	}
