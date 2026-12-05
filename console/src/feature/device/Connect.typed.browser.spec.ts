@@ -44,3 +44,15 @@ describe("Device.useConnectModal with typed Modbus servers", () => {
     });
   });
 });
+
+describe("Device.useConnectModal for MQTT", () => {
+  it("should open the typed broker form from the picker", async () => {
+    const rack = await createRunningRack(client, "mqtt");
+    await renderModalOpener(
+      Device.useConnectModal,
+      [{ integration: "mqtt", rack: rack.key }],
+      { client },
+    );
+    expect(await screen.findAllByText("Transport")).not.toHaveLength(0);
+  });
+});

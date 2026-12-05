@@ -7,13 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { task } from "@synnaxlabs/client";
+import type { rack, Synnax, task } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
 import { z } from "zod";
 
 export const SCAN_TYPE = "mqtt_scan";
-
-export const TEST_CONNECTION_COMMAND_TYPE = "test_connection";
 
 export const BROWSE_COMMAND_TYPE = "browse";
 
@@ -26,3 +24,15 @@ export const SCAN_SCHEMAS = {
   config: record.nullishToEmpty(),
   statusData: z.unknown().optional(),
 } as const satisfies task.Schemas;
+
+/** @returns the MQTT scan task of the rack. */
+export const retrieveScanTask = async (
+  client: Synnax,
+  rack: rack.Key,
+): Promise<task.Task<typeof SCAN_SCHEMAS>> =>
+  await client.tasks.retrieve({
+    type: SCAN_TYPE,
+    rack,
+    one: true,
+    schemas: SCAN_SCHEMAS,
+  });

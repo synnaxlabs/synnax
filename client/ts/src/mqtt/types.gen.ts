@@ -13,8 +13,8 @@ import { control, id } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { channel } from "@/channel";
-import { device } from "@/device";
 import { icd } from "@/icd";
+import { mqttBroker } from "@/mqtt/broker";
 import { task } from "@/task";
 
 export const SPARKPLUG_DATA_TYPES = [
@@ -212,7 +212,7 @@ export const WRITE_TARGET_SCHEMAS: {
 };
 
 export const edgeConfigZ = task.startConfigZ.extend({
-  device: device.keyZ.default(""),
+  device: mqttBroker.keyZ.optional(),
   group: z.string().default(""),
   edgeNode: z.string().default(""),
   authority: control.authorityZ.default(0),
@@ -221,13 +221,13 @@ export const edgeConfigZ = task.startConfigZ.extend({
 export interface EdgeConfig extends z.infer<typeof edgeConfigZ> {}
 
 export const readConfigZ = task.persistConfigZ.extend({
-  device: device.keyZ.default(""),
+  device: mqttBroker.keyZ.optional(),
   entries: readEntryZ.array().default(() => []),
 });
 export interface ReadConfig extends z.infer<typeof readConfigZ> {}
 
 export const writeConfigZ = task.startConfigZ.extend({
-  device: device.keyZ.default(""),
+  device: mqttBroker.keyZ.optional(),
   targets: writeTargetZ.array().default(() => []),
 });
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}

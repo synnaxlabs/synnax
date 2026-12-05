@@ -224,15 +224,11 @@ const TreeItem = Tree.createItem({
           ),
         ]
       : []),
-    ...(FLAGS.typedMQTTBrokers
-      ? [
-          Tree.createSource(
-            client.mqtt.brokers,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("mqtt_broker"),
-          ),
-        ]
-      : []),
+    Tree.createSource(
+      client.mqtt.brokers,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("mqtt_broker"),
+    ),
     ...(FLAGS.typedKafkaClusters
       ? [
           Tree.createSource(
