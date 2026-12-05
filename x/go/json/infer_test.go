@@ -68,6 +68,15 @@ func samplesOf(shape xjson.Shape) []string {
 	return samples
 }
 
+// containerPointers returns the pointer of each container of shape.
+func containerPointers(shape xjson.Shape) []string {
+	pointers := make([]string, len(shape.Containers))
+	for i, c := range shape.Containers {
+		pointers[i] = c.Pointer
+	}
+	return pointers
+}
+
 // indexPointer returns the pointer of the index of shape, or "none".
 func indexPointer(shape xjson.Shape) string {
 	if shape.Index == nil {
@@ -269,7 +278,7 @@ var _ = Describe("Infer", func() {
 		}))
 		Expect(shapes).To(HaveLen(1))
 		Expect(shapes[0].Count).To(BeEquivalentTo(2))
-		Expect(shapes[0].Containers).To(Equal([]string{"/faults"}))
+		Expect(containerPointers(shapes[0])).To(Equal([]string{"/faults"}))
 	})
 
 	It("Should give a shape to each set of containers of a source", func() {
@@ -278,9 +287,9 @@ var _ = Describe("Infer", func() {
 		}))
 		Expect(shapes).To(HaveLen(2))
 		Expect(shapes[0].Count).To(BeEquivalentTo(2))
-		Expect(shapes[0].Containers).To(Equal([]string{"/faults"}))
+		Expect(containerPointers(shapes[0])).To(Equal([]string{"/faults"}))
 		Expect(presentPointer(shapes[0])).To(Equal("/faults"))
-		Expect(shapes[1].Containers).To(Equal([]string{"/alarms"}))
+		Expect(containerPointers(shapes[1])).To(Equal([]string{"/alarms"}))
 		Expect(presentPointer(shapes[1])).To(Equal("/alarms"))
 	})
 
@@ -291,7 +300,7 @@ var _ = Describe("Infer", func() {
 			}))
 			Expect(shapes).To(HaveLen(1))
 			Expect(shapes[0].Count).To(BeEquivalentTo(2))
-			Expect(shapes[0].Containers).To(Equal([]string{"/faults"}))
+			Expect(containerPointers(shapes[0])).To(Equal([]string{"/faults"}))
 		},
 	)
 
@@ -302,7 +311,7 @@ var _ = Describe("Infer", func() {
 		Expect(shapes).To(HaveLen(2))
 		Expect(shapes[0].Containers).To(BeEmpty())
 		Expect(presentPointer(shapes[0])).To(Equal("none"))
-		Expect(shapes[1].Containers).To(Equal([]string{"/status"}))
+		Expect(containerPointers(shapes[1])).To(Equal([]string{"/status"}))
 		Expect(presentPointer(shapes[1])).To(Equal("/rpm"))
 	})
 
@@ -399,7 +408,7 @@ var _ = Describe("Infer", func() {
 		Expect(shapes[0].Count).To(BeEquivalentTo(2))
 		Expect(presentPointer(shapes[0])).To(Equal("none"))
 		Expect(fieldAt(shapes[0], "/status").Optional).To(BeTrue())
-		Expect(shapes[0].Containers).To(Equal([]string{"/status"}))
+		Expect(containerPointers(shapes[0])).To(Equal([]string{"/status"}))
 	})
 
 	It("Should mark a shape by a value field before its timestamp", func() {
@@ -680,6 +689,48 @@ var _ = Describe("Infer", func() {
 			[]string{`{"v":1,"w":2}`, `{"v":1,"w":null}`}, "/w", true),
 	)
 
+	DescribeTable("Should mark a field constant only when every document holds one "+
+		"value at it",
+		func(docs []string, constant bool) {
+			shapes, _ := xjson.Infer(documents("tank", len(docs), func(i int) string {
+				return docs[i]
+			}))
+			Expect(shapes).To(HaveLen(1))
+			Expect(fieldAt(shapes[0], "/v").Constant).To(Equal(constant))
+		},
+		Entry("one document", []string{`{"v":3}`}, true),
+		Entry("the same string", []string{`{"v":"on"}`, `{"v":"on"}`}, true),
+		Entry("the same number written two ways",
+			[]string{`{"v":1}`, `{"v":1.0}`}, true),
+		Entry("different values", []string{`{"v":1}`, `{"v":2}`}, false),
+		Entry("the same value in documents that hold different fields",
+			[]string{`{"v":1,"w":1}`, `{"v":1}`}, true),
+		Entry("different values in documents that hold different fields",
+			[]string{`{"v":1,"w":1}`, `{"v":2}`}, false),
+		Entry("a field that a document lacks",
+			[]string{`{"v":1,"w":1}`, `{"w":2}`}, false),
+		Entry("a field that a document holds as null",
+			[]string{`{"v":1}`, `{"v":null}`}, false),
+		Entry("a value whose text is longer than a sample",
+			[]string{`{"v":"` + strings.Repeat("a", 64) + `"}`}, false),
+		Entry("the same boolean", []string{`{"v":true}`, `{"v":true}`}, true),
+	)
+
+	It("Should mark a container optional when some documents lack it", func() {
+		shapes, _ := xjson.Infer(documents("tank", 3, func(i int) string {
+			return [...]string{
+				`{"v":1,"faults":[],"list":[]}`,
+				`{"v":2,"list":[1]}`,
+				`{"v":3,"faults":null,"list":[]}`,
+			}[i]
+		}))
+		Expect(shapes).To(HaveLen(1))
+		Expect(shapes[0].Containers).To(Equal([]xjson.InferredContainer{
+			{Pointer: "/faults", Optional: true},
+			{Pointer: "/list"},
+		}))
+	})
+
 	It("Should not index on a timestamp that some documents lack", func() {
 		docs := documents("a", 2, func(i int) string {
 			return fmt.Sprintf(`{"ts":%d,"v":1}`, t0Seconds+int64(i))
@@ -740,7 +791,7 @@ var _ = Describe("Infer", func() {
 				return `{"list":[{"v":1},[]],"none":null,"empty":{},` +
 					`"nested":{"v":1,"items":[]}}`
 			}))
-			Expect(shapes[0].Containers).To(Equal(
+			Expect(containerPointers(shapes[0])).To(Equal(
 				[]string{"/list", "/empty", "/nested/items"},
 			))
 		},
@@ -751,7 +802,9 @@ var _ = Describe("Infer", func() {
 			shapes, _ := xjson.Infer(documents("a", 1, func(int) string {
 				return `{"t":1,"fault":{"code":null},"alarm":{"list":[]}}`
 			}))
-			Expect(shapes[0].Containers).To(Equal([]string{"/fault", "/alarm/list"}))
+			Expect(
+				containerPointers(shapes[0]),
+			).To(Equal([]string{"/fault", "/alarm/list"}))
 		},
 	)
 
@@ -814,7 +867,8 @@ var _ = Describe("Infer", func() {
 		text := MustSucceed(json.Marshal(shapes[0].Fields[0]))
 		Expect(string(text)).To(Equal(fmt.Sprintf(
 			`{"pointer":"/a~1b/ts","kind":"timestamp","type":"number",`+
-				`"time_format":"unix_ns","enum_labels":[],"optional":false,"sample":"%d"}`,
+				`"time_format":"unix_ns","enum_labels":[],"optional":false,"sample":"%d",`+
+				`"constant":false}`,
 			int64(t0)+1,
 		)))
 		var decoded xjson.InferredField
@@ -832,7 +886,7 @@ var _ = Describe("Infer", func() {
 		)
 		Expect(string(MustSucceed(json.Marshal(shapes[0].Fields[0])))).To(Equal(
 			`{"pointer":"/v","kind":"integer","type":"number","enum_labels":[],` +
-				`"optional":false,"sample":"1"}`,
+				`"optional":false,"sample":"1","constant":true}`,
 		))
 	})
 })
