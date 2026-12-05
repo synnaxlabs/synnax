@@ -16,19 +16,19 @@ import (
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/oracle/testutil"
 	"github.com/synnaxlabs/oracle/versions"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("MustPinRequest", func() {
 	chainOf := func(frozen bool) versions.Chain {
+		GinkgoHelper()
 		return MustPinRequest(frozen).Versions.Chains()["schemas/synnax/log"]
 	}
 
 	It("Should analyze the live log and color schemas", func() {
 		req := MustPinRequest(false)
-		_, ok := req.Resolutions.Get("log.Log")
-		Expect(ok).To(BeTrue())
-		_, ok = req.Resolutions.Get("color.Band")
-		Expect(ok).To(BeTrue())
+		MustBeOk(req.Resolutions.Get("log.Log"))
+		MustBeOk(req.Resolutions.Get("color.Band"))
 		Expect(req.RepoRoot).To(BeADirectory())
 	})
 
@@ -47,11 +47,9 @@ var _ = Describe("MustPinRequest", func() {
 	It("Should pin color v0 at log v0 and color v1 at log v1", func() {
 		req := MustPinRequest(false)
 		resolver := req.Versions
-		v0, err := resolver.File("schemas/synnax/log", 0)
-		Expect(err).ToNot(HaveOccurred())
+		v0 := MustSucceed(resolver.File("schemas/synnax/log", 0))
 		Expect(v0.Pins).To(HaveKeyWithValue("schemas/x/color", 0))
-		v1, err := resolver.File("schemas/synnax/log", 1)
-		Expect(err).ToNot(HaveOccurred())
+		v1 := MustSucceed(resolver.File("schemas/synnax/log", 1))
 		Expect(v1.Pins).To(HaveKeyWithValue("schemas/x/color", 1))
 	})
 })
