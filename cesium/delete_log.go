@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	"go.uber.org/zap"
 )
 
 // deleteLog deletes keys as Delete does on the pointer log layout. It logs a delete
@@ -54,8 +55,10 @@ func (db *DB) deleteLog(keys []ChannelKey) error {
 // removeDeleted removes the files of each key with a live delete intent that no open
 // writer claims. The close of a writer asks for it again. A clock goes only once no
 // other key stores a segment on it and no channel names it as its index, so it keeps
-// its intent until then. A failed removal goes to the error handler, and the next Open
-// finishes it. removeDeleted returns when ctx ends, and the next Run goes on.
+// its intent until then. A failed removal goes to the error handler. A key whose
+// removal fails before its Drop, or does not start, keeps its intent, and the next Open
+// finishes it. After the Drop, a directory that a failed or stopped removal leaves
+// loads as torn at the next Open. removeDeleted returns when ctx ends.
 func (db *DB) removeDeleted(ctx context.Context) {
 	db.mu.RLock()
 	idle := len(db.mu.deleting) == 0
@@ -93,7 +96,8 @@ func (db *DB) removeDeleted(ctx context.Context) {
 			}
 			pending.Remove(key)
 			if err = db.removeLogKey(ctx, key); err != nil {
-				if ctx.Err() == nil {
+				switch {
+				case ctx.Err() == nil:
 					db.errorHandler(channel.Wrap(key, errors.Mark(
 						errors.Wrap(
 							err,
@@ -101,6 +105,13 @@ func (db *DB) removeDeleted(ctx context.Context) {
 						),
 						ErrRemoveFailed,
 					)))
+				case errors.Is(err, ctx.Err()):
+					db.L.Debug(
+						"removal of a deleted channel stopped with Run; its key loads as "+
+							"torn at the next Open, and a Delete of the key removes its "+
+							"directory",
+						zap.Uint32("key", key),
+					)
 				}
 				continue
 			}
