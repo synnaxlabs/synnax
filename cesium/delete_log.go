@@ -110,6 +110,7 @@ func (db *DB) removeKey(ctx context.Context, key ChannelKey) (dropped bool) {
 			db.mu.torn.Add(key)
 		}
 		db.mu.Unlock()
+		// A key is torn only while its directory exists, so the root sync goes last.
 		if err == nil {
 			err = db.fs.SyncDir("")
 		}

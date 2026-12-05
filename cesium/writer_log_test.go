@@ -621,13 +621,9 @@ var _ = Describe("Writer on the pointer log", func() {
 					HaveField("Deleted", true),
 				)))
 				Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
-				Eventually(
-					fs.Exists,
-				).WithArguments(dirOf(idx)).
-					WithTimeout(10 * time.Second).
-					Should(BeFalse())
+				Eventually(db.Keys).WithTimeout(10 * time.Second).Should(BeEmpty())
+				Expect(fs.Exists(dirOf(idx))).To(BeFalse())
 				Expect(fs.Exists(dirOf(data))).To(BeFalse())
-				Expect(db.Keys()).To(BeEmpty())
 			},
 		)
 		It("Should finish a delete at the next Open after a stop at once", func(
@@ -640,12 +636,10 @@ var _ = Describe("Writer on the pointer log", func() {
 				To(MatchError(cesium.ErrChannelNotFound))
 			// A stop after the Drop and before the directory goes leaves data torn.
 			Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
-			Eventually(
-				fs.Exists,
-			).WithArguments(dirOf(data)).
+			Eventually(db.Keys).
 				WithTimeout(10 * time.Second).
-				Should(BeFalse())
-			Expect(db.Keys()).To(ConsistOf(HaveField("Key", idx)))
+				Should(ConsistOf(HaveField("Key", idx)))
+			Expect(fs.Exists(dirOf(data))).To(BeFalse())
 		})
 		It("Should keep the files of a deleted key until its open writer closes", func(
 			ctx SpecContext,
@@ -1212,7 +1206,8 @@ var _ = Describe("Delete on the pointer log, with a removal that fails after its
 		)))
 		Expect(mem.Exists(dir)).To(BeTrue())
 		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
-		Eventually(mem.Exists).WithArguments(dir).Should(BeFalse())
+		Eventually(db.Keys).Should(BeEmpty())
+		Expect(mem.Exists(dir)).To(BeFalse())
 		Expect(db.CreateChannel(ctx, cesium.Channel{
 			Key: key, IsIndex: true, DataType: telem.TimestampT,
 		})).To(Succeed())
