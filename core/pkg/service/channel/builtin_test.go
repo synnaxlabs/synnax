@@ -287,18 +287,14 @@ var _ = Describe("Built-in channels", func() {
 		}
 
 		DescribeTable("Should rename a folder at the root with the first free suffix",
-			func(ctx SpecContext, channelHolds2 bool, suffix string) {
+			func(ctx SpecContext, take func(SpecContext, string), suffix string) {
 				ch := command()
 				held := group.Group{Name: ch.Name, Scope: resource.TypeChannel}
 				createFolder(ctx, &held)
 				member := command()
 				member.Group = &held.Key
 				create(ctx, &member)
-				if channelHolds2 {
-					taken := command()
-					taken.Name = ch.Name + "_2"
-					create(ctx, &taken)
-				}
+				take(ctx, ch.Name+"_2")
 				Expect(declare(ctx, &ch)).To(Succeed())
 				Expect(svc.IsBuiltIn(ch.Key())).To(BeTrue())
 				Expect(ch.Group).To(BeNil())
@@ -319,8 +315,32 @@ var _ = Describe("Built-in channels", func() {
 						"so the folder " + ch.Name + " is now " + ch.Name + suffix + ".",
 				))
 			},
-			Entry("when no record holds the first suffix", false, "_2"),
-			Entry("past a channel that holds the first suffix", true, "_3"),
+			Entry(
+				"when no record holds the first suffix",
+				func(SpecContext, string) {},
+				"_2",
+			),
+			Entry(
+				"past a channel that holds the first suffix",
+				func(ctx SpecContext, name string) {
+					GinkgoHelper()
+					taken := command()
+					taken.Name = name
+					create(ctx, &taken)
+				},
+				"_3",
+			),
+			Entry(
+				"past a folder at the root that holds the first suffix",
+				func(ctx SpecContext, name string) {
+					GinkgoHelper()
+					createFolder(
+						ctx,
+						&group.Group{Name: name, Scope: resource.TypeChannel},
+					)
+				},
+				"_3",
+			),
 		)
 
 		It("Should leave a folder of the name inside another folder", func(
