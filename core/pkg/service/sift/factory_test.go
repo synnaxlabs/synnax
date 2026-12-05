@@ -133,6 +133,22 @@ var _ = Describe("Factory", func() {
 				To(MatchError(ContainSubstring("rate")))
 		})
 
+		It(
+			"Should reject a scan rate whose period rounds to zero",
+			func(ctx SpecContext) {
+				t := task.Task{
+					Key:    uuid.New(),
+					Rack:   rackSvc.EmbeddedKey,
+					Type:   sift.ScanTaskType,
+					Config: msgpack.EncodedJSON{"rate": 2e9},
+				}
+				Expect(f.ConfigureTask(ctx, t, driver.NoCommand)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("the rate 2e+09 is too high")),
+				))
+			},
+		)
+
 		It("Should release the rack when the scan task fails to start",
 			func(ctx SpecContext) {
 				cfg := factoryConfig()

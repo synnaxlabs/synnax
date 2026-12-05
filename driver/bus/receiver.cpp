@@ -64,6 +64,25 @@ x::json::json framing_of(const synnax::icd::ICD &ic) {
     if (!ic.framing.has_value()) return nullptr;
     return synnax::icd::to_json(*ic.framing);
 }
+
+/// @brief names the messages of ic that entry reads, such as message "a" or messages
+/// "a", "b". Two entries of one ICD read different messages, so the names tell them
+/// apart.
+std::string reads_of(const synnax::icd::ICD &ic, const synnax::bus::ReadEntry &entry) {
+    std::string names;
+    std::size_t count = 0;
+    for (const auto &read: entry.messages) {
+        const auto msg = std::ranges::find(
+            ic.messages,
+            read.message,
+            &synnax::icd::Message::key
+        );
+        if (msg == ic.messages.end()) continue;
+        if (count++ > 0) names += ", ";
+        names += "\"" + msg->name + "\"";
+    }
+    return (count == 1 ? "message " : "messages ") + names;
+}
 }
 
 std::pair<Receiver, x::errors::Error> Receiver::create(
@@ -123,7 +142,8 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
                 Receiver{},
                 refuse(
                     "the framing of ICD " + sources[i].ic.name +
-                    " cannot hold the poll query: " + err.data()
+                    " cannot hold the poll query of the entry that reads " +
+                    reads_of(sources[i].ic, entries[i]) + ": " + err.data()
                 ),
             };
         r.polls.push_back(std::move(p));

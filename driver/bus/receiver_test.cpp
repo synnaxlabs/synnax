@@ -584,7 +584,6 @@ TEST(Receiver, ReadsWordAsValueOfEntry) {
     auto r = ASSERT_NIL_P(
         Receiver::create(
             {cfg.entry()},
-            {0},
             {cfg.ic},
             cfg.channels,
             {{valve.key, valve}},
@@ -707,8 +706,8 @@ TEST(Receiver, RejectsQueryThatFramingCannotHold) {
     ASSERT_EQ(
         err.data(),
         "the framing of ICD " + cfg.ic.name +
-            " cannot hold the poll query: the frame has 3 bytes, not the fixed length "
-            "of 2"
+            " cannot hold the poll query of the entry that reads message \"frame\": "
+            "the frame has 3 bytes, not the fixed length of 2"
     );
 }
 
@@ -939,6 +938,31 @@ TEST(Receiver, ReadsEntriesOfOneICDWithDifferentMessages) {
     ASSERT_NIL(r.read(t, fr).error);
     ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{4, 3}));
     ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{2.0}));
+}
+
+/// @brief it should name the messages of the entry whose poll query the framing cannot
+/// hold, when two entries read one ICD.
+TEST(Receiver, NamesMessagesOfEntryWhoseQueryFramingCannotHold) {
+    auto a = lines("A", 2, 1);
+    auto b = lines("B", 3, 4);
+    b.ic.messages.front().name = "reply";
+    a.ic.messages.push_back(b.ic.messages.front());
+    const synnax::bus::ReadEntry second{
+        .icd = a.ic.key,
+        .messages = {b.read},
+        .poll = synnax::bus::Poll{.query = {'b', '\n'}, .rate = x::telem::Rate(1)},
+    };
+    const auto err = refused(
+        {a.entry(synnax::bus::Poll{.query = {'a'}, .rate = x::telem::Rate(1)}), second},
+        {a.ic},
+        merged(a.channels, b.channels)
+    );
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "the framing of ICD device cannot hold the poll query of the entry that reads "
+        "message \"reply\": the frame holds the delimiter"
+    );
 }
 
 /// @brief returns a receiver of lines that start with A or B, whose two entries send
