@@ -1703,7 +1703,6 @@ func collectDuration(
 	return out
 }
 
-// collectUnitLiteral collects the duration or rate literal token of node.
 func collectUnitLiteral(
 	c *analysisCtx,
 	node antlr.ParserRuleContext,
