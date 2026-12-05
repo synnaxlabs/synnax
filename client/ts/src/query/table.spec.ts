@@ -1995,6 +1995,76 @@ describe("delete rollback", () => {
   });
 });
 
+describe("seqOf", () => {
+  interface Doc extends record.Keyed<string> {
+    key: string;
+    name: string;
+  }
+  const doc = (name: string): Doc => ({ key: "k1", name });
+
+  it("should return zero for an entry that no read wrote", () => {
+    const table = new query.Table<string, Doc>({ onError: noopError });
+    table.set("k1", doc("a"));
+    expect(table.seqOf("k1")).toBe(0);
+  });
+
+  it("should return the seq of the read that wrote the entry", () => {
+    const table = new query.Table<string, Doc>({ onError: noopError });
+    table.ingest([doc("a")], { seq: 3 });
+    expect(table.seqOf("k1")).toBe(3);
+  });
+
+  it("should take the seq of a read that left the entry as it was", () => {
+    const table = new query.Table<string, Doc>({ onError: noopError });
+    table.ingest([doc("a")], { seq: 3 });
+    table.ingest([doc("a")], { seq: 5 });
+    expect(table.seqOf("k1")).toBe(5);
+  });
+
+  it("should keep the seq when an if-absent read skips the entry", () => {
+    const table = new query.Table<string, Doc>({ onError: noopError });
+    table.ingest([doc("a")], { seq: 3 });
+    table.ingest([doc("b")], { mode: "if-absent", seq: 5 });
+    expect(table.seqOf("k1")).toBe(3);
+  });
+
+  it("should keep the seq when the entry was written since the read began", async () => {
+    const table = new query.Table<string, Doc>({ onError: noopError });
+    table.ingest([doc("a")], { seq: 3 });
+    await table.track(async (since) => {
+      table.set("k1", doc("b"));
+      table.ingest([doc("c")], { since, seq: 5 });
+    });
+    expect(table.seqOf("k1")).toBe(3);
+  });
+
+  it("should forget the seq when the stream opens", async () => {
+    const table = new query.Table<string, Doc>({ onError: noopError });
+    table.ingest([doc("a")], { seq: 3 });
+    await table.track(async (since) => {
+      table.streamOpened();
+      table.ingest([doc("b")], { since, seq: 5 });
+    });
+    expect(table.seqOf("k1")).toBe(0);
+    table.ingest([doc("c")], { seq: 6 });
+    expect(table.seqOf("k1")).toBe(6);
+  });
+
+  it("should forget the seq of a deleted entry", () => {
+    const table = new query.Table<string, Doc>({ onError: noopError });
+    table.ingest([doc("a")], { seq: 3 });
+    table.delete("k1");
+    expect(table.seqOf("k1")).toBe(0);
+  });
+
+  it("should take the seq that a fetch answers", async () => {
+    const fetch = vi.fn(async () => ({ records: [doc("a")], seq: 7 }));
+    const table = new query.Table<string, Doc>({ onError: noopError, fetch });
+    await table.retrieve(["k1"]);
+    expect(table.seqOf("k1")).toBe(7);
+  });
+});
+
 describe("refetch", () => {
   interface Doc extends record.Keyed<string> {
     key: string;
@@ -2475,7 +2545,7 @@ describe("mirror", () => {
 
   it("should apply a streamed set after the pending deletes clear", () => {
     const table = newDeleted();
-    table.clearPendingDeletes();
+    table.streamOpened();
     table.mirrorSet("k1", { key: "k1", name: "b" });
     expect(table.get("k1")).toEqual({ key: "k1", name: "b" });
   });
@@ -2556,7 +2626,7 @@ describe("mirror", () => {
       const table = new query.Table<string, Doc>({ onError: noopError });
       table.set("k1", { key: "k1", name: "a" });
       table.delete("k1");
-      table.clearPendingDeletes();
+      table.streamOpened();
       table.mirrorSet("k1", { key: "k1", name: "b" });
       expect(table.get("k1")).toEqual({ key: "k1", name: "b" });
     });

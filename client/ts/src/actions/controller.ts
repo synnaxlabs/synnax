@@ -239,8 +239,8 @@ export interface Domain<Key extends record.Key, State extends query.Data, Action
 /**
  * The canonical wire shape for a broadcast action frame. The consumer's `schema` must
  * produce this shape (use a zod transform if the server emits differently-named
- * fields). `seq` is a per-key monotonic sequence stamped by the originating server node
- * and is used to skip echoes that are stale relative to the high-water mark — see
+ * fields). `seq` is the number of the commit that applied the actions: a frame at or
+ * below the seq of the read that the cached doc holds is in the doc already. See
  * `applyRemote`. `dispatchKey` is the client-generated batch identifier the originator
  * holds as pending before sending, so it recognizes its own echoes.
  */
@@ -408,10 +408,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     >
   > &
     Pick<ControllerParams<Key, State, Action>, "encode" | "send">;
-  // lastAppliedSeq tracks the highest broadcast sequence number applied for each key.
-  // Echoes whose seq does not exceed this are stale and are dropped. A seq of 0 is
-  // "unstamped" and always applies.
-  private readonly lastAppliedSeq = new Map<Key, number>();
+  /** By doc, the tick when a fetch last wrote it. */
+  private readonly fetched = new Map<Key, number>();
   /**
    * By doc, the dispatch keys of entries settled without their echo, each with the
    * epoch in which it settled.
@@ -469,6 +467,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     // dispatch bookkeeping goes with it.
     this.docs.subscribe((event) => {
       if (event.variant === "delete") this.drop(event.key);
+      else if (event.origin === "fetch") this.fetched.set(event.key, ++this.tick);
     });
     // A doc with local edits or undo history must stay cached.
     this.docs.hold({
@@ -489,7 +488,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
 
   private drop(key: Key): void {
     this.undos.delete(key);
-    this.lastAppliedSeq.delete(key);
+    this.fetched.delete(key);
     this.unechoed.delete(key);
     this.stale.delete(key);
     this.release(key);
@@ -498,9 +497,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   private changeEpoch(epoch: number): void {
     this.epoch = epoch;
     this.live = epoch !== 0;
-    // Sequence numbers restart with the Core. A new epoch fetches or discards every
-    // cached doc.
-    this.lastAppliedSeq.clear();
+    // A new epoch fetches or discards every cached doc.
     this.stale.clear();
     if (epoch === 0) {
       this.unechoed.clear();
@@ -1399,10 +1396,19 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   markRemoteTouched(key: Key, targets: readonly string[]): destructor.Destructor {
     // A touch matters only to existing entries, and writing a state would pin the doc.
     if (targets.length === 0 || !this.undos.has(key)) return destructor.NOOP;
-    const tick = ++this.tick;
+    return this.touchRemote(key, targets, ++this.tick);
+  }
+
+  // Marks the targets as touched by another writer at the tick, unless a later touch
+  // marked them.
+  private touchRemote(
+    key: Key,
+    targets: readonly string[],
+    tick: number,
+  ): destructor.Destructor {
     return this.updateUndo(key, (s) => {
       const remoteTouched = { ...s.remoteTouched };
-      for (const t of targets) remoteTouched[t] = tick;
+      for (const t of targets) remoteTouched[t] = Math.max(remoteTouched[t] ?? 0, tick);
       return { ...s, remoteTouched };
     });
   }
@@ -1439,8 +1445,9 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   /**
-   * Apply a remote frame. The frame is dropped if its seq does not exceed the
-   * high-water mark previously applied for this key. A frame for an uncached doc
+   * Apply a remote frame. A frame at or below the seq of the read that the cached doc
+   * holds is in the doc already: it removes its pending entry, and marks the targets of
+   * another writer at the time the read reached the doc. A frame for an uncached doc
    * applies only when a create heads it. Otherwise the doc is fetched when the frame
    * changes a field that a list reads. A frame whose dispatch key matches a pending
    * entry is that entry's echo: it moves into the base, and the doc changes only if
@@ -1453,15 +1460,43 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     this.markFetch(key);
     // Until the fetch caches the doc, there is nothing to apply the frame to.
     if (this.fetching.has(key) && this.docs.get(key) == null) return;
-    if (seq !== 0 && seq <= (this.lastAppliedSeq.get(key) ?? 0)) return;
+    if (seq !== 0 && seq <= this.docs.seqOf(key)) {
+      this.skipFrame(key, dispatchKey, actions);
+      return;
+    }
     try {
       this.applyFrame(key, dispatchKey, actions);
     } catch (exc) {
       this.params.onError(new Error("failed to apply a remote frame", { cause: exc }));
       this.refetch(key);
+    }
+  }
+
+  private skipFrame(key: Key, dispatchKey: string, actions: Action[]): void {
+    if (this.forgetUnechoed(key, dispatchKey)) return;
+    const r = this.rebases.get(key);
+    const i = r?.pending.findIndex((p) => p.dispatchKey === dispatchKey) ?? -1;
+    if (r != null && i !== -1) {
+      // The read replaced the base, so the base holds the entry.
+      clearTimeout(r.pending.splice(i, 1)[0].deadline);
+      this.write(key, r);
+      if (r.pending.length === 0) this.release(key);
       return;
     }
-    if (seq !== 0) this.lastAppliedSeq.set(key, seq);
+    const doc = this.docs.get(key);
+    if (doc == null) return;
+    // A list that skipped the fetch of the doc reads the write of the frame.
+    this.set(key, doc, "stream");
+    const at = this.fetched.get(key);
+    if (at == null || !this.undos.has(key)) return;
+    let targets: readonly string[];
+    try {
+      targets = this.params.reduce(doc, actions).targets;
+    } catch {
+      // A later change in the doc can remove what the frame edited.
+      return;
+    }
+    this.touchRemote(key, targets, at);
   }
 
   // Forgets an entry that settled without its echo, and returns whether one did.

@@ -20,7 +20,14 @@ import {
 import { ValidationError } from "@/errors";
 import { hash, type Trigger } from "@/query/query";
 import { space } from "@/query/space";
-import { isChange, type Keyed, type Table, type TableEvent } from "@/query/table";
+import {
+  type Answer,
+  answerOf,
+  isChange,
+  type Keyed,
+  type Table,
+  type TableEvent,
+} from "@/query/table";
 import type { Data, FetchOptions, Params } from "@/query/types";
 
 /** The most records a search returns. */
@@ -112,7 +119,7 @@ export interface Config<
    * Fetches the records that match the query from the Core: in its order, past its
    * cursor, and up to its limit.
    */
-  fetch: (query: Q, options?: FetchOptions) => Promise<V[]>;
+  fetch: (query: Q, options?: FetchOptions) => Promise<V[] | Answer<V>>;
   /** Assembles a record of the window at read time. */
   compose: (record: V, query: Q) => D;
   /**
@@ -508,8 +515,9 @@ export class Lists<
     const before = this.seen();
     return await table.track(async (since) => {
       let records: V[];
+      let seq: number | undefined;
       try {
-        records = await fetch(query, options);
+        ({ records, seq } = answerOf(await fetch(query, options)));
       } finally {
         if (entry.rechecks === rechecks) entry.rechecks = undefined;
       }
@@ -517,7 +525,7 @@ export class Lists<
       const missed = !unchanged(before, this.seen());
       entry.ingesting = true;
       try {
-        table.ingest(records, { since });
+        table.ingest(records, { since, seq });
       } finally {
         entry.ingesting = false;
       }

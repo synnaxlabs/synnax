@@ -114,7 +114,7 @@ export class Client extends query.Retriever<
       cache,
       table: store,
       key: keyZ,
-      retrieve: async (req) => await this.execRetrieve(req),
+      retrieve: async (req) => (await this.execRetrieve(req)).records,
       request: (key) => ({ where: { key }, includeUses: true }),
       channels: usesChannels,
     });
@@ -314,13 +314,15 @@ export class Client extends query.Retriever<
     return res.enumerations;
   }
 
-  private async execRetrieve(params: RetrieveRequest): Promise<Enumeration[]> {
+  private async execRetrieve(
+    params: RetrieveRequest,
+  ): Promise<query.Answer<Enumeration>> {
     const res = await this.unary.send(
       "/enumeration/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.enumerations;
+    return { records: res.enumerations, seq: res.seq };
   }
 }

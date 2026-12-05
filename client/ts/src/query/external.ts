@@ -43,6 +43,7 @@ export {
 export type { space } from "@/query/space";
 export type { Listener } from "@/query/streamer";
 export {
+  type Answer,
   createDeleteListener,
   createFetchListener,
   createSetListener,

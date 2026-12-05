@@ -149,7 +149,7 @@ export class Client extends query.Retriever<
       cache,
       table: store,
       key: keyZ,
-      retrieve: async (req) => await this.execRetrieve(req),
+      retrieve: async (req) => (await this.execRetrieve(req)).records,
       request: (key) => ({ where: { key }, includeUses: true }),
       channels: cfg.usesChannels,
     });
@@ -296,13 +296,13 @@ export class Client extends query.Retriever<
     return res.grant;
   }
 
-  private async execRetrieve(req: RetrieveRequest): Promise<Secret[]> {
+  private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<Secret>> {
     const res = await this.cfg.unary.send(
       "/secret/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.secrets;
+    return { records: res.secrets, seq: res.seq };
   }
 }

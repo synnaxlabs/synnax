@@ -365,6 +365,9 @@ std::pair<Arc, x::errors::Error> arc_from_proto(const ::service::arc::pb::Arc &p
 struct RetrieveResponse {
     /// @brief arcs are the arcs the request selects.
     std::vector<Arc> arcs;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

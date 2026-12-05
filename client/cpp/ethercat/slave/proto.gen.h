@@ -813,6 +813,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_slaves() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -821,6 +822,7 @@ RetrieveResponse::from_proto(const ::api::ethercat_slave::pb::RetrieveResponse &
     RetrieveResponse cpp;
     if (auto err = x::pb::from_proto_repeated<Slave>(cpp.slaves, pb.slaves()))
         return {{}, err};
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 
