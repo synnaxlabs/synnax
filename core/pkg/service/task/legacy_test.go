@@ -129,6 +129,8 @@ var legacySecrets = map[string]struct{ key, plain string }{
 // legacyRekeyed lists the task types whose import rekeys each device to the key that
 // the device cutover gives it.
 var legacyRekeyed = set.New(
+	"ethercat_read",
+	"ethercat_write",
 	"ni_analog_read",
 	"ni_analog_write",
 	"ni_counter_read",
@@ -186,10 +188,6 @@ var legacyReimportErrors = map[string]string{
 	"ni_counter_read":    `unmarshal JSON string into Go float64 within "/meas_time"`,
 	"ni_counter_read_py": `unmarshal JSON string into Go float64 within "/meas_time"`,
 }
-
-// legacyRekeyed holds the task types whose import keys each device by its typed key.
-// An unversioned copy of an imported config would key the typed key again.
-var legacyRekeyed = set.New("ethercat_read", "ethercat_write")
 
 // legacyVariantDiscarded lists the keys a rewrite drops on purpose from one union
 // variant, keyed by the variant's type tag. It scopes a drop that legacyDiscarded
