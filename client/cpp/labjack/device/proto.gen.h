@@ -1404,6 +1404,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_devices() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -1412,6 +1413,7 @@ RetrieveResponse::from_proto(const ::api::labjack_device::pb::RetrieveResponse &
     RetrieveResponse cpp;
     if (auto err = x::pb::from_proto_repeated<Device>(cpp.devices, pb.devices()))
         return {{}, err};
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 

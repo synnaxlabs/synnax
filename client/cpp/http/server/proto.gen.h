@@ -611,6 +611,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_servers() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -619,6 +620,7 @@ RetrieveResponse::from_proto(const ::api::http_server::pb::RetrieveResponse &pb)
     RetrieveResponse cpp;
     if (auto err = x::pb::from_proto_repeated<Server>(cpp.servers, pb.servers()))
         return {{}, err};
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 

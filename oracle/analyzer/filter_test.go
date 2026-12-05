@@ -643,8 +643,16 @@ var _ = Describe("Filter definitions", func() {
 					Name:     "Array",
 					TypeArgs: []resolution.TypeRef{{Name: "test.Thing"}},
 				},
+				"seq": {Name: "uint64"},
 			}))
 			Expect(res.Fields[0].Optional).To(BeFalse())
+			Expect(res.Fields[1].Name).To(Equal("seq"))
+			Expect(*res.Fields[1].Default).To(Equal(
+				resolution.ExpressionValue{Kind: resolution.ValueKindInt},
+			))
+			ts := res.Fields[1].Domains["ts"].Expressions
+			Expect(ts[0].Name).To(Equal("type"))
+			Expect(ts[0].Values[0].StringValue).To(Equal("number"))
 		})
 
 		It(
@@ -967,7 +975,7 @@ var _ = Describe("Filter definitions", func() {
 			res, ok := table.MustGet("test.RetrieveResponse").
 				Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
-			Expect(fieldNames(res)).To(Equal([]string{"colors"}))
+			Expect(fieldNames(res)).To(Equal([]string{"colors", "seq"}))
 			Expect(doc("RetrieveResponse")).To(Equal(
 				"holds the colors a RetrieveRequest selects.",
 			))
@@ -994,7 +1002,7 @@ var _ = Describe("Filter definitions", func() {
 			res, ok := table.MustGet("test.RetrieveResponse").
 				Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
-			Expect(fieldNames(res)).To(Equal([]string{"named_colors"}))
+			Expect(fieldNames(res)).To(Equal([]string{"named_colors", "seq"}))
 		})
 
 		DescribeTable("Should reject a @retrieve noun that is not lowercase words",
