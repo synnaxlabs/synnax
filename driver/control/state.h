@@ -83,13 +83,6 @@ class States {
     std::unordered_map<uint64_t, std::function<void()>> listeners;
     uint64_t next_listener = 0;
 
-    /// @brief calls each listener. Requires neither mu nor hold_mu.
-    void notify() {
-        std::lock_guard lock(this->listeners_mu);
-        for (const auto &[_, listener]: this->listeners)
-            listener();
-    }
-
     /// @brief applies update to the mirror. Requires mu.
     void apply_locked(const x::control::Update<synnax::channel::Key> &update) {
         for (const auto &transfer: update.transfers) {
@@ -191,7 +184,6 @@ public:
             std::unique_lock lock(this->mu);
             this->apply_locked(update);
         }
-        this->notify();
     }
 
     /// @brief begins a read of the cluster's control state. End it with set, or with
@@ -226,7 +218,6 @@ public:
     set(const std::vector<x::control::State<synnax::channel::Key>> &next,
         const Read &read) {
         if (!this->replace(next, read)) return false;
-        this->notify();
         return true;
     }
 
@@ -407,7 +398,6 @@ public:
                 .authority = authority,
             };
         }
-        this->notify();
     }
 
     /// @brief filters a frame, keeping only channels where subject holds authority or
