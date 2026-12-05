@@ -113,9 +113,10 @@ var _ = Describe("Check: a folder change under a calculation that reads a path",
 		}
 		hasStatus := func(ctx SpecContext, key channel.Key) func() bool {
 			return func() bool {
+				c := MustSucceed(calcs.CalculationOf(ctx, key))
 				var statuses []calculation.Status
 				Expect(statusSvc.NewRetrieve[struct{}]().
-					Where(status.MatchOwners[struct{}](channel.ResourceID(key))).
+					Where(status.MatchOwners[struct{}](calculation.ResourceID(c.Key))).
 					Entries(&statuses).
 					Exec(ctx, db)).To(Succeed())
 				return len(statuses) > 0
