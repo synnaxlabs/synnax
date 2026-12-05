@@ -24,13 +24,6 @@ class Thermocouple(Analog):
         cjc_source (str): "built_in", "const_val", "chan"
         cjc_value (float): CJC value when using "const_val" source
         cjc_port (int): CJC port when using "chan" source
-
-    Base kwargs from Analog:
-        port (int): Physical port number
-        terminal_config (str): "Cfg_Default", "Diff", etc.
-        min_val (float): Minimum value
-        max_val (float): Maximum value
-        custom_scale (str): "none", "linear", "map", "table"
     """
 
     def __init__(
