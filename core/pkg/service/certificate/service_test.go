@@ -48,6 +48,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"golang.org/x/crypto/cryptobyte"
+	casn1 "golang.org/x/crypto/cryptobyte/asn1"
 )
 
 var start = time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
@@ -239,6 +241,75 @@ func newChain(
 	)
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})) +
 		caPEM
+}
+
+// addCAExtension adds an extension list that holds only critical basic constraints
+// that mark a CA.
+func addCAExtension(b *cryptobyte.Builder) {
+	b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
+		b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
+			b.AddASN1ObjectIdentifier(asn1.ObjectIdentifier{2, 5, 29, 19})
+			b.AddASN1Boolean(true)
+			b.AddASN1(casn1.OCTET_STRING, func(b *cryptobyte.Builder) {
+				b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
+					b.AddASN1Boolean(true)
+				})
+			})
+		})
+	})
+}
+
+// newRefusedCA returns a CA certificate for key, issued by issuer with issuerKey, with
+// a negative serial number, which x509.ParseCertificate refuses. Raw holds its DER,
+// and Subject and PublicKey let x509.CreateCertificate use it as a parent.
+func newRefusedCA(
+	issuer *x509.Certificate,
+	issuerKey *ecdsa.PrivateKey,
+	key *ecdsa.PrivateKey,
+) *x509.Certificate {
+	GinkgoHelper()
+	ecdsaWithSHA256 := asn1.ObjectIdentifier{1, 2, 840, 10045, 4, 3, 2}
+	subject := pkix.Name{CommonName: "Intermediate"}
+	rawSubject := MustSucceed(asn1.Marshal(subject.ToRDNSequence()))
+	spki := MustSucceed(x509.MarshalPKIXPublicKey(&key.PublicKey))
+	var tbs cryptobyte.Builder
+	tbs.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
+		b.AddASN1(
+			casn1.Tag(0).Constructed().ContextSpecific(),
+			func(b *cryptobyte.Builder) {
+				b.AddASN1Int64(2)
+			},
+		)
+		b.AddASN1Int64(-1)
+		b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
+			b.AddASN1ObjectIdentifier(ecdsaWithSHA256)
+		})
+		b.AddBytes(issuer.RawSubject)
+		b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
+			b.AddASN1UTCTime(start.Add(-time.Hour))
+			b.AddASN1UTCTime(start.Add(365 * 24 * time.Hour))
+		})
+		b.AddBytes(rawSubject)
+		b.AddBytes(spki)
+		b.AddASN1(casn1.Tag(3).Constructed().ContextSpecific(), addCAExtension)
+	})
+	tbsDER := MustSucceed(tbs.Bytes())
+	digest := sha256.Sum256(tbsDER)
+	signature := MustSucceed(ecdsa.SignASN1(rand.Reader, issuerKey, digest[:]))
+	var cert cryptobyte.Builder
+	cert.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
+		b.AddBytes(tbsDER)
+		b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
+			b.AddASN1ObjectIdentifier(ecdsaWithSHA256)
+		})
+		b.AddASN1BitString(signature)
+	})
+	return &x509.Certificate{
+		Raw:        MustSucceed(cert.Bytes()),
+		RawSubject: rawSubject,
+		Subject:    subject,
+		PublicKey:  &key.PublicKey,
+	}
 }
 
 // p256Warning is the description that a valid certificate whose chain holds a CA with
@@ -1009,6 +1080,58 @@ var _ = Describe("Service", func() {
 				Expect(s.Message).To(Equal("Certificate valid"))
 				Expect(s.Description).To(Equal(validText))
 			})
+
+		DescribeTable(
+			"Should check an intermediate that only the fallback parser reads",
+			func(
+				ctx SpecContext,
+				intermediateCurve, rootCurve elliptic.Curve,
+				variant status.Variant,
+			) {
+				rootKey := newCurveKey(rootCurve)
+				root, _ := newCA(rootKey)
+				intermediateKey := newCurveKey(intermediateCurve)
+				intermediate := newRefusedCA(root, rootKey, intermediateKey)
+				Expect(x509.ParseCertificate(intermediate.Raw)).Error().
+					To(MatchError(ContainSubstring("negative serial number")))
+				leafKey := newCurveKey(elliptic.P384())
+				intermediatePEM := string(pem.EncodeToMemory(
+					&pem.Block{Type: "CERTIFICATE", Bytes: intermediate.Raw},
+				))
+				e := newEnv(ctx, telem.Hour, certificate.ServiceConfig{
+					Listeners: []certificate.Listener{
+						serve(
+							newChain(
+								intermediate,
+								intermediatePEM,
+								intermediateKey,
+								leafKey,
+							),
+							leafKey,
+						),
+					},
+				})
+				Expect(listenerStatus(ctx, e).Variant).To(Equal(variant))
+			},
+			Entry(
+				"P-256 intermediate",
+				elliptic.P256(),
+				elliptic.P384(),
+				status.VariantWarning,
+			),
+			Entry(
+				"P-256 root that the chain leaves out",
+				elliptic.P384(),
+				elliptic.P256(),
+				status.VariantWarning,
+			),
+			Entry(
+				"no P-256 CA",
+				elliptic.P384(),
+				elliptic.P384(),
+				status.VariantSuccess,
+			),
+		)
 
 		It("Should keep the expiry message and add the P-256 warning",
 			func(ctx SpecContext) {
