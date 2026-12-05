@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v3"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -63,9 +62,7 @@ var _ = Describe("Device keys", func() {
 			gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, v2.EdgeConfig]{DB: db}),
 		)
 		old := v2.EdgeConfig{
-			StartConfig: task.StartConfig{
-				KeyedConfig: task.KeyedConfig{Key: uuid.New()},
-			},
+			Key:    uuid.New(),
 			Device: "plant",
 			Group:  "g",
 		}

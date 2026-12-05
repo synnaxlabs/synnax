@@ -258,7 +258,7 @@ func (m *move) indexes(
 	ctx context.Context,
 	b *bindings,
 ) (map[channel.Key]channel.Key, error) {
-	var keys []channel.Key
+	keys := make([]channel.Key, 0, len(b.reads)+len(b.writes)+len(b.edge))
 	for _, r := range b.reads {
 		keys = append(keys, readChannel(r))
 	}

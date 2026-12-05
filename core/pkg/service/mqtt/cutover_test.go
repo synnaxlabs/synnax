@@ -469,8 +469,7 @@ var _ = Describe("DeviceMigration", func() {
 		}
 		storeRead := func(ctx SpecContext, owner *broker.Key, entries ...mqtt.ReadEntry) {
 			GinkgoHelper()
-			cfg := mqtt.ReadConfig{Device: owner, Entries: entries}
-			cfg.Key = uuid.New()
+			cfg := mqtt.ReadConfig{Key: uuid.New(), Device: owner, Entries: entries}
 			Expect(gorp.WrapWriter[uuid.UUID, mqtt.ReadConfig](db).Set(ctx, cfg)).
 				To(Succeed())
 		}
@@ -483,28 +482,34 @@ var _ = Describe("DeviceMigration", func() {
 					Group: "g", EdgeNode: "n", Tag: "t", Channel: data[1].Key(),
 				},
 			})
-			w := mqtt.WriteConfig{Device: &key, Targets: []mqtt.WriteTarget{
-				{Variant: mqtt.PlainWriteTarget{
-					Topic: "plant/cmd",
-					ICD:   ic.Key,
-					Message: icd.WriteMessage{
-						Message: m.Key,
-						Bindings: []icd.WriteBinding{{Variant: icd.ChannelWriteBinding{
-							WriteBaseBinding: icd.WriteBaseBinding{
-								Field: fieldKey(m, 0),
+			w := mqtt.WriteConfig{
+				Key:    uuid.New(),
+				Device: &key,
+				Targets: []mqtt.WriteTarget{
+					{Variant: mqtt.PlainWriteTarget{
+						Topic: "plant/cmd",
+						ICD:   ic.Key,
+						Message: icd.WriteMessage{
+							Message: m.Key,
+							Bindings: []icd.WriteBinding{
+								{Variant: icd.ChannelWriteBinding{
+									WriteBaseBinding: icd.WriteBaseBinding{
+										Field: fieldKey(m, 0),
+									},
+									Channel: cmd.Key(),
+								}},
 							},
-							Channel: cmd.Key(),
-						}}},
-					},
-				}},
-				{Variant: mqtt.SparkplugWriteTarget{
-					Group: "g", EdgeNode: "n", Tag: "w", Channel: cmd.Key(),
-				}},
-			}}
-			w.Key = uuid.New()
+						},
+					}},
+					{Variant: mqtt.SparkplugWriteTarget{
+						Group: "g", EdgeNode: "n", Tag: "w", Channel: cmd.Key(),
+					}},
+				},
+			}
 			Expect(gorp.WrapWriter[uuid.UUID, mqtt.WriteConfig](db).Set(ctx, w)).
 				To(Succeed())
 			e := mqtt.EdgeConfig{
+				Key:      uuid.New(),
 				Device:   &key,
 				Group:    "g",
 				EdgeNode: "n",
@@ -513,7 +518,6 @@ var _ = Describe("DeviceMigration", func() {
 					{Name: "off", CommandChannel: virtual.Key(), Disabled: true},
 				},
 			}
-			e.Key = uuid.New()
 			Expect(gorp.WrapWriter[uuid.UUID, mqtt.EdgeConfig](db).Set(ctx, e)).
 				To(Succeed())
 			run(ctx)
