@@ -460,9 +460,8 @@ TEST(HTTPScanTask, ScanReportsFailedStatusWrite) {
     while (mock->received_requests().empty())
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     pipe.pause();
-    const auto [devices, err] = scan.get();
+    const auto devices = ASSERT_OCCURRED_AS_P(scan.get(), common::PARTIAL_SCAN_ERROR);
     EXPECT_TRUE(devices.empty());
-    ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
     pipe.resume();
     mock->stop();
 }
