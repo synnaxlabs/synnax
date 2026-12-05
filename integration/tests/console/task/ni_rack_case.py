@@ -30,7 +30,7 @@ class NIRackCase(HardwareCase, ConsoleCase):
                     model="NI 9229",
                     resource_name=str(uuid4()),
                     alias=device_name,
-                    identifier=f"{device_name}Mod1",
+                    identifier=device_name,
                 )
             ]
         )
