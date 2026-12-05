@@ -212,11 +212,9 @@ var _ = Describe("Codec", func() {
 			}))
 		})
 
-		It("Should parse text with more than one separator as unknown", func() {
-			Expect(errors.ParsePayload("a---b---c")).To(Equal(errors.Payload{
-				Type: errors.TypeUnknown,
-				Data: "a---b---c",
-			}))
+		It("Should parse the text of a payload whose data holds the separator", func() {
+			p := errors.Payload{Type: "sy.validation", Data: "name a---b is taken"}
+			Expect(errors.ParsePayload(p.Error())).To(Equal(p))
 		})
 	})
 })

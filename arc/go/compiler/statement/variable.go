@@ -403,7 +403,9 @@ func emitCompoundStore(
 		} else {
 			ctx.Resolver.EmitStateStore(ctx.Writer, ctx.WriterID, varType.Unwrap())
 		}
-	case symbol.KindChannel, symbol.KindFunction, symbol.KindBlock, symbol.KindOutput,
+	case symbol.KindOutput:
+		return compileOutputAssignment(ctx, scope.Name, scope)
+	case symbol.KindChannel, symbol.KindFunction, symbol.KindBlock,
 		symbol.KindSequence, symbol.KindStage, symbol.KindConstant, symbol.KindLoop,
 		symbol.KindLoopVariable, symbol.KindModule, symbol.KindModuleAlias,
 		symbol.KindAmbient:
