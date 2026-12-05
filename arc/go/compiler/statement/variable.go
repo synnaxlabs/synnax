@@ -206,10 +206,23 @@ func compileIndexedAssignment(
 	// Stack is now: [series_handle, index, value]
 	// Step 4: Call series_set_element_<type>(handle, index, value) -> handle
 	ctx.Resolver.EmitSeriesSetElement(ctx.Writer, ctx.WriterID, elemType)
-
-	ctx.Writer.WriteOpcode(wasm.OpDrop)
-
+	emitSetElementStore(ctx, scope)
 	return nil
+}
+
+// emitSetElementStore drops the handle that series_set_element leaves on the stack.
+// A stateful series then goes back to its state, as a load gives a copy.
+func emitSetElementStore(
+	ctx context.Context[parser.IAssignmentContext],
+	scope *symbol.Symbol,
+) {
+	ctx.Writer.WriteOpcode(wasm.OpDrop)
+	if scope.Kind != symbol.KindStatefulVariable {
+		return
+	}
+	ctx.Writer.WriteI32Const(xmath.MustNarrow[int32](scope.ID))
+	ctx.Writer.WriteLocalGet(scope.ID)
+	ctx.Resolver.EmitStateStoreSeries(ctx.Writer, ctx.WriterID, scope.Type.Unwrap())
 }
 
 // compileCompoundValue compiles the value that op joins to the target on the stack.
@@ -287,7 +300,7 @@ func compileIndexedCompoundAssignment(
 	// Stack: [handle, index, new_value]
 
 	ctx.Resolver.EmitSeriesSetElement(ctx.Writer, ctx.WriterID, elemType)
-	ctx.Writer.WriteOpcode(wasm.OpDrop)
+	emitSetElementStore(ctx, scope)
 	// Stack: []
 
 	return nil
