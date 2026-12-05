@@ -103,6 +103,11 @@ var _ = Describe("Bind", func() {
 		Kind: symbol.KindChannel,
 		Type: types.Chan(types.F64()),
 		ID:   key,
+	}, {
+		Name: "math.inf",
+		Kind: symbol.KindChannel,
+		Type: types.Chan(types.F64()),
+		ID:   key + 1,
 	}}
 	// scopeAt analyzes src and returns the scope at line, counted from 1, and column.
 	scopeAt := func(ctx context.Context, src string, line, column int) *symbol.Symbol {
@@ -146,6 +151,19 @@ var _ = Describe("Bind", func() {
 		),
 		Entry("a parameter", "func a(pt f64) f64 {\n    return pt\n}", 2, 11),
 	)
+
+	It("Should not bind a name at which Arc reports another error", func(
+		ctx SpecContext,
+	) {
+		src := "import math\n\nfunc a() f64 {\n    return math.inf\n}"
+		ch, ok := MustSucceed2(text.Bind(
+			ctx,
+			scopeAt(ctx, src, 4, 11),
+			parser.Name{Head: "math", Tail: "inf"},
+		))
+		Expect(ok).To(BeFalse())
+		Expect(ch).To(BeNil())
+	})
 
 	It("Should return the error of a lookup that fails", func(ctx SpecContext) {
 		Expect(text.Bind(ctx, NewRoot(failingResolver{}), pt)).

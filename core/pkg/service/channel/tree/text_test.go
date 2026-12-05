@@ -162,7 +162,11 @@ var _ = Describe("Text pass", Ordered, func() {
 	}
 
 	DescribeTable("Should note a bare name of a deleted channel only where Arc binds "+
-		"it to the channel", func(ctx SpecContext, src func(name string) string, notes bool) {
+		"it to the channel", func(
+		ctx SpecContext,
+		src func(string) string,
+		notes bool,
+	) {
 		f := createFolder(ctx, spaced(), nil)
 		ch := createIn(ctx, &f)
 		a := createArc(ctx, src(ch.Name))
@@ -186,8 +190,30 @@ var _ = Describe("Text pass", Ordered, func() {
 		f := createFolder(ctx, spaced(), nil)
 		ch := createIn(ctx, &f)
 		calc := createCalculated(ctx, "return "+ch.Name+" * 2")
+		id := channel.ResourceID(calc.Key())
 		Expect(planDelete(ctx, ch).Entries).
-			To(ContainElement(noted(channel.ResourceID(calc.Key()), impact.NoteBareRebind)))
+			To(ContainElement(noted(id, impact.NoteBareRebind)))
+	})
+
+	It("Should note a bare name of two deleted channels that share it", func(
+		ctx SpecContext,
+	) {
+		f, g := createFolder(ctx, spaced(), nil), createFolder(ctx, spaced(), nil)
+		lower, higher := createIn(ctx, &f), createIn(ctx, &g)
+		// A v0.62 Core can store one name twice, and Arc binds the higher key.
+		higher.Name = lower.Name
+		Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, higher)).
+			To(Succeed())
+		a := createArc(ctx, fn(lower.Name))
+		Expect(MustSucceed(layer.Impact.Plan(
+			ctx,
+			db,
+			[]resource.ID{
+				channel.ResourceID(lower.Key()),
+				channel.ResourceID(higher.Key()),
+			},
+			impact.PlanOptions{},
+		)).Entries).To(ContainElement(noted(a, impact.NoteBareRebind)))
 	})
 
 	It("Should note a bare name that the delete's own transaction wrote", func(

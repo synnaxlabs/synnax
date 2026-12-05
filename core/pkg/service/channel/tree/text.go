@@ -99,10 +99,10 @@ func (x *textIndex) swap(t resource.Type, now uint64, refs map[resource.ID][]str
 	x.stamps[t] = now
 }
 
-// touched returns the records whose reference texts match, and the stamp of each
-// holder type that those texts are current to. It reads both under one lock, so a
-// caller that plans the records written since the stamps misses no record that a
-// concurrent refresh moves into the index.
+// touched returns the records whose reference texts match, and the stamp of each holder
+// type that those texts are current to. It reads both under one lock, so a caller that
+// plans the records written since the stamps misses no record that a concurrent refresh
+// moves into the index.
 func (x *textIndex) touched(
 	match func(refs []string) bool,
 ) ([]resource.ID, map[resource.Type]uint64) {
@@ -258,38 +258,42 @@ func (s *Service) rebinds(
 }
 
 // unreadableNames maps the name of each channel of byKey at a path that Arc cannot read
-// bare to its key.
+// bare to the keys of those channels.
 func (s *Service) unreadableNames(
 	byKey map[channel.Key]channel.Path,
-) map[string]channel.Key {
-	names := make(map[string]channel.Key)
+) map[string]set.Set[channel.Key] {
+	names := make(map[string]set.Set[channel.Key])
 	for k, p := range byKey {
-		if !s.readable(channel.PathTexts([]channel.Path{p})[0]) {
-			names[p.Name] = k
+		if s.readable(channel.PathTexts([]channel.Path{p})[0]) {
+			continue
 		}
+		if names[p.Name] == nil {
+			names[p.Name] = make(set.Set[channel.Key])
+		}
+		names[p.Name].Add(k)
 	}
 	return names
 }
 
-// rebound reports whether a bare reference of refs binds, at its scope, the channel
-// that names maps its name to: a key match, so a local or a parameter of that name
-// does not count.
+// rebound reports whether a bare reference of refs binds, at its scope, a channel of
+// the keys that names maps its name to: a key match, so a local or a parameter of that
+// name does not count.
 func rebound(
 	ctx context.Context,
 	scopeAt func(line, column int) *symbol.Symbol,
 	refs []text.Reference,
-	names map[string]channel.Key,
+	names map[string]set.Set[channel.Key],
 ) (bool, error) {
 	for _, r := range refs {
-		k, ok := names[r.Name.Head]
+		keys, ok := names[r.Name.Head]
 		if r.Name.Tail != "" || !ok {
 			continue
 		}
-		ch, bound, err := text.Bind(ctx, scopeAt(r.Line, r.Column), r.Name)
+		ch, _, err := text.Bind(ctx, scopeAt(r.Line, r.Column), r.Name)
 		if err != nil {
 			return false, err
 		}
-		if bound && ch != nil && channel.Key(ch.ID) == k {
+		if ch != nil && keys.Contains(channel.Key(ch.ID)) {
 			return true, nil
 		}
 	}
