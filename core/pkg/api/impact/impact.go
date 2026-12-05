@@ -295,6 +295,10 @@ func (s *Service) Plan(
 	if err != nil {
 		return Response{}, err
 	}
+	// The plan lexes only the text written since the refresh.
+	if err = s.cfg.Tree.Refresh(ctx); err != nil {
+		return Response{}, err
+	}
 	plan, err := s.cfg.Impact.Plan(ctx, snap, records, impact.PlanOptions{
 		Picks:   picks,
 		Hidden:  req.Hidden,
@@ -429,6 +433,13 @@ func (s *Service) ApplyHandler(
 		ids, err := bind.Read(binder, s.stopping)(ctx, req)
 		if err != nil {
 			return Response{}, err
+		}
+		if _, ok := req.Change.Variant.(DeleteChange); ok {
+			// The apply lexes under the write lock only the text written since the
+			// refresh.
+			if err = s.cfg.Tree.Refresh(ctx); err != nil {
+				return Response{}, err
+			}
 		}
 		if len(ids) > 0 {
 			// A write that its checks refuse must stop nothing, so it runs once and

@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
@@ -24,8 +25,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -147,6 +150,55 @@ var _ = Describe("Routes", Ordered, func() {
 			Where(channel.MatchKeys(k)).
 			Exists(ctx, db))
 	}
+
+	It("Should plan a bare_rebind note on a delete and apply the delete with the "+
+		"plan's token", func(ctx SpecContext) {
+		g := group.Group{
+			Name:  "rig " + UniqueChannelName(),
+			Scope: resource.TypeChannel,
+		}
+		ch := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+			Name: UniqueChannelName(),
+			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
+				Raw: "func a() f64 {\n    return " + ch.Name + "\n}",
+			}}},
+		}}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Group.NewWriter(tx).Create(ctx, &g); err != nil {
+				return err
+			}
+			ch.Group = &g.Key
+			if err := layer.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
+				return err
+			}
+			return layer.Arc.NewWriter(tx).Create(ctx, &a)
+		})).To(Succeed())
+		u := createUser(ctx)
+		grant(ctx, u, access.AllActions, channel.ResourceID(ch.Key()))
+		grant(ctx, u, retrieve, a.ResourceID())
+		noted := impact.Entry{
+			Record: a.ResourceID(),
+			Effect: impact.EffectKeep,
+			Notes:  []impact.Note{impact.NoteBareRebind},
+		}
+		planned := MustSucceed(plan(
+			AuthedCtx(ctx, u),
+			apiimpact.PlanRequest{Change: deleteOf(ch.Key())},
+		))
+		Expect(planned.Entries).To(ContainElement(noted))
+		applied := MustSucceed(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+			Change: deleteOf(ch.Key()),
+			Token:  planned.Token,
+		}))
+		Expect(applied.Token).To(Equal(planned.Token))
+		Expect(applied.Entries).To(ContainElement(noted))
+		Expect(exists(ctx, ch.Key())).To(BeFalse())
+	})
 
 	It("Should count a record that the subject cannot retrieve as hidden", func(
 		ctx SpecContext,
