@@ -61,7 +61,7 @@ var _ = Describe("Validation Rules", func() {
 	})
 
 	DescribeTable(
-		"Should escape a slash in a pattern so the regex literal stays valid",
+		"Should escape each character that would end the regex literal",
 		func(field, expected string) {
 			resp := MustGenerate(`
 			@ts output "out"
@@ -91,6 +91,11 @@ var _ = Describe("Validation Rules", func() {
 			"slash that the pattern already escapes",
 			`path string? @validate { pattern "^a\\/b$" }`,
 			`.regex(/^a\/b$/)`,
+		),
+		Entry(
+			"line feed and carriage return",
+			`path string? @validate { pattern "^a\nb[\r]$" }`,
+			`.regex(/^a\nb[\r]$/)`,
 		),
 	)
 

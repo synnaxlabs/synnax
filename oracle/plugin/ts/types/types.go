@@ -3111,8 +3111,8 @@ func applyStringRules(
 	return zodType
 }
 
-// regexLiteral renders pattern as a JavaScript regex literal, escaping each slash that
-// would end it.
+// regexLiteral renders pattern as a JavaScript regex literal, escaping each slash and
+// line terminator that would end it.
 func regexLiteral(pattern string) string {
 	var b strings.Builder
 	b.WriteByte('/')
@@ -3122,7 +3122,14 @@ func regexLiteral(pattern string) string {
 			b.WriteByte('\\')
 		}
 		escaped = r == '\\' && !escaped
-		b.WriteRune(r)
+		switch r {
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		default:
+			b.WriteRune(r)
+		}
 	}
 	b.WriteByte('/')
 	return b.String()
