@@ -574,7 +574,7 @@ describe("Write", () => {
   });
 
   it("should reject a default command name that a live slave's channel holds", async () => {
-    const base = createIdentifier();
+    const base = createIdentifier().slice(0, 10);
     const deploy = async (
       identifier: string,
       entry: ethercat.slave.OutputEntry,
