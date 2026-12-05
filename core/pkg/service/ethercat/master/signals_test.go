@@ -10,7 +10,6 @@
 package master_test
 
 import (
-	"context"
 	"encoding/json/v2"
 	"time"
 	"uuid"
@@ -18,123 +17,40 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/signals"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/confluence"
-	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
-	"github.com/synnaxlabs/x/signal"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Signals", Ordered, func() {
 	var (
-		node       testutil.Node
-		channelSvc *channel.Service
-		framerSvc  *framer.Service
-		rackSvc    *rack.Service
-		svc        *master.Service
+		env *svctestutil.Signals
+		svc *master.Service
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node = testutil.NewNode(ctx)
-		groups := MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: node.DB, NameRules: channeltestutil.NameRules()},
-		))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
-		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: node.DB}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:      node.DB,
-			HostKey: node.Identity.HostKey,
-			Status:  stat,
-			DriverRole: MustSucceed(
-				racktestutil.CreateDriverRole(ctx, node.DB, roleSvc),
-			),
-		}))
-		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      node.DB,
-			HostKey: node.Identity.HostKey,
-			Status:  stat,
-		}))
-		graph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-			DB:      node.DB,
-			Channel: channelSvc,
-			Status:  stat,
-			Group:   groups,
-		}))
-		framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
-			DB:           node.DB,
-			Framer:       node.Framer,
-			Channel:      channelSvc,
-			ChannelGraph: graph,
-		}))
-		sigs := MustSucceed(signals.New(signals.Config{
-			DB:      node.DB,
-			Channel: channelSvc,
-			Framer:  node.Framer,
-		}))
+		env = svctestutil.OpenSignals(ctx)
 		svc = MustOpen(master.OpenService(ctx, master.ServiceConfig{
-			DB:      node.DB,
-			Status:  stat,
-			Signals: sigs,
+			DB:      env.Node.DB,
+			Status:  env.Status,
+			Signals: env.Provider,
 		}))
-		StartRun(sigs.Run)
-		Eventually(sigs.Ready()).Should(BeClosed())
+		env.Run()
 	})
 
-	openStreamer := func(
-		ctx context.Context,
-		name string,
-	) confluence.Outlet[framer.StreamerResponse] {
-		GinkgoHelper()
-		var ch channel.Channel
-		Expect(channelSvc.NewRetrieve().
-			Where(channel.MatchNames(name)).
-			Entry(&ch).
-			Exec(ctx, node.DB)).To(Succeed())
-		streamer := MustSucceed(framerSvc.NewStreamer(ctx, framer.StreamerConfig{
-			Keys:        channel.Keys{ch.Key()},
-			SendOpenAck: true,
-		}))
-		requests, responses := confluencetestutil.Attach(streamer, 2)
-		sCtx, cancel := signal.WithCancel(ctx)
-		shutdown := signal.NewHardShutdown(sCtx, cancel)
-		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-		DeferCleanup(func() {
-			requests.Close()
-			confluence.Drain(responses)
-			Expect(shutdown.Close()).To(Succeed())
-		})
-		Eventually(responses.Outlet(), 5*time.Second).Should(Receive())
-		return responses
-	}
-
 	It("Should publish master sets and deletes", func(ctx SpecContext) {
-		sets := openStreamer(ctx, "sy_ethercat_master_set")
-		deletes := openStreamer(ctx, "sy_ethercat_master_delete")
+		sets := env.OpenStreamer(ctx, "sy_ethercat_master_set")
+		deletes := env.OpenStreamer(ctx, "sy_ethercat_master_delete")
 		d := master.Master{
 			Key:       uuid.New(),
-			Rack:      rackSvc.EmbeddedKey,
+			Rack:      env.Rack.EmbeddedKey,
 			Name:      "Bus",
 			Interface: "e" + uuid.New().String()[:8],
 		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return gorp.NewCreate[master.Key, master.Master]().Entry(&d).Exec(ctx, tx)
 		})).To(Succeed())
 		var res framer.StreamerResponse
@@ -146,7 +62,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Expect(json.Unmarshal(sample, &written)).To(Succeed())
 		}
 		Expect(written.Key).To(Equal(d.Key))
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return gorp.NewDelete[master.Key, master.Master]().
 				Where(gorp.MatchKeys[master.Key, master.Master](d.Key)).
 				Exec(ctx, tx)
@@ -169,7 +85,7 @@ var _ = Describe("Signals", Ordered, func() {
 
 	newMaster := func() master.Master {
 		return master.Master{
-			Rack:      rackSvc.EmbeddedKey,
+			Rack:      env.Rack.EmbeddedKey,
 			Name:      "Bus",
 			Interface: "e" + uuid.New().String()[:8],
 		}
@@ -200,12 +116,12 @@ var _ = Describe("Signals", Ordered, func() {
 		ctx SpecContext,
 	) {
 		m := newMaster()
-		acts := openStreamer(ctx, "sy_ethercat_master_action_set")
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		acts := env.OpenStreamer(ctx, "sy_ethercat_master_action_set")
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &m)
 		})).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Delete(ctx, m.Key)
 			})).To(Succeed())
 		})
@@ -214,7 +130,7 @@ var _ = Describe("Signals", Ordered, func() {
 		Expect(created.Actions).To(HaveLen(1))
 		Expect(created.Actions[0].Type).To(Equal("create"))
 		apply := func(name string) error {
-			return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).WithDispatchKey("dk-1").Apply(
 					ctx,
 					m.Key,
