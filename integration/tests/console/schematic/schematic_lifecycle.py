@@ -15,7 +15,7 @@ from console.case import ConsoleCase
 from console.schematic import SCHEMATIC_VERSION, Button
 from console.schematic.off_page_reference import OffPageReference
 from console.schematic.schematic import Schematic
-from framework.utils import assert_envelope, assert_link_format
+from framework.utils import assert_envelope, assert_link_format, create_time_index
 from x import random_name
 
 
@@ -74,11 +74,7 @@ class SchematicLifecycle(ConsoleCase):
         self.idx_name = f"schematic_test_idx_{self.suffix}"
         self.cmd_name = f"schematic_test_cmd_{self.suffix}"
 
-        index_ch = self.client.channels.create(
-            name=self.idx_name,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
+        index_ch = create_time_index(self.client, self.idx_name)
         self.client.channels.create(
             name=self.cmd_name,
             data_type=sy.DataType.UINT8,

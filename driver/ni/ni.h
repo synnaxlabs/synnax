@@ -9,12 +9,15 @@
 
 #pragma once
 
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 #include "absl/log/log.h"
 
+#include "client/cpp/synnax.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/lib/lazy.h"
 
 #include "driver/common/common.h"
@@ -93,6 +96,50 @@ make_hardware(
     if (split->parts.size() == 1)
         return {std::move(split->parts[0].hw), x::errors::NIL};
     return {std::move(split), x::errors::NIL};
+}
+
+/// @brief retrieves the alias of the device of each channel, in channel order.
+/// @param keys the device key of each channel.
+/// @returns the aliases, or an empty vector after adding a field error to cfg.
+inline std::vector<std::string> retrieve_aliases(
+    const std::shared_ptr<synnax::Synnax> &client,
+    x::json::Parser &cfg,
+    const std::vector<std::optional<::synnax::ni::device::Key>> &keys
+) {
+    std::vector<::synnax::ni::device::Key> dev_keys;
+    dev_keys.reserve(keys.size());
+    for (const auto &key: keys) {
+        if (!key.has_value()) {
+            cfg.field_err("device", "every channel must name a device");
+            return {};
+        }
+        dev_keys.push_back(*key);
+    }
+    auto [devices, err] = client->ni.devices.retrieve(
+        ::synnax::ni::device::Where{.key = dev_keys}
+    );
+    if (err) {
+        cfg.field_err("device", "failed to retrieve devices for task: " + err.data());
+        return {};
+    }
+    std::unordered_map<::synnax::ni::device::Key, std::string> by_key;
+    for (const auto &dev: devices)
+        by_key[dev.key] = dev.alias;
+    std::vector<std::string> aliases;
+    aliases.reserve(dev_keys.size());
+    for (const auto &key: dev_keys) {
+        const auto it = by_key.find(key);
+        if (it == by_key.end()) {
+            cfg.field_err(
+                "device",
+                "failed to retrieve devices for task: device " + key.to_string() +
+                    " not found"
+            );
+            return {};
+        }
+        aliases.push_back(it->second);
+    }
+    return aliases;
 }
 
 /// @brief a factory for instantiating and operating NI data acquisition, control,

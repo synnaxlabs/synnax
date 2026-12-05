@@ -15,6 +15,7 @@
 
 #include "gtest/gtest.h"
 
+#include "x/cpp/args/args.h"
 #include "x/cpp/telem/size.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -165,6 +166,42 @@ TEST(SizeTests, testParseInvalid) {
     }
 }
 
+/// @brief it should use binary units that are powers of 1024.
+TEST(SizeTests, testBinaryUnits) {
+    ASSERT_EQ(KIBIBYTE.bytes(), 1'024);
+    ASSERT_EQ(MEBIBYTE.bytes(), 1'048'576);
+    ASSERT_EQ(GIBIBYTE.bytes(), 1'073'741'824);
+    ASSERT_EQ(TEBIBYTE.bytes(), 1'099'511'627'776);
+}
+
+/// @brief it should read each binary unit.
+TEST(SizeTests, testParseBinaryUnits) {
+    ASSERT_EQ(ASSERT_NIL_P(Size::parse("1KiB")), KIBIBYTE);
+    ASSERT_EQ(ASSERT_NIL_P(Size::parse("64MiB")), 64 * MEBIBYTE);
+    ASSERT_EQ(ASSERT_NIL_P(Size::parse("2GiB")), 2 * GIBIBYTE);
+    ASSERT_EQ(ASSERT_NIL_P(Size::parse("3 TiB")), 3 * TEBIBYTE);
+}
+
+/// @brief it should read a binary unit in any case.
+TEST(SizeTests, testParseBinaryUnitsAnyCase) {
+    for (const auto *text: {"64mib", "64MIB", "64Mib", "64mIB"}) {
+        SCOPED_TRACE(text);
+        ASSERT_EQ(ASSERT_NIL_P(Size::parse(text)), 64 * MEBIBYTE);
+    }
+}
+
+/// @brief it should tell a decimal unit from its binary unit.
+TEST(SizeTests, testParseDecimalAndBinaryUnits) {
+    ASSERT_EQ(ASSERT_NIL_P(Size::parse("1KB")).bytes(), 1'000);
+    ASSERT_EQ(ASSERT_NIL_P(Size::parse("1KiB")).bytes(), 1'024);
+}
+
+/// @brief it should read decimal and binary units together, largest first.
+TEST(SizeTests, testParseMixedUnits) {
+    ASSERT_EQ(ASSERT_NIL_P(Size::parse("1MiB 1MB")), MEBIBYTE + MEGABYTE);
+    ASSERT_OCCURRED_AS_P(Size::parse("1MB 1MiB"), errors::VALIDATION);
+}
+
 /// @brief it should accept any whitespace around and between unit groups.
 TEST(SizeTests, testParseWhitespace) {
     ASSERT_EQ(ASSERT_NIL_P(Size::parse("\t1GB\n500MB\r\n")), GIGABYTE + 500 * MEGABYTE);
@@ -172,8 +209,8 @@ TEST(SizeTests, testParseWhitespace) {
 
 /// @brief it should name the problem in each parse error.
 TEST(SizeTests, testParseErrorReasons) {
-    constexpr auto
-        no_number = "expected a number followed by a unit (B, KB, MB, GB, TB)";
+    constexpr auto no_number =
+        "expected a number followed by a unit (B, KB, KiB, MB, MiB, GB, GiB, TB, or TiB)";
     constexpr auto unit_order = "each unit may appear at most once, largest first";
     const std::vector<std::pair<std::string, std::string>> cases = {
         {"-5", "sizes cannot be negative"},
@@ -200,7 +237,7 @@ TEST(SizeTests, testParseErrorTruncatesInput) {
     ASSERT_EQ(
         err.data(),
         "invalid size '" + std::string(64, 'x') +
-            "...': expected a number followed by a unit (B, KB, MB, GB, TB)"
+            "...': expected a number followed by a unit (B, KB, KiB, MB, MiB, GB, GiB, TB, or TiB)"
     );
 }
 
@@ -249,7 +286,7 @@ TEST(SizeTests, testParseErrorMessage) {
     ASSERT_OCCURRED_AS(err, errors::VALIDATION);
     ASSERT_EQ(
         err.data(),
-        "invalid size '4 XB': unknown unit 'XB', expected B, KB, MB, GB, or TB"
+        "invalid size '4 XB': unknown unit 'XB', expected B, KB, KiB, MB, MiB, GB, GiB, TB, or TiB"
     );
 }
 
@@ -274,7 +311,7 @@ TEST(SizeTests, testParseFieldInvalid) {
     ASSERT_EQ(errs.size(), 1);
     ASSERT_EQ(
         errs[0]["message"],
-        "invalid size '4 XB': unknown unit 'XB', expected B, KB, MB, GB, or TB"
+        "invalid size '4 XB': unknown unit 'XB', expected B, KB, KiB, MB, MiB, GB, GiB, TB, or TiB"
     );
 }
 
@@ -295,6 +332,53 @@ TEST(SizeTests, testParseFieldFractionalNumber) {
     ASSERT_EQ(errs.size(), 1);
     ASSERT_EQ(errs[0]["path"], "fraction");
     ASSERT_EQ(errs[0]["message"], "fractional numbers are not allowed");
+}
+
+/// @brief it should read a JSON size as text or as a number of bytes.
+TEST(SizeFieldTests, testJSON) {
+    json::Parser p(
+        json::json{
+            {"text", "64MB"},
+            {"binary", "64MiB"},
+            {"number", 512},
+            {"whole", 512.0}
+        }
+    );
+    ASSERT_EQ(size_field(p, "text", BYTE), 64 * MEGABYTE);
+    ASSERT_EQ(size_field(p, "binary", BYTE), 64 * MEBIBYTE);
+    ASSERT_EQ(size_field(p, "number", BYTE), Size(512));
+    ASSERT_EQ(size_field(p, "whole", BYTE), Size(512));
+    ASSERT_EQ(size_field(p, "missing", KILOBYTE), KILOBYTE);
+    ASSERT_NIL(p.error());
+}
+
+/// @brief it should bind a field error to a bad JSON size.
+TEST(SizeFieldTests, testJSONInvalid) {
+    json::Parser p(
+        json::json{{"text", "64XB"}, {"flag", true}, {"fraction", 1.5}, {"huge", 1e300}}
+    );
+    ASSERT_EQ(size_field(p, "text", KILOBYTE), KILOBYTE);
+    ASSERT_EQ(size_field(p, "flag", KILOBYTE), KILOBYTE);
+    ASSERT_EQ(size_field(p, "fraction", KILOBYTE), KILOBYTE);
+    ASSERT_EQ(size_field(p, "huge", KILOBYTE), KILOBYTE);
+    ASSERT_OCCURRED_AS(p.error(), errors::VALIDATION);
+    ASSERT_EQ(p.error_json()["errors"].size(), 4);
+}
+
+/// @brief it should read an argument as text or as a number of bytes.
+TEST(SizeFieldTests, testArgs) {
+    args::Parser p(std::vector<std::string>{"program", "--a", "64kb", "--b", "512"});
+    ASSERT_EQ(size_field(p, "a", BYTE), 64 * KILOBYTE);
+    ASSERT_EQ(size_field(p, "b", BYTE), Size(512));
+    ASSERT_EQ(size_field(p, "c", KILOBYTE), KILOBYTE);
+    ASSERT_NIL(p.error());
+}
+
+/// @brief it should bind a field error to a bad argument size.
+TEST(SizeFieldTests, testArgsInvalid) {
+    args::Parser p(std::vector<std::string>{"program", "--a", "4XB"});
+    ASSERT_EQ(size_field(p, "a", KILOBYTE), KILOBYTE);
+    ASSERT_OCCURRED_AS(p.error(), errors::VALIDATION);
 }
 
 /// @brief it should write a size to JSON as a number of bytes.

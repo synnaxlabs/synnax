@@ -18,7 +18,6 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as Base } from "@synnaxlabs/lyra/tree";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Access, Synnax } from "@synnaxlabs/pluto";
 import { array, state as xstate } from "@synnaxlabs/x";
 import {
@@ -37,7 +36,7 @@ import { Clipboard } from "@/platform/clipboard";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import type { Source } from "@/platform/tree/children";
-import { CopyTriggerContext, useContextMenus, useItems } from "@/platform/tree/context";
+import { CopyCommandContext, useContextMenus, useItems } from "@/platform/tree/context";
 import { LIMIT } from "@/platform/tree/createSearch";
 import { type DragAndDrop, useDragAndDrop } from "@/platform/tree/dragAndDrop";
 import { DefaultItem, type Item } from "@/platform/tree/item";
@@ -361,9 +360,9 @@ const Internal = ({
 
   return (
     <Context value={{ store, ...dragAndDrop }}>
-      <CopyTriggerContext value={Triggers.COPY}>
+      <CopyCommandContext value={Shortcut.COPY_COMMAND}>
         <Menu.ContextMenu menu={renderMenu} {...menuProps} />
-      </CopyTriggerContext>
+      </CopyCommandContext>
       {renameID != null && RenameItem?.renamable === true ? (
         <RenameItem.OnRename>
           {(onRename) => (

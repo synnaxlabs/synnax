@@ -654,11 +654,17 @@ echo "Status: Success"
 """
 
 # Lists the preview comment of pull request N from the file "comment-N" as
-# "<id> <updated_at>", and fails a PATCH when the file "patch_fails" exists. Each call
-# is logged on one line.
+# "<id> <updated_at>", and fails a PATCH when the file "patch_fails" exists. The next
+# call fails with an HTTP 502 when the file "fails_once" exists. Each call is logged on
+# one line.
 FAKE_GH = """#!/usr/bin/env bash
 args=$*
 echo "gh ${args//$'\\n'/ }" >> "$FAKE_DIR/calls"
+if [[ -f "$FAKE_DIR/fails_once" ]]; then
+    rm "$FAKE_DIR/fails_once"
+    echo "gh: Server Error (HTTP 502)" >&2
+    exit 1
+fi
 if [[ $* == *PATCH* ]]; then
     [[ ! -f "$FAKE_DIR/patch_fails" ]] || exit 1
     exit 0
@@ -675,7 +681,8 @@ class Poster:
         self.path = path
         scripts = path / "scripts"
         scripts.mkdir()
-        (scripts / POST.name).write_text(POST.read_text())
+        for script in (POST, POST.parent / "gh_api.sh"):
+            (scripts / script.name).write_text(script.read_text())
         bin_dir = path / "bin"
         bin_dir.mkdir()
         for fake, body in (
@@ -693,6 +700,7 @@ class Poster:
             "FAKE_DIR": str(path),
             "INSTANCE": "i-1",
             "GITHUB_REPOSITORY": "synnaxlabs/synnax",
+            "GH_API_RETRY_DELAY": "0",
         }
 
     def run(self) -> subprocess.CompletedProcess[str]:
@@ -750,6 +758,17 @@ class TestPostNotices:
         (poster.path / "patch_fails").touch()
         assert poster.run().returncode != 0
         assert poster.acks() == []
+
+    def test_should_retry_a_server_error(self, poster: Poster) -> None:
+        (poster.path / "notices").write_text(f"12 {AT} expired\n")
+        (poster.path / "comment-12").write_text("900 2026-11-22T09:00:00Z\n")
+        (poster.path / "fails_once").touch()
+        result = poster.run()
+        assert result.returncode == 0, result.stderr
+        assert len(poster.patches()) == 1
+        lists = [c for c in poster.calls() if c.startswith("gh api --paginate")]
+        assert len(lists) == 2
+        assert poster.acks() == [f"run /usr/local/bin/preview ack 12 {AT}"]
 
     def test_should_acknowledge_nothing_without_notices(self, poster: Poster) -> None:
         assert poster.run().returncode == 0

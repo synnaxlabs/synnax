@@ -23,6 +23,7 @@ import { CSS } from "@/css";
 import type { Generic } from "@/generic";
 import { useCombinedRefs, useHold, type UseHoldProps } from "@/hooks";
 import { Icon } from "@/icon";
+import { Shortcut } from "@/shortcut";
 import { Text } from "@/text";
 import { Theming } from "@/theming";
 import { Tooltip } from "@/tooltip";
@@ -45,10 +46,19 @@ export interface ExtensionProps
   extends Omit<Text.ExtensionProps, "variant">, Tooltip.ExtensionProps {
   /** The rest-state emphasis. Defaults to "outlined". */
   variant?: Variant;
-  /** A keyboard trigger that clicks the button while it is mounted. */
+  /**
+   * A command whose keys click the button while it is mounted and enabled, in the
+   * enclosing {@link Shortcut.Area}.
+   */
+  command?: string;
+  /**
+   * Shows a command's keys beside the label. true shows the keys of `command`; a
+   * command name shows that command's keys, for a button whose key runs elsewhere.
+   */
+  shortcut?: boolean | string;
+  /** A keyboard trigger that clicks the button. New code uses `command`. */
   trigger?: Triggers.Trigger;
-  /** Renders the trigger's keys beside the label. true shows `trigger`; a trigger of
-   * its own shows that instead, for a button whose real shortcut lives elsewhere. */
+  /** Renders the keys of `trigger`, or of its own. New code uses `shortcut`. */
   triggerIndicator?: boolean | Triggers.Trigger;
   /** Overrides the label color without moving the chassis off its variant. */
   textColor?: Text.TextProps["color"];
@@ -97,13 +107,33 @@ const resolveTriggerIndicator = (
   return undefined;
 };
 
+const resolveShortcut = (
+  shortcut: boolean | string | undefined,
+  command: string | undefined,
+): string | undefined => {
+  if (shortcut === true) return command;
+  if (typeof shortcut === "string") return shortcut;
+  return undefined;
+};
+
+interface CommandProps {
+  command: string;
+  onRun: () => void;
+}
+
+// Provides the command only while it is mounted, so a disabled button gives up its key.
+const Command = ({ command, onRun }: CommandProps): null => {
+  Shortcut.useCommand(command, onRun);
+  return null;
+};
+
 /**
  * The standard clickable. Renders as a `button` unless `el` names another
- * {@link ElementType}, carries an optional keyboard trigger and tooltip, and lays its
- * icons and label out on the shared size scale.
+ * {@link ElementType}, carries an optional command and tooltip, and lays its icons and
+ * label out on the shared size scale.
  *
  * @example <Button.Button onClick={save}><Icon.Save />Save</Button.Button>
- * @example <Button.Button variant="text" trigger={["Control", "S"]} triggerIndicator />
+ * @example <Button.Button variant="text" command="save" shortcut>Save</Button.Button>
  */
 export const Button = <E extends ElementType = "button">(
   props: ButtonProps<E>,
@@ -116,6 +146,8 @@ export const Button = <E extends ElementType = "button">(
     preview,
     preventClick: preventClickProp,
     level: levelProp,
+    command,
+    shortcut,
     trigger,
     triggerIndicator,
     onClickDelay = 0,
@@ -230,7 +262,8 @@ export const Button = <E extends ElementType = "button">(
   const isLoading = status === "loading";
   const square = Text.isSquare(children);
 
-  const parsedTriggerIndicator = resolveTriggerIndicator(triggerIndicator, trigger);
+  const shown = resolveShortcut(shortcut, command);
+  const shownTrigger = resolveTriggerIndicator(triggerIndicator, trigger);
 
   const element = (
     <Text.Text
@@ -273,16 +306,30 @@ export const Button = <E extends ElementType = "button">(
     >
       {(!isLoading || !square) && children}
       {isLoading && <Icon.Loading />}
-      {parsedTriggerIndicator != null && (
-        <Triggers.Text
+      {shown != null && (
+        <Shortcut.Text
           className={CSS.B("trigger-indicator")}
           aria-label="trigger-indicator"
           aria-hidden
-          trigger={parsedTriggerIndicator}
+          command={shown}
           color={9}
           gap="tiny"
           level={text.downLevel(level)}
         />
+      )}
+      {shownTrigger != null && (
+        <Triggers.Text
+          className={CSS.B("trigger-indicator")}
+          aria-label="trigger-indicator"
+          aria-hidden
+          trigger={shownTrigger}
+          color={9}
+          gap="tiny"
+          level={text.downLevel(level)}
+        />
+      )}
+      {command != null && !isDisabled && preview !== true && (
+        <Command command={command} onRun={() => elRef.current?.click()} />
       )}
     </Text.Text>
   );

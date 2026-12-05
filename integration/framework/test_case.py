@@ -541,6 +541,16 @@ class TestCase(ABC):
             raise RuntimeError("task_is_running requires collect_task_status = True")
         return self._task_status.is_running(task_key)
 
+    def task_status(self, task_key: sy.task.Key) -> sy.task.Status | None:
+        """Return the latest recorded status of task_key, or None.
+
+        Requires collect_task_status = True so the base lifecycle records task
+        status updates for the duration of the test.
+        """
+        if self._task_status is None:
+            raise RuntimeError("task_status requires collect_task_status = True")
+        return self._task_status.latest(task_key)
+
     @property
     def name(self) -> str:
         """Get the name of the test case."""

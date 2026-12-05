@@ -18,6 +18,7 @@ import numpy as np
 
 import synnax as sy
 from framework import resources
+from framework.utils import create_time_index
 from tests.latency.latency import Latency
 from x import get_cpu_cores, get_machine_info, get_memory_info
 
@@ -53,18 +54,13 @@ class DriverNIDigitalWrite(Latency):
 
         self.log("Searching for NI DO device: SYMod1")
         # Sim device must be set up in NI MAX
-        dev = client.devices.retrieve(location="SYMod1", one=True)
-        self.log(f"Found NI DO device: {dev.location}")
+        dev = client.ni.devices.retrieve(alias="SYMod1", one=True)
+        self.log(f"Found NI DO device: {dev.key}")
 
         self.log("Creating Channels")
 
         # Create CMD Channels
-        do_1_cmd_time = client.channels.create(
-            name="do_1_cmd_time",
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-            retrieve_if_name_exists=True,
-        )
+        do_1_cmd_time = create_time_index(client, "do_1_cmd_time")
 
         do_1_cmd = client.channels.create(
             name="do_1_cmd",
@@ -74,12 +70,7 @@ class DriverNIDigitalWrite(Latency):
         )
 
         # Create STATE Channels
-        do_state_time = client.channels.create(
-            name="do_state_time",
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-            retrieve_if_name_exists=True,
-        )
+        do_state_time = create_time_index(client, "do_state_time")
 
         do_1_state = client.channels.create(
             name="do_1_state",
@@ -92,10 +83,10 @@ class DriverNIDigitalWrite(Latency):
         # Create Task
         tsk = sy.ni.DigitalWriteTask(
             name="Basic Digital Write",
-            device=dev.key,
             state_rate=sy.Rate.HZ * 2000,
             channels=[
                 sy.ni.DOChannel(
+                    device=dev.key,
                     cmd_channel=do_1_cmd.key,
                     state_channel=do_1_state.key,
                     port=0,
@@ -199,12 +190,7 @@ class DriverNIDigitalWrite(Latency):
         )
 
         # Create latency channels and publish to Synnax
-        latency_time = client.channels.create(
-            name="latency_time",
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-            retrieve_if_name_exists=True,
-        )
+        latency_time = create_time_index(client, "latency_time")
         latency_core_ch = client.channels.create(
             name="latency_core",
             data_type=sy.DataType.FLOAT32,

@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -217,7 +218,9 @@ func yieldName(ctx context.Context, cfg ServiceConfig) error {
 // OpenService opens a new metric.Service using the provided configuration. See the
 // ServiceConfig struct for details on the required configuration values. If OpenService
 // returns an error, the service is not safe to use. If OpenService succeeds, it must be
-// shut down by calling Close after use.
+// shut down by calling Close after use. When the channel limit refuses the metrics
+// channels, OpenService raises a warning status and opens a service that records
+// nothing.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	cfg, err := config.New(DefaultServiceConfig, cfgs...)
 	if err != nil {
@@ -228,7 +231,17 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	namePrefix := fmt.Sprintf("sy_node_%s_metrics_", cfg.HostKey)
-	if s.metrics, s.channels, err = s.createChannels(ctx, namePrefix); err != nil {
+	s.metrics, s.channels, err = s.createChannels(ctx, namePrefix)
+	if errors.Is(err, license.ErrTooMany) {
+		if err = s.reportLimit(ctx, err); err != nil {
+			return nil, err
+		}
+		return s, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err = s.reportLimit(ctx, nil); err != nil {
 		return nil, err
 	}
 	// Do this in a separate transaction otherwise the Arc analyzer won't parse the
@@ -237,6 +250,30 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// reportLimit raises a warning status when limitErr, the error of a create that the
+// channel limit refused, stops the service from recording metrics, and deletes the
+// status when limitErr is nil.
+func (s *Service) reportLimit(ctx context.Context, limitErr error) error {
+	key := node.ResourceID(s.cfg.HostKey).String() + ":metrics:limit"
+	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		w := s.cfg.Status.NewWriter(tx)
+		if limitErr == nil {
+			return w.Delete(ctx, key)
+		}
+		return w.Set(ctx, &status.Status[any]{
+			Key:     key,
+			Name:    "Metrics",
+			Variant: status.VariantWarning,
+			Message: "Metrics not recorded",
+			Description: "The Core could not create its metrics channels, because it " +
+				"holds as many channels as its license allows. Delete channels, or " +
+				"activate a license that allows more, then restart the Core. " +
+				limitErr.Error(),
+			Time: telem.Now(),
+		})
+	})
 }
 
 // createChannels finds or creates the index and metric channels. It returns the metrics
@@ -367,6 +404,11 @@ func (s *Service) Run(ctx context.Context) (err error) {
 // run collects metrics until runCtx ends. The writer runs on ctx, so that it writes the
 // last metrics while ctx is live.
 func (s *Service) run(ctx, runCtx context.Context) error {
+	// The channel limit refused the metrics channels, so there is nothing to record.
+	if len(s.channels) == 0 {
+		<-runCtx.Done()
+		return nil
+	}
 	sCtx, cancel := signal.WithCancel(
 		ctx,
 		signal.WithInstrumentation(s.cfg.Instrumentation),

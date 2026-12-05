@@ -50,7 +50,7 @@ const renderHandler = async (Cmd: Command.Command): Promise<void> => {
 
 // The wrapper names Linux as the OS, so Mod is Ctrl.
 const pressModO = (): void => {
-  fireEvent.keyDown(window, { key: "o", code: "KeyO", ctrlKey: true });
+  fireEvent.keyDown(document.body, { key: "o", code: "KeyO", ctrlKey: true });
 };
 
 interface ProvidesProps {

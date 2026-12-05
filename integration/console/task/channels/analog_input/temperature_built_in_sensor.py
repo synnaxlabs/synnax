@@ -20,13 +20,6 @@ class TemperatureBuiltInSensor(Analog):
 
     Supported kwargs (in addition to Analog base kwargs):
         temperature_units (str): "DegC", "DegF", "Kelvins", "DegR"
-
-    Base kwargs from Analog:
-        port (int): Physical port number
-        terminal_config (str): "Cfg_Default", "Diff", etc.
-        min_val (float): Minimum value
-        max_val (float): Maximum value
-        custom_scale (str): "none", "linear", "map", "table"
     """
 
     def __init__(

@@ -240,7 +240,7 @@ func hasNonPrimitiveDependency(typ resolution.Type) bool {
 			return false
 		}
 		// Primitives have no schema dependencies
-		if resolution.IsPrimitive(ref.Name) {
+		if isPrimitive(ref.Name) {
 			return false
 		}
 		// For Array and Map, check if their type arguments have dependencies
@@ -605,7 +605,10 @@ func (p *Plugin) processOverriddenTypeDef(
 	toNumber, toString bool,
 	data *templateData,
 ) typeDefData {
-	zodType := primitiveToZod(typeOverride, data)
+	zodType := primitiveToZod(
+		numberOverride(typeOverride, form.Base, data.Request.Resolutions),
+		data,
+	)
 	// The override replaces the schema of every type in the chain, so the type applies
 	// all of their rules.
 	rules := validation.TypeRules(validation.TypeChain(
@@ -1495,7 +1498,7 @@ func (p *Plugin) createNewRefForField(
 	data *templateData,
 ) (string, bool) {
 	ref := field.Type
-	if ref.IsTypeParam() || ref.Name == "" || resolution.IsPrimitive(ref.Name) ||
+	if ref.IsTypeParam() || ref.Name == "" || isPrimitive(ref.Name) ||
 		ref.Name == "Array" || ref.Name == "Map" {
 		return "", false
 	}
@@ -1775,7 +1778,7 @@ func isForwardReference(
 		if ref.Name == "" || ref.IsTypeParam() {
 			return false
 		}
-		if resolution.IsPrimitive(ref.Name) || ref.Name == "Array" ||
+		if isPrimitive(ref.Name) || ref.Name == "Array" ||
 			ref.Name == "Map" {
 			return slices.ContainsFunc(ref.TypeArgs, checkRef)
 		}
@@ -1829,9 +1832,10 @@ func (p *Plugin) overrideSchema(
 		fd.TSType = p.typeRefToTS(&overrideRef, table, data, needsTypeImports)
 		fd.ZodSchemaType = p.typeRefToZodSchemaType(&overrideRef, table, data)
 	} else {
-		fd.ZodType = primitiveToZod(typeOverride, data)
-		fd.TSType = primitiveToTS(typeOverride)
-		fd.ZodSchemaType = primitiveToZodSchemaType(typeOverride)
+		primitive := numberOverride(typeOverride, field.Type, table)
+		fd.ZodType = primitiveToZod(primitive, data)
+		fd.TSType = primitiveToTS(primitive)
+		fd.ZodSchemaType = primitiveToZodSchemaType(primitive)
 	}
 	// The override replaces the schema of every type in the chain, so the field applies
 	// all of their rules.
@@ -2266,7 +2270,7 @@ func (p *Plugin) typeRefToZodInternal(
 	if typeRef.IsTypeParam() && typeRef.TypeParam != nil {
 		return typeParamToZod(typeRef.TypeParam, table, data, forStructArg)
 	}
-	if resolution.IsPrimitive(typeRef.Name) {
+	if isPrimitive(typeRef.Name) {
 		return primitiveToZod(typeRef.Name, data)
 	}
 	if typeRef.Name == "Array" && len(typeRef.TypeArgs) > 0 {
@@ -2454,7 +2458,7 @@ func (p *Plugin) typeRefToTSInternal(
 		}
 		return fmt.Sprintf("z.infer<%s>", typeRef.TypeParam.Name)
 	}
-	if resolution.IsPrimitive(typeRef.Name) {
+	if isPrimitive(typeRef.Name) {
 		if needsTypeImports {
 			importTelemType(typeRef.Name, data)
 		}
@@ -2597,6 +2601,8 @@ var primitiveTSTypes = map[string]string{
 	"float32":   "number",
 	"float64":   "number",
 	"number":    "number",
+	safeInt:     "number",
+	safeUint:    "number",
 	"timestamp": "TimeStamp",
 	"timespan":  "TimeSpan",
 	"data_type": "DataType",
@@ -2656,6 +2662,8 @@ var primitiveZodTypes = map[string]primitiveMapping{
 	"float32": {schema: "z.number()"},
 	"float64": {schema: "z.number()"},
 	"number":  {schema: "z.number()"},
+	safeInt:   {schema: "z.int()"},
+	safeUint:  {schema: "z.int().nonnegative()"},
 	"timestamp": {
 		schema:   "TimeStamp.z",
 		xImports: []xImport{{name: "TimeStamp", submodule: "telem"}},
@@ -2708,6 +2716,8 @@ var primitiveZodSchemaTypes = map[string]string{
 	"float32":            "z.ZodNumber",
 	"float64":            "z.ZodNumber",
 	"number":             "z.ZodNumber",
+	safeInt:              "z.ZodNumber",
+	safeUint:             "z.ZodNumber",
 	"timestamp":          "typeof TimeStamp.z",
 	"timespan":           "typeof TimeSpan.z",
 	"time_range":         "typeof TimeRange.z",
@@ -2735,7 +2745,7 @@ func (p *Plugin) typeRefToZodSchemaType(
 	if typeRef.IsTypeParam() && typeRef.TypeParam != nil {
 		return typeRef.TypeParam.Name
 	}
-	if resolution.IsPrimitive(typeRef.Name) {
+	if isPrimitive(typeRef.Name) {
 		return primitiveToZodSchemaType(typeRef.Name)
 	}
 	if typeRef.Name == "Array" && len(typeRef.TypeArgs) > 0 {
@@ -3083,22 +3093,46 @@ func applyStringRules(
 		}
 		addXImport(data, xImport{name: "zod", submodule: "zod"})
 		zodType = fmt.Sprintf(
-			"%s.refine((v) => /%s/.test(v), { error: %s, when: zod.filled })",
+			"%s.refine((v) => %s.test(v), { error: %s, when: zod.filled })",
 			zodType,
-			*rules.Pattern,
+			regexLiteral(*rules.Pattern),
 			tsStringLiteral(message),
 		)
 	case rules.PatternMessage != nil:
 		zodType = fmt.Sprintf(
-			"%s.regex(/%s/, %s)",
+			"%s.regex(%s, %s)",
 			zodType,
-			*rules.Pattern,
+			regexLiteral(*rules.Pattern),
 			tsStringLiteral(*rules.PatternMessage),
 		)
 	default:
-		zodType = fmt.Sprintf("%s.regex(/%s/)", zodType, *rules.Pattern)
+		zodType = fmt.Sprintf("%s.regex(%s)", zodType, regexLiteral(*rules.Pattern))
 	}
 	return zodType
+}
+
+// regexLiteral renders pattern as a JavaScript regex literal, escaping each slash and
+// line terminator that would end it.
+func regexLiteral(pattern string) string {
+	var b strings.Builder
+	b.WriteByte('/')
+	escaped := false
+	for _, r := range pattern {
+		if r == '/' && !escaped {
+			b.WriteByte('\\')
+		}
+		escaped = r == '\\' && !escaped
+		switch r {
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('/')
+	return b.String()
 }
 
 func applyNumberRules(
