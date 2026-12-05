@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -30,6 +31,9 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // The control specs ran against Cesium writers before control moved to the framer.
@@ -73,16 +77,33 @@ func GenerateChannelKey() cesium.ChannelKey {
 // when the spec or container that opens it ends.
 func mustOpenDBOnFS(ctx context.Context, fsys fs.FS) *testDB {
 	GinkgoHelper()
-	return openTestDB(ctx, fsys, false)
+	return openTestDB(ctx, fsys, false, alamos.Instrumentation{})
 }
 
 // mustOpenLogDBOnFS opens a test DB on the pointer log layout, as mustOpenDBOnFS does.
 func mustOpenLogDBOnFS(ctx context.Context, fsys fs.FS) *testDB {
 	GinkgoHelper()
-	return openTestDB(ctx, fsys, true)
+	return openTestDB(ctx, fsys, true, alamos.Instrumentation{})
 }
 
-func openTestDB(ctx context.Context, fsys fs.FS, pointerLog bool) *testDB {
+// mustOpenLogDBWithLogs opens a test DB on the pointer log layout in memory, as
+// mustOpenLogDBOnFS does, and returns the warnings that its writers log.
+func mustOpenLogDBWithLogs(ctx context.Context) (*testDB, *observer.ObservedLogs) {
+	GinkgoHelper()
+	core, logs := observer.New(zapcore.WarnLevel)
+	logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+		ZapLogger: zap.New(core),
+	}))
+	ins := alamos.New("test", alamos.WithLogger(logger))
+	return openTestDB(ctx, fs.NewMem(), true, ins), logs
+}
+
+func openTestDB(
+	ctx context.Context,
+	fsys fs.FS,
+	pointerLog bool,
+	ins alamos.Instrumentation,
+) *testDB {
 	GinkgoHelper()
 	opts := []cesium.Option{cesium.WithFS(fsys)}
 	if pointerLog {
@@ -97,6 +118,7 @@ func openTestDB(ctx context.Context, fsys fs.FS, pointerLog bool) *testDB {
 		RelayStopped:      make(chan struct{}),
 		Clock:             xtime.Real,
 		PointerLogEnabled: new(pointerLog),
+		Instrumentation:   ins,
 	}))
 	tdb := &testDB{
 		DB:      db,

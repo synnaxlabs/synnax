@@ -52,6 +52,11 @@ var (
 	// ErrRemoveFailed marks an error of the error handler: a removal of the files of a
 	// deleted channel failed, and the next Open removes them.
 	ErrRemoveFailed = errors.New("failed to remove the files of a deleted channel")
+	// ErrHandoffRefused marks an error of Handoff that refused its writer for a reason
+	// of the writer alone: the old layout, a failure of the writer, or uncommitted
+	// samples. Handoff closed the writer and opened none, so a writer of the same
+	// config can still open.
+	ErrHandoffRefused = errors.New("refused to hand off the writer")
 	// ErrTruncateFailed marks an error of the error handler: Open failed to truncate a
 	// channel to the samples its index has stamps for, and the next Open tries again.
 	ErrTruncateFailed = errors.New(
