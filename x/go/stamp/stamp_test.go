@@ -46,4 +46,22 @@ var _ = Describe("Set", func() {
 		s.Move("a")
 		Expect(since(s, at)).To(Equal([]string{"a"}))
 	})
+
+	It("Should list a key once when one move names it twice", func() {
+		s := stamp.New[string]()
+		s.Move("a", "a")
+		Expect(since(s, 0)).To(Equal([]string{"a"}))
+	})
+
+	It("Should list each key once, at its newest stamp, after its older stamps are "+
+		"dropped", func() {
+		s := stamp.New[string]()
+		s.Move("a")
+		at := s.Now()
+		for range 10 {
+			s.Move("b")
+		}
+		Expect(since(s, 0)).To(ConsistOf("a", "b"))
+		Expect(since(s, at)).To(Equal([]string{"b"}))
+	})
 })

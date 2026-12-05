@@ -138,7 +138,7 @@ func EditPaths(
 	)
 	for _, ref := range References(src, cfg) {
 		scope := scopeAt(ref.Line, ref.Column)
-		channel, bound, err := bind(ctx, scope, ref.Name)
+		channel, bound, err := Bind(ctx, scope, ref.Name)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -163,10 +163,10 @@ func EditPaths(
 	return edits, refused, nil
 }
 
-// bind returns the channel that Arc reads n as at scope, and true. It returns nil and
+// Bind returns the channel that Arc reads n as at scope, and true. It returns nil and
 // true when no symbol takes n, and false when a symbol that is not a channel takes n or
-// Arc reports another error at n.
-func bind(
+// Arc reports another error at n. It returns the error of a lookup that fails.
+func Bind(
 	ctx context.Context,
 	scope *symbol.Symbol,
 	n parser.Name,

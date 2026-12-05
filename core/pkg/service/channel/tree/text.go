@@ -29,8 +29,8 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// TextHolder reads and edits the text of one type of record that names channels in Arc
-// text, such as an Arc or a calculated channel.
+// TextHolder reads, analyzes, and edits the text of one type of record that names
+// channels in Arc text, such as a text-mode Arc or a calculated channel.
 type TextHolder struct {
 	// Written returns the records whose text a commit changed after since, each record
 	// that the transaction snap reads through has written so far, and the stamp now.
@@ -78,9 +78,9 @@ type change struct {
 	prefixes map[string]string
 	// tombstones maps the path of each tombstone that the change moves to its new path.
 	tombstones map[string]string
-	// rebind holds the names of the channels that the change affects whose path before
-	// or after holds a segment that Arc cannot read bare.
-	rebind set.Set[string]
+	// rebind maps the name of each channel that the change affects whose path before
+	// or after holds a segment that Arc cannot read bare to the channel's key.
+	rebind map[string]channel.Key
 }
 
 // equal reports whether c and o make the same change.
@@ -140,7 +140,7 @@ func (c change) to(ref text.Reference, ch *symbol.Symbol) (string, bool) {
 // an entry from c.
 func (c change) touches(refs []string) bool {
 	for _, r := range refs {
-		if c.rebind.Contains(r) {
+		if _, ok := c.rebind[r]; ok {
 			return true
 		}
 		if _, ok := c.tombstones[r]; ok {
@@ -207,8 +207,11 @@ func (x *textIndex) swap(t resource.Type, now uint64, refs map[resource.ID][]str
 	x.stamps[t] = now
 }
 
-// touched returns the records whose reference texts c touches.
-func (x *textIndex) touched(c change) []resource.ID {
+// touched returns the records whose reference texts c touches, and the stamp of each
+// holder type that those texts are current to. It reads both under one lock, so a
+// caller that plans the records written since the stamps misses no record that a
+// concurrent refresh moves into the index.
+func (x *textIndex) touched(c change) ([]resource.ID, map[resource.Type]uint64) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	var ids []resource.ID
@@ -217,7 +220,7 @@ func (x *textIndex) touched(c change) []resource.ID {
 			ids = append(ids, id)
 		}
 	}
-	return ids
+	return ids, maps.Clone(x.stamps)
 }
 
 // referenceTexts returns the distinct texts of the references of src, lexed with cfg.
@@ -310,13 +313,7 @@ func (s *Service) prepare(
 	if err := s.Refresh(ctx); err != nil {
 		return nil, err
 	}
-	var (
-		p   = &TextPass{stamps: make(map[resource.Type]uint64)}
-		ids []resource.ID
-	)
-	for t := range s.cfg.TextHolders {
-		p.stamps[t] = s.index.stamp(t)
-	}
+	p := &TextPass{}
 	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
 		p.change, err = compute(snap)
 		return err
@@ -326,7 +323,8 @@ func (s *Service) prepare(
 	if p.change.empty() {
 		return p, nil
 	}
-	ids = s.index.touched(p.change)
+	var ids []resource.ID
+	ids, p.stamps = s.index.touched(p.change)
 	var err error
 	if p.holders, err = s.planTexts(ctx, s.cfg.DB, p.change, ids); err != nil {
 		return nil, err
@@ -408,11 +406,12 @@ func (s *Service) planSource(
 	if !parsed {
 		notes.Add(impact.NoteUnparsed)
 	}
-	for _, r := range text.References(src, cfg) {
-		if r.Name.Tail == "" && c.rebind.Contains(r.Name.Head) {
-			notes.Add(impact.NoteBareRebind)
-			break
-		}
+	rebinds, err := rebound(ctx, scopeAt, text.References(src, cfg), c.rebind)
+	if err != nil {
+		return holderText{}, false, err
+	}
+	if rebinds {
+		notes.Add(impact.NoteBareRebind)
 	}
 	ht.notes = slices.Sorted(maps.Keys(notes))
 	return ht, true, nil
@@ -464,11 +463,8 @@ func (s *Service) startTexts(
 	if p != nil && p.change.equal(c) {
 		return maps.Clone(p.holders), p.stamps, nil
 	}
-	stamps := make(map[resource.Type]uint64, len(s.cfg.TextHolders))
-	for t := range s.cfg.TextHolders {
-		stamps[t] = s.index.stamp(t)
-	}
-	return make(map[resource.ID]holderText), stamps, s.index.touched(c)
+	ids, stamps := s.index.touched(c)
+	return make(map[resource.ID]holderText), stamps, ids
 }
 
 // planWritten plans again in holders, against tx, each record written since stamps, and
@@ -680,7 +676,7 @@ func (s *Service) renamePaths(
 	m := pathMove{from: join(dir, ch.Name), to: join(dir, name), bare: name}
 	c := change{channels: map[channel.Key]pathMove{key: m}}
 	if !s.readable(m.from) || !s.readable(m.to) {
-		c.rebind = set.New(ch.Name)
+		c.rebind = map[string]channel.Key{ch.Name: key}
 	}
 	return c, nil
 }
@@ -738,9 +734,9 @@ func (s *Service) movePaths(
 		c.channels[ch.Key()] = m
 		if !s.readable(m.from) || !s.readable(m.to) {
 			if c.rebind == nil {
-				c.rebind = make(set.Set[string])
+				c.rebind = make(map[string]channel.Key)
 			}
-			c.rebind.Add(ch.Name)
+			c.rebind[ch.Name] = ch.Key()
 		}
 	}
 	return c, nil
@@ -805,9 +801,9 @@ func (s *Service) folderPaths(
 		Exec(ctx, snap); err != nil {
 		return change{}, err
 	}
-	c.rebind = make(set.Set[string], len(members))
+	c.rebind = make(map[string]channel.Key, len(members))
 	for _, m := range members {
-		c.rebind.Add(m.Name)
+		c.rebind[m.Name] = m.Key()
 	}
 	return c, nil
 }
@@ -837,9 +833,10 @@ func (s *Service) subtree(
 }
 
 // rebinds returns, sorted, each holder record that removed does not hold whose text
-// holds a bare name of a channel of keys at a path that Arc cannot read bare, as snap
-// sees it. It reads the index, and lexes under the caller's lock only the records
-// written since the index's stamps.
+// holds a bare reference that Arc binds, at its scope, to a channel of keys at a path
+// that Arc cannot read bare, as snap sees it. It reads the index, lexes under the
+// caller's lock only the records written since the index's stamps, and analyzes only
+// the records whose text holds such a name.
 func (s *Service) rebinds(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -850,20 +847,20 @@ func (s *Service) rebinds(
 	if err != nil {
 		return nil, err
 	}
-	paths := slices.Collect(maps.Values(byKey))
-	c := change{rebind: make(set.Set[string])}
-	for i, pathText := range channel.PathTexts(paths) {
-		if !s.readable(pathText) {
-			c.rebind.Add(paths[i].Name)
+	names := make(map[string]channel.Key)
+	for k, p := range byKey {
+		if !s.readable(channel.PathTexts([]channel.Path{p})[0]) {
+			names[p.Name] = k
 		}
 	}
-	if len(c.rebind) == 0 {
+	if len(names) == 0 {
 		return nil, nil
 	}
 	cfg := s.textConfig()
-	candidates := set.New(s.index.touched(c)...)
+	touched, stamps := s.index.touched(change{rebind: names})
+	candidates := set.New(touched...)
 	for t, h := range s.cfg.TextHolders {
-		ids, _, err := h.Written(ctx, snap, s.index.stamp(t))
+		ids, _, err := h.Written(ctx, snap, stamps[t])
 		if err != nil {
 			return nil, err
 		}
@@ -875,22 +872,55 @@ func (s *Service) rebinds(
 		if gone.Contains(id) {
 			continue
 		}
-		src, ok, err := s.cfg.TextHolders[id.Type].Read(ctx, snap, id)
+		h := s.cfg.TextHolders[id.Type]
+		src, ok, err := h.Read(ctx, snap, id)
 		if err != nil {
 			return nil, err
 		}
-		if !ok {
+		refs := text.References(src, cfg)
+		if !ok || !slices.ContainsFunc(refs, func(r text.Reference) bool {
+			_, named := names[r.Name.Head]
+			return r.Name.Tail == "" && named
+		}) {
 			continue
 		}
-		for _, r := range text.References(src, cfg) {
-			if r.Name.Tail == "" && c.rebind.Contains(r.Name.Head) {
-				out = append(out, id)
-				break
-			}
+		scopeAt, _, err := h.Analyze(ctx, snap, &channel.Lookups{}, id, src)
+		if err != nil {
+			return nil, err
+		}
+		if found, err := rebound(ctx, scopeAt, refs, names); err != nil {
+			return nil, err
+		} else if found {
+			out = append(out, id)
 		}
 	}
 	slices.SortFunc(out, func(a, b resource.ID) int {
 		return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Key, b.Key))
 	})
 	return out, nil
+}
+
+// rebound reports whether a bare reference of refs binds, at its scope, the channel
+// that names maps its name to: a key match, so a local or a parameter of that name
+// does not count.
+func rebound(
+	ctx context.Context,
+	scopeAt func(line, column int) *symbol.Symbol,
+	refs []text.Reference,
+	names map[string]channel.Key,
+) (bool, error) {
+	for _, r := range refs {
+		k, ok := names[r.Name.Head]
+		if r.Name.Tail != "" || !ok {
+			continue
+		}
+		ch, bound, err := text.Bind(ctx, scopeAt(r.Line, r.Column), r.Name)
+		if err != nil {
+			return false, err
+		}
+		if bound && ch != nil && channel.Key(ch.ID) == k {
+			return true, nil
+		}
+	}
+	return false, nil
 }

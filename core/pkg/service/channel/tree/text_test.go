@@ -184,6 +184,27 @@ var _ = Describe("Text pass", Ordered, func() {
 		})
 	}
 
+	// planDelete plans the delete of ch.
+	planDelete := func(ctx SpecContext, ch channel.Channel) impact.Plan {
+		GinkgoHelper()
+		return MustSucceed(layer.Impact.Plan(
+			ctx,
+			db,
+			[]resource.ID{channel.ResourceID(ch.Key())},
+			impact.PlanOptions{},
+		))
+	}
+	// scoped returns Arc text that holds name as a local variable in one function and
+	// as a parameter in another, and with read, a bare read of the channel in a third.
+	scoped := func(name string, read bool) string {
+		src := "func a() f64 {\n    " + name + " := 1.0\n    return " + name + "\n}\n" +
+			"func b(" + name + " f64) f64 {\n    return " + name + "\n}\n"
+		if read {
+			src += "func c() f64 {\n    return " + name + "\n}\n"
+		}
+		return src
+	}
+
 	Describe("Channel rename", func() {
 		rename := func(
 			ctx SpecContext,
@@ -352,6 +373,29 @@ var _ = Describe("Text pass", Ordered, func() {
 			Expect(planned.Entries).To(ConsistOf(noted(a, impact.NoteBareRebind)))
 			Expect(arcText(ctx, a)).To(Equal(fn(ch.Name)))
 		})
+
+		DescribeTable("Should note a bare name on a move only where Arc binds it to "+
+			"the moved channel", func(ctx SpecContext, src func(string) string, notes bool) {
+			g := createFolder(ctx, spaced(), nil)
+			ch := createIn(ctx, nil)
+			a := createArc(ctx, src(ch.Name))
+			planned := move(ctx, []channel.Key{ch.Key()}, &g)
+			if notes {
+				Expect(planned.Entries).To(ContainElement(SatisfyAll(
+					HaveField("Record", a),
+					HaveField("Notes", ContainElement(impact.NoteBareRebind)),
+				)))
+			} else {
+				Expect(planned.Entries).ToNot(ContainElement(HaveField("Record", a)))
+			}
+		},
+			Entry("a local, a parameter, and a bare read",
+				func(name string) string { return scoped(name, true) }, true),
+			Entry("only a local and a parameter",
+				func(name string) string { return scoped(name, false) }, false),
+			Entry("text that does not parse",
+				func(name string) string { return "x := := " + name + " +" }, true),
+		)
 	})
 
 	Describe("Folder rename and move", func() {
@@ -516,6 +560,35 @@ var _ = Describe("Text pass", Ordered, func() {
 		Entry("in a folder that Arc reads", false),
 		Entry("in a folder whose name holds a space", true),
 	)
+
+	DescribeTable("Should note a bare name of a deleted channel only where Arc binds "+
+		"it to the channel", func(ctx SpecContext, src func(name string) string, notes bool) {
+		f := createFolder(ctx, spaced(), nil)
+		ch := createIn(ctx, &f)
+		a := createArc(ctx, src(ch.Name))
+		entries := planDelete(ctx, ch).Entries
+		if notes {
+			Expect(entries).To(ContainElement(noted(a, impact.NoteBareRebind)))
+		} else {
+			Expect(entries).ToNot(ContainElement(HaveField("Record", a)))
+		}
+	},
+		Entry("a local, a parameter, and a bare read",
+			func(name string) string { return scoped(name, true) }, true),
+		Entry("only a local and a parameter",
+			func(name string) string { return scoped(name, false) }, false),
+		Entry("text that does not parse",
+			func(name string) string { return "x := := " + name + " +" }, true),
+	)
+
+	It("Should note a calculated channel whose expression holds a bare name of a "+
+		"deleted channel", func(ctx SpecContext) {
+		f := createFolder(ctx, spaced(), nil)
+		ch := createIn(ctx, &f)
+		calc := createCalculated(ctx, "return "+ch.Name+" * 2")
+		Expect(planDelete(ctx, ch).Entries).
+			To(ContainElement(noted(channel.ResourceID(calc.Key()), impact.NoteBareRebind)))
+	})
 
 	It("Should note a bare name that the delete's own transaction wrote", func(
 		ctx SpecContext,
