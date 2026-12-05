@@ -665,8 +665,14 @@ void Manager::worker_loop() {
         entry->op = nullptr;
         entry->booting = false;
         entry->processing = false;
+        // A move or delete handled while the worker held the entry kept it.
+        const bool queued = std::ranges::any_of(this->op_queue, [&](const Op &o) {
+            return o.task_key == op.task_key;
+        });
+        const bool removed = !queued && this->remove(op.task_key);
         lock.unlock();
         this->cv.notify_all();
+        if (removed) this->statuses->drop(op.task_key);
     }
 }
 
