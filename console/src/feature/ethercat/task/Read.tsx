@@ -152,8 +152,9 @@ const ChannelListItem = (props: Task.ChannelListItemProps) => {
       port={<PortLabel ch={ch} entries={slave?.pdos.inputs ?? []} />}
       path={entry}
       // The slave does not bind a taken-back channel yet, so a rename writes the name
-      // of the task channel, as for a channel that the deploy creates.
+      // of the task channel.
       channel={taken == null ? ch.channel : 0}
+      reused={taken != null}
       defaultName={
         named ? (taken?.name ?? readChannelName(slave, ch, dataTypes)) : undefined
       }
