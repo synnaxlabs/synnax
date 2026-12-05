@@ -377,7 +377,7 @@ var _ = Describe("Scan task", func() {
 			}).Should(Succeed())
 			return stat
 		}
-		// createCA stores the CA of caFile as a certificate.
+
 		It("Should send the username and the password of a stored secret",
 			func(ctx SpecContext) {
 				broker := startBrokerWith(brokerOptions{
