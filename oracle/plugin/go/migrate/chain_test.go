@@ -1860,6 +1860,52 @@ Node struct extends Base {
 			[]string{"A: old.A", "Key: old.Key"},
 			[]string{"Base:", "old.Base", "B: old.B"},
 		),
+		Entry("copies the kept fields of an aliased struct that flattens a parent",
+			"wrapper",
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+
+	@go marshal
+}
+Wrapper = Node
+`,
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+	virtual bool
+
+	@go marshal
+}
+Wrapper = Node
+`,
+			`Base struct {
+	a string
+	b string
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+	virtual bool
+}
+Wrapper = Node
+`,
+			true,
+			[]string{"func autoMigrateWrapper", "A: old.A", "Key: old.Key"},
+			[]string{"old.Base", "B: old.B"},
+		),
 		Entry("requires a hand step for a parent the old version flattens",
 			"node",
 			`Base struct {
