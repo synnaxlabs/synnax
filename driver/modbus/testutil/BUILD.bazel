@@ -43,6 +43,7 @@ cc_library(
         "//client/cpp:synnax",
         "//driver/modbus/device",
         "//x/cpp/errors",
+        "//x/cpp/uuid",
     ],
 )
 
