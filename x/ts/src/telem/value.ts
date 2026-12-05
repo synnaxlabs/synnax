@@ -32,7 +32,7 @@ export const isCrudeValueExtension = <T extends keyof ValueTypes>(
   typeof value.value === type;
 
 /**
- * ValueExtension is a utility class that can be extended in order to implement objects
+ * ValueExtension is a utility class that can be extended to implement objects
  * that pseudo-extend a primitive value with additional functionality.
  */
 export class ValueExtension<V extends NonNullable<primitive.Value>> {

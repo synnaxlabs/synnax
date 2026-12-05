@@ -41,7 +41,7 @@ export const ZERO: Box = Object.freeze({
 
 /**
  * A box centered at (0,0) with a width and height of 1, and rooted in the
- * bottom left. Note that pixel space is typically rooted in the top left.
+ * bottom left. Pixel space is typically rooted in the top left.
  */
 export const DECIMAL: Box = Object.freeze({
   one: xy.ZERO,
