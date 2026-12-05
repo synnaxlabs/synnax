@@ -119,6 +119,21 @@ class TestRun:
         esac; done"""
         assert run(make_binary(tmp_path, "a_bench", script), "0.1s") == {"BM_A": 4}
 
+    def test_should_run_a_new_copy_each_time(self, tmp_path: Path) -> None:
+        log = tmp_path / "runs.txt"
+        report = json.dumps({"benchmarks": []})
+        script = f"""echo "$0" >> {log}
+        for arg; do case $arg in
+            --benchmark_out=*) printf '%s' '{report}' > "${{arg#*=}}";;
+        esac; done"""
+        binary = make_binary(tmp_path / "build", "a_bench", script)
+        run(binary, "0.1s")
+        run(binary, "0.1s")
+        first, second = (Path(p) for p in log.read_text().splitlines())
+        assert first != second
+        assert binary not in (first, second)
+        assert first.name == second.name == "a_bench"
+
     def test_should_raise_when_the_binary_fails(self, tmp_path: Path) -> None:
         with pytest.raises(subprocess.CalledProcessError):
             run(make_binary(tmp_path, "a_bench", "exit 3"), "0.1s")

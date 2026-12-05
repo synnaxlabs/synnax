@@ -18,6 +18,7 @@ each value under `gorp.Schematic` and `gorp.Symbol`.
 | `select_empty_option_key.hex`               | A select option with an empty key                         |
 | `select_duplicate_option_key.hex`           | Two select options with the same key                      |
 | `locked_groups.hex`, `locked_groups.json`   | A locked and an unlocked group box, each with members     |
+| `shared_points.hex`, `shared_points.json`   | Lines that share a handle: three on one, two on another   |
 | `colliding_keys.hex`, `colliding_keys.json` | Two lines that have the keys of two valves                |
 
 A `core/v0.62.0` Core stores an option value of NaN or infinity as 0, so no file holds

@@ -114,7 +114,7 @@ func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 		)
 	}
 	var holders []Channel
-	if err := w.svc.newRetrieve().
+	if err := w.svc.NewRetrieve().
 		Where(MatchNames(ch.Name)).
 		Entries(&holders).
 		Exec(ctx, w.tx); err != nil {
@@ -204,7 +204,7 @@ func (w Writer) freeName(
 ) (string, error) {
 	for i := 2; ; i++ {
 		candidate := fmt.Sprintf("%s_%d", name, i)
-		taken, err := w.svc.newRetrieve().
+		taken, err := w.svc.NewRetrieve().
 			Where(MatchNames(candidate)).
 			Exists(ctx, w.tx)
 		if err == nil && !taken {

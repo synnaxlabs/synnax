@@ -12,7 +12,7 @@
 #include <limits>
 #include <optional>
 
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
 
 #include "driver/ethercat/channel/channel.h"
 #include "driver/ethercat/telem/telem.h"
