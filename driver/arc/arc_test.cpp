@@ -4395,6 +4395,7 @@ protected:
                 meta,
                 this->ctx,
                 cfg,
+                test_keys(),
                 writers,
                 std::make_shared<pipeline::testutil::StreamerFactory>(
                     std::vector<x::errors::Error>{},
