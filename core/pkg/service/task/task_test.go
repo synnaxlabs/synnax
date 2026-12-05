@@ -2473,7 +2473,8 @@ var _ = Describe("SyncConfigs", func() {
 		device            = "st-watch"
 		reportMessage     = "Removed deleted fields from the task"
 		reportDescription = "The ICD of this task no longer holds some fields that " +
-			"the task used, so the upgrade removed them from the task."
+			"the task used, so the upgrade removed them from the task. Open the task, " +
+			"and add a field for each channel that still needs data."
 	)
 	var (
 		db    *gorp.DB
@@ -2512,9 +2513,9 @@ var _ = Describe("SyncConfigs", func() {
 		defer func() { Expect(svc.Close()).To(Succeed()) }()
 		f(svc, watched)
 	}
-	create := func(ctx context.Context, cfg msgpack.EncodedJSON) task.Task {
+	create := func(ctx context.Context, name string, cfg msgpack.EncodedJSON) task.Task {
 		GinkgoHelper()
-		t := task.Task{Type: watchedType, Name: "Watched", Config: cfg}
+		t := task.Task{Type: watchedType, Name: name, Config: cfg}
 		start(ctx, func(svc *task.Service, _ *config.Service[kafka.WriteConfig]) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &t)
@@ -2571,7 +2572,7 @@ var _ = Describe("SyncConfigs", func() {
 
 	It("Should store the current config hash of each task", func(ctx SpecContext) {
 		setStatus(ctx, db, stat, device, "a")
-		t := create(ctx, msgpack.EncodedJSON{"device": device})
+		t := create(ctx, "Watched", msgpack.EncodedJSON{"device": device})
 		row := t
 		row.Config, row.Status, row.ConfigHash = nil, nil, "stale"
 		Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&row).Exec(ctx, db)).
@@ -2585,7 +2586,9 @@ var _ = Describe("SyncConfigs", func() {
 	It("Should remove each part of a config that references a deleted part of a "+
 		"record, and report the task in a status with no owner", func(ctx SpecContext) {
 		setStatus(ctx, db, stat, device, detachMessage)
-		t := create(ctx, msgpack.EncodedJSON{"device": device, "targets": targets})
+		t := create(
+			ctx, "Watched", msgpack.EncodedJSON{"device": device, "targets": targets},
+		)
 		before, _ := stored(ctx, t.Key)
 		Expect(before).To(HaveLen(1))
 		sync(ctx)
@@ -2600,11 +2603,57 @@ var _ = Describe("SyncConfigs", func() {
 		)))
 	})
 
+	DescribeTable("Should say in the report when another task has the same name",
+		func(
+			ctx SpecContext,
+			others map[string]bool,
+			reported int,
+			description string,
+		) {
+			setStatus(ctx, db, stat, device, detachMessage)
+			create(
+				ctx, "Pump", msgpack.EncodedJSON{"device": device, "targets": targets},
+			)
+			for name, repaired := range others {
+				cfg := msgpack.EncodedJSON{"device": device}
+				if repaired {
+					cfg["targets"] = targets
+				}
+				create(ctx, name, cfg)
+			}
+			sync(ctx)
+			Expect(reports(ctx)).To(HaveLen(reported))
+			Expect(reports(ctx)).To(HaveEach(SatisfyAll(
+				HaveField("Name", "Pump"),
+				HaveField("Description", description),
+			)))
+		},
+		Entry("two repaired tasks with one name",
+			map[string]bool{"Pump": true},
+			2,
+			reportDescription+` Another task is also named "Pump", so check each `+
+				"task with this name.",
+		),
+		Entry("a repaired task and a task that loses nothing, with one name",
+			map[string]bool{"Pump": false},
+			1,
+			reportDescription+` Another task is also named "Pump", so check each `+
+				"task with this name.",
+		),
+		Entry("a repaired task with a name of its own",
+			map[string]bool{"Fan": false},
+			1,
+			reportDescription,
+		),
+	)
+
 	It("Should write no status when a second start finds nothing to remove", func(
 		ctx SpecContext,
 	) {
 		setStatus(ctx, db, stat, device, detachMessage)
-		t := create(ctx, msgpack.EncodedJSON{"device": device, "targets": targets})
+		t := create(
+			ctx, "Watched", msgpack.EncodedJSON{"device": device, "targets": targets},
+		)
 		sync(ctx)
 		before, own := reports(ctx), taskStatus(ctx, t)
 		sync(ctx)
@@ -2616,7 +2665,9 @@ var _ = Describe("SyncConfigs", func() {
 		ctx SpecContext,
 	) {
 		setStatus(ctx, db, stat, device, "a")
-		t := create(ctx, msgpack.EncodedJSON{"device": device, "targets": targets})
+		t := create(
+			ctx, "Watched", msgpack.EncodedJSON{"device": device, "targets": targets},
+		)
 		own := taskStatus(ctx, t)
 		sync(ctx)
 		Expect(reports(ctx)).To(BeEmpty())
@@ -2629,7 +2680,7 @@ var _ = Describe("SyncConfigs", func() {
 		ctx SpecContext,
 	) {
 		setStatus(ctx, db, stat, device, "a")
-		t := create(ctx, msgpack.EncodedJSON{"device": device})
+		t := create(ctx, "Watched", msgpack.EncodedJSON{"device": device})
 		setStatus(ctx, db, stat, device, brokenMessage)
 		Expect(taskStatus(ctx, t).Message).ToNot(Equal("Task cannot start"))
 		sync(ctx)

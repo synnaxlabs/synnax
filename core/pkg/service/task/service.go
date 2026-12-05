@@ -220,6 +220,10 @@ func (s *Service) SyncConfigs(ctx context.Context) error {
 		if err := s.NewRetrieve().Entries(&tasks).Exec(ctx, tx); err != nil {
 			return err
 		}
+		names := make(map[string]int, len(tasks))
+		for _, t := range tasks {
+			names[t.Name]++
+		}
 		w := s.NewWriter(tx)
 		for _, t := range tasks {
 			detached, err := w.targetSet(ctx, t.Key)
@@ -234,7 +238,7 @@ func (s *Service) SyncConfigs(ctx context.Context) error {
 				zap.Stringer("task", t.Key),
 				zap.String("type", t.Type),
 			)
-			report := detachedStatus(t)
+			report := detachedStatus(t, names[t.Name] > 1)
 			if err = w.status.Set(ctx, &report); err != nil {
 				return err
 			}
@@ -245,14 +249,23 @@ func (s *Service) SyncConfigs(ctx context.Context) error {
 
 // detachedStatus returns the warning status that names t after SyncConfigs removed
 // parts of its config. No resource owns it: the status of t holds its run state.
-func detachedStatus(t Task) status.Status[any] {
+// shared is whether another task has the name of t, as the status cannot link to t.
+func detachedStatus(t Task, shared bool) status.Status[any] {
+	description := "The ICD of this task no longer holds some fields that the task " +
+		"used, so the upgrade removed them from the task. Open the task, and add a " +
+		"field for each channel that still needs data."
+	if shared {
+		description += fmt.Sprintf(
+			" Another task is also named %q, so check each task with this name.",
+			t.Name,
+		)
+	}
 	return status.Status[any]{
-		Name:    t.Name,
-		Variant: status.VariantWarning,
-		Message: "Removed deleted fields from the task",
-		Description: "The ICD of this task no longer holds some fields that the task " +
-			"used, so the upgrade removed them from the task.",
-		Time: telem.Now(),
+		Name:        t.Name,
+		Variant:     status.VariantWarning,
+		Message:     "Removed deleted fields from the task",
+		Description: description,
+		Time:        telem.Now(),
 	}
 }
 

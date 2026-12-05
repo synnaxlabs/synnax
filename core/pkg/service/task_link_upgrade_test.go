@@ -40,9 +40,12 @@ import (
 // task as a 0.62 Core left it, then starts this Core on the store.
 var _ = Describe("Task link upgrade", func() {
 	const (
-		taskName      = "Plant"
-		reportMessage = "Removed deleted fields from the task"
-		unfitMessage  = "Task cannot start"
+		taskName          = "Plant"
+		reportMessage     = "Removed deleted fields from the task"
+		reportDescription = "The ICD of this task no longer holds some fields that " +
+			"the task used, so the upgrade removed them from the task. Open the task, " +
+			"and add a field for each channel that still needs data."
+		unfitMessage = "Task cannot start"
 	)
 	var (
 		// The status message of plant_a.hex, and two of its fields: temp, a float, and
@@ -220,6 +223,7 @@ var _ = Describe("Task link upgrade", func() {
 				Expect(reports(ctx, u)).To(HaveExactElements(SatisfyAll(
 					HaveField("Variant", status.VariantWarning),
 					HaveField("Message", reportMessage),
+					HaveField("Description", reportDescription),
 				)))
 			} else {
 				Expect(reports(ctx, u)).To(BeEmpty())
