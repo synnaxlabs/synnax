@@ -375,7 +375,8 @@ public:
         for (const auto &s: present) {
             auto &st = statuses.emplace_back(s.status.value());
             st.owner = synnax::ethercat::slave::resource_id(s.key);
-            st.details = {.rack = s.rack, .slave = s.key};
+            st.details.rack = s.rack;
+            st.details.slave = s.key;
         }
         return this->client->statuses.set(statuses);
     }
