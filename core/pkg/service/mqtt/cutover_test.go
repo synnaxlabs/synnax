@@ -20,6 +20,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
@@ -424,5 +426,165 @@ var _ = Describe("DeviceMigration", func() {
 				Expect(edgeBroker(ctx, e)).To(BeNil())
 			},
 		)
+	})
+
+	Describe("Bindings", func() {
+		var (
+			m       icd.Message
+			ic      icd.ICD
+			idx     channel.Channel
+			data    []channel.Channel
+			cmd     channel.Channel
+			dev     device.Device
+			key     broker.Key
+			virtual channel.Channel
+		)
+		BeforeEach(func(ctx SpecContext) {
+			m = jsonMessage(
+				"m",
+				nil,
+				jsonField("speed", "/speed", icd.FloatJSONField{}),
+			)
+			ic = createICD(ctx, m)
+			idx, data = createIndexed(ctx, telem.Float64T, telem.Float64T)
+			cmd = createVirtual(ctx, telem.Float64T)
+			virtual = createVirtual(ctx, telem.Float64T)
+			dev = create(ctx, "mqtt", map[string]any{})
+			key = device.TypedKey(dev.Key)
+		})
+
+		plainEntry := func(topic string, ch channel.Channel) mqtt.ReadEntry {
+			return mqtt.ReadEntry{Variant: mqtt.PlainReadEntry{
+				Topic: topic,
+				ICD:   ic.Key,
+				Messages: []icd.ReadMessage{
+					{
+						Message: m.Key,
+						Bindings: []icd.ReadBinding{
+							{Field: fieldKey(m, 0), Channel: ch.Key()},
+						},
+					},
+				},
+			}}
+		}
+		storeRead := func(ctx SpecContext, owner *broker.Key, entries ...mqtt.ReadEntry) {
+			GinkgoHelper()
+			cfg := mqtt.ReadConfig{Device: owner, Entries: entries}
+			cfg.Key = uuid.New()
+			Expect(gorp.WrapWriter[uuid.UUID, mqtt.ReadConfig](db).Set(ctx, cfg)).
+				To(Succeed())
+		}
+
+		It("Should copy the bound fields of read, write, and edge tasks", func(
+			ctx SpecContext,
+		) {
+			storeRead(ctx, &key, plainEntry("plant/a", data[0]), mqtt.ReadEntry{
+				Variant: mqtt.SparkplugReadEntry{
+					Group: "g", EdgeNode: "n", Tag: "t", Channel: data[1].Key(),
+				},
+			})
+			w := mqtt.WriteConfig{Device: &key, Targets: []mqtt.WriteTarget{
+				{Variant: mqtt.PlainWriteTarget{
+					Topic: "plant/cmd",
+					ICD:   ic.Key,
+					Message: icd.WriteMessage{
+						Message: m.Key,
+						Bindings: []icd.WriteBinding{{Variant: icd.ChannelWriteBinding{
+							WriteBaseBinding: icd.WriteBaseBinding{
+								Field: fieldKey(m, 0),
+							},
+							Channel: cmd.Key(),
+						}}},
+					},
+				}},
+				{Variant: mqtt.SparkplugWriteTarget{
+					Group: "g", EdgeNode: "n", Tag: "w", Channel: cmd.Key(),
+				}},
+			}}
+			w.Key = uuid.New()
+			Expect(gorp.WrapWriter[uuid.UUID, mqtt.WriteConfig](db).Set(ctx, w)).
+				To(Succeed())
+			e := mqtt.EdgeConfig{
+				Device:   &key,
+				Group:    "g",
+				EdgeNode: "n",
+				Tags: []mqtt.EdgeTag{
+					{Name: "valve", CommandChannel: virtual.Key()},
+					{Name: "off", CommandChannel: virtual.Key(), Disabled: true},
+				},
+			}
+			e.Key = uuid.New()
+			Expect(gorp.WrapWriter[uuid.UUID, mqtt.EdgeConfig](db).Set(ctx, e)).
+				To(Succeed())
+			run(ctx)
+			b := MustSucceed(retrieve(ctx, dev))
+			Expect(b.Reads).To(ConsistOf(
+				broker.Read{Variant: broker.PlainRead{
+					Topic:   "plant/a",
+					Message: m.Key,
+					Pointer: "/speed",
+					Index:   idx.Key(),
+					Channel: data[0].Key(),
+				}},
+				broker.Read{Variant: broker.SparkplugRead{
+					Group: "g", EdgeNode: "n", Tag: "t",
+					Index: idx.Key(), Channel: data[1].Key(),
+				}},
+			))
+			Expect(b.Writes).To(ConsistOf(
+				broker.Write{Variant: broker.PlainWrite{
+					Topic: "plant/cmd", Field: fieldKey(m, 0), Channel: cmd.Key(),
+				}},
+				broker.Write{Variant: broker.SparkplugWrite{
+					Group: "g", EdgeNode: "n", Tag: "w", Channel: cmd.Key(),
+				}},
+			))
+			Expect(b.EdgeCommands).To(ConsistOf(broker.EdgeCommand{
+				Group: "g", EdgeNode: "n", Tag: "valve", Channel: virtual.Key(),
+			}))
+		})
+
+		It("Should drop a read of a channel with no index", func(ctx SpecContext) {
+			storeRead(ctx, &key, plainEntry("plant/a", virtual))
+			run(ctx)
+			Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(BeEmpty())
+		})
+
+		It("Should drop a read of a channel that does not exist", func(
+			ctx SpecContext,
+		) {
+			gone := createVirtual(ctx, telem.Float64T)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Delete(ctx, gone.Key(), false)
+			})).To(Succeed())
+			storeRead(ctx, &key, plainEntry("plant/a", gone))
+			run(ctx)
+			Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(BeEmpty())
+		})
+
+		It("Should keep the first of two reads of the same place", func(
+			ctx SpecContext,
+		) {
+			storeRead(ctx, &key, plainEntry("plant/a", data[0]))
+			storeRead(ctx, &key, plainEntry("plant/a", data[1]))
+			run(ctx)
+			reads := MustSucceed(retrieve(ctx, dev)).Reads
+			Expect(reads).To(HaveLen(1))
+		})
+
+		It("Should keep the first of two reads of one channel", func(
+			ctx SpecContext,
+		) {
+			storeRead(ctx, &key, plainEntry("plant/a", data[0]))
+			storeRead(ctx, &key, plainEntry("plant/b", data[0]))
+			run(ctx)
+			Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(HaveLen(1))
+		})
+
+		It("Should copy no read of a config with no broker", func(ctx SpecContext) {
+			storeRead(ctx, nil, plainEntry("plant/a", data[0]))
+			run(ctx)
+			Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(BeEmpty())
+		})
 	})
 })

@@ -115,10 +115,10 @@ const legacyMake = "mqtt"
 // broker table, under device.TypedKey of its key. Its password becomes a secret, its
 // CA file a file certificate, its client certificate and key a stored certificate, and
 // it keeps its status. A device whose properties do not decode, whose files cannot be
-// read, or whose broker is invalid is quarantined. Each device then leaves legacy, and
-// a
-// task config whose device did not move loses its broker. A device that already has a
-// broker is skipped.
+// read, or whose broker is invalid is quarantined. The bound fields of the read, write,
+// and edge tasks of a device become the reads, writes, and edge commands of its broker.
+// Each device then leaves legacy, and a task config whose device did not move loses its
+// broker. A device that already has a broker is skipped.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_mqtt_typed_brokers",
@@ -136,9 +136,13 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 				Exec(ctx, tx); err != nil {
 				return err
 			}
+			bs, err := s.taskBindings(ctx, tx)
+			if err != nil {
+				return err
+			}
 			w := legacy.NewWriter(tx)
 			for _, d := range rows {
-				m := move{svc: s, tx: tx, ins: ins, d: d}
+				m := move{svc: s, tx: tx, ins: ins, d: d, bindings: bs}
 				if err := m.run(ctx); err != nil {
 					return err
 				}
@@ -225,12 +229,13 @@ func clearMissing[E gorp.Entry[uuid.UUID]](
 }
 
 type move struct {
-	svc     *Service
-	tx      gorp.Tx
-	ins     alamos.Instrumentation
-	d       device.Device
-	secrets []secret.Key
-	certs   []certificate.Key
+	svc      *Service
+	tx       gorp.Tx
+	ins      alamos.Instrumentation
+	d        device.Device
+	bindings map[broker.Key]*bindings
+	secrets  []secret.Key
+	certs    []certificate.Key
 }
 
 func (m *move) run(ctx context.Context) error {
@@ -246,6 +251,11 @@ func (m *move) run(ctx context.Context) error {
 		return m.quarantine(ctx, err)
 	}
 	next := m.newBroker(key, p)
+	b, err := m.bindingsOf(ctx, key)
+	if err != nil {
+		return err
+	}
+	next.Reads, next.Writes, next.EdgeCommands = b.reads, b.writes, b.edge
 	if next.Transport, err = m.transport(ctx, p); err == nil {
 		if next.Auth, err = m.auth(ctx, p); err == nil {
 			err = m.svc.Brokers.NewWriter(m.tx).Create(ctx, &next)
