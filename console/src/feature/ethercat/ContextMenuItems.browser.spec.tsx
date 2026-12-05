@@ -283,7 +283,8 @@ describe("EtherCAT device ContextMenuItems", () => {
 
     it("should create one read task with the inputs of each slave in bus order", async () => {
       const { first, second, store } = await renderNewSlaves();
-      fireEvent.click(await screen.findByText("Create read task"));
+      const button = await screen.findByText("Create read task");
+      await act(async () => fireEvent.click(button));
       const key = await retrieveFocusedKey(store);
       const read = await client.tasks.retrieve({
         key,
@@ -314,7 +315,8 @@ describe("EtherCAT device ContextMenuItems", () => {
 
     it("should leave a slave with no outputs out of the write task", async () => {
       const { first, second, store } = await renderNewSlaves();
-      fireEvent.click(await screen.findByText("Create write task"));
+      const button = await screen.findByText("Create write task");
+      await act(async () => fireEvent.click(button));
       const key = await retrieveFocusedKey(store);
       const write = await client.tasks.retrieve({
         key,
