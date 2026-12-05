@@ -27,10 +27,13 @@ head=$(cd "$3" && pwd)
 mkdir -p "$4"
 out=$(cd "$4" && pwd)
 
+# Go keys a package's build cache entry on its directory unless -trimpath is set, so
+# without it the base rebuilds every package of the repository that the head built.
 report() {
     case "$surface" in
         oracle)
-            (cd oracle && go build -buildvcs=false -o "$1/.oracle-surface" .) >&2 \
+            (cd oracle && go build -buildvcs=false -trimpath \
+                -o "$1/.oracle-surface" .) >&2 \
                 && ./.oracle-surface surface
             ;;
         console-state)
@@ -53,7 +56,7 @@ report() {
             uv run --project scripts scripts/surface_py.py client/py synnax
             ;;
         core | core-windows)
-            cd core && go run -buildvcs=false ./cmd/surface/dump
+            cd core && go run -buildvcs=false -trimpath ./cmd/surface/dump
             ;;
         driver)
             uv run --project scripts scripts/surface_driver.py .
