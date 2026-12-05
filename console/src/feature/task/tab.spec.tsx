@@ -213,7 +213,7 @@ describe("task tab", () => {
       await client.tasks.retrieve({ key: created.key });
       await client.tasks.delete(created.key);
       if (deleted === "channel") await client.channels.delete(ch.key);
-      if (deleted === "slave") await client.devices.delete(slave.key);
+      if (deleted === "slave") await client.ethercat.slaves.delete(slave.key);
       await waitFor(() =>
         expect(query.Deleted.matches(client.tasks.watch(created.key).getCached())).toBe(
           true,
@@ -238,7 +238,7 @@ describe("task tab", () => {
 
     it("should say why a task whose slave was deleted cannot restore", async () => {
       await expect(restoreReadTask("slave")).rejects.toThrow(
-        "The task uses devices that were deleted. Create the task again.",
+        "The task uses slaves that were deleted. Create the task again.",
       );
     });
   });

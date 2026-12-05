@@ -21,7 +21,7 @@ import { findClash, retrieveHolders } from "@/feature/ethercat/device/identifier
 import { canReplace } from "@/feature/ethercat/device/replace";
 import { isConfigured, MAKE } from "@/feature/ethercat/device/types";
 import { useRetrieveMultiple } from "@/feature/ethercat/slave/queries";
-import { devicesOf, READ_TYPE, SCAN_TYPE, WRITE_TYPE } from "@/feature/ethercat/types";
+import { READ_TYPE, SCAN_TYPE, slavesOf, WRITE_TYPE } from "@/feature/ethercat/types";
 import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
 import { identifierZ } from "@/platform/device/types";
@@ -87,7 +87,7 @@ const onMaster = (
   master: ethercat.master.Key,
 ): task.Task[] => {
   const keys = new Set(slaves.filter((s) => s.master === master).map((s) => s.key));
-  return tasks.filter((t) => devicesOf(t.config).some((k) => keys.has(k)));
+  return tasks.filter((t) => slavesOf(t.config).some((k) => keys.has(k)));
 };
 
 /**
@@ -104,7 +104,7 @@ const stopTasksOnMaster = async (
   const running = (await client.tasks.retrieve({ rack, includeStatus: true })).filter(
     isRunning,
   );
-  const keys = unique.unique(running.flatMap((t) => devicesOf(t.config)));
+  const keys = unique.unique(running.flatMap((t) => slavesOf(t.config)));
   const slaves = keys.length === 0 ? [] : await client.ethercat.slaves.retrieve(keys);
   const tasks = onMaster(running, slaves, master);
   let stopped = false;
@@ -132,7 +132,7 @@ export const useRunningOnMaster = (
       where: { rack: { eq: rackKey }, type: { in: [READ_TYPE, WRITE_TYPE] } },
     }).data ?? [];
   const running = tasks.filter(isRunning);
-  const keys = unique.unique(running.flatMap((t) => devicesOf(t.config)));
+  const keys = unique.unique(running.flatMap((t) => slavesOf(t.config)));
   const slaves =
     useRetrieveMultiple(keys.length === 0 ? null : { where: { key: { in: keys } } })
       .data ?? [];

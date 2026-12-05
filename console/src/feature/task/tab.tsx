@@ -25,7 +25,7 @@ import { OPCUA } from "@/feature/opcua";
 import { PagerDuty } from "@/feature/pagerduty";
 import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
-import { devicesOf, getIcon, ownedChannelsOf } from "@/feature/task/types";
+import { getIcon, ownedChannelsOf, slavesOf } from "@/feature/task/types";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
 import { Panel } from "@/platform/panel";
@@ -107,12 +107,12 @@ export const TAB: Panel.Tab = {
           "The task uses channels that were deleted. Create the task again.",
         );
     }
-    const devices = devicesOf(corpse.payload);
-    if (devices.length > 0) {
-      const kept = await client.devices.retrieve(query.keysRequest(devices));
-      if (kept.length < devices.length)
+    const slaves = slavesOf(corpse.payload);
+    if (slaves.length > 0) {
+      const kept = await client.ethercat.slaves.retrieve(slaves);
+      if (kept.length < slaves.length)
         throw new Error(
-          "The task uses devices that were deleted. Create the task again.",
+          "The task uses slaves that were deleted. Create the task again.",
         );
     }
     // The status goes with the instance, not the row: a restored task has
