@@ -111,6 +111,8 @@ const copyConfig = <T,>(config: T): T => {
 
 const STILL_RUNS = "The task still runs its last deployed config.";
 
+const useDefaultRedeployTooltip = (): undefined => undefined;
+
 export interface WrapFormParams<S extends task.Schemas = task.Schemas> {
   Properties?: FC<{}>;
   Form: FC<{}>;
@@ -126,6 +128,11 @@ export interface WrapFormParams<S extends task.Schemas = task.Schemas> {
   deployConfigZ: z.ZodType;
   showHeader?: boolean;
   showControls?: boolean;
+  /**
+   * Returns the tooltip of Redeploy, such as one that names the records the task uses.
+   * Runs under the form. Undefined keeps the default text.
+   */
+  useRedeployTooltip?: () => string | undefined;
 }
 
 const Header = () => (
@@ -164,8 +171,13 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
   onConfigure,
   showHeader = true,
   showControls = true,
+  useRedeployTooltip = useDefaultRedeployTooltip,
 }: WrapFormParams<S>): FC<FormTabProps> => {
   const useForm = PTask.createForm({ schemas });
+  const TaskControls = (props: Omit<Controls.ControlsProps, "redeployTooltip">) => {
+    const redeployTooltip = useRedeployTooltip();
+    return <Controls.Controls {...props} redeployTooltip={redeployTooltip} />;
+  };
   const Wrapped: FC<FormTabProps> = ({ taskKey }) => {
     const client = PSynnax.use();
     const handleError = Status.useErrorHandler();
@@ -205,7 +217,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
       try {
         await deploy();
       } catch (e) {
-        const { name, status: current } = form.value();
+        const { name, status: current, configHash } = form.value();
         const running = current?.details.running === true;
         const heading = {
           name,
@@ -213,7 +225,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
         };
         const failed = status.fromException(e, heading);
         if (running) failed.description = `${STILL_RUNS} ${failed.description}`;
-        setFailure({ status: failed, taskStatusTime: current?.time });
+        setFailure({ status: failed, taskStatusTime: current?.time, configHash });
         void toastUnlessShown(e, heading);
       }
       setConfiguring(false);
@@ -302,7 +314,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
               </Errors.SuspenseBoundary>
             </Section.Section>
             {showControls && (
-              <Controls.Controls
+              <TaskControls
                 configuring={configuring}
                 failure={failure}
                 onDeploy={() => void handleDeploy()}

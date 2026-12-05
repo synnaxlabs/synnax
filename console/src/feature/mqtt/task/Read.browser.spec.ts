@@ -50,8 +50,10 @@ import {
   findDetailsButton,
   findDetailsPane,
   findListButton,
+  hoverRedeploy,
   preloadForms,
   renderTaskFormTab,
+  reportTaskRunning,
   reportTaskStopped,
   START_FAILURE,
   toggleRefused,
@@ -508,6 +510,29 @@ const retrieveFields = async (key: string): Promise<icd.JSONField[]> => {
 describe("MQTT read form", () => {
   // This first test pays the one-time load of the lazy form, which takes over 10 s on
   // a loaded CI runner.
+  it("should name the ICD of each entry in the redeploy tooltip", async () => {
+    const temperature = await createEntry({
+      fields: [createField("temperature", "float")],
+    });
+    const pressure = await createEntry({
+      fields: [createField("pressure", "float")],
+      topic: "plant/press",
+    });
+    const { draft } = await renderRead({ entries: [temperature, pressure] });
+    const [first, second] = await Promise.all(
+      [temperature, pressure].map(
+        async ({ icd: key }) => await client.icds.retrieve(key),
+      ),
+    );
+    await reportTaskRunning(client, draft, "stale");
+    await hoverRedeploy();
+    await waitFor(async () =>
+      expect((await screen.findByRole("tooltip")).textContent).toBe(
+        `This task or the ICDs ${first.name} and ${second.name} changed since deploy. Redeploy to apply.`,
+      ),
+    );
+  });
+
   it("should create a format named after the device and add later picks to it", async () => {
     const TOPICS = [
       {

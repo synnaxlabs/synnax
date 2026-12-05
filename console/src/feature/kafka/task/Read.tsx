@@ -1139,6 +1139,11 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   return [config, dev.rack];
 };
 
+const useRedeployTooltip = () => {
+  const topics = PForm.useFieldValue(root.config.topics);
+  return ICD.useRedeployTooltip(topics.flatMap((t) => t.records).map(({ icd }) => icd));
+};
+
 export const Read = Task.wrapForm({
   Properties,
   Form,
@@ -1146,4 +1151,5 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: READ_TYPE,
   onConfigure,
+  useRedeployTooltip,
 });

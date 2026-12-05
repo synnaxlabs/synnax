@@ -1311,6 +1311,11 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   return [config, dev.rack];
 };
 
+const useRedeployTooltip = () => {
+  const entries = PForm.useFieldValue(root.config.entries);
+  return ICD.useRedeployTooltip(entries.filter(isPlain).map(({ icd }) => icd));
+};
+
 export const Read = Task.wrapForm({
   Properties,
   Form,
@@ -1318,4 +1323,5 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "mqtt_read",
   onConfigure,
+  useRedeployTooltip,
 });

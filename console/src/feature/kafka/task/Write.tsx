@@ -459,6 +459,11 @@ const Form = PlatformDevice.wrapTaskForm({
   Content,
 });
 
+const useRedeployTooltip = () => {
+  const targets = PForm.useFieldValue(root.config.targets);
+  return ICD.useRedeployTooltip(targets.map(({ icd }) => icd));
+};
+
 export const Write = Task.wrapForm({
   Properties,
   Form,
@@ -466,4 +471,5 @@ export const Write = Task.wrapForm({
   deployConfigZ: deployWriteConfigZ,
   type: WRITE_TYPE,
   onConfigure,
+  useRedeployTooltip,
 });

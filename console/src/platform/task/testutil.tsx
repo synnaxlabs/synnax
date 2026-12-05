@@ -970,3 +970,9 @@ export const clickRedeploy = async (): Promise<void> => {
   });
   fireEvent.click(button);
 };
+
+/** Waits for the redeploy button to be revealed, then hovers it to show its tooltip. */
+export const hoverRedeploy = async (): Promise<void> => {
+  const button = await waitFor(() => screen.getByRole("button", { name: "Redeploy" }));
+  fireEvent.pointerOver(button, { pointerType: "mouse" });
+};

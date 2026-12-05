@@ -25,6 +25,7 @@ import { createTestSink } from "@/platform/analytics/testutil";
 import {
   awaitCommand,
   clickRedeploy,
+  hoverRedeploy,
   reportTaskRunning,
 } from "@/platform/task/testutil";
 import {
@@ -60,14 +61,6 @@ const renderControls = async (
     </Analytics.Provider>,
     { wrapper },
   );
-};
-
-// The Core rewrites the task on its resync debounce, so the button takes a moment.
-const hoverRedeploy = async (): Promise<void> => {
-  const button = await waitFor(() => screen.getByRole("button", { name: "Redeploy" }), {
-    timeout: 5000,
-  });
-  fireEvent.pointerOver(button, { pointerType: "mouse" });
 };
 
 describe("TaskControls", () => {
