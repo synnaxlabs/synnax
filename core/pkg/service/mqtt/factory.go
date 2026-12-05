@@ -215,7 +215,12 @@ func OpenFactory(cfgs ...FactoryConfig) (*Factory, error) {
 	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(cfg.Instrumentation))
 	sCtx.Go(f.reconfigureEdited, signal.RecoverWithErrOnPanic())
 	f.shutdown = signal.NewHardShutdown(sCtx, cancel)
-	f.disconnect = cfg.Brokers.Observe().OnChange(f.onBrokerChange)
+	stopBrokers := cfg.Brokers.Observe().OnChange(f.onBrokerChange)
+	stopCredentials := b.observeCredentials(f.onCredentialChange)
+	f.disconnect = func() {
+		stopBrokers()
+		stopCredentials()
+	}
 	return f, nil
 }
 
@@ -242,6 +247,25 @@ func (f *Factory) onBrokerChange(
 		case f.wake <- struct{}{}:
 		default:
 		}
+	}
+}
+
+// onCredentialChange runs in the commit of a certificate or secret change. It marks
+// every open connection edited, as any of them may use the changed credential, and
+// reconfigureEdited reconnects only those whose settings changed.
+func (f *Factory) onCredentialChange() {
+	keys := f.pool.keys()
+	if len(keys) == 0 {
+		return
+	}
+	f.edited.Lock()
+	for _, k := range keys {
+		f.edited.keys.Add(k)
+	}
+	f.edited.Unlock()
+	select {
+	case f.wake <- struct{}{}:
+	default:
 	}
 }
 

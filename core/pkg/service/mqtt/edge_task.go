@@ -221,7 +221,12 @@ func (n *edgeNode) Open(ctx context.Context, _ *driver.Skips) (driver.Writer, er
 		changed:  make(chan struct{}, 1),
 	}
 	// An edit after the read below wakes followBroker.
-	e.disconnect = n.brokers.brokers.Observe().OnChange(e.onBrokerChange)
+	stopBroker := n.brokers.brokers.Observe().OnChange(e.onBrokerChange)
+	stopCredentials := n.brokers.observeCredentials(e.onCredentialChange)
+	e.disconnect = func() {
+		stopBroker()
+		stopCredentials()
+	}
 	cfg, _, err := n.brokerConfig(ctx, clientConfig{})
 	if err != nil {
 		e.disconnect()
@@ -316,9 +321,17 @@ func (e *edgeSession) onBrokerChange(
 	}
 }
 
+// onCredentialChange runs in the commit of a certificate or secret change, which the
+// broker may use, so it wakes followBroker to read the settings again.
+func (e *edgeSession) onCredentialChange() {
+	select {
+	case e.edited <- struct{}{}:
+	default:
+	}
+}
+
 // followBroker moves the edge node to the new settings of each edit of the broker until
-// ctx is cancelled. The edge node keeps its config through an edit that it
-// cannot take.
+// ctx is cancelled. The edge node keeps its config through an edit that it cannot take.
 func (e *edgeSession) followBroker(ctx context.Context) {
 	for {
 		select {

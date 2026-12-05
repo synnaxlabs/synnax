@@ -319,7 +319,7 @@ var _ = Describe("Scan task", func() {
 			GinkgoHelper()
 			c := certificate.Certificate{Variant: certificate.StoredCertificate{
 				Base: certificate.Base{Name: "Broker CA"},
-				Pem:  string(MustSucceed(os.ReadFile(caFile))),
+				Pem:  string(MustSucceed(os.ReadFile(filepath.Clean(caFile)))),
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return certSvc.NewWriter(tx).Create(ctx, &c, nil)
@@ -354,6 +354,44 @@ var _ = Describe("Scan task", func() {
 				Expect(stat.Description).To(ContainSubstring("not Authorized"))
 				Expect(stat.Description).
 					To(HaveSuffix("Check the username and the password."))
+			},
+		)
+
+		It("Should reconnect a running task when its password secret changes",
+			func(ctx SpecContext) {
+				broker := startBrokerWith(brokerOptions{
+					username: "operator", password: "valve-7",
+				})
+				s := secret.Secret{Variant: secret.StoredSecret{
+					Base: secret.Base{Name: "Broker password"},
+				}}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return secretSvc.NewWriter(tx).Create(ctx, &s, []byte("valve-7"))
+				})).To(Succeed())
+				key := s.Base().Key
+				dev := createBroker(
+					ctx,
+					rackKey,
+					broker.port,
+					func(b *mqttbroker.Broker) {
+						b.Auth = mqttbroker.Auth{Variant: mqttbroker.UsernameAuth{
+							Username: "operator", Password: &key,
+						}}
+					},
+				)
+				startRead(ctx, configureRead(ctx, dev))
+				Eventually(broker.clientCount).Should(Equal(1))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := secretSvc.NewWriter(tx).Apply(
+						ctx,
+						key,
+						secret.NewReplaceValueAction(
+							secret.ReplaceValuePayload{Value: "wrong"},
+						),
+					)
+					return err
+				})).To(Succeed())
+				Eventually(broker.clientCount).Should(Equal(0))
 			},
 		)
 
@@ -395,6 +433,35 @@ var _ = Describe("Scan task", func() {
 				)
 				Expect(stat.Variant).To(Equal(status.VariantSuccess))
 			})
+
+			It("Should reconnect a running task when its CA is replaced",
+				func(ctx SpecContext) {
+					tlsCfg, caFile := createCerts()
+					_, otherCA := createCerts()
+					broker := startBrokerWith(brokerOptions{tls: tlsCfg})
+					ca := createCA(ctx, caFile)
+					dev := createBroker(
+						ctx,
+						rackKey,
+						broker.port,
+						withTLS(tls.CertificateAuthorityServerTrust{Certificate: ca}),
+					)
+					startRead(ctx, configureRead(ctx, dev))
+					Eventually(broker.clientCount).Should(Equal(1))
+					pem := MustSucceed(os.ReadFile(filepath.Clean(otherCA)))
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						_, err := certSvc.NewWriter(tx).Apply(
+							ctx,
+							ca,
+							certificate.NewReplacePemAction(
+								certificate.ReplacePemPayload{Pem: string(pem)},
+							),
+						)
+						return err
+					})).To(Succeed())
+					Eventually(broker.clientCount).Should(Equal(0))
+				},
+			)
 
 			It("Should reject a broker that its roots do not verify",
 				func(ctx SpecContext) {

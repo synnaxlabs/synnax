@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	xtls "github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -56,6 +57,48 @@ type brokers struct {
 	brokers *broker.Service
 	secrets *secret.Service
 	certs   *certificate.Service
+}
+
+// tlsID returns the identity of the TLS settings t: the settings and the content of
+// their certificates, so a replaced certificate changes it.
+func (b brokers) tlsID(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	t xtls.TLS,
+) (string, error) {
+	settings, err := json.Marshal(t)
+	if err != nil {
+		return "", err
+	}
+	keys := xtls.Certificates(t)
+	pems, err := b.certs.Reveal(ctx, snap, keys...)
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	h.Write(settings)
+	for _, k := range keys {
+		h.Write(pems[k].Chain)
+		h.Write(pems[k].PrivateKey)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// observeCredentials calls onChange after each committed change to a certificate or a
+// secret, which a broker may use. It returns a function that stops the calls.
+func (b brokers) observeCredentials(onChange func()) observe.Disconnect {
+	stopCerts := b.certs.Observe().OnChange(
+		func(context.Context, gorp.TxReader[certificate.Key, certificate.Certificate]) {
+			onChange()
+		},
+	)
+	stopSecrets := b.secrets.Observe().OnChange(
+		func(context.Context, gorp.TxReader[secret.Key, secret.Secret]) { onChange() },
+	)
+	return func() {
+		stopCerts()
+		stopSecrets()
+	}
 }
 
 // retrieve returns the broker with key from the latest snapshot.
@@ -147,11 +190,10 @@ func (b brokers) clientConfig(
 	case xtls.PlaintextTransport:
 	case xtls.TLSTransport:
 		port, scheme = defaultSecurePort, "ssl"
-		id, err := json.Marshal(t.TLS)
-		if err != nil {
+		var err error
+		if cfg.tlsID, err = b.tlsID(ctx, snap, t.TLS); err != nil {
 			return clientConfig{}, err
 		}
-		cfg.tlsID = string(id)
 		if cfg.tls, err = xtls.ClientConfig(ctx, snap, b.certs, t.TLS); err != nil {
 			return clientConfig{}, err
 		}

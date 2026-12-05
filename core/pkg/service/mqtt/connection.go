@@ -1025,6 +1025,17 @@ func (p *pool) state(key broker.Key) (open, connected bool, err error) {
 	return conn.mu.stop != nil, conn.mu.client != nil, conn.mu.configErr
 }
 
+// keys returns the keys of the brokers that have an open connection.
+func (p *pool) keys() []broker.Key {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	keys := make([]broker.Key, 0, len(p.conns))
+	for k := range p.conns {
+		keys = append(keys, k)
+	}
+	return keys
+}
+
 // reconfigure points the open connection of the broker key at the current settings of
 // the broker. It does nothing for a broker with no open connection. On an error the
 // connection keeps its configuration, and state reports the error.
