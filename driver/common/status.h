@@ -200,6 +200,26 @@ struct StatusHandler {
         this->set_status();
     }
 
+    /// @brief sends the final status of a task that stopped on its own, marked as not
+    /// running. An accumulated error of the run is sent instead of the given status.
+    /// Skips the window, since no later status of the run replaces it.
+    void send_stopped(
+        const std::string &variant,
+        const std::string &message,
+        const std::string &description
+    ) {
+        std::lock_guard lock(this->mu);
+        this->status.details.running = false;
+        if (this->accumulated_err) {
+            this->status.variant = synnax::status::VARIANT_ERROR;
+            this->set_text(this->accumulated_msg, this->accumulated_err.data());
+        } else {
+            this->status.variant = variant;
+            this->set_text(message, description);
+        }
+        this->set_status();
+    }
+
     /// @brief answers cmd_key by re-sending the current status unchanged, for a command
     /// that needs no work. Skips the window because the Console waits for command
     /// acknowledgments keyed by cmd.

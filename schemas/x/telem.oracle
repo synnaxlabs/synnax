@@ -278,7 +278,6 @@ NumericDataType enum of FixedWidthDataType {
     uint8
 
     @doc value "is a fixed-width integer or float data type."
-    @pb omit
 }
 
 Aggregation enum {

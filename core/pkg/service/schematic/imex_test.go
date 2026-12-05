@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
@@ -182,7 +183,7 @@ var _ = Describe("ImEx", func() {
 					ctx,
 					"versions/testdata/import_v3_state.json",
 					imex.ImportOptions{
-						FileName: "Legacy Schematic.json",
+						Filename: "Legacy Schematic.json",
 						Parent:   proj.ResourceID(),
 					},
 				)
@@ -255,6 +256,22 @@ var _ = Describe("ImEx", func() {
 			Expect(res.Nodes[0].Parent).To(BeNil())
 			Expect(res.Nodes[1].Parent).To(HaveValue(Equal("g1")))
 			Expect(res.Nodes[2].Parent).To(HaveValue(Equal("g1")))
+		})
+
+		It("Should give each line of a v0.62.0 file that has the key of a valve a "+
+			"new key", func(ctx SpecContext) {
+			res := importAndRetrieve(
+				ctx,
+				"testdata/released/v0.62.0/colliding_keys.json",
+				imex.ImportOptions{Parent: proj.ResourceID()},
+			)
+			keys := elementKeys(res)
+			Expect(keys).To(HaveLen(12))
+			Expect(lo.Uniq(keys)).To(Equal(keys))
+			Expect(res.Edges[3].Target).
+				To(Equal(schematic.Handle{Node: "drain_a", Param: "2"}))
+			Expect(res.Edges[4].Source).
+				To(Equal(schematic.Handle{Node: "drain_b", Param: "1"}))
 		})
 
 		It("Should reject a zero parent", func(ctx SpecContext) {

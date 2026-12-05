@@ -177,17 +177,56 @@ var _ = Describe("Discover", func() {
 
 	DescribeTable(
 		"Display",
-		func(data []byte, format payload.Format, limit int, shown string) {
-			Expect(driver.Display(data, format, limit)).To(Equal(shown))
+		func(
+			data []byte,
+			format payload.Format,
+			limit int,
+			shown string,
+			truncated bool,
+		) {
+			s, t := driver.Display(data, format, limit)
+			Expect(s).To(Equal(shown))
+			Expect(t).To(Equal(truncated))
 		},
-		Entry("JSON as text", []byte(`{"v":1}`), payload.FormatJSON, 16, `{"v":1}`),
-		Entry("the start of text", []byte("abcdef"), payload.FormatText, 4, "abcd"),
+		Entry(
+			"JSON as text",
+			[]byte(`{"v":1}`),
+			payload.FormatJSON,
+			16,
+			`{"v":1}`,
+			false,
+		),
+		Entry(
+			"text at the limit",
+			[]byte("abcd"),
+			payload.FormatText,
+			4,
+			"abcd",
+			false,
+		),
+		Entry(
+			"the start of text",
+			[]byte("abcdef"),
+			payload.FormatText,
+			4,
+			"abcd",
+			true,
+		),
+		Entry(
+			"text cut at a rune boundary",
+			[]byte("ééé"),
+			payload.FormatText,
+			5,
+			"éé",
+			true,
+		),
 		Entry(
 			"binary as hex",
 			[]byte{0xff, 0xfe, 0x01},
 			payload.FormatBinary,
 			16,
 			"fffe01",
+			false,
 		),
 		Entry(
 			"the start of binary",
@@ -195,6 +234,7 @@ var _ = Describe("Discover", func() {
 			payload.FormatBinary,
 			2,
 			"fffe",
+			true,
 		),
 	)
 

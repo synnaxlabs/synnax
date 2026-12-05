@@ -18,11 +18,11 @@ import {
 } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Diagram, Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { canvas } from "@synnaxlabs/pluto/ether";
-import { box, color, location, type xy } from "@synnaxlabs/x";
+import { box, color, location, sleep, TimeSpan, type xy } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -35,6 +35,7 @@ import {
   client,
   createSymbolPayload,
   createValveNode,
+  dragHandle,
   getCanvas,
   getElement,
   getPane,
@@ -848,17 +849,21 @@ describe("Schematic tab content", () => {
   });
 
   describe("arrange keys", () => {
-    // The nav bar binds R to the Ranges toolbar at the default priority.
+    // The nav bar binds R to the Ranges toolbar, outside any area.
+    const RANGES: Nav.Toolbar = {
+      key: "ranges",
+      content: <div />,
+      icon: <Icon.Range />,
+      tooltip: "Ranges",
+      name: "ranges",
+      keys: ["R"],
+    };
+    const NAV_BINDINGS = { [Nav.toggleCommand(RANGES)]: RANGES.keys };
+
     const Bench = ({ onToggle }: { onToggle: () => void }): ReactElement => (
-      <Triggers.Provider>
+      <>
         <Nav.Menu
-          items={{
-            key: "ranges",
-            content: <div />,
-            icon: <Icon.Range />,
-            tooltip: "Ranges",
-            trigger: ["R"],
-          }}
+          items={RANGES}
           onSelect={() => {}}
           onStartHover={() => {}}
           onStopHover={() => {}}
@@ -866,7 +871,7 @@ describe("Schematic tab content", () => {
           onPin={() => {}}
         />
         <Content />
-      </Triggers.Provider>
+      </>
     );
 
     const TANK = PSchematic.Node.createConfig({ variant: "tank" });
@@ -880,6 +885,7 @@ describe("Schematic tab content", () => {
     it("should rotate the selection on R while the canvas has the focus", async () => {
       const onToggle = vi.fn();
       const { key } = await renderSchematic(() => <Bench onToggle={onToggle} />, {
+        bindings: NAV_BINDINGS,
         schematic: {
           nodes: [
             {
@@ -907,6 +913,7 @@ describe("Schematic tab content", () => {
     it("should open the Ranges toolbar on R outside the canvas", async () => {
       const onToggle = vi.fn();
       const { key } = await renderSchematic(() => <Bench onToggle={onToggle} />, {
+        bindings: NAV_BINDINGS,
         schematic: {
           nodes: [
             {
@@ -948,6 +955,36 @@ describe("Schematic tab content", () => {
         fireEvent.keyDown(getCanvas(), { code: "KeyA", altKey: true });
         fireEvent.keyUp(getCanvas(), { code: "KeyA", altKey: true });
         fireEvent.keyUp(getCanvas(), { code: "AltLeft" });
+      });
+      await waitFor(async () => {
+        const { nodes } = await client.schematics.retrieve(key);
+        expect(nodes.map((n) => n.position.x)).toEqual([0, 0]);
+      });
+    });
+
+    it("should align the selection left from the palette outside the canvas", async () => {
+      let context: Shortcut.ContextValue | undefined;
+      const Bench = (): ReactElement => {
+        context = Shortcut.useContext();
+        return <Content />;
+      };
+      const { key } = await renderSchematic(Bench, {
+        schematic: {
+          nodes: [
+            { key: "a", position: { x: 0, y: 0 }, config: TANK },
+            { key: "b", position: { x: 200, y: 300 }, config: TANK },
+          ],
+        },
+        sessionState: { editable: true, selected: ["a", "b"] },
+        additionalRegistry: STUB_REGISTRY,
+        visible: true,
+      });
+      await waitFor(() => getElement("b"));
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      const command = Schematic.ARRANGE_COMMANDS.alignLeft.key;
+      expect(context?.available(command)).toBe(true);
+      await act(async () => {
+        expect(context?.run(command)).toBe(true);
       });
       await waitFor(async () => {
         const { nodes } = await client.schematics.retrieve(key);
@@ -1320,23 +1357,6 @@ describe("Schematic tab content", () => {
       return { ...rendered, gap, shown: Number(gap.value) };
     };
 
-    const dragGap = (gap: HTMLElement, dx: number): (() => void) => {
-      const handle = gap
-        .closest(".lyra-input__container")
-        ?.querySelector<HTMLElement>(".lyra-input__drag-btn");
-      if (handle == null) throw new Error("no drag handle on the gap field");
-      const at = (x: number) => ({
-        pointerId: 1,
-        button: 0,
-        isPrimary: true,
-        clientX: x,
-        clientY: 0,
-      });
-      fireEvent.pointerDown(handle, at(0));
-      fireEvent.pointerMove(handle, at(dx));
-      return () => fireEvent.pointerUp(handle, at(dx));
-    };
-
     it("should show the gap between the tanks", async () => {
       const { shown } = await renderArrange();
       const a = getElement("a").getBoundingClientRect();
@@ -1361,7 +1381,7 @@ describe("Schematic tab content", () => {
 
     it("should change the gap by grid steps on a drag", async () => {
       const { key, gap, shown } = await renderArrange();
-      const release = dragGap(gap, DRAG);
+      const { release } = dragHandle(gap, DRAG);
       // A change of 10 snaps to two grid steps.
       await waitFor(() => expect(gap.value).toBe(String(shown + 12)));
       release();
@@ -1370,10 +1390,31 @@ describe("Schematic tab content", () => {
       );
     });
 
+    it("should take back a gap drag with a pause in one undo step", async () => {
+      const { key, gap } = await renderArrange();
+      const { move, release } = dragHandle(gap, DRAG);
+      await waitFor(async () => expect((await positionsOf(key)).b.x).toBe(200 + 12));
+      // Longer than the window that joins moves.
+      await act(async () => await sleep.sleep(TimeSpan.milliseconds(600)));
+      // 24 px past the first 15 scale to a change of 30, five grid steps.
+      move(15 + 24);
+      await waitFor(async () => expect((await positionsOf(key)).b.x).toBe(200 + 30));
+      release();
+      await act(async () => {
+        await client.schematics.undo(key);
+      });
+      await waitFor(async () =>
+        expect(await positionsOf(key)).toEqual({
+          a: { x: 0, y: 0 },
+          b: { x: 200, y: 0 },
+        }),
+      );
+    });
+
     it("should change the gap by pixels on a drag while Alt is held", async () => {
       const { key, gap, shown } = await renderArrange();
       fireEvent.keyDown(document.body, { code: "AltLeft", altKey: true });
-      const release = dragGap(gap, DRAG);
+      const { release } = dragHandle(gap, DRAG);
       await waitFor(() => expect(gap.value).toBe(String(shown + 10)));
       release();
       fireEvent.keyUp(document.body, { code: "AltLeft" });

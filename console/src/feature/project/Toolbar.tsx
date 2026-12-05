@@ -71,7 +71,8 @@ export const TOOLBAR: Nav.Toolbar = {
   icon: <Icon.Project />,
   content: <Content />,
   tooltip: "Projects",
-  trigger: ["W"],
+  name: "projects",
+  keys: ["W"],
   initialSize: 300,
   sizeBounds: { lower: 175, upper: 400 },
 };

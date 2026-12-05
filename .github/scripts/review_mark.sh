@@ -19,7 +19,8 @@ set -euo pipefail
 : "${PR:?}" "${GITHUB_REPOSITORY:?}"
 
 at=$(date +%s)
-labels=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name')
+labels=$("$(dirname "$0")/gh_api.sh" "repos/$GITHUB_REPOSITORY/issues/$PR/labels" \
+    --jq '.[].name')
 mark=none
 if grep -qx "review/human" <<< "$labels"; then mark=human; fi
 echo "$mark $at"
