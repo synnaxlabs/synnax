@@ -630,6 +630,7 @@ void Outbox::sync_once(
             LOG(ERROR) << "[outbox] failed to sync a segment: " << err;
     }
     if (compacting) this->compact();
+    if (this->remove_failed) this->remove_sent();
     std::optional<journal::Offset> offset;
     {
         std::lock_guard lock(this->mu);
@@ -837,11 +838,13 @@ void Outbox::remove_sent() {
             sent_keys.push_back(key);
         }
     }
+    this->remove_failed = false;
     for (const auto key: sent_keys) {
         // A file another process holds open can fail to remove on Windows, and the next
-        // save tries again.
+        // sync tries again.
         if (const auto err = x::fs::remove(this->segment_path(key))) {
             LOG(WARNING) << "[outbox] failed to remove a sent segment: " << err;
+            this->remove_failed = true;
             continue;
         }
         std::lock_guard lock(this->mu);
