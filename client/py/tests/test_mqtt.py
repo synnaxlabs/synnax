@@ -15,6 +15,9 @@ from pydantic import ValidationError
 
 import synnax as sy
 from tests.task_targets import TaskTargets
+from x import net
+
+BROKER = UUID("22222222-2222-4222-8222-222222222222")
 
 
 @pytest.mark.mqtt
@@ -26,7 +29,7 @@ class TestMQTTReadTask:
         icd_key, message_key, field_key = uuid4(), uuid4(), uuid4()
         cfg = sy.mqtt.ReadConfig.model_validate(
             {
-                "device": "broker-1",
+                "device": str(BROKER),
                 "entries": [
                     {
                         "key": "e-1",
@@ -62,7 +65,7 @@ class TestMQTTReadTask:
         """Should select the Sparkplug variant from the type field."""
         cfg = sy.mqtt.ReadConfig.model_validate(
             {
-                "device": "broker-1",
+                "device": str(BROKER),
                 "entries": [
                     {
                         "type": "sparkplug",
@@ -89,7 +92,7 @@ class TestMQTTReadTask:
             "expected tags: 'plain', 'sparkplug'",
         ):
             sy.mqtt.ReadConfig.model_validate(
-                {"device": "broker-1", "entries": [{"type": "kafka"}]}
+                {"device": str(BROKER), "entries": [{"type": "kafka"}]}
             )
 
     def test_reject_unknown_qos(self) -> None:
@@ -103,7 +106,7 @@ class TestMQTTReadTask:
     def test_entries_get_keys(self) -> None:
         """Should give each entry a unique key."""
         task = sy.mqtt.ReadTask(
-            device="broker-1",
+            device=BROKER,
             entries=[
                 sy.mqtt.PlainReadEntry(topic="plant/a", icd=uuid4()),
                 sy.mqtt.PlainReadEntry(topic="plant/b", icd=uuid4()),
@@ -120,7 +123,7 @@ class TestMQTTReadTask:
 
     def test_payload_type(self) -> None:
         """Should create a task of the MQTT read type."""
-        task = sy.mqtt.ReadTask(device="broker-1", name="Line 1")
+        task = sy.mqtt.ReadTask(device=BROKER, name="Line 1")
         pld = task.to_payload()
         assert pld.type == "mqtt_read"
         assert pld.name == "Line 1"
@@ -135,7 +138,7 @@ class TestMQTTReadTask:
         )
         ic = client.icds.create(name="Line 1", messages=[message])
         task = sy.mqtt.ReadTask(
-            device="some-broker",
+            device=uuid4(),
             data_saving_disabled=True,
             entries=[
                 sy.mqtt.PlainReadEntry(
@@ -175,7 +178,7 @@ class TestMQTTReadTask:
         """Should reject a config that reads a message its ICD lacks."""
         ic = client.icds.create(name="Line 2")
         task = sy.mqtt.ReadTask(
-            device="some-broker",
+            device=uuid4(),
             entries=[
                 sy.mqtt.PlainReadEntry(
                     topic="plant/line2",
@@ -220,7 +223,7 @@ class TestMQTTWriteTask:
         """Should select the Sparkplug variant from the type field."""
         cfg = sy.mqtt.WriteConfig.model_validate(
             {
-                "device": "broker-1",
+                "device": str(BROKER),
                 "targets": [
                     {
                         "type": "sparkplug",
@@ -277,7 +280,7 @@ class TestMQTTWriteTask:
 
     def test_payload_type(self) -> None:
         """Should create a task of the MQTT write type."""
-        task = sy.mqtt.WriteTask(name="Write", device="broker-1")
+        task = sy.mqtt.WriteTask(name="Write", device=BROKER)
         assert task.to_payload().type == "mqtt_write"
 
     def test_create_and_retrieve_write_task(
@@ -291,7 +294,7 @@ class TestMQTTWriteTask:
         )
         ic = client.icds.create(name="Valve", messages=[message])
         task = sy.mqtt.WriteTask(
-            device="some-broker",
+            device=uuid4(),
             targets=[
                 sy.mqtt.PlainWriteTarget(
                     topic="plant/valve/set",
@@ -343,7 +346,7 @@ class TestMQTTEdgeTask:
     def test_payload_type(self) -> None:
         """Should create a task of the Sparkplug B edge node type."""
         task = sy.mqtt.EdgeTask(
-            name="Test Task", device="broker-1", group="Plant", edge_node="Line1"
+            name="Test Task", device=BROKER, group="Plant", edge_node="Line1"
         )
         assert task.to_payload().type == "mqtt_sparkplug_edge"
         assert task.config.group == "Plant"
@@ -352,14 +355,14 @@ class TestMQTTEdgeTask:
 
     def test_reject_authority_out_of_range(self) -> None:
         with pytest.raises(ValidationError, match="less than or equal to 255"):
-            sy.mqtt.EdgeTask(device="broker-1", authority=256)
+            sy.mqtt.EdgeTask(device=BROKER, authority=256)
 
     def test_create_and_retrieve_edge_task(
         self, client: sy.Synnax, task_targets: TaskTargets
     ) -> None:
         """Should store an edge config that the task class parses again."""
         task = sy.mqtt.EdgeTask(
-            device="some-broker",
+            device=uuid4(),
             group="Plant",
             edge_node="Line1",
             authority=150,
@@ -386,106 +389,38 @@ class TestMQTTEdgeTask:
 
 
 @pytest.mark.mqtt
-class TestMQTTDevice:
-    """Tests for the MQTT broker device."""
+class TestMQTTBrokerClient:
+    """Tests for the MQTT broker client."""
 
-    def test_device_defaults(self) -> None:
-        """Should leave the port and keep alive out so the Core uses its defaults."""
-        dev = sy.mqtt.Device(rack=1, host="broker.local", name="Broker")
-        assert dev.make == "mqtt"
-        assert dev.model == "MQTT broker"
-        assert dev.location == "broker.local"
-        assert dev.key != ""
-        assert dev.properties == {
-            "secure": False,
-            "verification_skipped": False,
-            "ca_file": "",
-            "cert_file": "",
-            "key_file": "",
-            "username": "",
-            "password": "",
-            "client_id": "",
-            "sparkplug": {"host_id": "", "groups": []},
-            "version": 1,
-        }
-
-    def test_device_custom_config(self) -> None:
-        """Should carry the TLS and credential settings in its properties."""
-        dev = sy.mqtt.Device(
-            name="Test Device",
-            host="broker.local",
-            port=8884,
-            secure=True,
-            ca_file="/etc/synnax/ca.crt",
-            username="operator",
-            password="valve-7",
-            client_id="synnax-line-7",
-            keep_alive=15,
-            rack=42,
+    def test_create_retrieve_delete(self, client: sy.Synnax) -> None:
+        """Should create a broker, retrieve it by key and name, and delete it."""
+        rack = client.racks.retrieve(integration=sy.mqtt.INTEGRATION)[0]
+        name = f"Broker {uuid4()}"
+        created = client.mqtt.brokers.create(
+            sy.mqtt.broker.Broker(
+                rack=rack.key, name=name, address=net.Address(host="127.0.0.1")
+            )
         )
-        assert dev.rack == 42
-        assert dev.properties["port"] == 8884
-        assert dev.properties["secure"] is True
-        assert dev.properties["ca_file"] == "/etc/synnax/ca.crt"
-        assert dev.properties["username"] == "operator"
-        assert dev.properties["client_id"] == "synnax-line-7"
-        assert dev.properties["keep_alive"] == 15
-
-    def test_device_sparkplug_config(self) -> None:
-        """Should carry the Sparkplug B host ID and groups in its properties."""
-        dev = sy.mqtt.Device(
-            name="Test Device",
-            rack=1,
-            host="broker.local",
-            host_id="synnax-primary",
-            groups=["Plant", "Lab"],
-        )
-        assert dev.properties["sparkplug"] == {
-            "host_id": "synnax-primary",
-            "groups": ["Plant", "Lab"],
-        }
-
-    @pytest.mark.parametrize("port", [1, 65535])
-    def test_device_accepts_port_at_bounds(self, port: int) -> None:
-        """Should keep a port at either end of the TCP range."""
-        dev = sy.mqtt.Device(name="Test Device", rack=1, host="broker.local", port=port)
-        assert dev.properties["port"] == port
-
-    @pytest.mark.parametrize("port", [-1, 0, 65536])
-    def test_device_rejects_port_out_of_range(self, port: int) -> None:
-        """Should reject a port outside the TCP range, zero included."""
-        with pytest.raises(ValueError, match="port must be 1 to 65535"):
-            sy.mqtt.Device(host="broker.local", port=port)
-
-    @pytest.mark.parametrize("keep_alive", [1, 65535])
-    def test_device_accepts_keep_alive_at_bounds(self, keep_alive: int) -> None:
-        """Should keep a keep alive at either end of the MQTT range."""
-        dev = sy.mqtt.Device(
-            name="Test Device", rack=1, host="broker.local", keep_alive=keep_alive
-        )
-        assert dev.properties["keep_alive"] == keep_alive
-
-    @pytest.mark.parametrize("keep_alive", [-1, 0, 65536])
-    def test_device_rejects_keep_alive_out_of_range(self, keep_alive: int) -> None:
-        """Should reject a keep alive outside the MQTT range, zero included."""
-        with pytest.raises(ValueError, match="keep_alive must be 1 to 65535"):
-            sy.mqtt.Device(host="broker.local", keep_alive=keep_alive)
-
-    def test_device_auto_key_generation(self) -> None:
-        a = sy.mqtt.Device(name="Test Device", rack=1, host="broker.local")
-        b = sy.mqtt.Device(name="Test Device", rack=1, host="broker.local")
-        assert a.key != b.key
+        assert client.mqtt.brokers.retrieve(created.key).name == name
+        assert client.mqtt.brokers.retrieve(name=name).key == created.key
+        client.mqtt.brokers.delete(created.key)
+        with pytest.raises(sy.NotFoundError):
+            client.mqtt.brokers.retrieve(created.key)
 
 
 @pytest.mark.mqtt
 class TestMQTTTaskRack:
-    """Tests that MQTT tasks run on the rack of their broker device."""
+    """Tests that MQTT tasks run on the rack of their broker."""
 
-    def test_task_follows_the_rack_of_its_device(self, client: sy.Synnax) -> None:
-        """Should configure the task onto the rack of its broker device."""
+    def test_task_follows_the_rack_of_its_broker(self, client: sy.Synnax) -> None:
+        """Should configure the task onto the rack of its broker."""
         rack = client.racks.retrieve(integration=sy.mqtt.INTEGRATION)[0]
-        dev = client.devices.create(
-            sy.mqtt.Device(host="127.0.0.1", rack=rack.key, name="Rack Test Broker")
+        dev = client.mqtt.brokers.create(
+            sy.mqtt.broker.Broker(
+                rack=rack.key,
+                name="Rack Test Broker",
+                address=net.Address(host="127.0.0.1"),
+            )
         )
         ch = client.channels.create(
             name="mqtt_rack_test_cmd",
