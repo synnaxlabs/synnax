@@ -67,8 +67,7 @@ func canWrite(p types.Param) bool {
 }
 
 // nodeKeys returns list and the channel k that each node of g sets on each channel
-// param
-// p for which holds(p, k) is true, sorted with no repeats, in one allocation.
+// param p for which holds(p, k) is true, sorted with no repeats, in one allocation.
 func (c channelParams) nodeKeys(
 	list []channel.Key,
 	g graph.Graph,
@@ -125,15 +124,15 @@ func (c channelParams) eachNodeKey(
 	}
 }
 
-// arcChannels reads and edits the channels that an Arc uses: its reads and writes
+// heldChannels reads and edits the channels that an Arc holds: its reads and writes
 // lists, which cache the channels that its text or the functions of its graph name at
 // each compile, and the channel inputs of its graph nodes. params returns the channel
 // params of the flow functions that a graph node can be.
-type arcChannels struct{ params func() channelParams }
+type heldChannels struct{ params func() channelParams }
 
 // reads returns the reads list of a and, in a graph Arc, the channel of each node input
-// whose param only reads, less any channel that an input which can write holds.
-func (c arcChannels) reads(a *Arc) []channel.Key {
+// whose param only reads and that no input which can write holds.
+func (c heldChannels) reads(a *Arc) []channel.Key {
 	b := a.Base()
 	src, ok := b.Source.Variant.(GraphSource)
 	if !ok {
@@ -148,11 +147,11 @@ func (c arcChannels) reads(a *Arc) []channel.Key {
 }
 
 // writes returns the writes list of a.
-func (arcChannels) writes(a *Arc) []channel.Key { return a.Base().Writes }
+func (heldChannels) writes(a *Arc) []channel.Key { return a.Base().Writes }
 
 // writeInputs returns the channel of each node input of a graph Arc whose param can
 // write.
-func (c arcChannels) writeInputs(a *Arc) []channel.Key {
+func (c heldChannels) writeInputs(a *Arc) []channel.Key {
 	src, ok := a.Base().Source.Variant.(GraphSource)
 	if !ok {
 		return nil
@@ -162,7 +161,7 @@ func (c arcChannels) writeInputs(a *Arc) []channel.Key {
 
 // detach removes t from both lists of a and clears each node input that holds it. All
 // the references share it, as no one of them holds every place where a holds t.
-func (c arcChannels) detach(a *Arc, t channel.Key) {
+func (c heldChannels) detach(a *Arc, t channel.Key) {
 	b := a.Base()
 	held := func(k channel.Key) bool { return k == t }
 	b.Reads = slices.DeleteFunc(b.Reads, held)
@@ -183,7 +182,7 @@ func (c arcChannels) detach(a *Arc, t channel.Key) {
 // retargetReads moves each key that to maps in the reads list of a and in each node
 // input whose param only reads, except a key that an input which can write holds. The
 // list stays sorted.
-func (c arcChannels) retargetReads(
+func (c heldChannels) retargetReads(
 	_ context.Context,
 	_ gorp.Tx,
 	a *Arc,
@@ -214,7 +213,7 @@ func (c arcChannels) retargetReads(
 
 // retargetWrites moves each key that to maps in the writes list of a, which stays
 // sorted.
-func (arcChannels) retargetWrites(
+func (heldChannels) retargetWrites(
 	_ context.Context,
 	_ gorp.Tx,
 	a *Arc,
@@ -267,7 +266,7 @@ func newChannelReference(
 // do. write_inputs cannot retarget, so no heal moves the output of a node. params
 // returns the channel params of the flow functions that a graph node can be.
 func newChannelReferences(params func() channelParams) []gorp.Reference[Key, Arc] {
-	c := arcChannels{params: params}
+	c := heldChannels{params: params}
 	read, write := channel.DirectionRead.Tag(), channel.DirectionWrite.Tag()
 	return []gorp.Reference[Key, Arc]{
 		newChannelReference("reads", read, c.reads, c.detach, c.retargetReads),

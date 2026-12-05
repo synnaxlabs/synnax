@@ -870,12 +870,13 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		)
 
 		It(
-			"Should move a graph Arc's writes list onto the channel made at the path "+
-				"of one that its function writes by name and keep its write node on "+
-				"the deleted channel in one create",
+			"Should move a graph Arc's lists onto the channel made at the path of one "+
+				"that its function reads and writes by name and keep its write node "+
+				"on the deleted channel in one create",
 			func(ctx SpecContext) {
 				trigger := createChannels(ctx, UniqueChannelName())
-				dead := createChannels(ctx, UniqueChannelName(), UniqueChannelName())
+				dead := createChannels(ctx, UniqueChannelName())
+				name := dead[0].Name
 				k := createArc(
 					ctx,
 					arc.Source{Variant: arc.GraphSource{Graph: graph.Graph{
@@ -889,7 +890,8 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 									{Name: ir.DefaultOutputParam, Type: arctypes.F64()},
 								},
 								Body: ir.Body{
-									Raw: "{\n\t" + dead[0].Name + " = v\n\treturn v\n}",
+									Raw: "{\n\t" + name + " = v + " + name +
+										"\n\treturn v\n}",
 								},
 							},
 						},
@@ -927,25 +929,24 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 							"open_valve": {"type": "open_valve"},
 							"sink": {
 								"type":    "write",
-								"channel": float64(dead[1].Key()),
+								"channel": float64(dead[0].Key()),
 							},
 						},
 					}}},
 				)
+				held := []channel.Key{dead[0].Key()}
 				Eventually(func(g Gomega) {
-					g.Expect(
-						retrieveArc(ctx, k).Writes,
-					).To(Equal([]channel.Key{dead[0].Key()}))
+					b := retrieveArc(ctx, k)
+					g.Expect(b.Reads).To(Equal(held))
+					g.Expect(b.Writes).To(Equal(held))
 				}).WithTimeout(10 * time.Second).Should(Succeed())
 				deleteChannels(ctx, dead...)
 				live := []channel.Channel{
-					{Name: dead[0].Name, DataType: telem.Float64T, Virtual: true},
-					{Name: dead[1].Name, DataType: telem.Float64T, Virtual: true},
+					{Name: name, DataType: telem.Float64T, Virtual: true},
 				}
 				var healed arc.Arc
 				// A compile after the commit binds the function again, so the Arc is
-				// read
-				// in the transaction of the heal.
+				// read in the transaction of the heal.
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := layer.Channel.NewWriter(tx).
 						CreateMany(ctx, &live); err != nil {
@@ -956,10 +957,13 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 						Entry(&healed).
 						Exec(ctx, tx)
 				})).To(Succeed())
-				Expect(healed.Base().Writes).To(Equal([]channel.Key{live[0].Key()}))
-				src, ok := healed.Base().Source.Variant.(arc.GraphSource)
+				b := healed.Base()
+				moved := []channel.Key{live[0].Key()}
+				Expect(b.Reads).To(Equal(moved))
+				Expect(b.Writes).To(Equal(moved))
+				src, ok := b.Source.Variant.(arc.GraphSource)
 				Expect(ok).To(BeTrue())
-				Expect(src.Graph.Inputs["sink"]).To(holdsChannel(dead[1].Key()))
+				Expect(src.Graph.Inputs["sink"]).To(holdsChannel(dead[0].Key()))
 			},
 		)
 
