@@ -7,12 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <chrono>
+#include <future>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/testutil/pipe.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -416,6 +420,50 @@ TEST(HTTPScanTask, ScanSetsStatusesOfRackServers) {
     if (elsewhere_after.has_value()) {
         EXPECT_EQ(elsewhere_after.value().time, elsewhere_before.value().time);
     }
+    mock->stop();
+}
+
+/// @brief it should report a partial scan when it cannot set the server statuses.
+TEST(HTTPScanTask, ScanReportsFailedStatusWrite) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto mock = std::make_unique<testutil::Server>(testutil::ServerConfig{
+        .routes = {{
+            .method = Method::GET,
+            .path = "/health",
+            .response_body = "{}",
+            .delay = x::telem::SECOND,
+        }},
+    });
+    ASSERT_NIL(mock->start());
+    const auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("http_scan_test_rack"))
+    );
+    auto server = make_server(mock->base_url(), 5 * x::telem::SECOND);
+    server.rack = rack.key;
+    server.name = "HTTP Server " + x::uuid::create().to_string();
+    ASSERT_NIL(client->http.servers.create(server));
+    CorePipe pipe(test_client_config().port);
+    auto conn = test_client_config();
+    conn.host = "127.0.0.1";
+    conn.port = pipe.port;
+    synnax::task::Task task;
+    task.rack = rack.key;
+    Scanner scanner(
+        std::make_shared<task::MockContext>(std::make_shared<synnax::Synnax>(conn)),
+        task,
+        std::make_shared<Processor>(),
+        std::make_shared<secret::Reader>(client, secret::Config{})
+    );
+    auto scan = std::async(std::launch::async, [&] {
+        return scanner.scan(common::ScannerContext{});
+    });
+    while (mock->received_requests().empty())
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    pipe.pause();
+    const auto [devices, err] = scan.get();
+    EXPECT_TRUE(devices.empty());
+    ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
+    pipe.resume();
     mock->stop();
 }
 

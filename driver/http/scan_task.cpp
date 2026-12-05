@@ -15,8 +15,6 @@
 #include <variant>
 #include <vector>
 
-#include "absl/log/log.h"
-
 #include "x/cpp/json/json.h"
 
 #include "driver/http/device/device.h"
@@ -207,7 +205,13 @@ Scanner::scan(const common::ScannerContext &) {
     if (err) return {{}, err};
     auto statuses = check_health(*this->processor, *this->reader, servers);
     if (const auto set_err = this->set_statuses(statuses))
-        LOG(ERROR) << SCAN_LOG_PREFIX << "failed to propagate statuses: " << set_err;
+        return {
+            {},
+            x::errors::Error(
+                common::PARTIAL_SCAN_ERROR,
+                "Failed to set the statuses of the HTTP servers: " + set_err.data()
+            )
+        };
     return {{}, x::errors::NIL};
 }
 
