@@ -179,10 +179,13 @@ Tare sets the current value of a channel to zero. The task must be running.
 ### Range
 
 NI-DAQmx uses **Range** to select the smallest input range of the device that holds it.
-With a [custom scale](#custom-scaling), the range is in the scaled units. Unless the
-channel has a custom scale, the Console checks the range of **Voltage** channels, and of
-**Current** channels whose shunt is not **External**, against the input ranges that the
-device reports.
+With a [custom scale](#custom-scaling), the range is in the scaled units. The Console
+checks the range of **Voltage** channels, and of **Current** channels whose shunt is not
+**External**, against the input ranges that the device reports. With a custom scale, it
+first converts the range to the prescaled units. It skips the check for a table scale, a
+polynomial scale with no reverse coefficients, a linear scale with a slope of zero, a
+map scale whose scaled min equals its scaled max, or when **Prescaled units** is not
+volts (amps for current).
 
 ### Terminal configuration
 
