@@ -67,6 +67,7 @@ import { table } from "@/table";
 import { task } from "@/task";
 import { tcp } from "@/tcp";
 import { Transport } from "@/transport";
+import { udp } from "@/udp";
 import { user } from "@/user";
 import { view } from "@/view";
 
@@ -291,7 +292,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   table: changes(table.SET_CHANNEL_NAME, table.DELETE_CHANNEL_NAME),
   task: changes(task.ACTION_CHANNEL_NAME, task.DELETE_CHANNEL_NAME),
   tcp_server: changes(tcp.server.SET_CHANNEL_NAME, tcp.server.DELETE_CHANNEL_NAME),
-  udp_socket: null,
+  udp_socket: changes(udp.socket.SET_CHANNEL_NAME, udp.socket.DELETE_CHANNEL_NAME),
   user: changes(user.ACTION_CHANNEL_NAME, user.DELETE_CHANNEL_NAME),
   view: changes(view.ACTION_CHANNEL_NAME, view.DELETE_CHANNEL_NAME),
 };
@@ -339,6 +340,7 @@ export default class Synnax extends framer.Client {
   readonly opcua: opcua.Client;
   readonly sift: sift.Client;
   readonly tcp: tcp.Client;
+  readonly udp: udp.Client;
   readonly control: control.Client;
   readonly arcs: arc.Client;
   readonly views: view.Client;
@@ -598,6 +600,7 @@ export default class Synnax extends framer.Client {
     this.modbus = new modbus.Client({ unary, cache, statuses: this.statuses });
     this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });
     this.tcp = new tcp.Client({ unary, cache, statuses: this.statuses });
+    this.udp = new udp.Client({ unary, cache, statuses: this.statuses });
     this.arcs = new arc.Client({
       unary,
       stream: this.transport.stream,
