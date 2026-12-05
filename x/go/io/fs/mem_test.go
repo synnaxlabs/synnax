@@ -10,8 +10,10 @@
 package fs_test
 
 import (
+	"bytes"
 	"os"
 	"syscall"
+	"testing"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -143,6 +145,30 @@ var _ = Describe("Mem", func() {
 				})
 			})
 		}
+	})
+
+	It("Should grow a file past its end in one step, with zeros in the gap", func() {
+		fsys := fs.NewMem()
+		f := MustOpen(fsys.Open("f.bin", os.O_CREATE|os.O_RDWR))
+		MustSucceed(f.WriteAt(bytes.Repeat([]byte{0xff}, 8), 0))
+		Expect(f.Truncate(2)).To(Succeed())
+		MustSucceed(f.WriteAt([]byte{1, 2}, 6))
+		Expect(MustSucceed(f.Stat()).Size()).To(BeEquivalentTo(8))
+		read := make([]byte, 8)
+		MustSucceed(f.ReadAt(read, 0))
+		Expect(read).To(Equal([]byte{0xff, 0xff, 0, 0, 0, 0, 1, 2}))
+
+		tail := []byte{1, 2}
+		growAllocs := func(name string, factor int64) float64 {
+			GinkgoHelper()
+			f := MustOpen(fsys.Open(name, os.O_CREATE|os.O_RDWR))
+			offset := int64(1 << 10)
+			return testing.AllocsPerRun(1, func() {
+				offset *= factor
+				MustSucceed(f.WriteAt(tail, offset))
+			})
+		}
+		Expect(growAllocs("far.bin", 64)).To(Equal(growAllocs("near.bin", 4)))
 	})
 
 	It("Should advance the modification time on every write", func() {
