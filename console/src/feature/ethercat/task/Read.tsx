@@ -20,6 +20,7 @@ import {
   diff,
   useRetrieve,
   useRetrieveByKeys,
+  useRetrieveMultiple,
   useRetrieveOnRack,
 } from "@/feature/ethercat/slave/queries";
 import { AddSlaveEntriesItem } from "@/feature/ethercat/task/AddSlaveEntriesItem";
@@ -48,6 +49,7 @@ import {
   type EntryReadChannel,
   hasEntry,
   mappedChannels,
+  NO_TAKE_BACK,
   READ_SCHEMAS,
   readBaseNames,
   type ReadChannel,
@@ -56,6 +58,8 @@ import {
   readDataType,
   readNameSuffix,
   type ReadSchemas,
+  takenBackChannel,
+  type TakeBack,
 } from "@/feature/ethercat/task/types";
 import { Task } from "@/platform/task";
 
@@ -87,6 +91,43 @@ const useDataTypes = (slaves: ethercat.slave.Slave[]): DataTypes | undefined => 
   return data == null ? undefined : toDataTypes(data);
 };
 
+/**
+ * @returns the channels that a deploy of the channels can take back, or null while they
+ * load.
+ */
+const useTakeBack = (
+  slaves: ethercat.slave.Slave[],
+  channels: ReadChannel[],
+  dataTypes: DataTypes | undefined,
+): TakeBack | null => {
+  const names =
+    dataTypes == null
+      ? []
+      : unique.unique(
+          slaves.flatMap((slave) =>
+            readBaseNames(
+              slave,
+              channels
+                .filter((ch) => ch.device === slave.key)
+                .filter(hasEntry)
+                .filter((ch) => entryAt(slave.pdos.inputs, ch) != null),
+              dataTypes,
+            ),
+          ),
+        );
+  const named = Channel.useResultMultiple(
+    names.length === 0 ? null : { where: { name: { in: names } } },
+  ).data;
+  const all = useRetrieveMultiple(names.length === 0 ? null : {}).data;
+  if (dataTypes == null) return null;
+  if (names.length === 0) return NO_TAKE_BACK;
+  if (named == null || all == null) return null;
+  return {
+    byName: new Map(named.map((c) => [c.name, c])),
+    bound: new Set(all.flatMap(mappedChannels)),
+  };
+};
+
 const ChannelListItem = (props: Task.ChannelListItemProps) => {
   const { itemKey } = props;
   const entry = path.config.channels[itemKey];
@@ -99,15 +140,22 @@ const ChannelListItem = (props: Task.ChannelListItemProps) => {
     dataTypes != null &&
     hasEntry(ch) &&
     entryAt(slave.pdos.inputs, ch) != null;
+  const takeBack = useTakeBack(named ? [slave] : [], [ch], dataTypes);
+  const taken =
+    named && takeBack != null
+      ? takenBackChannel(slave, ch, dataTypes, takeBack)
+      : undefined;
   return (
     <Task.Views.ListAndDetailsChannelItem
       {...props}
       nameDirection="y"
       port={<PortLabel ch={ch} entries={slave?.pdos.inputs ?? []} />}
       path={entry}
-      channel={ch.channel}
-      defaultName={named ? readChannelName(slave, ch, dataTypes) : undefined}
-      suffix={named ? readNameSuffix(slave, ch, dataTypes) : undefined}
+      channel={taken?.key ?? ch.channel}
+      defaultName={
+        named ? (taken?.name ?? readChannelName(slave, ch, dataTypes)) : undefined
+      }
+      suffix={named && taken == null ? readNameSuffix(slave, ch, dataTypes) : undefined}
       skipped={ch.disabled}
       warned={!ch.disabled && slave != null && Device.needsSetup(slave)}
       portMaxChars={20}
@@ -143,10 +191,14 @@ const Form: FC = () => {
   const onRack = useRetrieveOnRack(slaves?.[0]?.rack).data;
   PForm.useCheck(path.config, slavesZ("inputs", slaves ?? [], onRack ?? []));
   const dataTypes = useDataTypes(slaves ?? []);
+  const channels = PForm.useFieldValue(path.config.channels);
+  const takeBack = useTakeBack(slaves ?? [], channels, dataTypes);
   const resolve = (ch: ReadChannel) => {
     const slave = slaves?.find(({ key }) => key === ch.device);
     if (slave == null || dataTypes == null || !hasEntry(ch)) return null;
-    return { channel: readChannelOf(slave, ch, dataTypes) };
+    const bound = readChannelOf(slave, ch, dataTypes);
+    if (bound !== 0 || takeBack == null) return { channel: bound };
+    return { channel: takenBackChannel(slave, ch, dataTypes, takeBack)?.key ?? 0 };
   };
   return (
     <Flex.Box y grow empty>
@@ -166,6 +218,7 @@ const Form: FC = () => {
         path={path.config.channels}
         slaves={slaves}
         slavesFailed={slaveResult.variant === "error"}
+        takeBack={takeBack}
       />
     </Flex.Box>
   );
@@ -214,13 +267,16 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
       plans.flatMap(({ slave, channels }) => readBaseNames(slave, channels, dataTypes)),
     ),
   );
-  const bound = new Set(
-    byName.size === 0
-      ? []
-      : (await client.ethercat.slaves.retrieve({})).flatMap(mappedChannels),
-  );
+  const takeBack: TakeBack = {
+    byName,
+    bound: new Set(
+      byName.size === 0
+        ? []
+        : (await client.ethercat.slaves.retrieve({})).flatMap(mappedChannels),
+    ),
+  };
   const nameOf = (slave: ethercat.slave.Slave, ch: EntryReadChannel) =>
-    deployedReadChannelName(slave, ch, dataTypes, byName, bound);
+    deployedReadChannelName(slave, ch, dataTypes, takeBack);
   checkNamesUnique(
     plans.flatMap(({ slave, missing }) => missing.map((ch) => nameOf(slave, ch))),
   );
