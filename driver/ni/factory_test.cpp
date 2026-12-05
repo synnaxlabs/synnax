@@ -21,6 +21,7 @@
 #include "driver/ni/hardware/hardware.h"
 #include "driver/ni/ni.h"
 #include "driver/ni/read_task.h"
+#include "driver/ni/testutil/testutil.h"
 #include "driver/outbox/testutil/testutil.h"
 
 namespace driver::ni {
@@ -157,65 +158,8 @@ TEST_F(FactoryTest, AutoStartReportsMissingDAQmxAtBoot) {
 }
 
 namespace {
-class MakeHardwareTest : public ::testing::Test {
-protected:
-    std::shared_ptr<synnax::Synnax> client;
-    synnax::rack::Rack rack;
-    std::shared_ptr<daqmx::MockAPI> mock = std::make_shared<daqmx::MockAPI>();
-    std::shared_ptr<daqmx::SugaredAPI> dmx = std::make_shared<daqmx::SugaredAPI>(
-        this->mock
-    );
-
-    void SetUp() override {
-        this->client = std::make_shared<synnax::Synnax>(new_test_client());
-        this->rack = ASSERT_NIL_P(this->client->racks.create("ni_split"));
-    }
-
-    synnax::device::Device create_device(const std::string &location) {
-        auto dev = synnax::device::Device{
-            .key = make_unique_channel_name("ni_split_device"),
-            .rack = this->rack.key,
-            .location = location,
-            .make = "ni",
-            .model = "PXI-6255",
-            .name = location,
-        };
-        EXPECT_NIL(this->client->devices.create(dev));
-        return dev;
-    }
-
-    void create_virtual_channel(synnax::channel::Channel &ch) {
-        ch = ASSERT_NIL_P(this->client->channels.create(
-            make_unique_channel_name("ni_split"),
-            x::telem::FLOAT64_T,
-            true
-        ));
-    }
-};
-
-/// @brief returns a counter frequency channel on the given port and device.
-x::json::json ci_frequency(
-    const int port,
-    const synnax::channel::Key channel,
-    const std::string &device
-) {
-    return {
-        {"type", "ci_frequency"},
-        {"key", "ci" + std::to_string(port)},
-        {"port", port},
-        {"disabled", false},
-        {"channel", channel},
-        {"range", {{"lower", 2}, {"upper", 10000}}},
-        {"units", "Hz"},
-        {"edge", "Rising"},
-        {"meas_method", "DynamicAvg"},
-        {"meas_time", 1000000},
-        {"divisor", 4},
-        {"terminal", ""},
-        {"custom_scale", {{"type", "none"}}},
-        {"device", device},
-    };
-}
+using MakeHardwareTest = testutil::SplitTest;
+using testutil::ci_frequency;
 
 /// @brief a mock NI-DAQmx API that fails the second counter channel it creates.
 class FailSecondCounterAPI final : public daqmx::MockAPI {
