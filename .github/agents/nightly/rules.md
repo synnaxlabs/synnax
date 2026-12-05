@@ -36,11 +36,15 @@ range:
     --jq '.[] | select(any(.files[]; .path == "<file>")) | .number'
   ```
 
-- Skip a file that the pushed batch of another theme changes before its PR opens:
+- Skip a file that a batch of another theme in this run changes before its PR opens.
+  Such a batch is a pushed branch with a commit of the last day and no PR:
 
   ```sh
   git fetch -q origin '+refs/heads/agent/nightly-*:refs/remotes/origin/agent/nightly-*'
+  prs=$(gh pr list --state all --limit 500 --json headRefName --jq '.[].headRefName')
   for b in $(git branch -r --list 'origin/agent/nightly-*'); do
+    grep -qxF "${b#origin/}" <<< "$prs" && continue
+    [ "$(git log -1 --format=%ct "$b")" -gt "$(($(date +%s) - 86400))" ] || continue
     git diff --name-only "main...$b" -- "<file>"
   done
   ```
