@@ -14,12 +14,12 @@
 
 Each directory holds the benchmark binaries of one build, at the same relative paths. A
 binary with the same content in both builds does not run, as the change cannot affect
-it. In each round, every other binary runs once per build, and the build that runs first
-alternates. A case regresses when the median time of head is more than budget percent
-over the median of base, and every head time is over every base time. A binary with a
-regressed case then runs the same number of rounds again, and each of its cases is
-judged on all of its rounds. A binary that exits non-zero or reports a case error stops
-running for that build. The script prints a Markdown table and appends it to
+it. In each round, every other binary runs once per build from a new copy, and the build
+that runs first alternates. A case regresses when the median time of head is more than
+budget percent over the median of base, and every head time is over every base time. A
+binary with a regressed case then runs the same number of rounds again, and each of its
+cases is judged on all of its rounds. A binary that exits non-zero or reports a case
+error stops running for that build. The script prints a Markdown table and appends it to
 $GITHUB_STEP_SUMMARY when set. It exits 1 on a regression, unless advisory, or on a head
 failure. A base failure is a warning.
 """
@@ -28,6 +28,7 @@ import argparse
 import filecmp
 import json
 import os
+import shutil
 import statistics
 import subprocess
 import sys
@@ -85,19 +86,24 @@ def times(report: dict[str, Any]) -> dict[str, float]:
 
 
 def run(binary: Path, min_time: str) -> dict[str, float]:
-    """Runs one benchmark binary and returns the time of each of its cases."""
-    with tempfile.NamedTemporaryFile(suffix=".json") as out:
+    """Runs a new copy of one benchmark binary and returns the time of each of its
+    cases. Each file runs a few percent faster or slower than an identical copy in every
+    run, so a copy per run keeps one file from biasing all the rounds of a build."""
+    with tempfile.TemporaryDirectory() as directory:
+        copy = Path(directory) / binary.name
+        shutil.copy2(binary, copy)
+        out = Path(directory) / "report.json"
         subprocess.run(
             [
-                str(binary),
+                str(copy),
                 f"--benchmark_min_time={min_time}",
-                f"--benchmark_out={out.name}",
+                f"--benchmark_out={out}",
                 "--benchmark_out_format=json",
             ],
             check=True,
             stdout=subprocess.DEVNULL,
         )
-        return times(json.loads(Path(out.name).read_text()))
+        return times(json.loads(out.read_text()))
 
 
 def measure(
