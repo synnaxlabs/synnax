@@ -8,10 +8,12 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstring>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 #include <windows.h>
@@ -40,6 +42,8 @@ OVERLAPPED lock_range() {
     overlapped.OffsetHigh = 0x7FFFFFFF;
     return overlapped;
 }
+
+constexpr auto REPLACE_TIMEOUT = std::chrono::seconds(2);
 
 bool seek_end(const HANDLE h) {
     return SetFilePointerEx(h, LARGE_INTEGER{}, nullptr, FILE_END) != 0;
@@ -214,17 +218,29 @@ replace(const std::filesystem::path &from, const std::filesystem::path &to) {
     info->FileNameLength = static_cast<DWORD>(name_size);
     std::memcpy(info->FileName, target.data(), name_size);
     auto err = x::errors::NIL;
-    if (SetFileInformationByHandle(
-            h,
-            FileRenameInfoEx,
-            info,
-            static_cast<DWORD>(buf.size())
-        )) {
-        if (!FlushFileBuffers(h)) err = last_error("failed to sync " + to.string());
-        CloseHandle(h);
-        return err;
+    // Virus scanners and indexers can hold a new file open with no delete sharing for a
+    // short time. A replace of that file fails until they close it.
+    auto wait = std::chrono::milliseconds(1);
+    const auto deadline = std::chrono::steady_clock::now() + REPLACE_TIMEOUT;
+    DWORD code = 0;
+    while (true) {
+        if (SetFileInformationByHandle(
+                h,
+                FileRenameInfoEx,
+                info,
+                static_cast<DWORD>(buf.size())
+            )) {
+            if (!FlushFileBuffers(h)) err = last_error("failed to sync " + to.string());
+            CloseHandle(h);
+            return err;
+        }
+        code = GetLastError();
+        if ((code != ERROR_ACCESS_DENIED && code != ERROR_SHARING_VIOLATION) ||
+            std::chrono::steady_clock::now() + wait > deadline)
+            break;
+        std::this_thread::sleep_for(wait);
+        wait = std::min(wait * 2, std::chrono::milliseconds(100));
     }
-    const auto code = GetLastError();
     CloseHandle(h);
     // FAT volumes and some network shares have no POSIX rename. There a replace fails
     // while another handle holds the target open.
