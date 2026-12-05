@@ -238,10 +238,7 @@ var _ = Describe("Changes", func() {
 		}
 		DescribeTable("Should record a write inside f as derived",
 			func(ctx SpecContext, w write) {
-				Expect(
-					records.NewCreate().Entry(&entry{ID: 1, Data: "a"}).Exec(ctx, db),
-				).
-					To(Succeed())
+				Expect(create("a")(ctx, db)).To(Succeed())
 				tx := DeferClose(db.OpenTx())
 				Expect(
 					gorp.Derive(tx, func() error { return w(ctx, tx) }),
@@ -259,7 +256,7 @@ var _ = Describe("Changes", func() {
 				if outsideFirst {
 					outside()
 				}
-				Expect(gorp.Derive(tx, func() error { return update("b")(ctx, tx) })).
+				Expect(gorp.Derive(tx, func() error { return create("b")(ctx, tx) })).
 					To(Succeed())
 				if !outsideFirst {
 					outside()
@@ -279,6 +276,17 @@ var _ = Describe("Changes", func() {
 				).To(MatchError(errF))
 				Expect(create("a")(ctx, tx)).To(Succeed())
 				Expect(derived(tx)).To(BeFalse())
+			})
+
+		It("Should record a write after a nested Derive returns as derived",
+			func(ctx SpecContext) {
+				Expect(create("a")(ctx, db)).To(Succeed())
+				tx := DeferClose(db.OpenTx())
+				Expect(gorp.Derive(tx, func() error {
+					Expect(gorp.Derive(tx, func() error { return nil })).To(Succeed())
+					return update("b")(ctx, tx)
+				})).To(Succeed())
+				Expect(derived(tx)).To(BeTrue())
 			})
 
 		It("Should panic for a DB", func() {
