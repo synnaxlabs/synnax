@@ -669,6 +669,9 @@ jobs:
         with:
           persist-credentials: false
 
+      # Mint before the stage, so a failed mint leaves nothing on the registry.
+      - *mint
+
       # The stage reads only the tarballs, so no dependency code runs in this job.
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
@@ -722,8 +725,6 @@ jobs:
             echo "next release, reject every $VERSION version in the Staged Packages"
             echo "tab on npmjs.com or with \`pnpm stage reject\`."
           } >> "$GITHUB_STEP_SUMMARY"
-
-      - *mint
 
       - name: Tag
         if: steps.claim.outputs.staged != 'true'
