@@ -11,7 +11,6 @@ package slave_test
 
 import (
 	"context"
-	"encoding/json/v2"
 	"time"
 	"uuid"
 
@@ -88,13 +87,7 @@ var _ = Describe("Signals", Ordered, func() {
 	}
 	receive := func(acts confluence.Outlet[framer.StreamerResponse]) scopedFrame {
 		GinkgoHelper()
-		var res framer.StreamerResponse
-		Eventually(acts.Outlet(), 5*time.Second).Should(Receive(&res))
-		var scoped scopedFrame
-		for sample := range res.Frame.SeriesAt(0).Samples() {
-			Expect(json.Unmarshal(sample, &scoped)).To(Succeed())
-		}
-		return scoped
+		return svctestutil.ReceiveJSON[scopedFrame](acts)
 	}
 
 	It("Should publish create and dispatched actions with their dispatch key", func(
