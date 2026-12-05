@@ -18,6 +18,7 @@
 
 #include "driver/ethercat/ethercat.h"
 #include "driver/ethercat/testutil/master.h"
+#include "driver/ethercat/testutil/slave.h"
 #include "driver/ethercat/write_task.h"
 #include "driver/outbox/testutil/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
@@ -35,7 +36,7 @@ protected:
     std::shared_ptr<engine::Engine> engine;
     synnax::channel::Channel index_channel;
     synnax::rack::Rack rack;
-    synnax::device::Device slave_device;
+    synnax::ethercat::slave::Slave saved_slave;
     const uint32_t SLAVE_SERIAL = 12345;
     const std::string NETWORK_INTERFACE = "eth0";
 
@@ -85,54 +86,16 @@ protected:
             ::driver::outbox::testutil::open(client->statuses)
         );
 
-        slave_device = create_slave_device(
-            SLAVE_SERIAL,
-            x::json::json::array(),
-            {{{"name", "control_word"},
-              {"index", 0x7000},
-              {"sub_index", 1},
-              {"bit_length", 16},
-              {"data_type", "int16"}},
-             {{"name", "setpoint"},
-              {"index", 0x7000},
-              {"sub_index", 2},
-              {"bit_length", 32},
-              {"data_type", "int32"}}}
+        saved_slave = testutil::create_slave(
+            *client,
+            rack.key,
+            NETWORK_INTERFACE,
+            slave_properties(1, SLAVE_SERIAL)
         );
 
         mock_master = std::make_shared<testutil::Master>();
         mock_master->add_slave(slave_properties(1, SLAVE_SERIAL));
         engine = std::make_shared<engine::Engine>(NETWORK_INTERFACE, mock_master);
-    }
-
-    [[nodiscard]] synnax::device::Device create_slave_device(
-        uint32_t serial,
-        const x::json::json &input_pdos,
-        const x::json::json &output_pdos
-    ) const {
-        x::json::json props = {
-            {"serial", serial},
-            {"vendor_id", 0x1},
-            {"product_code", 0x2},
-            {"revision", 1},
-            {"name", "Test Module"},
-            {"network", NETWORK_INTERFACE},
-            {"position", 1},
-            {"enabled", true},
-            {"pdos", {{"inputs", input_pdos}, {"outputs", output_pdos}}}
-        };
-        synnax::device::Device dev{
-            .key = make_unique_channel_name("ecat_slave_" + std::to_string(serial)),
-            .rack = rack.key,
-            .location = std::to_string(serial),
-            .make = "DEWESoft",
-            .model = "TestModule",
-            .name = "Test Module SN:" + std::to_string(serial),
-            .properties = props,
-        };
-        const auto err = client->devices.create(dev);
-        EXPECT_NIL(err);
-        return dev;
     }
 
     x::json::json create_base_config() {
@@ -150,10 +113,10 @@ protected:
         const std::string &data_type,
         synnax::channel::Key state_key = 0,
         bool disabled = false
-    ) {
+    ) const {
         x::json::json cfg = {
             {"type", "entry"},
-            {"device", slave_device.key},
+            {"device", saved_slave.key.to_string()},
             {"index", index},
             {"sub_index", sub_index},
             {"data_type", data_type},
@@ -167,10 +130,10 @@ protected:
     x::json::json create_unresolved_output_channel_config(
         const synnax::channel::Key &command_key,
         const std::string &pdo_name
-    ) {
+    ) const {
         return {
             {"type", "unresolved"},
-            {"device", slave_device.key},
+            {"device", saved_slave.key.to_string()},
             {"pdo", pdo_name},
             {"cmd_channel", command_key},
             {"disabled", false}
@@ -324,7 +287,7 @@ TEST_F(EtherCATWriteTest, ParseConfigIgnoresTheDeviceOfADisabledChannel) {
         0,
         true
     );
-    disabled_cfg["device"] = "nonexistent_slave_key";
+    disabled_cfg["device"] = "6f1c2b9e-1d0a-4d6e-9c3b-2a7f4e8d5c01";
     cfg["channels"].push_back(disabled_cfg);
 
     auto parser = x::json::Parser(cfg);
@@ -348,7 +311,7 @@ TEST_F(EtherCATWriteTest, InvalidSlaveDevice) {
         {"state_rate", 10.0},
         {"channels",
          {{{"type", "entry"},
-           {"device", "nonexistent_slave_key"},
+           {"device", "6f1c2b9e-1d0a-4d6e-9c3b-2a7f4e8d5c01"},
            {"index", 0x7000},
            {"sub_index", 1},
            {"data_type", "int16"},
@@ -368,7 +331,7 @@ TEST_F(EtherCATWriteTest, InvalidSlaveDevice) {
     EXPECT_EQ(errors[1]["path"], "channels.1.device");
     EXPECT_EQ(
         errors[1]["message"],
-        R"(Found no device where key = "nonexistent_slave_key")"
+        R"(Found no slave where key = "6f1c2b9e-1d0a-4d6e-9c3b-2a7f4e8d5c01")"
     );
 }
 

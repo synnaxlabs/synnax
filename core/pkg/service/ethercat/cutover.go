@@ -84,6 +84,7 @@ type legacySlave struct {
 	OpModes           []legacyOpMode      `json:"op_modes"`
 	OpMode            *legacyOpModeChoice `json:"op_mode"`
 	StartupParameters []jsontext.Value    `json:"startup_parameters"`
+	Settings          jsontext.Value      `json:"settings"`
 	ReadIndex         channel.Key         `json:"read_index"`
 	WriteStateIndex   channel.Key         `json:"write_state_index"`
 	Read              legacyChannels      `json:"read"`
@@ -250,6 +251,7 @@ func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, err
 		m.warn(r.Device, "cleared the identifier of an EtherCAT slave")
 	}
 	m.entries(r, &next)
+	m.settings(r, &next)
 	m.configure(r, &next)
 	if err := m.svc.Slaves.NewWriter(m.tx).Create(ctx, &next); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
@@ -296,6 +298,35 @@ func (m move) entries(r legacyRow, next *slave.Slave) {
 			PDOIndex: e.PDOIndex,
 		})
 	}
+}
+
+// settings sets the catalog settings of next from r. It drops, with a warning, settings
+// that do not decode or are invalid, as the next scan reads them again.
+func (m move) settings(r legacyRow, next *slave.Slave) {
+	raw := r.props.Settings
+	if len(raw) == 0 || raw.Kind() == 'n' {
+		return
+	}
+	var s slave.Settings
+	if err := json.Unmarshal(raw, &s); err != nil {
+		m.warn(r.Device, "dropped catalog settings that do not decode")
+		return
+	}
+	// The legacy scan wrote a zero cycle for a mode that sets none.
+	if s.Mode != nil && s.Mode.OpMode != nil {
+		op := s.Mode.OpMode
+		if op.Sync0Cycle != nil && *op.Sync0Cycle == 0 {
+			op.Sync0Cycle = nil
+		}
+		if op.Sync1Cycle != nil && *op.Sync1Cycle == 0 {
+			op.Sync1Cycle = nil
+		}
+	}
+	if err := s.Validate(); err != nil {
+		m.warn(r.Device, "dropped invalid catalog settings")
+		return
+	}
+	next.Settings = &s
 }
 
 func (e legacyEntry) entry() slave.PDOEntry {
