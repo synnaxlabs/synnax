@@ -154,6 +154,13 @@ func (c CoreConfig) Validate() error {
 	)
 	v.NotNil("validate_channel_names", c.validateChannelNames)
 	v.Exec(c.certFactoryConfig.Validate)
+	algorithm := c.certFactoryConfig.KeyAlgorithm
+	v.Ternary(
+		"key_algorithm",
+		c.insecure != nil && !*c.insecure && c.driverEnabled() &&
+			algorithm != "" && algorithm != cert.KeyAlgorithmRSA,
+		"must be rsa while the embedded Driver is on",
+	)
 	return v.Error()
 }
 

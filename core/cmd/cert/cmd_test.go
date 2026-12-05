@@ -38,6 +38,7 @@ var _ = Describe("cert ca", func() {
 	})
 
 	readCA := func() *x509.Certificate {
+		GinkgoHelper()
 		b := MustSucceed(fs.ReadFile(os.DirFS(dir), "ca.crt"))
 		block, _ := pem.Decode(b)
 		Expect(block).ToNot(BeNil())

@@ -226,6 +226,46 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		})
 	})
 
+	Describe("Key algorithm", func() {
+		validateConfig := func(insecure bool) error {
+			GinkgoHelper()
+			viper.Set(start.FlagInsecure, insecure)
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			return cfg.Validate()
+		}
+
+		It("Should refuse ML-DSA while the embedded Driver is on", func() {
+			viper.Set(cmdcert.FlagKeyAlgorithm, "ml-dsa-65")
+			Expect(validateConfig(false)).To(
+				MatchError(
+					ContainSubstring("must be rsa while the embedded Driver is on"),
+				),
+			)
+		})
+
+		It("Should allow ML-DSA when the embedded Driver is off", func() {
+			viper.Set(cmdcert.FlagKeyAlgorithm, "ml-dsa-65")
+			viper.Set(start.FlagNoDriver, true)
+			Expect(validateConfig(false)).ToNot(
+				MatchError(ContainSubstring("key_algorithm")),
+			)
+		})
+
+		It("Should allow ML-DSA in insecure mode", func() {
+			viper.Set(cmdcert.FlagKeyAlgorithm, "ml-dsa-65")
+			Expect(validateConfig(true)).ToNot(
+				MatchError(ContainSubstring("key_algorithm")),
+			)
+		})
+
+		It("Should allow RSA while the embedded Driver is on", func() {
+			viper.Set(cmdcert.FlagKeyAlgorithm, "rsa")
+			Expect(validateConfig(false)).ToNot(
+				MatchError(ContainSubstring("key_algorithm")),
+			)
+		})
+	})
+
 	Describe("OIDC providers", func() {
 		It("Should map each setting to its provider field", func() {
 			viper.Set(start.FlagOIDCProviders, []any{map[string]any{
