@@ -193,6 +193,17 @@ var _ = Describe("Count", func() {
 		Expect(chs[0]).To(BeNil())
 	})
 
+	It("Should end the publish of Run when no EndReplay came before it, so a Load "+
+		"before any request returns", func() {
+		s := MustSucceed(state.Open(config(&appended{}), sample()))
+		count := s.Count()
+		run(s)
+		Eventually(s.Count).Should(Equal(count + 2))
+		chs := make([]*state.Channel, 1)
+		Expect(s.Load([]uint32{6}, chs)).To(Equal(count + 2))
+		Expect(chs[0]).ToNot(BeNil())
+	})
+
 	It("Should end after each request that publishes, not after the whole step",
 		func() {
 			a := &appended{}
