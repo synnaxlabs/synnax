@@ -190,6 +190,14 @@ func (r *registry) register(name string, prefix []byte, table registeredTable) e
 	return nil
 }
 
+// referenced returns the names of the tables that a reference may point at, in
+// ascending order.
+func (r *registry) referenced() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return slices.Sorted(maps.Keys(r.referencing))
+}
+
 // tableName returns the name of the registered table that stores under prefix.
 func (r *registry) tableName(prefix []byte) (string, bool) {
 	r.mu.RLock()

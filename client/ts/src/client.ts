@@ -61,11 +61,14 @@ import { ranger } from "@/ranger";
 import { resource } from "@/resource";
 import { schematic } from "@/schematic";
 import { secret } from "@/secret";
+import { serial } from "@/serial";
 import { sift } from "@/sift";
 import { status } from "@/status";
 import { table } from "@/table";
 import { task } from "@/task";
+import { tcp } from "@/tcp";
 import { Transport } from "@/transport";
+import { udp } from "@/udp";
 import { user } from "@/user";
 import { view } from "@/view";
 
@@ -285,38 +288,15 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     sift.environment.SET_CHANNEL_NAME,
     sift.environment.DELETE_CHANNEL_NAME,
   ),
-  serial_port: null,
+  serial_port: changes(serial.port.SET_CHANNEL_NAME, serial.port.DELETE_CHANNEL_NAME),
   status: changes(status.SET_CHANNEL_NAME, status.DELETE_CHANNEL_NAME),
   table: changes(table.SET_CHANNEL_NAME, table.DELETE_CHANNEL_NAME),
   task: changes(task.ACTION_CHANNEL_NAME, task.DELETE_CHANNEL_NAME),
-  tcp_server: null,
-  udp_socket: null,
+  tcp_server: changes(tcp.server.SET_CHANNEL_NAME, tcp.server.DELETE_CHANNEL_NAME),
+  udp_socket: changes(udp.socket.SET_CHANNEL_NAME, udp.socket.DELETE_CHANNEL_NAME),
   user: changes(user.ACTION_CHANNEL_NAME, user.DELETE_CHANNEL_NAME),
   view: changes(view.ACTION_CHANNEL_NAME, view.DELETE_CHANNEL_NAME),
 };
-
-// The types of the records that a channel's uses list. A task config shows as its task.
-const USE_HOLDERS: resource.Type[] = [
-  "ethercat_slave",
-  "http_server",
-  "kafka_cluster",
-  "labjack_device",
-  "lineplot",
-  "log",
-  "ni_device",
-  "opcua_server",
-  "schematic",
-  "table",
-  "task",
-];
-
-const holderChannels = (): string[] =>
-  USE_HOLDERS.flatMap((type) => {
-    const channels = RESOURCE_CHANNELS[type];
-    if (channels == null)
-      throw new Error(`${type} holds uses but has no change channels`);
-    return [channels.set, channels.delete];
-  });
 
 /**
  * Client to perform operations against a Synnax cluster.
@@ -359,7 +339,10 @@ export default class Synnax extends framer.Client {
   readonly ni: ni.Client;
   readonly modbus: modbus.Client;
   readonly opcua: opcua.Client;
+  readonly serial: serial.Client;
   readonly sift: sift.Client;
+  readonly tcp: tcp.Client;
+  readonly udp: udp.Client;
   readonly control: control.Client;
   readonly arcs: arc.Client;
   readonly views: view.Client;
@@ -537,16 +520,7 @@ export default class Synnax extends framer.Client {
     this.license = new license.Client({ unary, connection: this.conn, cache });
     this.labels = new label.Client({ unary, cache });
     this.colors = new color.Client({ unary, cache });
-    this.enumerations = new enumeration.Client({
-      unary,
-      cache,
-      usesChannels: [
-        schematic.SET_CHANNEL_NAME,
-        schematic.DELETE_CHANNEL_NAME,
-        icd.ACTION_CHANNEL_NAME,
-        icd.DELETE_CHANNEL_NAME,
-      ],
-    });
+    this.enumerations = new enumeration.Client({ unary, cache });
     this.statuses = new status.Client({ unary, cache });
     this.ranges = new ranger.Client({
       framer: this,
@@ -581,7 +555,6 @@ export default class Synnax extends framer.Client {
       cache,
       batch: this.batch,
       groups: this.groups,
-      usesChannels: holderChannels(),
     });
     this.control = new control.Client({ unary, cache });
     this.users = new user.Client({
@@ -628,6 +601,9 @@ export default class Synnax extends framer.Client {
     this.ni = new ni.Client({ unary, cache, statuses: this.statuses });
     this.modbus = new modbus.Client({ unary, cache, statuses: this.statuses });
     this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });
+    this.serial = new serial.Client({ unary, cache, statuses: this.statuses });
+    this.tcp = new tcp.Client({ unary, cache, statuses: this.statuses });
+    this.udp = new udp.Client({ unary, cache, statuses: this.statuses });
     this.arcs = new arc.Client({
       unary,
       stream: this.transport.stream,
@@ -640,7 +616,6 @@ export default class Synnax extends framer.Client {
     this.secrets = new secret.Client({
       unary,
       cache,
-      usesChannels: [task.ACTION_CHANNEL_NAME, task.DELETE_CHANNEL_NAME],
     });
     this.certificates = new certificate.Client({ unary, cache });
     this.icds = new icd.Client({ unary, cache });
