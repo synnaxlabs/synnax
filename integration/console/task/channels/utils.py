@@ -14,7 +14,7 @@ from playwright.sync_api import Locator
 from console.layout import LayoutClient
 
 
-def is_numeric_string(value: str | bool) -> bool:
+def _is_numeric_string(value: str | bool) -> bool:
     """Check if a string represents a numeric value."""
     if not isinstance(value, str):
         return False
@@ -73,7 +73,7 @@ class FormMixin:
                 actual_value = self.layout.get_toggle(key)
             elif key == "Port":
                 actual_value = get_port(self.layout)
-            elif is_numeric_string(expected_value):
+            elif _is_numeric_string(expected_value):
                 # Match by accessible name: range inputs have no visible label.
                 actual_value = self.layout.page.get_by_label(
                     key, exact=True
