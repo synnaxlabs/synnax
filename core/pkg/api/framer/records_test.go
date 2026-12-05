@@ -461,14 +461,11 @@ var _ = Describe("Change channels", func() {
 			}
 			return svc.Arc.NewWriter(tx).Create(ctx, &a)
 		})).To(Succeed())
-		cfg := MustSucceed(msgpack.NewEncodedJSON(map[string]any{
-			"arc_key": a.Base().Key.String(),
-		}))
 		tsk := task.Task{
 			Rack:   rk.Key,
 			Name:   "deployed",
 			Type:   arc.TaskType,
-			Config: cfg,
+			Config: msgpack.EncodedJSON{"arc_key": a.Base().Key.String()},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Task.NewWriter(tx).Create(ctx, &tsk)
