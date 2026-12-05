@@ -86,6 +86,84 @@ var _ = Describe("Validation Rules", func() {
 		},
 	)
 
+	It(
+		"Should write bigint literals for the gt and multiple_of bounds of int64",
+		func() {
+			resp := MustGenerate(`
+			@ts output "out"
+
+			Counter struct {
+				count int64 @validate {
+					gt          0
+					multiple_of 4
+				}
+			}
+		`, "counter", loader, p)
+			ExpectContent(resp, "types.gen.ts").
+				ToContain("count: z.int64().gt(0n).multipleOf(4n),")
+		},
+	)
+
+	It(
+		"Should write bigint literals for the int64 members of a struct default",
+		func() {
+			resp := MustGenerate(`
+			@ts output "out"
+
+			Inner struct {
+				count int64
+				shown int64 { @ts type "number" }
+			}
+
+			Outer struct {
+				inner Inner = { count = 5, shown = 6 }
+			}
+		`, "outer", loader, p)
+			ExpectContent(resp, "types.gen.ts").
+				ToContain("inner: innerZ.prefault({ count: 5n, shown: 6 }),")
+		},
+	)
+
+	It(
+		"Should write number literals for an int64 type with a ts type override",
+		func() {
+			resp := MustGenerate(`
+			@ts output "out"
+
+			Count uint64 {
+				@ts type "number"
+			}
+
+			Counter struct {
+				count Count = 5 @validate { min 1 }
+			}
+		`, "counter", loader, p)
+			ExpectContent(resp, "types.gen.ts").ToContain(".min(1).default(5)")
+		},
+	)
+
+	It("Should write bigint literals for a ts type override to int64", func() {
+		resp := MustGenerate(`
+			@ts output "out"
+
+			Count int32 {
+				@ts type "uint64"
+			}
+
+			Counter struct {
+				count Count = 5 @validate { min 1 }
+				n     int32 = 7 {
+					@ts type "int64"
+					@validate max 9
+				}
+			}
+		`, "counter", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			".min(1n).default(5n)",
+			"n: z.int64().max(9n).default(7n),",
+		)
+	})
+
 	It("Should emit min/max for number fields", func() {
 		source := `
 			@ts output "out"

@@ -3010,15 +3010,21 @@ func isBigInt(
 	tsTypeOverride string,
 ) bool {
 	if tsTypeOverride != "" {
-		return false
+		return isBigIntPrimitive(tsTypeOverride)
 	}
 	for _, t := range validation.TypeChain(typeRef, table) {
-		if getTypeTypeOverride(t, "ts") != "" || omit.IsSkipped(t, "ts") {
+		if o := getTypeTypeOverride(t, "ts"); o != "" {
+			return isBigIntPrimitive(o)
+		}
+		if omit.IsSkipped(t, "ts") {
 			return false
 		}
 	}
-	base := validationType(typeRef, table, "")
-	return base == "int64" || base == "uint64"
+	return isBigIntPrimitive(validationType(typeRef, table, ""))
+}
+
+func isBigIntPrimitive(primitive string) bool {
+	return primitive == "int64" || primitive == "uint64"
 }
 
 // applyBytesRules bounds the decoded byte count, not the length of the base64 text.
