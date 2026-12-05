@@ -9,7 +9,7 @@
 
 import "@/feature/modbus/task/Task.css";
 
-import { channel } from "@synnaxlabs/client";
+import { channel, type Synnax } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { List } from "@synnaxlabs/lyra/list";
@@ -154,6 +154,34 @@ const Form: FC = () => {
   );
 };
 
+interface Command {
+  entry: WriteChannel;
+  name: string;
+}
+
+// Reuses the channel of a generated command name only when it has the data type of the
+// command and no Modbus server binds it to a write, since the Core returns any channel
+// of the name. A typed name never reuses a channel, so a taken name fails the deploy.
+const retrieveUnbound = async (
+  client: Synnax,
+  commands: Command[],
+): Promise<Map<string, channel.Key>> => {
+  const reused = new Map<string, channel.Key>();
+  const generated = commands.filter(({ entry }) => !primitive.isNonZero(entry.name));
+  if (generated.length === 0) return reused;
+  const found = await client.channels.retrieve(generated.map(({ name }) => name));
+  if (found.length === 0) return reused;
+  const servers = await client.modbus.servers.retrieve({});
+  const bound = new Set(servers.flatMap(({ writes }) => writes.map((w) => w.channel)));
+  for (const { entry, name } of generated) {
+    const ch = found.find((f) => f.name === name);
+    if (ch == null || bound.has(ch.key)) continue;
+    if (ch.dataType.toString() === commandDataType(entry))
+      reused.set(entry.key, ch.key);
+  }
+  return reused;
+};
+
 const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
@@ -161,33 +189,38 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   if (config.device == null) throw new Error("Select a server for the task");
   const server = await client.modbus.servers.retrieve({ key: config.device });
   const bound = new Map<string, channel.Key>();
-  const commandsToCreate: WriteChannel[] = [];
-  for (const c of config.channels) {
-    const existing = commandChannel(server, c);
-    if (await channelExists(client, existing)) bound.set(c.key, existing);
-    else commandsToCreate.push(c);
-  }
   const safeName = channel.escapeInvalidName(server.name);
-  if (commandsToCreate.length > 0) {
-    const commandIndexes = await client.channels.create(
-      commandsToCreate.map((c) => ({
-        name: primitive.isNonZero(c.name)
-          ? `${c.name}_time`
-          : `${commandName(safeName, c)}_time`,
+  const missing: Command[] = [];
+  for (const entry of config.channels) {
+    const existing = commandChannel(server, entry);
+    if (await channelExists(client, existing)) bound.set(entry.key, existing);
+    else
+      missing.push({
+        entry,
+        name: primitive.isNonZero(entry.name)
+          ? entry.name
+          : commandName(safeName, entry),
+      });
+  }
+  const reused = await retrieveUnbound(client, missing);
+  reused.forEach((key, entryKey) => bound.set(entryKey, key));
+  const toCreate = missing.filter(({ entry }) => !reused.has(entry.key));
+  if (toCreate.length > 0) {
+    const indexes = await client.channels.create(
+      toCreate.map(({ name }) => ({
+        name: `${name}_time`,
         dataType: "timestamp",
         isIndex: true,
       })),
-      { retrieveIfNameExists: true },
     );
     const commands = await client.channels.create(
-      commandsToCreate.map((c, i) => ({
-        name: primitive.isNonZero(c.name) ? c.name : commandName(safeName, c),
-        dataType: commandDataType(c),
-        index: commandIndexes[i].key,
+      toCreate.map(({ entry, name }, i) => ({
+        name,
+        dataType: commandDataType(entry),
+        index: indexes[i].key,
       })),
-      { retrieveIfNameExists: true },
     );
-    commands.forEach((ch, i) => bound.set(commandsToCreate[i].key, ch.key));
+    commands.forEach((ch, i) => bound.set(toCreate[i].entry.key, ch.key));
   }
   config.channels = config.channels.map((c) => ({
     ...c,
