@@ -17,7 +17,8 @@ import (
 	"github.com/synnaxlabs/x/signal"
 )
 
-// abstractMultiSource sends values to many Inlets. Types that embed it define Flow.
+// abstractMultiSource sends values to many Inlets. It does not define Flow. The
+// concrete segments that wrap it, such as DeltaMultiplier, do.
 type abstractMultiSource[V Value] struct {
 	Out []Inlet[V]
 }
