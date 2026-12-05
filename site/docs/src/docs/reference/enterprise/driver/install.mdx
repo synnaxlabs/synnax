@@ -167,9 +167,11 @@ Username: driver
 Password:
 ```
 
-The command then creates a rack for the Driver and an API key for that rack. It saves
-only the API key, never the password, and the Driver logs in as its rack with the key.
-When the output shows `API key saved successfully!`, the Driver is logged in.
+The command then creates an API key for the rack of the Driver. It uses the rack that
+the Driver saved, or the rack of its saved API key, and creates a rack only when there
+is none. It saves only the API key, never the password, and the Driver logs in as its
+rack with the key. When the output shows
+`enrolled rack <name> (<key>) and saved its API key`, the Driver is logged in.
 
 An upgraded Driver that saved a username and password does this at its first start, and
 keeps its rack. If that user cannot create racks, the Driver logs the warning
