@@ -15,7 +15,7 @@ import { color, deep, sleep, TimeSpan } from "@synnaxlabs/x";
 import { expectAlways } from "@synnaxlabs/x/testutil";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { Errors } from "@/errors";
@@ -38,6 +38,13 @@ type Params = {
 
 const client = createTestClient();
 const Wrapper = createSynnaxWrapper({ client });
+
+// The client brings its change stream up in the background, and a fetch that fails
+// across the epoch advance that lands with it fetches again. Let the advance land
+// before the first test rather than under one.
+beforeAll(async () => {
+  await waitFor(() => expect(client.connection.status.details.epoch).toBe(1));
+});
 
 const DEBOUNCE = TimeSpan.milliseconds(100);
 // Long enough that a debounced save would have landed by now.
@@ -202,14 +209,17 @@ describe("useForm", () => {
     it("should fill the form from a change that lands after the fetch fails, before the replay", async () => {
       const cats = new Map([["1", { key: "1", name: "Apple Cat", age: 3 }]]);
       let fail: (error: Error) => void = () => {};
+      const retrieve = vi.fn(
+        async () =>
+          await new Promise<z.infer<typeof formSchema>>((_, reject) => {
+            fail = reject;
+          }),
+      );
       const useForm = Flux.createForm<Params, typeof formSchema>({
         initialValues: { key: "", name: "", age: 0 },
         schema: formSchema,
         name: "test",
-        retrieve: async () =>
-          await new Promise<z.infer<typeof formSchema>>((_, reject) => {
-            fail = reject;
-          }),
+        retrieve,
         getCached: ({ query: { key } }) => cats.get(key as string),
         update: vi.fn(),
       });
@@ -238,6 +248,7 @@ describe("useForm", () => {
       await act(async () => {
         utils.rerender(tree("2"));
       });
+      await waitFor(() => expect(retrieve).toHaveBeenCalledTimes(1));
       await act(async () => {
         fail(new Error("boom"));
         await sleep.sleep(TimeSpan.ZERO);
@@ -245,6 +256,7 @@ describe("useForm", () => {
       });
       await waitFor(() => expect(form?.value().name).toBe("Late Cat"));
       expect(utils.queryByTestId("error")).toBeNull();
+      expect(retrieve).toHaveBeenCalledTimes(1);
     });
 
     it("should serve a cached answer without fetching", () => {
