@@ -1376,6 +1376,7 @@ describe("MQTT Write form", () => {
         ]);
         const group = await fieldGroup(mode.name);
         await retype(client, messageOf(target), mode, "float");
+        await screen.findByText("Task cannot start");
         await group.findByText(
           "The type of this field changed, so its value no longer fits.",
         );
