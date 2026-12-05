@@ -15,12 +15,18 @@ import { describe, expect, it } from "vitest";
 import { Device } from "@/feature/device";
 import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
+import { answerNextCommand } from "@/platform/task/testutil";
 
 const client = createTestClient();
 
 describe("Device.useConnectModal with Modbus servers", () => {
   it("should create a typed Modbus server from the picker", async () => {
     const rack = await createRunningRack(client, "modbus");
+    const scan = await rack.createTask({
+      name: uniqueName("modbus_scan"),
+      type: "modbus_scan",
+      config: {},
+    });
     const host = `${uniqueName("gateway")}.local`;
     await renderModalOpener(
       Device.useConnectModal,
@@ -30,7 +36,11 @@ describe("Device.useConnectModal with Modbus servers", () => {
     fireEvent.change(await screen.findByPlaceholderText("localhost"), {
       target: { value: host },
     });
+    const { answered } = await answerNextCommand(client, scan, {
+      type: "test_connection",
+    });
     pressSubmit();
+    await answered;
     await waitFor(async () => {
       const servers = await client.modbus.servers.retrieve({ rack: rack.key });
       expect(servers.map(({ connection }) => connection)).toEqual([
