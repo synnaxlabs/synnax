@@ -398,7 +398,10 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		return schematic.NodeConfig{Variant: b}
 	}
 	buttonCommand := func(c schematic.NodeConfig) channel.Key {
-		return c.Variant.(schematic.ButtonNodeConfig).CommandChannel
+		GinkgoHelper()
+		b, ok := c.Variant.(schematic.ButtonNodeConfig)
+		Expect(ok).To(BeTrue())
+		return b.CommandChannel
 	}
 	// createSymbol creates a custom symbol with the number state "level" and the
 	// command "vent".
@@ -454,8 +457,8 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			),
 		) {
 			g := createFolder(ctx)
-			make, commandOf := command(ctx)
-			dead, sch := deleteWith(ctx, g, make)
+			nodeOf, commandOf := command(ctx)
+			dead, sch := deleteWith(ctx, g, nodeOf)
 			live := channel.Channel{
 				Name:     dead.Name,
 				DataType: telem.Float32T,
@@ -488,7 +491,10 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 						},
 					})
 				}, func(c schematic.NodeConfig) channel.Key {
-					return c.Variant.(schematic.SymbolNodeConfig).Commands[0].Channel
+					GinkgoHelper()
+					s, ok := c.Variant.(schematic.SymbolNodeConfig)
+					Expect(ok).To(BeTrue())
+					return s.Commands[0].Channel
 				}
 		}),
 		Entry("an equipment symbol's state command", func(ctx SpecContext) (
@@ -509,8 +515,12 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 						},
 					})
 				}, func(c schematic.NodeConfig) channel.Key {
-					src := c.Variant.(schematic.SymbolNodeConfig).States[0].Source
-					return *src.Variant.(schematic.ChannelSource).Command
+					GinkgoHelper()
+					s, ok := c.Variant.(schematic.SymbolNodeConfig)
+					Expect(ok).To(BeTrue())
+					src, ok := s.States[0].Source.Variant.(schematic.ChannelSource)
+					Expect(ok).To(BeTrue())
+					return *src.Command
 				}
 		}),
 	)
