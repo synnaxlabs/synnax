@@ -83,7 +83,7 @@ func (s scanner) Exec(
 			return nil, err
 		}
 		if err := validateProperties(args.Connection); err != nil {
-			return nil, propertiesFailure(err)
+			return nil, err
 		}
 		conn, err := connectionOf(args.Connection)
 		if err != nil {

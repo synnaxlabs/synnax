@@ -20,8 +20,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -102,21 +104,30 @@ type clientConfig struct {
 	keepAlive time.Duration
 }
 
-// parseProperties decodes the properties of dev. The error wraps
-// validate.ErrValidation.
+// settingsFailure returns the failure of broker settings that are not valid, for err,
+// an error that names its subject.
+func settingsFailure(err error) error {
+	return driver.Failure{
+		Message:     "Invalid broker settings",
+		Description: task.Sentences(err) + " Edit the broker settings.",
+	}
+}
+
+// parseProperties decodes the properties of dev. It returns a driver.Failure when they
+// do not decode.
 func parseProperties(dev device.Device) (properties, error) {
 	var props properties
 	if err := dev.Properties.Unmarshal(&props); err != nil {
-		return properties{}, errors.Wrapf(
+		return properties{}, settingsFailure(errors.Wrapf(
 			validate.ErrValidation, "invalid broker properties: %s", err.Error(),
-		)
+		))
 	}
 	return props, nil
 }
 
 // newClientConfig parses and validates the properties of dev, and loads the TLS files
-// that they name. Errors wrap validate.ErrValidation, except for certificate files that
-// fail to load.
+// that they name. It returns a driver.Failure when the properties are not valid or a
+// file fails to load.
 func newClientConfig(dev device.Device) (clientConfig, error) {
 	props, err := parseProperties(dev)
 	if err != nil {
@@ -139,7 +150,8 @@ func newClientConfigOf(dev device.Device, props properties) (clientConfig, error
 }
 
 // newClientSettings validates props, the decoded properties of dev, and returns the
-// config of its client with no TLS config. It reads no files.
+// config of its client with no TLS config. It reads no files. It returns a
+// driver.Failure when props are not valid.
 func newClientSettings(dev device.Device, props properties) (clientConfig, error) {
 	v := validate.New("mqtt.properties")
 	v.Ternary("location", dev.Location == "", "the broker has no host")
@@ -159,10 +171,10 @@ func newClientSettings(dev device.Device, props properties) (clientConfig, error
 		"the client certificate and the client key must be set together",
 	)
 	if err := v.Error(); err != nil {
-		return clientConfig{}, err
+		return clientConfig{}, settingsFailure(err)
 	}
 	if err := props.Sparkplug.validate(); err != nil {
-		return clientConfig{}, err
+		return clientConfig{}, settingsFailure(err)
 	}
 	cfg := clientConfig{
 		hostID:    props.Sparkplug.HostID,
@@ -201,7 +213,8 @@ func deriveClientID(seed string) string {
 	return "synnax-" + hex.EncodeToString(sum[:8])
 }
 
-// loadTLS returns the TLS config of props, or nil for a connection with no TLS.
+// loadTLS returns the TLS config of props, or nil for a connection with no TLS. It
+// returns a driver.Failure when a file that props name fails to load.
 func loadTLS(props properties) (*tls.Config, error) {
 	if !props.Secure {
 		return nil, nil
@@ -213,20 +226,22 @@ func loadTLS(props properties) (*tls.Config, error) {
 	if props.CAFile != "" {
 		pem, err := os.ReadFile(props.CAFile)
 		if err != nil {
-			return nil, errors.Wrap(err, "failed to read the CA file")
+			return nil, settingsFailure(errors.Wrap(err, "failed to read the CA file"))
 		}
 		cfg.RootCAs = x509.NewCertPool()
 		if !cfg.RootCAs.AppendCertsFromPEM(pem) {
-			return nil, errors.Wrapf(
+			return nil, settingsFailure(errors.Wrapf(
 				validate.ErrValidation,
 				"CA file %s holds no PEM certificates", props.CAFile,
-			)
+			))
 		}
 	}
 	if props.CertFile != "" {
 		cert, err := tls.LoadX509KeyPair(props.CertFile, props.KeyFile)
 		if err != nil {
-			return nil, errors.Wrap(err, "failed to load the client certificate")
+			return nil, settingsFailure(
+				errors.Wrap(err, "failed to load the client certificate"),
+			)
 		}
 		cfg.Certificates = []tls.Certificate{cert}
 	}

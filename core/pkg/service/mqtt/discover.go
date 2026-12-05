@@ -27,7 +27,6 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
-	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	xjson "github.com/synnaxlabs/x/json"
@@ -66,8 +65,8 @@ type testConnectionArgs struct {
 // first stage that fails. A broker whose tasks hold a connection with the same settings
 // reports that connection instead. A test does not connect with the client ID of a
 // connection that tasks hold, because the broker would drop that connection. It
-// returns a validation error when the properties of args are not valid, an error when
-// a certificate file fails to load, and the error of ctx when ctx ends first.
+// returns a driver.Failure when the properties of args are not valid or a certificate
+// file fails to load, and the error of ctx when ctx ends first.
 func (s *scanner) test(ctx context.Context, args testConnectionArgs) error {
 	dev := device.Device{
 		Key:        args.Device,
@@ -171,14 +170,6 @@ func connect(
 		return nil, nil, ctx.Err()
 	}
 	return nil, nil, err
-}
-
-// settingsFailure returns the failure of a browse whose broker settings are not valid.
-func settingsFailure(err error) error {
-	return driver.Failure{
-		Message:     "Invalid broker settings",
-		Description: task.Sentences(err) + " Edit the broker settings.",
-	}
 }
 
 func connectFailure(err error) error {

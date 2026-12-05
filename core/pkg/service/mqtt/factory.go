@@ -329,11 +329,7 @@ func (f *Factory) retrieveDevice(
 		)
 	}
 	// Bad properties fail the configure, not the first start.
-	_, err = newClientConfig(dev)
-	if errors.Is(err, validate.ErrValidation) {
-		return device.Device{}, settingsFailure(err)
-	}
-	if err != nil {
+	if _, err = newClientConfig(dev); err != nil {
 		return device.Device{}, err
 	}
 	return dev, nil

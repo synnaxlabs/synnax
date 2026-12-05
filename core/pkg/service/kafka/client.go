@@ -46,12 +46,13 @@ func decodeProperties(dev device.Device) (Properties, error) {
 		)
 	}
 	if err := validateProperties(props); err != nil {
-		return Properties{}, propertiesFailure(err)
+		return Properties{}, err
 	}
 	return props, nil
 }
 
-// validateProperties checks that props can open a client. Each error names its subject.
+// validateProperties returns a driver.Failure that says to edit the cluster settings
+// when props cannot open a client.
 func validateProperties(props Properties) error {
 	v := validate.New("kafka.properties")
 	v.Ternary("brokers", len(props.Brokers) == 0, "the cluster has no brokers")
@@ -68,16 +69,14 @@ func validateProperties(props Properties) error {
 			"the CA certificate holds no PEM-encoded certificate",
 		)
 	}
-	return v.Error()
-}
-
-// propertiesFailure returns the failure for err, an error of validateProperties. Its
-// errors name their subject, so the description drops their config paths.
-func propertiesFailure(err error) error {
-	return driver.Failure{
-		Message:     "Invalid cluster settings",
-		Description: task.Sentences(err) + " Edit the cluster settings.",
+	if err := v.Error(); err != nil {
+		// Each error names its subject, so the description drops its config path.
+		return driver.Failure{
+			Message:     "Invalid cluster settings",
+			Description: task.Sentences(err) + " Edit the cluster settings.",
+		}
 	}
+	return nil
 }
 
 // caPool parses a PEM-encoded certificate authority into a pool, returning nil when

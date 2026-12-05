@@ -162,8 +162,10 @@ var _ = Describe("Scan task", func() {
 			Eventually(func(g Gomega) {
 				stat := deviceStatus(ctx, dev)
 				g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+				g.Expect(stat.Message).To(Equal("Failed to reach broker"))
 				g.Expect(stat.Description).To(Equal(
-					"port: the port must be 1 to 65535",
+					"Invalid broker settings: The port must be 1 to 65535. Edit the " +
+						"broker settings.",
 				))
 			}).Should(Succeed())
 		})
@@ -285,7 +287,7 @@ var _ = Describe("Scan task", func() {
 				stat := taskStatus(ctx, t)
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Description).To(Equal(
-					"port: the port must be 1 to 65535",
+					"The port must be 1 to 65535. Edit the broker settings.",
 				))
 				editDevice(ctx, dev, msgpack.EncodedJSON{"port": broker.port})
 				startRead(ctx, read)
@@ -325,9 +327,10 @@ var _ = Describe("Scan task", func() {
 				Eventually(func(g Gomega) {
 					stat := deviceStatus(ctx, dev)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+					g.Expect(stat.Message).To(Equal("Failed to reach broker"))
 					g.Expect(stat.Description).To(Equal(
-						"key_file: the client certificate and the client key " +
-							"must be set together",
+						"Invalid broker settings: The client certificate and the " +
+							"client key must be set together. Edit the broker settings.",
 					))
 				}).Should(Succeed())
 				Expect(broker.connectedIDs()).To(HaveLen(1))
@@ -517,12 +520,14 @@ var _ = Describe("Scan task", func() {
 			)
 
 			It("Should report a CA file that does not exist", func(ctx SpecContext) {
-				expectError(
-					testConnection(ctx, msgpack.EncodedJSON{
-						"port": 8883, "secure": true, "ca_file": "/no/such/ca.crt",
-					}),
-					HavePrefix("failed to read the CA file: "),
-				)
+				stat := testConnection(ctx, msgpack.EncodedJSON{
+					"port": 8883, "secure": true, "ca_file": "/no/such/ca.crt",
+				})
+				expectFailure(stat, "Invalid broker settings")
+				Expect(stat.Description).To(SatisfyAll(
+					HavePrefix("Failed to read the CA file: "),
+					HaveSuffix(". Edit the broker settings."),
+				))
 			})
 		})
 
@@ -552,47 +557,53 @@ var _ = Describe("Scan task", func() {
 				ctx SpecContext,
 				build func() (msgpack.EncodedJSON, string),
 			) {
-				properties, message := build()
+				properties, description := build()
 				if _, ok := properties["port"]; !ok {
 					properties["port"] = 8883
 				}
-				expectError(testConnection(ctx, properties), Equal(message))
+				stat := testConnection(ctx, properties)
+				expectFailure(stat, "Invalid broker settings")
+				Expect(stat.Description).To(Equal(description))
 			},
 			Entry("a certificate with no key", func() (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"cert_file": "/certs/client.crt"},
-					"key_file: the client certificate and the client key must " +
-						"be set together"
+					"The client certificate and the client key must be set " +
+						"together. Edit the broker settings."
 			}),
 			Entry("a key with no certificate", func() (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"key_file": "/certs/client.key"},
-					"key_file: the client certificate and the client key must " +
-						"be set together"
+					"The client certificate and the client key must be set " +
+						"together. Edit the broker settings."
 			}),
 			Entry("a port of zero", func() (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"port": 0},
-					"port: the port must be 1 to 65535"
+					"The port must be 1 to 65535. Edit the broker settings."
 			}),
 			Entry("a port above 65535", func() (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"port": 65536},
-					"port: the port must be 1 to 65535"
+					"The port must be 1 to 65535. Edit the broker settings."
 			}),
 			Entry("a keep-alive of zero", func() (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"keep_alive": 0},
-					"keep_alive: the keep alive must be 1 to 65535 seconds"
+					"The keep alive must be 1 to 65535 seconds. Edit the broker " +
+						"settings."
 			}),
 			Entry("a negative keep-alive", func() (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"keep_alive": -1},
-					"keep_alive: the keep alive must be 1 to 65535 seconds"
+					"The keep alive must be 1 to 65535 seconds. Edit the broker " +
+						"settings."
 			}),
 			Entry("a keep-alive above 65535", func() (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"keep_alive": 65536},
-					"keep_alive: the keep alive must be 1 to 65535 seconds"
+					"The keep alive must be 1 to 65535 seconds. Edit the broker " +
+						"settings."
 			}),
 			Entry("a Sparkplug B host ID that cannot be a topic level",
 				func() (msgpack.EncodedJSON, string) {
 					return msgpack.EncodedJSON{
 						"sparkplug": map[string]any{"host_id": "scada/1"},
-					}, "host ID: scada/1 must not hold /, +, or #: validation error"
+					}, "Host ID: scada/1 must not hold /, +, or #. Edit the " +
+						"broker settings."
 				},
 			),
 			Entry("a Sparkplug B group that cannot be a topic level",
@@ -601,7 +612,8 @@ var _ = Describe("Scan task", func() {
 						"sparkplug": map[string]any{
 							"groups": []any{"plant", "l+b"},
 						},
-					}, "group: l+b must not hold /, +, or #: validation error"
+					}, "Group: l+b must not hold /, +, or #. Edit the broker " +
+						"settings."
 				},
 			),
 			Entry("a CA file that holds no PEM certificates",
@@ -610,8 +622,8 @@ var _ = Describe("Scan task", func() {
 					Expect(os.WriteFile(caFile, []byte("not a certificate"), 0o600)).
 						To(Succeed())
 					return msgpack.EncodedJSON{"secure": true, "ca_file": caFile},
-						"CA file " + caFile + " holds no PEM certificates: " +
-							"validation error"
+						"CA file " + caFile + " holds no PEM certificates. Edit " +
+							"the broker settings."
 				},
 			),
 		)
