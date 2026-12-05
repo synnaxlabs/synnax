@@ -462,6 +462,40 @@ var _ = Describe("Service", func() {
 			},
 		)
 
+		DescribeTable("Should delete what is held and skip a key that holds no channel",
+			func(ctx SpecContext, missing bool) {
+				ch := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				deleter := MustSucceed(rbactestutil.CreateUser(
+					ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
+				))
+				grantOn(
+					ctx,
+					deleter.ResourceID(),
+					[]access.Action{access.ActionRetrieve, access.ActionDelete},
+					resource.ID{Type: resource.TypeChannel},
+				)
+				req := apichannel.DeleteRequest{Keys: channel.Keys{ch.Key()}}
+				if missing {
+					req.Keys = append(req.Keys, channel.Key(1<<30))
+				} else {
+					req.Names = []string{ch.Name}
+				}
+				MustSucceed(deleteChannels(AuthedCtx(ctx, deleter), req))
+				Expect(channelSvc.NewRetrieve().
+					Where(channel.MatchKeys(ch.Key())).
+					Count(ctx, db)).To(BeZero())
+			},
+			Entry("a key that holds no channel", true),
+			Entry("a channel named by key and by path", false),
+		)
+
 		It(
 			"Should refuse to delete an index that a data channel uses as it did before",
 			func(

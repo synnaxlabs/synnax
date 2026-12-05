@@ -234,8 +234,8 @@ func (s *Service) KeysByPaths(
 
 // PathsByKeys returns the path of the channel of each of keys, as snap sees it. It
 // reads a channel past the license limit, as KeysByPaths finds one, so a plan of a
-// delete can name what the delete removes. A key that holds no channel fails with a
-// query.ErrNotFound error.
+// delete can name what the delete removes. A key that holds no channel gets no path, as
+// a delete skips it.
 func (s *Service) PathsByKeys(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -244,6 +244,7 @@ func (s *Service) PathsByKeys(
 	var channels []Channel
 	if err := s.newRetrieve().
 		Where(MatchKeys(keys...)).
+		SkipMissingKeys().
 		Entries(&channels).
 		Exec(ctx, snap); err != nil {
 		return nil, err

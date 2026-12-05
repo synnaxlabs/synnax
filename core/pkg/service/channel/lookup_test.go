@@ -197,8 +197,22 @@ var _ = Describe("PathsByKeys", func() {
 			To(Equal([]string{idx.Name, g.Name + "." + inFolder.Name}))
 	})
 
-	It("Should fail for a key that holds no channel", func(ctx SpecContext) {
-		Expect(svc.PathsByKeys(ctx, db, []channel.Key{channel.Key(1 << 30)})).
-			Error().To(MatchError(query.ErrNotFound))
+	It("Should give no path to a key that holds no channel", func(ctx SpecContext) {
+		ch := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		paths := MustSucceed(svc.PathsByKeys(
+			ctx,
+			db,
+			[]channel.Key{ch.Key(), channel.Key(1 << 30)},
+		))
+		Expect(paths).To(HaveLen(1))
+		Expect(channel.PathTexts([]channel.Path{paths[ch.Key()]})).
+			To(Equal([]string{ch.Name}))
 	})
 })

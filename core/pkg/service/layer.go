@@ -1235,19 +1235,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	); !ok(err, l.Arc) {
 		return nil, err
 	}
-	if l.Tree, err = tree.OpenService(ctx, tree.ServiceConfig{
-		Channel:  l.Channel,
-		Group:    l.Group,
-		RecordOf: taskconfig.RecordOf,
-		DB:       cfg.Distribution.DB,
-		TextHolders: map[resource.Type]tree.TextHolder{
-			resource.TypeArc:     arcText(l.Arc),
-			resource.TypeChannel: expressionText(l.Channel),
-		},
-	}); !ok(err, nil) {
-		return nil, err
-	}
-
 	if l.View, err = view.OpenService(
 		ctx,
 		view.ServiceConfig{
@@ -1465,6 +1452,19 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		},
 		HostKey: cfg.Distribution.Identity.HostKey,
 	}); !ok(err, l.Driver) {
+		return nil, err
+	}
+	// The tree opens after the migrations above, which rewrite text with no stamp.
+	if l.Tree, err = tree.OpenService(ctx, tree.ServiceConfig{
+		Channel:  l.Channel,
+		Group:    l.Group,
+		RecordOf: taskconfig.RecordOf,
+		DB:       cfg.Distribution.DB,
+		TextHolders: map[resource.Type]tree.TextHolder{
+			resource.TypeArc:     arcText(l.Arc),
+			resource.TypeChannel: expressionText(l.Channel),
+		},
+	}); !ok(err, nil) {
 		return nil, err
 	}
 	if l.Impact, err = impact.OpenService(impact.ServiceConfig{
