@@ -13,17 +13,22 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("KeysByPaths", func() {
@@ -127,5 +132,73 @@ var _ = Describe("KeysByPaths", func() {
 	It("Should refuse a key that no channel holds", func(ctx SpecContext) {
 		Expect(svc.KeysByPaths(ctx, db, nil, []string{"4294967"})).Error().
 			To(MatchError(query.ErrNotFound))
+	})
+})
+
+var _ = Describe("PathsByKeys", func() {
+	It("Should return the path of each channel past the license limit", func(
+		ctx SpecContext,
+	) {
+		var (
+			errLimit = errors.New("channel limit exceeded")
+			limited  atomic.Bool
+		)
+		node := testutil.NewNode(ctx)
+		limitSvc := openService(ctx, node, channel.ServiceConfig{
+			Limit: func(types.Uint20) error {
+				if limited.Load() {
+					return errLimit
+				}
+				return nil
+			},
+		})
+		g := group.Group{
+			Key:   uuid.New(),
+			Name:  UniqueChannelName(),
+			Scope: resource.TypeChannel,
+		}
+		Expect(gorp.WrapWriter[group.Key, group.Group](node.DB).Set(ctx, g)).
+			To(Succeed())
+		idx := channel.Channel{
+			Name:        UniqueChannelName(),
+			DataType:    telem.TimestampT,
+			IsIndex:     true,
+			Leaseholder: 1,
+		}
+		inFolder := channel.Channel{
+			Name:        UniqueChannelName(),
+			DataType:    telem.Int64T,
+			Leaseholder: 1,
+			Group:       &g.Key,
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			w := limitSvc.NewWriter(tx)
+			if err := w.Create(ctx, &idx); err != nil {
+				return err
+			}
+			inFolder.LocalIndex = idx.LocalKey
+			return w.Create(ctx, &inFolder)
+		})).To(Succeed())
+		limited.Store(true)
+		var found []channel.Channel
+		Expect(limitSvc.NewRetrieve().
+			Where(channel.MatchKeys(inFolder.Key())).
+			Entries(&found).
+			Exec(ctx, node.DB)).To(MatchError(errLimit))
+		paths := MustSucceed(limitSvc.PathsByKeys(
+			ctx,
+			node.DB,
+			[]channel.Key{idx.Key(), inFolder.Key()},
+		))
+		Expect(paths).To(HaveLen(2))
+		Expect(
+			channel.PathTexts([]channel.Path{paths[idx.Key()], paths[inFolder.Key()]}),
+		).
+			To(Equal([]string{idx.Name, g.Name + "." + inFolder.Name}))
+	})
+
+	It("Should fail for a key that holds no channel", func(ctx SpecContext) {
+		Expect(svc.PathsByKeys(ctx, db, []channel.Key{channel.Key(1 << 30)})).
+			Error().To(MatchError(query.ErrNotFound))
 	})
 })

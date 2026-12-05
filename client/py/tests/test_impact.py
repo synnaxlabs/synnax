@@ -262,3 +262,23 @@ class TestImpact:
                     sy.impact.Pick(record=sy.resource.ID("channel:1"), effect="delete")
                 ],
             )
+
+
+@pytest.mark.impact
+class TestEntry:
+    def test_notes(self) -> None:
+        """Should parse the notes of an entry, and none when they are absent"""
+        record = {"type": "arc", "key": str(uuid4())}
+        noted = sy.impact.Entry.model_validate(
+            {
+                "record": record,
+                "effect": "keep",
+                "choices": [],
+                "notes": ["bare_rebind", "unreadable_path"],
+            }
+        )
+        assert noted.notes == ["bare_rebind", "unreadable_path"]
+        bare = sy.impact.Entry.model_validate(
+            {"record": record, "effect": "keep", "choices": []}
+        )
+        assert bare.notes == []

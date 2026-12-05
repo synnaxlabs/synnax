@@ -89,11 +89,13 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 // dispatch of acts and sweep, and the resyncs. moved is true when a module changed its
 // path.
 func (w Writer) attach(key Key, acts, sweep []Action, moved, module bool) {
-	// The edit time moves before the lock releases, so a later transaction cannot sweep
-	// the characters that this one deletes.
+	// The edit time and the write stamp move before the lock releases, so a later
+	// transaction cannot sweep the characters that this one deletes or read the new
+	// text without its stamp.
 	if containsTextEdit(acts) {
 		gorp.BeforeCommit(w.tx, func(context.Context) error {
 			w.sweeper.recordEdit(key)
+			w.written.Move(key)
 			return nil
 		})
 	}
