@@ -125,7 +125,6 @@ type DB struct {
 	}
 }
 
-// channelDBs holds the unary DB of each channel.
 type channelDBs struct {
 	unary map[ChannelKey]unary.DB
 }
