@@ -17,12 +17,13 @@
 
 #include "x/cpp/json/json.h"
 #include "x/cpp/json/types.gen.h"
+#include "x/cpp/payload/json.gen.h"
 
 namespace x::json {
 
 inline InferredField InferredField::parse(x::json::Parser parser) {
     return InferredField{
-        .pointer = parser.field<std::string>("pointer"),
+        .pointer = parser.field<::x::payload::Pointer>("pointer"),
         .kind = parser.field<std::string>("kind"),
         .type = parser.field<std::string>("type"),
         .time_format = parser.field<std::optional<std::string>>("time_format"),
@@ -51,7 +52,7 @@ inline x::json::json InferredField::to_json() const {
 
 inline InferredContainer InferredContainer::parse(x::json::Parser parser) {
     return InferredContainer{
-        .pointer = parser.field<std::string>("pointer"),
+        .pointer = parser.field<::x::payload::Pointer>("pointer"),
         .optional = parser.field<bool>("optional"),
     };
 }
@@ -77,8 +78,8 @@ inline Shape Shape::parse(x::json::Parser parser) {
             "containers",
             std::vector<InferredContainer>{}
         ),
-        .index = parser.field<std::optional<std::string>>("index"),
-        .present = parser.field<std::optional<std::string>>("present"),
+        .index = parser.field<std::optional<::x::payload::Pointer>>("index"),
+        .present = parser.field<std::optional<::x::payload::Pointer>>("present"),
         .count = parser.field<std::uint32_t>("count"),
     };
 }

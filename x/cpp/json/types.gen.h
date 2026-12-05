@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "x/cpp/json/json.h"
+#include "x/cpp/payload/types.gen.h"
 
 namespace x::json {
 
@@ -28,7 +29,7 @@ struct Shape;
 /// documents.
 struct InferredField {
     /// @brief pointer is the JSON Pointer of the field, a scalar in each document.
-    std::string pointer;
+    ::x::payload::Pointer pointer;
     /// @brief kind is the kind of a payload field that holds the values of the field.
     std::string kind;
     /// @brief type is the JSON type of most values of the field.
@@ -58,7 +59,7 @@ struct InferredField {
 /// that inference found in a set of JSON documents.
 struct InferredContainer {
     /// @brief pointer is the JSON Pointer of the container.
-    std::string pointer;
+    ::x::payload::Pointer pointer;
     /// @brief optional is true when some documents of the shape lack the container or
     /// hold null at it.
     bool optional = false;
@@ -81,11 +82,11 @@ struct Shape {
     std::vector<InferredContainer> containers;
     /// @brief index is the pointer of the timestamp field that indexes the documents.
     /// Absent when no field can.
-    std::optional<std::string> index;
+    std::optional<::x::payload::Pointer> index;
     /// @brief present is the pointer of the field, or else of the container, that only
     /// the documents of the shape hold, among the shapes of their sources. Absent when
     /// the shape has none.
-    std::optional<std::string> present;
+    std::optional<::x::payload::Pointer> present;
     /// @brief count is the number of documents of the shape.
     std::uint32_t count = 0;
 

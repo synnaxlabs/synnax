@@ -16,7 +16,7 @@ import { payload } from "@/payload";
 /** InferredField is a scalar field that inference found in a set of JSON documents. */
 export const inferredFieldZ = z.object({
   /** pointer is the JSON Pointer of the field, a scalar in each document. */
-  pointer: z.string(),
+  pointer: payload.pointerZ,
   /** kind is the kind of a payload field that holds the values of the field. */
   kind: payload.kindZ,
   /** type is the JSON type of most values of the field. */
@@ -55,7 +55,7 @@ export interface InferredField extends z.infer<typeof inferredFieldZ> {}
  */
 export const inferredContainerZ = z.object({
   /** pointer is the JSON Pointer of the container. */
-  pointer: z.string(),
+  pointer: payload.pointerZ,
   /**
    * optional is true when some documents of the shape lack the container or hold null
    * at it.
@@ -85,13 +85,13 @@ export const shapeZ = z.object({
    * index is the pointer of the timestamp field that indexes the documents. Absent when
    * no field can.
    */
-  index: z.string().optional(),
+  index: payload.pointerZ.optional(),
   /**
    * present is the pointer of the field, or else of the container, that only the
    * documents of the shape hold, among the shapes of their sources. Absent when the
    * shape has none.
    */
-  present: z.string().optional(),
+  present: payload.pointerZ.optional(),
   /** count is the number of documents of the shape. */
   count: z.uint32(),
 });

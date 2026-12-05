@@ -14,7 +14,7 @@ import "schemas/x/payload"
 @ts output  "x/ts/src/json"
 
 InferredField struct {
-    pointer     string              {
+    pointer     payload.Pointer     {
         @doc value "is the JSON Pointer of the field, a scalar in each document."
     }
     kind        payload.Kind        {
@@ -54,10 +54,10 @@ InferredField struct {
 }
 
 InferredContainer struct {
-    pointer  string {
+    pointer  payload.Pointer {
         @doc value "is the JSON Pointer of the container."
     }
-    optional bool   {
+    optional bool            {
         @doc value """
             is true when some documents of the shape lack the container or hold null at
             it.
@@ -87,13 +87,13 @@ Shape struct {
             container.
         """
     }
-    index      string?             {
+    index      payload.Pointer?    {
         @doc value """
             is the pointer of the timestamp field that indexes the documents. Absent
             when no field can.
         """
     }
-    present    string?             {
+    present    payload.Pointer?    {
         @doc value """
             is the pointer of the field, or else of the container, that only the
             documents of the shape hold, among the shapes of their sources. Absent when

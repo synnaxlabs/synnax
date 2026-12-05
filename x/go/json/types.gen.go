@@ -12,16 +12,19 @@
 package json
 
 import (
+	"regexp"
 	"strconv"
 
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/validate"
 )
 
+var validatePattern0 = regexp.MustCompile("^(/([^~/]|~[01])*)*$")
+
 // InferredField is a scalar field that inference found in a set of JSON documents.
 type InferredField struct {
 	// Pointer is the JSON Pointer of the field, a scalar in each document.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
 	// Kind is the kind of a payload field that holds the values of the field.
 	Kind payload.Kind `json:"kind" msgpack:"kind"`
 	// Type is the JSON type of most values of the field.
@@ -51,6 +54,7 @@ func (i InferredField) Validate() error {
 	if i.TimeFormat != nil {
 		v.Ternaryf("time_format", !i.TimeFormat.IsValid(), "invalid time_format: %v", *i.TimeFormat)
 	}
+	v.Ternary("pointer", !validatePattern0.MatchString(string(i.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
 	return v.Error()
 }
 
@@ -58,10 +62,18 @@ func (i InferredField) Validate() error {
 // inference found in a set of JSON documents.
 type InferredContainer struct {
 	// Pointer is the JSON Pointer of the container.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
 	// Optional is true when some documents of the shape lack the container or hold null
 	// at it.
 	Optional bool `json:"optional" msgpack:"optional"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (i InferredContainer) Validate() error {
+	v := validate.New("InferredContainer")
+	v.Ternary("pointer", !validatePattern0.MatchString(string(i.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
+	return v.Error()
 }
 
 // Shape is the layout of one cluster of JSON documents, from one or more sources.
@@ -76,11 +88,11 @@ type Shape struct {
 	Containers []InferredContainer `json:"containers" msgpack:"containers"`
 	// Index is the pointer of the timestamp field that indexes the documents. Absent
 	// when no field can.
-	Index *string `json:"index,omitzero" msgpack:"index,omitempty"`
+	Index *payload.Pointer `json:"index,omitzero" msgpack:"index,omitempty"`
 	// Present is the pointer of the field, or else of the container, that only the
 	// documents of the shape hold, among the shapes of their sources. Absent when the
 	// shape has none.
-	Present *string `json:"present,omitzero" msgpack:"present,omitempty"`
+	Present *payload.Pointer `json:"present,omitzero" msgpack:"present,omitempty"`
 	// Count is the number of documents of the shape.
 	Count uint32 `json:"count" msgpack:"count"`
 }
@@ -89,8 +101,17 @@ type Shape struct {
 // schema constraints.
 func (s Shape) Validate() error {
 	v := validate.New("Shape")
+	if s.Index != nil {
+		v.Ternary("index", !validatePattern0.MatchString(string(*s.Index)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
+	}
+	if s.Present != nil {
+		v.Ternary("present", !validatePattern0.MatchString(string(*s.Present)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
+	}
 	for i := range s.Fields {
 		v.Exec(func() error { return validate.PathedError(s.Fields[i].Validate(), "fields", strconv.Itoa(i)) })
+	}
+	for i := range s.Containers {
+		v.Exec(func() error { return validate.PathedError(s.Containers[i].Validate(), "containers", strconv.Itoa(i)) })
 	}
 	return v.Error()
 }
