@@ -223,6 +223,7 @@ func keysOf(names map[uint32]string) channel.Keys {
 }
 
 // placeUnstored makes output, which is not stored yet, resolve at its path with type t.
+// An output in a folder that does not exist has no path, so it places none.
 func (a *Analyzer) placeUnstored(
 	ctx context.Context,
 	output channel.Channel,
@@ -237,6 +238,9 @@ func (a *Analyzer) placeUnstored(
 			)
 		}
 		paths, err := channel.Paths(ctx, a.snap, []channel.Channel{output})
+		if errors.Is(err, query.ErrNotFound) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
