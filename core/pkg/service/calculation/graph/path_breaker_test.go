@@ -92,9 +92,10 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 	}
 	hasStatus := func(ctx SpecContext, key channel.Key) bool {
 		GinkgoHelper()
+		c := MustSucceed(pcalcs.CalculationOf(ctx, key))
 		var statuses []calculation.Status
 		Expect(pstatus.NewRetrieve[struct{}]().
-			Where(status.MatchOwners[struct{}](channel.ResourceID(key))).
+			Where(status.MatchOwners[struct{}](calculation.ResourceID(c.Key))).
 			Entries(&statuses).
 			Exec(ctx, pdb)).To(Succeed())
 		return len(statuses) > 0
