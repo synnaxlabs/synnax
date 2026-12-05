@@ -870,7 +870,8 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 			cesium.WithPointerLog(),
 		))
 		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
-		stop = GoRun(ctx, db.Run)
+		// The context of a setup node ends with the node, so Run takes the spec's.
+		stop = GoRun(GinkgoT().Context(), db.Run)
 		DeferCleanup(func() { Expect(stop()).To(Succeed()) })
 		DeferCleanup(release)
 		clock = GenerateChannelKey()
@@ -890,7 +891,7 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		Eventually(
 			mem.Exists,
 		).WithArguments(dir + "/channel").
-			WithTimeout(time.Minute).
+			WithTimeout(10 * time.Second).
 			Should(BeFalse())
 	})
 
@@ -900,7 +901,7 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		Eventually(
 			mem.Exists,
 		).WithArguments(dir).
-			WithTimeout(time.Minute).
+			WithTimeout(10 * time.Second).
 			Should(BeFalse())
 	})
 
@@ -908,6 +909,7 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		"for the next Open", func(ctx SpecContext) {
 		stopped := make(chan error, 1)
 		go func() { stopped <- stop() }()
+		Consistently(stopped).ShouldNot(Receive())
 		release()
 		Eventually(stopped).Should(Receive(Succeed()))
 		Expect(db.Close()).To(Succeed())
@@ -921,7 +923,7 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		Eventually(
 			mem.Exists,
 		).WithArguments(dir).
-			WithTimeout(time.Minute).
+			WithTimeout(10 * time.Second).
 			Should(BeFalse())
 	})
 })
