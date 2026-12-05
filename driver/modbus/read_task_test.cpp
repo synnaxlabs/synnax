@@ -114,7 +114,7 @@ protected:
     }
 
     // Helper to create a basic task configuration
-    x::json::json create_base_config() {
+    [[nodiscard]] x::json::json create_base_config() const {
         return {
             {"data_saving_disabled", true},
             {"sample_rate", 25},
