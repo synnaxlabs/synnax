@@ -15,6 +15,7 @@ import (
 	"path"
 	"sync"
 
+	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 )
@@ -109,6 +110,13 @@ func (h *Handle) openFile() (xfs.File, error) {
 	if err != nil {
 		if !h.held {
 			b.open--
+		}
+		if h.flag == openFlag && errors.Is(err, os.ErrNotExist) {
+			return nil, errors.Wrapf(
+				place.ErrCorrupt,
+				"segment file %s is missing",
+				h.name,
+			)
 		}
 		return nil, err
 	}
