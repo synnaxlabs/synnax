@@ -189,8 +189,8 @@ func (db *DB) snapStart(
 ) (int64, telem.TimeStamp, error) {
 	switch {
 	case !approxDist.StartExact && !approxDist.EndExact:
-		// If both start and end are inexact, sampleOffset is in between the two.
-		// (Note that the start is only inexact because of domain cutoff).
+		// If both start and end are inexact, sampleOffset is in between the two. The
+		// start is only inexact because of domain cutoff.
 		sampleOffset := (approxDist.Lower + approxDist.Upper) / 2
 		// We stamp to sampleOffset - 1 here since if we are approximating the start
 		// sampleOffset, we want to stamp the last written sample.
@@ -208,8 +208,8 @@ func (db *DB) snapStart(
 		}
 		return sampleOffset, approxStamp.Upper + 1, nil
 	case !approxDist.StartExact:
-		// If start is inexact, we must use the lower approximation. (Note that the
-		// start is only inexact because of domain cutoff).
+		// If start is inexact, we must use the lower approximation. The start is only
+		// inexact because of domain cutoff.
 		sampleOffset := approxDist.Lower
 		approxStamp, err := db.index().Stamp(
 			ctx,
@@ -283,8 +283,8 @@ func (db *DB) snapEnd(
 ) (int64, telem.TimeStamp, error) {
 	switch {
 	case !approxDist.StartExact && !approxDist.EndExact:
-		// If both start and end are inexact, sampleOffset is in between the two.
-		// (Note that the start is only inexact because of domain cutoff).
+		// If both start and end are inexact, sampleOffset is in between the two. The
+		// start is only inexact because of domain cutoff.
 		sampleOffset := (approxDist.Lower + approxDist.Upper) / 2
 		approxStamp, err := db.index().Stamp(
 			ctx,
@@ -297,8 +297,8 @@ func (db *DB) snapEnd(
 		}
 		return sampleOffset, approxStamp.Lower, nil
 	case !approxDist.StartExact:
-		// If start is inexact, we must use the lower approximation. (Note that the
-		// start is only inexact because of domain cutoff).
+		// If start is inexact, we must use the lower approximation. The start is only
+		// inexact because of domain cutoff.
 		sampleOffset := approxDist.Lower
 		approxStamp, err := db.index().Stamp(
 			ctx,
