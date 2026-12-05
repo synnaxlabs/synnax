@@ -25,6 +25,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
@@ -34,6 +36,7 @@ type benchEnv struct {
 	db       *gorp.DB
 	statuses *status.Service
 	channels *channel.Service
+	groups   *group.Service
 	creator  calctestutil.Creator
 }
 
@@ -56,7 +59,12 @@ func openBenchEnv(b *testing.B) benchEnv {
 		DB:      node.DB,
 		Channel: channels,
 	}))
+	groups := lo.Must(group.OpenService(ctx, group.ServiceConfig{
+		DB:        node.DB,
+		NameRules: channeltestutil.NameRules(),
+	}))
 	b.Cleanup(func() {
+		lo.Must0(groups.Close())
 		lo.Must0(calcs.Close())
 		lo.Must0(channels.Close())
 		lo.Must0(statuses.Close())
@@ -67,6 +75,7 @@ func openBenchEnv(b *testing.B) benchEnv {
 		db:       node.DB,
 		statuses: statuses,
 		channels: channels,
+		groups:   groups,
 		creator: calctestutil.Creator{
 			DB:          node.DB,
 			Channel:     channels,
@@ -82,6 +91,7 @@ func (e benchEnv) openGraph(b *testing.B) *graph.Graph {
 		Channel:     e.channels,
 		Calculation: e.creator.Calculation,
 		Status:      e.statuses,
+		Group:       e.groups,
 	}))
 }
 

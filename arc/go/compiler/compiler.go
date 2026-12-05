@@ -45,6 +45,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 // ScaleSyntheticPrefix marks a synthesized function that converts its input to the
@@ -214,7 +215,7 @@ func outputMemorySize(fn ir.Function) (uint32, error) {
 		if oParam.Type.Kind == types.KindString {
 			size += 4
 		} else {
-			size += uint32(oParam.Type.Density())
+			size += xmath.MustNarrow[uint32](oParam.Type.Density())
 		}
 	}
 	return size, nil
@@ -250,7 +251,7 @@ func compileItem(
 	ctx.Writer.WriteLoopBudget(ctx.LoopBudget)
 
 	if outputMemoryBase > 0 {
-		ctx.Writer.WriteI32Const(int32(outputMemoryBase))
+		ctx.Writer.WriteI32Const(xmath.Reinterpret[int32](outputMemoryBase))
 		ctx.Writer.WriteI64Const(0)
 		ctx.Writer.WriteMemoryOp(wasm.OpI64Store, 3, 0)
 	}

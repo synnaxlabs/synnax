@@ -61,7 +61,7 @@ describe("log tree item", () => {
     expect(screen.getByText("Delete")).toBeTruthy();
     expect(screen.getByText("Export")).toBeTruthy();
     expect(screen.getByText("Copy link")).toBeTruthy();
-    expect(screen.getByText("Copy properties")).toBeTruthy();
+    expect(screen.getByText("Copy as JSON")).toBeTruthy();
   });
 
   it("should delete the log from the Core after confirmation", async () => {
@@ -112,7 +112,7 @@ describe("permission to write the log", () => {
       client: await roles.get("Viewer"),
       resources: [logResource(l.key, l.name)],
     });
-    expect(await screen.findByText("Copy properties")).toBeTruthy();
+    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
     expect(screen.getByText("Export")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();

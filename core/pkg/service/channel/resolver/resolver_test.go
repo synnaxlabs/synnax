@@ -68,6 +68,38 @@ var _ = Describe("New", func() {
 		Expect(sym.Renameable).To(BeFalse())
 	})
 
+	It("Should keep the partial matches of a search when a built-in channel matches "+
+		"every word", func(ctx SpecContext) {
+		builtIn := channel.Channel{
+			Name:     "kiwiberry_mangosteen",
+			Virtual:  true,
+			DataType: telem.Float32T,
+		}
+		partial := channel.Channel{
+			Name:     "kiwiberry",
+			Virtual:  true,
+			DataType: telem.Float32T,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := svc.NewWriter(tx)
+			if err := w.Declare(ctx, &builtIn); err != nil {
+				return err
+			}
+			return w.Create(ctx, &partial)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := svc.NewWriter(tx)
+				if err := w.Delete(ctx, partial.Key(), false); err != nil {
+					return err
+				}
+				return w.Delete(ctx, builtIn.Key(), true)
+			})).To(Succeed())
+		})
+		Expect(resolver.New(svc, db).Search(ctx, "kiwiberry mangosteen")).
+			To(ConsistOf(HaveField("ID", int(partial.Key()))))
+	})
+
 	It("Should resolve a channel by key", func(ctx SpecContext) {
 		ch := &channel.Channel{
 			Name:     "resolver_key_test_ch",
@@ -170,6 +202,32 @@ var _ = Describe("New", func() {
 					ContainElement(HaveField("ID", int(visible.Key()))),
 					Not(ContainElement(HaveField("ID", int(hidden.Key())))),
 				))
+		})
+
+		It("Should keep the visible partial matches of a search when a hidden channel "+
+			"matches every word", func(ctx SpecContext) {
+			full := channel.Channel{
+				Name:     "resolver_filter_hidden_kiwiberry",
+				Virtual:  true,
+				DataType: telem.Float32T,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &full)
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Delete(ctx, full.Key(), false)
+				})).To(Succeed())
+			})
+			r := resolver.NewSubject(svc, db, func(
+				context.Context,
+			) (func(resource.ID) bool, error) {
+				return func(id resource.ID) bool { return id != full.ResourceID() }, nil
+			})
+			Expect(r.Search(ctx, "resolver kiwiberry")).To(SatisfyAll(
+				ContainElement(HaveField("ID", int(visible.Key()))),
+				Not(ContainElement(HaveField("ID", int(full.Key())))),
+			))
 		})
 
 		It("Should return the error of the access check", func(ctx SpecContext) {

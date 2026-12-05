@@ -888,7 +888,9 @@ describe("range/explorer/Explorer", () => {
       fireEvent.click(await screen.findByText("Custom"));
       const hex = await screen.findByLabelText("Hex");
       fireEvent.change(hex, { target: { value: "123456" } });
-      fireEvent.keyDown(hex, { code: "Escape" });
+      // The first Escape leaves the field, and the second closes the picker.
+      fireEvent.keyDown(hex, { key: "Escape", code: "Escape" });
+      fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
       await waitFor(async () => {
         const { color: stored } = await client.ranges.retrieve(rng.key);
         expect(stored).toEqual({ type: "fixed", value: color.construct("#123456") });
@@ -945,6 +947,18 @@ describe("range/explorer/Explorer", () => {
       fireEvent.pointerMove(axis, { clientX: 20, pointerId: 1 });
       fireEvent.pointerUp(axis, { clientX: 20, pointerId: 1 });
       expect(screen.getByRole("button", { name: "Fit all" })).toBeTruthy();
+    });
+
+    it("should keep the axis wide when no range matches the search", async () => {
+      await renderExplorer(client, { width: "200rem" });
+      await search(uniqueToken());
+      fireEvent.click(await screen.findByRole("button", { name: /Timeline/ }));
+      await waitFor(() => expect(screen.queryAllByRole("listitem")).toEqual([]));
+      const axis = await screen.findByRole("group", { name: "Time axis" });
+      expect(axis.getBoundingClientRect().width).toBeGreaterThan(0);
+      await waitFor(() =>
+        expect(treatment(within(axis).getAllByText(/\d/)[0])).toBe("numeric"),
+      );
     });
 
     it("should pan the window on a sideways wheel", async () => {

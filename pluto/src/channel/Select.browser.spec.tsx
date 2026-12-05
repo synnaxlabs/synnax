@@ -10,8 +10,10 @@
 import { type channel, DataType, group, type Synnax } from "@synnaxlabs/client";
 import {
   builtInsFetches,
+  createChannelGroup,
   createTestClient,
   holdRequests,
+  newVirtualChannel,
   spyOnSend,
 } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
@@ -86,21 +88,6 @@ describe("Channel select", () => {
     const client = createTestClient();
     const Wrapper = createSynnaxWrapper({ client });
 
-    const createFolder = async (parent?: group.Group): Promise<group.Group> =>
-      await client.groups.create(
-        parent == null
-          ? { name: id.create(), scope: "channel" }
-          : { name: id.create(), parent: group.resourceID(parent.key) },
-      );
-
-    const createChannel = async (folder?: group.Group): Promise<channel.Channel> =>
-      await client.channels.create({
-        name: `path_${id.create()}`,
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        group: folder?.key,
-      });
-
     const expectFolder = async (text: string): Promise<void> => {
       const folder = page.getByText(text, { exact: true });
       await expect.element(folder).toBeVisible();
@@ -108,13 +95,13 @@ describe("Channel select", () => {
     };
 
     it("should show the folders of each listed channel's path", async () => {
-      const outer = await createFolder();
-      const inner = await createFolder(outer);
-      const other = await createFolder();
+      const outer = await createChannelGroup(client);
+      const inner = await createChannelGroup(client, outer);
+      const other = await createChannelGroup(client);
       const [nested, sibling, top] = await Promise.all([
-        createChannel(inner),
-        createChannel(other),
-        createChannel(),
+        newVirtualChannel(client, inner),
+        newVirtualChannel(client, other),
+        newVirtualChannel(client),
       ]);
       const query = { where: { key: { in: [nested.key, sibling.key, top.key] } } };
       const c = await render(
@@ -129,8 +116,8 @@ describe("Channel select", () => {
     });
 
     it("should show the folders of the selected channel in the trigger", async () => {
-      const folder = await createFolder();
-      const ch = await createChannel(folder);
+      const folder = await createChannelGroup(client);
+      const ch = await newVirtualChannel(client, folder);
       const c = await render(
         <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />,
         { wrapper: Wrapper },
@@ -142,8 +129,8 @@ describe("Channel select", () => {
     });
 
     it("should show a cached channel in the trigger at once and its folders when its path arrives", async () => {
-      const folder = await createFolder();
-      const ch = await createChannel(folder);
+      const folder = await createChannelGroup(client);
+      const ch = await newVirtualChannel(client, folder);
       const local = createTestClient();
       await local.channels.retrieve(ch.key);
       const { release } = holdRequests(local, "/channel/retrieve");
@@ -160,8 +147,11 @@ describe("Channel select", () => {
     });
 
     it("should show the folders of a selected channel that the list leaves out", async () => {
-      const folder = await createFolder();
-      const [ch, other] = await Promise.all([createChannel(folder), createChannel()]);
+      const folder = await createChannelGroup(client);
+      const [ch, other] = await Promise.all([
+        newVirtualChannel(client, folder),
+        newVirtualChannel(client),
+      ]);
       const c = await render(
         <Channel.SelectSingle
           value={ch.key}
@@ -188,7 +178,7 @@ describe("Channel select", () => {
           name: `Pressure transducers bank ${i} ${id.create()}`,
           parent: group.resourceID(folder.key),
         });
-      const ch = await createChannel(folder);
+      const ch = await newVirtualChannel(client, folder);
       const c = await render(
         <div style={{ width: "220px" }}>
           <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />
@@ -207,8 +197,8 @@ describe("Channel select", () => {
     });
 
     it("should show the folders right after the name in a wide trigger", async () => {
-      const folder = await createFolder();
-      const ch = await createChannel(folder);
+      const folder = await createChannelGroup(client);
+      const ch = await newVirtualChannel(client, folder);
       const c = await render(
         <div style={{ width: "600px" }}>
           <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />
@@ -237,7 +227,7 @@ describe("Channel select", () => {
         name: `Instrumentation and sensors ${id.create()}`,
         scope: "channel",
       });
-      const ch = await createChannel(folder);
+      const ch = await newVirtualChannel(client, folder);
       const c = await render(
         <div style={{ display: "inline-flex" }}>
           <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />
@@ -253,8 +243,8 @@ describe("Channel select", () => {
     });
 
     it("should show the folders of each channel in a multiple select", async () => {
-      const folder = await createFolder();
-      const ch = await createChannel(folder);
+      const folder = await createChannelGroup(client);
+      const ch = await newVirtualChannel(client, folder);
       const c = await render(
         <Channel.SelectMultiple
           value={[]}

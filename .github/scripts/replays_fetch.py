@@ -326,7 +326,8 @@ def decompress(event: dict[str, Any]) -> dict[str, Any]:
 def parse_lines(text: str) -> list[Event]:
     """Returns the events of a snapshot response, in any of its line shapes."""
     events: list[Event] = []
-    for line in text.splitlines():
+    # Not splitlines: a gzip field holds bytes such as \x85 that it also breaks at.
+    for line in text.split("\n"):
         if not line.strip():
             continue
         item = json.loads(line)

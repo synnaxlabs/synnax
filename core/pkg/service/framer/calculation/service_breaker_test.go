@@ -25,6 +25,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
@@ -65,11 +66,16 @@ var _ = Describe("Calculation breaker", Ordered, func() {
 			Framer:  dist.Framer,
 			Channel: channelSvc,
 		}))
+		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        dist.DB,
+			NameRules: NameRules(),
+		}))
 		channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 			DB:          dist.DB,
 			Calculation: calcSvc,
 			Channel:     channelSvc,
 			Status:      statusSvc,
+			Group:       groups,
 		}))
 		c = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:           dist.DB,

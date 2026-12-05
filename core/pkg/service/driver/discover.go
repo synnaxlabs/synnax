@@ -127,14 +127,15 @@ func FormatOf(data []byte) payload.Format {
 	}
 }
 
-// Display returns the start of data as an answer shows it, from at most limit bytes.
-// Data whose format is JSON or text shows as text, cut at a rune boundary. Data of any
-// other format shows as hex digits.
-func Display(data []byte, format payload.Format, limit int) string {
+// Display returns the start of data as an answer shows it, from at most limit bytes,
+// and true when it cut data at limit. Data whose format is JSON or text shows as text,
+// cut at a rune boundary. Data of any other format shows as hex digits.
+func Display(data []byte, format payload.Format, limit int) (string, bool) {
+	truncated := len(data) > limit
 	if format != payload.FormatJSON && format != payload.FormatText {
-		return hex.EncodeToString(data[:min(len(data), limit)])
+		return hex.EncodeToString(data[:min(len(data), limit)]), truncated
 	}
-	return CutText(data, limit)
+	return CutText(data, limit), truncated
 }
 
 // CutText returns at most limit bytes from the start of text, cut at a rune boundary.

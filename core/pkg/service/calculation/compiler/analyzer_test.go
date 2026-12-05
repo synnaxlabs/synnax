@@ -84,10 +84,12 @@ func analyze(
 var _ = Describe("Modules", func() {
 	It("Should read no module that a program can import", func(ctx SpecContext) {
 		a := compiler.NewAnalyzer(StaticResolver{}, nil)
-		Expect(analyze(ctx, a, formula{
+		res, err := analyze(ctx, a, formula{
 			Name:       "calc",
 			Expression: "return math.inf * 2.0",
-		})).Error().To(MatchError(ContainSubstring("math.inf does not exist")))
+		})
+		Expect(err).To(MatchError(ContainSubstring("math.inf does not exist")))
+		Expect(res.Unresolved).To(ConsistOf("math.inf"))
 	})
 })
 
@@ -504,6 +506,18 @@ var _ = Describe("Analyze", func() {
 				BeAssignableToTypeOf(&diagnostics.Diagnostics{}),
 				MatchError(ContainSubstring(`"calc" returns no value`)),
 			))
+		})
+
+		It("Should not resolve program.exit, which stops an Arc task", func(
+			ctx SpecContext,
+		) {
+			a := compiler.NewAnalyzer(StaticResolver{}, nil)
+			res, err := analyze(ctx, a, formula{
+				Name:       "calc",
+				Expression: "program.exit()\nreturn 1.0",
+			})
+			Expect(err).To(MatchError(ContainSubstring("undefined symbol: program")))
+			Expect(res.Unresolved).To(ConsistOf("program"))
 		})
 
 		It("Should return unresolved names on analysis error", func(ctx SpecContext) {

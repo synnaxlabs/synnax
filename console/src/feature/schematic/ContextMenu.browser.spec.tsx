@@ -39,7 +39,7 @@ describe("Schematic.ContextMenu", () => {
     expect(onRename).toHaveBeenCalledWith(
       expect.objectContaining({ key: created.key }),
     );
-    for (const item of ["Copy", "Export", "Copy link", "Copy properties", "Delete"])
+    for (const item of ["Copy", "Export", "Copy link", "Copy as JSON", "Delete"])
       expect(screen.getByText(item)).toBeTruthy();
   });
 

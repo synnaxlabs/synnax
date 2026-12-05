@@ -18,6 +18,7 @@ import { Dialog } from "@/dialog";
 import { Icon } from "@/icon";
 import { Modal } from "@/modal";
 import { Nav } from "@/nav";
+import { Shortcut } from "@/shortcut";
 import { computed, renderThemed } from "@/styletest";
 import { Tooltip } from "@/tooltip";
 import { Triggers } from "@/triggers";
@@ -27,19 +28,21 @@ const renderModal = async (
   header: ReactNode = <Modal.Header>Title</Modal.Header>,
 ): Promise<Element> => {
   await renderThemed(
-    <Triggers.Provider>
-      <Dialog.Frame variant="modal" visible>
-        <Modal.Frame>
-          {header}
-          <Modal.Body>{body}</Modal.Body>
-          <Modal.Footer>
-            <Nav.Bar.End>
-              <Button.Button>Save</Button.Button>
-            </Nav.Bar.End>
-          </Modal.Footer>
-        </Modal.Frame>
-      </Dialog.Frame>
-    </Triggers.Provider>,
+    <Shortcut.Provider>
+      <Triggers.Provider>
+        <Dialog.Frame variant="modal" visible>
+          <Modal.Frame>
+            {header}
+            <Modal.Body>{body}</Modal.Body>
+            <Modal.Footer>
+              <Nav.Bar.End>
+                <Button.Button>Save</Button.Button>
+              </Nav.Bar.End>
+            </Modal.Footer>
+          </Modal.Frame>
+        </Dialog.Frame>
+      </Triggers.Provider>
+    </Shortcut.Provider>,
   );
   const surface = page
     .getByRole("dialog")
@@ -102,11 +105,13 @@ describe("Modal", () => {
 describe("Modal", () => {
   const renderModal = (ui: ReactNode, onVisibleChange = vi.fn()) => ({
     ...render(
-      <Triggers.Provider>
-        <Dialog.Frame variant="modal" visible onVisibleChange={onVisibleChange}>
-          {ui}
-        </Dialog.Frame>
-      </Triggers.Provider>,
+      <Shortcut.Provider>
+        <Triggers.Provider>
+          <Dialog.Frame variant="modal" visible onVisibleChange={onVisibleChange}>
+            {ui}
+          </Dialog.Frame>
+        </Triggers.Provider>
+      </Shortcut.Provider>,
     ),
     onVisibleChange,
   });
@@ -197,6 +202,16 @@ describe("Modal", () => {
     it("should omit the close button when hidden", () => {
       renderModal(<Modal.Header closeHidden>Title</Modal.Header>);
       expect(screen.queryByLabelText("Close")).toBeNull();
+    });
+
+    it("should not close the enclosing dialog from a disabled close button", () => {
+      const { onVisibleChange } = renderModal(
+        <Modal.Header closeDisabled>Title</Modal.Header>,
+      );
+      const close = screen.getByLabelText("Close");
+      expect(close).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(close);
+      expect(onVisibleChange).not.toHaveBeenCalled();
     });
   });
 

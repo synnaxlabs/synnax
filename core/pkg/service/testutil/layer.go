@@ -112,6 +112,7 @@ func StartLayer(
 		Instrumentation: alamos.New("layer", alamos.WithLogger(logger)),
 	})...))
 	testutil.StartRun(l.Run)
+	gomega.Eventually(l.Signals.Ready()).Should(gomega.BeClosed())
 	gomega.Eventually(func() int {
 		return logs.FilterMessage("configured existing tasks").Len()
 	}).WithTimeout(configureTimeout).Should(gomega.Equal(1))

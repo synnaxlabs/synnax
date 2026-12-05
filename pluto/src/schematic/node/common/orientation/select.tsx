@@ -22,11 +22,22 @@ export interface Value {
   outer: location.Location;
 }
 
+/** A value whose outer location is absent while the selected items differ in it. */
+export interface MixedValue extends Omit<Value, "outer"> {
+  outer?: location.Location;
+}
+
 export interface SelectProps
-  extends Input.Control<Value>, Omit<Flex.BoxProps, "value" | "onChange"> {
+  extends Input.Control<MixedValue, Value>, Omit<Flex.BoxProps, "value" | "onChange"> {
   showOuterCenter?: boolean;
   hideInner?: boolean;
 }
+
+// A pick of an inner location keeps the outer one, so it waits for an outer pick.
+const merge = (value: MixedValue, next: Partial<Value>): Value | null => {
+  const outer = next.outer ?? value.outer;
+  return outer == null ? null : { ...value, ...next, outer };
+};
 
 export const Select = ({
   value,
@@ -35,7 +46,10 @@ export const Select = ({
   onChange,
 }: SelectProps): ReactElement => {
   const { outer } = value;
-  const handleChange = (next: Partial<Value>) => () => onChange({ ...value, ...next });
+  const handleChange = (next: Partial<Value>) => () => {
+    const merged = merge(value, next);
+    if (merged != null) onChange(merged);
+  };
 
   return (
     <Flex.Box
@@ -85,7 +99,10 @@ const Internal = ({
   ...rest
 }: SelectProps): ReactElement => {
   const { inner } = value;
-  const handleChange = (next: Partial<Value>) => () => onChange({ ...value, ...next });
+  const handleChange = (next: Partial<Value>) => () => {
+    const merged = merge(value, next);
+    if (merged != null) onChange(merged);
+  };
   const hiddenInnerClass = hideInner && CSS.M("hidden-inner");
   const content = showOuterCenter ? (
     <Button

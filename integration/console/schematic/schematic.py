@@ -78,6 +78,16 @@ class Schematic(ConsolePage):
         self.layout.show_visualization_toolbar()
         self.page.get_by_role("tab", name="Properties", exact=True).click()
 
+    def open_selection_tab(self, tab: str) -> None:
+        """Open a tab of the properties of the selection.
+
+        :param tab: The key of the tab, such as "arrange", "style", or "label".
+        """
+        # The toolbar has its own Control tab, which renders before the form's.
+        locator = self.page.locator(f"[data-tab-key='{tab}']").last
+        locator.wait_for(state="visible", timeout=5000)
+        click_past(locator)
+
     def _empty_x(self) -> float:
         """The x of an empty spot at the top of the canvas, relative to its pane. In
         edit mode the layers panel covers the left of the canvas, so the spot is right
@@ -180,6 +190,7 @@ class Schematic(ConsolePage):
         symbols[0].click()
         for symbol in symbols[1:]:
             symbol.shift_click()
+        self.open_selection_tab("arrange")
 
         alignment_button = self.page.get_by_role(
             "button", name=alignment_labels[alignment], exact=True
@@ -214,14 +225,15 @@ class Schematic(ConsolePage):
             raise ValueError("At least 3 symbols are required for distribution")
 
         label = (
-            "Distribute symbol spacing horizontally"
+            "Space evenly across"
             if distribution == "horizontal"
-            else "Distribute symbol spacing vertically"
+            else "Space evenly down"
         )
 
         symbols[0].click()
         for symbol in symbols[1:]:
             symbol.shift_click()
+        self.open_selection_tab("arrange")
 
         distribution_button = self.page.get_by_role("button", name=label, exact=True)
         distribution_button.wait_for(state="visible", timeout=2000)
@@ -255,6 +267,8 @@ class Schematic(ConsolePage):
         symbols[0].click()
         for symbol in symbols[1:]:
             symbol.shift_click()
+        if len(symbols) >= 2:
+            self.open_selection_tab("arrange")
 
         rotation_button = self.page.get_by_role("button", name=label, exact=True)
         rotation_button.wait_for(state="visible", timeout=2000)

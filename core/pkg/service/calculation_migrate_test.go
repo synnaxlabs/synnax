@@ -167,17 +167,20 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 				return err
 			})).To(Succeed())
 			apiChannels := MustSucceed(apichannel.NewService(apichannel.ServiceConfig{
+				Holders:     l.TaskHolders,
 				DB:          n.DB,
 				RBAC:        l.RBAC,
 				Channel:     l.Channel,
 				Status:      l.Status,
 				Calculation: l.Calculation,
 				Impact:      l.Impact,
+				Tree:        l.Tree,
 			}))
 			binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-				DB:   n.DB,
-				RBAC: l.RBAC,
-				Held: apiauth.HeldTables(),
+				Holders: l.TaskHolders,
+				DB:      n.DB,
+				RBAC:    l.RBAC,
+				Held:    apiauth.HeldTables(),
 			}))
 			authed := AuthedCtx(ctx, u)
 

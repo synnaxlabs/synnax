@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <future>
 #include <limits>
 #include <memory>
@@ -33,6 +34,7 @@
 #include "driver/bypass/pipeline/streamer.h"
 #include "driver/bypass/pipeline/writer.h"
 #include "driver/control/state.h"
+#include "driver/outbox/testutil/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
 #include "driver/task/task.h"
 
@@ -106,6 +108,24 @@ IOChannels create_io_channels(
     EXPECT_NIL(client->channels.create(io.input_ch));
     EXPECT_NIL(client->channels.create(io.output_ch));
     return io;
+}
+
+/// @brief creates an automation that passes the input channel of io to its output
+/// channel, under a unique name built from the given one.
+synnax::arc::AutomationArc create_passthrough_automation(
+    const std::shared_ptr<synnax::Synnax> &client,
+    const std::string &name,
+    const IOChannels &io
+) {
+    synnax::arc::AutomationArc automation{{.name = make_unique_channel_name(name)}};
+    automation.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "func pass() {val f32} f32 { return val }\n" + io.input_ch.name +
+                   " -> pass() -> " + io.output_ch.name + "\n"
+        }
+    };
+    EXPECT_NIL(create_automation(client, automation));
+    return automation;
 }
 
 TEST(TaskConfigParsing, DefaultLoopConfig) {
@@ -217,7 +237,10 @@ TEST(ArcTests, testCalcDoubling) {
         input_frames
     );
 
-    auto ctx = std::make_shared<driver::task::MockContext>(client);
+    auto ctx = std::make_shared<driver::task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -400,7 +423,10 @@ TEST(ArcTests, testBasicSequence) {
         input_frames
     );
 
-    auto ctx = std::make_shared<driver::task::MockContext>(client);
+    auto ctx = std::make_shared<driver::task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -501,7 +527,10 @@ TEST(ArcTests, testComputedRangeKeyWrite) {
         {trig_idx.key, trig_ch.key},
         input_frames
     );
-    auto ctx = std::make_shared<driver::task::MockContext>(client);
+    auto ctx = std::make_shared<driver::task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
     );
@@ -631,7 +660,10 @@ TEST(ArcTests, testOneShotTruthiness) {
         input_frames
     );
 
-    auto ctx = std::make_shared<driver::task::MockContext>(client);
+    auto ctx = std::make_shared<driver::task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -823,7 +855,10 @@ TEST(ArcTests, testTwoStageSequenceWithTransition) {
         input_frames
     );
 
-    auto ctx = std::make_shared<driver::task::MockContext>(client);
+    auto ctx = std::make_shared<driver::task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -949,7 +984,10 @@ TEST(ArcErrorHandling, WasmTrapSendsWarning) {
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -994,7 +1032,10 @@ TEST(ArcErrorHandling, LoopBudgetStopsProgram) {
     task_meta.config = nlohmann::json{{"arc_key", arc_prog.key.to_string()}};
     auto parser = x::json::Parser(task_meta.config);
     auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
     auto task = ASSERT_NIL_P(
         arc::Task::create(
             task_meta,
@@ -1108,7 +1149,10 @@ TEST(ArcErrorHandling, LoopBudgetStatusSurvivesLaterInput) {
     auto parser = x::json::Parser(task_meta.config);
     auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
     task_cfg.loop_budget = 1000;
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
     auto task = ASSERT_NIL_P(
         arc::Task::create(
             task_meta,
@@ -1199,7 +1243,10 @@ TEST(ArcErrorHandling, StopInterruptsInfiniteLoop) {
     trigger_fr.emplace(input_idx.key, std::move(idx_series));
     trigger_fr.emplace(input_ch.key, std::move(val_series));
     input_frames->push_back(std::move(trigger_fr));
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
     auto task = ASSERT_NIL_P(
         arc::Task::create(
             task_meta,
@@ -1308,7 +1355,10 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
     trigger_fr.emplace(input_ch.key, std::move(val_series));
     input_frames->push_back(std::move(trigger_fr));
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
     auto task = ASSERT_NIL_P(
         arc::Task::create(
             task_meta,
@@ -1391,7 +1441,10 @@ TEST(ArcErrorHandling, RestartAfterWasmTrap) {
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -1478,7 +1531,10 @@ TEST(ArcErrorHandling, MultipleErrorRecoveryCycles) {
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -1530,16 +1586,11 @@ TEST(ArcStatusVerification, StartStatusHasCorrectVariantAndRunning) {
         x::telem::FLOAT32_T
     );
 
-    synnax::arc::AutomationArc arc_prog{
-        {.name = make_unique_channel_name("status_verify_test")}
-    };
-    arc_prog.source = synnax::arc::TextSource{
-        .text = ::arc::text::Text{
-            .raw = "func pass() {val f32} f32 { return val }\n" + io.input_ch.name +
-                   " -> pass() -> " + io.output_ch.name + "\n"
-        }
-    };
-    ASSERT_NIL(create_automation(client, arc_prog));
+    const auto arc_prog = create_passthrough_automation(
+        client,
+        "status_verify_test",
+        io
+    );
 
     auto rack = ASSERT_NIL_P(
         client->racks.create(make_unique_channel_name("arc_status_verify_rack"))
@@ -1573,7 +1624,10 @@ TEST(ArcStatusVerification, StartStatusHasCorrectVariantAndRunning) {
     std::promise<void> open;
     mock_streamer->open_gate = open.get_future().share();
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -1638,16 +1692,7 @@ TEST(ArcStatusVerification, StopCommandStatusCarriesCommandKey) {
         x::telem::FLOAT32_T
     );
 
-    synnax::arc::AutomationArc arc_prog{
-        {.name = make_unique_channel_name("stop_cmd_test")}
-    };
-    arc_prog.source = synnax::arc::TextSource{
-        .text = ::arc::text::Text{
-            .raw = "func pass() {val f32} f32 { return val }\n" + io.input_ch.name +
-                   " -> pass() -> " + io.output_ch.name + "\n"
-        }
-    };
-    ASSERT_NIL(create_automation(client, arc_prog));
+    const auto arc_prog = create_passthrough_automation(client, "stop_cmd_test", io);
 
     auto rack = ASSERT_NIL_P(
         client->racks.create(make_unique_channel_name("arc_stop_cmd_rack"))
@@ -1670,7 +1715,10 @@ TEST(ArcStatusVerification, StopCommandStatusCarriesCommandKey) {
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -1716,16 +1764,7 @@ TEST(ArcEdgeCases, RapidStartStop) {
         x::telem::FLOAT32_T
     );
 
-    synnax::arc::AutomationArc arc_prog{
-        {.name = make_unique_channel_name("rapid_test")}
-    };
-    arc_prog.source = synnax::arc::TextSource{
-        .text = ::arc::text::Text{
-            .raw = "func pass() {val f32} f32 { return val }\n" + io.input_ch.name +
-                   " -> pass() -> " + io.output_ch.name + "\n"
-        }
-    };
-    ASSERT_NIL(create_automation(client, arc_prog));
+    const auto arc_prog = create_passthrough_automation(client, "rapid_test", io);
 
     auto rack = ASSERT_NIL_P(
         client->racks.create(make_unique_channel_name("arc_rapid_test_rack"))
@@ -1746,7 +1785,10 @@ TEST(ArcEdgeCases, RapidStartStop) {
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -1779,16 +1821,7 @@ TEST(ArcEdgeCases, StopWithoutStart) {
         x::telem::FLOAT32_T
     );
 
-    synnax::arc::AutomationArc arc_prog{
-        {.name = make_unique_channel_name("nostart_test")}
-    };
-    arc_prog.source = synnax::arc::TextSource{
-        .text = ::arc::text::Text{
-            .raw = "func pass() {val f32} f32 { return val }\n" + io.input_ch.name +
-                   " -> pass() -> " + io.output_ch.name + "\n"
-        }
-    };
-    ASSERT_NIL(create_automation(client, arc_prog));
+    const auto arc_prog = create_passthrough_automation(client, "nostart_test", io);
 
     auto rack = ASSERT_NIL_P(
         client->racks.create(make_unique_channel_name("arc_nostart_test_rack"))
@@ -1809,7 +1842,10 @@ TEST(ArcEdgeCases, StopWithoutStart) {
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -1939,7 +1975,10 @@ TEST(ArcTests, testChannelConfigParam) {
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -2091,7 +2130,10 @@ TEST(ArcTests, testChannelConfigParamReadWrite) {
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -2132,16 +2174,11 @@ TEST(ArcEdgeCases, DoubleStart) {
         x::telem::FLOAT32_T
     );
 
-    synnax::arc::AutomationArc arc_prog{
-        {.name = make_unique_channel_name("double_start_test")}
-    };
-    arc_prog.source = synnax::arc::TextSource{
-        .text = ::arc::text::Text{
-            .raw = "func pass() {val f32} f32 { return val }\n" + io.input_ch.name +
-                   " -> pass() -> " + io.output_ch.name + "\n"
-        }
-    };
-    ASSERT_NIL(create_automation(client, arc_prog));
+    const auto arc_prog = create_passthrough_automation(
+        client,
+        "double_start_test",
+        io
+    );
 
     auto rack = ASSERT_NIL_P(
         client->racks.create(make_unique_channel_name("arc_double_start_rack"))
@@ -2172,7 +2209,10 @@ TEST(ArcEdgeCases, DoubleStart) {
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -2241,7 +2281,10 @@ TEST(ArcTests, testRestartResetsState) {
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -2363,7 +2406,10 @@ TEST(ArcTests, testStaticAuthorityConfig) {
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -2484,7 +2530,10 @@ TEST(ArcTests, testPerChannelAuthorityConfig) {
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -2593,7 +2642,10 @@ TEST(ArcTests, testDynamicSetAuthorityInSequence) {
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -2696,7 +2748,10 @@ TEST(ArcTests, testDynamicPerChannelSetAuthority) {
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -2794,7 +2849,10 @@ TEST(ArcTests, testSetAuthorityWithCalcInTopLevelFlow) {
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -2900,7 +2958,10 @@ TEST(ArcTests, testWriterOpensWithErrOnUnauthorizedFalse) {
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -2995,7 +3056,10 @@ TEST(ArcErrorHandling, WriterFailurePropagatesErrorStatus) {
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -3083,7 +3147,10 @@ TEST(ArcTests, testWriterOpensEagerlyBeforeFirstFrame) {
         empty_input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -3172,7 +3239,10 @@ TEST(ArcTests, ForwardsStampFromBeforeStart) {
     auto streamer = ASSERT_NIL_P(client->telem.open_streamer(
         synnax::framer::StreamerConfig{.channels = {output_idx.key, output_ch.key}}
     ));
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
     auto task = ASSERT_NIL_P(
         arc::Task::create(
             task_meta,
@@ -3280,7 +3350,10 @@ TEST(ArcTests, testReadOnlyNoWriteChannels) {
         input_frames
     );
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -3345,7 +3418,10 @@ TEST(ArcTests, testWriteOnlyNoReadChannels) {
     auto empty_frames = std::make_shared<std::vector<x::telem::Frame>>();
     auto mock_streamer = pipeline::testutil::simple_streamer_factory({}, empty_frames);
 
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(task_meta, ctx, task_cfg, mock_writer, mock_streamer)
@@ -3408,7 +3484,10 @@ TEST(ArcTests, ReadsItsOwnFirstWrite) {
     mock_streamer->open_gate = open.get_future().share();
 
     auto bus = std::make_shared<bypass::Bus>();
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
 
     auto task = ASSERT_NIL_P(
         arc::Task::create(
@@ -3516,7 +3595,10 @@ TEST(ArcTests, AnswersStartWhileFailedStartExits) {
     auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto hold = std::make_shared<Hold>();
-    auto ctx = std::make_shared<task::MockContext>(client);
+    auto ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
     auto task = ASSERT_NIL_P(
         arc::Task::create(
             task_meta,
@@ -3545,7 +3627,10 @@ TEST(ArcTests, AnswersStartWhileFailedStartExits) {
 /// the Core wrote while the Driver was down does not stay.
 TEST(ArcFactory, BootConfigureErrorWritesStatus) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    const auto ctx = std::make_shared<driver::task::MockContext>(client);
+    const auto ctx = std::make_shared<driver::task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
     synnax::task::Task task{.name = "arc_missing", .type = TASK_TYPE};
     task.config = nlohmann::json{{"arc_key", x::uuid::create().to_string()}};
     Factory factory;
@@ -3789,5 +3874,362 @@ sequence main {
     EXPECT_TRUE(std::ranges::any_of(r.writer->writes->snapshot(), [&r](const auto &fr) {
         return fr.contains(r.out);
     }));
+}
+
+/// @brief runs Arc programs that call exit. A mock streamer sends each value of the
+/// trigger channel in its own frame, and the task writes to the Core.
+class ArcExit : public ::testing::Test {
+protected:
+    std::shared_ptr<synnax::Synnax> client = std::make_shared<synnax::Synnax>(
+        new_test_client()
+    );
+    std::shared_ptr<task::MockContext> ctx = std::make_shared<task::MockContext>(
+        client
+    );
+    synnax::channel::Channel trig{
+        .name = make_unique_channel_name("exit_trig"),
+        .data_type = x::telem::UINT8_T,
+        .is_virtual = true,
+    };
+    synnax::channel::Channel out{
+        .name = make_unique_channel_name("exit_out"),
+        .data_type = x::telem::UINT8_T,
+        .is_virtual = true,
+    };
+    std::unique_ptr<arc::Task> task;
+
+    void SetUp() override {
+        ASSERT_NIL(this->client->channels.create(this->trig));
+        ASSERT_NIL(this->client->channels.create(this->out));
+    }
+
+    void TearDown() override {
+        if (this->task != nullptr) this->task->stop("test_stop", true);
+    }
+
+    /// @brief starts a task that runs src and reads values from the trigger channel.
+    /// A read_err fails the command streamer after the last value.
+    void start(
+        const std::string &src,
+        const std::vector<uint8_t> &values,
+        std::shared_ptr<pipeline::WriterFactory> writers = nullptr,
+        const x::errors::Error &read_err = x::errors::NIL
+    ) {
+        if (writers == nullptr)
+            writers = std::make_shared<pipeline::SynnaxWriterFactory>(this->client);
+        synnax::arc::AutomationArc prog{{.name = make_unique_channel_name("exit")}};
+        prog.source = synnax::arc::TextSource{
+            .text = ::arc::text::Text{.raw = "import program\n" + src}
+        };
+        ASSERT_NIL(create_automation(this->client, prog));
+        const auto rack = ASSERT_NIL_P(
+            this->client->racks.create(make_unique_channel_name("arc_exit_rack"))
+        );
+        synnax::task::Task meta{
+            .rack = rack.key,
+            .name = "arc_exit_test",
+            .type = "arc_runtime",
+        };
+        meta.config = nlohmann::json{{"arc_key", prog.key.to_string()}};
+        auto parser = x::json::Parser(meta.config);
+        auto cfg = ASSERT_NIL_P(arc::TaskConfig::parse(this->client, parser));
+        auto frames = std::make_shared<std::vector<x::telem::Frame>>();
+        // A source skips a series whose alignment is below the last one it read, so
+        // each value gets the next alignment.
+        for (std::uint32_t i = 0; i < values.size(); i++) {
+            auto series = x::telem::Series(values[i]);
+            series.alignment = x::telem::Alignment(1, i);
+            frames->emplace_back(this->trig.key, std::move(series));
+        }
+        // The streamer ends after the values, and its close returns read_err.
+        std::shared_ptr<std::vector<x::errors::Error>> read_errs;
+        if (read_err) {
+            read_errs = std::make_shared<std::vector<x::errors::Error>>(values.size());
+            read_errs->push_back(read_err);
+            frames->emplace_back();
+        }
+        this->task = ASSERT_NIL_P(
+            arc::Task::create(
+                meta,
+                this->ctx,
+                cfg,
+                writers,
+                std::make_shared<pipeline::testutil::StreamerFactory>(
+                    std::vector<x::errors::Error>{},
+                    std::make_shared<std::vector<pipeline::testutil::StreamerConfig>>(
+                        std::vector{pipeline::testutil::StreamerConfig{
+                            frames,
+                            read_errs,
+                            read_err,
+                        }}
+                    )
+                )
+            )
+        );
+        this->task->start("test_start");
+    }
+
+    /// @brief returns the status that an exit call wrote, or null.
+    [[nodiscard]] std::shared_ptr<const synnax::task::Status> exited() const {
+        for (const auto &s: this->ctx->snapshot())
+            if (!s.details.running && s.description == EXIT_DESCRIPTION)
+                return std::make_shared<const synnax::task::Status>(s);
+        return nullptr;
+    }
+};
+
+/// @brief it should stop the task from a stage with the status that program.exit
+/// sets.
+TEST_F(ArcExit, StopsFromStage) {
+    this->start(
+        "sequence main {\n"
+        "    stage burn {\n"
+        "        " +
+            this->trig.name +
+            " == 2 => program.exit(message=\"Burn complete\", variant=\"info\")\n"
+            "    }\n"
+            "}\n" +
+            this->trig.name + " == 1 => main\n",
+        {1, 2}
+    );
+    ASSERT_EVENTUALLY_TRUE(this->exited() != nullptr);
+    const auto status = this->exited();
+    EXPECT_EQ(status->variant, synnax::status::VARIANT_INFO);
+    EXPECT_EQ(status->message, "Burn complete");
+    EXPECT_FALSE(this->task->stop("test_stop", false));
+}
+
+/// @brief it should stop the task from a step of a sequence.
+TEST_F(ArcExit, StopsFromSequenceStep) {
+    this->start(
+        "sequence main {\n"
+        "    stage hold {\n"
+        "        " +
+            this->trig.name +
+            " == 2 => next\n"
+            "    }\n"
+            "    program.exit(message=\"Sequence done\", variant=\"warning\")\n"
+            "}\n" +
+            this->trig.name + " == 1 => main\n",
+        {1, 2}
+    );
+    ASSERT_EVENTUALLY_TRUE(this->exited() != nullptr);
+    const auto status = this->exited();
+    EXPECT_EQ(status->variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(status->message, "Sequence done");
+}
+
+/// @brief it should skip a falsy value, write the outputs of the exiting cycle, then
+/// stop with the default status and release control of its channels.
+TEST_F(ArcExit, DeliversWritesThenReleasesControl) {
+    auto streamer = ASSERT_NIL_P(this->client->telem.open_streamer(
+        synnax::framer::StreamerConfig{.channels = {this->out.key}}
+    ));
+    this->start(
+        this->trig.name + " -> " + this->out.name + "\n" + this->trig.name +
+            " => program.exit()\n",
+        {0, 7}
+    );
+    std::vector<uint8_t> written;
+    while (written.size() < 2) {
+        auto fr = ASSERT_NIL_P(streamer.read());
+        if (fr.contains(this->out.key))
+            written.push_back(fr.at<uint8_t>(this->out.key, 0));
+    }
+    EXPECT_EQ(written, (std::vector<uint8_t>{0, 7}));
+    ASSERT_EVENTUALLY_TRUE(this->exited() != nullptr);
+    const auto status = this->exited();
+    EXPECT_EQ(status->variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(status->message, "Stopped task");
+    auto writer = ASSERT_NIL_P(this->client->telem.open_writer(
+        synnax::framer::WriterConfig{
+            .channels = {this->out.key},
+            .start = x::telem::TimeStamp::now(),
+            .authorities = {x::control::AUTHORITY_ABSOLUTE},
+            .subject = x::control::Subject{"exit_test_writer"},
+            .err_on_unauthorized = true,
+        }
+    ));
+    ASSERT_NIL(writer.close());
+    streamer.close_send();
+    ASSERT_NIL(streamer.close());
+}
+
+/// @brief it should start again after an exit, with no wait on the past exit thread.
+TEST_F(ArcExit, StartsAgainAfterExit) {
+    this->start(this->trig.name + " == 1 => program.exit()\n", {1});
+    ASSERT_EVENTUALLY_TRUE(this->exited() != nullptr);
+    const auto exits = this->ctx->snapshot().size();
+    synnax::task::Command start_cmd{.type = "start", .key = "exit_restart"};
+    x::breaker::Breaker breaker;
+    this->task->exec(start_cmd, breaker);
+    ASSERT_EVENTUALLY_TRUE([&] {
+        const auto statuses = this->ctx->snapshot();
+        for (size_t i = exits; i < statuses.size(); i++)
+            if (statuses[i].details.running) return true;
+        return false;
+    }());
+}
+
+/// @brief it should keep the error of a pipeline that fails while it writes the
+/// exiting cycle, and start again without a wait on the cancelled exit.
+TEST_F(ArcExit, PipelineErrorCancelsExit) {
+    auto writers = std::make_shared<pipeline::testutil::WriterFactory>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::vector<x::errors::Error>{},
+        std::vector<x::errors::Error>{
+            x::errors::Error(x::errors::VALIDATION, "rejected")
+        },
+        std::vector<int>{0}
+    );
+    this->start(
+        this->trig.name + " -> " + this->out.name + "\n" + this->trig.name +
+            " == 1 => program.exit()\n",
+        {1},
+        writers
+    );
+    ASSERT_EVENTUALLY_TRUE(
+        find_status_by_variant(this->ctx->snapshot(), synnax::status::VARIANT_ERROR) !=
+        nullptr
+    );
+    const auto exits = this->ctx->snapshot().size();
+    synnax::task::Command start_cmd{.type = "start", .key = "exit_error_restart"};
+    x::breaker::Breaker breaker;
+    this->task->exec(start_cmd, breaker);
+    EXPECT_EQ(this->exited(), nullptr);
+    ASSERT_EVENTUALLY_TRUE([&] {
+        const auto statuses = this->ctx->snapshot();
+        for (size_t i = exits; i < statuses.size(); i++)
+            if (statuses[i].details.running) return true;
+        return false;
+    }());
+}
+
+/// @brief it should keep an error of the command streamer as the final status of a
+/// later exit.
+TEST_F(ArcExit, KeepsStreamerErrorAfterExit) {
+    const std::string message = "Failed to stream commands to the Arc program";
+    this->start(
+        "import time\n"
+        "sequence main {\n"
+        "    stage hold {\n"
+        "        time.wait(duration=500ms) => next\n"
+        "    }\n"
+        "    program.exit(message=\"Done\", variant=\"info\")\n"
+        "}\n" +
+            this->trig.name + " == 1 => main\n",
+        {1},
+        nullptr,
+        x::errors::Error(x::errors::VALIDATION, "stream lost")
+    );
+    const auto stream_errors = [&] {
+        size_t n = 0;
+        for (const auto &s: this->ctx->snapshot())
+            if (s.variant == synnax::status::VARIANT_ERROR && s.message == message) n++;
+        return n;
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        this->exited() != nullptr || stream_errors() >= 2,
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    EXPECT_EQ(this->exited(), nullptr);
+    const auto last = this->ctx->snapshot().back();
+    EXPECT_EQ(last.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_FALSE(last.details.running);
+    EXPECT_EQ(last.message, message);
+    EXPECT_EQ(last.description, "stream lost");
+}
+
+/// @brief it should stop once, with the writer error as the final status, when the
+/// writer fails to close after an exit drains the outputs.
+TEST_F(ArcExit, WriterCloseErrorDuringExitStopsOnce) {
+    for (int i = 0; i < 30; i++) {
+        this->ctx = std::make_shared<task::MockContext>(this->client);
+        auto writers = std::make_shared<pipeline::testutil::WriterFactory>(
+            std::make_shared<x::sync::List<x::telem::Frame>>(),
+            std::vector<x::errors::Error>{},
+            std::vector<x::errors::Error>{
+                x::errors::Error(x::errors::VALIDATION, "close rejected")
+            }
+        );
+        this->start(
+            this->trig.name + " -> " + this->out.name + "\n" + this->trig.name +
+                " == 1 => program.exit()\n",
+            {1},
+            writers
+        );
+        ASSERT_EVENTUALLY_TRUE(
+            find_status_by_variant(
+                this->ctx->snapshot(),
+                synnax::status::VARIANT_ERROR
+            ) != nullptr
+        ) << "iteration "
+          << i;
+        EXPECT_FALSE(this->task->stop("test_stop", false)) << "iteration " << i;
+        const auto last = this->ctx->snapshot().back();
+        EXPECT_EQ(last.variant, synnax::status::VARIANT_ERROR) << "iteration " << i;
+        EXPECT_FALSE(last.details.running) << "iteration " << i;
+        EXPECT_EQ(last.description, "close rejected") << "iteration " << i;
+        this->task.reset();
+    }
+}
+
+/// @brief it should stop in one valid final state when a stop command races an exit
+/// call. The stop command's status always comes last, and the exit status, if any,
+/// comes before it. The spec cannot force the cancel branch of a pending exit.
+TEST_F(ArcExit, StopRacingExitEndsInOneValidState) {
+    for (int i = 0; i < 50; i++) {
+        this->ctx = std::make_shared<task::MockContext>(this->client);
+        this->start(this->trig.name + " == 1 => program.exit()\n", {1});
+        std::this_thread::sleep_for(std::chrono::microseconds(i * 100));
+        const auto key = "race_stop_" + std::to_string(i);
+        auto stopped = std::async(std::launch::async, [&] {
+            synnax::task::Command cmd{.type = "stop", .key = key};
+            x::breaker::Breaker breaker;
+            this->task->exec(cmd, breaker);
+        });
+        if (stopped.wait_for(std::chrono::seconds(10)) != std::future_status::ready) {
+            ADD_FAILURE() << "stop deadlocked on iteration " << i;
+            std::abort();
+        }
+        const auto statuses = this->ctx->snapshot();
+        ASSERT_FALSE(statuses.empty()) << "iteration " << i;
+        const auto &last = statuses.back();
+        EXPECT_EQ(last.details.cmd, key) << "iteration " << i;
+        EXPECT_FALSE(last.details.running) << "iteration " << i;
+        EXPECT_EQ(last.variant, synnax::status::VARIANT_SUCCESS) << "iteration " << i;
+        EXPECT_EQ(last.message, "Stopped task") << "iteration " << i;
+        EXPECT_NE(last.description, EXIT_DESCRIPTION) << "iteration " << i;
+        size_t exits = 0;
+        for (const auto &s: statuses) {
+            EXPECT_NE(s.variant, synnax::status::VARIANT_ERROR) << "iteration " << i;
+            if (s.description == EXIT_DESCRIPTION) exits++;
+        }
+        EXPECT_LE(exits, 1) << "iteration " << i;
+        this->task.reset();
+    }
+}
+
+/// @brief it should report an unknown variant as an error.
+TEST(ArcExitStatus, UnknownVariantIsError) {
+    const auto s = exit_status({.message = "", .variant = "bogus"});
+    EXPECT_EQ(s.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(s.message, "Stopped task");
+    EXPECT_EQ(
+        s.description,
+        "The program stopped the task with the unknown variant \"bogus\"."
+    );
+}
+
+/// @brief it should keep a known variant and default an empty one to success.
+TEST(ArcExitStatus, KnownAndEmptyVariants) {
+    EXPECT_EQ(
+        exit_status({.message = "m", .variant = "warning"}).variant,
+        synnax::status::VARIANT_WARNING
+    );
+    const auto s = exit_status({});
+    EXPECT_EQ(s.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(s.description, EXIT_DESCRIPTION);
 }
 }

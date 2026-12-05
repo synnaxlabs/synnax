@@ -512,9 +512,8 @@ describe("Auth login", () => {
     const note = getBySelector(container, ERROR);
     expect(note.textContent).toBe(message);
     expect(note.classList).not.toContain(GHOST);
-    expect(screen.getByRole("button", { name: /Log in/ }).nextElementSibling).toBe(
-      note,
-    );
+    const form = screen.getByRole("button", { name: /Log in/ }).closest("form");
+    expect(form?.nextElementSibling).toBe(note);
   });
 
   it("should explain a rejected provider login on a passwordless Core", async () => {

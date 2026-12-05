@@ -741,11 +741,6 @@ func (g *Graph) reconcile(
 		if err != nil {
 			return err
 		}
-		paths, err := foldedPaths(ctx, tx, batch)
-		if err != nil {
-			return err
-		}
-		unresolvedNames = append(unresolvedNames, paths...)
 		var reconciled []channel.Channel
 		reconciled, valid = g.reconcileQueued(
 			ctx, tx, queued, unresolvedNames, analyzer,
@@ -771,8 +766,8 @@ func (g *Graph) reconcile(
 
 // applyChanges applies each change in latest to the Graph and adds the dependents to
 // reconcile to queued. It returns the changes to notify, the names of the top-level
-// channels that a dependent may now resolve, and the calculated channels whose data
-// types changed.
+// channels and the paths of the channels in folders that a dependent may now resolve,
+// and the calculated channels whose data types changed.
 func (g *Graph) applyChanges(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -819,34 +814,49 @@ func (g *Graph) applyChanges(
 		if ch.Group == nil {
 			unresolvedNames = append(unresolvedNames, ch.Name)
 		}
-		prev, tracked := g.mu.nodes[chg.Key]
-		c, calculated := calcs[chg.Key]
-		if !calculated {
-			delete(g.mu.reported, chg.Key)
-			if tracked {
-				g.removeNode(chg.Key)
-				g.mu.rejected.Remove(chg.Key)
-			}
-			g.enqueueDependents(chg.Key, queued)
-			continue
-		}
-		var held *node
-		if tracked {
-			held = &prev
-		}
-		if update, changed := g.applyCalculated(
-			ctx,
-			tx,
-			ch,
-			c,
-			held,
-			analyzer,
+		if update, changed := g.applyUpdate(
+			ctx, tx, ch, calcs, analyzer, queued,
 		); changed {
 			updates = append(updates, update)
 		}
-		g.enqueueDependents(ch.Key(), queued)
 	}
-	return batch, unresolvedNames, updates, nil
+	paths, err := foldedPaths(ctx, tx, batch)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return batch, append(unresolvedNames, paths...), updates, nil
+}
+
+// applyUpdate applies the update of the stored channel ch to the Graph and adds its
+// dependents to queued. calcs maps the output of each calculation to the calculation.
+// It returns ch with its new data type, and reports whether the data type changed.
+func (g *Graph) applyUpdate(
+	ctx context.Context,
+	tx gorp.Tx,
+	ch channel.Channel,
+	calcs map[channel.Key]calculation.Calculation,
+	analyzer *compiler.Analyzer,
+	queued set.Set[channel.Key],
+) (channel.Channel, bool) {
+	key := ch.Key()
+	prev, tracked := g.mu.nodes[key]
+	c, calculated := calcs[key]
+	if !calculated {
+		delete(g.mu.reported, key)
+		if tracked {
+			g.removeNode(key)
+			g.mu.rejected.Remove(key)
+		}
+		g.enqueueDependents(key, queued)
+		return channel.Channel{}, false
+	}
+	var held *node
+	if tracked {
+		held = &prev
+	}
+	update, changed := g.applyCalculated(ctx, tx, ch, c, held, analyzer)
+	g.enqueueDependents(key, queued)
+	return update, changed
 }
 
 // applyDelete removes the node of the deleted channel with key and adds its dependents

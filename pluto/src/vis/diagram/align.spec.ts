@@ -827,6 +827,338 @@ describe("rotateNodesAroundCenter", () => {
   });
 });
 
+const createLayout = (
+  key: string,
+  position: xy.XY,
+  dims: { width: number; height: number } = { width: 20, height: 20 },
+  handles: Diagram.HandleLayout[] = [],
+): Diagram.NodeLayout =>
+  new Diagram.NodeLayout(key, box.construct(position, dims), handles);
+
+const topLefts = (layouts: Diagram.NodeLayout[]): Record<string, xy.XY> =>
+  Object.fromEntries(layouts.map((l) => [l.key, box.topLeft(l.box)]));
+
+describe("keepStill", () => {
+  it("should move every layout so that the anchor returns to where it was", () => {
+    const layouts = [
+      createLayout("a", { x: 10, y: 0 }),
+      createLayout("b", { x: 40, y: 5 }),
+    ];
+    Diagram.alignNodesToLocation(layouts, "left");
+    Diagram.keepStill(layouts, "b", { x: 40, y: 5 });
+    expect(topLefts(layouts)).toEqual({ a: { x: 40, y: 0 }, b: { x: 40, y: 5 } });
+  });
+
+  it("should leave the layouts in place when no layout has the anchor's key", () => {
+    const layouts = [createLayout("a", { x: 10, y: 0 })];
+    Diagram.keepStill(layouts, "missing", { x: 0, y: 0 });
+    expect(topLefts(layouts)).toEqual({ a: { x: 10, y: 0 } });
+  });
+});
+
+describe("gapsOf", () => {
+  it("should return the gaps between neighbors in position order", () => {
+    const layouts = [
+      createLayout("c", { x: 100, y: 0 }),
+      createLayout("a", { x: 0, y: 0 }),
+      createLayout("b", { x: 30, y: 0 }),
+    ];
+    expect(Diagram.gapsOf(layouts, "x")).toEqual([10, 50]);
+  });
+
+  it("should return a gap below zero for layouts that overlap", () => {
+    const layouts = [
+      createLayout("a", { x: 0, y: 0 }),
+      createLayout("b", { x: 0, y: 15 }),
+    ];
+    expect(Diagram.gapsOf(layouts, "y")).toEqual([-5]);
+  });
+});
+
+describe("sharedGap", () => {
+  it("should return the most common gap when the gaps differ by one grid step", () => {
+    const layouts = [
+      createLayout("a", { x: 0, y: 0 }),
+      createLayout("b", { x: 32, y: 0 }),
+      createLayout("c", { x: 64, y: 0 }),
+      createLayout("d", { x: 102, y: 0 }),
+    ];
+    expect(Diagram.sharedGap(layouts, "x")).toBe(12);
+  });
+
+  it("should return null when the gaps differ by more than one grid step", () => {
+    const layouts = [
+      createLayout("a", { x: 0, y: 0 }),
+      createLayout("b", { x: 30, y: 0 }),
+      createLayout("c", { x: 80, y: 0 }),
+    ];
+    expect(Diagram.sharedGap(layouts, "x")).toBeNull();
+  });
+
+  it("should return null for a single layout", () => {
+    expect(Diagram.sharedGap([createLayout("a", { x: 0, y: 0 })], "x")).toBeNull();
+  });
+});
+
+describe("stackNodes", () => {
+  it("should place the layouts with one gap from the first layout", () => {
+    const layouts = [
+      createLayout("a", { x: 0, y: 0 }),
+      createLayout("b", { x: 25, y: 4 }),
+      createLayout("c", { x: 90, y: 0 }),
+    ];
+    Diagram.stackNodes(layouts, "x", 6);
+    expect(topLefts(layouts)).toEqual({
+      a: { x: 0, y: 0 },
+      b: { x: 26, y: 4 },
+      c: { x: 52, y: 0 },
+    });
+  });
+
+  it("should keep the anchor still and place the layouts on both sides of it", () => {
+    const layouts = [
+      createLayout("a", { x: 0, y: 0 }),
+      createLayout("b", { x: 50, y: 0 }),
+      createLayout("c", { x: 90, y: 0 }),
+    ];
+    Diagram.stackNodes(layouts, "x", 10, "b");
+    expect(topLefts(layouts)).toEqual({
+      a: { x: 20, y: 0 },
+      b: { x: 50, y: 0 },
+      c: { x: 80, y: 0 },
+    });
+  });
+
+  it("should place each gap in position order", () => {
+    const layouts = [
+      createLayout("a", { x: 0, y: 0 }),
+      createLayout("b", { x: 0, y: 30 }),
+      createLayout("c", { x: 0, y: 60 }),
+    ];
+    Diagram.stackNodes(layouts, "y", [0, -5]);
+    expect(topLefts(layouts)).toEqual({
+      a: { x: 0, y: 0 },
+      b: { x: 0, y: 20 },
+      c: { x: 0, y: 35 },
+    });
+  });
+});
+
+describe("spreadGaps", () => {
+  it("should keep the gaps as they are when the drag has not moved", () => {
+    expect(Diagram.spreadGaps([4, 10], 7, 0)).toEqual([4, 10]);
+  });
+
+  it("should ease each gap to the shared gap over the first steps of the drag", () => {
+    const [low, high] = Diagram.spreadGaps([4, 10], 7, 1.5);
+    expect(low).toBeCloseTo(7);
+    expect(high).toBeCloseTo(10);
+  });
+
+  it("should set every gap to the base plus the change after three grid steps", () => {
+    expect(Diagram.spreadGaps([0, 40], 20, 18)).toEqual([38, 38]);
+  });
+});
+
+describe("distributeNodes on a grid", () => {
+  it("should land the first handle of each middle layout on the grid", () => {
+    const layouts = [
+      createLayout("a", { x: 0, y: 0 }),
+      createLayout("b", { x: 50, y: 0 }, undefined, [
+        new Diagram.HandleLayout({ x: 10, y: 0 }, "left"),
+      ]),
+      createLayout("c", { x: 101, y: 0 }),
+    ];
+    Diagram.distributeNodes(layouts, "x", 6);
+    expect(topLefts(layouts)).toEqual({
+      a: { x: 0, y: 0 },
+      b: { x: 50, y: 0 },
+      c: { x: 101, y: 0 },
+    });
+  });
+
+  it("should land the top left corner of a middle layout with no handles", () => {
+    const layouts = [
+      createLayout("a", { x: 0, y: 0 }),
+      createLayout("b", { x: 50, y: 0 }),
+      createLayout("c", { x: 101, y: 0 }),
+    ];
+    Diagram.distributeNodes(layouts, "x", 6);
+    expect(topLefts(layouts).b).toEqual({ x: 48, y: 0 });
+  });
+
+  it("should keep the gaps within one grid step of each other", () => {
+    const layouts = [
+      createLayout("a", { x: 0, y: 0 }),
+      createLayout("b", { x: 30, y: 0 }, { width: 19, height: 20 }),
+      createLayout("c", { x: 80, y: 0 }),
+      createLayout("d", { x: 149, y: 0 }),
+    ];
+    Diagram.distributeNodes(layouts, "x", 6);
+    expect(topLefts(layouts).b).toEqual({ x: 48, y: 0 });
+    expect(topLefts(layouts).c).toEqual({ x: 96, y: 0 });
+    expect(Diagram.gapsOf(layouts, "x")).toEqual([28, 29, 33]);
+  });
+});
+
+describe("NodeLayout.clone", () => {
+  it("should return a copy that moves apart from the layout", () => {
+    const layout = createLayout("a", { x: 0, y: 0 }, undefined, [
+      new Diagram.HandleLayout({ x: 0, y: 10 }, "left"),
+    ]);
+    const copy = layout.clone();
+    copy.box = box.construct({ x: 50, y: 0 }, box.dims(copy.box));
+    expect(layout.handles[0].absolutePosition).toEqual({ x: 0, y: 10 });
+    expect(copy.handles[0].absolutePosition).toEqual({ x: 50, y: 10 });
+  });
+});
+
+describe("straightenLines", () => {
+  const createEnd = (
+    mover: string,
+    position: xy.XY,
+    side: Diagram.LineEnd["side"],
+    top: number = position.y - 10,
+  ): Diagram.LineEnd => ({
+    mover,
+    position,
+    side,
+    box: box.construct({ x: position.x - 10, y: top }, { width: 20, height: 20 }),
+  });
+
+  it("should move the end with fewer lines across the line", () => {
+    const moves = Diagram.straightenLines({
+      lines: [
+        {
+          source: createEnd("a", { x: 10, y: 10 }, "right"),
+          target: createEnd("b", { x: 50, y: 13 }, "left"),
+        },
+      ],
+      selected: new Set(),
+      fixed: new Set(),
+      degree: new Map([
+        ["a", 1],
+        ["b", 2],
+      ]),
+    });
+    expect(Object.fromEntries(moves)).toEqual({ a: { x: 0, y: 3 } });
+  });
+
+  it("should move a selected end to its partner outside the selection", () => {
+    const moves = Diagram.straightenLines({
+      lines: [
+        {
+          source: createEnd("a", { x: 10, y: 10 }, "right"),
+          target: createEnd("b", { x: 50, y: 13 }, "left"),
+        },
+      ],
+      selected: new Set(["b"]),
+      fixed: new Set(),
+      degree: new Map([["b", 1]]),
+    });
+    expect(Object.fromEntries(moves)).toEqual({ b: { x: 0, y: -3 } });
+  });
+
+  it("should never move a fixed end", () => {
+    const moves = Diagram.straightenLines({
+      lines: [
+        {
+          source: createEnd("a", { x: 10, y: 10 }, "right"),
+          target: createEnd("b", { x: 50, y: 13 }, "left"),
+        },
+      ],
+      selected: new Set(["a"]),
+      fixed: new Set(["a"]),
+      degree: new Map(),
+    });
+    expect(moves.size).toBe(0);
+  });
+
+  it("should skip a line whose symbols do not overlap across it", () => {
+    const moves = Diagram.straightenLines({
+      lines: [
+        {
+          source: createEnd("a", { x: 10, y: 10 }, "right"),
+          target: createEnd("b", { x: 50, y: 40 }, "left"),
+        },
+      ],
+      selected: new Set(),
+      fixed: new Set(),
+      degree: new Map(),
+    });
+    expect(moves.size).toBe(0);
+  });
+
+  it("should straighten each line of a run from where earlier moves put its ends", () => {
+    const moves = Diagram.straightenLines({
+      lines: [
+        {
+          source: createEnd("a", { x: 10, y: 10 }, "right"),
+          target: createEnd("b", { x: 50, y: 13 }, "left"),
+        },
+        {
+          source: createEnd("b", { x: 70, y: 13 }, "right"),
+          target: createEnd("c", { x: 110, y: 16 }, "left"),
+        },
+        {
+          source: createEnd("c", { x: 130, y: 16 }, "right"),
+          target: createEnd("d", { x: 170, y: 19 }, "left"),
+        },
+      ],
+      selected: new Set(),
+      fixed: new Set(),
+      degree: new Map([
+        ["a", 1],
+        ["b", 2],
+        ["c", 2],
+        ["d", 1],
+      ]),
+    });
+    expect(Object.fromEntries(moves)).toEqual({
+      a: { x: 0, y: 3 },
+      c: { x: 0, y: -3 },
+      d: { x: 0, y: -6 },
+    });
+  });
+
+  it("should never bend a line it already straightened", () => {
+    const moves = Diagram.straightenLines({
+      lines: [
+        {
+          source: createEnd("a", { x: 10, y: 10 }, "right"),
+          target: createEnd("b", { x: 50, y: 13 }, "left"),
+        },
+        {
+          source: createEnd("a", { x: 10, y: 30 }, "right"),
+          target: createEnd("b", { x: 50, y: 36 }, "left"),
+        },
+      ],
+      selected: new Set(),
+      fixed: new Set(),
+      degree: new Map([
+        ["a", 2],
+        ["b", 2],
+      ]),
+    });
+    expect(Object.fromEntries(moves)).toEqual({ b: { x: 0, y: -3 } });
+  });
+
+  it("should skip a line whose handles do not face each other", () => {
+    const moves = Diagram.straightenLines({
+      lines: [
+        {
+          source: createEnd("a", { x: 10, y: 10 }, "left"),
+          target: createEnd("b", { x: 50, y: 13 }, "right"),
+        },
+      ],
+      selected: new Set(),
+      fixed: new Set(),
+      degree: new Map(),
+    });
+    expect(moves.size).toBe(0);
+  });
+});
+
 describe("flipNodesAcrossCenter", () => {
   const createLayouts = (): Diagram.NodeLayout[] => [
     new Diagram.NodeLayout(

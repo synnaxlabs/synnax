@@ -81,3 +81,25 @@
 - At 46rem the parents hide, and Start child and Next move to a hover cover over the
   time. At 38rem finished times hide. At 34rem live times and the explorer button hide.
   A line without Next keeps its slot, so the times line up.
+
+## Search palette
+
+- A result is one short line: its icon, its name, and only the facts that tell results
+  of its type apart, such as the start and the duration of a range. Each type sets its
+  own line.
+- The pane beside the list shows the highlighted result: its name and type, the facts
+  that describe it, then its actions at the foot. The pane shows no live data, such as
+  values or sparklines.
+- Enter does what a click does. Cmd+Enter does the same in a new place: beside the
+  focused tab, or in a new plot or log. Alt+Enter is the most used other action of the
+  type, and a type can have none. Cmd+E renames the result, and on a calculated channel
+  it edits the calculation. Cmd+K opens the menu of the result with these actions first.
+  A right-click opens the same menu.
+- Start and Stop of a task or an Arc have no key. They are only in the menu, because a
+  wrong key stops a capture or moves hardware.
+- A channel acts by its kind. A stored or calculated channel plots: "Add to plot" when a
+  plot has the focus, else "Plot", and "New plot" on Cmd+Enter. A virtual channel with
+  no expression, or an index, logs the same way.
+- The list takes 48% of the palette, at least 340 px, and the pane takes the rest. A
+  palette narrower than 140rem puts the pane under the list, 220 px tall. A short window
+  takes results away, never the actions.

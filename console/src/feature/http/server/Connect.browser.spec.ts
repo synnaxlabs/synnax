@@ -15,7 +15,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { HTTP } from "@/feature/http";
 import { createRunningRack } from "@/platform/device/testutil";
-import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { createSecret } from "@/platform/secret/testutil";
 import { commitFieldInput, selectFromDropdown } from "@/platform/task/testutil";
 
@@ -64,7 +64,7 @@ describe("HTTP.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("www.example.com"), {
       target: { value: "weather.example.com" },
     });
-    pressSaveTrigger();
+    pressSubmit();
     const key = await result();
     if (key == null) throw new Error("the modal closed without a server");
     created.push(key);
@@ -86,7 +86,7 @@ describe("HTTP.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByDisplayValue(server.name), {
       target: { value: name },
     });
-    pressSaveTrigger();
+    pressSubmit();
     expect(await result()).toBe(server.key);
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.name).toBe(name);
@@ -109,7 +109,7 @@ describe("HTTP.Server.useConnectModal", () => {
     );
     await screen.findByDisplayValue(server.name);
     commitFieldInput(screen.getByLabelText<HTMLInputElement>("Timeout"), "30");
-    pressSaveTrigger();
+    pressSubmit();
     expect(await result()).toBe(server.key);
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.timeout).toBe(TimeSpan.seconds(30).nanoseconds);
@@ -131,7 +131,7 @@ describe("HTTP.Server.useConnectModal", () => {
       http.server.set({ path: ["name"], value: renamed }),
     );
     await screen.findByDisplayValue(renamed);
-    pressSaveTrigger();
+    pressSubmit();
     expect(await result()).toBe(server.key);
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.name).toBe(renamed);
@@ -156,7 +156,7 @@ describe("HTTP.Server.useConnectModal", () => {
       { client },
     );
     commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("8443"), "");
-    pressSaveTrigger();
+    pressSubmit();
     expect(await result()).toBe(server.key);
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.address.port).toBeUndefined();
@@ -177,7 +177,7 @@ describe("HTTP.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("key"), {
       target: { value: "api_key" },
     });
-    pressSaveTrigger();
+    pressSubmit();
     expect(await result()).toBe(server.key);
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.auth).toEqual({
@@ -200,7 +200,7 @@ describe("HTTP.Server.useConnectModal", () => {
     fireEvent.change(screen.getByDisplayValue(server.name), {
       target: { value: name },
     });
-    pressSaveTrigger();
+    pressSubmit();
     expect(await result()).toBe(server.key);
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.auth).toEqual({ type: "bearer", token: token.key });
@@ -218,7 +218,7 @@ describe("HTTP.Server.useConnectModal", () => {
     );
     expect(await screen.findByText(password.name)).toBeTruthy();
     fireEvent.change(screen.getByDisplayValue("ops"), { target: { value: "admin" } });
-    pressSaveTrigger();
+    pressSubmit();
     expect(await result()).toBe(server.key);
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.auth).toEqual({
@@ -269,7 +269,7 @@ describe("HTTP.Server.useConnectModal", () => {
       target: { value: "/state" },
     });
     fireEvent.change(screen.getByPlaceholderText("ok"), { target: { value: "up" } });
-    pressSaveTrigger();
+    pressSubmit();
     expect(await result()).toBe(server.key);
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.healthCheck.response).toEqual({
@@ -300,7 +300,7 @@ describe("HTTP.Server.useConnectModal", () => {
     );
     expect(await screen.findByDisplayValue("3")).toBeTruthy();
     fireEvent.click(screen.getByText("Boolean"));
-    pressSaveTrigger();
+    pressSubmit();
     expect(await result()).toBe(server.key);
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.healthCheck.response).toEqual({
@@ -326,7 +326,7 @@ describe("HTTP.Server.useConnectModal", () => {
       target: { value: "/ready" },
     });
     await selectFromDropdown("GET", "HEAD");
-    pressSaveTrigger();
+    pressSubmit();
     expect(await result()).toBe(server.key);
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.healthCheck).toMatchObject({
@@ -364,7 +364,7 @@ describe("HTTP.Server.useConnectModal", () => {
     await screen.findByDisplayValue("/status");
     await selectFromDropdown("POST", "HEAD");
     await waitFor(() => expect(screen.queryByText("Expected value")).toBeNull());
-    pressSaveTrigger();
+    pressSubmit();
     expect(await result()).toBe(server.key);
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.healthCheck.body).toBe("");
@@ -388,7 +388,7 @@ describe("HTTP.Server.useConnectModal", () => {
     );
     expect(await screen.findByDisplayValue("/status")).toBeTruthy();
     fireEvent.click(screen.getByText("Any success"));
-    pressSaveTrigger();
+    pressSubmit();
     expect(await result()).toBe(server.key);
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.healthCheck.response).toBeUndefined();
@@ -407,7 +407,7 @@ describe("HTTP.Server.useConnectModal", () => {
     );
     expect(await screen.findByDisplayValue("3")).toBeTruthy();
     fireEvent.click(screen.getByText("Null"));
-    pressSaveTrigger();
+    pressSubmit();
     expect(await result()).toBe(server.key);
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.healthCheck.response).toEqual({
@@ -434,7 +434,7 @@ describe("HTTP.Server.useConnectModal", () => {
     fireEvent.change(screen.getByPlaceholderText('{"check": "ping"}'), {
       target: { value: '{"check": "all"}' },
     });
-    pressSaveTrigger();
+    pressSubmit();
     expect(await result()).toBe(server.key);
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.healthCheck).toMatchObject({

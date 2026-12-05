@@ -263,8 +263,19 @@ class TestMethods:
         client = sy.Synnax(
             host=host, port=port, username=username, password=password, secure=False
         )
-        client.auth.logout()
+        client.auth.log_out()
         assert sorted(client.auth.retrieve_methods()) == ["api_key", "password"]
+        assert not client.auth.authenticated
+        client.close()
+
+    def test_deprecated_logout(self, login_info: tuple[str, int, str, str]) -> None:
+        """Should log out and warn through the deprecated logout alias."""
+        host, port, username, password = login_info
+        client = sy.Synnax(
+            host=host, port=port, username=username, password=password, secure=False
+        )
+        with pytest.warns(DeprecationWarning, match="Use log_out"):
+            client.auth.logout()
         assert not client.auth.authenticated
         client.close()
 
@@ -284,7 +295,7 @@ class TestSessions:
         assert client.auth.renew().key == session.key
         keys = [s.key for s in client.auth.sessions.retrieve()]
         assert session.key in keys
-        client.auth.logout()
+        client.auth.log_out()
         assert not client.auth.authenticated
         # The next request logs in again with a fresh session.
         keys = [s.key for s in client.auth.sessions.retrieve()]
@@ -314,7 +325,7 @@ class TestSessions:
         assert ending.auth.session is not None
         assert other.auth.session is not None
         other.auth.sessions.delete(ending.auth.session.key)
-        ending.auth.logout()
+        ending.auth.log_out()
         assert not ending.auth.authenticated
         keys = [s.key for s in other.auth.sessions.retrieve()]
         assert keys == [other.auth.session.key]

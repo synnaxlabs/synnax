@@ -14,10 +14,10 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { useCombinedRefs, useCombinedStateAndRef } from "@synnaxlabs/lyra/hooks";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as Base } from "@synnaxlabs/lyra/tree";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Access, Synnax } from "@synnaxlabs/pluto";
 import { array, state as xstate } from "@synnaxlabs/x";
 import {
@@ -36,7 +36,7 @@ import { Clipboard } from "@/platform/clipboard";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import type { Source } from "@/platform/tree/children";
-import { useContextMenus, useItems } from "@/platform/tree/context";
+import { CopyCommandContext, useContextMenus, useItems } from "@/platform/tree/context";
 import { LIMIT } from "@/platform/tree/createSearch";
 import { type DragAndDrop, useDragAndDrop } from "@/platform/tree/dragAndDrop";
 import { DefaultItem, type Item } from "@/platform/tree/item";
@@ -159,35 +159,32 @@ const TreeItem = (props: Base.ItemProps<string>) =>
 
 const itemRenderProp = Component.renderProp(TreeItem);
 
-const RENAME_TRIGGERS: Triggers.Trigger[] = [ContextMenu.RENAME_TRIGGER];
-
-// Above the Cmd+E of the app shell, which renames the focused tab.
-const RENAME_PRIORITY = 1;
-
-interface RenameKeysProps {
-  /** The key acts only while the focus is inside this element. */
-  treeRef: RefObject<HTMLDivElement | null>;
-  /** Renames the selected item. Without it, the key renames nothing. */
+interface RenameCommandProps {
+  /** Renames the selected item. Without it, the command renames nothing. */
   onRename?: () => void;
 }
 
-// Owns Cmd+E while the tree has the focus. It stops the press and its release, so the
-// shell's Cmd+E never renames the focused tab from inside the tree. A press inside a
-// name that is being edited renames nothing.
-const RenameKeys = ({ treeRef, onRename }: RenameKeysProps): null => {
-  Triggers.use({
-    triggers: RENAME_TRIGGERS,
-    loose: true,
-    priority: RENAME_PRIORITY,
-    enabled: () => treeRef.current?.contains(document.activeElement) === true,
-    callback: ({ stage, target, stopPropagation }) => {
-      stopPropagation();
-      if (stage === "start" && onRename != null && !target.isContentEditable)
-        onRename();
-    },
+// A press inside a name that is being edited renames nothing.
+const RenameCommand = ({ onRename }: RenameCommandProps): null => {
+  Shortcut.useCommand(ContextMenu.RENAME_COMMAND, () => {
+    const { activeElement } = document;
+    if (activeElement instanceof HTMLElement && activeElement.isContentEditable) return;
+    onRename?.();
   });
   return null;
 };
+
+interface RenameKeysProps extends RenameCommandProps {
+  treeRef: RefObject<HTMLDivElement | null>;
+}
+
+// Provides the rename command while the tree has the focus, even with nothing to
+// rename, so that the key never renames the focused tab from inside the tree.
+const RenameKeys = ({ treeRef, onRename }: RenameKeysProps): ReactElement => (
+  <Shortcut.Area active focus={treeRef}>
+    <RenameCommand onRename={onRename} />
+  </Shortcut.Area>
+);
 
 interface SelectedRenameKeysProps extends Pick<RenameKeysProps, "treeRef"> {
   id: resource.ID;
@@ -363,7 +360,9 @@ const Internal = ({
 
   return (
     <Context value={{ store, ...dragAndDrop }}>
-      <Menu.ContextMenu menu={renderMenu} {...menuProps} />
+      <CopyCommandContext value={Shortcut.COPY_COMMAND}>
+        <Menu.ContextMenu menu={renderMenu} {...menuProps} />
+      </CopyCommandContext>
       {renameID != null && RenameItem?.renamable === true ? (
         <RenameItem.OnRename>
           {(onRename) => (

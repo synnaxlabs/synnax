@@ -42,6 +42,7 @@ var _ = Describe("Signals", Ordered, func() {
 		db = node.DB
 		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 		StartRun(layer.Run)
+		Eventually(layer.Signals.Ready()).Should(BeClosed())
 	})
 	// receive streams the channel with the given name and returns the samples of the
 	// next frame after write runs.

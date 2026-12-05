@@ -37,6 +37,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/program"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/ranges"
 	arcstatus "github.com/synnaxlabs/synnax/pkg/service/arc/status"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
@@ -124,6 +125,40 @@ var _ = Describe("Task", Ordered, func() {
 		storageTS *cesium.DB
 		faultyFS  *fstestutil.FaultyFS
 	)
+
+	oneStatusRow := func(ctx context.Context, name string) func(Gomega) {
+		return func(g Gomega) {
+			GinkgoHelper()
+			var rows []status.Status[struct{}]
+			g.Expect(statusSvc.NewRetrieve[struct{}]().
+				Where(status.Match(func(_ gorp.Context, _ status.Retrieve[struct{}], s *status.Status[struct{}]) (bool, error) {
+					return s.Name == name, nil
+				})).
+				Entries(&rows).Exec(ctx, db)).To(Succeed())
+			g.Expect(rows).To(HaveLen(1))
+		}
+	}
+
+	// expectOneRowAfterFalsy waits for one status row named name, writes falsy samples
+	// to the data channel, closes w, and checks the row count stays at one.
+	expectOneRowAfterFalsy := func(
+		ctx context.Context,
+		w *framer.Writer,
+		name string,
+		data channel.Key,
+	) {
+		GinkgoHelper()
+		oneRow := oneStatusRow(ctx, name)
+		Eventually(oneRow).Should(Succeed())
+		for range 3 {
+			Expect(
+				w.Write(frame.NewUnary(data, telem.NewSeriesV(false))),
+			).To(BeTrue())
+			time.Sleep(20 * time.Millisecond)
+		}
+		Expect(w.Close()).To(Succeed())
+		Consistently(oneRow).Should(Succeed())
+	}
 
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -278,7 +313,10 @@ var _ = Describe("Task", Ordered, func() {
 			) (svcarc.AutomationArc, error) {
 				symbols := resolver.New(channelSvc, db)
 				root := symbol.NewRoot(symbols, slices.Concat(
-					stl.NewSymbols(), arcstatus.NewSymbols(), ranges.NewSymbols(),
+					stl.NewSymbols(),
+					arcstatus.NewSymbols(),
+					program.NewSymbols(),
+					ranges.NewSymbols(),
 				))
 				module, err := arc.CompileText(ctx, prof, root)
 				if err != nil {
@@ -1198,15 +1236,17 @@ var _ = Describe("Task", Ordered, func() {
 	})
 
 	Describe("Write Error Paths", func() {
-		// startFailedWrite starts a task that copies a virtual channel into a stored
-		// channel, then fails the write of the copy in storage. It returns the task,
-		// its stored record, and the index and channel that the task writes.
+		// startFailedWrite starts a task that runs src, then fails the writes of the
+		// task in storage. src formats with the names of a virtual channel and of the
+		// stored channel that the task writes. It returns the task, its stored
+		// record, and the index and channel that the task writes.
 		startFailedWrite := func(
 			ctx SpecContext,
+			src string,
 		) (driver.Task, task.Task, channel.Channel, channel.Channel) {
 			GinkgoHelper()
 			idx, out := createIndexed(ctx, "faulty_out")
-			src := createVirtualCh(ctx, "faulty_src", telem.Uint8T)
+			in := createVirtualCh(ctx, "faulty_src", telem.Uint8T)
 			svcTask := task.Task{
 				Key:    uuid.New(),
 				Name:   "test-write-storage-fail",
@@ -1214,7 +1254,7 @@ var _ = Describe("Task", Ordered, func() {
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
-			prog := arc.Text{Raw: fmt.Sprintf("%s -> %s\n", src.Name, out.Name)}
+			prog := arc.Text{Raw: fmt.Sprintf(src, in.Name, out.Name)}
 			t := MustSucceed(newTextFactory(ctx, prog).
 				ConfigureTask(ctx, svcTask, "cmd-1"))
 			Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
@@ -1223,10 +1263,10 @@ var _ = Describe("Task", Ordered, func() {
 			DeferCleanup(func() { faultyFS.SetOptions() })
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 				ControlSubject: testSubject,
-				Keys:           []channel.Key{src.Key()},
+				Keys:           []channel.Key{in.Key()},
 				Start:          telem.Now(),
 			}))
-			Expect(w.Write(frame.NewUnary(src.Key(), telem.NewSeriesV[uint8](1)))).
+			Expect(w.Write(frame.NewUnary(in.Key(), telem.NewSeriesV[uint8](1)))).
 				To(BeTrue())
 			Expect(w.Close()).To(Succeed())
 			return t, svcTask, idx, out
@@ -1248,9 +1288,12 @@ var _ = Describe("Task", Ordered, func() {
 			return stat
 		}
 
+		// copySrc copies the virtual channel into the stored channel.
+		const copySrc = "%[1]s -> %[2]s\n"
+
 		It("Should name the channel of a storage error that fails a write",
 			func(ctx SpecContext) {
-				t, svcTask, idx, out := startFailedWrite(ctx)
+				t, svcTask, idx, out := startFailedWrite(ctx, copySrc)
 				DeferCleanup(func() {
 					Expect(t.Stop()).To(MatchError(fstestutil.ErrFault))
 				})
@@ -1264,7 +1307,7 @@ var _ = Describe("Task", Ordered, func() {
 
 		It("Should name the channel of a storage error that a stop returns",
 			func(ctx SpecContext) {
-				t, svcTask, idx, out := startFailedWrite(ctx)
+				t, svcTask, idx, out := startFailedWrite(ctx, copySrc)
 				Eventually(func(g Gomega) {
 					g.Expect(retrieve(ctx, svcTask).Message).
 						To(Equal("Failed to write channel data"))
@@ -1274,6 +1317,23 @@ var _ = Describe("Task", Ordered, func() {
 				stat := retrieve(ctx, svcTask)
 				Expect(stat.Message).To(Equal("Failed to stop task"))
 				Expect(stat.Description).To(named(idx, out))
+			},
+		)
+
+		It("Should name the channel of a storage error that an exit returns",
+			func(ctx SpecContext) {
+				t, svcTask, idx, out := startFailedWrite(
+					ctx,
+					"import program\n"+copySrc+`%[1]s => program.exit(message="Done")`,
+				)
+				DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
+				Eventually(func(g Gomega) {
+					stat := retrieve(ctx, svcTask)
+					g.Expect(stat.Message).To(Equal("Failed to stop task"))
+					g.Expect(stat.Variant).To(Equal(status.VariantError))
+					g.Expect(stat.Details.Running).To(BeFalse())
+					g.Expect(stat.Description).To(named(idx, out))
+				}).Should(Succeed())
 			},
 		)
 	})
@@ -1667,6 +1727,256 @@ var _ = Describe("Task", Ordered, func() {
 		})
 	})
 
+	Describe("Exit", func() {
+		type exitTask struct {
+			driver.Task
+			key task.Key
+		}
+
+		startExitTask := func(ctx SpecContext, src string) exitTask {
+			GinkgoHelper()
+			svcTask := task.Task{
+				Key:    uuid.New(),
+				Name:   "test-exit",
+				Type:   arctask.Type,
+				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+			}
+			createTask(ctx, svcTask)
+			t := MustSucceed(newTextFactory(
+				ctx,
+				arc.Text{Raw: "import program\n" + src},
+				arctask.FactoryConfig{StatusWindow: telem.Millisecond},
+			).ConfigureTask(ctx, svcTask, "cmd-1"))
+			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+			DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
+			return exitTask{Task: t, key: svcTask.Key}
+		}
+
+		write := func(ctx SpecContext, ch *channel.Channel, v uint8) {
+			GinkgoHelper()
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           []channel.Key{ch.Key()},
+				Start:          telem.Now(),
+				ControlSubject: testSubject,
+			}))
+			Expect(w.Write(frame.NewUnary(ch.Key(), telem.NewSeriesV(v)))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+		}
+
+		retrieveStatus := func(ctx SpecContext, key task.Key, stat *task.Status) error {
+			return statusSvc.NewRetrieve[task.StatusDetails]().
+				Where(status.MatchOwners[task.StatusDetails](task.ResourceID(key))).
+				Entry(stat).Exec(ctx, db)
+		}
+
+		matchExited := func(
+			ctx SpecContext,
+			key task.Key,
+			variant status.Variant,
+			message string,
+		) func(g Gomega) {
+			return func(g Gomega) {
+				var stat task.Status
+				g.Expect(retrieveStatus(ctx, key, &stat)).To(Succeed())
+				g.Expect(stat.Details.Running).To(BeFalse())
+				g.Expect(stat.Variant).To(Equal(variant))
+				g.Expect(stat.Message).To(Equal(message))
+				g.Expect(stat.Description).To(Equal("The program stopped the task."))
+			}
+		}
+
+		It("Should stop the task from a stage", func(ctx SpecContext) {
+			trig := createVirtualCh(ctx, "exit_trig", telem.Uint8T)
+			done := createVirtualCh(ctx, "exit_done", telem.Uint8T)
+			t := startExitTask(ctx, fmt.Sprintf(`
+				sequence main {
+				    stage burn {
+				        %[2]s => program.exit(message="Burn complete", variant="info")
+				    }
+				}
+				%[1]s => main
+			`, trig.Name, done.Name))
+			write(ctx, trig, 1)
+			Eventually(func(g Gomega) {
+				var stat task.Status
+				g.Expect(retrieveStatus(ctx, t.key, &stat)).To(Succeed())
+				g.Expect(stat.Message).To(Equal("Running main › burn"))
+			}).Should(Succeed())
+			write(ctx, done, 1)
+			Eventually(matchExited(ctx, t.key, status.VariantInfo, "Burn complete")).
+				Should(Succeed())
+		})
+
+		It("Should stop the task from a sequence step", func(ctx SpecContext) {
+			trig := createVirtualCh(ctx, "exit_seq_trig", telem.Uint8T)
+			step := createVirtualCh(ctx, "exit_seq_step", telem.Uint8T)
+			t := startExitTask(ctx, fmt.Sprintf(`
+				sequence main {
+				    stage hold {
+				        %[2]s == 1 => next
+				    }
+				    program.exit(message="Sequence done", variant="warning")
+				}
+				%[1]s => main
+			`, trig.Name, step.Name))
+			write(ctx, trig, 1)
+			Eventually(func(g Gomega) {
+				var stat task.Status
+				g.Expect(retrieveStatus(ctx, t.key, &stat)).To(Succeed())
+				g.Expect(stat.Message).To(Equal("Running main › hold"))
+			}).Should(Succeed())
+			write(ctx, step, 1)
+			Eventually(matchExited(
+				ctx,
+				t.key,
+				status.VariantWarning,
+				"Sequence done",
+			)).Should(Succeed())
+		})
+
+		It(
+			"Should not stop on a falsy value, and stop with the default status on "+
+				"a truthy one",
+			func(ctx SpecContext) {
+				trig := createVirtualCh(ctx, "exit_flow_trig", telem.Uint8T)
+				t := startExitTask(ctx, trig.Name+" => program.exit()")
+				write(ctx, trig, 0)
+				Consistently(func(g Gomega) {
+					var stat task.Status
+					g.Expect(retrieveStatus(ctx, t.key, &stat)).To(Succeed())
+					g.Expect(stat.Details.Running).To(BeTrue())
+				}).WithTimeout(200 * time.Millisecond).Should(Succeed())
+				write(ctx, trig, 1)
+				Eventually(matchExited(
+					ctx,
+					t.key,
+					status.VariantSuccess,
+					"Stopped task",
+				)).Should(Succeed())
+				Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-restart"})).
+					To(Succeed())
+				var stat task.Status
+				Expect(retrieveStatus(ctx, t.key, &stat)).To(Succeed())
+				Expect(stat.Details.Running).To(BeTrue())
+				Expect(stat.Message).To(Equal("Started task"))
+			},
+		)
+
+		It(
+			"Should deliver the writes of the exiting cycle, then release control",
+			func(ctx SpecContext) {
+				trig := createVirtualCh(ctx, "exit_write_trig", telem.Uint8T)
+				out := createVirtualCh(ctx, "exit_write_out", telem.Uint8T)
+				responses, closeStreamer := openTestStreamer(
+					ctx,
+					channel.Keys{out.Key()},
+					2,
+				)
+				defer closeStreamer()
+				t := startExitTask(ctx, fmt.Sprintf(`
+					%[1]s -> %[2]s
+					%[1]s => program.exit(message="Done")
+				`, trig.Name, out.Name))
+				write(ctx, trig, 7)
+				var res framer.StreamerResponse
+				Eventually(responses).Should(Receive(&res))
+				Expect(res.Frame.Get(out.Key()).Series[0].ValueAt[uint8](0)).
+					To(Equal(uint8(7)))
+				Eventually(matchExited(ctx, t.key, status.VariantSuccess, "Done")).
+					Should(Succeed())
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{out.Key()},
+					Start:          telem.Now(),
+					Authorities:    []control.Authority{1},
+					Sync:           new(true),
+					ControlSubject: testSubject,
+				}))
+				Expect(w.Write(frame.NewUnary(out.Key(), telem.NewSeriesV[uint8](9)))).
+					To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			},
+		)
+
+		It("Should run a user function named exit", func(ctx SpecContext) {
+			trig := createVirtualCh(ctx, "exit_func_trig", telem.Uint8T)
+			out := createVirtualCh(ctx, "exit_func_out", telem.Uint8T)
+			responses, closeStreamer := openTestStreamer(
+				ctx,
+				channel.Keys{out.Key()},
+				2,
+			)
+			defer closeStreamer()
+			t := startExitTask(ctx, fmt.Sprintf(`
+				func exit() {x u8} u8 {
+				    return x * 2
+				}
+				%[1]s -> exit() -> %[2]s
+			`, trig.Name, out.Name))
+			write(ctx, trig, 3)
+			var res framer.StreamerResponse
+			Eventually(responses).Should(Receive(&res))
+			Expect(res.Frame.Get(out.Key()).Series[0].ValueAt[uint8](0)).
+				To(Equal(uint8(6)))
+			var stat task.Status
+			Expect(retrieveStatus(ctx, t.key, &stat)).To(Succeed())
+			Expect(stat.Details.Running).To(BeTrue())
+		})
+
+		It(
+			"Should run a user function named exit next to program.exit",
+			func(ctx SpecContext) {
+				trig := createVirtualCh(ctx, "exit_both_trig", telem.Uint8T)
+				out := createVirtualCh(ctx, "exit_both_out", telem.Uint8T)
+				responses, closeStreamer := openTestStreamer(
+					ctx,
+					channel.Keys{out.Key()},
+					2,
+				)
+				defer closeStreamer()
+				t := startExitTask(ctx, fmt.Sprintf(`
+				func exit() {x u8} u8 {
+				    return x * 2
+				}
+				%[1]s -> exit() -> %[2]s
+				%[1]s == 9 => program.exit(message="Done")
+			`, trig.Name, out.Name))
+				write(ctx, trig, 3)
+				var res framer.StreamerResponse
+				Eventually(responses).Should(Receive(&res))
+				Expect(res.Frame.Get(out.Key()).Series[0].ValueAt[uint8](0)).
+					To(Equal(uint8(6)))
+				var stat task.Status
+				Expect(retrieveStatus(ctx, t.key, &stat)).To(Succeed())
+				Expect(stat.Details.Running).To(BeTrue())
+				write(ctx, trig, 9)
+				Eventually(func(g Gomega) {
+					g.Expect(retrieveStatus(ctx, t.key, &stat)).To(Succeed())
+					g.Expect(stat.Details.Running).To(BeFalse())
+					g.Expect(stat.Message).To(Equal("Done"))
+				}).Should(Succeed())
+			},
+		)
+
+		It("Should report an unknown variant as an error", func(ctx SpecContext) {
+			trig := createVirtualCh(ctx, "exit_variant_trig", telem.Uint8T)
+			t := startExitTask(ctx, fmt.Sprintf(`
+				variant := "bogus"
+				%s => program.exit(variant=variant)
+			`, trig.Name))
+			write(ctx, trig, 1)
+			Eventually(func(g Gomega) {
+				var stat task.Status
+				g.Expect(retrieveStatus(ctx, t.key, &stat)).To(Succeed())
+				g.Expect(stat.Details.Running).To(BeFalse())
+				g.Expect(stat.Variant).To(Equal(status.VariantError))
+				g.Expect(stat.Message).To(Equal("Stopped task"))
+				g.Expect(stat.Description).To(Equal(
+					`The program stopped the task with the unknown variant "bogus".`,
+				))
+			}).Should(Succeed())
+		})
+	})
+
 	Describe("Scope status", func() {
 		type scopeTask struct {
 			driver.Task
@@ -1935,16 +2245,7 @@ var _ = Describe("Task", Ordered, func() {
 					w.Write(frame.NewUnary(trig.Key(), telem.NewSeriesV[uint8](1))),
 				).To(BeTrue())
 
-				oneRow := func(g Gomega) {
-					GinkgoHelper()
-					var rows []status.Status[struct{}]
-					g.Expect(statusSvc.NewRetrieve[struct{}]().
-						Where(status.Match(func(_ gorp.Context, _ status.Retrieve[struct{}], s *status.Status[struct{}]) (bool, error) {
-							return s.Name == name, nil
-						})).
-						Entries(&rows).Exec(ctx, db)).To(Succeed())
-					g.Expect(rows).To(HaveLen(1))
-				}
+				oneRow := oneStatusRow(ctx, name)
 				Eventually(oneRow).Should(Succeed())
 
 				// status.set upserts by name, so a re-fire keeps one row; the
@@ -2099,29 +2400,7 @@ var _ = Describe("Task", Ordered, func() {
 					w.Write(frame.NewUnary(data.Key(), telem.NewSeriesV(true))),
 				).To(BeTrue())
 
-				oneRow := func(g Gomega) {
-					GinkgoHelper()
-					var rows []status.Status[struct{}]
-					g.Expect(statusSvc.NewRetrieve[struct{}]().
-						Where(status.Match(func(_ gorp.Context, _ status.Retrieve[struct{}], s *status.Status[struct{}]) (bool, error) {
-							return s.Name == name, nil
-						})).
-						Entries(&rows).Exec(ctx, db)).To(Succeed())
-					g.Expect(rows).To(HaveLen(1))
-				}
-				Eventually(oneRow).Should(Succeed())
-
-				// Falsy samples pick the absent false branch: no re-fire.
-				for range 3 {
-					Expect(
-						w.Write(
-							frame.NewUnary(data.Key(), telem.NewSeriesV(false)),
-						),
-					).To(BeTrue())
-					time.Sleep(20 * time.Millisecond)
-				}
-				Expect(w.Close()).To(Succeed())
-				Consistently(oneRow).Should(Succeed())
+				expectOneRowAfterFalsy(ctx, w, name, data.Key())
 			},
 		)
 
@@ -2166,29 +2445,7 @@ var _ = Describe("Task", Ordered, func() {
 					w.Write(frame.NewUnary(data.Key(), telem.NewSeriesV(true))),
 				).To(BeTrue())
 
-				oneRow := func(g Gomega) {
-					GinkgoHelper()
-					var rows []status.Status[struct{}]
-					g.Expect(statusSvc.NewRetrieve[struct{}]().
-						Where(status.Match(func(_ gorp.Context, _ status.Retrieve[struct{}], s *status.Status[struct{}]) (bool, error) {
-							return s.Name == name, nil
-						})).
-						Entries(&rows).Exec(ctx, db)).To(Succeed())
-					g.Expect(rows).To(HaveLen(1))
-				}
-				Eventually(oneRow).Should(Succeed())
-
-				// Falsy samples pick the absent false branch: no re-fire.
-				for range 3 {
-					Expect(
-						w.Write(
-							frame.NewUnary(data.Key(), telem.NewSeriesV(false)),
-						),
-					).To(BeTrue())
-					time.Sleep(20 * time.Millisecond)
-				}
-				Expect(w.Close()).To(Succeed())
-				Consistently(oneRow).Should(Succeed())
+				expectOneRowAfterFalsy(ctx, w, name, data.Key())
 			},
 		)
 
@@ -2234,29 +2491,7 @@ var _ = Describe("Task", Ordered, func() {
 					w.Write(frame.NewUnary(data.Key(), telem.NewSeriesV(true))),
 				).To(BeTrue())
 
-				oneRow := func(g Gomega) {
-					GinkgoHelper()
-					var rows []status.Status[struct{}]
-					g.Expect(statusSvc.NewRetrieve[struct{}]().
-						Where(status.Match(func(_ gorp.Context, _ status.Retrieve[struct{}], s *status.Status[struct{}]) (bool, error) {
-							return s.Name == name, nil
-						})).
-						Entries(&rows).Exec(ctx, db)).To(Succeed())
-					g.Expect(rows).To(HaveLen(1))
-				}
-				Eventually(oneRow).Should(Succeed())
-
-				// Falsy samples pick the absent false branch: no re-fire.
-				for range 3 {
-					Expect(
-						w.Write(
-							frame.NewUnary(data.Key(), telem.NewSeriesV(false)),
-						),
-					).To(BeTrue())
-					time.Sleep(20 * time.Millisecond)
-				}
-				Expect(w.Close()).To(Succeed())
-				Consistently(oneRow).Should(Succeed())
+				expectOneRowAfterFalsy(ctx, w, name, data.Key())
 			},
 		)
 
