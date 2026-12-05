@@ -29,8 +29,8 @@ Outputs:
 --recipient, with report, keeps the report private on a public repository: it writes
 only the report encrypted to the GPG public key file KEY, as the `report` step output.
 The agent gets no GitHub token, and its stderr, CLI state, and output files are
-discarded. The log shows at most how Claude Code ended: counts and tool names that quote
-none of its text. It uses the agent's login in place.
+discarded. The log and the step summary show at most how Claude Code ended: counts and
+tool names that quote none of its text. It uses the agent's login in place.
 
 --sandbox runs the shell commands of Claude Code in its sandbox, which needs bubblewrap
 and socat. They get no network, no privilege change, and none of SECRETS. Outside the
@@ -61,7 +61,8 @@ logins.
 Environment: AGENT_DEFAULT picks the agent when --agent is absent. AGENT_GIT_NAME and
 AGENT_GIT_EMAIL are the bot identity for commits. BLOB_READ_WRITE_TOKEN stores
 screenshots in Vercel Blob, at VERCEL_BLOB_API_URL when set. A Claude Code or Codex
-login authenticates the CLI. pr and comment need a clean checkout.
+login authenticates the CLI. pr and comment need a clean checkout. AGENT_DEADLINE, the
+Unix time the job stops the agent, gives the minutes a Claude Code run left.
 """
 
 import argparse
@@ -514,11 +515,15 @@ DENIALS = frozenset(
 )
 
 
-def run_summary(events: list[dict[str, Any]]) -> str:
+def run_summary(
+    events: list[dict[str, Any]], *, minutes_left: int | None = None
+) -> str:
     """Returns how a Claude Code stream-json run ended, in counts and names that quote
     none of its text, so a private run can print it to a public log. A tool that
     Claude Code did not offer, an unknown API error, or a denial with no fixed code
-    shows as "other", because the model writes the tool name."""
+    shows as "other", because the model writes the tool name. minutes_left is what the
+    run left of its budget."""
+    model = ""
     offered: set[str] = set()
     calls: Counter[str] = Counter()
     failures: Counter[str] = Counter()
@@ -530,6 +535,7 @@ def run_summary(events: list[dict[str, Any]]) -> str:
         kind, subtype = event["type"], event.get("subtype")
         if kind == "system" and subtype == "init":
             offered = set(event["tools"])
+            model = event.get("model") or ""
         elif kind == "system" and subtype == "permission_denied":
             tool = event["tool_name"] if event["tool_name"] in offered else "other"
             code = event.get("decision_reason_code")
@@ -552,28 +558,45 @@ def run_summary(events: list[dict[str, Any]]) -> str:
         f"{name} {n}" + (f" ({failures[name]} failed)" if failures[name] else "")
         for name, n in sorted(calls.items())
     )
+    stop = f" (stop reason {end['stop_reason']})" if end.get("stop_reason") else ""
     ended = (
-        f"ended with {end.get('subtype', 'no subtype')} after"
+        f"ended with {end.get('subtype', 'no subtype')}{stop} after"
         f" {end.get('num_turns', 0)} turns and {end.get('duration_ms', 0) // 1000} s"
         if end
         else "ended with no result"
     )
     denied = ", ".join(f"{name} {n}" for name, n in sorted(denials.items()))
-    final = f" Final message: {len(end.get('result') or '')} characters." if end else ""
+    cost = end.get("total_cost_usd")
+    final = "".join(
+        (
+            f" Cost: ${cost:.2f}." if isinstance(cost, int | float) else "",
+            f" Final message: {len(end.get('result') or '')} characters."
+            if end
+            else "",
+            f" Budget left: {minutes_left} min." if minutes_left is not None else "",
+        )
+    )
     return (
-        f"Claude Code {ended}. Tools: {used or 'none'}. Denied: {denied or 'none'}."
+        f"Claude Code{f' ({model})' if model else ''} {ended}."
+        f" Tools: {used or 'none'}. Denied: {denied or 'none'}."
         f" API errors: {', '.join(errors) or 'none'}.{final}"
     )
 
 
 def log_summary(events: list[dict[str, Any]]) -> None:
-    """Prints run_summary to stderr. An event that the summary cannot read prints only
-    the type of its error, so a change to Claude Code's stream never fails the agent."""
+    """Prints run_summary to stderr and the step summary, with the minutes the run
+    left before AGENT_DEADLINE. An event that the summary cannot read prints only the
+    type of its error, so a change to Claude Code's stream never fails the agent."""
+    deadline = os.environ.get("AGENT_DEADLINE")
+    left = max(0, (int(deadline) - int(time.time())) // 60) if deadline else None
     try:
-        summary = run_summary(events)
+        summary = run_summary(events, minutes_left=left)
     except (KeyError, TypeError, AttributeError) as e:
         summary = f"Could not summarize how Claude Code ended: {type(e).__name__}."
     print(summary, file=sys.stderr)
+    if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(summary + "\n\n")
 
 
 def run_cli(
@@ -585,7 +608,8 @@ def run_cli(
     seconds: float | None = None,
 ) -> str:
     """Runs the agent CLI for seconds, or --timeout-minutes when None, and returns its
-    final message on stdout. Prints how a Claude Code run ended to stderr.
+    final message on stdout. Prints how a Claude Code run ended to stderr and the step
+    summary.
 
     Raises UsageLimit when Claude Code fails at a usage limit, LoginRejected when
     Claude rejects its token, and CalledProcessError on any other failure.
@@ -765,7 +789,8 @@ def find_images(opts: Options, *, out: Path) -> list[Path]:
 def write_report(env: dict[str, str], report: str) -> None:
     """Writes report to the step summary and the `report` step output."""
     if path := env.get("GITHUB_STEP_SUMMARY"):
-        Path(path).write_text(report + "\n")
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(report + "\n")
     write_output(env, name="report", value=report)
 
 
