@@ -119,7 +119,7 @@ func checkFile(f FileCertificate, privateKey []byte) error {
 	v := validate.New("certificate")
 	v.NotEmptyString("certificate_path", f.CertificatePath)
 	if f.PrivateKeyFile != nil {
-		secret.ValidateFileName(v, "private_key_file", *f.PrivateKeyFile)
+		secret.ValidateFilename(v, "private_key_file", *f.PrivateKeyFile)
 	}
 	v.Ternary(
 		"private_key_pem",

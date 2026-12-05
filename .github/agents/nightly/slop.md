@@ -1,21 +1,26 @@
 # Theme: slop
 
 Remove code and comments that break the `AGENTS.md` rules. New code is where slop lands,
-so read what merged on `main` in the last 7 days, one commit at a time.
+so read what changed on `main` in the last 7 days, one package at a time.
 
-1. List the commits, newest first:
+1. "Start here" lists the directories of the week's changes, in the order to work them.
+   The order rotates between nights, so work the list from the top. Each entry in your
+   progress file is one of these directories.
+
+2. For each directory `$pkg`, read the size of the change, then only its added lines,
+   with their file and line headers. The pathspec escapes the glob characters of `$pkg`,
+   such as the brackets of a route directory, and leaves out the subdirectories, which
+   are entries of their own:
 
    ```sh
-   git log --since=7.days --no-merges --format='%h %s' main
-   ```
-
-2. For each commit `$sha`, read only its added lines, with their file and line headers.
-   Skip a commit when this prints over 1,500 lines:
-
-   ```sh
-   git show -U0 --format= "$sha" -- '*.go' '*.ts' '*.tsx' '*.py' '*.cpp' '*.h' \
+   base=$(git rev-list -1 --first-parent --before=7.days main)
+   dir=$(printf '%s' "$pkg" | sed 's/[][*?\\]/\\&/g')
+   git diff --stat "$base"..main -- ":(glob)$dir/*"
+   git diff -U0 "$base"..main -- ":(glob)$dir/*".{go,ts,tsx,py,cpp,h,astro,rs} \
      ':!*.gen.*' ':!*_gen.*' ':!**/versions/**' | grep '^[+@]'
    ```
+
+   When the stat shows over 1,500 added lines, read the diff one file at a time.
 
 3. Each line that matches a pattern below is a candidate. Open its file and read the
    code around it before you decide. Aim for 40, then go on until your time ends.

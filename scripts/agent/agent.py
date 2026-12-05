@@ -20,8 +20,11 @@ Outputs:
              --pr, behave as comment.
     comment  Push the agent's commits to the branch of --pr, then post its final
              message as a comment there.
-    report   Write the final message to stdout, the step summary, and the `report`
-             step output. The agent may push and open PRs itself, as the App.
+    report   Write the report to stdout, the step summary, and the `report` step
+             output. The report is `report.md` in AGENT_OUT_DIR when the agent
+             writes one, else its final message. A run that fails or times out still
+             writes the report file. The agent may push and open PRs itself, as the
+             App.
 
 --recipient, with report, keeps the report private on a public repository: it writes
 only the report encrypted to the GPG public key file KEY, as the `report` step output.
@@ -300,7 +303,10 @@ def instructions(opts: Options, *, out: Path) -> str:
             " GitHub or any other service."
         )
     else:
-        lines.append("Your final message is the report. Keep it short.")
+        lines.append(
+            "Your final message is the report. Keep it short. If your instructions ask"
+            f" for `{out}/report.md`, that file replaces it."
+        )
     return "\n".join(f"- {line}" for line in lines)
 
 
@@ -756,6 +762,13 @@ def find_images(opts: Options, *, out: Path) -> list[Path]:
     return [p for p in images if p.suffix.lower() in IMAGE_SUFFIXES]
 
 
+def write_report(env: dict[str, str], report: str) -> None:
+    """Writes report to the step summary and the `report` step output."""
+    if path := env.get("GITHUB_STEP_SUMMARY"):
+        Path(path).write_text(report + "\n")
+    write_output(env, name="report", value=report)
+
+
 def write_output(env: dict[str, str], *, name: str, value: str) -> None:
     """Appends a step output, in the delimited form that allows several lines."""
     if path := env.get("GITHUB_OUTPUT"):
@@ -1026,17 +1039,21 @@ def deliver(argv: Sequence[str]) -> int:
     agent_env = {**agent_env, "AGENT_OUT_DIR": str(out)}
     try:
         stdout = run_session(opts, prompt=prompt, out=out, env=agent_env)
+    except BaseException:
+        # A run cut short by its time limit or an error still delivers the report
+        # file, which names the PRs the agent opened.
+        if opts.output == "report" and (partial := read(out / "report.md")):
+            write_report(env, partial)
+        raise
     finally:
         # The last token lives at least 15 more minutes, which delivery fits in.
         if stop_refresh is not None:
             stop_refresh()
-    message = read(out / "last-message.md") or stdout.strip()
+    message = read(out / "report.md") or read(out / "last-message.md") or stdout.strip()
 
     images = find_images(opts, out=out)
     if opts.output == "report":
-        if path := env.get("GITHUB_STEP_SUMMARY"):
-            Path(path).write_text(message + "\n")
-        write_output(env, name="report", value=message)
+        write_report(env, message)
         print(message)
         return 0
 

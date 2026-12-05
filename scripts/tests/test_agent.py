@@ -656,6 +656,44 @@ class TestMain:
         assert lines[1:] == ["Opened #1.", lines[0].removeprefix("report<<")]
 
     @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_deliver_the_report_file_over_the_final_message(
+        self, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        output = tmp_path / "github_output"
+        monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+        fake = tmp_path / "report-agent"
+        fake.write_text(
+            "#!/bin/sh\n"
+            'printf "Opened #1." > "$AGENT_OUT_DIR/report.md"\n'
+            f"{RESULT} 'The log fetch timed out.'\n"
+        )
+        fake.chmod(0o755)
+        args = ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
+        assert main([*args, "--output", "report"]) == 0
+        lines = output.read_text().splitlines()
+        assert lines[1:] == ["Opened #1.", lines[0].removeprefix("report<<")]
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_deliver_the_report_file_of_a_failed_run(
+        self, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        output = tmp_path / "github_output"
+        monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+        fake = tmp_path / "failing-agent"
+        fake.write_text(
+            "#!/bin/sh\n"
+            'printf "Opened #1." > "$AGENT_OUT_DIR/report.md"\n'
+            """printf '{"type": "result", "is_error": true, "result": "x"}\\n'\n"""
+            "exit 1\n"
+        )
+        fake.chmod(0o755)
+        args = ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
+        with pytest.raises(subprocess.CalledProcessError):
+            main([*args, "--output", "report"])
+        lines = output.read_text().splitlines()
+        assert lines[1:] == ["Opened #1.", lines[0].removeprefix("report<<")]
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
     def test_should_open_no_pr_without_a_commit(
         self,
         repo: Path,

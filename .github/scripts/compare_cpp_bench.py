@@ -12,18 +12,20 @@
     python3 compare_cpp_bench.py <base dir> <head dir> [--rounds N] [--budget PERCENT]
         [--min-time TIME] [--advisory]
 
-Each directory holds the benchmark binaries of one build, at the same relative paths. In
-each round, every binary runs once per build, and the build that runs first alternates.
-A case regresses when the median time of head is more than budget percent over the
-median of base, and every head time is over every base time. A binary with a regressed
-case then runs the same number of rounds again, and each of its cases is judged on all
-of its rounds. A binary that exits non-zero or reports a case error stops running for
-that build. The script prints a Markdown table and appends it to $GITHUB_STEP_SUMMARY
-when set. It exits 1 on a regression, unless advisory, or on a head failure. A base
-failure is a warning.
+Each directory holds the benchmark binaries of one build, at the same relative paths. A
+binary with the same content in both builds does not run, as the change cannot affect
+it. In each round, every other binary runs once per build, and the build that runs first
+alternates. A case regresses when the median time of head is more than budget percent
+over the median of base, and every head time is over every base time. A binary with a
+regressed case then runs the same number of rounds again, and each of its cases is
+judged on all of its rounds. A binary that exits non-zero or reports a case error stops
+running for that build. The script prints a Markdown table and appends it to
+$GITHUB_STEP_SUMMARY when set. It exits 1 on a regression, unless advisory, or on a head
+failure. A base failure is a warning.
 """
 
 import argparse
+import filecmp
 import json
 import os
 import statistics
@@ -56,6 +58,17 @@ def binaries(directory: Path) -> set[str]:
         for p in directory.rglob("*")
         if p.is_file() and os.access(p, os.X_OK)
     }
+
+
+def identical(base: Path, head: Path, names: list[str]) -> list[str]:
+    """Returns the names of the binaries with the same content in base and head."""
+    return [
+        n
+        for n in names
+        if (base / n).is_file()
+        and (head / n).is_file()
+        and filecmp.cmp(base / n, head / n, shallow=False)
+    ]
 
 
 def times(report: dict[str, Any]) -> dict[str, float]:
@@ -184,9 +197,14 @@ def duration(ns: float) -> str:
     return f"{ns:.3g} ns"
 
 
-def table(cases: dict[Key, Case], failures: dict[Key, str], budget: float) -> str:
-    """Returns a Markdown report that compares each case, regressions first, then lists
-    the failed binaries."""
+def table(
+    cases: dict[Key, Case],
+    failures: dict[Key, str],
+    unchanged: list[str],
+    budget: float,
+) -> str:
+    """Returns a Markdown report that compares each case, regressions first, then the
+    unchanged binaries, then lists the failed binaries."""
     failed = {binary for _, binary in failures}
 
     def row(key: Key) -> tuple[int, str]:
@@ -215,6 +233,7 @@ def table(cases: dict[Key, Case], failures: dict[Key, str], budget: float) -> st
             "| Binary | Case | Base | Head | Change | Status |",
             "| --- | --- | --- | --- | ---: | --- |",
             *(line for _, line in rows),
+            *(f"| `{binary}` | - | - | - | - | unchanged |" for binary in unchanged),
             *(
                 f"\n{build} `{binary}` failed: {error}"
                 for (build, binary), error in sorted(failures.items())
@@ -233,11 +252,15 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--advisory", action="store_true")
     args = parser.parse_args(argv)
     names = sorted(binaries(args.base) | binaries(args.head))
+    unchanged = identical(args.base, args.head, names)
+    for name in unchanged:
+        print(f"Skipping {name}: the base and head binaries are identical", flush=True)
+    names = [n for n in names if n not in unchanged]
     cases, failures = measure(args.base, args.head, names, args.rounds, args.min_time)
     confirm(
         args.base, args.head, cases, failures, args.rounds, args.min_time, args.budget
     )
-    report = table(cases, failures, args.budget)
+    report = table(cases, failures, unchanged, args.budget)
     print(report)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a") as f:

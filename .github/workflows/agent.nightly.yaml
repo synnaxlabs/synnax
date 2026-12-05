@@ -55,12 +55,16 @@ jobs:
       duplication-ts: ${{ steps.prompt.outputs.duplication-ts }}
       duplication-python: ${{ steps.prompt.outputs.duplication-python }}
       duplication-cpp: ${{ steps.prompt.outputs.duplication-cpp }}
-    timeout-minutes: 10
+    # The full history, jscpd, and up to 40 seconds a theme on a failed progress
+    # download.
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          # The slop theme lists the packages that the last 7 days changed.
+          fetch-depth: 0
 
       # npm rejects the repository's devEngines, so jscpd installs outside the
       # repository. It runs from the root to keep the report paths relative to it.
@@ -89,13 +93,14 @@ jobs:
           [ "$THEME" = all ] || THEMES=("$THEME")
           echo "themes=$(jq --compact-output --null-input '$ARGS.positional' \
             --args "${THEMES[@]}")" >> "$GITHUB_OUTPUT"
-          # Prints what the last run of the theme on main did not reach.
+          # Prints what the last run of the theme on main did not reach, or with
+          # `--units <file>`, every unit in the order to work them.
           start() {
             local name="progress-nightly-$1" dir="$RUNNER_TEMP/progress/$1"
             python3 -I .github/scripts/agent_progress.py fetch "$name" "$dir" \
               --repo "$GITHUB_REPOSITORY" || true
             python3 -I .github/scripts/agent_progress.py start \
-              --previous "$dir/progress.json"
+              --previous "$dir/progress.json" "${@:2}"
           }
           for theme in "${THEMES[@]}"; do
             EOF=$(openssl rand -hex 16)
@@ -111,11 +116,22 @@ jobs:
               else
                 cat ".github/agents/nightly/$theme.md"
               fi
-              entries=$(start "$theme")
+              units=()
+              if [ "$theme" = slop ]; then
+                git diff --numstat --no-renames \
+                  "$(git rev-list -1 --first-parent --before=7.days HEAD)" HEAD |
+                  python3 -I .github/scripts/agent_progress.py packages \
+                    > "$RUNNER_TEMP/slop.txt"
+                units=(--units "$RUNNER_TEMP/slop.txt" --flat)
+              fi
+              entries=$(start "$theme" "${units[@]}")
               if [ -n "$entries" ]; then
                 printf '\n## Start here\n\nWork these first, in this order.\n\n'
                 mapfile -t list <<< "$entries"
-                printf -- '- %s\n' "${list[@]}"
+                printf -- '- %s\n' "${list[@]:0:150}"
+                if [ "${#list[@]}" -gt 150 ]; then
+                  printf '\n%s more wait for the next runs.\n' $((${#list[@]} - 150))
+                fi
               fi
               printf '\nToday is %s. The theme is %s.\n' "$(date -u +%F)" "$theme"
               echo "End each PR body with the line \`Nightly run $GITHUB_RUN_ID: $theme\`."

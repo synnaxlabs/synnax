@@ -186,6 +186,11 @@ func (b *Backups) create(v string) (Backup, error) {
 	if _, err = b.fs.Sub(backupsDir); err != nil {
 		return Backup{}, err
 	}
+	// A power loss can keep the update marker, which names the backup, and drop a
+	// directory whose entry is not durable.
+	if err = b.fs.SyncDir(""); err != nil {
+		return Backup{}, err
+	}
 	archive := path.Join(backupsDir, backup.Name+archiveExt)
 	partial := archive + partialSuffix
 	if err = writeArchive(
@@ -197,6 +202,9 @@ func (b *Backups) create(v string) (Backup, error) {
 		return Backup{}, err
 	}
 	if err = b.fs.Rename(partial, archive); err != nil {
+		return Backup{}, err
+	}
+	if err = b.fs.SyncDir(backupsDir); err != nil {
 		return Backup{}, err
 	}
 	if err = b.prune(); err != nil {

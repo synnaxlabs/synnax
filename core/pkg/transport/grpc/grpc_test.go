@@ -69,6 +69,8 @@ var expectedServiceNames = []string{
 	"grpc.labjack_device.LabJackDeviceDeleteService",
 	"grpc.labjack_device.LabJackDeviceDispatchService",
 	"grpc.labjack_device.LabJackDeviceRetrieveService",
+	"grpc.modbus_server.ModbusServerCreateService",
+	"grpc.modbus_server.ModbusServerRetrieveService",
 	"grpc.ni_chassis.NIChassisCreateService",
 	"grpc.ni_chassis.NIChassisDeleteService",
 	"grpc.ni_chassis.NIChassisDispatchService",

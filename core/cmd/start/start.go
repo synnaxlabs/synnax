@@ -226,7 +226,7 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 	}
 }
 
-const secretsKeyFileName = "secrets.key"
+const secretsKeyFilename = "secrets.key"
 
 // resolveSecretsKey returns the key that encrypts stored secrets: the key setting, the
 // key file setting, a random key for a Core in memory, or the key file in the data
@@ -241,7 +241,7 @@ func (c CoreConfig) resolveSecretsKey() (secret.EncryptionKey, error) {
 	if *c.memBacked {
 		return secret.NewEncryptionKey(), nil
 	}
-	return secret.LoadEncryptionKey(filepath.Join(c.dataPath, secretsKeyFileName))
+	return secret.LoadEncryptionKey(filepath.Join(c.dataPath, secretsKeyFilename))
 }
 
 // stopTimeout bounds the whole stop of the layer lifetimes at shutdown: the wait for
