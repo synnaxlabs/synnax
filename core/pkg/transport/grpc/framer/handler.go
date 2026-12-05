@@ -135,16 +135,18 @@ func (t frameStreamerRequestTranslator) Backward(
 	}
 	opened := *t.opened
 	*t.opened = true
+	// The relay applies the keys of the open request before its first frame, and those
+	// of each later request at the response whose Applied counts it.
+	if opened {
+		if err := t.codec.Stage(ctx, rq.Keys); err != nil {
+			return framer.StreamerRequest{}, err
+		}
+		return rq, nil
+	}
 	if len(rq.Keys) == 0 {
 		return rq, nil
 	}
-	// The relay applies the keys of the open request before its first frame, and those
-	// of a later request at the response whose Applied counts it.
-	update := t.codec.Update
-	if opened {
-		update = t.codec.Stage
-	}
-	if err := update(ctx, rq.Keys); err != nil {
+	if err := t.codec.Update(ctx, rq.Keys); err != nil {
 		return framer.StreamerRequest{}, err
 	}
 	return rq, nil

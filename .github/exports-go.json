@@ -682,60 +682,6 @@
       "package": "github.com/synnaxlabs/x/math",
       "name": "ErrOverflow",
       "caller": "sy-5707-g115-codecs"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/serial/port",
-      "name": "ResourceID",
-      "caller": "https://linear.app/synnax/issue/SY-5127"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/serial/port",
-      "name": "Writer",
-      "caller": "https://linear.app/synnax/issue/SY-5127"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/serial/port",
-      "receiver": "Service",
-      "name": "NewWriter",
-      "caller": "https://linear.app/synnax/issue/SY-5127"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/serial/port",
-      "receiver": "Service",
-      "name": "NewRetrieve",
-      "caller": "https://linear.app/synnax/issue/SY-5127"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/serial/port",
-      "receiver": "Writer",
-      "name": "WithDispatchKey",
-      "caller": "https://linear.app/synnax/issue/SY-5127"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/serial/port",
-      "receiver": "Writer",
-      "name": "Create",
-      "caller": "https://linear.app/synnax/issue/SY-5127"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/serial/port",
-      "receiver": "Writer",
-      "name": "Apply",
-      "caller": "https://linear.app/synnax/issue/SY-5127"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/serial/port",
-      "receiver": "Writer",
-      "name": "Delete",
-      "caller": "https://linear.app/synnax/issue/SY-5127"
     }
   ]
 }

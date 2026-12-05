@@ -135,14 +135,14 @@ class DriverNIStateWake(DriverStateWake):
         self, cmds: list[sy.Channel], states: list[sy.Channel]
     ) -> sy.ni.DigitalWriteTask:
         # Sim device must be set up in NI MAX
-        dev = self.client.devices.retrieve(location="SYMod1", one=True)
+        dev = self.client.ni.devices.retrieve(alias="SYMod1", one=True)
         return self.client.tasks.configure(
             sy.ni.DigitalWriteTask(
                 name=type(self).__name__,
-                device=dev.key,
                 state_rate=self.state_rate,
                 channels=[
                     sy.ni.DOChannel(
+                        device=dev.key,
                         cmd_channel=cmd.key,
                         state_channel=state.key,
                         port=0,

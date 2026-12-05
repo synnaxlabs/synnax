@@ -164,7 +164,7 @@ var _ = Describe("Delete crashes", func() {
 		disk *fault.FS
 		m    *imager
 		db   *cesium.DB
-		stop func() error
+		stop func()
 	)
 	BeforeEach(func(ctx SpecContext) {
 		disk = MustSucceed(fault.New(fault.Config{}))
@@ -174,7 +174,7 @@ var _ = Describe("Delete crashes", func() {
 			deleting: set.New[cesium.ChannelKey](),
 		}
 		db = openDBOnFS(ctx, imageFS{FS: disk, m: m})
-		stop = GoRun(ctx, db.Run)
+		stop = StartRun(db.Run)
 	})
 	// createPair creates an index and a data channel on it, with 3 samples each, and
 	// makes the disk durable.
@@ -232,7 +232,7 @@ var _ = Describe("Delete crashes", func() {
 				WithArguments(channelKeyToPath(key)).
 				Should(BeFalse())
 		}
-		Expect(stop()).To(Succeed())
+		stop()
 		Expect(db.Close()).To(Succeed())
 		m.take("Close")
 	}
@@ -334,7 +334,7 @@ var _ = Describe("Delete crashes", func() {
 		"removal, at a crash after it", func(ctx SpecContext) {
 		index, data := createPair(ctx)
 		release := remove(data)
-		Expect(stop()).To(Succeed())
+		stop()
 		Expect(db.Close()).To(MatchError(cesium.ErrOpen))
 		release()
 		Expect(db.Close()).To(Succeed())
