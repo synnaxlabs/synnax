@@ -13,7 +13,7 @@ import { channel, type Synnax } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { List } from "@synnaxlabs/lyra/list";
-import { DataType, deep, id, primitive } from "@synnaxlabs/x";
+import { DataType, deep, errors, id, primitive } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Server } from "@/feature/modbus/server";
@@ -213,13 +213,20 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
         isIndex: true,
       })),
     );
-    const commands = await client.channels.create(
-      toCreate.map(({ entry, name }, i) => ({
-        name,
-        dataType: commandDataType(entry),
-        index: indexes[i].key,
-      })),
-    );
+    let commands: channel.Channel[];
+    try {
+      commands = await client.channels.create(
+        toCreate.map(({ entry, name }, i) => ({
+          name,
+          dataType: commandDataType(entry),
+          index: indexes[i].key,
+        })),
+      );
+    } catch (e) {
+      // Left in place, the indexes would take their names from a retry.
+      await client.channels.delete(indexes.map(({ key }) => key));
+      throw errors.fromUnknown(e);
+    }
     commands.forEach((ch, i) => bound.set(toCreate[i].entry.key, ch.key));
   }
   config.channels = config.channels.map((c) => ({
