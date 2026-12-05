@@ -252,20 +252,13 @@ export class Latest {
     if (this.snapshot == null || this.props.now().valueOf() >= this.leavesAt())
       return this.rebuild();
     const status = this.status();
-    const reading = this.running != null;
-    if (
-      this.unserved === 0 &&
-      status === this.snapshot.status &&
-      reading === this.snapshot.reading
-    )
-      return this.snapshot;
+    if (this.unserved === 0 && status === this.snapshot.status) return this.snapshot;
     this.unserved = 0;
     this.snapshot = {
       series: this.snapshot.series,
       status,
       time: this.time(),
       appended: this.appended,
-      reading,
     };
     return this.snapshot;
   }
@@ -284,7 +277,6 @@ export class Latest {
       status: this.status(),
       time: this.time(),
       appended: this.appended,
-      reading: this.running != null,
     };
     return this.snapshot;
   }
