@@ -79,7 +79,7 @@ export const ownedChannelsOf = ({
 }: Pick<task.Payload, "type" | "config">): channel.Key[] =>
   OWNED_CHANNELS[type]?.(config) ?? [];
 
-// The task types whose restore checks that the EtherCAT slaves their configs name exist.
+// The task types whose restore checks that the EtherCAT slaves of their configs exist.
 const SLAVES: Record<string, (config: unknown) => ethercat.slave.Key[]> = {
   [EtherCAT.Task.READ_TYPE]: EtherCAT.Task.slavesOf,
   [EtherCAT.Task.WRITE_TYPE]: EtherCAT.Task.slavesOf,
