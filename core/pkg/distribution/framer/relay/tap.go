@@ -170,8 +170,9 @@ type writeTap struct {
 	confluence.AbstractUnarySink[Request]
 	confluence.AbstractUnarySource[Response]
 	writes confluence.Outlet[Response]
-	// keys holds the demanded channels. The tapper sets it while Flow reads it. It is
-	// nil before the first demand, and the tap then drops every write.
+	// keys holds the demanded channels. The tapper sets it while Flow reads it, so it
+	// is an atomic pointer that Flow loads without a lock. It is nil before the first
+	// demand, and the tap then drops every write.
 	keys atomic.Pointer[set.Set[channel.Key]]
 }
 
