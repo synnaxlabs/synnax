@@ -483,7 +483,7 @@ func validateScanConfig(cfg *ScanConfig) error {
 		return err
 	}
 	v := validate.New("sift.scan")
-	v.Ternaryf("rate", cfg.Rate.Period() <= 0, "%v is too high", cfg.Rate)
+	v.Ternaryf("rate", cfg.Rate.Period() <= 0, "the rate %v is too high", cfg.Rate)
 	return v.Error()
 }
 
