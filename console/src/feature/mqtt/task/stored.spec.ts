@@ -45,9 +45,13 @@ const BINDINGS = {
   edgeCommands: [{ group: "plant", edgeNode: "line1", tag: "mode", channel: 41 }],
 };
 
+const propertiesOf = (bindings: typeof BINDINGS) =>
+  MQTT.Task.storedBrokerOf({ key: "b", name: "Broker", rack: 1, ...bindings })
+    .properties;
+
 describe("MQTT.Task stored bindings", () => {
   it("should key the bindings of a broker as the task forms read them", () => {
-    expect(MQTT.Task.storedOf(BINDINGS)).toEqual({
+    expect(propertiesOf(BINDINGS)).toEqual({
       read: {
         "plant/a#b#m1": { index: 10, channels: { "/temp": 11 } },
         "spBv1.0/plant/line1//zone 1/temp": { index: 20, channels: { "": 21 } },
@@ -58,7 +62,7 @@ describe("MQTT.Task stored bindings", () => {
   });
 
   it("should turn stored channels back into the same bindings", () => {
-    expect(MQTT.Task.bindingsOf(MQTT.Task.storedOf(BINDINGS))).toEqual(BINDINGS);
+    expect(MQTT.Task.bindingsOf(propertiesOf(BINDINGS))).toEqual(BINDINGS);
   });
 
   it("should leave out a read with no index and a binding with no channel", () => {

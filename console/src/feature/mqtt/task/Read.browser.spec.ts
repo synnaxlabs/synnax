@@ -317,7 +317,7 @@ const edit = async (label: string | RegExp, value: string) => {
 };
 
 const retrieveRead = async (key: string) =>
-  MQTT.Task.storedOf(await client.mqtt.brokers.retrieve({ key })).read;
+  MQTT.Task.storedBrokerOf(await client.mqtt.brokers.retrieve({ key })).properties.read;
 
 /** @returns the channels that the device stores for the message of the topic. */
 const retrieveStored = async (key: string, message: string) =>

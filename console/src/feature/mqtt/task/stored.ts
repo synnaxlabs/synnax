@@ -60,7 +60,7 @@ const parseTag = (key: string): ParsedTag | null => {
 };
 
 /** @returns the channels that the broker binds, as the task forms read them. */
-export const storedOf = ({
+const storedOf = ({
   reads,
   writes,
   edgeCommands,
@@ -86,7 +86,12 @@ export const storedOf = ({
 };
 
 /** @returns the broker with the channels that it binds, as the task forms read it. */
-export const storedBrokerOf = (broker: mqtt.broker.Broker): StoredBroker => ({
+export const storedBrokerOf = (
+  broker: Pick<
+    mqtt.broker.Broker,
+    "key" | "name" | "rack" | "reads" | "writes" | "edgeCommands"
+  >,
+): StoredBroker => ({
   key: broker.key,
   name: broker.name,
   rack: broker.rack,

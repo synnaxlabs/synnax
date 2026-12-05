@@ -34,9 +34,9 @@ import { Secret } from "@/platform/secret";
 import { TLS } from "@/platform/tls";
 
 /** The name a rack lists in its integrations when its Driver runs MQTT. */
-export const INTEGRATION_KEY = "mqtt";
+const INTEGRATION_KEY = "mqtt";
 
-export const MAKE = "mqtt";
+const MAKE = "mqtt";
 
 const DEFAULT_NAME = "MQTT";
 
