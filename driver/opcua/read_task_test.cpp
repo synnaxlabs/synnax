@@ -382,20 +382,7 @@ protected:
 
     std::unique_ptr<common::ReadTask> create_task() {
         auto p = x::json::Parser(task_cfg_json);
-        auto cfg = std::make_unique<ReadTaskConfig>(ctx->client, p);
-
-        return std::make_unique<common::ReadTask>(
-            task,
-            ctx,
-            x::breaker::default_config(task.name),
-            std::make_unique<UnaryReadTaskSource>(
-                ctx->client,
-                conn_pool,
-                reader,
-                std::move(*cfg)
-            ),
-            mock_factory
-        );
+        return this->create_task<UnaryReadTaskSource>(ReadTaskConfig(ctx->client, p));
     }
 };
 
