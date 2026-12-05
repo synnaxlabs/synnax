@@ -311,7 +311,9 @@ var _ = Describe("Reads on the pointer log", func() {
 
 	It("Should close a read with no error when the unlink of a segment that it kept "+
 		"and the removal of its directory fail, send each failure to the error "+
-		"handler, and keep refusing a channel of the key", func(ctx SpecContext) {
+		"handler, and leave the key torn until a Delete removes its directory", func(
+		ctx SpecContext,
+	) {
 		r := openKeptRead(ctx)
 		deleteKeys(r.db, r.data)
 		prefix := strconv.FormatUint(uint64(r.data), 10)
@@ -330,6 +332,17 @@ var _ = Describe("Reads on the pointer log", func() {
 			ctx,
 			cesium.Channel{Key: r.data, Index: r.idx, DataType: telem.Int64T},
 		)).To(MatchError(ContainSubstring("its delete has not finished")))
+		Eventually(r.db.Keys).Should(ContainElement(HaveField("Key", r.data)))
+		r.fs.prefix.Store(nil)
+		deleteKeys(r.db, r.data)
+		Eventually(func() bool { return MustSucceed(r.fs.Exists(prefix)) }).
+			Should(BeFalse())
+		Eventually(func(ctx SpecContext) error {
+			return r.db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: r.data, Index: r.idx, DataType: telem.Int64T},
+			)
+		}).WithContext(ctx).Should(Succeed())
 	})
 
 	It("Should give a read of a segment its own open of the file while another read "+
