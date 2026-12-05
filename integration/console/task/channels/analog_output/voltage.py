@@ -18,12 +18,6 @@ class Voltage(Analog):
     Voltage channel type for NI analog write/output tasks.
 
     Note: This is the output variant without terminal_config support.
-
-    Base kwargs:
-        port (int): Physical port number
-        min_val (float): Minimum voltage value
-        max_val (float): Maximum voltage value
-        custom_scale (str): "none", "Linear", "Map", "Table"
     """
 
     def __init__(
