@@ -654,6 +654,15 @@ TEST(SpanFieldTests, testJSONExactNanoseconds) {
     ASSERT_NIL(p.error());
 }
 
+/// @brief it should round a fractional number to the nearest nanosecond, as
+/// TimeSpan::parse does.
+TEST(SpanFieldTests, testFractionRounds) {
+    json::Parser p(json::json{{"number", 1.001}, {"text", "1.001"}});
+    ASSERT_EQ(span_field(p, "number", SECOND, SECOND), 1001 * MILLISECOND);
+    ASSERT_EQ(span_field(p, "text", SECOND, SECOND), 1001 * MILLISECOND);
+    ASSERT_NIL(p.error());
+}
+
 /// @brief it should bind a field error to a number whose span overflows.
 TEST(SpanFieldTests, testJSONOverflow) {
     json::Parser p(
