@@ -98,7 +98,6 @@ func (s scanner) Check(ctx context.Context, dev device.Device) error {
 	return s.withDevice(ctx, dev, ping)
 }
 
-// ping pings the Sift API on conn.
 func ping(ctx context.Context, conn *grpc.ClientConn) error {
 	_, err := pingv1.NewPingServiceClient(conn).Ping(ctx, &pingv1.PingRequest{})
 	return err
