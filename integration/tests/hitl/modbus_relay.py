@@ -51,7 +51,7 @@ class ModbusRelayLoopback(HardwareCase, ReadTaskCase[sy.modbus.ReadTask]):
         return super().resources() | {resources.MODBUS_RELAY}
 
     @override
-    def build(self) -> sy.modbus.ReadTask:
+    def create_task(self) -> sy.modbus.ReadTask:
         server = self.client.modbus.servers.create(
             sy.modbus.server.Server(
                 name="HITL Modbus Relay",
