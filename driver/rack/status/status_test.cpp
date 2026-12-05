@@ -633,7 +633,7 @@ TEST(stateTests, ReportsRaisedAlert) {
         synnax::task::Task{.name = "state", .type = TASK_TYPE, .internal = true},
         ctx,
         Health{},
-        alert
+        {alert}
     );
     x::defer::defer stop([&hb]() { hb.stop(false); });
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
@@ -657,14 +657,20 @@ TEST(stateTests, ReportsRaisedAlert) {
     EXPECT_EQ(transport->last_beat().message, "Driver is running");
 }
 
-/// @brief it should report a health that is not a success over a raised alert.
-TEST(stateTests, HealthOverridesAlert) {
-    const auto alert = std::make_shared<Alert>();
-    alert->raise(Health{.variant = synnax::status::VARIANT_WARNING, .message = "a"});
+/// @brief it should report a health that is not a success over raised alerts, and the
+/// first raised alert over a success.
+TEST(stateTests, HealthOverridesAlerts) {
+    const auto first = std::make_shared<Alert>();
+    const auto second = std::make_shared<Alert>();
+    second->raise(Health{.variant = synnax::status::VARIANT_WARNING, .message = "b"});
     const Health error{.variant = synnax::status::VARIANT_ERROR, .message = "e"};
-    EXPECT_EQ(with_alert(error, alert).message, "e");
-    EXPECT_EQ(with_alert(Health{}, alert).message, "a");
-    EXPECT_EQ(with_alert(Health{}, nullptr).message, "Driver is running");
+    EXPECT_EQ(with_alerts(error, {first, second}).message, "e");
+    EXPECT_EQ(with_alerts(Health{}, {first, second}).message, "b");
+    first->raise(Health{.variant = synnax::status::VARIANT_WARNING, .message = "a"});
+    EXPECT_EQ(with_alerts(Health{}, {first, second}).message, "a");
+    first->clear();
+    second->clear();
+    EXPECT_EQ(with_alerts(Health{}, {first, second}).message, "Driver is running");
 }
 
 /// @brief it should warn while the clock skew to the Core exceeds the threshold, and
