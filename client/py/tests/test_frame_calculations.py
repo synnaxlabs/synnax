@@ -761,46 +761,45 @@ class TestCalculationOperations:
             rig.write(writer, [4, 5], [15.0, 25.0], reset=[True, False])
             rig.expect(streamer, 25.0)
 
-    def test_operations_with_single_sample(self, client: sy.Synnax) -> None:
-        idx = client.channels.create(
-            name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        data = client.channels.create(
-            name=random_name(), data_type=sy.DataType.FLOAT32, index=idx.key
-        )
-        calc_min = client.channels.create(
-            name=random_name(),
-            expression=f"return {data.name}",
-            operations=[sy.channel.Operation(type="min")],
-        )
-        calc_max = client.channels.create(
-            name=random_name(),
-            expression=f"return {data.name}",
-            operations=[sy.channel.Operation(type="max")],
-        )
-        calc_avg = client.channels.create(
-            name=random_name(),
-            expression=f"return {data.name}",
-            operations=[sy.channel.Operation(type="avg")],
-        )
+    @pytest.mark.parametrize(
+        "values",
+        [[42.0], [5.0, 5.0, 5.0, 5.0]],
+        ids=["single_sample", "identical_values"],
+    )
+    def test_operations_with_one_distinct_value(
+        self, client: sy.Synnax, values: list[float]
+    ) -> None:
+        """Should give the one distinct value as the min, max, and average."""
+        idx, data = _create_indexed_float32(client)
+        calcs = [
+            client.channels.create(
+                name=random_name(),
+                expression=f"return {data.name}",
+                operations=[sy.channel.Operation(type=op)],
+            )
+            for op in ("min", "max", "avg")
+        ]
         start = sy.TimeStamp.now()
         with (
-            client.open_streamer(
-                [calc_min.key, calc_max.key, calc_avg.key]
-            ) as streamer,
+            client.open_streamer([c.key for c in calcs]) as streamer,
             client.open_writer(start, [idx.key, data.key]) as writer,
         ):
             writer.write(
                 {
-                    idx.key: np.array([start + 1 * sy.TimeSpan.SECOND], dtype=np.int64),
-                    data.key: np.array([42.0], dtype=np.float32),
+                    idx.key: np.array(
+                        [
+                            start + (i + 1) * sy.TimeSpan.SECOND
+                            for i in range(len(values))
+                        ],
+                        dtype=np.int64,
+                    ),
+                    data.key: np.array(values, dtype=np.float32),
                 }
             )
             frame = streamer.read(timeout=1)
             assert frame is not None
-            assert frame[calc_min.key][0] == pytest.approx(42.0)
-            assert frame[calc_max.key][0] == pytest.approx(42.0)
-            assert frame[calc_avg.key][0] == pytest.approx(42.0)
+            for c in calcs:
+                assert frame[c.key][0] == pytest.approx(values[0])
 
     def test_avg_multiple_duration_resets(self, client: sy.Synnax) -> None:
         rig = _OperationRig(client, "avg", duration=3 * sy.TimeSpan.SECOND)
@@ -821,55 +820,6 @@ class TestCalculationOperations:
             rig.expect(streamer, 30.0, single=False)
             rig.write(writer, [4], [40.0], reset=[False])
             rig.expect(streamer, 35.0, single=False)
-
-    def test_operations_with_identical_values(self, client: sy.Synnax) -> None:
-        idx = client.channels.create(
-            name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        data = client.channels.create(
-            name=random_name(), data_type=sy.DataType.FLOAT32, index=idx.key
-        )
-        calc_min = client.channels.create(
-            name=random_name(),
-            expression=f"return {data.name}",
-            operations=[sy.channel.Operation(type="min")],
-        )
-        calc_max = client.channels.create(
-            name=random_name(),
-            expression=f"return {data.name}",
-            operations=[sy.channel.Operation(type="max")],
-        )
-        calc_avg = client.channels.create(
-            name=random_name(),
-            expression=f"return {data.name}",
-            operations=[sy.channel.Operation(type="avg")],
-        )
-        start = sy.TimeStamp.now()
-        with (
-            client.open_streamer(
-                [calc_min.key, calc_max.key, calc_avg.key]
-            ) as streamer,
-            client.open_writer(start, [idx.key, data.key]) as writer,
-        ):
-            writer.write(
-                {
-                    idx.key: np.array(
-                        [
-                            start + 1 * sy.TimeSpan.SECOND,
-                            start + 2 * sy.TimeSpan.SECOND,
-                            start + 3 * sy.TimeSpan.SECOND,
-                            start + 4 * sy.TimeSpan.SECOND,
-                        ],
-                        dtype=np.int64,
-                    ),
-                    data.key: np.array([5.0, 5.0, 5.0, 5.0], dtype=np.float32),
-                }
-            )
-            frame = streamer.read(timeout=1)
-            assert frame is not None
-            assert frame[calc_min.key][0] == pytest.approx(5.0)
-            assert frame[calc_max.key][0] == pytest.approx(5.0)
-            assert frame[calc_avg.key][0] == pytest.approx(5.0)
 
     def test_avg_signal_reset_fast_pulse(self, client: sy.Synnax) -> None:
         rig = _OperationRig(client, "avg", reset=True)
