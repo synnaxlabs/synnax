@@ -209,7 +209,9 @@ describe("device/tree", () => {
     const host = hostDevices(dev);
     await renderDeviceTree(host);
     await openTreeRowContextMenu(dev.name);
-    fireEvent.click(await screen.findByText("Edit connection"));
+    const item = await screen.findByText("Edit connection");
+    // The connect form suspends while it loads the server.
+    await act(async () => fireEvent.click(item));
     expect(await screen.findByText("Modbus server")).toBeTruthy();
     await waitFor(() => expect(screen.getByDisplayValue(dev.name)).toBeTruthy());
   });
