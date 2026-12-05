@@ -60,12 +60,12 @@ on time. To change it, see
 
 Each level waits in a different way on each computer:
 
-| Level  | Driver on Linux                                                                                              | Driver on Windows                                | Driver on macOS                                    | Core                                             |
-| ------ | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ | -------------------------------------------------- | ------------------------------------------------ |
-| Auto   | Sleeps until each deadline. For a timer under 1 ms with no real-time support, sleeps, then checks the clock. | As Medium.                                       | As Medium for timers under 5 ms. Else, as Low.     | As Low. On Windows, as Medium.                   |
-| Low    | Sleeps until each deadline.                                                                                  | Sleeps until each deadline.                      | Sleeps until each deadline.                        | Sleeps until each deadline.                      |
-| Medium | Sleeps, then checks the clock for the last 50 µs.                                                            | Sleeps, then checks the clock for the last 1 ms. | Sleeps, then checks the clock for the last 1.5 ms. | Sleeps, then checks the clock for the last 1 ms. |
-| High   | On a real-time thread, as Medium, and keeps all CPU cores out of deep sleep. Else, checks the clock.         | Checks the clock the whole time.                 | Checks the clock the whole time.                   | Checks the clock the whole time.                 |
+| Level  | Driver on Linux                                                                                                 | Driver on Windows                                | Driver on macOS                                    | Core                                             |
+| ------ | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------- | ------------------------------------------------ |
+| Auto   | Sleeps until each deadline. For a timer under 1 ms with no real-time permission, sleeps, then checks the clock. | As Medium.                                       | As Medium for timers under 5 ms. Else, as Low.     | As Low. On Windows, as Medium.                   |
+| Low    | Sleeps until each deadline.                                                                                     | Sleeps until each deadline.                      | Sleeps until each deadline.                        | Sleeps until each deadline.                      |
+| Medium | Sleeps, then checks the clock for the last 50 µs.                                                               | Sleeps, then checks the clock for the last 1 ms. | Sleeps, then checks the clock for the last 1.5 ms. | Sleeps, then checks the clock for the last 1 ms. |
+| High   | On a real-time thread, as Medium, and keeps all CPU cores out of deep sleep. Else, checks the clock.            | Checks the clock the whole time.                 | Checks the clock the whole time.                   | Checks the clock the whole time.                 |
 
 A thread that checks the clock keeps one CPU core busy for that time. The CPU cost
 depends on the computer:
@@ -466,7 +466,8 @@ Use High to keep the cores awake.
 
 At High, a Driver without a real-time thread, a Driver on Windows, and the Core check
 the clock the whole time, which keeps one core busy. On Windows, Auto and Medium do the
-same at about 1 kHz and faster.
+same at about 1 kHz and faster. On Linux with no real-time permission, Auto checks the
+clock in each wait for a timer under 1 ms, which can keep most of a core busy.
 
 </Problem.Cause>
 <Problem.Fix>
