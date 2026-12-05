@@ -144,7 +144,7 @@ happened. It lives in `data/outbox` in the state directory. The Linux unit lists
 `/var/lib/synnax-driver`. A Driver run by root gives each file it creates there to the
 owner of `data`, so the service can open it. When the outbox fails to open, the Driver
 runs without it: the rack status shows the cause and the fix, and Arc tasks that set
-statuses fail to start. The Driver config sets its limits in `outage`.
+statuses or use ranges fail to start. The Driver config sets its limits in `outage`.
 
 - **`status.set`**: The node stamps the time, queues the call, and never blocks. It
   returns the key of the last resolved set of that name, or an empty string before the
@@ -156,7 +156,9 @@ statuses fail to start. The Driver config sets its limits in `outage`.
 The outbox retries after a transient or interrupted Core error (§3.8), since each of its
 calls is safe to send twice. When a create fails validation, it retrieves the key, and a
 range that exists counts as sent. Any other error drops and counts the call. A full
-outbox refuses and counts new calls, except `range.end`.
+outbox refuses and counts new calls. It still takes the first `range.end` of one of the
+last `max_open_ranges` ranges whose create it took, while it holds fewer than
+`max_ends_when_full` such ends.
 
 `SetByKeyOrNameRequest` gains `time`
 (`core/pkg/transport/grpc/status/status.proto:56-60`). A zero time means now, and a set
