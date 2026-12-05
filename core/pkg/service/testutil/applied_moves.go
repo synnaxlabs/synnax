@@ -32,6 +32,7 @@ func DescribeAppliedMoves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E,
 	noun, nouns string,
 	moves func() Moves[K, E, A, W],
 ) bool {
+	ginkgo.GinkgoHelper()
 	s := &appliedMoves[K, E, A, W]{noun: noun, nouns: nouns}
 	return ginkgo.Describe("Apply of a move", func() {
 		ginkgo.BeforeEach(func(ctx ginkgo.SpecContext) {
@@ -76,6 +77,7 @@ func (s *appliedMoves[K, E, A, W]) record() *actionstestutil.Recorder[K, A] {
 
 // itMovesIntoGroups adds the specs of moves into a group.
 func (s *appliedMoves[K, E, A, W]) itMovesIntoGroups() {
+	ginkgo.GinkgoHelper()
 	ginkgo.It(
 		"Should move a "+s.noun+" into a group and broadcast the move after commit",
 		func(ctx ginkgo.SpecContext) {
@@ -128,6 +130,7 @@ func (s *appliedMoves[K, E, A, W]) itMovesIntoGroups() {
 
 // itMovesOutOfGroups adds the specs of moves out of a group.
 func (s *appliedMoves[K, E, A, W]) itMovesOutOfGroups() {
+	ginkgo.GinkgoHelper()
 	ginkgo.It(
 		"Should move a "+s.noun+" out of its group",
 		func(ctx ginkgo.SpecContext) {
@@ -172,6 +175,7 @@ func (s *appliedMoves[K, E, A, W]) itMovesOutOfGroups() {
 
 // itRejectsGroups adds the specs of the groups that an entry cannot sit in.
 func (s *appliedMoves[K, E, A, W]) itRejectsGroups() {
+	ginkgo.GinkgoHelper()
 	ginkgo.It(
 		"Should reject a group under no project",
 		func(ctx ginkgo.SpecContext) {
@@ -215,6 +219,7 @@ func (s *appliedMoves[K, E, A, W]) itRejectsGroups() {
 
 // itMovesWithGroups adds the specs of moves of the group that an entry sits in.
 func (s *appliedMoves[K, E, A, W]) itMovesWithGroups() {
+	ginkgo.GinkgoHelper()
 	ginkgo.It(
 		"Should move the "+s.nouns+" in a group into the project the group moves under",
 		func(ctx ginkgo.SpecContext) {
