@@ -51,8 +51,8 @@ change.
 
 1. In the **Symbols** tab, select your symbol group.
 2. Click **Create symbol**.
-3. Drop an SVG file on the dialog, or click it to select a file. The filename becomes
-   the symbol name.
+3. Drop an SVG file on the dialog, or click **Select file**. The filename becomes the
+   symbol name.
 4. Under **Parts**, select a part. Then set its **Fill**, **Stroke**, **Visible**,
    **Blink**, and **Motion** in the inspector on the right of the dialog.
 5. Optional: to make the symbol clickable, add commands and clicks. See
@@ -123,8 +123,9 @@ value wins over a look for all values. See [paints](#paints) for each paint.
 3. Select the new node, then open the **Telemetry** tab of its properties.
 4. For each state, set the **Source**. Select **Channel**, then select the channel that
    the state reads.
-5. If the symbol has commands, open the **Control** tab. Under **Commands**, select the
-   channel that each command writes.
+5. If the symbol has commands, open the **Control** tab. Under **Command**, or
+   **Commands** when it has more than one target, select the channel that each state or
+   command writes.
 
 To send a command, turn off editing and click the node. A node with no channel for a
 command does nothing when you click it.
