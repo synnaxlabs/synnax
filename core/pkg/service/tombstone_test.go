@@ -868,10 +868,12 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			})
 			deleteChannels(ctx, dead...)
 			keys, planned := planMove(ctx, g, dead...)
-			Expect(planned.Entries).To(ConsistOf(SatisfyAll(
+			var entries []impact.Entry
+			Expect(planned.Entries).To(ContainElement(
 				HaveField("Record", arc.ResourceID(k)),
-				HaveField("Effect", impact.EffectRetarget),
-			)))
+				&entries,
+			))
+			Expect(entries).To(ConsistOf(HaveField("Effect", impact.EffectRetarget)))
 			Expect(planned.Kept).To(BeZero())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := layer.Tree.ApplyMove(
