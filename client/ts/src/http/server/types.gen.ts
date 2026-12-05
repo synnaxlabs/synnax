@@ -35,7 +35,7 @@ export const requestZ = z.object({
   /** method is the method of the request. */
   method: http.methodZ.default("POST"),
   /** path is the path appended to the base URL. Empty requests the base URL. */
-  path: z.string().default(""),
+  path: http.pathZ.default(""),
   /** query are the query parameters of the request, in sorted order. */
   query: http.queryParamZ.array().default(() => []),
 });
@@ -46,7 +46,7 @@ export const readRequestZ = z.object({
   /** method is the method of the request. */
   method: http.methodZ.default("GET"),
   /** path is the path appended to the base URL. Empty requests the base URL. */
-  path: z.string().default(""),
+  path: http.pathZ.default(""),
   /** query are the query parameters of the request, in sorted order. */
   query: http.queryParamZ.array().default(() => []),
 });
@@ -285,7 +285,7 @@ export const healthCheckZ = z.object({
   /** method is the method of the health check request. */
   method: http.methodZ.default("GET"),
   /** path is the path appended to the base URL. Empty requests the base URL. */
-  path: z.string().default(""),
+  path: http.pathZ.default(""),
   /** headers are the headers sent with the request. */
   headers: http.headerZ.array().default(() => []),
   /** queryParams are the query parameters sent with the request. */

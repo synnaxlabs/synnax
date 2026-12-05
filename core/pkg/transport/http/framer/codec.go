@@ -275,13 +275,13 @@ func (c *Codec) decodeStreamRequest(
 	}
 	opened := c.opened
 	c.opened = true
-	if len(v.Payload.Keys) == 0 {
-		return nil
-	}
 	// The relay applies the keys of the open request before its first frame, and those
-	// of a later request at the response whose Applied counts it.
+	// of each later request at the response whose Applied counts it.
 	if opened {
 		return c.frame.Stage(c.ctx, v.Payload.Keys)
+	}
+	if len(v.Payload.Keys) == 0 {
+		return nil
 	}
 	return c.frame.Update(c.ctx, v.Payload.Keys)
 }

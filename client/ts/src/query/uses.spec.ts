@@ -42,7 +42,7 @@ describe("Uses", () => {
       key: z.string(),
       retrieve: async () => [{ key: "a", uses: [] }],
       request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
-      channels: ["recs_changes"],
+      type: "recs",
     });
     const i = createTable.mock.calls.findIndex(([p]) => p.name === "recs.uses");
     const store = createTable.mock.results[i].value;
@@ -52,6 +52,28 @@ describe("Uses", () => {
     expect(listener).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ variant: "set", key: "a", origin: "fetch" }),
     );
+    await cache.close();
+  });
+
+  it("should return the records that strip returns and hold their uses", async () => {
+    const cache = new query.Cache({ openStreamer: null });
+    const stripped: Rec = { key: "a" };
+    const uses = new query.Uses<string, Rec, Request>({
+      name: "recs",
+      cache,
+      table: cache.createTable<string, Rec>({ name: "recs" }),
+      key: z.string(),
+      retrieve: async () => [{ key: "a", uses: ["b"] }],
+      request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
+      type: "recs",
+      strip: () => stripped,
+    });
+    const {
+      records: [record],
+    } = await uses.fetch({ keys: ["a"], includeUses: true });
+    expect(record).toBe(stripped);
+    expect(uses.usesOf("a")).toEqual(["b"]);
+    expect(uses.usesOf("b")).toBeUndefined();
     await cache.close();
   });
 
@@ -65,7 +87,7 @@ describe("Uses", () => {
       key: z.string(),
       retrieve: async () => ({ records: [{ key: "a", uses: [] }], seq: 7 }),
       request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
-      channels: ["recs_changes"],
+      type: "recs",
     });
     await uses.single.space.retrieve({ key: "a", includeUses: true });
     expect(table.seqOf("a")).toBe(7);
@@ -84,7 +106,7 @@ describe("Uses", () => {
       key: z.string(),
       retrieve: async () => ({ records: [{ key: "a", uses: [] }], seq: 7 }),
       request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
-      channels: ["recs_changes"],
+      type: "recs",
     });
     const { seq } = await uses.fetch({ keys: ["a"], includeUses });
     expect(seq).toBe(7);
@@ -101,7 +123,7 @@ describe("Uses", () => {
       key: z.string(),
       retrieve: async () => [],
       request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
-      channels: ["recs_changes"],
+      type: "recs",
     });
     table.set([{ key: "a" }]);
     uses.created(["a", "b"]);
@@ -133,7 +155,7 @@ describe("Uses", () => {
       key: z.string(),
       retrieve,
       request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
-      channels: ["recs_changes"],
+      type: "recs",
     });
     uses.created(["a"]);
     uses.trigger.attach(
@@ -144,7 +166,11 @@ describe("Uses", () => {
     await cache.ensureStreaming();
     await expect.poll(() => retrieve.mock.calls.length).toBe(1);
     // The second refetch fails in a way that reports, so the first has settled.
-    stream.push(new framer.Frame({ recs_changes: new Series([1]) }));
+    stream.push(
+      new framer.Frame({
+        [query.REFERENCE_CHANGE_CHANNEL_NAME]: new Series(["recs:a"]),
+      }),
+    );
     await expect.poll(() => onError.mock.calls.length).toBe(1);
     expect(onError.mock.calls[0][0]).toEqual(
       expect.objectContaining({
@@ -173,7 +199,7 @@ describe("Uses", () => {
       key: z.string(),
       retrieve,
       request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
-      channels: ["recs_changes"],
+      type: "recs",
     });
     const i = createTable.mock.calls.findIndex(([p]) => p.name === "recs.uses");
     const store = createTable.mock.results[i].value;

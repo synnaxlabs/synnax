@@ -20,7 +20,7 @@ import { EtherCAT } from "@/feature/ethercat";
 import { createMaster, createSlave } from "@/feature/ethercat/testutil";
 import { Device } from "@/platform/device";
 import { renderWithDeviceForm } from "@/platform/device/testutil";
-import { findDialogTrigger } from "@/testutil";
+import { findDialogTrigger, pickOption } from "@/testutil";
 
 const path = deep.path<{ rack: number }>();
 
@@ -58,10 +58,7 @@ describe("EtherCAT.Slave.SELECT_SOURCE", async () => {
     const onConfigure = vi.fn();
     await renderSelect(onConfigure);
     fireEvent.click(await findDialogTrigger());
-    fireEvent.change(await screen.findByPlaceholderText("Search EtherCAT slaves..."), {
-      target: { value: slave.name },
-    });
-    fireEvent.click(await screen.findByText(slave.name));
+    await pickOption(slave.name, "Search EtherCAT slaves...");
     await waitFor(() => expect(screen.getByText(`rack:${rack.key}`)).toBeTruthy());
     await waitFor(() => expect(onConfigure).toHaveBeenCalledWith(slave.key));
   });
@@ -102,10 +99,7 @@ describe("EtherCAT.Slave.SELECT_SOURCE", async () => {
     const slave = await createSlave(client, master);
     await renderSelect(vi.fn());
     fireEvent.click(await findDialogTrigger());
-    fireEvent.change(await screen.findByPlaceholderText("Search EtherCAT slaves..."), {
-      target: { value: slave.name },
-    });
-    fireEvent.click(await screen.findByText(slave.name));
+    await pickOption(slave.name, "Search EtherCAT slaves...");
     await waitFor(async () =>
       expect((await findDialogTrigger()).textContent).toContain("Disconnected"),
     );
