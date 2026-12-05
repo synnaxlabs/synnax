@@ -75,4 +75,26 @@ TEST(ListenDeathTest, SignalShutdownReturns) {
         ""
     );
 }
+
+/// @brief it should return from listen on a signal while it polls stdin.
+TEST(ListenDeathTest, SignalWhileListeningToStdinReturns) {
+    EXPECT_EXIT(
+        {
+            alarm(5);
+            int fds[2];
+            if (pipe(fds) != 0) std::exit(2);
+            // The write end stays open, so stdin never reaches EOF.
+            if (dup2(fds[0], STDIN_FILENO) < 0) std::exit(3);
+            std::thread sender([] {
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                kill(getpid(), SIGINT);
+            });
+            sender.detach();
+            listen(true, true);
+            std::exit(0);
+        },
+        ::testing::ExitedWithCode(0),
+        ""
+    );
+}
 }
