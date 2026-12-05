@@ -103,6 +103,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(cfg.unary, "/group/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       createOf,

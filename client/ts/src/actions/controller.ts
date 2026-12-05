@@ -270,6 +270,11 @@ export interface ControllerParams<
    * next epoch.
    */
   onStreamDown: (callback: () => void) => destructor.Destructor;
+  /**
+   * Resolves once the cache that owns the store has applied each change its stream
+   * received so far, to every document.
+   */
+  applied: () => Promise<void>;
   reduce: Reducer<State, Action>;
   /** Sends dispatches to the Core. Supplied by the caller so the controller stays free
    *  of network concerns. Omit it for documents that take no dispatches. */
@@ -443,6 +448,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   constructor(opts: ControllerParams<Key, State, Action>) {
     this.params = {
       onError: opts.onError,
+      applied: opts.applied,
       reduce: opts.reduce,
       send: opts.send,
       encode: opts.encode,
@@ -1398,16 +1404,19 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   /**
-   * Resolves once the cached doc holds no dispatch that the Core has not echoed. A
+   * Resolves once the cached doc holds no dispatch that the Core has not echoed, and
+   * the cache holds each change that came with those echoes, to any document. A
    * dispatch that the Core applied stops waiting for its echo when the change stream
    * goes down, or when the echo is 10 seconds late. An open transaction that holds
    * actions is pending until it commits or aborts.
    */
   async settled(key: Key): Promise<void> {
-    if (!this.rebases.has(key)) return;
-    await new Promise<void>((resolve) => {
-      map.getOrInsert(this.settling, key, () => []).push(resolve);
-    });
+    if (this.rebases.has(key))
+      await new Promise<void>((resolve) => {
+        map.getOrInsert(this.settling, key, () => []).push(resolve);
+      });
+    // The frame that carries an echo can change other documents after this one.
+    await this.params.applied();
   }
 
   private release(key: Key): void {

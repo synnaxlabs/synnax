@@ -18,6 +18,8 @@ import {
 import {
   createTestClient,
   createTestClientWithRole,
+  holdChanges,
+  trackRequests,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { deep, uuid } from "@synnaxlabs/x";
@@ -1309,6 +1311,48 @@ describe("Kafka Write form", () => {
   });
 
   describe("deploying against a live Core", () => {
+    it("should pin the start to the config of an ICD edit that the start sends", async () => {
+      // The changes reach the form after the response to its ICD save, as on a slow
+      // link.
+      const slow = createTestClient();
+      const changes = holdChanges(slow);
+      const requests = trackRequests(slow);
+      const { target } = await createTarget([createField("speed", "float")]);
+      const { container, draft } = await renderWrite([target], { as: slow });
+      await deployWrite(container, draft.key);
+      const deployed = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: Kafka.Task.WRITE_SCHEMAS,
+      });
+      const [speed] = await screen.findAllByRole("treeitem", { name: /^speed/ });
+      fireEvent.click(speed);
+      const scale = await screen.findByLabelText("Scale");
+      const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+      try {
+        changes.engage();
+        fireEvent.change(scale, { target: { value: "2" } });
+        fireEvent.blur(scale);
+        await clickDeploy(container);
+        const retrieveHash = async () =>
+          (
+            await client.tasks.retrieve({
+              key: draft.key,
+              schemas: Kafka.Task.WRITE_SCHEMAS,
+            })
+          ).configHash;
+        await waitFor(async () =>
+          expect(await retrieveHash()).not.toBe(deployed.configHash),
+        );
+        await waitFor(() => expect(requests.idle()).toBe(true));
+        await waitFor(() => expect(changes.held()).toBeGreaterThan(0));
+        changes.release();
+        const cmd = await awaitCommand(streamer, draft.key, "start");
+        expect(cmd.configHash).toBe(await retrieveHash());
+      } finally {
+        streamer.close();
+      }
+    });
+
     it("should create a command channel for each channel binding and keep it in the cluster", async () => {
       const speed = createField("speed", "float");
       const open = createField("open", "boolean");
