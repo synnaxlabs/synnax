@@ -58,11 +58,13 @@ start and every 45 minutes while the agent runs, so a run can outlast the hour a
 lives. --recipient takes no --app. Without --app, `gh` and Git use GH_TOKEN or their own
 logins.
 
-Environment: AGENT_DEFAULT picks the agent when --agent is absent. AGENT_GIT_NAME and
-AGENT_GIT_EMAIL are the bot identity for commits. BLOB_READ_WRITE_TOKEN stores
-screenshots in Vercel Blob, at VERCEL_BLOB_API_URL when set. A Claude Code or Codex
-login authenticates the CLI. pr and comment need a clean checkout. AGENT_DEADLINE, the
-Unix time the job stops the agent, gives the minutes a Claude Code run left.
+Environment: AGENT_DEFAULT picks the agent when --agent is absent. AGENT_MODEL picks
+the Claude Code model when --model is absent, else CLAUDE_MODEL. Codex uses its login's
+default model. AGENT_GIT_NAME and AGENT_GIT_EMAIL are the bot identity for commits.
+BLOB_READ_WRITE_TOKEN stores screenshots in Vercel Blob, at VERCEL_BLOB_API_URL when
+set. A Claude Code or Codex login authenticates the CLI. pr and comment need a clean
+checkout. AGENT_DEADLINE, the Unix time the job stops the agent, gives the minutes a
+Claude Code run left.
 """
 
 import argparse
@@ -94,6 +96,8 @@ from typing import Any
 
 AGENTS = ("claude", "codex")
 OUTPUTS = ("pr", "comment", "report")
+# Without a model, Claude Code uses its login's default, which differs by seat.
+CLAUDE_MODEL = "claude-opus-5-5"
 BASE = "main"
 BLOB_API = "https://vercel.com/api/blob"
 BLOB_API_VERSION = "13"
@@ -212,11 +216,14 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
     text = a.prompt if a.prompt is not None else a.prompt_file.read_text()
     if not text.strip():
         p.error("the prompt is empty")
+    model = a.model
+    if model is None and a.agent == "claude":
+        model = env.get("AGENT_MODEL") or CLAUDE_MODEL
     return Options(
         prompt=text.strip(),
         agent=a.agent,
         output=a.output,
-        model=a.model,
+        model=model,
         max_turns=a.max_turns,
         timeout_minutes=a.timeout_minutes,
         pr=a.pr,
