@@ -33,7 +33,7 @@ namespace x::args {
 /// - Snake case is automatically converted to kebab case: my_arg -> --my-arg
 ///
 /// You're required to specify both the short and long form for an argument. So you
-/// need to do p.flag("--arm", "-a") in order to match "-a" as well as "--arm".
+/// need to do p.flag("--arm", "-a") to match "-a" as well as "--arm".
 /// "--arm" won't auto-match "-a".
 ///
 /// Example usage:
