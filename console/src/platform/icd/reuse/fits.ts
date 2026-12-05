@@ -107,6 +107,9 @@ export const chosenOf = (
     ? undefined
     : (options.find(({ fit }) => fit.message.key === choice) ?? best);
 
+/** The note on a shape while a search for the ICDs of its stored messages runs. */
+export const SEARCHING = "Finding messages";
+
 /** @returns a note on a shape that n messages fit equally, when two or more do. */
 export const fitsNote = (n: number): string | undefined =>
   n < 2 ? undefined : `Fits ${n} messages`;

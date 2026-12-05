@@ -982,14 +982,24 @@ const Entries: FC<EntriesProps> = ({
   });
   const home = ICD.mostRead(entries.filter(isPlain));
   const format = home == null ? undefined : formats.get(home);
-  const addDisabledReason = (additions: Addition[]): string | undefined =>
+  const addDisabledReason = (
+    additions: Addition[],
+    holders: icd.ICD[],
+  ): string | undefined =>
     ICD.addDisabledReason({
       client,
       formats,
+      holders,
       edits: editsOf(
         additions.filter(isDraft),
         entries.filter(isPlain),
-        ICD.messagesOf(formats),
+        new Map([
+          ...ICD.messagesOf(formats),
+          ...holders.map(({ key, messages }): [icd.Key, icd.Message[]] => [
+            key,
+            messages,
+          ]),
+        ]),
         home,
       ),
     });

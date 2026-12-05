@@ -19,7 +19,7 @@ import { treatment } from "@synnaxlabs/lyra/styletest";
 import { DataType, type payload, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { MQTT } from "@/feature/mqtt";
 import {
@@ -29,7 +29,10 @@ import {
   type Scanner,
   type ScannerReply,
 } from "@/feature/mqtt/testutil";
+import { ICD } from "@/platform/icd";
 import {
+  createFirstKey,
+  createICDClient,
   createICDReaderClient,
   focusedIn,
   holdBatches,
@@ -1860,6 +1863,316 @@ describe("MQTT read form", () => {
       expect((await screen.findByRole("tooltip")).textContent).toBe(
         `Adds to ${TOPIC} of ${ic.name}, which you cannot edit`,
       );
+    });
+
+    describe("a stored message of an ICD that no entry reads", () => {
+      interface ElsewhereParams {
+        entries?: MQTT.Task.ReadEntry[];
+        /** The client that renders the task. */
+        as?: Synnax;
+      }
+
+      /**
+       * Renders a task with entries, while the device stores channels at PUMP for twin,
+       * a message of another ICD that holds a time and a temperature. Deletes the task
+       * and that ICD after the test.
+       */
+      const renderElsewhere = async ({ entries = [], as }: ElsewhereParams = {}) => {
+        const time = createTimeField();
+        const twin: icd.Message = {
+          key: uuid.create(),
+          name: "twin",
+          payload: {
+            format: "json",
+            fields: [time, createField("temperature", "float")],
+          },
+        };
+        const elsewhere = await client.icds.create({
+          name: uniqueName("elsewhere"),
+          messages: [twin],
+        });
+        const rendered = await renderRead({
+          entries,
+          as,
+          properties: {
+            read: { [`${PUMP}#${twin.key}`]: { index: 0, channels: {} } },
+          },
+        });
+        // The Core deletes no ICD that a task uses.
+        onTestFinished(async () => {
+          await client.tasks.delete(rendered.draft.key);
+          await client.icds.delete(elsewhere.key);
+        });
+        return { ...rendered, time, twin, elsewhere };
+      };
+
+      /** Waits until the message select of PUMP shows twin of elsewhere. */
+      const findTwin = async (elsewhere: icd.ICD) =>
+        await waitFor(() =>
+          expect(screen.getByRole("button", { name: SELECT }).textContent).toBe(
+            `twin of ${elsewhere.name}`,
+          ),
+        );
+
+      it("should read a stored message of an ICD that no entry reads", async () => {
+        const { entry } = await createHeld();
+        const { dev, draft, time, twin, elsewhere } = await renderElsewhere({
+          entries: [entry],
+        });
+        const dialog = await openPump(dev.rack, createPumpShape("temperature"));
+        await findTwin(elsewhere);
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Record temperature" }));
+        fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+        const pump = await retrievePump(draft.key);
+        expect(pump.icd).toBe(elsewhere.key);
+        expect(pump.messages).toHaveLength(1);
+        expect(pump.messages[0]).toMatchObject({ message: twin.key, index: time.key });
+        expect((await client.icds.retrieve({ key: elsewhere.key })).messages).toEqual([
+          twin,
+        ]);
+        expect((await client.icds.retrieve({ key: entry.icd })).messages).toHaveLength(
+          1,
+        );
+      });
+
+      it("should add a field to a stored message of an ICD that no entry reads", async () => {
+        const { entry } = await createHeld();
+        const { dev, draft, elsewhere } = await renderElsewhere({ entries: [entry] });
+        const dialog = await openPump(
+          dev.rack,
+          createPumpShape("temperature", "pressure"),
+        );
+        await findTwin(elsewhere);
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Record temperature" }));
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Record pressure" }));
+        fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+        const pump = await retrievePump(draft.key);
+        const fields = await waitFor(async () => {
+          const next = await retrieveFields(elsewhere.key);
+          expect(next.map(({ pointer }) => pointer)).toEqual([
+            "/time",
+            "/temperature",
+            "/pressure",
+          ]);
+          return next;
+        });
+        expect(pump.messages[0].bindings.map(({ field }) => field)).toEqual(
+          fields.map(({ key }) => key),
+        );
+      });
+
+      it("should add to a found ICD with no new ICD when the task reads no entries", async () => {
+        // The Core refuses this client a new ICD, so the add works only if it makes
+        // none.
+        const fresh = await createICDClient(client, ["retrieve", "update"]);
+        const { dev, draft, twin, elsewhere } = await renderElsewhere({ as: fresh });
+        const dialog = await openPump(
+          dev.rack,
+          createPumpShape("temperature", "pressure"),
+        );
+        await findTwin(elsewhere);
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Record temperature" }));
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Record pressure" }));
+        fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+        const pump = await retrievePump(draft.key);
+        expect(pump.icd).toBe(elsewhere.key);
+        expect(pump.messages.map(({ message }) => message)).toEqual([twin.key]);
+      });
+
+      it("should link a new enumeration, named after a found ICD, from a field with labels that the ICD gains", async () => {
+        const { dev, draft, elsewhere } = await renderElsewhere();
+        const shape = createPumpShape("temperature");
+        const state = {
+          pointer: "/state",
+          type: "string",
+          sample: '"OFF"',
+          kind: "string",
+          enumLabels: ["OFF", "ON"],
+          optional: false,
+        };
+        const dialog = await openPump(dev.rack, {
+          ...shape,
+          fields: [...shape.fields, state],
+        });
+        await findTwin(elsewhere);
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Record state" }));
+        fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+        await retrievePump(draft.key);
+        expect(await retrieveStoredStates(elsewhere.key, "/state")).toEqual({
+          name: `${elsewhere.name}: state`,
+          entries: [
+            { name: "OFF", value: 0, words: ["OFF"] },
+            { name: "ON", value: 1, words: ["ON"] },
+          ],
+        });
+      });
+
+      describe("searching the ICDs", () => {
+        // The query of the list that the dialog searches.
+        const LIST = { limit: PAGE_SIZE };
+        // A full first page of ICDs that the Core lists before random ones.
+        let firstPage: icd.ICD[] = [];
+        beforeAll(async () => {
+          firstPage = await client.icds.create(
+            Array.from({ length: PAGE_SIZE }, () => ({
+              key: createFirstKey(),
+              name: uniqueName("first"),
+              messages: [],
+            })),
+          );
+        });
+        afterAll(async () => await client.icds.delete(firstPage.map(({ key }) => key)));
+
+        /** @returns a new client, whose list of ICDs starts empty, and that list. */
+        const createFresh = () => {
+          const fresh = createTestClient();
+          onTestFinished(async () => await fresh.close());
+          return { fresh, list: fresh.icds.watch(LIST) };
+        };
+
+        /**
+         * Holds each read of a page after the first of list until release.
+         * @returns release.
+         */
+        const holdMore = (list: ReturnType<Synnax["icds"]["watch"]>) => {
+          const read = list.more.bind(list);
+          let release = () => {};
+          const gate = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          onTestFinished(() => release());
+          vi.spyOn(list, "more").mockImplementation(async (size) => {
+            await gate;
+            return await read(size);
+          });
+          return release;
+        };
+
+        it("should search the ICDs only while Add data is open", async () => {
+          const { fresh, list } = createFresh();
+          const retrieve = vi.spyOn(list, "retrieve");
+          const more = vi.spyOn(list, "more");
+          const { entry } = await createHeld();
+          const { dev, elsewhere } = await renderElsewhere({
+            entries: [entry],
+            as: fresh,
+          });
+          await screen.findByRole("treeitem", { name: new RegExp(`JSON.*${TOPIC}`) });
+          expect(retrieve).not.toHaveBeenCalled();
+          await openPump(dev.rack, createPumpShape("temperature"));
+          await findTwin(elsewhere);
+          expect(more).toHaveBeenCalled();
+        });
+
+        it("should not search for a stored message that an open ICD holds", async () => {
+          const { fresh, list } = createFresh();
+          const more = vi.spyOn(list, "more");
+          const { entry } = await createHeld();
+          const { dev } = await renderRead({
+            entries: [entry],
+            as: fresh,
+            properties: {
+              read: {
+                [`${PUMP}#${entry.messages[0].message}`]: { index: 0, channels: {} },
+              },
+            },
+          });
+          const ic = await client.icds.retrieve({ key: entry.icd });
+          await openPump(dev.rack, createPumpShape("temperature"));
+          await waitFor(() =>
+            expect(screen.getByRole("button", { name: SELECT }).textContent).toBe(
+              `${TOPIC} of ${ic.name}`,
+            ),
+          );
+          expect(more).not.toHaveBeenCalled();
+        });
+
+        it("should wait for a search to finish before it adds", async () => {
+          const { fresh, list } = createFresh();
+          const release = holdMore(list);
+          const { entry } = await createHeld();
+          const { dev, draft, twin, elsewhere } = await renderElsewhere({
+            entries: [entry],
+            as: fresh,
+          });
+          const dialog = await openPump(dev.rack, createPumpShape("temperature"));
+          await dialog.findByText(ICD.Reuse.SEARCHING);
+          fireEvent.click(dialog.getByRole("checkbox", { name: "Record temperature" }));
+          fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+          expect(screen.getByRole("button", { name: "Add 1 field" })).toBeDefined();
+          expect(await retrieveEntries(draft.key)).toHaveLength(1);
+          release();
+          const pump = await retrievePump(draft.key);
+          expect(pump.icd).toBe(elsewhere.key);
+          expect(pump.messages.map(({ message }) => message)).toEqual([twin.key]);
+        });
+
+        it("should refuse a held add once the search finds an ICD that the user cannot update", async () => {
+          const reader = await createICDReaderClient(client);
+          const release = holdMore(reader.icds.watch(LIST));
+          const { dev, draft, elsewhere } = await renderElsewhere({ as: reader });
+          const dialog = await openPump(
+            dev.rack,
+            createPumpShape("temperature", "pressure"),
+          );
+          await dialog.findByText(ICD.Reuse.SEARCHING);
+          fireEvent.click(dialog.getByRole("checkbox", { name: "Record temperature" }));
+          fireEvent.click(dialog.getByRole("checkbox", { name: "Record pressure" }));
+          fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+          release();
+          await waitFor(() =>
+            expect(dialog.queryByText(ICD.Reuse.SEARCHING)).toBeNull(),
+          );
+          await act(async () => {});
+          const add = dialog.getByRole("button", { name: "Add 2 fields" });
+          expect(add.getAttribute("aria-disabled")).toBe("true");
+          fireEvent.pointerOver(add, { pointerType: "mouse" });
+          expect((await screen.findByRole("tooltip")).textContent).toBe(
+            `Adds to twin of ${elsewhere.name}, which you cannot edit`,
+          );
+          expect(await retrieveEntries(draft.key)).toHaveLength(0);
+          expect(
+            (await retrieveFields(elsewhere.key)).map(({ pointer }) => pointer),
+          ).toEqual(["/time", "/temperature"]);
+        });
+
+        it("should not wait for the search of a topic that the add does not use", async () => {
+          const { fresh, list } = createFresh();
+          holdMore(list);
+          const { entry } = await createHeld();
+          const { dev, draft } = await renderElsewhere({
+            entries: [entry],
+            as: fresh,
+          });
+          const scanner = await openScanner(client, dev.rack);
+          const dialog = await openAddData();
+          const kiln = { fields: [createValue("pressure")], count: 1 };
+          await scanner.answer({
+            data: {
+              topics: [
+                {
+                  topic: PUMP,
+                  payload: "{}",
+                  shapes: [createPumpShape("temperature")],
+                  retained: true,
+                },
+                { topic: "plant/kiln", payload: "{}", shapes: [kiln], retained: true },
+              ],
+              truncated: false,
+            },
+          });
+          fireEvent.click(await dialog.findByRole("checkbox", { name: "Pick kiln" }));
+          await dialog.findByText("1 value from 1 topic selected");
+          fireEvent.click(dialog.getByText("pump"));
+          await dialog.findByText(ICD.Reuse.SEARCHING);
+          fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+          await waitFor(async () =>
+            expect(
+              (await retrieveEntries(draft.key)).map((e) => plainOf(e).topic),
+            ).toEqual([TOPIC, "plant/kiln"]),
+          );
+        });
+      });
     });
   });
 

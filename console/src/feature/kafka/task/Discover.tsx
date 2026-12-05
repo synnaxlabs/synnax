@@ -136,8 +136,6 @@ const NO_FORMATS: ICD.Formats = new Map();
 
 const ANY_KEY: ICD.Picker.Lock = { checked: true, label: "Any key" };
 
-const SEARCHING = "Finding messages";
-
 const NOT_EXTENDABLE: ICD.Picker.Lock = { checked: false, label: "No JSON message" };
 
 const FORMAT_NAMES: Record<kafka.Format, string> = {
@@ -656,7 +654,7 @@ const TopicValues = ({
     const fit = unfit ? undefined : chosen;
     let note: string | undefined;
     if (block != null) note = block.note;
-    else if (waits) note = SEARCHING;
+    else if (waits) note = ICD.Reuse.SEARCHING;
     else if (unfit) note = `${chosen.message.name} no longer fits`;
     else if (res?.movedWith != null)
       note = `Moved with ${titleOf(free[res.movedWith], label)}`;
