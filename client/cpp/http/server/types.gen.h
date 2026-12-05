@@ -78,7 +78,7 @@ struct Request {
     /// @brief method is the method of the request.
     std::string method = ::x::http::METHOD_POST;
     /// @brief path is the path appended to the base URL. Empty requests the base URL.
-    std::string path = "";
+    ::x::http::Path path = "";
     /// @brief query are the query parameters of the request, in sorted order.
     std::vector<::x::http::QueryParam> query = {};
 
@@ -97,7 +97,7 @@ struct ReadRequest {
     /// @brief method is the method of the request.
     std::string method = ::x::http::METHOD_GET;
     /// @brief path is the path appended to the base URL. Empty requests the base URL.
-    std::string path = "";
+    ::x::http::Path path = "";
     /// @brief query are the query parameters of the request, in sorted order.
     std::vector<::x::http::QueryParam> query = {};
 
@@ -449,7 +449,7 @@ struct HealthCheck {
     /// @brief method is the method of the health check request.
     std::string method = ::x::http::METHOD_GET;
     /// @brief path is the path appended to the base URL. Empty requests the base URL.
-    std::string path = "";
+    ::x::http::Path path = "";
     /// @brief headers are the headers sent with the request.
     std::vector<::x::http::Header> headers = {};
     /// @brief query_params are the query parameters sent with the request.

@@ -577,7 +577,7 @@ type HealthCheck struct {
 	// Method is the method of the health check request.
 	Method http.Method `json:"method" msgpack:"method"`
 	// Path is the path appended to the base URL. Empty requests the base URL.
-	Path string `json:"path" msgpack:"path"`
+	Path http.Path `json:"path" msgpack:"path"`
 	// Headers are the headers sent with the request.
 	Headers []http.Header `json:"headers" msgpack:"headers"`
 	// QueryParams are the query parameters sent with the request.
@@ -638,7 +638,7 @@ type Request struct {
 	// Method is the method of the request.
 	Method http.Method `json:"method" msgpack:"method"`
 	// Path is the path appended to the base URL. Empty requests the base URL.
-	Path string `json:"path" msgpack:"path"`
+	Path http.Path `json:"path" msgpack:"path"`
 	// Query are the query parameters of the request, in sorted order.
 	Query []http.QueryParam `json:"query" msgpack:"query"`
 }
@@ -684,7 +684,7 @@ type ReadRequest struct {
 	// Method is the method of the request.
 	Method http.Method `json:"method" msgpack:"method"`
 	// Path is the path appended to the base URL. Empty requests the base URL.
-	Path string `json:"path" msgpack:"path"`
+	Path http.Path `json:"path" msgpack:"path"`
 	// Query are the query parameters of the request, in sorted order.
 	Query []http.QueryParam `json:"query" msgpack:"query"`
 }

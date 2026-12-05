@@ -658,9 +658,9 @@ var _ = Describe("Crash adapter on the channel services", func() {
 		disk *fault.FS
 		e    *crashEngine
 	)
-	BeforeEach(func(ctx SpecContext) {
+	BeforeEach(func() {
 		disk = MustSucceed(fault.New(fault.Config{}))
-		e = MustSucceed(openCrashEngine(ctx, disk))
+		e = MustSucceed(openCrashEngine(GinkgoT().Context(), disk))
 		DeferCleanup(func() { Expect(e.Close()).To(Succeed()) })
 	})
 	// write creates the channels d1 and s1, and writes payload to both.

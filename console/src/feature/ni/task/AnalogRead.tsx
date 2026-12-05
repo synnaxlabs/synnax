@@ -179,7 +179,9 @@ const onConfigure: Task.OnConfigure<typeof analogReadConfigZ> = async (
   client,
   config,
 ) => {
-  const devices = unique.unique(config.channels.map((c) => c.device));
+  const devices = unique.unique(
+    config.channels.map((c) => c.device).filter((key) => key != null),
+  );
   let rackKey: rack.Key | undefined;
   const allDevices = await Device.retrieveTargets(client, devices, "analogInput");
   PlatformDevice.checkFound(devices, allDevices);

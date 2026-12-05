@@ -22,7 +22,13 @@ from pydantic import JsonValue
 import synnax as sy
 from framework.test_case import TestCase
 from framework.utils import hold
-from tests.driver.task import ReadTaskCase, WriteTaskCase, create_channel, create_index
+from tests.driver.task import (
+    ReadTaskCase,
+    WriteTaskCase,
+    create_channel,
+    create_index,
+    delete_channels,
+)
 
 SLAVES = [
     "IOLITE GATE LATCH v2.00 BUS1",
@@ -58,6 +64,27 @@ FAULT: str | None = None
 _SCAN_TIMEOUT = 30 * sy.TimeSpan.SECOND
 START_TIMEOUT = sy.TimeSpan.MINUTE
 """The Driver retries a bus start for up to a minute."""
+
+
+class TasksCase(TestCase):
+    """Base for cases that create EtherCAT read tasks. Teardown deletes each task in
+    tasks, then the channels the tasks read."""
+
+    tasks: list[sy.ethercat.ReadTask]
+
+    def setup(self) -> None:
+        self.tasks = []
+
+    def teardown(self) -> None:
+        for tsk in self.tasks:
+            with self._try_to(f"delete task {tsk.name}"):
+                self.client.tasks.delete(tsk.key)
+        with self._try_to("delete the task channels"):
+            delete_channels(
+                self.client,
+                [ch.channel for tsk in self.tasks for ch in tsk.config.channels],
+            )
+        super().teardown()
 
 
 def prepare_bus(case: TestCase) -> dict[int, sy.Device]:
