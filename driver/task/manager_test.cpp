@@ -2727,6 +2727,9 @@ TEST_F(TaskManagerTest, CommandForUnconfigured) {
 class FailingConfigureFactory final : public Factory {
 public:
     synnax::task::Task initial;
+    /// @brief when valid, the configure for a command holds its worker until it is
+    /// ready, after the configure error answers the command.
+    std::shared_future<void> hold;
 
     std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>>
     configure_initial_tasks(
@@ -2765,6 +2768,7 @@ public:
             .owner = synnax::task::resource_id(task.key),
         };
         ctx->set_status(status);
+        if (this->hold.valid() && cmd_key != NO_COMMAND) this->hold.wait();
         return {nullptr, true};
     }
 };
@@ -2822,6 +2826,52 @@ TEST_F(TaskManagerTest, CommandAfterRefusedPinnedStartAnswersNotRunning) {
         s.description,
         "The task did not start on this Driver. Deploy the task again, then retry."
     );
+    EXPECT_FALSE(s.details.running);
+}
+
+/// @brief it should answer a stop that removed a queued start after the answer of that
+/// start, and say that the task is not running.
+TEST_F(TaskManagerTest, StopAnswersAfterTheQueuedStartItRemoved) {
+    std::promise<void> release;
+    auto factory = std::make_unique<FailingConfigureFactory>();
+    factory->hold = release.get_future().share();
+    bool released = false;
+    const auto release_worker = [&] {
+        if (released) return;
+        released = true;
+        release.set_value();
+    };
+    x::defer::defer release_at_end([&] { release_worker(); });
+    start_manager(std::move(factory));
+    auto task = synnax::task::Task{
+        .rack = rack.key,
+        .name = "t",
+        .type = SYNTHETIC_TASK_TYPE,
+    };
+    ASSERT_NIL(rack.tasks.create(task));
+    send_start(client, task);
+    // The worker holds the task after the configure error, so the next start waits in
+    // the queue, and the stop removes it.
+    WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
+        return s.details.cmd == "start-cmd";
+    });
+    send_start(client, task, "queued-cmd");
+    send_cmd(client, {.task = task.key, .type = "stop", .key = "stop-cmd"});
+    const auto removed = WAIT_FOR_TASK_STATUS(
+        streamer,
+        task,
+        [](const synnax::task::Status &s) { return s.details.cmd == "queued-cmd"; }
+    );
+    EXPECT_EQ(removed.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(removed.message, "Stopped task");
+    release_worker();
+    const auto s = WAIT_FOR_TASK_STATUS(
+        streamer,
+        task,
+        [](const synnax::task::Status &s) { return s.details.cmd == "stop-cmd"; }
+    );
+    EXPECT_EQ(s.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(s.message, "Task is not running");
     EXPECT_FALSE(s.details.running);
 }
 
