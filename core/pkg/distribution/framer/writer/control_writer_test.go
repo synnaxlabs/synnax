@@ -1471,4 +1471,45 @@ var _ = Describe("Writer control on the pointer log", func() {
 			Expect(w2.Close()).To(overlap)
 		},
 	)
+
+	It(
+		"Should start the next holder of a clock after the clock data that a commit "+
+			"stored while it skipped a data channel",
+		func(ctx SpecContext) {
+			db := mustOpenLogDBOnFS(ctx, xfs.NewMem())
+			clock, data := GenerateChannelKey(), GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: data, Index: clock, DataType: telem.Int64T},
+			)).To(Succeed())
+			keys := []cesium.ChannelKey{clock, data}
+			open := func(name string, auths ...control.Authority) *storageWriter {
+				GinkgoHelper()
+				return MustSucceed(db.OpenWriter(ctx, storageConfig{
+					ControlSubject: control.Subject{Key: name, Name: name},
+					Channels:       keys,
+					Start:          10 * telem.SecondTS,
+					Authorities:    auths,
+				}))
+			}
+			holder := open("holder", control.AuthorityAbsolute-1)
+			next := open("next", 100)
+			DeferCleanup(func() { Expect(next.Close()).To(Succeed()) })
+			MustSucceed(holder.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11, 12),
+				telem.NewSeriesV[int64](1, 2, 3),
+			})))
+			taker := open("taker", 50, control.AuthorityAbsolute)
+			Expect(holder.Commit(ctx)).Error().
+				To(MatchError(control.ErrUnauthorized))
+			Expect(holder.Close()).To(Succeed())
+			Expect(taker.Close()).To(Succeed())
+			MustSucceed(next.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(13),
+				telem.NewSeriesV[int64](4),
+			})))
+			Expect(next.Commit(ctx)).To(Equal(13*telem.SecondTS + 1))
+		},
+	)
 })

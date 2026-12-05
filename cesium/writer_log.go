@@ -503,18 +503,19 @@ func (w *logWriter) putBack() {
 	w.samples, w.number = 0, 0
 }
 
-// commit makes uncommitted samples visible, and returns the end of the samples of the
-// clock. When skip holds the clock with samples, it commits nothing. Otherwise it
-// commits the samples of each key that skip does not hold, and keeps the samples of a
-// held key for a later commit. It returns true when skip holds a key with samples. It
-// reports to history each key whose committed samples lie before data that readers see.
+// commit makes uncommitted samples visible, and returns the end of the last commit of
+// the clock's samples. When skip holds the clock with samples, it commits nothing.
+// Otherwise it commits the samples of each key that skip does not hold, and keeps the
+// samples of a held key for a later commit. It returns true when skip holds a key with
+// samples. It reports to history each key whose committed samples lie before data that
+// readers see.
 func (w *logWriter) commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
 	clock := w.keys[0]
 	if skip != nil && len(clock.ranges) > 0 && skip(w.clock) {
-		return 0, true, nil
+		return w.lastCommit, true, nil
 	}
 	held := false
 	w.batch = w.batch[:0]
@@ -530,10 +531,7 @@ func (w *logWriter) commit(
 		w.batch = append(w.batch, lk)
 	}
 	if len(w.batch) == 0 {
-		if held {
-			return 0, true, nil
-		}
-		return w.lastCommit, false, nil
+		return w.lastCommit, held, nil
 	}
 	if !w.unstored {
 		if err := w.commitRanges(ctx); err != nil {
@@ -556,10 +554,7 @@ func (w *logWriter) commit(
 	if err == nil && len(w.entry.Bytes()) > entryLimit {
 		err = w.sync(ctx)
 	}
-	if held {
-		return 0, true, err
-	}
-	return w.lastCommit, false, err
+	return w.lastCommit, held, err
 }
 
 // commitRanges commits the ranges of the keys of batch, with one record for each range

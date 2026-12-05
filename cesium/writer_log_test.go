@@ -401,7 +401,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			skipData := func(k cesium.ChannelKey) bool { return k == data }
 			end, held := MustSucceed2(w.Commit(ctx, skipData))
 			Expect(held).To(BeTrue())
-			Expect(end).To(BeZero())
+			Expect(end).To(Equal(11*telem.SecondTS + 1))
 			Expect(read(ctx, idx).Len()).To(Equal(int64(2)))
 			Expect(read(ctx, data).Len()).To(BeZero())
 			Expect(read(ctx, second).Series[0]).To(MatchSeriesDataV[int64](3, 4))

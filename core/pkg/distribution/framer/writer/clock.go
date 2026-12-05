@@ -280,15 +280,20 @@ func (c *clockWriter) takeDropped() bool {
 }
 
 // commit commits w, which the session may use, and records the end of the commit on the
-// member of a shared writer.
+// member of a shared writer. A commit that skips a data channel still stores the
+// samples of the clock, so the next writer of the entry starts after them.
 func (c *clockWriter) commit(
 	ctx context.Context,
 	w *cesium.Writer,
 	skip func(cesium.ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
 	end, skipped, err := w.Commit(ctx, skip)
-	if err == nil && !skipped && c.own == nil {
-		c.member.end, c.member.last, c.member.pending = end, end, false
+	if err != nil || c.own != nil {
+		return end, skipped, err
+	}
+	c.member.last = end
+	if !skipped {
+		c.member.end, c.member.pending = end, false
 	}
 	return end, skipped, err
 }
