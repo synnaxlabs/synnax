@@ -286,7 +286,7 @@ func (n *edgeNode) brokerConfig(
 	ctx context.Context,
 	current clientConfig,
 ) (clientConfig, bool, error) {
-	_, cfg, err := n.brokers.config(ctx, n.broker)
+	cfg, err := n.brokers.config(ctx, n.broker)
 	if err != nil {
 		return clientConfig{}, false, err
 	}

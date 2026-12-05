@@ -1060,7 +1060,7 @@ func (p *pool) refresh(
 		conn.mu.configErr = err
 		conn.mu.Unlock()
 	}()
-	_, cfg, err := p.brokers.config(ctx, key)
+	cfg, err := p.brokers.config(ctx, key)
 	if err != nil || conn.current(cfg) {
 		return err
 	}

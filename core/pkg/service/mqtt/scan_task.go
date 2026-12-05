@@ -237,7 +237,7 @@ func (s *scanner) browseConfig(
 	if err != nil {
 		return broker.Broker{}, clientConfig{}, err
 	}
-	_, cfg, err := s.brokers.config(ctx, key)
+	cfg, err := s.brokers.config(ctx, key)
 	if errors.Is(err, validate.ErrValidation) {
 		return broker.Broker{}, clientConfig{}, settingsFailure(err)
 	}

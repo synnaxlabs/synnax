@@ -104,22 +104,25 @@ func (b brokers) onRack(
 	return found, nil
 }
 
-// config returns the broker with key and the config of its client.
-func (b brokers) config(
-	ctx context.Context,
-	key broker.Key,
-) (found broker.Broker, cfg clientConfig, err error) {
-	err = b.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+// config returns the config of the client of the broker with key.
+func (b brokers) config(ctx context.Context, key broker.Key) (clientConfig, error) {
+	var cfg clientConfig
+	err := b.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		var found broker.Broker
 		if err := b.brokers.NewRetrieve().
 			Where(broker.MatchKeys(key)).
 			Entry(&found).
 			Exec(ctx, snap); err != nil {
 			return err
 		}
+		var err error
 		cfg, err = b.clientConfig(ctx, snap, found)
 		return err
 	})
-	return found, cfg, err
+	if err != nil {
+		return clientConfig{}, err
+	}
+	return cfg, nil
 }
 
 // clientConfig returns the config of the client of br, with the password and the
