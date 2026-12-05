@@ -80,7 +80,8 @@ func structsEqual(
 	oldFields := PersistedFields(oldForm.Fields)
 	newFields := PersistedFields(newForm.Fields)
 	if len(oldFields) != len(newFields) ||
-		len(oldForm.Extends) != len(newForm.Extends) {
+		len(oldForm.Extends) != len(newForm.Extends) ||
+		!omittedEqual(oldForm, newForm) {
 		return false
 	}
 	for i := range oldFields {
@@ -475,7 +476,6 @@ func unionShapeChanged(
 				newTable,
 				counterpart,
 			) ||
-			!slices.Equal(of.OmittedFields, nf.OmittedFields) ||
 			structFieldsChanged(of, nf, oldTable, newTable, counterpart) {
 			return true
 		}
@@ -505,7 +505,7 @@ func structFieldsChanged(
 	counterpart func(string) string,
 ) bool {
 	oldFields, newFields := PersistedFields(old.Fields), PersistedFields(next.Fields)
-	if len(oldFields) != len(newFields) {
+	if len(oldFields) != len(newFields) || !omittedEqual(old, next) {
 		return true
 	}
 	for i := range oldFields {
@@ -528,6 +528,11 @@ func structFieldsChanged(
 		}
 	}
 	return false
+}
+
+// omittedEqual reports whether two structs drop the same inherited fields.
+func omittedEqual(old, next resolution.StructForm) bool {
+	return set.New(old.OmittedFields...).Equal(set.New(next.OmittedFields...))
 }
 
 // refsIdentityEqual checks if two type references point to the same type by qualified

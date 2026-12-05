@@ -213,6 +213,12 @@ Payload union on type {
 		"import \"schemas/synnax/other\"\n\n"+
 			"Channel struct {\n\tkey uuid @key\n\tthing other.Thing\n}\n",
 		"Channel", true),
+	Entry("struct that drops a field of its base",
+		"Base struct {\n\ta string\n\tb string\n}\nX struct extends Base {}\n",
+		"Base struct {\n\ta string\n\tb string\n}\nX struct extends Base {\n\t-b\n}\n",
+		"X",
+		false,
+	),
 )
 
 func unionSrc(variant, discriminator string) string {
@@ -249,6 +255,13 @@ var _ = DescribeTable("SchemaDiff",
 		"Channel",
 		map[string]schemadiff.TypeChangeKind{
 			"channel.Channel": schemadiff.TypeChanged,
+		}),
+	Entry("records a field the struct drops from its base",
+		"Base struct {\n\ta string\n\tb string\n}\nX struct extends Base {}\n",
+		"Base struct {\n\ta string\n\tb string\n}\nX struct extends Base {\n\t-b\n}\n",
+		"X",
+		map[string]schemadiff.TypeChangeKind{
+			"channel.X": schemadiff.TypeChanged,
 		}),
 	Entry("returns empty for unchanged types",
 		"Channel struct {\n\tkey uuid @key\n\tname string\n}\n",
