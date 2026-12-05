@@ -131,9 +131,30 @@ class MoveChannelsChange(BaseModel):
     group: group_.Key | None = None
 
 
+class RenameGroupChange(BaseModel):
+    """Renames a channel folder."""
+
+    type: Literal["rename_group"] = "rename_group"
+    group: group_.Key
+    name: str
+
+
+class MoveGroupsChange(BaseModel):
+    """Moves channel folders into a channel folder, or to the top."""
+
+    type: Literal["move_groups"] = "move_groups"
+    groups: list[group_.Key] = Field(default_factory=list)
+    parent: group_.Key | None = None
+
+
 # Is a change that a plan covers.
 Change = Annotated[
-    DeleteChange | DeleteGroupsChange | UngroupGroupsChange | MoveChannelsChange,
+    DeleteChange
+    | DeleteGroupsChange
+    | UngroupGroupsChange
+    | MoveChannelsChange
+    | RenameGroupChange
+    | MoveGroupsChange,
     Field(discriminator="type"),
 ]
 
@@ -218,11 +239,27 @@ class MoveChannelsResponse(BaseModel):
     plan: Plan
 
 
+class RenameGroupResponse(BaseModel):
+    """Answers a rename of a channel folder."""
+
+    type: Literal["rename_group"] = "rename_group"
+    plan: Plan
+
+
+class MoveGroupsResponse(BaseModel):
+    """Answers a move of channel folders."""
+
+    type: Literal["move_groups"] = "move_groups"
+    plan: Plan
+
+
 # Is the plan of a change, under the type of the change.
 Response = Annotated[
     DeleteResponse
     | DeleteGroupsResponse
     | UngroupGroupsResponse
-    | MoveChannelsResponse,
+    | MoveChannelsResponse
+    | RenameGroupResponse
+    | MoveGroupsResponse,
     Field(discriminator="type"),
 ]

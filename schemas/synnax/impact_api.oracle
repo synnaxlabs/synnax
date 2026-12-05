@@ -56,6 +56,29 @@ Change union on type {
             moves channels to a channel folder, and heals each tombstone at a new path.
         """
     }
+    rename_group {
+        group group.Key {
+            @doc value "is the channel folder to rename."
+        }
+        name  string    {
+            @doc value "is the new name of the folder."
+        }
+
+        @doc value "renames a channel folder."
+    }
+    move_groups {
+        groups group.Key[] {
+            @doc value "are the channel folders to move."
+        }
+        parent group.Key?  {
+            @doc value """
+                is the channel folder to move the folders into. Absent moves them to the
+                top.
+            """
+        }
+
+        @doc value "moves channel folders into a channel folder, or to the top."
+    }
 
     @doc value "is a change that a plan covers."
 }
@@ -88,6 +111,20 @@ Response union on type {
         }
 
         @doc value "answers a move of channels."
+    }
+    rename_group {
+        plan impact.Plan {
+            @doc value "is the plan of the rename."
+        }
+
+        @doc value "answers a rename of a channel folder."
+    }
+    move_groups {
+        plan impact.Plan {
+            @doc value "is the plan of the move."
+        }
+
+        @doc value "answers a move of channel folders."
     }
 
     @doc value "is the plan of a change, under the type of the change."
