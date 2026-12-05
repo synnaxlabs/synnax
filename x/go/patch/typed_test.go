@@ -131,6 +131,8 @@ func (sv *scalars) Patch(c patch.Cursor) error {
 // hexByte writes a JSON string and reads a string or an object, as color.Color does.
 type hexByte struct{ V uint8 }
 
+var _ json.Marshaler = hexByte{}
+
 func (h hexByte) MarshalJSON() ([]byte, error) {
 	return fmt.Appendf(nil, `"%02x"`, h.V), nil
 }

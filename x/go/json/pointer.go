@@ -13,6 +13,7 @@
 package json
 
 import (
+	"encoding"
 	"slices"
 	"strconv"
 	"strings"
@@ -84,6 +85,8 @@ func (p Pointer) HasArrayIndex() bool {
 		return ok
 	})
 }
+
+var _ encoding.TextMarshaler = Pointer(nil)
 
 // MarshalText implements encoding.TextMarshaler.
 func (p Pointer) MarshalText() ([]byte, error) { return []byte(p.String()), nil }
