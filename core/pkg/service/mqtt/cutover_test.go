@@ -629,9 +629,9 @@ var _ = Describe("DeviceMigration", func() {
 			ctx SpecContext,
 		) {
 			disabled := mqtt.PlainWriteTarget{
-				BaseWriteTarget: mqtt.BaseWriteTarget{Disabled: true},
-				Topic:           "plant/cmd",
-				ICD:             ic.Key,
+				Disabled: true,
+				Topic:    "plant/cmd",
+				ICD:      ic.Key,
 				Message: icd.WriteMessage{
 					Message: m.Key,
 					Bindings: []icd.WriteBinding{{Variant: icd.ChannelWriteBinding{
