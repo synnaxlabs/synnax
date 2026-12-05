@@ -439,7 +439,7 @@ var _ = Describe("Start sync benchmark", Serial, func() {
 	) {
 		const tasks, fields = 1000, 10
 		rackKey := createRack(ctx)
-		dev := createBrokerDevice(ctx, rackKey, 1883, nil)
+		dev := createBroker(ctx, rackKey, 1883)
 		list := make([]icd.JSONField, fields)
 		for i := range list {
 			list[i] = jsonField(
