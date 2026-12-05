@@ -276,15 +276,15 @@ More than one user can edit a task at the same time. Each user sees the edits of
 others in the open task tab. If another user changes the task after you last saw it, the
 Driver refuses your start with "Config changed". Review the task, then start it again.
 
-| Status                                      | Meaning                                                                                                |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Task not deployed                           | The task is a draft. It has never started.                                                             |
-| Sending start command, Sending stop command | The Console sent the command and waits for the Driver.                                                 |
-| Started task, Task running                  | The task is running.                                                                                   |
-| Stopped task                                | The task stopped.                                                                                      |
-| Config changed                              | Another user changed the task after you saw it. The Driver did not start it.                           |
-| Task is not running                         | The Driver got a command, such as a tare, for a task that it does not run. Start the task, then retry. |
-| No status                                   | The Core has no status for the task.                                                                   |
+| Status                                      | Meaning                                                                                                      |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Task not deployed                           | The task is a draft. It has never started.                                                                   |
+| Sending start command, Sending stop command | The Console sent the command and waits for the Driver.                                                       |
+| Started task, Task running                  | The task is running.                                                                                         |
+| Stopped task                                | The task stopped.                                                                                            |
+| Config changed                              | Another user changed the task after you saw it. The Driver did not start it.                                 |
+| Task is not running                         | The Driver got a command, such as a tare, for a task that it does not run. Start the task, then retry.       |
+| No status, \<name\> status unknown          | The Core has no status for the task. A task from an older Core can show the second message after an upgrade. |
 
 The status shows at the bottom of the task tab. Click it to see the details and to copy
 them with **Copy diagnostics**. For device and Driver statuses, see
