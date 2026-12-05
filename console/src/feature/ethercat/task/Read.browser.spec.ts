@@ -28,6 +28,7 @@ import type { z } from "zod";
 
 import { EtherCAT } from "@/feature/ethercat";
 import {
+  CONTROL_ENTRY,
   createBusSlave,
   createCalibratedDescription,
   createDewesoftXSettings,
@@ -1657,6 +1658,10 @@ describe("Read", () => {
     await client.channels.delete(deleted.key);
     const owner = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
+      pdos: {
+        inputs: [],
+        outputs: [CONTROL_ENTRY, { ...CONTROL_ENTRY, name: "Control 2", subIndex: 2 }],
+      },
       writeBindings: [
         { index: 0x7000, subIndex: 1, command: deleted.key },
         { index: 0x7000, subIndex: 2, command: cmd.key },
