@@ -1,7 +1,8 @@
 # Grayscale
 
-The theme has twelve gray steps, `l0` to `l11` (`theme/theme.ts`). Code asks for gray by
-step number, such as `color={9}` or `var(--pluto-gray-l9)`. Each step has one job:
+The theme has twelve gray steps, `l0` to `l11` (`lyra/src/theme/theme.ts`). Code asks
+for gray by step number, such as `color={9}` or `var(--pluto-gray-l9)`. Each step has
+one job:
 
 | Steps        | Band    | Jobs                                               |
 | ------------ | ------- | -------------------------------------------------- |
