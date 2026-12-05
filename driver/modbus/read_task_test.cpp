@@ -330,6 +330,42 @@ TEST_F(ModbusReadTest, testNoEnabledChannels) {
     EXPECT_NE(err.data().find("at least one enabled channel"), std::string::npos);
 }
 
+/// @brief creates a Modbus device on the rack that connects to the slave at port on
+/// localhost, and returns the config of a 25 Hz read task that reads its coil at
+/// address 0 into channel.
+x::json::json create_coil_read_config(
+    const std::shared_ptr<synnax::Synnax> &client,
+    const synnax::rack::Key rack,
+    const uint16_t port,
+    const synnax::channel::Key channel
+) {
+    synnax::device::Device dev{
+        .key = make_unique_channel_name("modbus"),
+        .rack = rack,
+        .location = "dev1",
+        .make = MAKE,
+        .model = "Modbus Device",
+        .name = "modbus",
+        .properties = {
+            {"connection", device::ConnectionConfig{"127.0.0.1", port}.to_json()}
+        },
+    };
+    EXPECT_NIL(client->devices.create(dev));
+    return {
+        {"data_saving_disabled", true},
+        {"sample_rate", 25},
+        {"stream_rate", 25},
+        {"device", dev.key},
+        {"channels",
+         x::json::json::array(
+             {{{"type", "coil"},
+               {"disabled", false},
+               {"channel", channel},
+               {"address", 0}}}
+         )}
+    };
+}
+
 /// @brief it should read coil values from Modbus device.
 TEST(ReadTask, testBasicReadTask) {
     x::breaker::Breaker cancel;
@@ -366,39 +402,12 @@ TEST(ReadTask, testBasicReadTask) {
 
     auto rack = ASSERT_NIL_P(client->racks.create("cat"));
 
-    auto conn_cfg = device::ConnectionConfig{"127.0.0.1", 1502};
-    x::json::json properties{{"connection", conn_cfg.to_json()}};
-    synnax::device::Device dev{
-        .key = make_unique_channel_name("my_modbus_lover"),
-        .rack = rack.key,
-        .location = "dev1",
-        .make = MAKE,
-        .model = "Modbus Device",
-        .name = "my_mobdus_lover",
-        .properties = properties,
-    };
-
-    ASSERT_NIL(client->devices.create(dev));
-
     auto tsk = synnax::task::Task{
         .rack = rack.key,
         .name = "my_task",
         .type = "modbus_read",
     };
-
-    x::json::json j{
-        {"data_saving_disabled", true},
-        {"sample_rate", 25},
-        {"stream_rate", 25},
-        {"device", dev.key},
-        {"channels",
-         x::json::json::array(
-             {{{"type", "coil"},
-               {"disabled", false},
-               {"channel", data_channel.key},
-               {"address", 0}}}
-         )}
-    };
+    const auto j = create_coil_read_config(client, rack.key, 1502, data_channel.key);
     auto p = x::json::Parser(j);
     auto cfg = std::make_unique<ReadTaskConfig>(client, p);
     ASSERT_NIL(p.error());
@@ -469,36 +478,12 @@ TEST(ReadTask, testStopInterruptsReadWaitingForTurn) {
         index_channel.key
     ));
     auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    synnax::device::Device dev{
-        .key = make_unique_channel_name("modbus"),
-        .rack = rack.key,
-        .location = "dev1",
-        .make = MAKE,
-        .model = "Modbus Device",
-        .name = "modbus",
-        .properties = {
-            {"connection", device::ConnectionConfig{"127.0.0.1", 1685}.to_json()}
-        },
-    };
-    ASSERT_NIL(client->devices.create(dev));
     auto tsk = synnax::task::Task{
         .rack = rack.key,
         .name = "my_task",
         .type = "modbus_read",
     };
-    x::json::json j{
-        {"data_saving_disabled", true},
-        {"sample_rate", 25},
-        {"stream_rate", 25},
-        {"device", dev.key},
-        {"channels",
-         x::json::json::array(
-             {{{"type", "coil"},
-               {"disabled", false},
-               {"channel", data_channel.key},
-               {"address", 0}}}
-         )}
-    };
+    const auto j = create_coil_read_config(client, rack.key, 1685, data_channel.key);
     auto p = x::json::Parser(j);
     auto cfg = std::make_unique<ReadTaskConfig>(client, p);
     ASSERT_NIL(p.error());
@@ -659,38 +644,12 @@ TEST(ReadTask, testReconnectAfterServerRestart) {
 
     auto rack = ASSERT_NIL_P(client->racks.create("reconnect_rack"));
 
-    auto conn_cfg = device::ConnectionConfig{"127.0.0.1", 1502};
-    x::json::json properties{{"connection", conn_cfg.to_json()}};
-    synnax::device::Device dev{
-        .key = make_unique_channel_name("modbus_reconnect_dev"),
-        .rack = rack.key,
-        .location = "dev1",
-        .make = MAKE,
-        .model = "Modbus Device",
-        .name = "modbus_reconnect_dev",
-        .properties = properties,
-    };
-    ASSERT_NIL(client->devices.create(dev));
-
     auto tsk = synnax::task::Task{
         .rack = rack.key,
         .name = "reconnect_task",
         .type = "modbus_read",
     };
-
-    x::json::json j{
-        {"data_saving_disabled", true},
-        {"sample_rate", 25},
-        {"stream_rate", 25},
-        {"device", dev.key},
-        {"channels",
-         x::json::json::array(
-             {{{"type", "coil"},
-               {"disabled", false},
-               {"channel", data_channel.key},
-               {"address", 0}}}
-         )}
-    };
+    const auto j = create_coil_read_config(client, rack.key, 1502, data_channel.key);
     auto p = x::json::Parser(j);
     auto cfg = std::make_unique<ReadTaskConfig>(client, p);
     ASSERT_NIL(p.error());
