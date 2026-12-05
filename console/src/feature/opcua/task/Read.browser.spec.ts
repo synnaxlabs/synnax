@@ -573,8 +573,11 @@ describe("Read", () => {
     });
     await dragNode(folder.name, held);
     const { args } = await search.answered;
-    expect(args).toMatchObject({ device: device.key, nodeId: folder.nodeId });
-    expect(args).not.toHaveProperty("connection");
+    expect(args).toMatchObject({
+      serverConnection: { endpoint: device.connection.endpoint },
+      nodeId: folder.nodeId,
+    });
+    expect(args).not.toHaveProperty("device");
     await screen.findByText(`Add 1 variable from ${folder.name}?`);
     expect(statuses).toContainEqual(
       expect.objectContaining({
