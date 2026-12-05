@@ -176,6 +176,15 @@ export interface Transaction<Action> {
    */
   commit: (opts?: CommitOptions) => Promise<boolean>;
   abort: () => void;
+  /**
+   * Resolves once the Core echoed the dispatch that sent the committed actions, and the
+   * cache applied each change that came with the echo, to any document. It does not
+   * wait for other dispatches or open transactions on the doc. It resolves without the
+   * echo, so the cache can miss those changes, when the change stream goes down, when
+   * the epoch changes, or when the echo is 10 seconds late. It resolves at once when
+   * the commit has not resolved, failed, or sent nothing.
+   */
+  settled: () => Promise<void>;
 }
 
 /**
@@ -364,7 +373,11 @@ interface Made<State, Action> {
 /** A queued edit, and the result that its caller awaits. */
 interface Member<State, Action> {
   edit: Queued<State, Action>;
-  result: PromiseWithResolvers<void>;
+  /**
+   * Resolves to the dispatch key of the entry that sent the edit, or null when nothing
+   * was sent.
+   */
+  result: PromiseWithResolvers<string | null>;
 }
 
 /** Dispatches sent together as one, held as one pending entry. */
@@ -423,6 +436,11 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   private readonly rebases = new Map<Key, Rebase<State, Action>>();
   /** Callers of settled, waiting for a doc to hold no pending entry. */
   private readonly settling = new Map<Key, Array<() => void>>();
+  /**
+   * By dispatch key, the callers of a transaction's settled, waiting for the sent entry
+   * to leave the pending entries. A sent entry never merges into another.
+   */
+  private readonly echoing = new Map<string, Array<() => void>>();
   /**
    * By doc, the transactions that have not committed or aborted, in the order they
    * opened. An open transaction sends after the other pending entries.
@@ -553,18 +571,21 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    */
   private async enqueue(
     key: Key,
-    add: (queue: Queue<State, Action>, result: PromiseWithResolvers<void>) => void,
-  ): Promise<void> {
+    add: (
+      queue: Queue<State, Action>,
+      result: PromiseWithResolvers<string | null>,
+    ) => void,
+  ): Promise<string | null> {
     let queue = this.queues.get(key);
     const inFlight = queue != null;
     if (queue == null) {
       queue = { next: null };
       this.queues.set(key, queue);
     }
-    const result = Promise.withResolvers<void>();
+    const result = Promise.withResolvers<string | null>();
     add(queue, result);
     if (!inFlight) void this.drain(key, queue);
-    await result.promise;
+    return await result.promise;
   }
 
   private nextBatch(queue: Queue<State, Action>): Batch<State, Action> {
@@ -577,7 +598,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     key: Key,
     queue: Queue<State, Action>,
     { edit, doc }: Made<State, Action>,
-    result: PromiseWithResolvers<void>,
+    result: PromiseWithResolvers<string | null>,
   ): void {
     const batch = this.nextBatch(queue);
     batch.members.push({ edit, result });
@@ -619,6 +640,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       queue.next = null;
       const { entry } = batch;
       try {
+        let sent: string | null = null;
         // A remake after a failed send can leave a batch with nothing to send.
         if (entry.actions.length > 0) {
           entry.epoch = this.epoch;
@@ -626,8 +648,9 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
           if (send == null) throw new Error("these documents take no dispatches");
           const added = await send(key, entry.actions, entry.dispatchKey);
           this.accept(key, entry.dispatchKey, added);
+          sent = entry.dispatchKey;
         }
-        batch.members.forEach(({ result }) => result.resolve());
+        batch.members.forEach(({ result }) => result.resolve(sent));
       } catch (e) {
         this.fail(key, batch, queue);
         const error = errors.fromUnknown(e);
@@ -665,7 +688,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         result.reject(errors.fromUnknown(e));
         continue;
       }
-      if (made == null) result.resolve();
+      if (made == null) result.resolve(null);
       else this.join(key, queue, made, result);
     }
   }
@@ -773,7 +796,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const held =
       applied != null && i === 0 && deep.equal(r.pending[0].actions, actions);
     if (applied != null) r.base = applied.next;
-    if (i !== -1) clearTimeout(r.pending.splice(i, 1)[0].deadline);
+    if (i !== -1) this.leave(...r.pending.splice(i, 1));
     if (held) {
       this.markFetch(key);
       this.docs.stampWrite(key);
@@ -792,6 +815,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     if (r == null) return;
     const kept = r.pending.filter((p) => !dispatchKeys.includes(p.dispatchKey));
     if (kept.length === r.pending.length) return;
+    this.leave(...r.pending.filter((p) => !kept.includes(p)));
     r.pending = kept;
     this.write(key, r);
     if (r.pending.length === 0) this.release(key);
@@ -1285,6 +1309,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     map.getOrInsert(this.transactions, key, () => []).push(tx);
     // Set when commit or abort starts, so the caller cannot change a gather that waits.
     let finalized = false;
+    // The dispatch key of the entry that sent the committed actions.
+    let sent: string | null = null;
     const abort = (): void => {
       if (finalized) return;
       finalized = true;
@@ -1348,12 +1374,16 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
           rollback: commitStack({ processed: actions, inverse, targets }),
           remake: () => this.make(key, () => ({ actions, commitStack })),
         };
-        await this.enqueue(key, (queue, result) =>
+        sent = await this.enqueue(key, (queue, result) =>
           this.adopt(key, queue, entry, { edit, result }),
         );
         return true;
       },
       abort,
+      settled: async () => {
+        if (sent != null) await this.echoed(key, sent);
+        await this.params.applied();
+      },
     };
   }
 
@@ -1405,9 +1435,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
 
   /**
    * Resolves once the cached doc holds no dispatch that the Core has not echoed, and
-   * the cache holds each change that came with those echoes, to any document. A
-   * dispatch that the Core applied stops waiting for its echo when the change stream
-   * goes down, or when the echo is 10 seconds late. An open transaction that holds
+   * the cache applied each change that came with those echoes, to any document. It
+   * stops waiting for the echo of a dispatch that the Core applied when the change
+   * stream goes down, when the epoch changes, or when the echo is 10 seconds late, so
+   * the cache can miss the changes that came with it. An open transaction that holds
    * actions is pending until it commits or aborts.
    */
   async settled(key: Key): Promise<void> {
@@ -1419,8 +1450,26 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     await this.params.applied();
   }
 
+  /** Ends the echo wait of each entry, which left the pending entries. */
+  private leave(...entries: Array<Pending<Action>>): void {
+    for (const { dispatchKey, deadline } of entries) {
+      clearTimeout(deadline);
+      this.echoing.get(dispatchKey)?.forEach((resolve) => resolve());
+      this.echoing.delete(dispatchKey);
+    }
+  }
+
+  /** Resolves once the entry with the dispatch key leaves the pending entries. */
+  private async echoed(key: Key, dispatchKey: string): Promise<void> {
+    const r = this.rebases.get(key);
+    if (r?.pending.some((p) => p.dispatchKey === dispatchKey) !== true) return;
+    await new Promise<void>((resolve) => {
+      map.getOrInsert(this.echoing, dispatchKey, () => []).push(resolve);
+    });
+  }
+
   private release(key: Key): void {
-    this.rebases.get(key)?.pending.forEach(({ deadline }) => clearTimeout(deadline));
+    this.leave(...(this.rebases.get(key)?.pending ?? []));
     this.rebases.delete(key);
     if (this.stale.delete(key)) void this.fetch(key);
     const waiting = this.settling.get(key);

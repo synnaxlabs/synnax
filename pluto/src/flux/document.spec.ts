@@ -776,6 +776,23 @@ describe("createDocumentForm", () => {
     await act(async () => expect(await flushed).toBe(true));
   });
 
+  describe("settled", () => {
+    it("should resolve while another form holds an edit that fails its schema", async () => {
+      const t = await createTask();
+      const { result: holding } = await renderForm(t.key);
+      const { result } = await renderForm(t.key);
+      act(() => holding.current.form.set(path.config.routingKey, ""));
+      act(() => result.current.form.set(path.name, "settled"));
+      await act(async () => expect(await result.current.flush()).toBe(true));
+      await act(async () => await result.current.settled());
+      expect(holding.current.form.get(path.config.routingKey).value).toBe("");
+      expect(await fetchStored(t.key)).toMatchObject({
+        name: "settled",
+        config: { routingKey: ROUTING_KEY },
+      });
+    });
+  });
+
   describe("beforeSend", () => {
     const renderGated = async (key: task.Key, beforeSend: () => Promise<unknown>) =>
       await renderHookSuspended(() => useForm({ query: { key }, beforeSend }), {

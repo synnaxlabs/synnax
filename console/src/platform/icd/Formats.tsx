@@ -217,10 +217,9 @@ interface WithFormatProps extends PropsWithChildren {
 }
 
 const WithFormat = ({ icdKey, children }: WithFormatProps): ReactElement => {
-  const client = PSynnax.use();
   const isPreview = Task.useIsPreview();
   const canEdit = Access.useUpdateGranted(icd.resourceID(icdKey));
-  const { form, flush } = PICD.useForm({
+  const { form, flush, settled } = PICD.useForm({
     query: { key: icdKey },
     mode: isPreview || !canEdit ? "preview" : "normal",
   });
@@ -229,7 +228,7 @@ const WithFormat = ({ icdKey, children }: WithFormatProps): ReactElement => {
   // its start to the hash that the cache holds.
   Task.useFlushFirst(async () => {
     if (!(await flush())) return false;
-    await client?.icds.settled(icdKey);
+    await settled();
     return true;
   });
   const formats = new Map(useContext(Context)).set(icdKey, form);

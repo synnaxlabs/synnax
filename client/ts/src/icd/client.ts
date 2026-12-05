@@ -292,14 +292,6 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, IC
   }
 
   /**
-   * Resolves once the cached ICD holds no dispatch that the Core has not echoed, so the
-   * cache holds the config hash of each task that the Core rehashed for those edits.
-   */
-  async settled(key: Key): Promise<void> {
-    await this.dispatcher.settled(key);
-  }
-
-  /**
    * Stages actions that commit atomically as one dispatch.
    * @throws {NotCachedError} if the document is not cached.
    */

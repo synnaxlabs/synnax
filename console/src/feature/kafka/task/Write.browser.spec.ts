@@ -1353,6 +1353,33 @@ describe("Kafka Write form", () => {
       }
     });
 
+    it("should deploy while another task form holds an invalid edit of its ICD", async () => {
+      // Both forms render through one client, so they share its cache of the ICD.
+      const shared = createTestClient();
+      const { ic, target } = await createTarget([createField("speed", "float")]);
+      const holding = await renderWrite([target], { as: shared });
+      const deploying = await renderWrite([target], { as: shared });
+      const selectSpeed = async (container: HTMLElement) => {
+        const [speed] = await within(container).findAllByRole("treeitem", {
+          name: /^speed/,
+        });
+        fireEvent.click(speed);
+      };
+      await selectSpeed(deploying.container);
+      await selectSpeed(holding.container);
+      const name = await within(holding.container).findByDisplayValue("speed");
+      // A field needs a name, so the form holds the edit unsent.
+      fireEvent.change(name, { target: { value: "" } });
+      fireEvent.blur(name);
+      const scale = await within(deploying.container).findByLabelText("Scale");
+      fireEvent.change(scale, { target: { value: "2" } });
+      fireEvent.blur(scale);
+      await deployWrite(deploying.container, deploying.draft.key);
+      expect(name).toHaveProperty("value", "");
+      const [stored] = (await client.icds.retrieve(ic.key)).messages[0].payload.fields;
+      expect(stored).toMatchObject({ name: "speed", scale: 2 });
+    });
+
     it("should create a command channel for each channel binding and keep it in the cluster", async () => {
       const speed = createField("speed", "float");
       const open = createField("open", "boolean");
