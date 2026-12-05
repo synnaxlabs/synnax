@@ -399,8 +399,9 @@ TEST(HTTPScanTask, ScanSetsStatusesOfRackServers) {
     EXPECT_EQ(down_status->message, "Failed to reach server");
     const auto elsewhere_after = status_of(elsewhere);
     ASSERT_EQ(elsewhere_after.has_value(), elsewhere_before.has_value());
-    if (elsewhere_after.has_value())
+    if (elsewhere_after.has_value()) {
         EXPECT_EQ(elsewhere_after->time, elsewhere_before->time);
+    }
     mock->stop();
 }
 
