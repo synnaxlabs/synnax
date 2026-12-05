@@ -186,7 +186,8 @@ const retrieveOpMode = async (key: ethercat.slave.Key) =>
 const openConfigure = async (overrides: Partial<ethercat.slave.New>) => {
   const slave = await createSlave(true, overrides);
   await renderContextMenu([slave]);
-  fireEvent.click(await screen.findByText("Configure"));
+  const configure = await screen.findByText("Configure");
+  await act(async () => fireEvent.click(configure));
   await screen.findByText("Sync mode");
   return slave;
 };
