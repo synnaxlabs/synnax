@@ -201,6 +201,7 @@ const TargetDetails = ({ path, onAddField }: TargetDetailsProps) => {
             missingDescription={ICD.Write.MISSING_DESCRIPTION}
             written
           />
+          <ICD.Write.ChannelWarning path={path.message.bindings} message={message} />
         </PForm.Section>
       </PForm.Sections>
     </Flex.Box>

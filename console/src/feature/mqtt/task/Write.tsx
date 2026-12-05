@@ -212,6 +212,7 @@ const PlainTargetPane = ({
           missingDescription={ICD.Write.MISSING_DESCRIPTION}
           written
         />
+        <ICD.Write.ChannelWarning path={path.message.bindings} message={message} />
       </PForm.Section>
     </PForm.Sections>
   );

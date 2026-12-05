@@ -184,6 +184,7 @@ const TargetDetails = ({ target: key, onAddField, made }: TargetDetailsProps) =>
             missingDescription={Write.MISSING_DESCRIPTION}
             written
           />
+          <Write.ChannelWarning path={path.message.bindings} message={message} />
           <CycleField
             path={path.period}
             label="Period"

@@ -3993,6 +3993,37 @@ describe("MQTT read form", () => {
       expect(replaced.dataType.toString()).toBe("float64");
     });
 
+    it("should say at the field that its channel no longer fits it", async () => {
+      const { ch, count } = await createCount();
+      const entry = await createEntry({
+        fields: [count],
+        bound: { [count.key]: ch.key },
+      });
+      await renderRead({
+        entries: [entry],
+        beforeRender: () => retype(client, messageOf(entry), count, "float"),
+      });
+      await selectField("count");
+      await screen.findByText(
+        "This field no longer fits its channel. Deploy creates a new channel for it.",
+      );
+    });
+
+    it("should say at the field that its data type no longer fits it", async () => {
+      const count = createField("count", "integer");
+      const entry = await createEntry({ fields: [count] });
+      const [read] = entry.messages;
+      const binding = { field: count.key, channel: 0, dataType: "int64" };
+      await renderRead({
+        entries: [{ ...entry, messages: [{ ...read, bindings: [binding] }] }],
+        beforeRender: () => retype(client, messageOf(entry), count, "float"),
+      });
+      await selectField("count");
+      await screen.findByText(
+        "This field no longer fits this data type. Pick another.",
+      );
+    });
+
     it("should replace an integer channel with a float channel on deploy when its field gains a scale", async () => {
       const { ch, count } = await createCount();
       const entry = await createEntry({

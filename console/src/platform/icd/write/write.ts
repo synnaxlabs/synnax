@@ -131,10 +131,46 @@ export const select = (
   complete(bindings, writeFields(message), unsentOf(message, bindings));
 
 /**
+ * @returns whether bindings put a field that message has and sends on a channel. The
+ * Core refuses a message that binds no channels, and a channel on a field that it never
+ * sends. A save drops the binding of a field that message lacks.
+ */
+export const channeled = (
+  message: icd.Message,
+  bindings: icd.WriteBinding[],
+): boolean => {
+  const keys = new Set(writeFields(message).map(({ key }) => key));
+  const never = unsentOf(message, bindings);
+  return bindings.some(
+    ({ type, field }) => type === "channel" && keys.has(field) && !never.has(field),
+  );
+};
+
+/**
+ * @returns the field of message that takes a channel when no field that it sends with
+ * bindings has one: the first field that it sends and that selects no other field,
+ * else the first field that it sends. A multiplexor on a channel can select each of
+ * its fields, so each would need a channel or a default.
+ */
+export const channelField = (
+  message: icd.Message,
+  bindings: icd.WriteBinding[],
+): Field | undefined => {
+  const never = unsentOf(message, bindings);
+  const sent = writeFields(message).filter(({ key }) => !never.has(key));
+  const multiplexors = new Set(
+    message.payload.format === "binary"
+      ? message.payload.fields.map(({ multiplexor }) => multiplexor)
+      : [],
+  );
+  return sent.find(({ key }) => !multiplexors.has(key)) ?? sent[0];
+};
+
+/**
  * @returns bindings, without the binding of a field that message lacks. A field that a
  * fixed multiplexor never selects takes no channel. Each other field with no default
- * and no binding takes a channel. When no field takes one, the first field does,
- * because the Core refuses a message that binds no channels.
+ * and no binding takes a channel. When no field takes one, the field of channelField
+ * does, because the Core refuses a message that binds no channels.
  */
 const suit = (
   bindings: icd.WriteBinding[],
@@ -143,9 +179,8 @@ const suit = (
   const fields = writeFields(message);
   const keys = new Set(fields.map(({ key }) => key));
   const kept = bindings.filter(({ field }) => keys.has(field));
-  const never = unsentOf(message, kept);
-  const suited = complete(kept, fields, never);
-  const first = fields.find(({ key }) => !never.has(key));
+  const suited = complete(kept, fields, unsentOf(message, kept));
+  const first = channelField(message, kept);
   if (first == null || suited.some(({ type }) => type === "channel")) return suited;
   return [channelBinding(first.key), ...suited.filter((b) => b.field !== first.key)];
 };

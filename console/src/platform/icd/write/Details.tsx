@@ -13,6 +13,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { ICD as PICD } from "@synnaxlabs/pluto";
 import {
@@ -25,7 +26,7 @@ import {
   TimeStamp,
   uuid,
 } from "@synnaxlabs/x";
-import type { FC, ReactElement, ReactNode } from "react";
+import { type FC, type ReactElement, type ReactNode, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { defaultDataType, encodes, valueKind } from "@/platform/icd/dataType";
@@ -43,7 +44,12 @@ import { type Field, fieldsPath, jsonFields } from "@/platform/icd/read";
 import { useStartValue, WordValue } from "@/platform/icd/States";
 import { ValueField } from "@/platform/icd/ValueField";
 import { hasWords } from "@/platform/icd/words";
-import { select, unselected } from "@/platform/icd/write/write";
+import {
+  channeled,
+  channelField,
+  select,
+  unselected,
+} from "@/platform/icd/write/write";
 import { Task } from "@/platform/task";
 
 /** What fills a field: a command channel, a fixed value, or the field's default. */
@@ -232,12 +238,21 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   // A multiplexor holds a whole number.
   const multiplexorKind =
     multiplexes && (fixed === "unsigned" || fixed === "integer") ? fixed : null;
+  const [refusedValue, setRefusedValue] = useState<string | null>(null);
   // An edit of a multiplexor also moves the channels to the fields that it selects.
   const setBindings = (next: icd.WriteBinding[]) => {
     const held = multiplexes ? heldMessage(formats, icdKey, message) : null;
     if (multiplexes && held == null)
       throw new Error(`ICD ${icdKey} has no message ${message}`);
-    set(path, held == null ? next : select(held, next));
+    const selected = held == null ? next : select(held, next);
+    // The Core refuses a write with no channel on a field that it sends.
+    if (held != null && channeled(held, bindings) && !channeled(held, selected)) {
+      const b = next.find((n) => n.field === key);
+      setRefusedValue(String(b?.type === "value" ? b.value.value : field.default));
+      return;
+    }
+    setRefusedValue(null);
+    set(path, selected);
   };
   const handleMode = (mode: Mode) => {
     const others = bindings.filter((b) => b.field !== key);
@@ -310,6 +325,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
                     variant="text"
                     size="small"
                     onClick={() => set(path, bindings.toSpliced(i, 1))}
+                    disabled={only}
                   >
                     Remove channel
                   </Button.Button>
@@ -394,8 +410,60 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
               .
             </Text.Text>
           )}
+          {refusedValue != null && (
+            <Text.Text status="error">
+              The value {refusedValue} selects no field on a channel.{" "}
+              {ONLY_CHANNEL_HELP}
+            </Text.Text>
+          )}
         </PForm.Section>
       </PForm.Sections>
+    </Flex.Box>
+  );
+};
+
+export interface ChannelWarningProps {
+  /** The bindings of the message that the target sends. */
+  path: deep.Path<icd.WriteBinding[]>;
+  /** The message in the ICD, or null when the ICD has no message with its key. */
+  message: icd.Message | null;
+}
+
+/**
+ * Warns when no field that a target sends is on a channel, so the task cannot start,
+ * and offers to put one on a channel. Place it under the MessageWarning of the target.
+ */
+export const ChannelWarning = ({
+  path,
+  message,
+}: ChannelWarningProps): ReactElement | null => {
+  const { set } = PForm.useContext();
+  const isPreview = Task.useIsPreview();
+  const bindings = PForm.useFieldValue(path);
+  if (message == null || channeled(message, bindings)) return null;
+  const first = channelField(message, bindings);
+  if (first == null) return null;
+  const handleClick = () =>
+    set(
+      path,
+      select(message, [
+        { type: "channel", field: first.key, channel: 0 },
+        ...bindings.filter(({ field }) => field !== first.key),
+      ]),
+    );
+  return (
+    <Flex.Box x align="center" justify="between">
+      <Status.Summary
+        variant="warning"
+        message="No field is on a channel"
+        description={`${ONLY_CHANNEL_HELP} The task cannot start until one is.`}
+        center={false}
+      />
+      {!isPreview && (
+        <Button.Button variant="text" size="small" onClick={handleClick}>
+          Put {first.name} on a channel
+        </Button.Button>
+      )}
     </Flex.Box>
   );
 };

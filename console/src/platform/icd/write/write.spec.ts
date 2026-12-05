@@ -140,6 +140,18 @@ describe("ICD.Write.create bindings of a multiplexed binary message", () => {
     ).toEqual([onChannel(low)]);
   });
 
+  it("should put a field that selects no other field on a channel before a multiplexor", () => {
+    const mode = icd.binaryFieldZ.parse({
+      ...createBinaryField("mode", "unsigned", 0),
+      default: "1",
+    });
+    const low = { ...createSelected("low", 8, mode, [1]), default: "0" };
+    const count = { ...createBinaryField("count", "unsigned", 16), default: "0" };
+    expect(ICD.Write.create(createBinaryMessage([mode, low, count])).bindings).toEqual([
+      onChannel(low),
+    ]);
+  });
+
   it("should select the fields of the identifier value", () => {
     const id = createBinaryField("id", "unsigned", 0);
     const valve = createSelected("valve", 8, id, [4]);
@@ -180,6 +192,29 @@ describe("ICD.Write.select", () => {
       onChannel(low),
       onChannel(high),
     ]);
+  });
+});
+
+describe("ICD.Write.channeled", () => {
+  const mode = icd.binaryFieldZ.parse({
+    ...createBinaryField("mode", "unsigned", 0),
+    default: "1",
+  });
+  const low = createSelected("low", 8, mode, [1]);
+  const high = createSelected("high", 8, mode, [2]);
+  const message = createBinaryMessage([mode, low, high]);
+
+  it("should be true when a field that the message sends is on a channel", () => {
+    expect(ICD.Write.channeled(message, [onChannel(low)])).toBe(true);
+  });
+
+  it("should be false when only a field that a fixed multiplexor never selects is on a channel", () => {
+    expect(ICD.Write.channeled(message, [onChannel(high)])).toBe(false);
+  });
+
+  it("should be false when only a field that the message lacks is on a channel", () => {
+    const gone = createBinaryField("gone", "unsigned", 16);
+    expect(ICD.Write.channeled(message, [onChannel(gone)])).toBe(false);
   });
 });
 
