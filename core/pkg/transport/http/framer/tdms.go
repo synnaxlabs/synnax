@@ -139,8 +139,8 @@ type tdmsGroup struct {
 // type of its samples.
 type tdmsChannel struct {
 	column
-	// fileName is the name the channel takes in the file.
-	fileName  string
+	// filename is the name the channel takes in the file.
+	filename  string
 	indexName string
 	declared  telem.DataType
 	// tdmsType is the TDMS type of the declared type.
@@ -202,7 +202,7 @@ func newTDMSFile(res ReadResponse) (*tdmsFile, error) {
 			}
 			c := tdmsChannel{
 				column:    newColumn(ch),
-				fileName:  names[ch.Key()],
+				filename:  names[ch.Key()],
 				indexName: indexName,
 				declared:  ch.DataType,
 				tdmsType:  t,
@@ -229,9 +229,9 @@ func (c *tdmsChannel) start() {
 	}
 	o := tdmsOutput{dataType: c.declared, tdmsType: c.tdmsType, groupDeclared: true}
 	if c.nan != nil {
-		o.path, o.nan = tdmsPath(c.indexName, c.fileName), c.nan
+		o.path, o.nan = tdmsPath(c.indexName, c.filename), c.nan
 	} else {
-		o.own(c.fileName, c.indexName)
+		o.own(c.filename, c.indexName)
 	}
 	c.outputs = []tdmsOutput{o}
 }
@@ -249,7 +249,7 @@ func (c *tdmsChannel) output() (*tdmsOutput, error) {
 	if err != nil {
 		return nil, err
 	}
-	name := c.fileName
+	name := c.filename
 	if c.dataType != c.declared {
 		name = typedName(name, c.dataType)
 	}
