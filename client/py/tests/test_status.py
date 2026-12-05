@@ -108,38 +108,42 @@ class TestStatusClient:
         )
         assert client.statuses.retrieve(key=created.key).labels == [lbl.key]
 
-    def test_edit_labels_add(self, client: sy.Synnax) -> None:
-        """Should add labels and keep the ones the status holds."""
-        a = client.labels.create(name=str(uuid4()), color="#FF0000")
-        b = client.labels.create(name=str(uuid4()), color="#FF0000")
-        created = client.statuses.set(
-            sy.Status(variant=sy.status.VARIANT_INFO, message="Labeled", labels=[a.key])
-        )
-        client.statuses.edit_labels(created.key, added=[b.key])
-        labels = client.statuses.retrieve(key=created.key).labels
-        assert set(labels) == {a.key, b.key}
-
-    def test_edit_labels_remove(self, client: sy.Synnax) -> None:
-        """Should remove labels and keep the others."""
-        a = client.labels.create(name=str(uuid4()), color="#FF0000")
-        b = client.labels.create(name=str(uuid4()), color="#FF0000")
+    @pytest.mark.parametrize(
+        ("held", "added", "removed", "expected"),
+        [
+            (["a"], ["b"], [], ["a", "b"]),
+            (["a", "b"], [], ["a"], ["b"]),
+            (["a"], ["b"], ["a"], ["b"]),
+        ],
+        ids=["add", "remove", "add_and_remove"],
+    )
+    def test_edit_labels(
+        self,
+        client: sy.Synnax,
+        held: list[str],
+        added: list[str],
+        removed: list[str],
+        expected: list[str],
+    ) -> None:
+        """Should add and remove labels, and keep the others the status holds."""
+        labels = {
+            n: client.labels.create(name=str(uuid4()), color="#FF0000").key
+            for n in ("a", "b")
+        }
         created = client.statuses.set(
             sy.Status(
-                variant=sy.status.VARIANT_INFO, message="Labeled", labels=[a.key, b.key]
+                variant=sy.status.VARIANT_INFO,
+                message="Labeled",
+                labels=[labels[n] for n in held],
             )
         )
-        client.statuses.edit_labels(created.key, removed=[a.key])
-        assert client.statuses.retrieve(key=created.key).labels == [b.key]
-
-    def test_edit_labels_add_and_remove(self, client: sy.Synnax) -> None:
-        """Should add and remove labels in one edit."""
-        a = client.labels.create(name=str(uuid4()), color="#FF0000")
-        b = client.labels.create(name=str(uuid4()), color="#FF0000")
-        created = client.statuses.set(
-            sy.Status(variant=sy.status.VARIANT_INFO, message="Labeled", labels=[a.key])
+        client.statuses.edit_labels(
+            created.key,
+            added=[labels[n] for n in added],
+            removed=[labels[n] for n in removed],
         )
-        client.statuses.edit_labels(created.key, added=[b.key], removed=[a.key])
-        assert client.statuses.retrieve(key=created.key).labels == [b.key]
+        stored = client.statuses.retrieve(key=created.key).labels
+        assert set(stored) == {labels[n] for n in expected}
 
     def test_edit_labels_empty(self, client: sy.Synnax) -> None:
         """Should send nothing for an empty edit."""
