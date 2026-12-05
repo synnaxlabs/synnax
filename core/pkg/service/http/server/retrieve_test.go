@@ -52,13 +52,21 @@ var _ = Describe("Retrieve", func() {
 				racktestutil.CreateDriverRole(ctx, retrieveDB, roleSvc),
 			),
 		}))
+		secrets := secrettestutil.OpenService(
+			ctx,
+			retrieveDB,
+			secret.ServiceConfig{EncryptionKey: secretsKey},
+		)
 		svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{
 			DB:     retrieveDB,
 			Status: stat,
-			Secret: secrettestutil.OpenService(
+			Secret: secrets,
+			Certificate: openCertificates(
 				ctx,
 				retrieveDB,
-				secret.ServiceConfig{EncryptionKey: secretsKey},
+				secrets,
+				stat,
+				racks.EmbeddedKey,
 			),
 		}))
 		created := lo.Map([]string{"Valve", "amber", "Breaker"}, func(

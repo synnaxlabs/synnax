@@ -251,15 +251,11 @@ const TreeItem = Tree.createItem({
           ),
         ]
       : []),
-    ...(FLAGS.typedHTTPServers
-      ? [
-          Tree.createSource(
-            client.http.servers,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("http_server"),
-          ),
-        ]
-      : []),
+    Tree.createSource(
+      client.http.servers,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("http_server"),
+    ),
     ...(FLAGS.typedEtherCATDevices
       ? [
           Tree.createSource(

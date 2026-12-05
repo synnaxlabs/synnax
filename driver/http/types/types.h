@@ -70,17 +70,6 @@ inline std::pair<Method, x::errors::Error> parse_method(const std::string &str) 
     };
 }
 
-/// @brief parses an HTTP method from a JSON string field.
-/// @param parser the JSON parser to read from.
-/// @param path the field path.
-/// @returns the parsed method.
-inline Method parse_method(x::json::Parser &parser, const std::string &path) {
-    const auto str = parser.field<std::string>(path);
-    auto [method, err] = parse_method(str);
-    if (err) parser.field_err(path, err);
-    return method;
-}
-
 /// @brief returns true if the method allows a request body.
 constexpr bool has_request_body(const Method m) {
     switch (m) {
@@ -178,18 +167,6 @@ struct Response {
         return x::strings::escape_line_breaks(this->body.substr(0, end)) + "...";
     }
 };
-
-/// @brief validates that str is a well-formed JSON Pointer, accumulating an error
-/// on parser at path when it is not.
-inline void validate_pointer(
-    const std::string &str,
-    x::json::Parser &parser,
-    const std::string &path
-) {
-    try {
-        static_cast<void>(x::json::json::json_pointer(str));
-    } catch (const x::json::json::parse_error &e) { parser.field_err(path, e.what()); }
-}
 
 /// @brief validates an endpoint's method, headers, and query parameters,
 /// accumulating errors on parser. Header and query parameter names must be
