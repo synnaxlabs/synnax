@@ -26,8 +26,8 @@ on:
         default: ""
       model:
         description:
-          "Model for the agent. Empty uses the AGENT_MODEL variable or claude-opus-5-5
-          for Claude Code, and the login's default for Codex."
+          "Model for the agent. Empty uses claude-opus-5-5 for Claude Code, and the
+          login's default for Codex."
         type: string
         default: ""
       output:
@@ -310,7 +310,6 @@ jobs:
             ${{ inputs.progress != '' && format('{0}/progress-last/progress.json',
             runner.temp) || '' }}
           MODEL: ${{ inputs.model }}
-          AGENT_MODEL: ${{ vars.AGENT_MODEL }}
           OUTPUT: ${{ inputs.output }}
           PR: ${{ inputs.pr }}
           TITLE: ${{ inputs.title }}
