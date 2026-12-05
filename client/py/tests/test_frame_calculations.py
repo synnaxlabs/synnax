@@ -57,6 +57,43 @@ def _create_indexed_float32(client: sy.Synnax) -> tuple[sy.Channel, sy.Channel]:
     return index, data
 
 
+def _create_and_read_conditional(
+    client: sy.Synnax,
+) -> tuple[sy.Channel, sy.Channel]:
+    """Creates a calculated channel that returns 4 when its source is above 15 and 5
+    otherwise, writes three source samples, and checks the values it reads back.
+    Returns the source and the calculated channel."""
+    timestamp_channel, src_channel = _create_indexed_float32(client)
+    calc_channel = client.channels.create(
+        name=random_name(),
+        expression=f"""
+        if ({src_channel.name} > 15) {{
+            return 4
+        }} else {{
+            return 5
+        }}
+        """,
+    )
+    idx_data = seconds_linspace(5, count=3)
+    client.write(
+        5 * sy.TimeSpan.SECOND,
+        {timestamp_channel.key: idx_data, src_channel.key: [10.0, 20.0, 30.0]},
+    )
+    res = client.read(
+        tr=sy.TimeRange.MAX, channels=[calc_channel.key, calc_channel.index]
+    )
+    assert len(res.channels) == 2
+    ts_ser = res[calc_channel.index]
+    data_ser = res[calc_channel.key]
+    assert len(ts_ser) == 3
+    assert ts_ser.alignment == data_ser.alignment
+    assert np.array_equal(ts_ser, np.array(idx_data, dtype=np.int64))
+    assert np.array_equal(
+        data_ser, np.array([5, 4, 4], dtype=calc_channel.data_type.np)
+    )
+    return src_channel, calc_channel
+
+
 @pytest.mark.framer
 @pytest.mark.calculations
 class TestCalculatedChannelStreaming:
@@ -280,85 +317,12 @@ class TestCalculatedChannelIteration:
         )
 
     def test_conditional_calculated_channel(self, client: sy.Synnax) -> None:
-        """Should correctly create and read from a basic calculated channel using
-        iteration
-        """
-        timestamp_channel, src_channel = _create_indexed_float32(client)
-        calc_channel = client.channels.create(
-            name=random_name(),
-            expression=f"""
-            if ({src_channel.name} > 15) {{
-                return 4
-            }} else {{
-                return 5
-            }}
-            """,
-        )
-        idx_data = seconds_linspace(5, count=3)
-        src_data = [10.0, 20.0, 30.0]
-        client.write(
-            5 * sy.TimeSpan.SECOND,
-            {
-                timestamp_channel.key: idx_data,
-                src_channel.key: src_data,
-            },
-        )
-        res = client.read(
-            tr=sy.TimeRange.MAX,
-            channels=[
-                calc_channel.key,
-                calc_channel.index,
-            ],
-        )
-        assert len(res.channels) == 2
-        ts_ser = res[calc_channel.index]
-        data_ser = res[calc_channel.key]
-        assert len(ts_ser) == 3
-        assert ts_ser.alignment == data_ser.alignment
-        assert np.array_equal(ts_ser, np.array(idx_data, dtype=np.int64))
-        assert np.array_equal(
-            data_ser, np.array([5, 4, 4], dtype=calc_channel.data_type.np)
-        )
+        """Should read the values of a calculated channel with a conditional."""
+        _create_and_read_conditional(client)
 
     def test_calculation_deleted_channel(self, client: sy.Synnax) -> None:
-        """Should correctly create and read from a basic calculated channel using
-        iteration
-        """
-        timestamp_channel, src_channel = _create_indexed_float32(client)
-        calc_channel = client.channels.create(
-            name=random_name(),
-            expression=f"""
-              if ({src_channel.name} > 15) {{
-                  return 4
-              }} else {{
-                  return 5
-              }}""",
-        )
-        idx_data = seconds_linspace(5, count=3)
-        src_data = [10.0, 20.0, 30.0]
-        client.write(
-            5 * sy.TimeSpan.SECOND,
-            {
-                timestamp_channel.key: idx_data,
-                src_channel.key: src_data,
-            },
-        )
-        res = client.read(
-            tr=sy.TimeRange.MAX,
-            channels=[
-                calc_channel.key,
-                calc_channel.index,
-            ],
-        )
-        assert len(res.channels) == 2
-        ts_ser = res[calc_channel.index]
-        data_ser = res[calc_channel.key]
-        assert len(ts_ser) == 3
-        assert ts_ser.alignment == data_ser.alignment
-        assert np.array_equal(ts_ser, np.array(idx_data, dtype=np.int64))
-        assert np.array_equal(
-            data_ser, np.array([5, 4, 4], dtype=calc_channel.data_type.np)
-        )
+        """Should fail to read a calculated channel after its source is deleted."""
+        src_channel, calc_channel = _create_and_read_conditional(client)
         client.channels.delete(src_channel.key)
         with pytest.raises(Exception, match="undefined symbol"):
             client.read(
