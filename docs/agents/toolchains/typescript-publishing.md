@@ -5,8 +5,7 @@
 `src/index.ts` entry, tests co-located, `dist/` output (ESM `index.js`, types at
 `dist/src/index.d.ts`). X and Lyra build with `lib({ transpiled: true })` instead: one
 file per source file, so `dist/` mirrors `src/` (`dist/index.js`, `dist/index.d.ts`).
-Standard scripts: `build` = `tsc --noEmit && vite build`, plus `check-types`, `test`,
-`lint`, `fix`.
+Standard scripts: `build` = `vite build`, plus `check-types`, `test`, `lint`, `fix`.
 
 ## Bundling and publishing
 
