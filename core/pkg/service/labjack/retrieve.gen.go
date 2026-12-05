@@ -18,7 +18,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 )
 
 // readConfigReferences returns the references of ReadConfig.
@@ -26,19 +26,19 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 	return []gorp.Reference[uuid.UUID, ReadConfig]{
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, device.Key]{
 			Name:     "device",
-			Table:    "device",
+			Table:    "labjack_device",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
 			Targets: func(e *ReadConfig) []device.Key {
 				var targets []device.Key
-				if e.Device != "" {
-					targets = append(targets, e.Device)
+				if e.Device != nil {
+					targets = append(targets, *e.Device)
 				}
 				return targets
 			},
 			Detach: func(e *ReadConfig, t device.Key) {
-				if e.Device == t {
-					e.Device = ""
+				if e.Device != nil && *e.Device == t {
+					e.Device = nil
 				}
 			},
 			Retarget: func(
@@ -47,8 +47,10 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				e *ReadConfig,
 				to map[device.Key]device.Key,
 			) error {
-				if t, ok := to[e.Device]; ok {
-					e.Device = t
+				if e.Device != nil {
+					if t, ok := to[*e.Device]; ok {
+						*e.Device = t
+					}
 				}
 				return nil
 			},
@@ -164,19 +166,19 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 	return []gorp.Reference[uuid.UUID, WriteConfig]{
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, device.Key]{
 			Name:     "device",
-			Table:    "device",
+			Table:    "labjack_device",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
 			Targets: func(e *WriteConfig) []device.Key {
 				var targets []device.Key
-				if e.Device != "" {
-					targets = append(targets, e.Device)
+				if e.Device != nil {
+					targets = append(targets, *e.Device)
 				}
 				return targets
 			},
 			Detach: func(e *WriteConfig, t device.Key) {
-				if e.Device == t {
-					e.Device = ""
+				if e.Device != nil && *e.Device == t {
+					e.Device = nil
 				}
 			},
 			Retarget: func(
@@ -185,8 +187,10 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 				e *WriteConfig,
 				to map[device.Key]device.Key,
 			) error {
-				if t, ok := to[e.Device]; ok {
-					e.Device = t
+				if e.Device != nil {
+					if t, ok := to[*e.Device]; ok {
+						*e.Device = t
+					}
 				}
 				return nil
 			},

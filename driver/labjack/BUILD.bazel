@@ -34,8 +34,10 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":names",
+        ":store",
         "//client/cpp:synnax",
         "//client/cpp/labjack",
+        "//client/cpp/labjack/device",
         "//driver/common",
         "//driver/labjack/device",
         "//driver/labjack/ljm",
@@ -78,6 +80,18 @@ cc_test(
     ],
 )
 
+cc_library(
+    name = "testutil",
+    testonly = True,
+    hdrs = ["testutil.h"],
+    deps = [
+        "//client/cpp:synnax",
+        "//client/cpp/labjack/device",
+        "//x/cpp/testutil",
+        "@googletest//:gtest",
+    ],
+)
+
 cc_test(
     name = "labjack_test",
     srcs = [
@@ -90,10 +104,14 @@ cc_test(
     deps = [
         "//client/cpp/testutil",
         "//driver/labjack",
+        "//driver/labjack:store",
+        "//driver/labjack:testutil",
         "//driver/labjack/device:mock",
         "//driver/outbox/testutil",
         "//x/cpp/defer",
+        "//x/cpp/filter",
         "//x/cpp/testutil",
+        "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
 )

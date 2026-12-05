@@ -981,8 +981,7 @@ type StatusDetails struct {
 	Rack uint32 `protobuf:"varint,1,opt,name=rack,proto3" json:"rack,omitempty"`
 	// device is the key of the device.
 	Device string `protobuf:"bytes,2,opt,name=device,proto3" json:"device,omitempty"`
-	// connected is true while the Driver confirms that it can reach the device. A device
-	// whose state is unknown is not connected.
+	// connected is true when the latest Driver scan found the device.
 	Connected     bool `protobuf:"varint,3,opt,name=connected,proto3" json:"connected,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

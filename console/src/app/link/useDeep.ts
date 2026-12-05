@@ -35,10 +35,6 @@ const useNoLinks = () => ({});
 const useEtherCATLinks = FLAGS.typedEtherCATDevices
   ? useTypedEtherCATLinks
   : useNoLinks;
-const useTypedLabJackDeviceLinks = () => ({ labjack_device: LabJack.Device.useLink() });
-const useLabJackDeviceLinks = FLAGS.typedLabJackDevices
-  ? useTypedLabJackDeviceLinks
-  : useNoLinks;
 const useTypedHTTPLinks = () => ({ http_server: HTTP.Server.useLink() });
 const useHTTPLinks = FLAGS.typedHTTPServers ? useTypedHTTPLinks : useNoLinks;
 const useTypedModbusLinks = () => ({ modbus_server: Modbus.Server.useLink() });
@@ -60,7 +56,7 @@ const useLinks = (): void => {
       ...useEtherCATLinks(),
       ...useHTTPLinks(),
       icd: ICD.useLink(),
-      ...useLabJackDeviceLinks(),
+      labjack_device: LabJack.Device.useLink(),
       lineplot: LinePlot.useLink(),
       log: Log.useLink(),
       ...useModbusLinks(),
