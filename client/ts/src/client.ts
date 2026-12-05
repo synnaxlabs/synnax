@@ -61,6 +61,7 @@ import { ranger } from "@/ranger";
 import { resource } from "@/resource";
 import { schematic } from "@/schematic";
 import { secret } from "@/secret";
+import { serial } from "@/serial";
 import { sift } from "@/sift";
 import { status } from "@/status";
 import { table } from "@/table";
@@ -287,7 +288,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     sift.environment.SET_CHANNEL_NAME,
     sift.environment.DELETE_CHANNEL_NAME,
   ),
-  serial_port: null,
+  serial_port: changes(serial.port.SET_CHANNEL_NAME, serial.port.DELETE_CHANNEL_NAME),
   status: changes(status.SET_CHANNEL_NAME, status.DELETE_CHANNEL_NAME),
   table: changes(table.SET_CHANNEL_NAME, table.DELETE_CHANNEL_NAME),
   task: changes(task.ACTION_CHANNEL_NAME, task.DELETE_CHANNEL_NAME),
@@ -338,6 +339,7 @@ export default class Synnax extends framer.Client {
   readonly ni: ni.Client;
   readonly modbus: modbus.Client;
   readonly opcua: opcua.Client;
+  readonly serial: serial.Client;
   readonly sift: sift.Client;
   readonly tcp: tcp.Client;
   readonly udp: udp.Client;
@@ -599,6 +601,7 @@ export default class Synnax extends framer.Client {
     this.ni = new ni.Client({ unary, cache, statuses: this.statuses });
     this.modbus = new modbus.Client({ unary, cache, statuses: this.statuses });
     this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });
+    this.serial = new serial.Client({ unary, cache, statuses: this.statuses });
     this.tcp = new tcp.Client({ unary, cache, statuses: this.statuses });
     this.udp = new udp.Client({ unary, cache, statuses: this.statuses });
     this.arcs = new arc.Client({
