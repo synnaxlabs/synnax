@@ -27,7 +27,6 @@ class SharedChannelsCase(ConsoleCase):
         self._create_shared_channels()
 
     def _create_shared_channels(self) -> None:
-        """Create shared index + data channel for read-only tests."""
         self.shared_index = f"shared_idx_{self.suffix}"
         self.shared_data = f"shared_data_{self.suffix}"
 

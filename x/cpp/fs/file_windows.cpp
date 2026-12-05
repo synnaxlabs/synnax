@@ -8,10 +8,12 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstring>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 #include <windows.h>
@@ -39,6 +41,40 @@ OVERLAPPED lock_range() {
     overlapped.Offset = MAXDWORD;
     overlapped.OffsetHigh = 0x7FFFFFFF;
     return overlapped;
+}
+
+constexpr auto RELEASE_TIMEOUT = std::chrono::seconds(2);
+
+/// @brief returns true when code means that another process holds path open with no
+/// delete sharing. A directory, a read-only file, or a missing file at path gives the
+/// same access-denied code but never clears.
+bool held(const DWORD code, const std::filesystem::path &path) {
+    if (code == ERROR_SHARING_VIOLATION) return true;
+    if (code != ERROR_ACCESS_DENIED) return false;
+    const auto attrs = GetFileAttributesW(path.c_str());
+    return attrs != INVALID_FILE_ATTRIBUTES &&
+           (attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_READONLY)) == 0;
+}
+
+/// @brief calls op until it returns true, or until it fails with an error that held
+/// does not match for path, or until RELEASE_TIMEOUT. Virus scanners and indexers hold
+/// a new file open with no delete sharing for a short time, and an open with DELETE
+/// access or a rename of that file fails until they close it. Leaves the last error of
+/// op for GetLastError.
+template<typename Op>
+bool wait_for_release(const Op &op, const std::filesystem::path &path) {
+    auto wait = std::chrono::milliseconds(1);
+    const auto deadline = std::chrono::steady_clock::now() + RELEASE_TIMEOUT;
+    while (true) {
+        if (op()) return true;
+        const auto code = GetLastError();
+        if (!held(code, path) || std::chrono::steady_clock::now() + wait > deadline) {
+            SetLastError(code);
+            return false;
+        }
+        std::this_thread::sleep_for(wait);
+        wait = std::min(wait * 2, std::chrono::milliseconds(100));
+    }
 }
 
 bool seek_end(const HANDLE h) {
@@ -189,16 +225,21 @@ x::errors::Error sync_dir(const std::filesystem::path &) {
 
 x::errors::Error
 replace(const std::filesystem::path &from, const std::filesystem::path &to) {
-    const HANDLE h = CreateFileW(
-        from.c_str(),
-        DELETE | GENERIC_WRITE,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        nullptr,
-        OPEN_EXISTING,
-        FILE_ATTRIBUTE_NORMAL,
-        nullptr
-    );
-    if (h == INVALID_HANDLE_VALUE) return last_error("failed to open " + from.string());
+    HANDLE h = INVALID_HANDLE_VALUE;
+    const auto open = [&] {
+        h = CreateFileW(
+            from.c_str(),
+            DELETE | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            nullptr,
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,
+            nullptr
+        );
+        return h != INVALID_HANDLE_VALUE;
+    };
+    if (!wait_for_release(open, from))
+        return last_error("failed to open " + from.string());
     std::error_code ec;
     const auto target = std::filesystem::absolute(to, ec).wstring();
     if (ec) {
@@ -214,12 +255,15 @@ replace(const std::filesystem::path &from, const std::filesystem::path &to) {
     info->FileNameLength = static_cast<DWORD>(name_size);
     std::memcpy(info->FileName, target.data(), name_size);
     auto err = x::errors::NIL;
-    if (SetFileInformationByHandle(
-            h,
-            FileRenameInfoEx,
-            info,
-            static_cast<DWORD>(buf.size())
-        )) {
+    const auto rename = [&] {
+        return SetFileInformationByHandle(
+                   h,
+                   FileRenameInfoEx,
+                   info,
+                   static_cast<DWORD>(buf.size())
+               ) != 0;
+    };
+    if (wait_for_release(rename, to)) {
         if (!FlushFileBuffers(h)) err = last_error("failed to sync " + to.string());
         CloseHandle(h);
         return err;
@@ -233,19 +277,24 @@ replace(const std::filesystem::path &from, const std::filesystem::path &to) {
         SetLastError(code);
         return last_error("failed to rename " + from.string());
     }
-    if (!MoveFileExW(
-            from.c_str(),
-            to.c_str(),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH
-        ))
+    const auto move = [&] {
+        return MoveFileExW(
+                   from.c_str(),
+                   to.c_str(),
+                   MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH
+               ) != 0;
+    };
+    if (!wait_for_release(move, to))
         return last_error("failed to rename " + from.string());
     return x::errors::NIL;
 }
 
 x::errors::Error
 rename_new(const std::filesystem::path &from, const std::filesystem::path &to) {
-    if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_WRITE_THROUGH))
-        return x::errors::NIL;
+    const auto move = [&] {
+        return MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_WRITE_THROUGH) != 0;
+    };
+    if (wait_for_release(move, from)) return x::errors::NIL;
     const auto code = GetLastError();
     if (code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS)
         return x::errors::Error(EXISTS, to.string());

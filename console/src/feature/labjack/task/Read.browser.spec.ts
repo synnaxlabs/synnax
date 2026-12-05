@@ -267,6 +267,22 @@ describe("Read", () => {
     expect(deployed.config.sampleRate).toBe(500);
   });
 
+  it("should refuse a T7 task that maps a Mux80 port and an address line", async () => {
+    const dev = await createLabJackDevice(client, { model: LabJack.Device.T7_MODEL });
+    const draft = await createDraft(
+      client,
+      createConfig(dev.key, [
+        createAnalogReadChannel("AIN48"),
+        createDigitalReadChannel("DIO21"),
+      ]),
+    );
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    await clickDeploy(container);
+    expect(
+      await screen.findByText("DIO21 addresses the Mux80 that AIN48 uses"),
+    ).toBeTruthy();
+  });
+
   it("should show no extra detail fields for a DI channel", async () => {
     const dev = await createLabJackDevice(client);
     const draft = await createDraft(

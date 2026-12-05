@@ -674,6 +674,7 @@ class TestWorkflow:
             "AGENT",
             "AGENT_DEADLINE",
             "AGENT_PROGRESS",
+            "AGENT_PROGRESS_LAST",
             "AGENT_GIT_EMAIL",
             "AGENT_GIT_NAME",
             "APP_CLIENT_ID",

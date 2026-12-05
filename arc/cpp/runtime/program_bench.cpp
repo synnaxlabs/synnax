@@ -17,6 +17,7 @@
 
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/bench/bench.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
 #include "arc/cpp/graph/types.gen.h"

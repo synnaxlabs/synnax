@@ -78,7 +78,9 @@ on:
       progress:
         description:
           "Artifact name. When set, the agent gets a file path as AGENT_PROGRESS, and
-          the job uploads the file it writes there as this artifact."
+          the job uploads the file it writes there, merged into the newest artifact of
+          the name, as this artifact. AGENT_PROGRESS_LAST names that newest artifact's
+          file."
         type: string
         default: ""
       posthog:
@@ -94,7 +96,8 @@ on:
         description: "URL of the PR the agent opened, pushed to, or commented on"
         value: ${{ jobs.run.outputs.pr-url }}
       report:
-        description: "The agent's final message, for output report"
+        description:
+          "For output report, the agent's report.md, or else its final message"
         value: ${{ jobs.run.outputs.report }}
     secrets:
       CLAUDE_CODE_APP_PRIVATE_KEY:
@@ -297,6 +300,9 @@ jobs:
           AGENT_PROGRESS:
             ${{ inputs.progress != '' && format('{0}/progress.json', runner.temp) || ''
             }}
+          AGENT_PROGRESS_LAST:
+            ${{ inputs.progress != '' && format('{0}/progress-last/progress.json',
+            runner.temp) || '' }}
           OUTPUT: ${{ inputs.output }}
           PR: ${{ inputs.pr }}
           TITLE: ${{ inputs.title }}
@@ -344,7 +350,7 @@ jobs:
         run: |
           python3 -I "$RUNNER_TEMP/agent_progress.py" merge \
             --previous "$RUNNER_TEMP/progress-last/progress.json" \
-            --current "$RUNNER_TEMP/progress.json" \
+            --current "$RUNNER_TEMP/progress.json" --run "$GITHUB_RUN_ID" \
             --out "$RUNNER_TEMP/progress-save/progress.json"
 
       - name: Upload the progress

@@ -54,8 +54,10 @@ type Response struct {
 	// reports to the time range of those samples. A channel whose dropped samples carry
 	// no time range, such as a virtual channel, maps to the zero range.
 	MissedRanges map[channel.Key]telem.TimeRange `json:"missed_ranges,omitempty"`
-	// Applied is the number of requests that list keys and that the streamer applied
-	// since its last response. The frames from this response on pass the keys of the
-	// last of them. It never leaves the Core.
+	// Applied is the number of requests from the inlet that the streamer applied since
+	// its last response. The frames from this response on pass the keys of the last of
+	// them. A transport stages the keys of each request after the open, and applies one
+	// stage per count, so a layer that rewrites the keys of a request keeps the
+	// pairing. It never leaves the Core.
 	Applied int `json:"-"`
 }
