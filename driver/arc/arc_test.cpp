@@ -4373,7 +4373,11 @@ void start(
     auto cfg = ASSERT_NIL_P(arc::TaskConfig::parse(r.client, parser));
     r.states = std::make_shared<control::States>();
     r.read_control();
-    r.ctx = std::make_shared<task::MockContext>(r.client, r.states);
+    r.ctx = std::make_shared<task::MockContext>(
+        r.client,
+        ::driver::outbox::testutil::open(r.client->statuses),
+        r.states
+    );
     r.task = ASSERT_NIL_P(
         arc::Task::create(
             meta,
