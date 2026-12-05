@@ -28,13 +28,6 @@ class StrainGauge(Analog):
         nominal_gage_resistance (float): Nominal gage resistance
         poisson_ratio (float): Poisson's ratio
         lead_wire_resistance (float): Lead wire resistance
-
-    Base kwargs from Analog:
-        port (int): Physical port number
-        terminal_config (str): "Cfg_Default", "Diff", etc.
-        min_val (float): Minimum value
-        max_val (float): Maximum value
-        custom_scale (str): "none", "linear", "map", "table"
     """
 
     def __init__(

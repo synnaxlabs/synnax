@@ -183,16 +183,16 @@ def create_usb6000_loop_tasks(
 
 # DAQmx refuses a task name with a period, so the task names hold no P0.0 or P0.1.
 def _read_line_1(
-    client: sy.Synnax, device: str, prefix: str, name: str
+    client: sy.Synnax, device: sy.ni.device.Key, prefix: str, name: str
 ) -> sy.ni.DigitalReadTask:
     """Returns a task that reads P0.1 of the USB-6000 into the channel name."""
     return sy.ni.DigitalReadTask(
         name=f"HITL {prefix} Line 1 Read",
-        device=device,
         sample_rate=SAMPLE_RATE,
         stream_rate=STREAM_RATE,
         channels=[
             sy.ni.DIChannel(
+                device=device,
                 port=0,
                 line=1,
                 channel=create_channel(
@@ -207,14 +207,14 @@ def _read_line_1(
 
 
 def _write_line_0(
-    client: sy.Synnax, device: str, prefix: str, name: str
+    client: sy.Synnax, device: sy.ni.device.Key, prefix: str, name: str
 ) -> sy.ni.DigitalWriteTask:
     """Returns a task that writes P0.0 of the USB-6000 from the channel name_cmd."""
     return sy.ni.DigitalWriteTask(
         name=f"HITL {prefix} Line 0 Write",
-        device=device,
         channels=[
             sy.ni.DOChannel(
+                device=device,
                 port=0,
                 line=0,
                 cmd_channel=create_channel(
