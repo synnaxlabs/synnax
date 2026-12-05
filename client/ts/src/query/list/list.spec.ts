@@ -99,6 +99,24 @@ describe("Lists", () => {
       expect(fetch).toHaveBeenCalledWith({ order: byName, limit: 2 }, undefined);
     });
 
+    it("should hold the seq that the fetch answers", async () => {
+      const table = new query.Table<string, Rec>({ onError: () => {} });
+      const lists = new list.Lists<Q, Rec, string, Rec, Cursor, Order>(
+        {
+          name: "thing",
+          table,
+          fetch: async () => ({ records: [rec("1", "a"), rec("2", "b")], seq: 4 }),
+          compose: (r) => r,
+          matches,
+          cursor,
+          compare: compareCursors,
+        },
+        { teardownGrace: TimeSpan.ZERO },
+      );
+      await lists.list({ order: byName }).retrieve();
+      expect([table.seqOf("1"), table.seqOf("2")]).toEqual([4, 4]);
+    });
+
     it("should end at null when the page holds every match", async () => {
       const { lists } = setup([rec("1", "c"), rec("2", "a")]);
       const window = await lists.list({ order: byName, limit: 5 }).retrieve();

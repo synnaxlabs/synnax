@@ -2063,6 +2063,37 @@ describe("seqOf", () => {
     await table.retrieve(["k1"]);
     expect(table.seqOf("k1")).toBe(7);
   });
+
+  describe("split fetch", () => {
+    const keyed = (key: string): Doc => ({ key, name: key });
+    const keys = ["k1", "k2", "k3", "gone"];
+
+    it("should take the oldest seq of the halves", async () => {
+      const fetch = vi.fn(async (batch: string[]) => {
+        if (batch.includes("gone")) throw new NotFoundError("gone");
+        return { records: batch.map(keyed), seq: batch.includes("k1") ? 9 : 4 };
+      });
+      const table = new query.Table<string, Doc>({ onError: noopError, fetch });
+      table.ingest(keys.map(keyed), { seq: 2 });
+      await table.reconcile();
+      expect(fetch).toHaveBeenCalledWith(["k1", "k2"]);
+      expect(fetch).toHaveBeenCalledWith(["k3"]);
+      expect(["k1", "k2", "k3"].map((k) => table.seqOf(k))).toEqual([4, 4, 4]);
+    });
+
+    it("should take no seq when one half reports none", async () => {
+      const fetch = vi.fn(async (batch: string[]) => {
+        if (batch.includes("gone")) throw new NotFoundError("gone");
+        if (batch.includes("k3")) return batch.map(keyed);
+        return { records: batch.map(keyed), seq: 9 };
+      });
+      const table = new query.Table<string, Doc>({ onError: noopError, fetch });
+      table.ingest(keys.map(keyed), { seq: 2 });
+      await table.reconcile();
+      expect(fetch).toHaveBeenCalledWith(["k3"]);
+      expect(["k1", "k2", "k3"].map((k) => table.seqOf(k))).toEqual([2, 2, 2]);
+    });
+  });
 });
 
 describe("refetch", () => {
