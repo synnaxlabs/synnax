@@ -14,6 +14,7 @@ from playwright.sync_api import expect
 import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import Schematic, Symbol, Value, Valve
+from framework.utils import create_time_index
 
 CHANNEL_NAME = "multi_edit_channel"
 INDEX_NAME = "multi_edit_index"
@@ -48,11 +49,7 @@ class MultiEdit(ConsoleCase):
 
     def setup(self) -> None:
         super().setup()
-        index_ch = self.client.channels.create(
-            name=INDEX_NAME,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
+        index_ch = create_time_index(self.client, INDEX_NAME)
         self.client.channels.create(
             name=CHANNEL_NAME,
             data_type=sy.DataType.FLOAT64,

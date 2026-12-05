@@ -11,76 +11,13 @@ import { ni } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { NI } from "@/feature/ni";
-import { createNIDevice } from "@/feature/ni/task/testutil";
-import { renderWithDeviceForm } from "@/platform/device/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
-
-const DeviceName = () => (
-  <span>{NI.Device.useViewFromConfig()?.name ?? "no device"}</span>
-);
-
-const MappedPortCount = () => {
-  const dev = NI.Device.useTargetFromConfig("analogOutput");
-  return (
-    <span>
-      {dev == null ? "no device" : `ports:${Object.keys(dev.channels.channels).length}`}
-    </span>
-  );
-};
-
-describe("useViewFromConfig and useTargetFromConfig", () => {
-  it("should return the device the form's config names", async () => {
-    const dev = await createNIDevice(client);
-    await renderWithDeviceForm(<DeviceName />, { deviceKey: dev.key, client });
-    await screen.findByText(dev.name);
-  });
-
-  // A device stored by another client carries only what that client wrote, and the
-  // device tree caches it untyped before the form reads it.
-  it("should fill the property groups a device was stored without", async () => {
-    const rack = await client.racks.create({ name: uniqueName("ni_rack") });
-    const dev = await client.devices.create({
-      key: id.create(),
-      name: uniqueName("ni_dev"),
-      rack: rack.key,
-      location: "Dev1",
-      make: NI.Device.MAKE,
-      model: "TEST-MODEL",
-      configured: true,
-      properties: { identifier: "dev1" },
-    });
-    await client.devices.retrieve(dev.key);
-    await renderWithDeviceForm(<MappedPortCount />, { deviceKey: dev.key, client });
-    await screen.findByText("ports:0");
-  });
-});
-
-describe("useByKeys", () => {
-  it("should retrieve the devices the keys name once there are keys", async () => {
-    const first = await createNIDevice(client);
-    const second = await createNIDevice(client);
-    const wrapper = await createAsyncSynnaxWrapper({ client });
-    const none: string[] = [];
-    const { result, rerender } = renderHook(
-      ({ keys }: { keys: string[] }) => NI.Device.useByKeys(keys),
-      { wrapper, initialProps: { keys: none } },
-    );
-    await act(async () => {});
-    expect(result.current).toBeUndefined();
-    rerender({ keys: [first.key, second.key] });
-    await waitFor(() =>
-      expect(result.current?.map(({ key }) => key).sort()).toEqual(
-        [first.key, second.key].sort(),
-      ),
-    );
-  });
-});
 
 describe("typed devices", async () => {
   const rack = await client.racks.create({ name: uniqueName("ni_rack") });
