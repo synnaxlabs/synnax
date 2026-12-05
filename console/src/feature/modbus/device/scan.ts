@@ -8,3 +8,5 @@
 // included in the file licenses/APL.txt.
 
 export const SCAN_TYPE = "modbus_scan";
+
+export const TEST_CONNECTION_COMMAND_TYPE = "test_connection";
