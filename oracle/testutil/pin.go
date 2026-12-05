@@ -111,9 +111,6 @@ Log struct {
 `
 )
 
-// writePinFixture writes a log whose v0 declares Note against color v0 and whose v1
-// declares Log against color v1, where color v1 only aliases v0's Color. With frozen
-// set, a log v2 aliases both, freezing v1.
 func writePinFixture(root string, frozen bool) {
 	ginkgo.GinkgoHelper()
 	write := func(rel, content string) {
@@ -133,8 +130,9 @@ func writePinFixture(root string, frozen bool) {
 	write("schemas/synnax/log.oracle", pinLog)
 }
 
-// MustPinRequest writes the fixture of writePinFixture to a temporary directory and
-// analyzes it.
+// MustPinRequest analyzes, in a temporary directory, a log whose v0 declares Note
+// against color v0 and whose v1 declares Log against color v1, where color v1 only
+// aliases v0's Color. With frozen set, a log v2 aliases both, freezing v1.
 func MustPinRequest(frozen bool) *plugin.Request {
 	ginkgo.GinkgoHelper()
 	root := ginkgo.GinkgoT().TempDir()
