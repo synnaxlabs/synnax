@@ -712,7 +712,6 @@ var _ = Describe("Domain", func() {
 				}
 				// writeQuasiContinuous writes the adjacent domains and one after a gap.
 				writeQuasiContinuous := func(ctx SpecContext) {
-					GinkgoHelper()
 					writeAdjacent(ctx)
 					Expect(testutil.WriteDomain(
 						ctx,
@@ -723,7 +722,6 @@ var _ = Describe("Domain", func() {
 				}
 				// writeDiscontinuous writes three domains with gaps between them.
 				writeDiscontinuous := func(ctx SpecContext) {
-					GinkgoHelper()
 					Expect(testutil.WriteDomain(
 						ctx,
 						db,
