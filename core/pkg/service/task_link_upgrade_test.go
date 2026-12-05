@@ -109,22 +109,24 @@ var _ = Describe("Task link upgrade", func() {
 			return icdv0.ReadBinding{Channel: c.Key()}
 		}
 		ic := storeReleasedICD(ctx, db)
-		cfg := mqttv2.ReadConfig{Entries: []mqttv2.ReadEntry{{
-			Variant: mqttv2.PlainReadEntry{
-				BaseReadEntry: mqttv2.BaseReadEntry{Key: "e1", Disabled: disabled},
-				Topic:         "plant/status",
-				ICD:           ic,
-				Messages: []icdv0.ReadMessage{{
-					Message: statusMessage,
-					Bindings: bind(channels{
-						temp:  binding(stored[0]),
-						count: binding(stored[1]),
-						spare: binding(stored[2]),
-					}),
-				}},
-			},
-		}}}
-		cfg.Key = uuid.New()
+		cfg := mqttv2.ReadConfig{
+			Entries: []mqttv2.ReadEntry{{
+				Variant: mqttv2.PlainReadEntry{
+					BaseReadEntry: mqttv2.BaseReadEntry{Key: "e1", Disabled: disabled},
+					Topic:         "plant/status",
+					ICD:           ic,
+					Messages: []icdv0.ReadMessage{{
+						Message: statusMessage,
+						Bindings: bind(channels{
+							temp:  binding(stored[0]),
+							count: binding(stored[1]),
+							spare: binding(stored[2]),
+						}),
+					}},
+				},
+			}},
+			Key: uuid.New(),
+		}
 		Expect(gorp.WrapWriter[uuid.UUID, mqttv2.ReadConfig](db).Set(ctx, cfg)).
 			To(Succeed())
 		Expect(gorp.WrapWriter[taskv4.Key, taskv4.Task](db).Set(ctx, taskv4.Task{
