@@ -1109,6 +1109,7 @@ var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
 				FS:      mem,
 				name:    dir + "/channel",
 				err:     errHeld,
+				held:    new(atomic.Bool),
 				entered: make(chan struct{}, 1),
 				fail:    make(chan struct{}),
 			}
@@ -1167,11 +1168,64 @@ var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
 	})
 })
 
-// removeHoldFS holds the Remove of name until fail closes, then fails it with err.
+var _ = Describe("Delete on the pointer log, with a removal that fails after its "+
+	"Drop", func() {
+	It("Should leave the key torn, so that a Delete removes its directory", func(
+		ctx SpecContext,
+	) {
+		var (
+			mem    = xfs.NewMem()
+			key    = GenerateChannelKey()
+			dir    = strconv.Itoa(int(key))
+			errDir = xerrors.New("the removal of the directory failed")
+			fail   = make(chan struct{})
+			failed = make(chan error, 8)
+		)
+		close(fail)
+		db := MustSucceed(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(removeHoldFS{
+				FS:      mem,
+				name:    dir,
+				err:     errDir,
+				held:    new(atomic.Bool),
+				entered: make(chan struct{}, 1),
+				fail:    fail,
+			}),
+			cesium.WithPointerLog(),
+			cesium.WithErrorHandler(func(err error) { failed <- err }),
+		))
+		stop := GoRun(ctx, db.Run)
+		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+		DeferCleanup(func() { Expect(stop()).To(Succeed()) })
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key: key, IsIndex: true, DataType: telem.TimestampT,
+		})).To(Succeed())
+		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
+		Eventually(failed).Should(Receive(SatisfyAll(
+			MatchError(errDir),
+			beMarked(cesium.ErrRemoveFailed),
+			MatchError(ContainSubstring(
+				"failed to remove the files of a deleted channel",
+			)),
+		)))
+		Expect(mem.Exists(dir)).To(BeTrue())
+		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
+		Eventually(mem.Exists).WithArguments(dir).Should(BeFalse())
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key: key, IsIndex: true, DataType: telem.TimestampT,
+		})).To(Succeed())
+	})
+})
+
+// removeHoldFS holds the first Remove of name until fail closes, then fails it with
+// err. Each later Remove of name goes through.
 type removeHoldFS struct {
 	xfs.FS
 	name    string
 	err     error
+	held    *atomic.Bool
 	entered chan struct{}
 	fail    chan struct{}
 }
@@ -1186,7 +1240,7 @@ func (f removeHoldFS) Sub(name string) (xfs.FS, error) {
 }
 
 func (f removeHoldFS) Remove(name string) error {
-	if name != f.name {
+	if name != f.name || !f.held.CompareAndSwap(false, true) {
 		return f.FS.Remove(name)
 	}
 	select {

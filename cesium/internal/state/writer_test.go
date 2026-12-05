@@ -861,19 +861,27 @@ var _ = Describe("Writer", func() {
 			open(clockWriter(200, false, 5))
 		})
 
-		It("Should report the keys that open writers write or pin as claimed, until "+
-			"they close", func() {
+		It("Should report the intents that open writers write or pin as claimed, "+
+			"until they close, with the durable state", func() {
 			w := open(clockWriter(100, false, 5))
 			d := open(state.WriterConfig{
 				Keys:  []state.WriterKey{{Key: 7, DataType: 4}},
 				Clock: 6,
 				Start: 100,
 			})
-			Expect(s.Claimed([]uint32{5, 6, 7, 8})).
-				To(Equal(set.New[uint32](5, 6, 7)))
+			durable(
+				&log.Intent{Key: 5},
+				&log.Intent{Key: 6},
+				&log.Intent{Key: 7},
+				&log.Intent{Key: 8},
+			)
+			snapshot, claimed := MustSucceed2(s.Claimed())
+			Expect(snapshot.Intents).To(Equal([]uint32{5, 6, 7, 8}))
+			Expect(claimed).To(Equal(set.New[uint32](5, 6, 7)))
 			Expect(w.Close()).To(Succeed())
 			Expect(d.Close()).To(Succeed())
-			Expect(s.Claimed([]uint32{5, 6, 7})).To(BeEmpty())
+			_, claimed = MustSucceed2(s.Claimed())
+			Expect(claimed).To(BeEmpty())
 		})
 
 		It("Should pin the clock of a writer of data against stored stamps, with no "+
