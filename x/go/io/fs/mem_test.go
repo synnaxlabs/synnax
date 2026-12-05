@@ -162,8 +162,8 @@ var _ = Describe("Mem", func() {
 		tail := []byte{1, 2}
 		// growAllocs returns the allocations of a write at offset into an empty file.
 		// AllocsPerRun counts the allocations of the whole process and returns the
-		// integer part of their mean, so fewer stray allocations than runs from other
-		// goroutines do not change it.
+		// integer part of their mean, so other goroutines must allocate runs times or
+		// more to change it.
 		growAllocs := func(offset int64) float64 {
 			GinkgoHelper()
 			const runs = 100
