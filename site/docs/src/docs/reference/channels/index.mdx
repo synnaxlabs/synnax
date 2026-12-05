@@ -209,7 +209,8 @@ click its icon or press **C**.
   [add a symbol](/reference/visualize/schematics#drop-channels-on-a-schematic) for it.
 - Right-click a channel to rename it, delete it, or move it into a group. A group is a
   folder in the path of the channel, so scripts find a channel in a group by its path,
-  such as `engine.tank_pressure`.
+  such as `engine.tank_pressure`. A script that finds the channel by its name alone
+  stops finding it once the channel moves into a group.
 - A calculated channel with an error shows a status icon. Hover over the icon to see the
   error.
 
