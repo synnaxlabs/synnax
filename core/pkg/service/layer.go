@@ -1454,7 +1454,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Driver) {
 		return nil, err
 	}
-	// The tree opens after the migrations above, which rewrite text with no stamp.
+	// Composition migrations rewrite text with no stamp, so the tree opens after them.
 	if l.Tree, err = tree.OpenService(ctx, tree.ServiceConfig{
 		Channel:  l.Channel,
 		Group:    l.Group,
