@@ -1,0 +1,209 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package testutil
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"sync/atomic"
+
+	"github.com/onsi/ginkgo/v2"
+	"github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/x/testutil"
+)
+
+// MoveWriter writes the entries of a service whose entries sit in a project and can
+// sit in a group of that project.
+type MoveWriter[K gorp.Key, E gorp.Entry[K], A any] interface {
+	Create(ctx context.Context, e *E) error
+	Delete(ctx context.Context, keys ...K) error
+	Apply(ctx context.Context, key K, acts ...A) ([]A, error)
+}
+
+// Moves holds the parts of such a service that the move specs use.
+type Moves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, A]] struct {
+	DB       *gorp.DB
+	Groups   *group.Service
+	Projects *project.Service
+	// Project is the project that each new entry sits in.
+	Project   project.Key
+	NewWriter func(gorp.Tx) W
+	// New returns an entry with the given name in the project p.
+	New func(name string, p project.Key) E
+	// Retrieve reads the entry with the given key from snap.
+	Retrieve func(ctx context.Context, snap gorp.Snapshot, key K) (E, error)
+	// Location returns the group and the project of e.
+	Location   func(e E) (*group.Key, *project.Key)
+	SetGroup   func(group.Key) A
+	SetProject func(project.Key) A
+	SetName    func(string) A
+}
+
+// ItKeepsConcurrentMoves adds the specs of moves in concurrent transactions. noun
+// names one entry in the spec text. moves runs in each spec, after the suite setup.
+func ItKeepsConcurrentMoves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, A]](
+	noun string,
+	moves func() Moves[K, E, A, W],
+) {
+	ginkgo.It(
+		"Should keep the group that a move writes during concurrent applies",
+		func(ctx ginkgo.SpecContext) { moves().keepAppliedGroup(ctx) },
+	)
+	ginkgo.It(
+		"Should keep a "+noun+" in the project of its group during concurrent moves",
+		func(ctx ginkgo.SpecContext) { moves().keepProjectOfGroup(ctx) },
+	)
+}
+
+// keepAppliedGroup checks that a set of the group survives concurrent applies.
+func (m Moves[K, E, A, W]) keepAppliedGroup(ctx context.Context) {
+	groups := make([]group.Group, 50)
+	for i := range groups {
+		groups[i] = group.Group{
+			Name:   fmt.Sprintf("Concurrent %d", i),
+			Parent: new(project.ResourceID(m.Project)),
+		}
+		m.createGroup(ctx, &groups[i])
+	}
+	created := m.create(ctx, "concurrent")
+	retrieveGroup := func() *group.Key {
+		ginkgo.GinkgoHelper()
+		g, _ := m.Location(m.retrieve(ctx, m.DB, created.GorpKey()))
+		return g
+	}
+	var (
+		wg    sync.WaitGroup
+		moved atomic.Bool
+	)
+	for range 4 {
+		wg.Go(func() {
+			defer ginkgo.GinkgoRecover()
+			for !moved.Load() {
+				m.apply(ctx, created.GorpKey(), m.SetName("renamed"))
+			}
+		})
+	}
+	wg.Go(func() {
+		defer ginkgo.GinkgoRecover()
+		defer moved.Store(true)
+		for _, g := range groups {
+			m.apply(ctx, created.GorpKey(), m.SetGroup(g.Key))
+			gomega.Expect(retrieveGroup()).To(gomega.Equal(&g.Key))
+		}
+	})
+	wg.Wait()
+	gomega.Expect(retrieveGroup()).
+		To(gomega.Equal(&groups[len(groups)-1].Key))
+}
+
+// keepProjectOfGroup checks that an entry stays in the project of its group while
+// concurrent applies move it between groups and projects.
+func (m Moves[K, E, A, W]) keepProjectOfGroup(ctx context.Context) {
+	dest := project.Project{Name: "destination"}
+	gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return m.Projects.NewWriter(tx).Create(ctx, &dest)
+	})).To(gomega.Succeed())
+	ginkgo.DeferCleanup(func(ctx ginkgo.SpecContext) {
+		gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return m.Projects.NewWriter(tx).Delete(ctx, dest.Key)
+		})).To(gomega.Succeed())
+	})
+	projects := []project.Key{m.Project, dest.Key}
+	groups := make([]group.Group, len(projects))
+	for i, p := range projects {
+		groups[i] = group.Group{
+			Name:   "moving",
+			Parent: new(project.ResourceID(p)),
+		}
+		m.createGroup(ctx, &groups[i])
+	}
+	key := m.create(ctx, "moving").GorpKey()
+	groupProject := map[group.Key]project.Key{
+		groups[0].Key: m.Project,
+		groups[1].Key: dest.Key,
+	}
+	var (
+		wg   sync.WaitGroup
+		done atomic.Bool
+	)
+	wg.Go(func() {
+		defer ginkgo.GinkgoRecover()
+		for i := 0; !done.Load(); i++ {
+			m.apply(ctx, key, m.SetGroup(groups[i%len(groups)].Key))
+		}
+	})
+	wg.Go(func() {
+		defer ginkgo.GinkgoRecover()
+		for i := 0; !done.Load(); i++ {
+			m.apply(ctx, key, m.SetProject(projects[i%len(projects)]))
+		}
+	})
+	wg.Go(func() {
+		defer ginkgo.GinkgoRecover()
+		defer done.Store(true)
+		for range 200 {
+			var res E
+			gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				res, err = m.Retrieve(ctx, tx, key)
+				return err
+			})).To(gomega.Succeed())
+			if g, p := m.Location(res); g != nil {
+				gomega.Expect(p).To(gomega.Equal(new(groupProject[*g])))
+			}
+		}
+	})
+	wg.Wait()
+}
+
+// createGroup creates g and deletes it when the spec ends.
+func (m Moves[K, E, A, W]) createGroup(ctx context.Context, g *group.Group) {
+	ginkgo.GinkgoHelper()
+	gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return m.Groups.NewWriter(tx).Create(ctx, g)
+	})).To(gomega.Succeed())
+	ginkgo.DeferCleanup(func(ctx ginkgo.SpecContext) {
+		gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return m.Groups.NewWriter(tx).Delete(ctx, g.Key)
+		})).To(gomega.Succeed())
+	})
+}
+
+// create creates an entry with the given name in Project and deletes it when the spec
+// ends.
+func (m Moves[K, E, A, W]) create(ctx context.Context, name string) E {
+	ginkgo.GinkgoHelper()
+	e := m.New(name, m.Project)
+	gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return m.NewWriter(tx).Create(ctx, &e)
+	})).To(gomega.Succeed())
+	ginkgo.DeferCleanup(func(ctx ginkgo.SpecContext) {
+		gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return m.NewWriter(tx).Delete(ctx, e.GorpKey())
+		})).To(gomega.Succeed())
+	})
+	return e
+}
+
+func (m Moves[K, E, A, W]) retrieve(ctx context.Context, snap gorp.Snapshot, key K) E {
+	ginkgo.GinkgoHelper()
+	return testutil.MustSucceed(m.Retrieve(ctx, snap, key))
+}
+
+func (m Moves[K, E, A, W]) apply(ctx context.Context, key K, acts ...A) {
+	ginkgo.GinkgoHelper()
+	gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		_, err := m.NewWriter(tx).Apply(ctx, key, acts...)
+		return err
+	})).To(gomega.Succeed())
+}
