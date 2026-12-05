@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <charconv>
+#include <stdexcept>
 #include <utility>
 
 #include "x/cpp/url/url.h"
@@ -42,28 +43,41 @@ std::string join_paths(const std::string &a, const std::string &b) {
 URL::URL(std::string ip, const std::uint16_t port, const std::string &path):
     ip(std::move(ip)), port(port), path(join_paths("", path)) {}
 
+std::pair<URL, errors::Error> URL::parse(const std::string &address) {
+    URL url;
+    std::size_t host_end = address.find_first_of(":/");
+    std::size_t rest = host_end;
+    if (!address.empty() && address[0] == '[') {
+        host_end = address.find(']');
+        if (host_end == std::string::npos)
+            return {URL(), errors::Error(INVALID, "unclosed bracket in " + address)};
+        url.ip = address.substr(1, host_end - 1);
+        rest = host_end + 1;
+        if (rest < address.size() && address[rest] != ':' && address[rest] != '/')
+            return {URL(), errors::Error(INVALID, "bad text after ] in " + address)};
+    } else
+        url.ip = address.substr(0, host_end);
+    if (rest >= address.size()) return {url, errors::NIL};
+    const auto path_start = address.find('/', rest);
+    if (address[rest] == ':') {
+        const auto port_str = address.substr(rest + 1, path_start - rest - 1);
+        const auto *const end = port_str.data() + port_str.size();
+        const auto [ptr, ec] = std::from_chars(port_str.data(), end, url.port);
+        if (ec != std::errc() || ptr != end || url.port == 0)
+            return {
+                URL(),
+                errors::Error(INVALID, "port must be 1 to 65535, got " + port_str)
+            };
+    }
+    if (path_start != std::string::npos)
+        url.path = join_paths("", address.substr(path_start));
+    return {url, errors::NIL};
+}
+
 URL::URL(const std::string &address) {
-    if (address.empty()) {
-        ip = "";
-        port = 0;
-        path = "";
-        return;
-    }
-
-    const auto colon = address.find(':');
-    if (colon == std::string::npos) {
-        ip = address;
-        port = 0;
-        path = "";
-        return;
-    }
-
-    ip = address.substr(0, colon);
-    const auto path_start = address.find('/', colon + 1);
-    const auto port_str = address.substr(colon + 1, path_start - colon - 1);
-    std::from_chars(port_str.data(), port_str.data() + port_str.size(), port);
-    path = path_start != std::string::npos ? join_paths("", address.substr(path_start))
-                                           : "";
+    auto [url, err] = parse(address);
+    if (err) throw std::invalid_argument(err.message());
+    *this = std::move(url);
 }
 
 URL URL::child(const std::string &child_path) const {
@@ -73,10 +87,11 @@ URL URL::child(const std::string &child_path) const {
 }
 
 std::string URL::to_string() const {
-    return ip + ":" + std::to_string(port) + path;
+    return host_address() + path;
 }
 
 std::string URL::host_address() const {
-    return ip + ":" + std::to_string(port);
+    const auto host = ip.find(':') == std::string::npos ? ip : "[" + ip + "]";
+    return host + ":" + std::to_string(port);
 }
 }
