@@ -56,7 +56,7 @@ export interface ChannelNameProps extends optional.Optional<
   /**
    * Deploying the task binds an existing channel with the default name in place of
    * creating one. The channel 0 shows the name with no new mark, and a rename writes
-   * the form.
+   * the form. A skipped channel shows as skipped.
    */
   reused?: boolean;
 }
@@ -247,7 +247,7 @@ export const ChannelName = ({
   ...rest
 }: ChannelNameProps): ReactElement => {
   const named = { ...rest, namePath, defaultName, suffix, icon };
-  if (channel === 0 && reused && namePath != null)
+  if (channel === 0 && reused && !skipped && namePath != null)
     return lead(
       icon,
       <Stored
