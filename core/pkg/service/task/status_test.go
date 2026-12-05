@@ -54,3 +54,38 @@ var _ = Describe("Describe", func() {
 		),
 	)
 })
+
+var _ = Describe("Sentences", func() {
+	DescribeTable("Should return an error as sentences with no config path",
+		func(err error, text string) {
+			Expect(task.Sentences(err)).To(Equal(text))
+		},
+		Entry("an error that is not a validation error",
+			errors.New("connection refused"), "Connection refused.",
+		),
+		Entry(
+			"a validation error with no suffix",
+			validate.Errorf(
+				"the cluster has no brokers",
+			),
+			"The cluster has no brokers.",
+		),
+		Entry("a validation error with no config path",
+			validate.PathedError(validate.Errorf("the broker has no host"), "location"),
+			"The broker has no host.",
+		),
+		Entry("a joined validation error with a line for each member",
+			errors.Join(
+				validate.PathedError(
+					validate.Errorf("the cluster has no brokers"),
+					"a",
+				),
+				validate.PathedError(
+					validate.Errorf("the CA certificate requires TLS"),
+					"b",
+				),
+			),
+			"The cluster has no brokers.\nThe CA certificate requires TLS.",
+		),
+	)
+})

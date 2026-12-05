@@ -251,7 +251,7 @@ func (r ConfigReporter) Report(
 			Name:        t.Name,
 			Variant:     status.VariantError,
 			Message:     "Failed to configure task",
-			Description: task.Describe(err),
+			Description: describe(err),
 			Details:     task.StatusDetails{Rack: t.Rack},
 		}
 		var prev task.Status
@@ -282,4 +282,14 @@ func (r ConfigReporter) Report(
 			zap.Error(sErr),
 		)
 	}
+}
+
+// describe returns the description of a configure error. A Failure says what to do in
+// its own description, such as to edit the settings of a device. Any other error reads
+// as task.Describe words it.
+func describe(err error) string {
+	if f, ok := errors.AsType[Failure](err); ok {
+		return f.Description
+	}
+	return task.Describe(err)
 }

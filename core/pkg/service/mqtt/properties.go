@@ -48,12 +48,12 @@ type sparkplugProperties struct {
 // validate checks that every ID of p can be a level of a Sparkplug B topic.
 func (p sparkplugProperties) validate() error {
 	if p.HostID != "" {
-		if err := sparkplug.ValidateID("sparkplug.host_id", p.HostID); err != nil {
+		if err := sparkplug.ValidateID("host ID", p.HostID); err != nil {
 			return err
 		}
 	}
 	for _, g := range p.Groups {
-		if err := sparkplug.ValidateID("sparkplug.groups", g); err != nil {
+		if err := sparkplug.ValidateID("group", g); err != nil {
 			return err
 		}
 	}
@@ -142,29 +142,27 @@ func newClientConfigOf(dev device.Device, props properties) (clientConfig, error
 // config of its client with no TLS config. It reads no files.
 func newClientSettings(dev device.Device, props properties) (clientConfig, error) {
 	v := validate.New("mqtt.properties")
-	v.NotEmptyString("location", dev.Location)
+	v.Ternary("location", dev.Location == "", "the broker has no host")
 	v.Ternary(
 		"port",
 		props.Port != nil && (*props.Port < 1 || *props.Port > 65535),
-		"must be 1 to 65535",
+		"the port must be 1 to 65535",
 	)
 	v.Ternary(
 		"keep_alive",
 		props.KeepAlive != nil && (*props.KeepAlive < 1 || *props.KeepAlive > 65535),
-		"must be 1 to 65535",
+		"the keep alive must be 1 to 65535 seconds",
 	)
 	v.Ternary(
 		"key_file",
 		(props.CertFile == "") != (props.KeyFile == ""),
-		"cert_file and key_file must be set together",
+		"the client certificate and the client key must be set together",
 	)
 	if err := v.Error(); err != nil {
-		return clientConfig{}, errors.Wrapf(
-			validate.ErrValidation, "invalid broker properties: %s", err.Error(),
-		)
+		return clientConfig{}, err
 	}
 	if err := props.Sparkplug.validate(); err != nil {
-		return clientConfig{}, errors.Wrap(err, "invalid broker properties")
+		return clientConfig{}, err
 	}
 	cfg := clientConfig{
 		hostID:    props.Sparkplug.HostID,

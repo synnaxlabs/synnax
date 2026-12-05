@@ -65,9 +65,9 @@ x::json::json framing_of(const synnax::icd::ICD &ic) {
     return synnax::icd::to_json(*ic.framing);
 }
 
-/// @brief names the messages of ic that entry reads, such as message "a" or messages
-/// "a", "b". Two entries of one ICD read different messages, so the names tell them
-/// apart.
+/// @brief names the messages of ic that entry reads, such as message "a", messages
+/// "a", "b", or no messages. Two entries of one ICD read different messages, so the
+/// names tell them apart.
 std::string reads_of(const synnax::icd::ICD &ic, const synnax::bus::ReadEntry &entry) {
     std::string names;
     std::size_t count = 0;
@@ -81,6 +81,7 @@ std::string reads_of(const synnax::icd::ICD &ic, const synnax::bus::ReadEntry &e
         if (count++ > 0) names += ", ";
         names += "\"" + msg->name + "\"";
     }
+    if (count == 0) return "no messages";
     return (count == 1 ? "message " : "messages ") + names;
 }
 }

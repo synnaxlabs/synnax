@@ -567,6 +567,19 @@ var _ = Describe("StatusHandler", func() {
 					"exist. Change the config, then deploy the task.",
 			))
 		})
+		It("should describe a Failure with its own description", func(
+			ctx SpecContext,
+		) {
+			reporter().Report(ctx, t, "cmd-9", driver.Failure{
+				Message:     "Invalid cluster settings",
+				Description: "The cluster has no brokers. Edit the cluster settings.",
+			})
+			stat := retrieve(ctx)
+			Expect(stat.Message).To(Equal("Failed to configure task"))
+			Expect(stat.Description).To(Equal(
+				"The cluster has no brokers. Edit the cluster settings.",
+			))
+		})
 		It("should write an error status at boot", func(ctx SpecContext) {
 			reporter().Report(ctx, t, driver.NoCommand, cfgErr)
 			stat := retrieve(ctx)

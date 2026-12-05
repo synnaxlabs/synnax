@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	xjson "github.com/synnaxlabs/x/json"
@@ -175,9 +176,8 @@ func connect(
 // settingsFailure returns the failure of a browse whose broker settings are not valid.
 func settingsFailure(err error) error {
 	return driver.Failure{
-		Message: "Invalid broker settings",
-		Description: errors.MessageWithout(err, validate.ErrValidation) +
-			". Edit the broker settings.",
+		Message:     "Invalid broker settings",
+		Description: task.Sentences(err) + " Edit the broker settings.",
 	}
 }
 

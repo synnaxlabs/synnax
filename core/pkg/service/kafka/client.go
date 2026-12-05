@@ -13,8 +13,11 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"slices"
 
+	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -27,8 +30,9 @@ import (
 const Make = "kafka"
 
 // decodeProperties parses the connection properties of a Kafka cluster device. It
-// returns an error wrapping validate.ErrValidation when dev is not a Kafka cluster or
-// its properties are incomplete.
+// returns an error wrapping validate.ErrValidation when dev is not a Kafka cluster, and
+// a driver.Failure that says to edit the cluster settings when its properties cannot
+// open a client.
 func decodeProperties(dev device.Device) (Properties, error) {
 	if dev.Make != Make {
 		return Properties{}, errors.Wrapf(
@@ -42,27 +46,38 @@ func decodeProperties(dev device.Device) (Properties, error) {
 		)
 	}
 	if err := validateProperties(props); err != nil {
-		return Properties{}, err
+		return Properties{}, propertiesFailure(err)
 	}
 	return props, nil
 }
 
-// validateProperties checks that props can open a client.
+// validateProperties checks that props can open a client. Each error names its subject.
 func validateProperties(props Properties) error {
 	v := validate.New("kafka.properties")
-	v.NotEmptySlice("brokers", props.Brokers)
-	for i, b := range props.Brokers {
-		v.Ternaryf("brokers", b == "", "broker %d must not be empty", i)
-	}
+	v.Ternary("brokers", len(props.Brokers) == 0, "the cluster has no brokers")
+	v.Ternary(
+		"brokers",
+		slices.Contains(props.Brokers, ""),
+		"the cluster has a broker with no address",
+	)
 	if props.CaCertificate != "" {
-		v.Ternary("ca_certificate", !props.Secure, "requires TLS")
+		v.Ternary("ca_certificate", !props.Secure, "the CA certificate requires TLS")
 		v.Ternary(
 			"ca_certificate",
 			caPool(props.CaCertificate) == nil,
-			"must contain a PEM-encoded certificate",
+			"the CA certificate holds no PEM-encoded certificate",
 		)
 	}
 	return v.Error()
+}
+
+// propertiesFailure returns the failure for err, an error of validateProperties. Its
+// errors name their subject, so the description drops their config paths.
+func propertiesFailure(err error) error {
+	return driver.Failure{
+		Message:     "Invalid cluster settings",
+		Description: task.Sentences(err) + " Edit the cluster settings.",
+	}
 }
 
 // caPool parses a PEM-encoded certificate authority into a pool, returning nil when

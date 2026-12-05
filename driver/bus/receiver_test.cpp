@@ -965,6 +965,23 @@ TEST(Receiver, NamesMessagesOfEntryWhoseQueryFramingCannotHold) {
     );
 }
 
+/// @brief it should say that the entry reads no messages when the framing cannot hold
+/// the poll query of an entry with no messages.
+TEST(Receiver, SaysEntryReadsNoMessagesWhenFramingCannotHoldItsQuery) {
+    const auto a = lines("A", 2, 1);
+    const synnax::bus::ReadEntry empty{
+        .icd = a.ic.key,
+        .poll = synnax::bus::Poll{.query = {'b', '\n'}, .rate = x::telem::Rate(1)},
+    };
+    const auto err = refused({a.entry(), empty}, {a.ic}, a.channels);
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "the framing of ICD device cannot hold the poll query of the entry that reads "
+        "no messages: the frame holds the delimiter"
+    );
+}
+
 /// @brief returns a receiver of lines that start with A or B, whose two entries send
 /// the queries a and b at rates a_hz and b_hz on clock.
 Receiver polling_two(Steady &clock, const double a_hz, const double b_hz) {

@@ -163,8 +163,7 @@ var _ = Describe("Scan task", func() {
 				stat := deviceStatus(ctx, dev)
 				g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 				g.Expect(stat.Description).To(Equal(
-					"invalid broker properties: port: must be 1 to 65535: " +
-						"validation error",
+					"port: the port must be 1 to 65535",
 				))
 			}).Should(Succeed())
 		})
@@ -286,8 +285,7 @@ var _ = Describe("Scan task", func() {
 				stat := taskStatus(ctx, t)
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Description).To(Equal(
-					"invalid broker properties: port: must be 1 to 65535: " +
-						"validation error",
+					"port: the port must be 1 to 65535",
 				))
 				editDevice(ctx, dev, msgpack.EncodedJSON{"port": broker.port})
 				startRead(ctx, read)
@@ -328,8 +326,8 @@ var _ = Describe("Scan task", func() {
 					stat := deviceStatus(ctx, dev)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Description).To(Equal(
-						"invalid broker properties: key_file: cert_file and key_file " +
-							"must be set together: validation error",
+						"key_file: the client certificate and the client key " +
+							"must be set together",
 					))
 				}).Should(Succeed())
 				Expect(broker.connectedIDs()).To(HaveLen(1))
@@ -562,45 +560,39 @@ var _ = Describe("Scan task", func() {
 			},
 			Entry("a certificate with no key", func() (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"cert_file": "/certs/client.crt"},
-					"invalid broker properties: key_file: " +
-						"cert_file and key_file must be set together: validation error"
+					"key_file: the client certificate and the client key must " +
+						"be set together"
 			}),
 			Entry("a key with no certificate", func() (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"key_file": "/certs/client.key"},
-					"invalid broker properties: key_file: " +
-						"cert_file and key_file must be set together: validation error"
+					"key_file: the client certificate and the client key must " +
+						"be set together"
 			}),
 			Entry("a port of zero", func() (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"port": 0},
-					"invalid broker properties: port: must be 1 to 65535: " +
-						"validation error"
+					"port: the port must be 1 to 65535"
 			}),
 			Entry("a port above 65535", func() (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"port": 65536},
-					"invalid broker properties: port: must be 1 to 65535: " +
-						"validation error"
+					"port: the port must be 1 to 65535"
 			}),
 			Entry("a keep-alive of zero", func() (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"keep_alive": 0},
-					"invalid broker properties: keep_alive: must be 1 to 65535: " +
-						"validation error"
+					"keep_alive: the keep alive must be 1 to 65535 seconds"
 			}),
 			Entry("a negative keep-alive", func() (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"keep_alive": -1},
-					"invalid broker properties: keep_alive: must be 1 to 65535: " +
-						"validation error"
+					"keep_alive: the keep alive must be 1 to 65535 seconds"
 			}),
 			Entry("a keep-alive above 65535", func() (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"keep_alive": 65536},
-					"invalid broker properties: keep_alive: must be 1 to 65535: " +
-						"validation error"
+					"keep_alive: the keep alive must be 1 to 65535 seconds"
 			}),
 			Entry("a Sparkplug B host ID that cannot be a topic level",
 				func() (msgpack.EncodedJSON, string) {
 					return msgpack.EncodedJSON{
 						"sparkplug": map[string]any{"host_id": "scada/1"},
-					}, "invalid broker properties: sparkplug.host_id: " +
-						"scada/1 must not hold /, +, or #: validation error"
+					}, "host ID: scada/1 must not hold /, +, or #: validation error"
 				},
 			),
 			Entry("a Sparkplug B group that cannot be a topic level",
@@ -609,8 +601,7 @@ var _ = Describe("Scan task", func() {
 						"sparkplug": map[string]any{
 							"groups": []any{"plant", "l+b"},
 						},
-					}, "invalid broker properties: sparkplug.groups: " +
-						"l+b must not hold /, +, or #: validation error"
+					}, "group: l+b must not hold /, +, or #: validation error"
 				},
 			),
 			Entry("a CA file that holds no PEM certificates",
@@ -1311,15 +1302,14 @@ var _ = Describe("Scan task", func() {
 			},
 			Entry("a port of zero",
 				msgpack.EncodedJSON{"port": 0},
-				Equal("invalid broker properties: port: must be 1 to 65535. "+
-					"Edit the broker settings."),
+				Equal("The port must be 1 to 65535. Edit the broker settings."),
 			),
 			Entry("a CA file that does not exist",
 				msgpack.EncodedJSON{
 					"port": 8883, "secure": true, "ca_file": "/no/such/ca.crt",
 				},
 				SatisfyAll(
-					HavePrefix("failed to read the CA file: "),
+					HavePrefix("Failed to read the CA file: "),
 					HaveSuffix(". Edit the broker settings."),
 				),
 			),

@@ -368,6 +368,26 @@ var _ = Describe("Factory", func() {
 		Entry("write", kafka.WriteTaskType, writeConfig),
 	)
 
+	DescribeTable("Should reject a cluster whose settings cannot open a client, and "+
+		"say to edit the cluster settings",
+		func(ctx SpecContext, typ string, build buildConfig) {
+			dev := createDevice(ctx, kafka.Properties{})
+			t := newTask(ctx, typ, build(ctx, dev.Key, false))
+			const description = "The cluster has no brokers. Edit the cluster settings."
+			Expect(f.ConfigureTask(ctx, t, "cmd-1")).Error().To(MatchError(
+				driver.Failure{
+					Message:     "Invalid cluster settings",
+					Description: description,
+				},
+			))
+			stat := taskStatus(ctx, t)
+			Expect(stat.Message).To(Equal("Failed to configure task"))
+			Expect(stat.Description).To(Equal(description))
+		},
+		Entry("read", kafka.ReadTaskType, readConfig),
+		Entry("write", kafka.WriteTaskType, writeConfig),
+	)
+
 	DescribeTable("Should reject an unknown device",
 		func(ctx SpecContext, typ string, build buildConfig) {
 			t := newTask(ctx, typ, build(ctx, uuid.New().String(), false))
@@ -463,7 +483,7 @@ var _ = Describe("Factory", func() {
 		It("Should reject properties with no brokers", func(ctx SpecContext) {
 			expectInvalid(
 				testConnection(ctx, kafka.Properties{}),
-				"brokers: must be non-empty",
+				"The cluster has no brokers.",
 			)
 		})
 
@@ -519,7 +539,7 @@ var _ = Describe("Factory", func() {
 				expectInvalid(testConnection(ctx, kafka.Properties{
 					Brokers:       brokers,
 					CaCertificate: caPEM,
-				}), "requires TLS")
+				}), "The CA certificate requires TLS.")
 			})
 
 			It(
@@ -539,7 +559,7 @@ var _ = Describe("Factory", func() {
 					Brokers:       brokers,
 					Secure:        true,
 					CaCertificate: "not a certificate",
-				}), "ca_certificate: must contain a PEM-encoded certificate")
+				}), "The CA certificate holds no PEM-encoded certificate.")
 			})
 		})
 
