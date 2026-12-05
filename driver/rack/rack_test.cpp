@@ -429,6 +429,33 @@ TEST(OpenOutboxTest, WarnsOfADamagedKeysFile) {
     EXPECT_TRUE(std::filesystem::exists(arc::status::damaged_path(path)));
 }
 
+/// @brief it should run without an outbox when the data directory cannot exist.
+TEST(OpenOutboxTest, ReportsAnUncreatableDataDirectory) {
+    auto cfg = open_outbox_config();
+    x::defer::defer cleanup([&] { std::filesystem::remove_all(cfg.state_dir); });
+    std::filesystem::create_directories(cfg.state_dir);
+    std::ofstream(cfg.state_dir / DATA_DIR) << "not a directory";
+    ASSERT_EQ(open_outbox(cfg, cfg.new_client()), nullptr);
+    ASSERT_MATCHES(cfg.outbox_err, STATE_ERROR);
+    ASSERT_EQ(cfg.status_keys_store.first, nullptr);
+    ASSERT_MATCHES(cfg.status_keys_store.second, STATE_ERROR);
+}
+
+/// @brief it should keep the outbox open and tell the user to let the Driver read a
+/// keys file it cannot read.
+TEST(OpenOutboxTest, ReportsAnUnreadableKeysFile) {
+    auto cfg = open_outbox_config();
+    x::defer::defer cleanup([&] { std::filesystem::remove_all(cfg.state_dir); });
+    const auto path = cfg.state_dir / DATA_DIR / arc::status::KEYS_FILE;
+    std::filesystem::create_directories(path);
+    const auto outbox = open_outbox(cfg, cfg.new_client());
+    ASSERT_NE(outbox, nullptr);
+    const auto &[keys, err] = cfg.status_keys_store;
+    ASSERT_EQ(keys, nullptr);
+    ASSERT_TRUE(err.data().contains("can read " + path.string())) << err;
+    ASSERT_FALSE(cfg.keys_alert->get().has_value());
+}
+
 /// @brief it should save the key of each set that the Core resolves.
 TEST(OpenOutboxTest, SavesTheKeyOfAResolvedSet) {
     auto cfg = open_outbox_config();

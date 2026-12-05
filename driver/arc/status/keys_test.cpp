@@ -127,6 +127,15 @@ TEST_F(KeysTest, ReportsForeignFile) {
     ASSERT_OCCURRED_AS_P(Keys::open(this->path, "cluster"), journal::UNKNOWN_MAGIC);
 }
 
+/// @brief it should return no keys for a file it cannot read.
+TEST_F(KeysTest, ReturnsNoKeysForAnUnreadableFile) {
+    std::filesystem::create_directories(this->path);
+    const auto [keys, err] = Keys::open(this->path, "cluster");
+    ASSERT_EQ(keys, nullptr);
+    ASSERT_TRUE(err) << "opened a directory as a keys file";
+    ASSERT_FALSE(err.matches(journal::CORRUPT)) << err;
+}
+
 /// @brief it should start a damaged file with no keys, and move the file aside at the
 /// first save.
 TEST_F(KeysTest, MovesADamagedFileAsideAtTheFirstSave) {
