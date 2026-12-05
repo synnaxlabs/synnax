@@ -11,9 +11,11 @@ import type { task } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
 import { z } from "zod";
 
-export const SCAN_TYPE = "sift_scan";
+export const MAKE = "sift";
 
-export const TEST_CONNECTION_COMMAND_TYPE = "test_connection";
+export const INTEGRATION = "sift";
+
+export const SCAN_TYPE = "sift_scan";
 
 export const LIST_ASSETS_COMMAND_TYPE = "list_assets";
 
