@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/text"
+	arctypes "github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -759,9 +760,12 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			})).To(Succeed())
 			return k, before, healed.Base(), live
 		}
-		// createGraphArc creates a graph Arc with a node for each entry of inputs.
+		// createGraphArc creates a graph Arc with functions and a node for each entry
+		// of
+		// inputs.
 		createGraphArc := func(
 			ctx SpecContext,
+			functions ir.Functions,
 			inputs map[string]msgpack.EncodedJSON,
 		) arc.Key {
 			GinkgoHelper()
@@ -772,10 +776,22 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			return createArc(
 				ctx,
 				arc.Source{Variant: arc.GraphSource{Graph: graph.Graph{
-					Nodes:  nodes,
-					Inputs: inputs,
+					Functions: functions,
+					Nodes:     nodes,
+					Inputs:    inputs,
 				}}},
 			)
+		}
+		// drive returns a function drive that writes to its channel param target, which
+		// has direction d.
+		drive := func(d arctypes.ChanDirection) ir.Functions {
+			target := arctypes.Chan(arctypes.F64())
+			target.ChanDirection = d
+			return ir.Functions{{
+				Key:    "drive",
+				Inputs: arctypes.Params{{Name: "target", Type: target}},
+				Body:   ir.Body{Raw: "{ target = 1.0 }"},
+			}}
 		}
 		// planMove creates a channel at the top level for each channel of dead, then
 		// plans their move into folder g, where dead were.
@@ -806,7 +822,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				ctx SpecContext,
 			) {
 				dead := createChannels(ctx, UniqueChannelName(), UniqueChannelName())
-				k := createGraphArc(ctx, map[string]msgpack.EncodedJSON{
+				k := createGraphArc(ctx, nil, map[string]msgpack.EncodedJSON{
 					"source": {"type": "on", "channel": float64(dead[0].Key())},
 					"sink":   {"type": "write", "channel": float64(dead[1].Key())},
 				})
@@ -832,30 +848,129 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			},
 		)
 
-		It("Should move a text Arc's reads onto a channel made at the path of one it "+
-			"read, keep its writes, and keep its text", func(ctx SpecContext) {
+		DescribeTable(
+			"Should move the read node of a graph onto the channel made at its path "+
+				"and keep a node whose channel param can write on the deleted channel "+
+				"in one create",
+			func(ctx SpecContext, d arctypes.ChanDirection) {
+				dead := createChannels(ctx, UniqueChannelName(), UniqueChannelName())
+				k := createGraphArc(ctx, drive(d), map[string]msgpack.EncodedJSON{
+					"source": {"type": "on", "channel": float64(dead[0].Key())},
+					"drive":  {"type": "drive", "target": float64(dead[1].Key())},
+				})
+				deleteChannels(ctx, dead...)
+				live := createChannels(ctx, dead[0].Name, dead[1].Name)
+				inputs := graphInputs(ctx, k)
+				Expect(inputs["source"]).To(holdsChannel(live[0].Key()))
+				Expect(inputs["drive"]).To(
+					HaveKeyWithValue("target", BeNumerically("==", dead[1].Key())),
+				)
+			},
+			Entry("with no direction", arctypes.ChanDirectionNone),
+			Entry("with both directions", arctypes.ChanDirectionReadWrite),
+		)
+
+		It("Should move a text Arc's reads and writes onto the channels made at the "+
+			"paths of ones it used and keep its text", func(ctx SpecContext) {
 			_, before, healed, live := healText(ctx)
 			Expect(
 				healed.Reads,
 			).To(Equal([]channel.Key{before.Reads[1], live[0].Key()}))
-			Expect(healed.Writes).To(Equal(before.Writes))
+			Expect(
+				healed.Writes,
+			).To(Equal([]channel.Key{before.Writes[1], live[1].Key()}))
 			Expect(healed.Source).To(Equal(before.Source))
 		})
 
-		It("Should count a graph Arc whose only link to a deleted channel is a write "+
-			"node as kept in the plan of a move to its path", func(ctx SpecContext) {
-			g := createFolder(ctx)
-			dead := createChannelsIn(ctx, &g.Key, UniqueChannelName())
-			k := createGraphArc(ctx, map[string]msgpack.EncodedJSON{
-				"sink": {"type": "write", "channel": float64(dead[0].Key())},
-			})
-			deleteChannels(ctx, dead...)
-			_, planned := planMove(ctx, g, dead...)
-			Expect(planned.Entries).ToNot(ContainElement(
-				HaveField("Record", arc.ResourceID(k)),
-			))
-			Expect(planned.Kept).To(BeEquivalentTo(1))
-		})
+		DescribeTable(
+			"Should count a graph Arc that can write a deleted channel as kept in the "+
+				"plan of a move to its path",
+			func(
+				ctx SpecContext,
+				functions ir.Functions,
+				inputs func(channel.Key) map[string]msgpack.EncodedJSON,
+			) {
+				g := createFolder(ctx)
+				dead := createChannelsIn(ctx, &g.Key, UniqueChannelName())
+				k := createGraphArc(ctx, functions, inputs(dead[0].Key()))
+				deleteChannels(ctx, dead...)
+				_, planned := planMove(ctx, g, dead...)
+				Expect(planned.Entries).ToNot(ContainElement(
+					HaveField("Record", arc.ResourceID(k)),
+				))
+				Expect(planned.Kept).To(BeEquivalentTo(1))
+			},
+			Entry(
+				"through a write node",
+				ir.Functions(nil),
+				func(k channel.Key) map[string]msgpack.EncodedJSON {
+					return map[string]msgpack.EncodedJSON{
+						"sink": {"type": "write", "channel": float64(k)},
+					}
+				},
+			),
+			Entry(
+				"through a node that can write the channel that a read node reads",
+				drive(arctypes.ChanDirectionNone),
+				func(k channel.Key) map[string]msgpack.EncodedJSON {
+					return map[string]msgpack.EncodedJSON{
+						"source": {"type": "on", "channel": float64(k)},
+						"drive":  {"type": "drive", "target": float64(k)},
+					}
+				},
+			),
+		)
+
+		It(
+			"Should plan a move's heal of a text Arc that only writes a deleted "+
+				"channel as a retarget that moves its writes and keeps its text",
+			func(ctx SpecContext) {
+				g := createFolder(ctx)
+				dead := createChannelsIn(ctx, &g.Key, UniqueChannelName())
+				src := createChannels(ctx, UniqueChannelName())
+				k := createArc(ctx, arc.Source{Variant: arc.TextSource{Text: text.Text{
+					Raw: src[0].Name + " * 2.0 -> " + dead[0].Name,
+				}}})
+				Eventually(func(g Gomega) {
+					g.Expect(
+						retrieveArc(ctx, k).Writes,
+					).To(Equal([]channel.Key{dead[0].Key()}))
+				}).WithTimeout(10 * time.Second).Should(Succeed())
+				before := retrieveArc(ctx, k)
+				deleteChannels(ctx, dead...)
+				keys, planned := planMove(ctx, g, dead...)
+				var entries []impact.Entry
+				Expect(planned.Entries).To(ContainElement(
+					HaveField("Record", arc.ResourceID(k)),
+					&entries,
+				))
+				Expect(
+					entries,
+				).To(ConsistOf(HaveField("Effect", impact.EffectRetarget)))
+				Expect(planned.Kept).To(BeZero())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := layer.Tree.ApplyMove(
+						ctx,
+						tx,
+						keys,
+						&g.Key,
+						impact.ApplyOptions{Token: planned.Token},
+					)
+					return err
+				})).To(Succeed())
+				after := retrieveArc(ctx, k)
+				Expect(after.Writes).To(Equal(keys))
+				Expect(after.Source).To(Equal(before.Source))
+				Expect(
+					MustSucceed(layer.Channel.Uses(ctx, db, keys))[0],
+				).To(ContainElement(
+					SatisfyAll(
+						HaveField("Holder.Key", k.String()),
+						HaveField("Direction", channel.DirectionWrite),
+					),
+				))
+			},
+		)
 
 		It("Should plan a move's heal of a graph Arc as one retarget that moves its "+
 			"read node and keeps its write node", func(ctx SpecContext) {
@@ -866,7 +981,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				UniqueChannelName(),
 				UniqueChannelName(),
 			)
-			k := createGraphArc(ctx, map[string]msgpack.EncodedJSON{
+			k := createGraphArc(ctx, nil, map[string]msgpack.EncodedJSON{
 				"source": {"type": "on", "channel": float64(dead[0].Key())},
 				"sink":   {"type": "write", "channel": float64(dead[1].Key())},
 			})

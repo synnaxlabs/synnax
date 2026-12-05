@@ -1516,13 +1516,14 @@ var typedDevices = []resource.Type{
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:
-// the display fields of schematics and tables, and the reads of Arcs, move onto the
-// channel that takes the path, while schematic command fields, the writes of Arcs, the
-// records that holders names, typed devices, Kafka clusters, the index, statuses, and
-// path histories keep the deleted key. A command field and an Arc write keep it because
-// a heal with no dialog, such as a create, must never send commands or Arc output to a
-// channel that no person picked. Line plots and logs keep their links, since a delete
-// detaches them before any heal.
+// the display fields of schematics and tables, the reads of Arcs, and the writes list
+// of a text Arc move onto the channel that takes the path, while schematic command
+// fields, the writes of a graph Arc, the records that holders names, typed devices,
+// Kafka clusters, the index, statuses, and path histories keep the deleted key. A
+// command field and a graph Arc's write keep it because a heal with no dialog, such as
+// a create, must never send commands or Arc output to a channel that no person picked.
+// A text Arc's lists only cache the channels that its text binds at each compile. Line
+// plots and logs keep their links, since a delete detaches them before any heal.
 func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
@@ -1539,7 +1540,8 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "kafka_cluster", Name: "reads.channel"}:                  keep,
 			{Table: "kafka_cluster", Name: "reads.index"}:                    keep,
 			{Table: "arc", Name: "reads"}:                                    retarget,
-			{Table: "arc", Name: "writes"}:                                   keep,
+			{Table: "arc", Name: "graph_writes"}:                             keep,
+			{Table: "arc", Name: "text_writes"}:                              retarget,
 			{Table: "channel", Name: "index"}:                                keep,
 			{Table: "channel", Name: "rewires.from"}:                         keep,
 			{Table: "channel_tombstone", Name: "rewires.from"}:               keep,

@@ -11,6 +11,7 @@ package arc
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/synnaxlabs/arc/graph"
@@ -22,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/set"
 )
 
 // channelParams maps the name of each flow function to the channel params that a graph
@@ -60,30 +62,39 @@ func channelInputs(inputs types.Params) types.Params {
 	})
 }
 
-// nodeKeys returns list and the channel that each node of g sets on a channel param in
-// direction, sorted with no repeats, in one allocation.
+// canWrite reports whether a node can write the channel that it sets on p. A param with
+// no direction can write.
+func canWrite(
+	p types.Param,
+) bool {
+	return p.Type.ChanDirection != types.ChanDirectionRead
+}
+
+// nodeKeys returns list and the channel that each node of g sets on a channel param
+// that can write when writes is true, else on one that only reads, sorted with no
+// repeats, in one allocation.
 func (c channelParams) nodeKeys(
 	list []channel.Key,
 	g graph.Graph,
-	direction types.ChanDirection,
+	writes bool,
 ) []channel.Key {
 	keys := make([]channel.Key, len(list), len(list)+len(g.Nodes))
 	copy(keys, list)
-	c.eachNodeKey(g, direction, func(_ msgpack.EncodedJSON, _ string, k channel.Key) {
-		keys = append(keys, k)
+	c.eachNodeKey(g, func(_ msgpack.EncodedJSON, p types.Param, k channel.Key) {
+		if canWrite(p) == writes {
+			keys = append(keys, k)
+		}
 	})
 	slices.Sort(keys)
 	return slices.Compact(keys)
 }
 
-// eachNodeKey calls f with the inputs, param name, and channel of each channel param in
-// direction that a node of g sets. A param with no direction reads. A function of g
-// shadows a flow function of the same name, and a value that is no channel key counts
-// for nothing.
+// eachNodeKey calls f with the inputs, param, and channel of each channel param that a
+// node of g sets. A function of g shadows a flow function of the same name, and a value
+// that is no channel key counts for nothing.
 func (c channelParams) eachNodeKey(
 	g graph.Graph,
-	direction types.ChanDirection,
-	f func(inputs msgpack.EncodedJSON, param string, k channel.Key),
+	f func(inputs msgpack.EncodedJSON, p types.Param, k channel.Key),
 ) {
 	for _, n := range g.Nodes {
 		inputs := g.Inputs[n.Key]
@@ -99,52 +110,121 @@ func (c channelParams) eachNodeKey(
 		}
 		for _, p := range params {
 			v, set := inputs[p.Name]
-			d := p.Type.ChanDirection
-			if d == types.ChanDirectionNone {
-				d = types.ChanDirectionRead
-			}
-			if !set || p.Type.Kind != types.KindChan || d&direction == 0 {
+			if !set || p.Type.Kind != types.KindChan {
 				continue
 			}
 			// The zero key names no channel.
 			if k, ok := graph.ChannelKey(v); ok && k != 0 {
-				f(inputs, p.Name, channel.Key(k))
+				f(inputs, p, channel.Key(k))
 			}
 		}
 	}
 }
 
-// newChannelReference returns the reference from each Arc to the channels it uses in
-// direction: the keys that read returns from its Base, and the channels that its graph
-// nodes set on channel params in direction. A deleted channel stays in the Arc, and a
-// detach removes the target from the list that field names and clears each node input
-// that holds it. When retargets is true, a retarget moves each mapped key in that list
-// and in each node input, and never changes the text. Else it cannot retarget.
+// heldChannels names the channels that an Arc holds through one reference: the list
+// that field names and, in a graph Arc, the channels that its nodes set on the params
+// that can write when writes is true, else on the params that only read. A key that a
+// graph Arc can write is never among its reads, so no heal moves it.
+type heldChannels struct {
+	field  func(*Base) *[]channel.Key
+	params func() channelParams
+	writes bool
+	// source reports whether the reference holds the channels of an Arc with a source
+	// of that variant.
+	source func(SourceVariant) bool
+}
+
+// targets returns the channels that a holds through the reference.
+func (h heldChannels) targets(a *Arc) []channel.Key {
+	b := a.Base()
+	if !h.source(b.Source.Variant) {
+		return nil
+	}
+	list := *h.field(&b)
+	src, ok := b.Source.Variant.(GraphSource)
+	if !ok {
+		return list
+	}
+	keys := h.params().nodeKeys(list, src.Graph, h.writes)
+	if h.writes {
+		return keys
+	}
+	written := set.New(h.params().nodeKeys(nil, src.Graph, true)...)
+	return slices.DeleteFunc(keys, written.Contains)
+}
+
+// detach removes t from both lists of a and clears each node input that holds it, as a
+// key that a graph Arc can write and read is held through one reference alone.
+func (h heldChannels) detach(a *Arc, t channel.Key) {
+	b := a.Base()
+	held := func(k channel.Key) bool { return k == t }
+	b.Reads = slices.DeleteFunc(b.Reads, held)
+	b.Writes = slices.DeleteFunc(b.Writes, held)
+	a.SetBase(b)
+	if src, ok := b.Source.Variant.(GraphSource); ok {
+		h.params().eachNodeKey(
+			src.Graph,
+			func(inputs msgpack.EncodedJSON, p types.Param, k channel.Key) {
+				if k == t {
+					delete(inputs, p.Name)
+				}
+			},
+		)
+	}
+}
+
+// retarget moves each key that to maps in the list of a and in its node inputs, except
+// a key that a graph Arc can write. The list stays sorted.
+func (h heldChannels) retarget(
+	_ context.Context,
+	_ gorp.Tx,
+	a *Arc,
+	to map[channel.Key]channel.Key,
+) error {
+	b := a.Base()
+	if src, ok := b.Source.Variant.(GraphSource); ok {
+		to = maps.Clone(to)
+		for _, k := range h.params().nodeKeys(nil, src.Graph, true) {
+			delete(to, k)
+		}
+		h.params().eachNodeKey(
+			src.Graph,
+			func(inputs msgpack.EncodedJSON, p types.Param, k channel.Key) {
+				if t, ok := to[k]; ok {
+					inputs[p.Name] = float64(t)
+				}
+			},
+		)
+	}
+	keys := h.field(&b)
+	*keys = gorp.RetargetEach(
+		*keys,
+		to,
+		func(k channel.Key) channel.Key { return k },
+		func(k *channel.Key, t channel.Key) { *k = t },
+	)
+	slices.Sort(*keys)
+	a.SetBase(b)
+	return nil
+}
+
+// newChannelReference returns the reference name from each Arc to the channels that
+// held names, with tag. A deleted channel stays in the Arc. When retargets is true, a
+// retarget moves each mapped key and never changes the text. Else it cannot retarget.
 func newChannelReference(
 	name string,
-	direction types.ChanDirection,
 	tag uint8,
-	read func(Base) []channel.Key,
-	field func(*Base) *[]channel.Key,
-	params func() channelParams,
+	held heldChannels,
 	retargets bool,
-) *gorp.KeyReference[Key, Arc, channel.Key] {
-	held := heldChannels{direction: direction, field: field, params: params}
+) gorp.Reference[Key, Arc] {
 	cfg := gorp.KeyReferenceConfig[Key, Arc, channel.Key]{
 		Name:     name,
 		Table:    string(resource.TypeChannel),
 		OnDelete: gorp.Weak,
 		Kind:     gorp.Use,
 		Tag:      tag,
-		Targets: func(a *Arc) []channel.Key {
-			b := a.Base()
-			src, ok := b.Source.Variant.(GraphSource)
-			if !ok {
-				return read(b)
-			}
-			return params().nodeKeys(read(b), src.Graph, direction)
-		},
-		Detach: held.detach,
+		Targets:  held.targets,
+		Detach:   held.detach,
 	}
 	if retargets {
 		cfg.Retarget = held.retarget
@@ -152,96 +232,53 @@ func newChannelReference(
 	return gorp.NewKeyReference(cfg)
 }
 
-// heldChannels names the channels that an Arc holds in one direction: the list that
-// field names, and the channels that its graph nodes set on channel params.
-type heldChannels struct {
-	direction types.ChanDirection
-	field     func(*Base) *[]channel.Key
-	params    func() channelParams
-}
-
-// detach removes t from the list of a and clears each node input of a that holds it.
-func (h heldChannels) detach(a *Arc, t channel.Key) {
-	h.edit(
-		a,
-		func(keys []channel.Key) []channel.Key {
-			return slices.DeleteFunc(keys, func(k channel.Key) bool { return k == t })
-		},
-		func(inputs msgpack.EncodedJSON, param string, k channel.Key) {
-			if k == t {
-				delete(inputs, param)
-			}
-		},
-	)
-}
-
-// retarget moves each key that to maps in the list of a and in its node inputs. The
-// list stays sorted.
-func (h heldChannels) retarget(
-	_ context.Context,
-	_ gorp.Tx,
-	a *Arc,
-	to map[channel.Key]channel.Key,
-) error {
-	h.edit(
-		a,
-		func(keys []channel.Key) []channel.Key {
-			keys = gorp.RetargetEach(
-				keys,
-				to,
-				func(k channel.Key) channel.Key { return k },
-				func(k *channel.Key, t channel.Key) { *k = t },
-			)
-			slices.Sort(keys)
-			return keys
-		},
-		func(inputs msgpack.EncodedJSON, param string, k channel.Key) {
-			if t, ok := to[k]; ok {
-				inputs[param] = float64(t)
-			}
-		},
-	)
-	return nil
-}
-
-// edit replaces the list of a with list of it, then calls node with each graph node
-// input of a that holds a channel.
-func (h heldChannels) edit(
-	a *Arc,
-	list func([]channel.Key) []channel.Key,
-	node func(inputs msgpack.EncodedJSON, param string, k channel.Key),
-) {
-	b := a.Base()
-	keys := h.field(&b)
-	*keys = list(*keys)
-	a.SetBase(b)
-	if src, ok := b.Source.Variant.(GraphSource); ok {
-		h.params().eachNodeKey(src.Graph, h.direction, node)
-	}
-}
-
-// newChannelReferences returns the references from each Arc to the channels it reads
-// and writes. params returns the channel params of the flow functions that a graph node
-// can be. Only the reads can retarget, so no heal moves the output of an Arc.
+// newChannelReferences returns the references from each Arc to the channels it uses:
+// reads, the channels it reads; graph_writes, the channels that a graph Arc can write;
+// and text_writes, the writes list of a text Arc. Only reads and text_writes can
+// retarget, so no heal moves the output of a graph Arc, while the lists of a text Arc
+// only cache the channels that its text binds. params returns the channel params of
+// the flow functions that a graph node can be.
 func newChannelReferences(params func() channelParams) []gorp.Reference[Key, Arc] {
+	reads := func(b *Base) *[]channel.Key { return &b.Reads }
+	writes := func(b *Base) *[]channel.Key { return &b.Writes }
+	anySource := func(SourceVariant) bool { return true }
+	graphSource := func(v SourceVariant) bool {
+		_, ok := v.(GraphSource)
+		return ok
+	}
+	textSource := func(v SourceVariant) bool {
+		_, ok := v.(TextSource)
+		return ok
+	}
+	readTag, writeTag := channel.DirectionRead.Tag(), channel.DirectionWrite.Tag()
 	return []gorp.Reference[Key, Arc]{
 		newChannelReference(
 			"reads",
-			types.ChanDirectionRead,
-			channel.DirectionRead.Tag(),
-			func(b Base) []channel.Key { return b.Reads },
-			func(b *Base) *[]channel.Key { return &b.Reads },
-			params,
+			readTag,
+			heldChannels{field: reads, params: params, source: anySource},
 			true,
 		),
 		newChannelReference(
-			"writes",
-			types.ChanDirectionWrite,
-			channel.DirectionWrite.Tag(),
-			func(b Base) []channel.Key { return b.Writes },
-			func(b *Base) *[]channel.Key { return &b.Writes },
-			params,
+			"graph_writes",
+			writeTag,
+			heldChannels{
+				field:  writes,
+				params: params,
+				writes: true,
+				source: graphSource,
+			},
 			false,
+		),
+		newChannelReference(
+			"text_writes",
+			writeTag,
+			heldChannels{
+				field:  writes,
+				params: params,
+				writes: true,
+				source: textSource,
+			},
+			true,
 		),
 	}
 }
