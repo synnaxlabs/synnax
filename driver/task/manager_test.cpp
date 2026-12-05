@@ -2811,6 +2811,14 @@ TEST_F(TaskManagerTest, CommandAfterRefusedPinnedStartAnswersNotRunning) {
          .config_hash = "stale",
          .pinned = true}
     );
+    // A stop removes a pinned start that is still in the queue, so the stop goes after
+    // the refusal.
+    const auto refused = WAIT_FOR_TASK_STATUS(
+        streamer,
+        task,
+        [](const synnax::task::Status &s) { return s.details.cmd == "pinned-cmd"; }
+    );
+    EXPECT_EQ(refused.message, "Config changed");
     send_cmd(client, {.task = task.key, .type = "stop", .key = "stop-cmd"});
     auto s = WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
         return s.details.cmd == "stop-cmd";
