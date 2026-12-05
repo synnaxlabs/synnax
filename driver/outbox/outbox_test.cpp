@@ -554,16 +554,8 @@ TEST_F(OutboxTest, RemovesSentSegments) {
         std::vector<x::errors::Error>(count, x::errors::NIL)
     );
     const auto outbox = this->open_outbox(transport);
-    for (std::size_t i = 0; i < count - 1; i++)
+    for (std::size_t i = 0; i < count; i++)
         ASSERT_NIL(outbox->set_status(set_of(std::to_string(i)), nullptr));
-    // A full tail takes more calls until the spare opens, so the last call waits for it
-    // to move the outbox to the next segment.
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        std::filesystem::exists(this->dir / "1.calls"),
-        std::chrono::seconds(10),
-        std::chrono::milliseconds(5)
-    );
-    ASSERT_NIL(outbox->set_status(set_of(std::to_string(count - 1)), nullptr));
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
         outbox->size(),
         0,

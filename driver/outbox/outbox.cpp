@@ -601,16 +601,20 @@ void Outbox::sync_once(
             LOG(ERROR) << "[outbox] failed to open a segment: " << err;
         }
         std::unique_lock lock(this->mu);
+        const auto unused = !err && *spare_key <= this->tail.key;
         if (err)
             this->fail_open(*spare_key, err);
-        else if (*spare_key > this->tail.key) {
+        else if (!unused) {
             this->open_err = x::errors::NIL;
             this->spare = Segment{.key = *spare_key, .writer = writer};
             this->writers[*spare_key] = writer;
             this->bytes += writer->pos();
             this->segments[*spare_key] = writer->pos();
+            // A full tail moves now, so an idle outbox can remove it once it is sent.
+            // With a spare, next_tail cannot fail.
+            if (this->tail_calls >= this->cfg.segment_calls) (void) this->next_tail();
         }
-        if (!err && *spare_key <= this->tail.key) {
+        if (unused) {
             lock.unlock();
             // The send thread or a compaction took a later segment first.
             (void) writer->close();
@@ -630,7 +634,6 @@ void Outbox::sync_once(
             LOG(ERROR) << "[outbox] failed to sync a segment: " << err;
     }
     if (compacting) this->compact();
-    if (this->remove_failed) this->remove_sent();
     std::optional<journal::Offset> offset;
     {
         std::lock_guard lock(this->mu);
@@ -838,13 +841,11 @@ void Outbox::remove_sent() {
             sent_keys.push_back(key);
         }
     }
-    this->remove_failed = false;
     for (const auto key: sent_keys) {
         // A file another process holds open can fail to remove on Windows, and the next
-        // sync tries again.
+        // save tries again.
         if (const auto err = x::fs::remove(this->segment_path(key))) {
             LOG(WARNING) << "[outbox] failed to remove a sent segment: " << err;
-            this->remove_failed = true;
             continue;
         }
         std::lock_guard lock(this->mu);
