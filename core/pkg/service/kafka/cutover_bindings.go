@@ -47,41 +47,48 @@ func (s *Service) taskReads(
 	}
 	out := make(map[cluster.Key][]cluster.Read)
 	for _, cfg := range cfgs {
-		if cfg.Device == nil {
-			continue
+		if cfg.Device != nil {
+			out[*cfg.Device] = append(out[*cfg.Device], configReads(cfg, pointers)...)
 		}
-		for _, t := range cfg.Topics {
-			for _, r := range t.Records {
-				if r.Disabled {
-					continue
-				}
-				var recordKey *string
-				if r.RecordKey != "" {
-					recordKey = new(r.RecordKey)
-				}
-				for _, msg := range r.Messages {
-					for _, b := range msg.Bindings {
-						pointer, ok := pointers[fieldOf{
-							icd:     r.ICD,
-							message: msg.Message,
-							field:   b.Field,
-						}]
-						if !ok || b.Channel == 0 {
-							continue
-						}
-						out[*cfg.Device] = append(out[*cfg.Device], cluster.Read{
-							Topic:     t.Name,
-							RecordKey: recordKey,
-							Message:   msg.Message,
-							Pointer:   pointer,
-							Channel:   b.Channel,
-						})
+	}
+	return out, nil
+}
+
+// configReads returns the reads of the enabled records of cfg, leaving out a binding to
+// no channel and a read of a field that pointers lacks.
+func configReads(cfg ReadConfig, pointers map[fieldOf]string) []cluster.Read {
+	var out []cluster.Read
+	for _, t := range cfg.Topics {
+		for _, r := range t.Records {
+			if r.Disabled {
+				continue
+			}
+			var recordKey *string
+			if r.RecordKey != "" {
+				recordKey = new(r.RecordKey)
+			}
+			for _, msg := range r.Messages {
+				for _, b := range msg.Bindings {
+					pointer, ok := pointers[fieldOf{
+						icd:     r.ICD,
+						message: msg.Message,
+						field:   b.Field,
+					}]
+					if !ok || b.Channel == 0 {
+						continue
 					}
+					out = append(out, cluster.Read{
+						Topic:     t.Name,
+						RecordKey: recordKey,
+						Message:   msg.Message,
+						Pointer:   pointer,
+						Channel:   b.Channel,
+					})
 				}
 			}
 		}
 	}
-	return out, nil
+	return out
 }
 
 // pointers returns the JSON pointer of each field of the ICDs that the enabled records
@@ -151,39 +158,24 @@ func (m *move) readsOf(ctx context.Context, key cluster.Key) ([]cluster.Read, er
 	for _, ch := range chs {
 		indexes[ch.Key()] = ch.Index()
 	}
-	type id struct {
-		topic, recordKey, pointer string
-		keyed                     bool
-		message                   icd.MessageKey
-	}
 	var (
 		bound = make(set.Set[channel.Key])
-		seen  = make(set.Set[id])
+		seen  = make(set.Set[readID])
 		out   = make([]cluster.Read, 0, len(reads))
 	)
 	for _, r := range reads {
-		k := id{topic: r.Topic, pointer: r.Pointer, message: r.Message}
+		k := readID{topic: r.Topic, pointer: r.Pointer, message: r.Message}
 		if r.RecordKey != nil {
 			k.recordKey, k.keyed = *r.RecordKey, true
 		}
 		index, ok := indexes[r.Channel]
 		r.Index = index
-		var reason string
-		switch {
-		case !ok:
-			reason = "the channel does not exist"
-		case index == 0:
-			reason = "the channel has no index"
-		case bound.Contains(r.Channel):
-			reason = "another read has the channel"
-		case seen.Contains(k):
-			reason = "another read has the pointer"
-		default:
-			if err := r.Validate(); err != nil {
-				reason = err.Error()
-			}
-		}
-		if reason != "" {
+		if reason := dropReason(
+			r,
+			ok,
+			bound.Contains(r.Channel),
+			seen.Contains(k),
+		); reason != "" {
 			m.ins.L.Warn(
 				"dropped a read of a Kafka device",
 				zap.String("key", m.d.Key),
@@ -199,4 +191,31 @@ func (m *move) readsOf(ctx context.Context, key cluster.Key) ([]cluster.Read, er
 		out = append(out, r)
 	}
 	return out, nil
+}
+
+// readID identifies a read by what it reads, apart from its channel.
+type readID struct {
+	topic, recordKey, pointer string
+	keyed                     bool
+	message                   icd.MessageKey
+}
+
+// dropReason returns why the device move drops r, or "" when it keeps r. found is
+// whether the channel of r exists, bound whether another read has the channel, and
+// repeated whether another read reads the same pointer.
+func dropReason(r cluster.Read, found, bound, repeated bool) string {
+	switch {
+	case !found:
+		return "the channel does not exist"
+	case r.Index == 0:
+		return "the channel has no index"
+	case bound:
+		return "another read has the channel"
+	case repeated:
+		return "another read has the pointer"
+	}
+	if err := r.Validate(); err != nil {
+		return err.Error()
+	}
+	return ""
 }
