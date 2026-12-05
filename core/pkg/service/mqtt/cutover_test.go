@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -260,7 +261,7 @@ var _ = Describe("DeviceMigration", func() {
 			Expect(string(b)).To(ContainSubstring(dev.Key))
 			Expect(deviceSvc.NewRetrieve().
 				Where(device.MatchKeys(dev.Key)).
-				Exists(ctx, db)).To(BeTrue())
+				Exists(ctx, db)).To(BeFalse())
 			Expect(secretSvc.NewRetrieve().Count(ctx, db)).To(Equal(secrets))
 			Expect(certSvc.NewRetrieve().Count(ctx, db)).To(Equal(certs))
 		},
@@ -341,5 +342,87 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(retrieve(ctx, dev)).Error().To(MatchError(query.ErrNotFound))
 		Expect(db.Get([]byte("sy_device_quarantine/" + dev.Key))).Error().
 			To(MatchError(query.ErrNotFound))
+	})
+
+	It("Should delete each moved device from legacy", func(ctx SpecContext) {
+		dev := create(ctx, "mqtt", map[string]any{})
+		run(ctx)
+		MustSucceed(retrieve(ctx, dev))
+		Expect(deviceSvc.NewRetrieve().
+			Where(device.MatchKeys(dev.Key)).
+			Exists(ctx, db)).To(BeFalse())
+	})
+
+	Describe("Task configs", func() {
+		readBroker := func(ctx SpecContext, key uuid.UUID) *broker.Key {
+			GinkgoHelper()
+			var cfg mqtt.ReadConfig
+			Expect(gorp.NewRetrieve[uuid.UUID, mqtt.ReadConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, mqtt.ReadConfig](key)).
+				Entry(&cfg).
+				Exec(ctx, db)).To(Succeed())
+			return cfg.Device
+		}
+		writeBroker := func(ctx SpecContext, key uuid.UUID) *broker.Key {
+			GinkgoHelper()
+			var cfg mqtt.WriteConfig
+			Expect(gorp.NewRetrieve[uuid.UUID, mqtt.WriteConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, mqtt.WriteConfig](key)).
+				Entry(&cfg).
+				Exec(ctx, db)).To(Succeed())
+			return cfg.Device
+		}
+		edgeBroker := func(ctx SpecContext, key uuid.UUID) *broker.Key {
+			GinkgoHelper()
+			var cfg mqtt.EdgeConfig
+			Expect(gorp.NewRetrieve[uuid.UUID, mqtt.EdgeConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, mqtt.EdgeConfig](key)).
+				Entry(&cfg).
+				Exec(ctx, db)).To(Succeed())
+			return cfg.Device
+		}
+		// store stores a read, a write, and an edge config on the broker of dev.
+		store := func(ctx SpecContext, dev device.Device) (uuid.UUID, uuid.UUID, uuid.UUID) {
+			GinkgoHelper()
+			key := device.TypedKey(dev.Key)
+			var (
+				r mqtt.ReadConfig
+				w mqtt.WriteConfig
+				e mqtt.EdgeConfig
+			)
+			r.Key, r.Device = uuid.New(), &key
+			w.Key, w.Device = uuid.New(), &key
+			e.Key, e.Device = uuid.New(), &key
+			Expect(gorp.WrapWriter[uuid.UUID, mqtt.ReadConfig](db).Set(ctx, r)).
+				To(Succeed())
+			Expect(gorp.WrapWriter[uuid.UUID, mqtt.WriteConfig](db).Set(ctx, w)).
+				To(Succeed())
+			Expect(gorp.WrapWriter[uuid.UUID, mqtt.EdgeConfig](db).Set(ctx, e)).
+				To(Succeed())
+			return r.Key, w.Key, e.Key
+		}
+
+		It("Should keep the broker of a config whose device moved",
+			func(ctx SpecContext) {
+				dev := create(ctx, "mqtt", map[string]any{})
+				r, w, e := store(ctx, dev)
+				run(ctx)
+				key := device.TypedKey(dev.Key)
+				Expect(readBroker(ctx, r)).To(Equal(&key))
+				Expect(writeBroker(ctx, w)).To(Equal(&key))
+				Expect(edgeBroker(ctx, e)).To(Equal(&key))
+			},
+		)
+
+		It("Should clear the broker of a config whose device did not move",
+			func(ctx SpecContext) {
+				dev := create(ctx, "mqtt", map[string]any{"port": 70000})
+				r, w, e := store(ctx, dev)
+				run(ctx)
+				Expect(readBroker(ctx, r)).To(BeNil())
+				Expect(writeBroker(ctx, w)).To(BeNil())
+				Expect(edgeBroker(ctx, e)).To(BeNil())
+			},
+		)
 	})
 })

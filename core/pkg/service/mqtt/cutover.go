@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -28,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -113,8 +115,10 @@ const legacyMake = "mqtt"
 // broker table, under device.TypedKey of its key. Its password becomes a secret, its
 // CA file a file certificate, its client certificate and key a stored certificate, and
 // it keeps its status. A device whose properties do not decode, whose files cannot be
-// read, or whose broker is invalid is quarantined. Legacy devices stay in legacy, as
-// task configs still reference them. A device that already has a broker is skipped.
+// read, or whose broker is invalid is quarantined. Each device then leaves legacy, and
+// a
+// task config whose device did not move loses its broker. A device that already has a
+// broker is skipped.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_mqtt_typed_brokers",
@@ -132,15 +136,92 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 				Exec(ctx, tx); err != nil {
 				return err
 			}
+			w := legacy.NewWriter(tx)
 			for _, d := range rows {
 				m := move{svc: s, tx: tx, ins: ins, d: d}
 				if err := m.run(ctx); err != nil {
 					return err
 				}
+				if err := w.Delete(ctx, d.Key); err != nil {
+					return err
+				}
 			}
-			return nil
+			return s.clearMissingBrokers(ctx, tx, ins)
 		},
 	)
+}
+
+// clearMissingBrokers clears the broker of each stored read, write, and edge config
+// whose broker does not exist.
+func (s *Service) clearMissingBrokers(
+	ctx context.Context,
+	tx gorp.Tx,
+	ins alamos.Instrumentation,
+) error {
+	if err := clearMissing(ctx, tx, s.Brokers, ins, func(c *ReadConfig) **broker.Key {
+		return &c.Device
+	}); err != nil {
+		return err
+	}
+	if err := clearMissing(ctx, tx, s.Brokers, ins, func(c *WriteConfig) **broker.Key {
+		return &c.Device
+	}); err != nil {
+		return err
+	}
+	return clearMissing(ctx, tx, s.Brokers, ins, func(c *EdgeConfig) **broker.Key {
+		return &c.Device
+	})
+}
+
+// clearMissing clears the broker of each stored config whose broker does not exist,
+// with a warning. brokerOf returns the field that holds the broker of a config.
+func clearMissing[E gorp.Entry[uuid.UUID]](
+	ctx context.Context,
+	tx gorp.Tx,
+	brokers *broker.Service,
+	ins alamos.Instrumentation,
+	brokerOf func(*E) **broker.Key,
+) error {
+	var cfgs []E
+	if err := gorp.NewRetrieve[uuid.UUID, E]().Entries(&cfgs).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	keys := make(set.Set[broker.Key])
+	for i := range cfgs {
+		if k := *brokerOf(&cfgs[i]); k != nil {
+			keys.Add(*k)
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	var found []broker.Broker
+	if err := brokers.NewRetrieve().
+		Where(broker.MatchKeys(keys.Slice()...)).
+		SkipMissingKeys().
+		Entries(&found).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	for _, b := range found {
+		keys.Remove(b.Key)
+	}
+	var cleared []E
+	for i := range cfgs {
+		k := brokerOf(&cfgs[i])
+		if *k == nil || !keys.Contains(**k) {
+			continue
+		}
+		ins.L.Warn(
+			"cleared the broker of an MQTT task config, as its device did not move",
+			zap.Stringer("config", cfgs[i].GorpKey()),
+			zap.Stringer("broker", **k),
+		)
+		*k = nil
+		cleared = append(cleared, cfgs[i])
+	}
+	return gorp.WrapWriter[uuid.UUID, E](tx).Set(ctx, cleared...)
 }
 
 type move struct {
