@@ -1779,8 +1779,11 @@ describe("MQTT Write form", () => {
       const { target, ic } = await createFormatTarget([
         createField("setpoint", "float"),
       ]);
+      // A name that ends in the type noun shows the noun once.
+      const name = `${ic.name} ICD`;
+      await client.icds.rename(ic.key, name);
       const { dev } = await renderWrite([target]);
-      await screen.findByRole("button", { name: `${ic.name} ICD · Used by 1 task` });
+      await screen.findByRole("button", { name: `${name} · Used by 1 task` });
       const other = await client.tasks.create(
         {
           ...ZERO_DRAFT,
@@ -1790,7 +1793,7 @@ describe("MQTT Write form", () => {
         MQTT.Task.WRITE_SCHEMAS,
       );
       const count = await screen.findByRole("button", {
-        name: `${ic.name} ICD · Used by 2 tasks`,
+        name: `${name} · Used by 2 tasks`,
       });
       await act(async () => {
         fireEvent.pointerEnter(count);

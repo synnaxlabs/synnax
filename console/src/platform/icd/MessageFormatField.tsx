@@ -98,9 +98,12 @@ interface UsesProps {
   icdKey: icd.Key;
 }
 
+const ICD_ICON = <Icon.Library />;
+
 /**
- * Names the ICD and counts the tasks that use it. Hovering the count lists them. The
- * count is of the ICD, not of the message, so the text names the ICD.
+ * Names the ICD, after the icon of an ICD, and counts the tasks that use it. Hovering
+ * the count lists them. The count is of the ICD, not of the message, so the text names
+ * the ICD.
  */
 const Uses = ({ icdKey }: UsesProps): ReactElement | null => {
   const { data } = PICD.useResult({ key: icdKey, includeUses: true });
@@ -114,7 +117,8 @@ const Uses = ({ icdKey }: UsesProps): ReactElement | null => {
       kind="ICD"
       uses={data.uses.map((resourceID) => ({ id: resourceID }))}
       anchor={null}
-      label={(count) => `${name} ICD · Used by ${pluralize("task", count, true)}`}
+      icon={ICD_ICON}
+      label={(count) => `${name} · Used by ${pluralize("task", count, true)}`}
     />
   );
 };

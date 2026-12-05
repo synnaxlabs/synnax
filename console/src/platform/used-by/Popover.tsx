@@ -52,6 +52,8 @@ export interface PopoverProps {
   selects?: Selects;
   /** The text of the count. Defaults to "Used by" and the count. */
   label?: (count: number) => string;
+  /** Shows before the text of the count, such as the icon of the item's type. */
+  icon?: ReactElement;
 }
 
 /**
@@ -65,6 +67,7 @@ export const Popover = ({
   anchor,
   selects,
   label = defaultLabel,
+  icon,
 }: PopoverProps): ReactElement => {
   const [mode, setMode] = useState<PopoverMode>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -103,6 +106,7 @@ export const Popover = ({
           onPointerLeave={scheduleClose}
           onClick={() => setMode("pinned")}
         >
+          {icon}
           {label(count)}
         </Button.Button>
       )}

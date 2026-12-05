@@ -40,9 +40,10 @@
   shows the error. A blank name reads "this message" or "this ICD". The editor removes a
   field at once: that is a direct edit of the ICD.
 - The message format field of a task names the ICD and counts the tasks that use it, as
-  "<ICD> ICD · Used by N tasks", and its popover lists them. The count is per ICD, so
-  the text names the ICD and is never false for the message. The ICD list column and the
-  ICD editor header say "Used by N".
+  the ICD icon and "<ICD> · Used by N tasks", and its popover lists them. The icon, not
+  a word after the name, marks it as an ICD, so a name the user wrote shows as written.
+  The count is per ICD, so the text names the ICD and is never false for the message.
+  The ICD list column and the ICD editor header say "Used by N".
 - In a task's ICD tree, the menu of fields says "Delete from ICD", because a field
   belongs to the ICD, so the delete reaches every task that uses it. It asks first, with
   the same confirm. A message or a source keeps Remove, which changes only the task.
