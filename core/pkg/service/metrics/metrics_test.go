@@ -12,6 +12,7 @@ package metrics_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -603,6 +604,68 @@ var _ = Describe("Metrics", func() {
 			totalSize := totalSizeSeries.ValueAt[float32](0)
 			Expect(totalSize).To(BeNumerically("~", tsSize+kvSize, 0.0001))
 		})
+	})
+
+	Describe("Collection Failure", func() {
+		It(
+			"Should keep writing metrics after a metric fails to collect",
+			func(ctx SpecContext) {
+				// gopsutil reads the host's process files from HOST_PROC, so an empty
+				// directory makes the CPU and memory metrics fail.
+				Expect(os.Setenv("HOST_PROC", GinkgoT().TempDir())).To(Succeed())
+				DeferCleanup(os.Unsetenv, "HOST_PROC")
+				names := getNames(dist.Identity.HostKey)
+				svc := MustOpen(metrics.OpenService(ctx, metrics.ServiceConfig{
+					Status:             statusSvc,
+					Channel:            channelSvc,
+					Group:              groupSvc,
+					DB:                 dist.DB,
+					Framer:             framerSvc,
+					HostKey:            dist.Identity.HostKey,
+					Storage:            dist.Storage,
+					CollectionInterval: 20 * time.Millisecond,
+				}))
+				StartRun(svc.Run)
+				var channels []channel.Channel
+				Expect(channelSvc.NewRetrieve().
+					Where(channel.MatchNames(names[2], names[4])).
+					Entries(&channels).
+					Exec(ctx, dist.DB)).To(Succeed())
+				Expect(channels).To(HaveLen(2))
+				keyByName := make(map[string]channel.Key, len(channels))
+				for _, ch := range channels {
+					keyByName[ch.Name] = ch.Key()
+				}
+				streamer := MustSucceed(
+					framerSvc.NewStreamer(ctx, framer.StreamerConfig{
+						Keys: channel.KeysFromChannels(channels),
+					}),
+				)
+				sCtx, cancel := signal.WithCancel(context.Background())
+				DeferCleanup(cancel)
+				requests, responses := confluencetestutil.Attach(streamer)
+				streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+				DeferCleanup(func() {
+					requests.Close()
+					Eventually(responses.Outlet()).Should(BeClosed())
+				})
+				received := func(name string, match func(float32) bool) func(Gomega) {
+					return func(g Gomega) {
+						var res framer.StreamerResponse
+						g.Eventually(responses.Outlet()).Should(Receive(&res))
+						s := res.Frame.Get(keyByName[name])
+						g.Expect(s.Series).ToNot(BeEmpty())
+						g.Expect(match(s.Series[0].ValueAt[float32](0))).To(BeTrue())
+					}
+				}
+				Eventually(received(names[4], func(v float32) bool { return v > 0 })).
+					Should(Succeed())
+				Expect(os.Unsetenv("HOST_PROC")).To(Succeed())
+				Eventually(received(names[2], func(v float32) bool {
+					return v >= 0 && v <= 100
+				})).Should(Succeed())
+			},
+		)
 	})
 })
 
