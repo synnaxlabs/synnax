@@ -376,21 +376,21 @@ Rewire struct {
   The Tag stays the direction alone; the wiring site gives `channel/tree` the list of
   holders that `keep` instead (§4.11).
 
-| Holder                       | Field                                                           | Kind              | On delete                                                | Direction       | On heal or rewire                                                                                                           |
-| ---------------------------- | --------------------------------------------------------------- | ----------------- | -------------------------------------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Task configs                 | channel fields                                                  | `use`             | `restrict`, as today                                     | per field       | `keep`                                                                                                                      |
-| Line plot, log               | channel lists                                                   | `use`             | `weak` from Phase 33: "deleted channel"; `detach` before | `read`          | `retarget`                                                                                                                  |
-| Schematic symbol, table cell | channel fields                                                  | `use`             | `weak`: "deleted channel"                                | per field       | `retarget`; command fields `keep`                                                                                           |
-| Arc                          | `reads`, `writes`, and the channel inputs of graph node configs | `use`             | `weak`                                                   | `read`, `write` | Text pass (§4.5); graph inputs `retarget`, through the Arc's `Retarget`, which rewrites node configs and the lists together |
-| Arc task                     | `reads`, `writes` of the deployed compile, in its drift record  | `use`             | `weak`                                                   | `read`, `write` | Never; a note until the next deploy                                                                                         |
-| Calculation                  | `output`                                                        | `place`, `unique` | `cascade`                                                | `write`         | Never                                                                                                                       |
-| Calculation                  | `reads`, `operations[].reset`, `primary`                        | `use`             | `weak`                                                   | `read`          | Text pass; `reset`, `primary` `retarget`                                                                                    |
-| Channel                      | `group`                                                         | `place`           | `detach`                                                 | none            | Never                                                                                                                       |
-| Channel                      | `index` (until RFC 0120 Phase 50)                               | `use`             | `restrict`                                               | `read`          | Never                                                                                                                       |
-| Channel                      | `rewires[].from`                                                | `use`             | `weak`: the span reads empty                             | `read`          | Never                                                                                                                       |
-| Tombstone                    | `rewires[].from`                                                | `use`             | `weak`                                                   | `read`          | Never                                                                                                                       |
-| Tombstone                    | `group`                                                         | `place`           | `restrict`                                               | none            | Never                                                                                                                       |
-| Status                       | `owner`                                                         | `place`, `unique` | `cascade`                                                | none            | Never                                                                                                                       |
+| Holder                       | Field                                                           | Kind              | On delete                                                | Direction       | On heal or rewire                                                                                                                                                                                         |
+| ---------------------------- | --------------------------------------------------------------- | ----------------- | -------------------------------------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Task configs                 | channel fields                                                  | `use`             | `restrict`, as today                                     | per field       | `keep`                                                                                                                                                                                                    |
+| Line plot, log               | channel lists                                                   | `use`             | `weak` from Phase 33: "deleted channel"; `detach` before | `read`          | `retarget`                                                                                                                                                                                                |
+| Schematic symbol, table cell | channel fields                                                  | `use`             | `weak`: "deleted channel"                                | per field       | `retarget`; command fields `keep`                                                                                                                                                                         |
+| Arc                          | `reads`, `writes`, and the channel inputs of graph node configs | `use`             | `weak`                                                   | `read`, `write` | Text pass (§4.5); `reads` and graph read inputs `retarget`, through the Arc's `Retarget`, which rewrites node configs and the list together; `writes` and graph write inputs `keep`, as command fields do |
+| Arc task                     | `reads`, `writes` of the deployed compile, in its drift record  | `use`             | `weak`                                                   | `read`, `write` | Never; a note until the next deploy                                                                                                                                                                       |
+| Calculation                  | `output`                                                        | `place`, `unique` | `cascade`                                                | `write`         | Never                                                                                                                                                                                                     |
+| Calculation                  | `reads`, `operations[].reset`, `primary`                        | `use`             | `weak`                                                   | `read`          | Text pass; `reset`, `primary` `retarget`                                                                                                                                                                  |
+| Channel                      | `group`                                                         | `place`           | `detach`                                                 | none            | Never                                                                                                                                                                                                     |
+| Channel                      | `index` (until RFC 0120 Phase 50)                               | `use`             | `restrict`                                               | `read`          | Never                                                                                                                                                                                                     |
+| Channel                      | `rewires[].from`                                                | `use`             | `weak`: the span reads empty                             | `read`          | Never                                                                                                                                                                                                     |
+| Tombstone                    | `rewires[].from`                                                | `use`             | `weak`                                                   | `read`          | Never                                                                                                                                                                                                     |
+| Tombstone                    | `group`                                                         | `place`           | `restrict`                                               | none            | Never                                                                                                                                                                                                     |
+| Status                       | `owner`                                                         | `place`, `unique` | `cascade`                                                | none            | Never                                                                                                                                                                                                     |
 
 Nothing cascades to a channel (RFC 0100 §4.5). A delete runs through its plan (§4.11). A
 heal moves a schematic's display fields to the channel that takes the path, but its
@@ -914,18 +914,21 @@ Tombstone struct {
   and the symbol shows "deleted channel" until a person picks a channel; in a dialog the
   schematic's entry moves only its display fields, and a schematic whose only link is a
   command field counts as kept. Text holders need no entry: the path binds at the next
-  compile. A graph-mode Arc that holds the dead key in a node config is a key holder and
-  gets an entry. A list of gap entries only covers no time, so in every heal it drops
-  with no choice. An arriving channel's list that holds a past holder (`from` not 0)
-  gets an entry: `cancel` (default) or `drop` (that history of the path it leaves goes,
-  and the past holders keep their data), so the result writes one list. So a heal with
-  no picks fails on such a list, by every route (a rename or move with no picks, an
-  ungroup), as a rewire with no picks does (§4.13). The error names the channel only to
-  a caller who can retrieve it, and else gives a hidden count (§4.11). A create holds no
-  list, and `Declare`'s suffix skips tombstone paths, so neither meets one. `uses`
-  leaves out tombstone holders, which have no resource type. A script that makes
-  channels again on each run heals every display on each run, and a remake for another
-  purpose heals by default too; only the dialog shows it.
+  compile. A graph-mode Arc that holds the dead key in a read input is a key holder and
+  gets an entry, which moves its read inputs and `reads`. Its write inputs and `writes`
+  keep the dead key in every heal, as command fields do, so no heal sends Arc output to
+  a channel that no person picked, and an Arc whose only link is a write input counts as
+  kept. A list of gap entries only covers no time, so in every heal it drops with no
+  choice. An arriving channel's list that holds a past holder (`from` not 0) gets an
+  entry: `cancel` (default) or `drop` (that history of the path it leaves goes, and the
+  past holders keep their data), so the result writes one list. So a heal with no picks
+  fails on such a list, by every route (a rename or move with no picks, an ungroup), as
+  a rewire with no picks does (§4.13). The error names the channel only to a caller who
+  can retrieve it, and else gives a hidden count (§4.11). A create holds no list, and
+  `Declare`'s suffix skips tombstone paths, so neither meets one. `uses` leaves out
+  tombstone holders, which have no resource type. A script that makes channels again on
+  each run heals every display on each run, and a remake for another purpose heals by
+  default too; only the dialog shows it.
 
 ### 4.13 Rewires and measured reads
 
