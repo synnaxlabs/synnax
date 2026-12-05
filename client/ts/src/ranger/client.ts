@@ -484,16 +484,12 @@ export class Client extends query.Retriever<
 
   /** Subscribes to every range set delivered to the cache. */
   onSet(handler: (range: Range) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
-    });
+    return util.onSet(this.store, (value) => handler(value));
   }
 
   /** Subscribes to every range delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   private createKVClient(key: Key): kv.Client {
