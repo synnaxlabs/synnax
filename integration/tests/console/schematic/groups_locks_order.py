@@ -189,12 +189,18 @@ class GroupsLocksOrder(ConsoleCase):
         schematic.page.mouse.move(box["x"] + box["width"] + 30, box["y"] - 30, steps=10)
         schematic.page.mouse.up()
         schematic.wait_for_selection({Schematic.node_key(target)})
-        after = _node(schematic.stored(), key)
-        assert before is not None and after is not None
-        assert after.position == before.position, (
-            f"Expected the locked symbol to stay at {before.position}, "
-            f"got {after.position}"
+        assert before is not None
+        moved = sy.poll(
+            lambda: (
+                True
+                if getattr(_node(schematic.stored(), key), "position", None)
+                != before.position
+                else None
+            ),
+            timeout=1,
+            interval=0.1,
         )
+        assert moved is None, f"Expected the locked symbol to stay at {before.position}"
 
     def test_order(
         self, schematic: Schematic, *, symbol: Symbol, other: Symbol
