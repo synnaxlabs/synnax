@@ -11,15 +11,25 @@ import {
   type destructor,
   observe,
   scheduler,
+  Series,
   sleep,
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/x";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import z from "zod";
 
 import { actions } from "@/actions";
 import { batch } from "@/batch";
+import { framer } from "@/framer";
 import {
   AccessDeniedError,
   MissingCredentialsError,
@@ -27,6 +37,7 @@ import {
   ValidationError,
 } from "@/index";
 import { query } from "@/query";
+import { PushStreamer } from "@/testutil";
 
 interface Doc {
   values: Record<string, number>;
@@ -108,6 +119,7 @@ const setupStore = (
     onError,
     onEpoch: (callback) => epochs.onChange(callback),
     onStreamDown: (callback) => downs.onChange(callback),
+    applied: async () => {},
     reduce: reducer,
     send,
     encode: opts.encode,
@@ -273,6 +285,7 @@ describe("actions.Controller", () => {
         onError: () => {},
         onEpoch: () => () => {},
         onStreamDown: () => () => {},
+        applied: async () => {},
         reduce: reducer,
       });
       prime(docs, "k", { a: 0 });
@@ -1521,6 +1534,83 @@ describe("actions.Controller", () => {
       expect(await done()).toBe(true);
     });
 
+    it.each([
+      {
+        of: "the doc",
+        wait: async (controller: actions.Controller<string, Doc, Action>) => {
+          await controller.dispatch("k", [set("a", 1)]);
+          return { settled: controller.settled("k") };
+        },
+      },
+      {
+        of: "a transaction",
+        wait: async (controller: actions.Controller<string, Doc, Action>) => {
+          const tx = controller.transaction("k");
+          tx.add(set("a", 1));
+          await tx.commit();
+          return { settled: tx.settled() };
+        },
+      },
+    ])(
+      "resolves for $of once the frame of the echo has changed each doc",
+      async ({ wait }) => {
+        const stream = new PushStreamer();
+        const cache = new query.Cache({
+          openStreamer: async () => stream,
+          breaker: { baseInterval: TimeSpan.milliseconds(1) },
+          onError: () => {},
+        });
+        onTestFinished(async () => await cache.close());
+        const send = vi.fn<actions.SendDispatch<string, Action>>(async () => []);
+        const createController = (name: string) => {
+          const docs = cache.createTable<string, Doc>({ name });
+          const controller = new actions.Controller<string, Doc, Action>({
+            store: docs,
+            onError: () => {},
+            onEpoch: (callback) => cache.onEpoch(callback),
+            onStreamDown: (callback) => cache.onStreamDown(callback),
+            applied: async () => await cache.applied(),
+            reduce: reducer,
+            send,
+          });
+          cache.listen(controller.listener(`${name}_action_set`, frameZ));
+          return { docs, controller };
+        };
+        const formats = createController("formats");
+        // The task change of the frame applies a task later, so no count of microtasks
+        // reaches it.
+        cache.listen({
+          channel: "formats_action_set",
+          schema: z.unknown(),
+          onChange: async () => await scheduler.nextTask(),
+        });
+        const tasks = createController("tasks");
+        await cache.ensureStreaming();
+        prime(formats.docs, "k", { a: 0 });
+        prime(tasks.docs, "j", { h: 0 });
+        const { settled } = await wait(formats.controller);
+        // The Core writes each commit as one frame, so the frame that echoes the
+        // dispatch also holds what the same commit changed in another doc.
+        stream.push(
+          new framer.Frame({
+            formats_action_set: new Series([
+              {
+                key: "k",
+                dispatchKey: send.mock.calls[0][2],
+                seq: 1,
+                actions: [set("a", 1)],
+              },
+            ]),
+            tasks_action_set: new Series([
+              { key: "j", dispatchKey: "", seq: 1, actions: [set("h", 9)] },
+            ]),
+          }),
+        );
+        await settled;
+        expect(tasks.docs.get("j")).toEqual({ values: { h: 9 } });
+      },
+    );
+
     it("resolves for an answered dispatch when the stream goes down", async () => {
       const { docs, downs, controller } = setupStore({
         send: async () => [set("h", 9)],
@@ -1532,6 +1622,44 @@ describe("actions.Controller", () => {
       downs.notify();
       expect(await done()).toBe(true);
       expect(docs.get("k")).toEqual({ values: { a: 1, h: 9 } });
+    });
+
+    describe("of a transaction", () => {
+      it("resolves at the echo of its dispatch while another transaction is open", async () => {
+        const { docs, controller, send } = setupStore();
+        prime(docs, "k", { a: 0 });
+        const open = controller.transaction("k");
+        open.add(set("b", 2));
+        const tx = controller.transaction("k");
+        tx.add(set("a", 1));
+        expect(await tx.commit()).toBe(true);
+        const done = watch(tx.settled());
+        expect(await done()).toBe(false);
+        controller.applyRemote("k", 1, send.mock.calls[0][2], [set("a", 1)]);
+        expect(await done()).toBe(true);
+        expect(await watch(controller.settled("k"))()).toBe(false);
+        open.abort();
+      });
+
+      it("resolves for an answered dispatch when the stream goes down", async () => {
+        const { docs, downs, controller } = setupStore();
+        prime(docs, "k", { a: 0 });
+        const tx = controller.transaction("k");
+        tx.add(set("a", 1));
+        expect(await tx.commit()).toBe(true);
+        const done = watch(tx.settled());
+        expect(await done()).toBe(false);
+        downs.notify();
+        expect(await done()).toBe(true);
+      });
+
+      it("resolves at once when the commit sent nothing", async () => {
+        const { docs, controller } = setupStore();
+        prime(docs, "k", { a: 0 });
+        const tx = controller.transaction("k");
+        expect(await tx.commit()).toBe(false);
+        expect(await watch(tx.settled())()).toBe(true);
+      });
     });
   });
 
@@ -2198,6 +2326,7 @@ describe("actions.Controller", () => {
         onError,
         onEpoch: (callback) => epochs.onChange(callback),
         onStreamDown: () => () => {},
+        applied: async () => {},
         reduce,
         send: async () => [color],
       });
@@ -2299,6 +2428,7 @@ describe("actions.Controller", () => {
         onError: () => {},
         onEpoch: (callback) => epochs.onChange(callback),
         onStreamDown: () => () => {},
+        applied: async () => {},
         reduce,
         send: async () => [],
       });
