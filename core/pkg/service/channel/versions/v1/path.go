@@ -80,7 +80,7 @@ func (r *Renames) Path(key Key) (string, bool) {
 // Channels returns the channels that the text of src reads and writes as w.Renames
 // binds its names, each sorted with no repeats: of a program, those of its nodes and
 // functions, and of a graph function, those of its body. It returns none when the text
-// does not parse. It reads no calculation.
+// does not compile. It reads no calculation.
 func (w Rewriter) Channels(ctx context.Context, src Source) ([]Key, []Key, error) {
 	root := symbol.NewRoot(
 		names{renames: w.Renames},
@@ -90,16 +90,7 @@ func (w Rewriter) Channels(ctx context.Context, src Source) ([]Key, []Key, error
 	var held []types.Channels
 	switch src.Form {
 	case FormProgram, FormModule:
-		t, diag := text.Parse(text.Text{Raw: src.Text}, w.Config)
-		if diag != nil {
-			return nil, nil, nil
-		}
-		analyze := text.Analyze
-		if src.Form == FormModule {
-			analyze = text.AnalyzeModule
-		}
-		program, _ := analyze(ctx, t, root, w.Config)
-		held = channelsOf(program)
+		held = w.programChannels(ctx, src, root)
 	case FormBody:
 		p, parsed, err := w.parse(ctx, src, src.Text, names{renames: w.Renames})
 		if err != nil || !parsed {
@@ -107,6 +98,8 @@ func (w Rewriter) Channels(ctx context.Context, src Source) ([]Key, []Key, error
 		}
 		p.analyze()
 		held = []types.Channels{p.scope.Channels}
+	case FormCalculation:
+		fallthrough
 	default:
 		return nil, nil, errors.Newf("no channels of text form %d", src.Form)
 	}
@@ -154,6 +147,28 @@ func (w Rewriter) Bare(res Result, keys []Key) []Key {
 }
 
 // channelsOf returns the channels of each node and function of program.
+// programChannels returns the channels of the nodes and functions of the program or
+// module that src holds, and none when its text does not compile under root.
+func (w Rewriter) programChannels(
+	ctx context.Context,
+	src Source,
+	root *symbol.Symbol,
+) []types.Channels {
+	t, diag := text.Parse(text.Text{Raw: src.Text}, w.Config)
+	if diag != nil {
+		return nil
+	}
+	analyze := text.Analyze
+	if src.Form == FormModule {
+		analyze = text.AnalyzeModule
+	}
+	program, diag := analyze(ctx, t, root, w.Config)
+	if diag != nil && !diag.Ok() {
+		return nil
+	}
+	return channelsOf(program)
+}
+
 func channelsOf(program ir.IR) []types.Channels {
 	held := make([]types.Channels, 0, len(program.Nodes)+len(program.Functions))
 	for _, n := range program.Nodes {

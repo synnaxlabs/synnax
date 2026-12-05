@@ -255,6 +255,16 @@ var _ = Describe("Path rename", func() {
 			Expect(writes).To(BeEmpty())
 		})
 
+		It("Should return no channels of a text that does not analyze", func(
+			ctx SpecContext,
+		) {
+			reads, writes := MustSucceed2(w.Channels(ctx, program(
+				"func copy() { out = pt }\npt -> missing() -> out",
+			)))
+			Expect(reads).To(BeEmpty())
+			Expect(writes).To(BeEmpty())
+		})
+
 		It("Should fail for a calculation", func(ctx SpecContext) {
 			Expect(w.Channels(ctx, calculation("return pt"))).Error().
 				To(MatchError(ContainSubstring("no channels of text form")))
