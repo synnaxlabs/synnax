@@ -151,7 +151,9 @@ const ChannelListItem = (props: Task.ChannelListItemProps) => {
       nameDirection="y"
       port={<PortLabel ch={ch} entries={slave?.pdos.inputs ?? []} />}
       path={entry}
-      channel={taken?.key ?? ch.channel}
+      // The slave does not bind a taken-back channel yet, so a rename writes the name
+      // of the task channel, as for a channel that the deploy creates.
+      channel={taken == null ? ch.channel : 0}
       defaultName={
         named ? (taken?.name ?? readChannelName(slave, ch, dataTypes)) : undefined
       }
@@ -196,9 +198,7 @@ const Form: FC = () => {
   const resolve = (ch: ReadChannel) => {
     const slave = slaves?.find(({ key }) => key === ch.device);
     if (slave == null || dataTypes == null || !hasEntry(ch)) return null;
-    const bound = readChannelOf(slave, ch, dataTypes);
-    if (bound !== 0 || takeBack == null) return { channel: bound };
-    return { channel: takenBackChannel(slave, ch, dataTypes, takeBack)?.key ?? 0 };
+    return { channel: readChannelOf(slave, ch, dataTypes) };
   };
   return (
     <Flex.Box y grow empty>
