@@ -273,6 +273,27 @@ var _ = Describe("Recovery", func() {
 		Entry("not whole blocks", telem.Size(log.MinFileSize+1)),
 	)
 
+	It("Should refuse a file size cap above 1 GiB, and take a cap of 1 GiB", func(
+		ctx SpecContext,
+	) {
+		Expect(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(fs),
+			cesium.WithPointerLog(),
+			cesium.WithFileSizeCap(1<<30+1),
+		)).Error().To(MatchError(validate.ErrValidation))
+		Expect(fs.List("")).To(BeEmpty())
+		db := MustSucceed(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(fs),
+			cesium.WithPointerLog(),
+			cesium.WithFileSizeCap(1<<30),
+		))
+		Expect(db.Close()).To(Succeed())
+	})
+
 	It("Should cut a torn tail after the last frame", func(ctx SpecContext) {
 		cycle(ctx)
 		last := frameOffsets()[0]

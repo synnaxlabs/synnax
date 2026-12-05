@@ -714,6 +714,67 @@ var _ = Describe("Writer on the pointer log", func() {
 	})
 })
 
+var _ = Describe("Segment seals on the pointer log", func() {
+	It("Should seal each segment that reaches the file size cap at a commit", func(
+		ctx SpecContext,
+	) {
+		fs := xfs.NewMem()
+		db := mustOpenDBOnFS(
+			ctx,
+			fs,
+			cesium.WithPointerLog(),
+			cesium.WithFileSizeCap(64*telem.Byte),
+		)
+		idx, data := GenerateChannelKey(), GenerateChannelKey()
+		keys := []cesium.ChannelKey{idx, data}
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)).To(Succeed())
+		segments := func(key cesium.ChannelKey) int {
+			GinkgoHelper()
+			n := 0
+			dir := strconv.FormatUint(uint64(key), 10)
+			for _, e := range MustSucceed(fs.List(dir)) {
+				if strings.HasSuffix(e.Name(), ".seg") {
+					n++
+				}
+			}
+			return n
+		}
+		frame := func(seconds ...telem.TimeStamp) cesium.Frame {
+			values := make([]int64, len(seconds))
+			for i, s := range seconds {
+				values[i] = int64(s)
+			}
+			return telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(seconds...),
+				telem.NewSeries(values),
+			})
+		}
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Start:    10 * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, frame(10, 11, 12, 13, 14, 15, 16), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		MustSucceed2(w.Write(ctx, frame(17), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(segments(idx)).To(Equal(1))
+		Expect(segments(data)).To(Equal(1))
+		MustSucceed2(w.Write(ctx, frame(18, 19), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+		Expect(segments(idx)).To(Equal(2))
+		Expect(segments(data)).To(Equal(2))
+		series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Series
+		Expect(series).To(HaveLen(2))
+		Expect(series[0]).To(MatchSeriesDataV[int64](10, 11, 12, 13, 14, 15, 16, 17))
+		Expect(series[1]).To(MatchSeriesDataV[int64](18, 19))
+	})
+})
+
 var _ = Describe("Writer handles on the pointer log", func() {
 	It("Should keep each written segment open past the handle limit, with no sync "+
 		"before a commit", func(ctx SpecContext) {
