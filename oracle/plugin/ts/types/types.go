@@ -1843,6 +1843,17 @@ func (p *Plugin) overrideSchema(
 		fd.TSType = primitiveToTS(primitive)
 		fd.ZodSchemaType = primitiveToZodSchemaType(primitive)
 	}
+	// The override names the element type of an array field. wrapArray wraps a list
+	// later, but a fixed-size array takes its tuple here, before its rules and default.
+	if isArrayTypeRef(field.Type) && field.Type.ArraySize != nil {
+		n := *field.Type.ArraySize
+		fd.ZodType = fmt.Sprintf("z.tuple([%s])", repeatJoin(fd.ZodType, n))
+		fd.TSType = fmt.Sprintf("[%s]", repeatJoin(fd.TSType, n))
+		fd.ZodSchemaType = fmt.Sprintf(
+			"z.ZodTuple<[%s]>",
+			repeatJoin(fd.ZodSchemaType, n),
+		)
+	}
 	// The override replaces the schema of every type in the chain, so the field applies
 	// all of their rules.
 	rules := validation.FieldRules(field, table)

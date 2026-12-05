@@ -508,6 +508,9 @@ var _ = Describe("TS Types Plugin", func() {
 					counts  uint32[] {
 						@ts type "number"
 					}
+					axes    uint32[3] {
+						@ts type "number"
+					}
 					rate    float64 {
 						@ts type "number"
 					}
@@ -519,6 +522,8 @@ var _ = Describe("TS Types Plugin", func() {
 					"serial: z.int().nonnegative().default(0),",
 					"offset: z.int(),",
 					"counts: z.int().nonnegative().array()",
+					"axes: z.tuple([z.int().nonnegative(), z.int().nonnegative(), "+
+						"z.int().nonnegative()]),",
 					"rate: z.number(),",
 				)
 			},
