@@ -2126,6 +2126,21 @@ describe("Read", () => {
       expect(within(item).getByRole("img", { name: "New channel" })).toBeTruthy();
     });
 
+    it("should show the first channel that a change back takes before deploying", async () => {
+      const { identifier, statusChannel, deploy } = await createStatusSlave();
+      await deploy(["uint16"]);
+      await deploy(["int16"]);
+      await renderRead({
+        ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
+        channels: [statusChannel("uint16")],
+      });
+      const item = await findChannelListItem(`${identifier}_Status`);
+      expect(within(item).queryByRole("img", { name: "New channel" })).toBeNull();
+      expect(
+        await screen.findByText(/^Start creates no channels, \d+ channels? in use\.$/),
+      ).toBeTruthy();
+    });
+
     it("should show the name the user gave it in its type before deploying", async () => {
       const { statusChannel, deploy } = await createStatusSlave();
       const name = uniqueName("ecat_pressure");

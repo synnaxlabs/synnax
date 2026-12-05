@@ -20,12 +20,14 @@ import type { IndexOptions } from "@/feature/ethercat/task/configure";
 import {
   type Channel as TaskChannel,
   type DataTypes,
+  deployedReadChannelName,
   entryAt,
   hasEntry,
   mappedChannels,
+  NO_TAKE_BACK,
   type PDOType,
-  readChannelName,
   readChannelOf,
+  type TakeBack,
   writeChannelNames,
   writeChannelOf,
 } from "@/feature/ethercat/task/types";
@@ -60,6 +62,7 @@ const creationsOf = (
   slaves: ethercat.slave.Slave[],
   channels: TaskChannel[],
   existing: DataTypes,
+  takeBack: TakeBack,
 ): Creation[] =>
   slaves.flatMap((slave) => {
     const { identifier, pdos } = slave;
@@ -79,7 +82,7 @@ const creationsOf = (
       if ("calibrated" in ch) {
         if (gone(readChannelOf(slave, ch, existing)))
           creations.push({
-            name: readChannelName(slave, ch, existing),
+            name: deployedReadChannelName(slave, ch, existing, takeBack),
             data: 1,
             indexes: 0,
           });
@@ -111,6 +114,11 @@ export interface ChannelUsageProps {
   slaves: ethercat.slave.Slave[] | undefined;
   /** Whether the query for the slaves failed. */
   slavesFailed: boolean;
+  /**
+   * The channels that a deploy of read channels takes back, or null while they load.
+   * A write task leaves it out.
+   */
+  takeBack?: TakeBack | null;
 }
 
 /**
@@ -125,6 +133,7 @@ export const ChannelUsage = ({
   path,
   slaves,
   slavesFailed,
+  takeBack = NO_TAKE_BACK,
 }: ChannelUsageProps): ReactElement | null => {
   const channels = Form.useFieldValue(path);
   const keys = mappedKeys(slaves ?? []);
@@ -136,9 +145,9 @@ export const ChannelUsage = ({
       ? undefined
       : new Map((mapped ?? []).map((c) => [c.key, c.dataType.toString()]));
   const creations =
-    slaves == null || existing == null
+    slaves == null || existing == null || takeBack == null
       ? undefined
-      : creationsOf(indexOptions, pdoType, slaves, channels, existing);
+      : creationsOf(indexOptions, pdoType, slaves, channels, existing, takeBack);
   const names = unique.unique((creations ?? []).map(({ name }) => name));
   const { data: named, variant: namedVariant } = Channel.useResultMultiple(
     names.length === 0 ? null : { where: { name: { in: names } } },

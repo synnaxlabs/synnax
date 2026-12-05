@@ -484,26 +484,44 @@ const baseNameOf = (slave: Slave, ch: EntryReadChannel): string => {
   return isScaled(ch) ? `${name}_scaled` : name;
 };
 
+/** The channels that a deploy can take back for read channels. */
+export interface TakeBack {
+  /** The channels with the names that {@link readBaseNames} returns. */
+  byName: Map<string, channel.Channel>;
+  /** The channels that the bindings of every slave use. */
+  bound: Set<channel.Key>;
+}
+
+/** Takes back no channel, as for the channels of a write task. */
+export const NO_TAKE_BACK: TakeBack = { byName: new Map(), bound: new Set() };
+
 /**
- * @returns the name that deploying the read channel gives a new channel. An unscaled
- * channel with a generated name that changes the data type of its entry back takes the
- * name of the entry's channel of that type, unless a binding uses that channel.
- * @param byName - The channels with the names that {@link readBaseNames} returns.
- * @param bound - The channels that the bindings of every slave use.
+ * @returns the channel that a deploy of the read channel takes back, or undefined. An
+ * unscaled channel with a generated name that changes the data type of its entry back
+ * takes the entry's channel of that type, unless a binding uses that channel.
  */
+export const takenBackChannel = (
+  slave: Slave,
+  ch: EntryReadChannel,
+  dataTypes: DataTypes,
+  { byName, bound }: TakeBack,
+): channel.Channel | undefined => {
+  if (isScaled(ch) || primitive.isNonZero(ch.name)) return undefined;
+  if (readNameSuffix(slave, ch, dataTypes) === "") return undefined;
+  const base = byName.get(baseNameOf(slave, ch));
+  if (base == null || bound.has(base.key)) return undefined;
+  return base.dataType.toString() === readDataType(ch) ? base : undefined;
+};
+
+/** @returns the name that deploying the read channel gives the channel it binds. */
 export const deployedReadChannelName = (
   slave: Slave,
   ch: EntryReadChannel,
   dataTypes: DataTypes,
-  byName: Map<string, channel.Channel>,
-  bound: Set<channel.Key>,
-): string => {
-  const name = readChannelName(slave, ch, dataTypes);
-  if (isScaled(ch) || primitive.isNonZero(ch.name)) return name;
-  const base = byName.get(baseNameOf(slave, ch));
-  if (base == null || bound.has(base.key)) return name;
-  return base.dataType.toString() === readDataType(ch) ? base.name : name;
-};
+  takeBack: TakeBack,
+): string =>
+  takenBackChannel(slave, ch, dataTypes, takeBack)?.name ??
+  readChannelName(slave, ch, dataTypes);
 
 /**
  * @returns the generated names without a suffix of the unscaled channels that take
