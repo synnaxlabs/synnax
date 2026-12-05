@@ -60,6 +60,32 @@ var _ = Describe("Validation Rules", func() {
 			ToContain(`.regex(/^[a-z]+$/)`)
 	})
 
+	It(
+		"Should write bigint literals for the defaults and rules of int64 fields",
+		func() {
+			resp := MustGenerate(`
+			@ts output "out"
+
+			Counter struct {
+				count int64 = 5
+				steps uint64[] = [1, 2]
+				limit uint64 @validate {
+					required
+					min 1
+					max 10
+				}
+				shown uint64 = 3 { @ts type "number" }
+			}
+		`, "counter", loader, p)
+			ExpectContent(resp, "types.gen.ts").ToContain(
+				"count: z.int64().default(5n),",
+				"steps: z.uint64().array().default([1n, 2n]),",
+				`limit: z.uint64().refine((v) => v !== 0n, "Limit is required").min(1n).max(10n),`,
+				"shown: z.int().nonnegative().default(3),",
+			)
+		},
+	)
+
 	It("Should emit min/max for number fields", func() {
 		source := `
 			@ts output "out"
