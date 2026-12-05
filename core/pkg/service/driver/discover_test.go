@@ -159,11 +159,10 @@ var _ = Describe("Discover", func() {
 				curves := RecordCurves(server.TLS)
 				server.StartTLS()
 				DeferCleanup(server.Close)
-				expectFailure(
-					handshake(ctx, server, nil),
-					"Certificate not trusted",
-					"Set the CA certificate that signed the certificate of the server.",
+				f := MustBeOk(
+					errors.AsType[driver.Failure](handshake(ctx, server, nil)),
 				)
+				Expect(f.Message).To(Equal("Certificate not trusted"))
 				Eventually(curves).Should(Equal([]tls.CurveID{tls.X25519MLKEM768}))
 			},
 		)

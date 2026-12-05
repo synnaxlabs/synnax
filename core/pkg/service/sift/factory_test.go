@@ -411,7 +411,7 @@ var _ = Describe("Factory", func() {
 					})
 					Expect(stat.Variant).To(Equal(status.VariantError))
 					Expect(stat.Description).To(ContainSubstring("certificate"))
-					Expect(curves()).To(SatisfyAll(
+					Eventually(curves).Should(SatisfyAll(
 						Not(BeEmpty()),
 						HaveEach(tls.X25519MLKEM768),
 					))

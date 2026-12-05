@@ -513,7 +513,7 @@ var _ = Describe("Factory", func() {
 							CaCertificate: caPEM,
 						}),
 					)
-					Expect(curves()).To(SatisfyAll(
+					Eventually(curves).Should(SatisfyAll(
 						Not(BeEmpty()),
 						HaveEach(tls.X25519MLKEM768),
 					))

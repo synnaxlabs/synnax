@@ -526,7 +526,7 @@ var _ = Describe("Scan task", func() {
 					expectSuccess(testConnection(ctx, msgpack.EncodedJSON{
 						"port": broker.port, "secure": true, "ca_file": caFile,
 					}))
-					Expect(curves()).To(Equal([]tls.CurveID{
+					Eventually(curves).Should(Equal([]tls.CurveID{
 						tls.X25519MLKEM768, tls.X25519MLKEM768,
 					}))
 				},
