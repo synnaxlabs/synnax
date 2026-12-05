@@ -149,7 +149,7 @@ func (r Resolver) Check(
 // CheckBound returns a validation error at the path of the message of the first of
 // writes that Check skips: a write with no bindings of a message with no fields, which
 // a task cannot start with. It reads each ICD through snap, and skips a write of an ICD
-// that does not exist, which Check reports.
+// or a message that does not exist, which Check reports.
 func (r Resolver) CheckBound(
 	ctx context.Context,
 	snap gorp.Snapshot,

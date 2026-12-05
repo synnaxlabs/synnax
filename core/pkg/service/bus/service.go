@@ -229,8 +229,8 @@ func (s *Service[R, W]) checkRead(
 	return s.reads.Check(ctx, snap, framedReads(s.entries(cfg)), nil, nil)
 }
 
-// checkReadStart checks cfg as checkRead does, and that each message of an entry with
-// fields binds one, which the task needs to start.
+// checkReadStart checks cfg as checkRead does, and that each message of an entry binds
+// a field, which the task needs to start.
 func (s *Service[R, W]) checkReadStart(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -280,8 +280,8 @@ func (s *Service[R, W]) checkWrite(
 	return s.writes.Check(ctx, snap, framedWrites(s.targets(cfg)), nil, nil)
 }
 
-// checkWriteStart checks cfg as checkWrite does, and that each target of a message with
-// no fields binds a channel, which the task needs to start.
+// checkWriteStart checks cfg as checkWrite does, and refuses a target of a message with
+// no fields, which the task cannot start with.
 func (s *Service[R, W]) checkWriteStart(
 	ctx context.Context,
 	snap gorp.Snapshot,
