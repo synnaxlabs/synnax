@@ -1265,8 +1265,9 @@ func double() {val i64} i64 {
     EXPECT_EQ(changed_outputs.size(), 1);
 }
 
-/// @brief expression_ prefixed nodes bypass the entry-once gate.
-TEST(NodeTest, FlowExpressionExecutesEveryTime) {
+/// @brief runs a counter function as a flow expression three times, resetting the
+/// node after the first run when reset is true, and checks the output of each run.
+void expect_counter_expression_runs(const bool reset) {
     const auto client = new_test_client();
 
     const auto [output_idx, output_ch] = create_indexed_pair(client, "output");
@@ -1309,6 +1310,8 @@ counter() -> )" + output_name;
     auto s1 = ASSERT_NIL_P(state->node(func_node->key));
     EXPECT_EQ(s1.output(0)->at<int64_t>(0), 42);
 
+    if (reset) node.reset(ctx);
+
     ASSERT_NIL(node.next(ctx));
     auto s2 = ASSERT_NIL_P(state->node(func_node->key));
     EXPECT_EQ(s2.output(0)->at<int64_t>(0), 42);
@@ -1316,61 +1319,16 @@ counter() -> )" + output_name;
     ASSERT_NIL(node.next(ctx));
     auto s3 = ASSERT_NIL_P(state->node(func_node->key));
     EXPECT_EQ(s3.output(0)->at<int64_t>(0), 42);
+}
+
+/// @brief expression_ prefixed nodes bypass the entry-once gate.
+TEST(NodeTest, FlowExpressionExecutesEveryTime) {
+    expect_counter_expression_runs(false);
 }
 
 /// @brief expression nodes re-execute after reset.
 TEST(NodeTest, FlowExpressionContinuesAfterReset) {
-    const auto client = new_test_client();
-
-    const auto [output_idx, output_ch] = create_indexed_pair(client, "output");
-    const auto &output_name = output_ch.name;
-
-    const std::string source = R"(
-func counter() i64 {
-    return 42
-}
-counter() -> )" + output_name;
-
-    auto mod = testutil::compile_text(client, source);
-    auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
-    const auto *func_node = find_node_by_type(mod, "counter");
-    ASSERT_NE(func_node, nullptr);
-
-    const auto state = ASSERT_NIL_P(
-        state::State::open(
-            state::Config{
-                .ir = static_cast<const arc::ir::IR &>(mod),
-                .channels =
-                    {{output_idx.key, x::telem::TIMESTAMP_T, 0},
-                     {output_ch.key, x::telem::INT64_T, output_idx.key}}
-            },
-            arc::runtime::errors::noop_handler
-        )
-    );
-
-    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
-    auto func = ASSERT_NIL_P(wasm_mod->func("counter"));
-
-    arc::ir::Node expr_node = *func_node;
-    expr_node.key = "expression_0";
-
-    wasm::Node node(mod, expr_node, std::move(node_state), func, wasm_mod->strings());
-
-    auto ctx = make_context();
-
-    ASSERT_NIL(node.next(ctx));
-    auto s1 = ASSERT_NIL_P(state->node(func_node->key));
-    EXPECT_EQ(s1.output(0)->at<int64_t>(0), 42);
-
-    node.reset(ctx);
-
-    ASSERT_NIL(node.next(ctx));
-    auto s2 = ASSERT_NIL_P(state->node(func_node->key));
-    EXPECT_EQ(s2.output(0)->at<int64_t>(0), 42);
-
-    ASSERT_NIL(node.next(ctx));
-    auto s3 = ASSERT_NIL_P(state->node(func_node->key));
-    EXPECT_EQ(s3.output(0)->at<int64_t>(0), 42);
+    expect_counter_expression_runs(true);
 }
 
 /// @brief non-expression_ prefixed entry nodes use the execute-once gate.
