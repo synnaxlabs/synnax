@@ -2830,47 +2830,6 @@ TEST_F(TaskManagerTest, CommandAfterRefusedPinnedStartAnswersNotRunning) {
     EXPECT_FALSE(s.details.running);
 }
 
-/// @brief it should answer a stop that removed a queued start after the answer of that
-/// start, and say that the task is not running.
-TEST_F(TaskManagerTest, StopAnswersAfterTheQueuedStartItRemoved) {
-    auto factory = std::make_unique<FailingConfigureFactory>();
-    auto *f = factory.get();
-    f->held = true;
-    x::defer::defer release([f] { f->held = false; });
-    start_manager(std::move(factory));
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-    };
-    ASSERT_NIL(rack.tasks.create(task));
-    send_start(client, task);
-    // The worker holds the task after the configure error, so the next start waits in
-    // the queue, and the stop removes it.
-    WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.details.cmd == "start-cmd" &&
-               s.variant == synnax::status::VARIANT_ERROR;
-    });
-    send_start(client, task, "queued-cmd");
-    send_cmd(client, {.task = task.key, .type = "stop", .key = "stop-cmd"});
-    const auto removed = WAIT_FOR_TASK_STATUS(
-        streamer,
-        task,
-        [](const synnax::task::Status &s) { return s.details.cmd == "queued-cmd"; }
-    );
-    EXPECT_EQ(removed.variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(removed.message, "Stopped task");
-    f->held = false;
-    const auto s = WAIT_FOR_TASK_STATUS(
-        streamer,
-        task,
-        [](const synnax::task::Status &s) { return s.details.cmd == "stop-cmd"; }
-    );
-    EXPECT_EQ(s.variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(s.message, "Task is not running");
-    EXPECT_FALSE(s.details.running);
-}
-
 /// @brief it should answer a stop after every queued start that it removed, when the
 /// worker frees before the last of those answers is written.
 TEST_F(TaskManagerTest, StopAnswersAfterEveryQueuedStartItRemoved) {
