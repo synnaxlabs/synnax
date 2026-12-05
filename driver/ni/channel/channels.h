@@ -535,11 +535,18 @@ inline x::errors::Error apply(
     );
 }
 
-inline x::errors::Error apply(
-    const ::synnax::ni::AIForceBridgePolynomialChannel &ch,
+/// @brief a SugaredAPI method that creates a bridge channel with polynomial scaling.
+using CreateBridgePolynomialChan = decltype(&daqmx::SugaredAPI::
+                                                CreateAIForceBridgePolynomialChan);
+
+/// @brief applies a bridge channel with polynomial scaling through create.
+template<typename Channel>
+x::errors::Error apply_bridge_polynomial(
+    const Channel &ch,
     const ApplyContext &ctx,
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-    TaskHandle task_handle
+    TaskHandle task_handle,
+    const CreateBridgePolynomialChan create
 ) {
     const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
     const BridgeConfig bridge_config(ch, ch);
@@ -548,7 +555,7 @@ inline x::errors::Error apply(
     const PolynomialConfig polynomial_config(ch, ch.physical_units);
     auto [scaled, scaled_err] = resolve_scaled_units(ch.custom_scale, ch.units, dmx);
     if (scaled_err) return scaled_err;
-    return dmx->CreateAIForceBridgePolynomialChan(
+    return ((*dmx).*create)(
         task_handle,
         loc.c_str(),
         ctx.cfg_path.c_str(),
@@ -569,11 +576,18 @@ inline x::errors::Error apply(
     );
 }
 
-inline x::errors::Error apply(
-    const ::synnax::ni::AIForceBridgeTableChannel &ch,
+/// @brief a SugaredAPI method that creates a bridge channel with table scaling.
+using CreateBridgeTableChan = decltype(&daqmx::SugaredAPI::
+                                           CreateAIForceBridgeTableChan);
+
+/// @brief applies a bridge channel with table scaling through create.
+template<typename Channel>
+x::errors::Error apply_bridge_table(
+    const Channel &ch,
     const ApplyContext &ctx,
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-    TaskHandle task_handle
+    TaskHandle task_handle,
+    const CreateBridgeTableChan create
 ) {
     const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
     const BridgeConfig bridge_config(ch, ch);
@@ -582,7 +596,7 @@ inline x::errors::Error apply(
     const TableConfig table_config(ch, ch.physical_units);
     auto [scaled, scaled_err] = resolve_scaled_units(ch.custom_scale, ch.units, dmx);
     if (scaled_err) return scaled_err;
-    return dmx->CreateAIForceBridgeTableChan(
+    return ((*dmx).*create)(
         task_handle,
         loc.c_str(),
         ctx.cfg_path.c_str(),
@@ -603,11 +617,19 @@ inline x::errors::Error apply(
     );
 }
 
-inline x::errors::Error apply(
-    const ::synnax::ni::AIForceBridgeTwoPointLinChannel &ch,
+/// @brief a SugaredAPI method that creates a bridge channel with two point linear
+/// scaling.
+using CreateBridgeTwoPointLinChan = decltype(&daqmx::SugaredAPI::
+                                                 CreateAIForceBridgeTwoPointLinChan);
+
+/// @brief applies a bridge channel with two point linear scaling through create.
+template<typename Channel>
+x::errors::Error apply_bridge_two_point_lin(
+    const Channel &ch,
     const ApplyContext &ctx,
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-    TaskHandle task_handle
+    TaskHandle task_handle,
+    const CreateBridgeTwoPointLinChan create
 ) {
     const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
     const BridgeConfig bridge_config(ch, ch);
@@ -616,7 +638,7 @@ inline x::errors::Error apply(
     const TwoPointLinConfig two_point_lin_config(ch, ch.physical_units);
     auto [scaled, scaled_err] = resolve_scaled_units(ch.custom_scale, ch.units, dmx);
     if (scaled_err) return scaled_err;
-    return dmx->CreateAIForceBridgeTwoPointLinChan(
+    return ((*dmx).*create)(
         task_handle,
         loc.c_str(),
         ctx.cfg_path.c_str(),
@@ -634,6 +656,51 @@ inline x::errors::Error apply(
         two_point_lin_config.second_physical_val,
         two_point_lin_config.physical_units,
         scaled.scale_key()
+    );
+}
+
+inline x::errors::Error apply(
+    const ::synnax::ni::AIForceBridgePolynomialChannel &ch,
+    const ApplyContext &ctx,
+    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
+    TaskHandle task_handle
+) {
+    return apply_bridge_polynomial(
+        ch,
+        ctx,
+        dmx,
+        task_handle,
+        &daqmx::SugaredAPI::CreateAIForceBridgePolynomialChan
+    );
+}
+
+inline x::errors::Error apply(
+    const ::synnax::ni::AIForceBridgeTableChannel &ch,
+    const ApplyContext &ctx,
+    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
+    TaskHandle task_handle
+) {
+    return apply_bridge_table(
+        ch,
+        ctx,
+        dmx,
+        task_handle,
+        &daqmx::SugaredAPI::CreateAIForceBridgeTableChan
+    );
+}
+
+inline x::errors::Error apply(
+    const ::synnax::ni::AIForceBridgeTwoPointLinChannel &ch,
+    const ApplyContext &ctx,
+    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
+    TaskHandle task_handle
+) {
+    return apply_bridge_two_point_lin(
+        ch,
+        ctx,
+        dmx,
+        task_handle,
+        &daqmx::SugaredAPI::CreateAIForceBridgeTwoPointLinChan
     );
 }
 
@@ -744,31 +811,12 @@ inline x::errors::Error apply(
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
-    const BridgeConfig bridge_config(ch, ch);
-    const auto max_val = ch.range.upper;
-    const auto min_val = ch.range.lower;
-    const PolynomialConfig polynomial_config(ch, ch.physical_units);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch.custom_scale, ch.units, dmx);
-    if (scaled_err) return scaled_err;
-    return dmx->CreateAIPressureBridgePolynomialChan(
+    return apply_bridge_polynomial(
+        ch,
+        ctx,
+        dmx,
         task_handle,
-        loc.c_str(),
-        ctx.cfg_path.c_str(),
-        min_val,
-        max_val,
-        scaled.units,
-        bridge_config.ni_bridge_config,
-        bridge_config.voltage_excit_source,
-        bridge_config.voltage_excit_val,
-        bridge_config.nominal_bridge_resistance,
-        polynomial_config.forward_coeffs.data(),
-        polynomial_config.forward_coeffs.size(),
-        polynomial_config.reverse_coeffs.data(),
-        polynomial_config.reverse_coeffs.size(),
-        polynomial_config.electrical_units,
-        polynomial_config.physical_units,
-        scaled.scale_key()
+        &daqmx::SugaredAPI::CreateAIPressureBridgePolynomialChan
     );
 }
 
@@ -778,31 +826,12 @@ inline x::errors::Error apply(
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
-    const BridgeConfig bridge_config(ch, ch);
-    const auto max_val = ch.range.upper;
-    const auto min_val = ch.range.lower;
-    const TableConfig table_config(ch, ch.physical_units);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch.custom_scale, ch.units, dmx);
-    if (scaled_err) return scaled_err;
-    return dmx->CreateAIPressureBridgeTableChan(
+    return apply_bridge_table(
+        ch,
+        ctx,
+        dmx,
         task_handle,
-        loc.c_str(),
-        ctx.cfg_path.c_str(),
-        min_val,
-        max_val,
-        scaled.units,
-        bridge_config.ni_bridge_config,
-        bridge_config.voltage_excit_source,
-        bridge_config.voltage_excit_val,
-        bridge_config.nominal_bridge_resistance,
-        table_config.electrical_vals.data(),
-        table_config.electrical_vals.size(),
-        table_config.electrical_units,
-        table_config.physical_vals.data(),
-        table_config.physical_vals.size(),
-        table_config.physical_units,
-        scaled.scale_key()
+        &daqmx::SugaredAPI::CreateAIPressureBridgeTableChan
     );
 }
 
@@ -812,31 +841,12 @@ inline x::errors::Error apply(
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
-    const BridgeConfig bridge_config(ch, ch);
-    const auto max_val = ch.range.upper;
-    const auto min_val = ch.range.lower;
-    const TwoPointLinConfig two_point_lin_config(ch, ch.physical_units);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch.custom_scale, ch.units, dmx);
-    if (scaled_err) return scaled_err;
-    return dmx->CreateAIPressureBridgeTwoPointLinChan(
+    return apply_bridge_two_point_lin(
+        ch,
+        ctx,
+        dmx,
         task_handle,
-        loc.c_str(),
-        ctx.cfg_path.c_str(),
-        min_val,
-        max_val,
-        scaled.units,
-        bridge_config.ni_bridge_config,
-        bridge_config.voltage_excit_source,
-        bridge_config.voltage_excit_val,
-        bridge_config.nominal_bridge_resistance,
-        two_point_lin_config.first_electrical_val,
-        two_point_lin_config.second_electrical_val,
-        two_point_lin_config.electrical_units,
-        two_point_lin_config.first_physical_val,
-        two_point_lin_config.second_physical_val,
-        two_point_lin_config.physical_units,
-        scaled.scale_key()
+        &daqmx::SugaredAPI::CreateAIPressureBridgeTwoPointLinChan
     );
 }
 
@@ -1043,31 +1053,12 @@ inline x::errors::Error apply(
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
-    const BridgeConfig bridge_config(ch, ch);
-    const auto max_val = ch.range.upper;
-    const auto min_val = ch.range.lower;
-    const PolynomialConfig polynomial_config(ch, ch.physical_units);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch.custom_scale, ch.units, dmx);
-    if (scaled_err) return scaled_err;
-    return dmx->CreateAITorqueBridgePolynomialChan(
+    return apply_bridge_polynomial(
+        ch,
+        ctx,
+        dmx,
         task_handle,
-        loc.c_str(),
-        ctx.cfg_path.c_str(),
-        min_val,
-        max_val,
-        scaled.units,
-        bridge_config.ni_bridge_config,
-        bridge_config.voltage_excit_source,
-        bridge_config.voltage_excit_val,
-        bridge_config.nominal_bridge_resistance,
-        polynomial_config.forward_coeffs.data(),
-        polynomial_config.forward_coeffs.size(),
-        polynomial_config.reverse_coeffs.data(),
-        polynomial_config.reverse_coeffs.size(),
-        polynomial_config.electrical_units,
-        polynomial_config.physical_units,
-        scaled.scale_key()
+        &daqmx::SugaredAPI::CreateAITorqueBridgePolynomialChan
     );
 }
 
@@ -1077,31 +1068,12 @@ inline x::errors::Error apply(
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
-    const BridgeConfig bridge_config(ch, ch);
-    const auto max_val = ch.range.upper;
-    const auto min_val = ch.range.lower;
-    const TableConfig table_config(ch, ch.physical_units);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch.custom_scale, ch.units, dmx);
-    if (scaled_err) return scaled_err;
-    return dmx->CreateAITorqueBridgeTableChan(
+    return apply_bridge_table(
+        ch,
+        ctx,
+        dmx,
         task_handle,
-        loc.c_str(),
-        ctx.cfg_path.c_str(),
-        min_val,
-        max_val,
-        scaled.units,
-        bridge_config.ni_bridge_config,
-        bridge_config.voltage_excit_source,
-        bridge_config.voltage_excit_val,
-        bridge_config.nominal_bridge_resistance,
-        table_config.electrical_vals.data(),
-        table_config.electrical_vals.size(),
-        table_config.electrical_units,
-        table_config.physical_vals.data(),
-        table_config.physical_vals.size(),
-        table_config.physical_units,
-        scaled.scale_key()
+        &daqmx::SugaredAPI::CreateAITorqueBridgeTableChan
     );
 }
 
@@ -1111,31 +1083,12 @@ inline x::errors::Error apply(
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
-    const BridgeConfig bridge_config(ch, ch);
-    const auto max_val = ch.range.upper;
-    const auto min_val = ch.range.lower;
-    const TwoPointLinConfig two_point_lin_config(ch, ch.physical_units);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch.custom_scale, ch.units, dmx);
-    if (scaled_err) return scaled_err;
-    return dmx->CreateAITorqueBridgeTwoPointLinChan(
+    return apply_bridge_two_point_lin(
+        ch,
+        ctx,
+        dmx,
         task_handle,
-        loc.c_str(),
-        ctx.cfg_path.c_str(),
-        min_val,
-        max_val,
-        scaled.units,
-        bridge_config.ni_bridge_config,
-        bridge_config.voltage_excit_source,
-        bridge_config.voltage_excit_val,
-        bridge_config.nominal_bridge_resistance,
-        two_point_lin_config.first_electrical_val,
-        two_point_lin_config.second_electrical_val,
-        two_point_lin_config.electrical_units,
-        two_point_lin_config.first_physical_val,
-        two_point_lin_config.second_physical_val,
-        two_point_lin_config.physical_units,
-        scaled.scale_key()
+        &daqmx::SugaredAPI::CreateAITorqueBridgeTwoPointLinChan
     );
 }
 
