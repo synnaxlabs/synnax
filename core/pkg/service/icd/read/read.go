@@ -343,8 +343,8 @@ func (c Checker) Tag(
 // config, so that a claim error is at the path of the message that does not bind the
 // index channel. Bind returns a validation error at the path of the problem when the
 // ICD of rd or the channel of a binding does not exist, a binding has no channel, rd
-// reads no messages, a message binds no fields, or the decoder cannot tell two messages
-// apart.
+// reads no messages, it reads no fields of a message, or the decoder cannot tell two
+// messages apart.
 func (c Checker) Bind(rd Read) (*Source, error) {
 	ic, ok := c.icds[rd.ICD]
 	if !ok {

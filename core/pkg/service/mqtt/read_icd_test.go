@@ -626,7 +626,7 @@ var _ = Describe("Read task ICD messages", func() {
 			}, "does not exist in ICD Plant"),
 			Entry("a message that binds no field", func(f format) []map[string]any {
 				return status(f, readMessage(f.m))
-			}, "entries.0.messages.0: message Status binds no fields"),
+			}, `entries.0.messages.0: the task reads no fields of message "Status"`),
 			Entry("a channel that does not exist", func(f format) []map[string]any {
 				missing := map[string]any{"field": fieldKey(f.m, 1), "channel": 1 << 30}
 				return status(f, readMessage(f.m, missing))

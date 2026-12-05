@@ -53,8 +53,8 @@ type encoder interface {
 // channel that exists. A binding to another channel takes its own data type, or else
 // float64 for a scaled field and the default of its field's kind for any other.
 // enumerations holds the enumerations that the fields of ic link. newEncoder returns a
-// validation error when wm is not valid, ic lacks the message, wm binds no channels, a
-// binding does not suit its field, or the encoder refuses the bindings.
+// validation error when wm is not valid, ic lacks the message, wm puts no field on a
+// channel, a binding does not suit its field, or the encoder refuses the bindings.
 func newEncoder(
 	wm icd.WriteMessage,
 	ic icd.ICD,
@@ -76,7 +76,7 @@ func newEncoder(
 	if !slices.ContainsFunc(wm.Bindings, func(b icd.WriteBinding) bool {
 		return b.Type() == icd.ChannelWriteBindingType
 	}) {
-		return nil, validate.Errorf("message %s binds no channels", msg.Name)
+		return nil, validate.Errorf("message %q has no field on a channel", msg.Name)
 	}
 	p, bindings, err := bind(wm, msg.Payload, dataTypes, enumerations)
 	if err != nil {
