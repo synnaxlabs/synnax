@@ -994,14 +994,17 @@ describe("Secret", () => {
 
     it("should store command args in snake case, as a task reads them", async () => {
       const client = createTestClient();
-      const [r] = await client.racks.retrieve({ embedded: true, integrations: "sift" });
+      const [r] = await client.racks.retrieve({
+        embedded: true,
+        integrations: "kafka",
+      });
       const scan = await client.tasks.retrieve({
-        type: "sift_scan",
+        type: "kafka_scan",
         rack: r.key,
         one: true,
       });
       const s = await client.secrets.create({
-        name: "Sift API key",
+        name: "Kafka password",
         source: "stored",
         value: "abc",
       });
@@ -1011,7 +1014,16 @@ describe("Secret", () => {
         command: {
           task: scan.key,
           type: "test_connection",
-          args: { connection: { uri: "127.0.0.1:1", apiKey: s.key } },
+          args: {
+            cluster: {
+              key: uuid.create(),
+              name: "Unreachable",
+              rack: r.key,
+              brokers: [{ host: "127.0.0.1", port: 1 }],
+              auth: { mechanism: "plain", username: "user", password: s.key },
+              reads: [],
+            },
+          },
         },
       });
       const state = await scan.executeCommandSync({
@@ -1019,7 +1031,7 @@ describe("Secret", () => {
         timeout: TimeSpan.seconds(10),
         args: { grant },
       });
-      expect(state.message).toBe("Failed to reach Sift");
+      expect(state.message).toBe("Failed to reach broker");
     });
 
     it("should throw a NotFoundError for a missing secret", async () => {
