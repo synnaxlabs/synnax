@@ -29,7 +29,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/json/pointer.h"
 #include "x/cpp/json/text.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 

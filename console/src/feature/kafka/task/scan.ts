@@ -103,11 +103,14 @@ export const lastRecord = async (
   const last = records.find((r) =>
     key === "" ? !claimed.includes(r.key) : r.key === key,
   );
-  if (last != null) {
-    const { time, format, payload } = last;
-    // A schema registry value comes as hex, as a binary one does.
-    return { time, format: format === "schema_registry" ? "binary" : format, payload };
-  }
+  if (last != null)
+    return {
+      time: last.time,
+      // A schema registry value comes as hex, as a binary one does.
+      format: last.format === "schema_registry" ? "binary" : last.format,
+      payload: last.payload,
+      truncated: last.truncated,
+    };
   if (missing) throw new Error(`Topic ${topic} does not exist.`);
   if (error !== "") throw new Error(error);
   if (!truncated) return null;

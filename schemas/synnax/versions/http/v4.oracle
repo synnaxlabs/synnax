@@ -33,9 +33,7 @@ ReadField struct extends v2.ReadField {
             channel. Unset writes NaN, which needs a float channel.
         """
     }
-    pointer     {
-        @go validate pattern "^(/([^~/]|~[01])*)*$" "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1"
-    }
+    pointer
     time_format payload.TimeFormat? {
         @doc value """
             is the encoding of the JSON value when the target channel holds timestamps.
@@ -113,9 +111,7 @@ ReadConfig struct extends task.PersistConfig {
 }
 
 ChannelField struct extends v2.ChannelField {
-    pointer     {
-        @go validate pattern "^(/([^~/]|~[01])*)*$" "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1"
-    }
+    pointer
     json_type   payload.JSONType = number {
         @doc value "is the JSON type the channel value is serialized as."
     }

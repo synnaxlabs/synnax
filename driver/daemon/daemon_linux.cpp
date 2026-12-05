@@ -62,8 +62,8 @@ AmbientCapabilities=CAP_NET_RAW
 # Watchdog configuration
 WatchdogSec=30s
 
-# State directory
-StateDirectory=synnax
+# State directory. The service user owns data, and root keeps synnax-driver.
+StateDirectory=synnax synnax-driver/data
 ConfigurationDirectory=synnax
 CacheDirectory=synnax
 LogsDirectory=synnax

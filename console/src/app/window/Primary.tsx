@@ -13,6 +13,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Code, OS } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
+import { Command } from "@/app/command";
 import { Link } from "@/app/link";
 import { Mosaic } from "@/app/mosaic";
 import { Nav } from "@/app/nav";
@@ -74,6 +75,7 @@ export const Primary = (): ReactElement => {
   return (
     <>
       <SideEffect />
+      <Command.Handlers />
       <Guard.Guard>
         <ProjectSideEffect />
         <div

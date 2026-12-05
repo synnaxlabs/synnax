@@ -106,6 +106,8 @@ export const Text = ({
   bordered,
   rounded,
   tabIndex,
+  command,
+  shortcut,
   trigger,
   triggerIndicator,
   textColor,
@@ -287,6 +289,8 @@ export const Text = ({
       preview={preview}
       rounded={rounded}
       tabIndex={tabIndex}
+      command={command}
+      shortcut={shortcut}
       trigger={trigger}
       triggerIndicator={triggerIndicator}
       textColor={textColor}

@@ -12,6 +12,7 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { Command } from "@/app/command";
 import { Palette } from "@/app/palette";
 import { Command as FeatureCommand } from "@/feature/command";
 import { Modals } from "@/platform/modals";
@@ -21,7 +22,10 @@ const READ_DOCS = "Read documentation";
 
 const renderAppPalette = async () => {
   const client = createTestClient();
-  const { wrapper, store } = await createConsoleWrapper({ client });
+  const { wrapper, store } = await createConsoleWrapper({
+    client,
+    bindings: Command.BINDINGS,
+  });
   await selectTestProject(store, client);
   render(
     <>
@@ -53,13 +57,14 @@ const openPalette = async (): Promise<HTMLInputElement> => {
   return await paletteInput();
 };
 
-/** Presses the codes as a chord, holding every key down before releasing them. */
-const pressChord = async (...codes: string[]): Promise<HTMLInputElement> => {
+/** Presses Ctrl and the key, with Shift when asked. */
+const pressChord = async (key: string, shiftKey = false): Promise<HTMLInputElement> => {
+  const init = { key, code: `Key${key.toUpperCase()}`, ctrlKey: true, shiftKey };
   await act(async () => {
-    codes.forEach((code) => fireEvent.keyDown(window, { code }));
+    fireEvent.keyDown(document.body, init);
   });
   await act(async () => {
-    codes.forEach((code) => fireEvent.keyUp(window, { code }));
+    fireEvent.keyUp(document.body, init);
   });
   return await paletteInput();
 };
@@ -73,13 +78,13 @@ describe("Palette", () => {
 
   it("should open in command mode from its keyboard trigger", async () => {
     await renderAppPalette();
-    const input = await pressChord("ControlLeft", "ShiftLeft", "KeyP");
+    const input = await pressChord("P", true);
     expect(input.value).toBe(FeatureCommand.PREFIX);
   });
 
   it("should open in search mode from its keyboard trigger", async () => {
     await renderAppPalette();
-    const input = await pressChord("ControlLeft", "KeyP");
+    const input = await pressChord("p");
     expect(input.value).toBe("");
   });
 
@@ -114,6 +119,8 @@ describe("Palette", () => {
     });
     expect(tip.textContent).toContain("Search");
     expect(tip.textContent).toContain("Command palette");
+    expect(tip.textContent).toContain("Ctrl");
+    expect(tip.textContent).toContain("Shift");
   });
 
   it("should close on one Escape from the search field", async () => {

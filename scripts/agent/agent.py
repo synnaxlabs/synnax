@@ -13,20 +13,24 @@ Usage: scripts/agent/run (--prompt TEXT | --prompt-file PATH) [--agent claude|co
     [--model MODEL] [--max-turns N] [--timeout-minutes N]
     [--output pr|comment|report] [--pr NUMBER] [--title TITLE] [--labels a,b]
     [--image PATH]... [--draft] [--dry-run] [--recipient KEY] [--sandbox]
-    [--add-dir DIR]... [--app CLIENT_ID --app-key-fd FD]
+    [--add-dir DIR]... [--app CLIENT_ID --app-key-fd FD] [--resume-minutes N]
 
 Outputs:
     pr       Commit the agent's work and open a PR from `agent/<agent>/<slug>`. With
              --pr, behave as comment.
     comment  Push the agent's commits to the branch of --pr, then post its final
              message as a comment there.
-    report   Write the final message to stdout, the step summary, and the `report`
-             step output. The agent may push and open PRs itself, as the App.
+    report   Write the report to stdout, the step summary, and the `report` step
+             output. The report is `report.md` in AGENT_OUT_DIR when the agent
+             writes one, else its final message. A run that fails or times out still
+             writes the report file. The agent may push and open PRs itself, as the
+             App.
 
 --recipient, with report, keeps the report private on a public repository: it writes
 only the report encrypted to the GPG public key file KEY, as the `report` step output.
 The agent gets no GitHub token, and its stderr, CLI state, and output files are
-discarded. It uses the agent's login in place.
+discarded. The log and the step summary show at most how Claude Code ended: counts and
+tool names that quote none of its text. It uses the agent's login in place.
 
 --sandbox runs the shell commands of Claude Code in its sandbox, which needs bubblewrap
 and socat. They get no network, no privilege change, and none of SECRETS. Outside the
@@ -34,6 +38,10 @@ working directory, the agent's output directory, and each --add-dir directory, t
 no home directory, and Claude's file tools read nothing. They write only to those
 directories and a temporary directory. The tools that write files or reach the network
 outside the sandbox are off: Edit, Write, NotebookEdit, WebFetch, and WebSearch.
+
+--resume-minutes, for Claude Code, resumes a session that ends with more than N of its
+--timeout-minutes left, at most MAX_RESUMES times, and tells it the minutes left. An
+agent that ends its turn early then goes on with its task.
 
 The last stdout line is the PR URL for pr and comment, and is also written as `pr-url`
 to $GITHUB_OUTPUT when it is set. --dry-run runs the agent but pushes, comments, and
@@ -53,7 +61,8 @@ logins.
 Environment: AGENT_DEFAULT picks the agent when --agent is absent. AGENT_GIT_NAME and
 AGENT_GIT_EMAIL are the bot identity for commits. BLOB_READ_WRITE_TOKEN stores
 screenshots in Vercel Blob, at VERCEL_BLOB_API_URL when set. A Claude Code or Codex
-login authenticates the CLI. pr and comment need a clean checkout.
+login authenticates the CLI. pr and comment need a clean checkout. AGENT_DEADLINE, the
+Unix time the job stops the agent, gives the minutes a Claude Code run left.
 """
 
 import argparse
@@ -76,6 +85,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
+from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -102,6 +113,7 @@ PERMISSIONS = {
 }
 REFRESH_SECONDS = 45 * 60
 RETRY_SECONDS = 60
+MAX_RESUMES = 3
 # Claude Code otherwise appends a co-author trailer, which the repository rules forbid.
 ATTRIBUTION = {"commit": "", "pr": ""}
 # The sandbox confines shell commands only, so the tools that write or reach the network
@@ -129,7 +141,7 @@ class Options:
     output: str
     model: str | None = None
     max_turns: int | None = None
-    timeout_minutes: int = 60
+    timeout_minutes: float = 60
     pr: int | None = None
     title: str | None = None
     labels: list[str] = field(default_factory=list)
@@ -142,6 +154,7 @@ class Options:
     add_dirs: list[Path] = field(default_factory=list)
     app: str | None = None
     app_key_fd: int | None = None
+    resume_minutes: int | None = None
 
 
 def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
@@ -172,6 +185,7 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
     )
     p.add_argument("--app", help="client ID of the GitHub App")
     p.add_argument("--app-key-fd", type=int, help="descriptor of the App private key")
+    p.add_argument("--resume-minutes", type=int)
     a = p.parse_args(argv)
     if a.agent is None:
         p.error("--agent is required when AGENT_DEFAULT is not set")
@@ -183,6 +197,10 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
         p.error("codex has no turn limit: use --timeout-minutes")
     if a.agent == "codex" and a.sandbox:
         p.error("--sandbox runs only Claude Code")
+    if a.agent == "codex" and a.resume_minutes is not None:
+        p.error("--resume-minutes resumes only Claude Code")
+    if a.resume_minutes is not None and a.resume_minutes < 1:
+        p.error("--resume-minutes must be at least 1")
     if a.add_dir and not a.sandbox:
         p.error("--add-dir needs --sandbox")
     if a.recipient is not None and a.output != "report":
@@ -213,6 +231,7 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
         add_dirs=[path.resolve() for path in a.add_dir],
         app=a.app,
         app_key_fd=a.app_key_fd,
+        resume_minutes=a.resume_minutes,
     )
 
 
@@ -249,10 +268,15 @@ def skill_prompt(prompt: str, *, root: Path) -> str:
 def instructions(opts: Options, *, out: Path) -> str:
     lines = ["You run headless in CI. Nobody answers questions: decide and proceed."]
     if opts.sandbox:
-        lines.append(
+        dirs = ", ".join(f"`{d}`" for d in (out, *opts.add_dirs))
+        lines += [
             "Your shell commands have no network. Edit, Write, WebFetch, and WebSearch"
-            f" are off: write files with shell commands, under `{out}`."
-        )
+            f" are off: write files with shell commands, under `{out}`.",
+            f"Outside the repo, you can read only {dirs}. Name each path in full,"
+            " and do not use `cd` or `xargs`: Claude Code refuses `xargs` and a path"
+            " in `$PWD` or `$TMPDIR`, and can refuse a relative path or inline code"
+            " after a `cd`.",
+        ]
     if opts.dry_run:
         lines.append("This is a dry run: never push, open a PR, or comment on GitHub.")
     elif opts.output != "report":
@@ -280,7 +304,10 @@ def instructions(opts: Options, *, out: Path) -> str:
             " GitHub or any other service."
         )
     else:
-        lines.append("Your final message is the report. Keep it short.")
+        lines.append(
+            "Your final message is the report. Keep it short. If your instructions ask"
+            f" for `{out}/report.md`, that file replaces it."
+        )
     return "\n".join(f"- {line}" for line in lines)
 
 
@@ -306,10 +333,21 @@ def claude_settings(opts: Options, *, out: Path) -> dict[str, Any]:
     return {"attribution": ATTRIBUTION, "permissions": permissions, "sandbox": sandbox}
 
 
-def agent_command(opts: Options, *, prompt: str, out: Path) -> list[str]:
+def agent_command(
+    opts: Options,
+    *,
+    prompt: str,
+    out: Path,
+    session: str | None = None,
+    resume: bool = False,
+) -> list[str]:
+    """Returns the CLI command that runs prompt. For Claude Code, session names the
+    session to start, or with resume, the session to go on with."""
     if opts.agent == "claude":
         cmd = [opts.bin or "claude", "-p", "--output-format", "stream-json"]
         cmd += ["--verbose", "--dangerously-skip-permissions"]
+        if session is not None:
+            cmd += ["--resume" if resume else "--session-id", session]
         if opts.sandbox:
             cmd += ["--disallowedTools", UNSANDBOXED_TOOLS]
         cmd += ["--settings", json.dumps(claude_settings(opts, out=out))]
@@ -372,7 +410,8 @@ def run_agent(
     quiet discards its stderr.
 
     On a timeout or an interrupt, kills the whole group, so no build or server it
-    started outlives it.
+    started outlives it. A TimeoutExpired holds the stdout up to the kill as its
+    output.
     """
     proc = subprocess.Popen(
         cmd,
@@ -384,12 +423,14 @@ def run_agent(
     )
     try:
         stdout, _ = proc.communicate(timeout=seconds)
-    except BaseException:
+    except BaseException as e:
         if sys.platform == "win32":
             proc.kill()
         else:
             os.killpg(proc.pid, signal.SIGKILL)
-        proc.communicate()
+        stdout, _ = proc.communicate()
+        if isinstance(e, subprocess.TimeoutExpired):
+            e.output = stdout
         raise
     return proc.returncode, stdout
 
@@ -425,10 +466,15 @@ def refusal(events: Iterable[dict[str, Any]]) -> tuple[int | None, bool]:
     return until, rejected
 
 
-def claude_result(stream: str) -> tuple[str, bool, int | None, bool]:
+def stream_events(stream: str) -> list[dict[str, Any]]:
+    """Returns the events of a Claude Code stream-json run."""
+    # Not splitlines: an event can quote a file that holds \x85 or \u2028.
+    return [json.loads(line) for line in stream.split("\n") if line.strip()]
+
+
+def claude_result(events: list[dict[str, Any]]) -> tuple[str, bool, int | None, bool]:
     """Returns the final message of a Claude Code stream-json run, whether the run
     failed, and its refusal."""
-    events = [json.loads(line) for line in stream.splitlines()]
     message, failed = "", True
     for event in events:
         if event["type"] == "result":
@@ -436,29 +482,205 @@ def claude_result(stream: str) -> tuple[str, bool, int | None, bool]:
     return message, failed, *refusal(events)
 
 
-def run_cli(
-    opts: Options, cmd: list[str], *, env: dict[str, str], quiet: bool = False
+# The API error codes of a Claude Code assistant event, as of Claude Code 2.1.336.
+API_ERRORS = frozenset(
+    {
+        "authentication_failed",
+        "oauth_org_not_allowed",
+        "account_on_hold",
+        "verification_required",
+        "billing_error",
+        "rate_limit",
+        "overloaded",
+        "invalid_request",
+        "model_not_found",
+        "server_error",
+        "unknown",
+        "max_output_tokens",
+        "cloud_credential_error",
+    }
+)
+
+
+# The codes that Claude Code itself gives a permission denial outside auto mode, as of
+# Claude Code 2.1.336. Any other code comes from a host's hook.
+DENIALS = frozenset(
+    {
+        "outside_reads_blocked",
+        "classifier_transcript_too_long",
+        "memory_paused",
+        "call_got_no_result",
+        "save_held_by_check",
+    }
+)
+
+
+def run_summary(
+    events: list[dict[str, Any]], *, minutes_left: int | None = None
 ) -> str:
-    """Runs the agent CLI and returns its final message on stdout.
+    """Returns how a Claude Code stream-json run ended, in counts and names that quote
+    none of its text, so a private run can print it to a public log. A tool that
+    Claude Code did not offer, an unknown API error, or a denial with no fixed code
+    shows as "other", because the model writes the tool name. minutes_left is what the
+    run left of its budget."""
+    model = ""
+    offered: set[str] = set()
+    calls: Counter[str] = Counter()
+    failures: Counter[str] = Counter()
+    denials: Counter[str] = Counter()
+    tools: dict[str, str] = {}
+    errors: list[str] = []
+    end: dict[str, Any] = {}
+    for event in events:
+        kind, subtype = event["type"], event.get("subtype")
+        if kind == "system" and subtype == "init":
+            offered = set(event["tools"])
+            model = event.get("model") or ""
+        elif kind == "system" and subtype == "permission_denied":
+            tool = event["tool_name"] if event["tool_name"] in offered else "other"
+            code = event.get("decision_reason_code")
+            denials[f"{tool} ({code if code in DENIALS else 'other'})"] += 1
+        elif kind == "result":
+            end = event
+        elif kind == "assistant" and event.get("error"):
+            errors.append(event["error"] if event["error"] in API_ERRORS else "other")
+        if kind not in ("assistant", "user"):
+            continue
+        content = event["message"]["content"]
+        for block in content if isinstance(content, list) else []:
+            if block.get("type") == "tool_use":
+                name = block["name"] if block["name"] in offered else "other"
+                tools[block["id"]] = name
+                calls[name] += 1
+            elif block.get("type") == "tool_result" and block.get("is_error"):
+                failures[tools.get(block["tool_use_id"], "other")] += 1
+    used = ", ".join(
+        f"{name} {n}" + (f" ({failures[name]} failed)" if failures[name] else "")
+        for name, n in sorted(calls.items())
+    )
+    stop = f" (stop reason {end['stop_reason']})" if end.get("stop_reason") else ""
+    ended = (
+        f"ended with {end.get('subtype', 'no subtype')}{stop} after"
+        f" {end.get('num_turns', 0)} turns and {end.get('duration_ms', 0) // 1000} s"
+        if end
+        else "ended with no result"
+    )
+    denied = ", ".join(f"{name} {n}" for name, n in sorted(denials.items()))
+    cost = end.get("total_cost_usd")
+    final = "".join(
+        (
+            f" Cost: ${cost:.2f}." if isinstance(cost, int | float) else "",
+            f" Final message: {len(end.get('result') or '')} characters."
+            if end
+            else "",
+            f" Budget left: {minutes_left} min." if minutes_left is not None else "",
+        )
+    )
+    return (
+        f"Claude Code{f' ({model})' if model else ''} {ended}."
+        f" Tools: {used or 'none'}. Denied: {denied or 'none'}."
+        f" API errors: {', '.join(errors) or 'none'}.{final}"
+    )
+
+
+def log_summary(events: list[dict[str, Any]]) -> None:
+    """Prints run_summary to stderr and the step summary, with the minutes the run
+    left before AGENT_DEADLINE. An event that the summary cannot read prints only the
+    type of its error, so a change to Claude Code's stream never fails the agent."""
+    deadline = os.environ.get("AGENT_DEADLINE")
+    left = max(0, (int(deadline) - int(time.time())) // 60) if deadline else None
+    try:
+        summary = run_summary(events, minutes_left=left)
+    except (KeyError, TypeError, AttributeError) as e:
+        summary = f"Could not summarize how Claude Code ended: {type(e).__name__}."
+    print(summary, file=sys.stderr)
+    if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(summary + "\n\n")
+
+
+def run_cli(
+    opts: Options,
+    cmd: list[str],
+    *,
+    env: dict[str, str],
+    quiet: bool = False,
+    seconds: float | None = None,
+) -> str:
+    """Runs the agent CLI for seconds, or --timeout-minutes when None, and returns its
+    final message on stdout. Prints how a Claude Code run ended to stderr and the step
+    summary.
 
     Raises UsageLimit when Claude Code fails at a usage limit, LoginRejected when
     Claude rejects its token, and CalledProcessError on any other failure.
     """
     started = int(time.time())
-    code, stdout = run_agent(
-        cmd, env=env, seconds=opts.timeout_minutes * 60, quiet=quiet
-    )
+    try:
+        if seconds is None:
+            seconds = opts.timeout_minutes * 60
+        code, stdout = run_agent(cmd, env=env, seconds=seconds, quiet=quiet)
+    except subprocess.TimeoutExpired as e:
+        if opts.agent == "claude" and isinstance(e.output, str):
+            # The kill can cut the last line.
+            stream = e.output[: e.output.rfind("\n") + 1]
+            log_summary(stream_events(stream))
+        raise
     if opts.agent != "claude":
         if code != 0:
             raise subprocess.CalledProcessError(code, cmd[:1])
         return stdout
-    message, failed, until, rejected = claude_result(stdout)
+    events = stream_events(stdout)
+    log_summary(events)
+    message, failed, until, rejected = claude_result(events)
     if failed and until is not None:
         raise UsageLimit(until)
     if failed and rejected:
         raise LoginRejected(message, started=started)
     if code != 0 or failed:
         raise subprocess.CalledProcessError(code, cmd[:1], output=message)
+    return message
+
+
+def resume_prompt(minutes: int) -> str:
+    return (
+        f"{minutes} minutes are left before this session stops. Go on with the task:"
+        " take the next item you have not done, as your instructions say. Stop only"
+        " when nothing is left or your instructions say to stop. End with the report of"
+        " the whole session."
+    )
+
+
+def run_session(
+    opts: Options, *, prompt: str, out: Path, env: dict[str, str], quiet: bool = False
+) -> str:
+    """Runs the agent on prompt within --timeout-minutes and returns its final
+    message. With --resume-minutes, resumes the session while more than that many
+    minutes are left, at most MAX_RESUMES times. A resume that fails or times out
+    ends the session with the message of the last run that finished. Raises as
+    run_cli does for the first run, and on a usage limit or a rejected login."""
+    deadline = time.monotonic() + opts.timeout_minutes * 60
+    session = str(uuid.uuid4()) if opts.resume_minutes is not None else None
+    cmd = agent_command(opts, prompt=prompt, out=out, session=session)
+    message = run_cli(opts, cmd, env=env, quiet=quiet)
+    if opts.resume_minutes is None:
+        return message
+    for _ in range(MAX_RESUMES):
+        left = deadline - time.monotonic()
+        if left <= opts.resume_minutes * 60:
+            break
+        print(f"The agent stopped with {left // 60:.0f} minutes left.", file=sys.stderr)
+        cmd = agent_command(
+            opts,
+            prompt=resume_prompt(int(left // 60)),
+            out=out,
+            session=session,
+            resume=True,
+        )
+        try:
+            message = run_cli(opts, cmd, env=env, quiet=quiet, seconds=left)
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as e:
+            print(f"The resumed session did not finish: {e!r}", file=sys.stderr)
+            break
     return message
 
 
@@ -562,6 +784,14 @@ def find_images(opts: Options, *, out: Path) -> list[Path]:
     found = sorted((out / "images").glob("*")) if (out / "images").is_dir() else []
     images = [*opts.images, *found]
     return [p for p in images if p.suffix.lower() in IMAGE_SUFFIXES]
+
+
+def write_report(env: dict[str, str], report: str) -> None:
+    """Writes report to the step summary and the `report` step output."""
+    if path := env.get("GITHUB_STEP_SUMMARY"):
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(report + "\n")
+    write_output(env, name="report", value=report)
 
 
 def write_output(env: dict[str, str], *, name: str, value: str) -> None:
@@ -815,11 +1045,12 @@ def deliver(argv: Sequence[str]) -> int:
         opts.prompt if opts.agent == "claude" else skill_prompt(opts.prompt, root=root)
     )
     prompt = f"{prompt}\n\nHow to deliver:\n{instructions(opts, out=out)}"
-    cmd = agent_command(opts, prompt=prompt, out=out)
     if opts.recipient is not None:
         try:
             agent_env = {**private_env(env, out=out), "AGENT_OUT_DIR": str(out)}
-            stdout = run_cli(opts, cmd, env=agent_env, quiet=True)
+            stdout = run_session(
+                opts, prompt=prompt, out=out, env=agent_env, quiet=True
+            )
             message = read(out / "last-message.md") or stdout.strip()
             write_output(
                 env, name="report", value=encrypt(message, recipient=opts.recipient)
@@ -832,18 +1063,22 @@ def deliver(argv: Sequence[str]) -> int:
     agent_env = git_env if report else gh_env
     agent_env = {**agent_env, "AGENT_OUT_DIR": str(out)}
     try:
-        stdout = run_cli(opts, cmd, env=agent_env)
+        stdout = run_session(opts, prompt=prompt, out=out, env=agent_env)
+    except BaseException:
+        # A run cut short by its time limit or an error still delivers the report
+        # file, which names the PRs the agent opened.
+        if opts.output == "report" and (partial := read(out / "report.md")):
+            write_report(env, partial)
+        raise
     finally:
         # The last token lives at least 15 more minutes, which delivery fits in.
         if stop_refresh is not None:
             stop_refresh()
-    message = read(out / "last-message.md") or stdout.strip()
+    message = read(out / "report.md") or read(out / "last-message.md") or stdout.strip()
 
     images = find_images(opts, out=out)
     if opts.output == "report":
-        if path := env.get("GITHUB_STEP_SUMMARY"):
-            Path(path).write_text(message + "\n")
-        write_output(env, name="report", value=message)
+        write_report(env, message)
         print(message)
         return 0
 

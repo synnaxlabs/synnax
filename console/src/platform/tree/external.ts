@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/platform/tree/children";
+export * from "@/platform/tree/commands";
 export { type ContextMenus, useItems } from "@/platform/tree/context";
 export * from "@/platform/tree/CopyContextMenuItem";
 export * from "@/platform/tree/CopyJSONContextMenuItem";

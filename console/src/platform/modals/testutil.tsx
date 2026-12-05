@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { connection, Synnax as Client } from "@synnaxlabs/client";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import type { aether } from "@synnaxlabs/pluto/ether";
 import { deep } from "@synnaxlabs/x";
@@ -25,6 +26,7 @@ import type { FC, PropsWithChildren, ReactElement, ReactNode } from "react";
 import { Provider } from "react-redux";
 
 import { Analytics } from "@/platform/analytics";
+import { Command } from "@/platform/command";
 import { Modals } from "@/platform/modals";
 import { Portal } from "@/platform/portal";
 import { createTestPortal } from "@/platform/portal/testutil";
@@ -34,10 +36,13 @@ import {
   createConsoleWrapper,
   createMinimalStore,
   createSynnaxWrapper,
+  SHORTCUT_OS,
   type TestStore,
 } from "@/testutil";
 
 const PORTAL = createTestPortal().client;
+
+const BINDINGS = Command.createBindings(Modals.COMMANDS);
 
 // Modal content mounts inside an error Boundary that reads the layout slice, so the
 // stack needs a Redux Provider even though modals themselves live in a separate store.
@@ -52,7 +57,9 @@ const createWrapper = (connectionStatus?: connection.Status): FC<PropsWithChildr
     <Base>
       <Portal.Provider client={PORTAL}>
         <Provider store={store}>
-          <Session.Modals.Context>{children}</Session.Modals.Context>
+          <Shortcut.Provider bindings={BINDINGS} os={SHORTCUT_OS}>
+            <Session.Modals.Context>{children}</Session.Modals.Context>
+          </Shortcut.Provider>
         </Provider>
       </Portal.Provider>
     </Base>
@@ -64,8 +71,8 @@ const createWrapper = (connectionStatus?: connection.Status): FC<PropsWithChildr
 /**
  * The provider stack every modal spec renders within: the proven Pluto-rendering Synnax
  * wrapper (with a null client, since modals never touch the Core), a portal that cannot
- * be reached, a Redux Provider backing the error Boundary, and the per-window modal
- * store Provider.
+ * be reached, a Redux Provider backing the error Boundary, the modal keys, and the
+ * per-window modal store Provider.
  */
 export const Wrapper = createWrapper();
 
@@ -142,6 +149,8 @@ export interface RenderModalOpenerOptions extends Pick<RenderOptions, "onCaughtE
   provider?: FC<PropsWithChildren>;
   /** Builds the console stack. Defaults to createConsoleWrapper. */
   createWrapper?: typeof createConsoleWrapper;
+  /** The keys of the commands the modal provides, for its Shortcut.Provider. */
+  bindings?: Record<string, string[]>;
 }
 
 export interface ModalOpenerHandle<R> {
@@ -175,12 +184,14 @@ export const renderModalOpener = async <Args extends unknown[], R>(
     extra,
     provider: HookProvider,
     createWrapper = createConsoleWrapper,
+    bindings,
   } = options;
   const { wrapper: Console, store: resolvedStore } = await createWrapper({
     client,
     preloadedState,
     store,
     additionalRegistry,
+    bindings,
   });
   const wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Console>
@@ -239,15 +250,15 @@ export const openModal = async <P,>(
   });
 
 /**
- * Presses the Ctrl+Enter save shortcut through the triggers provider. The provider
- * identifies keys by KeyboardEvent.code and treats a modifier as a held key rather than
- * an event flag, and a button's trigger fires on release.
+ * Presses Ctrl+Enter, the submit key of the spec Shortcut provider, on the focused
+ * element, as a browser sends it.
  */
-export const pressSaveTrigger = (): void => {
-  fireEvent.keyDown(window, { key: "Control", code: "ControlLeft" });
-  fireEvent.keyDown(window, { code: "Enter" });
-  fireEvent.keyUp(window, { code: "Enter" });
-  fireEvent.keyUp(window, { key: "Control", code: "ControlLeft" });
+export const pressSubmit = (): void => {
+  const target = document.activeElement ?? document.body;
+  fireEvent.keyDown(target, { key: "Control", code: "ControlLeft", ctrlKey: true });
+  fireEvent.keyDown(target, { key: "Enter", code: "Enter", ctrlKey: true });
+  fireEvent.keyUp(target, { key: "Enter", code: "Enter", ctrlKey: true });
+  fireEvent.keyUp(target, { key: "Control", code: "ControlLeft" });
 };
 
 /**

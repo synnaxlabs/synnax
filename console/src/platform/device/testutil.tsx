@@ -7,10 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, rack, status, type Synnax, task } from "@synnaxlabs/client";
+import {
+  device,
+  rack,
+  type resource,
+  status,
+  type Synnax,
+  task,
+} from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Menu as PMenu } from "@synnaxlabs/lyra/menu";
-import { Errors } from "@synnaxlabs/pluto";
+import { Access, Errors } from "@synnaxlabs/pluto";
 import { deep, id, narrow, TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -34,6 +41,20 @@ import { Session } from "@/session";
 import { createConsoleWrapper, renderSuspended, type TestStore } from "@/testutil";
 
 const path = deep.path<z.infer<typeof deviceFormSchema>>();
+
+export interface CreateGrantProbeProps {
+  resource: resource.ID;
+}
+
+/**
+ * Shows whether the client may create the resource, or "pending" while the query
+ * loads. A spec waits for its text before it asserts that a gated action is absent.
+ */
+export const CreateGrantProbe = ({ resource }: CreateGrantProbeProps): ReactElement => {
+  const { data } = Access.useResultGranted({ objects: resource, action: "create" });
+  return <div>{`create granted:${data ?? "pending"}`}</div>;
+};
+CreateGrantProbe.displayName = "CreateGrantProbe";
 
 export interface CreateTestDeviceOptions extends Partial<
   Pick<

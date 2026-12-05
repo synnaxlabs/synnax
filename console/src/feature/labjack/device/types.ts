@@ -181,6 +181,13 @@ const MUX80_CONNECTORS: [string, bounds.Bounds][] = [
   ["X2", { lower: 120, upper: 127 }],
 ];
 
+/** Whether the analog input port is one that a Mux80 adds to a T7. */
+export const isMux80Port = (port: string): boolean =>
+  Number(port.replace("AIN", "")) >= MUX80_CONNECTORS[0][1].lower;
+
+/** The T7 pins that address an attached Mux80. */
+export const MUX80_ADDRESS_LINES = ["DIO20", "DIO21", "DIO22"];
+
 const T7_AI_PORTS: AIPort[] = [
   ...aiFactory({ lower: 0, upper: 13 }),
   ...MUX80_CONNECTORS.flatMap(([name, b]) =>

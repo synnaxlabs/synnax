@@ -44,6 +44,7 @@ vi.mock("@/session/runtime", async (importOriginal) => {
 });
 
 import { Panel as PanelFeature } from "@/feature/panel";
+import { Command } from "@/platform/command";
 import { Modals } from "@/platform/modals";
 import { Panel } from "@/platform/panel";
 import {
@@ -87,12 +88,15 @@ interface Rendered {
   store: TestStore;
 }
 
+const BINDINGS = Command.createBindings(PanelFeature.COMMANDS);
+
 const setup = async (tabs: panel.Tab[], tabKey: string): Promise<Rendered> => {
   const existing = await createServerPanel(client, { variant: "leaf", tabs });
   const { wrapper, store } = await createPanelWrapper({
     client,
     panelKey: existing.key,
     tabKey,
+    bindings: BINDINGS,
   });
   await primePanel(wrapper, existing.key);
   return { wrapper, panelKey: existing.key, store };
@@ -133,7 +137,7 @@ describe("Panel.TabMenuItems", () => {
       expect(screen.queryByText("Rename")).toBeNull();
     });
 
-    it("starts editing the tab's name", async () => {
+    const renderNamedMenu = async (): Promise<void> => {
       const tab = await resourceTab();
       const { wrapper } = await setup([tab], tab.key);
       const service: Panel.EditableTabNameService = {
@@ -157,12 +161,37 @@ describe("Panel.TabMenuItems", () => {
         </>,
         { wrapper },
       );
-      await waitFor(() => expect(screen.getByText("Resolved Name")).toBeTruthy());
+      await waitFor(() => expect(screen.getByText("Rename")).toBeTruthy());
+    };
+
+    it("starts editing the tab's name", async () => {
+      await renderNamedMenu();
 
       fireEvent.click(screen.getByText("Rename"));
 
       const editing = await awaitTextEditingElement();
       expect(editing.textContent).toEqual("Resolved Name");
+    });
+
+    // The focused tab owns the rename key. A menu that bound it too renamed a second
+    // tab on the same press.
+    it("leaves the rename key to the focused tab", async () => {
+      await renderNamedMenu();
+
+      act(() => {
+        fireEvent.keyDown(window, {
+          key: "Control",
+          code: "ControlLeft",
+          ctrlKey: true,
+        });
+        fireEvent.keyDown(window, { key: "e", code: "KeyE", ctrlKey: true });
+        fireEvent.keyUp(window, { key: "e", code: "KeyE", ctrlKey: true });
+        fireEvent.keyUp(window, { key: "Control", code: "ControlLeft" });
+      });
+
+      expect(
+        screen.getByText("Resolved Name").getAttribute("contenteditable"),
+      ).not.toBe("true");
     });
   });
 

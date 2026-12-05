@@ -146,6 +146,17 @@ jobs:
             echo "touched=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # Go keeps its caches and link scratch on the OS disk (C:), and two Core builds
+      # overflow its free space. RUNNER_TEMP sits on the larger workspace drive.
+      - name: Move the Go caches off the OS disk
+        if: steps.base.outputs.touched == 'true' && matrix.go && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\gotmp" | Out-Null
+          Add-Content $env:GITHUB_ENV "GOCACHE=$env:RUNNER_TEMP\gocache"
+          Add-Content $env:GITHUB_ENV "GOMODCACHE=$env:RUNNER_TEMP\gomod"
+          Add-Content $env:GITHUB_ENV "GOTMPDIR=$env:RUNNER_TEMP\gotmp"
+
       - name: Set up Go
         if: steps.base.outputs.touched == 'true' && matrix.go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
