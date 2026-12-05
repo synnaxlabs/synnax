@@ -1219,6 +1219,20 @@ TEST(Receiver, NamesICDOfMessageThatFails) {
     ASSERT_EQ(err.data(), "message frame of ICD second: channel 3 does not exist");
 }
 
+/// @brief it should name the ICD of a message that the task reads no fields of, when
+/// the entries read more than one ICD.
+TEST(Receiver, NamesICDOfMessageWithNoFieldsRead) {
+    const auto a = lines("A", 2, 1, "first");
+    auto b = lines("B", 3, 4, "second");
+    b.read.bindings.clear();
+    const auto err = refused({a.entry(), b.entry()}, {a.ic, b.ic}, a.channels);
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "the task reads no fields of message \"frame\" of ICD second"
+    );
+}
+
 /// @brief it should read each datagram with no framing as one message, and send the
 /// query unframed.
 TEST(Receiver, ReadsEachDatagramAsOneMessage) {
