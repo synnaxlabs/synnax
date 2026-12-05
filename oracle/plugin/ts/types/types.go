@@ -511,7 +511,7 @@ func findKeyTypeTypeOverride(
 			if f.Name == keyFieldName {
 				if typ, ok := table.Get(f.Type.Name); ok {
 					// Check if the type has a @ts type override
-					return getTypeTypeOverride(typ, "ts")
+					return getTypeTypeOverride(typ)
 				}
 			}
 		}
@@ -548,7 +548,7 @@ func (p *Plugin) processTypeDef(td resolution.Type, data *templateData) typeDefD
 	switch form := td.Form.(type) {
 	case resolution.DistinctForm:
 		toNumber, toString := typeDefConversions(td)
-		if typeOverride := getTypeTypeOverride(td, "ts"); typeOverride != "" {
+		if typeOverride := getTypeTypeOverride(td); typeOverride != "" {
 			return p.processOverriddenTypeDef(
 				td, form, typeOverride, toNumber, toString, data,
 			)
@@ -2252,8 +2252,8 @@ func getFieldTypeOverride(field resolution.Field, domainName string) string {
 	return domain.GetFieldType(field, domainName)
 }
 
-func getTypeTypeOverride(typ resolution.Type, domainName string) string {
-	return domain.GetType(typ, domainName)
+func getTypeTypeOverride(typ resolution.Type) string {
+	return domain.GetType(typ, "ts")
 }
 
 func (p *Plugin) typeRefToZod(
@@ -3013,7 +3013,7 @@ func isBigInt(
 		return isBigIntPrimitive(tsTypeOverride)
 	}
 	for _, t := range validation.TypeChain(typeRef, table) {
-		if o := getTypeTypeOverride(t, "ts"); o != "" {
+		if o := getTypeTypeOverride(t); o != "" {
 			return isBigIntPrimitive(o)
 		}
 		if omit.IsSkipped(t, "ts") {
@@ -3302,7 +3302,7 @@ func intDefault(
 	stringTyped := tsTypeOverride == "string"
 	if !stringTyped {
 		if resolved, ok := typeRef.Resolve(table); ok &&
-			getTypeTypeOverride(resolved, "ts") == "string" {
+			getTypeTypeOverride(resolved) == "string" {
 			stringTyped = true
 		}
 	}
