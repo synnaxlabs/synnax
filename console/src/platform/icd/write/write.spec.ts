@@ -145,8 +145,14 @@ describe("ICD.Write.create bindings of a multiplexed binary message", () => {
       ...createBinaryField("mode", "unsigned", 0),
       default: "1",
     });
-    const low = { ...createSelected("low", 8, mode, [1]), default: "0" };
-    const count = { ...createBinaryField("count", "unsigned", 16), default: "0" };
+    const low = icd.binaryFieldZ.parse({
+      ...createSelected("low", 8, mode, [1]),
+      default: "0",
+    });
+    const count = icd.binaryFieldZ.parse({
+      ...createBinaryField("count", "unsigned", 16),
+      default: "0",
+    });
     expect(ICD.Write.create(createBinaryMessage([mode, low, count])).bindings).toEqual([
       onChannel(low),
     ]);

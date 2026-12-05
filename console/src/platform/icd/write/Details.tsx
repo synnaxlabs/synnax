@@ -238,7 +238,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   // A multiplexor holds a whole number.
   const multiplexorKind =
     multiplexes && (fixed === "unsigned" || fixed === "integer") ? fixed : null;
-  const [refusedValue, setRefusedValue] = useState<string | null>(null);
+  const [refused, setRefused] = useState(false);
   // An edit of a multiplexor also moves the channels to the fields that it selects.
   const setBindings = (next: icd.WriteBinding[]) => {
     const held = multiplexes ? heldMessage(formats, icdKey, message) : null;
@@ -247,11 +247,10 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
     const selected = held == null ? next : select(held, next);
     // The Core refuses a write with no channel on a field that it sends.
     if (held != null && channeled(held, bindings) && !channeled(held, selected)) {
-      const b = next.find((n) => n.field === key);
-      setRefusedValue(String(b?.type === "value" ? b.value.value : field.default));
+      setRefused(true);
       return;
     }
-    setRefusedValue(null);
+    setRefused(false);
     set(path, selected);
   };
   const handleMode = (mode: Mode) => {
@@ -410,10 +409,9 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
               .
             </Text.Text>
           )}
-          {refusedValue != null && (
+          {refused && (
             <Text.Text status="error">
-              The value {refusedValue} selects no field on a channel.{" "}
-              {ONLY_CHANNEL_HELP}
+              This value selects no field on a channel. {ONLY_CHANNEL_HELP}
             </Text.Text>
           )}
         </PForm.Section>

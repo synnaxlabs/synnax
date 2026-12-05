@@ -1193,10 +1193,11 @@ describe("MQTT Write form", () => {
         await group.findByText(
           "A fixed multiplexor does not select this field, so it cannot take a channel.",
         );
-        expect(group.getByRole("button", { name: "Remove channel" })).toHaveProperty(
-          "disabled",
-          true,
-        );
+        expect(
+          group
+            .getByRole("button", { name: "Remove channel" })
+            .getAttribute("aria-disabled"),
+        ).toBe("true");
         group.getByText("A message needs at least one field on a channel.");
         fireEvent.click(
           await screen.findByRole("treeitem", { name: /plant\/valve\/set/ }),
@@ -1226,7 +1227,7 @@ describe("MQTT Write form", () => {
         fireEvent.change(input, { target: { value: "3" } });
         fireEvent.blur(input);
         await group.findByText(
-          "The value 3 selects no field on a channel. A message needs at least one field on a channel.",
+          "This value selects no field on a channel. A message needs at least one field on a channel.",
         );
         const [saved] = await retrieveTargets(draft.key);
         expect(saved.type === "plain" ? saved.message.bindings : []).toEqual(bindings);
