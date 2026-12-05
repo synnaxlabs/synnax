@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -79,6 +80,45 @@ TEST_F(ArgsTest, TestRequiredIntegerInvalidFormat) {
     ASSERT_OCCURRED_AS(parser.error(), errors::VALIDATION);
     ASSERT_EQ(parser.error().message(), "[sy.validation] --count: Invalid value");
     cleanup(argc, argv);
+}
+
+/// @brief it should return an error when an integer argument does not fit the type.
+TEST_F(ArgsTest, TestIntegerOutOfRange) {
+    parser = Parser(std::vector<std::string>{"program", "--port", "70000"});
+    parser.field<std::uint16_t>("--port", 9090);
+    ASSERT_OCCURRED_AS(parser.error(), errors::VALIDATION);
+    ASSERT_EQ(
+        parser.error().message(),
+        "[sy.validation] --port: must be between 0 and 65535"
+    );
+}
+
+/// @brief it should return an error when an unsigned argument is negative.
+TEST_F(ArgsTest, TestUnsignedNegative) {
+    parser = Parser(std::vector<std::string>{"program", "--max-retries", "-1"});
+    parser.field<std::uint32_t>("--max-retries", 5);
+    ASSERT_OCCURRED_AS(parser.error(), errors::VALIDATION);
+    ASSERT_EQ(
+        parser.error().message(),
+        "[sy.validation] --max-retries: must be between 0 and 4294967295"
+    );
+}
+
+/// @brief it should return an error when an integer argument has trailing text.
+TEST_F(ArgsTest, TestIntegerTrailingText) {
+    parser = Parser(std::vector<std::string>{"program", "--count", "42abc"});
+    const auto count = parser.field<int>("--count");
+    ASSERT_EQ(count, 0);
+    ASSERT_OCCURRED_AS(parser.error(), errors::VALIDATION);
+    ASSERT_EQ(parser.error().message(), "[sy.validation] --count: Invalid value");
+}
+
+/// @brief it should return an error when an integer in a list has trailing text.
+TEST_F(ArgsTest, TestIntegerListTrailingText) {
+    parser = Parser(std::vector<std::string>{"program", "--numbers=1,2x,3"});
+    const auto numbers = parser.field<std::vector<int>>("numbers");
+    ASSERT_TRUE(numbers.empty());
+    ASSERT_OCCURRED_AS(parser.error(), errors::VALIDATION);
 }
 
 /// @brief it should return the default value when an optional argument is missing.
