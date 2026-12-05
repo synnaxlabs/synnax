@@ -65,12 +65,18 @@ const Calculated = ({
     query: primitive.isZero(channelKey) ? null : { key: channelKey },
     afterSave: ({ reset }) => {
       if (!isEdit) capture("channel_created", { calculated: true });
-      if (createMore) reset();
-      else close();
+      if (!createMore) {
+        close();
+        return;
+      }
+      reset();
+      // The editor reads its value only on mount.
+      setResets((n) => n + 1);
     },
   });
   Modals.useBusy(variant === "loading");
   const [createMore, setCreateMore] = useState(false);
+  const [resets, setResets] = useState(0);
   const operationType = Form.useFieldValue(path.operations[0].type, {
     optional: true,
     ctx: form,
@@ -93,6 +99,7 @@ const Calculated = ({
             {({ value, onChange }) => (
               <Flex.Box grow className={CSS.B("calculated", "editor")}>
                 <Code.Editor
+                  key={resets}
                   initialValue={value}
                   language={Arc.NAME}
                   onValueChange={onChange}
@@ -158,7 +165,7 @@ const Calculated = ({
           {variant !== "success" && <Status.Summary status={stat} center={false} />}
         </Nav.Bar.Start>
         <Nav.Bar.End align="center" gap="large">
-          {isEdit && (
+          {!isEdit && (
             <Flex.Box x align="center" gap="small">
               <Input.Switch value={createMore} onChange={setCreateMore} />
               <Text.Text color={9}>Create more</Text.Text>
