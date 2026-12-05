@@ -1516,19 +1516,21 @@ var typedDevices = []resource.Type{
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:
-// schematics, tables, and Arcs move onto the channel that takes the path, while the
-// records that holders names, typed devices, Kafka clusters, the index, statuses, and
-// path histories keep the deleted key. Line plots and logs keep their links, since a
-// delete detaches them before any heal.
+// the display fields of schematics and tables, and the reads and writes of Arcs, move
+// onto the channel that takes the path, while schematic command fields, the records
+// that holders names, typed devices, Kafka clusters, the index, statuses, and path
+// histories keep the deleted key. A command field keeps it because a heal with no
+// dialog, such as a create, must never rebind an operator control to a new channel.
+// Line plots and logs keep their links, since a delete detaches them before any heal.
 func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
 		Links: map[gorp.ReferenceID]tree.Policy{
 			{Table: "schematic", Name: "nodes.config.channel"}:               retarget,
-			{Table: "schematic", Name: "nodes.config.command_channel"}:       retarget,
+			{Table: "schematic", Name: "nodes.config.command_channel"}:       keep,
 			{Table: "schematic", Name: "nodes.config.state_channel"}:         retarget,
-			{Table: "schematic", Name: "nodes.config.commands.channel"}:      retarget,
-			{Table: "schematic", Name: "nodes.config.states.source.command"}: retarget,
+			{Table: "schematic", Name: "nodes.config.commands.channel"}:      keep,
+			{Table: "schematic", Name: "nodes.config.states.source.command"}: keep,
 			{Table: "schematic", Name: "nodes.config.states.source.key"}:     retarget,
 			{Table: "table", Name: "rows.cells.config.channel"}:              retarget,
 			{Table: "lineplot", Name: "channels"}:                            keep,

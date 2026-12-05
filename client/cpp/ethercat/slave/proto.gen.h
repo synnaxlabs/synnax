@@ -193,6 +193,7 @@ StatusDetails::to_proto() const {
     ::service::ethercat_slave::pb::StatusDetails pb;
     pb.set_rack(this->rack);
     pb.set_slave(this->slave.to_string());
+    pb.set_connected(this->connected);
     return {pb, x::errors::NIL};
 }
 
@@ -205,6 +206,7 @@ StatusDetails::from_proto(const ::service::ethercat_slave::pb::StatusDetails &pb
         if (err) return {{}, err};
         cpp.slave = v;
     }
+    cpp.connected = pb.connected();
     return {cpp, x::errors::NIL};
 }
 

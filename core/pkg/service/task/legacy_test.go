@@ -755,7 +755,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		var id resource.ID
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			id, err = imexSvc.Import(ctx, tx, env, imex.ImportOptions{
-				FileName: name + ".json",
+				Filename: name + ".json",
 			})
 			return err
 		})).To(Succeed())

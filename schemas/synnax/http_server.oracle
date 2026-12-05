@@ -16,6 +16,7 @@ import "schemas/x/filter"
 import "schemas/x/http"
 import "schemas/x/net"
 import "schemas/x/patch"
+import "schemas/x/payload"
 import "schemas/x/telem"
 
 @cpp output "client/cpp/http/server"
@@ -86,9 +87,8 @@ Auth union on type {
 }
 
 BaseResponse struct {
-    pointer string {
-        @doc value   "is the JSON Pointer to the value in the response body."
-        @go validate pattern "^(/([^~/]|~[01])*)*$" "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1"
+    pointer payload.Pointer {
+        @doc value "is the JSON Pointer to the value in the response body."
     }
 
     @doc value  "carries the fields that every expected response shares."
@@ -197,21 +197,20 @@ Read struct {
         @doc value         "uniquely identifies the binding within the server."
         @validate required
     }
-    request ReadRequest {
+    request ReadRequest     {
         @doc value "is the request whose responses hold the value."
     }
-    pointer string = "" {
-        @doc value   "is the JSON Pointer to the value in the response body."
-        @go validate pattern "^(/([^~/]|~[01])*)*$" "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1"
+    pointer payload.Pointer = "" {
+        @doc value "is the JSON Pointer to the value in the response body."
     }
-    index   channel.Key {
+    index   channel.Key     {
         @doc value         "is the index channel of the channel."
         @ref direction     write
         @ref kind          use
         @ref on_delete     restrict
         @validate required
     }
-    channel channel.Key {
+    channel channel.Key     {
         @doc value         "is the channel that holds the samples of the value."
         @ref direction     write
         @ref kind          use

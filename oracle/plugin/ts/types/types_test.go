@@ -86,7 +86,7 @@ var _ = Describe("TS Types Plugin", func() {
 			`, "thing", loader, typesPlugin)
 			ExpectContent(resp, "thing/types.gen.ts").ToContain(
 				"serial?: filter.Ordered<z.ZodNumber>;",
-				"serial: filter.orderedZ(z.number()).optional(),",
+				"serial: filter.orderedZ(z.int().nonnegative()).optional(),",
 				"count?: filter.Ordered<z.ZodBigInt>;",
 				"count: filter.orderedZ(z.int64()).optional(),",
 			)
@@ -466,6 +466,42 @@ var _ = Describe("TS Types Plugin", func() {
 				resp := MustGenerate(source, "config", loader, typesPlugin)
 				ExpectContent(resp, "types.gen.ts").
 					ToContain("rate: rateZ.check(z.lte(100))")
+			},
+		)
+
+		It(
+			"Should keep an integer overridden to number a safe integer",
+			func() {
+				source := `
+				@ts output "out"
+
+				Count int32 {
+					@ts type "number"
+				}
+
+				Config struct {
+					serial  uint64 = 0 {
+						@ts type "number"
+					}
+					offset  int64 {
+						@ts type "number"
+					}
+					counts  uint32[] {
+						@ts type "number"
+					}
+					rate    float64 {
+						@ts type "number"
+					}
+				}
+			`
+				resp := MustGenerate(source, "config", loader, typesPlugin)
+				ExpectContent(resp, "types.gen.ts").ToContain(
+					"export const countZ = z.int();",
+					"serial: z.int().nonnegative().default(0),",
+					"offset: z.int(),",
+					"counts: z.int().nonnegative().array()",
+					"rate: z.number(),",
+				)
 			},
 		)
 
