@@ -96,8 +96,14 @@ func (db *DB) removeDeleted(ctx context.Context) {
 			}
 			pending.Remove(key)
 			if err = db.removeLogKey(ctx, key); err != nil {
-				switch {
-				case ctx.Err() == nil:
+				if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+					db.L.Debug(
+						"removal of a deleted channel stopped with Run; its key loads as "+
+							"torn at the next Open, and a Delete of the key removes its "+
+							"directory",
+						zap.Uint32("key", key),
+					)
+				} else {
 					db.errorHandler(channel.Wrap(key, errors.Mark(
 						errors.Wrap(
 							err,
@@ -105,13 +111,6 @@ func (db *DB) removeDeleted(ctx context.Context) {
 						),
 						ErrRemoveFailed,
 					)))
-				case errors.Is(err, ctx.Err()):
-					db.L.Debug(
-						"removal of a deleted channel stopped with Run; its key loads as "+
-							"torn at the next Open, and a Delete of the key removes its "+
-							"directory",
-						zap.Uint32("key", key),
-					)
 				}
 				continue
 			}

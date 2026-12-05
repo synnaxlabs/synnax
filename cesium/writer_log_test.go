@@ -990,9 +990,108 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 	})
 })
 
-// logGate holds each sync after the next n, of a log file that opened before it armed,
-// until pass lets the sync go or release closes. reached counts the syncs that it held,
-// and passed the ones that it let go.
+var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
+	"stops", func() {
+	It("Should send the failure to the error handler, and leave the key for the next "+
+		"Open", func(ctx SpecContext) {
+		var (
+			mem     = xfs.NewMem()
+			clock   = GenerateChannelKey()
+			dir     = strconv.Itoa(int(clock))
+			errHeld = xerrors.New("the held removal failed")
+			hold    = removeHoldFS{
+				FS:      mem,
+				name:    dir + "/channel",
+				err:     errHeld,
+				entered: make(chan struct{}, 1),
+				fail:    make(chan struct{}),
+			}
+			fail   = sync.OnceFunc(func() { close(hold.fail) })
+			failed = make(chan error, 8)
+			db     = MustSucceed(cesium.Open(
+				ctx,
+				"",
+				cesium.WithFS(hold),
+				cesium.WithPointerLog(),
+				cesium.WithErrorHandler(func(err error) { failed <- err }),
+			))
+			runCtx, cancel = context.WithCancel(ctx)
+			stop           = GoRun(runCtx, db.Run)
+		)
+		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+		DeferCleanup(func() { Expect(stop()).To(Succeed()) })
+		DeferCleanup(cancel)
+		DeferCleanup(fail)
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key: clock, IsIndex: true, DataType: telem.TimestampT,
+		})).To(Succeed())
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{clock},
+			Start:    10 * telem.SecondTS,
+		}))
+		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(10)))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
+		Eventually(hold.entered).Should(Receive())
+		cancel()
+		fail()
+		Expect(stop()).To(Succeed())
+		Expect(failed).To(Receive(SatisfyAll(
+			MatchError(errHeld),
+			beMarked(cesium.ErrRemoveFailed),
+			MatchError(ContainSubstring(
+				"failed to remove the files of a deleted channel",
+			)),
+		)))
+
+		Expect(db.Close()).To(Succeed())
+		db = MustSucceed(
+			cesium.Open(ctx, "", cesium.WithFS(mem), cesium.WithPointerLog()),
+		)
+		stop = GoRun(ctx, db.Run)
+		Expect(db.RetrieveChannel(ctx, clock)).Error().
+			To(MatchError(cesium.ErrChannelNotFound))
+		Eventually(
+			mem.Exists,
+		).WithArguments(dir).
+			WithTimeout(10 * time.Second).
+			Should(BeFalse())
+	})
+})
+
+// removeHoldFS holds the Remove of name until fail closes, then fails it with err.
+type removeHoldFS struct {
+	xfs.FS
+	name    string
+	err     error
+	entered chan struct{}
+	fail    chan struct{}
+}
+
+func (f removeHoldFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	f.FS = sub
+	return f, nil
+}
+
+func (f removeHoldFS) Remove(name string) error {
+	if name != f.name {
+		return f.FS.Remove(name)
+	}
+	select {
+	case f.entered <- struct{}{}:
+	default:
+	}
+	<-f.fail
+	return f.err
+}
+
+// logGate holds each sync after the next n until pass lets one go or release closes.
+// reached counts the syncs that it held, and passed the ones that it let go.
 type logGate struct {
 	armed   atomic.Bool
 	left    atomic.Int64
@@ -1019,7 +1118,7 @@ func (g *logGate) wait() {
 	g.passed.Add(1)
 }
 
-// logGateFS holds the syncs of log files at its gate.
+// logGateFS holds at its gate the syncs of the log files it opens before the gate arms.
 type logGateFS struct {
 	xfs.FS
 	gate *logGate
