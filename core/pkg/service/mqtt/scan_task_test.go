@@ -70,6 +70,69 @@ func withTLS(trust tls.ServerTrustVariant) func(*mqttbroker.Broker) {
 	}
 }
 
+// createCA stores the CA in caFile as a certificate and returns its key.
+func createCA(ctx context.Context, caFile string) certificate.Key {
+	GinkgoHelper()
+	c := certificate.Certificate{Variant: certificate.StoredCertificate{
+		Base: certificate.Base{Name: "Broker CA"},
+		Pem:  string(MustSucceed(os.ReadFile(filepath.Clean(caFile)))),
+	}}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return certSvc.NewWriter(tx).Create(ctx, &c, nil)
+	})).To(Succeed())
+	return c.Base().Key
+}
+
+// replaceCA replaces the PEM of the certificate ca with the CA in caFile.
+func replaceCA(ctx context.Context, ca certificate.Key, caFile string) {
+	GinkgoHelper()
+	pem := MustSucceed(os.ReadFile(filepath.Clean(caFile)))
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		_, err := certSvc.NewWriter(tx).Apply(
+			ctx,
+			ca,
+			certificate.NewReplacePemAction(
+				certificate.ReplacePemPayload{Pem: string(pem)},
+			),
+		)
+		return err
+	})).To(Succeed())
+}
+
+// createPassword stores value as a secret and returns its key.
+func createPassword(ctx context.Context, value string) secret.Key {
+	GinkgoHelper()
+	s := secret.Secret{Variant: secret.StoredSecret{
+		Base: secret.Base{Name: "Broker password"},
+	}}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return secretSvc.NewWriter(tx).Create(ctx, &s, []byte(value))
+	})).To(Succeed())
+	return s.Base().Key
+}
+
+// replacePassword replaces the value of the secret key with value.
+func replacePassword(ctx context.Context, key secret.Key, value string) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		_, err := secretSvc.NewWriter(tx).Apply(
+			ctx,
+			key,
+			secret.NewReplaceValueAction(secret.ReplaceValuePayload{Value: value}),
+		)
+		return err
+	})).To(Succeed())
+}
+
+// withPassword makes a broker log in as username with the password of the secret key.
+func withPassword(username string, key secret.Key) func(*mqttbroker.Broker) {
+	return func(b *mqttbroker.Broker) {
+		b.Auth = mqttbroker.Auth{Variant: mqttbroker.UsernameAuth{
+			Username: username, Password: &key,
+		}}
+	}
+}
+
 // noEdit leaves a broker as it is.
 func noEdit(context.Context, *mqttbroker.Broker) {}
 
@@ -315,18 +378,6 @@ var _ = Describe("Scan task", func() {
 			return stat
 		}
 		// createCA stores the CA of caFile as a certificate.
-		createCA := func(ctx context.Context, caFile string) certificate.Key {
-			GinkgoHelper()
-			c := certificate.Certificate{Variant: certificate.StoredCertificate{
-				Base: certificate.Base{Name: "Broker CA"},
-				Pem:  string(MustSucceed(os.ReadFile(filepath.Clean(caFile)))),
-			}}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return certSvc.NewWriter(tx).Create(ctx, &c, nil)
-			})).To(Succeed())
-			return c.Base().Key
-		}
-
 		It("Should send the username and the password of a stored secret",
 			func(ctx SpecContext) {
 				broker := startBrokerWith(brokerOptions{
@@ -362,35 +413,13 @@ var _ = Describe("Scan task", func() {
 				broker := startBrokerWith(brokerOptions{
 					username: "operator", password: "valve-7",
 				})
-				s := secret.Secret{Variant: secret.StoredSecret{
-					Base: secret.Base{Name: "Broker password"},
-				}}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return secretSvc.NewWriter(tx).Create(ctx, &s, []byte("valve-7"))
-				})).To(Succeed())
-				key := s.Base().Key
+				key := createPassword(ctx, "valve-7")
 				dev := createBroker(
-					ctx,
-					rackKey,
-					broker.port,
-					func(b *mqttbroker.Broker) {
-						b.Auth = mqttbroker.Auth{Variant: mqttbroker.UsernameAuth{
-							Username: "operator", Password: &key,
-						}}
-					},
+					ctx, rackKey, broker.port, withPassword("operator", key),
 				)
 				startRead(ctx, configureRead(ctx, dev))
 				Eventually(broker.clientCount).Should(Equal(1))
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					_, err := secretSvc.NewWriter(tx).Apply(
-						ctx,
-						key,
-						secret.NewReplaceValueAction(
-							secret.ReplaceValuePayload{Value: "wrong"},
-						),
-					)
-					return err
-				})).To(Succeed())
+				replacePassword(ctx, key, "wrong")
 				Eventually(broker.clientCount).Should(Equal(0))
 			},
 		)
@@ -448,17 +477,7 @@ var _ = Describe("Scan task", func() {
 					)
 					startRead(ctx, configureRead(ctx, dev))
 					Eventually(broker.clientCount).Should(Equal(1))
-					pem := MustSucceed(os.ReadFile(filepath.Clean(otherCA)))
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						_, err := certSvc.NewWriter(tx).Apply(
-							ctx,
-							ca,
-							certificate.NewReplacePemAction(
-								certificate.ReplacePemPayload{Pem: string(pem)},
-							),
-						)
-						return err
-					})).To(Succeed())
+					replaceCA(ctx, ca, otherCA)
 					Eventually(broker.clientCount).Should(Equal(0))
 				},
 			)

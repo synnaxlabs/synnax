@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -946,6 +947,59 @@ var _ = Describe("Edge task", func() {
 				Eventually(movedHost.births, 10*time.Second).Should(HaveLen(1))
 				Expect(movedHost.births()[0].bdSeq()).To(Equal(uint64(1)))
 				Eventually(broker.clientCount).Should(BeZero())
+			},
+		)
+
+		It("Should reconnect with a death when its password secret changes",
+			func(ctx SpecContext) {
+				broker = startBrokerWith(brokerOptions{
+					username: "operator", password: "valve-7",
+				})
+				host = startHost(broker)
+				key := createPassword(ctx, "valve-7")
+				dev = createBroker(
+					ctx, rackKey, broker.port, withPassword("operator", key),
+				)
+				start(ctx, edgeConfig(
+					dev, edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
+				))
+				replacePassword(ctx, key, "wrong")
+				Eventually(host.deaths).Should(HaveLen(1))
+				Eventually(broker.clientCount).Should(BeZero())
+				Consistently(host.births, 300*time.Millisecond).Should(HaveLen(1))
+			},
+		)
+
+		It("Should reconnect with a death when its CA is replaced",
+			func(ctx SpecContext) {
+				tlsCfg, caFile := createCerts()
+				_, otherCA := createCerts()
+				broker = startBrokerWith(brokerOptions{tls: tlsCfg})
+				host = startHost(broker)
+				ca := createCA(ctx, caFile)
+				dev = createBroker(
+					ctx,
+					rackKey,
+					broker.port,
+					withTLS(tls.CertificateAuthorityServerTrust{Certificate: ca}),
+				)
+				start(ctx, edgeConfig(
+					dev, edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
+				))
+				replaceCA(ctx, ca, otherCA)
+				Eventually(host.deaths).Should(HaveLen(1))
+				Eventually(broker.clientCount).Should(BeZero())
+			},
+		)
+
+		It("Should keep its session through a change to another secret",
+			func(ctx SpecContext) {
+				start(ctx, edgeConfig(
+					dev, edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
+				))
+				replacePassword(ctx, createPassword(ctx, "a"), "b")
+				Consistently(host.deaths, 300*time.Millisecond).Should(BeEmpty())
+				Expect(broker.clientCount()).To(Equal(1))
 			},
 		)
 
