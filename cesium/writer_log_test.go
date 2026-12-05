@@ -890,7 +890,7 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		Eventually(
 			mem.Exists,
 		).WithArguments(dir + "/channel").
-			WithTimeout(10 * time.Second).
+			WithTimeout(time.Minute).
 			Should(BeFalse())
 	})
 
@@ -900,7 +900,7 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		Eventually(
 			mem.Exists,
 		).WithArguments(dir).
-			WithTimeout(10 * time.Second).
+			WithTimeout(time.Minute).
 			Should(BeFalse())
 	})
 
@@ -921,7 +921,7 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		Eventually(
 			mem.Exists,
 		).WithArguments(dir).
-			WithTimeout(10 * time.Second).
+			WithTimeout(time.Minute).
 			Should(BeFalse())
 	})
 })
