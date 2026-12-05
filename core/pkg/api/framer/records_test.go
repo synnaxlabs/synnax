@@ -12,6 +12,7 @@ package framer_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -478,19 +479,19 @@ var _ = Describe("Change channels", func() {
 			resource.ID{Type: resource.TypeTask},
 		)
 		MustSucceed(svc.Arc.DeployProgram(ctx, a.Base().Key, rk.Key))
-		res := MustSucceed(client.Receive())
+		in, out := chs[0].ResourceID().String(), chs[1].ResourceID().String()
 		var sent []string
-		for _, series := range res.Frame.Get(ch.Key()).Series {
-			for sample := range series.Samples() {
-				sent = append(sent, string(sample))
+		for !slices.Contains(sent, in) || !slices.Contains(sent, out) {
+			res := MustSucceed(client.Receive())
+			for _, series := range res.Frame.Get(ch.Key()).Series {
+				for sample := range series.Samples() {
+					sent = append(sent, string(sample))
+				}
 			}
 		}
-		// The drift record that the deploy creates holds the channels and the task.
-		Expect(sent).To(ConsistOf(
-			chs[0].ResourceID().String(),
-			chs[1].ResourceID().String(),
-			tsk.ResourceID().String(),
-		))
+		// The task's compile can write its drift record before the deploy, so the task
+		// target comes in any frame or in none.
+		Expect(sent).To(HaveEach(BeElementOf(in, out, tsk.ResourceID().String())))
 	})
 
 	Describe("reference changes on a stream", func() {
