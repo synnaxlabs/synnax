@@ -13,6 +13,7 @@ syntax = "proto3";
 
 package service.icd.pb;
 
+import "core/pkg/service/resource/pb/resource.proto";
 import "x/go/payload/pb/payload.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/service/icd/pb";
@@ -132,6 +133,9 @@ message Checksum {
   // byte_order is the byte order of the checksum.
   ByteOrder byte_order = 2;
 }
+message ResourceIdList {
+  repeated .service.resource.pb.ID values = 1;
+}
 
 // ICD is an interface control document: the messages a system sends and receives, and
 // how to parse each one.
@@ -145,6 +149,9 @@ message ICD {
   // framing is how a byte stream splits into the ICD's messages, or absent when each
   // message arrives whole.
   optional Framing framing = 4;
+  // uses are the tasks that use the ICD and that the caller can read, filled only when
+  // a retrieve request asks for them.
+  ResourceIdList uses = 5;
 }
 message WhereList {
   repeated Where values = 1;
