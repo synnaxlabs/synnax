@@ -16,7 +16,7 @@ import {
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { id } from "@synnaxlabs/x";
+import { deep, id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { assert, beforeAll, describe, expect, it } from "vitest";
@@ -112,6 +112,24 @@ const awaitStatus = async (
     );
     expect(matched).toBe(true);
   });
+};
+
+// The Core refuses to delete a channel that a slave holds, so this drops the state
+// bindings first. An upgrade leaves the same slave when a user deleted its state index.
+const deleteStateIndex = async (slave: string, task: string) => {
+  const deployed = await client.ethercat.slaves.retrieve({ key: slave });
+  const cleared = deep.copy(deployed);
+  delete cleared.writeStateIndex;
+  for (const binding of cleared.writeBindings) delete binding.state;
+  await client.tasks.delete(task);
+  await client.ethercat.slaves.dispatch(
+    slave,
+    EtherCAT.Slave.diff(deployed, cleared, ["writeStateIndex", "writeBindings"]),
+  );
+  const states = deployed.writeBindings.flatMap(({ state }) => state ?? []);
+  await client.channels.delete(states);
+  if (deployed.writeStateIndex != null)
+    await client.channels.delete(deployed.writeStateIndex);
 };
 
 describe("Write", () => {
@@ -427,6 +445,45 @@ describe("Write", () => {
       expect(saved.config.channels[0].cmdChannel).toBe(bound.cmdChannel);
       expect(saved.config.channels[0].stateChannel).toBe(bound.stateChannel);
     });
+  });
+
+  // A custom command name is not reused by name, so it fails on the name it holds.
+  it("should keep a custom command channel when the state index is recreated", async () => {
+    const slave = await createRackSlave(testRack.key, {
+      identifier: createIdentifier(),
+      pdos: createPDOs(),
+    });
+    const config = {
+      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
+      channels: [
+        {
+          ...EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
+          cmdChannelName: uniqueName("ecat_cmd"),
+        },
+      ],
+    };
+    const first = await renderWrite(config);
+    const firstTask = await deployAndAwaitTask(
+      client,
+      first.container,
+      first.draft.key,
+      EtherCAT.Task.WRITE_SCHEMAS,
+    );
+    first.unmount();
+    const [bound] = firstTask.config.channels;
+    await deleteStateIndex(slave.key, firstTask.key);
+
+    const second = await renderWrite(config);
+    const secondTask = await deployAndAwaitTask(
+      client,
+      second.container,
+      second.draft.key,
+      EtherCAT.Task.WRITE_SCHEMAS,
+    );
+    const [rebound] = secondTask.config.channels;
+    expect(rebound.cmdChannel).toBe(bound.cmdChannel);
+    expect(rebound.stateChannel).not.toBe(bound.stateChannel);
+    expect(rebound.stateChannel).not.toBe(0);
   });
 
   const deploySlave = async (identifier: string) => {
