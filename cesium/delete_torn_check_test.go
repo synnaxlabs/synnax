@@ -21,6 +21,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // failRemoveOnceFS fails the first Remove of name with err. Each later Remove of name
@@ -49,18 +50,25 @@ func (f failRemoveOnceFS) Remove(name string) error {
 }
 
 var _ = Describe("Check: a removal that fails after its Drop", func() {
-	It("Should leave the key torn and not deleting, so that Keys lists it once, a "+
-		"create of the key succeeds, and the next Open loads it", func(
-		ctx SpecContext,
-	) {
+	It("Should leave the key torn and not deleting, so that Keys lists it once, "+
+		"refuse a create of the key until the next Open removes its directory, and "+
+		"keep the channel that a later create makes", func(ctx SpecContext) {
 		var (
 			mem    = xfs.NewMem()
 			key    = GenerateChannelKey()
+			dir    = strconv.Itoa(int(key))
 			errDir = errors.New("the removal of the directory failed")
 			failed = make(chan error, 8)
 			db     *cesium.DB
 			ch     = cesium.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT}
 		)
+		reopen := func() {
+			GinkgoHelper()
+			Expect(db.Close()).To(Succeed())
+			db = MustSucceed(
+				cesium.Open(ctx, "", cesium.WithFS(mem), cesium.WithPointerLog()),
+			)
+		}
 		DeferCleanup(func() {
 			if db != nil {
 				Expect(db.Close()).To(Succeed())
@@ -71,7 +79,7 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 			"",
 			cesium.WithFS(failRemoveOnceFS{
 				FS:     mem,
-				name:   strconv.Itoa(int(key)),
+				name:   dir,
 				err:    errDir,
 				failed: new(atomic.Bool),
 			}),
@@ -93,15 +101,19 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 			return stored
 		}
 		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: key}}))
+		Expect(db.CreateChannel(ctx, ch)).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("its delete has not finished")),
+		))
+		stop()
+		reopen()
+		Expect(mem.Exists(dir)).To(BeFalse())
+		Expect(ofKey()).To(BeEmpty())
 		Expect(db.CreateChannel(ctx, ch)).To(Succeed())
 		created := MustSucceed(db.RetrieveChannel(ctx, key))
 		Expect(created.IsIndex).To(BeTrue())
 		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: key}}))
-		stop()
-		Expect(db.Close()).To(Succeed())
-		db = MustSucceed(
-			cesium.Open(ctx, "", cesium.WithFS(mem), cesium.WithPointerLog()),
-		)
+		reopen()
 		Expect(db.RetrieveChannel(ctx, key)).To(Equal(created))
 	})
 })
