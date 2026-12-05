@@ -97,6 +97,8 @@ func (s *Schematic) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&s.Group, c.Next())
 	case "project":
 		return patch.OptionalValue(&s.Project, c.Next())
+	case "control_keys":
+		return patch.Value(&s.ControlKeys, c.Next())
 	default:
 		return c.UnknownField()
 	}

@@ -197,6 +197,23 @@ export const edgeLabelPositionZ = z.object({
 });
 export interface EdgeLabelPosition extends z.infer<typeof edgeLabelPositionZ> {}
 
+/** ControlKey binds a function key to one control of a schematic. */
+export const controlKeyZ = z.object({
+  /** function is the number of the function key, 1 for F1 to 12 for F12. */
+  function: zod.uint8.min(1).max(12),
+  /** shifted is true when the key is pressed with Shift. */
+  shifted: z.boolean().default(false),
+  /** node is the key of the node whose control the key presses. */
+  node: z.string(),
+  /**
+   * interaction is the key of the part interaction of the node's custom symbol that the
+   * key presses. When absent, the key presses the node's whole-drawing control. It
+   * never names the whole-drawing interaction.
+   */
+  interaction: z.string().optional(),
+});
+export interface ControlKey extends z.infer<typeof controlKeyZ> {}
+
 /** Order is a sort of schematics. */
 export const orderZ = z.object({
   /** field is the field to sort by. Records with equal values sort in storage order. */
@@ -1110,6 +1127,11 @@ export const schematicZ = z.object({
   group: group.keyZ.optional(),
   /** project is the project that holds the schematic. */
   project: project.keyZ.optional(),
+  /**
+   * controlKeys are the function keys that press controls of the schematic while an
+   * operator holds control of it. No two share a function key and Shift.
+   */
+  controlKeys: controlKeyZ.array().default(() => []),
 });
 export interface Schematic extends z.infer<typeof schematicZ> {}
 export interface New extends z.input<typeof schematicZ> {}

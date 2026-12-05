@@ -1,0 +1,64 @@
+{
+  "parts": [
+    { "key": "lid", "name": "Lid", "selectors": ["#lid"] },
+    { "key": "base", "name": "Base", "selectors": ["#base"] }
+  ],
+  "before": [
+    { "type": "fire", "key": "press", "command": "reset" },
+    { "type": "fire", "key": "open", "part": "lid", "command": "reset" },
+    { "type": "fire", "key": "close", "part": "base", "command": "reset" }
+  ],
+  "keys": [
+    { "function": 1, "node": "n" },
+    { "function": 2, "node": "n", "interaction": "open" },
+    { "function": 3, "shifted": true, "node": "n", "interaction": "close" }
+  ],
+  "cases": [
+    {
+      "name": "nothing when a save keeps each interaction",
+      "after": [
+        { "type": "fire", "key": "press", "command": "reset" },
+        { "type": "fire", "key": "open", "part": "lid", "command": "reset" },
+        { "type": "fire", "key": "close", "part": "base", "command": "reset" }
+      ],
+      "orphans": []
+    },
+    {
+      "name": "the key of a removed part interaction",
+      "after": [
+        { "type": "fire", "key": "press", "command": "reset" },
+        { "type": "fire", "key": "close", "part": "base", "command": "reset" }
+      ],
+      "orphans": [2]
+    },
+    {
+      "name": "the key of a part interaction that loses its part",
+      "after": [
+        { "type": "fire", "key": "open", "command": "reset" },
+        { "type": "fire", "key": "close", "part": "base", "command": "reset" }
+      ],
+      "orphans": [2]
+    },
+    {
+      "name": "the key on the whole drawing when its interaction moves to a part",
+      "after": [
+        { "type": "fire", "key": "press", "part": "lid", "command": "reset" },
+        { "type": "fire", "key": "close", "part": "base", "command": "reset" }
+      ],
+      "orphans": [1, 2]
+    },
+    {
+      "name": "the key on the whole drawing of a symbol with only part interactions",
+      "after": [
+        { "type": "fire", "key": "open", "part": "lid", "command": "reset" },
+        { "type": "fire", "key": "close", "part": "base", "command": "reset" }
+      ],
+      "orphans": [1]
+    },
+    {
+      "name": "each key when the symbol loses every interaction",
+      "after": [],
+      "orphans": [1, 2, 3]
+    }
+  ]
+}

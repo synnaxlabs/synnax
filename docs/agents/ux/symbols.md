@@ -249,3 +249,21 @@
   items are selected, and no group opens.
 - Search filters by name and opens the items that hold a match. Esc or the close button
   ends it.
+
+## Control keys
+
+- A schematic stores its control keys: F1 to F12, alone or with Shift. Each key names
+  one button or one symbol with a control, and on a custom symbol MAY name one part
+  interaction. Shift+F10 is never a control key, because it opens the context menu.
+- A key acts like a mouse press on its control, with the same mode and hold delay. It
+  acts only in view mode, while the operator holds control of the schematic and its tab
+  has the focus. It never acts in edit mode or in a text field.
+- A key pressed without control writes nothing and shows the warning "Control key not
+  active", with "Take control of <schematic> to use F1."
+- Control keys are the one exception to the rule that an action that starts or stops
+  hardware gets no keyboard shortcut (`principles.md`). The founder asked for them. Two
+  deliberate steps come before any write: an editor sets the key, and the key acts only
+  with control taken.
+- When an operator releases control while a momentary button is held, the Console writes
+  the rest value first. An override by another operator writes nothing.
+- "Take or release control" is a palette command with no default key.

@@ -110,6 +110,31 @@ var _ = Describe("Codec", func() {
 			Entry("zero values", v14.CommandBinding{Key: "", Channel: channel.Key(0)}),
 		)
 	})
+	Describe("ControlKey", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v14.ControlKey) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v14.ControlKey
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v14.ControlKey{
+				Function:    2,
+				Shifted:     false,
+				Node:        "test_3",
+				Interaction: new(string("test_4")),
+			}),
+			Entry("zero values", v14.ControlKey{
+				Function:    0,
+				Shifted:     false,
+				Node:        "",
+				Interaction: nil,
+			}),
+		)
+	})
 	Describe("Edge", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v14.Edge) {
@@ -703,22 +728,32 @@ var _ = Describe("Codec", func() {
 				},
 				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f"))),
 				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820"))),
+				ControlKeys: []v14.ControlKey{
+					{
+						Function:    35,
+						Shifted:     true,
+						Node:        "test_36",
+						Interaction: new(string("test_37")),
+					},
+				},
 			}),
 			Entry("zero values", v14.Schematic{
-				Key:     uuid.Nil(),
-				Name:    "",
-				Nodes:   []v14.Node{},
-				Edges:   []v14.Edge{},
-				Group:   nil,
-				Project: nil,
+				Key:         uuid.Nil(),
+				Name:        "",
+				Nodes:       []v14.Node{},
+				Edges:       []v14.Edge{},
+				Group:       nil,
+				Project:     nil,
+				ControlKeys: []v14.ControlKey{},
 			}),
 			Entry("empty collections", v14.Schematic{
-				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name:    "test_2",
-				Nodes:   []v14.Node{},
-				Edges:   []v14.Edge{},
-				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+				Key:         uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Name:        "test_2",
+				Nodes:       []v14.Node{},
+				Edges:       []v14.Edge{},
+				Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+				Project:     new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+				ControlKeys: []v14.ControlKey{},
 			}),
 		)
 	})
@@ -837,6 +872,28 @@ func BenchmarkEncodeDecodeCommandBinding(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v14.CommandBinding
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeControlKey(b *testing.B) {
+	seed := v14.ControlKey{
+		Function:    2,
+		Shifted:     false,
+		Node:        "test_3",
+		Interaction: new(string("test_4")),
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v14.ControlKey
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -1059,6 +1116,14 @@ func BenchmarkEncodeDecodeSchematic(b *testing.B) {
 		},
 		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f"))),
 		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820"))),
+		ControlKeys: []v14.ControlKey{
+			{
+				Function:    35,
+				Shifted:     true,
+				Node:        "test_36",
+				Interaction: new(string("test_37")),
+			},
+		},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1182,6 +1247,55 @@ func FuzzDecodeCommandBinding(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v14.CommandBinding
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeControlKey(f *testing.F) {
+	{
+		seed := v14.ControlKey{
+			Function:    2,
+			Shifted:     false,
+			Node:        "test_3",
+			Interaction: new(string("test_4")),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.ControlKey{
+			Function:    0,
+			Shifted:     false,
+			Node:        "",
+			Interaction: nil,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v14.ControlKey
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v14.ControlKey
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)
@@ -2143,6 +2257,14 @@ func FuzzDecodeSchematic(f *testing.F) {
 			},
 			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f"))),
 			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820"))),
+			ControlKeys: []v14.ControlKey{
+				{
+					Function:    35,
+					Shifted:     true,
+					Node:        "test_36",
+					Interaction: new(string("test_37")),
+				},
+			},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2152,12 +2274,13 @@ func FuzzDecodeSchematic(f *testing.F) {
 	}
 	{
 		seed := v14.Schematic{
-			Key:     uuid.Nil(),
-			Name:    "",
-			Nodes:   []v14.Node{},
-			Edges:   []v14.Edge{},
-			Group:   nil,
-			Project: nil,
+			Key:         uuid.Nil(),
+			Name:        "",
+			Nodes:       []v14.Node{},
+			Edges:       []v14.Edge{},
+			Group:       nil,
+			Project:     nil,
+			ControlKeys: []v14.ControlKey{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2167,12 +2290,13 @@ func FuzzDecodeSchematic(f *testing.F) {
 	}
 	{
 		seed := v14.Schematic{
-			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name:    "test_2",
-			Nodes:   []v14.Node{},
-			Edges:   []v14.Edge{},
-			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+			Key:         uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Name:        "test_2",
+			Nodes:       []v14.Node{},
+			Edges:       []v14.Edge{},
+			Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+			Project:     new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+			ControlKeys: []v14.ControlKey{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

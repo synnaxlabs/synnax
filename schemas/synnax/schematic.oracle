@@ -901,37 +901,44 @@ NodeConfig union on variant {
 }
 
 Schematic struct {
-    key     Key = create {
+    key          Key = create {
         @doc value "is the unique identifier for this schematic."
         @key
     }
-    name    string       {
+    name         string       {
         @doc value         "is a human-readable name for the schematic."
         @index sorted
         @patch
         @search
         @validate required
     }
-    nodes   Node[] = [] {
+    nodes        Node[] = [] {
         @doc value "contains all diagram nodes in the schematic."
         @patch
     }
-    edges   Edge[] = [] {
+    edges        Edge[] = [] {
         @doc value "contains all connections between nodes."
         @patch
     }
-    group   group.Key?   {
+    group        group.Key?   {
         @doc value     "is the group the schematic sits in, if any."
         @group scope   project
         @patch
         @ref kind      place
         @ref on_delete detach
     }
-    project project.Key? {
+    project      project.Key? {
         @doc value     "is the project that holds the schematic."
         @patch
         @ref kind      place
         @ref on_delete cascade
+    }
+    control_keys ControlKey[] = [] {
+        @doc value """
+            are the function keys that press controls of the schematic while an operator
+            holds control of it. No two share a function key and Shift.
+        """
+        @patch
     }
 
     action Create {
@@ -963,9 +970,9 @@ Schematic struct {
         key string
 
         @doc value """
-            removes the node and the edges that connect to it. The children of a removed
-            group box move to the parent of the group box. No-op when no node has the
-            key.
+            removes the node, the edges that connect to it, and its control keys. The
+            children of a removed group box move to the parent of the group box. No-op
+            when no node has the key.
         """
     }
 
@@ -984,11 +991,30 @@ Schematic struct {
         @doc value "removes the edge with the given key, if present."
     }
 
+    action AddControlKey {
+        key ControlKey
+
+        @doc value """
+            appends the control key to the schematic. No-op when its node does not
+            exist, or when another control key has its function key and Shift.
+        """
+    }
+
+    action RemoveControlKey {
+        function uint8
+        shifted  bool
+
+        @doc value """
+            removes the control key with the given function key and Shift, if present.
+        """
+    }
+
     action Set = patch.Set {
         @doc value """
-            replaces the value at a path in the schematic's name, group, or project, in
-            the config, parent, lock, or stacking order of a node, or in the config or
-            stacking order of an edge. No-op when no node or edge has the key.
+            replaces the value at a path in the schematic's name, group, project, or
+            control keys, in the config, parent, lock, or stacking order of a node, or
+            in the config or stacking order of an edge. No-op when no node or edge has
+            the key.
         """
     }
 
@@ -1289,5 +1315,27 @@ EdgeLabelPosition struct {
     }
 
     @doc value  "is where one copy of an edge's label sits."
+    @go marshal
+}
+
+ControlKey struct {
+    function    uint8   {
+        @doc value "is the number of the function key, 1 for F1 to 12 for F12."
+    }
+    shifted     bool = false {
+        @doc value "is true when the key is pressed with Shift."
+    }
+    node        string  {
+        @doc value "is the key of the node whose control the key presses."
+    }
+    interaction string? {
+        @doc value """
+            is the key of the part interaction of the node's custom symbol that the key
+            presses. When absent, the key presses the node's whole-drawing control. It
+            never names the whole-drawing interaction.
+        """
+    }
+
+    @doc value  "binds a function key to one control of a schematic."
     @go marshal
 }

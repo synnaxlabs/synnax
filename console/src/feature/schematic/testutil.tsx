@@ -72,9 +72,26 @@ class DiagramStub extends aether.Composite<typeof stubStateZ> {
   override schema = stubStateZ;
 }
 
-class ControllerStub extends aether.Composite<typeof stubStateZ> {
+const controllerStubMethodsZ = {
+  acquire: z.function({ input: z.tuple([]), output: z.void() }),
+  release: z.function({ input: z.tuple([]), output: z.void() }),
+};
+
+// The control toggle calls acquire and release, which take no control here.
+class ControllerStub
+  extends aether.Composite<
+    typeof stubStateZ,
+    {},
+    aether.Component,
+    typeof controllerStubMethodsZ
+  >
+  implements aether.HandlersFromSchema<typeof controllerStubMethodsZ>
+{
   static readonly TYPE = "Controller";
   override schema = stubStateZ;
+  override methods = controllerStubMethodsZ;
+  acquire(): void {}
+  release(): void {}
 }
 
 class LegendStub extends aether.Leaf<typeof stubStateZ> {

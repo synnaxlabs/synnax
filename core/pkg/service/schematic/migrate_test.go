@@ -661,6 +661,33 @@ var _ = Describe("A store from core/v0.62.0", func() {
 		Expect(tankCopy.Data.Looks[0].Stroke).To(Equal(paint))
 	})
 
+	DescribeTable("Should give each stored schematic no control keys", func(
+		ctx SpecContext,
+		file string,
+	) {
+		db := openShipped(ctx)
+		symbols := []v4.Symbol{
+			decodeReleased[v4.Symbol]("symbol_vent_valve.hex"),
+			decodeReleased[v4.Symbol]("symbol_tank.hex"),
+		}
+		Expect(gorp.NewCreate[v4.Key, v4.Symbol]().
+			Entries(&symbols).
+			Exec(ctx, db)).To(Succeed())
+		stored := decodeReleased[v13.Schematic](file)
+		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		openService(ctx, db)
+		sc := retrieveSchematic(ctx, db, stored.Key)
+		Expect(sc.Nodes).To(HaveLen(len(stored.Nodes)))
+		Expect(sc.ControlKeys).To(BeEmpty())
+	},
+		Entry("equipment", "equipment.hex"),
+		Entry("valve panel a", "valve_panel_a.hex"),
+		Entry("valve panel b", "valve_panel_b.hex"),
+		Entry("locked groups", "locked_groups.hex"),
+	)
+
 	It("Should move the lock of each group box onto its node", func(ctx SpecContext) {
 		db := openShipped(ctx)
 		stored := decodeReleased[v13.Schematic]("locked_groups.hex")

@@ -193,6 +193,10 @@ export const useNodes = Scope.bindHook(
 
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
+export const useControlKeys = Scope.bindHook(
+  createSelector(({ controlKeys }) => controlKeys),
+);
+
 export type DeleteParams = schematic.Key | schematic.Key[];
 
 export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({

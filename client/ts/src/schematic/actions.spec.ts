@@ -194,6 +194,32 @@ describe("schematic reducer", () => {
       expect(next.edges).toEqual([edge("e3", "n2", "out", "n3", "in", electric)]);
       expect(targets).toEqual(["n1", "e1", "e2"]);
     });
+    it("should remove the control keys of the node", () => {
+      const state = empty({
+        nodes: [node("n1", 0, 0), node("n2", 1, 1)],
+        controlKeys: [
+          { function: 1, shifted: false, node: "n1" },
+          { function: 2, shifted: false, node: "n2" },
+          { function: 3, shifted: true, node: "n1", interaction: "open" },
+        ],
+      });
+      const { next, targets } = schematic.reduceAll(state, [
+        schematic.removeNode({ key: "n1" }),
+      ]);
+      expect(next.controlKeys).toEqual([{ function: 2, shifted: false, node: "n2" }]);
+      expect(targets).toEqual(["n1", "control_keys"]);
+    });
+    it("should not target the control keys of a node that has none", () => {
+      const state = empty({
+        nodes: [node("n1", 0, 0), node("n2", 1, 1)],
+        controlKeys: [{ function: 2, shifted: false, node: "n2" }],
+      });
+      const { next, targets } = schematic.reduceAll(state, [
+        schematic.removeNode({ key: "n1" }),
+      ]);
+      expect(next.controlKeys).toEqual(state.controlKeys);
+      expect(targets).toEqual(["n1"]);
+    });
     it("should be a no-op when the key does not match any node", () => {
       const state = empty({ nodes: [node("n1", 0, 0, tank("Pump"))] });
       const out = apply(state, schematic.removeNode({ key: "ghost" }));
@@ -329,7 +355,81 @@ describe("schematic reducer", () => {
     });
   });
 
+  describe("addControlKey", () => {
+    const keyed = (): schematic.Schematic =>
+      empty({
+        nodes: [node("n1", 0, 0), node("n2", 1, 1)],
+        controlKeys: [{ function: 1, shifted: false, node: "n1" }],
+      });
+    it("should append a key whose function key and Shift are free", () => {
+      const key = { function: 1, shifted: true, node: "n2", interaction: "open" };
+      const { next, targets } = schematic.reduceAll(keyed(), [
+        schematic.addControlKey({ key }),
+      ]);
+      expect(next.controlKeys).toEqual([...keyed().controlKeys, key]);
+      expect(targets).toEqual(["control_keys"]);
+    });
+    it("should be a no-op when another key has the function key and Shift", () => {
+      const state = keyed();
+      const out = apply(
+        state,
+        schematic.addControlKey({ key: { function: 1, shifted: false, node: "n2" } }),
+      );
+      expect(out).toBe(state);
+    });
+    it("should be a no-op when the node does not exist", () => {
+      const state = keyed();
+      const out = apply(
+        state,
+        schematic.addControlKey({
+          key: { function: 2, shifted: false, node: "ghost" },
+        }),
+      );
+      expect(out).toBe(state);
+    });
+  });
+
+  describe("removeControlKey", () => {
+    it("should remove the key with the function key and Shift", () => {
+      const state = empty({
+        controlKeys: [
+          { function: 1, shifted: false, node: "n1" },
+          { function: 1, shifted: true, node: "n2" },
+        ],
+      });
+      const out = apply(
+        state,
+        schematic.removeControlKey({ function: 1, shifted: true }),
+      );
+      expect(out.controlKeys).toEqual([{ function: 1, shifted: false, node: "n1" }]);
+    });
+    it("should be a no-op when no key matches", () => {
+      const state = empty({
+        controlKeys: [{ function: 1, shifted: false, node: "n1" }],
+      });
+      const out = apply(
+        state,
+        schematic.removeControlKey({ function: 2, shifted: false }),
+      );
+      expect(out).toBe(state);
+    });
+  });
+
   describe("path actions", () => {
+    it("should set the control keys", () => {
+      const state = empty({ nodes: [node("n1", 0, 0)] });
+      const keys = [{ function: 4, shifted: true, node: "n1", interaction: "open" }];
+      const { next, targets } = schematic.reduceAll(state, [
+        set(["control_keys"], keys),
+      ]);
+      expect(next.controlKeys).toEqual(keys);
+      expect(targets).toEqual(["control_keys"]);
+    });
+    it("should fill the defaults of the control keys that a set places", () => {
+      const state = empty({ nodes: [node("n1", 0, 0)] });
+      const out = apply(state, set(["control_keys"], [{ function: 4, node: "n1" }]));
+      expect(out.controlKeys).toEqual([{ function: 4, shifted: false, node: "n1" }]);
+    });
     it("should set a field of a node config from its wire form", () => {
       const state = empty({ nodes: [node("n1", 0, 0, tank("Pump"))] });
       const { next, targets } = schematic.reduceAll(state, [
@@ -863,6 +963,67 @@ describe("schematic reducer inverses", () => {
         edges: [edge("e1", "n1", "out", "n2", "in", edgeCfg({ variant: "electric" }))],
       });
       expectRoundTrip(state, [schematic.removeNode({ key: "n1" })]);
+    });
+    it("should restore the node before its control keys", () => {
+      const state = empty({
+        nodes: [node("n1", 0, 0)],
+        controlKeys: [{ function: 1, shifted: false, node: "n1" }],
+      });
+      const { inverse } = schematic.reduceAll(state, [
+        schematic.removeNode({ key: "n1" }),
+      ]);
+      expect(inverse).toEqual([
+        schematic.setNode({ node: state.nodes[0] }),
+        schematic.addControlKey({ key: state.controlKeys[0] }),
+      ]);
+      expectRoundTrip(state, [schematic.removeNode({ key: "n1" })]);
+    });
+    it("should restore the control keys of two nodes removed in one batch", () => {
+      const state = empty({
+        nodes: [node("n1", 0, 0), node("n2", 1, 1)],
+        controlKeys: [
+          { function: 1, shifted: false, node: "n1" },
+          { function: 2, shifted: false, node: "n2", interaction: "open" },
+        ],
+      });
+      const { next, inverse } = schematic.reduceAll(state, [
+        schematic.removeNode({ key: "n1" }),
+        schematic.removeNode({ key: "n2" }),
+      ]);
+      expect(next.controlKeys).toEqual([]);
+      const restored = schematic.reduceAll(next, inverse).next.controlKeys;
+      expect(restored).toHaveLength(state.controlKeys.length);
+      expect(restored).toEqual(expect.arrayContaining(state.controlKeys));
+    });
+    describe("when the control keys change between the removal and its undo", () => {
+      const state = empty({
+        nodes: [node("v1", 0, 0), node("v2", 1, 1), node("v3", 2, 2)],
+        controlKeys: [
+          { function: 1, shifted: false, node: "v1" },
+          { function: 2, shifted: false, node: "v2" },
+        ],
+      });
+      const { next: removed, inverse } = schematic.reduceAll(state, [
+        schematic.removeNode({ key: "v1" }),
+      ]);
+      it("should restore only the keys of the removed node", () => {
+        const changed = apply(removed, schematic.removeNode({ key: "v2" }));
+        const undone = apply(changed, ...inverse);
+        expect(undone.nodes.map((n) => n.key).toSorted()).toEqual(["v1", "v3"]);
+        expect(undone.controlKeys).toEqual([
+          { function: 1, shifted: false, node: "v1" },
+        ]);
+      });
+      it("should skip a key whose function key and Shift another node took", () => {
+        const taken = { function: 1, shifted: false, node: "v3" };
+        const changed = apply(removed, schematic.addControlKey({ key: taken }));
+        const undone = apply(changed, ...inverse);
+        expect(undone.nodes.map((n) => n.key).toSorted()).toEqual(["v1", "v2", "v3"]);
+        expect(undone.controlKeys).toEqual([
+          { function: 2, shifted: false, node: "v2" },
+          taken,
+        ]);
+      });
     });
     it("should restore an edge between two nodes removed in one batch", () => {
       const state = empty({

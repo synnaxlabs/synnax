@@ -552,4 +552,35 @@ NodeConfig union on variant extends v13.NodeConfig {
     }
 }
 
-Schematic struct extends v13.Schematic {}
+ControlKey struct {
+    function    uint8   {
+        @doc value    "is the number of the function key, 1 for F1 to 12 for F12."
+        @validate max 12
+        @validate min 1
+    }
+    shifted     bool = false {
+        @doc value "is true when the key is pressed with Shift."
+    }
+    node        string  {
+        @doc value "is the key of the node whose control the key presses."
+    }
+    interaction string? {
+        @doc value """
+            is the key of the part interaction of the node's custom symbol that the key
+            presses. When absent, the key presses the node's whole-drawing control. It
+            never names the whole-drawing interaction.
+        """
+    }
+
+    @doc value  "binds a function key to one control of a schematic."
+    @go marshal
+}
+
+Schematic struct extends v13.Schematic {
+    control_keys ControlKey[] = [] {
+        @doc value """
+            are the function keys that press controls of the schematic while an operator
+            holds control of it. No two share a function key and Shift.
+        """
+    }
+}

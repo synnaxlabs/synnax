@@ -288,6 +288,28 @@ var _ = Describe("Reducer", func() {
 				pipe("e3", "n2", "out", "n3", "in", "#ff0000"),
 			}))
 		})
+		It("Should remove the control keys of the node", func() {
+			state := schematic.Schematic{
+				Nodes: []schematic.Node{node("n1", 0, 0), node("n2", 1, 1)},
+				ControlKeys: []schematic.ControlKey{
+					{Function: 1, Node: "n1"},
+					{Function: 2, Node: "n2"},
+					{Function: 3, Shifted: true, Node: "n1"},
+				},
+			}
+			out := MustSucceed(
+				schematic.Reduce(
+					state,
+					schematic.NewRemoveNodeAction(schematic.RemoveNodePayload{
+						Key: "n1",
+					}),
+				),
+			)
+			Expect(out.ControlKeys).To(Equal([]schematic.ControlKey{
+				{Function: 2, Node: "n2"},
+			}))
+			Expect(state.ControlKeys).To(HaveLen(3))
+		})
 		It("Should be a no-op when the key does not match any node", func() {
 			state := schematic.Schematic{
 				Nodes: []schematic.Node{
@@ -448,6 +470,92 @@ var _ = Describe("Reducer", func() {
 				),
 			)
 			Expect(out).To(Equal(state))
+		})
+	})
+
+	Describe("AddControlKey", func() {
+		keyed := func() schematic.Schematic {
+			return schematic.Schematic{
+				Nodes:       []schematic.Node{node("n1", 0, 0), node("n2", 1, 1)},
+				ControlKeys: []schematic.ControlKey{{Function: 1, Node: "n1"}},
+			}
+		}
+		It("Should append a key whose function key and Shift are free", func() {
+			out := MustSucceed(
+				schematic.Reduce(
+					keyed(),
+					schematic.NewAddControlKeyAction(schematic.AddControlKeyPayload{
+						Key: schematic.ControlKey{
+							Function: 1,
+							Shifted:  true,
+							Node:     "n2",
+						},
+					}),
+				),
+			)
+			Expect(out.ControlKeys).To(Equal([]schematic.ControlKey{
+				{Function: 1, Node: "n1"},
+				{Function: 1, Shifted: true, Node: "n2"},
+			}))
+		})
+		DescribeTable(
+			"Should be a no-op",
+			func(k schematic.ControlKey) {
+				state := keyed()
+				out := MustSucceed(
+					schematic.Reduce(
+						state,
+						schematic.NewAddControlKeyAction(
+							schematic.AddControlKeyPayload{Key: k},
+						),
+					),
+				)
+				Expect(out.ControlKeys).To(Equal(state.ControlKeys))
+			},
+			Entry(
+				"when another key has the function key and Shift",
+				schematic.ControlKey{Function: 1, Node: "n2"},
+			),
+			Entry(
+				"when the node does not exist",
+				schematic.ControlKey{Function: 2, Node: "ghost"},
+			),
+		)
+	})
+
+	Describe("RemoveControlKey", func() {
+		state := func() schematic.Schematic {
+			return schematic.Schematic{ControlKeys: []schematic.ControlKey{
+				{Function: 1, Node: "n1"},
+				{Function: 1, Shifted: true, Node: "n2"},
+			}}
+		}
+		It("Should remove the key with the function key and Shift", func() {
+			in := state()
+			out := MustSucceed(
+				schematic.Reduce(
+					in,
+					schematic.NewRemoveControlKeyAction(
+						schematic.RemoveControlKeyPayload{Function: 1, Shifted: true},
+					),
+				),
+			)
+			Expect(out.ControlKeys).To(Equal([]schematic.ControlKey{
+				{Function: 1, Node: "n1"},
+			}))
+			Expect(in.ControlKeys).To(Equal(state().ControlKeys))
+		})
+		It("Should be a no-op when no key matches", func() {
+			in := state()
+			out := MustSucceed(
+				schematic.Reduce(
+					in,
+					schematic.NewRemoveControlKeyAction(
+						schematic.RemoveControlKeyPayload{Function: 2},
+					),
+				),
+			)
+			Expect(out).To(Equal(in))
 		})
 	})
 
@@ -654,6 +762,8 @@ var _ = Describe("Reducer", func() {
 			Entry("remove_node", schematic.ActionTypeRemoveNode),
 			Entry("add_edge", schematic.ActionTypeAddEdge),
 			Entry("remove_edge", schematic.ActionTypeRemoveEdge),
+			Entry("add_control_key", schematic.ActionTypeAddControlKey),
+			Entry("remove_control_key", schematic.ActionTypeRemoveControlKey),
 		)
 
 		It(
