@@ -140,9 +140,10 @@ TEST_F(KeysTest, ReturnsNoKeysForAnUnreadableFile) {
     if (geteuid() == 0) GTEST_SKIP() << "root reads any file";
     std::ofstream(this->path) << "keys";
     std::filesystem::permissions(this->path, std::filesystem::perms::none);
-    const auto [keys, err] = Keys::open(this->path, "cluster");
-    ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);
-    ASSERT_EQ(keys, nullptr);
+    ASSERT_EQ(
+        ASSERT_OCCURRED_AS_P(Keys::open(this->path, "cluster"), x::fs::FS_ERROR),
+        nullptr
+    );
 #endif
 }
 

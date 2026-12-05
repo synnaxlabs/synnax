@@ -214,6 +214,9 @@ class Outbox {
     bool segment_sent = false;
     /// @brief the functions to run on the send thread.
     std::vector<std::function<void()>> posted;
+    /// @brief a sent segment failed to remove, so each sync tries again. Used only by
+    /// the sync thread.
+    bool remove_failed = false;
     /// @brief the last offset on the disk. Used only by the sync thread.
     std::optional<journal::Offset> saved;
     std::atomic<std::uint64_t> dropped_count = 0;
