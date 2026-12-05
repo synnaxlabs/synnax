@@ -11,7 +11,11 @@ package api_test
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 
+	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/text"
@@ -30,10 +34,10 @@ import (
 )
 
 var _ = Describe("A batch that writes text and then moves a folder", func() {
-	It("Should edit the text that an earlier request of the batch wrote", func(
+	It("Should edit the text that an earlier request of the batch wrote, through the "+
+		"route as the layer binds it", func(
 		ctx SpecContext,
 	) {
-		u := newUser(ctx, resource.TypeChannel, resource.TypeGroup, resource.TypeArc)
 		f := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
 		parent := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
 		ch := channel.Channel{
@@ -81,10 +85,20 @@ var _ = Describe("A batch that writes text and then moves a folder", func() {
 				Parent: new(parent.ResourceID()),
 			})},
 		}))
-		MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
-			{"endpoint": "/arc/dispatch", "payload": %s},
-			{"endpoint": "/group/dispatch", "payload": %s}
-		]}`, write, move)))
+		req := httptest.NewRequest(
+			http.MethodPost,
+			"/api/v1/batch",
+			strings.NewReader(fmt.Sprintf(`{"requests": [
+				{"endpoint": "/arc/dispatch", "payload": %s},
+				{"endpoint": "/group/dispatch", "payload": %s}
+			]}`, write, move)),
+		)
+		req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+		req.Header.Set(fiber.HeaderAccept, fiber.MIMEApplicationJSON)
+		req.Header.Set(fiber.HeaderAuthorization, "Bearer "+rootToken)
+		res := send(req)
+		Expect(res.Body.Close()).To(Succeed())
+		Expect(res.StatusCode).To(Equal(http.StatusOK))
 		src, ok := MustSucceed2(svc.Arc.ReadText(ctx, db, a.Base().Key))
 		Expect(ok).To(BeTrue())
 		Expect(src).To(Equal(fn(parent.Name + "." + f.Name + "." + ch.Name)))

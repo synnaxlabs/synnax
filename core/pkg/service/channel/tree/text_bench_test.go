@@ -23,18 +23,24 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 )
 
-// textBench is a Core with text-mode Arcs, some of which name one channel.
+// textBench is a Core with text-mode Arcs, the first holders of which name one channel
+// in a folder by its path.
 type textBench struct {
-	layer *service.Layer
-	db    *gorp.DB
-	ch    channel.Key
-	name  string
+	layer   *service.Layer
+	db      *gorp.DB
+	folder  group.Group
+	ch      channel.Key
+	name    string
+	arcs    []arc.Key
+	holders int
 }
 
 // benchText returns the text of an Arc of about twenty lines that names target once.
@@ -63,16 +69,21 @@ func openTextBench(b *testing.B, arcs, holders int) *textBench {
 		}
 	})
 	t := &textBench{
-		layer: layer,
-		db:    node.DB,
-		name:  channeltestutil.UniqueChannelName(),
+		layer:   layer,
+		db:      node.DB,
+		name:    channeltestutil.UniqueChannelName(),
+		holders: holders,
+		folder: group.Group{
+			Name:  channeltestutil.UniqueChannelName(),
+			Scope: resource.TypeChannel,
+		},
 	}
 	ch := channel.Channel{Name: t.name, DataType: telem.Float32T, Virtual: true}
 	all := make([]arc.Arc, arcs)
 	for i := range all {
 		target := fmt.Sprintf("other_%d", i)
 		if i < holders {
-			target = t.name
+			target = t.folder.Name + "." + t.name
 		}
 		all[i] = arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 			Name: fmt.Sprintf("bench_%d", i),
@@ -82,6 +93,10 @@ func openTextBench(b *testing.B, arcs, holders int) *textBench {
 		}}}
 	}
 	if err = t.db.WithTx(ctx, func(tx gorp.Tx) error {
+		if err := layer.Group.NewWriter(tx).Create(ctx, &t.folder); err != nil {
+			return err
+		}
+		ch.Group = &t.folder.Key
 		if err := layer.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
 			return err
 		}
@@ -90,7 +105,49 @@ func openTextBench(b *testing.B, arcs, holders int) *textBench {
 		b.Fatalf("failed to create the Arcs: %v", err)
 	}
 	t.ch = ch.Key()
+	t.arcs = make([]arc.Key, len(all))
+	for i, a := range all {
+		t.arcs[i] = a.Base().Key
+	}
 	return t
+}
+
+// editOthers edits the text of n Arcs that do not name the channel, in one transaction,
+// as a person typing in them does.
+func (t *textBench) editOthers(b *testing.B, n int) {
+	b.Helper()
+	ctx := b.Context()
+	if err := t.db.WithTx(ctx, func(tx gorp.Tx) error {
+		w := t.layer.Arc.NewWriter(tx)
+		for _, k := range t.arcs[t.holders : t.holders+n] {
+			if err := w.EditText(ctx, k, []text.Edit{{Text: " "}}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		b.Fatalf("failed to edit the Arcs: %v", err)
+	}
+}
+
+// renameFolder renames the channel's folder with no prepared pass, as a group dispatch
+// in a batch does, and edits the holders' text.
+func (t *textBench) renameFolder(b *testing.B, name string) {
+	b.Helper()
+	ctx := b.Context()
+	if err := t.db.WithTx(ctx, func(tx gorp.Tx) error {
+		return t.layer.Tree.DispatchGroup(
+			ctx,
+			tx,
+			"",
+			t.folder.Key,
+			nil,
+			group.NewSetAction(group.SetPayload{Path: []string{"name"}, Value: name}),
+		)
+	}); err != nil {
+		b.Fatalf("failed to rename the folder: %v", err)
+	}
+	t.folder.Name = name
 }
 
 // rename renames the channel in a transaction of its own, with pass, and edits the
@@ -154,6 +211,32 @@ func BenchmarkTextPass(b *testing.B) {
 					t.rename(b, channeltestutil.UniqueChannelName(), nil)
 				}
 			})
+		})
+	}
+}
+
+// BenchmarkTextPassAfterEdits measures a folder rename with no prepared pass, as a
+// group
+// dispatch in a batch runs it, among 500 text-mode Arcs of which 10 name the folder's
+// channel, after 100 edits of other Arcs: with the index as those edits left it, and
+// with the index refreshed first, as the batch route does outside the write lock.
+func BenchmarkTextPassAfterEdits(b *testing.B) {
+	for _, refreshed := range []bool{false, true} {
+		b.Run(fmt.Sprintf("refreshed=%t", refreshed), func(b *testing.B) {
+			t := openTextBench(b, 500, 10)
+			b.ReportAllocs()
+			for b.Loop() {
+				b.StopTimer()
+				t.editOthers(b, 100)
+				if refreshed {
+					if err := t.layer.Tree.Refresh(b.Context()); err != nil {
+						b.Fatalf("failed to refresh: %v", err)
+					}
+				}
+				name := channeltestutil.UniqueChannelName()
+				b.StartTimer()
+				t.renameFolder(b, name)
+			}
 		})
 	}
 }
