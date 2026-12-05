@@ -114,15 +114,17 @@ var _ = Describe("Reference change holds", func() {
 		}
 		DeferCleanup(func() { Expect(end()).To(Succeed()) })
 		responses = make(chan apiframer.StreamerResponse, 16)
+		// The goroutine can outlive the spec, so it holds its own stream and channel.
+		stream, received := client, responses
 		go func() {
 			defer GinkgoRecover()
 			for {
-				res, err := client.Receive()
+				res, err := stream.Receive()
 				if err != nil {
 					return
 				}
 				select {
-				case responses <- res:
+				case received <- res:
 				case <-life.Done():
 					return
 				}
