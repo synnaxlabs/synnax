@@ -36,7 +36,7 @@ import (
 )
 
 // A 0.62 ICD edit kept the bindings of a read task to the fields it deleted, and 0.62
-// let a read bind a scaled field to an integer channel. Each spec stores a mqtt_read
+// let a read bind a scaled field to an integer channel. Each spec stores an mqtt_read
 // task as a 0.62 Core left it, then starts this Core on the store.
 var _ = Describe("Task link upgrade", func() {
 	const (
@@ -79,7 +79,7 @@ var _ = Describe("Task link upgrade", func() {
 		return ic.Key
 	}
 
-	// upgrade stores the ICD of plant_a.hex, a mqtt_read task, and its read config
+	// upgrade stores the ICD of plant_a.hex, an mqtt_read task, and its read config
 	// with the bindings that bind returns, as a 0.62 Core left them, then starts this
 	// Core on the store.
 	upgrade := func(
@@ -192,8 +192,8 @@ var _ = Describe("Task link upgrade", func() {
 		return ""
 	}
 
-	// hashed reports whether the stored hash of the task of u is the hash of its
-	// stored config.
+	// hashed reports whether the stored hash of the task of u is the hash of its stored
+	// config.
 	hashed := func(ctx context.Context, u upgraded) bool {
 		GinkgoHelper()
 		var t task.Task

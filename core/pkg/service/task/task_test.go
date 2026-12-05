@@ -2501,6 +2501,7 @@ var _ = Describe("SyncConfigs", func() {
 	) {
 		GinkgoHelper()
 		watched := MustSucceed(config.OpenService(ctx, newWatchedConfig(db, stat)))
+		defer func() { Expect(watched.Close()).To(Succeed()) }()
 		svc := MustSucceed(task.OpenService(ctx, task.ServiceConfig{
 			DB:      db,
 			Rack:    racks,
@@ -2508,9 +2509,8 @@ var _ = Describe("SyncConfigs", func() {
 			ImEx:    imex.NewService(),
 			Configs: MustSucceed(config.NewRegistry(watched)),
 		}))
+		defer func() { Expect(svc.Close()).To(Succeed()) }()
 		f(svc, watched)
-		Expect(svc.Close()).To(Succeed())
-		Expect(watched.Close()).To(Succeed())
 	}
 	create := func(ctx context.Context, cfg msgpack.EncodedJSON) task.Task {
 		GinkgoHelper()
@@ -2537,8 +2537,8 @@ var _ = Describe("SyncConfigs", func() {
 			Exec(ctx, db)).To(Succeed())
 		return res
 	}
-	// stored returns the targets of the stored config of the task with key, and
-	// whether its stored hash is the hash of that config.
+	// stored returns the targets of the stored config of the task with key, and whether
+	// its stored hash is the hash of that config.
 	stored := func(ctx context.Context, key task.Key) (targets []any, hashed bool) {
 		GinkgoHelper()
 		start(ctx, func(_ *task.Service, watched *config.Service[kafka.WriteConfig]) {

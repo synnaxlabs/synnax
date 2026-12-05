@@ -211,9 +211,9 @@ func OpenService(
 // SyncConfigs brings the config of each task in step with the records that it
 // references, as a write of those records does: it removes each part that references a
 // part that a record no longer holds, stores the config hash, and reports on the task
-// whether the config fits. For each task that it changed, it also writes a warning
-// status that names the task. Call it after every migration that can change a config or
-// a record that it references, and before the Driver configures the tasks.
+// whether the config fits. For each task whose config lost a part, it also writes a
+// warning status that names the task. Call it after every migration that can change a
+// config or a record that it references, and before the Driver configures the tasks.
 func (s *Service) SyncConfigs(ctx context.Context) error {
 	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		var tasks []Task
@@ -230,7 +230,7 @@ func (s *Service) SyncConfigs(ctx context.Context) error {
 				continue
 			}
 			s.cfg.L.Info(
-				"removed parts of a task config that reference deleted records",
+				"removed task config parts that reference deleted parts of records",
 				zap.Stringer("task", t.Key),
 				zap.String("type", t.Type),
 			)
