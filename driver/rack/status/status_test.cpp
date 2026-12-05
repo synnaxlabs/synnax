@@ -621,13 +621,18 @@ TEST(stateTests, ReportsRaisedAlert) {
     EXPECT_EQ(transport->last_beat().message, "Driver is running");
 }
 
-/// @brief it should report a health that is not a success over a raised alert.
-TEST(stateTests, HealthOverridesAlert) {
+/// @brief it should report an error health over a raised alert, and a raised alert
+/// over any other health.
+TEST(stateTests, ErrorHealthOverridesAlert) {
     const auto alert = std::make_shared<Alert>();
     alert->raise(Health{.variant = synnax::status::VARIANT_WARNING, .message = "a"});
     const Health error{.variant = synnax::status::VARIANT_ERROR, .message = "e"};
+    const Health warning{.variant = synnax::status::VARIANT_WARNING, .message = "w"};
     EXPECT_EQ(with_alert(error, alert).message, "e");
+    EXPECT_EQ(with_alert(warning, alert).message, "a");
     EXPECT_EQ(with_alert(Health{}, alert).message, "a");
+    alert->clear();
+    EXPECT_EQ(with_alert(warning, alert).message, "w");
     EXPECT_EQ(with_alert(Health{}, nullptr).message, "Driver is running");
 }
 

@@ -414,7 +414,7 @@ TEST(OpenOutboxTest, WarnsOfADamagedKeysFile) {
     const auto outbox = open_outbox(cfg, cfg.new_client());
     ASSERT_NE(outbox, nullptr);
     ASSERT_NE(ASSERT_NIL_P(cfg.status_keys_store), nullptr);
-    const auto health = cfg.outbox_alert->get().value_or(status::Health{});
+    const auto &health = cfg.keys_health;
     EXPECT_EQ(health.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(health.message, KEYS_WARNING_MSG);
     EXPECT_TRUE(health.description.contains(path.string()));

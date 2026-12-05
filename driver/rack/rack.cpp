@@ -156,9 +156,8 @@ open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client) {
         keys_err = arc::status::keys_failure(keys_path, keys_err);
         LOG(ERROR) << "[rack] " << keys_err.data();
     } else if (const auto err = keys->remove_temps(); err || keys_err) {
-        auto health = keys_warning(keys_path, keys_err ? keys_err : err);
-        LOG(WARNING) << health.message << ". " << health.description;
-        cfg.outbox_alert->raise(std::move(health));
+        cfg.keys_health = keys_warning(keys_path, keys_err ? keys_err : err);
+        LOG(WARNING) << cfg.keys_health.message << ". " << cfg.keys_health.description;
         keys_err = x::errors::NIL;
     }
     return std::move(outbox);

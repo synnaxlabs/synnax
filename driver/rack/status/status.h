@@ -98,10 +98,10 @@ public:
     }
 };
 
-/// @brief returns the health that alert raised when health is a success, and health
+/// @brief returns the health that alert raised when health is not an error, and health
 /// otherwise.
 inline Health with_alert(const Health &health, const std::shared_ptr<Alert> &alert) {
-    if (alert == nullptr || health.variant != ::synnax::status::VARIANT_SUCCESS)
+    if (alert == nullptr || health.variant == ::synnax::status::VARIANT_ERROR)
         return health;
     return alert->get().value_or(health);
 }
@@ -288,7 +288,7 @@ public:
 struct Factory final : task::Factory {
     /// @brief what the heartbeat of each configured task reports.
     const Health health;
-    /// @brief a health that the heartbeat reports over a health that is a success.
+    /// @brief a health that the heartbeat reports over a health that is not an error.
     const std::shared_ptr<Alert> alert;
 
     explicit Factory(Health health = {}, std::shared_ptr<Alert> alert = nullptr):
