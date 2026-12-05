@@ -9,7 +9,7 @@
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
@@ -41,7 +41,8 @@ describe("EtherCAT.Slave.NOTIFICATIONS", () => {
     const rack = await client.racks.create({ name: uniqueName("ethercat_rack") });
     const slave = await createSlave(client, await createMaster(client, rack.key));
     await screen.findByText("EtherCAT slave connected");
-    fireEvent.click(await screen.findByText("Configure"));
+    const configure = await screen.findByText("Configure");
+    await act(async () => fireEvent.click(configure));
     expect(await screen.findByDisplayValue(slave.name)).toBeTruthy();
   });
 });

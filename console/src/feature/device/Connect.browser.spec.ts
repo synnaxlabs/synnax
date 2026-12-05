@@ -10,7 +10,7 @@
 import { type rack, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Device } from "@/feature/device";
@@ -102,7 +102,7 @@ describe("Device.useConnectModal", () => {
       });
       await open({ integration: EtherCAT.Device.HARDWARE.key, rack: rack.key });
       await screen.findByText(found.name);
-      fireEvent.click(findButton("Configure"));
+      await act(async () => fireEvent.click(findButton("Configure")));
       expect(await screen.findByText("General")).toBeTruthy();
       expect(findButton("Save and create read task")).toBeTruthy();
       fireEvent.click(findButton("Back"));
