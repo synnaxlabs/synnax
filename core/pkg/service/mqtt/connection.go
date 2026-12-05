@@ -1025,23 +1025,6 @@ func (p *pool) state(key broker.Key) (open, connected bool, err error) {
 	return conn.mu.stop != nil, conn.mu.client != nil, conn.mu.configErr
 }
 
-// running returns the settings of the open connection of the broker key, and whether
-// that connection is connected. ok is false when the broker has no open connection.
-func (p *pool) running(key broker.Key) (cfg clientConfig, connected, ok bool) {
-	p.mu.Lock()
-	conn, found := p.conns[key]
-	p.mu.Unlock()
-	if !found {
-		return clientConfig{}, false, false
-	}
-	conn.mu.Lock()
-	defer conn.mu.Unlock()
-	if conn.mu.stop == nil {
-		return clientConfig{}, false, false
-	}
-	return conn.mu.cfg, conn.mu.client != nil, true
-}
-
 // reconfigure points the open connection of the broker key at the current settings of
 // the broker. It does nothing for a broker with no open connection. On an error the
 // connection keeps its configuration, and state reports the error.
