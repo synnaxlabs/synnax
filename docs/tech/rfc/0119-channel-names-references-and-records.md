@@ -248,17 +248,6 @@ Rewire struct {
   folder, the Core finds nothing at the root, and the index refuses its create, so a
   service fails to open. Phase 31 makes the match exact by path, in the PR that deletes
   the index.
-- **Naming rules** (Phase 32): A folder holds `name_rule string?`, an RE2 expression
-  that must match the whole name of each direct member of the folder, of every folder
-  type (channels, devices, racks, projects, colors, schematic symbols, and the line
-  plots, logs, panels, schematics, and tables of a project), not of child folders.
-  `group.CheckMember` (`core/pkg/service/group/member.go:30`) takes the name and checks
-  the rule; each member's writer passes its record's name on create, move, and now
-  rename, and the group service imports none of them. The Console's rule editor ships in
-  the channel tree first. An action checks the rule on each name that it leaves, not on
-  its temporary names (§4.13). The error names the rule and the folder. A rule is
-  refused while a current name breaks it. The field mints group v2 (1 or 5 + r bytes,
-  last).
 
 ### 4.2 Paths
 
@@ -391,7 +380,7 @@ Rewire struct {
 | ---------------------------- | --------------------------------------------------------------- | ----------------- | -------------------------------------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Task configs                 | channel fields                                                  | `use`             | `restrict`, as today                                     | per field       | `keep`                                                                                                                      |
 | Line plot, log               | channel lists                                                   | `use`             | `weak` from Phase 33: "deleted channel"; `detach` before | `read`          | `retarget`                                                                                                                  |
-| Schematic symbol, table cell | channel fields                                                  | `use`             | `weak`: "deleted channel"                                | per field       | `retarget`                                                                                                                  |
+| Schematic symbol, table cell | channel fields                                                  | `use`             | `weak`: "deleted channel"                                | per field       | `retarget`; command fields `keep`                                                                                           |
 | Arc                          | `reads`, `writes`, and the channel inputs of graph node configs | `use`             | `weak`                                                   | `read`, `write` | Text pass (§4.5); graph inputs `retarget`, through the Arc's `Retarget`, which rewrites node configs and the lists together |
 | Arc task                     | `reads`, `writes` of the deployed compile, in its drift record  | `use`             | `weak`                                                   | `read`, `write` | Never; a note until the next deploy                                                                                         |
 | Calculation                  | `output`                                                        | `place`, `unique` | `cascade`                                                | `write`         | Never                                                                                                                       |
@@ -403,9 +392,12 @@ Rewire struct {
 | Tombstone                    | `group`                                                         | `place`           | `restrict`                                               | none            | Never                                                                                                                       |
 | Status                       | `owner`                                                         | `place`, `unique` | `cascade`                                                | none            | Never                                                                                                                       |
 
-Nothing cascades to a channel (RFC 0100 §4.5). A delete runs through its plan (§4.11).
-With no picks a task holder defaults to `cancel`, so a delete with no picks fails with
-the restrict error (`core/pkg/api/restrict.go:53`).
+Nothing cascades to a channel (RFC 0100 §4.5). A delete runs through its plan (§4.11). A
+heal moves a schematic's display fields to the channel that takes the path, but its
+command fields (the command channel of a button, input, select, or setpoint, and the
+commands and state command sources of an equipment symbol) keep the dead key, so no heal
+rebinds an operator control (§4.12). With no picks a task holder defaults to `cancel`,
+so a delete with no picks fails with the restrict error (`core/pkg/api/restrict.go:53`).
 
 ### 4.4 The calculation record
 
@@ -512,11 +504,11 @@ The example value is 86 B. The Pebble key is `gorp.Calculation` and the 16 key b
   `Resolve` stops reading digits as a key (`arc/go/symbol/symbol.go:745`).
 - **Key lists**: A calculation stores `reads`, and an Arc stores `reads` and `writes`,
   as `channel.Key[]`: the keys of the paths in its text, the function bodies of a graph
-  included (`arc/go/graph/analyze.go:103-124`). The lists join Arc v5, or v6 when a
-  stable release holds v5 (§4.9); each adds 1 byte, or 5 bytes and 4 per key. Graph
-  nodes hold keys and get no entries: the targets of the two references are the entry
-  keys plus the keys from a walk of the node configs, which reads the param types of
-  `graph.functions` too (precedent: `core/pkg/service/lineplot/reference.go:26-57`).
+  included (`arc/go/graph/analyze.go:103-124`). The lists join Arc v5, which Phase 26
+  mints (§4.9); each adds 1 byte, or 5 bytes and 4 per key. Graph nodes hold keys and
+  get no entries: the targets of the two references are the entry keys plus the keys
+  from a walk of the node configs, which reads the param types of `graph.functions` too
+  (precedent: `core/pkg/service/lineplot/reference.go:26-57`).
 - **Lookup**: Each compile, at a save, a deploy, an import, or a Core start, looks each
   path up in the channel table at that moment, through
   `core/pkg/service/channel/resolver` (NEW). A path that matches nothing fails compile
@@ -599,7 +591,7 @@ TDMS) reads measured.
 | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | `gorp`                                                  | Unique index and spaces, weak policy, dependents with their reference                                                                        | `x`                                                                                                            | Any Core package; the meaning of a tag                                        |
 | `core/pkg/service/imex/session`                         | Import and export sessions: the link reads and writes of one file                                                                            | `imex`, `service/channel`                                                                                      | -                                                                             |
-| `core/pkg/service/group`                                | Folders, the generated sibling index, naming rules, the folder name check and the delete hook per scope that `layer.go` injects              | `service/resource`, `service/actions`                                                                          | `service/channel`, `service/arc`                                              |
+| `core/pkg/service/group`                                | Folders, the generated sibling index, the folder name check and the delete hook per scope that `layer.go` injects                            | `service/resource`, `service/actions`                                                                          | `service/channel`, `service/arc`                                              |
 | `core/pkg/service/channel`                              | The record, the name rule of channels and channel folders, paths, the built-in set, tombstones, `rewires`, the meaning of the tag            | `service/group`, `service/status`, `distribution/channel`                                                      | `service/arc`, `service/calculation`, and `arc`, except through `versions/v1` |
 | `core/pkg/service/channel/resolver` (NEW)               | Channels as Arc symbols, consistent lookups for one compile                                                                                  | `service/channel`, `arc`                                                                                       | `service/arc`, `service/calculation`                                          |
 | `core/pkg/service/calculation`                          | The record, analyzer, compiler, graph, status, `reads`, its text holder                                                                      | `service/channel`, `service/channel/resolver`, `service/group`, `service/status`, `arc`, `service/arc/runtime` | `service/arc`                                                                 |
@@ -707,11 +699,10 @@ change:
   deletes the statuses that calculation outputs own and each copy, and parses no Arc. A
   crash between the chains leaves the copies for the next start (precedent:
   `core/pkg/service/panel/versions/v0/composition.go:137`).
-- **Phases 26, 31, and 32: Key lists, the flip, rules.** The first of Phases 26 and 31
-  to land mints Arc v5 with v4's shape, so an import tells a `core/v0.62.0` file from a
-  new one before the flip. Phase 26 adds empty `reads` and `writes` to v5 in place while
-  no stable release holds v5, or mints v6, and each compile from Phase 26 fills them.
-  Phase 31 runs the step of §4.5 once. Group v2 adds `name_rule`.
+- **Phases 26 and 31: Key lists and the flip.** Phase 26 mints Arc v5: v4's shape with
+  empty `reads` and `writes`, so an import tells a `core/v0.62.0` file from a new one
+  before the flip. Each compile from Phase 26 fills them. Phase 31 runs the step of §4.5
+  once.
 - **Tombstones and rewires**: The tombstone table is new and needs no migration.
   `rewires` joins channel v2 in place while no stable release holds v2, or mints the
   next version. The Arc task's drift record (`drift.oracle`, v1) gains the deployed
@@ -918,20 +909,23 @@ Tombstone struct {
   goes, whatever the picks, so a path holds at most one. A `rewires` link is never a
   heal target. From Phase 18 every channel create heals a tombstone at its path with the
   defaults, whatever its caller, such as a task save or `Declare`, so no create shares a
-  path with a tombstone. A rename or move outside `channel/tree` can (One per path).
-  Text holders need no entry: the path binds at the next compile. A graph-mode Arc that
-  holds the dead key in a node config is a key holder and gets an entry. A list of gap
-  entries only covers no time, so in every heal it drops with no choice. An arriving
-  channel's list that holds a past holder (`from` not 0) gets an entry: `cancel`
-  (default) or `drop` (that history of the path it leaves goes, and the past holders
-  keep their data), so the result writes one list. So a heal with no picks fails on such
-  a list, by every route (a rename or move with no picks, an ungroup), as a rewire with
-  no picks does (§4.13). The error names the channel only to a caller who can retrieve
-  it, and else gives a hidden count (§4.11). A create holds no list, and `Declare`'s
-  suffix skips tombstone paths, so neither meets one. `uses` leaves out tombstone
-  holders, which have no resource type. A script that makes channels again on each run
-  heals every display on each run, and a remake for another purpose heals by default
-  too; only the dialog shows it.
+  path with a tombstone. A rename or move outside `channel/tree` can (One per path). A
+  schematic's command fields keep the dead key in every heal, with or without a dialog,
+  and the symbol shows "deleted channel" until a person picks a channel; in a dialog the
+  schematic's entry moves only its display fields, and a schematic whose only link is a
+  command field counts as kept. Text holders need no entry: the path binds at the next
+  compile. A graph-mode Arc that holds the dead key in a node config is a key holder and
+  gets an entry. A list of gap entries only covers no time, so in every heal it drops
+  with no choice. An arriving channel's list that holds a past holder (`from` not 0)
+  gets an entry: `cancel` (default) or `drop` (that history of the path it leaves goes,
+  and the past holders keep their data), so the result writes one list. So a heal with
+  no picks fails on such a list, by every route (a rename or move with no picks, an
+  ungroup), as a rewire with no picks does (§4.13). The error names the channel only to
+  a caller who can retrieve it, and else gives a hidden count (§4.11). A create holds no
+  list, and `Declare`'s suffix skips tombstone paths, so neither meets one. `uses`
+  leaves out tombstone holders, which have no resource type. A script that makes
+  channels again on each run heals every display on each run, and a remake for another
+  purpose heals by default too; only the dialog shows it.
 
 ### 4.13 Rewires and measured reads
 
@@ -997,9 +991,10 @@ Tombstone struct {
 
 Each phase is a piece with its own issue. PRs group the pieces along the plan's PR
 lines, about 2,000 hand-written lines each. Phase 13 landed on `main` in #6416
-(SY-5020); the table keeps its number, which other RFCs cite. Phase 31 is a small
-switch, Phase 39 is documentation, Phases 40 and 41 split the impact service, and Phase
-42 brings the number rule to every lookup.
+(SY-5020), and Phase 32, which drops the folder naming rules, in #9426 (SY-6393); the
+table keeps their numbers, so the numbers of the later phases do not change. Phase 31 is
+a small switch, Phase 39 is documentation, Phases 40 and 41 split the impact service,
+and Phase 42 brings the number rule to every lookup.
 
 - **Names**: Phase 5 gives Arc the quoted token, and Phase 10 the path filter. Phases 25
   to 30 add bare paths, the two lists, the lookup at each compile, the text pass, the
@@ -1089,17 +1084,17 @@ RFC 0121 moves the storage half of create, rename, and delete out of the commit 
 | 26    | Store the keys of each compile on Arcs and calculations     | `schemas/synnax/arc.oracle`, `schemas/synnax/drift.oracle`, `core/pkg/service/arc`, `core/pkg/service/calculation`                                                                                                                                                                                                                                                                                                                                                                                                                                                        | 3, 25          |
 | 27    | Show the used-by-nothing filter in the explorer             | `console/src/feature/channel`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 20, 21, 26     |
 | 28    | Name channels by path in exported files                     | `oracle/plugin/go`, `core/pkg/service/imex`, `core/pkg/service/imex/session`, `core/pkg/service/arc`                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | 16, 25         |
-| 29    | Edit Arc and calculation text in rename plans               | `arc/go/text`, `core/pkg/service/arc`, `core/pkg/service/calculation`, `core/pkg/service/channel/tree`, `core/pkg/api/calculation`, `client/ts/src/calculation`, `client/py/synnax/calculation`, `schemas/synnax/calculation.oracle`, `pluto/src/calculation`, `console/src/platform/channel`                                                                                                                                                                                                                                                                             | 18, 26         |
+| 29    | Edit Arc and calculation text in rename plans               | `arc/go/text`, `core/pkg/service/arc`, `core/pkg/service/calculation`, `core/pkg/service/channel/tree`, `core/pkg/api/calculation`, `client/ts/src/calculation`, `client/py/synnax/calculation`, `schemas/synnax/calculation.oracle`, `pluto/src/calculation`, `console/src/platform/channel`                                                                                                                                                                                                                                                                             | 18, 25         |
 | 30    | Plan every channel rename and move, the LSP rename included | `arc/go/lsp`, `core/pkg/service/channel`, `core/pkg/service/channel/tree`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 29             |
-| 31    | Make channel names unique only within their folder          | `core/pkg/service/channel`, `core/pkg/service/channel/resolver`, `core/pkg/service/arc`, `core/pkg/service/calculation`, `core/pkg/service/metrics`, `schemas/synnax/arc.oracle`                                                                                                                                                                                                                                                                                                                                                                                          | 9, 21, 23, 30  |
-| 32    | Add naming rules to folders                                 | `schemas/synnax/group.oracle`, `core/pkg/service/group`, `core/pkg/api/group`, `client/ts/src/group`, `client/py/synnax/group`, `console/src/platform/group`, `console/src/feature/group`, `core/pkg/service/channel`, `core/pkg/service/color`, `core/pkg/service/legacy/device`, `core/pkg/service/lineplot`, `core/pkg/service/log`, `core/pkg/service/panel`, `core/pkg/service/project`, `core/pkg/service/rack`, `core/pkg/service/schematic`, `core/pkg/service/schematic/symbol`, `core/pkg/service/table`                                                        | 21, 31         |
+| 31    | Make channel names unique only within their folder          | `core/pkg/service/channel`, `core/pkg/service/channel/resolver`, `core/pkg/service/arc`, `core/pkg/service/calculation`, `core/pkg/service/metrics`, `schemas/synnax/arc.oracle`                                                                                                                                                                                                                                                                                                                                                                                          | 9, 23, 26, 30  |
+| 32    | Drop naming rules on folders from the RFC                   | `docs/tech/rfc/0119-channel-names-references-and-records.md`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | -              |
 | 33    | Keep dead channel keys in line plots and logs               | `core/pkg/service/lineplot`, `core/pkg/service/log`, `schemas/synnax/log.oracle`, `pluto/src/lineplot`, `pluto/src/log`                                                                                                                                                                                                                                                                                                                                                                                                                                                   | 1, 18          |
 | 34    | Read channels as measurements on request                    | `core/pkg/service/framer/iterator`, `core/pkg/api/framer`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 17             |
 | 35    | Check access and delete by path over measured pieces        | `core/pkg/api/framer`, `core/pkg/service/channel/tree`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 34             |
 | 36    | Rewire a path to another channel                            | `core/pkg/service/channel/tree`, `core/pkg/service/channel`, `core/pkg/service/impact`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 30, 34         |
 | 37    | Publish a history change when a rewire commits              | `core/pkg/service/framer`, `client/ts/src/framer`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | 36             |
 | 38    | Ask for measured reads in clients and calculations          | `client/ts/src/framer`, `client/py/synnax/framer`, `console/src`, `core/pkg/service/calculation`, `core/pkg/service/sift`                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 11, 12, 19, 34 |
-| 39    | Document the new model                                      | `site/docs`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 3, 31, 32      |
+| 39    | Document the new model                                      | `site/docs`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 3, 31          |
 | 40    | Move channel folder edits and heal policies to channel/tree | `core/pkg/service/channel/tree`, `core/pkg/service/impact`, `schemas/synnax/impact_api.oracle`, `core/pkg/api/impact`, `client/ts/src/impact`, `client/py/synnax/impact`                                                                                                                                                                                                                                                                                                                                                                                                  | 15, 16, 18     |
 | 41    | Route every path write through channel/tree                 | `core/pkg/service/channel`, `core/pkg/service/group`, `core/pkg/service`, `core/pkg/service/channel/tree`, `core/pkg/api/channel`, `core/pkg/api/arc`, `core/pkg/api/group`                                                                                                                                                                                                                                                                                                                                                                                               | 40             |
 | 42    | Read a digit-only string as a path in every lookup          | `core/pkg/service/channel`, `client/ts/src/channel`, `client/ts/src/framer`, `client/py/synnax/channel`, `client/cpp/channel`, `console/src/feature/labjack/task`, `console/src/feature/modbus/task`, `console/src/feature/ni/task`                                                                                                                                                                                                                                                                                                                                       | 12, 38         |
@@ -1205,3 +1200,7 @@ another purpose heals by default, and only the dialog shows it.
   state and command pairs, and search by path text (RFC 0099 decision 3).
 - Clocks, device paths, the wire, type changes, and the key counter (RFC 0120).
 - Segments, the storage delete, its sweep, and the writer guard (RFC 0121).
+- Naming rules on folders. A rule would cover only the direct members of one folder, a
+  new folder would start with none, and a channel at the top level sits in no folder, so
+  no rule could hold a convention for the whole Core. Phase 32 records the drop, and the
+  other phases keep their numbers.

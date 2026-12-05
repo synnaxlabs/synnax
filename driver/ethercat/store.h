@@ -338,15 +338,14 @@ public:
 
     std::pair<std::optional<SlaveResource>, x::errors::Error>
     find(const SlaveResource &found) override {
-        synnax::ethercat::slave::Where where;
-        if (!found.key.is_nil())
-            where.key = found.key;
-        else {
-            where.serial = found.serial;
-            where.vendor_id = found.vendor_id;
-            where.product_code = found.product_code;
-            where.rack = found.rack;
-        }
+        using synnax::ethercat::slave::Where;
+        const auto where = !found.key.is_nil() ? Where{.key = found.key}
+                                               : Where{
+                                                     .serial = found.serial,
+                                                     .vendor_id = found.vendor_id,
+                                                     .product_code = found.product_code,
+                                                     .rack = found.rack,
+                                                 };
         auto [matches, err] = this->slaves().retrieve(where, {.include_status = true});
         if (err || matches.empty()) return {std::nullopt, err};
         return {pick(std::move(matches)), x::errors::NIL};

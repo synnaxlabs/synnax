@@ -240,7 +240,7 @@ func (p *pointerPersist) replace(b []byte, files []uint16) error {
 	if err := p.Close(); err != nil {
 		return err
 	}
-	if err := fs.WriteFileSynced(p.fs, indexFile, b); err != nil {
+	if err := fs.WriteFile(p.fs, indexFile, b); err != nil {
 		return err
 	}
 	return p.open()

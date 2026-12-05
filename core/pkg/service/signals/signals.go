@@ -39,8 +39,14 @@ type Provider struct {
 	feeds   []feed
 	keys    channel.Keys
 	records map[channel.Key]Record
+	// references is the reference change channel and its changes, zero until
+	// PublishReferenceChanges runs.
+	references ReferenceChanges
 	// started is true once Run starts.
 	started atomic.Bool
+	// ready closes when Run has opened its writer, or has returned.
+	ready     chan struct{}
+	readyOnce sync.Once
 	// guard orders Run against Close.
 	guard lifetime.Guard
 	mu    struct {
@@ -102,5 +108,9 @@ func New(cfgs ...Config) (*Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Provider{cfg: cfg, records: make(map[channel.Key]Record)}, nil
+	return &Provider{
+		cfg:     cfg,
+		records: make(map[channel.Key]Record),
+		ready:   make(chan struct{}),
+	}, nil
 }

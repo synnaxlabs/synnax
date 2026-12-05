@@ -82,6 +82,10 @@ func newMetaCodec() encoding.Codec {
 	return json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true))
 }
 
+// maxSegmentSize is the largest file size cap of the pointer log layout. A segment
+// holds its length and its sample count in 32 bits.
+const maxSegmentSize = 1 << 30
+
 func mergeAndValidateOptions(o *options) error {
 	o.metaCodec = override.Nil[encoding.Codec](newMetaCodec(), o.metaCodec)
 	o.fs = override.Nil(xfs.Default, o.fs)
@@ -126,6 +130,14 @@ func mergeAndValidateOptions(o *options) error {
 	}
 	o.gcCfg = gcCfg
 	o.fileSize = override.Numeric(1*telem.Gigabyte, o.fileSize)
+	if o.pointerLog && o.fileSize > maxSegmentSize {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"file size cap %d is above the %d-byte limit of the pointer log layout",
+			o.fileSize,
+			maxSegmentSize,
+		)
+	}
 	if o.errorHandler == nil {
 		o.errorHandler = func(err error) {
 			o.L.Error("cesium background error", zap.Error(err))
@@ -175,10 +187,10 @@ func WithInstrumentation(i alamos.Instrumentation) Option {
 	return func(o *options) { o.Instrumentation = i }
 }
 
-// WithFileSizeCap sets the FileSize parameter of the database. FileSize is the maximum
-// size, in bytes, for a writer to be created on a file. Note while that a file's size
-// may still exceed this value, it is not likely to exceed by much with frequent
-// commits. Defaults to 1GB.
+// WithFileSizeCap sets the size of a file of a channel at which the DB starts another.
+// On the old layout, a writer opens only on a file under the cap, and frequent commits
+// keep a file close to it. On the pointer log layout, a commit seals each segment that
+// reached the cap, and Open refuses a cap above 1 GiB. Defaults to 1 GB.
 func WithFileSizeCap(size telem.Size) Option {
 	return func(o *options) { o.fileSize = size }
 }

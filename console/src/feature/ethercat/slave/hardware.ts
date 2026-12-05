@@ -10,7 +10,11 @@
 import { ethercat } from "@synnaxlabs/client";
 
 import { HARDWARE as LEGACY_HARDWARE } from "@/feature/ethercat/device/hardware";
-import { formatLocation, suggestIdentifiers } from "@/feature/ethercat/device/location";
+import {
+  formatLocation,
+  type Slot,
+  suggestIdentifiers,
+} from "@/feature/ethercat/device/location";
 import { MAKE } from "@/feature/ethercat/device/types";
 import { useSuspended as useMaster } from "@/feature/ethercat/master/queries";
 import {
@@ -20,13 +24,21 @@ import {
 } from "@/feature/ethercat/slave/queries";
 import { Device } from "@/platform/device";
 
-const useConfigurable = (key: ethercat.slave.Key): Device.Configurable => {
-  const { name, identifier, master } = useSuspended({ key });
-  const { networkName, interface: iface, slaves } = useMaster({ key: master });
+/** @returns the bus slot of the slave on the master, or null if the bus lacks it. */
+export const slotOf = (
+  { networkName, interface: iface, slaves }: ethercat.master.Master,
+  key: ethercat.slave.Key,
+): Slot | null => {
   const index = slaves.indexOf(key);
   // The Driver lists the slaves in bus order and numbers their slots from 1.
-  const slot =
-    index === -1 ? null : { networkName: networkName || iface, position: index + 1 };
+  return index === -1
+    ? null
+    : { networkName: networkName || iface, position: index + 1 };
+};
+
+const useConfigurable = (key: ethercat.slave.Key): Device.Configurable => {
+  const { name, identifier, master } = useSuspended({ key });
+  const slot = slotOf(useMaster({ key: master }), key);
   return {
     key,
     name,

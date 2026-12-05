@@ -92,6 +92,21 @@ def acknowledge_valve_cycle(
     return True
 
 
+def run_sequence_and_daq(
+    sequence: Callable[[threading.Event], None],
+    daq: Callable[[threading.Event], None],
+) -> None:
+    """Runs a sequence and a simulated DAQ in threads until both finish. Both get an
+    event that the DAQ sets once it is ready."""
+    ev = threading.Event()
+    t1 = threading.Thread(target=sequence, kwargs={"ev": ev})
+    t2 = threading.Thread(target=daq, kwargs={"ev": ev})
+    t2.start()
+    t1.start()
+    t1.join()
+    t2.join()
+
+
 def assert_echoed(auto: Controller, ch: int | str, value: float) -> None:
     """Asserts that a command the controller wrote to ch comes back in its state.
 
@@ -144,15 +159,7 @@ class TestController:
             ) as auto:
                 acknowledge_valve_cycle(auto, press_en_cmd, press_en, ev)
 
-        ev = threading.Event()
-        t1 = threading.Thread(target=sequence, kwargs={"ev": ev})
-        t2 = threading.Thread(target=daq, kwargs={"ev": ev})
-
-        t2.start()
-        t1.start()
-
-        t1.join()
-        t2.join()
+        run_sequence_and_daq(sequence, daq)
 
         assert assertions["seq_first_ack"]
         assert assertions["seq_second_ack"]
@@ -212,15 +219,7 @@ class TestController:
                     auto[press_en.key] = True
                     auto.sleep(5 * sy.TimeSpan.MILLISECOND)
 
-        ev = threading.Event()
-        t1 = threading.Thread(target=sequence, kwargs={"ev": ev})
-        t2 = threading.Thread(target=daq, kwargs={"ev": ev})
-
-        t2.start()
-        t1.start()
-
-        t1.join()
-        t2.join()
+        run_sequence_and_daq(sequence, daq)
 
         assert assertions["seq_first_ack"]
         assert assertions["seq_second_ack"]
@@ -274,15 +273,7 @@ class TestController:
                     auto[press_en.key] = False
                     auto.sleep(5 * sy.TimeSpan.MILLISECOND)
 
-        ev = threading.Event()
-        t1 = threading.Thread(target=sequence, kwargs={"ev": ev})
-        t2 = threading.Thread(target=daq, kwargs={"ev": ev})
-
-        t2.start()
-        t1.start()
-
-        t1.join()
-        t2.join()
+        run_sequence_and_daq(sequence, daq)
 
         assert assertions["seq_first_ack"]
         assert assertions["seq_second_ack"]
@@ -357,15 +348,7 @@ class TestController:
                     i += 1
                     auto.sleep(5 * sy.TimeSpan.MILLISECOND)
 
-        ev = threading.Event()
-        t1 = threading.Thread(target=sequence, kwargs={"ev": ev})
-        t2 = threading.Thread(target=daq, kwargs={"ev": ev})
-
-        t2.start()
-        t1.start()
-
-        t1.join()
-        t2.join()
+        run_sequence_and_daq(sequence, daq)
 
         assert assertions["seq_first_ack"]
         assert assertions["seq_second_ack"]
@@ -438,15 +421,8 @@ class TestController:
                     auto.sleep(5 * sy.TimeSpan.MILLISECOND)
                 auto[press_en.key] = True
 
-        ev = threading.Event()
         observing = threading.Event()
-        t1 = threading.Thread(target=sequence, kwargs={"ev": ev})
-        t2 = threading.Thread(target=daq, kwargs={"ev": ev})
-
-        t2.start()
-        t1.start()
-        t1.join()
-        t2.join()
+        run_sequence_and_daq(sequence, daq)
 
         assert assertions["seq_first_ack"]
         assert assertions["seq_second_ack"]

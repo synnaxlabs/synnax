@@ -36,11 +36,10 @@ import { Gesture } from "@/schematic/gesture";
 import { Group } from "@/schematic/group";
 import { canDropHaulItem, filterHaulItems } from "@/schematic/haul";
 import { Keys } from "@/schematic/Keys";
-import type { Menu } from "@/schematic/menu";
-import { Context, OpenContext } from "@/schematic/menu/context";
-import { targetOf } from "@/schematic/menu/target";
+import { useLock } from "@/schematic/lock";
+import { Menu } from "@/schematic/menu";
 import { Node } from "@/schematic/node";
-import { Placer, type PlacerHandle } from "@/schematic/Placer";
+import { Placement } from "@/schematic/placement";
 import { port } from "@/schematic/port";
 import {
   useAllConfigs,
@@ -55,7 +54,7 @@ import {
   useUngroup,
 } from "@/schematic/queries";
 import { Select } from "@/schematic/select";
-import { type Hits, SelectionClicks } from "@/schematic/SelectionClicks";
+import { BOX_SELECTOR, type Hits, SelectionClicks } from "@/schematic/SelectionClicks";
 import { useKey } from "@/schematic/Suspended";
 import { Tooltip } from "@/schematic/tooltip";
 import { useConvert } from "@/schematic/useConvert";
@@ -80,6 +79,8 @@ export interface SchematicProps extends Omit<
   | "onChange"
   | "onSelectionChange"
   | "onNodeDragStop"
+  | "onSelectionDragStart"
+  | "onSelectionDragStop"
 > {
   onSelectionChange?: (selected: string[], options?: SelectionOptions) => void;
   enableTriggers?: Triggers.Condition;
@@ -104,6 +105,7 @@ interface Opened {
   target: Menu.Target;
   keys: string[];
   pointed: Menu.Pointed | null;
+  node: string | null;
   /** items go over the items of the menu. */
   items: ReactNode;
 }
@@ -120,19 +122,6 @@ const [SelectContext, useSelectContext] = context.create<(keys: string[]) => str
  */
 export const useSelect = (): ((keys: string[]) => string[]) =>
   useSelectContext("Schematic.useSelect");
-
-// The symbols and groups among the keys that act alone. Only nodes take a lock.
-const lockUnitsOf = (
-  keys: readonly string[],
-  parentOf: Map<string, string>,
-  lines: readonly Group.Line[],
-): string[] => {
-  const lineKeys = new Set(lines.map((l) => l.key));
-  return Group.unitsOf(keys, parentOf, lines).filter((k) => !lineKeys.has(k));
-};
-
-const isLocked = (units: readonly string[], pinned: ReadonlySet<string>): boolean =>
-  units.length > 0 && units.every((k) => pinned.has(k));
 
 /** Convert puts tees at the shared connection points of a schematic a person edits. */
 const Convert = (): null => {
@@ -193,6 +182,8 @@ export const Schematic = ({
   };
 
   // A drag on a member moves what it belongs to, and a group box refits to its members.
+  // The retarget reads the selection and the focused group, which the dispatch
+  // preprocess cannot see.
   const handleNodesChange = (changes: BaseDiagram.NodeChange[]) =>
     dispatch(
       Gesture.nodeChangesToActions(
@@ -247,6 +238,15 @@ export const Schematic = ({
     el.focus({ preventScroll: true });
   };
 
+  const hitsRef = useRef<Hits>(null);
+  // The box around a selection covers its items, so a press in the box finds the node
+  // under it by position.
+  const nodeInBox = (target: Element | null, client: xy.XY): string | null => {
+    if (target?.closest(BOX_SELECTOR) == null) return null;
+    const key = hitsRef.current?.itemAt(client) ?? null;
+    return key != null && nodesRef.current.some((n) => n.key === key) ? key : null;
+  };
+
   const dropChannels = useDropChannels({ onSelectionChange });
   const handleDrop = ({ items, event }: Haul.OnDropProps): Haul.Item[] => {
     const valid = filterHaulItems(items);
@@ -255,14 +255,14 @@ export const Schematic = ({
     const position = xy.truncate(calculateCursorPosition(event), 0);
     valid.forEach(({ data }) => handleAddNode({ ...data, position }));
     if (channels.length > 0) {
-      const target =
-        event.target instanceof Element
-          ? event.target.closest(NODE_SELECTOR)?.getAttribute("data-id")
-          : null;
+      const target = event.target instanceof Element ? event.target : null;
+      const node =
+        nodeInBox(target, { x: event.clientX, y: event.clientY }) ??
+        target?.closest(NODE_SELECTOR)?.getAttribute("data-id");
       dropChannels(
         channels.map((c) => c.key),
         position,
-        target ?? undefined,
+        node ?? undefined,
       );
     }
     focusCanvas();
@@ -307,7 +307,7 @@ export const Schematic = ({
   });
   const { onCopy, onCut, onPaste, copy, cut, paste } = clipboard;
 
-  const placerRef = useRef<PlacerHandle>(null);
+  const placerRef = useRef<Placement.PlacerHandle>(null);
   const handlePlace = (key: string) => {
     onSelectionChange?.([key], { placed: true });
     focusCanvas();
@@ -324,8 +324,13 @@ export const Schematic = ({
   // it yet. A locked selection does not group, as its menu offers no Group.
   const handleGroup = () => {
     const current = selectedRef.current ?? [];
-    const units = lockUnitsOf(current, parentOfRef.current, edgesRef.current);
-    if (isLocked(units, pinnedRef.current)) return;
+    const locked = Group.isLocked({
+      keys: current,
+      parentOf: parentOfRef.current,
+      lines: edgesRef.current,
+      pinned: pinnedRef.current,
+    });
+    if (locked) return;
     const selection = group(current);
     if (selection == null) return;
     const held = new Set(selection);
@@ -426,8 +431,12 @@ export const Schematic = ({
     BaseDiagram.DiagramProps["onNodeDragStart"]
   > = (e, _node, dragged) => {
     clearHovered();
-    duplicating.onDragStart(e, dragged);
+    duplicating.onDragStart(dragged, { copy: e.altKey });
   };
+  // A drag of the selection box is one undo step too, and ⌥ does not copy it.
+  const handleSelectionDragStart: NonNullable<
+    BaseDiagram.DiagramProps["onSelectionDragStart"]
+  > = (_, dragged) => duplicating.onDragStart(dragged, { copy: false });
   const [hiders, setHiders] = useState(0);
   const hideTooltip: Tooltip.Hide = () => {
     setHiders((n) => n + 1);
@@ -455,38 +464,19 @@ export const Schematic = ({
     select([]);
   };
 
-  // Locks the keys, or unlocks them when a lock holds all of them.
-  const toggleLock = (keys: readonly string[]) => {
-    const units = lockUnitsOf(keys, parentOfRef.current, edgesRef.current);
-    const value = !isLocked(units, pinnedRef.current);
-    const nodeByKey = new Map(nodesRef.current.map((n) => [n.key, n]));
-    const actions = units.flatMap((key) => {
-      const node = nodeByKey.get(key);
-      if (node == null || node.locked === value) return [];
-      return [schematic.set({ path: ["nodes", key, "locked"], value })];
-    });
-    if (actions.length > 0) dispatch(actions);
-  };
-  const handleToggleLock = () => toggleLock(selectedRef.current ?? []);
-
-  const handleUnlockAll = () => {
-    const actions = nodesRef.current
-      .filter((n) => n.locked)
-      .map((n) => schematic.set({ path: ["nodes", n.key, "locked"], value: false }));
-    if (actions.length > 0) dispatch(actions);
-  };
+  const lock = useLock();
+  const handleToggleLock = () => lock.toggle(selectedRef.current ?? []);
 
   const contextMenu = LyraMenu.useContextMenu();
   const [opened, setOpened] = useState<Opened | null>(null);
   const targetOfSelection = (keys: string[]): Menu.Target =>
-    targetOf({
+    Menu.targetOf({
       selected: keys,
       configs: configsRef.current,
       parentOf: parentOfRef.current,
       lines: edgesRef.current,
     });
 
-  const hitsRef = useRef<Hits>(null);
   // A lock lets presses through its items, so a right-click on one finds it by
   // position. It counts when the press reached the canvas, or the box of a group that
   // holds it.
@@ -498,18 +488,29 @@ export const Schematic = ({
     return key;
   };
 
+  // React Flow reports no node under a lock or the selection box, so the arrange keys
+  // find the node under the pointer by position.
+  const pointedAt = (client: xy.XY, hit: string | null): string | null =>
+    pinnedAt(client, hit) ??
+    (hit == null && editable
+      ? nodeInBox(document.elementFromPoint(client.x, client.y), client)
+      : null);
+
   // The menu acts on what the person clicked: a node or line outside the selection
-  // replaces it, and the empty canvas clears it. In view mode, it acts on the symbol
-  // under the pointer.
+  // replaces it, and the empty canvas clears it. Empty space in the box around a
+  // selection keeps it. In view mode, it acts on the symbol under the pointer.
   const handleContextMenu = (e: MouseEvent): void => {
     const target = e.target instanceof Element ? e.target : null;
-    const hit =
-      target?.closest(`${EDGE_SELECTOR}, ${NODE_SELECTOR}`)?.getAttribute("data-id") ??
-      null;
+    const client = { x: e.clientX, y: e.clientY };
+    const inBox = target?.closest(BOX_SELECTOR) != null;
+    const hit = inBox
+      ? (hitsRef.current?.itemAt(client) ?? null)
+      : (target
+          ?.closest(`${EDGE_SELECTOR}, ${NODE_SELECTOR}`)
+          ?.getAttribute("data-id") ?? null);
     const onCanvas = hit != null || target?.closest(PANE_SELECTOR) != null;
-    const key =
-      (onCanvas ? pinnedAt({ x: e.clientX, y: e.clientY }, hit) : null) ?? hit;
-    const edge = target?.closest(EDGE_SELECTOR)?.getAttribute("data-id");
+    const key = (onCanvas ? pinnedAt(client, hit) : null) ?? hit;
+    const edge = edgesRef.current.some((line) => line.key === hit) ? hit : null;
     const corner = target
       ?.closest(`[${Edge.Segmented.CORNER_ATTRIBUTE}]`)
       ?.getAttribute(Edge.Segmented.CORNER_ATTRIBUTE);
@@ -521,7 +522,7 @@ export const Schematic = ({
         ? null
         : {
             edge,
-            client: { x: e.clientX, y: e.clientY },
+            client,
             corner: corner == null ? null : Number(corner),
             copy: copy == null ? null : Number(copy),
           };
@@ -536,6 +537,7 @@ export const Schematic = ({
         target: symbol ? "symbol" : "canvas",
         keys: symbol ? [key] : [],
         pointed: null,
+        node: symbol ? key : null,
         items: null,
       });
     } else {
@@ -556,16 +558,25 @@ export const Schematic = ({
             )
           : closureOf([key]);
         keys = Group.withLines(unit, parentOfRef.current, edgesRef.current);
-      } else if (key == null && target?.closest(PANE_SELECTOR) != null) keys = [];
+      } else if (key == null && !inBox && target?.closest(PANE_SELECTOR) != null)
+        keys = [];
       if (keys !== current && (keys.length > 0 || current.length > 0)) select(keys);
-      setOpened({ target: targetOfSelection(keys), keys, pointed, items: null });
+      const pointedConfig = key == null ? undefined : configsRef.current[key];
+      const node = pointedConfig != null && Node.isConfig(pointedConfig) ? key : null;
+      setOpened({ target: targetOfSelection(keys), keys, pointed, node, items: null });
     }
     if (menu != null) contextMenu.open(e);
   };
 
   const openMenu = ({ keys, at, items }: Menu.OpenParams) => {
     if (menu == null) return;
-    setOpened({ target: targetOfSelection(keys), keys, pointed: null, items });
+    setOpened({
+      target: targetOfSelection(keys),
+      keys,
+      pointed: null,
+      node: null,
+      items,
+    });
     contextMenu.open(at);
   };
 
@@ -576,6 +587,7 @@ export const Schematic = ({
     target: opened?.target ?? "canvas",
     keys: opened?.keys ?? [],
     pointed: opened?.pointed ?? null,
+    node: opened?.node ?? null,
     select: (keys) => select(keys),
     selectAll: handleSelectAll,
     selectKind: handleSelectKind,
@@ -588,18 +600,18 @@ export const Schematic = ({
     remove: handleDeleteSelected,
     locked:
       editable === true &&
-      isLocked(lockUnitsOf(opened?.keys ?? [], parentOf, edges), pinned),
-    toggleLock: () => toggleLock(opened?.keys ?? []),
-    unlockAll: handleUnlockAll,
+      Group.isLocked({ keys: opened?.keys ?? [], parentOf, lines: edges, pinned }),
+    toggleLock: () => lock.toggle(opened?.keys ?? []),
+    unlockAll: lock.unlockAll,
   };
 
   const renderMenu = (): ReactElement => (
     <LyraMenu.Menu gap="small">
-      <Context value={menuContext}>
+      <Menu.Context value={menuContext}>
         {opened?.items}
         {opened?.items != null && <LyraMenu.Divider />}
         {menu}
-      </Context>
+      </Menu.Context>
     </LyraMenu.Menu>
   );
   const handleSelect = (keys: string[]) => select(keys);
@@ -634,7 +646,10 @@ export const Schematic = ({
           onNodeMouseLeave={clearHovered}
           onNodeDragStart={handleNodeDragStart}
           onNodeDragStop={duplicating.onDragStop}
+          onSelectionDragStart={handleSelectionDragStart}
+          onSelectionDragStop={duplicating.onDragStop}
           onContextMenu={handleContextMenu}
+          pointedNode={pointedAt}
           onCopy={onCopy}
           onCut={onCut}
           onPaste={onPaste}
@@ -644,7 +659,7 @@ export const Schematic = ({
           {...dropProps}
           {...props}
         >
-          <Placer ref={placerRef} onLand={handlePlace} />
+          <Placement.Placer ref={placerRef} onLand={handlePlace} />
           <Keys
             onSelectAll={handleSelectAll}
             onDuplicate={duplicating.duplicate}
@@ -667,7 +682,7 @@ export const Schematic = ({
             onClick={handleSelectionClick}
           />
           <SelectContext value={handleSelect}>
-            <OpenContext value={openMenu}>{children}</OpenContext>
+            <Menu.OpenContext value={openMenu}>{children}</Menu.OpenContext>
           </SelectContext>
           {editable && <Convert />}
           {!editable &&

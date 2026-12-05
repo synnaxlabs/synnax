@@ -20,11 +20,20 @@ import {
 import { context } from "@/context";
 import { useSyncedRef } from "@/hooks";
 
+/** A boolean, or a getter read at the moment a key runs. */
+export type Condition = boolean | (() => boolean);
+
 /** A part of the page that provides commands. Areas nest. */
 export interface Node {
   parent: Node | null;
   depth: number;
-  active: RefObject<boolean>;
+  active: RefObject<Condition>;
+  /** Whether a key runs the commands of the area. */
+  keysActive: RefObject<Condition>;
+  /** Whether the area shows over the page, as a dialog or a menu does. */
+  overlay: boolean;
+  /** The element the area needs the focus in, or null when it needs none. */
+  focus: RefObject<Element | null> | null;
   /** Rises with each mount, so the area mounted last holds the highest. */
   mounted: RefObject<number>;
 }
@@ -43,35 +52,102 @@ export interface AreaContextValue {
   next: () => number;
 }
 
+// Outside a provider, no area is active and a provided command goes nowhere.
+const INERT: AreaContextValue = {
+  node: {
+    parent: null,
+    depth: 0,
+    active: { current: false },
+    keysActive: { current: false },
+    overlay: false,
+    focus: null,
+    mounted: { current: 0 },
+  },
+  provide: () => () => {},
+  next: () => 0,
+};
+
 const [AreaContext, useAreaContext] = context.create<AreaContextValue>({
+  defaultValue: INERT,
   displayName: "Shortcut.Area",
-  providerName: "Shortcut.Provider",
 });
 export { AreaContext };
 
-/** @returns whether the node and every area around it are active. */
-export const isActive = (node: Node | null): boolean =>
-  node == null || (node.active.current && isActive(node.parent));
+const holds = ({ current }: RefObject<Condition>): boolean =>
+  typeof current === "function" ? current() : current;
+
+const holdsFocus = ({ focus }: Node): boolean =>
+  focus?.current?.contains(document.activeElement) === true;
+
+// An overlay takes the focus when it opens, so the areas around it need none.
+const activeFrom = (node: Node | null, keys: boolean, inOverlay: boolean): boolean => {
+  if (node == null) return true;
+  if (!holds(node.active) || (keys && !holds(node.keysActive))) return false;
+  if (!inOverlay && node.focus != null && !holdsFocus(node)) return false;
+  return activeFrom(node.parent, keys, inOverlay || node.overlay);
+};
+
+/**
+ * @param keys - Also requires that keys run the commands of each area.
+ * @returns whether the node and every area around it are active.
+ */
+export const isActive = (node: Node | null, keys = false): boolean =>
+  activeFrom(node, keys, false);
+
+/** @returns whether the node or an area around it holds the focus. */
+export const isFocused = (node: Node | null): boolean =>
+  node != null && (holdsFocus(node) || isFocused(node.parent));
 
 /** Props for {@link Area}. */
 export interface AreaProps extends PropsWithChildren {
-  active: boolean;
+  /** A getter suits state that changes with no render, such as where the focus is. */
+  active: Condition;
+  /**
+   * Whether a key runs the commands of the area. While it is false, `run` and
+   * `available` of {@link useContext} still find them, and a key goes to the next area
+   * that provides its command. A getter suits a key that acts only while a part of the
+   * area has the focus. Defaults to true.
+   */
+  keysActive?: Condition;
+  /**
+   * Whether the area shows over the page, as a dialog or a menu does. The overlay
+   * opened last shows on top, so it wins a key whatever its depth. Defaults to false.
+   */
+  overlay?: boolean;
+  /**
+   * The element the area needs the focus in, such as a tree. The area provides its
+   * commands only while the focus is inside the element, or while an overlay opened
+   * inside the area shows.
+   */
+  focus?: RefObject<Element | null>;
 }
 
 /**
  * Provides the commands of its subtree while active is true and every area around it
  * is active. A key runs the command of the deepest active area that provides one for
- * it. At equal depth, the area mounted last wins.
+ * it. At equal depth, the area mounted last wins. An overlay wins over the page and
+ * over each overlay opened before it. Then an area that holds the focus wins over the
+ * areas outside it.
  */
-export const Area = ({ active, children }: AreaProps): ReactElement => {
-  const parent = useAreaContext("Shortcut.Area");
+export const Area = ({
+  active,
+  keysActive = true,
+  overlay = false,
+  focus,
+  children,
+}: AreaProps): ReactElement => {
+  const parent = useAreaContext();
   const activeRef = useSyncedRef(active);
+  const keysActiveRef = useSyncedRef(keysActive);
   const mounted = useRef(0);
   const [value] = useState<AreaContextValue>(() => ({
     node: {
       parent: parent.node,
       depth: parent.node.depth + 1,
       active: activeRef,
+      keysActive: keysActiveRef,
+      overlay,
+      focus: focus ?? null,
       mounted,
     },
     provide: parent.provide,
@@ -88,7 +164,7 @@ export const Area = ({ active, children }: AreaProps): ReactElement => {
  * from {@link useContext}, while the enclosing area is the one that wins it.
  */
 export const useCommand = (command: string, handler: () => void): void => {
-  const { node, provide } = useAreaContext("Shortcut.useCommand");
+  const { node, provide } = useAreaContext();
   const handlerRef = useSyncedRef(handler);
   useEffect(() => provide(command, node, handlerRef), [command, node, provide]);
 };

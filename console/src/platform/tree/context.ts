@@ -36,3 +36,11 @@ export const useItems = (): Items => useContext("Tree.useItems").items;
 
 export const useContextMenus = (): ContextMenus =>
   useContext("Tree.useContextMenus").contextMenus;
+
+// Only the tree copies its selection on a key, so only its menus show that key.
+const [CopyCommandContext, useCopyCommand] = context.create<string | undefined>({
+  displayName: "Tree.CopyCommandContext",
+  defaultValue: undefined,
+});
+
+export { CopyCommandContext, useCopyCommand };

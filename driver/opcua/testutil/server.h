@@ -31,6 +31,7 @@
 #include "open62541/server.h"
 #include "open62541/server_config_default.h"
 
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/x509/x509.h"
 

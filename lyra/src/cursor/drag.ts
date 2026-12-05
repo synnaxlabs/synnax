@@ -13,6 +13,7 @@ import { box, xy } from "@synnaxlabs/x";
 import type { PointerEvent as ReactPointerEvent } from "react";
 
 import { CSS } from "@/css";
+import { useDragListener } from "@/cursor/DragScope";
 import { Triggers } from "@/triggers";
 
 /**
@@ -52,11 +53,16 @@ const DRAG_THRESHOLD = 4;
  * so a stationary press stays a click. Once active, the pointer is captured to the
  * element so moves and the terminating up/cancel are delivered even outside its bounds.
  * Add {@link DRAG_CLASS} to the element so touch gestures and text selection don't
- * pre-empt the drag.
+ * pre-empt the drag. Tells the nearest {@link DragScope} when the drag starts and ends.
  */
-export const useDrag =
-  ({ onMove, onStart, onEnd, preventDefault = false }: UseDragProps): UseDragStart =>
-  (e) => {
+export const useDrag = ({
+  onMove,
+  onStart,
+  onEnd,
+  preventDefault = false,
+}: UseDragProps): UseDragStart => {
+  const listener = useDragListener();
+  return (e) => {
     if (e.button !== 0 || e.isPrimary === false) return;
     if (preventDefault) e.preventDefault();
     const el = e.currentTarget as HTMLElement;
@@ -85,6 +91,7 @@ export const useDrag =
         if (Math.hypot(next.x - start.x, next.y - start.y) < DRAG_THRESHOLD) return;
         started = true;
         el.setPointerCapture(pointerId);
+        listener?.onStart();
         onStart?.(start, mouseKey, el);
       }
       latest = me;
@@ -103,6 +110,7 @@ export const useDrag =
       if (!started) return;
       if (el.hasPointerCapture(pointerId)) el.releasePointerCapture(pointerId);
       onEnd?.(box.construct(start, xy.construct(ee)), mouseKey, ee);
+      listener?.onEnd();
     };
 
     const { signal } = listeners;
@@ -110,3 +118,4 @@ export const useDrag =
     window.addEventListener("pointerup", handleEnd, { signal });
     window.addEventListener("pointercancel", handleEnd, { signal });
   };
+};

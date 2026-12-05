@@ -7,9 +7,10 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Runs every C++ benchmark binary, a cc_binary named *_bench under driver/, x/cpp/, or
-# arc/cpp/, built from the head and from the base on one runner. It fails when a case
-# regresses past the budget, and writes the comparison to the job summary. A benchmark
+# Runs the C++ benchmark binaries, each a cc_binary named *_bench under driver/, x/cpp/,
+# or arc/cpp/, built from the head and from the base on one runner. It fails when a case
+# regresses past the budget, and writes the comparison to the job summary. A binary with
+# the same content in both builds does not run and shows as unchanged. A benchmark
 # tagged requires-core does not run: the base would need a Core built from the base.
 
 name: Bench - C++
@@ -43,7 +44,8 @@ on:
       rounds:
         description:
           The number of times each binary of each build runs. A binary with a regressed
-          case runs this many times again.
+          case runs this many times again. A binary with the same content in both builds
+          does not run.
         required: false
         type: number
         default: 5
