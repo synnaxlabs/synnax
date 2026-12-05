@@ -148,10 +148,11 @@ const sameRange = await client.ranges.retrieve(myRange.key);
 
 ### Multiple
 
-Pass a list of names or keys, or a filter, to retrieve several ranges. A name or key
-that matches no range is left out of the result. Results match all the filters. A name
-pattern takes the same [operators](/reference/channels/find#by-pattern) as a channel
-name.
+Pass a list of names or keys, or a filter, to retrieve several ranges. A name that
+matches no range is left out of the result, and so is a key in Python. In TypeScript, a
+list of keys throws a `NotFoundError` that names each key with no range. Results match
+all the filters. A name pattern takes the same
+[operators](/reference/channels/find#by-pattern) as a channel name.
 
 <Client.Tabs exclude={["console"]}>
 
