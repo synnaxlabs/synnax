@@ -181,7 +181,9 @@ var _ = Describe("Built-in channels", func() {
 		Expect(warnings[0].Message).To(Equal("Renamed channel"))
 		Expect(warnings[0].Description).To(Equal(
 			"The Core needs the name " + held.Name + " for a built-in channel, so " +
-				"the channel " + held.Name + " is now " + held.Name + "_3.",
+				"the channel " + held.Name + " is now " + held.Name + "_3. Update " +
+				"each calculation, Arc program, and script that names " +
+				held.Name + ".",
 		))
 	})
 
@@ -311,8 +313,10 @@ var _ = Describe("Built-in channels", func() {
 				Expect(warnings[0].Variant).To(Equal(status.VariantWarning))
 				Expect(warnings[0].Message).To(Equal("Renamed folder"))
 				Expect(warnings[0].Description).To(Equal(
-					"The Core needs the name " + ch.Name + " for a built-in channel, " +
-						"so the folder " + ch.Name + " is now " + ch.Name + suffix + ".",
+					"The Core needs the name " + ch.Name + " for a built-in " +
+						"channel, so the folder " + ch.Name + " is now " + ch.Name +
+						suffix + ". Update each calculation, Arc program, and script " +
+						"that names a channel in the folder by its path.",
 				))
 			},
 			Entry(

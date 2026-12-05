@@ -187,7 +187,10 @@ func (w Writer) rehome(ctx context.Context, h Channel) error {
 	if err = w.Rename(ctx, h.Key(), name, false); err != nil {
 		return err
 	}
-	return w.warnRenamed(ctx, "channel", h.Name, name)
+	return w.warnRenamed(ctx, "channel", h.Name, name, fmt.Sprintf(
+		"Update each calculation, Arc program, and script that names %s.",
+		h.Name,
+	))
 }
 
 // rehomeFolder renames the folder at the root that holds name, if one does, with the
@@ -212,22 +215,31 @@ func (w Writer) rehomeFolder(ctx context.Context, name string) error {
 	if err = w.svc.cfg.Group.NewWriter(w.tx).Rename(ctx, key, next); err != nil {
 		return err
 	}
-	return w.warnRenamed(ctx, "folder", name, next)
+	return w.warnRenamed(
+		ctx,
+		"folder",
+		name,
+		next,
+		"Update each calculation, Arc program, and script that names a channel in the "+
+			"folder by its path.",
+	)
 }
 
 // warnRenamed writes the warning status that says the Core renamed the channel or
-// folder from to next, because a built-in channel needs the name from.
-func (w Writer) warnRenamed(ctx context.Context, noun, from, next string) error {
+// folder from to next, because a built-in channel needs the name from, and then todo.
+func (w Writer) warnRenamed(ctx context.Context, noun, from, next, todo string) error {
 	return w.svc.cfg.Status.NewWriter(w.tx).Set(ctx, &status.Status[any]{
 		Name:    next,
 		Variant: status.VariantWarning,
 		Message: "Renamed " + noun,
 		Description: fmt.Sprintf(
-			"The Core needs the name %s for a built-in channel, so the %s %s is now %s.",
+			"The Core needs the name %s for a built-in channel, so the %s %s is now "+
+				"%s. %s",
 			from,
 			noun,
 			from,
 			next,
+			todo,
 		),
 		Time: telem.Now(),
 	})
