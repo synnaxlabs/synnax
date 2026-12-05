@@ -222,6 +222,40 @@ describe("impact", () => {
         .toEqual(g.key);
     });
 
+    it("should rename a channel", async () => {
+      const ch = await client.channels.create({
+        name: id.create(),
+        dataType: "timestamp",
+        isIndex: true,
+      });
+      const name = id.create();
+      const change = impact.renameChannel(ch.key, name);
+      const planned = await client.impact.plan(change);
+      expect(planned.records).toEqual([channel.resourceID(ch.key)]);
+      expect(planned.entries).toEqual([]);
+      const applied = await client.impact.apply(change, { token: planned.token });
+      expect(applied).toEqual(planned);
+      await expect
+        .poll(async () => (await client.channels.retrieve(ch.key)).name)
+        .toEqual(name);
+    });
+
+    it("should refuse the token of a channel rename to another name", async () => {
+      const ch = await client.channels.create({
+        name: id.create(),
+        dataType: "timestamp",
+        isIndex: true,
+      });
+      const planned = await client.impact.plan(
+        impact.renameChannel(ch.key, id.create()),
+      );
+      await expect(
+        client.impact.apply(impact.renameChannel(ch.key, id.create()), {
+          token: planned.token,
+        }),
+      ).rejects.toThrow(PlanChangedError);
+    });
+
     it("should rename a channel folder", async () => {
       const g = await createFolder();
       const name = id.create();
