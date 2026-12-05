@@ -1334,8 +1334,12 @@ describe("Kafka Write form", () => {
         fireEvent.blur(scale);
         await clickDeploy(container);
         const retrieveHash = async () =>
-          (await client.tasks.retrieve({ key: draft.key, schemas: Kafka.Task.WRITE_SCHEMAS }))
-            .configHash;
+          (
+            await client.tasks.retrieve({
+              key: draft.key,
+              schemas: Kafka.Task.WRITE_SCHEMAS,
+            })
+          ).configHash;
         await waitFor(async () =>
           expect(await retrieveHash()).not.toBe(deployed.configHash),
         );

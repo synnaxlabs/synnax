@@ -217,6 +217,7 @@ interface WithFormatProps extends PropsWithChildren {
 }
 
 const WithFormat = ({ icdKey, children }: WithFormatProps): ReactElement => {
+  const client = PSynnax.use();
   const isPreview = Task.useIsPreview();
   const canEdit = Access.useUpdateGranted(icd.resourceID(icdKey));
   const { form, flush } = PICD.useForm({
@@ -224,7 +225,13 @@ const WithFormat = ({ icdKey, children }: WithFormatProps): ReactElement => {
     mode: isPreview || !canEdit ? "preview" : "normal",
   });
   PICD.useCheck({ key: icdKey, form });
-  Task.useFlushFirst(flush);
+  // An ICD edit changes the config hash of each task that uses it, and a deploy pins
+  // its start to the hash that the cache holds.
+  Task.useFlushFirst(async () => {
+    if (!(await flush())) return false;
+    await client?.icds.settled(icdKey);
+    return true;
+  });
   const formats = new Map(useContext(Context)).set(icdKey, form);
   return <Context value={formats}>{children}</Context>;
 };

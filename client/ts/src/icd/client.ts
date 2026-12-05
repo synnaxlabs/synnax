@@ -101,6 +101,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, IC
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(cfg.unary, "/icd/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       encode,
@@ -288,6 +289,14 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, IC
    */
   async dispatch(key: Key, actions: Action | Action[]): Promise<boolean> {
     return await this.dispatcher.dispatch(key, array.toArray(actions));
+  }
+
+  /**
+   * Resolves once the cached ICD holds no dispatch that the Core has not echoed, so the
+   * cache holds the config hash of each task that the Core rehashed for those edits.
+   */
+  async settled(key: Key): Promise<void> {
+    await this.dispatcher.settled(key);
   }
 
   /**
