@@ -10,8 +10,6 @@
 package broker_test
 
 import (
-	"encoding/json/v2"
-	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -19,7 +17,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
-	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -79,26 +76,14 @@ var _ = Describe("Signals", Ordered, func() {
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return gorp.NewCreate[broker.Key, broker.Broker]().Entry(&s).Exec(ctx, tx)
 		})).To(Succeed())
-		var res framer.StreamerResponse
-		Eventually(sets.Outlet(), 5*time.Second).Should(Receive(&res))
-		var written struct {
-			Key uuid.UUID `json:"key"`
-		}
-		for sample := range res.Frame.SeriesAt(0).Samples() {
-			Expect(json.Unmarshal(sample, &written)).To(Succeed())
-		}
-		Expect(written.Key).To(Equal(s.Key))
+		Expect(svctestutil.ReceiveSetKey(sets)).To(Equal(s.Key))
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return gorp.NewDelete[broker.Key, broker.Broker]().
 				Where(gorp.MatchKeys[broker.Key, broker.Broker](s.Key)).
 				Exec(ctx, tx)
 		})).To(Succeed())
-		Eventually(deletes.Outlet(), 5*time.Second).Should(Receive(&res))
-		var removed []uuid.UUID
-		for sample := range res.Frame.SeriesAt(0).Samples() {
-			removed = append(removed, uuid.UUID(sample))
-		}
-		Expect(removed).To(ContainElement(s.Key))
+		Expect(svctestutil.ReceiveDeletedKeys(deletes)).
+			To(ContainElement(s.Key))
 	})
 
 	It("Should broadcast the create action and each dispatch", func(ctx SpecContext) {
@@ -123,13 +108,9 @@ var _ = Describe("Signals", Ordered, func() {
 		})).To(Succeed())
 		next := func() actions.Scoped[broker.Key, broker.Action] {
 			GinkgoHelper()
-			var res framer.StreamerResponse
-			Eventually(acts.Outlet(), 5*time.Second).Should(Receive(&res))
-			var scoped actions.Scoped[broker.Key, broker.Action]
-			for sample := range res.Frame.SeriesAt(0).Samples() {
-				Expect(json.Unmarshal(sample, &scoped)).To(Succeed())
-			}
-			return scoped
+			return svctestutil.ReceiveJSON[actions.Scoped[broker.Key, broker.Action]](
+				acts,
+			)
 		}
 		created := next()
 		Expect(created.Key).To(Equal(b.Key))
