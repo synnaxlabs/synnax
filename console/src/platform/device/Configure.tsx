@@ -99,11 +99,7 @@ const Internal = ({
             path={path.name}
           />
           <Flex.Box gap="small">
-            <Form.TextField
-              label="Identifier"
-              inputProps={{ level: "h3", variant: "text", placeholder: "dev1" }}
-              path={path.identifier}
-            />
+            <Form.TextField label="Identifier" path={path.identifier} required />
             <Text.Text level="small" color={9}>
               A short prefix for every channel on this device.
             </Text.Text>
