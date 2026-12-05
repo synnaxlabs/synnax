@@ -86,8 +86,9 @@ type: `range(n, i64(100))` with an `i32` `n` fails with
 `range(i64(n), i64(100))`. Arc reads `end` and `step` once, before the first pass. A
 float argument fails with
 `type mismatch: range() argument 1 must be an integer type, got exact integer float`. Do
-not use a step of 0: the compiler accepts it, and the loop runs until it reaches the
-[limit](#limits).
+not use a step of 0: the compiler accepts it. When `start` is past `end`, as in
+`range(10, 0, 0)`, the loop runs until the cycle uses its whole [loop budget](#limits).
+Otherwise, the body does not run.
 
 ### Loop variables
 
