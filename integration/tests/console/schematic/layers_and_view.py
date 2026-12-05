@@ -142,23 +142,38 @@ class LayersAndView(ConsoleCase):
         return end.x - start.x, end.y - start.y
 
     def test_zoom(self, schematic: Schematic, *, symbol: Symbol) -> None:
-        """Test the zoom keys: Shift+0, Ctrl+=, Ctrl+-, Shift+1, and Shift+2."""
+        """Test the zoom keys: Ctrl+=, Shift+0, Ctrl+-, Shift+1, and Shift+2."""
         self.log("Testing the zoom keys")
+
+        def settled() -> float:
+            # A zoom key animates for 200 ms, so two equal reads 250 ms apart mean the
+            # view has stopped.
+            reads: list[float] = []
+
+            def stopped() -> float | None:
+                reads.append(schematic.zoom)
+                return reads[-1] if len(reads) > 1 and reads[-1] == reads[-2] else None
+
+            got = sy.poll(stopped, timeout=5, interval=0.25)
+            assert got is not None, f"Expected the zoom to stop, read {reads}"
+            return got
 
         def zoom(keys: str, check: Callable[[float], bool], what: str) -> float:
             schematic.press(keys)
-            got = sy.poll(
-                lambda: schematic.zoom if check(schematic.zoom) else None,
+            sy.poll(
+                lambda: True if check(schematic.zoom) else None,
                 timeout=5,
                 interval=0.05,
             )
-            assert got is not None, f"Expected {keys} to {what}, zoom {schematic.zoom}"
+            got = settled()
+            assert check(got), f"Expected {keys} to {what}, zoom {got}"
             return got
 
-        zoom("Shift+0", lambda z: abs(z - 1) < 1e-3, "show actual size")
-        larger = zoom("ControlOrMeta+Equal", lambda z: z > 1, "zoom in")
-        smaller = zoom("ControlOrMeta+Minus", lambda z: z < larger, "zoom out")
-        for _ in range(3):
+        # A new schematic opens at actual size, so Shift+0 comes after a zoom in.
+        start = settled()
+        zoom("ControlOrMeta+Equal", lambda z: z > start, "zoom in")
+        smaller = zoom("Shift+0", lambda z: abs(z - 1) < 1e-3, "show actual size")
+        for _ in range(4):
 
             def below(z: float, was: float = smaller) -> bool:
                 return z < was
