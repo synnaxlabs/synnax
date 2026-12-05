@@ -214,8 +214,13 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
       plans.flatMap(({ slave, channels }) => readBaseNames(slave, channels, dataTypes)),
     ),
   );
+  const bound = new Set(
+    byName.size === 0
+      ? []
+      : (await client.ethercat.slaves.retrieve({})).flatMap(mappedChannels),
+  );
   const nameOf = (slave: ethercat.slave.Slave, ch: EntryReadChannel) =>
-    deployedReadChannelName(slave, ch, dataTypes, byName);
+    deployedReadChannelName(slave, ch, dataTypes, byName, bound);
   checkNamesUnique(
     plans.flatMap(({ slave, missing }) => missing.map((ch) => nameOf(slave, ch))),
   );

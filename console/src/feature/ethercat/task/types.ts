@@ -485,30 +485,41 @@ const baseNameOf = (slave: Slave, ch: EntryReadChannel): string => {
 
 /**
  * @returns the name that deploying the read channel gives a new channel. An unscaled
- * channel that changes the data type of its entry back takes the name of the entry's
- * channel of that type, which byName holds.
+ * channel with a generated name that changes the data type of its entry back takes the
+ * name of the entry's channel of that type, unless a binding uses that channel.
  * @param byName - The channels with the names that {@link readBaseNames} returns.
+ * @param bound - The channels that the bindings of every slave use.
  */
 export const deployedReadChannelName = (
   slave: Slave,
   ch: EntryReadChannel,
   dataTypes: DataTypes,
   byName: Map<string, channel.Channel>,
+  bound: Set<channel.Key>,
 ): string => {
   const name = readChannelName(slave, ch, dataTypes);
-  if (isScaled(ch)) return name;
+  if (isScaled(ch) || primitive.isNonZero(ch.name)) return name;
   const base = byName.get(baseNameOf(slave, ch));
-  return base?.dataType.toString() === readDataType(ch) ? base.name : name;
+  if (base == null || bound.has(base.key)) return name;
+  return base.dataType.toString() === readDataType(ch) ? base.name : name;
 };
 
-/** @returns the names without a suffix of the unscaled channels that take one. */
+/**
+ * @returns the generated names without a suffix of the unscaled channels that take
+ * one.
+ */
 export const readBaseNames = (
   slave: Slave,
   channels: EntryReadChannel[],
   dataTypes: DataTypes,
 ): string[] =>
   channels
-    .filter((ch) => !isScaled(ch) && readNameSuffix(slave, ch, dataTypes) !== "")
+    .filter(
+      (ch) =>
+        !isScaled(ch) &&
+        primitive.isZero(ch.name) &&
+        readNameSuffix(slave, ch, dataTypes) !== "",
+    )
     .map((ch) => baseNameOf(slave, ch));
 
 /** The names deploying the task gives a write channel's command and state channels. */

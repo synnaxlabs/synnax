@@ -2094,7 +2094,25 @@ describe("Read", () => {
       const created = await client.channels.retrieve(typed);
       expect(created.name).toBe(`${name}_int16`);
       expect(created.dataType.toString()).toBe("int16");
-      expect(await deploy(["uint16"], name)).toEqual([first]);
+      const [back] = await deploy(["uint16"], name);
+      expect(back).not.toBe(first);
+      expect((await client.channels.retrieve(back)).name).toBe(`${name}_uint16`);
+    });
+
+    it("should not take back the first channel when another slave binds it", async () => {
+      const { identifier, deploy } = await createStatusSlave();
+      const [first] = await deploy(["uint16"]);
+      await deploy(["int16"]);
+      await createRackSlave(testRack.key, {
+        identifier: createIdentifier(),
+        pdos: createPDOs(),
+        readBindings: [{ index: 0x6000, subIndex: 1, samples: "raw", channel: first }],
+      });
+      const [back] = await deploy(["uint16"]);
+      expect(back).not.toBe(first);
+      expect((await client.channels.retrieve(back)).name).toBe(
+        `${identifier}_Status_uint16`,
+      );
     });
 
     it("should show the name of its own channel before deploying", async () => {
