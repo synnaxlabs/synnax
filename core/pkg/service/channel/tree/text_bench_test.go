@@ -116,9 +116,10 @@ func (t *textBench) rename(b *testing.B, name string, pass *tree.TextPass) {
 
 // BenchmarkTextPass measures a channel rename among 500 text-mode Arcs: the prepare
 // outside the write lock, and the apply inside it with and without a prepared pass.
-// Each apply edits the text of every holder.
+// Each apply edits the text of every holder; with no holder, it measures what the pass
+// adds to a rename that edits no text.
 func BenchmarkTextPass(b *testing.B) {
-	for _, holders := range []int{10, 100} {
+	for _, holders := range []int{0, 10, 100} {
 		b.Run(fmt.Sprintf("holders=%d", holders), func(b *testing.B) {
 			t := openTextBench(b, 500, holders)
 			b.Run("prepare", func(b *testing.B) {
