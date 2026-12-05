@@ -234,6 +234,19 @@ func (s *Service) addEntries(
 			add(e, EffectDetach)
 		}
 	}
+	s.countKept(p, effectOf, removed)
+	slices.SortFunc(p.Entries, CompareEntries)
+	return effectOf
+}
+
+// countKept counts in p.Kept each record that keeps a weak link and holds no entry of
+// effectOf, and gives it no effect in effectOf. A holder in removed is not counted,
+// since p deletes it.
+func (s *Service) countKept(
+	p *planned,
+	effectOf map[resource.ID]Effect,
+	removed map[resource.ID]int,
+) {
 	for _, b := range p.batches {
 		for _, e := range b.effects.Weak {
 			record := s.cfg.RecordOf(e.Holder)
@@ -243,8 +256,6 @@ func (s *Service) addEntries(
 			}
 		}
 	}
-	slices.SortFunc(p.Entries, CompareEntries)
-	return effectOf
 }
 
 // foldNotes gives the notes of e, an entry that a Deleter adds beyond the holders, to
