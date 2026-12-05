@@ -381,15 +381,15 @@ func (w *logWriter) missingError() error {
 	return nil
 }
 
-// checkOrder returns the first and last stamps of the clock series s, which must rise
-// strictly, from after the last stamp of the stretch.
+// checkOrder returns the first and last stamps of the clock series s. For a writer that
+// stores samples, they must rise strictly, from after the last stamp of the stretch.
 func (w *logWriter) checkOrder(
 	s telem.Series,
 ) (first, last telem.TimeStamp, err error) {
 	prev := w.last
 	for i := range int(s.Len()) {
 		stamp := s.ValueAt[telem.TimeStamp](i)
-		if (i > 0 || w.number != 0) && stamp <= prev {
+		if !w.unstored && (i > 0 || w.number != 0) && stamp <= prev {
 			return 0, 0, channel.Wrap(w.clock, errors.Wrapf(
 				validate.ErrValidation,
 				"index out of order: timestamp %v at sample %d must be after %v",
