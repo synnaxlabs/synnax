@@ -104,14 +104,14 @@ func (db *DB) removeDeleted(ctx context.Context) {
 // durable. A failure goes to the error handler, and a stop of Run to the Debug log. A
 // key whose removal fails before its Drop keeps its intent, and the next Open finishes
 // it. A key whose directory a failed or stopped removal leaves after the Drop is torn,
-// and the next Open removes the directory.
+// so a Delete of the key or the next Open removes the directory.
 func (db *DB) removeKey(ctx context.Context, key ChannelKey) (dropped bool) {
 	sequence, err := db.dropKey(key)
 	if dropped = err == nil; dropped {
 		err = db.removeDropped(ctx, key, sequence)
 		db.mu.Lock()
 		db.mu.deleting.Remove(key)
-		if err != nil {
+		if err != nil && !errors.Is(err, errDirGone) {
 			db.mu.torn.Add(key)
 		}
 		db.mu.Unlock()

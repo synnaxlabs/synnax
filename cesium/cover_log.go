@@ -303,13 +303,19 @@ func (e *engine) dropDir(key ChannelKey) error {
 	return e.removeDir(key)
 }
 
+// errDirGone marks a failed sync of the root after the directory of a key went.
+var errDirGone = errors.New("directory removed before a failed root sync")
+
 // removeDir removes the directory of key with the files in it, and ends its unlink,
-// which takeDir counted. A key whose directory fails to go stays dropped until the next
-// Open.
+// which takeDir counted. On a failure the key stays dropped until a later removal or
+// the next Open. A failed sync of the root after the directory went is marked with
+// errDirGone.
 func (e *engine) removeDir(key ChannelKey) error {
 	err := e.fs.Remove(keyToDirName(key))
 	if err == nil {
-		err = e.fs.SyncDir("")
+		if err = e.fs.SyncDir(""); err != nil {
+			err = errors.Mark(err, errDirGone)
+		}
 	}
 	e.cover.Lock()
 	delete(e.cover.unlinking, key)

@@ -1428,6 +1428,35 @@ var _ = Describe("Delete on the pointer log, with a removal that fails after its
 			Key: key, IsIndex: true, DataType: telem.TimestampT,
 		})).To(Succeed())
 	})
+	It("Should leave the key out of torn when the root sync after the removal of "+
+		"its directory fails", func(ctx SpecContext) {
+		var (
+			mem    = xfs.NewMem()
+			key    = GenerateChannelKey()
+			dir    = strconv.Itoa(int(key))
+			failed = make(chan error, 8)
+		)
+		db := MustSucceed(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(syncRefuseFS{FS: mem, target: dir, removed: &atomic.Bool{}}),
+			cesium.WithPointerLog(),
+			cesium.WithErrorHandler(func(err error) { failed <- err }),
+		))
+		stop := GoRun(ctx, db.Run)
+		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+		DeferCleanup(func() { Expect(stop()).To(Succeed()) })
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key: key, IsIndex: true, DataType: telem.TimestampT,
+		})).To(Succeed())
+		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
+		Eventually(failed).Should(Receive(SatisfyAll(
+			MatchError(errRootSyncRefused),
+			beMarked(cesium.ErrRemoveFailed),
+		)))
+		Expect(mem.Exists(dir)).To(BeFalse())
+		Expect(db.Keys()).To(BeEmpty())
+	})
 })
 
 // removeHoldFS holds the first Remove of name until fail closes, then fails it with
