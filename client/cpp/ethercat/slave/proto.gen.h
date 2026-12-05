@@ -90,6 +90,11 @@ uuid_set_to_proto(const ::x::filter::Set<x::uuid::UUID> &self);
 inline std::pair<::x::filter::Set<x::uuid::UUID>, x::errors::Error>
 uuid_set_from_proto(const ::service::ethercat_slave::pb::UuidSet &pb);
 
+inline std::pair<::service::ethercat_slave::pb::Uint64Ordered, x::errors::Error>
+uint_64_ordered_to_proto(const ::x::filter::Ordered<std::uint64_t> &self);
+inline std::pair<::x::filter::Ordered<std::uint64_t>, x::errors::Error>
+uint_64_ordered_from_proto(const ::service::ethercat_slave::pb::Uint64Ordered &pb);
+
 inline std::pair<::service::ethercat_slave::pb::Uint32Ordered, x::errors::Error>
 uint_32_ordered_to_proto(const ::x::filter::Ordered<std::uint32_t> &self);
 inline std::pair<::x::filter::Ordered<std::uint32_t>, x::errors::Error>
@@ -129,6 +134,38 @@ uuid_set_from_proto(const ::service::ethercat_slave::pb::UuidSet &pb) {
             cpp.in->push_back(v);
         }
     }
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::service::ethercat_slave::pb::Uint64Ordered, x::errors::Error>
+uint_64_ordered_to_proto(const ::x::filter::Ordered<std::uint64_t> &self) {
+    ::service::ethercat_slave::pb::Uint64Ordered pb;
+    if (self.eq.has_value()) pb.set_eq(*self.eq);
+    if (self.in.has_value()) {
+        auto *wrapper = pb.mutable_in();
+        for (const auto &item: *self.in)
+            wrapper->add_values(item);
+    }
+    if (self.gt.has_value()) pb.set_gt(*self.gt);
+    if (self.gte.has_value()) pb.set_gte(*self.gte);
+    if (self.lt.has_value()) pb.set_lt(*self.lt);
+    if (self.lte.has_value()) pb.set_lte(*self.lte);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<::x::filter::Ordered<std::uint64_t>, x::errors::Error>
+uint_64_ordered_from_proto(const ::service::ethercat_slave::pb::Uint64Ordered &pb) {
+    ::x::filter::Ordered<std::uint64_t> cpp;
+    if (pb.has_eq()) cpp.eq = pb.eq();
+    if (pb.has_in()) {
+        cpp.in.emplace();
+        for (const auto &item: pb.in().values())
+            cpp.in->push_back(item);
+    }
+    if (pb.has_gt()) cpp.gt = pb.gt();
+    if (pb.has_gte()) cpp.gte = pb.gte();
+    if (pb.has_lt()) cpp.lt = pb.lt();
+    if (pb.has_lte()) cpp.lte = pb.lte();
     return {cpp, x::errors::NIL};
 }
 
@@ -583,7 +620,7 @@ Where::to_proto() const {
         *pb.mutable_name() = v;
     }
     if (this->serial.has_value()) {
-        auto [v, err] = uint_32_ordered_to_proto(*this->serial);
+        auto [v, err] = uint_64_ordered_to_proto(*this->serial);
         if (err) return {{}, err};
         *pb.mutable_serial() = v;
     }
@@ -639,7 +676,7 @@ Where::from_proto(const ::service::ethercat_slave::pb::Where &pb) {
         cpp.name = v;
     }
     if (pb.has_serial()) {
-        auto [v, err] = uint_32_ordered_from_proto(pb.serial());
+        auto [v, err] = uint_64_ordered_from_proto(pb.serial());
         if (err) return {{}, err};
         cpp.serial = v;
     }

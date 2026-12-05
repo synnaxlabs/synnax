@@ -392,7 +392,8 @@ class Slave(BaseModel):
         key: Uniquely identifies the slave.
         rack: Is the key of the rack the slave is connected to.
         name: Is a human-readable name for the slave.
-        serial: Is the serial number of the slave. 0 when the slave reports none.
+        serial: Is the serial number of the slave. 0 when the slave reports none. At
+            most 2^53 - 1, so that TypeScript reads it exactly.
         vendor_id: Is the EtherCAT vendor ID of the slave.
         product_code: Is the product code of the slave.
         revision: Is the revision number of the slave.
@@ -419,7 +420,7 @@ class Slave(BaseModel):
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(ge=0, le=4294967295)
     name: str = Field(min_length=1)
-    serial: int = Field(default=0, ge=0, le=4294967295)
+    serial: int = Field(default=0, ge=0, le=9007199254740991)
     vendor_id: int = Field(ge=0, le=4294967295)
     product_code: int = Field(ge=0, le=4294967295)
     revision: int = Field(ge=0, le=4294967295)
@@ -461,7 +462,7 @@ class Identity(BaseModel):
     """
 
     rack: rack_.Key = Field(gt=0, le=4294967295)
-    serial: int = Field(default=0, ge=0, le=4294967295)
+    serial: int = Field(default=0, ge=0, le=18446744073709551615)
     vendor_id: int = Field(ge=0, le=4294967295)
     product_code: int = Field(ge=0, le=4294967295)
     revision: int = Field(ge=0, le=4294967295)
