@@ -68,7 +68,6 @@ const (
 	stB      = "00000000-0000-4000-8000-000000000005"
 )
 
-
 const (
 	testType = pagerduty.AlertTaskType
 	// namedType is a task type whose config hook records the task name it receives.
