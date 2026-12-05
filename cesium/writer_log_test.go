@@ -1034,6 +1034,7 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 		})).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{clock},
+			Clock:    clock,
 			Start:    10 * telem.SecondTS,
 		}))
 		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(10)))
@@ -1132,6 +1133,7 @@ var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
 		})).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{clock},
+			Clock:    clock,
 			Start:    10 * telem.SecondTS,
 		}))
 		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(10)))
