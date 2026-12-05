@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -30,7 +31,7 @@ class TestSecret:
         """Should create a file secret on a rack."""
         r = client.racks.create(name="File secret")
         s = client.secrets.create(
-            secret.NewFile(name="Client key", file_name="client.key", rack=r.key)
+            secret.NewFile(name="Client key", filename="client.key", rack=r.key)
         )
         assert isinstance(s, secret.FileSecret)
         assert s.filename == "client.key"
@@ -42,17 +43,34 @@ class TestSecret:
         assert isinstance(stored, secret.StoredSecret)
         assert stored.name == "Token"
         r = client.racks.create(name="Keyword file secret")
-        file = client.secrets.create(name="Key file", file_name="key.pem", rack=r.key)
+        file = client.secrets.create(name="Key file", filename="key.pem", rack=r.key)
         assert isinstance(file, secret.FileSecret)
         assert file.filename == "key.pem"
         assert file.rack == r.key
+
+    def test_create_deprecated_file_name(self, client: sy.Synnax) -> None:
+        """Should create a file secret from the deprecated file_name argument."""
+        r = client.racks.create(name="Deprecated file secret")
+        legacy: dict[str, Any] = {"name": "Old", "file_name": "old.pem", "rack": r.key}
+        with pytest.deprecated_call():
+            file = client.secrets.create(**legacy)
+        assert isinstance(file, secret.FileSecret)
+        assert file.filename == "old.pem"
+
+    def test_new_file_deprecated_file_name(self) -> None:
+        """Should read the deprecated file_name field of NewFile as filename."""
+        with pytest.deprecated_call():
+            new = secret.NewFile.model_validate(
+                {"name": "Old", "file_name": "old.pem", "rack": 1}
+            )
+        assert new.filename == "old.pem"
 
     @pytest.mark.parametrize(
         "kwargs",
         [
             {"name": "Missing"},
-            {"name": "Both", "value": "abc", "file_name": "key.pem"},
-            {"name": "No rack", "file_name": "key.pem"},
+            {"name": "Both", "value": "abc", "filename": "key.pem"},
+            {"name": "No rack", "filename": "key.pem"},
             {"value": "abc"},
         ],
     )
@@ -63,7 +81,7 @@ class TestSecret:
         with pytest.raises(
             sy.ValidationError,
             match=(
-                r"A secret needs a name and exactly one of a value or a file name "
+                r"A secret needs a name and exactly one of a value or a filename "
                 r"and rack\."
             ),
         ):
@@ -75,7 +93,7 @@ class TestSecret:
         secrets = client.secrets.create(
             [
                 secret.NewStored(name="Token", value="abc"),
-                secret.NewFile(name="Key file", file_name="key.pem", rack=r.key),
+                secret.NewFile(name="Key file", filename="key.pem", rack=r.key),
             ]
         )
         assert isinstance(secrets[0], secret.StoredSecret)
@@ -190,7 +208,7 @@ class TestSecret:
         secrets = client.secrets.create(
             [
                 secret.NewStored(name="Delete 1", value="a"),
-                secret.NewFile(name="Delete 2", file_name="b", rack=r.key),
+                secret.NewFile(name="Delete 2", filename="b", rack=r.key),
             ]
         )
         client.secrets.delete([s.key for s in secrets])
