@@ -58,8 +58,8 @@ import {
   readDataType,
   readNameSuffix,
   type ReadSchemas,
-  takenBackChannel,
   type TakeBack,
+  takenBackChannel,
 } from "@/feature/ethercat/task/types";
 import { Task } from "@/platform/task";
 
