@@ -130,6 +130,26 @@ var _ = Describe("Calculation records", func() {
 		Expect(pathOf(calculated(input), badName)).To(Equal([]string{"1", "name"}))
 	})
 
+	It("Should refuse a calculated channel in a missing folder at its position", func(
+		ctx SpecContext,
+	) {
+		input := createChannel(ctx, telem.Float32T)
+		missing := uuid.New()
+		orphan := calculated(input)
+		orphan.Group = &missing
+		Expect(createChannels(AuthedCtx(ctx, u), apichannel.CreateRequest{
+			Channels: []apichannel.Channel{calculated(input), orphan},
+		})).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(
+				fmt.Sprintf(
+					"1.group: group %s does not exist: validation error",
+					missing,
+				),
+			),
+		))
+	})
+
 	It("Should derive the data type of a calculated channel created without one", func(
 		ctx SpecContext,
 	) {
