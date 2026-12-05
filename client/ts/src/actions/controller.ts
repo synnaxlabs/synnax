@@ -412,8 +412,11 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   // Echoes whose seq does not exceed this are stale and are dropped. A seq of 0 is
   // "unstamped" and always applies.
   private readonly lastAppliedSeq = new Map<Key, number>();
-  /** By doc, the dispatch keys of entries settled at their echo deadline. */
-  private readonly expired = new Map<Key, Set<string>>();
+  /**
+   * By doc, the dispatch keys of entries settled without their echo, each with the
+   * epoch in which it settled.
+   */
+  private readonly unechoed = new Map<Key, Map<string, number>>();
   /** Docs to fetch again once they hold no pending entry. */
   private readonly stale = new Set<Key>();
   private readonly rebases = new Map<Key, Rebase<State, Action>>();
@@ -487,6 +490,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   private drop(key: Key): void {
     this.undos.delete(key);
     this.lastAppliedSeq.delete(key);
+    this.unechoed.delete(key);
     this.stale.delete(key);
     this.release(key);
   }
@@ -494,25 +498,40 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   private changeEpoch(epoch: number): void {
     this.epoch = epoch;
     this.live = epoch !== 0;
-    // Sequence numbers restart with the Core, and no echo crosses an epoch. A new epoch
-    // fetches or discards every cached doc.
+    // Sequence numbers restart with the Core. A new epoch fetches or discards every
+    // cached doc.
     this.lastAppliedSeq.clear();
-    this.expired.clear();
     this.stale.clear();
     if (epoch === 0) {
+      this.unechoed.clear();
       [...this.rebases.keys()].forEach((key) => this.release(key));
       this.undos.delete(() => true);
       return;
     }
+    this.ageUnechoed(epoch);
     // The echoes of applied dispatches may have been lost in the gap.
     this.settleAnswered();
+  }
+
+  /**
+   * Forgets the entries settled without their echo before the last epoch. The Core
+   * sends an echo to each stream open at the time, so it arrives in the epoch in which
+   * its entry settled, or in the next one when the stream reopens before the Core sends
+   * it.
+   */
+  private ageUnechoed(epoch: number): void {
+    for (const [key, settled] of this.unechoed) {
+      for (const [dispatchKey, at] of settled)
+        if (at < epoch - 1) settled.delete(dispatchKey);
+      if (settled.size === 0) this.unechoed.delete(key);
+    }
   }
 
   /** Settles each entry that the Core applied, without its echo. */
   private settleAnswered(): void {
     for (const [key, r] of [...this.rebases])
       for (const { dispatchKey, echo } of [...r.pending])
-        if (echo != null) this.settle(key, r, dispatchKey, echo);
+        if (echo != null) this.settleUnechoed(key, r, dispatchKey, echo);
   }
 
   /**
@@ -814,32 +833,30 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         p.actions = sent;
       }
     }
-    // No echo arrives while the stream is down. The echo may also have been lost when
-    // the epoch changed during the send.
+    // The echo of a send that started in an earlier epoch, or that the Core answered
+    // while the stream was down, can be lost. The go-live after a drop fetches every
+    // doc again, but a fetch at a go-live during the send can read the doc before the
+    // dispatch.
     if (!this.live || p.epoch !== this.epoch) {
-      this.settle(key, r, dispatchKey, echo);
+      if (this.live) this.refetch(key);
+      this.settleUnechoed(key, r, dispatchKey, echo);
       return;
     }
-    p.deadline = setTimeout(
-      () => this.expire(key, r, dispatchKey, echo),
-      ECHO_DEADLINE.milliseconds,
-    );
+    p.deadline = setTimeout(() => {
+      // The stream may have lost other changes to the doc.
+      this.refetch(key);
+      this.settleUnechoed(key, r, dispatchKey, echo);
+    }, ECHO_DEADLINE.milliseconds);
   }
 
-  /**
-   * Settles an entry whose echo is late, and fetches the doc again, since the stream
-   * may have lost other changes to it.
-   */
-  private expire(
+  /** Settles an entry without its echo. The echo drops if it arrives later. */
+  private settleUnechoed(
     key: Key,
     r: Rebase<State, Action>,
     dispatchKey: string,
     echo: Action[],
   ): void {
-    const expired = this.expired.get(key) ?? new Set<string>();
-    expired.add(dispatchKey);
-    this.expired.set(key, expired);
-    this.refetch(key);
+    map.getOrInsert(this.unechoed, key, () => new Map()).set(dispatchKey, this.epoch);
     this.settle(key, r, dispatchKey, echo);
   }
 
@@ -1427,10 +1444,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * applies only when a create heads it. Otherwise the doc is fetched when the frame
    * changes a field that a list reads. A frame whose dispatch key matches a pending
    * entry is that entry's echo: it moves into the base, and the doc changes only if
-   * other frames came first. An echo that comes after its deadline drops. Any other
-   * frame applies to the base, under the pending entries, and marks its targets as
-   * remote-touched. A frame that fails to apply reports the error and fetches the doc
-   * again.
+   * other frames came first. An echo that comes after its entry settled drops. Any
+   * other frame applies to the base, under the pending entries, and marks its targets
+   * as remote-touched. A frame that fails to apply reports the error and fetches the
+   * doc again.
    */
   applyRemote(key: Key, seq: number, dispatchKey: string, actions: Action[]): void {
     this.markFetch(key);
@@ -1447,12 +1464,16 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     if (seq !== 0) this.lastAppliedSeq.set(key, seq);
   }
 
+  // Forgets an entry that settled without its echo, and returns whether one did.
+  private forgetUnechoed(key: Key, dispatchKey: string): boolean {
+    const unechoed = this.unechoed.get(key);
+    if (unechoed?.delete(dispatchKey) !== true) return false;
+    if (unechoed.size === 0) this.unechoed.delete(key);
+    return true;
+  }
+
   private applyFrame(key: Key, dispatchKey: string, actions: Action[]): void {
-    const expired = this.expired.get(key);
-    if (expired?.delete(dispatchKey) === true) {
-      if (expired.size === 0) this.expired.delete(key);
-      return;
-    }
+    if (this.forgetUnechoed(key, dispatchKey)) return;
     const doc = this.docs.get(key);
     if (doc == null) {
       // Anything but a create predates our knowledge of the doc, so it drops.

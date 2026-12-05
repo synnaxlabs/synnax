@@ -2143,6 +2143,61 @@ describe("actions.Controller", () => {
     });
   });
 
+  describe("an echo after its entry settled without it", () => {
+    it("drops the echo when the stream opened during the send", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, epochs, downs, controller } = setupStore({ send });
+      downs.notify();
+      prime(docs, "k", { a: 0 });
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      epochs.notify(2);
+      calls[0].resolve();
+      await dispatched;
+      expect(controller.hasPending("k")).toBe(false);
+      controller.applyRemote("k", 7, calls[0].dispatchKey, [set("a", 1)]);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("drops the echo when the Core answered before the stream went live", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, epochs, downs, controller } = setupStore({ send });
+      downs.notify();
+      prime(docs, "k", { a: 0 });
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      calls[0].resolve();
+      await dispatched;
+      epochs.notify(2);
+      controller.applyRemote("k", 7, calls[0].dispatchKey, [set("a", 1)]);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("drops the echo when the stream reconnected during the send", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, epochs, controller } = setupStore({ send });
+      prime(docs, "k", { a: 0 });
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      epochs.notify(2);
+      calls[0].resolve();
+      await dispatched;
+      controller.applyRemote("k", 7, calls[0].dispatchKey, [set("a", 1)]);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("forgets the entry two epochs after it settled", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, epochs, controller } = setupStore({ send });
+      prime(docs, "k", { a: 0 });
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      epochs.notify(2);
+      calls[0].resolve();
+      await dispatched;
+      epochs.notify(3);
+      epochs.notify(4);
+      controller.applyRemote("k", 1, calls[0].dispatchKey, [set("a", 5)]);
+      expect(docs.get("k")).toEqual({ values: { a: 5 } });
+    });
+  });
+
   describe("echo deadline", () => {
     beforeEach(() => {
       vi.useFakeTimers();
