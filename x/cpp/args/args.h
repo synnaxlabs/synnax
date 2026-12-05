@@ -13,6 +13,7 @@
 #include <concepts>
 #include <limits>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <type_traits>
@@ -156,6 +157,17 @@ class Parser {
         return {T(), IntegerRead::OUT_OF_RANGE};
     }
 
+    /// @brief reads all of text as a floating-point number.
+    /// @throws std::invalid_argument when text holds anything after the number.
+    template<std::floating_point T>
+    static T read_float(const std::string &text) {
+        std::size_t pos = 0;
+        const long double parsed = std::stold(text, &pos);
+        if (pos != text.size())
+            throw std::invalid_argument("trailing text after number");
+        return static_cast<T>(parsed);
+    }
+
     /// @brief parses value as an integer of type T, and binds an error to name when
     /// value is not one or does not fit T.
     /// @returns the integer, and whether value held one that fits T.
@@ -189,7 +201,7 @@ class Parser {
             else if constexpr (std::is_same_v<T, std::vector<std::string>>)
                 return split_by_comma(value);
             else if constexpr (std::is_floating_point_v<T>)
-                return static_cast<T>(std::stold(value));
+                return read_float<T>(value);
             else if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>)
                 return parse_integer<T>(value, name, error_msg).first;
             else if constexpr (std::is_same_v<T, bool>)
@@ -211,7 +223,7 @@ class Parser {
                 std::vector<double> result;
                 result.reserve(strings.size());
                 for (const auto &s: strings)
-                    result.push_back(std::stod(s));
+                    result.push_back(read_float<double>(s));
                 return result;
             }
 
