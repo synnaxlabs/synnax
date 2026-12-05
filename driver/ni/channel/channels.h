@@ -270,6 +270,24 @@ struct ApplyContext {
     std::string cfg_path;
 };
 
+/// @brief sets the terminal attribute of the channel to terminal. An empty terminal
+/// keeps the DAQmx default.
+inline x::errors::Error set_terminal(
+    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
+    TaskHandle task_handle,
+    const ApplyContext &ctx,
+    const int32 attribute,
+    const std::string &terminal
+) {
+    if (terminal.empty()) return x::errors::NIL;
+    return dmx->SetChanAttributeString(
+        task_handle,
+        ctx.cfg_path.c_str(),
+        attribute,
+        terminal.c_str()
+    );
+}
+
 /// @brief prefixes an apply failure with the channel's config path, so the
 /// message names the channel the failure came from.
 inline x::errors::Error
@@ -1382,39 +1400,13 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    // Set terminal A if specified (empty string uses DAQmx default)
-    if (!terminal_a.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_Encoder_AInputTerm,
-            terminal_a.c_str()
-        );
-        if (err) return err;
-    }
+    err = set_terminal(dmx, task_handle, ctx, DAQmx_CI_Encoder_AInputTerm, terminal_a);
+    if (err) return err;
 
-    // Set terminal B if specified (empty string uses DAQmx default)
-    if (!terminal_b.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_Encoder_BInputTerm,
-            terminal_b.c_str()
-        );
-        if (err) return err;
-    }
+    err = set_terminal(dmx, task_handle, ctx, DAQmx_CI_Encoder_BInputTerm, terminal_b);
+    if (err) return err;
 
-    // Set terminal Z if specified (empty string uses DAQmx default)
-    if (!terminal_z.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_Encoder_ZInputTerm,
-            terminal_z.c_str()
-        );
-    }
-
-    return err;
+    return set_terminal(dmx, task_handle, ctx, DAQmx_CI_Encoder_ZInputTerm, terminal_z);
 }
 
 inline x::errors::Error apply(
@@ -1445,28 +1437,22 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    // Set terminal A if specified (empty string uses DAQmx default)
-    if (!terminal_a.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_Velocity_Encoder_AInputTerm,
-            terminal_a.c_str()
-        );
-        if (err) return err;
-    }
+    err = set_terminal(
+        dmx,
+        task_handle,
+        ctx,
+        DAQmx_CI_Velocity_Encoder_AInputTerm,
+        terminal_a
+    );
+    if (err) return err;
 
-    // Set terminal B if specified (empty string uses DAQmx default)
-    if (!terminal_b.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_Velocity_Encoder_BInputTerm,
-            terminal_b.c_str()
-        );
-    }
-
-    return err;
+    return set_terminal(
+        dmx,
+        task_handle,
+        ctx,
+        DAQmx_CI_Velocity_Encoder_BInputTerm,
+        terminal_b
+    );
 }
 
 inline x::errors::Error apply(
@@ -1496,17 +1482,7 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    // Set the input terminal if specified (empty string uses DAQmx default)
-    if (!terminal.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_DutyCycle_Term,
-            terminal.c_str()
-        );
-    }
-
-    return err;
+    return set_terminal(dmx, task_handle, ctx, DAQmx_CI_DutyCycle_Term, terminal);
 }
 
 inline x::errors::Error apply(
@@ -1530,17 +1506,7 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    // Set the PFI terminal if specified (empty string uses DAQmx default)
-    if (!terminal.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_CountEdges_Term,
-            terminal.c_str()
-        );
-    }
-
-    return err;
+    return set_terminal(dmx, task_handle, ctx, DAQmx_CI_CountEdges_Term, terminal);
 }
 
 inline x::errors::Error apply(
@@ -1574,17 +1540,7 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    // Set the PFI terminal if specified (empty string uses DAQmx default)
-    if (!terminal.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_Freq_Term,
-            terminal.c_str()
-        );
-    }
-
-    return err;
+    return set_terminal(dmx, task_handle, ctx, DAQmx_CI_Freq_Term, terminal);
 }
 
 inline x::errors::Error apply(
@@ -1626,39 +1582,13 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    // Set terminal A if specified (empty string uses DAQmx default)
-    if (!terminal_a.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_Encoder_AInputTerm,
-            terminal_a.c_str()
-        );
-        if (err) return err;
-    }
+    err = set_terminal(dmx, task_handle, ctx, DAQmx_CI_Encoder_AInputTerm, terminal_a);
+    if (err) return err;
 
-    // Set terminal B if specified (empty string uses DAQmx default)
-    if (!terminal_b.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_Encoder_BInputTerm,
-            terminal_b.c_str()
-        );
-        if (err) return err;
-    }
+    err = set_terminal(dmx, task_handle, ctx, DAQmx_CI_Encoder_BInputTerm, terminal_b);
+    if (err) return err;
 
-    // Set terminal Z if specified (empty string uses DAQmx default)
-    if (!terminal_z.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_Encoder_ZInputTerm,
-            terminal_z.c_str()
-        );
-    }
-
-    return err;
+    return set_terminal(dmx, task_handle, ctx, DAQmx_CI_Encoder_ZInputTerm, terminal_z);
 }
 
 inline x::errors::Error apply(
@@ -1689,28 +1619,22 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    // Set terminal A if specified (empty string uses DAQmx default)
-    if (!terminal_a.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_Velocity_Encoder_AInputTerm,
-            terminal_a.c_str()
-        );
-        if (err) return err;
-    }
+    err = set_terminal(
+        dmx,
+        task_handle,
+        ctx,
+        DAQmx_CI_Velocity_Encoder_AInputTerm,
+        terminal_a
+    );
+    if (err) return err;
 
-    // Set terminal B if specified (empty string uses DAQmx default)
-    if (!terminal_b.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_Velocity_Encoder_BInputTerm,
-            terminal_b.c_str()
-        );
-    }
-
-    return err;
+    return set_terminal(
+        dmx,
+        task_handle,
+        ctx,
+        DAQmx_CI_Velocity_Encoder_BInputTerm,
+        terminal_b
+    );
 }
 
 inline x::errors::Error apply(
@@ -1744,17 +1668,7 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    // Set the PFI terminal if specified (empty string uses DAQmx default)
-    if (!terminal.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_Period_Term,
-            terminal.c_str()
-        );
-    }
-
-    return err;
+    return set_terminal(dmx, task_handle, ctx, DAQmx_CI_Period_Term, terminal);
 }
 
 inline x::errors::Error apply(
@@ -1782,17 +1696,7 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    // Set the PFI terminal if specified (empty string uses DAQmx default)
-    if (!terminal.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_PulseWidth_Term,
-            terminal.c_str()
-        );
-    }
-
-    return err;
+    return set_terminal(dmx, task_handle, ctx, DAQmx_CI_PulseWidth_Term, terminal);
 }
 
 inline x::errors::Error apply(
@@ -1818,17 +1722,7 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    // Set the PFI terminal if specified (empty string uses DAQmx default)
-    if (!terminal.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_SemiPeriod_Term,
-            terminal.c_str()
-        );
-    }
-
-    return err;
+    return set_terminal(dmx, task_handle, ctx, DAQmx_CI_SemiPeriod_Term, terminal);
 }
 
 inline x::errors::Error apply(
@@ -1859,28 +1753,22 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    // Set the first terminal if specified (empty string uses DAQmx default)
-    if (!first_terminal.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_TwoEdgeSep_FirstTerm,
-            first_terminal.c_str()
-        );
-        if (err) return err;
-    }
+    err = set_terminal(
+        dmx,
+        task_handle,
+        ctx,
+        DAQmx_CI_TwoEdgeSep_FirstTerm,
+        first_terminal
+    );
+    if (err) return err;
 
-    // Set the second terminal if specified (empty string uses DAQmx default)
-    if (!second_terminal.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_TwoEdgeSep_SecondTerm,
-            second_terminal.c_str()
-        );
-    }
-
-    return err;
+    return set_terminal(
+        dmx,
+        task_handle,
+        ctx,
+        DAQmx_CI_TwoEdgeSep_SecondTerm,
+        second_terminal
+    );
 }
 
 inline x::errors::Error apply(
