@@ -178,7 +178,6 @@ func (w *sharedWriter) endDomain(ctx context.Context) error {
 }
 
 type Writer struct {
-	// claim is the writer's claim on the time range it writes.
 	claim *claim.Claim[*sharedWriter]
 	// idx stores the index of the unaryDB (rate or domain).
 	idx *index.Domain
