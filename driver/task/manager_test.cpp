@@ -4171,9 +4171,9 @@ TEST_F(TaskManagerTest, JoinedStartRunsAloneWhenItsStartGivesNoAnswer) {
     };
     ASSERT_NIL(rack.tasks.create(task));
     send_start(client, task);
-    WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.message == "Starting task" && s.details.cmd == "start-cmd";
-    });
+    // The configure runs after "Starting task", and the task counts a start only when
+    // the start runs.
+    ASSERT_EVENTUALLY_EQ(f->starts.load(), 1);
     send_start(client, task, "start-2");
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
         return s.details.cmd == "start-2";
