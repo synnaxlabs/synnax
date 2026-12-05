@@ -331,6 +331,42 @@ describe("AnalogWrite", () => {
     });
   });
 
+  // The command channels hold indexes of their own, so a new state index must leave
+  // them bound. Recreating them fails on their names, which they still hold.
+  it("should keep the command channels when the state index is recreated", async () => {
+    const dev = await createNIDevice(client);
+    const config = createConfig(
+      [createChannel("ao_voltage", 0, { cmdChannelName: "", stateChannelName: "" })],
+      dev.key,
+    );
+    const first = await renderAnalogWrite(config);
+    await deployAndAwaitTask(client, first.container, first.draft.key);
+    const firstTask = await client.tasks.retrieve({
+      key: first.draft.key,
+      schemas: NI.Task.ANALOG_WRITE_SCHEMAS,
+    });
+    first.unmount();
+    const [original] = commanded(firstTask.config.channels);
+    const deployed = await client.devices.retrieve({
+      key: dev.key,
+      schemas: NI.Device.SCHEMAS,
+    });
+    await client.tasks.delete(first.draft.key);
+    await client.channels.delete(original.stateChannel);
+    await client.channels.delete(deployed.properties.analogOutput.stateIndex);
+    const second = await renderAnalogWrite(config);
+    await deployAndAwaitTask(client, second.container, second.draft.key);
+    await waitFor(async () => {
+      const again = await client.tasks.retrieve({
+        key: second.draft.key,
+        schemas: NI.Task.ANALOG_WRITE_SCHEMAS,
+      });
+      const [reused] = commanded(again.config.channels);
+      expect(reused.cmdChannel).toBe(original.cmdChannel);
+      expect(reused.stateChannel).not.toBe(original.stateChannel);
+    });
+  });
+
   it("should create the task with one channel", async () => {
     const tsk = await createWithHook(
       NI.Task.useCreateAnalogWrite,

@@ -457,6 +457,53 @@ describe("Write", () => {
     expect(rebound.stateChannel).not.toBe(0);
   });
 
+  // The command channels hold indexes of their own, so a new state index must leave
+  // them bound. A custom name is not reused by name, so it fails on the name it holds.
+  it("should keep a custom command channel when the state index is recreated", async () => {
+    const slave = await createSlaveDevice(client, testRack.key, {
+      identifier: createIdentifier(),
+      network: "eth0",
+      pdos: createPDOs(),
+    });
+    const config = {
+      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
+      channels: [
+        {
+          ...EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
+          cmdChannelName: uniqueName("ecat_cmd"),
+        },
+      ],
+    };
+    const first = await renderWrite(config);
+    const firstTask = await deployAndAwaitTask(
+      client,
+      first.container,
+      first.draft.key,
+      EtherCAT.Task.WRITE_SCHEMAS,
+    );
+    first.unmount();
+    const [bound] = firstTask.config.channels;
+    const deployed = await client.devices.retrieve({
+      key: slave.key,
+      schemas: EtherCAT.Device.SLAVE_SCHEMAS,
+    });
+    await client.tasks.delete(firstTask.key);
+    await client.channels.delete(bound.stateChannel);
+    await client.channels.delete(deployed.properties.writeStateIndex);
+
+    const second = await renderWrite(config);
+    const secondTask = await deployAndAwaitTask(
+      client,
+      second.container,
+      second.draft.key,
+      EtherCAT.Task.WRITE_SCHEMAS,
+    );
+    const [rebound] = secondTask.config.channels;
+    expect(rebound.cmdChannel).toBe(bound.cmdChannel);
+    expect(rebound.stateChannel).not.toBe(bound.stateChannel);
+    expect(rebound.stateChannel).not.toBe(0);
+  });
+
   const deploySlave = async (identifier: string) => {
     const slave = await createSlaveDevice(client, testRack.key, {
       identifier,

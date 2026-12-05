@@ -168,7 +168,6 @@ const Form: FC = () => {
 
 const READ_INDEX_OPTIONS = {
   indexProperty: "readIndex" as const,
-  channelsProperty: "read" as const,
   nameSuffix: "_time" as const,
 };
 

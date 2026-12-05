@@ -198,7 +198,7 @@ const onConfigure: Task.OnConfigure<typeof analogWriteConfigZ> = async (
         isIndex: true,
       });
       ao.stateIndex = stateIndex.key;
-      ao.channels = {};
+      for (const pair of Object.values(ao.channels)) pair.state = 0;
     }
     const commandsToCreate: typeof commanded = [];
     const statesToCreate: typeof commanded = [];

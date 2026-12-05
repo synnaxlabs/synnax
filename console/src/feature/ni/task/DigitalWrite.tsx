@@ -141,7 +141,7 @@ const onConfigure: Task.OnConfigure<typeof digitalWriteConfigZ> = async (
         isIndex: true,
       });
       dout.stateIndex = stateIndex.key;
-      dout.channels = {};
+      for (const pair of Object.values(dout.channels)) pair.state = 0;
     }
     const commandsToCreate: DOChannel[] = [];
     const statesToCreate: DOChannel[] = [];

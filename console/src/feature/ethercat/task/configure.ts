@@ -145,7 +145,6 @@ export const fillStartupParameters = (
 
 export interface IndexOptions {
   indexProperty: "readIndex" | "writeStateIndex";
-  channelsProperty: "read" | "write";
   nameSuffix: "_time" | "_state_time";
 }
 
@@ -216,7 +215,7 @@ export const checkOrCreateIndex = async (
   slave: Device.SlaveDevice,
   options: IndexOptions,
 ): Promise<boolean> => {
-  const { indexProperty, channelsProperty, nameSuffix } = options;
+  const { indexProperty, nameSuffix } = options;
   const currentIndex = slave.properties[indexProperty];
   let shouldCreate = primitive.isZero(currentIndex);
   if (!shouldCreate)
@@ -244,9 +243,14 @@ export const checkOrCreateIndex = async (
         dataType: "timestamp",
         isIndex: true,
       });
-    if (indexProperty === "readIndex") slave.properties.readIndex = idx.key;
-    else slave.properties.writeStateIndex = idx.key;
-    slave.properties[channelsProperty].channels = [];
+    if (indexProperty === "readIndex") {
+      slave.properties.readIndex = idx.key;
+      slave.properties.read.channels = [];
+    } else {
+      slave.properties.writeStateIndex = idx.key;
+      // A command channel has an index of its own, so it stays bound.
+      for (const binding of slave.properties.write.channels) binding.state = 0;
+    }
     return true;
   }
   return false;
