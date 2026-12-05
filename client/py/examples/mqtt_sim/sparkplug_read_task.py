@@ -29,7 +29,7 @@ from synnax import mqtt
 
 client = sy.Synnax()
 
-dev = client.devices.retrieve(name="MQTT Broker")
+broker = client.mqtt.brokers.retrieve(name="MQTT Broker")
 
 
 def create_tag_channel(name: str, *, data_type: sy.DataType) -> sy.Channel:
@@ -54,7 +54,7 @@ speed = create_tag_channel("sparkplug_speed", data_type=sy.DataType.FLOAT32)
 
 tsk = mqtt.ReadTask(
     name="MQTT Py - Sparkplug Read Task",
-    device=dev.key,
+    device=broker.key,
     entries=[
         mqtt.SparkplugReadEntry(
             group="Plant",
