@@ -136,6 +136,7 @@ func newWatchedConfig(
 	db *gorp.DB,
 	stat *status.Service,
 ) config.ServiceConfig[kafka.WriteConfig] {
+	w := watchedRefs{stat: stat}
 	return config.ServiceConfig[kafka.WriteConfig]{
 		DB:          db,
 		Type:        watchedType,
@@ -166,74 +167,81 @@ func newWatchedConfig(
 				},
 			),
 		},
-		HashedTables: []string{"status"},
-		HashReferences: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			c *kafka.WriteConfig,
-			h *content.Hash,
-		) error {
-			if c.Device == "" {
-				return nil
-			}
-			var st status.Status[any]
-			if err := stat.NewRetrieve[any]().
-				Where(status.MatchKeys[any](c.Device)).
-				Entry(&st).
-				Exec(ctx, snap); err != nil {
-				return err
-			}
-			h.String(st.Message)
-			return nil
-		},
-		CheckReferences: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			c *kafka.WriteConfig,
-		) error {
-			if c.Device == "" {
-				return validate.PathedError(
-					validate.Errorf("names no status"),
-					"device",
-				)
-			}
-			var st status.Status[any]
-			if err := stat.NewRetrieve[any]().
-				Where(status.MatchKeys[any](c.Device)).
-				Entry(&st).
-				Exec(ctx, snap); err != nil {
-				return err
-			}
-			if st.Message == brokenMessage {
-				return validate.PathedError(
-					validate.Errorf("status is broken"),
-					"device",
-				)
-			}
-			return nil
-		},
-		DetachReferences: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			c *kafka.WriteConfig,
-		) (bool, error) {
-			if c.Device == "" {
-				return false, nil
-			}
-			var st status.Status[any]
-			if err := stat.NewRetrieve[any]().
-				Where(status.MatchKeys[any](c.Device)).
-				Entry(&st).
-				Exec(ctx, snap); err != nil {
-				return false, err
-			}
-			if st.Message != detachMessage || len(c.Targets) == 0 {
-				return false, nil
-			}
-			c.Targets = nil
-			return true, nil
-		},
+		HashedTables:     []string{"status"},
+		HashReferences:   w.hash,
+		CheckReferences:  w.check,
+		DetachReferences: w.detach,
 	}
+}
+
+// watchedRefs checks a watched config against the status that its device field names.
+type watchedRefs struct{ stat *status.Service }
+
+func (w watchedRefs) status(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c *kafka.WriteConfig,
+) (status.Status[any], error) {
+	var st status.Status[any]
+	err := w.stat.NewRetrieve[any]().
+		Where(status.MatchKeys[any](c.Device)).
+		Entry(&st).
+		Exec(ctx, snap)
+	return st, err
+}
+
+func (w watchedRefs) hash(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c *kafka.WriteConfig,
+	h *content.Hash,
+) error {
+	if c.Device == "" {
+		return nil
+	}
+	st, err := w.status(ctx, snap, c)
+	if err != nil {
+		return err
+	}
+	h.String(st.Message)
+	return nil
+}
+
+func (w watchedRefs) check(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c *kafka.WriteConfig,
+) error {
+	if c.Device == "" {
+		return validate.PathedError(validate.Errorf("names no status"), "device")
+	}
+	st, err := w.status(ctx, snap, c)
+	if err != nil {
+		return err
+	}
+	if st.Message == brokenMessage {
+		return validate.PathedError(validate.Errorf("status is broken"), "device")
+	}
+	return nil
+}
+
+func (w watchedRefs) detach(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c *kafka.WriteConfig,
+) (bool, error) {
+	if c.Device == "" {
+		return false, nil
+	}
+	st, err := w.status(ctx, snap, c)
+	if err != nil {
+		return false, err
+	}
+	if st.Message != detachMessage || len(c.Targets) == 0 {
+		return false, nil
+	}
+	c.Targets = nil
+	return true, nil
 }
 
 // setStatus stores an info status under key with the given message.
@@ -2606,7 +2614,8 @@ var _ = Describe("SyncConfigs", func() {
 	DescribeTable("Should say in the report when another task has the same name",
 		func(
 			ctx SpecContext,
-			others map[string]bool,
+			other string,
+			repaired bool,
 			reported int,
 			description string,
 		) {
@@ -2614,13 +2623,11 @@ var _ = Describe("SyncConfigs", func() {
 			create(
 				ctx, "Pump", msgpack.EncodedJSON{"device": device, "targets": targets},
 			)
-			for name, repaired := range others {
-				cfg := msgpack.EncodedJSON{"device": device}
-				if repaired {
-					cfg["targets"] = targets
-				}
-				create(ctx, name, cfg)
+			cfg := msgpack.EncodedJSON{"device": device}
+			if repaired {
+				cfg["targets"] = targets
 			}
+			create(ctx, other, cfg)
 			sync(ctx)
 			Expect(reports(ctx)).To(HaveLen(reported))
 			Expect(reports(ctx)).To(HaveEach(SatisfyAll(
@@ -2629,19 +2636,22 @@ var _ = Describe("SyncConfigs", func() {
 			)))
 		},
 		Entry("two repaired tasks with one name",
-			map[string]bool{"Pump": true},
+			"Pump",
+			true,
 			2,
 			reportDescription+` Another task is also named "Pump", so check each `+
 				"task with this name.",
 		),
 		Entry("a repaired task and a task that loses nothing, with one name",
-			map[string]bool{"Pump": false},
+			"Pump",
+			false,
 			1,
 			reportDescription+` Another task is also named "Pump", so check each `+
 				"task with this name.",
 		),
 		Entry("a repaired task with a name of its own",
-			map[string]bool{"Fan": false},
+			"Fan",
+			false,
 			1,
 			reportDescription,
 		),
