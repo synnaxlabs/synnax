@@ -87,6 +87,7 @@ export const ZERO_FORM_VALUES: z.infer<
   calculated: false,
   concurrency: control.Concurrency.exclusive,
   operations: [ZERO_OPERATION],
+  description: "",
 };
 
 export const { use, useResult, useEnsure, createSelector, createResultSelector } =
@@ -300,19 +301,6 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   update: async ({ client, data, onOptimisticComplete }) => {
     const { key, name } = data;
     await client.channels.rename(key, name, {
-      onOptimistic: async () => await onOptimisticComplete(data),
-    });
-    return data;
-  },
-});
-
-export type DeleteParams = channel.Key | channel.Key[];
-
-export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
-  name: RESOURCE_NAME,
-  verbs: verbs.DELETE,
-  update: async ({ client, data, onOptimisticComplete }) => {
-    await client.channels.delete(data, {
       onOptimistic: async () => await onOptimisticComplete(data),
     });
     return data;

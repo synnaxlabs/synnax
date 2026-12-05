@@ -249,6 +249,8 @@ export const payloadZ = z.object({
    * caller can retrieve every folder on it.
    */
   path: z.string().optional(),
+  /** description is free text that says what the channel holds. */
+  description: z.string().check(zod.maxLength(1024)).default(""),
 });
 export interface Payload extends z.infer<typeof payloadZ> {}
 

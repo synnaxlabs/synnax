@@ -1970,12 +1970,17 @@ var _ = Describe("Iterator Behavior", func() {
 					Expect(i.Close()).To(MatchError(ErrFault))
 				})
 
-				It("Should fail a chunked read whose index lookup fails after its "+
-					"first chunk", func(ctx SpecContext) {
+				DescribeTable("Should fail a chunked read whose index lookup fails "+
+					"after its first chunk with an error of the channel that looked "+
+					"it up", func(ctx SpecContext, read []int) {
 					faulty, faultyDB, keys := openFaulty(ctx, cesium.WithChunkSize(4))
+					channels := make([]cesium.ChannelKey, len(read))
+					for j, k := range read {
+						channels[j] = keys[k]
+					}
 					i := MustSucceed(faultyDB.OpenIterator(cesium.IteratorConfig{
 						Bounds:   telem.TimeRangeMax,
-						Channels: keys,
+						Channels: channels,
 					}))
 					Expect(i.SeekFirst()).To(BeTrue())
 					emitted := 0
@@ -1990,10 +1995,15 @@ var _ = Describe("Iterator Behavior", func() {
 					)
 					Expect(ok).To(BeFalse())
 					Expect(err).To(MatchError(ErrFault))
+					Expect(MustBeOk(xerrors.AsType[cesium.ChannelError](err)).Key).
+						To(Equal(channels[0]))
 					Expect(emitted).To(Equal(1))
 					faulty.SetOptions()
 					Expect(i.Close()).To(Succeed())
-				})
+				},
+					Entry("an index and its data channel", []int{0, 1}),
+					Entry("a data channel alone", []int{1}),
+				)
 
 				It("Should read a channel whose read failed no more until a seek", func(
 					ctx SpecContext,

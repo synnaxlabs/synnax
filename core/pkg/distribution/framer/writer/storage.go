@@ -54,18 +54,24 @@ func (s *Service) newStorage(
 		cfg = withIndexes(cfg, indexes)
 		gated = withIndexes(gated, indexes)
 		autoIndex = newIndexStamper(cfg.Keys.Uint32(), indexes, cfg.Start)
-		// The session also gates the indexes that withIndexes adds.
-		if channels, err = s.cfg.TS.RetrieveChannels(
-			ctx,
-			cfg.Keys.Uint32()...,
-		); err != nil {
-			return nil, err
-		}
+	}
+	releaseStored, err := s.claims.hold(ctx, cfg.Keys)
+	if err != nil {
+		return nil, err
+	}
+	// The hold waits out a delete claim, so the channels are read again once held: a
+	// channel that a delete removed fails as not found. The session also gates the
+	// indexes that withIndexes adds.
+	channels, err = s.cfg.TS.RetrieveChannels(ctx, cfg.Keys.Uint32()...)
+	if err != nil {
+		releaseStored()
+		return nil, err
 	}
 	// The gates open after the Cesium writer, which can block, so that no other
 	// session's transfer or write waits on it.
 	w, err := s.cfg.TS.OpenWriter(ctx, cfg.toStorage())
 	if err != nil {
+		releaseStored()
 		return nil, s.controls.nameHolder(err)
 	}
 	g, transfers, err := s.controls.openGates(
@@ -73,10 +79,12 @@ func (s *Service) newStorage(
 		slices.Concat(channels, leased.channels),
 	)
 	if err != nil {
-		return nil, errors.Combine(err, w.Close())
+		err = errors.Combine(err, w.Close())
+		releaseStored()
+		return nil, err
 	}
 	s.controls.notify(transfers)
-	return s.newSession(w, cfg, autoIndex, g, leased), nil
+	return s.newSession(w, cfg, autoIndex, g, leased, releaseStored), nil
 }
 
 // unindexedStamper times each sample of a channel with no index 1ns after the one

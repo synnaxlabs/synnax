@@ -83,6 +83,8 @@ message Channel {
   optional string group = 9;
   // rewires are the channels that held the path before this one, oldest first.
   RewireList rewires = 10;
+  // description is free text that says what the channel holds.
+  string description = 11;
 }
 
 // CommandStatePair is the pair of channels that writes to one port.

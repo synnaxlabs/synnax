@@ -12,6 +12,7 @@ from synnax.impact.client import (
     Pick,
     delete_channels,
     delete_groups,
+    move_channels,
     ungroup_groups,
 )
 from synnax.impact.errors import EXCEPTION_PROVIDER, PlanChangedError
@@ -25,6 +26,8 @@ from synnax.impact.types_gen import (
     Effect,
     Entry,
     Hidden,
+    MoveChannelsChange,
+    MoveChannelsResponse,
     Plan,
     PlanRequest,
     Response,
@@ -44,6 +47,8 @@ __all__ = [
     "Effect",
     "Entry",
     "Hidden",
+    "MoveChannelsChange",
+    "MoveChannelsResponse",
     "Pick",
     "Plan",
     "PlanChangedError",
@@ -53,5 +58,6 @@ __all__ = [
     "UngroupGroupsResponse",
     "delete_channels",
     "delete_groups",
+    "move_channels",
     "ungroup_groups",
 ]

@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -24,7 +25,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -48,8 +48,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 				BeforeEach(func(ctx SpecContext) {
 					fs = openFS()
 					indexDB = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        MustSucceed(fs.Sub("index")),
-						MetaCodec: json.Codec,
+						FS: MustSucceed(fs.Sub("index")),
 						Channel: channel.Channel{
 							Key:      index,
 							DataType: telem.TimestampT,
@@ -59,8 +58,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						Instrumentation: PanicLogger(),
 					}))
 					db = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        MustSucceed(fs.Sub("data")),
-						MetaCodec: json.Codec,
+						FS: MustSucceed(fs.Sub("data")),
 						Channel: channel.Channel{
 							Key:      data,
 							DataType: telem.Int64T,
@@ -1926,8 +1924,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							GinkgoHelper()
 							faulty := WrapFaultyFS(openFS())
 							faultyIndexDB := MustOpen(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(faulty.Sub("index")),
-								MetaCodec: json.Codec,
+								FS: MustSucceed(faulty.Sub("index")),
 								Channel: channel.Channel{
 									Key:      index,
 									DataType: telem.TimestampT,
@@ -1937,8 +1934,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								Instrumentation: PanicLogger(),
 							}))
 							faultyDB := MustOpen(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(faulty.Sub("data")),
-								MetaCodec: json.Codec,
+								FS: MustSucceed(faulty.Sub("data")),
 								Channel: channel.Channel{
 									Key:      data,
 									DataType: telem.Int64T,
@@ -2331,8 +2327,9 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								iKey     = GenerateChannelKey()
 								dbKey    = GenerateChannelKey()
 								indexDB2 = MustOpen(unary.Open(ctx, unary.Config{
-									FS:        MustSucceed(fs.Sub("index")),
-									MetaCodec: json.Codec,
+									FS: MustSucceed(
+										fs.Sub(strconv.Itoa(int(iKey))),
+									),
 									Channel: channel.Channel{
 										Key:      iKey,
 										DataType: telem.TimestampT,
@@ -2343,8 +2340,9 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									FileSize:        40 * telem.Byte,
 								}))
 								dataDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-									FS:        MustSucceed(fs.Sub("data")),
-									MetaCodec: json.Codec,
+									FS: MustSucceed(
+										fs.Sub(strconv.Itoa(int(dbKey))),
+									),
 									Channel: channel.Channel{
 										Key:      dbKey,
 										DataType: telem.Int64T,
@@ -2442,8 +2440,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						BeforeEach(func(ctx SpecContext) {
 							iKey = GenerateChannelKey()
 							indexDB2 = MustOpen(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("index3")),
-								MetaCodec: json.Codec,
+								FS: MustSucceed(fs.Sub("index3")),
 								Channel: channel.Channel{
 									Key:      iKey,
 									DataType: telem.TimestampT,
@@ -2601,8 +2598,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					fs = openFS()
 					key = GenerateChannelKey()
 					db = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        fs,
-						MetaCodec: json.Codec,
+						FS: fs,
 						Channel: channel.Channel{
 							Key:      key,
 							DataType: telem.TimestampT,
@@ -2680,8 +2676,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					indexFS := MustSucceed(fs.Sub("index"))
 					unaryFS := MustSucceed(fs.Sub("data"))
 					indexDB := MustSucceed(unary.Open(ctx, unary.Config{
-						FS:        indexFS,
-						MetaCodec: json.Codec,
+						FS: indexFS,
 						Channel: channel.Channel{
 							Key:      indexKey,
 							DataType: telem.TimestampT,
@@ -2692,8 +2687,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						FileSize:        fileSizeLimit,
 					}))
 					db := MustSucceed(unary.Open(ctx, unary.Config{
-						FS:        unaryFS,
-						MetaCodec: json.Codec,
+						FS: unaryFS,
 						Channel: channel.Channel{
 							Key:      dataKey,
 							DataType: telem.Float32T,
@@ -2724,7 +2718,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					Expect(indexW.Close()).To(Succeed())
 					Expect(
 						indexFS.List("."),
-					).To(HaveLen(5 /* meta, index, counter, and 2 data files*/))
+					).To(HaveLen(4 /* index, counter, and 2 data files*/))
 
 					unaryW := MustSucceed(db.OpenWriter(
 						ctx,
@@ -2748,7 +2742,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					// Assert that we've rolled over the correct number of files
 					Expect(
 						unaryFS.List("."),
-					).To(HaveLen(4 /* meta, index, counter, and 1 data file*/))
+					).To(HaveLen(3 /* index, counter, and 1 data file*/))
 
 					tr := telem.TimeRange{
 						Start: 7 * telem.SecondTS,
@@ -2788,8 +2782,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					uFS1 := MustSucceed(fs.Sub("data1"))
 					uFS2 := MustSucceed(fs.Sub("data2"))
 					indexDB := MustSucceed(unary.Open(ctx, unary.Config{
-						FS:        indexFS,
-						MetaCodec: json.Codec,
+						FS: indexFS,
 						Channel: channel.Channel{
 							Key:      indexKey,
 							DataType: telem.TimestampT,
@@ -2798,8 +2791,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						FileSize: fileSizeLimit,
 					}))
 					db1 := MustSucceed(unary.Open(ctx, unary.Config{
-						FS:        uFS1,
-						MetaCodec: json.Codec,
+						FS: uFS1,
 						Channel: channel.Channel{
 							Key:      data1Key,
 							DataType: telem.Float32T,
@@ -2809,8 +2801,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					}))
 					db1.SetIndex(indexDB.Index())
 					db2 := MustSucceed(unary.Open(ctx, unary.Config{
-						FS:        uFS2,
-						MetaCodec: json.Codec,
+						FS: uFS2,
 						Channel: channel.Channel{
 							Key:      data2Key,
 							DataType: telem.Uint8T,
@@ -2850,7 +2841,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					// Assert that we've rolled over the correct number of files
 					Expect(
 						indexFS.List("."),
-					).To(HaveLen(6 /* meta, index, counter, and 3 data files*/))
+					).To(HaveLen(5 /* index, counter, and 3 data files*/))
 
 					// Write to the first data channel
 					unaryW := MustSucceed(db1.OpenWriter(
@@ -2880,7 +2871,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					// Assert that we've rolled over the correct number of files
 					Expect(
 						uFS1.List("."),
-					).To(HaveLen(5 /* meta, index, counter, and 2 data files*/))
+					).To(HaveLen(4 /* index, counter, and 2 data files*/))
 
 					// Write to the second data channel
 					unaryW = MustSucceed(db2.OpenWriter(
@@ -2902,7 +2893,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					// Assert that we've rolled over the correct number of files
 					Expect(
 						uFS2.List("."),
-					).To(HaveLen(4 /* meta, index, counter, and 1 data file*/))
+					).To(HaveLen(3 /* index, counter, and 1 data file*/))
 
 					tr := telem.TimeRange{
 						Start: 11 * telem.SecondTS,
@@ -2960,8 +2951,7 @@ var _ = Describe("Downsampled Iteration", func() {
 				fs = openFS()
 				indexKey := GenerateChannelKey()
 				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("index")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("index")),
 					Channel: channel.Channel{
 						Key:      indexKey,
 						DataType: telem.TimestampT,
@@ -2970,8 +2960,7 @@ var _ = Describe("Downsampled Iteration", func() {
 					},
 				}))
 				dataDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("data")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("data")),
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
 						DataType: telem.Int64T,
@@ -2983,7 +2972,6 @@ var _ = Describe("Downsampled Iteration", func() {
 				stringIns, stringLogs = ObservedInstrumentation(zapcore.ErrorLevel)
 				stringDB = MustOpen(unary.Open(ctx, unary.Config{
 					FS:              MustSucceed(fs.Sub("strings")),
-					MetaCodec:       json.Codec,
 					Instrumentation: stringIns,
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
@@ -3188,8 +3176,7 @@ var _ = Describe("Chunked Iteration", func() {
 				fs := openFS()
 				indexKey := GenerateChannelKey()
 				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("index")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("index")),
 					Channel: channel.Channel{
 						Key:      indexKey,
 						DataType: telem.TimestampT,
@@ -3198,8 +3185,7 @@ var _ = Describe("Chunked Iteration", func() {
 					},
 				}))
 				dataDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("data")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("data")),
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
 						DataType: telem.Int64T,
@@ -3354,8 +3340,7 @@ var _ = Describe("Iterator cache", func() {
 		mem := fs.NewMem()
 		rec = NewRecorder(MustSucceed(mem.Sub("index")))
 		indexDB := MustOpen(unary.Open(ctx, unary.Config{
-			FS:        rec,
-			MetaCodec: json.Codec,
+			FS: rec,
 			Channel: channel.Channel{
 				Key:      indexKey,
 				DataType: telem.TimestampT,
@@ -3373,8 +3358,7 @@ var _ = Describe("Iterator cache", func() {
 		for i := range dataDBs {
 			key := indexKey + 1 + uint32(i)
 			dataDBs[i] = MustOpen(unary.Open(ctx, unary.Config{
-				FS:        MustSucceed(mem.Sub(fmt.Sprintf("data_%d", key))),
-				MetaCodec: json.Codec,
+				FS: MustSucceed(mem.Sub(fmt.Sprintf("data_%d", key))),
 				Channel: channel.Channel{
 					Key:      key,
 					DataType: telem.Int64T,

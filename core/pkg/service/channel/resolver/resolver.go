@@ -15,10 +15,9 @@ import (
 	"cmp"
 	"context"
 	"slices"
-	"strconv"
+	"strings"
 	"sync"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
@@ -29,16 +28,17 @@ import (
 	"github.com/synnaxlabs/x/query"
 )
 
-// New returns a resolver that maps the channels of channels to Arc symbols by name or
-// numeric key, for analyzing and compiling Arc expressions such as calculations. The
+// New returns a resolver that maps the channels of channels to Arc symbols by path,
+// name, or key, for analyzing and compiling Arc expressions such as calculations. The
 // resolver looks up channels in snap.
 func New(channels *channel.Service, snap gorp.Snapshot) arc.SymbolResolver {
 	return &symbolResolver{channels: channels, snap: snap}
 }
 
 // NewSubject returns a resolver like New that sees only the channels that a subject can
-// retrieve, in any folder. access returns whether the subject can retrieve a record,
-// and the resolver calls it at each lookup.
+// retrieve. A name or a key finds a channel in any folder, and a path passes only
+// folders that the subject can retrieve. access returns whether the subject can
+// retrieve a record, and the resolver calls it at each lookup.
 func NewSubject(
 	channels *channel.Service,
 	snap gorp.Snapshot,
@@ -53,7 +53,7 @@ func AllowDashedNames(channels *channel.Service) bool {
 	return !channels.ShouldValidateNames()
 }
 
-// symbolResolver resolves cluster channels into Arc symbols by name or numeric key. It
+// symbolResolver resolves cluster channels into Arc symbols by path, name, or key. It
 // is the dynamic resolver attached to a program root's GlobalResolver: cluster channels
 // can appear or disappear at runtime, so they cannot be snapshotted into the ambient
 // prelude at analysis time.
@@ -87,7 +87,7 @@ func (r *symbolResolver) retrieve(ctx context.Context) (channel.Retrieve, error)
 	if err != nil {
 		return channel.Retrieve{}, err
 	}
-	return q.Where(channel.Match(func(
+	return q.AllowFolders(allowed).Where(channel.Match(func(
 		_ gorp.Context,
 		_ channel.Retrieve,
 		ch *channel.Channel,
@@ -96,10 +96,11 @@ func (r *symbolResolver) retrieve(ctx context.Context) (channel.Retrieve, error)
 	})), nil
 }
 
-// Resolve resolves a single cluster channel by name, compared in NFC, or by numeric
-// key. Of channels in two folders with the name, it resolves the one with the highest
-// key. A v0.62 Core took one in no fixed order, so this fixed pick is one that it could
-// make.
+// Resolve resolves a single cluster channel by path when name holds a '.', or else by
+// name in NFC. Digits are a name, never a key. A resolved path is the name of its
+// symbol. Only names stored before the Core refused a repeated name can have several
+// holders. Of those, it resolves the one with the highest key. A v0.62 Core took one in
+// no fixed order, so this fixed pick is one that it could make.
 func (r *symbolResolver) Resolve(
 	ctx context.Context,
 	name string,
@@ -108,25 +109,48 @@ func (r *symbolResolver) Resolve(
 	if err != nil {
 		return nil, err
 	}
-	var matches []channel.Channel
-	q = q.Entries(&matches)
-	if key, err := strconv.ParseUint(name, 10, 32); err == nil {
-		q = q.Where(channel.MatchKeys(channel.Key(key)))
-	} else {
-		q = q.Where(channel.MatchNames(channel.NormalizeName(name)))
+	path := strings.IndexByte(name, channel.PathSeparator) >= 0
+	match := channel.MatchNames(channel.NormalizeName(name))
+	if path {
+		match = channel.MatchPaths(name)
 	}
-	if err = q.Exec(ctx, r.snap); err != nil {
+	var matches []channel.Channel
+	if err = q.Where(match).Entries(&matches).Exec(ctx, r.snap); err != nil {
 		return nil, err
 	}
 	if len(matches) == 0 {
 		return nil, errors.Wrapf(query.ErrNotFound, "no channel named %q", name)
 	}
-	return r.toSymbol(slices.MaxFunc(matches, func(a, b channel.Channel) int {
+	sym := r.toSymbol(slices.MaxFunc(matches, func(a, b channel.Channel) int {
 		return cmp.Compare(a.Key(), b.Key())
-	})), nil
+	}))
+	if path {
+		sym.Name = name
+	}
+	return sym, nil
 }
 
-// Search fuzzy-searches the cluster channels that are not built-in by name.
+// ResolveKey resolves the cluster channel with key.
+func (r *symbolResolver) ResolveKey(
+	ctx context.Context,
+	key uint32,
+) (*symbol.Symbol, error) {
+	q, err := r.retrieve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var ch channel.Channel
+	if err = q.Where(channel.MatchKeys(channel.Key(key))).
+		Entry(&ch).
+		Exec(ctx, r.snap); err != nil {
+		return nil, err
+	}
+	return r.toSymbol(ch), nil
+}
+
+// Search fuzzy-searches the cluster channels that are not built-in by name. The name of
+// each symbol is the path of its channel. A channel in a folder that the subject of r
+// cannot retrieve is left out, since its path names that folder.
 func (r *symbolResolver) Search(
 	ctx context.Context,
 	name string,
@@ -142,24 +166,42 @@ func (r *symbolResolver) Search(
 		Entries(&results).Exec(ctx, r.snap); err != nil {
 		return nil, err
 	}
-	return lo.Map(results, func(item channel.Channel, _ int) *symbol.Symbol {
-		return r.toSymbol(item)
-	}), nil
+	paths, err := channel.Paths(ctx, r.snap, results)
+	if err != nil {
+		return nil, err
+	}
+	var allowed func(resource.ID) bool
+	if r.access != nil {
+		if allowed, err = r.access(ctx); err != nil {
+			return nil, err
+		}
+	}
+	texts := channel.PathTexts(paths)
+	symbols := make([]*symbol.Symbol, 0, len(results))
+	for i, ch := range results {
+		if allowed != nil && !paths[i].Visible(allowed) {
+			continue
+		}
+		sym := r.toSymbol(ch)
+		sym.Name = texts[i]
+		symbols = append(symbols, sym)
+	}
+	return symbols, nil
 }
 
-// NewConsistent returns a resolver that answers each name the way r first answered it.
-// Arc resolves a name several times in one analysis or compile, and a rename that
-// commits part way through would otherwise give that pass both answers. Use one per
-// analysis or compile. It is safe for concurrent use.
+// NewConsistent returns a resolver that answers each name and key the way r first
+// answered it. Arc resolves a name several times in one analysis or compile, and a
+// rename that commits part way through would otherwise give that pass both answers.
+// Use one per analysis or compile. It is safe for concurrent use.
 func NewConsistent(r arc.SymbolResolver) arc.SymbolResolver {
 	return &consistentResolver{
 		SymbolResolver: r,
-		resolved:       make(map[string]resolution),
+		resolved:       make(map[lookup]resolution),
 	}
 }
 
 // NewChecked returns a consistent resolver that looks up the channels of channels in
-// snap and records each name it looks up in lookups, for CompileConsistent.
+// snap and records each name and key it looks up in lookups, for CompileConsistent.
 func NewChecked(
 	channels *channel.Service,
 	snap gorp.Snapshot,
@@ -167,13 +209,27 @@ func NewChecked(
 ) arc.SymbolResolver {
 	return &consistentResolver{
 		SymbolResolver: New(channels, snap),
-		resolved:       make(map[string]resolution),
-		record: func(name string, first resolution) {
+		resolved:       make(map[lookup]resolution),
+		record: func(l lookup, first resolution) {
 			lookups.Record(func(ctx context.Context, snap gorp.Snapshot) (bool, error) {
-				return first.same(New(channels, snap).Resolve(ctx, name))
+				return first.same(l.run(ctx, New(channels, snap)))
 			})
 		},
 	}
+}
+
+// lookup is one lookup of a consistent resolver: by key, or else by name.
+type lookup struct {
+	name  string
+	key   uint32
+	byKey bool
+}
+
+func (l lookup) run(ctx context.Context, r arc.SymbolResolver) (*symbol.Symbol, error) {
+	if l.byKey {
+		return r.ResolveKey(ctx, l.key)
+	}
+	return r.Resolve(ctx, l.name)
 }
 
 type resolution struct {
@@ -199,24 +255,38 @@ func (res resolution) same(sym *symbol.Symbol, err error) (bool, error) {
 
 type consistentResolver struct {
 	arc.SymbolResolver
-	// record is called once for each name that the resolver looks up. It is nil when
-	// the resolver records nothing.
-	record   func(name string, first resolution)
+	// record is called once for each name and key that the resolver looks up. It is nil
+	// when the resolver records nothing.
+	record   func(l lookup, first resolution)
 	mu       sync.Mutex
-	resolved map[string]resolution
+	resolved map[lookup]resolution
 }
 
 func (r *consistentResolver) Resolve(
 	ctx context.Context,
 	name string,
 ) (*symbol.Symbol, error) {
+	return r.resolve(ctx, lookup{name: name})
+}
+
+func (r *consistentResolver) ResolveKey(
+	ctx context.Context,
+	key uint32,
+) (*symbol.Symbol, error) {
+	return r.resolve(ctx, lookup{key: key, byKey: true})
+}
+
+func (r *consistentResolver) resolve(
+	ctx context.Context,
+	l lookup,
+) (*symbol.Symbol, error) {
 	r.mu.Lock()
-	res, ok := r.resolved[name]
+	res, ok := r.resolved[l]
 	if !ok {
-		res.sym, res.err = r.SymbolResolver.Resolve(ctx, name)
-		r.resolved[name] = res
+		res.sym, res.err = l.run(ctx, r.SymbolResolver)
+		r.resolved[l] = res
 		if r.record != nil {
-			r.record(name, res)
+			r.record(l, res)
 		}
 	}
 	r.mu.Unlock()

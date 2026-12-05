@@ -1827,6 +1827,59 @@ var _ = Describe("Reference", func() {
 			Expect(retrieveDevice(ctx, "a").Rack).To(BeEquivalentTo(1))
 		})
 
+		It("Should leave the holders that RetargetKeep accepts with no Retarget", func(
+			ctx SpecContext,
+		) {
+			createRack(ctx, 2)
+			owner := &refOwner{Table: "rack", Key: "1"}
+			Expect(statuses.NewCreate().
+				Entry(&refStatus{Key: "s", Owner: owner}).
+				Exec(ctx, db)).To(Succeed())
+			Expect(createDevice(ctx, refDevice{Key: "a", Rack: 1})).To(Succeed())
+			device := gorp.Target{Table: "device", Key: "a"}
+			Expect(racks.Retarget(
+				ctx,
+				db,
+				map[uint32]uint32{1: 2},
+				gorp.RetargetKeep(func(h gorp.Target) bool { return h == device }),
+			)).To(Succeed())
+			Expect(ownerRef.Get(ctx, nil, gorp.Target{Table: "rack", Key: "2"})).
+				To(Equal([]string{"s"}))
+			Expect(retrieveDevice(ctx, "a").Rack).To(BeEquivalentTo(1))
+		})
+
+		It(
+			"Should move a holder that RetargetOnly accepts and RetargetKeep does not",
+			func(
+				ctx SpecContext,
+			) {
+				for _, k := range []uint32{2, 3, 4} {
+					createRack(ctx, k)
+				}
+				Expect(statuses.NewCreate().Entries(&[]refStatus{
+					{Key: "s1", Owner: &refOwner{Table: "rack", Key: "1"}},
+					{Key: "s2", Owner: &refOwner{Table: "rack", Key: "3"}},
+				}).Exec(ctx, db)).To(Succeed())
+				Expect(createDevice(ctx, refDevice{Key: "a", Rack: 1})).To(Succeed())
+				owners := gorp.ReferenceID{Table: "status", Name: "owner"}
+				kept := gorp.Target{Table: "status", Key: "s1"}
+				Expect(racks.Retarget(
+					ctx,
+					db,
+					map[uint32]uint32{1: 2, 3: 4},
+					gorp.RetargetOnly(
+						func(id gorp.ReferenceID) bool { return id == owners },
+					),
+					gorp.RetargetKeep(func(h gorp.Target) bool { return h == kept }),
+				)).To(Succeed())
+				Expect(ownerRef.Get(ctx, nil, gorp.Target{Table: "rack", Key: "1"})).
+					To(Equal([]string{"s1"}))
+				Expect(ownerRef.Get(ctx, nil, gorp.Target{Table: "rack", Key: "4"})).
+					To(Equal([]string{"s2"}))
+				Expect(retrieveDevice(ctx, "a").Rack).To(BeEquivalentTo(1))
+			},
+		)
+
 		DescribeTable("Should move the holders of a unique reference in one retarget",
 			func(ctx SpecContext, moves, owners map[string]string) {
 				for _, k := range []string{"a", "b", "c"} {

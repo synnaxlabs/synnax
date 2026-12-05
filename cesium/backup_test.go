@@ -13,6 +13,7 @@ import (
 	"context"
 	"os"
 	"path"
+	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -22,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/json"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -148,7 +150,8 @@ var _ = Describe("Meta backup", func() {
 				)).To(Succeed())
 
 				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
-				Expect(entryNames(fs, "")).To(ConsistOf("1", "2", "orphans"))
+				Expect(entryNames(fs, "")).
+					To(ConsistOf("1", "2", "orphans", "delete-intents"))
 				Expect(entryNames(fs, "orphans")).To(ConsistOf("3"))
 				Expect(entryNames(fs, "orphans/3")).To(ContainElement("meta.json"))
 				Expect(fs.Remove("orphans")).To(Succeed())
@@ -177,5 +180,150 @@ var _ = Describe("Meta backup", func() {
 				Expect(fs.Exists("orphans")).To(BeFalse())
 			},
 		)
+
+		It(
+			"Should keep the data of a deleted index that a kept data channel names",
+			func(ctx SpecContext) {
+				db := openDBOnFS(ctx, fs)
+				Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
+				writeSamples(ctx, db, 1, metaIndexCh.Key, metaDataCh.Key)
+				Expect(db.Delete([]cesium.ChannelKey{metaIndexCh.Key})).To(Succeed())
+				Expect(db.Close()).To(Succeed())
+				backUpMeta(fs, backup)
+
+				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+				db = openDBOnFS(ctx, fs)
+				frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
+				Expect(frame.Len()).To(BeEquivalentTo(3))
+				Expect(db.Close()).To(Succeed())
+			},
+		)
+
+		It(
+			"Should give back a channel whose delete has not finished with no data and "+
+				"no delete",
+			func(ctx SpecContext) {
+				db := openDBOnFS(ctx, fs)
+				Expect(db.CreateChannel(ctx, metaIndexCh)).To(Succeed())
+				writeSamples(ctx, db, 1, metaIndexCh.Key)
+				Expect(db.Close()).To(Succeed())
+				backUpMeta(fs, backup)
+				db = openDBOnFS(ctx, fs)
+				i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+					Bounds:   telem.TimeRangeMax,
+					Channels: []cesium.ChannelKey{metaIndexCh.Key},
+				}))
+				Expect(db.Delete([]cesium.ChannelKey{metaIndexCh.Key})).To(Succeed())
+				Expect(db.Close()).To(MatchError(cesium.ErrOpen))
+				Expect(i.Close()).To(Succeed())
+				Expect(db.Close()).To(Succeed())
+
+				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+				Expect(MustSucceed(fs.Stat("delete-intents")).Size()).To(BeZero())
+				for range 2 {
+					db = openDBOnFS(ctx, fs)
+					MustSucceed(db.RetrieveChannel(ctx, metaIndexCh.Key))
+					frame := MustSucceed(
+						db.Read(ctx, telem.TimeRangeMax, metaIndexCh.Key),
+					)
+					Expect(frame.Len()).To(BeZero())
+					Expect(db.Close()).To(Succeed())
+				}
+			},
+		)
+
+		It(
+			"Should keep the restored metadata and the moved channels after a power "+
+				"loss",
+			func(ctx SpecContext) {
+				disk := MustSucceed(fault.New(fault.Config{}))
+				data := MustSucceed(disk.Sub("db"))
+				db := openDBOnFS(ctx, data)
+				Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
+				Expect(db.Close()).To(Succeed())
+				backUpMeta(data, backup)
+				db = openDBOnFS(ctx, data)
+				Expect(db.CreateChannel(ctx, metaAddedCh)).To(Succeed())
+				Expect(db.Delete([]cesium.ChannelKey{metaDataCh.Key})).To(Succeed())
+				Expect(db.Close()).To(Succeed())
+				Expect(data.Exists(channelKeyToPath(metaDataCh.Key))).To(BeFalse())
+				disk.Writeback()
+
+				Expect(cesium.RestoreMeta(data, backup, "orphans")).To(Succeed())
+				image := MustSucceed(
+					MustSucceed(disk.Crash(fault.CrashConfig{})).Sub("db"),
+				)
+				Expect(entryNames(image, "")).
+					To(ConsistOf("1", "2", "orphans", "delete-intents"))
+				Expect(entryNames(image, "orphans")).To(ConsistOf("3"))
+				Expect(entryNames(image, "2")).To(ConsistOf(meta.File))
+			},
+		)
+
+		It("Should lose no channel to a power loss before it returns", func(
+			ctx SpecContext,
+		) {
+			base := MustSucceed(fault.New(fault.Config{}))
+			data := MustSucceed(base.Sub("db"))
+			db := openDBOnFS(ctx, data)
+			Expect(db.CreateChannel(ctx, metaIndexCh)).To(Succeed())
+			Expect(db.Close()).To(Succeed())
+			backUpMeta(data, backup)
+			db = openDBOnFS(ctx, data)
+			Expect(db.CreateChannel(ctx, metaAddedCh)).To(Succeed())
+			Expect(db.Close()).To(Succeed())
+			base.Writeback()
+			dir := channelKeyToPath(metaAddedCh.Key)
+			// Fail the first sync, then the second, and so on, until RestoreMeta
+			// succeeds.
+			for at := uint64(1); ; at++ {
+				disk := MustSucceed(base.Crash(fault.CrashConfig{}))
+				Expect(disk.Arm(fault.Config{SyncErrorAt: at})).To(Succeed())
+				data = MustSucceed(disk.Sub("db"))
+				err := cesium.RestoreMeta(data, backup, "orphans")
+				for key := range uint64(8) {
+					image := MustSucceed(MustSucceed(disk.Crash(fault.CrashConfig{
+						RunKey:            key + 1,
+						EntrySurvivalRate: 0.5,
+					})).Sub("db"))
+					moved := MustSucceed(image.Exists(path.Join("orphans", dir)))
+					Expect(image.Exists(dir)).To(Equal(!moved))
+					if err == nil {
+						Expect(moved).To(BeTrue())
+					}
+				}
+				if err == nil {
+					return
+				}
+				Expect(err).To(MatchError(syscall.EIO))
+			}
+		})
+	})
+
+	Describe("ClearDeletes", func() {
+		It("Should clear each delete that has not finished, so the next open keeps "+
+			"its channel", func(ctx SpecContext) {
+			db := openDBOnFS(ctx, fs)
+			Expect(db.CreateChannel(ctx, metaIndexCh)).To(Succeed())
+			writeSamples(ctx, db, 1, metaIndexCh.Key)
+			i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Bounds:   telem.TimeRangeMax,
+				Channels: []cesium.ChannelKey{metaIndexCh.Key},
+			}))
+			Expect(db.Delete([]cesium.ChannelKey{metaIndexCh.Key})).To(Succeed())
+			Expect(db.Close()).To(MatchError(cesium.ErrOpen))
+			Expect(i.Close()).To(Succeed())
+			Expect(db.Close()).To(Succeed())
+			Expect(cesium.ClearDeletes(fs)).To(Succeed())
+			db = openDBOnFS(ctx, fs)
+			frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaIndexCh.Key))
+			Expect(frame.Len()).To(BeEquivalentTo(3))
+			Expect(db.Close()).To(Succeed())
+		})
+
+		It("Should write no file in a database with no deletes", func() {
+			Expect(cesium.ClearDeletes(fs)).To(Succeed())
+			Expect(fs.Exists("delete-intents")).To(BeFalse())
+		})
 	})
 })

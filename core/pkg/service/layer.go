@@ -581,8 +581,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.Tree, err = tree.OpenService(tree.ServiceConfig{
-		Channel: l.Channel,
-		Group:   l.Group,
+		Channel:  l.Channel,
+		Group:    l.Group,
+		RecordOf: taskconfig.RecordOf,
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -592,6 +593,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Channel:         l.Channel,
 		Calculation:     l.Calculation,
 		Status:          l.Status,
+		Group:           l.Group,
 	})
 	if !ok(err, channelGraph) {
 		return nil, err
@@ -1163,6 +1165,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		ICD:             l.ICD,
+		Status:          l.Status,
+		Signals:         l.Signals,
 	}); !ok(err, l.Serial) {
 		return nil, err
 	}
@@ -1171,6 +1175,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		ICD:             l.ICD,
+		Status:          l.Status,
+		Signals:         l.Signals,
 	}); !ok(err, l.TCP) {
 		return nil, err
 	}
@@ -1179,6 +1185,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		ICD:             l.ICD,
+		Status:          l.Status,
+		Signals:         l.Signals,
 	}); !ok(err, l.UDP) {
 		return nil, err
 	}
@@ -1287,6 +1295,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			DB:              cfg.Distribution.DB,
 			Table:           arcTable,
 			Channel:         l.Channel,
+			Group:           l.Group,
 			Task:            l.Task,
 			MatchTasks:      l.ArcTask.MatchArcs,
 			Status:          l.Status,
@@ -1340,10 +1349,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeSchematic:       l.Schematic.Resources(),
 			resource.TypeSchematicSymbol: l.Schematic.Symbol.Resources(),
 			resource.TypeSecret:          l.Secret.Resources(),
+			resource.TypeSerialPort:      l.Serial.Ports.Resources(),
 			resource.TypeSiftEnvironment: l.Sift.Environments.Resources(),
 			resource.TypeStatus:          l.Status.Resources(),
 			resource.TypeTable:           l.Table.Resources(),
+			resource.TypeTCPServer:       l.TCP.Servers.Resources(),
 			resource.TypeTask:            l.Task.Resources(),
+			resource.TypeUDPSocket:       l.UDP.Sockets.Resources(),
 			resource.TypeUser:            l.User.Resources(),
 			resource.TypeView:            l.View.Resources(),
 		},
@@ -1364,6 +1376,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	// later services have staged the legacy data these migrations consume. Table chains
 	// handle single-table format upgrades; anything that reads another service's staged
 	// data belongs here.
+	storedArcConfig := parser.Config{AllowDashedNames: !l.Channel.ShouldValidateNames()}
 	if err = gorp.Migrate(ctx, gorp.MigrateConfig{
 		Instrumentation: cfg.Child("composition"),
 		DB:              cfg.Distribution.DB,
@@ -1389,9 +1402,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Table,
 				cfg.Distribution.Channel.IssuedAtFirstOpen,
 			),
-			newArcTextMigration(parser.Config{
-				AllowDashedNames: !l.Channel.ShouldValidateNames(),
-			}),
+			newModuleClashMigration(storedArcConfig),
+			newArcTextMigration(storedArcConfig),
 			newRenameReport(l.Resource, l.Status),
 		),
 	}); !ok(err, nil) {

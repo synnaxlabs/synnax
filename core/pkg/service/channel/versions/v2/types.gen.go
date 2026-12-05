@@ -12,6 +12,8 @@
 package v2
 
 import (
+	"uuid"
+
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	node "github.com/synnaxlabs/synnax/pkg/service/node/versions/v0"
@@ -74,6 +76,8 @@ type Channel struct {
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Rewires are the channels that held the path before this one, oldest first.
 	Rewires []Rewire `json:"rewires,omitzero" msgpack:"rewires,omitempty"`
+	// Description is free text that says what the channel holds.
+	Description string `json:"description" msgpack:"description"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -83,6 +87,7 @@ func (c Channel) Validate() error {
 	v.Ternaryf("concurrency", !c.Concurrency.IsValid(), "invalid concurrency: %v", c.Concurrency)
 	v.NotEmptyString("name", c.Name)
 	v.NotEmptyString("data_type", c.DataType)
+	v.MaxLength("description", c.Description, 1024)
 	return v.Error()
 }
 
@@ -106,4 +111,16 @@ func (t Tombstone) Validate() error {
 	v := validate.New("Tombstone")
 	v.NotEmptyString("name", t.Name)
 	return v.Error()
+}
+
+// PendingDrop is a channel delete whose storage drop has not finished. The delete saves
+// it in the transaction that removes the records, and the drop clears it once the
+// storage is gone. Each start drops the storage of every pending drop left, then clears
+// it.
+type PendingDrop struct {
+	// Key is the key of the pending drop, made by the delete.
+	Key uuid.UUID `json:"key" msgpack:"key"`
+	// Keys are the channels whose records the delete removed and whose storage it
+	// drops.
+	Keys []Key `json:"keys" msgpack:"keys"`
 }

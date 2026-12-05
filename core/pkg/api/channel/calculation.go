@@ -206,10 +206,10 @@ type calculationDocument struct {
 
 // applyChannel applies acts to the channel with key in tx. An action on the expression
 // or the operations edits the calculation that writes the channel, and every other
-// action edits the channel. It returns the actions the Core computed, such as a set of
-// a data type that the new expression changed. It returns an error wrapping
-// validate.ErrValidation for an edit of the expression or the operations of a channel
-// that no calculation writes.
+// action edits the channel as tree.Service.Dispatch does. It returns the actions the
+// Core computed, such as a set of a data type that the new expression changed. It
+// returns an error wrapping validate.ErrValidation for an edit of the expression or the
+// operations of a channel that no calculation writes.
 func (s *Service) applyChannel(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -228,9 +228,13 @@ func (s *Service) applyChannel(
 	var computed []channel.Action
 	if len(chanActs) > 0 {
 		var err error
-		if computed, err = s.internal.NewWriter(tx).
-			WithDispatchKey(dispatchKey).
-			Apply(ctx, key, chanActs...); err != nil {
+		if computed, err = s.tree.Dispatch(
+			ctx,
+			tx,
+			dispatchKey,
+			key,
+			chanActs...,
+		); err != nil {
 			return nil, err
 		}
 	}

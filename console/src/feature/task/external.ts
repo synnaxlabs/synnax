@@ -34,6 +34,7 @@ import type { Command } from "@/platform/command";
 import type { Panel } from "@/platform/panel";
 import type { Task } from "@/platform/task";
 
+export * from "@/feature/task/ContextMenu";
 export * from "@/feature/task/link";
 export * from "@/feature/task/notifications";
 export * from "@/feature/task/search";

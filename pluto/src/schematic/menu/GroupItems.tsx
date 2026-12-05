@@ -16,14 +16,14 @@ import { Diagram } from "@/vis/diagram";
 
 /**
  * Group, for several symbols that can group, and Ungroup, for a selection that holds a
- * group. Renders nothing otherwise and in view mode.
+ * group. Renders nothing otherwise, for a locked selection, and in view mode.
  */
 export const GroupItems = (): ReactElement | null => {
-  const { editable, target, keys, group, ungroup } = useContext();
+  const { editable, target, keys, locked, group, ungroup } = useContext();
   const nodes = useAllNodes();
   const configs = useAllConfigs();
   const parentOf = useParentOf();
-  if (!editable) return null;
+  if (!editable || locked) return null;
   const canGroup = target === "symbols" && Group.canGroup(keys, nodes, parentOf);
   const canUngroup = Group.canUngroup(keys, configs);
   if (!canGroup && !canUngroup) return null;

@@ -136,10 +136,9 @@ the description.
 <Problem.Cause>
 
 The Driver that holds the task runs on an operating system that cannot run the
-integration of the task. NI tasks do not run on macOS, LabJack tasks do not run on
-Linux, and Modbus tasks do not run on NI Linux Real-Time. When you start the task, it
-shows "Failed to configure task", with this text in the description. A task stays on the
-Driver of its device.
+integration of the task. NI tasks do not run on macOS, and LabJack and Modbus tasks do
+not run on NI Linux Real-Time. When you start the task, it shows "Failed to configure
+task", with this text in the description. A task stays on the Driver of its device.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -194,8 +193,8 @@ hardware** under it. Click it to connect the device and select it.
   EtherCAT on Windows needs Npcap. See the setup page of the integration. NI and LabJack
   devices show after the next scan. After you install Npcap,
   [restart the Driver](#restart-the-driver).
-- **Operating system** -> NI devices do not work on macOS. LabJack devices work on
-  Windows and macOS only. See
+- **Operating system** -> NI devices do not work on macOS, and LabJack devices do not
+  work on NI Linux Real-Time. See
   [supported integrations](/reference/hardware#supported-integrations).
 - **LabJack on the network** -> the Driver can take about a minute to find it.
 - **Modbus, OPC UA, HTTP, serial, TCP, and UDP** -> the Driver does not look for these

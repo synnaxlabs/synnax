@@ -18,7 +18,6 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/x/encoding/json"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -48,8 +47,7 @@ var _ = Describe("Seek bounds check", func() {
 			read []telem.TimeStamp,
 		) {
 			db := MustOpen(unary.Open(ctx, unary.Config{
-				FS:        xfs.NewMem(),
-				MetaCodec: json.Codec,
+				FS: xfs.NewMem(),
 				Channel: channel.Channel{
 					Key:      1,
 					DataType: telem.TimestampT,

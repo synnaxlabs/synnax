@@ -12,7 +12,6 @@ package gorp
 import (
 	"context"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -120,9 +119,8 @@ func (d Delete[K, E]) exec(ctx context.Context, tx Tx) error {
 	if d.held != nil {
 		return errors.New("[gorp] - Held needs a Delete that a Table built")
 	}
-	keys := lo.Map(entries, func(entry E, _ int) K { return entry.GorpKey() })
 	w := wrapWriter[K, E](tx, "", d.retrieve.keyPrefix, nil)
-	return w.Delete(ctx, keys...)
+	return w.deleteEntries(ctx, entries)
 }
 
 type (

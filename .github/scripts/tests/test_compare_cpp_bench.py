@@ -19,10 +19,13 @@ from compare_cpp_bench import (
     Case,
     binaries,
     change,
+    confirm,
     duration,
+    identical,
     main,
     measure,
     regressed,
+    regressions,
     run,
     table,
     times,
@@ -44,6 +47,21 @@ class TestBinaries:
         make_binary(tmp_path, "driver/codec/codec_bench")
         (tmp_path / "notes.txt").write_text("")
         assert binaries(tmp_path) == {"driver/codec/codec_bench"}
+
+
+class TestIdentical:
+    """Tests for finding the binaries the change cannot affect."""
+
+    def test_should_list_binaries_with_the_same_content(self, tmp_path: Path) -> None:
+        base, head = tmp_path / "base", tmp_path / "head"
+        make_binary(base, "same_bench", "exit 0")
+        make_binary(head, "same_bench", "exit 0")
+        make_binary(base, "changed_bench", "exit 0")
+        make_binary(head, "changed_bench", "exit 1")
+        make_binary(head, "new_bench")
+        make_binary(base, "gone_bench")
+        names = ["changed_bench", "gone_bench", "new_bench", "same_bench"]
+        assert identical(base, head, names) == ["same_bench"]
 
 
 class TestTimes:
@@ -123,7 +141,7 @@ class TestMeasure:
             return {"BM_A": 1.0 if binary.parent == base else 2.0}
 
         monkeypatch.setattr(compare_cpp_bench, "run", fake_run)
-        cases, failures = measure(base, head, 2, "0.1s")
+        cases, failures = measure(base, head, ["new_bench", "x_bench"], 2, "0.1s")
         assert failures == {}
         assert order == [
             "head/new_bench",
@@ -135,6 +153,29 @@ class TestMeasure:
         ]
         assert cases[("x_bench", "BM_A")] == Case([1.0, 1.0], [2.0, 2.0])
         assert cases[("new_bench", "BM_A")] == Case([], [2.0, 2.0])
+
+    def test_should_continue_the_alternation_from_the_first_round(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        base, head = tmp_path / "base", tmp_path / "head"
+        make_binary(base, "x_bench")
+        make_binary(head, "x_bench")
+        order: list[str] = []
+
+        def fake_run(binary: Path, min_time: str) -> dict[str, float]:
+            order.append(binary.parent.name)
+            return {"BM_A": 1.0}
+
+        monkeypatch.setattr(compare_cpp_bench, "run", fake_run)
+        cases, _ = measure(base, head, ["x_bench"], 4, "0.1s", 1)
+        assert order == ["head", "base", "base", "head", "head", "base"]
+        assert cases[("x_bench", "BM_A")] == Case([1.0] * 3, [1.0] * 3)
+        out = capsys.readouterr().out
+        assert "Round 2/4: head x_bench" in out
+        assert "Round 1/4" not in out
 
     def test_should_stop_running_a_failed_binary(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -151,7 +192,7 @@ class TestMeasure:
             return {"BM_A": 2.0}
 
         monkeypatch.setattr(compare_cpp_bench, "run", fake_run)
-        cases, failures = measure(base, head, 3, "0.1s")
+        cases, failures = measure(base, head, ["x_bench"], 3, "0.1s")
         assert order == ["base", "head", "head", "head"]
         assert failures == {("base", "x_bench"): "BM_A: no device"}
         assert cases[("x_bench", "BM_A")] == Case([], [2.0, 2.0, 2.0])
@@ -178,6 +219,103 @@ class TestRegressed:
 
     def test_should_compute_the_change_of_the_medians(self) -> None:
         assert change(Case([100, 200, 300], [150, 300, 450])) == 50
+
+
+class TestRegressions:
+    """Tests for listing the regressed cases."""
+
+    def test_should_skip_the_cases_of_a_failed_binary(self) -> None:
+        slow = Case([100, 100], [200, 200])
+        cases = {("a_bench", "BM_A"): slow, ("b_bench", "BM_B"): slow}
+        failures = {("base", "b_bench"): "boom"}
+        assert regressions(cases, failures, 10) == [("a_bench", "BM_A")]
+
+
+class TestConfirm:
+    """Tests for running the binaries of regressed cases again."""
+
+    def fake_measure(
+        self, monkeypatch: pytest.MonkeyPatch, more: dict[tuple[str, str], Case]
+    ) -> list[list[str]]:
+        calls: list[list[str]] = []
+
+        def fake(
+            base: Path,
+            head: Path,
+            names: list[str],
+            rounds: int,
+            min_time: str,
+            first: int = 0,
+        ) -> tuple[dict[tuple[str, str], Case], dict[tuple[str, str], str]]:
+            calls.append(names)
+            return more, dict(failures)
+
+        failures: dict[tuple[str, str], str] = {}
+        self.failures = failures
+        monkeypatch.setattr(compare_cpp_bench, "measure", fake)
+        return calls
+
+    def test_should_run_only_the_binaries_of_regressed_cases(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls = self.fake_measure(monkeypatch, {})
+        cases = {
+            ("a_bench", "BM_A"): Case([100, 100], [200, 200]),
+            ("a_bench", "BM_B"): Case([100, 100], [100, 100]),
+            ("b_bench", "BM_C"): Case([100, 100], [100, 100]),
+        }
+        confirm(Path("base"), Path("head"), cases, {}, 2, "0.1s", 10)
+        assert calls == [["a_bench"]]
+
+    def test_should_not_run_when_nothing_regressed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls = self.fake_measure(monkeypatch, {})
+        cases = {("a_bench", "BM_A"): Case([100, 100], [100, 100])}
+        confirm(Path("base"), Path("head"), cases, {}, 2, "0.1s", 10)
+        assert calls == []
+
+    def test_should_pass_a_case_the_new_rounds_overlap(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.fake_measure(monkeypatch, {("a_bench", "BM_A"): Case([210], [100])})
+        cases = {("a_bench", "BM_A"): Case([100, 100], [200, 200])}
+        confirm(Path("base"), Path("head"), cases, {}, 1, "0.1s", 10)
+        assert cases[("a_bench", "BM_A")] == Case([100, 100, 210], [200, 200, 100])
+        assert regressions(cases, {}, 10) == []
+
+    def test_should_keep_a_case_that_regresses_again(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.fake_measure(monkeypatch, {("a_bench", "BM_A"): Case([100], [200])})
+        cases = {("a_bench", "BM_A"): Case([100, 100], [200, 200])}
+        confirm(Path("base"), Path("head"), cases, {}, 1, "0.1s", 10)
+        assert regressions(cases, {}, 10) == [("a_bench", "BM_A")]
+
+    def test_should_keep_the_first_verdict_when_base_fails(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        self.fake_measure(monkeypatch, {("a_bench", "BM_A"): Case([], [100])})
+        self.failures[("base", "a_bench")] = "boom"
+        cases = {("a_bench", "BM_A"): Case([100, 100], [200, 200])}
+        failures: dict[tuple[str, str], str] = {}
+        confirm(Path("base"), Path("head"), cases, failures, 1, "0.1s", 10)
+        assert failures == {}
+        assert cases[("a_bench", "BM_A")] == Case([100, 100], [200, 200])
+        assert regressions(cases, failures, 10) == [("a_bench", "BM_A")]
+        assert "::warning::base a_bench failed to confirm: boom" in (
+            capsys.readouterr().out
+        )
+
+    def test_should_record_a_head_failure(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.fake_measure(monkeypatch, {})
+        self.failures[("head", "a_bench")] = "boom"
+        cases = {("a_bench", "BM_A"): Case([100, 100], [200, 200])}
+        failures: dict[tuple[str, str], str] = {}
+        confirm(Path("base"), Path("head"), cases, failures, 1, "0.1s", 10)
+        assert failures == {("head", "a_bench"): "boom"}
 
 
 class TestDuration:
@@ -210,6 +348,7 @@ class TestTable:
                 ("d_bench", "BM_Gone"): Case([10], []),
             },
             {},
+            ["e_bench"],
             10,
         )
         rows = report.splitlines()[4:]
@@ -218,6 +357,7 @@ class TestTable:
             "| `a_bench` | `BM_Fast` | 100 ns | 100 ns | +0.0% | ok |",
             "| `c_bench` | `BM_New` | - | 10 ns | - | new |",
             "| `d_bench` | `BM_Gone` | 10 ns | - | - | removed |",
+            "| `e_bench` | - | - | - | - | unchanged |",
         ]
         assert report.startswith("Budget: 10%.")
 
@@ -225,6 +365,7 @@ class TestTable:
         report = table(
             {("a_bench", "BM_A"): Case([100], [300])},
             {("head", "a_bench"): "exit 1"},
+            [],
             10,
         )
         lines = report.splitlines()
@@ -244,7 +385,9 @@ class TestMain:
         def fake(
             *_: object,
         ) -> tuple[dict[tuple[str, str], Case], dict[tuple[str, str], str]]:
-            return {("a_bench", "BM_A"): Case([100, 100, 100], head)}, failures or {}
+            return {("a_bench", "BM_A"): Case([100, 100, 100], list(head))}, dict(
+                failures or {}
+            )
 
         monkeypatch.setattr(compare_cpp_bench, "measure", fake)
 
@@ -262,6 +405,25 @@ class TestMain:
         assert "::error::a_bench BM_A regressed past the 10% budget" in (
             capsys.readouterr().out
         )
+
+    def test_should_pass_a_regression_the_confirmation_clears(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+        results = iter(
+            [
+                {("a_bench", "BM_A"): Case([100, 100, 100], [150, 150, 150])},
+                {("a_bench", "BM_A"): Case([100, 100, 100], [100, 100, 100])},
+            ]
+        )
+
+        def fake(
+            *_: object,
+        ) -> tuple[dict[tuple[str, str], Case], dict[tuple[str, str], str]]:
+            return next(results), {}
+
+        monkeypatch.setattr(compare_cpp_bench, "measure", fake)
+        assert main(["base", "head"]) == 0
 
     def test_should_warn_on_a_regression_when_advisory(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -290,6 +452,35 @@ class TestMain:
         self.fake_measure(monkeypatch, [150, 150, 150], {("base", "a_bench"): "boom"})
         assert main(["base", "head"]) == 0
         assert "::warning::base a_bench: boom" in capsys.readouterr().out
+
+    def test_should_skip_an_unchanged_binary(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        summary = tmp_path / "summary.md"
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+        base, head = tmp_path / "base", tmp_path / "head"
+        make_binary(base, "same_bench", "exit 0")
+        make_binary(head, "same_bench", "exit 0")
+        make_binary(base, "changed_bench", "exit 0")
+        make_binary(head, "changed_bench", "exit 1")
+        measured: list[list[str]] = []
+
+        def fake(
+            base: Path, head: Path, names: list[str], *_: object
+        ) -> tuple[dict[tuple[str, str], Case], dict[tuple[str, str], str]]:
+            measured.append(names)
+            return {}, {}
+
+        monkeypatch.setattr(compare_cpp_bench, "measure", fake)
+        assert main([str(base), str(head)]) == 0
+        assert measured == [["changed_bench"]]
+        assert "Skipping same_bench: the base and head binaries are identical" in (
+            capsys.readouterr().out
+        )
+        assert "| `same_bench` | - | - | - | - | unchanged |" in summary.read_text()
 
     def test_should_fail_on_a_head_failure(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

@@ -125,7 +125,8 @@ func CopyFile(src, dst FS, name string) (err error) {
 }
 
 // CopyDir copies the directory name in src, with everything in it, to the same name in
-// dst. An empty name copies all of src.
+// dst, and syncs the copy: each file and the entries of each directory. An empty name
+// copies all of src.
 func CopyDir(src, dst FS, name string) error {
 	if _, err := dst.Sub(name); err != nil {
 		return err
@@ -145,7 +146,7 @@ func CopyDir(src, dst FS, name string) error {
 			return err
 		}
 	}
-	return nil
+	return dst.SyncDir(name)
 }
 
 // ReadFile returns the contents of the file name in fsys. The error matches
@@ -163,28 +164,21 @@ func ReadFile(fsys FS, name string) (data []byte, err error) {
 	return io.ReadAll(f)
 }
 
+// TempName returns the name of the temporary file that WriteFile writes before it
+// renames it to name. A crash between the two can leave it.
+func TempName(name string) string { return name + ".tmp" }
+
 // WriteFile replaces the file name in fsys with data through a temporary file and a
-// rename, so a crash of the process never leaves part of the file. It does not sync,
-// so a power loss can lose the write.
+// rename. It syncs the temporary file before the rename and the directory of name after
+// it, so a power loss leaves the old file or the whole new one, and keeps the new one
+// once WriteFile returns.
 func WriteFile(fsys FS, name string, data []byte) error {
-	return writeFile(fsys, name, data, false)
-}
-
-// WriteFileSynced is WriteFile that also syncs the temporary file before the rename and
-// the directory of name after it. A power loss then leaves the old file or the whole
-// new one, and keeps the new one once WriteFileSynced returns.
-func WriteFileSynced(fsys FS, name string, data []byte) error {
-	return writeFile(fsys, name, data, true)
-}
-
-func writeFile(fsys FS, name string, data []byte, synced bool) error {
-	tmp := name + ".tmp"
+	tmp := TempName(name)
 	f, err := fsys.Open(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC)
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(data)
-	if err == nil && synced {
+	if _, err = f.Write(data); err == nil {
 		err = f.Sync()
 	}
 	if err = errors.Combine(err, f.Close()); err == nil {
@@ -193,8 +187,5 @@ func writeFile(fsys FS, name string, data []byte, synced bool) error {
 	if err != nil {
 		return errors.Combine(err, fsys.Remove(tmp))
 	}
-	if synced {
-		return fsys.SyncDir(path.Dir(name))
-	}
-	return nil
+	return fsys.SyncDir(path.Dir(name))
 }

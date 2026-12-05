@@ -36,6 +36,10 @@ func (failingResolver) Resolve(context.Context, string) (*symbol.Symbol, error) 
 	return nil, context.Canceled
 }
 
+func (failingResolver) ResolveKey(context.Context, uint32) (*symbol.Symbol, error) {
+	return nil, context.Canceled
+}
+
 func (failingResolver) Search(context.Context, string) ([]*symbol.Symbol, error) {
 	return nil, context.Canceled
 }
@@ -74,6 +78,18 @@ func analyze(
 		compiler.HasDerivative(c.Operations),
 	)
 }
+
+var _ = Describe("Modules", func() {
+	It("Should read no module that a program can import", func(ctx SpecContext) {
+		a := compiler.NewAnalyzer(StaticResolver{})
+		res, err := analyze(ctx, a, formula{
+			Name:       "calc",
+			Expression: "return math.inf * 2.0",
+		})
+		Expect(err).To(MatchError(ContainSubstring("math.inf does not exist")))
+		Expect(res.Unresolved).To(ConsistOf("math.inf"))
+	})
+})
 
 var _ = Describe("Analyze", func() {
 	It("Should return the error of a failed read instead of diagnostics", func(
@@ -450,6 +466,18 @@ var _ = Describe("Analyze", func() {
 			))
 		})
 
+		It("Should not resolve program.exit, which stops an Arc task", func(
+			ctx SpecContext,
+		) {
+			a := compiler.NewAnalyzer(StaticResolver{})
+			res, err := analyze(ctx, a, formula{
+				Name:       "calc",
+				Expression: "program.exit()\nreturn 1.0",
+			})
+			Expect(err).To(MatchError(ContainSubstring("undefined symbol: program")))
+			Expect(res.Unresolved).To(ConsistOf("program"))
+		})
+
 		It("Should return unresolved names on analysis error", func(ctx SpecContext) {
 			a := compiler.NewAnalyzer(StaticResolver{})
 			ch := formula{Name: "calc", Expression: "return nonexistent + 1"}
@@ -587,6 +615,13 @@ func (r *disappearingResolver) Resolve(
 		Type: types.Chan(types.I64()),
 		ID:   10,
 	}, nil
+}
+
+func (r *disappearingResolver) ResolveKey(
+	context.Context,
+	uint32,
+) (*symbol.Symbol, error) {
+	return nil, query.ErrNotFound
 }
 
 func (r *disappearingResolver) Search(

@@ -109,7 +109,8 @@
 .lyra--editable:not(.pluto-lines--drawing)
     .react-flow__edge:not(.selected):hover
     .pluto-diagram-edge__band,
-.lyra--editable:not(.pluto-lines--drawing) .pluto-diagram-edge__band--follows {
+.lyra--editable:not(.pluto-lines--drawing) .pluto-diagram-edge__band--follows,
+.pluto-diagram-edge__band--highlighted {
     stroke: var(--pluto-primary-z);
     stroke-opacity: 0.4;
 }

@@ -64,6 +64,7 @@ import {
   createSelectedPanel,
   createTaskStatus,
 } from "@/platform/task/testutil";
+import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
 import {
   awaitTextEditing,
@@ -204,13 +205,16 @@ const renderToolbar = async ({
   // The panel's create broadcast may not have reached `as`, and opening a tab reads it.
   onTestFinished(as.panels.watch(created.panelKey).onChange(() => {}));
   await as.panels.retrieve(created.panelKey);
+  // The Arc menu copies through the tree items, which the app provides at its root.
   render(
     <Analytics.Provider sink={analytics}>
-      <Task.RegistryProvider registry={Task.REGISTRY}>
-        {Task.TOOLBAR.content}
-        <Modals.Stack />
-        {onStatuses != null && <CaptureStatuses onStatuses={onStatuses} />}
-      </Task.RegistryProvider>
+      <Tree.Provider items={{}}>
+        <Task.RegistryProvider registry={Task.REGISTRY}>
+          {Task.TOOLBAR.content}
+          <Modals.Stack />
+          {onStatuses != null && <CaptureStatuses onStatuses={onStatuses} />}
+        </Task.RegistryProvider>
+      </Tree.Provider>
     </Analytics.Provider>,
     { wrapper },
   );
@@ -526,7 +530,7 @@ describe("task/Toolbar Arc rows", () => {
       await renderToolbar({ as: await createTaskDeleter() });
       // The client sees Delete on the task alone, so its grants have loaded.
       await openContextMenuUntil(t.name, "Delete");
-      fireEvent.keyDown(document.body, { code: "Escape" });
+      fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
       await waitFor(() =>
         expect(document.querySelector(".lyra-menu-context")).toBeNull(),
       );

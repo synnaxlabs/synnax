@@ -991,20 +991,266 @@ describe("actions.Controller", () => {
       ]);
     });
 
-    it("joins a commit that follows to the entry before it", async () => {
-      const { docs, controller } = setupStore();
+    it("joins a commit that gathers to every entry made while it was open", async () => {
+      const clock = createFakeClock();
+      const { docs, controller } = setupStore({ now: clock.now });
       prime(docs, "k", { a: 0, b: 0 });
-      await controller.dispatch("k", [set("a", 1)]);
       const tx = controller.transaction("k");
-      tx.add(set("b", 2));
-      expect(await tx.commit({ follows: true })).toBe(true);
+      tx.add(set("b", 1));
+      await controller.dispatch("k", [set("a", 1)]);
+      clock.advance(TimeSpan.seconds(1));
+      await controller.dispatch("k", [set("a", 2)]);
+      expect(await tx.commit({ gathers: true })).toBe(true);
       const r = controller.prepareUndo("k");
-      expect(r?.actions).toEqual([set("b", 0), set("a", 0)]);
+      expect(r?.actions).toEqual([set("b", 0), set("a", 1), set("a", 0)]);
       r?.commit();
       expect(controller.hasUndo("k")).toBe(false);
     });
 
-    it("keeps a commit that does not follow apart from the entry before it", async () => {
+    it("keeps the entry before a commit that gathers apart from it", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const tx = controller.transaction("k");
+      tx.add(set("b", 1));
+      expect(await tx.commit({ gathers: true })).toBe(true);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("b", 0)]);
+      r?.commit();
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("takes an edit that merged into the entry before a commit that gathers back out of it", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const tx = controller.transaction("k");
+      tx.add(set("b", 1));
+      // Within the coalesce window, with the same kind and targets as the entry before.
+      await controller.dispatch("k", [set("a", 2)]);
+      expect(await tx.commit({ gathers: true })).toBe(true);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("b", 0), set("a", 1)]);
+      r?.commit();
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("joins every entry made while a transaction with no actions was open", async () => {
+      const clock = createFakeClock();
+      const { docs, controller, send } = setupStore({ now: clock.now });
+      prime(docs, "k", { a: 0 });
+      const tx = controller.transaction("k");
+      await controller.dispatch("k", [set("a", 1)]);
+      clock.advance(TimeSpan.seconds(1));
+      await controller.dispatch("k", [set("a", 2)]);
+      expect(await tx.commit({ gathers: true })).toBe(false);
+      expect(send).toHaveBeenCalledTimes(2);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("a", 1), set("a", 0)]);
+      r?.commit();
+      expect(controller.hasUndo("k")).toBe(false);
+      expect(controller.prepareRedo("k")?.actions).toEqual([set("a", 1), set("a", 2)]);
+    });
+
+    it("takes an edit that merged into the entry before a transaction with no actions back out of it", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const tx = controller.transaction("k");
+      // Within the coalesce window, with the same kind and targets as the entry before.
+      await controller.dispatch("k", [set("a", 2)]);
+      expect(await tx.commit({ gathers: true })).toBe(false);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("a", 1)]);
+      r?.commit();
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("gathers into an outer transaction the edit that an inner one took back out", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const outer = controller.transaction("k");
+      const inner = controller.transaction("k");
+      // Within the coalesce window, with the same kind and targets as the entry before.
+      await controller.dispatch("k", [set("a", 2)]);
+      expect(await inner.commit({ gathers: true })).toBe(false);
+      outer.add(set("b", 1));
+      expect(await outer.commit({ gathers: true })).toBe(true);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("b", 0), set("a", 1)]);
+      r?.commit();
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("leaves the stack as it was when a transaction with no actions gathers nothing", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      expect(await controller.transaction("k").commit({ gathers: true })).toBe(false);
+      expect(controller.hasUndo("k")).toBe(false);
+      await controller.dispatch("k", [set("a", 1)]);
+      expect(await controller.transaction("k").commit({ gathers: true })).toBe(false);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("waits for a transaction that opened after it before it gathers", async () => {
+      const clock = createFakeClock();
+      const { docs, controller } = setupStore({ now: clock.now });
+      prime(docs, "k", { a: 0 });
+      const gesture = controller.transaction("k");
+      await controller.dispatch("k", [set("a", 1)]);
+      clock.advance(TimeSpan.seconds(1));
+      const held = controller.transaction("k");
+      held.add(set("a", 2));
+      const gathered = gesture.commit({ gathers: true });
+      clock.advance(TimeSpan.seconds(1));
+      expect(await held.commit()).toBe(true);
+      expect(await gathered).toBe(false);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("a", 1), set("a", 0)]);
+      r?.commit();
+      expect(controller.hasUndo("k")).toBe(false);
+    });
+
+    it("gathers without waiting for a transaction that opened before it", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      const before = controller.transaction("k");
+      before.add(set("b", 1));
+      const gesture = controller.transaction("k");
+      await controller.dispatch("k", [set("a", 1)]);
+      expect(await gesture.commit({ gathers: true })).toBe(false);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+      before.abort();
+    });
+
+    it("stops waiting when the transaction it waits for aborts", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const gesture = controller.transaction("k");
+      await controller.dispatch("k", [set("a", 1)]);
+      const held = controller.transaction("k");
+      held.add(set("a", 2));
+      const gathered = gesture.commit({ gathers: true });
+      held.abort();
+      expect(await gathered).toBe(false);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+      expect(docs.get("k")).toEqual({ values: { a: 1 } });
+    });
+
+    it("ignores an abort while its gather waits", async () => {
+      const clock = createFakeClock();
+      const { docs, controller } = setupStore({ now: clock.now });
+      prime(docs, "k", { a: 0 });
+      const gesture = controller.transaction("k");
+      await controller.dispatch("k", [set("a", 1)]);
+      clock.advance(TimeSpan.seconds(1));
+      const held = controller.transaction("k");
+      held.add(set("a", 2));
+      const gathered = gesture.commit({ gathers: true });
+      gesture.abort();
+      expect(await held.commit()).toBe(true);
+      expect(await gathered).toBe(false);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 1), set("a", 0)]);
+    });
+
+    it("takes no add or second commit while its gather waits", async () => {
+      const clock = createFakeClock();
+      const { docs, controller } = setupStore({ now: clock.now });
+      prime(docs, "k", { a: 0 });
+      const gesture = controller.transaction("k");
+      await controller.dispatch("k", [set("a", 1)]);
+      clock.advance(TimeSpan.seconds(1));
+      const held = controller.transaction("k");
+      held.add(set("a", 2));
+      const gathered = gesture.commit({ gathers: true });
+      expect(() => gesture.add(set("a", 3))).toThrow("transaction finalized");
+      expect(await gesture.commit()).toBe(false);
+      expect(await held.commit()).toBe(true);
+      expect(await gathered).toBe(false);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 1), set("a", 0)]);
+    });
+
+    it("does not wait for a transaction that opens while it waits", async () => {
+      const clock = createFakeClock();
+      const { docs, controller } = setupStore({ now: clock.now });
+      prime(docs, "k", { a: 0, b: 0 });
+      const gesture = controller.transaction("k");
+      const held = controller.transaction("k");
+      held.add(set("a", 1));
+      const gathered = gesture.commit({ gathers: true });
+      const next = controller.transaction("k");
+      next.add(set("b", 1));
+      expect(await held.commit()).toBe(true);
+      expect(await gathered).toBe(false);
+      clock.advance(TimeSpan.seconds(1));
+      expect(await next.commit()).toBe(true);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("b", 0)]);
+    });
+
+    it("keeps an edit made while it was open when it undoes", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const tx = controller.transaction("k", "move");
+      await controller.dispatch("k", [set("a", 1)]);
+      tx.add(set("a", 2));
+      expect(await tx.commit()).toBe(true);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 1)]);
+    });
+
+    it("keeps an edit made between two adds when it undoes", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const tx = controller.transaction("k", "move");
+      tx.add(set("a", 1));
+      await controller.dispatch("k", [set("a", 5)]);
+      tx.add(set("a", 2));
+      expect(await tx.commit()).toBe(true);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 1), set("a", 5)]);
+    });
+
+    it("commits an add to a value made while it was open", async () => {
+      const { docs, controller, send } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const tx = controller.transaction("k", "move");
+      await controller.dispatch("k", [set("p", 1)]);
+      tx.add({ type: "child", key: "p", value: 2 });
+      expect(await tx.commit()).toBe(true);
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(docs.get("k")).toEqual({ values: { a: 0, p: 1, "p.child": 2 } });
+    });
+
+    it("leaves a transaction that is still open out of its undo", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const first = controller.transaction("k", "first");
+      const second = controller.transaction("k", "second");
+      first.add(set("a", 1));
+      second.add(set("a", 2));
+      first.add(set("a", 3));
+      expect(await first.commit()).toBe(true);
+      expect(await second.commit()).toBe(true);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("a", 3)]);
+      r?.commit();
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 1), set("a", 0)]);
+    });
+
+    it("releases the doc when its undo needs a value that an open transaction made", async () => {
+      const { docs, controller, send } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const first = controller.transaction("k");
+      const second = controller.transaction("k");
+      second.add(set("p", 1));
+      first.add({ type: "child", key: "p", value: 2 });
+      await expect(first.commit()).rejects.toThrow("no value at p");
+      second.abort();
+      expect(send).not.toHaveBeenCalled();
+      expect(controller.hasPending("k")).toBe(false);
+      expect(docs.get("k")).toEqual({ values: { a: 0 } });
+    });
+
+    it("keeps a commit apart from the entry before it", async () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0, b: 0 });
       await controller.dispatch("k", [set("a", 1)]);
@@ -1038,6 +1284,18 @@ describe("actions.Controller", () => {
       expect(await tx.commit()).toBe(false);
       expect(send).not.toHaveBeenCalled();
       expect(docs.get("k")).toBeUndefined();
+      expect(controller.hasPending("k")).toBe(false);
+      expect(controller.hasUndo("k")).toBe(false);
+    });
+
+    it("rejects the commit and sends nothing when the doc is deleted while it is open", async () => {
+      const { docs, controller, send } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const tx = controller.transaction("k");
+      tx.add(set("a", 1));
+      docs.delete("k");
+      await expect(tx.commit()).rejects.toThrow(NotCachedError);
+      expect(send).not.toHaveBeenCalled();
       expect(controller.hasPending("k")).toBe(false);
       expect(controller.hasUndo("k")).toBe(false);
     });
@@ -1288,6 +1546,15 @@ describe("actions.Controller", () => {
       expect(await done()).toBe(false);
       tx.abort();
       expect(await done()).toBe(true);
+    });
+
+    it("resolves at once while an open transaction holds no actions", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const tx = controller.transaction("k");
+      expect(controller.hasPending("k")).toBe(false);
+      expect(await watch(controller.settled("k"))()).toBe(true);
+      tx.abort();
     });
 
     it("resolves when the cache resets", async () => {

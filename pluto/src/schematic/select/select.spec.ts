@@ -47,10 +47,11 @@ const EDGES = [
   createPipe("p4", "b", "c"),
 ];
 const ALL = ["a", "b", "c", "d", "j", "p1", "p2", "p3", "p4"];
+const NONE: ReadonlySet<string> = new Set();
 
 describe("Select.connected", () => {
-  const grow = (selected: string[]): string[] =>
-    Select.connected({ nodes: NODES, edges: EDGES, selected }).sort();
+  const grow = (selected: string[], pinned = NONE): string[] =>
+    Select.connected({ nodes: NODES, edges: EDGES, selected, pinned }).sort();
 
   it("should select the line through a junction and stop at a valve", () => {
     expect(grow(["p1"])).toEqual(["p1", "p2", "p3"]);
@@ -70,8 +71,25 @@ describe("Select.connected", () => {
 
   it("should keep the selected keys first", () => {
     expect(
-      Select.connected({ nodes: NODES, edges: EDGES, selected: ["p2"] }).slice(0, 1),
+      Select.connected({
+        nodes: NODES,
+        edges: EDGES,
+        selected: ["p2"],
+        pinned: NONE,
+      }).slice(0, 1),
     ).toEqual(["p2"]);
+  });
+
+  it("should neither add nor pass through a pinned item", () => {
+    expect(grow(["p1"], new Set(["p3"]))).toEqual(["p1", "p2"]);
+    expect(grow(["p1", "p2", "p3"], new Set(["b"]))).toEqual([
+      "a",
+      "d",
+      "j",
+      "p1",
+      "p2",
+      "p3",
+    ]);
   });
 });
 
@@ -86,8 +104,8 @@ describe("Select.sameKind", () => {
     }),
   ];
   const edges = [...EDGES, createPipe("air", "c", "ball", "pneumatic")];
-  const same = (selected: string[]): string[] =>
-    Select.sameKind({ nodes, edges, selected }).sort();
+  const same = (selected: string[], pinned = NONE): string[] =>
+    Select.sameKind({ nodes, edges, selected, pinned }).sort();
 
   it("should select each symbol that draws the same symbol", () => {
     expect(same(["a"])).toEqual(["a", "b", "c", "d"]);
@@ -105,5 +123,10 @@ describe("Select.sameKind", () => {
 
   it("should never add a group box", () => {
     expect(same(["box", "ball"])).toEqual(["ball", "box"]);
+  });
+
+  it("should never add a pinned item", () => {
+    expect(same(["a"], new Set(["c"]))).toEqual(["a", "b", "d"]);
+    expect(same(["p1"], new Set(["p4"]))).toEqual(["p1", "p2", "p3"]);
   });
 });

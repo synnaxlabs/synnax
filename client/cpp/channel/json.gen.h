@@ -58,7 +58,7 @@ inline x::json::json CommandStatePair::to_json() const {
 }
 
 inline Channel Channel::parse(x::json::Parser parser) {
-    return Channel{
+    Channel result{
         .key = parser.field<Key>("key", Key(0)),
         .name = parser.required_field<Name>("name"),
         .leaseholder = parser.field<::synnax::node::Key>(
@@ -81,7 +81,12 @@ inline Channel Channel::parse(x::json::Parser parser) {
         ),
         .status = parser.field<std::optional<Status>>("status"),
         .path = parser.field<std::optional<std::string>>("path"),
+        .description = parser.field<std::string>("description", ""),
     };
+    if (!parser.field_has_err("description") &&
+        x::json::code_points(result.description) > 1024)
+        parser.field_err("description", "must be at most 1024 characters long");
+    return result;
 }
 
 inline x::json::json Channel::to_json() const {
@@ -99,6 +104,7 @@ inline x::json::json Channel::to_json() const {
     j["concurrency"] = this->concurrency;
     if (this->status.has_value()) j["status"] = this->status->to_json();
     if (this->path.has_value()) j["path"] = *this->path;
+    j["description"] = this->description;
     return j;
 }
 

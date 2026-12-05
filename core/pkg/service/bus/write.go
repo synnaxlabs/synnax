@@ -18,9 +18,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 )
 
-// Writes returns the framed write of each enabled target of targets, at targets.i of a
-// config.
-func Writes(targets []WriteTarget) []write.Write {
+// framedWrites returns the framed write of each enabled target of targets, at targets.i
+// of a config.
+func framedWrites(targets []WriteTarget) []write.Write {
 	var writes []write.Write
 	for i, t := range targets {
 		if t.Disabled {
@@ -36,9 +36,7 @@ func Writes(targets []WriteTarget) []write.Write {
 	return writes
 }
 
-// DetachTargets detaches the message of each of targets with r, as write.DetachEach
-// does.
-func DetachTargets(
+func detachTargets(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	r write.Resolver,

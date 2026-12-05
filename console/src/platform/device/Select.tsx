@@ -9,7 +9,7 @@
 
 import "@/platform/device/Select.css";
 
-import { device } from "@synnaxlabs/client";
+import { device, type resource } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -32,6 +32,8 @@ export interface SelectConnect {
   title: string;
   /** Opens the connect flow. Resolves with the device to select, or null. */
   open: () => Promise<device.Key | null>;
+  /** The type that the connect flow creates. Devices when absent. */
+  resource?: resource.ID;
 }
 
 interface ConnectButtonProps extends SelectConnect {
@@ -99,6 +101,8 @@ export interface SelectProps
   source?: SelectSource;
   /** How the trigger looks, such as "shadow" in a table cell. */
   variant?: Input.Variant;
+  /** Hides the status of each device, for devices with no connection to report. */
+  statusHidden?: boolean;
 }
 
 export const Select = ({
@@ -118,8 +122,11 @@ export const Select = ({
   showLabel,
   showHelpText,
   variant,
+  statusHidden,
 }: SelectProps) => {
-  const canConnect = Access.useCreateGranted(device.TYPE_RESOURCE_ID);
+  const canConnect = Access.useCreateGranted(
+    connect?.resource ?? device.TYPE_RESOURCE_ID,
+  );
   const handleChange = useHandleChange(onConfigure, source?.retrieve);
   const [visible, setVisible] = useState(false);
   Form.useFocusHandler(path, () => setVisible(true));
@@ -165,6 +172,7 @@ export const Select = ({
             }}
             filter={filterProp}
             locationFormat={locationFormat}
+            statusHidden={statusHidden}
           />
         );
       }}

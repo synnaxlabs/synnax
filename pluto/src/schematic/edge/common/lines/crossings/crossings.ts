@@ -14,6 +14,9 @@ export interface Run {
   key: string;
   points: xy.XY[];
   width: number;
+  /** rank sets which line passes over where two lines cross: the higher rank. Lines of
+   * equal rank cross by the default rule. Defaults to 0. */
+  rank?: number;
 }
 
 /** Bridge is a point where a line passes over another. */
@@ -50,6 +53,7 @@ const TOUCH = 0.5;
 interface Part {
   key: string;
   width: number;
+  rank: number;
   a: xy.XY;
   b: xy.XY;
 }
@@ -73,7 +77,7 @@ const partsOf = (
     const b = run.points[i];
     const dx = Math.abs(b.x - a.x);
     const dy = Math.abs(b.y - a.y);
-    const part = { key: run.key, width: run.width, a, b };
+    const part = { key: run.key, width: run.width, rank: run.rank ?? 0, a, b };
     if (dy <= AXIS && dx > AXIS)
       horizontal.push({
         ...part,
@@ -114,9 +118,10 @@ const unit = ({ a, b }: Part): xy.XY => xy.normalize(xy.sub(b, a));
 /** steepness is 0 for a horizontal part and 1 for a vertical one. */
 const steepness = ({ a, b }: Part): number => Math.abs(b.y - a.y) / xy.distance(a, b);
 
-/** order returns the part that passes over first: the wider, else the flatter, else the
- * part of the line with the lesser key. */
+/** order returns the part that passes over first: the higher rank, else the wider, else
+ * the flatter, else the part of the line with the lesser key. */
 const order = (p: Part, q: Part): [Part, Part] => {
+  if (p.rank !== q.rank) return p.rank > q.rank ? [p, q] : [q, p];
   if (p.width !== q.width) return p.width > q.width ? [p, q] : [q, p];
   const [sp, sq] = [steepness(p), steepness(q)];
   if (sp !== sq) return sp < sq ? [p, q] : [q, p];
@@ -130,9 +135,9 @@ const push = <T>(map: Map<string, T[]>, key: string, value: T): void => {
 };
 
 /**
- * cross finds every point where two lines cross. The line that passes over is the wider
- * one, else the flatter one. A line that ends on another, or a corner that meets a
- * corner, touches and does not cross.
+ * cross finds every point where two lines cross. The line that passes over is the one
+ * of higher rank, else the wider one, else the flatter one. A line that ends on
+ * another, or a corner that meets a corner, touches and does not cross.
  */
 export const cross = (runs: Run[]): Crossings => {
   const horizontal: Span[] = [];

@@ -7,14 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/triggers/Text.css";
-
 import { runtime } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { CSS } from "@/css";
 import type { Generic } from "@/generic";
 import { Icon } from "@/icon";
+import { Shortcut } from "@/shortcut";
 import { Text as Base } from "@/text";
 import { useReserved } from "@/triggers/Provider";
 import type { Key, Trigger } from "@/triggers/triggers";
@@ -51,6 +49,8 @@ const SHARED_TEXT: Partial<Record<Key, ReactElement | string>> = {
   Minus: "-",
   Period: ".",
   Quote: "'",
+  BracketLeft: "[",
+  BracketRight: "]",
 };
 
 const MAC_TEXT: Partial<Record<Key, ReactElement | string>> = {
@@ -114,20 +114,7 @@ export const Text = <E extends Generic.ElementType = "p">({
   return (
     <Base.Text level={level} gap="small" {...rest}>
       {children}
-      {!reserved && (
-        <Base.Text
-          level={level}
-          className={CSS.BE("triggers", "keys")}
-          el="span"
-          gap="tiny"
-        >
-          {toSymbols(trigger, os).map((symbol, i) => (
-            <Base.Text key={i} el="span" variant="keyboard" level={level}>
-              {symbol}
-            </Base.Text>
-          ))}
-        </Base.Text>
-      )}
+      {!reserved && <Shortcut.Keys symbols={toSymbols(trigger, os)} level={level} />}
     </Base.Text>
   );
 };

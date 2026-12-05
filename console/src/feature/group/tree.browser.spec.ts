@@ -137,7 +137,7 @@ describe("group tree item", () => {
     });
     expect(await screen.findByText("Rename")).toBeTruthy();
     expect(screen.getByText("Ungroup")).toBeTruthy();
-    expect(screen.getByText("Copy properties")).toBeTruthy();
+    expect(screen.getByText("Copy as JSON")).toBeTruthy();
   });
 
   it("should ungroup a nested group, moving its groups and members to the parent", async () => {
@@ -443,7 +443,7 @@ describe("permission to write the group", () => {
       client: await roles.get("Viewer"),
       resources: [groupResource(g)],
     });
-    expect(await screen.findByText("Copy properties")).toBeTruthy();
+    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
     expect(screen.queryByText("New group")).toBeNull();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();

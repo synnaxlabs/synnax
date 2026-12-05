@@ -74,7 +74,6 @@ create_certificate(synnax::Synnax &client, const std::string &pem) {
                 .base_url = base,
                 .method = driver::http::Method::POST,
                 .timeout = 5 * x::telem::SECOND,
-                .verify_ssl = false,
                 .headers = headers,
                 .body = body.dump(),
             }

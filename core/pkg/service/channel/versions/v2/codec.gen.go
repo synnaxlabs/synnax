@@ -46,6 +46,7 @@ func (c Channel) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	w.String(c.Description)
 	return nil
 }
 
@@ -123,6 +124,52 @@ func (c *Channel) DecodeOrc(r *orc.Reader) error {
 			for j := range c.Rewires {
 				if err = c.Rewires[j].DecodeOrc(r); err != nil {
 					return err
+				}
+			}
+		}
+	}
+	if c.Description, err = r.String(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (pd PendingDrop) EncodeOrc(w *orc.Writer) error {
+	w.Write(pd.Key[:])
+	w.Bool(pd.Keys != nil)
+	if pd.Keys != nil {
+		w.Uint32(uint32(len(pd.Keys)))
+		for i := range pd.Keys {
+			w.Uint32(uint32(pd.Keys[i]))
+		}
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (pd *PendingDrop) DecodeOrc(r *orc.Reader) error {
+	if _, err := r.Read(pd.Key[:]); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			pd.Keys = make([]Key, n)
+			for i := range pd.Keys {
+				{
+					rawV, err := r.Uint32()
+					if err != nil {
+						return err
+					}
+					pd.Keys[i] = Key(rawV)
 				}
 			}
 		}

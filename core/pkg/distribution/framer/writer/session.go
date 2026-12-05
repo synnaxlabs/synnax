@@ -44,6 +44,9 @@ type session struct {
 	// release releases the hold of the writer on its leased virtual channels. It is nil
 	// when the writer has none.
 	release func()
+	// releaseStored releases the hold of the session on its stored channels against a
+	// delete.
+	releaseStored func()
 	// lacks reports whether the session lacks control of a channel. Cesium calls it
 	// under the channel's claim lock.
 	lacks func(cesium.ChannelKey) bool
@@ -74,6 +77,7 @@ func (s *Service) newSession(
 	autoIndex *indexStamper,
 	g *gates,
 	leased leasedChannels,
+	releaseStored func(),
 ) *session {
 	return &session{
 		w:               w,
@@ -82,6 +86,7 @@ func (s *Service) newSession(
 		leased:          set.New(leased.keys...),
 		aligner:         leased.aligner,
 		release:         leased.release,
+		releaseStored:   releaseStored,
 		lacks:           g.lacks,
 		autoIndex:       autoIndex,
 		writes:          s.cfg.Writes,
@@ -109,14 +114,15 @@ func (s *session) Flow(sCtx signal.Context, opts ...confluence.Option) {
 
 // close releases the control of the session and its hold on the leased virtual
 // channels, then the Cesium writer, so that no other session waits on the persist of
-// the close for control. It returns the first error of the session or of the Cesium
-// writer, and otherwise cause.
+// the close for control, and then its hold on the stored channels. It returns the first
+// error of the session or of the Cesium writer, and otherwise cause.
 func (s *session) close(cause error) error {
 	s.controls.notify(s.gates.release())
 	if s.release != nil {
 		s.release()
 	}
 	err := errors.Combine(s.err, s.w.Close())
+	s.releaseStored()
 	if err != nil {
 		return err
 	}

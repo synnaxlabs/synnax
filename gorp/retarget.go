@@ -26,8 +26,9 @@ import (
 // reference, in one transaction. Every move applies at once, so two entries can swap
 // their holders. It writes each holder with a checked write and then runs the holder
 // table's OnRewrite. It leaves every entry in place, so the caller can delete the old
-// ones next. RetargetOnly limits it to the references that it accepts, and
-// RetargetFromMissing lets a moved key have no entry.
+// ones next. RetargetOnly limits it to the references that it accepts, RetargetKeep
+// leaves the holders that it accepts, and RetargetFromMissing lets a moved key have no
+// entry.
 //
 // Retarget fails with a validation error when a key moves to itself, when a reference
 // that holds a moved key has no Retarget, when a holder's key would change, when it
@@ -213,8 +214,8 @@ func (r *registry) retarget(
 	return nil
 }
 
-// retargetHolders returns each entry that holds one of froms, once, with the references
-// through which it holds them that o moves.
+// retargetHolders returns each entry that holds one of froms and that o does not keep,
+// once, with the references through which it holds them that o moves.
 func (r *registry) retargetHolders(
 	ctx context.Context,
 	tx Tx,
@@ -237,6 +238,9 @@ func (r *registry) retargetHolders(
 			}
 			for _, k := range deps {
 				dep := Target{Table: ref.ownerTable(), Key: k}
+				if o.keep != nil && o.keep(dep) {
+					continue
+				}
 				if !ref.canRetarget() {
 					return nil, errors.Wrapf(
 						validate.ErrValidation,
@@ -279,6 +283,8 @@ type RetargetOption func(*retargetOptions)
 type retargetOptions struct {
 	// only reports whether the call moves the holders of a reference. Nil moves all.
 	only func(ReferenceID) bool
+	// keep reports whether the call leaves a holder on its target. Nil leaves none.
+	keep func(Target) bool
 	// fromMissing lets a moved key have no entry.
 	fromMissing bool
 }
@@ -288,6 +294,12 @@ type retargetOptions struct {
 // need not have a Retarget.
 func RetargetOnly(only func(ReferenceID) bool) RetargetOption {
 	return func(o *retargetOptions) { o.only = only }
+}
+
+// RetargetKeep makes a Retarget leave each holder that keep accepts on its target,
+// through every reference. Such a holder need not have a Retarget.
+func RetargetKeep(keep func(holder Target) bool) RetargetOption {
+	return func(o *retargetOptions) { o.keep = keep }
 }
 
 // RetargetFromMissing lets a Retarget move the holders of a key that no entry holds,

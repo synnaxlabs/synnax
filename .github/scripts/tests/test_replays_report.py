@@ -8,11 +8,13 @@
 #  included in the file licenses/APL.txt.
 
 import json
+import re
 import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -21,6 +23,7 @@ from dispatch_agents import agent_fields
 from linear_app import LINEAR_URL
 from replays_report import Invalid, main, parse
 
+PROMPT = Path(__file__).resolve().parents[2] / "agents" / "replays.md"
 GROUP = "0190a000-0000-7000-8000-000000000001"
 ERROR = "0190a000-0000-7000-8000-000000000002"
 SESSION = "0190a000-0000-7000-8000-000000000003"
@@ -42,7 +45,7 @@ TODO: owner to fill
 
 - [ ] A spec fails before the fix."""
 
-LABELS = [
+LABELS: list[dict[str, Any]] = [
     {"id": "bug", "name": "Bug", "parent": {"name": "Type"}},
     {"id": "console", "name": "Console", "parent": {"name": "Package"}},
     {"id": "tasks", "name": "Tasks", "parent": {"name": "Area"}},
@@ -62,7 +65,7 @@ def problem(**fields: Any) -> dict[str, Any]:
         "area": "Tasks",
         "description": DESCRIPTION,
         "recordings": [{"session": SESSION, "second": 132}],
-        "agent_ready": True,
+        "agent_fixable": True,
         "cause": CAUSE,
         **fields,
     }
@@ -83,17 +86,65 @@ class TestParse:
         [p] = parsed.problems
         assert [s.url for s in p.sources] == [GROUP_URL, ERROR_URL]
         assert p.recordings == (RECORDING_URL,)
-        assert p.agent_ready
         assert p.cause == CAUSE
 
-    def test_should_drop_the_cause_of_a_problem_that_is_not_agent_ready(self) -> None:
+    def test_should_drop_the_cause_of_a_problem_that_no_agent_can_fix(self) -> None:
         """Should give no cause to a problem no agent starts on."""
-        [p] = parse(report(problem(agent_ready=False))).problems
+        [p] = parse(report(problem(agent_fixable=False))).problems
         assert p.cause is None
 
     def test_should_read_a_report_in_a_json_fence(self) -> None:
         """Should accept the fence a model often wraps JSON in."""
         parsed = parse(f"```json\n{report(problem())}\n```")
+        assert len(parsed.problems) == 1
+
+    @pytest.mark.parametrize(
+        "wrap",
+        [
+            "I checked each group.\n\n```json\n{}\n```\n\nDone.",
+            "Report:\n```\n{}\n```",
+            "Here is the report: {}",
+            "{}\n\nAll recordings read.",
+            "A note with {{ braces }}.\n{}",
+            'The error was {{"code": 1}}.\n{}',
+            '{}\n\nAn event:\n```json\n{{"type": "crash"}}\n```',
+        ],
+    )
+    def test_should_read_a_report_with_prose_around_it(self, wrap: str) -> None:
+        """Should find the JSON when the model writes text and other JSON around it."""
+        parsed = parse(wrap.format(report(problem())))
+        assert len(parsed.problems) == 1
+
+    def test_should_not_read_a_problem_of_a_cut_report_as_the_report(self) -> None:
+        """Should name a report cut after a whole problem as JSON that does not parse,
+        not take the problem object as the report."""
+        text = report(problem(), problem(groups=[OTHER], error_issues=[]))
+        cut = text[: text.rindex('"groups"')]
+        with pytest.raises(Invalid, match="JSON that does not parse"):
+            parse(cut)
+
+    @pytest.mark.parametrize(
+        ("text", "reason"),
+        [
+            ("", "the report is empty"),
+            ("  \n", "the report is empty"),
+            ("No recording read.", "the report is prose with no JSON (18 chars)"),
+            ('{"checked": 3, "problems": [', "JSON that does not parse (28 chars)"),
+        ],
+    )
+    def test_should_tell_why_a_report_has_no_json(self, text: str, reason: str) -> None:
+        """Should tell an empty report from prose and from cut JSON, and quote none of
+        it."""
+        with pytest.raises(Invalid, match=re.escape(reason)):
+            parse(text)
+
+    def test_should_read_the_example_report_of_the_prompt(self) -> None:
+        """Should accept each field that the agent's prompt shows."""
+        text = PROMPT.read_text(encoding="utf-8")
+        example = re.search(r"^```json\n.*?^```$", text, re.MULTILINE | re.DOTALL)
+        assert example is not None
+        parsed = parse(example[0])
+        assert parsed.rejected == []
         assert len(parsed.problems) == 1
 
     @pytest.mark.parametrize(
@@ -105,7 +156,7 @@ class TestParse:
             ({"description": "## Problem\n\nIt broke."}, "has no ## Reproduce"),
             ({"recordings": []}, "has no recording"),
             ({"recordings": [{"session": SESSION, "second": "1"}]}, "has no second"),
-            ({"agent_ready": "yes"}, "agent_ready is not a boolean"),
+            ({"agent_fixable": "yes"}, "agent_fixable is not a boolean"),
             ({"cause": None}, "has no cause at path:line"),
             ({"cause": "the task dialog"}, "has no cause at path:line"),
         ],
@@ -225,6 +276,10 @@ class FakeLinear:
     def slack(self) -> list[str]:
         return [p["text"] for url, p in self.sent if url == "https://slack"]
 
+    def kinds(self) -> set[str]:
+        queries = [p["query"] for url, p in self.sent if url == LINEAR_URL]
+        return {next(k for k in KINDS if k in q) for q in queries}
+
 
 def issue(
     identifier: str, state: str, description: str = "", comments: int = 0
@@ -277,24 +332,48 @@ class TestMain:
         assert main([], linear, open_token) == 0
         [created] = linear.created
         assert created["teamId"] == "team"
-        assert created["labelIds"] == ["bug", "console", "tasks", "ready"]
+        assert created["labelIds"] == ["bug", "console", "tasks"]
         assert created["description"].startswith(DESCRIPTION)
         assert f"- {RECORDING_URL}" in created["description"]
-        assert agent_fields(created["description"]) == {"Cause": CAUSE}
         assert [a["url"] for a in linear.attached] == [GROUP_URL, ERROR_URL]
         assert {a["issueId"] for a in linear.attached} == {created["id"]}
         assert linear.slack() == [
-            "Weekly recording triage: 3 checked, 1 new, 0 seen again, 0 declined, "
-            "0 rejected, 0 failed.\nhttps://linear.app/x/issue/SY-1"
+            "Weekly recording triage: 3 checked, 1 new, 1 to approve for an agent, "
+            "0 seen again, 0 declined, 0 rejected, 0 failed.\n"
+            "https://linear.app/x/issue/SY-1"
         ]
         out = capsys.readouterr().out
         assert "Core" not in out
         assert "file: 1" in out
 
+    def test_should_leave_the_agent_ready_label_to_a_person(
+        self, encrypt: Encrypt
+    ) -> None:
+        """Should file the cause that the dispatcher reads, but not the label that
+        starts an agent, since an agent writes public PRs from the title."""
+        encrypt(report(problem()))
+        linear = FakeLinear()
+        assert main([], linear, open_token) == 0
+        [created] = linear.created
+        assert "ready" not in created["labelIds"]
+        assert agent_fields(created["description"]) == {"Cause": CAUSE}
+        assert "then add the `agent-ready` label" in created["description"]
+
+    def test_should_not_need_an_agent_ready_label_in_linear(
+        self, encrypt: Encrypt
+    ) -> None:
+        """Should file the problem, since only a person adds that label."""
+        encrypt(report(problem()))
+        linear = FakeLinear()
+        linear.labels = [label for label in LABELS if label["id"] != "ready"]
+        assert main([], linear, open_token) == 0
+        assert len(linear.created) == 1
+
     def test_should_comment_on_the_open_issue_that_links_a_source(
         self, encrypt: Encrypt
     ) -> None:
-        """Should file no copy and add this week's recordings to the open issue."""
+        """Should file no copy, change no label, and add this week's recordings to the
+        open issue."""
         encrypt(report(problem()))
         linear = FakeLinear({ERROR_URL: [issue("SY-7", "started")]})
         assert main([], linear, open_token) == 0
@@ -303,6 +382,12 @@ class TestMain:
         [note] = linear.comments
         assert note["issueId"] == "SY-7"
         assert RECORDING_URL in note["body"]
+        assert linear.kinds() == {
+            "issueLabels",
+            "attachmentsForURL",
+            "attachmentCreate",
+            "commentCreate",
+        }
 
     def test_should_skip_a_problem_that_someone_declined(
         self, encrypt: Encrypt
@@ -314,16 +399,18 @@ class TestMain:
         assert linear.created == linear.attached == linear.comments == []
         assert "1 declined" in linear.slack()[0]
 
-    def test_should_give_no_agent_section_to_a_problem_that_is_not_agent_ready(
+    def test_should_give_no_agent_section_to_a_problem_that_no_agent_can_fix(
         self, encrypt: Encrypt
     ) -> None:
         """Should file an issue that the dispatcher does not start an agent on."""
-        encrypt(report(problem(agent_ready=False)))
+        encrypt(report(problem(agent_fixable=False)))
         linear = FakeLinear()
         assert main([], linear, open_token) == 0
         [created] = linear.created
         assert created["labelIds"] == ["bug", "console", "tasks"]
         assert agent_fields(created["description"]) == {}
+        assert "agent-ready" not in created["description"]
+        assert "0 to approve for an agent" in linear.slack()[0]
 
     def test_should_file_again_after_a_completed_issue(self, encrypt: Encrypt) -> None:
         """Should file a new issue that names the completed one."""
@@ -375,8 +462,10 @@ class TestMain:
             in (created["description"])
         )
         assert "Rejected problem 2" in created["description"]
+        assert "To approve for an agent: 1." in created["description"]
         assert linear.attached == linear.comments == []
         assert linear.slack()[0].startswith("Weekly recording triage dry run:")
+        assert "1 to approve for an agent" in linear.slack()[0]
 
     def test_should_tell_slack_and_fail_when_the_report_is_not_json(
         self, encrypt: Encrypt, capsys: pytest.CaptureFixture[str]
@@ -386,9 +475,31 @@ class TestMain:
         linear = FakeLinear()
         assert main([], linear, open_token) == 1
         assert linear.slack() == [
-            "Weekly recording triage failed: the report is not JSON. https://run"
+            "Weekly recording triage failed: the report is prose with no JSON (29"
+            " chars). https://run"
         ]
         assert "a@b.com" not in capsys.readouterr().err
+
+    def test_should_tell_slack_when_the_report_is_empty(self, encrypt: Encrypt) -> None:
+        """Should tell an empty final message from a bad one."""
+        encrypt("")
+        linear = FakeLinear()
+        assert main([], linear, open_token) == 1
+        assert linear.slack() == [
+            "Weekly recording triage failed: the report is empty. https://run"
+        ]
+
+    def test_should_tell_slack_when_the_agent_gave_no_report(
+        self, encrypt: Encrypt, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should name an agent run with no output, not a report that fails to
+        decrypt."""
+        monkeypatch.setenv("REPORT", "")
+        linear = FakeLinear()
+        assert main([], linear, open_token) == 1
+        assert linear.slack() == [
+            "Weekly recording triage failed: the agent run gave no report. https://run"
+        ]
 
     def test_should_tell_slack_and_raise_when_linear_fails(
         self, encrypt: Encrypt
@@ -428,8 +539,8 @@ class TestMain:
         assert main([], linear, open_token, lambda _: None) == 1
         assert len(linear.created) == 2
         assert linear.slack() == [
-            "Weekly recording triage: 3 checked, 1 new, 0 seen again, 0 declined, "
-            "0 rejected, 1 failed.\n"
+            "Weekly recording triage: 3 checked, 1 new, 1 to approve for an agent, "
+            "0 seen again, 0 declined, 0 rejected, 1 failed.\n"
             "https://linear.app/x/issue/SY-2\n"
             "Problem 1: Linear filed it without all its links. "
             "https://linear.app/x/issue/SY-1\n"
@@ -453,16 +564,17 @@ class TestMain:
         assert "https://linear.app/x/issue/SY-1" in linear.slack()[1]
 
     @pytest.mark.parametrize(
-        "done",
+        ("done", "approve"),
         [
-            issue("SY-7", "started", description="Filed by: https://run"),
-            issue("SY-7", "started", comments=1),
+            (issue("SY-7", "started", description="Filed by: https://run"), 1),
+            (issue("SY-7", "started", comments=1), 0),
         ],
     )
     def test_should_only_link_an_issue_that_an_earlier_attempt_changed(
-        self, encrypt: Encrypt, done: dict[str, Any]
+        self, encrypt: Encrypt, done: dict[str, Any], approve: int
     ) -> None:
-        """Should add the links that the attempt left out, and not comment again."""
+        """Should add the links that the attempt left out, not comment again, and
+        count the issue to approve only when the attempt filed it."""
         encrypt(report(problem()))
         linear = FakeLinear({GROUP_URL: [done]})
         assert main([], linear, open_token) == 0
@@ -472,6 +584,7 @@ class TestMain:
             ("SY-7", ERROR_URL),
         ]
         assert "Done by an earlier attempt of this run: 1." in linear.slack()[0]
+        assert f"0 new, {approve} to approve for an agent" in linear.slack()[0]
         _, query = linear.sent[1]
         assert query["variables"]["run"] == "https://run"
 

@@ -224,6 +224,7 @@ var _ = Describe("Delete", func() {
 		"Should refuse the delete and keep the label",
 		func(ctx SpecContext, granted, refused func() resource.ID) {
 			grant(ctx, access.ActionUpdate, u.ResourceID(), granted())
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), refused())
 			Expect(deleteAs(ctx)).Error().
 				To(denied(u, access.ActionUpdate, refused()))
 			Expect(labelExists(ctx, l.Key)).To(BeTrue())

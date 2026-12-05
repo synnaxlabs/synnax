@@ -290,7 +290,9 @@ type Channel struct {
 	// group is the group the channel sits in, if any.
 	Group *string `protobuf:"bytes,9,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	// rewires are the channels that held the path before this one, oldest first.
-	Rewires       *RewireList `protobuf:"bytes,10,opt,name=rewires,proto3" json:"rewires,omitempty"`
+	Rewires *RewireList `protobuf:"bytes,10,opt,name=rewires,proto3" json:"rewires,omitempty"`
+	// description is free text that says what the channel holds.
+	Description   string `protobuf:"bytes,11,opt,name=description,proto3" json:"description,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -393,6 +395,13 @@ func (x *Channel) GetRewires() *RewireList {
 		return x.Rewires
 	}
 	return nil
+}
+
+func (x *Channel) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
 }
 
 // CommandStatePair is the pair of channels that writes to one port.
@@ -1108,7 +1117,7 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\x02at\x18\x02 \x01(\x03R\x02at\"@\n" +
 	"\n" +
 	"RewireList\x122\n" +
-	"\x06values\x18\x01 \x03(\v2\x1a.service.channel.pb.RewireR\x06values\"\xeb\x02\n" +
+	"\x06values\x18\x01 \x03(\v2\x1a.service.channel.pb.RewireR\x06values\"\x8d\x03\n" +
 	"\aChannel\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vleaseholder\x18\x02 \x01(\rR\vleaseholder\x12\x1b\n" +
@@ -1121,7 +1130,8 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\vconcurrency\x18\b \x01(\x0e2\x19.x.control.pb.ConcurrencyR\vconcurrency\x12\x19\n" +
 	"\x05group\x18\t \x01(\tH\x00R\x05group\x88\x01\x01\x128\n" +
 	"\arewires\x18\n" +
-	" \x01(\v2\x1e.service.channel.pb.RewireListR\arewiresB\b\n" +
+	" \x01(\v2\x1e.service.channel.pb.RewireListR\arewires\x12 \n" +
+	"\vdescription\x18\v \x01(\tR\vdescriptionB\b\n" +
 	"\x06_group\"Q\n" +
 	"\x10CommandStatePair\x12\x18\n" +
 	"\acommand\x18\x01 \x01(\rR\acommand\x12\x19\n" +

@@ -17,7 +17,7 @@ import { Modals } from "@/platform/modals";
 import {
   findButton,
   pressEscape,
-  pressSaveTrigger,
+  pressSubmit,
   renderModalOpener,
 } from "@/platform/modals/testutil";
 import type { Rack } from "@/platform/rack";
@@ -75,7 +75,7 @@ describe("ConnectFooter", () => {
     await renderModalOpener(useOpen, [
       { variant: "success", onBack: vi.fn(), onConnect },
     ]);
-    await act(async () => pressSaveTrigger());
+    await act(async () => pressSubmit());
     expect(onConnect).toHaveBeenCalledOnce();
   });
 

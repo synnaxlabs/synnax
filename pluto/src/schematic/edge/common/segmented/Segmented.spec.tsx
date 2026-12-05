@@ -85,6 +85,7 @@ const renderEdge = (
   selected = false,
   onChange = vi.fn(),
   config = spec.defaultConfig(),
+  highlighted = false,
 ) => {
   const lines = Lines.createStore();
   const flow: RefObject<Flow | null> = { current: null };
@@ -101,6 +102,7 @@ const renderEdge = (
             sourceNode="a"
             targetNode="b"
             selected={selected}
+            highlighted={highlighted}
             config={config}
             onChange={onChange}
           />
@@ -327,6 +329,22 @@ describe("Segmented", () => {
     expect(band()?.classList).toContain(FOLLOWS);
     act(() => lines.setHot("c"));
     expect(band()?.classList).not.toContain(FOLLOWS);
+  });
+
+  it("should mark its band while the schematic outlines it", () => {
+    const HIGHLIGHTED = "pluto-diagram-edge__band--highlighted";
+    const band = (highlighted: boolean) => {
+      const { container, lines } = renderEdge(
+        false,
+        vi.fn(),
+        spec.defaultConfig(),
+        highlighted,
+      );
+      act(() => lines.commit([LINE]));
+      return container.querySelector(".pluto-diagram-edge__band");
+    };
+    expect(band(true)?.classList).toContain(HIGHLIGHTED);
+    expect(band(false)?.classList).not.toContain(HIGHLIGHTED);
   });
 
   it("should cut a corner to 45° on a double click", () => {

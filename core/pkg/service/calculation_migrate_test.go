@@ -172,6 +172,7 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 			Status:      l.Status,
 			Calculation: l.Calculation,
 			Impact:      l.Impact,
+			Tree:        l.Tree,
 		}))
 		apiCalculations := MustSucceed(apicalculation.NewService(
 			apicalculation.ServiceConfig{
@@ -187,7 +188,7 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 		}))
 		authed := AuthedCtx(ctx, u)
 
-		created := MustSucceed(apiChannels.CreateHandler(binder)(
+		created := MustSucceed(bind.Write(binder, apiChannels.Create)(
 			authed,
 			apichannel.CreateRequest{Channels: []apichannel.Channel{{
 				Name:       "tripled",

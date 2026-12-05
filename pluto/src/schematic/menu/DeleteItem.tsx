@@ -14,10 +14,13 @@ import type { ReactElement } from "react";
 import { useContext } from "@/schematic/menu/context";
 import { Diagram } from "@/vis/diagram";
 
-/** Delete, for a selection in edit mode. Renders nothing otherwise. */
+/**
+ * Delete, for a selection in edit mode. Renders nothing otherwise and for a locked
+ * selection.
+ */
 export const DeleteItem = (): ReactElement | null => {
-  const { editable, target, remove } = useContext();
-  if (!editable || target === "canvas") return null;
+  const { editable, target, locked, remove } = useContext();
+  if (!editable || locked || target === "canvas") return null;
   return (
     <Menu.Item
       itemKey="delete"

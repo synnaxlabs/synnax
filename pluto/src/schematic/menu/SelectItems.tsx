@@ -12,7 +12,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import type { ReactElement } from "react";
 
 import { type Target, useContext } from "@/schematic/menu/context";
-import { useAllEdges, useAllNodes } from "@/schematic/queries";
+import { useAllEdges, useAllNodes, usePinned } from "@/schematic/queries";
 import { Select } from "@/schematic/select";
 import { Diagram } from "@/vis/diagram";
 
@@ -36,17 +36,18 @@ const SELECTION_TARGETS = new Set<Target>(["symbol", "symbols", "line", "lines"]
 
 /**
  * Select connected, for symbols and lines in edit mode. The first click adds the line,
- * and the next adds the system. Renders nothing otherwise.
+ * and the next adds the system. Renders nothing otherwise and for a locked selection.
  */
 export const SelectConnectedItem = (): ReactElement | null => {
-  const { editable, target, keys, select } = useContext();
+  const { editable, target, keys, locked, select } = useContext();
   const nodes = useAllNodes();
   const edges = useAllEdges();
-  if (!editable || !SELECTION_TARGETS.has(target)) return null;
+  const pinned = usePinned();
+  if (!editable || locked || !SELECTION_TARGETS.has(target)) return null;
   return (
     <Menu.Item
       itemKey="selectConnected"
-      onClick={() => select(Select.connected({ nodes, edges, selected: keys }))}
+      onClick={() => select(Select.connected({ nodes, edges, selected: keys, pinned }))}
     >
       <Icon.Selection />
       Select connected
@@ -56,11 +57,11 @@ export const SelectConnectedItem = (): ReactElement | null => {
 
 /**
  * Select same kind, for symbols and lines in edit mode. Adds each symbol and line of a
- * kind in the selection. Renders nothing otherwise.
+ * kind in the selection. Renders nothing otherwise and for a locked selection.
  */
 export const SelectSameKindItem = (): ReactElement | null => {
-  const { editable, target, selectKind } = useContext();
-  if (!editable || !SELECTION_TARGETS.has(target)) return null;
+  const { editable, target, locked, selectKind } = useContext();
+  if (!editable || locked || !SELECTION_TARGETS.has(target)) return null;
   return (
     <Menu.Item
       itemKey="selectSameKind"

@@ -94,9 +94,10 @@ func preProcess(
 	cfg Config,
 	symbols arc.SymbolResolver,
 ) (arc.Program, error) {
-	ana := NewAnalyzer(symbols, parser.Config{
+	parserCfg := parser.Config{
 		AllowDashedNames: resolver.AllowDashedNames(cfg.ChannelService),
-	})
+	}
+	ana := NewAnalyzer(symbols, parserCfg)
 	result, err := ana.AnalyzeExpression(
 		ctx,
 		cfg.Channel,
@@ -114,8 +115,8 @@ func preProcess(
 		Body: ir.Body{Raw: fmt.Sprintf("{%s}", cfg.Calculation.Expression)},
 	}
 	g := arc.Graph{Functions: ir.Functions{fn}}
-	return arc.CompileGraph(ctx, g, arc.NewRoot(symbols),
-		arc.WithAllowDashedNames(resolver.AllowDashedNames(cfg.ChannelService)))
+	return arc.CompileGraph(ctx, g, newRoot(symbols, parserCfg),
+		arc.WithAllowDashedNames(parserCfg.AllowDashedNames))
 }
 
 // outputType returns the type of the output of the calculation of cfg, which result
@@ -338,8 +339,15 @@ func compileAnalyzed(
 	if err := addReads(ctx, &g, symbols, result.Reads); err != nil {
 		return Module{}, err
 	}
-	program, err := arc.CompileGraph(ctx, g, arc.NewRoot(symbols),
-		arc.WithAllowDashedNames(resolver.AllowDashedNames(cfg.ChannelService)))
+	parserCfg := parser.Config{
+		AllowDashedNames: resolver.AllowDashedNames(cfg.ChannelService),
+	}
+	program, err := arc.CompileGraph(
+		ctx,
+		g,
+		newRoot(symbols, parserCfg),
+		arc.WithAllowDashedNames(parserCfg.AllowDashedNames),
+	)
 	if err != nil {
 		return Module{}, err
 	}

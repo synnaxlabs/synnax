@@ -16,7 +16,7 @@ import { describe, expect, it } from "vitest";
 import { MQTT } from "@/feature/mqtt";
 import { createTypedBroker } from "@/feature/mqtt/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
-import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
 import { createSecret } from "@/platform/secret/testutil";
 import { selectFromDropdown } from "@/platform/task/testutil";
@@ -47,7 +47,7 @@ describe("MQTT.Broker.useConnectModal", () => {
       client,
     });
     await screen.findByRole("dialog");
-    pressSaveTrigger();
+    pressSubmit();
     expect(await screen.findByText("Host is required")).toBeTruthy();
   });
 
@@ -63,7 +63,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     fireEvent.change(screen.getByPlaceholderText("broker.example.com"), {
       target: { value: "mqtt.example.com" },
     });
-    pressSaveTrigger();
+    pressSubmit();
     await waitFor(async () => {
       const [broker] = await client.mqtt.brokers.retrieve({
         where: { name: { eq: name } },
@@ -86,7 +86,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     fireEvent.change(await screen.findByDisplayValue(broker.name), {
       target: { value: renamed },
     });
-    pressSaveTrigger();
+    pressSubmit();
     await waitFor(async () =>
       expect(await client.mqtt.brokers.retrieve({ key: broker.key })).toMatchObject({
         name: renamed,
@@ -102,7 +102,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     await openEdit(broker.key);
     await screen.findByDisplayValue(broker.name);
     await selectFromDropdown("Plaintext", "TLS");
-    pressSaveTrigger();
+    pressSubmit();
     await waitFor(async () =>
       expect(await client.mqtt.brokers.retrieve({ key: broker.key })).toMatchObject({
         name: broker.name,
@@ -124,7 +124,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     });
     fireEvent.click(await findDialogTriggerByText("No secret"));
     fireEvent.click(await findOption("secret", password.name));
-    pressSaveTrigger();
+    pressSubmit();
     await waitFor(async () =>
       expect(await client.mqtt.brokers.retrieve({ key: broker.key })).toMatchObject({
         auth: { type: "username", username: "operator", password: password.key },
@@ -141,7 +141,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("username"), {
       target: { value: "operator" },
     });
-    pressSaveTrigger();
+    pressSubmit();
     await waitFor(async () =>
       expect((await client.mqtt.brokers.retrieve({ key: broker.key })).auth).toEqual({
         type: "username",
@@ -159,7 +159,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("primary-host"), {
       target: { value: "scada" },
     });
-    pressSaveTrigger();
+    pressSubmit();
     await waitFor(async () =>
       expect(await client.mqtt.brokers.retrieve({ key: broker.key })).toMatchObject({
         name: broker.name,

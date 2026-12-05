@@ -86,6 +86,9 @@ class Doc:
     text: str
     paths: tuple[str, ...] = ()
     """Globs of changed files that make the document apply. Empty applies always."""
+    on_demand: bool = False
+    """Whether the prompt only names the document, for the reviewer to read when the
+    code it checks is in the document's subject."""
 
     def applies(self, changed: Sequence[str]) -> bool:
         return not self.paths or any(
@@ -248,6 +251,7 @@ def load(root: Path) -> Config:
             description=c["description"],
             text=(root / c["path"]).read_text(),
             paths=tuple(c.get("paths", ())),
+            on_demand=c.get("on_demand", False),
         )
         for c in data.pop("context")
     ]
@@ -380,15 +384,35 @@ def _shared(config: Config, pr: PullRequest, shown: str, rest: str) -> str:
     return "\n\n".join(parts)
 
 
-def _rules(config: Config, pr: PullRequest) -> str:
-    """Builds the prompt of the pass that applies the rules."""
+def _rules(config: Config, pr: PullRequest, workdir: Path) -> str:
+    """Builds the prompt of the pass that applies the rules.
+
+    The prompt holds the text of each document that applies to the new changes, unless
+    the document is on demand. On a first review every change is new; on a later
+    review, only the changes since the last one. The prompt names each other document
+    that applies to the diff, and writes it to workdir at its path.
+    """
     changed = _FILE.findall(pr.diff)
-    docs = [
-        f"## `{d.path}`: {d.description}\n\n{d.text.strip()}"
-        for d in config.docs
-        if d.applies(changed)
-    ]
-    return "\n\n".join(["# Rules", *docs, "Review the pull request."])
+    new = _FILE.findall(pr.new) if pr.reviewed else changed
+    shown: list[str] = []
+    named: list[str] = []
+    for d in config.docs:
+        if not d.on_demand and d.applies(new):
+            shown.append(f"## `{d.path}`: {d.description}\n\n{d.text.strip()}")
+        elif d.applies(changed):
+            (workdir / d.path).parent.mkdir(parents=True, exist_ok=True)
+            (workdir / d.path).write_text(d.text)
+            named.append(f"- `{d.path}`: {d.description}")
+    parts = ["# Rules", *shown]
+    if named:
+        parts += [
+            "# Rules to read when they apply",
+            "These documents also hold rules for this pull request. Each is in your "
+            "working directory at its path. Read a document only when code that you "
+            "check is in its subject, then apply it as you apply the rules above.",
+            "\n".join(named),
+        ]
+    return "\n\n".join([*parts, "Review the pull request."])
 
 
 def _shows_new(config: Config, pr: PullRequest) -> bool:
@@ -615,7 +639,7 @@ def run(
     with tempfile.TemporaryDirectory() as tmp:
         system = Path(tmp) / "review.md"
         system.write_text(_shared(config, pr, shown, rest))
-        rules = _rules(config, pr)
+        rules = _rules(config, pr, workdir)
         lenses = [] if pr.reviewed else config.lenses
         if not lenses:
             review, usage = _pass(

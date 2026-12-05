@@ -58,6 +58,23 @@ func folderPlanOf[RQ freighter.Payload](
 	}
 }
 
+// movePlanOf returns a handler that answers as h does, with the plan of the channel
+// move that the response of h carries.
+func movePlanOf[RQ freighter.Payload](
+	h freighter.UnaryHandler[RQ, apiimpact.Response],
+) freighter.UnaryHandler[RQ, impact.Plan] {
+	return func(ctx context.Context, req RQ) (impact.Plan, error) {
+		GinkgoHelper()
+		res, err := h(ctx, req)
+		if err != nil {
+			return impact.Plan{}, err
+		}
+		moved, ok := res.Variant.(apiimpact.MoveChannelsResponse)
+		Expect(ok).To(BeTrue())
+		return moved.Plan, nil
+	}
+}
+
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 func TestImpact(t *testing.T) {

@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -35,11 +36,12 @@ import (
 
 const freeIndexNameSuffix = "_time"
 
-// Writer creates, deletes, and renames channels within a single transaction. It changes
+// Writer creates, deletes, and renames channels within a single transaction. It creates
 // storage channels when the transaction commits, before the channel records reach the
 // store, and a storage error aborts the commit. A failed commit does not undo the
-// storage changes that ran before the failure. Obtain one from Service.NewWriter. A
-// Writer is not safe for concurrent use.
+// storage creates that ran before the failure. It deletes the storage of deleted
+// channels after the commit, and a failed storage delete raises a status. Obtain one
+// from Service.NewWriter. A Writer is not safe for concurrent use.
 type Writer struct {
 	svc        *Service
 	tx         gorp.Tx
@@ -138,6 +140,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err = next.Validate(); err != nil {
 		return nil, err
 	}
+	if err = validateDescription(next); err != nil {
+		return nil, err
+	}
 	if next.Name != prev.Name {
 		if err = w.checkRename(prev, next.Name, false); err != nil {
 			return nil, validate.PathedError(err, "0")
@@ -147,8 +152,12 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err = w.svc.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return nil, nameTaken(err, []string{next.Name}, nil)
 	}
-	if _, ok := freeIndexOf(next); ok && !sameGroup(prev.Group, next.Group) {
-		if err = w.regroupIndex(ctx, key, next); err != nil {
+	takes, err := w.svc.takesIndex(ctx, w.tx, key, prev.Group, next)
+	if err != nil {
+		return nil, err
+	}
+	if takes {
+		if err = w.SetGroup(ctx, next.Group, next.Index()); err != nil {
 			return nil, err
 		}
 	}
@@ -173,17 +182,25 @@ func (w Writer) checkGroup(ctx context.Context, prev, next Channel) error {
 	return group.CheckMember(ctx, w.tx, next.Group, resource.TypeChannel, nil)
 }
 
-// regroupIndex moves the index of ch, the channel with key, to the group of ch unless
-// another channel uses the index.
-func (w Writer) regroupIndex(ctx context.Context, key Key, ch Channel) error {
-	used, err := w.svc.usedIndexes(ctx, w.tx, set.New(ch.Index()), set.New(key))
+// takesIndex reports whether a move of ch, the channel with key, from the folder from
+// to its own folder takes its index along, as snap sees it: ch has a free index, and no
+// other channel uses that index.
+func (s *Service) takesIndex(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key Key,
+	from *group.Key,
+	ch Channel,
+) (bool, error) {
+	idx, ok := freeIndexOf(ch)
+	if !ok || sameGroup(from, ch.Group) {
+		return false, nil
+	}
+	used, err := s.usedIndexes(ctx, snap, set.New(idx), set.New(key))
 	if err != nil {
-		return err
+		return false, err
 	}
-	if used.Contains(ch.Index()) {
-		return nil
-	}
-	return w.SetGroup(ctx, ch.Group, ch.Index())
+	return !used.Contains(ch.Index()), nil
 }
 
 // dataTypeAction returns the action that sets the data type of a channel to dt.
@@ -461,7 +478,7 @@ func (w Writer) create(
 	if err != nil {
 		return err
 	}
-	if err = w.heal(ctx, created(channels, written)); err != nil {
+	if err = w.heal(ctx, created(channels, written), nil); err != nil {
 		return err
 	}
 	linked, err := w.linkStoredIndexes(ctx, channels, calcNeedingIndex)
@@ -496,11 +513,23 @@ func atOwner(err error, owner int) error {
 	return validate.PathedError(pe.Err, path...)
 }
 
+// validateDescription returns a validation error when the description of ch is not
+// valid UTF-8, which has no length in characters.
+func validateDescription(ch Channel) error {
+	if utf8.ValidString(ch.Description) {
+		return nil
+	}
+	return validate.PathedError(validate.Errorf("must be valid UTF-8"), "description")
+}
+
 // validateCreate validates each channel and its group. checkCreatedNames checks the
 // names once the create knows which channels exist.
 func (w Writer) validateCreate(ctx context.Context, channels []Channel) error {
 	for i, ch := range channels {
 		if err := ch.Validate(); err != nil {
+			return validate.PathedError(err, strconv.Itoa(i))
+		}
+		if err := validateDescription(ch); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i))
 		}
 		if err := validateConcurrency(ch); err != nil {
@@ -975,6 +1004,14 @@ func (w Writer) allocateAndWrite(
 		w.svc.mu.Unlock()
 		return nil
 	})
+	gorp.AfterEnd(w.tx, func(committed bool) {
+		if committed {
+			return
+		}
+		w.svc.mu.Lock()
+		w.svc.mu.externalNonVirtualSet.Remove(externalCreatedKeys...)
+		w.svc.mu.Unlock()
+	})
 	return nil
 }
 
@@ -1176,36 +1213,47 @@ func (w Writer) delete(
 	if planned != nil {
 		del = del.Planned(*planned)
 	}
-	var leased Keys
+	var claimed Keys
 	if err := del.
 		Where(gorp.MatchKeys[Key, Channel](keys...)).
 		Guard(func(_ gorp.Context, c Channel) error {
-			if c.Distribution().LeasedVirtual() {
-				leased = append(leased, c.Key())
+			if !c.Key().Free() {
+				claimed = append(claimed, c.Key())
 			}
 			return nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	// The commit claims the leased virtual channels, so a refused delete holds nothing.
+	pending := PendingDrop{Key: uuid.New(), Keys: claimed}
 	var release func()
-	gorp.BeforeCommit(w.tx, func(ctx context.Context) error {
-		var err error
-		if release, err = w.svc.cfg.Framer.ClaimDelete(leased); err != nil {
+	if len(claimed) > 0 {
+		if err := w.svc.pendingDrops.NewCreate().
+			Entry(&pending).
+			Exec(ctx, w.tx); err != nil {
 			return err
 		}
-		if err = w.svc.deleteStorage(keys); err != nil {
+		// The commit claims the stored and leased virtual channels, so a refused delete
+		// holds nothing.
+		gorp.BeforeCommit(w.tx, func(context.Context) error {
+			var err error
+			release, err = w.svc.cfg.Framer.ClaimDelete(claimed)
 			return err
+		})
+	}
+	gorp.AfterEnd(w.tx, func(committed bool) {
+		if !committed {
+			if release != nil {
+				release()
+			}
+			return
 		}
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Remove(keys...)
 		w.svc.mu.Unlock()
-		return nil
-	})
-	gorp.AfterEnd(w.tx, func(bool) {
 		if release != nil {
-			release()
+			// A hook must not commit, so the storage delete runs on the drops worker.
+			w.svc.drops.push(ctx, pending, release)
 		}
 	})
 	return nil

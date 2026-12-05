@@ -28,4 +28,15 @@ describe("Input.Checkbox", () => {
     rerender(<Input.Checkbox value onChange={onChange} />);
     expect(dashed()).toBe(false);
   });
+
+  it("should report a partly made choice as mixed to assistive tech", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <Input.Checkbox value={false} indeterminate onChange={onChange} />,
+    );
+    const box = screen.getByRole<HTMLInputElement>("checkbox");
+    expect(box.indeterminate).toBe(true);
+    rerender(<Input.Checkbox value onChange={onChange} />);
+    expect(box.indeterminate).toBe(false);
+  });
 });

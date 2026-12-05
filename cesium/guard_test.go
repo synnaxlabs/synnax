@@ -138,11 +138,8 @@ var _ = Describe("Skip guard", func() {
 		Entry("OnHistoryChange", func(context.Context) {
 			db.OnHistoryChange(func(context.Context, cesium.HistoryChange) {})
 		}),
-		Entry("DeleteChannel", func(context.Context) {
-			Expect(db.DeleteChannel(index2)).To(Succeed())
-		}),
-		Entry("DeleteChannels", func(context.Context) {
-			Expect(db.DeleteChannels([]cesium.ChannelKey{index2})).To(Succeed())
+		Entry("Delete", func(context.Context) {
+			Expect(db.Delete([]cesium.ChannelKey{index2})).To(Succeed())
 		}),
 		Entry("DeleteTimeRange", func(ctx context.Context) {
 			Expect(db.DeleteTimeRange(

@@ -19,8 +19,9 @@ that links a source is the problem's issue:
 - An open issue gets the missing links and a comment with this week's recordings.
 - A canceled or duplicate issue means someone declined the problem, so it is skipped.
 - With neither, a new issue in the SY team gets the problem, its labels, and its links.
-  An agent-ready issue also gets its cause under `## Agent`, which starts an agent on it
-  (see dispatch_agents.py).
+  An issue that an agent can fix also gets its cause under `## Agent`, but never the
+  agent-ready label. A person checks the title and the cause, then adds the label, which
+  starts an agent on it (see dispatch_agents.py).
 
 A failed problem does not stop the others. A rerun of the job retries it: the pass only
 links the sources to an issue that this run already changed, and files each issue under
@@ -30,7 +31,8 @@ unlinked.
 --dry-run changes nothing in Linear but files one issue, with no labels, that lists
 what a real pass would do. Posts the counts, the issue links, and the failures to
 Slack. Prints counts and fixed reasons only, because logs on a public repository are
-public. Exits non-zero when the report does not decrypt or parse, or a problem failed.
+public. Exits non-zero when the report is missing or does not decrypt or parse, or a
+problem failed.
 
 Environment: REPORT, REPORT_PRIVATE_KEY, LINEAR_CLIENT_ID, LINEAR_CLIENT_SECRET,
 SLACK_WEBHOOK_URL, and RUN_URL.
@@ -76,6 +78,11 @@ TRIES = 3
 CLOSED = {"completed", "canceled", "duplicate"}
 DECLINED = {"canceled", "duplicate"}
 ACTIONS = ("file", "update", "skip", "done")
+# The dispatcher logs the title and the cause in public, so a person checks them first.
+APPROVE = (
+    "To start an agent on this issue, check that the title and the cause name no "
+    f"customer, no person, and nothing a user typed, then add the `{LABEL}` label."
+)
 
 LINKED_QUERY = """
 query($url: String!, $run: String!) {
@@ -148,8 +155,7 @@ class Problem:
     area: str | None
     description: str
     recordings: tuple[str, ...]
-    agent_ready: bool
-    # The `path:line` of the cause, set only when the problem is agent-ready.
+    # The `path:line` of the cause, set only when an agent can fix the problem.
     cause: str | None
 
 
@@ -248,12 +254,12 @@ def parse_problem(number: int, entry: Any) -> Problem:
     recordings = entry.get("recordings")
     if not isinstance(recordings, list) or not recordings:
         raise Invalid("a problem has no recording")
-    agent_ready = entry.get("agent_ready")
-    if not isinstance(agent_ready, bool):
-        raise Invalid("agent_ready is not a boolean")
+    agent_fixable = entry.get("agent_fixable")
+    if not isinstance(agent_fixable, bool):
+        raise Invalid("agent_fixable is not a boolean")
     cause = entry.get("cause")
-    if agent_ready and not (isinstance(cause, str) and CAUSE.fullmatch(cause)):
-        raise Invalid("an agent-ready problem has no cause at path:line")
+    if agent_fixable and not (isinstance(cause, str) and CAUSE.fullmatch(cause)):
+        raise Invalid("an agent-fixable problem has no cause at path:line")
     return Problem(
         number=number,
         sources=tuple(sources),
@@ -262,22 +268,52 @@ def parse_problem(number: int, entry: Any) -> Problem:
         area=None if entry.get("area") is None else _text(entry, "area"),
         description=description,
         recordings=tuple(_recording(r) for r in recordings[:RECORDINGS]),
-        agent_ready=agent_ready,
-        cause=cause if agent_ready else None,
+        cause=cause if agent_fixable else None,
     )
+
+
+FENCE = re.compile(r"^```(?:json)?[ \t]*\n(.*?)\n```[ \t]*$", re.MULTILINE | re.DOTALL)
+
+
+def is_report(value: Any) -> bool:
+    return isinstance(value, dict) and ("checked" in value or "problems" in value)
+
+
+def json_value(text: str) -> Any:
+    """Returns the JSON of the report: the whole text, else the last fenced block or
+    the first object in the text that has a report's keys, since a model can write
+    prose around its JSON. Raises Invalid with a reason that tells an empty report from
+    prose and from broken JSON, and quotes none of it."""
+    if not text:
+        raise Invalid("the report is empty")
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+    for block in reversed([m[1] for m in FENCE.finditer(text)]):
+        try:
+            if is_report(value := json.loads(block)):
+                return value
+        except json.JSONDecodeError:
+            pass
+    decoder = json.JSONDecoder()
+    start = text.find("{")
+    while start != -1:
+        try:
+            if is_report(value := decoder.raw_decode(text, start)[0]):
+                return value
+        except json.JSONDecodeError:
+            pass
+        start = text.find("{", start + 1)
+    if "{" in text:
+        raise Invalid(f"the report holds JSON that does not parse ({len(text)} chars)")
+    raise Invalid(f"the report is prose with no JSON ({len(text)} chars)")
 
 
 def parse(text: str) -> Report:
     """Parses the agent's report. Keeps each valid problem and the reason each other
     one was rejected. Raises Invalid when the report as a whole breaks the format."""
-    text = text.strip()
-    # A model often wraps its JSON in a fence.
-    if fenced := re.fullmatch(r"```(?:json)?\n(.*)\n```", text, re.DOTALL):
-        text = fenced[1]
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
-        raise Invalid("the report is not JSON") from None
+    data = json_value(text.strip())
     if not isinstance(data, dict):
         raise Invalid("the report is not an object")
     checked, entries = data.get("checked"), data.get("problems")
@@ -302,20 +338,20 @@ def parse(text: str) -> Report:
 
 def find_labels(send: Send, token: str, problems: list[Problem]) -> Labels:
     """Returns the SY and workspace labels that the problems can use. Raises
-    RuntimeError when Linear has no Type/Bug or agent-ready label."""
-    names = {"Bug", LABEL} | {p.package for p in problems}
+    RuntimeError when Linear has no Type/Bug label."""
+    names = {"Bug"} | {p.package for p in problems}
     names |= {p.area for p in problems if p.area}
     variables = {"names": sorted(names), "team": TEAM}
     nodes = linear(send, token, LABELS_QUERY, variables)["issueLabels"]["nodes"]
     labels = {((n["parent"] or {}).get("name"), n["name"]): n["id"] for n in nodes}
-    if ("Type", "Bug") not in labels or (None, LABEL) not in labels:
-        raise RuntimeError(f"Linear has no Type/Bug or {LABEL} label")
+    if ("Type", "Bug") not in labels:
+        raise RuntimeError("Linear has no Type/Bug label")
     return labels
 
 
 def label_ids(problem: Problem, labels: Labels) -> tuple[str, ...]:
-    """Returns the problem's Type, Package, Area, and agent-ready label IDs. Raises
-    Invalid when its package or area is not a label."""
+    """Returns the problem's Type, Package, and Area label IDs. Raises Invalid when its
+    package or area is not a label."""
     ids = [labels[("Type", "Bug")]]
     if ("Package", problem.package) not in labels:
         raise Invalid("the package is not a Package label")
@@ -324,8 +360,6 @@ def label_ids(problem: Problem, labels: Labels) -> tuple[str, ...]:
         if ("Area", problem.area) not in labels:
             raise Invalid("the area is not an Area label")
         ids.append(labels[("Area", problem.area)])
-    if problem.agent_ready:
-        ids.append(labels[(None, LABEL)])
     return tuple(ids)
 
 
@@ -366,7 +400,7 @@ def body(p: Plan, run_url: str) -> str:
     """Returns the description of a new issue."""
     lines = [p.problem.description]
     if p.problem.cause is not None:
-        lines += ["", "## Agent", "", f"- Cause: `{p.problem.cause}`"]
+        lines += ["", "## Agent", "", f"- Cause: `{p.problem.cause}`", "", APPROVE]
     lines += ["", "## Recordings", ""]
     lines += [f"- {url}" for url in p.problem.recordings]
     if p.earlier:
@@ -446,12 +480,26 @@ def apply(
     return None
 
 
+def filed(p: Plan, run_url: str) -> bool:
+    """Returns whether this run files, or an earlier attempt of it filed, the issue."""
+    if p.action == "done" and p.issue is not None:
+        return run_url in (p.issue["description"] or "")
+    return p.action == "file"
+
+
+def to_approve(plans: list[Plan], run_url: str) -> int:
+    """Returns the number of issues this run filed that wait for a person to start an
+    agent."""
+    return sum(filed(p, run_url) and p.problem.cause is not None for p in plans)
+
+
 def summary(plans: list[Plan], report: Report, run_url: str) -> str:
     """Returns the description of the dry run issue."""
     lines = [
         "A dry run of the weekly recording triage. A real pass would do the following.",
         "",
-        f"Checked: {report.checked}. Rejected: {len(report.rejected)}. Run: {run_url}",
+        f"Checked: {report.checked}. Rejected: {len(report.rejected)}. "
+        f"To approve for an agent: {to_approve(plans, run_url)}. Run: {run_url}",
     ]
     lines += [f"- Rejected {reason}." for reason in report.rejected]
     for p in plans:
@@ -519,7 +567,9 @@ def publish(
     count = {a: sum(p.action == a for p in plans) for a in ACTIONS}
     lines = [
         f"Weekly recording triage{' dry run' if dry_run else ''}: "
-        f"{report.checked} checked, {count['file']} new, {count['update']} seen again, "
+        f"{report.checked} checked, {count['file']} new, "
+        f"{to_approve(plans, run_url)} to approve for an agent, "
+        f"{count['update']} seen again, "
         f"{count['skip']} declined, {len(report.rejected)} rejected, "
         f"{len(report.failed)} failed.",
         *urls,
@@ -548,6 +598,8 @@ def main(
     args = p.parse_args(argv)
     env = dict(os.environ)
     try:
+        if not env.get("REPORT"):
+            raise Invalid("the agent run gave no report")
         report = parse(decrypt(env["REPORT"], env["REPORT_PRIVATE_KEY"]))
     except (Invalid, RuntimeError) as e:
         print(e, file=sys.stderr)

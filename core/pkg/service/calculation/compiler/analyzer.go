@@ -13,8 +13,8 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strconv"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/statement"
@@ -35,7 +35,6 @@ type cachingResolver struct {
 	arc.SymbolResolver
 	temp struct {
 		names map[string]*symbol.Symbol
-		keys  map[int]*symbol.Symbol
 		// unstored holds analyzed channels that are not stored yet. A stored channel
 		// with the same name resolves first.
 		unstored map[string]*symbol.Symbol
@@ -65,7 +64,6 @@ func NewAnalyzer(
 	cfgs ...parser.Config,
 ) *Analyzer {
 	r := &cachingResolver{}
-	r.temp.keys = make(map[int]*symbol.Symbol)
 	r.temp.names = make(map[string]*symbol.Symbol)
 	r.temp.unstored = make(map[string]*symbol.Symbol)
 	return &Analyzer{
@@ -79,15 +77,8 @@ func (r *cachingResolver) Resolve(
 	ctx context.Context,
 	name string,
 ) (*symbol.Symbol, error) {
-	i, err := strconv.Atoi(name)
-	if err == nil {
-		if s, ok := r.temp.keys[i]; ok {
-			return s, nil
-		}
-	} else {
-		if s, ok := r.temp.names[name]; ok {
-			return s, nil
-		}
+	if s, ok := r.temp.names[name]; ok {
+		return s, nil
 	}
 	sym, resolveErr := r.SymbolResolver.Resolve(ctx, name)
 	if errors.Is(resolveErr, query.ErrNotFound) {
@@ -102,6 +93,19 @@ func (r *cachingResolver) Resolve(
 		return nil, resolveErr
 	}
 	return sym, nil
+}
+
+// newRoot returns the root that a calculation's expression resolves in: the channels
+// that symbols gives and the standard library with no module that a program can
+// import, since a calculation imports none. cfg is how the expression is lexed.
+func newRoot(symbols arc.SymbolResolver, cfg parser.Config) *symbol.Symbol {
+	return symbol.NewRoot(symbols, calculationSymbols(), symbol.WithParserConfig(cfg))
+}
+
+func calculationSymbols() []*symbol.Symbol {
+	return lo.Reject(stl.NewSymbols(), func(s *symbol.Symbol, _ int) bool {
+		return s.Kind == symbol.KindModule && !s.Internal
+	})
 }
 
 // AnalysisResult holds the output of a calculation analysis. On error, Unresolved may
@@ -124,7 +128,7 @@ type AnalysisResult struct {
 // AnalyzeExpression parses expression as the calculation that writes output, infers its
 // return type, and extracts the set of channel dependencies. A derivative operation
 // makes the output a float64 channel. The output is cached so that later calls can
-// reference it by name or key. An expression that fails analysis returns
+// reference it by name. An expression that fails analysis returns
 // *diagnostics.Diagnostics. A channel read that fails returns its error.
 func (a *Analyzer) AnalyzeExpression(
 	ctx context.Context,
@@ -140,9 +144,9 @@ func (a *Analyzer) AnalyzeExpression(
 		return AnalysisResult{}, err
 	}
 	if a.stl == nil {
-		a.stl = stl.NewSymbols()
+		a.stl = calculationSymbols()
 	}
-	root := symbol.NewRoot(a.resolver, a.stl)
+	root := symbol.NewRoot(a.resolver, a.stl, symbol.WithParserConfig(a.cfg))
 	aCtx := acontext.NewRoot(ctx, t, root).WithConfig(a.cfg)
 	dataType := statement.AnalyzeFunctionBody(aCtx)
 	if a.resolver.readErr != nil {
@@ -170,7 +174,6 @@ func (a *Analyzer) AnalyzeExpression(
 		a.resolver.temp.unstored[s.Name] = s
 	} else {
 		s.ID = int(output.Key())
-		a.resolver.temp.keys[s.ID] = s
 		a.resolver.temp.names[s.Name] = s
 	}
 	readNames := readsOf(aCtx, t)

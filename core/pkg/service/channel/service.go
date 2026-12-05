@@ -13,6 +13,7 @@ import (
 	"context"
 	"sync"
 	"sync/atomic"
+	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/parser"
@@ -136,16 +137,20 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // keys from the distribution-layer allocator and creates and deletes the storage
 // channels.
 type Service struct {
-	cfg     ServiceConfig
-	db      *gorp.DB
-	closer  io.MultiCloser
-	table   *gorp.Table[Key, Channel]
-	indexes indexes
-	names   *gorp.UniqueIndex[Key, Channel, string]
-	index   *gorp.KeyReference[Key, Channel, Key]
-	state   *actions.State[Key, Action]
-	// builtIns holds the keys that Writer.Declare declared. A commit replaces the set
-	// under mu, so a read takes no lock.
+	cfg    ServiceConfig
+	db     *gorp.DB
+	closer io.MultiCloser
+	drops  *drops
+	table  *gorp.Table[Key, Channel]
+	// pendingDrops holds the channel deletes whose storage drop has not finished.
+	pendingDrops *gorp.Table[uuid.UUID, PendingDrop]
+	indexes      indexes
+	names        *gorp.UniqueIndex[Key, Channel, string]
+	index        *gorp.KeyReference[Key, Channel, Key]
+	state        *actions.State[Key, Action]
+	// builtIns holds the keys that Writer.Declare declared. A Declare adds its key
+	// before its commit and takes it out again when the commit fails. Each change
+	// replaces the set under mu, so a read takes no lock.
 	builtIns atomic.Pointer[builtInSet]
 	// builtInFilters holds the filters of MatchBuiltIn.
 	builtInFilters builtInFilters
@@ -156,7 +161,10 @@ type Service struct {
 	mu      struct {
 		sync.RWMutex
 		// externalNonVirtualSet holds the keys of the non-virtual channels that are not
-		// built-in, which count toward the channel limit.
+		// built-in, which count toward the channel limit. It never holds fewer keys
+		// than the committed channels. A write adds keys under the write lock of the DB
+		// and takes them out again when its commit fails. A write removes keys only
+		// after its commit.
 		externalNonVirtualSet set.Integer[Key]
 	}
 }
@@ -184,28 +192,23 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	s.builtInFilters = newBuiltInFilters(&s.builtIns)
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Channel]{
-		DB:   cfg.DB,
-		Name: tableName,
-		Migrations: append(
-			versions.NewMigrations(
-				cfg.HostKey,
-				parser.Config{AllowDashedNames: !*cfg.ValidateNames},
-			),
-			gorp.DanglingMigration("v61_dangling_references"),
-		),
-		// The name index runs first, so a clash of two channels names the rule that
-		// holds across the Core.
-		Indexes: append(
-			[]gorp.Index[Key, Channel]{s.names},
-			s.indexes.all()...,
-		),
-		References:      append(s.indexes.references(), s.index),
-		Issued:          cfg.Channel.Issued,
-		Instrumentation: cfg.Instrumentation,
-	}); !ok(err, s.table) {
+	if s.table, err = s.openTable(ctx); !ok(err, s.table) {
 		return nil, err
 	}
+	if s.pendingDrops, err = gorp.OpenTable(
+		ctx,
+		gorp.TableConfig[uuid.UUID, PendingDrop]{
+			DB:              cfg.DB,
+			Instrumentation: cfg.Instrumentation,
+		},
+	); !ok(err, s.pendingDrops) {
+		return nil, err
+	}
+	if err = s.checkStorage(ctx); !ok(err, nil) {
+		return nil, err
+	}
+	s.drops = openDrops(cfg.Instrumentation, s.deleteStorage)
+	ok(nil, s.drops)
 	if s.tombstones, err = openTombstones(
 		ctx,
 		cfg.DB,
@@ -227,6 +230,30 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	s.mu.externalNonVirtualSet.Insert(KeysFromChannels(externalNonVirtualChannels)...)
 	cfg.Framer.SetChannelResolver(distributionResolver{svc: s})
 	return s, nil
+}
+
+// openTable opens the channel table with its migrations, indexes, and references.
+func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, Channel], error) {
+	return gorp.OpenTable(ctx, gorp.TableConfig[Key, Channel]{
+		DB:   s.cfg.DB,
+		Name: tableName,
+		Migrations: append(
+			versions.NewMigrations(
+				s.cfg.HostKey,
+				parser.Config{AllowDashedNames: !*s.cfg.ValidateNames},
+			),
+			gorp.DanglingMigration("v61_dangling_references"),
+		),
+		// The name index runs first, so a clash of two channels names the rule that
+		// holds across the Core.
+		Indexes: append(
+			[]gorp.Index[Key, Channel]{s.names},
+			s.indexes.all()...,
+		),
+		References:      append(s.indexes.references(), s.index),
+		Issued:          s.cfg.Channel.Issued,
+		Instrumentation: s.cfg.Instrumentation,
+	})
 }
 
 // newRetrieve returns a Retrieve without the channel limit validator. The create,

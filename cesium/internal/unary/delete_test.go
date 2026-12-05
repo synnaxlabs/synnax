@@ -11,6 +11,7 @@ package unary_test
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -21,7 +22,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/resource"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -39,12 +39,42 @@ var _ = Describe("Delete", func() {
 				data    uint32 = 2
 				fs      fs.FS
 			)
+			openSplitPair := func(
+				ctx SpecContext,
+				dataFileSize telem.Size,
+			) (*unary.DB, *unary.DB) {
+				GinkgoHelper()
+				iKey := GenerateChannelKey()
+				dbKey := GenerateChannelKey()
+				indexDB := MustSucceed(unary.Open(ctx, unary.Config{
+					FS: MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
+					Channel: channel.Channel{
+						Key:      iKey,
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+						Index:    iKey,
+					},
+					Instrumentation: PanicLogger(),
+					FileSize:        40 * telem.Byte,
+				}))
+				db := MustSucceed(unary.Open(ctx, unary.Config{
+					FS: MustSucceed(fs.Sub(strconv.Itoa(int(dbKey)))),
+					Channel: channel.Channel{
+						Key:      dbKey,
+						DataType: telem.Int64T,
+						Index:    iKey,
+					},
+					Instrumentation: PanicLogger(),
+					FileSize:        dataFileSize,
+				}))
+				db.SetIndex(indexDB.Index())
+				return indexDB, db
+			}
 			BeforeEach(func(ctx SpecContext) {
 				By("Creating channels")
 				fs = openFS()
 				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("index")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("index")),
 					Channel: channel.Channel{
 						Key:      index,
 						DataType: telem.TimestampT,
@@ -54,8 +84,7 @@ var _ = Describe("Delete", func() {
 					Instrumentation: PanicLogger(),
 				}))
 				dataDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("data")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("data")),
 					Channel: channel.Channel{
 						Key:      data,
 						DataType: telem.Int64T,
@@ -1326,34 +1355,7 @@ var _ = Describe("Delete", func() {
 				It(
 					"Should work when the index is split into two domains",
 					func(ctx SpecContext) {
-						var (
-							iKey     = GenerateChannelKey()
-							dbKey    = GenerateChannelKey()
-							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("index")),
-								MetaCodec: json.Codec,
-								Channel: channel.Channel{
-									Key:      iKey,
-									DataType: telem.TimestampT,
-									IsIndex:  true,
-									Index:    iKey,
-								},
-								Instrumentation: PanicLogger(),
-								FileSize:        40 * telem.Byte,
-							}))
-							db2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("data")),
-								MetaCodec: json.Codec,
-								Channel: channel.Channel{
-									Key:      dbKey,
-									DataType: telem.Int64T,
-									Index:    iKey,
-								},
-								Instrumentation: PanicLogger(),
-								FileSize:        40 * telem.Byte,
-							}))
-						)
-						db2.SetIndex(indexDB2.Index())
+						indexDB2, db2 := openSplitPair(ctx, 40*telem.Byte)
 						w := MustSucceed(
 							indexDB2.OpenWriter(ctx, unary.WriterConfig{
 								Start: 10 * telem.SecondTS,
@@ -1414,34 +1416,7 @@ var _ = Describe("Delete", func() {
 				It(
 					"Should work when the index approximation is not exact",
 					func(ctx SpecContext) {
-						var (
-							iKey     = GenerateChannelKey()
-							dbKey    = GenerateChannelKey()
-							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("index")),
-								MetaCodec: json.Codec,
-								Channel: channel.Channel{
-									Key:      iKey,
-									DataType: telem.TimestampT,
-									IsIndex:  true,
-									Index:    iKey,
-								},
-								Instrumentation: PanicLogger(),
-								FileSize:        40 * telem.Byte,
-							}))
-							db2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("data")),
-								MetaCodec: json.Codec,
-								Channel: channel.Channel{
-									Key:      dbKey,
-									DataType: telem.Int64T,
-									Index:    iKey,
-								},
-								Instrumentation: PanicLogger(),
-								FileSize:        17 * telem.Byte,
-							}))
-						)
-						db2.SetIndex(indexDB2.Index())
+						indexDB2, db2 := openSplitPair(ctx, 17*telem.Byte)
 						w := MustSucceed(
 							indexDB2.OpenWriter(
 								ctx,
@@ -1515,34 +1490,7 @@ var _ = Describe("Delete", func() {
 				It(
 					"Should work when we delete before the first element in a cut-off domain",
 					func(ctx SpecContext) {
-						var (
-							iKey     = GenerateChannelKey()
-							dbKey    = GenerateChannelKey()
-							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("index")),
-								MetaCodec: json.Codec,
-								Channel: channel.Channel{
-									Key:      iKey,
-									DataType: telem.TimestampT,
-									IsIndex:  true,
-									Index:    iKey,
-								},
-								Instrumentation: PanicLogger(),
-								FileSize:        40 * telem.Byte,
-							}))
-							db2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("data")),
-								MetaCodec: json.Codec,
-								Channel: channel.Channel{
-									Key:      dbKey,
-									DataType: telem.Int64T,
-									Index:    iKey,
-								},
-								Instrumentation: PanicLogger(),
-								FileSize:        17 * telem.Byte,
-							}))
-						)
-						db2.SetIndex(indexDB2.Index())
+						indexDB2, db2 := openSplitPair(ctx, 17*telem.Byte)
 						w := MustSucceed(
 							indexDB2.OpenWriter(
 								ctx,
@@ -1613,34 +1561,7 @@ var _ = Describe("Delete", func() {
 				It(
 					"Should work when we delete at the first element in a cut-off domain",
 					func(ctx SpecContext) {
-						var (
-							iKey     = GenerateChannelKey()
-							dbKey    = GenerateChannelKey()
-							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("index")),
-								MetaCodec: json.Codec,
-								Channel: channel.Channel{
-									Key:      iKey,
-									DataType: telem.TimestampT,
-									IsIndex:  true,
-									Index:    iKey,
-								},
-								Instrumentation: PanicLogger(),
-								FileSize:        40 * telem.Byte,
-							}))
-							db2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("data")),
-								MetaCodec: json.Codec,
-								Channel: channel.Channel{
-									Key:      dbKey,
-									DataType: telem.Int64T,
-									Index:    iKey,
-								},
-								Instrumentation: PanicLogger(),
-								FileSize:        17 * telem.Byte,
-							}))
-						)
-						db2.SetIndex(indexDB2.Index())
+						indexDB2, db2 := openSplitPair(ctx, 17*telem.Byte)
 						w := MustSucceed(
 							indexDB2.OpenWriter(
 								ctx,
@@ -1962,21 +1883,19 @@ var _ = Describe("Delete", func() {
 				)
 			})
 
-			Describe("MarkClosed", func() {
+			Describe("Close", func() {
 				tr := (10 * telem.SecondTS).Range(12 * telem.SecondTS)
 				It("Should refuse while a delete is open", func() {
 					_, release := MustSucceed2(dataDB.OpenDelete(tr))
-					Expect(dataDB.MarkClosed()).To(MatchError(resource.ErrOpen))
+					Expect(dataDB.Close()).To(MatchError(resource.ErrOpen))
 					release()
-					Expect(dataDB.MarkClosed()).To(Succeed())
-					dataDB.UnmarkClosed()
+					Expect(dataDB.Close()).To(Succeed())
 				})
 				It("Should refuse while a hold is open", func(ctx SpecContext) {
 					_, release := MustSucceed2(dataDB.OpenHold(ctx, tr))
-					Expect(dataDB.MarkClosed()).To(MatchError(resource.ErrOpen))
+					Expect(dataDB.Close()).To(MatchError(resource.ErrOpen))
 					release()
-					Expect(dataDB.MarkClosed()).To(Succeed())
-					dataDB.UnmarkClosed()
+					Expect(dataDB.Close()).To(Succeed())
 				})
 			})
 		})

@@ -20,6 +20,8 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
+	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -30,7 +32,9 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/control"
@@ -380,6 +384,54 @@ var _ = Describe("Service", func() {
 
 	Describe("Delete", func() {
 		It(
+			"Should let a binder with the channel mirror tables commit the pending drop "+
+				"of a stored channel delete, which a binder without them refuses",
+			func(
+				ctx SpecContext,
+			) {
+				create := func() channel.Channel {
+					GinkgoHelper()
+					ch := channel.Channel{
+						Name:     UniqueChannelName(),
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return channelSvc.NewWriter(tx).Create(ctx, &ch)
+					})).To(Succeed())
+					return ch
+				}
+				deleted, kept := create(), create()
+				grantOn(
+					ctx,
+					author.ResourceID(),
+					[]access.Action{access.ActionDelete},
+					channel.ResourceID(deleted.Key()),
+					channel.ResourceID(kept.Key()),
+				)
+				Expect(deleteChannels(
+					AuthedCtx(ctx, author),
+					apichannel.DeleteRequest{Keys: channel.Keys{deleted.Key()}},
+				)).Error().ToNot(HaveOccurred())
+				withoutMirrors := bind.Write(
+					MustSucceed(bind.NewService(bind.ServiceConfig{
+						DB:   db,
+						RBAC: rbacSvc,
+						Held: apiauth.HeldTables(),
+					})),
+					apiSvc.Delete,
+				)
+				Expect(withoutMirrors(
+					AuthedCtx(ctx, author),
+					apichannel.DeleteRequest{Keys: channel.Keys{kept.Key()}},
+				)).Error().To(MatchError(ContainSubstring("has no resource type")))
+				Expect(channelSvc.NewRetrieve().
+					Where(channel.MatchKeys(deleted.Key(), kept.Key())).
+					Count(ctx, db)).To(Equal(1))
+			},
+		)
+
+		It(
 			"Should return the key of each channel that it deletes, the unused index of "+
 				"a calculated channel included",
 			func(ctx SpecContext) {
@@ -515,8 +567,10 @@ var _ = Describe("Service", func() {
 				Expect(channelSvc.NewRetrieve().
 					Where(channel.MatchKeys(ch.Key())).
 					Exists(ctx, db)).To(BeFalse())
-				Expect(dist.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))).
-					Error().To(MatchError(cesium.ErrChannelNotFound))
+				Eventually(func() error {
+					_, err := dist.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))
+					return err
+				}).Should(MatchError(cesium.ErrChannelNotFound))
 			},
 		)
 		Describe("Dispatch", func() {
@@ -905,6 +959,125 @@ var _ = Describe("Service", func() {
 				Expect(retrieveChannel(ctx, ch.Key()).Group).To(Equal(&to.Key))
 			},
 		)
+		Describe("Heal", func() {
+			// healable creates a folder, a channel in it that a schematic shows and
+			// that is then deleted, and a channel out of any folder with the deleted
+			// channel's name. It grants the author retrieve, update, and delete on the
+			// folder and both channels, and returns them with the schematic.
+			healable := func(ctx SpecContext) (
+				g group.Group,
+				dead, live channel.Channel,
+				s schematic.Key,
+			) {
+				GinkgoHelper()
+				g = createChannelGroup(ctx, UniqueChannelName())
+				dead = createChannel(ctx, telem.Float32T)
+				proj := project.Project{Name: "heal"}
+				var value schematic.ValueNodeConfig
+				value.SetDefaults()
+				value.Channel = dead.Key()
+				sc := schematic.Schematic{
+					Name: "pid",
+					Nodes: []schematic.Node{{
+						Key:    "value",
+						Config: schematic.NodeConfig{Variant: value},
+					}},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					w := channelSvc.NewWriter(tx)
+					if err := w.SetGroup(ctx, &g.Key, dead.Key()); err != nil {
+						return err
+					}
+					if err := layer.Project.NewWriter(tx).
+						Create(ctx, &proj); err != nil {
+						return err
+					}
+					sc.Project = &proj.Key
+					if err := layer.Schematic.NewWriter(tx).
+						Create(ctx, &sc); err != nil {
+						return err
+					}
+					return w.Delete(ctx, dead.Key(), false)
+				})).To(Succeed())
+				live = createNamedChannel(ctx, dead.Name, telem.Float32T)
+				grantOn(
+					ctx,
+					author.ResourceID(),
+					[]access.Action{
+						access.ActionRetrieve,
+						access.ActionUpdate,
+						access.ActionDelete,
+					},
+					g.ResourceID(),
+					channel.ResourceID(dead.Key()),
+					channel.ResourceID(live.Key()),
+				)
+				return g, dead, live, sc.Key
+			}
+			shown := func(ctx SpecContext, k schematic.Key) channel.Key {
+				GinkgoHelper()
+				var sc schematic.Schematic
+				Expect(layer.Schematic.NewRetrieve().
+					Where(schematic.MatchKeys(k)).
+					Entry(&sc).
+					Exec(ctx, db)).To(Succeed())
+				value, ok := sc.Nodes[0].Config.Variant.(schematic.ValueNodeConfig)
+				Expect(ok).To(BeTrue())
+				return value.Channel
+			}
+			It(
+				"Should move a schematic onto a channel that takes a deleted path",
+				func(ctx SpecContext) {
+					g, dead, live, s := healable(ctx)
+					grantOn(
+						ctx,
+						author.ResourceID(),
+						[]access.Action{access.ActionUpdate},
+						schematic.ResourceID(s),
+					)
+					MustSucceed(move(ctx, g, live))
+					Expect(retrieveChannel(ctx, live.Key()).Group).To(Equal(&g.Key))
+					Expect(shown(ctx, s)).To(Equal(live.Key()))
+					Expect(MustSucceed(channelSvc.Tombstones(ctx, db, g.Key))).
+						ToNot(ContainElement(HaveField("Key", dead.Key())))
+				},
+			)
+			It(
+				"Should name a schematic that the author can retrieve but not update",
+				func(ctx SpecContext) {
+					g, dead, live, s := healable(ctx)
+					grantOn(
+						ctx,
+						author.ResourceID(),
+						[]access.Action{access.ActionRetrieve},
+						schematic.ResourceID(s),
+					)
+					Expect(move(ctx, g, live)).Error().To(denied(
+						author.ResourceID(),
+						access.ActionUpdate,
+						schematic.ResourceID(s),
+					))
+					Expect(retrieveChannel(ctx, live.Key()).Group).To(BeNil())
+					Expect(shown(ctx, s)).To(Equal(dead.Key()))
+				},
+			)
+			It(
+				"Should name no record when the heal changes a schematic the author cannot retrieve",
+				func(ctx SpecContext) {
+					g, dead, live, s := healable(ctx)
+					Expect(move(ctx, g, live)).Error().To(SatisfyAll(
+						MatchError(access.ErrDenied),
+						MatchError(fmt.Sprintf(
+							"%s cannot update a record that it cannot retrieve: %s",
+							author.ResourceID(),
+							access.ErrDenied,
+						)),
+					))
+					Expect(retrieveChannel(ctx, live.Key()).Group).To(BeNil())
+					Expect(shown(ctx, s)).To(Equal(dead.Key()))
+				},
+			)
+		})
 	})
 	Describe("CountLimited", func() {
 		var u user.User
@@ -1254,6 +1427,120 @@ var _ = Describe("Service", func() {
 				Entry("a branch that matches every channel", func() channel.Where {
 					return channel.Where{}
 				}),
+			)
+
+			float32Only := func() *filter.Set[telem.DataType] {
+				return &filter.Set[telem.DataType]{In: []telem.DataType{telem.Float32T}}
+			}
+
+			DescribeTable(
+				"Should deny a channel that a lookup names and other matches leave out",
+				func(
+					ctx SpecContext,
+					where func(other channel.Channel) *channel.Where,
+				) {
+					other := createNamedChannel(ctx, prefix+"_int", telem.Int64T)
+					Expect(retrieveChannels(
+						AuthedCtx(ctx, reader),
+						apichannel.RetrieveRequest{Where: where(other)},
+					)).Error().To(MatchError(access.Denied(
+						reader.ResourceID(),
+						access.ActionRetrieve,
+						other.ResourceID(),
+					).Error()))
+				},
+				Entry(
+					"by a name and a data type",
+					func(other channel.Channel) *channel.Where {
+						return &channel.Where{
+							Name:     &filter.String{Eq: new(other.Name)},
+							DataType: float32Only(),
+						}
+					},
+				),
+				Entry(
+					"by a path and a data type",
+					func(other channel.Channel) *channel.Where {
+						return &channel.Where{
+							Path:     &filter.Set[string]{Eq: new(other.Name)},
+							DataType: float32Only(),
+						}
+					},
+				),
+				Entry(
+					"by a name and another path",
+					func(other channel.Channel) *channel.Where {
+						return &channel.Where{
+							Name: &filter.String{Eq: new(other.Name)},
+							Path: &filter.Set[string]{Eq: new(prefix + "_none")},
+						}
+					},
+				),
+				Entry(
+					"by an or of lookups and a data type",
+					func(other channel.Channel) *channel.Where {
+						return &channel.Where{
+							Or: []channel.Where{
+								{Name: &filter.String{Eq: new(other.Name)}},
+							},
+							DataType: float32Only(),
+						}
+					},
+				),
+				Entry(
+					"by a key in a branch of an or that also names another channel",
+					func(other channel.Channel) *channel.Where {
+						return &channel.Where{Or: []channel.Where{{
+							Key:  &filter.Set[channel.Key]{Eq: new(other.Key())},
+							Name: &filter.String{Eq: new(prefix + "_none")},
+						}}}
+					},
+				),
+			)
+
+			DescribeTable(
+				"Should deny a channel named by name whatever the search term, "+
+					"cursor, or limit",
+				func(ctx SpecContext, narrow func(req *apichannel.RetrieveRequest)) {
+					req := apichannel.RetrieveRequest{Where: &channel.Where{
+						Name: &filter.String{Eq: new(blocked.Name)},
+					}}
+					narrow(&req)
+					Expect(retrieveChannels(
+						AuthedCtx(ctx, reader),
+						req,
+					)).Error().To(MatchError(access.Denied(
+						reader.ResourceID(),
+						access.ActionRetrieve,
+						blocked.ResourceID(),
+					).Error()))
+				},
+				Entry("a search term", func(req *apichannel.RetrieveRequest) {
+					req.SearchTerm = "nomatch"
+				}),
+				Entry("a cursor past it", func(req *apichannel.RetrieveRequest) {
+					req.After = &apichannel.Cursor{Key: blocked.Key()}
+				}),
+				Entry("a limit of zero", func(req *apichannel.RetrieveRequest) {
+					req.Limit = new(uint32(0))
+				}),
+			)
+
+			It(
+				"Should apply the other matches to a channel named by name that the "+
+					"subject can retrieve",
+				func(ctx SpecContext) {
+					res := MustSucceed(retrieveChannels(
+						AuthedCtx(ctx, reader),
+						apichannel.RetrieveRequest{Where: &channel.Where{
+							Name: &filter.String{Eq: new(allowed.Name)},
+							DataType: &filter.Set[telem.DataType]{
+								In: []telem.DataType{telem.Int64T},
+							},
+						}},
+					))
+					Expect(res.Channels).To(BeEmpty())
+				},
 			)
 
 			It(

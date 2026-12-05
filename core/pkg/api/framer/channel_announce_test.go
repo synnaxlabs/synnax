@@ -58,6 +58,7 @@ var _ = Describe("Old API edits that let a subject read a calculation", func() {
 			Status:      svc.Status,
 			Calculation: svc.Calculation,
 			Impact:      svc.Impact,
+			Tree:        svc.Tree,
 		}))
 		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
 			DB:   db,

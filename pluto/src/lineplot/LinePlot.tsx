@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, lineplot, type ranger } from "@synnaxlabs/client";
+import {
+  type channel,
+  DataType,
+  lineplot,
+  query,
+  type ranger,
+} from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
@@ -69,6 +75,7 @@ import { Tooltip } from "@/lineplot/tooltip";
 import type { tooltip } from "@/lineplot/tooltip/aether";
 import { Viewport as BaseViewport } from "@/lineplot/Viewport";
 import { Ranger } from "@/ranger";
+import { Synnax } from "@/synnax";
 import { telem } from "@/telem/aether";
 import type { Viewport } from "@/viewport";
 
@@ -172,8 +179,39 @@ const useDropHighlight = (canDrop: Haul.CanDrop): DropHighlight => {
   };
 };
 
-const canDropChannelOrRange: Haul.CanDrop = (state) =>
-  Channel.canDropHaulItem(state) || Ranger.canDropHaulItem(state);
+/** The data types of the channels that a line plot cannot draw. */
+export const UNPLOTTABLE_DATA_TYPES = [
+  DataType.STRING,
+  DataType.JSON,
+  DataType.BYTES,
+  DataType.UUID,
+];
+
+interface ChannelDrop {
+  /** @returns the channel items of a drag that the plot can draw. */
+  filter: (items: Haul.Item[]) => Channel.HaulItem[];
+  /** @returns whether a drag holds a channel that the plot can draw. */
+  canDrop: Haul.CanDrop;
+}
+
+// A drop cannot wait for a fetch, so the check reads each data type from the cache. A
+// channel that the cache does not hold passes.
+const useChannelDrop = (): ChannelDrop => {
+  const client = Synnax.use();
+  const filter = (items: Haul.Item[]): Channel.HaulItem[] =>
+    Channel.filterHaulItems(items).filter(({ key }) => {
+      const ch = client?.channels.watch(key).getCached();
+      return (
+        !query.isLive(ch) || !UNPLOTTABLE_DATA_TYPES.some((t) => t.equals(ch.dataType))
+      );
+    });
+  return { filter, canDrop: ({ items }) => filter(items).length > 0 };
+};
+
+const orRange =
+  (canDrop: Haul.CanDrop): Haul.CanDrop =>
+  (state) =>
+    canDrop(state) || Ranger.canDropHaulItem(state);
 
 /** @returns whether an x axis draws each range from its zero. */
 export const isRelative = ({ type, timeMode }: lineplot.Axis): boolean =>
@@ -543,12 +581,13 @@ const YAxis = ({
   const { dispatch } = useDispatch();
   const { axis, lineKeys, channels: existing } = useYAxis({ key, axisKey });
   const edit = useEdit(key, editable);
-  const highlight = useDropHighlight(Channel.canDropHaulItem);
+  const { filter, canDrop } = useChannelDrop();
+  const highlight = useDropHighlight(canDrop);
   const dropProps = Haul.useDrop({
     type: "channel_lineplot_y_axis",
-    canDrop: Channel.canDropHaulItem,
+    canDrop,
     onDrop: ({ items }) => {
-      const channels = newChannels(Channel.filterHaulItems(items), existing);
+      const channels = newChannels(filter(items), existing);
       return edit(addChannels(axisKey, channels)) ? channels : [];
     },
   });
@@ -600,14 +639,16 @@ const XAxis = ({
 }: XAxisProps): ReactElement => {
   const { dispatch } = useDispatch();
   const edit = useEdit(key, editable);
-  const highlight = useDropHighlight(canDropChannelOrRange);
+  const channelDrop = useChannelDrop();
+  const canDrop = orRange(channelDrop.canDrop);
+  const highlight = useDropHighlight(canDrop);
   const plotRanges = useRanges({ key });
   const dropProps = Haul.useDrop({
     type: "lineplot_x_axis",
-    canDrop: canDropChannelOrRange,
+    canDrop,
     onDrop: ({ items }) => {
       // An X axis has one channel, so only the first dropped channel applies.
-      const channels = Channel.filterHaulItems(items).slice(0, 1);
+      const channels = channelDrop.filter(items).slice(0, 1);
       const ranges = newRanges(Ranger.filterHaulItems(items), plotRanges);
       const setChannel = channels.map(({ key }) =>
         lineplot.setXChannel({ axisKey, channel: key }),
@@ -670,12 +711,14 @@ const usePlotDrop = (key: lineplot.Key, editable: boolean): PlotDrop => {
   const edit = useEdit(key, editable);
   const { channels: existing } = useYAxis({ key, axisKey: FIRST_Y_AXIS });
   const plotRanges = useRanges({ key });
-  const highlight = useDropHighlight(canDropChannelOrRange);
+  const channelDrop = useChannelDrop();
+  const canDrop = orRange(channelDrop.canDrop);
+  const highlight = useDropHighlight(canDrop);
   const dropProps = Haul.useDrop({
     type: "lineplot_plot",
-    canDrop: canDropChannelOrRange,
+    canDrop,
     onDrop: ({ items }) => {
-      const channels = newChannels(Channel.filterHaulItems(items), existing);
+      const channels = newChannels(channelDrop.filter(items), existing);
       const ranges = newRanges(Ranger.filterHaulItems(items), plotRanges);
       const actions = [...addChannels(FIRST_Y_AXIS, channels), ...addRanges(ranges)];
       return edit(actions) ? [...channels, ...ranges] : [];

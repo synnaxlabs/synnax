@@ -75,6 +75,16 @@ describe("Text", () => {
     expect(container.textContent).toBe("Ctrl'");
   });
 
+  it("should show the bracket keys as brackets", () => {
+    const { container } = render(
+      <>
+        <Triggers.Text trigger={["Alt", "BracketLeft"]} />
+        <Triggers.Text trigger={["BracketRight"]} />
+      </>,
+    );
+    expect(container.textContent).toBe("Alt[]");
+  });
+
   it("should start a word key with a capital", () => {
     const { container } = render(<Triggers.Text trigger={["Escape"]} />);
     expect(container.textContent).toBe("Esc");

@@ -153,6 +153,7 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 		LocalKey:    uint32(r.LocalKey),
 		LocalIndex:  uint32(r.LocalIndex),
 		Virtual:     r.Virtual,
+		Description: r.Description,
 		Concurrency: concurrencyVal,
 	}
 	if r.Group != nil {
@@ -170,11 +171,15 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 }
 
 // ChannelFromPB converts Channel to Channel.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	var r channel.Channel
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
 	r.Concurrency, err = controlpb.ConcurrencyFromPB(pb.Concurrency)
 	if err != nil {
@@ -187,6 +192,7 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	r.LocalKey = channel.LocalKey(pb.LocalKey)
 	r.LocalIndex = channel.LocalKey(pb.LocalIndex)
 	r.Virtual = pb.Virtual
+	r.Description = pb.Description
 	if pb.Group != nil {
 		v, err := uuid.Parse(*pb.Group)
 		if err != nil {
@@ -201,6 +207,7 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 		}
 		r.Rewires = xpb.ListValues(vals)
 	}
+	defaults.FillGroups(&r)
 	return r, nil
 }
 

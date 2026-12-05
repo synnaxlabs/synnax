@@ -105,12 +105,12 @@ type Plan struct {
 	// change. They need no pick, so they are not entries.
 	Kept uint32 `json:"kept" msgpack:"kept"`
 	// Hidden counts the entries that the caller cannot see: their records, or a folder
-	// on their paths. One pick covers the ones that stop the change.
+	// on their paths. One pick covers each of them that offers it.
 	Hidden Hidden `json:"hidden" msgpack:"hidden"`
 	// Token is the hex form of a hash of the change, each visible entry, and the hidden
 	// counts, with the caller's picks. Apply refuses a token that no longer matches.
 	Token string `json:"token" msgpack:"token"`
-	// Records are the records that the caller deletes.
+	// Records are the records that the change names.
 	Records []resource.ID `json:"records" msgpack:"records"`
 }
 

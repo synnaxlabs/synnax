@@ -111,6 +111,61 @@ var _ = Describe("Detach", func() {
 			Expect(read.DetachEach(ctx, db, resolver, items, of, with)).To(BeTrue())
 			Expect(reads[0].Bindings).To(HaveLen(2))
 		})
+
+		It("Should leave reads that fit their ICD", func(ctx SpecContext) {
+			store(ctx)
+			items := []item{{reads: []icd.ReadMessage{reading(ts, temp)}}}
+			Expect(read.DetachEach(ctx, db, resolver, items, of, with)).To(BeFalse())
+			Expect(items[0].reads).To(HaveExactElements(
+				HaveField("Bindings", HaveLen(2)),
+			))
+		})
+
+		It("Should clear an index that names a field that the message lacks", func(
+			ctx SpecContext,
+		) {
+			withFields(temp)
+			store(ctx)
+			items := []item{{reads: []icd.ReadMessage{reading(temp)}}}
+			Expect(read.DetachEach(ctx, db, resolver, items, of, with)).To(BeTrue())
+			Expect(items[0].reads).To(HaveExactElements(SatisfyAll(
+				HaveField("Index", BeNil()),
+				HaveField("Bindings", HaveLen(1)),
+			)))
+		})
+
+		It("Should leave a read of a message that the ICD lacks", func(
+			ctx SpecContext,
+		) {
+			store(ctx)
+			gone := icd.ReadMessage{
+				Message:  uuid.New(),
+				Bindings: []icd.ReadBinding{{Field: temp, Channel: 1}},
+			}
+			items := []item{{reads: []icd.ReadMessage{gone, reading(temp)}}}
+			Expect(read.DetachEach(ctx, db, resolver, items, of, with)).To(BeFalse())
+			Expect(items[0].reads).To(HaveExactElements(
+				Equal(gone),
+				HaveField("Message", status.Key),
+			))
+		})
+
+		It("Should keep a read that loses its last binding", func(ctx SpecContext) {
+			withFields(ts)
+			store(ctx)
+			items := []item{{reads: []icd.ReadMessage{reading(temp)}}}
+			Expect(read.DetachEach(ctx, db, resolver, items, of, with)).To(BeTrue())
+			Expect(items[0].reads).To(HaveExactElements(
+				HaveField("Bindings", BeEmpty()),
+			))
+		})
+
+		It("Should skip an item whose ICD does not exist", func(ctx SpecContext) {
+			withFields(ts)
+			items := []item{{reads: []icd.ReadMessage{reading(temp)}}}
+			Expect(read.DetachEach(ctx, db, resolver, items, of, with)).To(BeFalse())
+			Expect(items[0].reads[0].Bindings).To(HaveLen(1))
+		})
 	})
 })
 

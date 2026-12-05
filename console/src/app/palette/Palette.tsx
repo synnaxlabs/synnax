@@ -12,10 +12,9 @@ import "@/app/palette/Palette.css";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { useCombinedStateAndRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { type ReactElement, useState } from "react";
 
 import { Command } from "@/app/command";
@@ -23,32 +22,18 @@ import { Search } from "@/app/search";
 import { Command as FeatureCommand } from "@/feature/command";
 import { CSS } from "@/platform/css";
 
-export const SEARCH_TRIGGER: Triggers.Trigger = ["Control", "P"];
-export const COMMAND_TRIGGER: Triggers.Trigger = ["Control", "Shift", "P"];
-
-const TRIGGER_CONFIG: Triggers.ModeConfig<"search" | "command"> = {
-  defaultMode: "command",
-  modes: { command: [COMMAND_TRIGGER], search: [SEARCH_TRIGGER] },
-};
-
 const tooltipContent = (
   <Flex.Box gap="small">
     <Flex.Box x justify="between" align="center">
       <Text.Text level="small">Search</Text.Text>
-      <Flex.Box x empty gap="tiny">
-        <Triggers.Text trigger={SEARCH_TRIGGER} level="small" />
-      </Flex.Box>
+      <Shortcut.Text command={FeatureCommand.SEARCH_COMMAND} level="small" />
     </Flex.Box>
     <Flex.Box x justify="between" align="center">
       <Text.Text level="small">Command palette</Text.Text>
-      <Flex.Box x gap="tiny">
-        <Triggers.Text trigger={COMMAND_TRIGGER} level="small" />
-      </Flex.Box>
+      <Shortcut.Text command={FeatureCommand.LIST_COMMAND} level="small" />
     </Flex.Box>
   </Flex.Box>
 );
-
-const flattenedConfig = Triggers.flattenConfig(TRIGGER_CONFIG);
 
 const inputPlaceholder = (
   <>
@@ -59,16 +44,13 @@ const inputPlaceholder = (
 
 export const Palette = (): ReactElement => {
   const [value, setValue] = useState("");
-  const [visible, setVisible, visibleRef] = useCombinedStateAndRef<boolean>(false);
-
-  const handleTrigger = ({ triggers, stage }: Triggers.UseEvent) => {
-    if (stage !== "start" || visibleRef.current) return;
-    const mode = Triggers.determineMode(TRIGGER_CONFIG, triggers);
-    setValue(mode === "command" ? FeatureCommand.PREFIX : "");
+  const [visible, setVisible] = useState(false);
+  const open = (prefix: string) => {
+    setValue(prefix);
     setVisible(true);
   };
-
-  Triggers.use({ triggers: flattenedConfig, callback: handleTrigger });
+  Shortcut.useCommand(FeatureCommand.SEARCH_COMMAND, () => open(""));
+  Shortcut.useCommand(FeatureCommand.LIST_COMMAND, () => open(FeatureCommand.PREFIX));
 
   const List = value.startsWith(FeatureCommand.PREFIX) ? Command.List : Search.List;
 
@@ -96,12 +78,7 @@ export const Palette = (): ReactElement => {
       >
         <Icon.Search />
       </Button.Button>
-      <Dialog.Dialog
-        className={CSS.BE("palette", "content")}
-        bordered={false}
-        pack
-        rounded="small"
-      >
+      <Dialog.Dialog className={CSS.BE("palette", "content")} pack rounded="small">
         <List value={value} inputPlaceholder={inputPlaceholder} onChange={setValue} />
       </Dialog.Dialog>
     </Dialog.Frame>

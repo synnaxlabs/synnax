@@ -241,10 +241,17 @@ describe("Notifications.useForward", () => {
       toFake: ["setTimeout", "clearTimeout"],
       shouldAdvanceTime: true,
     });
+    // The Core deletes a progress status that no stream task has.
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    const tsk = await r.createTask({
+      name: uniqueName("task"),
+      type: Sift.Task.STREAM_TYPE,
+      config: {},
+    });
     await renderForward();
     const { message } = await client.statuses.set({
-      key: `${Sift.Task.PROGRESS_KEY_PREFIX}${uniqueName("task")}`,
-      name: "",
+      key: `${Sift.Task.PROGRESS_KEY_PREFIX}${tsk.key}`,
+      name: tsk.name,
       variant: "warning",
       message: uniqueName("retrying"),
       time: TimeStamp.now(),

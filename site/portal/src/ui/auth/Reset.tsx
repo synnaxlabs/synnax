@@ -16,6 +16,7 @@ import { type ReactElement, useState } from "react";
 import { z } from "zod";
 
 import { Card } from "@/ui/auth/Card";
+import { Fields } from "@/ui/auth/Fields";
 import { withTarget } from "@/ui/auth/redirect";
 import { start } from "@/ui/auth/session";
 import { useClerk } from "@/ui/clerk";
@@ -93,31 +94,32 @@ export const Reset = ({ target }: ResetProps): ReactElement => {
         footer={footer}
       >
         <Form.Form<typeof resetSchema> {...resetMethods}>
-          <Form.TextField
-            path={path.code}
-            label="Code"
-            required={false}
-            padHelpText={false}
-            inputProps={{ autoFocus: true, autoComplete: "one-time-code" }}
-          />
-          <Form.TextField
-            path={path.password}
-            label="New password"
-            required={false}
-            padHelpText={false}
-            inputProps={{ type: "password", autoComplete: "new-password" }}
-          />
-          <Button.Button
-            variant="filled"
-            size="large"
-            full="x"
-            justify="center"
-            onClick={reset.run}
-            status={reset.loading ? "loading" : undefined}
-            trigger={["Enter"]}
-          >
-            Set password and log in
-          </Button.Button>
+          <Fields onSubmit={reset.run} disabled={reset.loading}>
+            <Form.TextField
+              path={path.code}
+              label="Code"
+              required={false}
+              padHelpText={false}
+              inputProps={{ autoFocus: true, autoComplete: "one-time-code" }}
+            />
+            <Form.TextField
+              path={path.password}
+              label="New password"
+              required={false}
+              padHelpText={false}
+              inputProps={{ type: "password", autoComplete: "new-password" }}
+            />
+            <Button.Button
+              type="submit"
+              variant="filled"
+              size="large"
+              full="x"
+              justify="center"
+              status={reset.loading ? "loading" : undefined}
+            >
+              Set password and log in
+            </Button.Button>
+          </Fields>
         </Form.Form>
       </Card>
     );
@@ -130,26 +132,27 @@ export const Reset = ({ target }: ResetProps): ReactElement => {
       footer={footer}
     >
       <Form.Form<typeof emailSchema> {...emailMethods}>
-        <Form.TextField
-          path={emailPath.email}
-          label="Email"
-          required={false}
-          padHelpText={false}
-          inputProps={{ type: "email", autoComplete: "email", autoFocus: true }}
-        />
-        <Button.Button
-          variant="filled"
-          size="large"
-          full="x"
-          justify="center"
-          onClick={send.run}
-          disabled={clerk == null}
-          status={send.loading ? "loading" : undefined}
-          trigger={["Enter"]}
-        >
-          Send code
-          <Icon.Arrow.Right />
-        </Button.Button>
+        <Fields onSubmit={send.run} disabled={clerk == null || send.loading}>
+          <Form.TextField
+            path={emailPath.email}
+            label="Email"
+            required={false}
+            padHelpText={false}
+            inputProps={{ type: "email", autoComplete: "email", autoFocus: true }}
+          />
+          <Button.Button
+            type="submit"
+            variant="filled"
+            size="large"
+            full="x"
+            justify="center"
+            disabled={clerk == null}
+            status={send.loading ? "loading" : undefined}
+          >
+            Send code
+            <Icon.Arrow.Right />
+          </Button.Button>
+        </Fields>
       </Form.Form>
     </Card>
   );

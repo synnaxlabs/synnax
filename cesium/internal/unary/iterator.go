@@ -108,9 +108,6 @@ type Iterator struct {
 }
 
 func (db *DB) OpenIterator(cfgs ...IteratorConfig) (*Iterator, error) {
-	if db.closed.Load() {
-		return nil, db.wrapError(ErrDBClosed)
-	}
 	cfg, err := config.New(IteratorConfig{
 		AutoChunkSize: 1e5,
 	}, cfgs...)
@@ -118,6 +115,9 @@ func (db *DB) OpenIterator(cfgs ...IteratorConfig) (*Iterator, error) {
 		return nil, err
 	}
 	iter := db.domain.OpenIterator(cfg.domainIteratorConfig())
+	if db.closed.Load() {
+		return nil, errors.Combine(db.wrapError(ErrDBClosed), iter.Close())
+	}
 	i := &Iterator{
 		Instrumentation: db.cfg.Instrumentation,
 		idx:             db.index(),
@@ -171,9 +171,11 @@ func (i *Iterator) Continue(ctx context.Context, end telem.TimeStamp) bool {
 }
 
 // EndAfter returns the end of the time range that starts at the end of the view and
-// holds the next n samples of the channel. See index.Domain.EndAfter.
+// holds the next n samples of the channel. See index.Domain.EndAfter. A failed lookup
+// returns an error of the channel.
 func (i *Iterator) EndAfter(ctx context.Context, n int64) (telem.TimeStamp, error) {
-	return i.idx.EndAfter(ctx, i.view.End, n)
+	end, err := i.idx.EndAfter(ctx, i.view.End, n)
+	return end, channel.Wrap(i.Channel.Key, err)
 }
 
 func (i *Iterator) Value() channel.Frame { return i.frame }
