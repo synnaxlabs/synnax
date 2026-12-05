@@ -328,8 +328,10 @@ func (s *Service) prepare(
 	}
 	ids = s.index.touched(p.change)
 	var err error
-	p.holders, err = s.planTexts(ctx, s.cfg.DB, p.change, ids)
-	return p, err
+	if p.holders, err = s.planTexts(ctx, s.cfg.DB, p.change, ids); err != nil {
+		return nil, err
+	}
+	return p, nil
 }
 
 // planTexts plans the text of each record of ids for c, against snap.

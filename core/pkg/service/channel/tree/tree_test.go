@@ -12,6 +12,7 @@ package tree_test
 import (
 	"bytes"
 	"context"
+	"sync/atomic"
 	"time"
 	"uuid"
 
@@ -176,6 +177,51 @@ var _ = Describe("Service", Ordered, func() {
 				MatchError(ContainSubstring("group")),
 				MatchError(ContainSubstring("record_of")),
 			))
+		})
+	})
+
+	Describe("PrepareRename", func() {
+		It("Should return no pass when it fails to read the text of a holder", func(
+			ctx SpecContext,
+		) {
+			ch := create(ctx, UniqueChannelName(), createFolder(ctx, nil))
+			var (
+				errRead = errors.New("read failed")
+				failing atomic.Bool
+				id      = resource.ID{Type: "holder", Key: "a"}
+			)
+			holder := tree.TextHolder{
+				Written: func(
+					_ context.Context,
+					_ gorp.Snapshot,
+					since uint64,
+				) ([]resource.ID, uint64, error) {
+					if since == 0 {
+						return []resource.ID{id}, 1, nil
+					}
+					return nil, 1, nil
+				},
+				Read: func(
+					context.Context,
+					gorp.Snapshot,
+					resource.ID,
+				) (string, bool, error) {
+					if failing.Load() {
+						return "", false, errRead
+					}
+					return "x := " + ch.Name, true, nil
+				},
+			}
+			failingSvc := MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
+				Channel:     channels,
+				Group:       groups,
+				RecordOf:    recordOf,
+				DB:          db,
+				TextHolders: map[resource.Type]tree.TextHolder{id.Type: holder},
+			}))
+			failing.Store(true)
+			Expect(failingSvc.PrepareRename(ctx, ch.Key(), UniqueChannelName())).
+				Error().To(MatchError(errRead))
 		})
 	})
 
