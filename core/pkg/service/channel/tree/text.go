@@ -595,7 +595,8 @@ func textEntry(
 }
 
 // apply writes the edits of each record that t edits in tx through holders, in record
-// order.
+// order. Gorp records each edit as derived, since it follows from the change and is not
+// a write that the request asked for.
 func (t texting) apply(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -606,7 +607,9 @@ func (t texting) apply(
 		return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Key, b.Key))
 	})
 	for _, id := range ids {
-		if err := holders[id.Type].Edit(ctx, tx, id, t.holders[id].edits); err != nil {
+		if err := gorp.Derive(tx, func() error {
+			return holders[id.Type].Edit(ctx, tx, id, t.holders[id].edits)
+		}); err != nil {
 			return err
 		}
 	}

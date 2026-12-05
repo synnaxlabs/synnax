@@ -18,6 +18,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apigroup "github.com/synnaxlabs/synnax/pkg/api/group"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -71,8 +73,10 @@ var _ = Describe("Dispatch", func() {
 		Entry("a folder of another scope", resource.TypeRange),
 	)
 
-	It("Should edit the Arc text that names a path below a channel folder that it "+
-		"renames", func(ctx SpecContext) {
+	// createNamed creates a channel folder that holds a channel, and an Arc whose text
+	// names the channel through the folder. fn returns that text for a folder name.
+	createNamed := func(ctx SpecContext) (group.Group, arc.Arc, func(string) string) {
+		GinkgoHelper()
 		g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
 		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
 		ch.Virtual = true
@@ -95,6 +99,12 @@ var _ = Describe("Dispatch", func() {
 			}
 			return svc.Arc.NewWriter(tx).Create(ctx, &a)
 		})).To(Succeed())
+		return g, a, fn
+	}
+
+	It("Should edit the Arc text that names a path below a channel folder that it "+
+		"renames", func(ctx SpecContext) {
+		g, a, fn := createNamed(ctx)
 		u := newUser(ctx, grant(update, g.ResourceID(), a.ResourceID()))
 		name := UniqueChannelName()
 		MustSucceed(dispatch(AuthedCtx(ctx, u), apigroup.DispatchRequest{
@@ -105,6 +115,42 @@ var _ = Describe("Dispatch", func() {
 		Expect(ok).To(BeTrue())
 		Expect(src).To(Equal(fn(name)))
 	})
+
+	DescribeTable(
+		"Should refuse a rename whose text edit the subject cannot make, and "+
+			"name the Arc only to a subject that can retrieve it",
+		func(ctx SpecContext, retrievable bool) {
+			g, a, fn := createNamed(ctx)
+			policies := []policy.Policy{grant(update, g.ResourceID())}
+			if retrievable {
+				policies = append(policies, grant(
+					[]access.Action{access.ActionRetrieve},
+					a.ResourceID(),
+				))
+			}
+			u := newUser(ctx, policies...)
+			match := denied(u, access.ActionUpdate, a.ResourceID())
+			if !retrievable {
+				match = SatisfyAll(
+					MatchError(access.ErrDenied),
+					MatchError(ContainSubstring(
+						"%s cannot update a record that it cannot retrieve",
+						u.ResourceID(),
+					)),
+					Not(MatchError(ContainSubstring(a.ResourceID().String()))),
+				)
+			}
+			Expect(dispatch(AuthedCtx(ctx, u), apigroup.DispatchRequest{
+				Key:     g.Key,
+				Actions: []group.Action{setName(UniqueChannelName())},
+			})).Error().To(match)
+			src, ok := MustSucceed2(svc.Arc.ReadText(ctx, db, a.Base().Key))
+			Expect(ok).To(BeTrue())
+			Expect(src).To(Equal(fn(g.Name)))
+		},
+		Entry("a subject that cannot retrieve the Arc", false),
+		Entry("a subject that can retrieve the Arc", true),
+	)
 
 	It("Should refuse a group that does not exist", func(ctx SpecContext) {
 		u := newUser(ctx, grant(update, groups))
