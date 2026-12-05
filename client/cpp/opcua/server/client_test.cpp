@@ -107,4 +107,16 @@ TEST(Client, DispatchesNoActions) {
     );
     ASSERT_TRUE(added.empty());
 }
+
+/// @brief it should delete a created server so that a retrieve no longer finds it.
+TEST(Client, DeletesServer) {
+    const auto client = new_test_client();
+    auto r = rack::Rack{.name = "opcua_server_rack"};
+    ASSERT_NIL(client.racks.create(r));
+    Server srv{.rack = r.key, .name = "PLC"};
+    srv.connection.endpoint = "opc.tcp://plc:4840";
+    ASSERT_NIL(client.opcua.servers.create(srv));
+    ASSERT_NIL(client.opcua.servers.del({srv.key}));
+    ASSERT_OCCURRED_AS_P(client.opcua.servers.retrieve(srv.key), x::errors::NOT_FOUND);
+}
 }
