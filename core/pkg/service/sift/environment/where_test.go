@@ -17,9 +17,9 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/vectors"
 	"github.com/synnaxlabs/x/filter"
 	. "github.com/synnaxlabs/x/testutil"
@@ -44,7 +44,7 @@ var _ = Describe("Where", Ordered, func() {
 
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		env := svctestutil.OpenRacks(ctx)
+		env := racktestutil.OpenServices(ctx)
 		whereDB = env.DB
 		var secrets *secret.Service
 		svc, secrets, _ = openService(ctx, whereDB, env.Status, env.Rack, nil)
@@ -54,7 +54,7 @@ var _ = Describe("Where", Ordered, func() {
 		Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
 			return secrets.NewWriter(tx).Create(ctx, &apiKey, []byte("key"))
 		})).To(Succeed())
-		env.Create(ctx, lo.Uniq(lo.MapToSlice(v.Records, func(
+		env.CreateRacks(ctx, lo.Uniq(lo.MapToSlice(v.Records, func(
 			_ string,
 			d environment.Environment,
 		) rack.Key {

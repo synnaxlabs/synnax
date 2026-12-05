@@ -20,14 +20,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-// Racks is an in-memory database with the services that the records on a rack need.
-type Racks struct {
+// Services is an in-memory database with the services that the records on a rack
+// need.
+type Services struct {
 	// DB is the in-memory database. It closes when the spec or the container ends.
 	DB *gorp.DB
 	// Status stores the statuses of the records.
@@ -36,9 +36,9 @@ type Racks struct {
 	Rack *rack.Service
 }
 
-// OpenRacks opens an in-memory database with a group, label, status, role, and rack
+// OpenServices opens an in-memory database with a group, label, status, role, and rack
 // service on it. The rack service runs on host 1.
-func OpenRacks(ctx context.Context) *Racks {
+func OpenServices(ctx context.Context) *Services {
 	ginkgo.GinkgoHelper()
 	db := testutil.DeferClose(gorp.Wrap(memkv.New()))
 	testutil.StartRun(db.Run)
@@ -49,7 +49,7 @@ func OpenRacks(ctx context.Context) *Racks {
 	testutil.MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 	stat := testutil.MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 	roles := testutil.MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-	return &Racks{
+	return &Services{
 		DB:     db,
 		Status: stat,
 		Rack: testutil.MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
@@ -57,14 +57,14 @@ func OpenRacks(ctx context.Context) *Racks {
 			HostKey: 1,
 			Status:  stat,
 			DriverRole: testutil.MustSucceed(
-				racktestutil.CreateDriverRole(ctx, db, roles),
+				CreateDriverRole(ctx, db, roles),
 			),
 		})),
 	}
 }
 
-// Create creates a rack with each of the given keys.
-func (r *Racks) Create(ctx context.Context, keys ...rack.Key) {
+// CreateRacks creates a rack with each of the given keys.
+func (r *Services) CreateRacks(ctx context.Context, keys ...rack.Key) {
 	ginkgo.GinkgoHelper()
 	for _, k := range keys {
 		rk := rack.Rack{Key: k, Name: "Rack"}

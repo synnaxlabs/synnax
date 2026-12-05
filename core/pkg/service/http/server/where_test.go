@@ -18,9 +18,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/vectors"
 	"github.com/synnaxlabs/x/filter"
 	. "github.com/synnaxlabs/x/testutil"
@@ -43,7 +43,7 @@ var _ = Describe("Where", Ordered, func() {
 
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		env := svctestutil.OpenRacks(ctx)
+		env := racktestutil.OpenServices(ctx)
 		whereDB = env.DB
 		svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{
 			DB:     whereDB,
@@ -54,7 +54,7 @@ var _ = Describe("Where", Ordered, func() {
 				secret.ServiceConfig{EncryptionKey: secretsKey},
 			),
 		}))
-		env.Create(ctx, lo.Uniq(lo.MapToSlice(v.Records, func(
+		env.CreateRacks(ctx, lo.Uniq(lo.MapToSlice(v.Records, func(
 			_ string,
 			d server.Server,
 		) rack.Key {

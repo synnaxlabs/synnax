@@ -13,14 +13,14 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	"github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 )
 
-var _ = Describe("Racks", func() {
+var _ = Describe("Services", func() {
 	It("Should create a rack with each key", func(ctx SpecContext) {
-		r := testutil.OpenRacks(ctx)
+		r := testutil.OpenServices(ctx)
 		keys := []rack.Key{rack.NewKey(1, 2), rack.NewKey(1, 3)}
-		r.Create(ctx, keys...)
+		r.CreateRacks(ctx, keys...)
 		var racks []rack.Rack
 		Expect(r.Rack.NewRetrieve().
 			Where(rack.MatchKeys(keys...)).
