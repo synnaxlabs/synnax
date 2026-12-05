@@ -89,8 +89,7 @@ type freeWriter struct {
 	// writes is where the writer sends its frames for the relay to stream.
 	writes       confluence.Inlet[relay.Response]
 	relayStopped <-chan struct{}
-	// mode is the mode of the writer.
-	mode Mode
+	mode         Mode
 	// gates gate the writes of the writer on its control of each leased virtual
 	// channel. Free channels have no control, so gates is nil when the writer holds no
 	// leased virtual channel.

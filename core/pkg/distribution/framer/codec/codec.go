@@ -364,10 +364,8 @@ type flags struct {
 	// allChannelsPresent is true if all channels for the codec are also present in the
 	// frame. This lets us omit the channel mapping from the frame.
 	allChannelsPresent bool
-	// equalAlignments is true if the alignments for all series are equal.
-	equalAlignments bool
-	// zeroAlignments is true if all alignments are zero
-	zeroAlignments bool
+	equalAlignments    bool
+	zeroAlignments     bool
 	// multiplesPresent is true when each series carries its alignment multiple after
 	// its alignment. It is set only when a series has a multiple above one.
 	multiplesPresent bool
