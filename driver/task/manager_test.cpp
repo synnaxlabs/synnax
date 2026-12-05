@@ -2853,7 +2853,8 @@ TEST_F(TaskManagerTest, StopAnswersAfterTheQueuedStartItRemoved) {
     // The worker holds the task after the configure error, so the next start waits in
     // the queue, and the stop removes it.
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.details.cmd == "start-cmd";
+        return s.details.cmd == "start-cmd" &&
+               s.variant == synnax::status::VARIANT_ERROR;
     });
     send_start(client, task, "queued-cmd");
     send_cmd(client, {.task = task.key, .type = "stop", .key = "stop-cmd"});
