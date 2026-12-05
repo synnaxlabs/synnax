@@ -18,6 +18,7 @@ import (
 	"crypto/x509"
 	"io/fs"
 	"math/big"
+	"slices"
 	"strings"
 	"time"
 
@@ -81,13 +82,14 @@ func isP256(c *x509.Certificate) bool {
 // the order of the curve. They fit in 256 bits for P-256, and for a larger curve only
 // with a chance of about 2^-256.
 func signedByP256(c *x509.Certificate) bool {
-	switch c.SignatureAlgorithm {
-	case x509.ECDSAWithSHA1, x509.ECDSAWithSHA256, x509.ECDSAWithSHA384,
-		x509.ECDSAWithSHA512:
-	default:
-		return false
+	ecdsaSignatures := []x509.SignatureAlgorithm{
+		x509.ECDSAWithSHA1,
+		x509.ECDSAWithSHA256,
+		x509.ECDSAWithSHA384,
+		x509.ECDSAWithSHA512,
 	}
-	if bytes.Equal(c.RawIssuer, c.RawSubject) {
+	if !slices.Contains(ecdsaSignatures, c.SignatureAlgorithm) ||
+		bytes.Equal(c.RawIssuer, c.RawSubject) {
 		return false
 	}
 	var (
