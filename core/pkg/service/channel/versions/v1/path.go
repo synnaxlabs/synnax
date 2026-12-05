@@ -146,7 +146,6 @@ func (w Rewriter) Bare(res Result, keys []Key) []Key {
 	return bare
 }
 
-// channelsOf returns the channels of each node and function of program.
 // programChannels returns the channels of the nodes and functions of the program or
 // module that src holds, and none when its text does not compile under root.
 func (w Rewriter) programChannels(
@@ -169,6 +168,7 @@ func (w Rewriter) programChannels(
 	return channelsOf(program)
 }
 
+// channelsOf returns the channels of each node and function of program.
 func channelsOf(program ir.IR) []types.Channels {
 	held := make([]types.Channels, 0, len(program.Nodes)+len(program.Functions))
 	for _, n := range program.Nodes {
