@@ -154,13 +154,6 @@ func (c CoreConfig) Validate() error {
 	)
 	v.NotNil("validate_channel_names", c.validateChannelNames)
 	v.Exec(c.certFactoryConfig.Validate)
-	algorithm := c.certFactoryConfig.KeyAlgorithm
-	v.Ternary(
-		"key_algorithm",
-		c.insecure != nil && !*c.insecure && c.driverEnabled() &&
-			algorithm != "" && algorithm != cert.KeyAlgorithmRSA,
-		"must be rsa while the embedded Driver is on",
-	)
 	return v.Error()
 }
 
@@ -233,7 +226,7 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 	}
 }
 
-const secretsKeyFileName = "secrets.key"
+const secretsKeyFilename = "secrets.key"
 
 // resolveSecretsKey returns the key that encrypts stored secrets: the key setting, the
 // key file setting, a random key for a Core in memory, or the key file in the data
@@ -248,7 +241,7 @@ func (c CoreConfig) resolveSecretsKey() (secret.EncryptionKey, error) {
 	if *c.memBacked {
 		return secret.NewEncryptionKey(), nil
 	}
-	return secret.LoadEncryptionKey(filepath.Join(c.dataPath, secretsKeyFileName))
+	return secret.LoadEncryptionKey(filepath.Join(c.dataPath, secretsKeyFilename))
 }
 
 // stopTimeout bounds the whole stop of the layer lifetimes at shutdown: the wait for
@@ -516,12 +509,13 @@ func BootupCore(
 		return err
 	}
 
-	// The framer drops a command sent before the Driver takes commands.
-	select {
-	case <-serviceLayer.Driver.Ready():
-	case <-stop.Done():
-		return nil
-	case <-lifetimes.Failed():
+	// The framer drops a command sent before the Driver takes commands, and a change
+	// committed before the signals writer opens publishes nothing.
+	if !lifetimes.Await(
+		stop,
+		serviceLayer.Driver.Ready(),
+		serviceLayer.Signals.Ready(),
+	) {
 		return nil
 	}
 	rootServer, err := server.Serve(

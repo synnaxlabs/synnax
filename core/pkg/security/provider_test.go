@@ -219,7 +219,7 @@ var _ = Describe("OtelProvider", func() {
 				},
 			)
 		})
-		Describe("VerifyCertTrustAnchors", func() {
+		Describe("VerifyCertForDriver", func() {
 			It("Should accept a certificate the Core CA signed", func() {
 				fs := xfs.NewMem()
 				testutil.GenerateCerts(fs)
@@ -231,7 +231,7 @@ var _ = Describe("OtelProvider", func() {
 					"/usr/local/synnax/certs/node.crt",
 					"/usr/local/synnax/certs/node.key",
 				))
-				Expect(prov.VerifyCertTrustAnchors(src)).To(Succeed())
+				Expect(prov.VerifyCertForDriver(src)).To(Succeed())
 			})
 			It("Should accept the node certificate when its CA is absent", func() {
 				fs := xfs.NewMem()
@@ -244,7 +244,7 @@ var _ = Describe("OtelProvider", func() {
 					"/usr/local/synnax/certs/node.crt",
 					"/usr/local/synnax/certs/node.key",
 				))
-				Expect(prov.VerifyCertTrustAnchors(src)).To(Succeed())
+				Expect(prov.VerifyCertForDriver(src)).To(Succeed())
 			})
 			It("Should reject a certificate outside the trust anchors", func() {
 				fs := xfs.NewMem()
@@ -260,7 +260,7 @@ var _ = Describe("OtelProvider", func() {
 					"/usr/local/synnax/certs/node.key",
 				))
 				Expect(
-					prov.VerifyCertTrustAnchors(foreign),
+					prov.VerifyCertForDriver(foreign),
 				).To(MatchError(ContainSubstring(
 					"certificate signed by unknown authority",
 				)))
@@ -280,7 +280,7 @@ var _ = Describe("OtelProvider", func() {
 					"/usr/local/synnax/certs/chain.crt",
 					"/usr/local/synnax/certs/chain.key",
 				))
-				Expect(prov.VerifyCertTrustAnchors(src)).To(Succeed())
+				Expect(prov.VerifyCertForDriver(src)).To(Succeed())
 			})
 			It("Should surface a certificate source failure", func() {
 				fs := xfs.NewMem()
@@ -289,7 +289,7 @@ var _ = Describe("OtelProvider", func() {
 					FS:       fs,
 					Insecure: new(false),
 				}))
-				Expect(prov.VerifyCertTrustAnchors(errSource{})).
+				Expect(prov.VerifyCertForDriver(errSource{})).
 					To(MatchError(ContainSubstring("source failed")))
 			})
 		})
@@ -309,7 +309,7 @@ var _ = Describe("OtelProvider", func() {
 					Insecure: new(true),
 				}))
 				Expect(prov.VerifyCertHost(nil, "")).To(Succeed())
-				Expect(prov.VerifyCertTrustAnchors(nil)).To(Succeed())
+				Expect(prov.VerifyCertForDriver(nil)).To(Succeed())
 			})
 		})
 	})

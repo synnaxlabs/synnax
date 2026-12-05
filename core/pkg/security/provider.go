@@ -34,10 +34,12 @@ type Provider interface {
 	// check every client performs when dialing this node. It does not check the issuer:
 	// an externally issued certificate is a valid choice. No-op in insecure mode.
 	VerifyCertHost(src cert.Source, host string) error
-	// VerifyCertTrustAnchors confirms src serves a certificate chaining to one of the
-	// Core's trust anchors, the list the embedded Driver verifies against. No-op in
-	// insecure mode.
-	VerifyCertTrustAnchors(src cert.Source) error
+	// VerifyCertForDriver confirms that the embedded Driver can verify the certificate
+	// src serves: it chains to one of the Core's trust anchors, and no certificate in
+	// the chain uses an ML-DSA key or signature, which the Driver's TLS library does
+	// not
+	// accept. No-op in insecure mode.
+	VerifyCertForDriver(src cert.Source) error
 }
 
 // ProviderConfig is the configuration for creating a new Provider.

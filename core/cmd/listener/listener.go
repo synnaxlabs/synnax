@@ -223,10 +223,10 @@ func (cs Configs) Resolve(
 				)
 			}
 			if hasDriver {
-				if err = p.VerifyCertTrustAnchors(src); err != nil {
+				if err = p.VerifyCertForDriver(src); err != nil {
 					return nil, errors.Wrapf(
 						err,
-						"advertised listener %q serves a certificate outside the Core's trust anchors; the embedded Driver cannot verify it. Serve the node certificate, use the %q source, or start with --no-driver",
+						"the embedded Driver cannot verify the certificate that advertised listener %q serves. Serve an RSA or ECDSA certificate that chains to the Core's trust anchors, use the %q source, or start with --no-driver",
 						c.Address,
 						auto.SourceType,
 					)
