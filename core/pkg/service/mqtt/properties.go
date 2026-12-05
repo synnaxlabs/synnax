@@ -50,7 +50,7 @@ type sparkplugProperties struct {
 // validate checks that every ID of p can be a level of a Sparkplug B topic.
 func (p sparkplugProperties) validate() error {
 	if p.HostID != "" {
-		if err := sparkplug.ValidateID("host ID", p.HostID); err != nil {
+		if err := sparkplug.ValidateID("host", p.HostID); err != nil {
 			return err
 		}
 	}

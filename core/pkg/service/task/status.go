@@ -50,10 +50,12 @@ func Sentences(err error) string {
 		}
 		return strings.Join(lines, "\n")
 	}
+	text := errors.MessageWithout(err, validate.ErrValidation)
 	if p, ok := errors.AsType[validate.PathError](err); ok {
-		err = p.Err
+		// The text that wraps p, such as the target it names, stays.
+		text = strings.Replace(text, strings.Join(p.Path, ".")+": ", "", 1)
 	}
-	return sentence(errors.MessageWithout(err, validate.ErrValidation))
+	return sentence(text)
 }
 
 // sentence returns s with an upper case first letter and a period at its end.

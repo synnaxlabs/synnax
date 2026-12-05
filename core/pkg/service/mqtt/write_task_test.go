@@ -784,12 +784,12 @@ var _ = Describe("Write task", func() {
 					)
 					disabled["disabled"] = true
 					return writeConfig(dev, disabled),
-						"targets: the task has no enabled targets"
+						"the task has no enabled targets"
 				},
 			),
 			Entry("a null target", func(context.Context) (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"device": dev.Key, "targets": []any{nil}},
-					"targets: a target is null"
+					"the target is null"
 			}),
 			Entry("a topic that holds a wildcard",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
@@ -807,7 +807,7 @@ var _ = Describe("Write task", func() {
 					)
 					target["qos"] = "bogus"
 					return writeConfig(dev, target),
-						`target plant/x: qos: unknown value "bogus"`
+						`target plant/x: unknown QoS "bogus"`
 				},
 			),
 			Entry("a channel that does not exist",

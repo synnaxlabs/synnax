@@ -199,7 +199,7 @@ var _ = Describe("Factory", func() {
 					kafka.WriteTaskType,
 					kafka.WriteConfig{Device: dev.Key},
 				)
-				const msg = "targets: the task has no enabled targets: validation error"
+				const msg = "targets: the task has no enabled targets"
 				Expect(f.ConfigureTask(ctx, t, cmd)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(msg),
@@ -208,7 +208,7 @@ var _ = Describe("Factory", func() {
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to configure task"))
 				Expect(stat.Description).To(Equal(
-					"Targets: the task has no enabled targets. Change the config, " +
+					"The task has no enabled targets. Change the config, " +
 						"then deploy the task.",
 				))
 				Expect(stat.Details.Cmd).To(Equal(cmd))

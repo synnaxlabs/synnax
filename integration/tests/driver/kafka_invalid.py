@@ -62,7 +62,7 @@ class KafkaInvalidConfig(KafkaCase):
         assert_text(
             label,
             assert_start_rejected(self.client, task, label),
-            "Failed to configure task: Targets: the task has no enabled targets. "
+            "Failed to configure task: The task has no enabled targets. "
             "Change the config, then deploy the task.",
         )
 

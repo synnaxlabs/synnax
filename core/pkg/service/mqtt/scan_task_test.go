@@ -616,7 +616,7 @@ var _ = Describe("Scan task", func() {
 				func() (msgpack.EncodedJSON, string) {
 					return msgpack.EncodedJSON{
 						"sparkplug": map[string]any{"host_id": "scada/1"},
-					}, "Host ID: scada/1 must not hold /, +, or #. Edit the " +
+					}, "Host ID scada/1 must not hold /, +, or #. Edit the " +
 						"broker settings."
 				},
 			),
@@ -626,7 +626,7 @@ var _ = Describe("Scan task", func() {
 						"sparkplug": map[string]any{
 							"groups": []any{"plant", "l+b"},
 						},
-					}, "Group: l+b must not hold /, +, or #. Edit the broker " +
+					}, "Group ID l+b must not hold /, +, or #. Edit the broker " +
 						"settings."
 				},
 			),

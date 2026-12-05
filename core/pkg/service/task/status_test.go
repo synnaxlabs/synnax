@@ -37,6 +37,16 @@ var _ = Describe("Describe", func() {
 			),
 			"Channel 4 does not exist."+change,
 		),
+		Entry("the text that wraps a validation error with a config path",
+			errors.Wrap(
+				validate.PathedError(
+					validate.Errorf("field v: 120 is above the max 100"),
+					"bindings", "1", "value",
+				),
+				"target plant/max",
+			),
+			"Target plant/max: field v: 120 is above the max 100."+change,
+		),
 		Entry("a validation error that ends in a period with one period",
 			validate.Errorf("message %q has no fields.", "Ping"),
 			`Message "Ping" has no fields.`+change,

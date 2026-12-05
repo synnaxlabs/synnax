@@ -246,8 +246,8 @@ func enabledRecords(cfg ReadConfig) ([]topicRecord, error) {
 		}
 	}
 	if len(enabled) == 0 {
-		return nil, errors.Wrap(
-			validate.ErrValidation, "topics: at least one record must be enabled",
+		return nil, validate.PathedError(
+			validate.Errorf("at least one record must be enabled"), "topics",
 		)
 	}
 	return enabled, nil

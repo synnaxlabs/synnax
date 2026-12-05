@@ -145,7 +145,7 @@ var _ = Describe("Sparkplug B host session", func() {
 				t := newTask(ctx, rackKey, mqtt.ReadTaskType, readConfig(
 					ctx, dev, plainEntry("plant/state", field("v", data[0], "")),
 				))
-				const description = "Host ID: syn/nax must not hold /, +, or #. Edit " +
+				const description = "Host ID syn/nax must not hold /, +, or #. Edit " +
 					"the broker settings."
 				Expect(
 					factory.ConfigureTask(ctx, t, "configure"),

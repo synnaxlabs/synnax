@@ -1072,13 +1072,13 @@ var _ = Describe("Edge task", func() {
 			Entry("no device", func(ctx context.Context) (msgpack.EncodedJSON, string) {
 				cfg := valid(ctx)
 				cfg["device"] = ""
-				return cfg, "device: a broker is required"
+				return cfg, "a broker is required"
 			}),
 			Entry("a device that does not exist",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					cfg := valid(ctx)
 					cfg["device"] = "missing"
-					return cfg, "device: broker missing does not exist"
+					return cfg, "broker missing does not exist"
 				},
 			),
 			Entry("a device that is not an MQTT broker",
@@ -1097,50 +1097,53 @@ var _ = Describe("Edge task", func() {
 					})).To(Succeed())
 					cfg := valid(ctx)
 					cfg["device"] = other.Key
-					return cfg, "device: DAQ is not an MQTT broker"
+					return cfg, "DAQ is not an MQTT broker"
 				},
 			),
 			Entry("no group", func(ctx context.Context) (msgpack.EncodedJSON, string) {
 				cfg := valid(ctx)
 				cfg["group"] = ""
-				return cfg, "group: required"
+				return cfg, "the group ID is empty"
 			}),
 			Entry(
 				"no edge node",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					cfg := valid(ctx)
 					cfg["edge_node"] = ""
-					return cfg, "edge_node: required"
+					return cfg, "the edge node ID is empty"
 				},
 			),
 			Entry("a group with a topic separator",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					cfg := valid(ctx)
 					cfg["group"] = "plant/a"
-					return cfg, "group: plant/a must not hold /, +, or #"
+					return cfg, "group ID plant/a must not hold /, +, or #"
 				},
 			),
 			Entry("an edge node with a wildcard",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					cfg := valid(ctx)
 					cfg["edge_node"] = "line+1"
-					return cfg, "edge_node: line+1 must not hold /, +, or #"
+					return cfg, "edge node ID line+1 must not hold /, +, or #"
 				},
 			),
 			Entry("no tags", func(context.Context) (msgpack.EncodedJSON, string) {
-				return edgeConfig(dev), "tags: the task has no enabled tags"
+				return edgeConfig(dev), "the task has no enabled tags"
 			}),
 			Entry("only disabled tags",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					tag := edgeTag("temp", createVirtual(ctx, telem.Float64T), "double")
 					tag["disabled"] = true
-					return edgeConfig(dev, tag), "tags: the task has no enabled tags"
+					return edgeConfig(dev, tag), "the task has no enabled tags"
 				},
 			),
 			Entry("a tag with no name",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					ch := createVirtual(ctx, telem.Float64T)
-					return edgeConfig(dev, edgeTag("", ch, "double")), "tag: required"
+					return edgeConfig(
+						dev,
+						edgeTag("", ch, "double"),
+					), "the tag name is empty"
 				},
 			),
 			Entry("a channel that does not exist",
@@ -1190,7 +1193,7 @@ var _ = Describe("Edge task", func() {
 					again := edgeTag("temp", ch, "double")
 					again["key"] = "again"
 					return edgeConfig(dev, edgeTag("temp", ch, "double"), again),
-						"tags: tag temp appears more than once"
+						"tag temp appears more than once"
 				},
 			),
 			Entry("a tag named bdSeq",
@@ -1217,7 +1220,7 @@ var _ = Describe("Edge task", func() {
 					flow := edgeTag("flow", ch, "double")
 					flow["command_channel"] = cmd.Key()
 					return edgeConfig(dev, temp, flow), fmt.Sprintf(
-						"tags: tag temp and tag flow write to the same command "+
+						"tag temp and tag flow write to the same command "+
 							"channel %d",
 						cmd.Key(),
 					)
