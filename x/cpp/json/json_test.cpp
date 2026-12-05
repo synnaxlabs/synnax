@@ -2019,6 +2019,7 @@ TEST(testShape, testAbsentIndexAndPresent) {
            {"type", "string"},
            {"enum_labels", {"OFF", "ON"}},
            {"optional", false},
+           {"constant", false},
            {"sample", "\"ON\""}}}},
         {"containers", json::array()},
         {"count", 3},
