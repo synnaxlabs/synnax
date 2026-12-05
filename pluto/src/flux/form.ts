@@ -375,9 +375,7 @@ interface Committed<Data> {
 }
 
 /**
- * Keeps the answer a form committed for its client and query. Once the form commits
- * one, its state is built and its listeners carry later changes, so the form reads the
- * cache again only for another client or query.
+ * Keeps the answer a form committed for its client and query.
  * @returns a new object on each render, read from the last commit.
  */
 const useCommitted = <Query, Data>(
@@ -456,7 +454,7 @@ export const createForm = <
     if (memoQuery != null && client != null) {
       const params = { client, query: memoQuery };
       // Once the form commits an answer, its state is built and its listeners carry
-      // later changes, so it reads the cache again only for another query.
+      // later changes, so it reads the cache again only for another client or query.
       const kept = committed.answer;
       if (retrieve == null) retrieved = kept != null ? kept.data : getCached?.(params);
       else {
