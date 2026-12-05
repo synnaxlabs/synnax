@@ -355,6 +355,9 @@ const addMessage = async (
 
 const KIND_MATCH: icd.JSONMatch = { type: "string", pointer: "/kind", value: "status" };
 
+const MISSING_TEXT =
+  "The ICD no longer has this message. Pick another message format, or remove it from the task.";
+
 const createTimeChannel = async () =>
   await client.channels.create({
     name: uniqueName("time"),
@@ -2184,9 +2187,7 @@ describe("MQTT read form", () => {
       fireEvent.click(
         await screen.findByRole("treeitem", { name: /^Message not found/ }),
       );
-      await screen.findByText(
-        "The ICD has no message for this topic. Add data to make one.",
-      );
+      await screen.findByText(MISSING_TEXT);
       expect(screen.queryByRole("button", { name: "Open in editor" })).toBeNull();
     });
 
@@ -2194,7 +2195,7 @@ describe("MQTT read form", () => {
       { item: "topic", name: /JSON.*plant\/oven/ },
       { item: "message", name: /^Message not found/ },
     ])(
-      "should tell the user to remove a later message that is gone from the $item",
+      "should tell the user how to recover a later message that is gone from the $item",
       async ({ name }) => {
         const entry = await createEntry({
           fields: [createField("temperature", "float")],
@@ -2213,16 +2214,16 @@ describe("MQTT read form", () => {
               icd.remove({ path: ["messages"], key: status.key }),
             ),
         });
-        const removeIt =
-          "The ICD no longer has this message. Remove it from the topic.";
         fireEvent.click(
           await screen.findByRole("treeitem", { name: /^Message not found/ }),
         );
-        await screen.findByText(removeIt);
+        await screen.findByText(MISSING_TEXT);
         const item = screen.getByRole("treeitem", { name });
         const mark = within(item).getByRole("img", { name: "Message not found" });
         fireEvent.pointerOver(mark, { pointerType: "mouse" });
-        expect((await screen.findByRole("tooltip")).textContent).toContain(removeIt);
+        expect((await screen.findByRole("tooltip")).textContent).toContain(
+          MISSING_TEXT,
+        );
       },
     );
 

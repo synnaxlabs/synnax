@@ -138,12 +138,7 @@ const TargetItem = (props: Tree.ItemRenderProps<string>) => {
       }
       off={disabled}
     >
-      <ICD.MessageMark
-        icdKey={icdKey}
-        messages={[message]}
-        missingDescription={() => ICD.Write.MISSING_DESCRIPTION}
-        written
-      />
+      <ICD.MessageMark icdKey={icdKey} messages={[message]} written />
       <Task.EnabledCheckbox path={path.disabled} />
     </Task.Views.TreeGroupItem>
   );
@@ -196,11 +191,7 @@ const TargetDetails = ({ path, onAddField }: TargetDetailsProps) => {
             formats={payload.FORMATS}
             preview={isPreview}
           />
-          <ICD.MessageWarning
-            message={message}
-            missingDescription={ICD.Write.MISSING_DESCRIPTION}
-            written
-          />
+          <ICD.MessageWarning message={message} written />
         </PForm.Section>
       </PForm.Sections>
     </Flex.Box>

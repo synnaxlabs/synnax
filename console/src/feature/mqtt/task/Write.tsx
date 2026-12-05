@@ -207,11 +207,7 @@ const PlainTargetPane = ({
           formats={payload.FORMATS}
           preview={isPreview}
         />
-        <ICD.MessageWarning
-          message={message}
-          missingDescription={ICD.Write.MISSING_DESCRIPTION}
-          written
-        />
+        <ICD.MessageWarning message={message} written />
       </PForm.Section>
     </PForm.Sections>
   );

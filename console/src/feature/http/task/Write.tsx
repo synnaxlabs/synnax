@@ -143,14 +143,7 @@ const MessageMark = ({ itemKey }: { itemKey: string }) => {
   const icdKey = PForm.useFieldValue(path.icd, { optional: true });
   const message = PForm.useFieldValue(path.message.message, { optional: true });
   if (icdKey == null || message == null) return null;
-  return (
-    <ICD.MessageMark
-      icdKey={icdKey}
-      messages={[message]}
-      missingDescription={() => ICD.Write.MISSING_DESCRIPTION}
-      written
-    />
-  );
+  return <ICD.MessageMark icdKey={icdKey} messages={[message]} written />;
 };
 
 const TargetItem = (props: Tree.ItemRenderProps<string>) => (
@@ -192,11 +185,7 @@ const MessageDetails = ({ epKey, onAddField }: DetailsProps) => {
         formats={payload.FORMATS}
         preview={isPreview}
       />
-      <ICD.MessageWarning
-        message={message}
-        missingDescription={ICD.Write.MISSING_DESCRIPTION}
-        written
-      />
+      <ICD.MessageWarning message={message} written />
     </PForm.Section>
   );
 };
