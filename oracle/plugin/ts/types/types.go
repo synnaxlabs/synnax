@@ -1308,6 +1308,12 @@ func isArrayTypeRef(r resolution.TypeRef) bool {
 	return r.Name == "Array"
 }
 
+// isListTypeRef reports whether r is an array with no fixed size. A fixed-size array
+// renders as a tuple.
+func isListTypeRef(r resolution.TypeRef) bool {
+	return isArrayTypeRef(r) && r.ArraySize == nil
+}
+
 func hasPreserveCase(field resolution.Field) bool {
 	return hasTSExpression(field, "preserve_case", "no_preserve_case")
 }
@@ -1867,7 +1873,7 @@ func (p *Plugin) fieldSchema(
 	data *templateData,
 	needsTypeImports bool,
 ) {
-	isArray := field.Type.Name == "Array"
+	isArray := isListTypeRef(field.Type)
 	typeRefToProcess := &field.Type
 	if isArray && len(field.Type.TypeArgs) > 0 {
 		typeRefToProcess = &field.Type.TypeArgs[0]
@@ -2084,7 +2090,7 @@ func (p *Plugin) processField(
 	data *templateData,
 	needsTypeImports bool,
 ) fieldData {
-	isArray := field.Type.Name == "Array"
+	isArray := isListTypeRef(field.Type)
 	needsGetter := isSelfReference(field.Type, parentType) ||
 		isForwardReference(field.Type, data, table)
 
