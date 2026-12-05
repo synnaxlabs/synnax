@@ -20,23 +20,19 @@ import (
 // ErrRecursionDepth is returned when decoding exceeds the maximum recursion depth.
 var ErrRecursionDepth = errors.New("[orc] recursion depth exceeded")
 
-// ErrExceedStringLen is returned when a string length prefix exceeds MaxStringLen.
+// ErrExceedStringLen is returned when a string length prefix exceeds 128 MB.
 var ErrExceedStringLen = errors.New("[orc] string length exceeded")
 
-// ErrExceedCollectionLen is returned when a collection length prefix exceeds
-// MaxCollectionLen.
+// ErrExceedCollectionLen is returned when a collection length prefix exceeds 10
+// million elements.
 var ErrExceedCollectionLen = errors.New("[orc] collection length exceeded")
 
-// MaxStringLen is the maximum byte length of a string that can be decoded. In direct
-// mode (ResetBytes), the backing slice provides a natural bound. In io.Reader mode,
-// this limit prevents a corrupt length prefix from causing a massive allocation.
-// Defaults to 128 MB.
-var MaxStringLen uint32 = 128 << 20
+// maxStringLen bounds the string lengths that io.Reader mode decodes. In direct mode,
+// the backing slice bounds them.
+const maxStringLen uint32 = 128 << 20
 
-// MaxCollectionLen is the maximum number of elements that can be decoded for a slice,
-// map, or byte array. This prevents a corrupt length prefix from causing a massive
-// allocation or an effectively infinite loop. Defaults to 10 million.
-var MaxCollectionLen uint32 = 10_000_000
+// maxCollectionLen bounds the element counts of decoded slices, maps, and byte arrays.
+const maxCollectionLen uint32 = 10_000_000
 
 // MaxDecodeDepth is the maximum nesting depth when decoding recursive types. Generated
 // codecs for recursive schemas guard DecodeOrc with PushDepth(MaxDecodeDepth), so a
@@ -202,7 +198,7 @@ func (r *Reader) Bool() (bool, error) {
 }
 
 // String reads a length-prefixed string (4-byte length + raw bytes). In io.Reader mode,
-// a length above MaxStringLen is an error, so a corrupt prefix cannot cause a massive
+// a length above 128 MB is an error, so a corrupt prefix cannot cause a massive
 // allocation. In direct mode, the strings read after one ResetBytes share buffers of up
 // to 8 KB, so a string that stays alive keeps its buffer alive.
 func (r *Reader) String() (string, error) {
@@ -240,12 +236,12 @@ func (r *Reader) StringBytes() ([]byte, error) {
 		r.pos = end
 		return b, nil
 	}
-	if n > MaxStringLen {
+	if n > maxStringLen {
 		return nil, errors.Wrapf(
 			ErrExceedStringLen,
 			"length %d exceeds maximum %d",
 			n,
-			MaxStringLen,
+			maxStringLen,
 		)
 	}
 	buf := make([]byte, n)
@@ -255,7 +251,7 @@ func (r *Reader) StringBytes() ([]byte, error) {
 	return buf, nil
 }
 
-// CollectionLen reads a uint32 element count and validates it against MaxCollectionLen.
+// CollectionLen reads a uint32 element count and fails when it is above 10 million.
 // Use this instead of Uint32 when the value controls a slice, map, or byte array
 // allocation. Every element encodes to at least one byte, so in direct mode a count
 // above the number of unread bytes returns io.ErrUnexpectedEOF.
@@ -264,12 +260,12 @@ func (r *Reader) CollectionLen() (uint32, error) {
 	if err != nil {
 		return 0, err
 	}
-	if n > MaxCollectionLen {
+	if n > maxCollectionLen {
 		return 0, errors.Wrapf(
 			ErrExceedCollectionLen,
 			"length %d exceeds maximum %d",
 			n,
-			MaxCollectionLen,
+			maxCollectionLen,
 		)
 	}
 	if r.data != nil && int(n) > len(r.data)-r.pos {
@@ -279,8 +275,8 @@ func (r *Reader) CollectionLen() (uint32, error) {
 }
 
 // ReadWithLen reads a length-prefixed byte slice (4-byte length + raw bytes). The
-// declared length is validated against MaxCollectionLen to prevent a corrupt prefix
-// from causing a massive allocation.
+// declared length is validated against the 10 million limit of CollectionLen, so a
+// corrupt prefix cannot cause a massive allocation.
 func (r *Reader) ReadWithLen() ([]byte, error) {
 	n, err := r.CollectionLen()
 	if err != nil {
