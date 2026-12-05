@@ -163,6 +163,8 @@ var _ = Describe("Mem", func() {
 			GinkgoHelper()
 			f := MustOpen(fsys.Open(name, os.O_CREATE|os.O_RDWR))
 			offset := int64(1 << 10)
+			// AllocsPerRun calls the function once before it counts. The counted call
+			// must also grow the file.
 			return testing.AllocsPerRun(1, func() {
 				offset *= factor
 				MustSucceed(f.WriteAt(tail, offset))
