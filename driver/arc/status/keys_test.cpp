@@ -18,6 +18,7 @@
 
 #include "gtest/gtest.h"
 
+#include "x/cpp/fs/fs.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -140,8 +141,8 @@ TEST_F(KeysTest, ReturnsNoKeysForAnUnreadableFile) {
     std::ofstream(this->path) << "keys";
     std::filesystem::permissions(this->path, std::filesystem::perms::none);
     const auto [keys, err] = Keys::open(this->path, "cluster");
+    ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);
     ASSERT_EQ(keys, nullptr);
-    ASSERT_TRUE(err) << "read a file without read permission";
 #endif
 }
 

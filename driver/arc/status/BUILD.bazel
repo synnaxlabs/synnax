@@ -38,6 +38,7 @@ cc_test(
     deps = [
         ":status",
         "//driver/journal",
+        "//x/cpp/fs",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
         "@googletest//:gtest_main",
