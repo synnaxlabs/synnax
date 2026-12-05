@@ -18,6 +18,7 @@ import numpy as np
 
 import synnax as sy
 from framework import resources
+from framework.utils import create_time_index
 from tests.latency.latency import Latency
 from x import get_cpu_cores, get_machine_info, get_memory_info
 
@@ -59,12 +60,7 @@ class DriverNIDigitalWrite(Latency):
         self.log("Creating Channels")
 
         # Create CMD Channels
-        do_1_cmd_time = client.channels.create(
-            name="do_1_cmd_time",
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-            retrieve_if_name_exists=True,
-        )
+        do_1_cmd_time = create_time_index(client, "do_1_cmd_time")
 
         do_1_cmd = client.channels.create(
             name="do_1_cmd",
@@ -74,12 +70,7 @@ class DriverNIDigitalWrite(Latency):
         )
 
         # Create STATE Channels
-        do_state_time = client.channels.create(
-            name="do_state_time",
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-            retrieve_if_name_exists=True,
-        )
+        do_state_time = create_time_index(client, "do_state_time")
 
         do_1_state = client.channels.create(
             name="do_1_state",
@@ -199,12 +190,7 @@ class DriverNIDigitalWrite(Latency):
         )
 
         # Create latency channels and publish to Synnax
-        latency_time = client.channels.create(
-            name="latency_time",
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-            retrieve_if_name_exists=True,
-        )
+        latency_time = create_time_index(client, "latency_time")
         latency_core_ch = client.channels.create(
             name="latency_core",
             data_type=sy.DataType.FLOAT32,
