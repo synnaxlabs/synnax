@@ -210,6 +210,22 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
       handleError(exc, heading);
     };
 
+    // An ICD edit that a deploy saves makes the Core rehash the task, and the form gets
+    // the new hash later. A retrieve with schemas reads the Core, not the cache.
+    const triedHash = async (): Promise<string> => {
+      const shown = form.value().configHash;
+      if (client == null) return shown;
+      try {
+        const stored = await client.tasks.retrieve({ key: taskKey, schemas });
+        return stored.configHash;
+      } catch {
+        // The read fails when the Core is out of reach, often the cause of the failed
+        // deploy. No rehash event reaches the form then either, so its own hash is the
+        // best it has.
+        return shown;
+      }
+    };
+
     const handleDeploy = async () => {
       startCancelled.current = false;
       setFailure(undefined);
@@ -217,7 +233,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
       try {
         await deploy();
       } catch (e) {
-        const { name, status: current, configHash } = form.value();
+        const { name, status: current } = form.value();
         const running = current?.details.running === true;
         const heading = {
           name,
@@ -225,8 +241,9 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
         };
         const failed = status.fromException(e, heading);
         if (running) failed.description = `${STILL_RUNS} ${failed.description}`;
-        setFailure({ status: failed, taskStatusTime: current?.time, configHash });
         void toastUnlessShown(e, heading);
+        const configHash = await triedHash();
+        setFailure({ status: failed, taskStatusTime: current?.time, configHash });
       }
       setConfiguring(false);
     };
@@ -236,9 +253,6 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
       if (canEdit) {
         const flushed = await Promise.all([flush(), ...[...nested].map((f) => f())]);
         if (!flushed.every(Boolean)) return;
-        // The Core sets the config hash in its echo, and a failed deploy records the
-        // hash of the config that it tried.
-        await client.tasks.settled(taskKey);
         if (!deployChecked.current) {
           form.addCheck(formPath.config, deployConfigZ);
           deployChecked.current = true;

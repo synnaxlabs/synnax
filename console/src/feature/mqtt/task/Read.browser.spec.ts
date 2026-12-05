@@ -36,6 +36,7 @@ import {
   pickMessageFormat,
   pickNewMessage,
   removeField,
+  retrieveNames,
   retrieveStoredStates,
   retype,
   searchMessageFormats,
@@ -47,10 +48,10 @@ import {
   clickFailedDeploy,
   countFailedSaves,
   deployAndAwaitTask,
+  expectRedeployTooltip,
   findDetailsButton,
   findDetailsPane,
   findListButton,
-  hoverRedeploy,
   preloadForms,
   renderTaskFormTab,
   reportTaskRunning,
@@ -4551,7 +4552,7 @@ describe("MQTT read form", () => {
   });
 
   describe("deploying against a live Core", () => {
-    it("should name the ICD of each entry in the redeploy tooltip", async () => {
+    it("should name the ICD of each plain entry in the redeploy tooltip", async () => {
       const temperature = await createEntry({
         fields: [createField("temperature", "float")],
       });
@@ -4559,19 +4560,40 @@ describe("MQTT read form", () => {
         fields: [createField("pressure", "float")],
         topic: "plant/press",
       });
-      const { draft } = await renderRead({ entries: [temperature, pressure] });
-      const [first, second] = await Promise.all(
-        [temperature, pressure].map(
-          async ({ icd: key }) => await client.icds.retrieve(key),
-        ),
-      );
+      const { draft } = await renderRead({
+        entries: [temperature, createTagEntry("level"), pressure],
+      });
+      const [a, b] = await retrieveNames(client, [temperature.icd, pressure.icd]);
       await reportTaskRunning(client, draft, "stale");
-      await hoverRedeploy();
+      await expectRedeployTooltip(
+        `This task or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
+      );
+    });
+
+    it("should keep a failed deploy once the Core rehashes the task for an ICD edit that the deploy saved", async () => {
+      const { container, draft } = await renderRead({
+        fields: [createField("temperature", "float")],
+        bound: {},
+      });
+      await selectField("temperature");
+      const name = await screen.findByDisplayValue("temperature");
+      fireEvent.change(name, { target: { value: "heat" } });
+      fireEvent.blur(name);
+      await clickFailedDeploy(container);
+      // A new client reads the Core, not the cache of the form's client.
+      const core = createTestClient();
+      onTestFinished(async () => await core.close());
+      const stored = await core.tasks.retrieve({ key: draft.key });
+      expect(stored.configHash).not.toBe(draft.configHash);
       await waitFor(async () =>
-        expect((await screen.findByRole("tooltip")).textContent).toBe(
-          `This task or the ICDs ${first.name} and ${second.name} changed since deploy. Redeploy to apply.`,
+        expect((await client.tasks.retrieve({ key: draft.key })).configHash).toBe(
+          stored.configHash,
         ),
       );
+      await act(async () => {});
+      expect(
+        within(container).getByText(`The task reads no fields of ${TOPIC}`),
+      ).toBeTruthy();
     });
 
     it("should not deploy while the message format holds an invalid edit", async () => {

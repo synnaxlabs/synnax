@@ -10,13 +10,13 @@
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { TimeStamp } from "@synnaxlabs/x";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Task } from "@/platform/task";
 import {
   createTaskStatus,
-  hoverRedeploy,
+  expectRedeployTooltip,
   renderInTaskFormWithClient,
 } from "@/platform/task/testutil";
 
@@ -61,12 +61,7 @@ describe("Controls.Controls redeploy", () => {
       />,
       { client, values: DRIFTED },
     );
-    await hoverRedeploy();
-    await waitFor(async () =>
-      expect((await screen.findByRole("tooltip")).textContent).toBe(
-        "The ICD changed. Redeploy to apply.",
-      ),
-    );
+    await expectRedeployTooltip("The ICD changed. Redeploy to apply.");
   });
 
   it("should say that the config changed when it receives no tooltip", async () => {
@@ -74,11 +69,8 @@ describe("Controls.Controls redeploy", () => {
       <Task.Controls.Controls onDeploy={vi.fn()} onStop={vi.fn()} />,
       { client, values: DRIFTED },
     );
-    await hoverRedeploy();
-    await waitFor(async () =>
-      expect((await screen.findByRole("tooltip")).textContent).toBe(
-        "Configuration changed since deploy. Redeploy to apply.",
-      ),
+    await expectRedeployTooltip(
+      "Configuration changed since deploy. Redeploy to apply.",
     );
   });
 });

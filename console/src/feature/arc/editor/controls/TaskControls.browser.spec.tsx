@@ -25,7 +25,7 @@ import { createTestSink } from "@/platform/analytics/testutil";
 import {
   awaitCommand,
   clickRedeploy,
-  hoverRedeploy,
+  expectRedeployTooltip,
   reportTaskRunning,
 } from "@/platform/task/testutil";
 import {
@@ -180,12 +180,7 @@ describe("TaskControls", () => {
       gen.insert(0, "a -> b").map((op) => arc.insertChar(op)),
     );
     await renderControls(a.key);
-    await hoverRedeploy();
-    await waitFor(async () =>
-      expect((await screen.findByRole("tooltip")).textContent).toBe(
-        "Automation edited. Redeploy to apply.",
-      ),
-    );
+    await expectRedeployTooltip("Automation edited. Redeploy to apply.");
   });
 
   it("should name the module that changed in the redeploy tooltip", async () => {
@@ -228,12 +223,7 @@ describe("TaskControls", () => {
       .poll(async () => await client.arcs.retrieveChanges(a.key), { timeout: 5000 })
       .toEqual([{ type: "module", path: moduleName, kind: "changed" }]);
     await renderControls(a.key);
-    await hoverRedeploy();
-    await waitFor(async () =>
-      expect((await screen.findByRole("tooltip")).textContent).toBe(
-        `Module ${moduleName} changed. Redeploy to apply.`,
-      ),
-    );
+    await expectRedeployTooltip(`Module ${moduleName} changed. Redeploy to apply.`);
   });
 
   it("should show a module's compile status and no actions", async () => {
