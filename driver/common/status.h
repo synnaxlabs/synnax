@@ -54,25 +54,25 @@ struct StatusHandler {
         this->status.message = "Task configured";
     }
 
+    /// @brief sends the command answers that wait for a write, then returns.
     ~StatusHandler() {
-        this->close();
+        this->stop_flusher();
         if (this->flusher.joinable()) this->flusher.join();
     }
 
     StatusHandler(const StatusHandler &) = delete;
     StatusHandler &operator=(const StatusHandler &) = delete;
 
-    /// @brief drops a pending status and sends no more statuses that answer no command.
-    /// Call it when a stop without a stop status starts. Such a task is being deleted,
-    /// moved, or rebuilt, so it must write nothing more while its stop waits on
-    /// hardware.
+    /// @brief drops a pending status and the command answers that wait for a write,
+    /// and sends no more statuses that answer no command. Call it when a stop without
+    /// a stop status starts. Such a task is being deleted, moved, or rebuilt, so it
+    /// must write nothing more while its stop waits on hardware.
     void close() {
         {
             std::lock_guard lock(this->mu);
-            this->closed = true;
-            this->pending.reset();
+            this->answers.clear();
         }
-        this->cv.notify_one();
+        this->stop_flusher();
     }
 
     /// @brief resets the state handler to its initial state.
@@ -248,7 +248,7 @@ private:
     /// @brief wakes the flusher when a status starts to wait or the handler closes.
     std::condition_variable cv;
     /// @brief command answers that wait for a write in progress. The flusher sends them
-    /// in order, before pending and outside the window, even after close.
+    /// in order, before pending and outside the window.
     std::deque<synnax::task::Status> answers;
     /// @brief the latest status that waits for the window to end.
     std::optional<synnax::task::Status> pending;
@@ -264,6 +264,16 @@ private:
     std::optional<synnax::task::Status> last;
     /// @brief sends the pending status when its window ends. Started on first use.
     std::thread flusher;
+
+    /// @brief drops a pending status and ends the flusher once no answer waits.
+    void stop_flusher() {
+        {
+            std::lock_guard lock(this->mu);
+            this->closed = true;
+            this->pending.reset();
+        }
+        this->cv.notify_one();
+    }
 
     /// @brief implements reset. Requires mu.
     void reset_locked() {
