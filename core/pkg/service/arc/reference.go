@@ -118,8 +118,8 @@ func (c channelParams) eachNodeKey(
 // direction: the keys that read returns from its Base, and the channels that its graph
 // nodes set on channel params in direction. A deleted channel stays in the Arc, and a
 // detach removes the target from the list that field names and clears each node input
-// that holds it. A retarget moves each mapped key in that list and in each node input,
-// and never changes the text.
+// that holds it. When retargets is true, a retarget moves each mapped key in that list
+// and in each node input, and never changes the text. Else it cannot retarget.
 func newChannelReference(
 	name string,
 	direction types.ChanDirection,
@@ -127,9 +127,10 @@ func newChannelReference(
 	read func(Base) []channel.Key,
 	field func(*Base) *[]channel.Key,
 	params func() channelParams,
+	retargets bool,
 ) *gorp.KeyReference[Key, Arc, channel.Key] {
 	held := heldChannels{direction: direction, field: field, params: params}
-	return gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Arc, channel.Key]{
+	cfg := gorp.KeyReferenceConfig[Key, Arc, channel.Key]{
 		Name:     name,
 		Table:    string(resource.TypeChannel),
 		OnDelete: gorp.Weak,
@@ -143,9 +144,12 @@ func newChannelReference(
 			}
 			return params().nodeKeys(read(b), src.Graph, direction)
 		},
-		Detach:   held.detach,
-		Retarget: held.retarget,
-	})
+		Detach: held.detach,
+	}
+	if retargets {
+		cfg.Retarget = held.retarget
+	}
+	return gorp.NewKeyReference(cfg)
 }
 
 // heldChannels names the channels that an Arc holds in one direction: the list that
@@ -218,7 +222,7 @@ func (h heldChannels) edit(
 
 // newChannelReferences returns the references from each Arc to the channels it reads
 // and writes. params returns the channel params of the flow functions that a graph node
-// can be.
+// can be. Only the reads can retarget, so no heal moves the output of an Arc.
 func newChannelReferences(params func() channelParams) []gorp.Reference[Key, Arc] {
 	return []gorp.Reference[Key, Arc]{
 		newChannelReference(
@@ -228,6 +232,7 @@ func newChannelReferences(params func() channelParams) []gorp.Reference[Key, Arc
 			func(b Base) []channel.Key { return b.Reads },
 			func(b *Base) *[]channel.Key { return &b.Reads },
 			params,
+			true,
 		),
 		newChannelReference(
 			"writes",
@@ -236,6 +241,7 @@ func newChannelReferences(params func() channelParams) []gorp.Reference[Key, Arc
 			func(b Base) []channel.Key { return b.Writes },
 			func(b *Base) *[]channel.Key { return &b.Writes },
 			params,
+			false,
 		),
 	}
 }
