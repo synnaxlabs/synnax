@@ -1681,6 +1681,80 @@ describe("MQTT read form", () => {
       );
     });
 
+    /**
+     * Opens Add data on a broker that publishes TOPIC and PUMP with a pressure value
+     * that the held message lacks, picks each topic of picks in order, and adds.
+     */
+    const addPressure = async (rackKey: rack.Key, picks: string[]) => {
+      const scanner = await openScanner(client, rackKey);
+      const dialog = await openAddData();
+      const shapes = [createPumpShape("temperature", "pressure")];
+      await scanner.answer({
+        data: {
+          topics: [TOPIC, PUMP].map((topic) => ({
+            topic,
+            payload: "{}",
+            shapes,
+            retained: true,
+          })),
+          truncated: false,
+        },
+      });
+      for (const name of picks)
+        fireEvent.click(await dialog.findByRole("checkbox", { name }));
+      fireEvent.click(await dialog.findByRole("button", { name: /^Add \d+ fields$/ }));
+    };
+
+    /** Expects one field of held at /pressure, which TOPIC and PUMP both bind. */
+    const expectOnePressure = async (
+      held: MQTT.Task.PlainReadEntry,
+      taskKey: string,
+    ) => {
+      const pressure = await waitFor(async () => {
+        const fields = await retrieveFields(held.icd);
+        expect(fields.map(({ pointer }) => pointer)).toEqual([
+          "/time",
+          "/temperature",
+          "/pressure",
+        ]);
+        return fields[2];
+      });
+      await waitFor(async () => {
+        const entries = (await retrieveEntries(taskKey)).map(plainOf);
+        for (const topic of [TOPIC, PUMP]) {
+          const [read] = entries.find((e) => e.topic === topic)?.messages ?? [];
+          expect(read?.message).toBe(held.messages[0].message);
+          expect(read?.bindings.map(({ field }) => field)).toContain(pressure.key);
+        }
+      });
+    };
+
+    it.each([
+      ["the held topic", ["Pick oven", "Pick pump"]],
+      ["the new topic", ["Pick pump", "Pick oven"]],
+    ])(
+      "should add one field to a held message for a value that a held topic and a new topic both add, and bind it in both, when the user picks %s first",
+      async (_, picks) => {
+        const { entry } = await createHeld();
+        const { dev, draft } = await renderRead({ entries: [entry] });
+        await addPressure(dev.rack, picks);
+        await expectOnePressure(entry, draft.key);
+      },
+    );
+
+    it("should add one field to a held message for a value that two topics that read it both add, and bind it in both", async () => {
+      const { entry } = await createHeld();
+      const pump = mqtt.plainReadEntryZ.parse({
+        type: "plain",
+        icd: entry.icd,
+        topic: PUMP,
+        messages: entry.messages,
+      });
+      const { dev, draft } = await renderRead({ entries: [entry, pump] });
+      await addPressure(dev.rack, ["Pick oven", "Pick pump"]);
+      await expectOnePressure(entry, draft.key);
+    });
+
     it("should make a new message for a new topic when the user picks New message", async () => {
       const { entry } = await createHeld();
       const { dev, draft } = await renderRead({ entries: [entry] });

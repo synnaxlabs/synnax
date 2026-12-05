@@ -566,10 +566,11 @@ interface Placement {
 /**
  * Appends each draft's fields to the held message of its topic, or inserts a new
  * message for it, through the inserter of its ICD. Binds only the fields that it
- * inserts, so a field whose pointer the message holds gets no binding. An index whose
- * pointer the message holds names and binds the held field. A draft that starts to read
- * a held message appends the fields it lacks, and binds the field that holds each field
- * of the draft.
+ * inserts, so a field whose pointer the message held before the add gets no binding. An
+ * index whose pointer the message holds names and binds the held field. A draft that
+ * starts to read a held message appends the fields it lacks, and binds the field that
+ * holds each field of the draft. Drafts that add a value at one pointer to one message
+ * add one field, which each of them binds.
  */
 const placeDrafts = ({
   drafts,
@@ -580,6 +581,16 @@ const placeDrafts = ({
   inserterOf,
 }: PlaceParams): Placement => {
   const placement: Placement = { fields: new Map(), held: [], reads: [] };
+  const added = new Map<icd.MessageKey, icd.JSONField[]>();
+  const grow = (key: icd.Key, message: icd.Message, fields: icd.JSONField[]) => {
+    const grown = ICD.withFields(message, fields);
+    messages.set(
+      key,
+      (messages.get(key) ?? []).map((m) => (m.key === grown.key ? grown : m)),
+    );
+    map.getOrInsert(added, grown.key, () => []).push(...fields);
+    return grown;
+  };
   for (const draft of drafts) {
     const {
       entry,
@@ -587,15 +598,20 @@ const placeDrafts = ({
       extended,
       reused,
     } = placeOf(draft, entries, messages, home);
-    const { read, index } = draft;
+    const { read } = draft;
     const placed = map.getOrInsert(placement.fields, key, () => []);
     if (entry != null && extended != null) {
-      const appended = ICD.appendFields(inserterOf(key), extended, draft.fields);
+      const earlier = added.get(extended.key) ?? [];
+      const planned = draft.fields.map(
+        (f) => earlier.find(({ pointer }) => pointer === f.pointer) ?? f,
+      );
+      const index =
+        planned[draft.fields.findIndex(({ key }) => key === draft.index)]?.key;
+      const appended = ICD.appendFields(inserterOf(key), extended, planned);
       placed.push(...appended);
-      const fields = [...ICD.jsonFields(extended), ...appended];
-      const boundKey = (key: icd.FieldKey) =>
-        ICD.boundKey(fields, draft.fields, index, key);
-      const bound = new Set(draft.fields.map(({ key }) => boundKey(key)));
+      const fields = ICD.jsonFields(grow(key, extended, appended));
+      const boundKey = (key: icd.FieldKey) => ICD.boundKey(fields, planned, index, key);
+      const bound = new Set(planned.map(({ key }) => boundKey(key)));
       placement.held.push({
         key: entry.key,
         read,
@@ -608,6 +624,7 @@ const placeDrafts = ({
       });
       continue;
     }
+    const { index } = draft;
     if (reused != null) {
       const appended = ICD.appendFields(
         inserterOf(key),
@@ -615,11 +632,7 @@ const placeDrafts = ({
         lackingOf(draft, reused),
       );
       placed.push(...appended);
-      const grown = ICD.withFields(reused, appended);
-      messages.set(
-        key,
-        (messages.get(key) ?? []).map((m) => (m.key === grown.key ? grown : m)),
-      );
+      const grown = grow(key, reused, appended);
       const fields = ICD.jsonFields(grown);
       const holders = new Set(
         draft.fields.flatMap((f) => holderOf(fields, f, draft)?.key ?? []),
