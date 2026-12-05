@@ -36,8 +36,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
+	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -136,7 +136,7 @@ var _ = Describe("Task benchmark", Serial, func() {
 	var (
 		broker  *testBroker
 		rackKey rack.Key
-		dev     device.Device
+		dev     mqttbroker.Broker
 	)
 
 	BeforeEach(func(ctx SpecContext) {
@@ -145,7 +145,7 @@ var _ = Describe("Task benchmark", Serial, func() {
 		}
 		broker = startBroker(0)
 		rackKey = createRack(ctx)
-		dev = createBrokerDevice(ctx, rackKey, broker.port, nil)
+		dev = createBroker(ctx, rackKey, broker.port)
 	})
 
 	start := func(

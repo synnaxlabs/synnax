@@ -44,7 +44,7 @@ const (
 	// WriteTaskType is the type of a task that publishes to topics and commands
 	// Sparkplug B tags.
 	WriteTaskType = "mqtt_write"
-	// ScanTaskType is the type of the internal task that checks broker devices.
+	// ScanTaskType is the type of the internal task that checks brokers.
 	ScanTaskType = "mqtt_scan"
 	// EdgeTaskType is the type of a task that is one Sparkplug B edge node.
 	EdgeTaskType = "mqtt_sparkplug_edge"

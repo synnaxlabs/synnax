@@ -1411,7 +1411,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	mqttFactory, err := mqtt.OpenFactory(mqtt.FactoryConfig{
 		Instrumentation: cfg.Child("mqtt"),
 		DB:              cfg.Distribution.DB,
-		Device:          l.Device,
+		Brokers:         l.MQTT.Brokers,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
 		Channel:         l.Channel,
 		Framer:          l.Framer,
 		Status:          l.Status,

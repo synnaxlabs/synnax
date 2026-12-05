@@ -11,6 +11,7 @@ package mqtt_test
 
 import (
 	"context"
+	"maps"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -26,7 +27,9 @@ import (
 	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
+	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -52,6 +55,7 @@ var _ = Describe("Service", func() {
 		svc          *mqtt.Service
 		tasks        *tasktestutil.Tasks
 		statuses     *status.Service
+		racks        *rack.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		// The suite's Core holds a mqtt service and a task service of its own.
@@ -77,7 +81,7 @@ var _ = Describe("Service", func() {
 			Enumeration: enumerations,
 		}))
 		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+		racks = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
 			DB:         db,
 			HostKey:    node.Identity.HostKey,
 			Status:     statuses,
@@ -123,6 +127,23 @@ var _ = Describe("Service", func() {
 			Entry(&st).
 			Exec(ctx, db)).To(Succeed())
 		return st
+	}
+
+	// createBroker creates a broker with key on a new rack that runs MQTT.
+	createBroker := func(ctx context.Context, key mqttbroker.Key) mqttbroker.Broker {
+		GinkgoHelper()
+		r := rack.Rack{Name: "MQTT", Integrations: []string{mqttbroker.Integration}}
+		b := mqttbroker.Broker{Key: key, Name: "Plant"}
+		b.SetDefaults()
+		b.Address.Host = "127.0.0.1"
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := racks.NewWriter(tx).Create(ctx, &r); err != nil {
+				return err
+			}
+			b.Rack = r.Key
+			return svc.Brokers.NewWriter(tx).Create(ctx, &b)
+		})).To(Succeed())
+		return b
 	}
 
 	Describe("OpenService", func() {
@@ -192,7 +213,7 @@ var _ = Describe("Service", func() {
 		It("Should import a v2 read config as the same config at v3", func(
 			ctx SpecContext,
 		) {
-			Expect(tasks.CreateDevice(ctx, "broker-1")).To(Succeed())
+			b := createBroker(ctx, device.TypedKey("broker-1"))
 			m := jsonMessage(
 				"Status", nil, jsonField("temp", "/temp", icd.FloatJSONField{}),
 			)
@@ -217,8 +238,10 @@ var _ = Describe("Service", func() {
 					"data_type": "int32",
 				},
 			}}
+			current := maps.Clone(cfg)
+			current["device"] = b.Key
 			v3 := MustSucceed(
-				MustSucceed(svc.Read.Decode(ctx, 3, cfg)).Normalize(ctx, db),
+				MustSucceed(svc.Read.Decode(ctx, 3, current)).Normalize(ctx, db),
 			)
 			Expect(v3["entries"]).To(HaveLen(2))
 			Expect(
@@ -231,13 +254,13 @@ var _ = Describe("Service", func() {
 		It("Should store a plain read entry with its schema defaults", func(
 			ctx SpecContext,
 		) {
-			Expect(tasks.CreateDevice(ctx, "broker-1")).To(Succeed())
+			b := createBroker(ctx, uuid.New())
 			ic := icd.ICD{Name: "Plant"}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icds.NewWriter(tx).Create(ctx, &ic)
 			})).To(Succeed())
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
-				"device": "broker-1",
+				"device": b.Key,
 				"entries": []any{map[string]any{
 					"key":   "entry-1",
 					"type":  "plain",
@@ -247,7 +270,7 @@ var _ = Describe("Service", func() {
 			}))
 			data := MustSucceed(svc.Read.Read(ctx, db, key))
 			Expect(data["key"]).To(Equal(key.String()))
-			Expect(data["device"]).To(Equal("broker-1"))
+			Expect(data["device"]).To(Equal(b.Key.String()))
 			Expect(data["entries"]).To(HaveExactElements(SatisfyAll(
 				HaveKeyWithValue("topic", "plant/line1/temperature"),
 				HaveKeyWithValue("qos", "at_most_once"),

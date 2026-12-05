@@ -106,6 +106,9 @@ func legacyClientID(key string) string {
 	return "synnax-" + hex.EncodeToString(sum[:8])
 }
 
+// legacyMake is the make of a legacy device that is an MQTT broker.
+const legacyMake = "mqtt"
+
 // DeviceMigration returns the migration that moves each MQTT device of legacy into the
 // broker table, under device.TypedKey of its key. Its password becomes a secret, its
 // CA file a file certificate, its client certificate and key a stored certificate, and
@@ -123,7 +126,7 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 					_ device.Retrieve,
 					d *device.Device,
 				) (bool, error) {
-					return strings.EqualFold(d.Make, Make), nil
+					return strings.EqualFold(d.Make, legacyMake), nil
 				})).
 				Entries(&rows).
 				Exec(ctx, tx); err != nil {
