@@ -77,7 +77,6 @@ class ContextMenu:
         menu.get_by_role("menuitem").first.wait_for(state="visible", timeout=2000)
 
     def _visible_menu(self) -> Locator:
-        """Return the first visible context menu locator."""
         return self.page.get_by_role("menu").first
 
     def _find_option(

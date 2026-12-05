@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import TypedDict
+from typing import ClassVar, TypedDict
 
 from console.layout import LayoutClient
 from console.task.channels.labels import label as console_label
@@ -33,6 +33,8 @@ class Counter(FormMixin):
     layout: LayoutClient
     device: str
     form_values: dict[str, str | bool]
+    chan_type: ClassVar[str]
+    """The channel type that the form names, such as "Frequency"."""
 
     def __init__(
         self,
@@ -40,7 +42,6 @@ class Counter(FormMixin):
         name: str,
         device: str,
         *,
-        chan_type: str,
         port: int | None = None,
         min_val: float | None = None,
         max_val: float | None = None,
@@ -51,11 +52,11 @@ class Counter(FormMixin):
         :param layout: LayoutClient for UI operations
         :param name: Channel name
         :param device: Device identifier
-        :param chan_type: Channel type (e.g., "Edge count", "Frequency")
         :param port: Physical port number
         :param min_val: Minimum value
         :param max_val: Maximum value
         """
+        chan_type = self.chan_type
         self.layout = layout
         self.device = device
         self.name = name

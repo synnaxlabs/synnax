@@ -55,30 +55,10 @@ class HTTPInvalidConfig(SimulatorCase):
     def test_nonexistent_device(self) -> None:
         """Save a read task with a missing device key. The Core refuses it."""
         self.log("Testing: Nonexistent device key")
-        idx = create_index(self.client, "http_inv_dev_idx")
-        task = sy.http.ReadTask(
-            name="HTTP Invalid Device Test",
+        task = self._read_task(
+            "HTTP Invalid Device Test",
+            self._float_channel("http_inv_dev_idx", "http_inv_dev_ch"),
             device="nonexistent_device_key_12345",
-            rate=10,
-            endpoints=[
-                create_read_endpoint(
-                    self.client,
-                    path="/api/v1/data",
-                    bindings=[
-                        (
-                            sy.icd.FloatJSONField(
-                                name="temperature", pointer="/temperature"
-                            ),
-                            create_channel(
-                                self.client,
-                                name="http_inv_dev_ch",
-                                data_type=sy.DataType.FLOAT64,
-                                index=idx.key,
-                            ),
-                        )
-                    ],
-                ),
-            ],
         )
         message = assert_create_refused(self.client, task, "nonexistent device")
         self.log(f"  Correctly rejected (nonexistent device): {message}")
@@ -102,25 +82,7 @@ class HTTPInvalidConfig(SimulatorCase):
         """Save a read task with a Synnax channel key that doesn't exist. The Core
         refuses it before it reaches the driver."""
         self.log("Testing: Nonexistent Synnax channel key")
-        task = sy.http.ReadTask(
-            name="HTTP Invalid Channel Key Test",
-            device=self.device.key,
-            rate=10,
-            endpoints=[
-                create_read_endpoint(
-                    self.client,
-                    path="/api/v1/data",
-                    bindings=[
-                        (
-                            sy.icd.FloatJSONField(
-                                name="temperature", pointer="/temperature"
-                            ),
-                            999999999,
-                        )
-                    ],
-                ),
-            ],
-        )
+        task = self._read_task("HTTP Invalid Channel Key Test", 999999999)
         message = assert_create_refused(self.client, task, "nonexistent channel key")
         assert "channel 999999999 does not exist" in message, (
             f"Refusal should name the missing channel, got {message!r}"
@@ -130,31 +92,12 @@ class HTTPInvalidConfig(SimulatorCase):
     def test_invalid_json_pointer(self) -> None:
         """Start a read task with a JSON pointer that doesn't exist in the response."""
         self.log("Testing: Invalid JSON pointer (runtime)")
-        idx = create_index(self.client, "http_inv_ptr_idx")
-        task = sy.http.ReadTask(
-            name="HTTP Invalid JSON Pointer Test",
-            device=self.device.key,
-            rate=10,
-            endpoints=[
-                create_read_endpoint(
-                    self.client,
-                    path="/api/v1/data",
-                    bindings=[
-                        (
-                            sy.icd.FloatJSONField(
-                                name="nested",
-                                pointer="/nonexistent/deeply/nested/field",
-                            ),
-                            create_channel(
-                                self.client,
-                                name="http_inv_ptr_ch",
-                                data_type=sy.DataType.FLOAT64,
-                                index=idx.key,
-                            ),
-                        )
-                    ],
-                ),
-            ],
+        task = self._read_task(
+            "HTTP Invalid JSON Pointer Test",
+            self._float_channel("http_inv_ptr_idx", "http_inv_ptr_ch"),
+            field=sy.icd.FloatJSONField(
+                name="nested", pointer="/nonexistent/deeply/nested/field"
+            ),
         )
         message = assert_start_rejected(self.client, task, "invalid JSON pointer")
         assert (
@@ -166,35 +109,38 @@ class HTTPInvalidConfig(SimulatorCase):
     def test_duplicate_channel(self) -> None:
         """Configure and run two tasks that use the same channel."""
         self.log("Testing: Duplicate channel (two tasks on same channel)")
-        idx = create_index(self.client, "http_dup_ch_idx")
-        shared_ch_key = create_channel(
-            self.client,
-            name="http_dup_ch",
-            data_type=sy.DataType.FLOAT64,
-            index=idx.key,
+        shared_ch_key = self._float_channel("http_dup_ch_idx", "http_dup_ch")
+        task_a = self._read_task("HTTP Dup Channel Task A", shared_ch_key)
+        task_b = self._read_task("HTTP Dup Channel Task B", shared_ch_key)
+        assert_duplicate_channel_rejected(self, task_a, task_b)
+
+    def _float_channel(self, index_name: str, name: str) -> int:
+        """Create a float64 channel on a new index and return its key."""
+        idx = create_index(self.client, index_name)
+        return create_channel(
+            self.client, name=name, data_type=sy.DataType.FLOAT64, index=idx.key
         )
 
-        def _make_task(name: str) -> sy.http.ReadTask:
-            return sy.http.ReadTask(
-                name=name,
-                device=self.device.key,
-                rate=10,
-                endpoints=[
-                    create_read_endpoint(
-                        self.client,
-                        path="/api/v1/data",
-                        bindings=[
-                            (
-                                sy.icd.FloatJSONField(
-                                    name="temperature", pointer="/temperature"
-                                ),
-                                shared_ch_key,
-                            )
-                        ],
-                    ),
-                ],
-            )
-
-        task_a = _make_task("HTTP Dup Channel Task A")
-        task_b = _make_task("HTTP Dup Channel Task B")
-        assert_duplicate_channel_rejected(self, task_a, task_b)
+    def _read_task(
+        self,
+        name: str,
+        channel: int,
+        *,
+        device: str | None = None,
+        field: sy.icd.FloatJSONField | None = None,
+    ) -> sy.http.ReadTask:
+        """Return a read task that polls /api/v1/data at 10 Hz and writes field, the
+        temperature by default, to channel. It reads the simulator's device unless
+        device says otherwise."""
+        if field is None:
+            field = sy.icd.FloatJSONField(name="temperature", pointer="/temperature")
+        return sy.http.ReadTask(
+            name=name,
+            device=self.device.key if device is None else device,
+            rate=10,
+            endpoints=[
+                create_read_endpoint(
+                    self.client, path="/api/v1/data", bindings=[(field, channel)]
+                ),
+            ],
+        )

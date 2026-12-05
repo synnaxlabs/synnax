@@ -14,6 +14,7 @@ it with an error status when the task is started.
 """
 
 import platform
+from uuid import uuid4
 
 import synnax as sy
 from framework import resources
@@ -61,11 +62,11 @@ class NIInvalidConfig(TestCase):
         idx = create_index(self.client, "ni_invalid_port_idx")
         task = sy.ni.AnalogReadTask(
             name="NI Invalid Port Test",
-            device=self.devices["E101Mod4"].key,
             sample_rate=100 * sy.Rate.HZ,
             stream_rate=25 * sy.Rate.HZ,
             channels=[
                 sy.ni.AIVoltageChannel(
+                    device=self.devices["E101Mod4"].key,
                     port=99,
                     channel=create_channel(
                         self.client,
@@ -86,11 +87,11 @@ class NIInvalidConfig(TestCase):
         idx = create_index(self.client, "ni_wrong_type_idx")
         task = sy.ni.AnalogReadTask(
             name="NI Wrong Channel Type Test",
-            device=self.devices["E101Mod4"].key,
             sample_rate=100 * sy.Rate.HZ,
             stream_rate=25 * sy.Rate.HZ,
             channels=[
                 sy.ni.AIRTDChannel(
+                    device=self.devices["E101Mod4"].key,
                     port=0,
                     channel=create_channel(
                         self.client,
@@ -116,11 +117,11 @@ class NIInvalidConfig(TestCase):
         idx = create_index(self.client, "ni_oor_idx")
         task = sy.ni.AnalogReadTask(
             name="NI Out-of-Range Test",
-            device=self.devices["E101Mod4"].key,
             sample_rate=100 * sy.Rate.HZ,
             stream_rate=25 * sy.Rate.HZ,
             channels=[
                 sy.ni.AIVoltageChannel(
+                    device=self.devices["E101Mod4"].key,
                     port=0,
                     channel=create_channel(
                         self.client,
@@ -149,11 +150,11 @@ class NIInvalidConfig(TestCase):
         def _make_task(name: str) -> sy.ni.AnalogReadTask:
             return sy.ni.AnalogReadTask(
                 name=name,
-                device=self.devices["E101Mod4"].key,
                 sample_rate=100 * sy.Rate.HZ,
                 stream_rate=25 * sy.Rate.HZ,
                 channels=[
                     sy.ni.AIVoltageChannel(
+                        device=self.devices["E101Mod4"].key,
                         port=0,
                         channel=shared_ch_key,
                         terminal_config="Cfg_Default",
@@ -187,13 +188,13 @@ class NIMissingLibraries(HardwareCase):
     def run(self) -> None:
         self.log("Testing: NI task on machine without NI-DAQmx libraries")
         rack = self.client.racks.retrieve(name=self.options.driver_rack)
-        [device] = self.create_test_devices(
+        [device] = self.create_test_ni_devices(
             [
-                sy.ni.Device(
+                sy.ni.device.Device(
                     identifier="NoLibs",
                     name="NI Missing Libraries Device",
                     model="NI 9205",
-                    location="Dev1",
+                    resource_name=str(uuid4()),
                     rack=rack.key,
                 )
             ]
@@ -207,11 +208,11 @@ class NIMissingLibraries(HardwareCase):
         )
         task = sy.ni.AnalogReadTask(
             name="NI Missing Libraries Test",
-            device=device.key,
             sample_rate=100 * sy.Rate.HZ,
             stream_rate=25 * sy.Rate.HZ,
             channels=[
                 sy.ni.AIVoltageChannel(
+                    device=device.key,
                     port=0,
                     channel=ch_key,
                     terminal_config="Cfg_Default",
