@@ -248,6 +248,8 @@ struct TrackingTaskState {
     std::atomic<bool> stop_will_reconfigure{false};
     /// @brief the number of instances that were not stopped when this one started.
     std::atomic<size_t> live_at_start{0};
+    /// @brief the context of the instance.
+    std::weak_ptr<Context> ctx;
 };
 
 class TrackingTask final : public Task {
@@ -261,6 +263,7 @@ public:
         std::shared_ptr<TrackingTaskState> state
     ):
         sy_task(task), state(std::move(state)) {
+        this->state->ctx = ctx;
         synnax::task::Status status{
             .variant = synnax::status::VARIANT_SUCCESS,
             .message = "configured",
@@ -5169,7 +5172,9 @@ TEST_F(TaskManagerTest, RackMoveBackWritesStatusesAgain) {
     send_start(client, task, "s2");
     EVENTUALLY([&] { return first->stopped.load(); }, [] { return "not stopped"; });
     // The worker drops the status after the instance stops and is destroyed.
-    std::this_thread::sleep_for((200 * x::telem::MILLISECOND).chrono());
+    const auto ctx = first->ctx.lock();
+    ASSERT_NE(ctx, nullptr);
+    ASSERT_EVENTUALLY_FALSE(ctx->latest_status(task.key).has_value());
 
     edit_task(client, task, {synnax::task::set({.path = {"rack"}, .value = rack.key})});
     const auto since = x::telem::TimeStamp::now();
