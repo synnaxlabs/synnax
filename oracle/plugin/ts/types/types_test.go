@@ -4396,6 +4396,31 @@ var _ = Describe("TS Union Generation", func() {
 	)
 
 	It(
+		"Should name a dropped base field by its wire key in the omit",
+		func() {
+			source := `
+			@ts output "out"
+
+			BaseAIChan struct {
+				channel_id uint32
+				enabled bool
+			}
+
+			AIChannel union on type extends BaseAIChan {
+				ai_voltage {}
+				ai_temp_builtin {
+					-channel_id
+					units string
+				}
+			}
+		`
+			resp := MustGenerate(source, "ni", loader, typesPlugin)
+			ExpectContent(resp, "types.gen.ts").
+				ToContain("channelId: z.uint32()", ".omit({ channelId: true })")
+		},
+	)
+
+	It(
 		"Should compose the union base and payload via extend, not flatten",
 		func() {
 			source := `
