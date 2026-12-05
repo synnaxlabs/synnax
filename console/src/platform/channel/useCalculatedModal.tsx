@@ -23,7 +23,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Arc, Channel, Code } from "@synnaxlabs/pluto";
 import { primitive } from "@synnaxlabs/x";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Analytics } from "@/platform/analytics";
 import { ContextMenu } from "@/platform/context-menu";
@@ -56,6 +56,7 @@ const Calculated = ({
 }: Modals.ContentProps<CalculatedModalParams, void>) => {
   const isEdit = primitive.isNonZero(channelKey);
   const { capture } = Analytics.use();
+  const nameRef = useRef<HTMLInputElement>(null);
   const {
     form,
     variant,
@@ -70,8 +71,9 @@ const Calculated = ({
         return;
       }
       reset();
-      // The editor reads its value only on mount.
+      // The editor reads its value only on mount. Remounting it drops focus.
       setResets((n) => n + 1);
+      nameRef.current?.focus();
     },
   });
   Modals.useBusy(variant === "loading");
@@ -93,7 +95,7 @@ const Calculated = ({
             path={path.name}
             showLabel={false}
             padHelpText={false}
-            inputProps={NAME_INPUT_PROPS}
+            inputProps={{ ...NAME_INPUT_PROPS, ref: nameRef }}
           />
           <Form.Field path={path.expression} grow>
             {({ value, onChange }) => (

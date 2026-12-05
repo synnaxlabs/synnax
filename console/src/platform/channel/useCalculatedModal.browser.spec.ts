@@ -139,6 +139,31 @@ describe("useCalculatedModal", () => {
       expect(document.querySelector(".pluto-editor .view-lines")?.textContent).toBe("");
     });
 
+    it("should focus the name field after a create from the editor", async () => {
+      await openModal();
+      const name = uniqueName("calc_focus");
+      fireEvent.change(screen.getByPlaceholderText("Channel name"), {
+        target: { value: name },
+      });
+      fireEvent.click(getSwitch("Create more"));
+      const editor = document.querySelector<HTMLElement>(".pluto-editor .view-lines");
+      if (editor == null) throw new Error("expression editor not found");
+      await userEvent.click(editor);
+      await userEvent.keyboard("return 1");
+      await act(async () => {
+        fireEvent.click(findButton("Create"));
+      });
+      await waitFor(async () => {
+        const created = await client.channels.retrieve(name);
+        expect(created.expression).toBe("return 1");
+      });
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          screen.getByPlaceholderText("Channel name"),
+        ),
+      );
+    });
+
     it("should not offer create more when editing a channel", async () => {
       const ch = await client.channels.create({
         name: uniqueName("calc"),
