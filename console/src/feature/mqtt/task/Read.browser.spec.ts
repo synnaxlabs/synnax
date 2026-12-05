@@ -4692,9 +4692,10 @@ describe("MQTT read form", () => {
       const mode = createField("mode", "string");
       const { container, dev, draft } = await renderRead({ fields: [mode] });
       await deploy(container, draft.key);
-      const { index, channels } = await retrieveStored(dev.key, firstMessage(draft));
-      expect(index).toBe(0);
-      const ch = await client.channels.retrieve(channels["/mode"]);
+      // A broker stores no read for a message with no index.
+      expect(await retrieveStored(dev.key, firstMessage(draft))).toBeUndefined();
+      const [{ channel }] = await retrieveBindings(draft.key);
+      const ch = await client.channels.retrieve(channel);
       expect(ch.virtual).toBe(true);
       expect(ch.dataType.equals(DataType.STRING)).toBe(true);
     });
@@ -4984,11 +4985,10 @@ describe("MQTT read form", () => {
       );
       const created = await deploy(container, draft.key);
       const [, deployed] = plainOf(created.config.entries[0]).messages;
-      const { index, channels } = await retrieveStored(dev.key, status.key);
-      expect(index).toBe(0);
+      expect(await retrieveStored(dev.key, status.key)).toBeUndefined();
       expect(deployed.index).toBeUndefined();
-      expect(deployed.bindings[0].channel).toBe(channels["/mode"]);
-      const ch = await client.channels.retrieve(channels["/mode"]);
+      const ch = await client.channels.retrieve(deployed.bindings[0].channel);
+      expect(ch.virtual).toBe(true);
       expect(ch.name).toBe(`${dev.name}_plant_oven_mode`);
     });
 
@@ -5142,10 +5142,11 @@ describe("MQTT read form", () => {
       );
       try {
         await clickFailedDeploy(container);
+        // The deploy must fail while the plan is rejected.
+        await waitFor(() => expect(statuses).toContainEqual(START_FAILURE));
       } finally {
         reject.mockRestore();
       }
-      expect(statuses).toContainEqual(START_FAILURE);
       const made = await client.channels.retrieve({ searchTerm: dev.name });
       expect(
         made.map(({ name }) => name).filter((n) => n.startsWith(dev.name)),
