@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -254,8 +255,12 @@ var _ = Describe("DeviceMigration", func() {
 		store := func(ctx SpecContext, dev device.Device) uuid.UUID {
 			GinkgoHelper()
 			key := device.TypedKey(dev.Key)
-			cfg := sift.StreamConfig{Device: &key}
-			cfg.Key = uuid.New()
+			cfg := sift.StreamConfig{
+				StartConfig: task.StartConfig{
+					KeyedConfig: task.KeyedConfig{Key: uuid.New()},
+				},
+				Device: &key,
+			}
 			Expect(gorp.WrapWriter[uuid.UUID, sift.StreamConfig](db).Set(ctx, cfg)).
 				To(Succeed())
 			return cfg.Key
