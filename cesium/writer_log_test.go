@@ -138,6 +138,20 @@ var _ = Describe("Writer on the pointer log", func() {
 		)
 	})
 
+	It("Should stamp and commit the frames of an unstored writer whose clock stamps "+
+		"do not rise", func(ctx SpecContext) {
+		stream := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    idx,
+			Channels: keys,
+			Start:    10 * telem.SecondTS,
+			Unstored: true,
+		}))
+		MustSucceed2(stream.Write(ctx, frame(12, 11), nil))
+		MustSucceed2(stream.Write(ctx, frame(10), nil))
+		Expect(MustSucceed2(stream.Commit(ctx, nil))).To(Equal(10*telem.SecondTS + 1))
+		Expect(stream.Close()).To(Succeed())
+	})
+
 	It("Should let a persist-only writer fill the time between the stretches of a "+
 		"live writer", func(ctx SpecContext) {
 		w := openWriter(ctx, 10*telem.SecondTS)
