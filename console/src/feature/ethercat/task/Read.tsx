@@ -33,6 +33,7 @@ import {
   bindOrphanedChannels,
   checkOrCreateIndex,
   fillStartupParameters,
+  retrieveByName,
   retrieveSlaves,
 } from "@/feature/ethercat/task/configure";
 import { createSlaveReadChannel } from "@/feature/ethercat/task/create";
@@ -41,12 +42,14 @@ import {
   bindReadChannel,
   createReadChannel,
   type DataTypes,
+  deployedReadChannelName,
   deployReadConfigZ,
   entryAt,
   type EntryReadChannel,
   hasEntry,
   mappedChannels,
   READ_SCHEMAS,
+  readBaseNames,
   type ReadChannel,
   readChannelName,
   readChannelOf,
@@ -205,16 +208,21 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     const missing = channels.filter((ch) => readChannelOf(slave, ch, dataTypes) === 0);
     return { slave, channels, missing };
   });
-  checkNamesUnique(
-    plans.flatMap(({ slave, missing }) =>
-      missing.map((ch) => readChannelName(slave, ch, dataTypes)),
+  const byName = await retrieveByName(
+    client,
+    unique.unique(
+      plans.flatMap(({ slave, channels }) => readBaseNames(slave, channels, dataTypes)),
     ),
+  );
+  const nameOf = (slave: ethercat.slave.Slave, ch: EntryReadChannel) =>
+    deployedReadChannelName(slave, ch, dataTypes, byName);
+  checkNamesUnique(
+    plans.flatMap(({ slave, missing }) => missing.map((ch) => nameOf(slave, ch))),
   );
 
   for (const plan of plans) {
     const { slave, channels } = plan;
     const before = deep.copy(slave);
-    const nameOf = (ch: EntryReadChannel) => readChannelName(slave, ch, dataTypes);
     const { index, changed } = await checkOrCreateIndex(
       client,
       slave,
@@ -227,7 +235,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     const toCreate = await bindOrphanedChannels({
       client,
       channels: missing,
-      names: missing.map(nameOf),
+      names: missing.map((ch) => nameOf(slave, ch)),
       index: () => index,
       mapped: mappedChannels(slave),
       bind: (ch, key) => bindReadChannel(slave, ch, key, dataTypes),
@@ -237,7 +245,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     if (toCreate.length > 0) {
       const created = await client.channels.create(
         toCreate.map((ch) => ({
-          name: nameOf(ch),
+          name: nameOf(slave, ch),
           dataType: readDataType(ch),
           index,
         })),

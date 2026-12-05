@@ -2066,7 +2066,7 @@ describe("Read", () => {
       return { identifier, slave, statusChannel, deploy };
     };
 
-    it("should get its own channel, and the first type should keep its channel", async () => {
+    it("should get its own channel, and take back the first channel for the first type", async () => {
       const { identifier, slave, deploy } = await createStatusSlave();
       const [first] = await deploy(["uint16"]);
       const [typed] = await deploy(["int16"]);
@@ -2076,20 +2076,13 @@ describe("Read", () => {
       expect(created.dataType.toString()).toBe("int16");
       const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
       expect(updated.readBindings).toEqual([
-        {
-          index: 0x6000,
-          subIndex: 1,
-          samples: "raw",
-          channel: first,
-        },
-        {
-          index: 0x6000,
-          subIndex: 1,
-          samples: "raw",
-          channel: typed,
-        },
+        { index: 0x6000, subIndex: 1, samples: "raw", channel: typed },
       ]);
       expect(await deploy(["uint16"])).toEqual([first]);
+      const restored = await client.ethercat.slaves.retrieve({ key: slave.key });
+      expect(restored.readBindings).toEqual([
+        { index: 0x6000, subIndex: 1, samples: "raw", channel: first },
+      ]);
     });
 
     it("should end the name the user gave it in its type", async () => {
