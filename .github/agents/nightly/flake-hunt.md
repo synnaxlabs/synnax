@@ -47,5 +47,6 @@ reproduce, run the test in a loop under load, as in `ginkgo --repeat=50 --race`.
 
 Never fix a flake with a retry, a longer timeout, a sleep, a skip, or a weaker
 assertion. When the code shows the fault, fix it even when the loop does not fail. When
-you cannot find the fault, put the test, the runs, and the log lines in the report. One
-PR per flake.
+you cannot find the fault, put the test, the runs, and the log lines in the report.
+Batch the flake fixes of one package in one PR ("Batches" above), and name each flake
+and its cause in the body.
