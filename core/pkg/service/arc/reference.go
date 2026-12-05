@@ -236,8 +236,8 @@ func newChannelReference(
 // reads, the channels it reads; graph_writes, the channels that a graph Arc can write;
 // and text_writes, the writes list of a text Arc. Only reads and text_writes can
 // retarget, so no heal moves the output of a graph Arc, while the lists of a text Arc
-// only cache the channels that its text binds. params returns the channel params of
-// the flow functions that a graph node can be.
+// only cache the channels that its text binds. params returns the channel params of the
+// flow functions that a graph node can be.
 func newChannelReferences(params func() channelParams) []gorp.Reference[Key, Arc] {
 	reads := func(b *Base) *[]channel.Key { return &b.Reads }
 	writes := func(b *Base) *[]channel.Key { return &b.Writes }

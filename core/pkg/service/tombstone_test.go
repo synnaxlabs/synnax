@@ -761,8 +761,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			return k, before, healed.Base(), live
 		}
 		// createGraphArc creates a graph Arc with functions and a node for each entry
-		// of
-		// inputs.
+		// of inputs.
 		createGraphArc := func(
 			ctx SpecContext,
 			functions ir.Functions,
