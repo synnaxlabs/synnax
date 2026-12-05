@@ -213,7 +213,6 @@ func (s *Server) Close() error {
 	return errors.Combine(s.closeListeners(), s.shutdown.Close())
 }
 
-// closeListeners closes every bound listener.
 func (s *Server) closeListeners() (err error) {
 	for _, l := range s.listeners {
 		err = errors.Combine(err, l.Close())
