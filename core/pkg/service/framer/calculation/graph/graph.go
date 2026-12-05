@@ -679,7 +679,6 @@ func (g *Graph) addDeps(
 	return depChannels, calcDeps, nil
 }
 
-// fetchChannels retrieves channels by their keys.
 func (g *Graph) fetchChannels(
 	ctx context.Context,
 	keys []channel.Key,
