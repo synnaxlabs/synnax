@@ -1344,6 +1344,7 @@ describe("Kafka Write form", () => {
           expect(await retrieveHash()).not.toBe(deployed.configHash),
         );
         await waitFor(() => expect(requests.idle()).toBe(true));
+        await waitFor(() => expect(changes.held()).toBeGreaterThan(0));
         changes.release();
         const cmd = await awaitCommand(streamer, draft.key, "start");
         expect(cmd.configHash).toBe(await retrieveHash());
