@@ -5118,14 +5118,15 @@ TEST_F(TaskManagerTest, RackMoveDropsStatusFromResend) {
         return s.message == "Failed to configure task";
     });
 
+    ASSERT_TRUE(f->captured_ctx->latest_status(moved.key).has_value());
     auto other = ASSERT_NIL_P(client->racks.create("move_target"));
     edit_task(
         client,
         moved,
         {synnax::task::set({.path = {"rack"}, .value = other.key})}
     );
-    // The set event that moves the task carries no signal that it was handled.
-    std::this_thread::sleep_for((200 * x::telem::MILLISECOND).chrono());
+    // The manager drops the status of a task once it handles the move.
+    ASSERT_EVENTUALLY_FALSE(f->captured_ctx->latest_status(moved.key).has_value());
 
     const auto since = x::telem::TimeStamp::now();
     ASSERT_NIL(f->captured_ctx->resend_statuses());
@@ -5204,9 +5205,10 @@ TEST_F(TaskManagerTest, DeleteDropsStatusFromResend) {
     send_start(client, deleted);
     WAIT_FOR_TASK_STATUS(streamer, deleted, is_running);
 
+    ASSERT_TRUE(f->captured_ctx->latest_status(deleted.key).has_value());
     ASSERT_NIL(rack.tasks.del(deleted.key));
-    // The delete event carries no signal that it was handled.
-    std::this_thread::sleep_for((200 * x::telem::MILLISECOND).chrono());
+    // The manager drops the status of a task once it handles the delete.
+    ASSERT_EVENTUALLY_FALSE(f->captured_ctx->latest_status(deleted.key).has_value());
 
     const auto since = x::telem::TimeStamp::now();
     ASSERT_NIL(f->captured_ctx->resend_statuses());
