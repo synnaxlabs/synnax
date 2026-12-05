@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Synnax, task } from "@synnaxlabs/client";
+import { modbus, type Synnax, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -289,7 +289,7 @@ describe("Write", () => {
     const { container } = await renderWrite({
       client,
       taskKey: draft.key,
-      as: await createChannelReadOnlyClient(client),
+      as: await createChannelReadOnlyClient(client, [modbus.server.TYPE_RESOURCE_ID]),
     });
     await screen.findByText(dev.name);
     fireEvent.click(getIconButton(container, "add"));
