@@ -212,6 +212,7 @@ const PlainTargetPane = ({
           missingDescription={ICD.Write.MISSING_DESCRIPTION}
           written
         />
+        <ICD.Write.ChannelWarning path={path.message.bindings} message={message} />
       </PForm.Section>
     </PForm.Sections>
   );
@@ -482,9 +483,6 @@ const Targets = ({
           onClick={handleAdd}
         />
       )}
-      {plain.map(({ key, icd: icdKey }) => (
-        <ICD.Write.Suit key={key} icdKey={icdKey} path={plainPath(key).message} />
-      ))}
     </Task.Views.Panes>
   );
 };

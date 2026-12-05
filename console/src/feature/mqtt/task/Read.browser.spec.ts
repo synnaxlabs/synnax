@@ -40,12 +40,10 @@ import {
   retype,
   searchMessageFormats,
   selectedIn,
-  setField,
 } from "@/platform/icd/testutil";
 import {
   clickDeploy,
   clickFailedDeploy,
-  countFailedSaves,
   deployAndAwaitTask,
   findDetailsButton,
   findDetailsPane,
@@ -54,7 +52,6 @@ import {
   renderTaskFormTab,
   reportTaskStopped,
   START_FAILURE,
-  toggleRefused,
 } from "@/platform/task/testutil";
 import { createKeyEndingIn, findDialogTriggerByText } from "@/testutil";
 
@@ -1615,6 +1612,24 @@ describe("MQTT read form", () => {
     });
   });
 
+  it("should let the user read the arrival time when the index field stops being a timestamp", async () => {
+    const time = createTimeField();
+    const temperature = createField("temperature", "float");
+    const entry = await createEntry({ fields: [time, temperature], index: time.key });
+    const { draft } = await renderRead({ entries: [entry] });
+    await screen.findByRole("button", { name: "Payload value" });
+    await retype(client, messageOf(entry), time, "float");
+    await screen.findByText(
+      "The field time is no longer a timestamp, so it cannot be the index.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Arrival time" }));
+    await waitFor(async () => {
+      const [read] = plainOf((await retrieveEntries(draft.key))[0]).messages;
+      expect(read.index).toBeUndefined();
+      expect(read.bindings.map(({ field }) => field)).toEqual([temperature.key]);
+    });
+  });
+
   it("should store the default and mapping set in the details of a field", async () => {
     const { draft } = await renderRead({ fields: [createField("state", "string")] });
     await selectField("state");
@@ -2107,43 +2122,6 @@ describe("MQTT read form", () => {
     expect(option.textContent).toContain(
       "It has a constant default, so it cannot be the index.",
     );
-  });
-
-  it("should send a refused correction of a read once, and again on the next format change", async () => {
-    const time = createTimeField();
-    const temperature = createField("temperature", "float");
-    const mode = createField("mode", "string");
-    const entry = await createEntry({
-      fields: [time, temperature, mode],
-      index: time.key,
-    });
-    const { draft, statuses } = await renderRead({ entries: [entry] });
-    fireEvent.click(await screen.findByRole("treeitem", { name: /JSON.*plant\/oven/ }));
-    const { message } = messageOf(entry);
-    const fields = ["messages", message, "payload", "fields"];
-    // The index field takes a default, so the Core refuses each save.
-    const defaulted = icd.jsonFieldZ.parse({
-      ...time,
-      default: { type: "constant", value: TimeStamp.milliseconds(1_700_000_000_000) },
-    });
-    // A read cannot take bytes at pointer "", so the form unbinds mode. The Core
-    // unbinds only a field that is gone, so only the form corrects the read.
-    const unreadable = icd.jsonFieldZ.parse({ ...mode, type: "bytes", pointer: "" });
-    await client.icds.dispatch(entry.icd, [
-      icd.set({ path: [...fields, mode.key], value: unreadable }),
-      icd.set({ path: [...fields, time.key], value: defaulted }),
-    ]);
-    await waitFor(() => expect(countFailedSaves(statuses)).toBeGreaterThan(0));
-    await toggleRefused("Ignore retained");
-    expect(countFailedSaves(statuses)).toBe(2);
-    await setField(client, messageOf(entry), time);
-    await waitFor(async () =>
-      expect((await retrieveBindings(draft.key)).map(({ field }) => field)).toEqual([
-        time.key,
-        temperature.key,
-      ]),
-    );
-    expect(countFailedSaves(statuses)).toBe(2);
   });
 
   describe("messages", () => {
@@ -3973,80 +3951,115 @@ describe("MQTT read form", () => {
       );
     });
 
-    it("should unbind a channel that the kind of its field no longer converts to", async () => {
+    /** Deploys the task, then @returns the channel that the field count reads into. */
+    const deployCount = async ({
+      container,
+      dev,
+      draft,
+    }: Awaited<ReturnType<typeof renderRead>>) => {
+      await deploy(container, draft.key);
+      const { channels } = await retrieveStored(dev.key, firstMessage(draft));
+      return await client.channels.retrieve(channels["/count"]);
+    };
+
+    /** Creates the int64 channel that an integer field named count reads into. */
+    const createCount = async () => {
       const ch = await client.channels.create({
         name: uniqueName("count"),
         dataType: DataType.INT64,
         virtual: true,
       });
       const count = createField("count", "integer");
+      return { ch, count };
+    };
+
+    it("should keep a channel that the kind of its field no longer converts to, and replace it on deploy", async () => {
+      const { ch, count } = await createCount();
       const entry = await createEntry({
         fields: [count],
         bound: { [count.key]: ch.key },
       });
-      const { draft } = await renderRead({
+      const rendered = await renderRead({
         entries: [entry],
         beforeRender: () => retype(client, messageOf(entry), count, "float"),
       });
-      await waitFor(async () =>
-        expect(await retrieveBindings(draft.key)).toEqual([
-          { field: count.key, channel: 0 },
-        ]),
-      );
+      await selectField("count");
+      await screen.findByDisplayValue(ch.name);
+      expect(await retrieveBindings(rendered.draft.key)).toEqual([
+        { field: count.key, channel: ch.key },
+      ]);
+      const replaced = await deployCount(rendered);
+      expect(replaced.key).not.toBe(ch.key);
+      expect(replaced.dataType.toString()).toBe("float64");
     });
 
-    it("should unbind an integer channel when its field gains a scale", async () => {
-      const ch = await client.channels.create({
-        name: uniqueName("count"),
-        dataType: DataType.INT64,
-        virtual: true,
-      });
-      const count = createField("count", "integer");
+    it("should say at the field that its channel no longer fits it", async () => {
+      const { ch, count } = await createCount();
       const entry = await createEntry({
         fields: [count],
         bound: { [count.key]: ch.key },
       });
-      const { draft } = await renderRead({ entries: [entry] });
+      await renderRead({
+        entries: [entry],
+        beforeRender: () => retype(client, messageOf(entry), count, "float"),
+      });
       await selectField("count");
-      const scale = await screen.findByLabelText("Scale");
-      fireEvent.change(scale, { target: { value: "0.5" } });
-      fireEvent.blur(scale);
-      await waitFor(async () =>
-        expect(await retrieveBindings(draft.key)).toEqual([
-          { field: count.key, channel: 0 },
-        ]),
+      await screen.findByText(
+        "This field no longer fits its channel. Deploy creates a new channel for it.",
       );
     });
 
-    it("should unbind a channel when the same edit drops the data type of its binding", async () => {
-      const ch = await client.channels.create({
-        name: uniqueName("count"),
-        dataType: DataType.INT64,
-        virtual: true,
-      });
+    it("should say at the field that its data type no longer fits it", async () => {
       const count = createField("count", "integer");
+      const entry = await createEntry({ fields: [count] });
+      const [read] = entry.messages;
+      const binding = { field: count.key, channel: 0, dataType: "int64" };
+      await renderRead({
+        entries: [{ ...entry, messages: [{ ...read, bindings: [binding] }] }],
+        beforeRender: () => retype(client, messageOf(entry), count, "float"),
+      });
+      await selectField("count");
+      await screen.findByText(
+        "This field no longer fits this data type. Pick another.",
+      );
+    });
+
+    it("should replace an integer channel with a float channel on deploy when its field gains a scale", async () => {
+      const { ch, count } = await createCount();
+      const entry = await createEntry({
+        fields: [count],
+        bound: { [count.key]: ch.key },
+      });
+      const rendered = await renderRead({ entries: [entry] });
+      await selectField("count");
+      await edit("Scale", "0.5");
+      const replaced = await deployCount(rendered);
+      expect(replaced.key).not.toBe(ch.key);
+      expect(replaced.dataType.toString()).toBe("float64");
+    });
+
+    it("should drop the data type of a binding that a scaled field does not take on deploy", async () => {
+      const { ch, count } = await createCount();
       const entry = await createEntry({
         fields: [count],
         bound: { [count.key]: ch.key },
       });
       const [read] = entry.messages;
       const binding = { field: count.key, channel: ch.key, dataType: "int64" };
-      const { draft } = await renderRead({
+      const rendered = await renderRead({
         entries: [{ ...entry, messages: [{ ...read, bindings: [binding] }] }],
       });
       await selectField("count");
       await screen.findByDisplayValue(ch.name);
-      const scale = await screen.findByLabelText("Scale");
-      fireEvent.change(scale, { target: { value: "0.5" } });
-      fireEvent.blur(scale);
-      await waitFor(async () =>
-        expect(await retrieveBindings(draft.key)).toEqual([
-          { field: count.key, channel: 0 },
-        ]),
-      );
+      await edit("Scale", "0.5");
+      const replaced = await deployCount(rendered);
+      expect(replaced.dataType.toString()).toBe("float64");
+      expect(await retrieveBindings(rendered.draft.key)).toEqual([
+        { field: count.key, channel: replaced.key },
+      ]);
     });
 
-    it("should stop reading the time of a field that is no longer a timestamp", async () => {
+    it("should keep the index of a field that is no longer a timestamp, and say that the task cannot start", async () => {
       const timeCh = await createTimeChannel();
       const time = createTimeField();
       const temperature = createField("temperature", "float");
@@ -4065,12 +4078,15 @@ describe("MQTT read form", () => {
             "float",
           ),
       });
-      await waitFor(async () =>
-        expect(plainOf((await retrieveEntries(draft.key))[0]).messages[0]).toEqual({
-          message: entry.messages[0].message,
-          bindings: [{ field: temperature.key, channel: 0 }],
-        }),
-      );
+      await screen.findByText("Task cannot start");
+      expect(plainOf((await retrieveEntries(draft.key))[0]).messages[0]).toEqual({
+        message: entry.messages[0].message,
+        index: time.key,
+        bindings: [
+          { field: time.key, channel: timeCh.key },
+          { field: temperature.key, channel: 0 },
+        ],
+      });
     });
 
     it("should stop reading a field that leaves the message format", async () => {

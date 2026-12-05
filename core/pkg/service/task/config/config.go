@@ -40,8 +40,9 @@ type Store interface {
 	// Type returns the task type whose records the store owns.
 	Type() string
 	// Prepare decodes data into the store's record type under key and validates it
-	// against snap, writing nothing. name is the name of the task that owns the
-	// record. It returns the record to write, or an error wrapping
+	// against snap, writing nothing. It first removes each part that references a part
+	// of a record that no longer exists, as Detach does. name is the name of the task
+	// that owns the record. It returns the record to write, or an error wrapping
 	// validate.ErrValidation when data does not decode or fails validation.
 	Prepare(
 		ctx context.Context,
@@ -188,7 +189,8 @@ type ServiceConfig[E gorp.Entry[uuid.UUID]] struct {
 	CheckReferences func(ctx context.Context, snap gorp.Snapshot, e *E) error
 	// DetachReferences removes from e each part that references a part of a record of
 	// HashedTables that no longer exists, read through snap. It reports whether it
-	// changed e.
+	// changed e. Prepare runs it before ResolveEntry, so it must keep a reference to a
+	// record that ResolveEntry creates.
 	//
 	// [OPTIONAL] - nil when e references no part of a record.
 	DetachReferences func(ctx context.Context, snap gorp.Snapshot, e *E) (bool, error)
@@ -456,7 +458,8 @@ func redecode[E any](e E) (E, error) {
 	return out, nil
 }
 
-// prepare gives e key, resolves, and validates it.
+// prepare gives e key, removes each part of e that references a part of a record that
+// no longer exists, then resolves and validates e.
 func (s *Service[E]) prepare(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -465,6 +468,11 @@ func (s *Service[E]) prepare(
 	e *E,
 ) (Record, error) {
 	s.cfg.SetEntryKey(e, key)
+	if s.cfg.DetachReferences != nil {
+		if _, err := s.cfg.DetachReferences(ctx, snap, e); err != nil {
+			return Record{}, err
+		}
+	}
 	var resolved func(context.Context, gorp.Tx) error
 	if s.cfg.ResolveEntry != nil {
 		var err error

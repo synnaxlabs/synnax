@@ -16,13 +16,13 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { ICD as PICD } from "@synnaxlabs/pluto";
+import { Channel, ICD as PICD } from "@synnaxlabs/pluto";
 import { deep, type payload } from "@synnaxlabs/x";
 import type { FC, ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/platform/css";
 import { keptChannels, type MessagePlan } from "@/platform/icd/configure";
-import { defaultDataType } from "@/platform/icd/dataType";
+import { converts, defaultDataType } from "@/platform/icd/dataType";
 import { BinaryField, FieldsStatus, JSONField, TextField } from "@/platform/icd/Fields";
 import { type FormatForm, useFormats } from "@/platform/icd/Formats";
 import { FormattedField, orError, parseUnsigned } from "@/platform/icd/FormattedField";
@@ -31,6 +31,7 @@ import { Match } from "@/platform/icd/Match";
 import { OpenInEditor } from "@/platform/icd/OpenInEditor";
 import { usePlan } from "@/platform/icd/Plans";
 import {
+  type Field,
   fieldsPath,
   hiddenDataTypes,
   isIndexable,
@@ -117,6 +118,9 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
   const timestamps = fields.filter(({ type }) => type === "timestamp");
   const indexable = timestamps.filter(isIndexable);
   const index = timestamps.find(({ key }) => key === held);
+  // An edit of the ICD can give the index field another type.
+  const lost =
+    held != null && index == null ? fields.find(({ key }) => key === held) : undefined;
   const setIndex = (next: string | undefined) =>
     set(readPath, reindex(get(readPath).value, next, indexChannel));
   const handleMode = (mode: TimingMode) =>
@@ -126,18 +130,21 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
     <>
       <Input.Item
         label="Source"
+        status={lost != null ? "error" : undefined}
         helpText={
-          encoding !== "json"
-            ? `A ${encoding} message has no timestamp field to read the time from.`
-            : timestamps.length === 0
-              ? "Give a field a timestamp type to read the time from the payload."
-              : indexable.length === 0
-                ? "Remove the default of a timestamp field to read the time from the payload."
-                : undefined
+          lost != null
+            ? `The field ${lost.name} is no longer a timestamp, so it cannot be the index.`
+            : encoding !== "json"
+              ? `A ${encoding} message has no timestamp field to read the time from.`
+              : timestamps.length === 0
+                ? "Give a field a timestamp type to read the time from the payload."
+                : indexable.length === 0
+                  ? "Remove the default of a timestamp field to read the time from the payload."
+                  : undefined
         }
       >
         <Select.Buttons<TimingMode>
-          value={index == null ? "source" : "payload"}
+          value={held == null ? "source" : "payload"}
           onChange={handleMode}
         >
           <Select.Item<TimingMode> itemKey="source">{sourceLabel}</Select.Item>
@@ -240,6 +247,26 @@ const FIELD_SECTIONS: Record<
   ),
 };
 
+const STALE_CHANNEL_HELP =
+  "This field no longer fits its channel. Deploy creates a new channel for it.";
+
+const STALE_DATA_TYPE_HELP = "This field no longer fits this data type. Pick another.";
+
+interface StaleChannelProps {
+  channel: channel.Key;
+  field: Field;
+}
+
+/** Shows an error when the channel can no longer hold the values of the field. */
+const StaleChannel = ({
+  channel: key,
+  field,
+}: StaleChannelProps): ReactElement | null => {
+  const { data } = Channel.useResultDataType({ key });
+  if (data == null || converts(field, data.toString())) return null;
+  return <Text.Text status="error">{STALE_CHANNEL_HELP}</Text.Text>;
+};
+
 /**
  * The format of a field, which each edit saves to the ICD at once, then the channel
  * that the task reads it into.
@@ -264,13 +291,19 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
     ctx: format,
   });
   const i = bindings.findIndex(({ field: key }) => key === field.key);
+  const binding = i < 0 ? undefined : bindings[i];
+  const staleDataType =
+    binding?.channel === 0 &&
+    binding.dataType != null &&
+    binding.dataType !== "" &&
+    !converts(formatted, binding.dataType);
   const preview =
-    i < 0
+    binding == null
       ? undefined
       : previewOf(
           plan,
           field.key,
-          bindings[i].channel,
+          binding.channel,
           `${prefix}_${channel.escapeInvalidName(field.name)}`,
         );
   return (
@@ -300,6 +333,12 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
                 defaultDataType={defaultDataType(formatted)}
                 hideDataTypes={hiddenDataTypes(formatted)}
               />
+              {binding != null && binding.channel !== 0 && (
+                <StaleChannel channel={binding.channel} field={formatted} />
+              )}
+              {staleDataType && (
+                <Text.Text status="error">{STALE_DATA_TYPE_HELP}</Text.Text>
+              )}
             </>
           )}
         </PForm.Section>

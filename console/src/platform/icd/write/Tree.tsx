@@ -328,19 +328,30 @@ export const useTree = <T extends Target>({
   };
 
   /**
-   * Adds a field to the message of a target and to its ICD, and selects it. The Suit of
-   * the target binds it.
+   * Adds a field to the message of a target and to its ICD, and selects it. Each target
+   * that sends the message sends the field from a channel that deploying creates.
    */
   const addField = (target: string) => {
     const sent = sending(target);
     const held = heldMessage(formats, sent.icd, sent.message);
     if (held == null) throw new Error(`ICD ${sent.icd} has no message ${sent.message}`);
     const field = createMessageField(held.payload);
-    formatOf(formats, sent.icd).insert(
-      fieldsPath(sent.message),
-      field,
-      held.payload.fields.at(-1)?.key,
-    );
+    ctx.batch(() => {
+      formatOf(formats, sent.icd).insert(
+        fieldsPath(sent.message),
+        field,
+        held.payload.fields.at(-1)?.key,
+      );
+      for (const t of targets()) {
+        const other = messageOf(t);
+        if (other?.message !== sent.message) continue;
+        const bindings = ctx.get(other.path.bindings).value;
+        ctx.set(other.path.bindings, [
+          ...bindings,
+          { type: "channel", field: field.key, channel: 0 },
+        ]);
+      }
+    });
     setAdded(field.key);
     setCreated((prev) => [...prev, field.key]);
     const mark = openKey(target);

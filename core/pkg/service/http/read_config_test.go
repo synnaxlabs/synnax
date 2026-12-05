@@ -216,14 +216,6 @@ var _ = Describe("Read config", func() {
 			lacked := jsonMessage("Lacked", jsonField("v", "/v", icd.FloatJSONField{}))
 			return []map[string]any{readMessage(lacked, binding(lacked, 0, f.value))}
 		}, "endpoints.0.messages.0.message", "does not exist in ICD Plant"),
-		Entry("a field that the message lacks", func(f format) []map[string]any {
-			return []map[string]any{readMessage(f.m, map[string]any{
-				"field": uuid.New(), "channel": f.value.Key(),
-			})}
-		},
-			"endpoints.0.messages.0.bindings.0.field",
-			"does not exist in message Status",
-		),
 		Entry("a channel that two endpoints write", func(f format) []map[string]any {
 			return []map[string]any{
 				readMessage(f.m, binding(f.m, 1, f.value)),
