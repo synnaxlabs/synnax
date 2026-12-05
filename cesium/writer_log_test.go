@@ -410,6 +410,20 @@ var _ = Describe("Writer on the pointer log", func() {
 			reopen(ctx)
 			Expect(read(ctx, data).Series[0]).To(MatchSeriesDataV[int64](1, 2))
 		})
+		It("Should commit nothing and return the end of the last commit when skip "+
+			"holds the clock", func(ctx SpecContext) {
+			w := openWriter(ctx, 10*telem.SecondTS)
+			MustSucceed2(w.Write(ctx, frame(10), nil))
+			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(10*telem.SecondTS + 1))
+			MustSucceed2(w.Write(ctx, frame(11), nil))
+			skipClock := func(k cesium.ChannelKey) bool { return k == idx }
+			end, held := MustSucceed2(w.Commit(ctx, skipClock))
+			Expect(held).To(BeTrue())
+			Expect(end).To(Equal(10*telem.SecondTS + 1))
+			Expect(read(ctx, idx).Len()).To(Equal(int64(1)))
+			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
+			Expect(w.Close()).To(Succeed())
+		})
 		It("Should make no sample of a commit visible when a later record of it "+
 			"reaches the claim of another writer", func(ctx SpecContext) {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
