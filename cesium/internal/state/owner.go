@@ -146,11 +146,17 @@ func (s *State) Replay(sequence uint64, records []log.Record) error {
 // see the replayed state before Run. It returns the durable state that replay built.
 // Replay must not follow it.
 func (s *State) EndReplay() *Snapshot {
+	s.endReplay()
+	return s.core.snapshot()
+}
+
+// endReplay ends replay mode and publishes the visible state of every key, in one
+// publish.
+func (s *State) endReplay() {
 	s.core.endReplay()
 	s.storeKeys()
 	s.core.count.end()
 	s.replayed = true
-	return s.core.snapshot()
 }
 
 // Run ends replay mode unless EndReplay did, publishes the visible state of every key,
@@ -161,8 +167,7 @@ func (s *State) EndReplay() *Snapshot {
 func (s *State) Run(ctx context.Context) error {
 	defer close(s.exit)
 	if !s.replayed {
-		s.core.endReplay()
-		s.storeKeys()
+		s.endReplay()
 	}
 	s.nextID = max(s.core.limits.Segments, 1)
 	s.nextAlign = max(s.core.limits.Alignments, 1)
