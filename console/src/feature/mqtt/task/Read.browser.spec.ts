@@ -33,6 +33,7 @@ import {
   createICDReaderClient,
   focusedIn,
   holdBatches,
+  pickMessage,
   pickMessageFormat,
   pickNewMessage,
   removeField,
@@ -1331,6 +1332,335 @@ describe("MQTT read form", () => {
     );
     const labels = await screen.findAllByText("plant/kiln");
     expect(labels.map(treatment)).not.toContain("code");
+  });
+
+  describe("reusing a held message", () => {
+    // The task reads TOPIC, so the dialog lists a new topic.
+    const PUMP = "plant/pump";
+    // The name of a message select ends with the message that it shows.
+    const selectOf = (title: string) => new RegExp(`^Message of ${title} `);
+    const SELECT = selectOf(PUMP);
+
+    const TIME = {
+      pointer: "/time",
+      type: "number",
+      sample: "1700000000000",
+      kind: "timestamp",
+      timeFormat: "unix_ms",
+      enumLabels: [],
+      optional: false,
+    };
+
+    const createValue = (name: string, kind = "float") => ({
+      pointer: `/${name}`,
+      type: "number",
+      sample: "1",
+      kind,
+      enumLabels: [],
+      optional: false,
+    });
+
+    /** @returns a shape of PUMP that the time indexes, with a value at each name. */
+    const createPumpShape = (...names: string[]) => ({
+      fields: [TIME, ...names.map((name) => createValue(name))],
+      index: "/time",
+      count: 1,
+    });
+
+    /** Opens Add data on a broker that publishes PUMP in each of shapes. */
+    const openPump = async (rackKey: rack.Key, ...shapes: object[]) => {
+      const scanner = await openScanner(client, rackKey);
+      const dialog = await openAddData();
+      await scanner.answer({
+        data: {
+          topics: [{ topic: PUMP, payload: "{}", shapes, retained: true }],
+          truncated: false,
+        },
+      });
+      return dialog;
+    };
+
+    /** Inserts a message into the ICD of entry, which the entry does not read. */
+    const insertMessage = async (
+      entry: MQTT.Task.PlainReadEntry,
+      name: string,
+      fields: icd.JSONField[],
+    ): Promise<icd.Message> => {
+      const message: icd.Message = {
+        key: uuid.create(),
+        name,
+        payload: { format: "json", fields },
+      };
+      await client.icds.dispatch(
+        entry.icd,
+        icd.insert({ path: ["messages"], value: message }),
+      );
+      return message;
+    };
+
+    /** @returns the entry of the task that reads PUMP, once the task saves it. */
+    const retrievePump = async (key: string) =>
+      await waitFor(async () => {
+        const entry = (await retrieveEntries(key)).find(
+          (e) => e.type === "plain" && e.topic === PUMP,
+        );
+        return plainOf(entry);
+      });
+
+    const createHeld = async (...extra: icd.JSONField[]) => {
+      const time = createTimeField();
+      const temperature = createField("temperature", "float");
+      const entry = await createEntry({
+        fields: [time, temperature, ...extra],
+        index: time.key,
+      });
+      return { time, temperature, entry };
+    };
+
+    it("should read the held message that fits a new topic, binding the field that holds each value", async () => {
+      const { time, temperature, entry } = await createHeld();
+      const { dev, draft } = await renderRead({ entries: [entry] });
+      const ic = await client.icds.retrieve({ key: entry.icd });
+      const dialog = await openPump(dev.rack, createPumpShape("temperature"));
+      fireEvent.click(
+        await dialog.findByRole("checkbox", { name: "Record temperature" }),
+      );
+      expect((await screen.findByRole("button", { name: SELECT })).textContent).toBe(
+        `${TOPIC} of ${ic.name}`,
+      );
+      fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+      const pump = await retrievePump(draft.key);
+      expect(pump.icd).toBe(entry.icd);
+      expect(pump.messages).toHaveLength(1);
+      expect(pump.messages[0]).toMatchObject({
+        message: entry.messages[0].message,
+        index: time.key,
+      });
+      expect(pump.messages[0].bindings.map(({ field }) => field)).toEqual([
+        time.key,
+        temperature.key,
+      ]);
+      expect((await client.icds.retrieve({ key: entry.icd })).messages).toHaveLength(1);
+    });
+
+    it("should append the fields that the held message lacks to it", async () => {
+      const { entry } = await createHeld();
+      const { dev, draft } = await renderRead({ entries: [entry] });
+      const dialog = await openPump(
+        dev.rack,
+        createPumpShape("temperature", "pressure"),
+      );
+      await dialog.findByText(`Adds to ${TOPIC}`);
+      fireEvent.click(
+        await dialog.findByRole("checkbox", { name: "Record temperature" }),
+      );
+      fireEvent.click(dialog.getByRole("checkbox", { name: "Record pressure" }));
+      fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+      const pump = await retrievePump(draft.key);
+      const fields = await waitFor(async () => {
+        const next = await retrieveFields(entry.icd);
+        expect(next.map(({ pointer }) => pointer)).toEqual([
+          "/time",
+          "/temperature",
+          "/pressure",
+        ]);
+        return next;
+      });
+      expect(pump.messages[0].message).toBe(entry.messages[0].message);
+      expect(pump.messages[0].bindings.map(({ field }) => field)).toEqual(
+        fields.map(({ key }) => key),
+      );
+    });
+
+    it("should make a new message for a new topic when the user picks New message", async () => {
+      const { entry } = await createHeld();
+      const { dev, draft } = await renderRead({ entries: [entry] });
+      const dialog = await openPump(dev.rack, createPumpShape("temperature"));
+      fireEvent.click(
+        await dialog.findByRole("checkbox", { name: "Record temperature" }),
+      );
+      await pickMessage(SELECT, "New message");
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: SELECT }).textContent).toBe(
+          "New message",
+        ),
+      );
+      fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+      const pump = await retrievePump(draft.key);
+      const { messages } = await client.icds.retrieve({ key: entry.icd });
+      expect(messages.map(({ key }) => key)).toEqual([
+        entry.messages[0].message,
+        pump.messages[0].message,
+      ]);
+    });
+
+    it("should read no held message when two fit a new topic equally", async () => {
+      const { entry } = await createHeld();
+      await insertMessage(entry, "twin", [
+        createTimeField(),
+        createField("temperature", "float"),
+      ]);
+      const { dev, draft } = await renderRead({ entries: [entry] });
+      const dialog = await openPump(dev.rack, createPumpShape("temperature"));
+      await dialog.findByText("Fits 2 messages");
+      expect(screen.getByRole("button", { name: SELECT }).textContent).toBe(
+        "New message",
+      );
+      fireEvent.click(dialog.getByRole("checkbox", { name: "Record temperature" }));
+      fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+      const pump = await retrievePump(draft.key);
+      const { messages } = await client.icds.retrieve({ key: entry.icd });
+      expect(messages).toHaveLength(3);
+      expect(messages[2].key).toBe(pump.messages[0].message);
+    });
+
+    it("should read the held message whose channels the device stores at the topic before a message that fits as well", async () => {
+      const { entry } = await createHeld();
+      const held = createField("temperature", "float");
+      const twin = await insertMessage(entry, "twin", [createTimeField(), held]);
+      const time = await createTimeChannel();
+      const ch = await client.channels.create({
+        name: uniqueName("temperature"),
+        dataType: DataType.FLOAT64,
+        index: time.key,
+      });
+      const stored = { index: time.key, channels: { "/temperature": ch.key } };
+      const { dev, draft } = await renderRead({
+        entries: [entry],
+        properties: { read: { [`${PUMP}#${twin.key}`]: stored } },
+      });
+      const ic = await client.icds.retrieve({ key: entry.icd });
+      const dialog = await openPump(dev.rack, createPumpShape("temperature"));
+      expect((await screen.findByRole("button", { name: SELECT })).textContent).toBe(
+        `twin of ${ic.name}`,
+      );
+      fireEvent.click(dialog.getByRole("checkbox", { name: "Record temperature" }));
+      fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+      const pump = await retrievePump(draft.key);
+      expect(pump.messages[0].message).toBe(twin.key);
+      expect(pump.messages[0].bindings).toContainEqual(
+        expect.objectContaining({ field: held.key, channel: ch.key }),
+      );
+    });
+
+    it("should read a held message whose value rule takes every document of a new topic", async () => {
+      const time = createTimeField();
+      const temperature = createField("temperature", "float");
+      const entry = await createEntry({
+        fields: [time, temperature],
+        index: time.key,
+        match: KIND_MATCH,
+      });
+      const { dev, draft } = await renderRead({ entries: [entry] });
+      const kind = {
+        pointer: "/kind",
+        type: "string",
+        sample: '"status"',
+        kind: "string",
+        enumLabels: [],
+        optional: false,
+        constant: true,
+      };
+      const shape = createPumpShape("temperature");
+      const dialog = await openPump(dev.rack, {
+        ...shape,
+        fields: [...shape.fields, kind],
+      });
+      fireEvent.click(
+        await dialog.findByRole("checkbox", { name: "Record temperature" }),
+      );
+      fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+      const pump = await retrievePump(draft.key);
+      expect(pump.messages[0].message).toBe(entry.messages[0].message);
+      expect((await retrieveFields(entry.icd)).map(({ pointer }) => pointer)).toEqual([
+        "/time",
+        "/temperature",
+      ]);
+    });
+
+    it("should move each kind of a new topic to the ICD of the latest choice, and note the kind that moved", async () => {
+      const nsTime = () =>
+        icd.jsonFieldZ.parse({
+          name: "time",
+          pointer: "/time",
+          type: "timestamp",
+          timeFormat: "unix_ns",
+        });
+      // Each ICD holds a message for each kind of PUMP, so the two tie.
+      const createKinds = async (topic: string) => {
+        const entry = await createEntry({
+          topic,
+          fields: [nsTime(), createField("fault", "integer")],
+          match: { type: "present", pointer: "/fault" },
+        });
+        await addMessage(
+          entry,
+          `${topic} temperature`,
+          [nsTime(), createField("temperature", "float")],
+          { type: "present", pointer: "/temperature" },
+        );
+        return entry;
+      };
+      const x = await createKinds("plant/x");
+      const y = await createKinds("plant/y");
+      // The task reads home most, and no message of home fits PUMP.
+      const home = await createEntry({
+        topic: TOPIC,
+        fields: [createField("level", "string")],
+      });
+      const { dev, draft } = await renderRead({
+        entries: [x, y, home, { ...home, key: uuid.create(), topic: "plant/z" }],
+      });
+      const [xICD, yICD] = await client.icds.retrieve([x.icd, y.icd]);
+      const dialog = await openPump(
+        dev.rack,
+        createShape("/fault", "integer", 11),
+        createShape("/temperature", "float", 44),
+      );
+      const FAULT = selectOf("Messages that have /fault");
+      const TEMPERATURE = selectOf("Messages that have /temperature");
+      expect(await dialog.findAllByText("Fits 2 messages")).toHaveLength(2);
+      await pickMessage(FAULT, `plant/y of ${yICD.name}`);
+      await pickMessage(TEMPERATURE, `plant/x temperature of ${xICD.name}`);
+      await dialog.findByText("Moved with Messages that have /temperature");
+      expect(screen.getByRole("button", { name: FAULT }).textContent).toBe(
+        `plant/x of ${xICD.name}`,
+      );
+      fireEvent.click(dialog.getByRole("checkbox", { name: "Record fault" }));
+      fireEvent.click(dialog.getByRole("checkbox", { name: "Record temperature" }));
+      fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+      const pump = await retrievePump(draft.key);
+      expect(pump.icd).toBe(x.icd);
+      expect(pump.messages.map(({ message }) => message).sort()).toEqual(
+        x.messages.map(({ message }) => message).sort(),
+      );
+    });
+
+    it("should keep the add on for a held message that holds each picked value, and turn it off for one that lacks a value, when the user cannot update its ICD", async () => {
+      const { entry } = await createHeld();
+      const { dev } = await renderRead({
+        entries: [entry],
+        as: await createICDReaderClient(client),
+      });
+      const ic = await client.icds.retrieve({ key: entry.icd });
+      const dialog = await openPump(
+        dev.rack,
+        createPumpShape("temperature", "pressure"),
+      );
+      fireEvent.click(
+        await dialog.findByRole("checkbox", { name: "Record temperature" }),
+      );
+      const add1 = dialog.getByRole("button", { name: "Add 1 field" });
+      await screen.findByRole("button", { name: SELECT });
+      expect(add1.getAttribute("aria-disabled")).toBeNull();
+      fireEvent.click(dialog.getByRole("checkbox", { name: "Record pressure" }));
+      const add2 = dialog.getByRole("button", { name: "Add 2 fields" });
+      await waitFor(() => expect(add2.getAttribute("aria-disabled")).toBe("true"));
+      fireEvent.pointerOver(add2, { pointerType: "mouse" });
+      expect((await screen.findByRole("tooltip")).textContent).toBe(
+        `Adds to ${TOPIC} of ${ic.name}, which you cannot edit`,
+      );
+    });
   });
 
   describe("an ICD that the user cannot edit", () => {

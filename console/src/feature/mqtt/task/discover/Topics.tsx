@@ -29,6 +29,7 @@ import pluralize from "pluralize";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { Device } from "@/feature/mqtt/device";
+import type { Choices, Reading } from "@/feature/mqtt/task/discover/reuse";
 import { pointerLabel, type Shape, shapesOf } from "@/feature/mqtt/task/entries";
 import type { Leaf } from "@/feature/mqtt/task/leaves";
 import { isSparkplugTopic } from "@/feature/mqtt/task/sparkplug";
@@ -53,13 +54,13 @@ const toFilter = (scope: string): string => {
 };
 
 /** A browsed topic with the shapes of its messages, parsed once per listen. */
-interface ListedTopic extends Omit<Device.KeyedTopic, "shapes"> {
+export interface ListedTopic extends Omit<Device.KeyedTopic, "shapes"> {
   shapes: Shape[];
 }
 
 const NO_TOPICS: ListedTopic[] = [];
 
-interface Listing {
+export interface Listing {
   /** Names the listen, so each one opens a fresh, fully expanded tree. */
   key: string;
   topics: ListedTopic[];
@@ -152,6 +153,15 @@ export interface Held {
   /** The message that the user chose for each topic. Null chooses a new message. */
   choices: Map<string, icd.MessageKey | null>;
   onChoiceChange: (topic: string, choice: icd.MessageKey | null) => void;
+}
+
+/** The held messages that the documents of new topics can read. */
+export interface Reads {
+  /** @returns what the shapes of topic read, or undefined when no held message can. */
+  readingOf: (topic: ListedTopic) => Reading | undefined;
+  /** The choices of each topic, by topic. */
+  choices: Map<string, Choices>;
+  onChoiceChange: (topic: string, shape: string, choice: icd.MessageKey | null) => void;
 }
 
 /** @returns the pick of the shape that the most messages had, which sets a format. */
@@ -368,8 +378,14 @@ interface TopicValuesProps {
   indexed: boolean;
   whole: boolean;
   held?: Held;
+  /** What the shapes of the topic read, by position, when a held message can. */
+  reading?: Reading;
+  choices?: Choices;
+  onChoiceChange?: (shape: string, choice: icd.MessageKey | null) => void;
   onChange: (value: TopicPick) => void;
 }
+
+const NO_CHOICES: Choices = new Map();
 
 const TopicValues = ({
   topic,
@@ -378,6 +394,9 @@ const TopicValues = ({
   indexed,
   whole,
   held,
+  reading,
+  choices = NO_CHOICES,
+  onChoiceChange,
   onChange,
 }: TopicValuesProps) => {
   const [raw, setRaw] = useState(false);
@@ -408,6 +427,25 @@ const TopicValues = ({
     let note = block?.note;
     if (note == null && shape === format) note = "Used for the format";
     let control: ReactNode;
+    const resolved = reading?.resolved[i];
+    const readFit = resolved?.option?.fit;
+    if (resolved != null && reading != null) {
+      const shapeChoice = choices.get(shape.key);
+      if (resolved.movedWith != null)
+        note = `Moved with ${titleOf(shapes[resolved.movedWith])}`;
+      else if (resolved.option == null && shapeChoice !== null)
+        note = ICD.Reuse.fitsNote(resolved.tied) ?? note;
+      const options = reading.options[i];
+      if (options.length > 0)
+        control = (
+          <ICD.Reuse.MessageSelect
+            title={shapes.length > 1 ? titleOf(shape) : topic.topic}
+            options={options}
+            value={readFit?.message.key}
+            onChange={(next) => onChoiceChange?.(shape.key, next)}
+          />
+        );
+    }
     if (shape === sent && fits != null && held != null) {
       if (option == null && choice !== null)
         note = ICD.Reuse.fitsNote(fits.tied) ?? note;
@@ -440,7 +478,12 @@ const TopicValues = ({
           sample: shape.samples.get(l.pointer) ?? null,
           dataType: ICD.VALUE_TYPES[whole ? l.kind : ICD.readKind(l)],
           lock,
-          note: shape === sent ? sentNote(l.pointer) : undefined,
+          note:
+            shape === sent
+              ? sentNote(l.pointer)
+              : readFit?.missing.includes(l.pointer) === true
+                ? `Adds to ${readFit.message.name}`
+                : undefined,
         };
       }),
     };
@@ -513,8 +556,37 @@ const SKELETON: ICD.Picker.SkeletonItem[] = [
   [1, "10ch"],
 ];
 
+/** A listen to the topics that the broker of a device publishes. */
+export interface TopicListen extends Pick<
+  ICD.Picker.UseListenReturn<Listing, never>,
+  "result" | "listen"
+> {
+  /** The level that the listen lists topics under. Empty lists every topic. */
+  scope: string;
+  setScope: (scope: string) => void;
+}
+
+/** Listens to the topics that the broker of device publishes. */
+export const useTopicListen = (device: Device.Device): TopicListen => {
+  const [scope, setScope] = useState("");
+  const { result, listen } = ICD.Picker.useListen<Listing>(
+    async (client) => {
+      const r = await Device.browseTopics(client, device, toFilter(scope));
+      const topics = r.topics
+        // Sparkplug B payloads are not JSON. They have a tab of their own.
+        .filter((t) => !isSparkplugTopic(t.topic))
+        .map((t) => ({ ...t, shapes: shapesOf(t) }));
+      return { key: id.create(), topics, truncated: r.truncated };
+    },
+    { message: "Failed to list topics", name: device.name },
+    [device, scope],
+  );
+  return { result, listen, scope, setScope };
+};
+
 export interface TopicPickerProps {
-  device: Device.Device;
+  /** The listen whose topics the picker lists. */
+  topics: TopicListen;
   /** What the task holds now. */
   entries: HeldEntry[];
   /** Each pick is a whole topic, and a topic that the task holds takes none. */
@@ -535,11 +607,13 @@ export interface TopicPickerProps {
   children?: ReactNode;
   /** Set, a topic picked whole can send a held message that its pane picks. */
   held?: Held;
+  /** Set, the documents of a new topic can read a held message that its pane picks. */
+  reads?: Reads;
 }
 
 /** Lists the topics the broker publishes, and the fields of the one selected. */
 export const TopicPicker = ({
-  device,
+  topics: { result, listen, scope, setScope },
   entries,
   whole = false,
   indexed = false,
@@ -550,23 +624,11 @@ export const TopicPicker = ({
   addByNameDisabledReason,
   children,
   held,
+  reads,
 }: TopicPickerProps) => {
   const [term, setTerm] = useState("");
-  const [scope, setScope] = useState("");
-  const [scopeDraft, setScopeDraft] = useState("");
+  const [scopeDraft, setScopeDraft] = useState(scope);
   const [selected, setSelected] = useState<string | null>(null);
-  const { result, listen } = ICD.Picker.useListen<Listing>(
-    async (client) => {
-      const r = await Device.browseTopics(client, device, toFilter(scope));
-      const topics = r.topics
-        // Sparkplug B payloads are not JSON. They have a tab of their own.
-        .filter((t) => !isSparkplugTopic(t.topic))
-        .map((t) => ({ ...t, shapes: shapesOf(t) }));
-      return { key: id.create(), topics, truncated: r.truncated };
-    },
-    { message: "Failed to list topics", name: device.name },
-    [device, scope],
-  );
   const listing = result.data;
   const topics = listing?.topics ?? NO_TOPICS;
 
@@ -644,6 +706,11 @@ export const TopicPicker = ({
         indexed={indexed}
         whole={whole}
         held={held}
+        reading={reads?.readingOf(activeTopic)}
+        choices={reads?.choices.get(activeTopic.topic)}
+        onChoiceChange={(shape, choice) =>
+          reads?.onChoiceChange(activeTopic.topic, shape, choice)
+        }
         onChange={(pick) => {
           const next = new Map(value);
           if (pick.size === 0) next.delete(activeTopic.topic);

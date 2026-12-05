@@ -104,20 +104,6 @@ const createMessage = (name: string): icd.Message => ({
   payload: { format: "json", fields: [] },
 });
 
-/** @returns message with fields after its own fields. */
-export const withFields = (
-  message: icd.Message,
-  fields: icd.JSONField[],
-): icd.Message => {
-  const { payload } = message;
-  if (payload.format !== "json")
-    throw new Error(`Message ${message.key} is not a JSON message`);
-  return {
-    ...message,
-    payload: { ...payload, fields: [...payload.fields, ...fields] },
-  };
-};
-
 /**
  * @returns what an add of the picks of topics puts in the ICDs and the records of a
  * task. Every topic first extends the messages that its records read. Then every topic
@@ -173,7 +159,7 @@ export const planAdd = ({
     for (const { icd: icdKey, message, fields } of extensions)
       drafts.set(
         icdKey,
-        draftOf(icdKey).map((m) => (m.key === message ? withFields(m, fields) : m)),
+        draftOf(icdKey).map((m) => (m.key === message ? ICD.withFields(m, fields) : m)),
       );
     for (const { icd: icdKey, message } of kinds)
       drafts.set(icdKey, [...draftOf(icdKey), message]);

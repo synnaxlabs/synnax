@@ -85,6 +85,17 @@ export const pickNewMessage = async (current: string, text: string): Promise<voi
   fireEvent.click(await dialog.findByRole("option", { name: text }));
 };
 
+/**
+ * Picks option, such as "New message", in the select of the held message that the
+ * fields of a shape read or send.
+ * @param name - The name of the select. It ends with the message that the select
+ * shows, so match its start, such as `/^Message of plant\/oven /`.
+ */
+export const pickMessage = async (name: string | RegExp, option: string) => {
+  fireEvent.click(await screen.findByRole("button", { name }));
+  fireEvent.click(await screen.findByRole("option", { name: option }));
+};
+
 /** Types text in the cycle field labeled label, then leaves the field. */
 export const typeCycle = async (label: string, text: string): Promise<void> => {
   const input = await screen.findByLabelText(label);

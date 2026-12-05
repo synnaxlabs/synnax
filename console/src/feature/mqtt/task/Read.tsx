@@ -44,6 +44,7 @@ import {
 import { Device } from "@/feature/mqtt/device";
 import type { Kind } from "@/feature/mqtt/task/discover/Discover";
 import { createDiscoverModal } from "@/feature/mqtt/task/discover/modal";
+import type { Target } from "@/feature/mqtt/task/discover/reuse";
 import {
   groupOf,
   type ShapePick,
@@ -87,14 +88,16 @@ interface Format {
 
 const TOPIC_INPUT_PROPS = { placeholder: "plant/line1/telemetry" } as const;
 
-/** @returns the messages of the entries' ICDs, reading the open one from its form. */
+/** @returns the messages of the ICDs of keys, reading the open one from its form. */
 const readMessages = async (
   client: Synnax,
-  format: Format | null,
-  entries: PlainReadEntry[],
+  format: Format | undefined,
+  keys: icd.Key[],
 ): Promise<ICD.Messages> => {
-  const keys = entries.map((e) => e.icd).filter((key) => key !== format?.key);
-  const messages = await ICD.retrieveMessages(client, keys);
+  const messages = await ICD.retrieveMessages(
+    client,
+    keys.filter((key) => key !== format?.key),
+  );
   if (format != null) messages.set(format.key, format.form.value().messages);
   return messages;
 };
@@ -120,6 +123,8 @@ interface Draft {
    * draft extends. Absent for a new message.
    */
   read?: number;
+  /** The ICD of a new topic, and the held message that the draft reads, if any. */
+  target?: Target;
 }
 
 /** What the discovery dialog adds: topics to read and Sparkplug B tags. */
@@ -152,13 +157,20 @@ const pickedLeaves = ({ shape, pointers, index }: ShapePick): Leaf[] =>
 /**
  * @returns the drafts of the picks of a topic. The picks of the shapes whose documents
  * the Core gives one held message make one draft that extends it. Each other picked
- * shape gets a new message.
+ * shape reads the message of its target, else a new message.
+ * @param targets - The target of each shape of a new topic, by shape key.
  */
-const draftsOf = (topic: string, pick: TopicPick): Draft[] => {
+const draftsOf = (
+  topic: string,
+  pick: TopicPick,
+  targets?: Map<string, Target>,
+): Draft[] => {
   const { added, extended } = groupOf(pick);
-  const drafts = added.map((p) =>
-    createDraft(topic, pickedLeaves(p), p.index, p.shape.present),
-  );
+  const drafts = added.map((p): Draft => {
+    const draft = createDraft(topic, pickedLeaves(p), p.index, p.shape.present);
+    const target = targets?.get(p.shape.key);
+    return target == null ? draft : { ...draft, target };
+  });
   for (const [read, picks] of extended) {
     const leaves = ICD.mergeFields(picks.flatMap(pickedLeaves));
     const index = picks.find((p) => p.index != null)?.index;
@@ -174,8 +186,10 @@ const DISCOVER_KIND: Kind<Addition> = {
   noun: "field",
   tagNoun: "tag",
   indexed: true,
-  create: ({ topics, tags }) => [
-    ...[...topics].flatMap(([topic, pick]) => draftsOf(topic, pick)),
+  create: ({ topics, tags, targets }) => [
+    ...[...topics].flatMap(([topic, pick]) =>
+      draftsOf(topic, pick, targets.get(topic)),
+    ),
     ...[...tags.values()].map((t) => createSparkplugEntry(t)),
   ],
   // A topic that the task reads keeps its first message.
@@ -233,16 +247,26 @@ const createMessage = (
 
 type Read = Pick<icd.ReadMessage, "message" | "index" | "bindings">;
 
-/** @returns an entry for each topic of reads, which reads its messages in order. */
-const entriesOf = (
-  icdKey: icd.Key,
-  reads: [topic: string, Read][],
-): PlainReadEntry[] => {
-  const byTopic = new Map<string, Read[]>();
-  for (const [topic, read] of reads)
-    map.getOrInsert(byTopic, topic, () => []).push(read);
-  return [...byTopic].map(([topic, messages]) =>
-    mqtt.plainReadEntryZ.parse({ type: "plain", icd: icdKey, topic, messages }),
+/** A message of an ICD that a topic reads. */
+interface TopicRead {
+  topic: string;
+  icd: icd.Key;
+  read: Read;
+}
+
+/**
+ * @returns an entry for each topic of reads, which reads its messages in order.
+ * @throws if two reads of a topic are in different ICDs, as an entry reads one ICD.
+ */
+const entriesOf = (reads: TopicRead[]): PlainReadEntry[] => {
+  const byTopic = new Map<string, { icd: icd.Key; messages: Read[] }>();
+  for (const { topic, icd: key, read } of reads) {
+    const entry = map.getOrInsert(byTopic, topic, () => ({ icd: key, messages: [] }));
+    if (entry.icd !== key) throw new Error(`The reads of ${topic} are in two ICDs`);
+    entry.messages.push(read);
+  }
+  return [...byTopic].map(([topic, { icd: key, messages }]) =>
+    mqtt.plainReadEntryZ.parse({ type: "plain", icd: key, topic, messages }),
   );
 };
 
@@ -299,66 +323,120 @@ const createICD = async (
     client.icds.createRequest({ key, name, messages }),
   ]);
   const added = entriesOf(
-    key,
-    drafts.map((d, i) => [
-      d.topic,
-      {
+    drafts.map((d, i) => ({
+      topic: d.topic,
+      icd: key,
+      read: {
         message: messages[i].key,
         index: d.index,
         bindings: bind(d, d.fields, messages[i].key),
       },
-    ]),
+    })),
   );
   return { added, held: [] };
 };
 
-/** Where a draft goes: a held message it extends, or an ICD for its new message. */
+/**
+ * Where a draft goes: a held message it extends or reads, or an ICD for its new
+ * message.
+ */
 interface Destination {
   /** The entry that reads the topic of the draft, if any. */
   entry?: PlainReadEntry;
   icd: icd.Key;
   /** The held message that the draft appends fields to. Absent for a new message. */
   extended?: icd.Message;
+  /** The held message that the new topic of the draft reads. */
+  reused?: icd.Message;
 }
 
-/** @param home - The ICD that takes the messages of new topics. */
+/**
+ * @returns where draft goes, or undefined when its new message goes to a new ICD.
+ * @param home - The ICD that takes the new messages of new topics, if any.
+ * @throws if the ICD of the target of draft has no message of its fit.
+ */
 const destinationOf = (
   draft: Draft,
   entries: PlainReadEntry[],
   messages: ICD.Messages,
-  home: icd.Key,
-): Destination => {
+  home?: icd.Key,
+): Destination | undefined => {
   const entry = entries.find((e) => e.topic === draft.topic);
-  const extended =
-    entry == null || draft.read == null
-      ? undefined
-      : ICD.messageOf(messages, entry, draft.read);
-  return { entry, icd: entry?.icd ?? home, extended };
+  if (entry != null) {
+    const extended =
+      draft.read == null ? undefined : ICD.messageOf(messages, entry, draft.read);
+    return { entry, icd: entry.icd, extended };
+  }
+  if (draft.target == null) return home == null ? undefined : { icd: home };
+  const { icd: key, fit } = draft.target;
+  if (fit == null) return { icd: key };
+  const reused = messages.get(key)?.find((m) => m.key === fit.message.key);
+  if (reused == null) throw new Error(`No held message has the key ${fit.message.key}`);
+  return { icd: key, reused };
+};
+
+/** @returns where draft goes. @throws if it goes to a new ICD. */
+const placeOf = (
+  draft: Draft,
+  entries: PlainReadEntry[],
+  messages: ICD.Messages,
+  home?: icd.Key,
+): Destination => {
+  const destination = destinationOf(draft, entries, messages, home);
+  if (destination == null)
+    throw new Error(`No ICD takes the message of ${draft.topic}`);
+  return destination;
 };
 
 /**
- * @returns the edits that addTopics makes to ICDs for drafts. With no home, the add
- * makes a new ICD, so it edits none.
+ * @returns the field of fields that holds the values of f, a field of draft. Only a
+ * timestamp field at its pointer holds the index.
+ */
+const holderOf = (
+  fields: icd.JSONField[],
+  f: icd.JSONField,
+  { index }: Draft,
+): icd.JSONField | undefined =>
+  fields.find((h) =>
+    f.key === index
+      ? h.pointer === f.pointer && h.type === "timestamp"
+      : ICD.Reuse.covers(h, f.pointer),
+  );
+
+/** @returns the fields of draft that no field of message holds. */
+const lackingOf = (draft: Draft, message: icd.Message): icd.JSONField[] =>
+  draft.fields.filter((f) => holderOf(ICD.jsonFields(message), f, draft) == null);
+
+/**
+ * @returns the edits that addTopics makes to ICDs for drafts. A draft whose message
+ * goes to a new ICD edits none.
  */
 const editsOf = (
   drafts: Draft[],
   entries: PlainReadEntry[],
   messages: ICD.Messages,
   home?: icd.Key,
-): ICD.Edit[] => {
-  if (home == null) return [];
-  return drafts.flatMap((draft): ICD.Edit[] => {
-    const { icd: key, extended } = destinationOf(draft, entries, messages, home);
+): ICD.Edit[] =>
+  drafts.flatMap((draft): ICD.Edit[] => {
+    const destination = destinationOf(draft, entries, messages, home);
+    if (destination == null) return [];
+    const { icd: key, extended, reused } = destination;
+    if (reused != null)
+      return lackingOf(draft, reused).length === 0
+        ? []
+        : [{ icd: key, appendsTo: reused.key }];
     if (extended == null) return [{ icd: key }];
     // A topic added by name that the task reads adds no fields.
     return draft.fields.length === 0 ? [] : [{ icd: key, appendsTo: extended.key }];
   });
-};
 
 interface AddTopicsParams {
   client: Synnax;
-  /** The form of the ICD that takes the messages of new topics. */
-  format: Format;
+  /**
+   * The form of the ICD that takes the new messages of new topics. Absent, each draft
+   * of a new topic has a target.
+   */
+  format?: Format;
   entries: PlainReadEntry[];
   drafts: Draft[];
   bind: Bind;
@@ -369,8 +447,8 @@ interface PlaceParams {
   entries: PlainReadEntry[];
   /** The messages of each ICD. Gains each new message. */
   messages: ICD.Messages;
-  /** The ICD that takes the messages of new topics. */
-  home: icd.Key;
+  /** The ICD that takes the new messages of new topics, if any. */
+  home?: icd.Key;
   bind: Bind;
   inserterOf: (key: icd.Key) => ICD.Inserter;
 }
@@ -380,15 +458,17 @@ interface Placement {
   /** The fields that the drafts put in each ICD. */
   fields: Map<icd.Key, icd.JSONField[]>;
   held: AddTopicsResult["held"];
-  /** The new messages of topics that no entry reads. */
-  reads: [topic: string, Read][];
+  /** The messages that topics no entry reads read. */
+  reads: TopicRead[];
 }
 
 /**
  * Appends each draft's fields to the held message of its topic, or inserts a new
  * message for it, through the inserter of its ICD. Binds only the fields that it
  * inserts, so a field whose pointer the message holds gets no binding. An index whose
- * pointer the message holds names and binds the held field.
+ * pointer the message holds names and binds the held field. A new topic that reads a
+ * held message appends the fields it lacks, and binds the field that holds each field
+ * of the draft.
  */
 const placeDrafts = ({
   drafts,
@@ -400,7 +480,12 @@ const placeDrafts = ({
 }: PlaceParams): Placement => {
   const placement: Placement = { fields: new Map(), held: [], reads: [] };
   for (const draft of drafts) {
-    const { entry, icd: key, extended } = destinationOf(draft, entries, messages, home);
+    const {
+      entry,
+      icd: key,
+      extended,
+      reused,
+    } = placeOf(draft, entries, messages, home);
     const { read, index } = draft;
     const placed = map.getOrInsert(placement.fields, key, () => []);
     if (entry != null && extended != null) {
@@ -422,6 +507,38 @@ const placeDrafts = ({
       });
       continue;
     }
+    if (reused != null) {
+      const appended = ICD.appendFields(
+        inserterOf(key),
+        reused,
+        lackingOf(draft, reused),
+      );
+      placed.push(...appended);
+      const grown = ICD.withFields(reused, appended);
+      messages.set(
+        key,
+        (messages.get(key) ?? []).map((m) => (m.key === grown.key ? grown : m)),
+      );
+      const fields = ICD.jsonFields(grown);
+      const holders = new Set(
+        draft.fields.flatMap((f) => holderOf(fields, f, draft)?.key ?? []),
+      );
+      const stamp = draft.fields.find(({ key }) => key === index);
+      placement.reads.push({
+        topic: draft.topic,
+        icd: key,
+        read: {
+          message: grown.key,
+          index: stamp == null ? undefined : holderOf(fields, stamp, draft)?.key,
+          bindings: bind(
+            draft,
+            fields.filter(({ key }) => holders.has(key)),
+            grown.key,
+          ),
+        },
+      });
+      continue;
+    }
     const prior = messages.get(key) ?? [];
     const created = createMessage(draft, prior);
     inserterOf(key).insert(PICD.formPath.messages, created, prior.at(-1)?.key);
@@ -429,10 +546,11 @@ const placeDrafts = ({
     messages.set(key, [...prior, created]);
     const bindings = bind(draft, draft.fields, created.key);
     if (entry == null)
-      placement.reads.push([
-        draft.topic,
-        { message: created.key, index: draft.index, bindings },
-      ]);
+      placement.reads.push({
+        topic: draft.topic,
+        icd: key,
+        read: { message: created.key, index: draft.index, bindings },
+      });
     else
       placement.held.push({
         key: entry.key,
@@ -447,10 +565,11 @@ const placeDrafts = ({
 
 /**
  * Appends each draft's fields to the message format of its topic, in the ICD of its
- * entry. A topic with no format gets a new message, named after the topic, in the ICD
- * of its entry, or in the ICD of the form. One batch creates the enumerations that the
- * new fields link and edits the other ICDs. Then the edits to the ICD of the form go
- * through the form, planned from its value after the batch.
+ * entry. A new topic reads the held message of its target, which gains the fields it
+ * lacks. A topic with no format gets a new message, named after the topic, in the ICD
+ * of its entry or target, or in the ICD of the form. One batch creates the enumerations
+ * that the new fields link and edits the other ICDs. Then the edits to the ICD of the
+ * form go through the form, planned from its value after the batch.
  */
 const addTopics = async ({
   client,
@@ -459,20 +578,24 @@ const addTopics = async ({
   drafts,
   bind,
 }: AddTopicsParams): Promise<AddTopicsResult> => {
-  const messages = await readMessages(client, format, entries);
+  const home = format?.key;
+  const messages = await readMessages(client, format, [
+    ...entries.map((e) => e.icd),
+    ...drafts.flatMap(({ target }) => target?.icd ?? []),
+  ]);
   const byICD = new Map<icd.Key, Draft[]>();
   for (const draft of drafts) {
-    const { icd: key } = destinationOf(draft, entries, messages, format.key);
+    const { icd: key } = placeOf(draft, entries, messages, home);
     map.getOrInsert(byICD, key, () => []).push(draft);
   }
-  const own = byICD.get(format.key) ?? [];
-  byICD.delete(format.key);
+  const own = home == null ? [] : (byICD.get(home) ?? []);
+  if (home != null) byICD.delete(home);
   const actions = new Map<icd.Key, icd.Action[]>();
   const placement = placeDrafts({
     drafts: [...byICD.values()].flat(),
     entries,
     messages,
-    home: format.key,
+    home,
     bind,
     inserterOf: (key) => ICD.actionInserter(map.getOrInsert(actions, key, () => [])),
   });
@@ -482,7 +605,7 @@ const addTopics = async ({
     drafts: own,
     entries,
     messages: new Map(messages),
-    home: format.key,
+    home,
     bind: () => [],
     inserterOf: () => ICD.actionInserter([]),
   });
@@ -492,7 +615,7 @@ const addTopics = async ({
   // readMessages read these ICDs, so the client cache serves them.
   const others = await client.icds.retrieve([...byICD.keys()]);
   const enumerations = [
-    ...named(format.key, format.form.value().name, planned),
+    ...(format == null ? [] : named(format.key, format.form.value().name, planned)),
     ...others.flatMap(({ key, name }) => named(key, name, placement)),
   ];
   const requests: batch.Request[] = [
@@ -503,19 +626,19 @@ const addTopics = async ({
   ];
   if (requests.length > 0) await client.batch.send(requests);
   // The form can change during the batch, so its edits read it again in one tick.
-  format.form.batch(() => {
+  format?.form.batch(() => {
     const { held, reads } = placeDrafts({
       drafts: own,
       entries,
       messages: new Map([[format.key, format.form.value().messages]]),
-      home: format.key,
+      home,
       bind,
       inserterOf: () => format.form,
     });
     placement.held.push(...held);
     placement.reads.push(...reads);
   });
-  return { added: entriesOf(format.key, placement.reads), held: placement.held };
+  return { added: entriesOf(placement.reads), held: placement.held };
 };
 
 const SourceItem = (props: Tree.ItemRenderProps<string>) => (
@@ -887,7 +1010,13 @@ const Entries: FC<EntriesProps> = ({
         }),
       };
     });
-    const additions = await discover({ device, entries: held, addDisabledReason });
+    const additions = await discover({
+      device,
+      entries: held,
+      addDisabledReason,
+      formats,
+      home,
+    });
     if (additions == null || additions.length === 0) return;
     const drafts = additions.filter(isDraft);
     const tags = additions.filter((a): a is SparkplugReadEntry => !isDraft(a));
@@ -902,21 +1031,36 @@ const Entries: FC<EntriesProps> = ({
         dataTypes,
       );
     };
-    const { added, held: grown } =
-      drafts.length === 0
-        ? { added: [], held: [] }
-        : home == null || format == null
-          ? await createICD(client, device.name, drafts, bind)
-          : await addTopics({
-              client,
-              format: { key: home, form: format },
-              entries: plain,
-              drafts,
-              bind,
-            });
+    const homeFormat =
+      home == null || format == null ? undefined : { key: home, form: format };
+    // With no form of a home ICD, the drafts with no target make a new ICD.
+    const fresh =
+      homeFormat == null ? drafts.filter(({ target }) => target == null) : [];
+    const placed = drafts.filter((d) => !fresh.includes(d));
+    const created =
+      fresh.length === 0
+        ? undefined
+        : await createICD(client, device.name, fresh, bind);
+    const grew =
+      placed.length === 0
+        ? undefined
+        : await addTopics({
+            client,
+            format: homeFormat,
+            entries: plain,
+            drafts: placed,
+            bind,
+          });
+    const added = [...(created?.added ?? []), ...(grew?.added ?? [])];
+    const grown = [...(created?.held ?? []), ...(grew?.held ?? [])];
     push([...added, ...tags]);
+    // A held message that a new topic reads stays in its ICD when the topic goes.
+    const reused = new Set(
+      drafts.flatMap(({ target }) => target?.fit?.message.key ?? []),
+    );
     for (const { messages } of added)
-      for (const { message } of messages) made.current.add(message);
+      for (const { message } of messages)
+        if (!reused.has(message)) made.current.add(message);
     for (const { message } of grown) if (message != null) made.current.add(message);
     grown.forEach(({ key, read: position, message, index, bindings }) => {
       const reads = plainPath(key).messages;

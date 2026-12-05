@@ -47,6 +47,7 @@ import {
   createICDReaderClient,
   createSecondKey,
   holdBatches,
+  pickMessage as pickNamedMessage,
   pickMessageFormat,
   pickNewMessage,
   retrieveStoredStates,
@@ -343,10 +344,8 @@ const getMessageSelect = (key: string) =>
 const messageOf = (key: string) => getMessageSelect(key).textContent;
 
 /** Picks option in the select of the message of the shape of key. */
-const pickMessage = async (key: string, option: string) => {
-  fireEvent.click(await waitFor(() => getMessageSelect(key)));
-  fireEvent.click(await screen.findByRole("option", { name: option }));
-};
+const pickMessage = async (key: string, option: string) =>
+  await pickNamedMessage(new RegExp(`^Message of ${key} `), option);
 
 /**
  * Opens the Add data dialog of the task on dev, answers its browse with browse, then

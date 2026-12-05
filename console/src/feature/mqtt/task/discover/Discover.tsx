@@ -22,13 +22,23 @@ import pluralize from "pluralize";
 import { useState } from "react";
 
 import type { Device } from "@/feature/mqtt/device";
+import {
+  type Choices,
+  findReading,
+  type Reading,
+  type Target,
+  targetsOf,
+} from "@/feature/mqtt/task/discover/reuse";
 import { TagPicker, type TagPicks } from "@/feature/mqtt/task/discover/Tags";
 import {
   countOf,
   formatOf,
   type Held,
+  type ListedTopic,
+  type Reads,
   TopicPicker,
   type TopicPicks,
+  useTopicListen,
 } from "@/feature/mqtt/task/discover/Topics";
 import type { HeldEntry } from "@/feature/mqtt/task/types";
 import { CSS } from "@/platform/css";
@@ -54,6 +64,11 @@ export interface Picks {
   format: Format | null;
   /** The held message that each whole topic sends. Absent, it sends a new one. */
   held: Map<string, ICD.Reuse.HeldFit>;
+  /**
+   * What the documents of each shape of a new topic read, by topic, then shape key.
+   * Absent for a topic whose new messages go to the ICD that the most entries read.
+   */
+  targets: Map<string, Map<string, Target>>;
 }
 
 /** What a dialog adds to a task: the entries of a read or the targets of a write. */
@@ -100,6 +115,8 @@ export interface Params<E> {
 }
 
 const NO_FORMATS: ICD.Formats = new Map();
+
+const NO_CHOICES: Choices = new Map();
 
 export type DiscoverProps<E> = Modals.ContentProps<Params<E>, E[]> & {
   kind: Kind<E>;
@@ -151,7 +168,39 @@ export const Discover = <E,>({
           setChoices((prev) => new Map(prev).set(topic, choice)),
       }
     : undefined;
-  const picks: Picks = { topics: topicPicks, tags: tagPicks, format, held };
+  const topicListen = useTopicListen(device);
+  const [readChoices, setReadChoices] = useState<Map<string, Choices>>(() => new Map());
+  // A new topic of a read can read a held message. A held topic keeps its ICD.
+  const readingOf = ({ topic, shapes }: ListedTopic): Reading | undefined => {
+    if (kind.whole === true || icds.length === 0) return undefined;
+    if (entries.some((e) => e.type === "plain" && e.topic === topic)) return undefined;
+    const sources = shapes.map(({ source }) => source);
+    if (!sources.every((s) => s != null)) return undefined;
+    const stored = new Set(ICD.Stored.messagesAt(device.properties.read, topic));
+    const chosen = readChoices.get(topic) ?? NO_CHOICES;
+    return findReading(sources, stored, { icds, home }, chosen);
+  };
+  const reads: Reads = {
+    readingOf,
+    choices: readChoices,
+    onChoiceChange: (topic, shape, choice) =>
+      setReadChoices((prev) => {
+        // The latest choice comes last, so it sets the ICD of the topic.
+        const ofTopic = new Map(prev.get(topic));
+        ofTopic.delete(shape);
+        return new Map(prev).set(topic, ofTopic.set(shape, choice));
+      }),
+  };
+  const targets = new Map<string, Map<string, Target>>();
+  for (const listed of topicListen.result.data?.topics ?? []) {
+    const pick = topicPicks.get(listed.topic);
+    const reading = pick == null ? undefined : readingOf(listed);
+    if (pick == null || reading == null) continue;
+    const sources = listed.shapes.flatMap(({ source }) => source ?? []);
+    const of = targetsOf(sources, reading, (shape) => pick.has(shape));
+    if (of != null) targets.set(listed.topic, of);
+  }
+  const picks: Picks = { topics: topicPicks, tags: tagPicks, format, held, targets };
 
   const add = (extra: () => E[]) => close([...kind.create(picks, entries), ...extra()]);
   const disabledReasonOf = (extra: E[]) =>
@@ -201,7 +250,7 @@ export const Discover = <E,>({
       {createTopic != null && (
         <ICD.Picker.Frame itemKey="topics" hint={hint}>
           <TopicPicker
-            device={device}
+            topics={topicListen}
             entries={entries}
             addByNameDisabledReason={(topic) =>
               disabledReasonOf([createTopic(topic, picks)])
@@ -213,6 +262,7 @@ export const Discover = <E,>({
             onChange={setTopicPicks}
             onAddByName={(term) => addTopic(term, createTopic)}
             held={heldPicker}
+            reads={reads}
           >
             {kind.formatPickable === true && (
               <Flex.Box y empty className={CSS.BE("mqtt-discover", "format")}>

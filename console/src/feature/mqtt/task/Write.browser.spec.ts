@@ -35,6 +35,7 @@ import {
   createICDReaderClient,
   focusedIn,
   isDimmed,
+  pickMessage,
   pickMessageFormat,
   removeField,
   retype,
@@ -2514,10 +2515,9 @@ describe("MQTT Write form", () => {
         const { dialog } = await openOnPickedTopic([target], PUMP, {
           as: await createICDReaderClient(client),
         });
-        const select = await findMessageSelect();
+        await findMessageSelect();
         expect(addOf(dialog).getAttribute("aria-disabled")).toBeNull();
-        fireEvent.click(select);
-        fireEvent.click(await screen.findByRole("option", { name: "New message" }));
+        await pickMessage(MESSAGE_SELECT.name, "New message");
         await waitFor(() =>
           expect(addOf(dialog).getAttribute("aria-disabled")).toBe("true"),
         );
@@ -2533,8 +2533,7 @@ describe("MQTT Write form", () => {
           createField("mode", "string"),
         ]);
         const { dialog, draft } = await openOnPickedTopic([target], PUMP);
-        fireEvent.click(await findMessageSelect());
-        fireEvent.click(await screen.findByRole("option", { name: "New message" }));
+        await pickMessage(MESSAGE_SELECT.name, "New message");
         await waitFor(() =>
           expect(screen.getByRole("button", MESSAGE_SELECT).textContent).toBe(
             "New message",
