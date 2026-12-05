@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -1965,9 +1966,9 @@ auto visit_leaf(const F &f, const U &u) {
 struct Input {
     /// @brief whether data acquisition is enabled for the channel.
     bool enabled = true;
-    /// @brief the key of the device the channel belongs to. Empty when the
-    /// owning task supplies a single device.
-    std::string dev_key;
+    /// @brief the device the channel belongs to. Absent when the channel names no
+    /// device.
+    std::optional<::synnax::ni::device::Key> dev_key;
     /// @brief the channel's path within the task config, used for error
     /// propagation and as the DAQmx channel name.
     std::string cfg_path;
@@ -2004,6 +2005,9 @@ struct Output {
     /// @brief true when the hardware generates the output on its own. The channel
     /// runs with the task and has no command or state channel.
     bool free_running = false;
+    /// @brief the device the channel belongs to. Absent when the channel names no
+    /// device.
+    std::optional<::synnax::ni::device::Key> dev_key;
     /// @brief the channel's path within the task config.
     std::string cfg_path;
     /// @brief the key of the Synnax channel commands are read from.
@@ -2053,7 +2057,7 @@ parse_input(x::json::Parser &cfg, const std::string &task_type) {
         [&](const auto &v) {
             out->enabled = !v.disabled;
             out->synnax_key = v.channel;
-            if constexpr (requires { v.device; }) out->dev_key = v.device;
+            out->dev_key = v.device;
         },
         out->channel
     );
@@ -2077,6 +2081,7 @@ parse_output(x::json::Parser &cfg, const std::string &task_type) {
     visit_leaf(
         [&](const auto &v) {
             out->enabled = !v.disabled;
+            out->dev_key = v.device;
             if constexpr (requires { v.cmd_channel; }) {
                 out->cmd_ch_key = v.cmd_channel;
                 out->state_ch_key = v.state_channel;

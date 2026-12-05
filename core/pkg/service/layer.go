@@ -1030,6 +1030,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Status:          l.Status,
 		Signals:         l.Signals,
+		Legacy:          l.Device,
 	}); !ok(err, l.NI) {
 		return nil, err
 	}
@@ -1352,6 +1353,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		ctx,
 		cfg.Distribution.DB,
 		l.Channel,
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishReferenceChanges(
+		ctx,
+		taskconfig.RecordOf,
 	); !ok(err, nil) {
 		return nil, err
 	}
