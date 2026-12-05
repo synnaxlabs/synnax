@@ -145,22 +145,25 @@ T call_func(
     return std::get<T>(results[0].value);
 }
 
-/// @brief Factory::handles returns true for functions in the module.
-TEST(FactoryTest, HandlesReturnsTrueForExistingFunction) {
-    const auto client = new_test_client();
+/// @brief compiles a program that pipes a new virtual float32 channel into a function
+/// that doubles it.
+arc::program::Program compile_double(const synnax::Synnax &client) {
     const auto ch = ASSERT_NIL_P(client.channels.create(
         make_unique_channel_name("input"),
         x::telem::FLOAT32_T,
         true
     ));
-
-    const std::string source = R"(
+    return testutil::compile_text(client, R"(
 func double() {val f32} f32 {
     return val * 2.0
 }
-)" + ch.name + " -> double()";
+)" + ch.name + " -> double()");
+}
 
-    auto mod = testutil::compile_text(client, source);
+/// @brief Factory::handles returns true for functions in the module.
+TEST(FactoryTest, HandlesReturnsTrueForExistingFunction) {
+    const auto client = new_test_client();
+    auto mod = compile_double(client);
     auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
     wasm::Factory factory(wasm_mod);
 
@@ -171,19 +174,7 @@ func double() {val f32} f32 {
 /// @brief Factory::create returns NOT_FOUND when function doesn't exist.
 TEST(FactoryTest, CreateReturnsErrorWhenFunctionNotFound) {
     const auto client = new_test_client();
-    const auto ch = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("input"),
-        x::telem::FLOAT32_T,
-        true
-    ));
-
-    const std::string source = R"(
-func double() {val f32} f32 {
-    return val * 2.0
-}
-)" + ch.name + " -> double()";
-
-    auto mod = testutil::compile_text(client, source);
+    auto mod = compile_double(client);
     auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
     wasm::Factory factory(wasm_mod);
 
@@ -207,19 +198,7 @@ func double() {val f32} f32 {
 /// @brief Factory::create succeeds with valid function.
 TEST(FactoryTest, CreateSucceedsWithValidConfig) {
     const auto client = new_test_client();
-    const auto ch = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("input"),
-        x::telem::FLOAT32_T,
-        true
-    ));
-
-    const std::string source = R"(
-func double() {val f32} f32 {
-    return val * 2.0
-}
-)" + ch.name + " -> double()";
-
-    auto mod = testutil::compile_text(client, source);
+    auto mod = compile_double(client);
     auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
     wasm::Factory factory(wasm_mod);
 
@@ -243,19 +222,7 @@ func double() {val f32} f32 {
 /// @brief Factory::create rejects a node whose params do not match its signature.
 TEST(FactoryTest, CreateReturnsErrorWhenParamsMismatchSignature) {
     const auto client = new_test_client();
-    const auto ch = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("input"),
-        x::telem::FLOAT32_T,
-        true
-    ));
-
-    const std::string source = R"(
-func double() {val f32} f32 {
-    return val * 2.0
-}
-)" + ch.name + " -> double()";
-
-    auto mod = testutil::compile_text(client, source);
+    auto mod = compile_double(client);
     auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
     wasm::Factory factory(wasm_mod);
 
@@ -280,19 +247,7 @@ func double() {val f32} f32 {
 /// @brief Node::next returns early and doesn't mark outputs when no inputs refreshed.
 TEST(NodeTest, NextReturnsEarlyWhenNoInputsRefreshed) {
     const auto client = new_test_client();
-    const auto ch = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("input"),
-        x::telem::FLOAT32_T,
-        true
-    ));
-
-    const std::string source = R"(
-func double() {val f32} f32 {
-    return val * 2.0
-}
-)" + ch.name + " -> double()";
-
-    auto mod = testutil::compile_text(client, source);
+    auto mod = compile_double(client);
     auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
     const auto *func_node = find_node_by_type(mod, "double");
     ASSERT_NE(func_node, nullptr);
@@ -896,19 +851,7 @@ func reciprocal() {val i32} i32 {
 /// @brief Node::is_output_truthy returns false for nonexistent outputs.
 TEST(NodeTest, IsOutputTruthyReturnsFalseForNonexistent) {
     const auto client = new_test_client();
-    const auto ch = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("input"),
-        x::telem::FLOAT32_T,
-        true
-    ));
-
-    const std::string source = R"(
-func double() {val f32} f32 {
-    return val * 2.0
-}
-)" + ch.name + " -> double()";
-
-    auto mod = testutil::compile_text(client, source);
+    auto mod = compile_double(client);
     auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
     const auto *func_node = find_node_by_type(mod, "double");
     ASSERT_NE(func_node, nullptr);
@@ -3392,19 +3335,7 @@ func loop_state() {trigger i64} i64 {
 /// @brief Module::func returns VALIDATION error for unresolved output types.
 TEST(ModuleFuncTest, ReturnsErrorForUnresolvedOutputType) {
     const auto client = new_test_client();
-    const auto ch = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("input"),
-        x::telem::FLOAT32_T,
-        true
-    ));
-
-    const std::string source = R"(
-func double() {val f32} f32 {
-    return val * 2.0
-}
-)" + ch.name + " -> double()";
-
-    auto mod = testutil::compile_text(client, source);
+    auto mod = compile_double(client);
 
     // Corrupt the output type to simulate an unresolved type
     for (auto &fn: mod.functions)
