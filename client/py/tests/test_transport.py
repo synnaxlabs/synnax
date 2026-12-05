@@ -27,6 +27,7 @@ import synnax as sy
 from alamos import NOOP
 from freighter import URL, Empty, Unreachable
 from freighter.websocket import Message
+from synnax import transport
 from synnax.exceptions import create_registry
 from synnax.telem import CrudeTimeSpan, TimeSpan
 from synnax.transport import PostQuantumTLSWarning, Transport
@@ -267,11 +268,12 @@ class TestTLS:
 def _post_quantum_warnings(
     *, secure: bool, openssl_version: tuple[int, ...]
 ) -> list[warnings.WarningMessage]:
-    """Builds two transports under the default warning filter and returns the post-
-    quantum warnings that they raise."""
+    """Builds two transports and returns the post-quantum warnings that they raise.
+    The warning filters change before each build, which clears the record of the
+    default filter."""
     with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("default")
         for _ in range(2):
+            warnings.simplefilter("always")
             Transport(
                 url=URL(host="localhost", port=9090),
                 instrumentation=NOOP,
@@ -283,8 +285,16 @@ def _post_quantum_warnings(
 
 
 class TestPostQuantumWarning:
+    @pytest.fixture(autouse=True)
+    def _clear_warned(self) -> Iterator[None]:
+        """Lets each spec warn as the first build in the process."""
+        transport._warn_post_quantum.cache_clear()
+        yield
+        transport._warn_post_quantum.cache_clear()
+
     def test_old_openssl(self) -> None:
-        """Should warn once when TLS is on and OpenSSL is before 3.5."""
+        """Should warn once per process when TLS is on and OpenSSL is before 3.5, also
+        after the warning filters change."""
         caught = _post_quantum_warnings(secure=True, openssl_version=(3, 0, 13, 0, 15))
         assert len(caught) == 1
         assert "OpenSSL 3.0.13" in str(caught[0].message)

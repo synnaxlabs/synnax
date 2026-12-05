@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import functools
 import ssl
 import warnings
 from collections.abc import Sequence
@@ -54,12 +55,13 @@ class PostQuantumTLSWarning(UserWarning):
     with the Core."""
 
 
+# The cache warns once per process. The default warning filter cannot, because a
+# change to the warning filters clears its record of the warnings it showed.
+@functools.cache
 def _warn_post_quantum(openssl_version: tuple[int, ...]) -> None:
     if openssl_version[:2] >= _MIN_POST_QUANTUM_OPENSSL:
         return
     found = ".".join(str(v) for v in openssl_version[:3])
-    # The default warning filter shows a warning once for each line that raises it,
-    # so this line warns once per process without state of its own.
     warnings.warn(
         "Post-quantum key exchange with the Core is not available. This Python "
         f"links OpenSSL {found}, and the X25519MLKEM768 key exchange needs OpenSSL "
