@@ -590,9 +590,12 @@ Fields of a provider:
 | 0    | The Core stopped.                                                                                                 |
 | 1    | The Core failed. A later start can succeed, for example after another process frees the port.                     |
 | 65   | The Core refuses its data: a newer Core opened it, a restore did not finish, or an update to this version failed. |
+| 69   | The embedded Driver cannot load on this computer.                                                                 |
+| 75   | Another process holds the data folder. A start after that process exits works.                                    |
 | 78   | A flag, a config value, or a certificate is not valid.                                                            |
 
-After code 65 or 78, the Core fails the same way at each start until you fix the cause.
+After code 65, 69, or 78, the Core fails the same way at each start until you fix the
+cause.
 
 <Divider.Divider x />
 
