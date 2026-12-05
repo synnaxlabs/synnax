@@ -246,8 +246,9 @@ and **Scaled units** (`scaled_units`).
 <Problem.Cause>
 
 The command was outside the **Range** of its channel. NI-DAQmx rejects it with no
-message. The output and its state channel keep the last value that was written. Commands
-to other channels still write.
+message, and the task also drops each command sent with it in the same write. The
+outputs and their state channels keep the last values that were written. Later commands
+still write.
 
 </Problem.Cause>
 <Problem.Fix>
