@@ -513,6 +513,7 @@ var _ = Describe("Built-in channels across restarts", func() {
 				Framer:  node.Framer,
 				HostKey: node.Identity.HostKey,
 				Status:  statusSvc,
+				Group:   groupSvc,
 			}))
 			defer func() { Expect(svc.Close()).To(Succeed()) }()
 			ch := channel.Channel{
