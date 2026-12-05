@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <shared_mutex>
@@ -77,16 +78,20 @@ class States {
     std::vector<x::control::Update<synnax::channel::Key>> log;
     /// @brief the number of updates dropped from the front of log.
     uint64_t log_base = 0;
-    /// @brief guards listeners and next_listener. It is held while the listeners run,
-    /// so unwatch waits for a call in progress.
-    std::mutex listeners_mu;
-    std::unordered_map<uint64_t, std::function<void()>> listeners;
-    uint64_t next_listener = 0;
+    /// @brief the listeners of watch.
+    struct Listeners {
+        /// @brief guards fns and next. It is held while the listeners run, so unwatch
+        /// waits for a call in progress.
+        std::mutex mu;
+        std::unordered_map<uint64_t, std::function<void()>> fns;
+        uint64_t next = 0;
+    };
+    std::unique_ptr<Listeners> listeners = std::make_unique<Listeners>();
 
     /// @brief calls each listener. Requires neither mu nor hold_mu.
     void notify() {
-        std::lock_guard lock(this->listeners_mu);
-        for (const auto &[_, listener]: this->listeners)
+        std::lock_guard lock(this->listeners->mu);
+        for (const auto &[_, listener]: this->listeners->fns)
             listener();
     }
 
@@ -240,16 +245,16 @@ public:
     /// must not call watch or unwatch.
     /// @returns the key to pass to unwatch.
     uint64_t watch(std::function<void()> listener) {
-        std::lock_guard lock(this->listeners_mu);
-        const auto key = this->next_listener++;
-        this->listeners.emplace(key, std::move(listener));
+        std::lock_guard lock(this->listeners->mu);
+        const auto key = this->listeners->next++;
+        this->listeners->fns.emplace(key, std::move(listener));
         return key;
     }
 
     /// @brief stops calling the listener of key, and waits for a call in progress.
     void unwatch(const uint64_t key) {
-        std::lock_guard lock(this->listeners_mu);
-        this->listeners.erase(key);
+        std::lock_guard lock(this->listeners->mu);
+        this->listeners->fns.erase(key);
     }
 
     /// @brief returns the state of channel, or nullopt when no subject controls it.
