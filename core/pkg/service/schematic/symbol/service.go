@@ -59,7 +59,8 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	Enumeration *enumeration.Service
 	// RemoveOrphans removes, in tx, the node bindings and overrides that the states and
-	// commands of sym orphan.
+	// commands of sym orphan, and the schematic control keys that its interactions
+	// orphan.
 	//
 	// [REQUIRED]
 	RemoveOrphans func(ctx context.Context, tx gorp.Tx, sym Symbol) error

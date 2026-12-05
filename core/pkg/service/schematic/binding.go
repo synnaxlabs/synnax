@@ -127,7 +127,7 @@ func dropOrphans(
 
 // removeOrphans drops, in tx, the bindings and control keys that sym orphans from each
 // schematic with a node that draws sym, through a set node action for each node that it
-// changes and one set action for the control keys.
+// changes and a remove control key action for each key that it drops.
 func (s *Service) removeOrphans(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -153,10 +153,10 @@ func (s *Service) removeOrphans(
 				acts = append(acts, NewSetNodeAction(SetNodePayload{Node: n}))
 			}
 		}
-		if dropKeyOrphans(&sc, map[symbol.Key]symbol.Symbol{sym.Key: sym}) {
-			acts = append(acts, NewSetAction(SetPayload{
-				Path:  []string{"control_keys"},
-				Value: sc.ControlKeys,
+		for _, k := range dropKeyOrphans(&sc, map[symbol.Key]symbol.Symbol{sym.Key: sym}) {
+			acts = append(acts, NewRemoveControlKeyAction(RemoveControlKeyPayload{
+				Function: k.Function,
+				Shifted:  k.Shifted,
 			}))
 		}
 		if len(acts) == 0 {

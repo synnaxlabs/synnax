@@ -134,10 +134,9 @@ func (w Writer) checkControlKeys(
 }
 
 // dropKeyOrphans drops the control keys of s whose node draws a custom symbol of held
-// that cannot press them, and reports whether it dropped any.
-func dropKeyOrphans(s *Schematic, held map[symbol.Key]symbol.Symbol) bool {
-	n := len(s.ControlKeys)
-	s.ControlKeys = lo.Filter(s.ControlKeys, func(k ControlKey, _ int) bool {
+// that cannot press them, and returns the keys it dropped.
+func dropKeyOrphans(s *Schematic, held map[symbol.Key]symbol.Symbol) []ControlKey {
+	kept, dropped := lo.FilterReject(s.ControlKeys, func(k ControlKey, _ int) bool {
 		ref, ok := customRef(*s, k.Node)
 		if !ok {
 			return true
@@ -145,7 +144,8 @@ func dropKeyOrphans(s *Schematic, held map[symbol.Key]symbol.Symbol) bool {
 		sym, ok := held[ref]
 		return !ok || presses(k, sym)
 	})
-	return len(s.ControlKeys) != n
+	s.ControlKeys = kept
+	return dropped
 }
 
 // presses reports whether sym has the interaction that k presses: the part interaction

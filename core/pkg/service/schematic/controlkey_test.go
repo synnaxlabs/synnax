@@ -357,7 +357,7 @@ var _ = Describe("Control keys", func() {
 	)
 
 	Describe("A symbol save", func() {
-		It("Should drop the keys that the save orphans through one set action", func(
+		It("Should drop each key that the save orphans through a remove action", func(
 			ctx SpecContext,
 		) {
 			s := diagram(
@@ -387,10 +387,9 @@ var _ = Describe("Control keys", func() {
 			Expect(seen).To(HaveLen(1))
 			Expect(seen[0].Key).To(Equal(s.Key))
 			Expect(seen[0].Actions).To(HaveExactElements(
-				schematic.NewSetAction(schematic.SetPayload{
-					Path:  []string{"control_keys"},
-					Value: kept,
-				}),
+				schematic.NewRemoveControlKeyAction(
+					schematic.RemoveControlKeyPayload{Function: 1},
+				),
 			))
 		})
 	})
