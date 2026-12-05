@@ -17,9 +17,9 @@ export const components = mdxOverrides;
 The serial integration reads and writes the messages of a device on a serial port, such
 as a scale, a flow meter, or a controller with an RS-232 or RS-485 port. An
 [interface control document (ICD)](/reference/hardware/icds) says what the messages
-hold. In Synnax, a serial device is one port on the computer that runs the Driver, with
-its line settings. The [read task](/reference/hardware/serial/read-task) and the
-[write task](/reference/hardware/serial/write-task) add the messages.
+hold. In Synnax, a serial device is one port on the computer that runs the Synnax
+Driver, with its line settings. The [read task](/reference/hardware/serial/read-task)
+and the [write task](/reference/hardware/serial/write-task) add the messages.
 
 <Divider.Divider x />
 
@@ -36,7 +36,7 @@ its line settings. The [read task](/reference/hardware/serial/read-task) and the
 
 ## Connect a device
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. In the [devices toolbar](/reference/hardware/devices#devices-toolbar), click
@@ -61,29 +61,35 @@ when a task on the device starts, and closes it when the last task stops.
   <Fragment slot="python">
 
 ```python
-from uuid import uuid4
-
-import synnax as sy
 from synnax import serial
 
 rack = client.racks.retrieve_embedded_rack("serial")
-device = client.devices.create(
-    sy.Device(
-        key=str(uuid4()),
+port = client.serial.ports.create(
+    serial.port.Port(
         name="Scale",
         rack=rack.key,
-        location="/dev/ttyUSB0",
-        make="serial",
-        model="serial",
-        configured=True,
-        properties=serial.Properties(port="/dev/ttyUSB0", baud_rate=115200).model_dump(
-            mode="json"
-        ),
+        path="/dev/ttyUSB0",
+        line=serial.port.Line(baud_rate=115200),
     )
 )
 ```
 
-Pass the key of the rack whose Driver has the port, or the device has no Driver.
+The client does not open the port. The Driver opens it when a task starts.
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
+const port = await client.serial.ports.create({
+  name: "Scale",
+  rack: rack.key,
+  path: "/dev/ttyUSB0",
+  line: { baudRate: 115200 },
+});
+```
+
+The client does not open the port. The Driver opens it when a task starts.
 
   </Fragment>
 </Client.Tabs>
@@ -92,15 +98,18 @@ Pass the key of the rack whose Driver has the port, or the device has no Driver.
 
 ## Line settings
 
-| Console label | Python field   | Default | Notes                                                           |
-| ------------- | -------------- | ------- | --------------------------------------------------------------- |
-| Port          | `port`         |         | The path of the port, such as `/dev/ttyUSB0` or `COM3`.         |
-| Baud rate     | `baud_rate`    | `9600`  | The speed of the port, in bits per second.                      |
-| Connect from  | `rack`         |         | The Driver that opens the port.                                 |
-| Data bits     | `data_bits`    | `8`     | From 5 to 8.                                                    |
-| Parity        | `parity`       | None    | `none`, `even`, `odd`, `mark`, or `space`.                      |
-| Stop bits     | `stop_bits`    | `1`     | `1`, `1.5`, or `2`.                                             |
-| Flow control  | `flow_control` | None    | `none`, `hardware` (**RTS/CTS**), or `software` (**XON/XOFF**). |
+| Console label | Client field        | Default | Notes                                                           |
+| ------------- | ------------------- | ------- | --------------------------------------------------------------- |
+| Port          | `path`              |         | The path of the port, such as `/dev/ttyUSB0` or `COM3`.         |
+| Baud rate     | `line.baud_rate`    | `9600`  | The speed of the port, in bits per second.                      |
+| Connect from  | `rack`              |         | The Driver that opens the port.                                 |
+| Data bits     | `line.data_bits`    | `8`     | From 5 to 8.                                                    |
+| Parity        | `line.parity`       | None    | `none`, `even`, `odd`, `mark`, or `space`.                      |
+| Stop bits     | `line.stop_bits`    | `1`     | `1`, `1.5`, or `2`.                                             |
+| Flow control  | `line.flow_control` | None    | `none`, `hardware` (**RTS/CTS**), or `software` (**XON/XOFF**). |
+
+The client needs `line`. `Line()` in Python or `{}` in TypeScript takes the defaults. In
+TypeScript, the fields are in camel case, such as `baudRate` and `flowControl`.
 
 Some operating systems do not support all settings. A task that uses one of them fails
 to start:
@@ -112,6 +121,34 @@ to start:
 
 One serial device holds its port. Two devices cannot use the same port. All tasks on one
 device use its line settings.
+
+<Divider.Divider x />
+
+## Find and delete ports
+
+<Client.Tabs exclude={["console"]}>
+  <Fragment slot="python">
+
+```python
+port = client.serial.ports.retrieve(name="Scale")
+ports = client.serial.ports.retrieve(rack=rack.key)
+client.serial.ports.delete(port.key)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+const port = await client.serial.ports.retrieve({ name: "Scale", one: true });
+const ports = await client.serial.ports.retrieve({ rack: rack.key });
+await client.serial.ports.delete(port.key);
+```
+
+  </Fragment>
+</Client.Tabs>
+
+To get the status of a port, pass `include_status=True` in Python or
+`includeStatus: true` in TypeScript.
 
 <Divider.Divider x />
 
