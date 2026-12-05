@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // ServiceConfig is the configuration for creating a Service.
@@ -195,7 +196,8 @@ func OpenService(
 			return s.NewWriter(tx).syncConfig(ctx, key)
 		})
 		store.OnTargetSet(func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
-			return s.NewWriter(tx).targetSet(ctx, key)
+			_, err := s.NewWriter(tx).targetSet(ctx, key)
+			return err
 		})
 	}
 	if cfg.Signals != nil {
@@ -206,10 +208,13 @@ func OpenService(
 	return s, nil
 }
 
-// SyncHashes stores the current config hash of each task. Call it after every migration
-// that can change a config or a record that it hashes, and before the Driver configures
-// the tasks.
-func (s *Service) SyncHashes(ctx context.Context) error {
+// SyncConfigs brings the config of each task in step with the records that it
+// references, as a write of those records does: it removes each part that references a
+// part that a record no longer holds, stores the config hash, and reports on the task
+// whether the config fits. For each task that it changed, it also writes a warning
+// status that names the task. Call it after every migration that can change a config or
+// a record that it references, and before the Driver configures the tasks.
+func (s *Service) SyncConfigs(ctx context.Context) error {
 	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		var tasks []Task
 		if err := s.NewRetrieve().Entries(&tasks).Exec(ctx, tx); err != nil {
@@ -217,12 +222,38 @@ func (s *Service) SyncHashes(ctx context.Context) error {
 		}
 		w := s.NewWriter(tx)
 		for _, t := range tasks {
-			if err := w.syncHash(ctx, t.Key); err != nil {
+			detached, err := w.targetSet(ctx, t.Key)
+			if err != nil {
+				return err
+			}
+			if !detached {
+				continue
+			}
+			s.cfg.L.Info(
+				"removed parts of a task config that reference deleted records",
+				zap.Stringer("task", t.Key),
+				zap.String("type", t.Type),
+			)
+			report := detachedStatus(t)
+			if err = w.status.Set(ctx, &report); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// detachedStatus returns the warning status that names t after SyncConfigs removed
+// parts of its config. No resource owns it: the status of t holds its run state.
+func detachedStatus(t Task) status.Status[any] {
+	return status.Status[any]{
+		Name:    t.Name,
+		Variant: status.VariantWarning,
+		Message: "Removed deleted fields from the task",
+		Description: "The ICD of this task no longer holds some fields that the task " +
+			"used, so the upgrade removed them from the task.",
+		Time: telem.Now(),
+	}
 }
 
 // registerImEx registers s as the exporter of tasks and as the importer of every
