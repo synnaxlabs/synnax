@@ -233,7 +233,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	namePrefix := fmt.Sprintf("sy_node_%s_metrics_", cfg.HostKey)
 	s.metrics, s.channels, err = s.createChannels(ctx, namePrefix)
 	if errors.Is(err, license.ErrTooMany) {
-		return s, s.reportLimit(ctx, err)
+		if err = s.reportLimit(ctx, err); err != nil {
+			return nil, err
+		}
+		return s, nil
 	}
 	if err != nil {
 		return nil, err
