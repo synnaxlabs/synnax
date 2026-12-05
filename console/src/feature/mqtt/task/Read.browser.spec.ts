@@ -1612,6 +1612,24 @@ describe("MQTT read form", () => {
     });
   });
 
+  it("should let the user read the arrival time when the index field stops being a timestamp", async () => {
+    const time = createTimeField();
+    const temperature = createField("temperature", "float");
+    const entry = await createEntry({ fields: [time, temperature], index: time.key });
+    const { draft } = await renderRead({ entries: [entry] });
+    await screen.findByRole("button", { name: "Payload value" });
+    await retype(client, messageOf(entry), time, "float");
+    await screen.findByText(
+      "The field time is no longer a timestamp, so it cannot be the index.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Arrival time" }));
+    await waitFor(async () => {
+      const [read] = plainOf((await retrieveEntries(draft.key))[0]).messages;
+      expect(read.index).toBeUndefined();
+      expect(read.bindings.map(({ field }) => field)).toEqual([temperature.key]);
+    });
+  });
+
   it("should store the default and mapping set in the details of a field", async () => {
     const { draft } = await renderRead({ fields: [createField("state", "string")] });
     await selectField("state");
