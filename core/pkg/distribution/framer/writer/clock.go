@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
@@ -113,8 +114,9 @@ func (e *clockEntry) follow(ctx context.Context, ts *cesium.DB) {
 }
 
 // handTo hands the writer of e to leader through a writer of cfg. A handoff that fails
-// drops the samples it held and logs a warning, and leader then opens a writer of its
-// own. The caller holds e.mu.
+// drops the samples the writer held and logs a warning. When the handoff refused the
+// writer, leader then opens a writer of its own. Otherwise, leader keeps the error of
+// the handoff. The caller holds e.mu.
 func (e *clockEntry) handTo(
 	ctx context.Context,
 	ts *cesium.DB,
@@ -127,12 +129,17 @@ func (e *clockEntry) handTo(
 	if err == nil {
 		return
 	}
+	msg := "failed to hand the writer of a clock to its next holder"
+	if owner.pending {
+		msg = "dropped the uncommitted samples that the next holder of a clock could " +
+			"not take"
+	}
 	owner.dropped, owner.pending = owner.pending, false
-	e.ins.L.Warn(
-		"dropped the uncommitted samples that the next holder of a clock could not take",
-		zap.Uint32("clock", e.clock),
-		zap.Error(err),
-	)
+	e.ins.L.Warn(msg, zap.Uint32("clock", e.clock), zap.Error(err))
+	if !errors.Is(err, cesium.ErrHandoffRefused) {
+		leader.err = err
+		return
+	}
 	e.w, leader.err = ts.OpenWriter(ctx, cfg)
 }
 

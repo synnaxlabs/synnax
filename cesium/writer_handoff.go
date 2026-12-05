@@ -22,18 +22,19 @@ import (
 // Handoff closes w and opens a writer of cfg on the clock of w in its place, in a new
 // stretch. It fails when w has uncommitted samples. On an error, Handoff closes w, and
 // its error names the clock and the time range of the samples it dropped. A handoff
-// refuses a start of cfg in stored data, as an open does. Handoff fails on the old
-// layout, where each writer of a clock stays open.
+// fails on a start of cfg in stored data, as an open does. Handoff fails on the old
+// layout, where each writer of a clock stays open. An error that refuses w before the
+// open of the next writer is marked with ErrHandoffRefused.
 func (db *DB) Handoff(
 	ctx context.Context,
 	w *Writer,
 	cfg WriterConfig,
 ) (_ *Writer, err error) {
 	if w.log == nil {
-		return nil, errors.Join(
-			errors.Wrap(errors.ErrUnsupported, "the old layout hands off no writer"),
-			w.Close(),
-		)
+		return nil, errors.Join(errors.Mark(errors.Wrap(
+			errors.ErrUnsupported,
+			"the old layout hands off no writer",
+		), ErrHandoffRefused), w.Close())
 	}
 	dropped, uncommitted := w.uncommitted()
 	defer func() {
@@ -53,7 +54,7 @@ func (db *DB) Handoff(
 		return nil, ErrDBClosed
 	}
 	if err = w.check(); err != nil {
-		return nil, err
+		return nil, errors.Mark(err, ErrHandoffRefused)
 	}
 	if cfg, err = config.New(
 		WriterConfig{EnableAutoCommit: new(false)},
@@ -67,8 +68,8 @@ func (db *DB) Handoff(
 	return db.handoffLog(ctx, w, cfg)
 }
 
-// checkHandoff refuses a handoff of w to cfg that changes the clock or whether the
-// writer stores samples.
+// checkHandoff returns a validation error for a handoff of w to cfg that changes the
+// clock or whether the writer stores samples.
 func checkHandoff(w *Writer, cfg WriterConfig) error {
 	if cfg.Clock != w.cfg.Clock || !slices.Contains(cfg.Channels, cfg.Clock) {
 		return errors.Wrapf(
@@ -95,13 +96,13 @@ func (db *DB) handoffLog(
 	cfg WriterConfig,
 ) (*Writer, error) {
 	if w.log.samples > 0 {
-		return nil, errors.Wrap(
+		return nil, errors.Mark(errors.Wrap(
 			errors.ErrUnsupported,
 			"the pointer log layout does not move uncommitted samples",
-		)
+		), ErrHandoffRefused)
 	}
 	if err := w.Close(); err != nil {
-		return nil, err
+		return nil, errors.Mark(err, ErrHandoffRefused)
 	}
 	return db.OpenWriter(ctx, cfg)
 }
