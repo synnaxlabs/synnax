@@ -273,6 +273,38 @@ describe("DigitalWrite", () => {
     });
   });
 
+  // The command channels hold indexes of their own, so a new state index must leave
+  // them bound. Recreating them fails on their names, which they still hold.
+  it("should keep the command channels when the state index is recreated", async () => {
+    const dev = await createNIDevice(client);
+    const config = createConfig([createChannel(0, 0)], dev.key);
+    const first = await renderDigitalWrite(config);
+    await deployAndAwaitTask(client, first.container, first.draft.key);
+    const firstTask = await client.tasks.retrieve({
+      key: first.draft.key,
+      schemas: NI.Task.DIGITAL_WRITE_SCHEMAS,
+    });
+    first.unmount();
+    const [{ cmdChannel, stateChannel }] = firstTask.config.channels;
+    const deployed = await client.devices.retrieve({
+      key: dev.key,
+      schemas: NI.Device.SCHEMAS,
+    });
+    await client.tasks.delete(first.draft.key);
+    await client.channels.delete(stateChannel);
+    await client.channels.delete(deployed.properties.digitalOutput.stateIndex);
+    const second = await renderDigitalWrite(config);
+    await deployAndAwaitTask(client, second.container, second.draft.key);
+    await waitFor(async () => {
+      const again = await client.tasks.retrieve({
+        key: second.draft.key,
+        schemas: NI.Task.DIGITAL_WRITE_SCHEMAS,
+      });
+      expect(again.config.channels[0].cmdChannel).toBe(cmdChannel);
+      expect(again.config.channels[0].stateChannel).not.toBe(stateChannel);
+    });
+  });
+
   it("should create the task with one channel", async () => {
     const tsk = await createWithHook(
       NI.Task.useCreateDigitalWrite,
