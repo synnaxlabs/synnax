@@ -402,12 +402,13 @@ var _ = Describe("Service", func() {
 					AuthedCtx(ctx, author),
 					apichannel.DeleteRequest{Keys: channel.Keys{deleted.Key()}},
 				)).Error().ToNot(HaveOccurred())
-				withoutMirrors := bind.Write(
+				withoutMirrors := bind.WritePrepared(
 					MustSucceed(bind.NewService(bind.ServiceConfig{
 						DB:   db,
 						RBAC: rbacSvc,
 						Held: apiauth.HeldTables(),
 					})),
+					apiSvc.PrepareDelete,
 					apiSvc.Delete,
 				)
 				Expect(withoutMirrors(

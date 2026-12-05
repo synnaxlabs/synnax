@@ -79,8 +79,8 @@ func (s *Service) PlanRenameGroup(
 
 // ApplyRenameGroup renames the channel folder key to name in tx, and edits the text
 // that names a path below it, as PlanRenameGroup plans. It plans the rename in tx, as
-// PlanRenameGroup does, and fails with an impact.PlanChangedError before any write
-// when opts.Token names another plan. An empty token skips the check, and the plan it
+// PlanRenameGroup does, and fails with an impact.PlanChangedError before any write when
+// opts.Token names another plan. An empty token skips the check, and the plan it
 // returns then holds only the records. A name that a sibling holds or that the folder
 // name rule refuses fails, as group.Writer.Rename does.
 func (s *Service) ApplyRenameGroup(
@@ -98,7 +98,7 @@ func (s *Service) ApplyRenameGroup(
 	if err = s.cfg.Group.NewWriter(tx).Rename(ctx, key, name); err != nil {
 		return impact.Plan{}, err
 	}
-	if err = t.apply(ctx, tx, s); err != nil {
+	if err = t.apply(ctx, tx, s.cfg.TextHolders); err != nil {
 		return impact.Plan{}, err
 	}
 	return p, nil
@@ -158,7 +158,7 @@ func (s *Service) ApplyMoveGroups(
 	if err = s.cfg.Group.NewWriter(tx).SetParent(ctx, to, groups...); err != nil {
 		return impact.Plan{}, err
 	}
-	if err = t.apply(ctx, tx, s); err != nil {
+	if err = t.apply(ctx, tx, s.cfg.TextHolders); err != nil {
 		return impact.Plan{}, err
 	}
 	return p, nil
@@ -205,7 +205,7 @@ func (s *Service) DispatchGroup(
 		Apply(ctx, key, acts...); err != nil {
 		return err
 	}
-	return t.apply(ctx, tx, s)
+	return t.apply(ctx, tx, s.cfg.TextHolders)
 }
 
 // PrepareDispatchGroup prepares the text part of DispatchGroup's apply of acts to the
@@ -373,8 +373,8 @@ func (s *Service) editPaths(
 	return s.folderPaths(ctx, snap, to, nil)
 }
 
-// parentPath returns the dotted path of the folder that parent names, or "" when
-// parent names no folder.
+// parentPath returns the dotted path of the folder that parent names, or "" when parent
+// names no folder.
 func parentPath(
 	ctx context.Context,
 	snap gorp.Snapshot,

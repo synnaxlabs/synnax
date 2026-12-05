@@ -29,8 +29,8 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// TextHolder reads and edits the text of one type of record that names channels in
-// Arc text, such as an Arc or a calculated channel.
+// TextHolder reads and edits the text of one type of record that names channels in Arc
+// text, such as an Arc or a calculated channel.
 type TextHolder struct {
 	// Written returns the records whose text a commit changed after since, and the
 	// stamp now. It reads snap only for a zero since, which returns every record that
@@ -64,8 +64,8 @@ type TextHolder struct {
 	Edit func(ctx context.Context, tx gorp.Tx, id resource.ID, edits []text.Edit) error
 }
 
-// pathMove is the path of a channel before and after a change, as dotted text, and
-// the new text of a bare reference to it, empty when a bare reference keeps its text.
+// pathMove is the path of a channel before and after a change, as dotted text, and the
+// new text of a bare reference to it, empty when a bare reference keeps its text.
 type pathMove struct{ from, to, bare string }
 
 // change is what a change does to the paths that text names.
@@ -291,17 +291,17 @@ type holderText struct {
 	notes []impact.Note
 }
 
-// TextPass is the text part of a plan, prepared outside the write lock so that the
-// plan or apply under the lock redoes only what changed since. A nil TextPass makes
-// the plan or apply do all of it under the lock.
+// TextPass is the text part of a plan, prepared outside the write lock so that the plan
+// or apply under the lock redoes only what changed since. A nil TextPass makes the plan
+// or apply do all of it under the lock.
 type TextPass struct {
 	change  change
 	stamps  map[resource.Type]uint64
 	holders map[resource.ID]holderText
 }
 
-// prepare refreshes the index, computes the change with compute outside the write
-// lock, and plans the text of each holder record that the change touches.
+// prepare refreshes the index, computes the change with compute outside the write lock,
+// and plans the text of each holder record that the change touches.
 func (s *Service) prepare(
 	ctx context.Context,
 	compute func(snap gorp.Snapshot) (change, error),
@@ -351,8 +351,8 @@ func (s *Service) planTexts(
 	return holders, nil
 }
 
-// planText plans the text of the record id for c, against snap. It returns false
-// when snap holds no text for id.
+// planText plans the text of the record id for c, against snap. It returns false when
+// snap holds no text for id.
 func (s *Service) planText(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -468,8 +468,8 @@ func (s *Service) checkTexts(
 	return holders, nil
 }
 
-// planAll plans the text of every holder record that c touches, against tx, lexing
-// each record's text under the lock.
+// planAll plans the text of every holder record that c touches, against tx, lexing each
+// record's text under the lock.
 func (s *Service) planAll(
 	ctx context.Context,
 	tx gorp.Snapshot,
@@ -547,29 +547,19 @@ func mergeTexts(
 	return all, texting{holders: holders, edited: edited}, nil
 }
 
-// apply writes the edits of each record that t edits in tx, in record order.
-func (t texting) apply(ctx context.Context, tx gorp.Tx, s *Service) error {
-	return s.applyTexts(ctx, tx, t.holders, t.edited)
-}
-
-// applyTexts writes the edits of each record of edited in tx, in record order.
-func (s *Service) applyTexts(
+// apply writes the edits of each record that t edits in tx through holders, in record
+// order.
+func (t texting) apply(
 	ctx context.Context,
 	tx gorp.Tx,
-	holders map[resource.ID]holderText,
-	edited set.Set[resource.ID],
+	holders map[resource.Type]TextHolder,
 ) error {
-	ids := edited.Slice()
+	ids := t.edited.Slice()
 	slices.SortFunc(ids, func(a, b resource.ID) int {
 		return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Key, b.Key))
 	})
 	for _, id := range ids {
-		if err := s.cfg.TextHolders[id.Type].Edit(
-			ctx,
-			tx,
-			id,
-			holders[id].edits,
-		); err != nil {
+		if err := holders[id.Type].Edit(ctx, tx, id, t.holders[id].edits); err != nil {
 			return err
 		}
 	}
@@ -614,8 +604,8 @@ func join(path, name string) string {
 	return path + "." + name
 }
 
-// renamePaths returns the change of the rename of the channel key to name, as snap
-// sees it.
+// renamePaths returns the change of the rename of the channel key to name, as snap sees
+// it.
 func (s *Service) renamePaths(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -645,9 +635,9 @@ func (s *Service) renamePaths(
 	return c, nil
 }
 
-// movePaths returns the change of the move of the channels keys to the folder to, or
-// to the top for nil, with each index that a moved channel takes along, as snap sees
-// it. A bare reference keeps its text, since a bare name reads a channel in any folder.
+// movePaths returns the change of the move of the channels keys to the folder to, or to
+// the top for nil, with each index that a moved channel takes along, as snap sees it. A
+// bare reference keeps its text, since a bare name reads a channel in any folder.
 func (s *Service) movePaths(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -772,8 +762,7 @@ func (s *Service) folderPaths(
 	return c, nil
 }
 
-// subtree returns the keys of groups and of every folder below them, as snap sees
-// them.
+// subtree returns the keys of groups and of every folder below them, as snap sees them.
 func (s *Service) subtree(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -807,21 +796,14 @@ func (s *Service) rebinds(
 	keys []channel.Key,
 	removed []resource.ID,
 ) ([]resource.ID, error) {
-	var channels []channel.Channel
-	if err := s.cfg.Channel.NewRetrieve().
-		Where(channel.MatchKeys(keys...)).
-		Entries(&channels).
-		Exec(ctx, snap); err != nil {
+	paths, err := s.cfg.Channel.PathsByKeys(ctx, snap, keys)
+	if err != nil {
 		return nil, err
 	}
 	c := change{rebind: make(set.Set[string])}
-	for _, ch := range channels {
-		dir, err := folderPath(ctx, snap, ch.Group)
-		if err != nil {
-			return nil, err
-		}
-		if !s.readable(join(dir, ch.Name)) {
-			c.rebind.Add(ch.Name)
+	for _, p := range paths {
+		if !s.readable(channel.PathTexts([]channel.Path{p})[0]) {
+			c.rebind.Add(p.Name)
 		}
 	}
 	if len(c.rebind) == 0 {

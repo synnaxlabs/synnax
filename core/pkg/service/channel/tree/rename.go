@@ -82,7 +82,7 @@ func (s *Service) ApplyRename(
 	if err = w.Rename(ctx, key, name, false); err != nil {
 		return impact.Plan{}, err
 	}
-	if err = t.apply(ctx, tx, s); err != nil {
+	if err = t.apply(ctx, tx, s.cfg.TextHolders); err != nil {
 		return impact.Plan{}, err
 	}
 	if err = h.apply(ctx, w, s.cfg.RecordOf); err != nil {

@@ -75,9 +75,9 @@ func (s *Service) ReadExpression(
 // AnalyzeExpression parses and analyzes src, an expression of a calculated channel, as
 // a compile of the channel does, against channels that snap holds, and records each
 // lookup in lookups. It returns the scope at a line of src, counted from 1, and a
-// column in runes, counted from 0, and whether src parses. For src that does not
-// parse, each position gets a root that holds only the channels. A src that does not
-// compile is not an error.
+// column in runes, counted from 0, and whether src parses. For src that does not parse,
+// each position gets a root that holds only the channels. A src that does not compile
+// is not an error.
 func (s *Service) AnalyzeExpression(
 	ctx context.Context,
 	snap gorp.Snapshot,

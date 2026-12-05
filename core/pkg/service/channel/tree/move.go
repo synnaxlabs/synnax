@@ -91,7 +91,7 @@ func (s *Service) ApplyMove(
 	if err = w.SetGroup(ctx, to, keys...); err != nil {
 		return impact.Plan{}, err
 	}
-	if err = t.apply(ctx, tx, s); err != nil {
+	if err = t.apply(ctx, tx, s.cfg.TextHolders); err != nil {
 		return impact.Plan{}, err
 	}
 	if err = h.apply(ctx, w, s.cfg.RecordOf); err != nil {

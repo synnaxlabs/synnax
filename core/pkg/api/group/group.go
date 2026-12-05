@@ -109,8 +109,8 @@ type DispatchRequest = actions.DispatchRequest[group.Key, group.Action]
 // the Core adds none.
 type DispatchResponse = actions.DispatchResponse[group.Action]
 
-// PrepareDispatch prepares the text part of a dispatch to a channel folder, outside
-// the write lock, for Dispatch. It returns nil for any other group.
+// PrepareDispatch prepares the text part of a dispatch to a channel folder, outside the
+// write lock, for Dispatch. It returns nil for any other group.
 func (s *Service) PrepareDispatch(
 	ctx context.Context,
 	req DispatchRequest,
