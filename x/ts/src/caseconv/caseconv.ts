@@ -378,8 +378,8 @@ const createConverter = (
 };
 
 /**
- * SnakeToCamel converts the given value from snake_case to camelCase. Note that this
- * function will ONLY convert snake_case, not any other case. For example, a value
+ * SnakeToCamel converts the given value from snake_case to camelCase. It converts only
+ * snake_case, not any other case. For example, a value
  * like "foo-bar" will not be converted to "foo_bar". It will also not alter the
  * capitalization of the first character.
  *
