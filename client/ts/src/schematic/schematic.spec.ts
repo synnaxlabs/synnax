@@ -60,6 +60,9 @@ const setNodes = (...keys: string[]): schematic.Action[] =>
 const setParent = (key: string, parent: string): schematic.Action =>
   schematic.set({ path: ["nodes", key, "parent"], value: parent });
 
+const move = (key: string, x: number): schematic.Action =>
+  schematic.setNodePosition({ key, position: { x, y: 0 } });
+
 const client = createTestClient();
 
 describe("Schematic", () => {
@@ -486,9 +489,6 @@ describe("Schematic", () => {
     });
 
     describe("undo with two clients", () => {
-      const move = (key: string, x: number): schematic.Action =>
-        schematic.setNodePosition({ key, position: { x, y: 0 } });
-
       // Clients a and b each hold the schematic, with nodes n1 and n2 at x 0.
       const setUp = async () => {
         const { schem } = await newProjectSchematic(client);
@@ -576,9 +576,6 @@ describe("Schematic", () => {
   });
 
   describe("late frames", () => {
-    const move = (key: string, x: number): schematic.Action =>
-      schematic.setNodePosition({ key, position: { x, y: 0 } });
-
     const xOf = (
       c: ReturnType<typeof createTestClient>,
       key: schematic.Key,
