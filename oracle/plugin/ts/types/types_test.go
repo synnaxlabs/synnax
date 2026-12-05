@@ -511,6 +511,10 @@ var _ = Describe("TS Types Plugin", func() {
 					axes    uint32[3] {
 						@ts type "number"
 					}
+					bounded uint32[2] = [1, 1] {
+						@ts type "number"
+						@validate max 10
+					}
 					rate    float64 {
 						@ts type "number"
 					}
@@ -524,6 +528,8 @@ var _ = Describe("TS Types Plugin", func() {
 					"counts: z.int().nonnegative().array()",
 					"axes: z.tuple([z.int().nonnegative(), z.int().nonnegative(), "+
 						"z.int().nonnegative()]),",
+					"bounded: z.tuple([z.int().nonnegative().max(10), "+
+						"z.int().nonnegative().max(10)]).default([1, 1]),",
 					"rate: z.number(),",
 				)
 			},
