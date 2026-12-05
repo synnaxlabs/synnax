@@ -1356,6 +1356,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	); !ok(err, nil) {
 		return nil, err
 	}
+	if err = l.Signals.PublishReferenceChanges(
+		ctx,
+		taskconfig.RecordOf,
+	); !ok(err, nil) {
+		return nil, err
+	}
 	arcFactory, err := arctask.NewFactory(arctask.FactoryConfig{
 		Instrumentation: cfg.Child("arc.task"),
 		DB:              cfg.Distribution.DB,

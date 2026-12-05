@@ -61,6 +61,29 @@ describe("Uses", () => {
     expect(retrieved.uses).toEqual([]);
   });
 
+  it("should list the uses and the path of a channel in one request", async () => {
+    const folder = await client.groups.create({ name: id.create(), scope: "channel" });
+    const ch = await client.channels.create({
+      name: `used_${id.create()}`,
+      dataType: "float32",
+      virtual: true,
+      group: folder.key,
+    });
+    const sch = await createSchematic(ch);
+    // A client that caches no folder reads the path only from the retrieve.
+    const later = createTestClient();
+    onTestFinished(async () => await later.close());
+    const [retrieved] = await later.channels.retrieve({
+      where: { key: { eq: ch.key } },
+      includeUses: true,
+      includePath: true,
+    });
+    expect(retrieved.uses).toEqual([
+      { id: { type: "schematic", key: sch.key }, direction: "read" },
+    ]);
+    expect(retrieved.path).toEqual(`${folder.name}.${ch.name}`);
+  });
+
   it("should leave uses out when the request does not ask for them", async () => {
     const ch = await createChannel();
     await createSchematic(ch);

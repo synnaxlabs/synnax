@@ -295,29 +295,6 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   view: changes(view.ACTION_CHANNEL_NAME, view.DELETE_CHANNEL_NAME),
 };
 
-// The types of the records that a channel's uses list. A task config shows as its task.
-const USE_HOLDERS: resource.Type[] = [
-  "ethercat_slave",
-  "http_server",
-  "kafka_cluster",
-  "labjack_device",
-  "lineplot",
-  "log",
-  "ni_device",
-  "opcua_server",
-  "schematic",
-  "table",
-  "task",
-];
-
-const holderChannels = (): string[] =>
-  USE_HOLDERS.flatMap((type) => {
-    const channels = RESOURCE_CHANNELS[type];
-    if (channels == null)
-      throw new Error(`${type} holds uses but has no change channels`);
-    return [channels.set, channels.delete];
-  });
-
 /**
  * Client to perform operations against a Synnax cluster.
  * @property channel - Channel client for creating and retrieving channels.
@@ -537,16 +514,7 @@ export default class Synnax extends framer.Client {
     this.license = new license.Client({ unary, connection: this.conn, cache });
     this.labels = new label.Client({ unary, cache });
     this.colors = new color.Client({ unary, cache });
-    this.enumerations = new enumeration.Client({
-      unary,
-      cache,
-      usesChannels: [
-        schematic.SET_CHANNEL_NAME,
-        schematic.DELETE_CHANNEL_NAME,
-        icd.ACTION_CHANNEL_NAME,
-        icd.DELETE_CHANNEL_NAME,
-      ],
-    });
+    this.enumerations = new enumeration.Client({ unary, cache });
     this.statuses = new status.Client({ unary, cache });
     this.ranges = new ranger.Client({
       framer: this,
@@ -581,7 +549,6 @@ export default class Synnax extends framer.Client {
       cache,
       batch: this.batch,
       groups: this.groups,
-      usesChannels: holderChannels(),
     });
     this.control = new control.Client({ unary, cache });
     this.users = new user.Client({
@@ -640,7 +607,6 @@ export default class Synnax extends framer.Client {
     this.secrets = new secret.Client({
       unary,
       cache,
-      usesChannels: [task.ACTION_CHANNEL_NAME, task.DELETE_CHANNEL_NAME],
     });
     this.certificates = new certificate.Client({ unary, cache });
     this.icds = new icd.Client({ unary, cache });
