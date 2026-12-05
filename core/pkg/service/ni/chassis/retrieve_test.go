@@ -17,7 +17,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -28,7 +28,7 @@ var _ = Describe("Retrieve", func() {
 		breaker    chassis.Chassis
 	)
 	BeforeEach(func(ctx SpecContext) {
-		env := svctestutil.OpenRacks(ctx)
+		env := racktestutil.OpenServices(ctx)
 		retrieveDB = env.DB
 		svc = MustOpen(chassis.OpenService(ctx, chassis.ServiceConfig{
 			DB:     retrieveDB,

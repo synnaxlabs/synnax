@@ -20,9 +20,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/vectors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -44,7 +44,7 @@ var _ = Describe("Where", Ordered, func() {
 
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		env := svctestutil.OpenRacks(ctx)
+		env := racktestutil.OpenServices(ctx)
 		db = env.DB
 		lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
@@ -62,7 +62,7 @@ var _ = Describe("Where", Ordered, func() {
 			ImEx:    imex.NewService(),
 			Configs: MustSucceed(config.NewRegistry(lj.Stores()...)),
 		}))
-		env.Create(ctx, lo.Uniq(lo.MapToSlice(v.Records, func(
+		env.CreateRacks(ctx, lo.Uniq(lo.MapToSlice(v.Records, func(
 			_ string,
 			t task.Task,
 		) rack.Key {

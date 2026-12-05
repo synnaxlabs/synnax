@@ -18,9 +18,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -32,7 +32,7 @@ var _ = Describe("Retrieve", func() {
 		breaker    broker.Broker
 	)
 	BeforeEach(func(ctx SpecContext) {
-		env := svctestutil.OpenRacks(ctx)
+		env := racktestutil.OpenServices(ctx)
 		retrieveDB = env.DB
 		secrets := secrettestutil.OpenService(
 			ctx,

@@ -18,7 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/vectors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -40,14 +40,14 @@ var _ = Describe("Where", Ordered, func() {
 
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		env := svctestutil.OpenRacks(ctx)
+		env := racktestutil.OpenServices(ctx)
 		db = env.DB
 		svc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     db,
 			Status: env.Status,
 			Rack:   env.Rack,
 		}))
-		env.Create(ctx, lo.Uniq(lo.MapToSlice(v.Records, func(
+		env.CreateRacks(ctx, lo.Uniq(lo.MapToSlice(v.Records, func(
 			_ string,
 			d device.Device,
 		) rack.Key {
