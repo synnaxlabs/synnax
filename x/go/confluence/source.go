@@ -17,10 +17,7 @@ import (
 	"github.com/synnaxlabs/x/signal"
 )
 
-// abstractMultiSource is a basic implementation of a Source that can send values to
-// multiple Outlet(sink). It implements an empty Flow method, as sources are typically
-// driven by external events. The user can define a custom Flow method if they wish to
-// drive the source themselves.
+// abstractMultiSource sends values to many Inlets. Types that embed it define Flow.
 type abstractMultiSource[V Value] struct {
 	Out []Inlet[V]
 }
