@@ -439,6 +439,68 @@ class TestMQTTBrokerClient:
         with pytest.raises(sy.NotFoundError):
             client.mqtt.brokers.retrieve(created.key)
 
+    def test_create_and_retrieve_a_list(
+        self, request: pytest.FixtureRequest, client: sy.Synnax
+    ) -> None:
+        """Should create a list of brokers and retrieve them as a list."""
+        rack = client.racks.retrieve(integration=sy.mqtt.INTEGRATION)[0]
+        created = client.mqtt.brokers.create(
+            [
+                sy.mqtt.broker.Broker(
+                    rack=rack.key,
+                    name=f"Broker {uuid4()}",
+                    address=net.Address(host="127.0.0.1"),
+                )
+                for _ in range(2)
+            ]
+        )
+        keys = [b.key for b in created]
+        request.addfinalizer(lambda: client.mqtt.brokers.delete(keys))
+        assert len(created) == 2
+        got = client.mqtt.brokers.retrieve(key=keys)
+        assert sorted(b.key for b in got) == sorted(keys)
+        limited = client.mqtt.brokers.retrieve(key=keys, rack=rack.key, limit=1)
+        assert len(limited) == 1
+        assert limited[0].key in keys
+        one = client.mqtt.brokers.retrieve(key=[keys[0]], one=True)
+        assert one.key == keys[0]
+        other = client.racks.create(name=f"Other {uuid4()}")
+        assert client.mqtt.brokers.retrieve(key=keys, rack=other.key) == []
+
+    def test_dispatch_applies_actions(
+        self, client: sy.Synnax, mqtt_broker: sy.mqtt.broker.Broker
+    ) -> None:
+        """Should apply a set action to a stored broker."""
+        client.mqtt.brokers.dispatch(
+            mqtt_broker.key,
+            sy.mqtt.broker.set(
+                sy.mqtt.broker.SetPayload(path=["name"], value="Renamed")
+            ),
+        )
+        assert client.mqtt.brokers.retrieve(mqtt_broker.key).name == "Renamed"
+
+    def test_dispatch_to_a_missing_broker(self, client: sy.Synnax) -> None:
+        """Should raise a NotFoundError for a broker that does not exist."""
+        with pytest.raises(sy.NotFoundError):
+            client.mqtt.brokers.dispatch(
+                uuid4(),
+                sy.mqtt.broker.set(sy.mqtt.broker.SetPayload(path=["name"], value="X")),
+            )
+
+    def test_dispatch_an_invalid_result(
+        self, client: sy.Synnax, mqtt_broker: sy.mqtt.broker.Broker
+    ) -> None:
+        """Should raise a ValidationError when the edit moves the broker to a rack
+        that does not run MQTT."""
+        plain = client.racks.create(name=f"Plain {uuid4()}")
+        with pytest.raises(sy.ValidationError):
+            client.mqtt.brokers.dispatch(
+                mqtt_broker.key,
+                sy.mqtt.broker.set(
+                    sy.mqtt.broker.SetPayload(path=["rack"], value=plain.key)
+                ),
+            )
+
 
 @pytest.mark.mqtt
 class TestMQTTTaskRack:
