@@ -230,6 +230,33 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(MustSucceed(retrieve(ctx, dev)).Name).To(Equal("Production"))
 	})
 
+	It("Should keep an environment that already has the key of a device",
+		func(ctx SpecContext) {
+			dev := create(ctx, "sift", map[string]any{
+				"uri":     "api.siftstack.com:443",
+				"api_key": apiKey,
+			})
+			var existing environment.Environment
+			existing.SetDefaults()
+			existing.Key = device.TypedKey(dev.Key)
+			existing.Rack = rackKey
+			existing.Name = "Staging"
+			existing.APIKey = apiKey
+			existing.Address.Host = "staging.siftstack.com"
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return siftSvc.Environments.NewWriter(tx).Create(ctx, &existing)
+			})).To(Succeed())
+			run(ctx)
+			e := MustSucceed(retrieve(ctx, dev))
+			Expect(e.Name).To(Equal("Staging"))
+			Expect(e.Address.Host).To(Equal("staging.siftstack.com"))
+			Expect(deviceSvc.NewRetrieve().
+				Where(device.MatchKeys(dev.Key)).
+				Entry(&device.Device{}).
+				Exec(ctx, db)).To(MatchError(query.ErrNotFound))
+		},
+	)
+
 	It("Should leave a device of another make alone", func(ctx SpecContext) {
 		dev := create(ctx, "opc", map[string]any{})
 		run(ctx)
