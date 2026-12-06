@@ -623,7 +623,7 @@ var _ = Describe("Read task ICD messages", func() {
 					"Other", nil, jsonField("v", "/v", icd.FloatJSONField{}),
 				)
 				return status(f, readMessage(other, binding(other, 0, f.data[0])))
-			}, "does not exist in ICD Plant"),
+			}, `topic "plant/status": the ICD Plant does not have the message`),
 			Entry("a message that binds no field", func(f format) []map[string]any {
 				return status(f, readMessage(f.m))
 			}, `entries.0.messages.0: the task reads no fields of message "Status"`),
