@@ -59,7 +59,7 @@ import { Tooltip } from "@/schematic/tooltip";
 import { useConvert } from "@/schematic/useConvert";
 import { useDropChannels } from "@/schematic/useDropChannels";
 import { useDuplicate } from "@/schematic/useDuplicate";
-import { BOX_SELECTOR, type Hits } from "@/schematic/useHits";
+import type { Hits } from "@/schematic/useHits";
 import { Diagram as BaseDiagram } from "@/vis/diagram";
 import { Staleness } from "@/vis/staleness";
 
@@ -240,7 +240,7 @@ export const Schematic = ({
   // The box around a selection covers its items, so a press in the box finds the node
   // under it by position.
   const nodeInBox = (target: Element | null, client: xy.XY): string | null => {
-    if (target?.closest(BOX_SELECTOR) == null) return null;
+    if (target?.closest(BaseDiagram.BOX_SELECTOR) == null) return null;
     const key = hitsRef.current?.itemAt(client) ?? null;
     return key != null && nodesRef.current.some((n) => n.key === key) ? key : null;
   };
@@ -502,7 +502,7 @@ export const Schematic = ({
   const handleContextMenu = (e: MouseEvent): void => {
     const target = e.target instanceof Element ? e.target : null;
     const client = { x: e.clientX, y: e.clientY };
-    const inBox = target?.closest(BOX_SELECTOR) != null;
+    const inBox = target?.closest(BaseDiagram.BOX_SELECTOR) != null;
     const hit = inBox
       ? (hitsRef.current?.itemAt(client) ?? null)
       : (target

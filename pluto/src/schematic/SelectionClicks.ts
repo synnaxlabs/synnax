@@ -12,13 +12,11 @@ import { xy } from "@synnaxlabs/x";
 import { useOptionsStore, useReactFlowStoreApi } from "@xyflow/react";
 import { type Ref, useEffect, useImperativeHandle } from "react";
 
-import { BOX_SELECTOR, type Hits, useHits } from "@/schematic/useHits";
+import { type Hits, useHits } from "@/schematic/useHits";
 import { Diagram } from "@/vis/diagram";
 
 /** CLICK_SLOP is how far, in screen pixels, a press may move and still be a click. */
 const CLICK_SLOP = 3;
-
-const ITEM_SELECTOR = ".react-flow__node, .react-flow__edge";
 
 export interface SelectionClicksProps {
   ref?: Ref<Hits>;
@@ -62,7 +60,7 @@ export const SelectionClicks = ({
     const handlePointerDown = (e: PointerEvent): void => {
       press =
         e.button === 0 && e.target instanceof Element
-          ? { at: clientOf(e), inBox: e.target.closest(BOX_SELECTOR) != null }
+          ? { at: clientOf(e), inBox: e.target.closest(Diagram.BOX_SELECTOR) != null }
           : null;
     };
     const handleClick = (e: MouseEvent): void => {
@@ -73,7 +71,7 @@ export const SelectionClicks = ({
       if (xy.distance(start.at, client) > CLICK_SLOP) return;
       const item = start.inBox
         ? hits.itemAt(client)
-        : (e.target.closest(ITEM_SELECTOR)?.getAttribute("data-id") ?? null);
+        : (e.target.closest(Diagram.ITEM_SELECTOR)?.getAttribute("data-id") ?? null);
       const shift = Diagram.MULTI_SELECT_KEYS.some((k) => e.getModifierState(k));
       if (!onClickRef.current(item, shift, start.inBox)) return;
       e.stopPropagation();

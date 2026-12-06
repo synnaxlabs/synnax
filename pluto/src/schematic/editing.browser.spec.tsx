@@ -2835,6 +2835,14 @@ describe("Schematic editing", () => {
       expect(viewOf()).toEqual(zoomed);
     });
 
+    it("should fit the view on a Control-click of empty canvas in the box", async () => {
+      await renderSchematic(NODES);
+      const zoomed = await zoomOut({ x: 700, y: 450 });
+      await boxSelect("a", "b");
+      await controlClick(xy.scale(xy.translate(body("a"), body("b")), 0.5));
+      await waitFor(() => expect(viewOf()).not.toEqual(zoomed));
+    });
+
     it("should keep only the clicked item of a selection with no box", async () => {
       await renderSchematic(NODES, [], ["a", "b"]);
       await tap(body("b"));

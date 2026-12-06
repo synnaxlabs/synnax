@@ -14,11 +14,6 @@ import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
 import { usePinned } from "@/schematic/queries";
 import { Diagram } from "@/vis/diagram";
 
-/** BOX_SELECTOR matches the box around a selection, which covers its items. */
-export const BOX_SELECTOR = ".react-flow__nodesselection";
-
-const ITEM_SELECTOR = ".react-flow__node, .react-flow__edge";
-
 /** Hits finds what sits under a point on the screen. */
 export interface Hits {
   /** pinnedAt returns the topmost node that a lock holds under the point, or null. */
@@ -48,10 +43,7 @@ export const useHits = (): Hits => {
     );
 
   const itemAt = (client: xy.XY): string | null => {
-    const under = document
-      .elementsFromPoint(client.x, client.y)
-      .find((el) => el.closest(BOX_SELECTOR) == null);
-    const key = under?.closest(ITEM_SELECTOR)?.getAttribute("data-id") ?? null;
+    const key = Diagram.itemUnder(client)?.getAttribute("data-id") ?? null;
     return key == null || pinnedRef.current.has(key) ? null : key;
   };
 
