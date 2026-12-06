@@ -64,6 +64,7 @@ func newBenchEnv(b *testing.B) *benchEnv {
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	return &benchEnv{
 		ctx:        b.Context(),

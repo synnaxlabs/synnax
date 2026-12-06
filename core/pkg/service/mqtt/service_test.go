@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -59,6 +60,10 @@ var _ = Describe("Service", func() {
 		db = node.DB
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		statuses = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        db,
+			NameRules: NameRules(),
+		}))
 		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
@@ -66,6 +71,7 @@ var _ = Describe("Service", func() {
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
+			Group:   groups,
 		}))
 		enumerations = MustOpen(enumeration.OpenService(
 			ctx,

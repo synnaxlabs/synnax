@@ -300,6 +300,7 @@ func (e *crashEngine) openServices(ctx context.Context, store kv.DB) (err error)
 		DB:      e.db,
 		HostKey: 1,
 		Status:  statuses,
+		Group:   groups,
 		Framer:  frames,
 	}); err != nil {
 		return err
