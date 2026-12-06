@@ -18,12 +18,15 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -185,6 +188,30 @@ func (s *Service) Check(
 	res := CheckResponse{Problems: make([]errors.Payload, len(problems))}
 	for i, p := range problems {
 		res.Problems[i] = s.errors.Encode(p, false)
+	}
+	return res, nil
+}
+
+// Shapes returns each document of the request as a person reads it, and the shapes of
+// its JSON documents. It reads no resource, so any signed-in subject can call it.
+func (s *Service) Shapes(_ context.Context, req ShapesRequest) (ShapesResponse, error) {
+	docs := make([]json.Document, len(req.Documents))
+	for i, d := range req.Documents {
+		docs[i] = json.Document{Data: d}
+	}
+	shapes, isJSON := json.Infer(docs)
+	res := ShapesResponse{Samples: make([]Sample, len(docs)), Shapes: shapes}
+	for i, d := range req.Documents {
+		sample := &res.Samples[i]
+		sample.Format = payload.FormatJSON
+		if !isJSON[i] {
+			sample.Format = driver.FormatOf(d)
+		}
+		sample.Payload, sample.Truncated = driver.Display(
+			d,
+			sample.Format,
+			driver.DisplayLimit,
+		)
 	}
 	return res, nil
 }

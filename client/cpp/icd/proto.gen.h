@@ -564,16 +564,18 @@ Sample::from_proto(const ::api::icd::pb::Sample &pb) {
 inline std::pair<::api::icd::pb::ShapesRequest, x::errors::Error>
 ShapesRequest::to_proto() const {
     ::api::icd::pb::ShapesRequest pb;
-    for (const auto &item: this->documents)
-        pb.add_documents(item);
+    for (const auto &item: this->documents) {
+        pb.add_documents(item.data(), item.size());
+    }
     return {pb, x::errors::NIL};
 }
 
 inline std::pair<ShapesRequest, x::errors::Error>
 ShapesRequest::from_proto(const ::api::icd::pb::ShapesRequest &pb) {
     ShapesRequest cpp;
-    for (const auto &item: pb.documents())
-        cpp.documents.push_back(item);
+    for (const auto &item: pb.documents()) {
+        cpp.documents.emplace_back(item.begin(), item.end());
+    }
     return {cpp, x::errors::NIL};
 }
 

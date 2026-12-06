@@ -127,6 +127,9 @@ func FormatOf(data []byte) payload.Format {
 	}
 }
 
+// DisplayLimit is the most bytes of a document that a sample shows.
+const DisplayLimit = 16 << 10
+
 // Display returns the start of data as an answer shows it, from at most limit bytes,
 // and true when it cut data at limit. Data whose format is JSON or text shows as text,
 // cut at a rune boundary. Data of any other format shows as hex digits.

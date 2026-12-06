@@ -40,8 +40,6 @@ const (
 	defaultSampleCount    = 20
 	maxSampleCount        = 1000
 	defaultSampleDuration = 5 * time.Second
-	// samplePayloadLimit is the most bytes of a payload that a sample returns.
-	samplePayloadLimit = 16 << 10
 	// maxSampleTopics is the most topics that a sample keeps.
 	maxSampleTopics = 500
 	// sampleByteLimit is the most payload bytes that a sample holds while it reads.
@@ -504,7 +502,7 @@ func newSampleResult(by map[string][]heardMessage) (sampleResult, [][]sampledMes
 			msg.Payload, msg.Truncated = driver.Display(
 				m.payload,
 				msg.Format,
-				samplePayloadLimit,
+				driver.DisplayLimit,
 			)
 			sampled[i] = append(sampled[i], msg)
 		}
