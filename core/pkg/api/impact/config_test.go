@@ -12,7 +12,6 @@ package impact_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/gorp"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -27,7 +26,6 @@ var _ = Describe("ServiceConfig", func() {
 			Impact:  &impact.Service{},
 			Tree:    &tree.Service{},
 			Channel: &channel.Service{},
-			DB:      &gorp.DB{},
 		}
 	}
 
@@ -62,11 +60,6 @@ var _ = Describe("ServiceConfig", func() {
 				"channel",
 				func(c *apiimpact.ServiceConfig) { c.Channel = nil },
 				"channel: must be non-nil",
-			),
-			Entry(
-				"db",
-				func(c *apiimpact.ServiceConfig) { c.DB = nil },
-				"db: must be non-nil",
 			),
 		)
 	})

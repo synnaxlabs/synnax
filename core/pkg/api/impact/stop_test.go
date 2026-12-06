@@ -62,7 +62,6 @@ var _ = Describe("Running task deletes", Ordered, func() {
 			Impact:  layer.Impact,
 			Tree:    layer.Tree,
 			Channel: layer.Channel,
-			DB:      db,
 		}))
 		binder = MustSucceed(bind.NewService(bind.ServiceConfig{
 			DB:      db,

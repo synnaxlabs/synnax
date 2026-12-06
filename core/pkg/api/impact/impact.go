@@ -51,11 +51,6 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
-	// DB is the database whose committed state the apply route reads under the write
-	// lock: the state that the plan saw, with the tombstones that the write removes.
-	//
-	// [REQUIRED]
-	DB *gorp.DB
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -66,7 +61,6 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Impact = override.Nil(c.Impact, other.Impact)
 	c.Tree = override.Nil(c.Tree, other.Tree)
 	c.Channel = override.Nil(c.Channel, other.Channel)
-	c.DB = override.Nil(c.DB, other.DB)
 	return c
 }
 
@@ -77,7 +71,6 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("impact", c.Impact)
 	v.NotNil("tree", c.Tree)
 	v.NotNil("channel", c.Channel)
-	v.NotNil("db", c.DB)
 	return v.Error()
 }
 
