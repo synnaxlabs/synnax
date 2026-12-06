@@ -751,6 +751,32 @@ var _ = Describe("Move", func() {
 			Expect(shown(ctx, p)).To(Equal([]channel.Key{live.Key()}))
 		})
 
+		It("Should return the entries that it applied for picks with no token", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx, nil)
+			dead, p, _ := deletedAt(ctx, &g)
+			live := create(ctx, UniqueChannelName(), &g)
+			picks := map[resource.ID]impact.Effect{panelID(p): impact.EffectKeep}
+			planned := MustSucceed(svc.PlanRename(
+				ctx,
+				db,
+				live.Key(),
+				dead.Name,
+				impact.PlanOptions{Picks: picks},
+			))
+			planned.Token = ""
+			applied := MustSucceed(rename(
+				ctx,
+				live.Key(),
+				dead.Name,
+				impact.ApplyOptions{Picks: picks},
+			))
+			Expect(applied).To(Equal(planned))
+			Expect(applied.Entries).To(ContainElement(retargetOf(p, impact.EffectKeep)))
+			Expect(shown(ctx, p)).To(Equal([]channel.Key{dead.Key()}))
+		})
+
 		It("Should refuse the rename of a built-in channel", func(ctx SpecContext) {
 			builtIn := channel.Channel{
 				Name:     UniqueChannelName(),

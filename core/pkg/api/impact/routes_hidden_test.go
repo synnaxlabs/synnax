@@ -463,6 +463,49 @@ var _ = Describe(
 				})).Error().To(refused(top.Key.String(), top.Name))
 				expectKept(ctx, live, dead)
 			})
+
+			It("Should refuse the plan and the apply of a rename onto its path", func(
+				ctx SpecContext,
+			) {
+				name := UniqueChannelName()
+				top, g, _, dead, u := setUp(ctx, name, UniqueChannelName())
+				live := createChannel(ctx, UniqueChannelName(), &g.Key)
+				MustSucceed(rbactestutil.Grant(
+					ctx,
+					db,
+					layer.RBAC,
+					layer.User,
+					u.Key,
+					all,
+					channel.ResourceID(live.Key()),
+				))
+				change := apiimpact.Change{Variant: apiimpact.RenameChannelChange{
+					Channel: live.Key(),
+					Name:    name,
+				}}
+				Expect(plan(
+					AuthedCtx(ctx, u),
+					apiimpact.PlanRequest{Change: change},
+				)).Error().To(refused(top.Key.String(), top.Name))
+				planned := MustSucceed(layer.Tree.PlanRename(
+					ctx,
+					db,
+					live.Key(),
+					name,
+					impact.PlanOptions{},
+				))
+				Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+					Change: change,
+					Token:  planned.Token,
+				})).Error().To(refused(top.Key.String(), top.Name))
+				var ch channel.Channel
+				Expect(layer.Channel.NewRetrieve().
+					Where(channel.MatchKeys(live.Key())).
+					Entry(&ch).
+					Exec(ctx, db)).To(Succeed())
+				Expect(ch.Name).To(Equal(live.Name))
+				Expect(layer.Channel.TombstonesOf(ctx, db, dead.Key())).To(HaveLen(1))
+			})
 		})
 	},
 )
