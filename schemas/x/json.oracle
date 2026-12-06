@@ -11,6 +11,8 @@ import "schemas/x/payload"
 
 @cpp output "x/cpp/json"
 @go output  "x/go/json"
+@pb
+@py output  "x/py/x/json"
 @ts output  "x/ts/src/json"
 
 InferredField struct {

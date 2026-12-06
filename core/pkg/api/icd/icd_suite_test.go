@@ -45,11 +45,12 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 var (
 	db  *gorp.DB
 	svc *service.Layer
-	// create, retrieve, check, dispatch, importFile, and del run their routes as the
-	// API layer binds them.
+	// create, retrieve, check, shapes, dispatch, importFile, and del run their routes
+	// as the API layer binds them.
 	create     freighter.UnaryHandler[apiicd.CreateRequest, apiicd.CreateResponse]
 	retrieve   freighter.UnaryHandler[apiicd.RetrieveRequest, apiicd.RetrieveResponse]
 	check      freighter.UnaryHandler[apiicd.CheckRequest, apiicd.CheckResponse]
+	shapes     freighter.UnaryHandler[apiicd.ShapesRequest, apiicd.ShapesResponse]
 	dispatch   freighter.UnaryHandler[apiicd.DispatchRequest, apiicd.DispatchResponse]
 	importFile freighter.UnaryHandler[apiicd.ImportRequest, apiicd.ImportResponse]
 	del        freighter.UnaryHandler[apiicd.DeleteRequest, struct{}]
@@ -72,6 +73,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	create = bind.Write(binder, apiSvc.Create)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 	check = bind.Read(binder, apiSvc.Check)
+	shapes = apiSvc.Shapes
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	importFile = bind.Write(binder, apiSvc.Import)
 	del = bind.Write(binder, apiSvc.Delete)

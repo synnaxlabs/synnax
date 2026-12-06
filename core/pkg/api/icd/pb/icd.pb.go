@@ -18,7 +18,9 @@
 package pb
 
 import (
-	pb "github.com/synnaxlabs/synnax/pkg/service/icd/pb"
+	pb2 "github.com/synnaxlabs/synnax/pkg/service/icd/pb"
+	pb1 "github.com/synnaxlabs/x/json/pb"
+	pb "github.com/synnaxlabs/x/payload/pb"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -80,6 +82,172 @@ func (OrderField) EnumDescriptor() ([]byte, []int) {
 	return file_core_pkg_api_icd_pb_icd_proto_rawDescGZIP(), []int{0}
 }
 
+// Sample is a document that a sample read, as a person reads it.
+type Sample struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// format is the format of the whole document.
+	Format pb.Format `protobuf:"varint,1,opt,name=format,proto3,enum=x.payload.pb.Format" json:"format,omitempty"`
+	// payload is the start of the document, from at most 16 KiB: text when the format is
+	// json or text, and hex digits otherwise.
+	Payload string `protobuf:"bytes,2,opt,name=payload,proto3" json:"payload,omitempty"`
+	// truncated is true when the Core cut the document at the sample limit.
+	Truncated     bool `protobuf:"varint,3,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Sample) Reset() {
+	*x = Sample{}
+	mi := &file_core_pkg_api_icd_pb_icd_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Sample) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Sample) ProtoMessage() {}
+
+func (x *Sample) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_api_icd_pb_icd_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Sample.ProtoReflect.Descriptor instead.
+func (*Sample) Descriptor() ([]byte, []int) {
+	return file_core_pkg_api_icd_pb_icd_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *Sample) GetFormat() pb.Format {
+	if x != nil {
+		return x.Format
+	}
+	return pb.Format(0)
+}
+
+func (x *Sample) GetPayload() string {
+	if x != nil {
+		return x.Payload
+	}
+	return ""
+}
+
+func (x *Sample) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
+}
+
+// ShapesRequest asks for the shapes of documents that a client read from a device.
+type ShapesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// documents are the documents, such as the bodies of responses, in order.
+	Documents     [][]byte `protobuf:"bytes,1,rep,name=documents,proto3" json:"documents,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ShapesRequest) Reset() {
+	*x = ShapesRequest{}
+	mi := &file_core_pkg_api_icd_pb_icd_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ShapesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShapesRequest) ProtoMessage() {}
+
+func (x *ShapesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_api_icd_pb_icd_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShapesRequest.ProtoReflect.Descriptor instead.
+func (*ShapesRequest) Descriptor() ([]byte, []int) {
+	return file_core_pkg_api_icd_pb_icd_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ShapesRequest) GetDocuments() [][]byte {
+	if x != nil {
+		return x.Documents
+	}
+	return nil
+}
+
+// ShapesResponse holds the documents of a request and the shapes of its JSON documents.
+type ShapesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// samples are the documents as a person reads them, in the order of the request.
+	Samples []*Sample `protobuf:"bytes,1,rep,name=samples,proto3" json:"samples,omitempty"`
+	// shapes are the shapes of the JSON documents.
+	Shapes        []*pb1.Shape `protobuf:"bytes,2,rep,name=shapes,proto3" json:"shapes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ShapesResponse) Reset() {
+	*x = ShapesResponse{}
+	mi := &file_core_pkg_api_icd_pb_icd_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ShapesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ShapesResponse) ProtoMessage() {}
+
+func (x *ShapesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_api_icd_pb_icd_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ShapesResponse.ProtoReflect.Descriptor instead.
+func (*ShapesResponse) Descriptor() ([]byte, []int) {
+	return file_core_pkg_api_icd_pb_icd_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ShapesResponse) GetSamples() []*Sample {
+	if x != nil {
+		return x.Samples
+	}
+	return nil
+}
+
+func (x *ShapesResponse) GetShapes() []*pb1.Shape {
+	if x != nil {
+		return x.Shapes
+	}
+	return nil
+}
+
 // Cursor is a position in an order of icds: the sort value and the key of a icd.
 type Cursor struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -93,7 +261,7 @@ type Cursor struct {
 
 func (x *Cursor) Reset() {
 	*x = Cursor{}
-	mi := &file_core_pkg_api_icd_pb_icd_proto_msgTypes[0]
+	mi := &file_core_pkg_api_icd_pb_icd_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -105,7 +273,7 @@ func (x *Cursor) String() string {
 func (*Cursor) ProtoMessage() {}
 
 func (x *Cursor) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_api_icd_pb_icd_proto_msgTypes[0]
+	mi := &file_core_pkg_api_icd_pb_icd_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -118,7 +286,7 @@ func (x *Cursor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Cursor.ProtoReflect.Descriptor instead.
 func (*Cursor) Descriptor() ([]byte, []int) {
-	return file_core_pkg_api_icd_pb_icd_proto_rawDescGZIP(), []int{0}
+	return file_core_pkg_api_icd_pb_icd_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Cursor) GetKey() string {
@@ -148,7 +316,7 @@ type Order struct {
 
 func (x *Order) Reset() {
 	*x = Order{}
-	mi := &file_core_pkg_api_icd_pb_icd_proto_msgTypes[1]
+	mi := &file_core_pkg_api_icd_pb_icd_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -160,7 +328,7 @@ func (x *Order) String() string {
 func (*Order) ProtoMessage() {}
 
 func (x *Order) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_api_icd_pb_icd_proto_msgTypes[1]
+	mi := &file_core_pkg_api_icd_pb_icd_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -173,7 +341,7 @@ func (x *Order) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Order.ProtoReflect.Descriptor instead.
 func (*Order) Descriptor() ([]byte, []int) {
-	return file_core_pkg_api_icd_pb_icd_proto_rawDescGZIP(), []int{1}
+	return file_core_pkg_api_icd_pb_icd_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Order) GetField() OrderField {
@@ -194,7 +362,7 @@ func (x *Order) GetDescending() bool {
 type RetrieveRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// where selects the icds to retrieve. An absent where selects all of them.
-	Where *pb.Where `protobuf:"bytes,1,opt,name=where,proto3,oneof" json:"where,omitempty"`
+	Where *pb2.Where `protobuf:"bytes,1,opt,name=where,proto3,oneof" json:"where,omitempty"`
 	// search_term keeps the icds that match the term, closest match first.
 	SearchTerm string `protobuf:"bytes,2,opt,name=search_term,json=searchTerm,proto3" json:"search_term,omitempty"`
 	// order sorts the icds. An absent order returns them in no set order.
@@ -209,7 +377,7 @@ type RetrieveRequest struct {
 
 func (x *RetrieveRequest) Reset() {
 	*x = RetrieveRequest{}
-	mi := &file_core_pkg_api_icd_pb_icd_proto_msgTypes[2]
+	mi := &file_core_pkg_api_icd_pb_icd_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -221,7 +389,7 @@ func (x *RetrieveRequest) String() string {
 func (*RetrieveRequest) ProtoMessage() {}
 
 func (x *RetrieveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_api_icd_pb_icd_proto_msgTypes[2]
+	mi := &file_core_pkg_api_icd_pb_icd_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -234,10 +402,10 @@ func (x *RetrieveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetrieveRequest.ProtoReflect.Descriptor instead.
 func (*RetrieveRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_api_icd_pb_icd_proto_rawDescGZIP(), []int{2}
+	return file_core_pkg_api_icd_pb_icd_proto_rawDescGZIP(), []int{5}
 }
 
-func (x *RetrieveRequest) GetWhere() *pb.Where {
+func (x *RetrieveRequest) GetWhere() *pb2.Where {
 	if x != nil {
 		return x.Where
 	}
@@ -276,14 +444,14 @@ func (x *RetrieveRequest) GetLimit() uint32 {
 type RetrieveResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// icds are the icds the request selects.
-	Icds          []*pb.ICD `protobuf:"bytes,1,rep,name=icds,proto3" json:"icds,omitempty"`
+	Icds          []*pb2.ICD `protobuf:"bytes,1,rep,name=icds,proto3" json:"icds,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RetrieveResponse) Reset() {
 	*x = RetrieveResponse{}
-	mi := &file_core_pkg_api_icd_pb_icd_proto_msgTypes[3]
+	mi := &file_core_pkg_api_icd_pb_icd_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -295,7 +463,7 @@ func (x *RetrieveResponse) String() string {
 func (*RetrieveResponse) ProtoMessage() {}
 
 func (x *RetrieveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_api_icd_pb_icd_proto_msgTypes[3]
+	mi := &file_core_pkg_api_icd_pb_icd_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -308,10 +476,10 @@ func (x *RetrieveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetrieveResponse.ProtoReflect.Descriptor instead.
 func (*RetrieveResponse) Descriptor() ([]byte, []int) {
-	return file_core_pkg_api_icd_pb_icd_proto_rawDescGZIP(), []int{3}
+	return file_core_pkg_api_icd_pb_icd_proto_rawDescGZIP(), []int{6}
 }
 
-func (x *RetrieveResponse) GetIcds() []*pb.ICD {
+func (x *RetrieveResponse) GetIcds() []*pb2.ICD {
 	if x != nil {
 		return x.Icds
 	}
@@ -323,7 +491,16 @@ var File_core_pkg_api_icd_pb_icd_proto protoreflect.FileDescriptor
 const file_core_pkg_api_icd_pb_icd_proto_rawDesc = "" +
 	"\n" +
 	"\x1dcore/pkg/api/icd/pb/icd.proto\x12\n" +
-	"api.icd.pb\x1a!core/pkg/service/icd/pb/icd.proto\"<\n" +
+	"api.icd.pb\x1a!core/pkg/service/icd/pb/icd.proto\x1a\x17x/go/json/pb/json.proto\x1a\x1dx/go/payload/pb/payload.proto\"n\n" +
+	"\x06Sample\x12,\n" +
+	"\x06format\x18\x01 \x01(\x0e2\x14.x.payload.pb.FormatR\x06format\x12\x18\n" +
+	"\apayload\x18\x02 \x01(\tR\apayload\x12\x1c\n" +
+	"\ttruncated\x18\x03 \x01(\bR\ttruncated\"-\n" +
+	"\rShapesRequest\x12\x1c\n" +
+	"\tdocuments\x18\x01 \x03(\fR\tdocuments\"h\n" +
+	"\x0eShapesResponse\x12,\n" +
+	"\asamples\x18\x01 \x03(\v2\x12.api.icd.pb.SampleR\asamples\x12(\n" +
+	"\x06shapes\x18\x02 \x03(\v2\x10.x.json.pb.ShapeR\x06shapes\"<\n" +
 	"\x06Cursor\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01B\a\n" +
@@ -367,27 +544,35 @@ func file_core_pkg_api_icd_pb_icd_proto_rawDescGZIP() []byte {
 }
 
 var file_core_pkg_api_icd_pb_icd_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_core_pkg_api_icd_pb_icd_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_core_pkg_api_icd_pb_icd_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_core_pkg_api_icd_pb_icd_proto_goTypes = []any{
 	(OrderField)(0),          // 0: api.icd.pb.OrderField
-	(*Cursor)(nil),           // 1: api.icd.pb.Cursor
-	(*Order)(nil),            // 2: api.icd.pb.Order
-	(*RetrieveRequest)(nil),  // 3: api.icd.pb.RetrieveRequest
-	(*RetrieveResponse)(nil), // 4: api.icd.pb.RetrieveResponse
-	(*pb.Where)(nil),         // 5: service.icd.pb.Where
-	(*pb.ICD)(nil),           // 6: service.icd.pb.ICD
+	(*Sample)(nil),           // 1: api.icd.pb.Sample
+	(*ShapesRequest)(nil),    // 2: api.icd.pb.ShapesRequest
+	(*ShapesResponse)(nil),   // 3: api.icd.pb.ShapesResponse
+	(*Cursor)(nil),           // 4: api.icd.pb.Cursor
+	(*Order)(nil),            // 5: api.icd.pb.Order
+	(*RetrieveRequest)(nil),  // 6: api.icd.pb.RetrieveRequest
+	(*RetrieveResponse)(nil), // 7: api.icd.pb.RetrieveResponse
+	(pb.Format)(0),           // 8: x.payload.pb.Format
+	(*pb1.Shape)(nil),        // 9: x.json.pb.Shape
+	(*pb2.Where)(nil),        // 10: service.icd.pb.Where
+	(*pb2.ICD)(nil),          // 11: service.icd.pb.ICD
 }
 var file_core_pkg_api_icd_pb_icd_proto_depIdxs = []int32{
-	0, // 0: api.icd.pb.Order.field:type_name -> api.icd.pb.OrderField
-	5, // 1: api.icd.pb.RetrieveRequest.where:type_name -> service.icd.pb.Where
-	2, // 2: api.icd.pb.RetrieveRequest.order:type_name -> api.icd.pb.Order
-	1, // 3: api.icd.pb.RetrieveRequest.after:type_name -> api.icd.pb.Cursor
-	6, // 4: api.icd.pb.RetrieveResponse.icds:type_name -> service.icd.pb.ICD
-	5, // [5:5] is the sub-list for method output_type
-	5, // [5:5] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	8,  // 0: api.icd.pb.Sample.format:type_name -> x.payload.pb.Format
+	1,  // 1: api.icd.pb.ShapesResponse.samples:type_name -> api.icd.pb.Sample
+	9,  // 2: api.icd.pb.ShapesResponse.shapes:type_name -> x.json.pb.Shape
+	0,  // 3: api.icd.pb.Order.field:type_name -> api.icd.pb.OrderField
+	10, // 4: api.icd.pb.RetrieveRequest.where:type_name -> service.icd.pb.Where
+	5,  // 5: api.icd.pb.RetrieveRequest.order:type_name -> api.icd.pb.Order
+	4,  // 6: api.icd.pb.RetrieveRequest.after:type_name -> api.icd.pb.Cursor
+	11, // 7: api.icd.pb.RetrieveResponse.icds:type_name -> service.icd.pb.ICD
+	8,  // [8:8] is the sub-list for method output_type
+	8,  // [8:8] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_api_icd_pb_icd_proto_init() }
@@ -395,15 +580,15 @@ func file_core_pkg_api_icd_pb_icd_proto_init() {
 	if File_core_pkg_api_icd_pb_icd_proto != nil {
 		return
 	}
-	file_core_pkg_api_icd_pb_icd_proto_msgTypes[0].OneofWrappers = []any{}
-	file_core_pkg_api_icd_pb_icd_proto_msgTypes[2].OneofWrappers = []any{}
+	file_core_pkg_api_icd_pb_icd_proto_msgTypes[3].OneofWrappers = []any{}
+	file_core_pkg_api_icd_pb_icd_proto_msgTypes[5].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_api_icd_pb_icd_proto_rawDesc), len(file_core_pkg_api_icd_pb_icd_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   4,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

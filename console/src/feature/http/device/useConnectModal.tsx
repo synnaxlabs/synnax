@@ -21,6 +21,7 @@ import { Device as PDevice, type Flux } from "@synnaxlabs/pluto";
 import { deep, json } from "@synnaxlabs/x";
 import { useRef, useState } from "react";
 
+import { connectionOf } from "@/feature/http/device/sample";
 import {
   SCAN_SCHEMAS,
   SCAN_TYPE,
@@ -98,13 +99,9 @@ const beforeSave = async (
     schemas: SCAN_SCHEMAS,
   });
   const props = get(path.properties).value;
-  const host = get(path.location).value;
-  const protocol = props.secure ? "https://" : "http://";
   const connection = {
-    base_url: `${protocol}${host}`,
-    timeout_ms: TEST_CONNECTION_REQUEST_TIMEOUT_MS,
-    verify_ssl: props.verifySsl,
-    auth: props.auth,
+    ...connectionOf(get(path.location).value, props),
+    timeoutMs: TEST_CONNECTION_REQUEST_TIMEOUT_MS,
   };
   const healthCheck = props.healthCheck;
   const state = await scanTask.executeCommandSync({

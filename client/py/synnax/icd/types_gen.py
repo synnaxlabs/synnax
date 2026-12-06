@@ -18,7 +18,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from synnax import channel as channel_, enumeration as enumeration_
 from synnax.resource import ID
-from x import filter, payload as payload_, telem, validate
+from x import filter, json, payload as payload_, telem, validate
 from x.codec import Bytes
 
 CHECKSUM_ALGORITHM_CRC16_CCITT_FALSE: Literal["crc16_ccitt_false"] = "crc16_ccitt_false"
@@ -99,6 +99,31 @@ class Word(BaseModel):
 
     text: str
     entry: str
+
+
+class Sample(BaseModel):
+    """Is a document that a sample read, as a person reads it.
+
+    Attributes:
+        format: Is the format of the whole document.
+        payload: Is the start of the document, from at most 16 KiB: text when the format
+            is json or text, and hex digits otherwise.
+        truncated: Is true when the Core cut the document at the sample limit.
+    """
+
+    format: payload_.Format
+    payload: str
+    truncated: bool
+
+
+class ShapesRequest(BaseModel):
+    """Asks for the shapes of documents that a client read from a device.
+
+    Attributes:
+        documents: Are the documents, such as the bodies of responses, in order.
+    """
+
+    documents: list[Bytes] = Field(default_factory=list)
 
 
 class Order(BaseModel):
@@ -467,6 +492,18 @@ class States(BaseModel):
     words: Annotated[list[Word], AfterValidator(validate.unique("text"))] = Field(
         default_factory=list
     )
+
+
+class ShapesResponse(BaseModel):
+    """Holds the documents of a request and the shapes of its JSON documents.
+
+    Attributes:
+        samples: Are the documents as a person reads them, in the order of the request.
+        shapes: Are the shapes of the JSON documents.
+    """
+
+    samples: list[Sample] = Field(default_factory=list)
+    shapes: list[json.Shape] = Field(default_factory=list)
 
 
 class CANIdentifier(BaseModel):
