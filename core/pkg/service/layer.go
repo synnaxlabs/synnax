@@ -1030,6 +1030,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Status:          l.Status,
 		Signals:         l.Signals,
+		Legacy:          l.Device,
 	}); !ok(err, l.NI) {
 		return nil, err
 	}
@@ -1343,15 +1344,21 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	// The composition migrations can change configs and the records they hash, so the
-	// tasks store their hashes after them and before the Driver configures the tasks.
-	if err = l.Task.SyncHashes(ctx); !ok(err, nil) {
+	// The migrations can change configs and the records they reference, so the tasks
+	// sync their configs after them and before the Driver configures the tasks.
+	if err = l.Task.SyncConfigs(ctx); !ok(err, nil) {
 		return nil, err
 	}
 	if err = deleteRetiredChannels(
 		ctx,
 		cfg.Distribution.DB,
 		l.Channel,
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishReferenceChanges(
+		ctx,
+		taskconfig.RecordOf,
 	); !ok(err, nil) {
 		return nil, err
 	}

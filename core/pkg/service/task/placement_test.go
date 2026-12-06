@@ -10,6 +10,8 @@
 package task_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -19,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
+	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -36,6 +39,7 @@ var _ = Describe("Placement", func() {
 		svc     *task.Service
 		racks   *rack.Service
 		devices *device.Service
+		niSvc   *ni.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
@@ -59,7 +63,7 @@ var _ = Describe("Placement", func() {
 			Status: stat,
 			Device: devices,
 		}))
-		niSvc := MustOpen(ni.OpenService(ctx, ni.ServiceConfig{DB: db, Status: stat}))
+		niSvc = MustOpen(ni.OpenService(ctx, ni.ServiceConfig{DB: db, Status: stat}))
 		svc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
 			DB:     db,
 			Rack:   racks,
@@ -93,6 +97,19 @@ var _ = Describe("Placement", func() {
 			return devices.NewWriter(tx).Create(ctx, &d)
 		})).To(Succeed())
 	}
+	createNIDevice := func(ctx SpecContext, r rack.Key) nidevice.Key {
+		GinkgoHelper()
+		d := nidevice.Device{
+			Rack:         r,
+			Name:         "PXI-6255",
+			ResourceName: uuid.New().String(),
+			Model:        "PXI-6255",
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return niSvc.Devices.NewWriter(tx).Create(ctx, &d)
+		})).To(Succeed())
+		return d.Key
+	}
 	createTask := func(ctx SpecContext, r rack.Key, dev string) (task.Task, error) {
 		t := task.Task{
 			Type:   "labjack_write",
@@ -108,7 +125,7 @@ var _ = Describe("Placement", func() {
 		return t, nil
 	}
 
-	channels := func(devs ...string) []any {
+	channels := func(devs ...nidevice.Key) []any {
 		chs := make([]any, len(devs))
 		for i, d := range devs {
 			chs[i] = map[string]any{"type": "ai_voltage", "device": d, "port": i}
@@ -118,7 +135,7 @@ var _ = Describe("Placement", func() {
 	createAnalogRead := func(
 		ctx SpecContext,
 		r rack.Key,
-		devs ...string,
+		devs ...nidevice.Key,
 	) (task.Task, error) {
 		t := task.Task{
 			Type: "ni_analog_read",
@@ -204,10 +221,10 @@ var _ = Describe("Placement", func() {
 
 	It("Should refuse to create a task whose devices are on different racks",
 		func(ctx SpecContext) {
-			createDevice(ctx, "470010001", createRack(ctx, "First"))
-			createDevice(ctx, "470010002", createRack(ctx, "Second"))
+			a := createNIDevice(ctx, createRack(ctx, "First"))
+			b := createNIDevice(ctx, createRack(ctx, "Second"))
 			other := createRack(ctx, "Other")
-			Expect(createAnalogRead(ctx, other, "470010001", "470010002")).
+			Expect(createAnalogRead(ctx, other, a, b)).
 				Error().To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("must be on one rack")),
@@ -218,14 +235,14 @@ var _ = Describe("Placement", func() {
 	It("Should refuse an edit that puts the devices on different racks",
 		func(ctx SpecContext) {
 			first := createRack(ctx, "First")
-			createDevice(ctx, "470010001", first)
-			createDevice(ctx, "470010002", createRack(ctx, "Second"))
-			t := MustSucceed(createAnalogRead(ctx, first, "470010001"))
+			a := createNIDevice(ctx, first)
+			b := createNIDevice(ctx, createRack(ctx, "Second"))
+			t := MustSucceed(createAnalogRead(ctx, first, a))
 			Expect(apply(
 				ctx,
 				t.Key,
 				[]string{"config", "channels"},
-				channels("470010001", "470010002"),
+				channels(a, b),
 			)).Error().To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("must be on one rack")),

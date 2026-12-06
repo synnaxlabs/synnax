@@ -31,6 +31,7 @@
 #include "client/cpp/status/status.h"
 #include "client/cpp/testutil/pipe.h"
 #include "client/cpp/testutil/testutil.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -248,6 +249,8 @@ struct TrackingTaskState {
     std::atomic<bool> stop_will_reconfigure{false};
     /// @brief the number of instances that were not stopped when this one started.
     std::atomic<size_t> live_at_start{0};
+    /// @brief the context of the instance.
+    std::weak_ptr<Context> ctx;
 };
 
 class TrackingTask final : public Task {
@@ -261,6 +264,7 @@ public:
         std::shared_ptr<TrackingTaskState> state
     ):
         sy_task(task), state(std::move(state)) {
+        this->state->ctx = ctx;
         synnax::task::Status status{
             .variant = synnax::status::VARIANT_SUCCESS,
             .message = "configured",
@@ -1293,8 +1297,8 @@ TEST_F(TaskManagerTest, BootAfterFailedRunsSaysTheDriverRestarted) {
     );
 }
 
-/// @brief cuts the Core connection in the first run, after the task retrieve and before
-/// the streamer opens. A configure waits for the cut.
+/// @brief cuts the Core connection in the first run, during the boot of the factories,
+/// after the stream opens and the task retrieve. A configure waits for the cut.
 class CutAtBootFactory final : public Factory {
     std::unique_ptr<CorePipe> &pipe;
 
@@ -1331,8 +1335,8 @@ public:
 };
 
 /// @brief it should say that the Driver restarted when its first run lost the Core
-/// after the task retrieve, before it served.
-TEST_F(TaskManagerTest, BootAfterARunThatNeverServedSaysTheDriverRestarted) {
+/// during the boot of the factories.
+TEST_F(TaskManagerTest, CutDuringTheFactoryBootSaysTheDriverRestarted) {
     auto task = synnax::task::Task{
         .rack = rack.key,
         .name = "t",
@@ -1358,6 +1362,106 @@ TEST_F(TaskManagerTest, BootAfterARunThatNeverServedSaysTheDriverRestarted) {
         s.description,
         "The Driver restarted while the task was starting. Start the task again."
     );
+}
+
+/// @brief it should end a run whose task read fails after the stream opened with the
+/// error of the read, and say that the Driver restarted when a later run deploys.
+TEST_F(TaskManagerTest, BootAfterAFailedTaskReadSaysTheDriverRestarted) {
+    auto task = synnax::task::Task{
+        .rack = rack.key,
+        .name = "t",
+        .type = SYNTHETIC_TASK_TYPE,
+    };
+    ASSERT_NIL(rack.tasks.create(task));
+    store_status(client, task, synnax::status::VARIANT_LOADING, "Starting task", false);
+    // Only the task read goes through the pipe, so the stream opens.
+    pipe = std::make_unique<CorePipe>(test_client_config().port);
+    auto conn = test_client_config();
+    conn.host = "127.0.0.1";
+    conn.port = pipe->port;
+    const auto piped = std::make_shared<synnax::Synnax>(conn);
+    auto piped_rack = rack;
+    piped_rack.tasks = ASSERT_NIL_P(piped->racks.retrieve(rack.key)).tasks;
+    pipe->pause();
+    manager = std::make_unique<Manager>(
+        piped_rack,
+        client,
+        std::make_unique<QuietEchoTaskFactory>(),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL}
+    );
+    bool served = false;
+    ASSERT_OCCURRED_AS(manager->run([&] { served = true; }), freighter::UNREACHABLE);
+    EXPECT_FALSE(served);
+    pipe->resume();
+    std::promise<void> started;
+    thread = std::thread([&] { manager->run([&] { started.set_value(); }); });
+    ASSERT_EQ(
+        started.get_future().wait_for((5 * x::telem::SECOND).chrono()),
+        std::future_status::ready
+    );
+    const auto s = WAIT_FOR_TASK_STATUS(
+        streamer,
+        task,
+        [](const synnax::task::Status &s) {
+            return s.message == "Failed to start task";
+        }
+    );
+    EXPECT_EQ(
+        s.description,
+        "The Driver restarted while the task was starting. Start the task again."
+    );
+}
+
+/// @brief sends a start for a task from the boot of the factories, after the task
+/// manager read the tasks.
+class StartAtBootFactory final : public Factory {
+    const std::shared_ptr<synnax::Synnax> client;
+    const synnax::task::Task task;
+
+public:
+    StartAtBootFactory(std::shared_ptr<synnax::Synnax> client, synnax::task::Task task):
+        client(std::move(client)), task(std::move(task)) {}
+
+    std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>>
+    configure_initial_tasks(
+        const std::shared_ptr<Context> &,
+        const synnax::rack::Rack &,
+        x::breaker::Breaker &
+    ) override {
+        send_start(this->client, this->task, "boot-start");
+        return {};
+    }
+
+    std::pair<std::unique_ptr<Task>, bool> configure_task(
+        const std::shared_ptr<Context> &ctx,
+        const synnax::task::Task &task,
+        const std::string &,
+        x::breaker::Breaker &
+    ) override {
+        if (task.type != SYNTHETIC_TASK_TYPE) return {nullptr, false};
+        return {std::make_unique<MockEchoTask>(ctx, task, true), true};
+    }
+};
+
+/// @brief it should answer a start sent after it read the tasks and before it served.
+TEST_F(TaskManagerTest, AnswersAStartSentWhileItBoots) {
+    auto task = synnax::task::Task{
+        .rack = rack.key,
+        .name = "t",
+        .type = SYNTHETIC_TASK_TYPE,
+    };
+    ASSERT_NIL(rack.tasks.create(task));
+    start_manager(std::make_unique<StartAtBootFactory>(client, task));
+    const auto s = WAIT_FOR_TASK_STATUS(
+        streamer,
+        task,
+        [](const synnax::task::Status &s) {
+            return s.details.cmd == "boot-start" &&
+                   s.variant != synnax::status::VARIANT_LOADING;
+        }
+    );
+    EXPECT_EQ(s.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_TRUE(s.details.running);
 }
 
 /// @brief it should stop a task with no live instance left running when the Core
@@ -5118,14 +5222,15 @@ TEST_F(TaskManagerTest, RackMoveDropsStatusFromResend) {
         return s.message == "Failed to configure task";
     });
 
+    ASSERT_TRUE(f->captured_ctx->latest_status(moved.key).has_value());
     auto other = ASSERT_NIL_P(client->racks.create("move_target"));
     edit_task(
         client,
         moved,
         {synnax::task::set({.path = {"rack"}, .value = other.key})}
     );
-    // The set event that moves the task carries no signal that it was handled.
-    std::this_thread::sleep_for((200 * x::telem::MILLISECOND).chrono());
+    // The manager drops the status of a task once it handles the move.
+    ASSERT_EVENTUALLY_FALSE(f->captured_ctx->latest_status(moved.key).has_value());
 
     const auto since = x::telem::TimeStamp::now();
     ASSERT_NIL(f->captured_ctx->resend_statuses());
@@ -5136,6 +5241,72 @@ TEST_F(TaskManagerTest, RackMoveDropsStatusFromResend) {
     EXPECT_TRUE(statuses.at(kept_owner).details.running);
     EXPECT_FALSE(statuses.contains(synnax::task::resource_id(moved.key)));
     expect_no_driver_status(moved);
+}
+
+/// @brief A factory that blocks the configure of an alternate synthetic task until
+/// released, then finds no integration for it.
+class BlockingUnhandledFactory final : public Factory {
+public:
+    std::shared_ptr<Context> captured_ctx;
+    std::atomic<bool> started{false};
+    std::atomic<bool> released{false};
+
+    std::pair<std::unique_ptr<Task>, bool> configure_task(
+        const std::shared_ptr<Context> &ctx,
+        const synnax::task::Task &task,
+        const std::string &cmd_key,
+        x::breaker::Breaker &
+    ) override {
+        if (task.type == SYNTHETIC_TASK_TYPE)
+            return {std::make_unique<MockEchoTask>(ctx, task), true};
+        this->started = true;
+        while (!this->released)
+            std::this_thread::sleep_for((10 * x::telem::MILLISECOND).chrono());
+        return {nullptr, false};
+    }
+
+    std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>>
+    configure_initial_tasks(
+        const std::shared_ptr<Context> &ctx,
+        const synnax::rack::Rack &,
+        x::breaker::Breaker &
+    ) override {
+        this->captured_ctx = ctx;
+        return {};
+    }
+};
+
+/// @brief it should drop the status of a task moved while a worker holds it.
+TEST_F(TaskManagerTest, RackMoveDuringDeployDropsStatusFromResend) {
+    auto factory = std::make_unique<BlockingUnhandledFactory>();
+    auto *f = factory.get();
+    start_manager(std::move(factory));
+    auto moved = synnax::task::Task{
+        .rack = rack.key,
+        .name = "moved",
+        .type = ALT_SYNTHETIC_TASK_TYPE,
+    };
+    ASSERT_NIL(rack.tasks.create(moved));
+    send_start(client, moved);
+    EVENTUALLY([&] { return f->started.load(); }, [] { return "not started"; });
+
+    auto other = ASSERT_NIL_P(client->racks.create("move_during_deploy_target"));
+    edit_task(
+        client,
+        moved,
+        {synnax::task::set({.path = {"rack"}, .value = other.key})}
+    );
+    // The set event finds the entry claimed and keeps it.
+    std::this_thread::sleep_for((200 * x::telem::MILLISECOND).chrono());
+    f->released = true;
+    WAIT_FOR_TASK_STATUS(streamer, moved, [](const synnax::task::Status &s) {
+        return s.message == "Failed to configure task";
+    });
+    ASSERT_EVENTUALLY_FALSE(f->captured_ctx->latest_status(moved.key).has_value());
+
+    const auto since = x::telem::TimeStamp::now();
+    ASSERT_NIL(f->captured_ctx->resend_statuses());
+    expect_no_driver_status(moved, false, since);
 }
 
 /// @brief it should write the statuses of a task that moves back to this rack.
@@ -5168,7 +5339,9 @@ TEST_F(TaskManagerTest, RackMoveBackWritesStatusesAgain) {
     send_start(client, task, "s2");
     EVENTUALLY([&] { return first->stopped.load(); }, [] { return "not stopped"; });
     // The worker drops the status after the instance stops and is destroyed.
-    std::this_thread::sleep_for((200 * x::telem::MILLISECOND).chrono());
+    const auto ctx = first->ctx.lock();
+    ASSERT_NE(ctx, nullptr);
+    ASSERT_EVENTUALLY_FALSE(ctx->latest_status(task.key).has_value());
 
     edit_task(client, task, {synnax::task::set({.path = {"rack"}, .value = rack.key})});
     const auto since = x::telem::TimeStamp::now();
@@ -5204,9 +5377,10 @@ TEST_F(TaskManagerTest, DeleteDropsStatusFromResend) {
     send_start(client, deleted);
     WAIT_FOR_TASK_STATUS(streamer, deleted, is_running);
 
+    ASSERT_TRUE(f->captured_ctx->latest_status(deleted.key).has_value());
     ASSERT_NIL(rack.tasks.del(deleted.key));
-    // The delete event carries no signal that it was handled.
-    std::this_thread::sleep_for((200 * x::telem::MILLISECOND).chrono());
+    // The manager drops the status of a task once it handles the delete.
+    ASSERT_EVENTUALLY_FALSE(f->captured_ctx->latest_status(deleted.key).has_value());
 
     const auto since = x::telem::TimeStamp::now();
     ASSERT_NIL(f->captured_ctx->resend_statuses());

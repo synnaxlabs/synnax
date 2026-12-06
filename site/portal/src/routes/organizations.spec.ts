@@ -32,6 +32,7 @@ import {
   createInvitation,
   createLicense,
   createOrganization,
+  expectError,
   type Harness,
   STAFF_ORG_ID,
 } from "@/testutil";
@@ -77,15 +78,6 @@ describe("organization routes", () => {
 
   const call = async (route: APIRoute, args: ContextArgs = {}): Promise<Response> =>
     await route(createAPIContext(h.portal, args));
-
-  const expectError = async (
-    res: Response,
-    status: number,
-    error: string,
-  ): Promise<void> => {
-    expect(res.status).toBe(status);
-    expect(await body(res)).toEqual({ error });
-  };
 
   const events = async () => await store.query.select().from(schema.event);
 

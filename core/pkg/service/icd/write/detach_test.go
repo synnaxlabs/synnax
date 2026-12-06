@@ -32,7 +32,6 @@ var _ = Describe("Detach", func() {
 			JSONBaseField: icd.JSONBaseField{Key: key, Name: key.String(), Scale: 1},
 		}}
 	}
-	// withFields sets the fields of the message of ic to fields.
 	withFields := func(fields ...icd.FieldKey) {
 		jf := make([]icd.JSONField, len(fields))
 		for i, f := range fields {
@@ -40,7 +39,6 @@ var _ = Describe("Detach", func() {
 		}
 		ic.Messages[0].Payload = icd.Payload{Variant: icd.JSONPayload{Fields: jf}}
 	}
-	// store creates ic in the suite's database.
 	store := func(ctx context.Context) {
 		GinkgoHelper()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

@@ -311,7 +311,6 @@ interface Pending<Action> {
   echo?: Action[];
   /** Fires when the echo is late. */
   deadline?: ReturnType<typeof setTimeout>;
-  /** Whether the entry is a create. */
   create?: boolean;
 }
 
