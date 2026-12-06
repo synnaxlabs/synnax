@@ -7,10 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * from "@/feature/sift/device/commands";
-export * from "@/feature/sift/device/network";
-export * from "@/feature/sift/device/scan";
-export * from "@/feature/sift/device/Select";
-export * from "@/feature/sift/device/types";
-export * from "@/feature/sift/device/useConnected";
-export * from "@/feature/sift/device/useConnectModal";
+package v1_test
+
+import (
+	"testing"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+func TestSiftV1(t *testing.T) {
+	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
+	RunSpecs(t, "Service Sift v1 Suite", SuiteConfig())
+}
+
+var _ = ShouldNotLeakGoroutinesPerSpec()

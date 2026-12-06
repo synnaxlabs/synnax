@@ -242,15 +242,11 @@ const TreeItem = Tree.createItem({
           ),
         ]
       : []),
-    ...(FLAGS.typedSiftEnvironments
-      ? [
-          Tree.createSource(
-            client.sift.environments,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("sift_environment"),
-          ),
-        ]
-      : []),
+    Tree.createSource(
+      client.sift.environments,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("sift_environment"),
+    ),
     ...(FLAGS.typedHTTPServers
       ? [
           Tree.createSource(
