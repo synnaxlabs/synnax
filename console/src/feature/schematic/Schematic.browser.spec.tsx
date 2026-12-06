@@ -379,15 +379,31 @@ describe("Schematic tab content", () => {
       await open(getElement("a"));
       expect(readMenuLabels()).toEqual([
         ["Cut", "Copy", "Paste", "Duplicate"],
-        ["Arrange", "Group", "Lock", "Select connected", "Select same kind"],
+        ["Align", "Arrange", "Group", "Lock", "Select connected", "Select same kind"],
         ["Delete"],
         MODES,
       ]);
+      fireEvent.click(screen.getByRole("menuitem", { name: /Align/, hidden: true }));
+      expect(await waitFor(() => readMenuLabels("Align"))).toEqual([
+        ["Left", "Center", "Right"],
+        ["Top", "Middle", "Bottom"],
+      ]);
       fireEvent.click(screen.getByRole("menuitem", { name: /Arrange/, hidden: true }));
       expect(await waitFor(() => readMenuLabels("Arrange"))).toEqual([
-        ["Align", "Straighten lines"],
+        ["Straighten lines"],
         ["Rotate right", "Rotate left"],
         ORDER,
+      ]);
+    });
+
+    it("should offer Space evenly in Align for three symbols", async () => {
+      await renderMenu(["a", "b", "c"]);
+      await open(getElement("a"));
+      fireEvent.click(screen.getByRole("menuitem", { name: /Align/, hidden: true }));
+      expect(await waitFor(() => readMenuLabels("Align"))).toEqual([
+        ["Left", "Center", "Right"],
+        ["Top", "Middle", "Bottom"],
+        ["Space evenly across", "Space evenly down"],
       ]);
     });
 
@@ -511,7 +527,6 @@ describe("Schematic tab content", () => {
         edges: [],
       });
       await open(getElement("b"));
-      clickItem("Arrange");
       clickItem("Align");
       fireEvent.click(
         await screen.findByRole("menuitem", { name: "Left", hidden: true }),
@@ -532,7 +547,6 @@ describe("Schematic tab content", () => {
         edges: [],
       });
       await open(getElement("c"));
-      clickItem("Arrange");
       clickItem("Align");
       fireEvent.click(
         await screen.findByRole("menuitem", { name: "Left", hidden: true }),
@@ -555,7 +569,6 @@ describe("Schematic tab content", () => {
         edges: [],
       });
       await open(getElement("b"));
-      clickItem("Arrange");
       clickItem("Align");
       fireEvent.click(
         await screen.findByRole("menuitem", { name: "Left", hidden: true }),
@@ -580,7 +593,6 @@ describe("Schematic tab content", () => {
       await waitForMeasured("c");
       // A locked symbol lets the press through to the pane.
       await open(getPane(), box.center(box.construct(getElement("c"))));
-      clickItem("Arrange");
       clickItem("Align");
       fireEvent.click(
         await screen.findByRole("menuitem", { name: "Left", hidden: true }),

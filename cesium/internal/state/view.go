@@ -24,9 +24,8 @@ import (
 // durable log record covers. Visible data that is not durable is always a suffix of
 // vis.
 type segEntry struct {
-	key uint32
-	vis Segment
-	// visSpan is the span of vis.Pointers.
+	key     uint32
+	vis     Segment
 	visSpan span
 	dur     durable
 	// holder is the writer that holds the open segment, or nil.
@@ -42,8 +41,7 @@ type durable struct {
 	// pointers belong to the owner, which changes the last one in place. A sealed
 	// segment whose visible data is all durable shares vis.Pointers.
 	pointers []Pointer
-	// span is the span of pointers.
-	span span
+	span     span
 }
 
 // span is the time range from the least First to the greatest Last of a set of

@@ -81,6 +81,12 @@ func TestMQTT(t *testing.T) {
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
+// containSubstringFold matches a string that holds substr in any case. A task status
+// description starts a validation error with an upper case letter.
+func containSubstringFold(substr string) OmegaMatcher {
+	return WithTransform(strings.ToLower, ContainSubstring(strings.ToLower(substr)))
+}
+
 // brokers holds the brokers that the current spec started.
 var brokers []*testBroker
 
