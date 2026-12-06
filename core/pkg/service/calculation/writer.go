@@ -98,7 +98,7 @@ func (w Writer) create(ctx context.Context, c *Calculation) error {
 func (w Writer) attach(c Calculation, acts ...Action) {
 	id := w.dispatcher.Attach(w.tx, c.Key, acts...)
 	w.svc.checks.Add(w.tx, batchCheck[Key]{
-		id:    batchID[Key]{key: c.Key, id: id},
+		batch: batchID[Key]{key: c.Key, id: id},
 		check: w.svc.Readable(c),
 	})
 }
