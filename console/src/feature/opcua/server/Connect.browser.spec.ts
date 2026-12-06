@@ -32,6 +32,9 @@ const TEST_CONNECTION = { type: OPCUA.Device.TEST_CONNECTION_COMMAND_TYPE };
 
 const ENDPOINT_PLACEHOLDER = "opc.tcp://localhost:4840";
 
+const DEPRECATED_POLICY_WARNING =
+  "This policy uses SHA-1, which is not safe. Select a SHA-256 policy if the server supports one.";
+
 const openOnRunningRack = async (
   createParams: (key: rack.Key) => Promise<Device.ConnectParams> = async (key) => ({
     rack: key,
@@ -620,6 +623,30 @@ describe("OPCUA.Server.useConnectModal", () => {
     const opened = await openStored(async () => pinned(old.key));
     fireEvent.click(await screen.findByText("None"));
     expect(await saveSecurity(opened)).toEqual({ mode: "none" });
+  });
+
+  it("should warn against a deprecated security policy", async () => {
+    await openStored(async () => ({
+      ...STORED,
+      security: {
+        mode: "sign",
+        policy: "Basic128Rsa15",
+        serverTrust: { type: "first_use" },
+      },
+    }));
+    expect(await screen.findByText(DEPRECATED_POLICY_WARNING)).toBeTruthy();
+  });
+
+  it("should not warn against a SHA-256 security policy", async () => {
+    await openStored(async () => ({
+      ...STORED,
+      security: {
+        mode: "sign",
+        policy: "Basic256Sha256",
+        serverTrust: { type: "first_use" },
+      },
+    }));
+    expect(screen.queryByText(DEPRECATED_POLICY_WARNING)).toBeNull();
   });
 
   it("should keep the policy when the mode changes to sign and encrypt", async () => {
