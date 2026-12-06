@@ -12,12 +12,15 @@ package cesium_test
 import (
 	"context"
 	"math/rand/v2"
+	"os"
 	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -38,6 +41,7 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(log.MinFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
 		StartRun(db.Run)
@@ -106,15 +110,16 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 		// failure message walks a file that an unlink still closes.
 		for _, k := range dropped {
 			dir := strconv.Itoa(int(k))
-			Eventually(func() []string {
-				if !MustSucceed(fs.Exists(dir)) {
-					return nil
+			Eventually(func() ([]string, error) {
+				infos, err := fs.List(dir)
+				if errors.Is(err, os.ErrNotExist) {
+					return nil, nil
 				}
-				var names []string
-				for _, info := range MustSucceed(fs.List(dir)) {
+				names := make([]string, 0, len(infos))
+				for _, info := range infos {
 					names = append(names, info.Name())
 				}
-				return names
+				return names, err
 			}).Should(BeEmpty(), "key %d", k)
 		}
 	},
@@ -192,6 +197,7 @@ var _ = Describe("Check: the directory of a key a read holds at its Delete", fun
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(log.MinFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
 		return db, StartRun(db.Run)

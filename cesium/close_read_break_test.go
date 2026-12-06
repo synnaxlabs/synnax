@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"math/rand/v2"
+	"os"
 	"slices"
 	"strconv"
 	"sync"
@@ -20,6 +21,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -30,16 +33,16 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 	dir := strconv.Itoa(int(breakData))
 	// files returns the names in the directory of the deleted key, or nil when it is
 	// gone.
-	files := func(fs xfs.FS) []string {
-		GinkgoHelper()
-		if !MustSucceed(fs.Exists(dir)) {
-			return nil
+	files := func(fs xfs.FS) ([]string, error) {
+		infos, err := fs.List(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
 		}
-		var names []string
-		for _, info := range MustSucceed(fs.List(dir)) {
+		names := make([]string, 0, len(infos))
+		for _, info := range infos {
 			names = append(names, info.Name())
 		}
-		return names
+		return names, err
 	}
 	writeIdx := func(ctx context.Context, db *cesium.DB, s telem.TimeStamp) {
 		GinkgoHelper()
@@ -65,6 +68,7 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(log.MinFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithExecutor(func(f func()) { work.Go(f) }),
 		))
@@ -89,7 +93,7 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			writeIdx(ctx, db, 20)
 			writeIdx(ctx, db, 21)
 		}
-		held := files(fs)
+		held := MustSucceed(files(fs))
 		Expect(held).ToNot(BeEmpty(), "the files of a segment a read holds")
 		stop()
 		Expect(db.Close()).To(Succeed())
@@ -104,6 +108,7 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(log.MinFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
 		stopRe := StartRun(re.Run)
@@ -149,6 +154,7 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(log.MinFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithExecutor(exec),
 		))
@@ -176,6 +182,7 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(log.MinFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
 		stopRe := StartRun(re.Run)
