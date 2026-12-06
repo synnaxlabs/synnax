@@ -159,6 +159,28 @@ const renderMotorizedRegulator = async (orientation: location.Outer, scale: numb
   };
 };
 
+// The pipe enters both ends of the valve body on this line.
+const RELIEF_PIPE_Y = 55;
+
+const renderSpringLoadedRelief = async (
+  handle: string,
+  orientation: location.Outer,
+  scale: number,
+) => {
+  const { container, end, origin } = await renderSymbol({
+    name: "spring_loaded_relief_valve",
+    handle,
+    orientation,
+    scale,
+  });
+  const path = container.querySelector(".react-flow__node-symbol svg path");
+  if (!(path instanceof SVGPathElement)) throw new Error("valve not rendered");
+  const matrix = path.getScreenCTM();
+  if (matrix == null) throw new Error("valve has no screen matrix");
+  const pipe = new DOMPoint(0, RELIEF_PIPE_Y).matrixTransform(matrix);
+  return { handleY: end.y, pipeY: pipe.y - origin.top };
+};
+
 describe("Valve symbols", () => {
   describe("regulator", () => {
     describe.each(["left", "right"] as const)("%s", (orientation) => {
@@ -189,6 +211,24 @@ describe("Valve symbols", () => {
           );
         },
       );
+    });
+  });
+
+  describe("spring loaded relief valve", () => {
+    describe.each(["left", "right"] as const)("%s", (orientation) => {
+      describe.each(["1", "2"])("handle %s", (handle) => {
+        it.each(SCALES)(
+          "should sit on the line of the pipe at scale %d",
+          async (scale) => {
+            const { handleY, pipeY } = await renderSpringLoadedRelief(
+              handle,
+              orientation,
+              scale,
+            );
+            expect(Math.abs(handleY - pipeY)).toBeLessThan(TOLERANCE);
+          },
+        );
+      });
     });
   });
 });
