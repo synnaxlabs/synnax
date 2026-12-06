@@ -175,10 +175,10 @@ func (e *clockEntry) leave(m *clockMember) error {
 }
 
 // clockWriter is the handle of a session on the Cesium writer of one clock: its own, or
-// the writer of the clock's entry, which only the holder of the clock writes through.
-// A session that holds gates follows the entry even with its own writer: the entry's
-// lock orders its calls against transfers, and on the pointer log its transfers move
-// the shared writer.
+// the writer of the clock's entry, which only the holder of the clock writes through. A
+// session that holds gates follows the entry even with its own writer: the entry's lock
+// orders its calls against transfers, and on the pointer log its transfers move the
+// shared writer.
 type clockWriter struct {
 	clock  cesium.ChannelKey
 	own    *cesium.Writer
