@@ -25,8 +25,8 @@ const entryHeaderSize = 8
 type Entry struct {
 	b       []byte
 	records []Record
-	// fenced is true when a record of the entry is not a delete, the Seal of a delete,
-	// or a Restart, so the entry stops at the delete reserve.
+	// fenced is true when a record of the entry is not a delete, a Restart, or a Seal
+	// that AddDeleteSeal added, so the entry stops at the delete reserve.
 	fenced bool
 }
 
@@ -63,9 +63,10 @@ func (e *Entry) Bytes() []byte {
 	return e.b
 }
 
-// AddDeleteSeal appends s, the Seal of a segment that a Tombstone left with no live
-// pointer. Unlike Add, it leaves the entry free to use the delete reserve, since the
-// delete frees nothing until the segment is sealed.
+// AddDeleteSeal appends s and leaves the entry free to use the delete reserve. Use it
+// for the Seal of a segment that a Tombstone left with no live pointer, as the delete
+// frees nothing until the segment is sealed. Use it also for a Seal that a writer logs
+// after it lost an entry, as a full log refuses a fenced Seal.
 func (e *Entry) AddDeleteSeal(s *Seal) { e.add(s) }
 
 // Reset empties the entry and keeps its byte buffer. It does not reuse the slice of
