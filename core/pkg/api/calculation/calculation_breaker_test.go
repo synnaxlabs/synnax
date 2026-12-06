@@ -38,7 +38,7 @@ var _ = Describe("Calculation access breaker", func() {
 			out := createVirtual(ctx)
 			grant(ctx, access.AllActions, u.ResourceID(), anyCalculation)
 			grant(ctx, access.AllActions, u.ResourceID(), channel.ResourceID(out.Key()))
-			_, err := create(AuthedCtx(ctx, u), apicalculation.CreateRequest{
+			Expect(create(AuthedCtx(ctx, u), apicalculation.CreateRequest{
 				Calculations: []apicalculation.Input{
 					{
 						Calculation: calculation.Calculation{
@@ -47,17 +47,13 @@ var _ = Describe("Calculation access breaker", func() {
 						},
 					},
 				},
-			})
+			})).Error().To(MatchError(access.ErrDenied))
 			var stored channel.Channel
 			Expect(svc.Channel.NewRetrieve().
 				Where(channel.MatchKeys(out.Key())).
 				Entry(&stored).
 				Exec(ctx, db)).To(Succeed())
-			Expect(err).To(
-				MatchError(access.ErrDenied),
-				"the output now has the data type %s of the hidden channel",
-				stored.DataType,
-			)
+			Expect(stored.DataType).To(Equal(out.DataType))
 		},
 	)
 
