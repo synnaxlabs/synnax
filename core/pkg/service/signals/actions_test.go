@@ -140,20 +140,21 @@ var _ = Describe("Actions", func() {
 			Eventually(received.Outlet(), 5*time.Second).Should(Receive(&res))
 			sample := slices.Collect(res.Frame.SeriesAt(0).Samples())[0]
 			record := sigs.Records()[ch.Key()]
-			check := MustSucceed(record.Check(sample))
+			check := MustBeOk(record.Check(sample))
 			Expect(
 				check(func(id resource.ID) bool { return id == marker }),
 			).To(BeTrue())
-			Expect(MustSucceed(record.Check(sample))(
+			Expect(MustBeOk(record.Check(sample))(
 				func(resource.ID) bool { return false },
 			)).To(BeFalse())
 			Expect(checks).To(Equal(1))
 		})
 
-		It("Should fail the check of a batch whose check it does not hold", func() {
+		It("Should report the check of a batch that it does not hold as gone", func() {
 			sample := MustSucceed(json.Marshal(scoped{Key: uuid.New(), Seq: 1 << 40}))
-			Expect(sigs.Records()[ch.Key()].Check(sample)).Error().
-				To(MatchError("[signals] - the check of a change is gone"))
+			check, found := sigs.Records()[ch.Key()].Check(sample)
+			Expect(found).To(BeFalse())
+			Expect(check).To(BeNil())
 		})
 	})
 

@@ -43,6 +43,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -1301,6 +1302,53 @@ var _ = Describe("Change channels", func() {
 			Entry("a calculation set", "sy_calculation_set"),
 			Entry("a calculation action", "sy_calculation_action_set"),
 		)
+
+		It("Should send a missed marker to a stream that lags past the checks of its "+
+			"changes, and keep the stream open", func(ctx SpecContext) {
+			in, other := virtual(ctx), virtual(ctx)
+			c := calculate(ctx, times(in, 2))
+			find(ctx, "sy_calculation_action_set")
+			u := newUser(ctx, links(other, c)...)
+			lagging, server := freightertestutil.NewStreams[
+				apiframer.StreamerRequest,
+				apiframer.StreamerResponse,
+			](ctx)
+			var streamErr error
+			finished := make(chan struct{})
+			go func() {
+				defer close(finished)
+				streamErr = apiSvc.Stream(subjectCtx(ctx, u.ResourceID()), server)
+			}()
+			Expect(lagging.Send(apiframer.StreamerRequest{
+				Keys:            channel.Keys{ch.Key()},
+				MissedRequested: true,
+			})).To(Succeed())
+			Expect(MustSucceed(lagging.Receive()).Frame.Empty()).To(BeTrue())
+			// The stream reads nothing while more commits go by than its channel holds
+			// checks for, so the frames that it buffered outlive their checks.
+			edits := 2 * (relayBuffer + streamer.BufferSize)
+			for i := range edits {
+				edit(ctx, c, times(in, i+3))
+			}
+			// Each frame can bring a missed marker with it.
+			responses := make(chan apiframer.StreamerResponse, 2*edits+2)
+			go func() {
+				defer close(responses)
+				for {
+					res, err := lagging.Receive()
+					if err != nil {
+						return
+					}
+					responses <- res
+				}
+			}()
+			Eventually(responses).
+				WithTimeout(10 * time.Second).
+				Should(Receive(HaveField("Missed", BeTrue())))
+			Expect(lagging.CloseSend()).To(Succeed())
+			Eventually(finished).WithTimeout(5 * time.Second).Should(BeClosed())
+			Expect(streamErr).To(Succeed())
+		}, SpecTimeout(time.Minute))
 
 		Describe("Channel actions", func() {
 			type batch = actions.Scoped[channel.Key, channel.Action]

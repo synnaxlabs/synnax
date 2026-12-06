@@ -34,10 +34,10 @@ type Record struct {
 	Of RecordOf
 	// Check returns the check of one sample. A streamer sends the sample only to a
 	// subject that passes it, in place of a check of the record that Of returns, and
-	// checks that record when the check is nil. It returns an error when the check of
-	// the sample is gone, which fails the stream. Nil for a channel that checks only
-	// that record.
-	Check func(sample []byte) (check, error)
+	// checks that record when the check is nil. It returns false when the check of
+	// the sample is gone because the stream lags, and the streamer then drops the
+	// sample. Nil for a channel that checks only that record.
+	Check func(sample []byte) (check, bool)
 	// Deleted is true when each sample describes a record that was deleted.
 	Deleted bool
 }
