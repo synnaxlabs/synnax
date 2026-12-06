@@ -118,6 +118,34 @@ var _ = Describe("Write config", func() {
 		)))
 	})
 
+	Describe("A save after an ICD edit removes the message of an endpoint", func() {
+		var (
+			key    uuid.UUID
+			stored map[string]any
+		)
+		BeforeEach(func(ctx SpecContext) {
+			stored = writeEndpoint(ic, m, cmd)
+			key = MustSucceed(tasks.Create(ctx, svc.Write, writeConfigOf(stored)))
+			removeMessage(ctx, ic, m.Key)
+		})
+
+		It("Should accept the endpoint that the edit broke", func(ctx SpecContext) {
+			stored["method"] = "POST"
+			MustSucceed2(svc.Write.Edit(ctx, db, key, "", setEndpoints(stored)))
+		})
+
+		It("Should refuse a new endpoint with the same break", func(ctx SpecContext) {
+			added := writeEndpoint(ic, m, valves)
+			added["path"] = "/valves"
+			Expect(svc.Write.Edit(ctx, db, key, "", setEndpoints(stored, added))).
+				Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("endpoints.1.message: message "+
+					m.Key.String()+" does not exist in ICD Plant")),
+			))
+		})
+	})
+
 	DescribeTable(
 		"Should reject an endpoint that names only one of an ICD and a message",
 		func(ctx SpecContext, disabled bool, absent, expected string) {
@@ -171,6 +199,7 @@ var _ = Describe("Write config", func() {
 		)))
 	})
 
+	lacked := uuid.New()
 	DescribeTable(
 		"Should reject an endpoint whose message does not build from its bindings",
 		func(
@@ -195,6 +224,16 @@ var _ = Describe("Write config", func() {
 				MatchError(expected),
 			))
 		},
+		Entry(
+			"a binding to a field the message lacks",
+			func(_ icd.Message, ch channel.Channel) map[string]any {
+				return map[string]any{
+					"type": "channel", "field": lacked.String(), "channel": ch.Key(),
+				}
+			},
+			"endpoints.0.message: message Pair: field "+lacked.String()+
+				" does not exist: validation error",
+		),
 		Entry(
 			"a value that does not suit its field",
 			func(m icd.Message, _ channel.Channel) map[string]any {

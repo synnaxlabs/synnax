@@ -570,6 +570,28 @@ var _ = Describe("Service", func() {
 				Expect(names).To(Equal([]string{testType, "Pump"}))
 			})
 
+			It("Should give the hook the stored entry on an edit, and none on a create",
+				func(ctx SpecContext) {
+					var stored []*arctask.Config
+					resolving, tasks, db := openResolving(ctx, func(
+						_ context.Context,
+						_ gorp.Snapshot,
+						_ string,
+						s, _ *arctask.Config,
+					) (write, error) {
+						stored = append(stored, s)
+						return nil, nil
+					})
+					created := data()
+					key := MustSucceed(tasks.Create(ctx, resolving, created))
+					MustSucceed2(resolving.Edit(ctx, db, key, "", nil))
+					Expect(stored).To(HaveLen(2))
+					Expect(stored[0]).To(BeNil())
+					Expect(stored[1].GorpKey()).To(Equal(key))
+					Expect(stored[1].ArcKey.String()).To(Equal(created["arc_key"]))
+				},
+			)
+
 			It(
 				"Should run the hook's write on the record write, before the entry",
 				func(
@@ -1415,29 +1437,25 @@ var _ = Describe("With a detach reference", func() {
 				})
 			})
 
-			DescribeTable("Should remove the parts that the detach hook removes",
-				func(ctx SpecContext, name, performance string) {
-					setTarget(ctx, name)
-					rec := MustSucceed(
-						svc.Prepare(ctx, ldb, key, "", msgpack.EncodedJSON{
-							"arc_key": t.Key.String(),
-						}),
-					)
-					Expect(MustSucceed(rec.Data())).
-						To(HaveKeyWithValue("performance", performance))
-				},
-				Entry("for a target that the hook detaches", "detach", "high"),
-				Entry("for a target that the hook keeps", "b", "auto"),
-			)
+			It("Should not run the detach hook when it prepares a new record", func(
+				ctx SpecContext,
+			) {
+				setTarget(ctx, "detach")
+				rec := MustSucceed(svc.Prepare(ctx, ldb, key, "", msgpack.EncodedJSON{
+					"arc_key": t.Key.String(),
+				}))
+				Expect(MustSucceed(rec.Data())).
+					To(HaveKeyWithValue("performance", "auto"))
+			})
 
-			It("Should store a created task without the parts that the hook removes",
+			It("Should store a created task with the parts that the hook would remove",
 				func(ctx SpecContext) {
 					setTarget(ctx, "detach")
 					created := MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
 						"arc_key": t.Key.String(),
 					}))
 					Expect(MustSucceed(svc.Read(ctx, ldb, created))).
-						To(HaveKeyWithValue("performance", "high"))
+						To(HaveKeyWithValue("performance", "auto"))
 				},
 			)
 

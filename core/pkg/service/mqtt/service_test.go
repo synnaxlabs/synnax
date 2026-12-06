@@ -479,39 +479,6 @@ var _ = Describe("Service", func() {
 			))
 		})
 
-		It("Should drop the binding of a field that the message lacks from a "+
-			"created task", func(ctx SpecContext) {
-			f := createFormat(ctx)
-			key := MustSucceed(tasks.Create(ctx, svc.Read, readConfigOf(icdEntry(
-				"plant/status", f.ic, readMessage(
-					f.m,
-					binding(f.m, 1, f.value),
-					map[string]any{"field": uuid.New(), "channel": f.text.Key()},
-				),
-			))))
-			Expect(MustSucceed(svc.Read.Read(ctx, db, key))["entries"]).To(
-				HaveExactElements(HaveKeyWithValue("messages", HaveExactElements(
-					HaveKeyWithValue("bindings", HaveExactElements(
-						HaveKeyWithValue("field", fieldKey(f.m, 1).String()),
-					)),
-				))),
-			)
-		})
-
-		It("Should report a created read whose bindings all drop on the task status",
-			func(ctx SpecContext) {
-				f := createFormat(ctx)
-				key := MustSucceed(tasks.Create(ctx, svc.Read, readConfigOf(icdEntry(
-					"plant/status", f.ic, readMessage(f.m, map[string]any{
-						"field": uuid.New(), "channel": f.value.Key(),
-					}),
-				))))
-				st := taskStatus(ctx, key)
-				Expect(st.Variant).To(Equal(status.VariantError))
-				Expect(st.Description).To(ContainSubstring("binds no fields"))
-			},
-		)
-
 		DescribeTable("Should keep an entry that an ICD edit breaks and report it on "+
 			"the task status",
 			func(ctx SpecContext, edit func(f format) icd.Action, expected string) {
@@ -543,6 +510,57 @@ var _ = Describe("Service", func() {
 			}, "entries.0.messages.0.message: message "),
 		)
 
+		Describe("A save after an ICD edit removes the message of an entry", func() {
+			var (
+				f      format
+				key    task.Key
+				stored map[string]any
+			)
+			BeforeEach(func(ctx SpecContext) {
+				f = createFormat(ctx)
+				stored = icdEntry(
+					"plant/status", f.ic, readMessage(f.m, binding(f.m, 1, f.value)),
+				)
+				key = MustSucceed(tasks.Create(ctx, svc.Read, readConfigOf(stored)))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return icds.NewWriter(tx).Apply(ctx, f.ic.Key, icd.NewRemoveAction(
+						icd.RemovePayload{
+							Path: []string{"messages"},
+							Key:  f.m.Key.String(),
+						},
+					))
+				})).To(Succeed())
+			})
+
+			// setEntries returns the cursors of a save that sets the entries of the
+			// task.
+			setEntries := func(entries ...map[string]any) []patch.Cursor {
+				GinkgoHelper()
+				return []patch.Cursor{MustSucceed(patch.Begin(patch.Set{
+					Path: []string{"config", "entries"}, Value: entries,
+				})).Next()}
+			}
+
+			It("Should accept the entry that the edit broke", func(ctx SpecContext) {
+				stored["topic"] = "plant/state"
+				MustSucceed2(svc.Read.Edit(ctx, db, key, "", setEntries(stored)))
+			})
+
+			It("Should refuse a new entry with the same break", func(ctx SpecContext) {
+				added := icdEntry(
+					"plant/tank", f.ic, readMessage(f.m, binding(f.m, 1, f.value)),
+				)
+				Expect(svc.Read.Edit(ctx, db, key, "", setEntries(stored, added))).
+					Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(
+						ContainSubstring("entries.1.messages.0.message: message "+
+							f.m.Key.String()+" does not exist in ICD"),
+					),
+				))
+			})
+		})
+
 		DescribeTable(
 			"Should reject an entry with the path of the problem",
 			func(
@@ -565,6 +583,12 @@ var _ = Describe("Service", func() {
 				read := readMessage(other, binding(other, 0, f.value))
 				return []map[string]any{icdEntry("plant/x", f.ic, read)}
 			}, "entries.0.messages.0.message", "does not exist in ICD Plant"),
+			Entry("a field that the message lacks", func(f format) []map[string]any {
+				read := readMessage(f.m, map[string]any{
+					"field": uuid.New(), "channel": f.value.Key(),
+				})
+				return []map[string]any{icdEntry("plant/x", f.ic, read)}
+			}, "entries.0.messages.0.bindings.0.field", "does not exist in message Status"),
 			Entry("a bytes field at the root", func(f format) []map[string]any {
 				read := readMessage(f.m, map[string]any{"field": fieldKey(f.m, 3)})
 				return []map[string]any{icdEntry("plant/x", f.ic, read)}
@@ -1309,6 +1333,76 @@ var _ = Describe("Service", func() {
 			},
 		)
 
+		It("Should refuse a save that breaks a target that an ICD edit left whole",
+			func(ctx SpecContext) {
+				ic, m, _ := createSetpoint(ctx)
+				cmd := createCommand(ctx, telem.Float64T)
+				level := jsonMessage(
+					"Level",
+					nil,
+					jsonField("level", "/level", icd.FloatJSONField{}),
+					jsonField("unit", "/unit", icd.StringJSONField{}),
+				)
+				other := icd.ICD{Name: "Tank", Messages: []icd.Message{level}}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return icds.NewWriter(tx).Create(ctx, &other)
+				})).To(Succeed())
+				lvl := createCommand(ctx, telem.Float64T)
+				broken := messageTarget("plant/x", ic, m, channelBinding(m, 0, cmd))
+				whole := messageTarget(
+					"plant/y",
+					other,
+					level,
+					channelBinding(level, 0, lvl),
+					valueBinding(
+						level,
+						1,
+						map[string]any{"type": "string", "value": "m"},
+					),
+				)
+				key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+					"targets": []any{broken, whole},
+				}))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return icds.NewWriter(tx).
+						Apply(ctx, ic.Key, icd.NewSetAction(icd.SetPayload{
+							Path: []string{
+								"messages",
+								m.Key.String(),
+								"payload",
+								"fields",
+							},
+							Value: append(
+								jsonFields(m),
+								jsonField("unit", "/unit", icd.StringJSONField{}),
+							),
+						}))
+				})).To(Succeed())
+				save := MustSucceed(patch.Begin(patch.Set{
+					Path: []string{"config", "targets"},
+					Value: []any{broken, messageTarget(
+						"plant/y",
+						other,
+						level,
+						channelBinding(level, 0, lvl),
+						valueBinding(
+							level,
+							1,
+							map[string]any{"type": "float", "value": 1.5},
+						),
+					)},
+				})).Next()
+				Expect(svc.Write.Edit(ctx, db, key, "", []patch.Cursor{save})).Error().
+					To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(
+							ContainSubstring("targets.1.message.bindings.1.value: "+
+								"field unit of kind string needs a value of its kind"),
+						),
+					))
+			},
+		)
+
 		It("Should drop the binding of a field that an ICD edit removes from a plain "+
 			"target", func(ctx SpecContext) {
 			ic, m, _ := createSetpoint(
@@ -1347,30 +1441,29 @@ var _ = Describe("Service", func() {
 			Expect(taskStatus(ctx, key).Variant).ToNot(Equal(status.VariantError))
 		})
 
-		It("Should drop the binding of a field that the message lacks from a "+
-			"created task", func(ctx SpecContext) {
-			ic, m, _ := createSetpoint(ctx)
-			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
-				"targets": []any{messageTarget(
-					"plant/x",
-					ic,
-					m,
-					channelBinding(m, 0, createCommand(ctx, telem.Float64T)),
-					map[string]any{
-						"type":    "channel",
-						"field":   uuid.New(),
-						"channel": createCommand(ctx, telem.Float64T).Key(),
-					},
-				)},
-			}))
-			Expect(MustSucceed(svc.Write.Read(ctx, db, key))["targets"]).
-				To(HaveExactElements(HaveKeyWithValue(
-					"message",
-					HaveKeyWithValue("bindings", HaveExactElements(
-						HaveKeyWithValue("field", fieldKey(m, 0).String()),
-					)),
-				)))
-		})
+		It("Should refuse a created task that binds a field that the message lacks",
+			func(ctx SpecContext) {
+				ic, m, _ := createSetpoint(ctx)
+				misspelled := uuid.New()
+				Expect(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+					"targets": []any{messageTarget(
+						"plant/x",
+						ic,
+						m,
+						channelBinding(m, 0, createCommand(ctx, telem.Float64T)),
+						map[string]any{
+							"type":    "channel",
+							"field":   misspelled,
+							"channel": createCommand(ctx, telem.Float64T).Key(),
+						},
+					)},
+				})).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("targets.0.message: message Setpoint: "+
+						"field "+misspelled.String()+" does not exist")),
+				))
+			},
+		)
 
 		It("Should keep a target whose message an ICD edit removes and report it on "+
 			"the task status", func(ctx SpecContext) {

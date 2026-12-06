@@ -23,8 +23,9 @@ type Keep = func(key string, err error) bool
 // check on stored with a Keep that notes the key of each part that fails with a
 // validation error, and goes on. The Keep it returns goes on past a validation error of
 // a noted part, so a save keeps a break that the stored entry already had and refuses a
-// new one. Ratchet returns a nil Keep when stored is nil, and the error of check that is
-// not a validation error. A validation error that check returns notes no more parts.
+// new one. A part with an empty key matches no part of stored. Ratchet returns a nil
+// Keep when stored is nil, and the error of check that is not a validation error. A
+// validation error that check returns notes no more parts.
 func Ratchet[E any](stored *E, check func(e *E, keep Keep) error) (Keep, error) {
 	if stored == nil {
 		return nil, nil
@@ -34,12 +35,15 @@ func Ratchet[E any](stored *E, check func(e *E, keep Keep) error) (Keep, error) 
 		if !errors.Is(err, validate.ErrValidation) {
 			return false
 		}
-		broken.Add(key)
+		if key != "" {
+			broken.Add(key)
+		}
 		return true
 	}); err != nil && !errors.Is(err, validate.ErrValidation) {
 		return nil, err
 	}
 	return func(key string, err error) bool {
-		return errors.Is(err, validate.ErrValidation) && broken.Contains(key)
+		return key != "" && errors.Is(err, validate.ErrValidation) &&
+			broken.Contains(key)
 	}, nil
 }

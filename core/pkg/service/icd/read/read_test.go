@@ -248,6 +248,43 @@ var _ = Describe("Read", func() {
 			))
 		})
 
+		Describe("A read of a message that the ICD lacks", func() {
+			var gone read.Read
+			BeforeEach(func() {
+				gone = framed(
+					readAt(0, plant.Key, icd.ReadMessage{Message: uuid.New()}),
+				)
+				gone.Key = "gone"
+			})
+
+			It("Should go on past the read when keep goes on past it, and leave it "+
+				"out of the checks of the stream", func(ctx SpecContext) {
+				Expect(resolver.Check(ctx, db, []read.Read{
+					gone,
+					framed(readAt(1, plant.Key, readOf(status, bind(temp, valueKey)))),
+				}, icds, nil, func(key string, _ error) bool {
+					return key == "gone"
+				})).To(Succeed())
+			})
+
+			It("Should return the problem of the read when keep does not go on past it",
+				func(ctx SpecContext) {
+					Expect(resolver.Check(ctx, db, []read.Read{gone}, icds, nil, func(
+						key string,
+						_ error,
+					) bool {
+						return key != "gone"
+					})).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(
+							ContainSubstring("reads.0.messages.0.message: message "+
+								gone.Messages[0].Message.String()+" does not exist in ICD"),
+						),
+					))
+				},
+			)
+		})
+
 		It("Should reject two reads that write one index channel", func(
 			ctx SpecContext,
 		) {

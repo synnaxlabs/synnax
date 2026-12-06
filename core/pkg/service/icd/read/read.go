@@ -172,7 +172,8 @@ func (r Resolver) Hash(
 // enumerations holds the enumerations that a write has yet to create, as in NewChecker.
 // The framed reads share one stream, so they must then frame it the same way, read each
 // message once, and read messages of one format. It returns the validation error of the
-// first problem, unless keep, when not nil, goes on past it for the key of its read.
+// first problem, unless keep, when not nil, goes on past it for the key of its read. A
+// read that keep passes in this way is left out of the checks of the stream.
 func (r Resolver) Check(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -185,9 +186,16 @@ func (r Resolver) Check(
 	if err != nil {
 		return err
 	}
+	stream := make([]Read, 0, len(reads))
 	for _, rd := range reads {
-		if err = pass(keep, rd, c.Read(rd)); err != nil {
-			return err
+		if err = c.Read(rd); err != nil {
+			if err = pass(keep, rd, err); err != nil {
+				return err
+			}
+			continue
+		}
+		if _, held := c.icds[rd.ICD]; rd.Framed && held {
+			stream = append(stream, rd)
 		}
 	}
 	for _, rd := range reads {
@@ -195,10 +203,7 @@ func (r Resolver) Check(
 			return err
 		}
 	}
-	return c.checkStream(lo.Filter(reads, func(rd Read, _ int) bool {
-		_, held := c.icds[rd.ICD]
-		return rd.Framed && held
-	}), keep)
+	return c.checkStream(stream, keep)
 }
 
 // pass returns nil when keep, when not nil, goes on past err, the error of rd, and else
@@ -214,20 +219,14 @@ func pass(keep func(key string, err error) bool, rd Read, err error) error {
 // Read, frame the stream differently, read one message twice, or read messages of
 // different formats, unless keep goes on past it. A message name includes its ICD when
 // reads have more than one.
-func (c Checker) checkStream(reads []Read, keep func(key string, err error) bool) error {
+func (c Checker) checkStream(reads []Read, keep func(string, error) bool) error {
 	if len(reads) == 0 {
 		return nil
 	}
-	first := c.icds[reads[0].ICD]
-	for _, rd := range reads {
-		if ic := c.icds[rd.ICD]; !reflect.DeepEqual(ic.Framing, first.Framing) {
-			if err := pass(keep, rd, validate.PathedError(validate.Errorf(
-				"ICDs %s and %s frame the stream differently", first.Name, ic.Name,
-			), slices.Concat(rd.Path, []string{"icd"})...)); err != nil {
-				return err
-			}
-		}
+	if err := c.checkFraming(reads, keep); err != nil {
+		return err
 	}
+	first := c.icds[reads[0].ICD]
 	several := slices.ContainsFunc(reads, func(rd Read) bool {
 		return rd.ICD != first.Key
 	})
@@ -276,6 +275,24 @@ func (c Checker) checkStream(reads []Read, keep func(key string, err error) bool
 					return err
 				}
 			}
+		}
+	}
+	return nil
+}
+
+// checkFraming returns a validation error when the ICD of a read of reads frames the
+// stream differently than the ICD of the first read, unless keep goes on past it.
+func (c Checker) checkFraming(reads []Read, keep func(string, error) bool) error {
+	first := c.icds[reads[0].ICD]
+	for _, rd := range reads {
+		ic := c.icds[rd.ICD]
+		if reflect.DeepEqual(ic.Framing, first.Framing) {
+			continue
+		}
+		if err := pass(keep, rd, validate.PathedError(validate.Errorf(
+			"ICDs %s and %s frame the stream differently", first.Name, ic.Name,
+		), slices.Concat(rd.Path, []string{"icd"})...)); err != nil {
+			return err
 		}
 	}
 	return nil

@@ -219,10 +219,10 @@ type ServiceConfig[E gorp.Entry[uuid.UUID]] struct {
 	Legacy *legacy.Rewrite
 	// ResolveEntry fills fields of a decoded entry from other resources, read through
 	// snap, before the entry is validated. name is the name of the task that owns the
-	// entry, and stored is the entry that e replaces, or nil for a new entry. A check of
-	// e against other resources runs with the Keep that Ratchet returns for stored. It
-	// returns nil, or a write that Record.Write runs in its transaction before it stores
-	// the entry.
+	// entry, and stored is the entry that e replaces, or nil for a new entry. A check
+	// of e against other resources runs with the Keep that Ratchet returns for stored.
+	// It returns nil, or a write that Record.Write runs in its transaction before it
+	// stores the entry.
 	//
 	// [OPTIONAL] - nil when the entry depends on no other resource.
 	ResolveEntry func(
@@ -468,9 +468,9 @@ func redecode[E any](e E) (E, error) {
 }
 
 // prepare gives e key, then resolves and validates it. stored is the entry that e
-// replaces, or nil for a new entry. For a replacement, prepare first removes from stored
-// and e each part that references a part of a record that no longer exists, so such a
-// part is not a break that stored already had.
+// replaces, or nil for a new entry. For a replacement, prepare first removes from
+// stored and e each part that references a part of a record that no longer exists, so
+// such a part is not a break that stored already had.
 func (s *Service[E]) prepare(
 	ctx context.Context,
 	snap gorp.Snapshot,

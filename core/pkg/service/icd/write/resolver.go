@@ -144,7 +144,8 @@ func (r Resolver) Check(
 			continue
 		}
 		if _, err = newEncoder(w.Message, ic, dataTypes, c.enumerations); err != nil {
-			err = validate.PathedError(err, slices.Concat(w.Path, []string{"message"})...)
+			path := slices.Concat(w.Path, []string{"message"})
+			err = validate.PathedError(err, path...)
 			if keep == nil || !keep(w.Key, err) {
 				return err
 			}

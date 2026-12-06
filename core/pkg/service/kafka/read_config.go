@@ -35,8 +35,8 @@ type readResolver struct {
 
 // resolve moves the inline records of cfg into a new ICD named name, then checks each
 // enabled record of cfg against its ICD and its channels, read through snap, with the
-// Keep that config.Ratchet returns for stored. It returns the write that creates the ICD
-// and the enumerations of its fields, or nil when cfg holds no inline records.
+// Keep that config.Ratchet returns for stored. It returns the write that creates the
+// ICD and the enumerations of its fields, or nil when cfg holds no inline records.
 func (r readResolver) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
