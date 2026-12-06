@@ -45,12 +45,7 @@ class ConnectSerial(ModbusCase):
         self.log("Testing: Connect a missing serial port")
         devices = self.console.devices
         devices.fill_connect_serial(name=name, serial_port="/dev/synnax-missing-port")
-        devices.modal.get_by_text(re.compile("Failed to connect")).wait_for(
-            state="visible", timeout=15000
-        )
-        assert self.client.devices.retrieve(name=name, ignore_not_found=True) is None, (
-            f"'{name}' should not exist after a failed connection"
-        )
+        self.assert_connect_failed(name)
 
     def test_connect_unit(self, name: str) -> None:
         """Unit 2 answers on the line, and the device keeps the line settings."""

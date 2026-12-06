@@ -29,16 +29,19 @@ import {
   createTarget,
   pickMessageFormat,
   pickNewMessage,
+  retrieveNames,
   typeCycle,
 } from "@/platform/icd/testutil";
 import type { Task } from "@/platform/task";
 import {
   awaitEditableForm,
   deployAndAwaitTask,
+  expectRedeployTooltip,
   findDetailsButton,
   findListButton,
   preloadForms,
   renderTaskFormTab,
+  reportTaskRunning,
 } from "@/platform/task/testutil";
 
 interface Make {
@@ -162,6 +165,17 @@ describe.each(MAKES)(
       expect((await client.icds.retrieve(entry.icd)).messages).toEqual(ic.messages);
     });
 
+    it("should name the ICD of each entry in the redeploy tooltip", async () => {
+      const first = await createEntry(client, TEXT);
+      const second = await createEntry(client, TEXT);
+      const { key } = await renderRead([first, second]);
+      const [a, b] = await retrieveNames(client, [first.icd, second.icd]);
+      await reportTaskRunning(client, await client.tasks.retrieve({ key }), "stale");
+      await expectRedeployTooltip(
+        `This task or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
+      );
+    });
+
     it("should deploy to the rack of the device with channels named after it", async () => {
       const { container, dev, key } = await renderRead([
         await createEntry(client, TEXT),
@@ -270,6 +284,17 @@ describe.each(MAKES)(
         return targets;
       });
       expect((await client.icds.retrieve(target.icd)).name).toBe(dev.name);
+    });
+
+    it("should name the ICD of each target in the redeploy tooltip", async () => {
+      const first = await createTarget(client, createValve());
+      const second = await createTarget(client, createValve());
+      const { key } = await renderWrite([first, second]);
+      const [a, b] = await retrieveNames(client, [first.icd, second.icd]);
+      await reportTaskRunning(client, await client.tasks.retrieve({ key }), "stale");
+      await expectRedeployTooltip(
+        `This task or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
+      );
     });
 
     it("should refuse to add a target when the user cannot update the ICD of the targets", async () => {

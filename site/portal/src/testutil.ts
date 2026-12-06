@@ -161,6 +161,17 @@ export const createAPIContext = (
 export const body = async <T = Record<string, unknown>>(res: Response): Promise<T> =>
   (await res.json()) as T;
 
+/** expectError checks that res has the status and an error body with the error code. */
+export const expectError = async (
+  res: Response,
+  status: number,
+  error: string,
+  code?: string,
+): Promise<void> => {
+  expect(res.status).toBe(status);
+  expect(await body(res)).toEqual(code == null ? { error } : { error, code });
+};
+
 export const createOrganization = async (
   store: Memory,
   values: Partial<schema.Organization> & Pick<schema.Organization, "kind">,

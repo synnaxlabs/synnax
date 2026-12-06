@@ -35,8 +35,6 @@ const useNoLinks = () => ({});
 const useEtherCATLinks = FLAGS.typedEtherCATDevices
   ? useTypedEtherCATLinks
   : useNoLinks;
-const useTypedNIDeviceLinks = () => ({ ni_device: NI.Device.useLink() });
-const useNIDeviceLinks = FLAGS.typedNIDevices ? useTypedNIDeviceLinks : useNoLinks;
 const useTypedLabJackDeviceLinks = () => ({ labjack_device: LabJack.Device.useLink() });
 const useLabJackDeviceLinks = FLAGS.typedLabJackDevices
   ? useTypedLabJackDeviceLinks
@@ -51,7 +49,6 @@ const DEPS =
     ? Link.createTauriDeps({ getCurrent, onOpenUrl })
     : Link.createWebDeps();
 
-// Keyed by the resource type a link names.
 const useLinks = (): void => {
   Link.useDeep(
     Core.useLink(),
@@ -66,7 +63,7 @@ const useLinks = (): void => {
       lineplot: LinePlot.useLink(),
       log: Log.useLink(),
       ...useModbusLinks(),
-      ...useNIDeviceLinks(),
+      ni_device: NI.Device.useLink(),
       project: Project.useLink(),
       range: Range.useLink(),
       schematic: Schematic.useLink(),

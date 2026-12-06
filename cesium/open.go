@@ -34,7 +34,8 @@ import (
 // empty, Open attempts to parse its subdirectories into Cesium channels. Open skips a
 // channel directory whose metadata is missing or invalid, reports it to the error
 // handler, and continues. Open finishes each delete that a crash or a Close cut short.
-// ctx covers only the open.
+// Open refuses a root of the other layout with errors.ErrUnsupported, and writes
+// nothing to it. ctx covers only the open.
 func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error) {
 	o, err := newOptions(dirname, opts...)
 	if err != nil {
@@ -45,10 +46,23 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 	}
 
 	o.L.Debug("opening cesium time series engine", o.Report().ZapFields()...)
+	if o.pointerLog {
+		return openLog(o)
+	}
 
 	info, err := o.fs.List("")
 	if err != nil {
 		return nil, err
+	}
+	for _, i := range info {
+		_, head := generationOf(i.Name(), ".head")
+		_, log := generationOf(i.Name(), ".log")
+		if !i.IsDir() && (head || log) {
+			return nil, errors.Wrap(
+				errors.ErrUnsupported,
+				"the old layout cannot open a root of the pointer log",
+			)
+		}
 	}
 	in, corrupt, err := openIntents(o.fs)
 	if err != nil {
@@ -81,6 +95,29 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 	db.mu.skippedDirs = set.New[channel.Key]()
 	if err = db.openChannels(ctx, info); err != nil {
 		return nil, err
+	}
+	return db, nil
+}
+
+// openLog opens the database of o on its pointer log layout.
+func openLog(o *options) (*DB, error) {
+	e, recovered, err := openEngine(o)
+	if err != nil {
+		return nil, err
+	}
+	db := &DB{
+		options:        o,
+		closed:         &atomic.Bool{},
+		historyChanges: observe.New[HistoryChange](),
+		engine:         e,
+	}
+	db.mu.creating = make(set.Set[channel.Key])
+	db.mu.skippedDirs = set.New[channel.Key]()
+	if err = db.loadChannels(recovered); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	if len(db.mu.deleting) > 0 {
+		e.askDelete()
 	}
 	return db, nil
 }
@@ -224,6 +261,7 @@ func (db *DB) openUnary(
 		Instrumentation: db.Instrumentation,
 		FileSize:        db.fileSize,
 		GCThreshold:     db.gcCfg.Threshold,
+		Clock:           db.clock,
 		OnHistoryChange: func(ctx context.Context, tr telem.TimeRange) {
 			db.historyChanges.Notify(ctx, HistoryChange{Key: ch.Key, TimeRange: tr})
 		},

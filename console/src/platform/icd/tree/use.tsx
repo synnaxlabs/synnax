@@ -175,15 +175,9 @@ const useIndex = <S extends Source>(
 interface MessageItemProps extends Tree.ItemRenderProps<string> {
   path: deep.Path<ReadSource>;
   read: number;
-  missingDescription: string;
 }
 
-const MessageItem = ({
-  path,
-  read,
-  missingDescription,
-  ...props
-}: MessageItemProps) => {
+const MessageItem = ({ path, read, ...props }: MessageItemProps) => {
   const icdKey = PForm.useFieldValue(path.icd);
   const message = PForm.useFieldValue(path.messages[read].message);
   return (
@@ -191,11 +185,7 @@ const MessageItem = ({
       {...props}
       label={<MessageLabel path={path} read={read} />}
     >
-      <MessageMark
-        icdKey={icdKey}
-        messages={[message]}
-        missingDescription={() => missingDescription}
-      />
+      <MessageMark icdKey={icdKey} messages={[message]} />
     </Task.Views.TreeGroupItem>
   );
 };
@@ -275,8 +265,6 @@ interface BaseArgs<S extends Source> {
   pathOf: (key: string) => deep.Path<ReadSource>;
   /** Renders the tree item of a source. */
   SourceItem: FC<Tree.ItemRenderProps<string>>;
-  /** @returns why the ICD lacks the message of a read, and what to do now. */
-  missingDescription: (read: number) => string;
   /** @returns the binding of a field that the task starts to read. */
   bindingOf: (source: string, r: number, field: Field) => icd.ReadBinding;
   /** Disables each control that binds a field to a channel. */
@@ -356,7 +344,6 @@ export const use = <
   sourceOf,
   pathOf,
   SourceItem,
-  missingDescription,
   bindingOf,
   bindDisabled = false,
   tareable = false,
@@ -785,13 +772,7 @@ export const use = <
       );
     if (node?.kind === "message")
       return (
-        <MessageItem
-          key={key}
-          {...p}
-          path={pathOf(node.source)}
-          read={node.read}
-          missingDescription={missingDescription(node.read)}
-        />
+        <MessageItem key={key} {...p} path={pathOf(node.source)} read={node.read} />
       );
     return <SourceItem key={key} {...p} />;
   };
