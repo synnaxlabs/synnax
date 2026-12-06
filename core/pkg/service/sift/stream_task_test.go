@@ -964,6 +964,7 @@ var _ = Describe("Stream task", func() {
 	)
 })
 
+// labelColor is the color of the labels that the specs create.
 var labelColor = servicecolor.Ref{Variant: servicecolor.FixedRef{}}
 
 // insertRangeLabel returns the action that adds the label to a range.

@@ -522,4 +522,5 @@ var _ = Describe("PublishReferenceChanges after a bulk commit", func() {
 	})
 })
 
+// labelColor is the color of the labels that the specs create.
 var labelColor = color.Ref{Variant: color.FixedRef{}}

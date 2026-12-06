@@ -1908,6 +1908,7 @@ var _ = Describe("Writer", func() {
 				})).
 					Error().To(MatchError(ContainSubstring("channel limit exceeded")))
 
+				// Delete one channel
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return limitSvc.NewWriter(tx).Delete(ctx, channels[0].Key(), false)
 				})).To(Succeed())

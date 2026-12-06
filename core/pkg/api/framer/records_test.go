@@ -1277,6 +1277,7 @@ var _ = Describe("Change channels", func() {
 	})
 })
 
+// labelColor is the color of the labels that the specs create.
 var labelColor = color.Ref{Variant: color.FixedRef{}}
 
 // wsStream passes the messages of a server stream through the frame codecs of a

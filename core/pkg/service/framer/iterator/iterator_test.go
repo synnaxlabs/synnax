@@ -660,7 +660,8 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						Expect(
 							v.Series[1],
 						).To(MatchSeriesDataV[float32](46, 52, 58, 64, 70))
-						// The diamond pattern increments the alignment.
+						// Note: Diamond pattern causes alignment increment, this is
+						// expected behavior
 						Expect(
 							v.Series[1].Alignment,
 						).To(Equal(telem.NewAlignment(2, 0)))
@@ -673,7 +674,8 @@ var _ = Describe("StreamIterator", Ordered, func() {
 							v.Series[0].Alignment,
 						).To(Equal(telem.NewAlignment(0, 0)))
 						Expect(v.Series[1]).To(MatchSeriesData(idxData.Series[1]))
-						// The diamond pattern increments the alignment.
+						// Note: Diamond pattern causes alignment increment, this is
+						// expected behavior
 						Expect(
 							v.Series[1].Alignment,
 						).To(Equal(telem.NewAlignment(2, 0)))
@@ -1061,7 +1063,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						).To(Equal(telem.NewAlignment(0, 0)))
 
 						Expect(v.Series[1]).To(MatchSeriesDataV[float32](40, 46))
-						// The diamond pattern can increment the alignment.
+						// Note: Diamond pattern may cause alignment increment
 						Expect(v.Series[1].Alignment.SampleIndex()).To(Equal(uint32(0)))
 
 						Expect(v.Series[2]).To(MatchSeriesDataV[float32](70, 76))

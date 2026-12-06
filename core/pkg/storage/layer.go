@@ -18,7 +18,8 @@
 //     metadata.
 //  2. A time-series engine (Cesium) for writing frames of telemetry.
 //
-// The storage package does not manage distributed storage.
+// It's important to note that the storage package does NOT manage any sort of
+// distributed storage implementation.
 package storage
 
 import (
