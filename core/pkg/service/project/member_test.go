@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// createProject creates a project and returns it.
 func createProject(ctx SpecContext) project.Project {
 	GinkgoHelper()
 	p := project.Project{Name: "Holder"}
