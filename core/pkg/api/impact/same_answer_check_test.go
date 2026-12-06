@@ -73,6 +73,7 @@ var _ = Describe(
 				Channel: layer.Channel,
 			}))
 			binder := MustSucceed(bind.NewService(bind.ServiceConfig{
+				Holders: layer.TaskHolders,
 				DB:      db,
 				RBAC:    layer.RBAC,
 				Held:    apiauth.HeldTables(),
