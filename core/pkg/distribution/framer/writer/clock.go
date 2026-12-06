@@ -25,15 +25,15 @@ import (
 
 // clockEntry orders the calls of the sessions on one live clock against the transfers
 // of its control. A transfer takes mu to write. A call through the entry's writer, and
-// an end of domain, hold mu to read across the call. Another call through an own writer
-// holds it only to read control of its channels, so no transfer waits for its Cesium
-// call. Each call thus reads every channel of the clock at one state of control, and a
-// session that is refused does not wait for the holder. On the pointer log, the entry
-// also holds the Cesium writer of the clock, which the session that holds the clock's
-// control writes through. Each transfer of the clock hands the writer to the new holder
-// as one event, under mu. A transfer drops the uncommitted samples of the old holder
-// with a warning, and the next commit or end of domain of the old holder reports a
-// refusal.
+// an end of domain, hold mu to read across the call. A write or commit through an own
+// writer holds it only to read control of its channels, so no transfer waits for its
+// Cesium call. Each call thus reads control of its channels on the clock at one state,
+// and a session that is refused does not wait for the holder. On the pointer log, the
+// entry also holds the Cesium writer of the clock, which the session that holds the
+// clock's control writes through. Each transfer of the clock hands the writer to the
+// new holder as one event, under mu. A transfer drops the uncommitted samples of the
+// old holder with a warning, and the next commit or end of domain of the old holder
+// reports a refusal.
 //
 // Lock order: mu, then a Cesium claim, then a gate region. The skip predicate of a
 // session never takes mu, and no path takes mu while it holds a claim or a region lock.
@@ -188,9 +188,9 @@ type clockWriter struct {
 	member *clockMember
 	// shares is true when the session writes through the entry's writer.
 	shares bool
-	// lacked holds, for each key of member, whether the session lacked control of it
-	// when the running call of an own writer read control.
-	lacked []bool
+	// lacked holds the keys of member that the session lacked control of when the
+	// running call of an own writer read control.
+	lacked []cesium.ChannelKey
 	// skipLacked reports from lacked. It is nil unless the handle has an own writer and
 	// an entry.
 	skipLacked func(cesium.ChannelKey) bool
@@ -236,8 +236,11 @@ func (c *clockWriter) readControl(
 	}
 	c.entry.mu.RLock()
 	defer c.entry.mu.RUnlock()
-	for i, key := range c.member.keys {
-		c.lacked[i] = skip(key)
+	c.lacked = c.lacked[:0]
+	for _, key := range c.member.keys {
+		if skip(key) {
+			c.lacked = append(c.lacked, key)
+		}
 	}
 	return c.skipLacked
 }
@@ -245,8 +248,7 @@ func (c *clockWriter) readControl(
 // lackedAtRead reports whether the session lacked control of key when the running call
 // read control.
 func (c *clockWriter) lackedAtRead(key cesium.ChannelKey) bool {
-	i := slices.Index(c.member.keys, key)
-	return i >= 0 && c.lacked[i]
+	return slices.Contains(c.lacked, key)
 }
 
 // Write writes fr through the writer of the clock, and leaves out the keys of the clock
@@ -302,11 +304,11 @@ func (c *clockWriter) Commit(
 	skip = c.readControl(skip)
 	c.lock()
 	defer c.unlock()
-	return c.commitHeld(ctx, skip)
+	return c.commitLocked(ctx, skip)
 }
 
-// commitHeld is Commit for a caller that holds the entry's lock for a shared writer.
-func (c *clockWriter) commitHeld(
+// commitLocked is Commit for a caller that holds the entry's lock for a shared writer.
+func (c *clockWriter) commitLocked(
 	ctx context.Context,
 	skip func(cesium.ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
@@ -383,7 +385,7 @@ func (c *clockWriter) EndDomain(
 		return true, nil
 	}
 	if refused {
-		_, _, err := c.commitHeld(ctx, skip)
+		_, _, err := c.commitLocked(ctx, skip)
 		return false, err
 	}
 	w, err := c.held()

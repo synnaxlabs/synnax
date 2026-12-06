@@ -183,7 +183,7 @@ func (s *Service) clockWriters(
 			c.entry = entry
 			c.shares = sharing && slices.Contains(keys[clock], clock)
 			if !c.shares {
-				c.lacked = make([]bool, len(c.member.keys))
+				c.lacked = make([]cesium.ChannelKey, 0, len(c.member.keys))
 				c.skipLacked = c.lackedAtRead
 			}
 		}
