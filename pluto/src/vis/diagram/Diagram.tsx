@@ -146,9 +146,10 @@ const PRO_OPTIONS: ProOptions = {
  */
 export const MULTI_SELECT_KEYS: Triggers.Key[] = ["Shift"];
 
-// A modified click on a node or edge belongs to the selection, so only a click on the
-// empty canvas resets the zoom.
-const ELEMENT_SELECTOR = ".react-flow__node, .react-flow__edge";
+// A modified click on a node or edge, or in the box around a selection, belongs to the
+// selection, so only a click on the empty canvas resets the zoom.
+const ELEMENT_SELECTOR =
+  ".react-flow__node, .react-flow__edge, .react-flow__nodesselection";
 
 export type ClipboardHandler = (
   this: void,
