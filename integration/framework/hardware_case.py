@@ -85,7 +85,6 @@ class HardwareCase(TestCase):
                 self.client.tasks.delete([t.key for t in tasks])
             if devices := self.client.devices.retrieve(rack=key):
                 self.client.devices.delete([d.key for d in devices])
-            # An NI device can name its chassis, so the devices go first.
             if ni_devices := self.client.ni.devices.retrieve(rack=key):
                 self.client.ni.devices.delete([d.key for d in ni_devices])
             if chassis := self.client.ni.chassis.retrieve(rack=key):
