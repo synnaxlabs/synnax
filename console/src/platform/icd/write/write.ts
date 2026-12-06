@@ -27,6 +27,7 @@ import {
   appendFields,
   editable,
   type EditParams,
+  formatOf,
   type Formats,
   type Inserter,
   useFormats,
@@ -53,10 +54,6 @@ const channelBinding = (field: icd.FieldKey): icd.ChannelWriteBinding => ({
 /** @returns the name that deploying gives the command channel of field after prefix. */
 export const commandName = (prefix: string, { name }: Pick<Field, "name">): string =>
   `${prefix}_${channel.escapeInvalidName(name)}_cmd`;
-
-/** Tells the user what to do when the ICD no longer has the message of a write. */
-export const MISSING_DESCRIPTION =
-  "The ICD no longer has this message. Pick another message format.";
 
 /**
  * @returns message with no command channels, so deploying gives each field the channel
@@ -189,7 +186,7 @@ export const create = (
  * sends it.
  * @returns the fields it appends.
  */
-export const append = (
+const append = (
   to: Inserter,
   message: icd.Message,
   fields: icd.JSONField[],
@@ -274,6 +271,45 @@ export const send = async ({
       paths.map((path) => icd.set({ path: String(path).split("."), value })),
     );
   return write;
+};
+
+export interface ReuseParams {
+  client: Synnax;
+  /** The open forms of the ICDs. */
+  formats: Formats;
+  /** The held message to send. Its ICD must have an open form. */
+  fit: Reuse.HeldFit;
+  /** The fields that the target sends, as a sample of its topic infers them. */
+  fields: icd.JSONField[];
+}
+
+/**
+ * @returns the write of the held message of fit, as send gives it. The message gains
+ * each of fields that it lacks. Each field of the message at a pointer of fields takes
+ * a channel, but a timestamp sends the time of each write.
+ */
+export const reuse = async ({
+  client,
+  formats,
+  fit,
+  fields,
+}: ReuseParams): Promise<icd.WriteMessage> => {
+  const form = formatOf(formats, fit.icd);
+  const messageOf = (): icd.Message => {
+    const message = form.value().messages.find(({ key }) => key === fit.message.key);
+    if (message == null) throw new Error(`The ICD no longer has ${fit.message.name}`);
+    return message;
+  };
+  append(form, messageOf(), fields);
+  const message = messageOf();
+  const bound = jsonFields(message)
+    .filter(
+      (f) =>
+        f.type !== "timestamp" &&
+        fields.some(({ pointer }) => Reuse.covers(f, pointer)),
+    )
+    .map(({ key }) => key);
+  return await send({ client, formats, icd: fit.icd, message, bound });
 };
 
 /**

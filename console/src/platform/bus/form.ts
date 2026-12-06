@@ -51,6 +51,8 @@ interface CreateFormParams<
     dev: device.Device<P, Make, Model>,
     task: task.Key,
   ) => Promise<void>;
+  /** Returns the tooltip of Redeploy. Runs under the form. */
+  useRedeployTooltip: () => string | undefined;
 }
 
 /**
@@ -67,6 +69,7 @@ export const createForm = <
   schemas,
   Content,
   configure,
+  useRedeployTooltip,
 }: CreateFormParams<P, Make, Model, C>) => {
   const Form = Device.wrapTaskForm({
     use,
@@ -92,5 +95,6 @@ export const createForm = <
     deployConfigZ: schemas.config.extend({ device: Task.deviceKeyZ }),
     type: schemas.type.value,
     onConfigure,
+    useRedeployTooltip,
   });
 };

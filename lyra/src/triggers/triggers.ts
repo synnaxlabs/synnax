@@ -225,7 +225,7 @@ export interface Event {
 export type Callback = (e: Event) => void;
 
 /**
- * Parses the TriggerKey from the provided KeyboardEvent or MouseEvent.
+ * Parses the Key from the provided KeyboardEvent or MouseEvent.
  * @returns null for a key event that names no physical key.
  */
 export const eventKey = (
@@ -246,7 +246,7 @@ export const eventKey = (
 export const MODIFIER_KEYS: Key[] = ["Control", "Alt", "Shift"];
 
 /**
- * Parses the TriggerKey from the provided KeyboardEvent.
+ * Parses the Key from the provided KeyboardEvent.
  * @returns null when the event has no code. Browser autofill dispatches such events,
  * and they name no physical key.
  */
@@ -269,8 +269,8 @@ const MOUSE_BUTTONS: Record<number, MouseKey> = {
 };
 
 /**
- * Converts a mouse button number to a TriggerKey.
- * @returns the TriggerKey.
+ * Converts a mouse button number to a Key.
+ * @returns the Key.
  */
 export const mouseKey = (button: number): Key => MOUSE_BUTTONS[button] ?? "MouseLeft";
 
@@ -292,9 +292,9 @@ export interface MatchOptions {
 /**
  * @param expected - The reference triggers to match the actual triggers against.
  * @param actual - The actual triggers that were fired.
- * @param loose - If true, triggers in actual that are a superset of those in expected
- * will still be considered a match i.e. if expected is [["Control"]] and actual is
- * [["Control", "A"]], then match will return true.
+ * @param opts.loose - If true, triggers in actual that are a superset of those in
+ * expected will still be considered a match i.e. if expected is [["Control"]] and
+ * actual is [["Control", "A"]], then match will return true.
  * @returns true if any triggers in expected match those in actual.
  */
 export const match = (
@@ -318,9 +318,9 @@ export const matchCallback =
  * Filter compares the expected triggers against the actual triggers and returns an
  * array of triggers in expected that match those in actual.
  * @param actual - The actual triggers that were fired.
- * @param loose - If true, triggers in actual that are a superset of those in expected
- * will still be considered a match i.e. if expected is [["Control"]] and actual is
- * [["Control", "A"]], then filter will return [["Control"]].
+ * @param opts.loose - If true, triggers in actual that are a superset of those in
+ * expected will still be considered a match i.e. if expected is [["Control"]] and
+ * actual is [["Control", "A"]], then filter will return [["Control"]].
  */
 export const filter = (
   expected: Trigger[],
@@ -352,7 +352,7 @@ export const diff = (a: Trigger[], b: Trigger[]): [Trigger[], Trigger[]] => {
 
 /**
  * Determines if two triggers are semantically equal.
- * @param loose - If true, if the second trigger is a superset of the first, then
+ * @param opts.loose - If true, if the second trigger is a superset of the first, then
  * the triggers will be considered equal.
  * @returns a function that returns true if two triggers are semantically equal.
  */
@@ -377,8 +377,8 @@ export interface ModeConfig<M extends string | number | symbol> {
  * It iterates over the config with Object.entries, so the order of modes is the
  * insertion order of modes into the config object, or, for numeric keys, the order of
  * the keys.
- * @param loose - If true, if the triggers are a superset of the triggers in a mode,
- * then that mode will be used.
+ * @param opts.loose - If true, if the triggers are a superset of the triggers in a
+ * mode, then that mode will be used.
  */
 export const determineMode = <K extends string | number | symbol>(
   config: ModeConfig<K>,

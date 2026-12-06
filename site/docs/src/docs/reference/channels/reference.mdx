@@ -28,6 +28,12 @@ it can have, and the errors that channel operations can return.
   [rename the channel](/reference/channels/rename-and-delete#rename-channels).
 </Field.Item>
 
+<Field.Item label="Description" field="description" type="string" default='""'>
+  Free text that says what the channel holds, at most 1,024 characters. A channel search
+  also finds the channel by the words of its description, but a match in the name ranks
+  first. Set it when you create the channel with a client library.
+</Field.Item>
+
 <Field.Item
   label="Data type"
   field={{ py: "data_type", ts: "dataType" }}

@@ -54,9 +54,9 @@ func ProgressKey(key task.Key) status.Key { return streamKeyPrefix + key.String(
 
 func validateStreamConfig(c StreamConfig) error {
 	v := validate.New("sift.stream_config")
-	v.NotEmptyString("device", c.Device)
-	v.NotEmptyString("asset", c.Asset)
-	v.NotEmptySlice("channels", c.Channels)
+	v.Ternary("device", c.Device == "", "the task has no device")
+	v.Ternary("asset", c.Asset == "", "the task has no asset")
+	v.Ternary("channels", len(c.Channels) == 0, "the task sends no channels")
 	return v.Error()
 }
 

@@ -353,11 +353,12 @@ var _ = Describe("Sparkplug B write targets", func() {
 			stat := taskStatus(ctx, t)
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Message).To(Equal("Failed to configure task"))
-			Expect(stat.Description).To(ContainSubstring(message))
+			Expect(stat.Description).To(containSubstringFold(message))
 			Expect(stat.Details.Cmd).To(Equal("configure"))
 		}
 
-		DescribeTable("Should reject a target with an ID that is not valid",
+		DescribeTable(
+			"Should reject a target with an ID that is not valid",
 			func(ctx SpecContext, group, edgeNode, deviceID, tag, message string) {
 				ch := createVirtual(ctx, telem.Float64T)
 				expectRejected(
@@ -369,12 +370,19 @@ var _ = Describe("Sparkplug B write targets", func() {
 					message,
 				)
 			},
-			Entry("no group", "", "line1", "", "speed", "group: required"),
-			Entry("no edge node", "plant", "", "", "speed", "edge_node: required"),
-			Entry("no tag", "plant", "line1", "", "", "tag: required"),
+			Entry("no group", "", "line1", "", "speed", "the group ID is empty"),
+			Entry(
+				"no edge node",
+				"plant",
+				"",
+				"",
+				"speed",
+				"the edge node ID is empty",
+			),
+			Entry("no tag", "plant", "line1", "", "", "the tag name is empty"),
 			Entry("a device with a topic separator",
 				"plant", "line1", "pump/1", "speed",
-				"device: pump/1 must not hold /, +, or #",
+				"device ID pump/1 must not hold /, +, or #",
 			),
 		)
 

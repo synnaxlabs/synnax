@@ -810,6 +810,29 @@ describe("channels", () => {
       expect((await client.channels.retrieve(key)).name).toBe(name);
     });
 
+    it("should replace a deleted channel of a target that takes any data type", async () => {
+      const name = uniqueName("cmd");
+      const write: Record<string, number> = {};
+      const old = await client.channels.retrieve(
+        await Task.configureCommandChannel(client, write, {
+          propertiesKey: "/cmd",
+          channel: 0,
+          name,
+          dataType: "float64",
+        }),
+      );
+      await client.channels.delete([old.key, old.index]);
+      const key = await Task.configureCommandChannel(client, write, {
+        propertiesKey: "/cmd",
+        channel: old.key,
+        name,
+        dataType: "float64",
+      });
+      expect(key).not.toBe(old.key);
+      expect(write).toEqual({ "/cmd": key });
+      expect((await client.channels.retrieve(key)).name).toBe(name);
+    });
+
     it("should fall back to the stored channel when the current one was deleted", async () => {
       const current = await client.channels.create({
         name: uniqueName("cmd"),

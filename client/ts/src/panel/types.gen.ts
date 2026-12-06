@@ -247,6 +247,11 @@ export interface New extends z.input<typeof panelZ> {}
 export const retrieveResponseZ = z.object({
   /** panels are the panels the request selects. */
   panels: panelZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

@@ -157,14 +157,7 @@ const MessageMark = ({ itemKey }: { itemKey: string }) => {
   const icdKey = PForm.useFieldValue(path.icd, { optional: true });
   const message = PForm.useFieldValue(path.message.message, { optional: true });
   if (icdKey == null || message == null) return null;
-  return (
-    <ICD.MessageMark
-      icdKey={icdKey}
-      messages={[message]}
-      missingDescription={() => ICD.Write.MISSING_DESCRIPTION}
-      written
-    />
-  );
+  return <ICD.MessageMark icdKey={icdKey} messages={[message]} written />;
 };
 
 const TargetItem = (props: Tree.ItemRenderProps<string>) => (
@@ -206,11 +199,7 @@ const MessageDetails = ({ epKey, onAddField }: DetailsProps) => {
         formats={payload.FORMATS}
         preview={isPreview}
       />
-      <ICD.MessageWarning
-        message={message}
-        missingDescription={ICD.Write.MISSING_DESCRIPTION}
-        written
-      />
+      <ICD.MessageWarning message={message} written />
     </PForm.Section>
   );
 };
@@ -480,6 +469,11 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   return [config, dev.rack];
 };
 
+const useRedeployTooltip = () => {
+  const endpoints = PForm.useFieldValue(root.config.endpoints);
+  return ICD.useRedeployTooltip(endpoints.filter(sendsICD).map(({ icd }) => icd));
+};
+
 export const Write = Task.wrapForm({
   Properties,
   Form,
@@ -487,4 +481,5 @@ export const Write = Task.wrapForm({
   deployConfigZ: deployWriteConfigZ,
   type: WRITE_TYPE,
   onConfigure,
+  useRedeployTooltip,
 });

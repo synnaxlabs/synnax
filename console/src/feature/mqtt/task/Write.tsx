@@ -224,11 +224,7 @@ const PlainTargetPane = ({
           formats={payload.FORMATS}
           preview={isPreview}
         />
-        <ICD.MessageWarning
-          message={message}
-          missingDescription={ICD.Write.MISSING_DESCRIPTION}
-          written
-        />
+        <ICD.MessageWarning message={message} written />
       </PForm.Section>
     </PForm.Sections>
   );
@@ -287,10 +283,12 @@ const createPlainTarget = (
 interface Draft {
   type: "plain";
   topic: string;
-  /** The fields of the format that the task infers, when the dialog picked none. */
+  /** The fields that the topic sends, as the task infers them, with no format. */
   fields: icd.JSONField[];
   /** The message that the target sends, when the dialog picked one. */
   format: Format | null;
+  /** The held message that the target sends. Absent, it sends a new message. */
+  fit?: ICD.Reuse.HeldFit;
 }
 
 /** What the discovery dialog adds: topics to write and Sparkplug B tags. */
@@ -298,11 +296,17 @@ type Addition = Draft | SparkplugWriteTarget;
 
 const isDraft = (addition: Addition): addition is Draft => addition.type === "plain";
 
-const createDraft = (topic: string, leaves: Leaf[], format: Format | null): Draft => ({
+const createDraft = (
+  topic: string,
+  leaves: Leaf[],
+  format: Format | null,
+  fit?: ICD.Reuse.HeldFit,
+): Draft => ({
   type: "plain",
   topic,
   fields: format == null ? ICD.createFields(leaves) : [],
   format,
+  fit,
 });
 
 /** @returns the picked leaves of the shape that sets the format of a topic. */
@@ -320,9 +324,9 @@ const DISCOVER_KIND: Kind<Addition> = {
   noun: "target",
   whole: true,
   formatPickable: true,
-  create: ({ topics, tags, format }) => [
+  create: ({ topics, tags, format, held }) => [
     ...[...topics].map(([topic, pick]) =>
-      createDraft(topic, formatLeaves(pick), format),
+      createDraft(topic, formatLeaves(pick), format, held.get(topic)),
     ),
     ...[...tags.values()].map((t) => createSparkplugTarget(t)),
   ],
@@ -332,7 +336,7 @@ const DISCOVER_KIND: Kind<Addition> = {
 
 const heldEntry = (target: WriteTarget): HeldEntry =>
   target.type === "plain"
-    ? { type: "plain", topic: target.topic, messages: [] }
+    ? { type: "plain", topic: target.topic, icd: target.icd, messages: [] }
     : target;
 
 const useDiscoverModal = createDiscoverModal(DISCOVER_KIND);
@@ -433,11 +437,13 @@ const Targets = ({
     const additions = await discover({
       device,
       entries: list.value().map(heldEntry),
-      // A topic with no picked format sends a new message.
+      // A topic with no picked format and no held message sends a new message.
       addDisabledReason: (picked) =>
-        picked.some((a) => isDraft(a) && a.format == null)
+        picked.some((a) => isDraft(a) && a.format == null && a.fit == null)
           ? newMessageDisabledReason
           : undefined,
+      formats,
+      home: ICD.mostRead(plain),
     });
     if (additions == null || additions.length === 0) return;
     const drafts = additions.filter(isDraft);
@@ -449,7 +455,7 @@ const Targets = ({
           icd: d.format.icd,
           message: await ICD.Write.send({ client, formats, ...d.format }),
         });
-    const inferred = drafts.filter(({ format }) => format == null);
+    const inferred = drafts.filter(({ format, fit }) => format == null && fit == null);
     if (inferred.length > 0) {
       const { icd: key, messages } = await ICD.Write.addMessages({
         client,
@@ -463,6 +469,13 @@ const Targets = ({
       );
       onCreate((prev) => [...prev, ...messages.map(({ key }) => key)]);
     }
+    // One at a time, so each reuse of a message sees the edits of the last.
+    for (const d of drafts)
+      if (d.format == null && d.fit != null) {
+        const { fit, fields } = d;
+        const message = await ICD.Write.reuse({ client, formats, fit, fields });
+        writes.set(d, { icd: fit.icd, message });
+      }
     const created = additions.map((a): PlainWriteTarget | SparkplugWriteTarget => {
       if (!isDraft(a)) return a;
       const write = writes.get(a);
@@ -584,6 +597,13 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   return [config, dev.rack];
 };
 
+const useRedeployTooltip = () => {
+  const targets = PForm.useFieldValue(root.config.targets);
+  return ICD.useRedeployTooltip(
+    targets.flatMap((t) => (t.type === "plain" ? [t.icd] : [])),
+  );
+};
+
 export const Write = Task.wrapForm({
   Properties,
   Form,
@@ -591,4 +611,5 @@ export const Write = Task.wrapForm({
   deployConfigZ: deployWriteConfigZ,
   type: "mqtt_write",
   onConfigure,
+  useRedeployTooltip,
 });

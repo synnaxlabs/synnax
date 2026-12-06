@@ -1154,7 +1154,6 @@ describe("Schematic toolbar Properties", () => {
       };
       const { key } = await renderProperties({ nodeKeys: ["n1", "n2"], onStatuses });
       await screen.findByText("Align");
-      // The Arrange tab shows the align-left icon too, so look in its panel.
       const panel = screen.getByRole("tabpanel", { name: "Arrange" });
       for (const icon of [
         "align-y-center",

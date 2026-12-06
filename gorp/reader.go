@@ -158,9 +158,9 @@ type Iterator[E any] struct {
 	decoder encoding.Decoder
 }
 
-// Value returns the decoded value from the iterator. Iterate.Alive must be true
-// for calls to return a valid value. The returned pointer is reused across calls,
-// so callers must copy the value if they need it to persist.
+// Value returns the decoded value from the iterator. Iterator.Valid must be true for
+// calls to return a valid value. The returned pointer is reused across calls, so
+// callers must copy the value if they need it to persist.
 func (k *Iterator[E]) Value() (entry *E) {
 	if k.value == nil {
 		k.value = new(E)

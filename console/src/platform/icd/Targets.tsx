@@ -99,12 +99,7 @@ const TargetItem = (props: Tree.ItemRenderProps<string>) => {
       label={<TargetLabel icdKey={icdKey} message={message} />}
       off={disabled}
     >
-      <MessageMark
-        icdKey={icdKey}
-        messages={[message]}
-        missingDescription={() => Write.MISSING_DESCRIPTION}
-        written
-      />
+      <MessageMark icdKey={icdKey} messages={[message]} written />
       <Task.EnabledCheckbox path={path.disabled} />
     </Task.Views.TreeGroupItem>
   );
@@ -183,11 +178,7 @@ const TargetDetails = ({ target: key, onAddField, made }: TargetDetailsProps) =>
             formats={payload.FORMATS}
             preview={isPreview}
           />
-          <MessageWarning
-            message={message}
-            missingDescription={Write.MISSING_DESCRIPTION}
-            written
-          />
+          <MessageWarning message={message} written />
           <CycleField
             path={path.period}
             label="Period"

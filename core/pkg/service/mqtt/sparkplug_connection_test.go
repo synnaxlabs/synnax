@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 const stateTopic = "spBv1.0/STATE/synnax"
@@ -146,16 +145,21 @@ var _ = Describe("Sparkplug B host session", func() {
 				t := newTask(ctx, rackKey, mqtt.ReadTaskType, readConfig(
 					ctx, dev, plainEntry("plant/state", field("v", data[0], "")),
 				))
-				message := "invalid broker properties: sparkplug.host_id: syn/nax " +
-					"must not hold /, +, or #"
-				Expect(factory.ConfigureTask(ctx, t, "configure")).Error().To(And(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(message)),
-				))
+				const description = "Host ID syn/nax must not hold /, +, or #. Edit " +
+					"the broker settings."
+				Expect(
+					factory.ConfigureTask(ctx, t, "configure"),
+				).Error().
+					To(MatchError(
+						driver.Failure{
+							Message:     "Invalid broker settings",
+							Description: description,
+						},
+					))
 				stat := taskStatus(ctx, t)
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to configure task"))
-				Expect(stat.Description).To(ContainSubstring(message))
+				Expect(stat.Description).To(Equal(description))
 			},
 		)
 

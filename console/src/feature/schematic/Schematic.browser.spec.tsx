@@ -22,11 +22,19 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { Diagram, Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { canvas } from "@synnaxlabs/pluto/ether";
-import { box, color, location, sleep, TimeSpan, type xy } from "@synnaxlabs/x";
+import {
+  box,
+  color,
+  location,
+  type runtime,
+  sleep,
+  TimeSpan,
+  type xy,
+} from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
 import { Schematic } from "@/feature/schematic";
@@ -159,13 +167,24 @@ describe("Schematic tab content", () => {
 
     const renderMenu = async (
       selected: string[],
-      { nodes = NODES, edges = EDGES, editable = true } = {},
+      {
+        nodes = NODES,
+        edges = EDGES,
+        editable = true,
+        os,
+      }: {
+        nodes?: schematic.Node[];
+        edges?: schematic.Edge[];
+        editable?: boolean;
+        os?: runtime.OS;
+      } = {},
     ) => {
       const rendered = await renderSchematic(Content, {
         schematic: { nodes, edges },
         sessionState: { editable, selected },
         additionalRegistry: STUB_REGISTRY,
         visible: true,
+        os,
       });
       await waitFor(() => getElement(nodes[0].key));
       return rendered;
@@ -237,10 +256,7 @@ describe("Schematic tab content", () => {
     });
 
     it("should show the Mac delete glyph on Delete", async () => {
-      const agent = vi.spyOn(window.navigator, "userAgent", "get");
-      agent.mockReturnValue("Macintosh");
-      onTestFinished(() => agent.mockRestore());
-      await renderMenu(["a"]);
+      await renderMenu(["a"], { os: "macOS" });
       await open(getElement("a"));
       const item = screen.getByRole("menuitem", { name: /^Delete/, hidden: true });
       const hint = item.querySelector('[aria-label="trigger-indicator"]');
@@ -363,15 +379,31 @@ describe("Schematic tab content", () => {
       await open(getElement("a"));
       expect(readMenuLabels()).toEqual([
         ["Cut", "Copy", "Paste", "Duplicate"],
-        ["Arrange", "Group", "Lock", "Select connected", "Select same kind"],
+        ["Align", "Arrange", "Group", "Lock", "Select connected", "Select same kind"],
         ["Delete"],
         MODES,
       ]);
+      fireEvent.click(screen.getByRole("menuitem", { name: /Align/, hidden: true }));
+      expect(await waitFor(() => readMenuLabels("Align"))).toEqual([
+        ["Left", "Center", "Right"],
+        ["Top", "Middle", "Bottom"],
+      ]);
       fireEvent.click(screen.getByRole("menuitem", { name: /Arrange/, hidden: true }));
       expect(await waitFor(() => readMenuLabels("Arrange"))).toEqual([
-        ["Align", "Straighten lines"],
+        ["Straighten lines"],
         ["Rotate right", "Rotate left"],
         ORDER,
+      ]);
+    });
+
+    it("should offer Space evenly in Align for three symbols", async () => {
+      await renderMenu(["a", "b", "c"]);
+      await open(getElement("a"));
+      fireEvent.click(screen.getByRole("menuitem", { name: /Align/, hidden: true }));
+      expect(await waitFor(() => readMenuLabels("Align"))).toEqual([
+        ["Left", "Center", "Right"],
+        ["Top", "Middle", "Bottom"],
+        ["Space evenly across", "Space evenly down"],
       ]);
     });
 
@@ -495,7 +527,6 @@ describe("Schematic tab content", () => {
         edges: [],
       });
       await open(getElement("b"));
-      clickItem("Arrange");
       clickItem("Align");
       fireEvent.click(
         await screen.findByRole("menuitem", { name: "Left", hidden: true }),
@@ -516,7 +547,6 @@ describe("Schematic tab content", () => {
         edges: [],
       });
       await open(getElement("c"));
-      clickItem("Arrange");
       clickItem("Align");
       fireEvent.click(
         await screen.findByRole("menuitem", { name: "Left", hidden: true }),
@@ -539,7 +569,6 @@ describe("Schematic tab content", () => {
         edges: [],
       });
       await open(getElement("b"));
-      clickItem("Arrange");
       clickItem("Align");
       fireEvent.click(
         await screen.findByRole("menuitem", { name: "Left", hidden: true }),
@@ -564,7 +593,6 @@ describe("Schematic tab content", () => {
       await waitForMeasured("c");
       // A locked symbol lets the press through to the pane.
       await open(getPane(), box.center(box.construct(getElement("c"))));
-      clickItem("Arrange");
       clickItem("Align");
       fireEvent.click(
         await screen.findByRole("menuitem", { name: "Left", hidden: true }),
@@ -760,32 +788,32 @@ describe("Schematic tab content", () => {
         });
       });
 
-      it("should copy on Cmd+Alt+C and paste on Cmd+Alt+V in the canvas", async () => {
+      it("should copy on Mod+Alt+C and paste on Mod+Alt+V in the canvas", async () => {
         const { key, store } = await renderMenu(["a"], {
           nodes: NODES_WITH_RED,
           edges: [],
         });
-        const held = { ctrlKey: true, metaKey: true, altKey: true };
+        // The spec OS is Linux, where Mod is Ctrl.
+        const held = { ctrlKey: true, altKey: true };
+        let notBlocked = true;
         const tap = (code: string): void => {
-          fireEvent.keyDown(getCanvas(), { code, ...held });
+          notBlocked = fireEvent.keyDown(getCanvas(), { code, ...held });
           fireEvent.keyUp(getCanvas(), { code, ...held });
         };
         const select = (selected: string[]): void => {
           store.dispatch(Session.Schematic.setSelected({ key, selected }));
         };
         getCanvas().focus();
-        fireEvent.keyDown(getCanvas(), { code: "ControlLeft", ...held });
-        fireEvent.keyDown(getCanvas(), { code: "AltLeft", ...held });
         await act(async () => tap("KeyC"));
-        // A quick second press of V is a double press, and pastes again.
+        // The command blocks the browser's own action, such as Chrome's inspector.
+        expect(notBlocked).toBe(false);
+        // A quick second press of V pastes again.
         await act(async () => {
           select(["b"]);
           tap("KeyV");
           select(["c"]);
           tap("KeyV");
         });
-        fireEvent.keyUp(getCanvas(), { code: "AltLeft", ctrlKey: true });
-        fireEvent.keyUp(getCanvas(), { code: "ControlLeft" });
         await waitFor(async () => {
           const configs = await retrieveConfigs(key);
           expect([configs.b, configs.c]).toMatchObject([
@@ -793,8 +821,20 @@ describe("Schematic tab content", () => {
             { strokeColor: RED },
           ]);
         });
-        // The keys hold Cmd+C and Cmd+V, so the canvas must not copy and paste symbols.
+        // The keys hold Mod+C and Mod+V, so the canvas must not copy and paste symbols.
         expect(Object.keys(await positionsOf(key)).sort()).toEqual(["a", "b", "c"]);
+      });
+
+      it("should leave Mod+Alt+C to the browser outside the canvas", async () => {
+        await renderMenu(["a"], { nodes: NODES_WITH_RED, edges: [] });
+        act(() => (document.activeElement as HTMLElement | null)?.blur());
+        expect(
+          fireEvent.keyDown(document.body, {
+            code: "KeyC",
+            ctrlKey: true,
+            altKey: true,
+          }),
+        ).toBe(true);
       });
     });
 
@@ -1504,6 +1544,82 @@ describe("Schematic tab content", () => {
       });
       await waitFor(() => expect(getElement("a").style.transform).toContain("80px"));
       expect(counts.get("keys")).toBeUndefined();
+    });
+  });
+
+  describe("diagram commands from the palette", () => {
+    const TANK = PSchematic.Node.createConfig({ variant: "tank" });
+
+    // Renders the nodes in a row with the selection, then moves the focus out of the
+    // canvas, as opening the palette does.
+    const renderOutside = async (
+      nodes: { key: string; config: schematic.NodeConfig }[],
+      selected: string[],
+    ) => {
+      let context: Shortcut.ContextValue | undefined;
+      const Bench = (): ReactElement => {
+        context = Shortcut.useContext();
+        return <Content />;
+      };
+      const rendered = await renderSchematic(Bench, {
+        schematic: {
+          nodes: nodes.map((n, i) => ({ ...n, position: { x: i * 200, y: 0 } })),
+        },
+        sessionState: { editable: true, selected },
+        additionalRegistry: STUB_REGISTRY,
+        visible: true,
+      });
+      await waitFor(() => nodes.forEach((n) => getElement(n.key)));
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      expect(getCanvas().contains(document.activeElement)).toBe(false);
+      const run = async (command: string): Promise<void> => {
+        expect(context?.available(command)).toBe(true);
+        await act(async () => {
+          expect(context?.run(command)).toBe(true);
+        });
+      };
+      return { ...rendered, run };
+    };
+
+    it("should duplicate the selection from the palette outside the canvas", async () => {
+      const { key, run } = await renderOutside([{ key: "a", config: TANK }], ["a"]);
+      await run(Diagram.DUPLICATE_COMMAND);
+      await waitFor(async () =>
+        expect((await client.schematics.retrieve(key)).nodes).toHaveLength(2),
+      );
+    });
+
+    it("should select the same kind from the palette outside the canvas", async () => {
+      const { key, store, run } = await renderOutside(
+        [
+          { key: "a", config: TANK },
+          { key: "b", config: TANK },
+          { key: "c", config: createValveNode() },
+        ],
+        ["a"],
+      );
+      await run(Diagram.SELECT_KIND_COMMAND);
+      await waitFor(() =>
+        expect(
+          documentIn(store.getState()[Session.Schematic.SLICE_NAME], key)?.selected,
+        ).toEqual(["a", "b"]),
+      );
+    });
+
+    it("should delete the selection from the palette outside the canvas", async () => {
+      const { key, run } = await renderOutside(
+        [
+          { key: "a", config: TANK },
+          { key: "b", config: TANK },
+        ],
+        ["a"],
+      );
+      await run(Diagram.DELETE_COMMAND);
+      await waitFor(async () =>
+        expect((await client.schematics.retrieve(key)).nodes.map((n) => n.key)).toEqual(
+          ["b"],
+        ),
+      );
     });
   });
 

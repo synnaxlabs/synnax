@@ -164,7 +164,6 @@ func (r Retrieve[K, E]) OrderBy(o OrderQuery[K, E]) Retrieve[K, E] {
 	return r
 }
 
-// hasOrderBy returns true if OrderBy was set on the query.
 func (r Retrieve[K, E]) hasOrderBy() bool { return r.orderBy != nil }
 
 // Validate attaches a batch validator that runs once on the final bound
