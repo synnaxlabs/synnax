@@ -168,7 +168,6 @@ func (s StringZ) Parse(data, dest any) error {
 		}
 	}
 	destVal = destVal.Elem()
-	// If the destination is a pointer, we need to allocate it
 	if destVal.Kind() == reflect.Pointer {
 		if destVal.IsNil() {
 			destVal.Set(reflect.New(destVal.Type().Elem()))

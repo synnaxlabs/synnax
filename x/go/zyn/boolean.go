@@ -113,7 +113,6 @@ func (b BoolZ) Parse(data, dest any) error {
 		return err
 	}
 	destVal = destVal.Elem()
-	// If the destination is a pointer, we need to allocate it
 	if destVal.Kind() == reflect.Pointer {
 		if destVal.IsNil() {
 			destVal.Set(reflect.New(destVal.Type().Elem()))
