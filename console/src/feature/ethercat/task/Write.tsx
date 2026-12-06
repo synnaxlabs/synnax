@@ -153,7 +153,6 @@ const Form: FC = () => {
 
 const WRITE_INDEX_OPTIONS = {
   indexProperty: "writeStateIndex" as const,
-  channelsProperty: "write" as const,
   nameSuffix: "_state_time" as const,
 };
 
