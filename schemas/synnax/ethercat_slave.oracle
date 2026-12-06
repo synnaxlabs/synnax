@@ -336,13 +336,15 @@ Slave struct {
         @patch
         @search
     }
-    serial             uint32 = 0 {
+    serial             uint64 = 0 {
         @doc value    """
-            is the serial number of the slave. 0 when the slave reports none.
+            is the serial number of the slave. 0 when the slave reports none. At most
+            2^53 - 1, so that TypeScript reads it exactly.
         """
         @filter
         @index lookup
         @patch
+        @ts type      "number"
     }
     vendor_id          uint32              {
         @doc value "is the EtherCAT vendor ID of the slave."
@@ -476,8 +478,9 @@ Identity struct {
         @doc value         "is the key of the rack the slave is connected to."
         @validate required
     }
-    serial       uint32 = 0 {
+    serial       uint64 = 0 {
         @doc value "is the serial number of the slave. 0 when the slave reports none."
+        @ts type   "number"
     }
     vendor_id    uint32              {
         @doc value "is the EtherCAT vendor ID of the slave."
