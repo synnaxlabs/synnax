@@ -631,6 +631,9 @@ type resolveOpts struct {
 	// consulted. Read-only callers operating on an already-analyzed tree
 	// set this so the lookup leaves no trace; see WithoutUsageTracking.
 	suppressUsage bool
+	// excludeGlobals stops Resolve from asking the global resolver, so a channel
+	// never hides a function of the same name.
+	excludeGlobals bool
 }
 
 // IncludeInternal causes Resolve to walk past the user-visibility filters:
@@ -647,6 +650,11 @@ func IncludeInternal(o *resolveOpts) { o.includeInternal = true }
 // such snapshots and must pass this; the analysis pass that builds the tree and
 // reports unused imports must not, since it relies on the usage record.
 func WithoutUsageTracking(o *resolveOpts) { o.suppressUsage = true }
+
+// ExcludeGlobals causes Resolve to skip the global resolver, so it finds only the
+// symbols of the tree. Use it for a name that can never be a channel, such as the
+// function type of a graph node.
+func ExcludeGlobals(o *resolveOpts) { o.excludeGlobals = true }
 
 // Resolve looks up a single name using lexical scoping rules: children →
 // global resolver → parent. A KindModule or KindModuleAlias searches only its own
@@ -940,7 +948,7 @@ func (s *Symbol) resolveLexical(
 			return child, nil
 		}
 	}
-	if s.globalResolver != nil {
+	if s.globalResolver != nil && !opts.excludeGlobals {
 		sym, err := s.globalResolver.Resolve(ctx, name)
 		if err != nil && !isUndefined(err) {
 			return nil, err

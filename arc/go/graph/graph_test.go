@@ -148,6 +148,44 @@ var _ = Describe("Graph", func() {
 			Entry("division by zero", "{\n x := 1 / 0\n}", codes.DivisionByZero.Code),
 		)
 
+		It("Should resolve a node type to its function when a channel has its name",
+			func(ctx SpecContext) {
+				nodes, inputs := buildNodes(
+					nodeSpec{key: "src", typ: "on", cfg: map[string]any{"channel": 1}},
+					nodeSpec{
+						key: "dst",
+						typ: "write",
+						cfg: map[string]any{"channel": 2},
+					},
+				)
+				g := MustSucceed(graph.Parse(arc.Graph{
+					Nodes:  nodes,
+					Inputs: inputs,
+					Edges: graph.Edges{{
+						Source: ir.Handle{Node: "src", Param: ir.DefaultOutputParam},
+						Target: ir.Handle{Node: "dst", Param: ir.DefaultInputParam},
+					}},
+				}))
+				channels := StaticResolver{
+					{
+						Name: "on",
+						Type: types.Chan(types.F32()),
+						Kind: symbol.KindChannel,
+						ID:   1,
+					},
+					{
+						Name: "write",
+						Type: types.Chan(types.F32()),
+						Kind: symbol.KindChannel,
+						ID:   2,
+					},
+				}
+				inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(channels))
+				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(inter.Nodes).To(HaveLen(2))
+			},
+		)
+
 		It("Should correctly analyze a complete program", func(ctx SpecContext) {
 			nodes, inputs := buildNodes(
 				nodeSpec{key: "first", typ: "on", cfg: map[string]any{"channel": 12}},
