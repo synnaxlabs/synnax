@@ -11,238 +11,17 @@ package panel_test
 
 import (
 	"context"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
-	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Apply of a move", func() {
-	var (
-		g      group.Group
-		target panel.Panel
-		other  panel.Panel
-	)
-	BeforeEach(func(ctx SpecContext) {
-		g = group.Group{Name: "grouped", Parent: new(project.ResourceID(proj.Key))}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return groupSvc.NewWriter(tx).Create(ctx, &g)
-		})).To(Succeed())
-		target = panel.Panel{Name: "target", Project: &proj.Key}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &target)
-		})).To(Succeed())
-		other = panel.Panel{Name: "other", Project: &proj.Key}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &other)
-		})).To(Succeed())
-	})
-	retrieve := func(ctx SpecContext, key panel.Key) panel.Panel {
-		GinkgoHelper()
-		var res panel.Panel
-		Expect(svc.NewRetrieve().
-			Where(panel.MatchKeys(key)).
-			Entry(&res).
-			Exec(ctx, db)).To(Succeed())
-		return res
-	}
-	retrieveGroup := func(ctx SpecContext, key panel.Key) *group.Key {
-		GinkgoHelper()
-		return retrieve(ctx, key).Group
-	}
-	createProject := func(ctx SpecContext) project.Project {
-		GinkgoHelper()
-		p := project.Project{Name: "destination"}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return projectSvc.NewWriter(tx).Create(ctx, &p)
-		})).To(Succeed())
-		return p
-	}
-	apply := func(
-		ctx SpecContext,
-		key panel.Key,
-		acts ...panel.Action,
-	) ([]panel.Action, error) {
-		var added []panel.Action
-		err := db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			added, err = svc.NewWriter(tx).Apply(ctx, key, acts...)
-			return err
-		})
-		return added, err
-	}
-
-	It(
-		"Should move a panel into a group and broadcast the move after commit",
-		func(ctx SpecContext) {
-			rec := &Recorder[panel.Key, panel.Action]{}
-			DeferCleanup(svc.OnAction(rec.Record))
-			tx := DeferClose(db.OpenTx())
-			Expect(svc.NewWriter(tx).Apply(ctx, target.Key, setGroup(g.Key))).
-				To(BeEmpty())
-			Expect(rec.Snapshot()).To(BeEmpty())
-			Expect(tx.Commit(ctx)).To(Succeed())
-			seen := rec.Snapshot()
-			Expect(seen).To(HaveLen(1))
-			Expect(seen[0].Key).To(Equal(target.Key))
-			Expect(seen[0].Actions).To(Equal([]panel.Action{setGroup(g.Key)}))
-			Expect(retrieveGroup(ctx, target.Key)).To(Equal(&g.Key))
-		},
-	)
-
-	It(
-		"Should retrieve panels by whether they sit in a group",
-		func(ctx SpecContext) {
-			Expect(apply(ctx, target.Key, setGroup(g.Key))).To(BeEmpty())
-			var grouped, ungrouped []panel.Panel
-			Expect(svc.NewRetrieve().
-				Where(panel.MatchKeys(target.Key, other.Key)).
-				Where(panel.MatchHasGroup(true)).
-				Entries(&grouped).
-				Exec(ctx, db)).To(Succeed())
-			Expect(grouped).To(HaveLen(1))
-			Expect(grouped[0].Key).To(Equal(target.Key))
-			Expect(svc.NewRetrieve().
-				Where(panel.MatchKeys(target.Key, other.Key)).
-				Where(panel.MatchHasGroup(false)).
-				Entries(&ungrouped).
-				Exec(ctx, db)).To(Succeed())
-			Expect(ungrouped).To(HaveLen(1))
-			Expect(ungrouped[0].Key).To(Equal(other.Key))
-		},
-	)
-
-	It(
-		"Should move a panel into the project that holds the group",
-		func(ctx SpecContext) {
-			dest := createProject(ctx)
-			inDest := group.Group{
-				Name:   "in destination",
-				Parent: new(project.ResourceID(dest.Key)),
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return groupSvc.NewWriter(tx).Create(ctx, &inDest)
-			})).To(Succeed())
-			rec := &Recorder[panel.Key, panel.Action]{}
-			DeferCleanup(svc.OnAction(rec.Record))
-			Expect(apply(ctx, target.Key, setGroup(inDest.Key))).
-				To(Equal([]panel.Action{setProject(dest.Key)}))
-			res := retrieve(ctx, target.Key)
-			Expect(res.Group).To(Equal(&inDest.Key))
-			Expect(res.Project).To(Equal(&dest.Key))
-			Expect(rec.Snapshot()).To(HaveExactElements(HaveField(
-				"Actions",
-				[]panel.Action{setGroup(inDest.Key), setProject(dest.Key)},
-			)))
-		},
-	)
-
-	It("Should move a panel out of its group", func(ctx SpecContext) {
-		Expect(apply(ctx, target.Key, setGroup(g.Key))).To(BeEmpty())
-		Expect(apply(ctx, target.Key, removeGroup)).To(BeEmpty())
-		res := retrieve(ctx, target.Key)
-		Expect(res.Group).To(BeNil())
-		Expect(res.Project).To(Equal(&proj.Key))
-	})
-
-	It("Should reject a group under no project", func(ctx SpecContext) {
-		top := group.Group{Name: "top", Scope: resource.TypeProject}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return groupSvc.NewWriter(tx).Create(ctx, &top)
-		})).To(Succeed())
-		Expect(apply(ctx, target.Key, setGroup(top.Key))).Error().To(MatchError(
-			"group: a panel sits only in a group under a project: validation error",
-		))
-		Expect(retrieveGroup(ctx, target.Key)).To(BeNil())
-	})
-
-	It("Should reject a group that does not exist", func(ctx SpecContext) {
-		missing := uuid.New()
-		Expect(apply(ctx, target.Key, setGroup(missing))).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("group: group %s does not exist", missing)),
-		))
-		Expect(retrieveGroup(ctx, target.Key)).To(BeNil())
-	})
-
-	It(
-		"Should move a panel out of its group when it moves into a project",
-		func(ctx SpecContext) {
-			Expect(apply(ctx, target.Key, setGroup(g.Key))).To(BeEmpty())
-			dest := createProject(ctx)
-			rec := &Recorder[panel.Key, panel.Action]{}
-			DeferCleanup(svc.OnAction(rec.Record))
-			Expect(apply(ctx, target.Key, setProject(dest.Key))).
-				To(Equal([]panel.Action{removeGroup}))
-			res := retrieve(ctx, target.Key)
-			Expect(res.Group).To(BeNil())
-			Expect(res.Project).To(Equal(&dest.Key))
-			Expect(rec.Snapshot()).To(HaveExactElements(HaveField(
-				"Actions",
-				[]panel.Action{setProject(dest.Key), removeGroup},
-			)))
-		},
-	)
-
-	It("Should reject a remove of the project", func(ctx SpecContext) {
-		Expect(apply(
-			ctx,
-			target.Key,
-			panel.NewRemoveAction(panel.RemovePayload{Key: "project"}),
-		)).Error().To(MatchError(ContainSubstring(
-			"project: must belong to a project",
-		)))
-		Expect(retrieve(ctx, target.Key).Project).To(Equal(&proj.Key))
-	})
-
-	It(
-		"Should move the panels in a group into the project the group moves under",
-		func(ctx SpecContext) {
-			Expect(apply(ctx, target.Key, setGroup(g.Key))).To(BeEmpty())
-			dest := createProject(ctx)
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.MoveGroups(
-					ctx,
-					tx,
-					[]group.Key{g.Key},
-					new(project.ResourceID(dest.Key)),
-				)
-			})).To(Succeed())
-			res := retrieve(ctx, target.Key)
-			Expect(res.Group).To(Equal(&g.Key))
-			Expect(res.Project).To(Equal(&dest.Key))
-		},
-	)
-
-	It(
-		"Should reject a group move that leaves a panel under no project",
-		func(ctx SpecContext) {
-			Expect(apply(ctx, target.Key, setGroup(g.Key))).To(BeEmpty())
-			Expect(svc.MoveGroups(ctx, db, []group.Key{g.Key}, nil)).To(MatchError(
-				"group: a panel sits only in a group under a project: validation error",
-			))
-		},
-	)
-
-	It("Should reject a group of another scope", func(ctx SpecContext) {
-		channels := group.Group{Name: "channels", Scope: resource.TypeChannel}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return groupSvc.NewWriter(tx).Create(ctx, &channels)
-		})).To(Succeed())
-		Expect(apply(ctx, target.Key, setGroup(channels.Key))).Error().To(MatchError(
-			"group: a panel cannot sit in a channel group: validation error",
-		))
-		Expect(retrieveGroup(ctx, target.Key)).To(BeNil())
-	})
-})
+var _ = svctestutil.DescribeAppliedMoves("panel", "panels", moves)
 
 var _ = Describe("Writer in concurrent transactions", func() {
 	svctestutil.ItKeepsConcurrentMoves("panel", moves)
@@ -280,6 +59,24 @@ func moves() svctestutil.Moves[panel.Key, panel.Panel, panel.Action, panel.Write
 				panel.SetPayload{Path: []string{"name"}, Value: name},
 			)
 		},
+		Resource: resource.TypePanel,
+		HasGroup: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			keys []panel.Key,
+			grouped bool,
+		) (es []panel.Panel, err error) {
+			err = svc.NewRetrieve().
+				Where(panel.MatchKeys(keys...)).
+				Where(panel.MatchHasGroup(grouped)).
+				Entries(&es).
+				Exec(ctx, snap)
+			return es, err
+		},
+		OnAction:      svc.OnAction,
+		MoveGroups:    svc.MoveGroups,
+		RemoveGroup:   removeGroup,
+		RemoveProject: panel.NewRemoveAction(panel.RemovePayload{Key: "project"}),
 	}
 }
 

@@ -339,6 +339,8 @@ type Layer struct {
 	License *license.Service
 	// Arc is used for validating, saving, and executing arc automations.
 	Arc *arc.Service
+	// TaskHolders names the tables whose records stand for a task.
+	TaskHolders *taskconfig.Holders
 	// Metrics is used for collecting host machine metrics and publishing them over
 	// channels
 	Metrics *metrics.Service
@@ -527,7 +529,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.License) {
 		return nil, err
 	}
-	policies := channelPolicies()
+	l.TaskHolders = taskconfig.NewHolders(arc.DriftTable)
+	policies := channelPolicies(l.TaskHolders)
 	if l.Channel, err = channel.OpenService(ctx, channel.ServiceConfig{
 		Instrumentation: cfg.Child("channel"),
 		Channel:         cfg.Distribution.Channel,
@@ -545,7 +548,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Tree, err = tree.OpenService(tree.ServiceConfig{
 		Channel:  l.Channel,
 		Group:    l.Group,
-		RecordOf: taskconfig.RecordOf,
+		RecordOf: l.TaskHolders.RecordOf,
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -1209,6 +1212,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Configs:         taskConfigs,
 		MatchArcs:       l.ArcTask.MatchArcs,
 		ICDUses:         l.ICD.Uses,
+		Holders:         l.TaskHolders,
 		RackOf:          rack.Of,
 		// An Arc task holds a key and hash pointing at an Arc document, so it has no
 		// file form of its own, and the Arc service owns the "arc" file type.
@@ -1335,6 +1339,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			clearUnissuedChannelLinks(
 				l.Schematic,
 				l.Table,
+				l.Arc,
 				cfg.Distribution.Channel.IssuedAtFirstOpen,
 			),
 			newModuleClashMigration(storedArcConfig),
@@ -1347,6 +1352,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	// The migrations can change configs and the records they reference, so the tasks
 	// sync their configs after them and before the Driver configures the tasks.
 	if err = l.Task.SyncConfigs(ctx); !ok(err, nil) {
+		return nil, err
+	}
+	// The composition migrations rewrite stored Arc text, so the Arcs fill their
+	// channel lists after them.
+	if err = l.Arc.FillLists(ctx); !ok(err, nil) {
 		return nil, err
 	}
 	if err = deleteRetiredChannels(
@@ -1365,7 +1375,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Channel:         l.Channel,
 		Framer:          l.Framer,
 		Status:          l.Status,
-		GetProgram:      l.Arc.CompileProgram,
+		GetProgram:      l.Arc.DeployProgram,
 		Ranger:          l.Ranger,
 	})
 	if !ok(err, nil) {
@@ -1464,7 +1474,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.Impact, err = impact.OpenService(impact.ServiceConfig{
-		RecordOf: taskconfig.RecordOf,
+		RecordOf: l.TaskHolders.RecordOf,
 		Deleters: map[resource.Type]impact.Deleter{
 			resource.TypeChannel: channelDeleter(l.Channel, l.Tree),
 			resource.TypeTask:    taskDeleter(l.Task, l.TaskStopper),
@@ -1521,13 +1531,15 @@ var typedDevices = []resource.Type{
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:
-// the display fields of schematics and tables move onto the channel that takes the
-// path, while schematic command fields, task configs, typed devices, Kafka clusters,
-// the index, statuses, and path histories keep the deleted key. A command field keeps
-// it because a heal with no dialog, such as a create, must never rebind an operator
-// control to a new channel. Line plots and logs keep their links, since a delete
-// detaches them before any heal.
-func channelPolicies() tree.Policies {
+// the display fields of schematics and tables, and the lists and read inputs of Arcs,
+// move onto the channel that takes the path, while schematic command fields, the Arc
+// inputs that can write, the records that holders names, typed devices, Kafka clusters,
+// the index, statuses, and path histories keep the deleted key. A command field and an
+// Arc input that can write keep it because a heal with no dialog, such as a create,
+// must never send commands or Arc output to a channel that no person picked. The lists
+// of an Arc only cache the channels that its text or functions name at each compile.
+// Line plots and logs keep their links, since a delete detaches them before any heal.
+func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
 		Links: map[gorp.ReferenceID]tree.Policy{
@@ -1542,13 +1554,16 @@ func channelPolicies() tree.Policies {
 			{Table: "log", Name: "channels.channel"}:                         keep,
 			{Table: "kafka_cluster", Name: "reads.channel"}:                  keep,
 			{Table: "kafka_cluster", Name: "reads.index"}:                    keep,
+			{Table: "arc", Name: "reads"}:                                    retarget,
+			{Table: "arc", Name: "writes"}:                                   retarget,
+			{Table: "arc", Name: "write_inputs"}:                             keep,
 			{Table: "channel", Name: "index"}:                                keep,
 			{Table: "channel", Name: "rewires.from"}:                         keep,
 			{Table: "channel_tombstone", Name: "rewires.from"}:               keep,
 			{Table: "status", Name: "owner"}:                                 keep,
 		},
 		Kept: func(table string) bool {
-			if _, ok := taskconfig.TaskOf(gorp.Target{Table: table}); ok {
+			if _, ok := holders.TaskOf(gorp.Target{Table: table}); ok {
 				return true
 			}
 			return slices.Contains(typedDevices, resource.Type(table))

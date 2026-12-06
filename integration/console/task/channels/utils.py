@@ -14,7 +14,7 @@ from playwright.sync_api import Locator
 from console.layout import LayoutClient
 
 
-def is_numeric_string(value: str | bool) -> bool:
+def _is_numeric_string(value: str | bool) -> bool:
     """Check if a string represents a numeric value."""
     if not isinstance(value, str):
         return False
@@ -59,10 +59,32 @@ def get_port(layout: LayoutClient) -> str:
 
 
 class FormMixin:
-    """Sets and records the input and toggle fields of a channel form."""
+    """Sets, records, and checks the fields of a channel form."""
 
+    name: str
     layout: LayoutClient
     form_values: dict[str, str | bool]
+
+    def assert_form(self) -> None:
+        """Assert that form values match expected values."""
+        for key, expected_value in self.form_values.items():
+            actual_value: str | bool
+            if isinstance(expected_value, bool):
+                actual_value = self.layout.get_toggle(key)
+            elif key == "Port":
+                actual_value = get_port(self.layout)
+            elif _is_numeric_string(expected_value):
+                # Match by accessible name: range inputs have no visible label.
+                actual_value = self.layout.page.get_by_label(
+                    key, exact=True
+                ).input_value()
+            else:
+                actual_value = self.layout.get_dropdown_value(key)
+
+            assert actual_value == expected_value, (
+                f"Channel {self.name} Form value '{key}' - Expected: {expected_value} "
+                f"- Actual: {actual_value}"
+            )
 
     def _configure_input(
         self,
