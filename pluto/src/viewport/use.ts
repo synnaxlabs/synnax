@@ -75,13 +75,12 @@ export interface UseReturn {
   ref: React.RefObject<HTMLDivElement | null>;
 }
 
-// We truncate the viewport box at tiered precisions to simplify diffing logs, reduce
-// unnecessary re-renders, and prevent floating point errors.
+// Tiered truncation of the viewport box simplifies log diffs, cuts re-renders, and
+// prevents floating point errors.
 const HIGH_TRUNC_PRECISION = 11;
 const LOW_TRUNC_PRECISION = 6;
-// The threshold for the cursor to move before we trigger a pan calculation to update
-// the viewport. This prevents unnecessary re-renders, although increasing this value
-// also decreases the smoothness of the pan.
+// The cursor moves this far before a pan updates the viewport. A larger value cuts
+// re-renders but makes the pan less smooth.
 const CURSOR_TRANSLATION_THRESHOLD = 2; // px
 // The threshold at which an action is considered a click, and not a drag.
 const CLICK_THRESHOLD = 5; // px
@@ -179,10 +178,8 @@ export const use = ({
   const dragBoundRef = useRef<DragBound | null>(null);
   const [maskMode, setMaskMode] = useState<Mode>(defaultMode);
   const [stateRef, setStateRef] = useStateRef<box.Box>(initial);
-  // We store the START of the previous pan in statRef, which means that even if the
-  // viewport didn't change significantly, our equality comparison will still trigger a
-  // re-render. So we track the previous pan update in this ref here, that stores the
-  // result of the previous pan update.
+  // stateRef holds the start of the previous pan, so comparing against it re-renders
+  // even when the viewport barely moved. This ref holds the result of the previous pan.
   const prevCursorRef = useRef<xy.XY>(xy.ZERO);
   const canvasRef = useRef<HTMLDivElement | null>(null);
 

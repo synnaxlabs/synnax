@@ -30,11 +30,13 @@ import { ICD } from "@/platform/icd";
 import { createICDReaderClient, pickMessageFormat } from "@/platform/icd/testutil";
 import {
   deployAndAwaitTask,
+  expectRedeployTooltip,
   findDetailsButton,
   findDetailsPane,
   findListButton,
   preloadForms,
   renderTaskFormTab,
+  reportTaskRunning,
 } from "@/platform/task/testutil";
 
 const client = createTestClient();
@@ -185,6 +187,22 @@ describe("Write", () => {
       const ic = await client.icds.retrieve(endpoints[0].icd as icd.Key);
       expect(ic.messages.map(({ name }) => name)).toEqual(["POST", "POST 2"]);
     });
+  });
+
+  it("should name the ICD of each endpoint that sends a message in the redeploy tooltip", async () => {
+    const field = createField("open", "boolean");
+    const [first, second] = await Promise.all(
+      [0, 1].map(async () => await createFormat([field])),
+    );
+    const { draft } = await renderWrite([
+      createEndpoint("a", "/a", first.ic, first.message, [field]),
+      { ...http.writeEndpointZ.parse({}), key: "b", path: "/b" },
+      createEndpoint("c", "/c", second.ic, second.message, [field]),
+    ]);
+    await reportTaskRunning(client, draft, "stale");
+    await expectRedeployTooltip(
+      `This task or the ICDs ${first.ic.name} and ${second.ic.name} changed since deploy. Redeploy to apply.`,
+    );
   });
 
   it("should add an endpoint from the empty details pane", async () => {

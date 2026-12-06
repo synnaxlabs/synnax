@@ -8,7 +8,8 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
-from x import payload
+from synnax import serial, tcp, udp
+from x import net, payload
 from x.strings import random_name
 
 
@@ -62,4 +63,31 @@ def create_write_target(
             ],
         ),
         period=100 * sy.TimeSpan.MILLISECOND,
+    )
+
+
+def new_socket(rack: sy.Rack, name: str = "Telemetry") -> udp.socket.Socket:
+    """Returns a socket. It holds the only endpoint values of the tests."""
+    return udp.socket.Socket(
+        rack=rack.key,
+        name=name,
+        local=net.BindAddress(host="0.0.0.0", port=5000),
+        remote=net.Endpoint(host="10.0.0.2", port=5001),
+    )
+
+
+def new_server(rack: sy.Rack, name: str = "PLC") -> tcp.server.Server:
+    return tcp.server.Server(
+        rack=rack.key,
+        name=name,
+        address=net.Endpoint(host="10.0.0.2", port=502),
+    )
+
+
+def new_port(rack: sy.Rack, name: str = "Scale") -> serial.port.Port:
+    return serial.port.Port(
+        rack=rack.key,
+        name=name,
+        path="/dev/ttyUSB0",
+        line=serial.port.Line(baud_rate=9600),
     )

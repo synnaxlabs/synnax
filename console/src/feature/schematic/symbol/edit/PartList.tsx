@@ -16,6 +16,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Tree } from "@synnaxlabs/lyra/tree";
@@ -455,7 +456,7 @@ export const PartList = ({
             )}
             <Menu.Item
               itemKey="copy"
-              triggerIndicator={Triggers.COPY}
+              shortcut={Shortcut.COPY_COMMAND}
               onClick={() => copy(copied.text, copied.what, copied.name)}
             >
               <Icon.Copy />

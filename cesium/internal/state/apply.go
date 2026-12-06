@@ -11,6 +11,7 @@ package state
 
 import (
 	"math"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
@@ -41,9 +42,14 @@ type core struct {
 	// published the keys.
 	keysChanged bool
 	// dead holds the segments that left the state with a file left to unlink once no
-	// reader pins it.
-	dead []uint64
-	keys set.Set[uint32]
+	// reader pins it, and hasDead is true while it holds one.
+	dead    []Dead
+	hasDead atomic.Bool
+	keys    set.Set[uint32]
+	// drops counts the Drop records applied, and dropped holds the count at the Drop of
+	// each key.
+	drops   atomic.Uint64
+	dropped map[uint32]uint64
 }
 
 func newCore(versions set.Set[uint16]) *core {
@@ -53,6 +59,7 @@ func newCore(versions set.Set[uint16]) *core {
 		segments: map[uint64]*segEntry{},
 		intents:  set.Set[uint32]{},
 		keys:     set.Set[uint32]{},
+		dropped:  map[uint32]uint64{},
 	}
 }
 
@@ -170,7 +177,7 @@ func (c *core) commit(r *log.Commit) error {
 	if err := c.checkCommit(r); err != nil {
 		return err
 	}
-	first, last := telem.TimeStamp(r.First), telem.TimeStamp(r.Last)
+	last := telem.TimeStamp(r.Last)
 	clear(c.keys)
 	var clock uint32
 	for i, slot := range r.Slots {
@@ -189,7 +196,8 @@ func (c *core) commit(r *log.Commit) error {
 		case c.keys.Contains(s.key):
 			return refuse("commit names two segments of key %d", s.key)
 		}
-		if err := checkGrow(r, slot, s.key, s.dur.pointers, s.dur.length); err != nil {
+		first, err := checkGrow(r, slot, s.key, s.dur.pointers, s.dur.length)
+		if err != nil {
 			return err
 		}
 		if p, ok := c.channels[s.key].overlaps(first, last, true); ok {
@@ -240,7 +248,27 @@ func (c *core) seal(r *log.Seal) error {
 	if s.vis.Sealed && s.vis.Length == s.dur.length {
 		s.dur.pointers, s.dur.span = s.vis.Pointers, s.visSpan
 	}
+	c.bury(s)
 	return nil
+}
+
+// bury takes s out of the state when it is sealed in the durable view with no durable
+// pointer, and gives it to TakeDead: its file holds no live byte. It reads only the
+// durable view, so replay and the owner bury the same segments.
+func (c *core) bury(s *segEntry) {
+	if !s.dur.sealed || len(s.dur.pointers) > 0 {
+		return
+	}
+	ch := c.channels[s.key]
+	ch.remove(s)
+	delete(c.segments, s.vis.ID)
+	c.addDead(Dead{Segment: s.vis.ID, Key: s.key, Sequence: c.sequence + 1})
+	ch.publish()
+}
+
+func (c *core) addDead(d Dead) {
+	c.dead = append(c.dead, d)
+	c.hasDead.Store(true)
 }
 
 func (c *core) drop(key uint32) error {
@@ -250,6 +278,7 @@ func (c *core) drop(key uint32) error {
 				s.vis.ID, s.key)
 		}
 	}
+	c.dropped[key] = c.drops.Add(1)
 	if ch, ok := c.channels[key]; ok {
 		for _, s := range ch.segs {
 			delete(c.segments, s.vis.ID)
@@ -266,6 +295,7 @@ func (c *core) restart() {
 	for _, s := range c.segments {
 		if s.dur.created {
 			s.dur.sealed = true
+			c.bury(s)
 		}
 	}
 }

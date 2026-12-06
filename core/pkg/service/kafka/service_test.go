@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -93,6 +94,10 @@ var _ = Describe("Service", func() {
 		db = node.DB
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		statuses = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        db,
+			NameRules: NameRules(),
+		}))
 		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
@@ -100,6 +105,7 @@ var _ = Describe("Service", func() {
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
+			Group:   groups,
 		}))
 		enumerations = MustOpen(enumeration.OpenService(
 			ctx,
@@ -665,12 +671,13 @@ var _ = Describe("Service", func() {
 						},
 						Key: fieldKey(f.m, 1).String(),
 					})
-				}, "topics.0.records.0.messages.0: binds no fields"),
+				}, `The task reads no fields of message "Status". Change the config, `+
+					"then deploy the task."),
 				Entry("removing the message that it reads", func() icd.Action {
 					return icd.NewRemoveAction(icd.RemovePayload{
 						Path: []string{"messages"}, Key: f.m.Key.String(),
 					})
-				}, "topics.0.records.0.messages.0.message: message "),
+				}, " does not exist in ICD Plant. Change the config, then deploy the task."),
 			)
 
 			It("Should not change when the name of the ICD changes", func(
@@ -892,6 +899,25 @@ var _ = Describe("Service", func() {
 			_, err := svc.Write.Prepare(ctx, db, uuid.New(), "Pump", config(cfg))
 			return err
 		}
+
+		It("Should save a target of a message with no fields and report it on the "+
+			"task status", func(ctx SpecContext) {
+			ping := jsonMessage("Ping", nil)
+			pings := icd.ICD{Name: "Pings", Messages: []icd.Message{ping}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icds.NewWriter(tx).Create(ctx, &pings)
+			})).To(Succeed())
+			key := MustSucceed(tasks.Create(ctx, svc.Write, config(kafka.WriteConfig{
+				Targets: []kafka.WriteTarget{writeTarget("plant", pings, ping)},
+			})))
+			Expect(MustSucceed(svc.Write.Read(ctx, db, key))["targets"]).To(HaveLen(1))
+			st := taskStatus(ctx, key)
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Message).To(Equal("Task cannot start"))
+			Expect(st.Description).To(Equal(
+				`Message "Ping" has no fields. Change the config, then deploy the task.`,
+			))
+		})
 
 		It("Should accept a target whose message builds from its ICD and channels",
 			func(ctx SpecContext) {
@@ -1124,8 +1150,8 @@ var _ = Describe("Service", func() {
 					st := taskStatus(ctx, key)
 					Expect(st.Variant).To(Equal(status.VariantError))
 					Expect(st.Description).To(ContainSubstring(
-						"targets.0.message: message Setpoint: field unit: needs a channel or a " +
-							"default",
+						"Message Setpoint: field unit: needs a channel or a default. " +
+							"Change the config, then deploy the task.",
 					))
 				},
 			)
@@ -1184,7 +1210,7 @@ var _ = Describe("Service", func() {
 					st := taskStatus(ctx, key)
 					Expect(st.Variant).To(Equal(status.VariantError))
 					Expect(st.Description).To(ContainSubstring(
-						"targets.0.message: message " + setpoint.Key.String() + " does not exist in ICD",
+						"Message " + setpoint.Key.String() + " does not exist in ICD",
 					))
 				},
 			)

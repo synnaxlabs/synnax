@@ -30,6 +30,7 @@ import { assert, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { userEvent } from "vitest/browser";
 
 import { Errors } from "@/errors";
+import { Mosaic } from "@/mosaic";
 import { Panel } from "@/panel";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
@@ -661,6 +662,70 @@ describe("Panel.Mosaic", () => {
         const fetched = await client.panels.retrieve(p.key);
         expect(panel.findTab(fetched.root, newKey)).toBeDefined();
       }, ROUND_TRIP);
+    });
+
+    // The document keeps one tab per resource, so a dropped resource that is already
+    // open lands as the existing tab, and that tab is the one to select.
+    it("should select the existing tab when a dropped resource is already open", async () => {
+      const id = resourceID();
+      const open: panel.Tab = { variant: "resource", key: uuid.create(), resource: id };
+      const p = await createPanel(open, resourceTab());
+      const onSelect = vi.fn();
+      const raw = JSON.stringify(id);
+      const resolveDroppedTab = (key: string): panel.NewTab | undefined =>
+        key === raw ? { variant: "resource", resource: id } : undefined;
+      const DragSource = (): ReactElement => {
+        const { startDrag } = Haul.useDrag({ type: "test-source", key: "source" });
+        const items = [Mosaic.createTabCreateHaulItem(raw)];
+        return (
+          <div
+            draggable
+            onDragStart={(event) => startDrag({ event, items, preview: null })}
+          >
+            source
+          </div>
+        );
+      };
+      let utils!: RenderResult;
+      await act(async () => {
+        utils = render(
+          <Shortcut.Provider bindings={CREATE_TAB_BINDINGS}>
+            <Haul.Provider>
+              <DragSource />
+              <Errors.SuspenseBoundary loading={<div>loading</div>}>
+                <Panel.Suspended panelKey={p.key}>
+                  <Panel.Mosaic
+                    onSelect={onSelect}
+                    resolveDroppedTab={resolveDroppedTab}
+                  >
+                    {children}
+                  </Panel.Mosaic>
+                </Panel.Suspended>
+              </Errors.SuspenseBoundary>
+            </Haul.Provider>
+          </Shortcut.Provider>,
+          { wrapper },
+        );
+      });
+      // The add button shows once edit access resolves, which the drop needs.
+      await waitFor(() =>
+        expect(utils.container.querySelector(".lyra-icon--add")).not.toBeNull(),
+      );
+
+      const leaf = utils.container.querySelector(".pluto-mosaic__leaf")!;
+      const b = leaf.getBoundingClientRect();
+      await act(async () => {
+        fireEvent.dragStart(utils.getByText("source"), {
+          dataTransfer: new DataTransfer(),
+        });
+        fireEvent.drop(leaf, {
+          clientX: b.left + b.width / 2,
+          clientY: b.top + b.height / 2,
+          dataTransfer: new DataTransfer(),
+        });
+      });
+
+      expect(onSelect).toHaveBeenCalledExactlyOnceWith(open.key);
     });
   });
 

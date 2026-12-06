@@ -283,13 +283,13 @@ export class Client extends query.Retriever<
     return await this.store.track(
       async (since) =>
         await statuses.track(async (statusSince) => {
-          const { sockets } = await this.cfg.unary.send(
+          const { sockets, seq } = await this.cfg.unary.send(
             "/udp/socket/retrieve",
             req,
             retrieveParamsZ,
             retrieveResponseZ,
           );
-          this.store.ingest(sockets.map(stripStatus), { since });
+          this.store.ingest(sockets.map(stripStatus), { since, seq });
           sockets.forEach(({ status: st }) => {
             if (st != null) statuses.ingest(st, { since: statusSince });
           });

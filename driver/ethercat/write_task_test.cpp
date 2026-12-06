@@ -135,6 +135,28 @@ protected:
         return dev;
     }
 
+    /// @returns a channel indexed by the fixture's index channel, after it creates the
+    /// channel in the Core.
+    synnax::channel::Channel create_cmd_channel(
+        const std::string &name,
+        const x::telem::DataType &data_type = x::telem::INT16_T
+    ) {
+        return ASSERT_NIL_P(this->client->channels.create(
+            make_unique_channel_name(name),
+            data_type,
+            this->index_channel.key,
+            false
+        ));
+    }
+
+    /// @returns a sink on the fixture's engine for the write task that cfg configures.
+    WriteTaskSink create_sink(const x::json::json &cfg) {
+        auto parser = x::json::Parser(cfg);
+        WriteTaskConfig task_cfg(this->client, parser);
+        EXPECT_NIL(parser.error());
+        return WriteTaskSink(this->engine, std::move(task_cfg));
+    }
+
     x::json::json create_base_config() {
         return {
             {"data_saving_disabled", true},
@@ -336,12 +358,7 @@ TEST_F(EtherCATWriteTest, ParseConfigIgnoresTheDeviceOfADisabledChannel) {
 
 /// @brief it should report each write channel on a slave device that does not exist.
 TEST_F(EtherCATWriteTest, InvalidSlaveDevice) {
-    auto cmd_ch = ASSERT_NIL_P(this->client->channels.create(
-        make_unique_channel_name("cmd"),
-        x::telem::INT16_T,
-        this->index_channel.key,
-        false
-    ));
+    auto cmd_ch = this->create_cmd_channel("cmd");
 
     x::json::json cfg = {
         {"data_saving_disabled", true},
@@ -533,11 +550,7 @@ TEST_F(EtherCATWriteTest, SinkWritesTheStopValueWhenTheTaskStops) {
     auto ch = create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16");
     ch["stop_value"] = -3;
     cfg["channels"].push_back(ch);
-    auto parser = x::json::Parser(cfg);
-    WriteTaskConfig task_cfg(this->client, parser);
-    ASSERT_NIL(parser.error());
-
-    auto sink = WriteTaskSink(this->engine, std::move(task_cfg));
+    auto sink = this->create_sink(cfg);
     ASSERT_NIL(sink.start("start_cmd", this->cancel));
     x::telem::Frame frame(cmd_ch.key, x::telem::Series(static_cast<int16_t>(0x5678)));
     ASSERT_NIL(sink.write(frame));
@@ -591,11 +604,7 @@ TEST_F(EtherCATWriteTest, SinkHoldsAWarningForSkippedStartupSettings) {
     cfg["channels"].push_back(
         create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16")
     );
-    auto parser = x::json::Parser(cfg);
-    WriteTaskConfig task_cfg(this->client, parser);
-    ASSERT_NIL(parser.error());
-
-    auto sink = WriteTaskSink(this->engine, std::move(task_cfg));
+    auto sink = this->create_sink(cfg);
     ASSERT_NIL(sink.start("start_cmd", this->cancel));
     EXPECT_EQ(
         sink.held_warning(),
@@ -617,10 +626,7 @@ TEST_F(EtherCATWriteTest, SinkHoldsAWarningWhileItsSlaveIsLost) {
     cfg["channels"].push_back(
         create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16")
     );
-    auto parser = x::json::Parser(cfg);
-    WriteTaskConfig task_cfg(this->client, parser);
-    ASSERT_NIL(parser.error());
-    auto sink = WriteTaskSink(this->engine, std::move(task_cfg));
+    auto sink = this->create_sink(cfg);
     ASSERT_NIL(sink.start("start_cmd", this->cancel));
     EXPECT_TRUE(sink.held_warning().empty());
 
@@ -653,10 +659,7 @@ TEST_F(EtherCATWriteTest, SinkWritesASlaveThatMoved) {
     cfg["channels"].push_back(
         create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16")
     );
-    auto parser = x::json::Parser(cfg);
-    WriteTaskConfig task_cfg(this->client, parser);
-    ASSERT_NIL(parser.error());
-    auto sink = WriteTaskSink(this->engine, std::move(task_cfg));
+    auto sink = this->create_sink(cfg);
     ASSERT_NIL(sink.start("start_cmd", this->cancel));
     x::telem::Frame frame(cmd_ch.key, x::telem::Series(static_cast<int16_t>(0x5678)));
     ASSERT_NIL(sink.write(frame));
@@ -704,23 +707,14 @@ TEST_F(EtherCATWriteTest, SinkStateReadWakesForCommandSetBeforeWait) {
 
 /// @brief it should write only the last sample of a channel in a frame.
 TEST_F(EtherCATWriteTest, SinkLastWriteWins) {
-    auto cmd_ch = ASSERT_NIL_P(this->client->channels.create(
-        make_unique_channel_name("cmd"),
-        x::telem::INT16_T,
-        this->index_channel.key,
-        false
-    ));
+    auto cmd_ch = this->create_cmd_channel("cmd");
 
     auto cfg = this->create_base_config();
     cfg["channels"].push_back(
         create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16")
     );
 
-    auto parser = x::json::Parser(cfg);
-    WriteTaskConfig task_cfg(this->client, parser);
-    ASSERT_NIL(parser.error());
-
-    auto sink = WriteTaskSink(this->engine, std::move(task_cfg));
+    auto sink = this->create_sink(cfg);
     ASSERT_NIL(sink.start("start_cmd", this->cancel));
 
     x::telem::Series series(x::telem::INT16_T, 3);
@@ -741,18 +735,8 @@ TEST_F(EtherCATWriteTest, SinkLastWriteWins) {
 
 /// @brief it should write each channel of a frame to its own output entry.
 TEST_F(EtherCATWriteTest, SinkWritesMultipleChannels) {
-    auto ch1 = ASSERT_NIL_P(this->client->channels.create(
-        make_unique_channel_name("ch1"),
-        x::telem::INT16_T,
-        this->index_channel.key,
-        false
-    ));
-    auto ch2 = ASSERT_NIL_P(this->client->channels.create(
-        make_unique_channel_name("ch2"),
-        x::telem::INT32_T,
-        this->index_channel.key,
-        false
-    ));
+    auto ch1 = this->create_cmd_channel("ch1");
+    auto ch2 = this->create_cmd_channel("ch2", x::telem::INT32_T);
 
     auto cfg = this->create_base_config();
     cfg["channels"].push_back(
@@ -762,11 +746,7 @@ TEST_F(EtherCATWriteTest, SinkWritesMultipleChannels) {
         create_output_channel_config(ch2.key, 0x7000, 2, "int32")
     );
 
-    auto parser = x::json::Parser(cfg);
-    WriteTaskConfig task_cfg(this->client, parser);
-    ASSERT_NIL(parser.error());
-
-    auto sink = WriteTaskSink(this->engine, std::move(task_cfg));
+    auto sink = this->create_sink(cfg);
     ASSERT_NIL(sink.start("start_cmd", this->cancel));
 
     x::telem::Series series1(x::telem::INT16_T, 1);
@@ -793,23 +773,14 @@ TEST_F(EtherCATWriteTest, SinkWritesMultipleChannels) {
 
 /// @brief it should accept a frame that has no command for a channel.
 TEST_F(EtherCATWriteTest, SinkIgnoresMissingChannelInFrame) {
-    auto cmd_ch = ASSERT_NIL_P(this->client->channels.create(
-        make_unique_channel_name("cmd"),
-        x::telem::INT16_T,
-        this->index_channel.key,
-        false
-    ));
+    auto cmd_ch = this->create_cmd_channel("cmd");
 
     auto cfg = this->create_base_config();
     cfg["channels"].push_back(
         create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16")
     );
 
-    auto parser = x::json::Parser(cfg);
-    WriteTaskConfig task_cfg(this->client, parser);
-    ASSERT_NIL(parser.error());
-
-    auto sink = WriteTaskSink(this->engine, std::move(task_cfg));
+    auto sink = this->create_sink(cfg);
     ASSERT_NIL(sink.start("start_cmd", this->cancel));
 
     x::telem::Frame empty_frame(0);
@@ -821,12 +792,7 @@ TEST_F(EtherCATWriteTest, SinkIgnoresMissingChannelInFrame) {
 /// @brief it should refuse to start when a slave on the bus is not the device that
 /// the task names.
 TEST_F(EtherCATWriteTest, SinkStartFailsOnTopologyMismatch) {
-    auto cmd_ch = ASSERT_NIL_P(this->client->channels.create(
-        make_unique_channel_name("cmd"),
-        x::telem::INT16_T,
-        this->index_channel.key,
-        false
-    ));
+    auto cmd_ch = this->create_cmd_channel("cmd");
 
     auto cfg = this->create_base_config();
     cfg["channels"].push_back(

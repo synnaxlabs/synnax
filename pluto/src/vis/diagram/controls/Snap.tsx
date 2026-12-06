@@ -11,13 +11,13 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { TOGGLE_SNAP_COMMAND } from "@/vis/diagram/Commands";
 import { useContext } from "@/vis/diagram/Context";
 import { snap } from "@/vis/diagram/snap";
-import { SNAP_TRIGGER } from "@/vis/diagram/triggers";
 
 export interface ToggleSnapProps extends Omit<
   Button.ToggleProps,
@@ -33,9 +33,9 @@ export const ToggleSnap = (props: ToggleSnapProps): ReactElement | null => {
       tooltipLocation={location.BOTTOM_LEFT}
       size="small"
       tooltip={
-        <Triggers.Text trigger={SNAP_TRIGGER} level="small">
+        <Shortcut.Text command={TOGGLE_SNAP_COMMAND} level="small">
           {`Turn snapping ${state.disabled ? "on" : "off"}`}
-        </Triggers.Text>
+        </Shortcut.Text>
       }
       aria-label="Snap"
       {...props}

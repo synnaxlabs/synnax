@@ -154,11 +154,14 @@ var ErrAnalysisPanic = errors.New("internal error while analyzing the program")
 // Server implements the Language Server Protocol for arc.
 type Server struct {
 	protocol.UnimplementedServer
-	capabilities             protocol.ServerCapabilities
-	client                   protocol.Client
-	documents                map[uri.URI]*document
-	cfg                      Config
-	mu                       sync.RWMutex
+	capabilities protocol.ServerCapabilities
+	client       protocol.Client
+	documents    map[uri.URI]*document
+	cfg          Config
+	mu           sync.RWMutex
+	// generation counts external changes. An analysis that read an older generation
+	// used old external state, and the republish of the newer generation replaces it.
+	generation               uint64
 	republishMu              sync.Mutex
 	cancelRepublish          context.CancelFunc
 	externalChangeDisconnect observe.Disconnect
@@ -257,6 +260,9 @@ func (s *Server) SetClient(client protocol.Client) {
 				)
 				s.cancelRepublish = cancel
 				s.republishMu.Unlock()
+				s.mu.Lock()
+				s.generation++
+				s.mu.Unlock()
 				s.republishWG.Go(func() { s.republishAllDiagnostics(ctx) })
 			},
 		)
@@ -416,14 +422,16 @@ func (s *Server) DidSave(
 
 	s.mu.RLock()
 	doc, ok := s.documents[docURI]
+	s.mu.RUnlock()
 	if !ok {
-		s.mu.RUnlock()
 		return nil
 	}
+	// A change after the read triggers the debouncer again, so its content gets an
+	// analysis.
+	doc.debouncer.Stop()
+	s.mu.RLock()
 	content := doc.Content
 	s.mu.RUnlock()
-
-	doc.debouncer.Stop()
 	s.publishDiagnostics(ctx, docURI, content)
 	return nil
 }
@@ -471,23 +479,51 @@ func (s *Server) runAnalysis(
 	s.mu.RLock()
 	content := doc.Content
 	meta := *doc.metadata
+	generation := s.generation
 	s.mu.RUnlock()
 
 	pDiagnostics, docIR, docDiag := s.analyze(ctx, content, meta)
 	if ctx.Err() != nil {
 		return
 	}
+	if !s.storeAnalysis(doc, docURI, content, generation, docIR, docDiag) {
+		return
+	}
+	s.sendDiagnostics(ctx, docURI, pDiagnostics)
+	s.refreshSemanticTokens(ctx, docURI)
+}
+
+// storeAnalysis sets the analysis of content on doc, and returns false without a change
+// when doc closed, or its content or the external state changed after the analysis
+// read them. The analysis of the new state publishes its own diagnostics.
+func (s *Server) storeAnalysis(
+	doc *document,
+	docURI uri.URI,
+	content string,
+	generation uint64,
+	docIR ir.IR,
+	docDiag diagnostics.Diagnostics,
+) bool {
 	// Lex content here instead of in the next request by position.
 	doc.tokens.of(content)
-
 	s.mu.Lock()
-	if _, ok := s.documents[docURI]; ok {
-		doc.IR = docIR
-		doc.Diagnostics = docDiag
-		doc.analyzed = content
+	defer s.mu.Unlock()
+	if s.documents[docURI] != doc ||
+		doc.Content != content ||
+		s.generation != generation {
+		return false
 	}
-	s.mu.Unlock()
+	doc.IR = docIR
+	doc.Diagnostics = docDiag
+	doc.analyzed = content
+	return true
+}
 
+func (s *Server) sendDiagnostics(
+	ctx context.Context,
+	docURI uri.URI,
+	pDiagnostics []protocol.Diagnostic,
+) {
 	if err := s.client.PublishDiagnostics(ctx, &protocol.PublishDiagnosticsParams{
 		URI:         docURI,
 		Diagnostics: pDiagnostics,
@@ -498,8 +534,6 @@ func (s *Server) runAnalysis(
 			zap.String("uri", string(docURI)),
 		)
 	}
-
-	s.refreshSemanticTokens(ctx, docURI)
 }
 
 func (s *Server) refreshSemanticTokens(ctx context.Context, docURI uri.URI) {
@@ -611,29 +645,12 @@ func (s *Server) publishDiagnostics(
 		return
 	}
 	meta := *doc.metadata
+	generation := s.generation
 	s.mu.RUnlock()
 
 	pDiagnostics, docIR, docDiag := s.analyze(ctx, content, meta)
-	// Lex content here instead of in the next request by position.
-	doc.tokens.of(content)
-
-	s.mu.Lock()
-	if _, stillOpen := s.documents[docURI]; stillOpen {
-		doc.IR = docIR
-		doc.Diagnostics = docDiag
-		doc.analyzed = content
-	}
-	s.mu.Unlock()
-
-	if err := s.client.PublishDiagnostics(ctx, &protocol.PublishDiagnosticsParams{
-		URI:         docURI,
-		Diagnostics: pDiagnostics,
-	}); err != nil && !errors.IsAny(err, io.ErrClosedPipe, context.Canceled) {
-		s.cfg.L.Error(
-			"failed to publish diagnostics",
-			zap.Error(err),
-			zap.String("uri", string(docURI)),
-		)
+	if s.storeAnalysis(doc, docURI, content, generation, docIR, docDiag) {
+		s.sendDiagnostics(ctx, docURI, pDiagnostics)
 	}
 }
 

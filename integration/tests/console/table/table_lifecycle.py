@@ -15,6 +15,7 @@ from console.table import Table
 from framework.utils import (
     assert_envelope,
     assert_link_format,
+    create_indexed_channel,
     create_time_index,
     get_fixture_path,
 )
@@ -53,11 +54,11 @@ class TableLifecycle(ConsoleCase):
         self.data_name = f"table_test_data_{self.suffix}"
 
         index_ch = create_time_index(self.client, self.idx_name)
-        self.client.channels.create(
-            name=self.data_name,
+        create_indexed_channel(
+            self.client,
+            self.data_name,
             data_type=sy.DataType.FLOAT32,
-            index=index_ch.key,
-            retrieve_if_name_exists=True,
+            index_key=index_ch.key,
         )
 
     def run(self) -> None:

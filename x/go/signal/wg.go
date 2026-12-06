@@ -16,7 +16,7 @@ import (
 )
 
 // WaitGroup provides methods for detecting and waiting for the exit of goroutines
-// managed by a signal.Conductor.
+// managed by a signal.Context.
 type WaitGroup interface {
 	// Wait waits for all running goroutines to exit and returns the error that caused
 	// the context to stop. If one or more routines failed with a genuine (non-context)
