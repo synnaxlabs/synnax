@@ -263,10 +263,7 @@ StatusDetails struct {
         @doc value "is the key of the device."
     }
     connected bool = false {
-        @doc value """
-            is true while the Driver confirms that it can reach the device. A device
-            whose state is unknown is not connected.
-        """
+        @doc value "is true when the latest Driver scan found the device."
     }
 
     @doc value "identifies the device and rack that a status pertains to."

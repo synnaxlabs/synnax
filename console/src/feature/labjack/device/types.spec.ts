@@ -10,44 +10,6 @@
 import { describe, expect, it } from "vitest";
 
 import { LabJack } from "@/feature/labjack";
-import { testPropertiesSchema } from "@/platform/device/testutil";
-
-testPropertiesSchema(
-  "LabJack",
-  LabJack.Device.propertiesZ,
-  LabJack.Device.ZERO_PROPERTIES,
-  [
-    [
-      "scan-only properties from C++ driver",
-      { serial_number: "470026743", device_type: "T7" },
-    ],
-    [
-      "partially populated (only read channels set)",
-      {
-        identifier: "lj1",
-        readIndex: 123,
-        AI: { channels: { "0": 456 } },
-      },
-    ],
-    [
-      "real v0.51.3 device properties (connection/read/write format, no readIndex/thermocoupleIndex)",
-      {
-        identifier: "mlt",
-        connection: { identifier: "ANY", connection_type: "USB" },
-        read: { index: 0, channels: {} },
-        write: { channels: {} },
-      },
-    ],
-    [
-      "read task configured but no write task (missing writeStateIndex and thermocoupleIndex)",
-      {
-        identifier: "lj1",
-        readIndex: 1048584,
-        AI: { channels: { AIN0: 1048585 } },
-      },
-    ],
-  ],
-);
 
 describe("negativeChannelOf", () => {
   it.each([

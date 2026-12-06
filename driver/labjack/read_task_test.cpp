@@ -19,9 +19,11 @@
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/labjack/device/mock.h"
 #include "driver/labjack/read_task.h"
+#include "driver/labjack/testutil.h"
 
 namespace driver::labjack {
 /// @brief the error LJM returns while the device is unplugged.
@@ -510,15 +512,7 @@ x::json::json basic_read_task_config(const std::string &device) {
 TEST(TestReadTaskConfigParse, testBasicReadTaskConfigParse) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("labjack"),
-        .rack = rack.key,
-        .location = "dev1",
-        .make = "labjack",
-        .model = T7,
-        .name = "my_device",
-    };
-    ASSERT_NIL(client->devices.create(dev));
+    const auto dev = create_task_device(*client, rack.key);
 
     // Create channels for each input type
     auto tc_ch = ASSERT_NIL_P(client->channels.create(
@@ -537,7 +531,7 @@ TEST(TestReadTaskConfigParse, testBasicReadTaskConfigParse) {
         true
     ));
 
-    auto j = basic_read_task_config(dev.key);
+    auto j = basic_read_task_config(dev.key.to_string());
     j["channels"][0]["channel"] = tc_ch.key;
     j["channels"][1]["channel"] = di_ch.key;
     j["channels"][2]["channel"] = ai_ch.key;
@@ -584,15 +578,7 @@ TEST(TestReadTaskConfigParse, testBasicReadTaskConfigParse) {
 TEST(TestReadTaskConfigParse, testInvalidChannelTypeInConfig) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("labjack"),
-        .rack = rack.key,
-        .location = "dev1",
-        .make = "labjack",
-        .model = T7,
-        .name = "my_device",
-    };
-    ASSERT_NIL(client->devices.create(dev));
+    const auto dev = create_task_device(*client, rack.key);
 
     // Create a channel
     auto ch = ASSERT_NIL_P(client->channels.create(
@@ -602,7 +588,7 @@ TEST(TestReadTaskConfigParse, testInvalidChannelTypeInConfig) {
     ));
 
     // Create a config with an invalid channel type
-    auto j = basic_read_task_config(dev.key);
+    auto j = basic_read_task_config(dev.key.to_string());
     j["channels"] = x::json::json::array(
         {{{"port", "AIN0"},
           {"disabled", false},
@@ -622,22 +608,14 @@ TEST(TestReadTaskConfigParse, testInvalidChannelTypeInConfig) {
 TEST(TestReadTaskConfigParse, testLabJackDriverSetsAutoCommitTrue) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
-    auto dev = synnax::device::Device{
-        .key = make_unique_channel_name("labjack"),
-        .rack = rack.key,
-        .location = "dev1",
-        .make = "labjack",
-        .model = T7,
-        .name = "test_device",
-    };
-    ASSERT_NIL(client->devices.create(dev));
+    const auto dev = create_task_device(*client, rack.key);
     auto ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("test_channel"),
         x::telem::FLOAT64_T,
         true
     ));
 
-    auto j = basic_read_task_config(dev.key);
+    auto j = basic_read_task_config(dev.key.to_string());
     j["data_saving_disabled"] = false;
     j["channels"] = x::json::json::array(
         {{{"port", "AIN0"},
@@ -670,21 +648,14 @@ protected:
     void parse_config(const bool thermocouple) {
         auto client = std::make_shared<synnax::Synnax>(new_test_client());
         auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-        auto dev = synnax::device::Device{
-            .key = make_unique_channel_name("labjack"),
-            .rack = rack.key,
-            .location = "dev1",
-            .make = "labjack",
-            .model = T7,
-            .name = "my_device",
-        };
-        ASSERT_NIL(client->devices.create(dev));
+        const auto dev = create_task_device(*client, rack.key);
         auto ch = ASSERT_NIL_P(client->channels.create(
             make_unique_channel_name("claim_channel"),
             x::telem::FLOAT64_T,
             true
         ));
-        auto j = basic_read_task_config(dev.key);
+        this->serial = std::to_string(dev.serial);
+        auto j = basic_read_task_config(dev.key.to_string());
         if (thermocouple)
             j["channels"] = x::json::json::array(
                 {{{"port", "AIN0"},
@@ -715,6 +686,9 @@ protected:
         ASSERT_NIL(p.error());
         this->devs = std::make_shared<device::MockManager>();
     }
+
+    /// @brief the serial number of the device of the parsed config.
+    std::string serial;
 };
 
 /// @brief it should claim the device on start and release it on stop, so a device
@@ -731,6 +705,7 @@ TEST_F(SourceClaimTest, testUnarySourceClaimsDeviceOnStart) {
     EXPECT_EQ(devs->dev.use_count(), 1);
     ASSERT_NIL(source.start("start_cmd", this->cancel));
     EXPECT_EQ(devs->acquire_call_count, 2);
+    EXPECT_EQ(devs->acquired, std::vector({this->serial, this->serial}));
     ASSERT_NIL(source.stop());
 }
 
@@ -760,6 +735,7 @@ TEST_F(SourceClaimTest, testStreamSourceClaimsDeviceOnStart) {
     EXPECT_EQ(devs->dev.use_count(), 1);
     ASSERT_NIL(source.start("start_cmd", this->cancel));
     EXPECT_EQ(devs->acquire_call_count, 2);
+    EXPECT_EQ(devs->acquired, std::vector({this->serial, this->serial}));
     ASSERT_NIL(source.stop());
 }
 
@@ -1069,17 +1045,8 @@ protected:
         const int stream_rate = 5
     ) {
         const auto rack = ASSERT_NIL_P(this->client->racks.create("tc"));
-        synnax::device::Device device{
-            .key = make_unique_channel_name("labjack"),
-            .rack = rack.key,
-            .location = "dev1",
-            .make = "labjack",
-            .model = model,
-            .name = "my_device",
-        };
-        const auto create_err = this->client->devices.create(device);
-        EXPECT_NIL(create_err);
-        auto j = basic_read_task_config(device.key);
+        const auto dev = create_task_device(*this->client, rack.key, model);
+        auto j = basic_read_task_config(dev.key.to_string());
         j["channels"] = channels;
         j["sample_rate"] = sample_rate;
         j["stream_rate"] = stream_rate;
@@ -1290,5 +1257,25 @@ TEST_F(ReadTaskTest, testStreamSourceKeepsGapOfSkippedScan) {
     const auto t3 = fr.at<x::telem::TimeStamp>(index.key, 2);
     EXPECT_EQ(t2 - t0, (t3 - t2) * 2);
     ASSERT_NIL(source.stop());
+}
+
+/// @brief it should refuse a read task config that names no device.
+TEST(TestReadTaskConfigParse, testRefusesConfigWithoutDevice) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto j = basic_read_task_config("");
+    j.erase("device");
+    auto p = x::json::Parser(j);
+    ReadTaskConfig cfg(client, p);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    ASSERT_NE(p.error().message().find("task must have a device"), std::string::npos);
+}
+
+/// @brief it should refuse a read task config whose device the Core does not hold.
+TEST(TestReadTaskConfigParse, testRefusesMissingDevice) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto p = x::json::Parser(basic_read_task_config(x::uuid::create().to_string()));
+    ReadTaskConfig cfg(client, p);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    ASSERT_NE(p.error().message().find("failed to retrieve device"), std::string::npos);
 }
 }
