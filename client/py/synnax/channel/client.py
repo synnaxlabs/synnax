@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 from typing import Any, Literal, overload, override
+from uuid import UUID
 
 from pydantic import PrivateAttr
 
@@ -73,6 +74,7 @@ class Channel(Payload):
         group: group_.Key | None = None,
         uses: list[Use] | None = None,
         calculated: bool = False,
+        calculation: UUID | None = None,
         path: str | None = None,
         description: str = "",
         _frame_client: framer.Client | None = None,
@@ -102,6 +104,8 @@ class Channel(Payload):
         :param uses: The records that read or write the channel, set only when a
             retrieve asks for them.
         :param calculated: Whether a calculation writes the channel. The Core sets it.
+        :param calculation: The key of the calculation that writes the channel, set
+            only when the caller can retrieve the calculation. The Core sets it.
         :param path: The names of the channel's folders from the top, then its name,
             joined by '.', set only when a retrieve asks for it.
         :param description: Free text that says what the channel holds, at most 1,024
@@ -130,6 +134,7 @@ class Channel(Payload):
             group=group,
             uses=uses,
             calculated=calculated,
+            calculation=calculation,
             path=path,
             description=description,
         )
@@ -224,6 +229,7 @@ class Channel(Payload):
             group=self.group,
             description=self.description,
             calculated=self.calculated,
+            calculation=self.calculation,
         )
 
     def _to_new(self) -> New:

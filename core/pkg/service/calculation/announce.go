@@ -11,18 +11,21 @@ package calculation
 
 import (
 	"context"
+	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
-// fieldsOf returns the channel actions that set the expression and operations of the
-// output of c to those of c, or to none when c no longer writes it.
+// fieldsOf returns the channel actions that set the expression, operations, and
+// calculation of the output of c to those of c, or to none when c no longer writes it.
 func fieldsOf(c Calculation, writes bool) []channel.Action {
 	expression, operations := "", []channel.Operation{}
+	var key *uuid.UUID
 	if writes {
 		expression, operations = c.Expression, ToChannelOperations(c.Operations)
+		key = new(c.Key)
 	}
 	return []channel.Action{
 		channel.NewSetAction(channel.SetPayload{
@@ -32,6 +35,10 @@ func fieldsOf(c Calculation, writes bool) []channel.Action {
 		channel.NewSetAction(channel.SetPayload{
 			Path:  []string{"operations"},
 			Value: operations,
+		}),
+		channel.NewSetAction(channel.SetPayload{
+			Path:  []string{"calculation"},
+			Value: key,
 		}),
 	}
 }

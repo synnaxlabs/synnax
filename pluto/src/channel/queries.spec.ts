@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, DataType, project, type Synnax } from "@synnaxlabs/client";
+import { type channel, DataType, project, type Synnax } from "@synnaxlabs/client";
 import {
   builtInsFetches,
   createTestClient,
@@ -612,15 +612,12 @@ describe("queries", () => {
         first.unmount();
         const second = await mount();
         expect(second.result.current?.key).toEqual(calc.key);
-        const statusReads = send.mock.calls.filter(
-          ([target, req]) =>
-            target === "/channel/retrieve" &&
-            channel.retrieveRequestZ.parse(req).includeStatus === true,
-        );
-        expect(statusReads).toHaveLength(1);
+        expect(
+          send.mock.calls.filter(([target]) => target === "/channel/retrieve"),
+        ).toEqual([]);
         expect(
           send.mock.calls.filter(([target]) => target === "/status/retrieve"),
-        ).toEqual([]);
+        ).toHaveLength(1);
       });
 
       it("should not fetch for plain channels", async () => {
