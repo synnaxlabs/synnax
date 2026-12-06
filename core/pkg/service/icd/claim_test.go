@@ -133,3 +133,59 @@ var _ = Describe("JSONClaims", func() {
 			})
 	})
 })
+
+var _ = Describe("CANClaims", func() {
+	can := func(id uint32, extended bool, mask *uint32) icd.CANIdentifier {
+		return icd.CANIdentifier{ID: id, Extended: extended, Mask: mask}
+	}
+	claimed := func(claims *icd.CANClaims, id icd.CANIdentifier, message int) bool {
+		_, _, ok := claims.Claim(id, message)
+		return ok
+	}
+	DescribeTable("Should return the earlier message of a frame that two IDs meet",
+		func(first, second icd.CANIdentifier, frame uint32) {
+			var claims icd.CANClaims
+			Expect(claimed(&claims, first, 0)).To(BeFalse())
+			taken, shared, ok := claims.Claim(second, 1)
+			Expect(ok).To(BeTrue())
+			Expect(taken).To(Equal(0))
+			Expect(shared).To(Equal(frame))
+		},
+		Entry("two equal standard IDs", can(0x101, false, nil), can(0x101, false, nil),
+			uint32(0x101)),
+		Entry("two equal extended IDs", can(0x1ABCDEF, true, nil),
+			can(0x1ABCDEF, true, nil), uint32(0x1ABCDEF)),
+		Entry("an ID under the mask of another", can(0x100, false, new(uint32(0x700))),
+			can(0x1FF, false, nil), uint32(0x1FF)),
+		Entry("two masks that both pass a frame", can(0x100, false, new(uint32(0x700))),
+			can(0x00F, false, new(uint32(0x00F))), uint32(0x10F)),
+	)
+
+	DescribeTable("Should keep IDs that meet different frames apart",
+		func(first, second icd.CANIdentifier) {
+			var claims icd.CANClaims
+			Expect(claimed(&claims, first, 0)).To(BeFalse())
+			Expect(claimed(&claims, second, 1)).To(BeFalse())
+		},
+		Entry("two standard IDs", can(0x101, false, nil), can(0x102, false, nil)),
+		Entry("a standard and an extended ID of one value", can(0x101, false, nil),
+			can(0x101, true, nil)),
+		Entry("an ID outside the mask of another",
+			can(0x100, false, new(uint32(0x700))), can(0x2FF, false, nil)),
+	)
+
+	It("Should return the earliest of several messages that meet a frame", func() {
+		var claims icd.CANClaims
+		Expect(claimed(&claims, can(0x101, false, nil), 0)).To(BeFalse())
+		Expect(claimed(&claims, can(0x101, false, nil), 1)).To(BeTrue())
+		taken, _, ok := claims.Claim(can(0x101, false, nil), 2)
+		Expect(ok).To(BeTrue())
+		Expect(taken).To(Equal(0))
+	})
+
+	It("Should not claim an ID that exceeds the maximum of its kind", func() {
+		var claims icd.CANClaims
+		Expect(claimed(&claims, can(0x800, false, nil), 0)).To(BeFalse())
+		Expect(claimed(&claims, can(0x800, false, nil), 1)).To(BeFalse())
+	})
+})

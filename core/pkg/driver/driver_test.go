@@ -154,6 +154,7 @@ var _ = Describe("AllIntegrations", func() {
 	It("Should hold every integration that a Driver build can run", func() {
 		Expect(driver.AllIntegrations).To(ConsistOf(
 			"arc",
+			"can",
 			"ethercat",
 			"file",
 			"http",

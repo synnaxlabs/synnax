@@ -1,0 +1,237 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package can
+
+import (
+	"context"
+	"strconv"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// checker checks CAN task configs against their device and the ICD messages that they
+// bind. It skips a device, an ICD, or a message that does not exist, which the
+// reference and ICD checks of the bus service report.
+type checker struct {
+	icds    *icd.Service
+	devices *device.Service
+}
+
+// ref is a message of an ICD that a config binds, at a path of the config.
+type ref struct {
+	path    []string
+	icd     icd.Key
+	message icd.MessageKey
+}
+
+// bound is the message that a ref binds, with its ICD.
+type bound struct {
+	path    []string
+	message icd.Message
+	icd     icd.ICD
+}
+
+// read checks cfg. A CAN device sends frames on its own, so an entry cannot poll it.
+// Each message must have a CAN identifier, a CAN FD message needs a device with CAN FD,
+// and no two messages can match the same frame.
+func (c checker) read(ctx context.Context, snap gorp.Snapshot, cfg *ReadConfig) error {
+	var refs []ref
+	for i, e := range cfg.Entries {
+		if e.Disabled {
+			continue
+		}
+		if e.Poll != nil {
+			return validate.PathedError(
+				validate.Errorf(
+					"a CAN device sends frames on its own, so remove the poll",
+				),
+				"entries",
+				strconv.Itoa(i),
+				"poll",
+			)
+		}
+		for j, rm := range e.Messages {
+			refs = append(refs, ref{
+				path: []string{
+					"entries", strconv.Itoa(i), "messages", strconv.Itoa(j), "message",
+				},
+				icd:     e.ICD,
+				message: rm.Message,
+			})
+		}
+	}
+	dev, props, err := c.device(ctx, snap, cfg.Device)
+	if err != nil {
+		return err
+	}
+	msgs, err := c.messages(ctx, snap, refs)
+	if err != nil {
+		return err
+	}
+	var claims icd.CANClaims
+	for i, b := range msgs {
+		id, err := identifier(b)
+		if err != nil {
+			return err
+		}
+		if err = checkFD(id, b, dev, props); err != nil {
+			return err
+		}
+		if taken, shared, ok := claims.Claim(id, i); ok {
+			return validate.PathedError(validate.Errorf(
+				"message %s of ICD %s matches the same CAN ID 0x%X as message %s of "+
+					"ICD %s, so the task cannot tell their frames apart",
+				b.message.Name, b.icd.Name, shared,
+				msgs[taken].message.Name, msgs[taken].icd.Name,
+			), b.path...)
+		}
+	}
+	return nil
+}
+
+// write checks cfg. A listen-only device sends no frames, each message must have a CAN
+// identifier, and a CAN FD message needs a device with CAN FD.
+func (c checker) write(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *WriteConfig,
+) error {
+	dev, props, err := c.device(ctx, snap, cfg.Device)
+	if err != nil {
+		return err
+	}
+	if dev != nil && props.ListenOnly {
+		return validate.PathedError(validate.Errorf(
+			"device %s is listen-only, so a write task cannot send on it", dev.Name,
+		), "device")
+	}
+	var refs []ref
+	for i, t := range cfg.Targets {
+		if !t.Disabled {
+			refs = append(refs, ref{
+				path:    []string{"targets", strconv.Itoa(i), "message", "message"},
+				icd:     t.ICD,
+				message: t.Message.Message,
+			})
+		}
+	}
+	msgs, err := c.messages(ctx, snap, refs)
+	if err != nil {
+		return err
+	}
+	for _, b := range msgs {
+		id, err := identifier(b)
+		if err != nil {
+			return err
+		}
+		if err = checkFD(id, b, dev, props); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// device returns the device of key, read through snap, and its properties. It returns a
+// nil device when none exists, and a validation error when the device is not a CAN
+// device.
+func (c checker) device(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key device.Key,
+) (*device.Device, Properties, error) {
+	var devs []device.Device
+	if err := c.devices.NewRetrieve().
+		Where(device.MatchKeys(key)).
+		SkipMissingKeys().
+		Entries(&devs).
+		Exec(ctx, snap); err != nil || len(devs) == 0 {
+		return nil, Properties{}, err
+	}
+	dev := devs[0]
+	if dev.Make != Make {
+		return nil, Properties{}, validate.PathedError(validate.Errorf(
+			"device %s has the make %s, not %s", dev.Name, dev.Make, Make,
+		), "device")
+	}
+	var props Properties
+	if err := dev.Properties.Unmarshal(&props); err != nil {
+		return nil, Properties{}, err
+	}
+	return &dev, props, nil
+}
+
+// messages returns the message that each of refs binds, with its ICD, read through
+// snap. It skips an ICD or a message that does not exist.
+func (c checker) messages(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	refs []ref,
+) ([]bound, error) {
+	if len(refs) == 0 {
+		return nil, nil
+	}
+	icds, err := c.icds.NewRetrieve().
+		Where(icd.MatchKeys(lo.Uniq(lo.Map(refs, func(r ref, _ int) icd.Key {
+			return r.icd
+		}))...)).
+		SkipMissingKeys().
+		ByKey(ctx, snap)
+	if err != nil {
+		return nil, err
+	}
+	msgs := make([]bound, 0, len(refs))
+	for _, r := range refs {
+		ic, ok := icds[r.icd]
+		if !ok {
+			continue
+		}
+		if m, ok := ic.Message(r.message); ok {
+			msgs = append(msgs, bound{path: r.path, message: m, icd: ic})
+		}
+	}
+	return msgs, nil
+}
+
+// identifier returns the CAN identifier of the payload of b, and a validation error
+// when it has none, since a CAN task could not match or send its frames.
+func identifier(b bound) (icd.CANIdentifier, error) {
+	if p, ok := b.message.Payload.Variant.(icd.BinaryPayload); ok &&
+		p.Identifier != nil {
+		if id, ok := p.Identifier.Variant.(icd.CANIdentifier); ok {
+			return id, nil
+		}
+	}
+	return icd.CANIdentifier{}, validate.PathedError(validate.Errorf(
+		"message %s of ICD %s has no CAN identifier, so a CAN task cannot match or "+
+			"send its frames",
+		b.message.Name, b.icd.Name,
+	), b.path...)
+}
+
+// checkFD returns a validation error when id is a CAN FD frame and dev, with props,
+// has no CAN FD.
+func checkFD(
+	id icd.CANIdentifier,
+	b bound,
+	dev *device.Device,
+	props Properties,
+) error {
+	if dev == nil || !id.Fd || props.Fd != nil {
+		return nil
+	}
+	return validate.PathedError(validate.Errorf(
+		"message %s of ICD %s is a CAN FD frame, but device %s has no CAN FD",
+		b.message.Name, b.icd.Name, dev.Name,
+	), b.path...)
+}
