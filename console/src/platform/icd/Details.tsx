@@ -257,14 +257,17 @@ interface StaleChannelProps {
   field: Field;
 }
 
-/** Shows an error when the channel can no longer hold the values of the field. */
+/**
+ * Warns when the channel can no longer hold the values of the field. Deploy fixes it,
+ * so it is not an error.
+ */
 const StaleChannel = ({
   channel: key,
   field,
 }: StaleChannelProps): ReactElement | null => {
   const { data } = Channel.useResultDataType({ key });
   if (data == null || converts(field, data.toString())) return null;
-  return <Text.Text status="error">{STALE_CHANNEL_HELP}</Text.Text>;
+  return <Text.Text status="warning">{STALE_CHANNEL_HELP}</Text.Text>;
 };
 
 /**
@@ -356,7 +359,7 @@ export interface MessageSectionsProps extends Omit<
   missingDescription: string;
 }
 
-export interface MessageWarningProps {
+export interface MessageErrorProps {
   /** The message in the ICD, or null when the ICD has no message with its key. */
   message: icd.Message | null;
   /** Says why the ICD has no such message, and what to do now. */
@@ -387,26 +390,27 @@ const problemOf = ({
   message,
   missingDescription,
   written = false,
-}: MessageWarningProps): Problem | null => {
+}: MessageErrorProps): Problem | null => {
   if (message == null)
     return { message: "Message not found", description: missingDescription };
   if (message.payload.fields.length === 0) return NO_FIELDS;
   return written && writeFields(message).length === 0 ? ONLY_IDENTIFIER : null;
 };
 
-const warningOf = (props: MessageWarningProps): ReactElement | null => {
+const errorOf = (props: MessageErrorProps): ReactElement | null => {
   const problem = problemOf(props);
   return problem == null ? null : (
-    <Status.Summary variant="warning" {...problem} center={false} />
+    <Status.Summary variant="error" {...problem} center={false} />
   );
 };
 
 /**
- * Warns when the ICD has no such message, or when it has no fields that the task fills.
- * Place it in the section that holds the message.
+ * Shows an error when the ICD has no such message, or when it has no fields that the
+ * task fills, as the task cannot deploy it. Place it in the section that holds the
+ * message.
  */
-export const MessageWarning = (props: MessageWarningProps): ReactElement | null =>
-  warningOf(props);
+export const MessageError = (props: MessageErrorProps): ReactElement | null =>
+  errorOf(props);
 
 export interface MessageMarkProps {
   icdKey: icd.Key;
@@ -419,8 +423,8 @@ export interface MessageMarkProps {
 }
 
 /**
- * Marks a tree item when the ICD has no such message, or when it has no fields that the
- * task fills. Its tooltip says which.
+ * Marks a tree item with an error when the ICD has no such message, or when it has no
+ * fields that the task fills. Its tooltip says which.
  */
 export const MessageMark = ({
   icdKey,
@@ -442,15 +446,13 @@ export const MessageMark = ({
         }),
       )
       .find((p) => p != null) ?? null;
-  return problem == null ? null : <Task.Views.TreeWarning {...problem} />;
+  return problem == null ? null : <Task.Views.TreeError {...problem} />;
 };
 
-/** Shows the warning of {@link MessageWarning} in a section of its own. */
-const MessageStatus = (props: MessageWarningProps): ReactElement | null => {
-  const warning = warningOf(props);
-  return warning == null ? null : (
-    <PForm.Section title="Message">{warning}</PForm.Section>
-  );
+/** Shows the error of {@link MessageError} in a section of its own. */
+const MessageStatus = (props: MessageErrorProps): ReactElement | null => {
+  const error = errorOf(props);
+  return error == null ? null : <PForm.Section title="Message">{error}</PForm.Section>;
 };
 
 interface FrameProps {

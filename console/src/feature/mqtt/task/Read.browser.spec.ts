@@ -1968,17 +1968,20 @@ describe("MQTT read form", () => {
     );
   });
 
-  it("should show a note for a topic whose message is gone", async () => {
+  it("should show an error for a topic whose message is gone", async () => {
     const entry = await createEntry({ fields: [createField("temperature", "float")] });
     await renderRead({ entries: [entry], beforeRender: () => removeMessage(entry) });
-    await screen.findByText("Message not found");
+    expect((await screen.findByText("Message not found")).classList).toContain(
+      "lyra--status-error",
+    );
   });
 
-  it("should mark a topic whose message is gone in the tree", async () => {
+  it("should mark a topic whose message is gone in the tree with an error", async () => {
     const entry = await createEntry({ fields: [createField("temperature", "float")] });
     await renderRead({ entries: [entry], beforeRender: () => removeMessage(entry) });
     const item = await screen.findByRole("treeitem", { name: /plant\/oven/ });
-    await within(item).findByRole("img", { name: "Message not found" });
+    const mark = await within(item).findByRole("img", { name: "Message not found" });
+    expect(mark.style.color).toBe("var(--pluto-error-z)");
   });
 
   it("should drop the mark of a topic once its message has a field", async () => {
@@ -3993,7 +3996,7 @@ describe("MQTT read form", () => {
       expect(replaced.dataType.toString()).toBe("float64");
     });
 
-    it("should say at the field that its channel no longer fits it", async () => {
+    it("should warn at the field that its channel no longer fits it", async () => {
       const { ch, count } = await createCount();
       const entry = await createEntry({
         fields: [count],
@@ -4004,9 +4007,10 @@ describe("MQTT read form", () => {
         beforeRender: () => retype(client, messageOf(entry), count, "float"),
       });
       await selectField("count");
-      await screen.findByText(
+      const help = await screen.findByText(
         "This field no longer fits its channel. Deploy creates a new channel for it.",
       );
+      expect(help.classList).toContain("lyra--status-warning");
     });
 
     it("should say at the field that its data type no longer fits it", async () => {

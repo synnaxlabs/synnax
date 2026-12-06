@@ -196,12 +196,12 @@ const TargetDetails = ({ path, onAddField }: TargetDetailsProps) => {
             formats={payload.FORMATS}
             preview={isPreview}
           />
-          <ICD.MessageWarning
+          <ICD.MessageError
             message={message}
             missingDescription={ICD.Write.MISSING_DESCRIPTION}
             written
           />
-          <ICD.Write.ChannelWarning path={path.message.bindings} message={message} />
+          <ICD.Write.ChannelError path={path.message.bindings} message={message} />
         </PForm.Section>
       </PForm.Sections>
     </Flex.Box>

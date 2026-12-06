@@ -35,9 +35,9 @@ import { Empty } from "@/platform/empty";
 import { CycleField } from "@/platform/icd/CycleField";
 import {
   AddField,
+  MessageError,
   MessageFrame,
   MessageMark,
-  MessageWarning,
 } from "@/platform/icd/Details";
 import {
   formatOf,
@@ -179,12 +179,12 @@ const TargetDetails = ({ target: key, onAddField, made }: TargetDetailsProps) =>
             formats={payload.FORMATS}
             preview={isPreview}
           />
-          <MessageWarning
+          <MessageError
             message={message}
             missingDescription={Write.MISSING_DESCRIPTION}
             written
           />
-          <Write.ChannelWarning path={path.message.bindings} message={message} />
+          <Write.ChannelError path={path.message.bindings} message={message} />
           <CycleField
             path={path.period}
             label="Period"

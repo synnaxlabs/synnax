@@ -1199,10 +1199,19 @@ describe("MQTT Write form", () => {
             .getAttribute("aria-disabled"),
         ).toBe("true");
         group.getByText("A message needs at least one field on a channel.");
+        const lowItem = screen.getByRole("treeitem", {
+          name: new RegExp(`^${low.name}`),
+        });
+        expect(within(lowItem).getByText("Not sent").classList).toContain(
+          "lyra--status-error",
+        );
         fireEvent.click(
           await screen.findByRole("treeitem", { name: /plant\/valve\/set/ }),
         );
-        await screen.findByText("No field is on a channel");
+        const heading = await screen.findByText(
+          "This message sends no field on a channel",
+        );
+        expect(heading.classList).toContain("lyra--status-error");
         fireEvent.click(
           screen.getByRole("button", { name: `Put ${high.name} on a channel` }),
         );
@@ -1214,8 +1223,8 @@ describe("MQTT Write form", () => {
         await waitFor(() => expect(screen.queryByText("Task cannot start")).toBeNull());
       });
 
-      it("should not save a fixed value of the multiplexor that selects no field on a channel", async () => {
-        const { mode, low, fields } = createMultiplexed();
+      it("should keep a fixed value of the multiplexor that selects no field on a channel in the form, unsaved, until the next edit", async () => {
+        const { mode, low, high, fields } = createMultiplexed();
         const count = icd.binaryFieldZ.parse({ ...fields[3], default: "0" });
         const bindings: icd.WriteBinding[] = [
           { type: "value", field: mode.key, value: { type: "unsigned", value: "1" } },
@@ -1223,14 +1232,33 @@ describe("MQTT Write form", () => {
         ];
         const { draft } = await renderBound([...fields.slice(0, 3), count], bindings);
         const group = await fieldGroup(mode.name);
-        const input = await group.findByLabelText("Value");
+        const input = await group.findByLabelText<HTMLInputElement>("Value");
         fireEvent.change(input, { target: { value: "3" } });
         fireEvent.blur(input);
-        await group.findByText(
-          "This value selects no field on a channel. A message needs at least one field on a channel.",
+        const refused =
+          "This value selects no field on a channel. A message needs at least one field on a channel.";
+        expect((await group.findByText(refused)).classList).toContain(
+          "lyra--status-error",
+        );
+        expect(input.value).toBe("3");
+        expect(group.getByRole("button", { name: "Value" }).classList).toContain(
+          "lyra--selected",
         );
         const [saved] = await retrieveTargets(draft.key);
         expect(saved.type === "plain" ? saved.message.bindings : []).toEqual(bindings);
+        fireEvent.change(input, { target: { value: "2" } });
+        fireEvent.blur(input);
+        await waitFor(() => expect(group.queryByText(refused)).toBeNull());
+        await waitFor(async () => {
+          const [next] = await retrieveTargets(draft.key);
+          const held = next.type === "plain" ? next.message.bindings : [];
+          expect(held.find((b) => b.field === mode.key)).toMatchObject({
+            value: { value: "2" },
+          });
+          expect(held.find((b) => b.field === high.key)).toMatchObject({
+            type: "channel",
+          });
+        });
       });
 
       it("should let the user reset a fixed value of a field that the task does not send", async () => {
@@ -1484,7 +1512,7 @@ describe("MQTT Write form", () => {
         fireEvent.click(
           await screen.findByRole("treeitem", { name: /plant\/valve\/set/ }),
         );
-        await screen.findByText("No field is on a channel");
+        await screen.findByText("This message sends no field on a channel");
         fireEvent.click(screen.getByRole("button", { name: "Put mode on a channel" }));
         await waitFor(async () =>
           expect((await retrieveTargets(draft.key))[0]).toMatchObject({

@@ -627,6 +627,21 @@ var _ = Describe("Service", func() {
 			Expect(st.Description).To(ContainSubstring("binds no channels"))
 		})
 
+		It("Should accept a save of a target whose only field on a channel an ICD "+
+			"edit removed", func(ctx SpecContext) {
+			stored := target(nil)
+			stored["key"] = "pump"
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"targets": []any{stored},
+			}))
+			Expect(apply(ctx, remove(
+				valveField.Base().Key.String(),
+				"messages", command.Key.String(), "payload", "fields",
+			))).To(Succeed())
+			stored["period"] = 100 * telem.Millisecond
+			MustSucceed2(svc.Write.Edit(ctx, db, key, "", setList("targets", stored)))
+		})
+
 		It("Should keep a target whose message an ICD edit removes and report it "+
 			"on the task status", func(ctx SpecContext) {
 			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{

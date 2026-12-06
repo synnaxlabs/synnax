@@ -147,28 +147,43 @@ const UNSELECTED_CHANNEL_HELP =
 
 const STALE_VALUE_HELP = "The type of this field changed, so its value no longer fits.";
 
+const REFUSED_VALUE_HELP = `This value selects no field on a channel. ${ONLY_CHANNEL_HELP}`;
+
+const REFUSED_DEFAULT_HELP = `The default of this field selects no field on a channel. ${ONLY_CHANNEL_HELP}`;
+
 interface MultiplexorValueProps {
-  /** The form path of the fixed value. */
-  path: deep.Target<string | undefined>;
+  value: string;
   onChange: (value: string) => void;
+  preview: boolean;
+  /** Says why the form does not save value. */
+  error?: string;
 }
 
 /**
  * Edits the fixed value of a multiplexor, whose edit can change every binding. It
  * commits on blur, so a partly typed value never moves a channel.
  */
-const MultiplexorValue = ({ path, onChange }: MultiplexorValueProps): ReactElement => (
-  <PForm.Field<string> path={deep.present(path)} label="Value" padHelpText={false}>
-    {({ value, preview }) => (
-      <Input.Text
-        value={value}
-        onChange={onChange}
-        preview={preview}
-        onlyChangeOnBlur
-      />
-    )}
-  </PForm.Field>
+const MultiplexorValue = ({
+  value,
+  onChange,
+  preview,
+  error,
+}: MultiplexorValueProps): ReactElement => (
+  <Input.Item
+    label="Value"
+    padHelpText={false}
+    helpText={error}
+    status={error == null ? undefined : "error"}
+  >
+    <Input.Text value={value} onChange={onChange} preview={preview} onlyChangeOnBlur />
+  </Input.Item>
 );
+
+/** A fixed value or a default of a multiplexor that the Core would refuse. */
+interface Refused {
+  /** The fixed value, or none when the multiplexor sends its default. */
+  binding?: Extract<icd.WriteBinding, { type: "value" }>;
+}
 
 export interface FieldDetailsProps {
   /** The bindings of the message that the target sends. */
@@ -232,13 +247,19 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   const unsent = payload.format === "binary" && unselected(payload, bindings).has(key);
   const multiplexes =
     payload.format === "binary" && payload.fields.some((f) => f.multiplexor === key);
-  const fixed = binding?.type === "value" ? binding.value.type : null;
+  const [refused, setRefused] = useState<Refused | null>(null);
+  // A refused binding shows, but stays unsaved, until the next edit.
+  const current = refused == null ? binding : refused.binding;
+  const fixed = current?.type === "value" ? current.value.type : null;
   // The Core takes a fixed value only of the kind of its field, sent or not.
   const stale = fixed != null && fixed !== valueKind(field);
   // A multiplexor holds a whole number.
-  const multiplexorKind =
-    multiplexes && (fixed === "unsigned" || fixed === "integer") ? fixed : null;
-  const [refused, setRefused] = useState(false);
+  const multiplexor =
+    multiplexes &&
+    current?.type === "value" &&
+    (current.value.type === "unsigned" || current.value.type === "integer")
+      ? current.value
+      : null;
   // An edit of a multiplexor also moves the channels to the fields that it selects.
   const setBindings = (next: icd.WriteBinding[]) => {
     const held = multiplexes ? heldMessage(formats, icdKey, message) : null;
@@ -247,27 +268,30 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
     const selected = held == null ? next : select(held, next);
     // The Core refuses a write with no channel on a field that it sends.
     if (held != null && channeled(held, bindings) && !channeled(held, selected)) {
-      setRefused(true);
+      const own = next.find((b) => b.field === key);
+      setRefused({ binding: own?.type === "value" ? own : undefined });
       return;
     }
-    setRefused(false);
+    setRefused(null);
     set(path, selected);
   };
+  const put = (next: icd.WriteBinding) =>
+    setBindings(bound ? bindings.with(i, next) : [...bindings, next]);
   const handleMode = (mode: Mode) => {
     const others = bindings.filter((b) => b.field !== key);
     if (mode === "default") {
       setBindings(others);
       return;
     }
-    const next: icd.WriteBinding =
+    put(
       mode === "channel"
         ? { type: "channel", field: key, channel: 0 }
         : {
             type: "value",
             field: key,
             value: INITIAL_VALUES[valueKind(field)](field, start),
-          };
-    setBindings(bound ? bindings.with(i, next) : [...bindings, next]);
+          },
+    );
   };
   const rename = (renamed: icd.JSONField, name: string) => {
     const pointer = renamedPointer(
@@ -283,7 +307,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   };
   const modes = (
     <Select.Buttons<Mode>
-      value={bound ? binding.type : "default"}
+      value={current?.type ?? "default"}
       onChange={handleMode}
       preview={isPreview}
       size="small"
@@ -345,7 +369,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
               {ONLY_CHANNEL_HELP}
             </Text.Text>
           )}
-          {!unsent && bound && binding.type === "channel" && (
+          {!unsent && current?.type === "channel" && (
             <>
               <Task.ChannelNameField
                 channel={shown}
@@ -374,31 +398,30 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
           )}
           {!unsent &&
             !stale &&
-            bound &&
-            binding.type === "value" &&
+            current?.type === "value" &&
             (json != null && hasWords(json) ? (
               <WordValue
                 path={deep.variant(valuePath, "type", json.type).value}
                 field={json}
                 label="Value"
               />
-            ) : multiplexorKind != null ? (
+            ) : multiplexor != null ? (
               <MultiplexorValue
-                path={deep.variant(valuePath, "type", multiplexorKind).value}
+                value={multiplexor.value}
                 onChange={(value) =>
-                  setBindings(
-                    bindings.with(i, {
-                      type: "value",
-                      field: key,
-                      value: { type: multiplexorKind, value },
-                    }),
-                  )
+                  put({
+                    type: "value",
+                    field: key,
+                    value: { type: multiplexor.type, value },
+                  })
                 }
+                preview={isPreview}
+                error={refused == null ? undefined : REFUSED_VALUE_HELP}
               />
             ) : (
               <ValueField type={valueKind(field)} path={valuePath.value} />
             ))}
-          {!unsent && !bound && (
+          {!unsent && current == null && (
             <Text.Text color={9}>
               Sends its default,{" "}
               {"pointer" in field ? (
@@ -409,10 +432,8 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
               .
             </Text.Text>
           )}
-          {refused && (
-            <Text.Text status="error">
-              This value selects no field on a channel. {ONLY_CHANNEL_HELP}
-            </Text.Text>
+          {refused != null && refused.binding == null && (
+            <Text.Text status="error">{REFUSED_DEFAULT_HELP}</Text.Text>
           )}
         </PForm.Section>
       </PForm.Sections>
@@ -420,7 +441,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   );
 };
 
-export interface ChannelWarningProps {
+export interface ChannelErrorProps {
   /** The bindings of the message that the target sends. */
   path: deep.Path<icd.WriteBinding[]>;
   /** The message in the ICD, or null when the ICD has no message with its key. */
@@ -428,13 +449,14 @@ export interface ChannelWarningProps {
 }
 
 /**
- * Warns when no field that a target sends is on a channel, so the task cannot start,
- * and offers to put one on a channel. Place it under the MessageWarning of the target.
+ * Shows an error when no field that a target sends is on a channel, so the task cannot
+ * start, and offers to put one on a channel. Place it under the MessageError of the
+ * target.
  */
-export const ChannelWarning = ({
+export const ChannelError = ({
   path,
   message,
-}: ChannelWarningProps): ReactElement | null => {
+}: ChannelErrorProps): ReactElement | null => {
   const { set } = PForm.useContext();
   const isPreview = Task.useIsPreview();
   const bindings = PForm.useFieldValue(path);
@@ -452,8 +474,8 @@ export const ChannelWarning = ({
   return (
     <Flex.Box x align="center" justify="between">
       <Status.Summary
-        variant="warning"
-        message="No field is on a channel"
+        variant="error"
+        message="This message sends no field on a channel"
         description={`${ONLY_CHANNEL_HELP} The task cannot start until one is.`}
         center={false}
       />

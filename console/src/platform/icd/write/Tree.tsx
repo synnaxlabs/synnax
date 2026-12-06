@@ -187,20 +187,23 @@ const FieldItem = ({
     payload.format === "binary" && unselected(payload, bindings).has(field.key);
   const i = bindings.findIndex((b) => b.field === field.key);
   const source = i < 0 ? "default" : bindings[i].type;
+  const onChannel = !unsent && source === "channel";
   return (
     <Task.Views.TreeFieldItem
       {...props}
       label={field.name}
       emptyLabel="Unnamed field"
-      channel={
-        source === "channel" ? deep.variant(path[i], "type", "channel").channel : null
-      }
+      channel={onChannel ? deep.variant(path[i], "type", "channel").channel : null}
       off={false}
       skipped={skipped}
       stored={stored}
     >
-      {source !== "channel" && (
-        <Text.Text level="small" color={8}>
+      {!onChannel && (
+        // The Core refuses a channel on a field that the task never sends.
+        <Text.Text
+          level="small"
+          {...(source === "channel" ? { status: "error" } : { color: 8 })}
+        >
           {unsent ? "Not sent" : source === "value" ? "Value" : "Default"}
         </Text.Text>
       )}
