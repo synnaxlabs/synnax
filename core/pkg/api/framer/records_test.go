@@ -1385,16 +1385,21 @@ var _ = Describe("Change channels", func() {
 			Entry("a calculation action", "sy_calculation_action_set"),
 		)
 
-		// A status is its own resource. A client that cannot retrieve the calculation
-		// gets its status, but no channel names the calculation to attach it to.
+		// A subject who can retrieve statuses gets every status, whatever its owner.
 		It("Should send the status of a calculation to a subject who can retrieve "+
 			"statuses but not the calculation", func(ctx SpecContext) {
-			c := calculate(ctx, times(virtual(ctx), 2))
+			in := virtual(ctx)
+			c := calculate(ctx, times(in, 2))
+			var output channel.Channel
+			Expect(channelSvc.NewRetrieve().
+				Where(channel.MatchKeys(c.Output)).
+				Entry(&output).
+				Exec(ctx, db)).To(Succeed())
 			stream(ctx, "sy_status_set", resource.ID{Type: resource.TypeStatus})
 			st := calculation.StatusFromError(
 				c.Key,
-				"failed",
-				errors.New("bad expression"),
+				output.Name,
+				errors.New("undefined symbol: "+in.Name),
 			)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Status.NewWriter(tx).Set(ctx, st)
