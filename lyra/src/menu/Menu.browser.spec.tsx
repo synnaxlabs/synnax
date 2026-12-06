@@ -15,7 +15,6 @@ import { Menu } from "@/menu";
 import { Select } from "@/select";
 import { Shortcut } from "@/shortcut";
 import { computed, renderThemed, resolve } from "@/styletest";
-import { Triggers } from "@/triggers";
 
 const ITEMS = (
   <Menu.Menu value="copy">
@@ -449,9 +448,7 @@ describe("Menu", () => {
       const onOpen = vi.fn();
       const { getByText } = await renderThemed(
         <Shortcut.Provider>
-          <Triggers.Provider>
-            <TargetMenu onOpen={onOpen} onChoose={onChoose} />
-          </Triggers.Provider>
+          <TargetMenu onOpen={onOpen} onChoose={onChoose} />
         </Shortcut.Provider>,
       );
       const target = getByText("Target").element();
@@ -476,12 +473,10 @@ describe("Menu", () => {
       const onChoose = vi.fn();
       const { getByText, getByLabelText } = await renderThemed(
         <Shortcut.Provider>
-          <Triggers.Provider>
-            {/* Keeps the focus on the box, as a right click on a button does in WebKit. */}
-            <div aria-label="Box" tabIndex={-1} onMouseDown={(e) => e.preventDefault()}>
-              <TargetMenu onOpen={vi.fn()} onChoose={onChoose} el={el} />
-            </div>
-          </Triggers.Provider>
+          {/* Keeps the focus on the box, as a right click on a button does in WebKit. */}
+          <div aria-label="Box" tabIndex={-1} onMouseDown={(e) => e.preventDefault()}>
+            <TargetMenu onOpen={vi.fn()} onChoose={onChoose} el={el} />
+          </div>
         </Shortcut.Provider>,
       );
       const box = getByLabelText("Box").element() as HTMLElement;
@@ -532,9 +527,7 @@ describe("Menu", () => {
         const onCreate = vi.fn();
         const { getByText } = await renderThemed(
           <Shortcut.Provider>
-            <Triggers.Provider>
-              <SubChooseMenu onChoose={onChoose} onCreate={onCreate} />
-            </Triggers.Provider>
+            <SubChooseMenu onChoose={onChoose} onCreate={onCreate} />
           </Shortcut.Provider>,
         );
         const target = getByText("Target").element();

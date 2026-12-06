@@ -54,7 +54,7 @@ describe("Menu.ClipboardItems", () => {
 
   it("should show the keys of the cut, copy, and paste commands", () => {
     const { c } = renderItems();
-    const [cutHint, copyHint, pasteHint] = c.getAllByLabelText("trigger-indicator");
+    const [cutHint, copyHint, pasteHint] = c.getAllByLabelText("shortcut");
     expect(cutHint.textContent).toContain("X");
     expect(copyHint.textContent).toContain("C");
     expect(pasteHint.textContent).toContain("V");
@@ -86,7 +86,7 @@ describe("Menu.ClipboardItems", () => {
 
     it("should show the keys of the duplicate command", () => {
       const { c } = renderItems({ duplicate: vi.fn() });
-      const hint = c.getAllByLabelText("trigger-indicator")[3];
+      const hint = c.getAllByLabelText("shortcut")[3];
       expect(hint.textContent).toContain("D");
     });
 

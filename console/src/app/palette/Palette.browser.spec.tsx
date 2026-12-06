@@ -162,10 +162,10 @@ describe("Palette", () => {
     });
     await screen.findByRole("option", { name: READ_DOCS });
     await act(async () => {
-      fireEvent.keyDown(window, { code: "Enter" });
+      fireEvent.keyDown(window, { key: "Enter", code: "Enter" });
     });
     await act(async () => {
-      fireEvent.keyUp(window, { code: "Enter" });
+      fireEvent.keyUp(window, { key: "Enter", code: "Enter" });
     });
     await waitFor(() => {
       expect(open).toHaveBeenCalledWith(DOCS_URL, "_blank", "noopener,noreferrer");

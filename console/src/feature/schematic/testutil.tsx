@@ -18,7 +18,6 @@ import {
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Panel as PlutoPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { aether } from "@synnaxlabs/pluto/ether";
 import { color, id, type runtime } from "@synnaxlabs/x";
@@ -297,9 +296,7 @@ export const renderSchematicTree = async (overrides: Partial<schematic.New> = {}
   const { wrapper: Console, store } = await createConsoleWrapper({ client });
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Console>
-      <Triggers.Provider>
-        <Haul.Provider>{children}</Haul.Provider>
-      </Triggers.Provider>
+      <Haul.Provider>{children}</Haul.Provider>
     </Console>
   );
   const items = { ...Project.TREE_ITEMS, ...Schematic.TREE_ITEMS };
@@ -320,8 +317,15 @@ export interface HandleDrag {
   release: () => void;
 }
 
-/** Presses the drag handle of a number input and moves the pointer dx to the right. */
-export const dragHandle = (input: HTMLElement, dx: number): HandleDrag => {
+/**
+ * Presses the drag handle of a number input and moves the pointer dx to the right.
+ * Each pointer event carries altKey.
+ */
+export const dragHandle = (
+  input: HTMLElement,
+  dx: number,
+  { altKey = false } = {},
+): HandleDrag => {
   const handle = input
     .closest(".lyra-input__container")
     ?.querySelector<HTMLElement>(".lyra-input__drag-btn");
@@ -332,6 +336,7 @@ export const dragHandle = (input: HTMLElement, dx: number): HandleDrag => {
     isPrimary: true,
     clientX: x,
     clientY: 0,
+    altKey,
   });
   let x = dx;
   fireEvent.pointerDown(handle, at(0));
@@ -477,7 +482,7 @@ export const readMenu = (title?: string): MenuItem[][] => {
       : child.querySelector('[role="menuitem"]');
     if (item == null) continue;
     const label = item.cloneNode(true) as Element;
-    label.querySelector('[aria-label="trigger-indicator"]')?.remove();
+    label.querySelector('[aria-label="shortcut"]')?.remove();
     groups[groups.length - 1].push({
       label: (label.textContent ?? "").trim(),
       icon: item.querySelector(":scope > svg:first-child") != null,

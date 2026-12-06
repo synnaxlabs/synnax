@@ -10,9 +10,9 @@
 import type { table } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import type { ReactElement, ReactNode } from "react";
 
+import { ERASE_COMMAND } from "@/table/commands";
 import { Indicator } from "@/table/indicator";
 import {
   useCellPosition,
@@ -21,9 +21,6 @@ import {
   useRows,
   useUndo,
 } from "@/table/queries";
-
-/** Erases the selected cells. Registered by {@link Table}; shown on the erase item. */
-export const ERASE_TRIGGER: Triggers.Trigger = ["Delete"];
 
 export interface DefaultProps {
   resourceKey: table.Key;
@@ -221,7 +218,7 @@ export const Default = ({
           size="small"
           itemKey="eraseCells"
           onClick={() => onEraseCells(selected)}
-          triggerIndicator={ERASE_TRIGGER}
+          shortcut={ERASE_COMMAND}
         >
           <Icon.Eraser />
           {selected.length > 1 ? "Erase cells" : "Erase cell"}

@@ -20,7 +20,7 @@ export interface ContextValue {
   onEditableChange: (v: boolean) => void;
   viewportMode: Viewport.Mode;
   onViewportModeChange: (v: Viewport.Mode) => void;
-  triggers: Viewport.UseTriggers;
+  gestures: Viewport.Gestures;
   fitViewOnResize: boolean;
   setFitViewOnResize: (v: boolean) => void;
   fitViewOptions: diagram.FitViewOptions;
@@ -41,13 +41,13 @@ export const [Context, useContext] = context.create<ContextValue>({
     editable: true,
     fitViewOnResize: false,
     fitViewOptions: diagram.FIT_VIEW_OPTIONS,
+    gestures: Viewport.SELECT_GESTURES,
     hasFocus: () => false,
     hoveredNode: () => null,
     onEditableChange: () => {},
     onSnapChange: () => {},
     onViewportModeChange: () => {},
     setFitViewOnResize: () => {},
-    triggers: Viewport.DEFAULT_TRIGGERS.select,
     viewportMode: "select",
     visible: true,
     zoom: () => {},
