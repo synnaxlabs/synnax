@@ -453,7 +453,8 @@ func (w Writer) retrieveTask(
 		Exec(ctx, w.tx); err != nil {
 		return tsk, cfg, err
 	}
-	return tsk, cfg, tsk.Config.Unmarshal(&cfg)
+	err := tsk.Config.Unmarshal(&cfg)
+	return tsk, cfg, err
 }
 
 // syncTask applies the arc's name and compiled hash to the arc's task, and rewrites its

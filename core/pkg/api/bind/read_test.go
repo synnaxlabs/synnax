@@ -57,12 +57,13 @@ func retrieveLabels(
 	q labelQuery,
 ) ([]label.Label, error) {
 	var res []label.Label
-	return res, svc.Label.NewRetrieve().
+	err := svc.Label.NewRetrieve().
 		Where(label.MatchKeys(q.keys...)).
 		Where(bind.Filter(snap, label.Match)).
 		Limit(q.limit).
 		Entries(&res).
 		Exec(ctx, snap)
+	return res, err
 }
 
 // createLabels creates n labels whose keys a table scan visits in the order created.

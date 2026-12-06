@@ -206,15 +206,17 @@ func (c legacyChannels) reads() ([]legacyReadBinding, error) {
 		return nil, nil
 	}
 	if c.Channels.Kind() == '[' {
-		return out, json.Unmarshal(c.Channels, &out)
+		err := json.Unmarshal(c.Channels, &out)
+		return out, err
 	}
-	return out, bindingMap(c.Channels, readKey, func(
+	err := bindingMap(c.Channels, readKey, func(
 		index uint16, sub uint8, scaled bool, ch channel.Key,
 	) {
 		out = append(out, legacyReadBinding{
 			Index: index, SubIndex: sub, Scaled: scaled, Channel: ch,
 		})
 	})
+	return out, err
 }
 
 func (c legacyChannels) writes() ([]legacyWriteBinding, error) {
@@ -223,9 +225,10 @@ func (c legacyChannels) writes() ([]legacyWriteBinding, error) {
 		return nil, nil
 	}
 	if c.Channels.Kind() == '[' {
-		return out, json.Unmarshal(c.Channels, &out)
+		err := json.Unmarshal(c.Channels, &out)
+		return out, err
 	}
-	return out, bindingMap(c.Channels, writeKey, func(
+	err := bindingMap(c.Channels, writeKey, func(
 		index uint16, sub uint8, state bool, ch channel.Key,
 	) {
 		i := slices.IndexFunc(out, func(b legacyWriteBinding) bool {
@@ -241,6 +244,7 @@ func (c legacyChannels) writes() ([]legacyWriteBinding, error) {
 			out[i].Command = ch
 		}
 	})
+	return out, err
 }
 
 // span returns ns nanoseconds as a span, or nil when ns is 0.

@@ -70,7 +70,8 @@ func NewMigration(cfg MigrationConfig) gorp.Migration {
 							zap.String("change", change),
 						)
 					}
-					return ic, InternStates(ctx, &ic, old, nil, intern, note)
+					err = InternStates(ctx, &ic, old, nil, intern, note)
+					return ic, err
 				},
 			).Run(ctx, tx, ins)
 		},
