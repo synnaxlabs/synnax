@@ -805,7 +805,7 @@ func (w *logWriter) close() error {
 	err = errors.Join(err, w.st.Close(), w.closeFiles())
 	// A Delete of a key that w claims waits for this close.
 	w.e.askDelete()
-	return errors.Join(err, w.e.reap())
+	return err
 }
 
 // closeFiles closes the segment files of w.
