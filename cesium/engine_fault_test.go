@@ -300,6 +300,7 @@ var _ = Describe("Writer Close on the pointer log, with a failed unlink of the d
 		}
 		clean := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{other},
+			Clock:    other,
 			Start:    telem.SecondTS,
 		}))
 		for _, s := range []telem.TimeStamp{1, 2} {
@@ -310,6 +311,7 @@ var _ = Describe("Writer Close on the pointer log, with a failed unlink of the d
 		// segments that the next Close of a writer reaps.
 		faulted := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Clock:    idx,
 			Start:    telem.SecondTS,
 		}))
 		write(faulted, telem.MultiFrame(keys, []telem.Series{
