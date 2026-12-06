@@ -179,10 +179,29 @@ func deleted(c Change) ([]resource.ID, error) {
 	return d.Records, nil
 }
 
-// Plan returns every record that the change touches with the subject's picks, with an
-// entry for each that the subject can retrieve and a count of the others, under the
-// type of the change.
-func (s *Service) Plan(
+// PlanHandler returns the plan route on binder. It returns every record that the change
+// touches with the subject's picks, with an entry for each that the subject can
+// retrieve and a count of the others, under the type of the change. Before it plans a
+// delete of records, it brings the text index up to date outside any lock.
+func (s *Service) PlanHandler(
+	binder *bind.Service,
+) freighter.UnaryHandler[PlanRequest, Response] {
+	plan := bind.Read(binder, s.plan)
+	return func(ctx context.Context, req PlanRequest) (Response, error) {
+		if _, ok := req.Change.Variant.(DeleteChange); ok {
+			// The refresh takes a snapshot of its own, so it must end before the
+			// snapshot of the plan opens: a transaction that waits between the two
+			// would block the second.
+			if err := s.cfg.Tree.Refresh(ctx); err != nil {
+				return Response{}, err
+			}
+		}
+		return plan(ctx, req)
+	}
+}
+
+// plan returns the plan of req as snap sees it, as PlanHandler describes.
+func (s *Service) plan(
 	ctx context.Context,
 	snap bind.Snapshot,
 	req PlanRequest,
@@ -293,10 +312,6 @@ func (s *Service) Plan(
 	}
 	picks, err := parsePicks(req.Picks)
 	if err != nil {
-		return Response{}, err
-	}
-	// The plan lexes only the text written since the refresh.
-	if err = s.cfg.Tree.Refresh(ctx); err != nil {
 		return Response{}, err
 	}
 	plan, err := s.cfg.Impact.Plan(ctx, snap, records, impact.PlanOptions{

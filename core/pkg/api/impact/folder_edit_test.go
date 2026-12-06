@@ -58,7 +58,7 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 			Held:    apiauth.HeldTables(),
 			Mirrors: channel.MirrorTables(),
 		}))
-		plan = bind.Read(binder, svc.Plan)
+		plan = svc.PlanHandler(binder)
 		apply = svc.ApplyHandler(binder)
 	})
 
