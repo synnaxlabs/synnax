@@ -45,7 +45,7 @@ const REFRESH = "workspace/semanticTokens/refresh";
 type LSPStream = Awaited<ReturnType<typeof client.arcs.openLSP>>;
 
 /** Opens an Arc LSP stream that tells the Core it takes semantic token refreshes. */
-const openRefreshedLSP = async (): Promise<LSPStream> => {
+const openRefreshableLSP = async (): Promise<LSPStream> => {
   const stream = await client.arcs.openLSP();
   const capabilities = { workspace: { semanticTokens: { refreshSupport: true } } };
   await stream.send({
@@ -116,15 +116,15 @@ describe("stream keep-alive", () => {
     async () => {
       const { client: proxied, stall } = await createStalledClient();
       const stream = await proxied.arcs.openLSP();
-      const refreshed = await openRefreshedLSP();
+      const refreshable = await openRefreshableLSP();
       // A second change gives the stream time to receive a refresh from the first.
       for (let i = 0; i < 2; i++) {
         await newVirtualChannel(client);
-        await receiveRefresh(refreshed);
+        await receiveRefresh(refreshable);
       }
       stall();
       await expect(stream.receive()).rejects.toSatisfy(STALLED);
-      refreshed.closeSend();
+      refreshable.closeSend();
     },
     SPEC_TIMEOUT,
   );
