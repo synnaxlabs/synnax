@@ -251,6 +251,9 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 		validateChannelNames: new(!viper.GetBool(FlagDisableChannelNameValidation)),
 		oidcProviders:        oidcProviders,
 		authMethods:          authMethodsFromViper(),
+		hybridKeyExchangeRequired: new(
+			viper.GetBool(FlagHybridKeyExchangeRequired),
+		),
 	}), nil
 }
 

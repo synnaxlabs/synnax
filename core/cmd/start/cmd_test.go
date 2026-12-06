@@ -119,6 +119,24 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		})
 	})
 
+	Describe("Hybrid key exchange", func() {
+		It("Should reject the option with insecure", func() {
+			viper.Set(start.FlagInsecure, true)
+			viper.Set(start.FlagHybridKeyExchangeRequired, true)
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).To(MatchError(
+				ContainSubstring("cannot be used with insecure"),
+			))
+		})
+
+		It("Should leave the option off when the flag is unset", func() {
+			viper.Set(start.FlagInsecure, true)
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).
+				ToNot(MatchError(ContainSubstring("hybrid_key_exchange_required")))
+		})
+	})
+
 	Describe("Session idle timeout", func() {
 		It("Should fill the default when the flag is unset", func() {
 			viper.Set(start.FlagInsecure, true)

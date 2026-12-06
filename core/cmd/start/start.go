@@ -54,14 +54,15 @@ import (
 )
 
 type CoreConfig struct {
-	insecure             *bool
-	fips                 *bool
-	debug                *bool
-	autoCert             *bool
-	validateChannelNames *bool
-	memBacked            *bool
-	noDriver             *bool
-	updateBackupDisabled *bool
+	insecure                  *bool
+	fips                      *bool
+	hybridKeyExchangeRequired *bool
+	debug                     *bool
+	autoCert                  *bool
+	validateChannelNames      *bool
+	memBacked                 *bool
+	noDriver                  *bool
+	updateBackupDisabled      *bool
 	alamos.Instrumentation
 	dataPath             string
 	secretsKeyFile       string
@@ -120,6 +121,13 @@ func (c CoreConfig) Validate() error {
 	v := validate.New("core.config")
 	v.NotNil("insecure", c.insecure)
 	v.NotNil("fips", c.fips)
+	v.NotNil("hybrid_key_exchange_required", c.hybridKeyExchangeRequired)
+	v.Ternary(
+		"hybrid_key_exchange_required",
+		c.insecure != nil && *c.insecure &&
+			c.hybridKeyExchangeRequired != nil && *c.hybridKeyExchangeRequired,
+		"cannot be used with insecure, which turns off TLS",
+	)
 	v.NotNil("debug", c.debug)
 	v.NotNil("auto_cert", c.autoCert)
 	v.NotNil("mem_backed", c.memBacked)
@@ -223,6 +231,10 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			c.validateChannelNames,
 			other.validateChannelNames,
 		),
+		hybridKeyExchangeRequired: override.Nil(
+			c.hybridKeyExchangeRequired,
+			other.hybridKeyExchangeRequired,
+		),
 	}
 }
 
@@ -317,8 +329,9 @@ func BootupCore(
 	}()
 
 	securityProvider, err := security.NewProvider(security.ProviderConfig{
-		LoaderConfig: cfg.certFactoryConfig.LoaderConfig,
-		Insecure:     cfg.insecure,
+		LoaderConfig:              cfg.certFactoryConfig.LoaderConfig,
+		Insecure:                  cfg.insecure,
+		HybridKeyExchangeRequired: cfg.hybridKeyExchangeRequired,
 	})
 	if !ok(err, nil) {
 		return errors.Mark(err, validate.ErrValidation)
