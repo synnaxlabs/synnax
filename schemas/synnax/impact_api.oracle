@@ -56,6 +56,16 @@ Change union on type {
             moves channels to a channel folder, and heals each tombstone at a new path.
         """
     }
+    rename_channel {
+        channel channel.Key {
+            @doc value "is the channel to rename."
+        }
+        name    string      {
+            @doc value "is the new name of the channel."
+        }
+
+        @doc value "renames a channel, and heals the tombstone at its new path."
+    }
     rename_group {
         group group.Key {
             @doc value "is the channel folder to rename."
@@ -111,6 +121,13 @@ Response union on type {
         }
 
         @doc value "answers a move of channels."
+    }
+    rename_channel {
+        plan impact.Plan {
+            @doc value "is the plan of the rename."
+        }
+
+        @doc value "answers a rename of a channel."
     }
     rename_group {
         plan impact.Plan {

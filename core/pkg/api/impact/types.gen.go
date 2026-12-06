@@ -38,6 +38,9 @@ const (
 	// MoveChannelsChangeType moves channels to a channel folder, and heals each
 	// tombstone at a new path.
 	MoveChannelsChangeType ChangeType = "move_channels"
+	// RenameChannelChangeType renames a channel, and heals the tombstone at its new
+	// path.
+	RenameChannelChangeType ChangeType = "rename_channel"
 	// RenameGroupChangeType renames a channel folder.
 	RenameGroupChangeType ChangeType = "rename_group"
 	// MoveGroupsChangeType moves channel folders into a channel folder, or to the top.
@@ -96,6 +99,16 @@ type MoveChannelsChange struct {
 
 func (MoveChannelsChange) isChangeVariant() {}
 
+// RenameChannelChange renames a channel, and heals the tombstone at its new path.
+type RenameChannelChange struct {
+	// Channel is the channel to rename.
+	Channel channel.Key `json:"channel" msgpack:"channel"`
+	// Name is the new name of the channel.
+	Name string `json:"name" msgpack:"name"`
+}
+
+func (RenameChannelChange) isChangeVariant() {}
+
 // RenameGroupChange renames a channel folder.
 type RenameGroupChange struct {
 	// Group is the channel folder to rename.
@@ -147,6 +160,11 @@ func (u Change) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type ChangeType `json:"type"`
 			MoveChannelsChange
 		}{Type: MoveChannelsChangeType, MoveChannelsChange: v})
+	case RenameChannelChange:
+		return json.MarshalEncode(enc, struct {
+			Type ChangeType `json:"type"`
+			RenameChannelChange
+		}{Type: RenameChannelChangeType, RenameChannelChange: v})
 	case RenameGroupChange:
 		return json.MarshalEncode(enc, struct {
 			Type ChangeType `json:"type"`
@@ -218,6 +236,15 @@ func (u *Change) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.MoveChannelsChange
+	case RenameChannelChangeType:
+		var v struct {
+			Type ChangeType `json:"type"`
+			RenameChannelChange
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.RenameChannelChange
 	case RenameGroupChangeType:
 		var v struct {
 			Type ChangeType `json:"type"`
@@ -257,6 +284,8 @@ func (u Change) Type() ChangeType {
 		return UngroupGroupsChangeType
 	case MoveChannelsChange:
 		return MoveChannelsChangeType
+	case RenameChannelChange:
+		return RenameChannelChangeType
 	case RenameGroupChange:
 		return RenameGroupChangeType
 	case MoveGroupsChange:
@@ -289,6 +318,8 @@ const (
 	UngroupGroupsResponseType ResponseType = "ungroup_groups"
 	// MoveChannelsResponseType answers a move of channels.
 	MoveChannelsResponseType ResponseType = "move_channels"
+	// RenameChannelResponseType answers a rename of a channel.
+	RenameChannelResponseType ResponseType = "rename_channel"
 	// RenameGroupResponseType answers a rename of a channel folder.
 	RenameGroupResponseType ResponseType = "rename_group"
 	// MoveGroupsResponseType answers a move of channel folders.
@@ -364,6 +395,22 @@ func (m MoveChannelsResponse) Validate() error {
 	return v.Error()
 }
 
+// RenameChannelResponse answers a rename of a channel.
+type RenameChannelResponse struct {
+	// Plan is the plan of the rename.
+	Plan serviceimpact.Plan `json:"plan" msgpack:"plan"`
+}
+
+func (RenameChannelResponse) isResponseVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r RenameChannelResponse) Validate() error {
+	v := validate.New("RenameChannelResponse")
+	v.Exec(func() error { return validate.PathedError(r.Plan.Validate(), "plan") })
+	return v.Error()
+}
+
 // RenameGroupResponse answers a rename of a channel folder.
 type RenameGroupResponse struct {
 	// Plan is the plan of the rename.
@@ -426,6 +473,11 @@ func (u Response) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type ResponseType `json:"type"`
 			MoveChannelsResponse
 		}{Type: MoveChannelsResponseType, MoveChannelsResponse: v})
+	case RenameChannelResponse:
+		return json.MarshalEncode(enc, struct {
+			Type ResponseType `json:"type"`
+			RenameChannelResponse
+		}{Type: RenameChannelResponseType, RenameChannelResponse: v})
 	case RenameGroupResponse:
 		return json.MarshalEncode(enc, struct {
 			Type ResponseType `json:"type"`
@@ -497,6 +549,15 @@ func (u *Response) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.MoveChannelsResponse
+	case RenameChannelResponseType:
+		var v struct {
+			Type ResponseType `json:"type"`
+			RenameChannelResponse
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.RenameChannelResponse
 	case RenameGroupResponseType:
 		var v struct {
 			Type ResponseType `json:"type"`
@@ -536,6 +597,8 @@ func (u Response) Type() ResponseType {
 		return UngroupGroupsResponseType
 	case MoveChannelsResponse:
 		return MoveChannelsResponseType
+	case RenameChannelResponse:
+		return RenameChannelResponseType
 	case RenameGroupResponse:
 		return RenameGroupResponseType
 	case MoveGroupsResponse:
@@ -557,6 +620,8 @@ func (u Response) Validate() error {
 	case UngroupGroupsResponse:
 		v.Exec(variant.Validate)
 	case MoveChannelsResponse:
+		v.Exec(variant.Validate)
+	case RenameChannelResponse:
 		v.Exec(variant.Validate)
 	case RenameGroupResponse:
 		v.Exec(variant.Validate)
