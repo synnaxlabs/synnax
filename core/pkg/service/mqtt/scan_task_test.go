@@ -665,6 +665,7 @@ var _ = Describe("Scan task", func() {
 			return stat
 		}
 
+		// field is a field that holds sample in every message heard.
 		field := func(pointer, t, sample string, kind payload.Kind) map[string]any {
 			return map[string]any{
 				"pointer":     pointer,
@@ -673,7 +674,15 @@ var _ = Describe("Scan task", func() {
 				"kind":        string(kind),
 				"enum_labels": []any{},
 				"optional":    false,
+				"constant":    true,
 			}
+		}
+
+		// varied is f with values that differ across the messages heard, or that are
+		// longer than a sample.
+		varied := func(f map[string]any) map[string]any {
+			f["constant"] = false
+			return f
 		}
 
 		// unixMS is a timestamp field in Unix milliseconds whose last value is ms.
@@ -823,6 +832,7 @@ var _ = Describe("Scan task", func() {
 						"kind":        "string",
 						"enum_labels": []any{"OFF", "ON"},
 						"optional":    false,
+						"constant":    false,
 					},
 				})))
 			},
@@ -838,7 +848,7 @@ var _ = Describe("Scan task", func() {
 				topic := topics[0]
 				Expect(topic).To(HaveKeyWithValue("payload", HaveLen(256)))
 				Expect(topic).To(oneShape(HaveKeyWithValue("fields", []any{
-					field("/text", "string", `"`+long[:63], payload.KindString),
+					varied(field("/text", "string", `"`+long[:63], payload.KindString)),
 					field("/v", "number", "1", payload.KindInteger),
 				})))
 			},
@@ -900,8 +910,8 @@ var _ = Describe("Scan task", func() {
 				Expect(topics[0]).To(oneShape(SatisfyAll(
 					HaveKeyWithValue("index", "/ts"),
 					HaveKeyWithValue("fields", []any{
-						unixMS("/ts", ms+1),
-						field("/v", "number", "2", payload.KindFloat),
+						varied(unixMS("/ts", ms+1)),
+						varied(field("/v", "number", "2", payload.KindFloat)),
 					}),
 				)))
 			},
@@ -966,6 +976,7 @@ var _ = Describe("Scan task", func() {
 								"time_format": "unix_ms",
 								"enum_labels": []any{},
 								"optional":    false,
+								"constant":    true,
 							},
 							field("/code", "number", "3", payload.KindInteger),
 						}),

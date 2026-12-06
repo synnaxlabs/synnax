@@ -35,6 +35,7 @@ const NODE_SPECS = [
   "src/channel/builtins.spec.ts",
   "src/channel/channel.spec.ts",
   "src/connection/downtime.spec.ts",
+  "src/schematic/lateFrames.spec.ts",
   "src/task/task.spec.ts",
   "src/testutil/client.spec.ts",
   "src/transport/keepAlive.spec.ts",

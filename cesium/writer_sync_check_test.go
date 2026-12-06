@@ -128,6 +128,7 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 		GinkgoHelper()
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: written,
+			Clock:    indexKey,
 			Start:    start,
 		}))
 		series := make([]telem.Series, len(written))

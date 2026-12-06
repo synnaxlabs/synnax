@@ -39,7 +39,7 @@ export const LockItems = (): ReactElement | null => {
     <Menu.Item
       itemKey="lock"
       onClick={toggleLock}
-      triggerIndicator={Diagram.LOCK_TRIGGER}
+      shortcut={Diagram.TOGGLE_LOCK_COMMAND}
     >
       {locked ? <Icon.Unlock /> : <Icon.Lock />}
       {locked ? "Unlock" : "Lock"}

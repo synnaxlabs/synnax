@@ -35,7 +35,7 @@ const TABS: Record<TabKey, { name: string; icon: ReactElement }> = {
   options: { name: "Options", icon: <Icon.Menu /> },
   redline: { name: "Redline", icon: <Icon.Redline /> },
   fill: { name: "Fill", icon: <Icon.Tank /> },
-  arrange: { name: "Arrange", icon: <Icon.Align.Left /> },
+  arrange: { name: "Arrange", icon: <Icon.Arrange /> },
   label: { name: "Label", icon: <Icon.Text /> },
 };
 

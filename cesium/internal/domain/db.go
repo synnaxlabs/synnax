@@ -43,9 +43,8 @@ import (
 // A DB is safe for concurrent use, and multiple writers and iterators can access the DB
 // at once.
 //
-// It's important to note that a DB is heavily optimized for large (several megabytes to
-// gigabytes), append only writes. While small, out-of-order writes are valid, the user
-// will see a heavy performance hit.
+// A DB is optimized for large (several megabytes to gigabytes), append-only writes.
+// Small, out-of-order writes are valid but much slower.
 //
 // A DB must be closed after use to avoid leaking any underlying resources/locks.
 type DB struct {
@@ -82,9 +81,8 @@ type Config struct {
 	FileSize telem.Size
 	// MaxDescriptors is the maximum number of file descriptors that the DB will use for
 	// domain files. An open waits for a descriptor when the DB is at this limit. A
-	// higher value will allow more concurrent reads and writes. It's important to note
-	// that the exact performance impact of changing this value is still relatively
-	// unknown.
+	// higher value allows more concurrent reads and writes. The exact performance
+	// impact of changing this value is not yet measured.
 	//
 	// [OPTIONAL] Default: 100
 	MaxDescriptors int

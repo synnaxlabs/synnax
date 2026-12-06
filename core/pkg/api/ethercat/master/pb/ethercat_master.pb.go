@@ -285,7 +285,10 @@ func (x *RetrieveRequest) GetIncludeStatus() bool {
 type RetrieveResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// masters are the masters the request selects.
-	Masters       []*pb.Master `protobuf:"bytes,1,rep,name=masters,proto3" json:"masters,omitempty"`
+	Masters []*pb.Master `protobuf:"bytes,1,rep,name=masters,proto3" json:"masters,omitempty"`
+	// seq is the number of the last commit that the retrieve reads. The response holds
+	// each action batch with a seq at or below it.
+	Seq           uint64 `protobuf:"varint,2,opt,name=seq,proto3" json:"seq,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -327,6 +330,13 @@ func (x *RetrieveResponse) GetMasters() []*pb.Master {
 	return nil
 }
 
+func (x *RetrieveResponse) GetSeq() uint64 {
+	if x != nil {
+		return x.Seq
+	}
+	return 0
+}
+
 var File_core_pkg_api_ethercat_master_pb_ethercat_master_proto protoreflect.FileDescriptor
 
 const file_core_pkg_api_ethercat_master_pb_ethercat_master_proto_rawDesc = "" +
@@ -352,9 +362,10 @@ const file_core_pkg_api_ethercat_master_pb_ethercat_master_proto_rawDesc = "" +
 	"\x06_whereB\b\n" +
 	"\x06_orderB\b\n" +
 	"\x06_afterB\b\n" +
-	"\x06_limit\"P\n" +
+	"\x06_limit\"b\n" +
 	"\x10RetrieveResponse\x12<\n" +
-	"\amasters\x18\x01 \x03(\v2\".service.ethercat_master.pb.MasterR\amasters*?\n" +
+	"\amasters\x18\x01 \x03(\v2\".service.ethercat_master.pb.MasterR\amasters\x12\x10\n" +
+	"\x03seq\x18\x02 \x01(\x04R\x03seq*?\n" +
 	"\n" +
 	"OrderField\x12\x1b\n" +
 	"\x17ORDER_FIELD_UNSPECIFIED\x10\x00\x12\x14\n" +

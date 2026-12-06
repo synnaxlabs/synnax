@@ -57,6 +57,21 @@ TEST(Line, AppliesTheDefaults) {
     EXPECT_EQ(s.fRtsControl, static_cast<DWORD>(RTS_CONTROL_ENABLE));
 }
 
+/// @brief it should pass every byte through, even when another program left the port
+/// set to drop, replace, or abort on bytes.
+TEST(Line, PassesEveryByteThroughUnchanged) {
+    Settings s{};
+    s.fBinary = FALSE;
+    s.fNull = TRUE;
+    s.fErrorChar = TRUE;
+    s.fAbortOnError = TRUE;
+    ASSERT_NIL(apply(synnax::serial::Properties{}, s));
+    EXPECT_EQ(s.fBinary, static_cast<DWORD>(TRUE));
+    EXPECT_EQ(s.fNull, static_cast<DWORD>(FALSE));
+    EXPECT_EQ(s.fErrorChar, static_cast<DWORD>(FALSE));
+    EXPECT_EQ(s.fAbortOnError, static_cast<DWORD>(FALSE));
+}
+
 /// @brief it should apply software flow control.
 TEST(Line, AppliesSoftwareFlowControl) {
     synnax::serial::Properties p;

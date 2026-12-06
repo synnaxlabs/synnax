@@ -219,6 +219,19 @@ var _ = Describe("Service", func() {
 			)).Error().To(MatchError(access.ErrDenied))
 		})
 
+		It("Should answer the seq of the commit that the retrieve reads", func(
+			ctx SpecContext,
+		) {
+			key := createPort(ctx).Key
+			grantRetrieve(ctx)
+			res := MustSucceed(retrieve(
+				testutil.AuthedCtx(ctx, u),
+				apiport.RetrieveRequest{Where: byKeys(key)},
+			))
+			Expect(res.Ports).To(HaveLen(1))
+			Expect(res.Seq).To(BeNumerically(">", uint64(0)))
+		})
+
 		It("Should find a port by its name", func(ctx SpecContext) {
 			p := createPort(ctx, func(p *port.Port) { p.Name = "Pump scale" })
 			grantRetrieve(ctx)
