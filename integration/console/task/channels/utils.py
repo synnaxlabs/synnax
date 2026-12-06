@@ -71,12 +71,8 @@ class FormMixin:
         *,
         track: bool = True,
     ) -> None:
-        """Configure an input field.
-
-        :param label: The UI label for the input field
-        :param value: The value to set, or None to read current value
-        :param track: Whether to track the value in form_values
-        """
+        """Fill the input field, or read it when value is None. Record it in
+        form_values when track is set."""
         if value is not None:
             self.layout.fill_input_field(label, str(value))
             # Blur the input to trigger UI normalization (e.g., "4.0" -> "4")
@@ -93,12 +89,8 @@ class FormMixin:
         *,
         track: bool = True,
     ) -> None:
-        """Configure a toggle/checkbox field.
-
-        :param label: The UI label for the toggle
-        :param value: The desired state, or None to read current value
-        :param track: Whether to track the value in form_values
-        """
+        """Set the toggle, or read it when value is None. Record it in form_values
+        when track is set."""
         if value is not None:
             current = self.layout.get_toggle(label)
             if current != value:
