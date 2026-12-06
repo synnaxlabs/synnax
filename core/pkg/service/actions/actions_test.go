@@ -93,6 +93,20 @@ var _ = Describe("DispatchResponse", func() {
 		err := errors.New("failed")
 		Expect(actions.NoneAdded[testAction](err)).Error().To(MatchError(err))
 	})
+	It("Should send the actions the Core added", func() {
+		added := []testAction{{Type: "x", Payload: "y"}}
+		res := MustSucceed(actions.Added(added, nil))
+		Expect(res.Actions).To(Equal(added))
+	})
+	It(
+		"Should return a zero response and the error of a failed added dispatch",
+		func() {
+			err := errors.New("failed")
+			res, got := actions.Added([]testAction{{Type: "x"}}, err)
+			Expect(got).To(MatchError(err))
+			Expect(res).To(Equal(actions.DispatchResponse[testAction]{}))
+		},
+	)
 })
 
 var _ = Describe("State", func() {
