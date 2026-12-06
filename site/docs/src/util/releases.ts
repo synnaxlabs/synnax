@@ -277,9 +277,9 @@ export class Releases {
     const headers: Record<string, string> = { Accept: "application/vnd.github+json" };
     if (this.token != null) headers.Authorization = `Bearer ${await this.token()}`;
     const releases: Release[] = [];
-    const retries = new breaker.Breaker(this.retry);
     let url: string | null = API_URL;
     for (let page = 0; url != null && page < MAX_PAGES; page++) {
+      const retries = new breaker.Breaker(this.retry);
       let response: Response = await this.fetcher(url, { headers });
       while (response.status >= 500 && (await retries.wait()))
         response = await this.fetcher(url, { headers });

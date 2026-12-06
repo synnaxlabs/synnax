@@ -179,6 +179,19 @@ describe("releases", () => {
       expect(fetch).toHaveBeenCalledTimes(3);
     });
 
+    it("should give each page its own retries", async () => {
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(respond(null, 502))
+        .mockResolvedValueOnce(respond(null, 502))
+        .mockResolvedValueOnce(respond([release("core/v0.59.0")], 200, "p2"))
+        .mockResolvedValueOnce(respond(null, 502))
+        .mockResolvedValueOnce(respond(null, 502))
+        .mockResolvedValueOnce(respond([release("synnax-v0.58.2")]));
+      expect(await new Releases({ fetch, retry }).latest("core")).toEqual("0.59.0");
+      expect(fetch).toHaveBeenCalledTimes(6);
+    });
+
     it("should not retry a page that fails with a client error", async () => {
       const fetch = vi.fn(async () => respond(null, 403));
       await expect(new Releases({ fetch, retry }).latest("core")).rejects.toThrow(
