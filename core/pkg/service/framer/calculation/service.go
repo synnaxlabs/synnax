@@ -719,6 +719,19 @@ func (s *Service) Close() error {
 func (s *Service) updateRequests(
 	ctx context.Context, added, removed []channel.Key,
 ) error {
+	err := s.do(ctx.Done(), func(ctx context.Context) error {
+		return s.applyRequests(ctx, added, removed)
+	})
+	if errors.Is(err, errCanceled) {
+		return context.Cause(ctx)
+	}
+	return err
+}
+
+// applyRequests adds a request for each of the channels with the added keys, and
+// removes a request for each of the removed keys. It runs on the goroutine of Run, as
+// applyChanges does, so no calculation change lands between its read and its requests.
+func (s *Service) applyRequests(ctx context.Context, added, removed []channel.Key) error {
 	var (
 		channels []channel.Channel
 		calcs    map[channel.Key]calculation.Calculation
@@ -735,24 +748,6 @@ func (s *Service) updateRequests(
 	}); err != nil {
 		return err
 	}
-	err := s.do(ctx.Done(), func(ctx context.Context) error {
-		return s.applyRequests(ctx, channels, calcs, removed)
-	})
-	if errors.Is(err, errCanceled) {
-		return context.Cause(ctx)
-	}
-	return err
-}
-
-// applyRequests adds a request for each of the added channels, which calcs holds the
-// calculations of by output, and removes a request for each of the removed keys. Other
-// requests share the groups, so applyRequests runs on the context of Run.
-func (s *Service) applyRequests(
-	ctx context.Context,
-	added []channel.Channel,
-	calcs map[channel.Key]calculation.Calculation,
-	removed []channel.Key,
-) error {
 	running := s.state.graph.CalculatedKeys()
 	for _, k := range removed {
 		if s.state.pending[k] > 0 {
@@ -765,7 +760,7 @@ func (s *Service) applyRequests(
 			return err
 		}
 	}
-	for _, ch := range added {
+	for _, ch := range channels {
 		if c, ok := calcs[ch.Key()]; ok {
 			s.request(ctx, ch, c)
 		} else {
@@ -776,10 +771,10 @@ func (s *Service) applyRequests(
 	if err := s.start(ctx, running); err != nil {
 		return err
 	}
-	if len(added) > 0 {
+	if len(channels) > 0 {
 		s.cfg.L.Debug(
 			"calculation requests added",
-			zap.Stringers("channels", channel.KeysFromChannels(added)),
+			zap.Stringers("channels", channel.KeysFromChannels(channels)),
 		)
 	}
 	if len(removed) > 0 {
@@ -813,7 +808,7 @@ func (r *RequestManager) Set(ctx context.Context, keys channel.Keys) error {
 func (r *RequestManager) Close() error {
 	keys := r.currKeys
 	err := r.svc.do(nil, func(ctx context.Context) error {
-		return r.svc.applyRequests(ctx, nil, nil, keys)
+		return r.svc.applyRequests(ctx, nil, keys)
 	})
 	// Run stopped each calculation when it returned.
 	if errors.Is(err, errStopped) {
