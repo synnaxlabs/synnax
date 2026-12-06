@@ -49,7 +49,6 @@ const DEPS =
     ? Link.createTauriDeps({ getCurrent, onOpenUrl })
     : Link.createWebDeps();
 
-// Keyed by the resource type a link names.
 const useLinks = (): void => {
   Link.useDeep(
     Core.useLink(),

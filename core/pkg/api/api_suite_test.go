@@ -97,9 +97,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Errors:       errs,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   db,
-		RBAC: svc.RBAC,
-		Held: apiauth.HeldTables(),
+		Holders: svc.TaskHolders,
+		DB:      db,
+		RBAC:    svc.RBAC,
+		Held:    apiauth.HeldTables(),
 	}))
 	exec = bind.Write(binder, apiLayer.Batch.Exec)
 	router := MustSucceed(

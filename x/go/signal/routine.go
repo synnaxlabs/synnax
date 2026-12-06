@@ -194,16 +194,14 @@ type routineOptions struct {
 
 type routine struct {
 	// span traces the goroutine's execution.
-	span alamos.Span
-	ctx  *core
-	L    *alamos.Logger
-	// state represents the current state of the routine
+	span  alamos.Span
+	ctx   *core
+	L     *alamos.Logger
 	state struct {
 		// err is the error that cause the routine to exit.
 		err   error
 		state RoutineState
 	}
-	// breaker is the circuit breaker used in the goroutine
 	breaker breaker.Breaker
 	routineOptions
 }

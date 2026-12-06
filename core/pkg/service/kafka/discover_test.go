@@ -144,7 +144,7 @@ var _ = Describe("Discover", func() {
 		GinkgoHelper()
 		Expect(stat.Variant).To(Equal(status.VariantError))
 		Expect(stat.Message).To(Equal("Invalid cluster settings"))
-		Expect(stat.Description).To(Equal("ca_certificate: must contain a " +
+		Expect(stat.Description).To(Equal("The CA certificate holds no " +
 			"PEM-encoded certificate. Edit the cluster settings."))
 	}
 

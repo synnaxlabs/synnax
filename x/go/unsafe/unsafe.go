@@ -25,7 +25,7 @@ import (
 
 // ReinterpretSlice re-interprets a slice of one type as a slice of another type that
 // has the same size. A and B must have the same size (i.e. float32 -> uint32,
-// int64 -> uint64) in order to work. Panics if sizes don't match.
+// int64 -> uint64). Panics if sizes don't match.
 //
 // IF YOU DON'T KNOW WHAT YOU'RE DOING, DON'T USE THIS.
 func ReinterpretSlice[A, B types.Sized](in []A) []B {

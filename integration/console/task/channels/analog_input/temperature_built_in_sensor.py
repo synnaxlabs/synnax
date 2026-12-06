@@ -22,6 +22,8 @@ class TemperatureBuiltInSensor(Analog):
         temperature_units (str): "DegC", "DegF", "Kelvins", "DegR"
     """
 
+    chan_type = "Temperature built-in sensor"
+
     def __init__(
         self,
         layout: LayoutClient,
@@ -31,12 +33,6 @@ class TemperatureBuiltInSensor(Analog):
         temperature_units: sy.ni.TemperatureUnits | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Temperature built-in sensor",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Temperature units", temperature_units)

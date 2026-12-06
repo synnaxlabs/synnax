@@ -545,6 +545,7 @@ func (l *Layer) BindTo(t Transport) {
 			l.config.Distribution.DB,
 			l.config.Service.Resource,
 			l.config.Service.RBAC,
+			l.config.Service.TaskHolders,
 		)
 		names              = channelNamesMiddleware(l.namer)
 		insecureMiddleware = []freighter.Middleware{rec, instrumentation}
@@ -1289,6 +1290,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		OwnedPlaces: panel.OwnedPlaces(),
 		Mirrors:     svcchannel.MirrorTables(),
 		Vouched:     secret.Vouched(cfg.Service.Certificate),
+		Holders:     cfg.Service.TaskHolders,
 	}); err != nil {
 		return nil, err
 	}
@@ -1374,6 +1376,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		RBAC:    cfg.Service.RBAC,
 		Channel: cfg.Service.Channel,
 		Status:  cfg.Service.Status,
+		Holders: cfg.Service.TaskHolders,
 		Impact:  cfg.Service.Impact,
 		Tree:    cfg.Service.Tree,
 	}); err != nil {
@@ -1613,6 +1616,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Secret, err = secret.NewService(secret.ServiceConfig{
+		Holders:     cfg.Service.TaskHolders,
 		Secret:      cfg.Service.Secret,
 		RBAC:        cfg.Service.RBAC,
 		Task:        cfg.Service.Task,

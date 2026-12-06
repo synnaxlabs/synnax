@@ -959,7 +959,6 @@ var _ = Describe("Retrieve", func() {
 // labelColor is the color of the labels that the specs create.
 var labelColor = servicecolor.Ref{Variant: servicecolor.FixedRef{}}
 
-// insertLabel returns the action that adds the label to a range.
 func insertLabel(l label.Key) ranger.Action {
 	return ranger.NewInsertAction(ranger.InsertPayload{
 		Path:  []string{"labels"},

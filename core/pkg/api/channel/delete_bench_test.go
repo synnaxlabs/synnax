@@ -36,6 +36,7 @@ func BenchmarkDelete(b *testing.B) {
 		}
 	}()
 	svc, err := apichannel.NewService(apichannel.ServiceConfig{
+		Holders: layer.TaskHolders,
 		DB:      node.DB,
 		RBAC:    layer.RBAC,
 		Channel: layer.Channel,

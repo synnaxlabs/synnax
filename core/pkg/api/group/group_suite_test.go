@@ -66,6 +66,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Tree:  svc.Tree,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
+		Holders: svc.TaskHolders,
 		DB:      db,
 		RBAC:    svc.RBAC,
 		Held:    apiauth.HeldTables(),
