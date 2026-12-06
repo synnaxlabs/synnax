@@ -12,7 +12,6 @@
 from __future__ import annotations
 
 from typing import Any, Literal, TypeAlias, TypedDict, override as _override
-from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -236,8 +235,6 @@ class Payload(BaseModel):
         description: Is free text that says what the channel holds.
         calculated: Is true if a calculation writes the channel, whether or not the
             caller can retrieve the calculation.
-        calculation: Is the key of the calculation that writes the channel. It is set
-            only when the caller can retrieve the calculation.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -257,7 +254,6 @@ class Payload(BaseModel):
     path: str | None = None
     description: str = Field(max_length=1024, default="")
     calculated: bool = False
-    calculation: UUID | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -332,8 +328,6 @@ class New(BaseModel):
         description: Is free text that says what the channel holds.
         calculated: Is true if a calculation writes the channel, whether or not the
             caller can retrieve the calculation.
-        calculation: Is the key of the calculation that writes the channel. It is set
-            only when the caller can retrieve the calculation.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -353,7 +347,6 @@ class New(BaseModel):
     path: str | None = Field(default=None, exclude=True)
     description: str = Field(max_length=1024, default="")
     calculated: bool = False
-    calculation: UUID | None = None
 
     @_override
     def __hash__(self) -> int:
