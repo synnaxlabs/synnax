@@ -30,6 +30,8 @@ class StrainGauge(Analog):
         lead_wire_resistance (float): Lead wire resistance
     """
 
+    chan_type = "Strain gauge"
+
     def __init__(
         self,
         layout: LayoutClient,
@@ -46,13 +48,7 @@ class StrainGauge(Analog):
         lead_wire_resistance: float | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Strain gauge",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Strain configuration", strain_configuration)
         self._configure_dropdown("Voltage excitation source", excitation_source)

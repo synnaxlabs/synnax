@@ -58,7 +58,6 @@ func NewWeightedSearchIndex[K Key, E Entry[K]](
 	return s
 }
 
-// textOf returns the indexed text of entry.
 func (s *SearchIndex[K, E]) textOf(entry *E) search.Text {
 	t := search.Text{Primary: s.text(entry)}
 	if s.secondary != nil {

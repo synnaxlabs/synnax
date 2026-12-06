@@ -512,7 +512,6 @@ func (e *crashEngine) checkScratch(
 	return nil
 }
 
-// names returns the names of the files in dir.
 func names(fs xfs.FS, dir string) []string {
 	GinkgoHelper()
 	infos := MustSucceed(fs.List(dir))

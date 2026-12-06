@@ -280,9 +280,7 @@ type Service struct {
 	// opened on this service, so concurrent free writers stamp distinct alignment
 	// domains.
 	freeWriteAlignments *freeWriteAlignments
-	// resolver looks up the records of free and virtual channels at open time. Set once
-	// at startup via SetChannelResolver; opening a writer on such channels fails until
-	// it is set.
+	// resolver looks up the records of free and virtual channels at open time.
 	resolver atomic.Pointer[channel.Resolver]
 	claims   *claims
 	controls *controls
@@ -316,7 +314,7 @@ func (s *Service) NameHolder(err error) error {
 
 // SetChannelResolver injects the resolver used to look up the records of free and
 // virtual channels when a writer is opened. It must be called before opening writers on
-// such channels; the service layer registers its channel service here at startup.
+// such channels.
 func (s *Service) SetChannelResolver(r channel.Resolver) { s.resolver.Store(&r) }
 
 // NewService opens the writer service using the given configuration.
@@ -350,10 +348,6 @@ const (
 // control the lifetime of goroutines spawned by the writer. If the given context is
 // cancelled, the writer will immediately abort all pending writes and return an error.
 func (s *Service) Open(ctx context.Context, cfgs ...Config) (*Writer, error) {
-	sCtx, cancel := signal.WithCancel(
-		ctx,
-		signal.WithInstrumentation(s.cfg.Instrumentation),
-	)
 	cfg, err := config.New(DefaultConfig(), cfgs...)
 	if err != nil {
 		return nil, err
@@ -362,6 +356,10 @@ func (s *Service) Open(ctx context.Context, cfgs ...Config) (*Writer, error) {
 	if err != nil {
 		return nil, err
 	}
+	sCtx, cancel := signal.WithCancel(
+		ctx,
+		signal.WithInstrumentation(s.cfg.Instrumentation),
+	)
 	req := confluence.NewStream[Request]()
 	res := confluence.NewStream[Response]()
 	seg.InFrom(req)

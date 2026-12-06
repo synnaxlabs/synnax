@@ -105,6 +105,29 @@ var _ = Describe("Write config", func() {
 		))
 	})
 
+	It("Should save an endpoint of a message with no fields and report it on the "+
+		"task status", func(ctx SpecContext) {
+		ping := jsonMessage("Ping")
+		pings := icd.ICD{Name: "Pings", Messages: []icd.Message{ping}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return icdSvc.NewWriter(tx).Create(ctx, &pings)
+		})).To(Succeed())
+		key := MustSucceed(tasks.Create(ctx, svc.Write, writeConfigOf(map[string]any{
+			"key":     uuid.New().String(),
+			"method":  "PUT",
+			"path":    "/ping",
+			"icd":     pings.Key,
+			"message": map[string]any{"message": ping.Key, "bindings": []any{}},
+		})))
+		Expect(MustSucceed(svc.Write.Read(ctx, db, key))["endpoints"]).To(HaveLen(1))
+		st := taskStatus(ctx, key)
+		Expect(st.Variant).To(Equal(status.VariantError))
+		Expect(st.Message).To(Equal("Task cannot start"))
+		Expect(st.Description).To(Equal(
+			`Message "Ping" has no fields. Change the config, then deploy the task.`,
+		))
+	})
+
 	It("Should save an endpoint that sends a message of its ICD", func(
 		ctx SpecContext,
 	) {
@@ -325,8 +348,8 @@ var _ = Describe("Write config", func() {
 				st := taskStatus(ctx, key)
 				Expect(st.Variant).To(Equal(status.VariantError))
 				Expect(st.Description).To(ContainSubstring(
-					"endpoints.0.message: message Setpoint: field unit: needs a channel or a " +
-						"default",
+					"Message Setpoint: field unit: needs a channel or a default. Change " +
+						"the config, then deploy the task.",
 				))
 			},
 		)
@@ -387,7 +410,7 @@ var _ = Describe("Write config", func() {
 				st := taskStatus(ctx, key)
 				Expect(st.Variant).To(Equal(status.VariantError))
 				Expect(st.Description).To(ContainSubstring(
-					"endpoints.0.message: message " + m.Key.String() + " does not exist in ICD",
+					"Message " + m.Key.String() + " does not exist in ICD",
 				))
 			},
 		)

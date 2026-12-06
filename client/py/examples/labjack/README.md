@@ -110,28 +110,28 @@ because the device is on another subnet, add the device's IP address to LJM's
 
 ### Read channels
 
-- **InputChannelAI** (type="AI"): Analog input (voltage)
+- **AnalogReadChannel** (type="analog"): Analog input (voltage)
   - Configurable range (±0.01V to ±10V)
   - Single-ended or differential
   - Use for general voltage measurements
 
-- **InputChannelTc** (type="TC"): Thermocouple input
+- **ThermocoupleReadChannel** (type="thermocouple"): Thermocouple input
   - Supports types: B, E, J, K, N, R, S, T, C
   - Cold junction compensation (CJC)
   - Temperature units: Kelvin, Celsius, Fahrenheit
   - Use for temperature measurements
 
-- **InputChannelDI** (type="DI"): Digital input
+- **DigitalReadChannel** (type="digital"): Digital input
   - Binary state (0 or 1)
   - Use for switches, sensors, etc.
 
 ### Write channels
 
-- **OutputChannelAO** (type="AO"): Analog output
+- **AnalogWriteChannel** (type="analog"): Analog output
   - Voltage control (typically 0-5V on DAC0/DAC1)
   - Use for analog control signals
 
-- **OutputChannelDO** (type="DO"): Digital output
+- **DigitalWriteChannel** (type="digital"): Digital output
   - Binary control (0 or 1)
   - Use for relays, LEDs, digital control
 

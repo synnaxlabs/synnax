@@ -51,7 +51,7 @@ struct KeyHash {
 };
 
 struct Offset {
-    /// @brief byte offset into the appropriate buffer (input_data or output_data).
+    /// @brief byte offset into the inputs or outputs of the process image.
     size_t byte = 0;
     /// @brief bit offset within the byte for sub-byte entries (0-7).
     uint8_t bit = 0;

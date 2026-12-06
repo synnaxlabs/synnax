@@ -15,6 +15,7 @@ from console.plot import Plot
 from console.schematic import Setpoint, Valve
 from console.schematic.schematic import Schematic
 from console.table import Table
+from framework.utils import create_indexed_channel
 from x import random_name
 
 PASSWORD = "testpassword123"
@@ -110,11 +111,8 @@ class ReadOnlyPanelCase(RoleCase):
             retrieve_if_name_exists=True,
         )
         name = f"{prefix}_{random_name()}"
-        self.client.channels.create(
-            name=name,
-            data_type=data_type,
-            index=idx.key,
-            retrieve_if_name_exists=True,
+        create_indexed_channel(
+            self.client, name, data_type=data_type, index_key=idx.key
         )
         return name
 

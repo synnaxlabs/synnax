@@ -83,7 +83,7 @@ type Tracer struct {
 
 // NewTracer initializes a new devTracer using the given configuration. If no
 // configuration is provided, NewTracer will return a validation error. If you want a
-// no-op devTracer, simply use a nil pointer.
+// no-op devTracer, use a nil pointer.
 func NewTracer(configs ...TracingConfig) (*Tracer, error) {
 	cfg, err := config.New(TracingConfig{
 		Filter: thresholdEnvFilter(EnvironmentBench),
@@ -189,7 +189,6 @@ func (s span) EndWith(err error, exclude ...error) error {
 	return err
 }
 
-// nopSpan is a span that does nothing.
 type nopSpan struct{}
 
 func (s nopSpan) Key() string { return "" }
