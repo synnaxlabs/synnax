@@ -49,6 +49,10 @@ var _ = Describe("Calculation breaker", Ordered, func() {
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: dist.DB,
 		}))
+		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        dist.DB,
+			NameRules: NameRules(),
+		}))
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: dist.Channel,
 			TS:      dist.Storage.TS,
@@ -56,6 +60,7 @@ var _ = Describe("Calculation breaker", Ordered, func() {
 			DB:      dist.DB,
 			HostKey: dist.Identity.HostKey,
 			Status:  statusSvc,
+			Group:   groups,
 		}))
 		calcSvc = MustOpen(calcsvc.OpenService(ctx, calcsvc.ServiceConfig{
 			DB:      dist.DB,
@@ -65,10 +70,6 @@ var _ = Describe("Calculation breaker", Ordered, func() {
 			DB:      dist.DB,
 			Framer:  dist.Framer,
 			Channel: channelSvc,
-		}))
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        dist.DB,
-			NameRules: NameRules(),
 		}))
 		channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 			DB:          dist.DB,
