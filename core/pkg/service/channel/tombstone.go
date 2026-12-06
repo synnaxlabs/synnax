@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
 )
 
@@ -29,9 +28,6 @@ const (
 	// tombstoneSpace keeps one tombstone per path apart from the names of live
 	// channels, so a tombstone never blocks a create.
 	tombstoneSpace = "channel.tombstone"
-	// rewiresReference is the name of the reference of the rewires of a channel and of
-	// a tombstone.
-	rewiresReference = "rewires.from"
 )
 
 // MirrorTables returns the tables of the records that a channel change writes beside
@@ -92,32 +88,13 @@ func openTombstones(
 		Name:            tombstoneTableName,
 		Indexes:         []gorp.Index[Key, Tombstone]{t.paths},
 		Instrumentation: ins,
-		References: []gorp.Reference[Key, Tombstone]{
-			t.groups,
-			gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Tombstone, Key]{
-				Name:     rewiresReference,
-				Table:    tableName,
-				OnDelete: gorp.Weak,
-				Kind:     gorp.Use,
-				Targets:  func(t *Tombstone) []Key { return rewireTargets(t.Rewires) },
-			}),
-		},
+		References:      []gorp.Reference[Key, Tombstone]{t.groups},
 	})
 	if err != nil {
 		return nil, err
 	}
 	t.table = table
 	return t, nil
-}
-
-func rewireTargets(rewires []Rewire) []Key {
-	var targets []Key
-	for _, r := range rewires {
-		if r.From != 0 {
-			targets = append(targets, r.From)
-		}
-	}
-	return targets
 }
 
 // hasTombstone reports whether a tombstone holds the path of name in the folder g.
@@ -137,85 +114,22 @@ func (w Writer) DeleteTombstones(ctx context.Context, groups ...group.Key) error
 		Exec(ctx, w.tx)
 }
 
-// write writes a tombstone of c, which a delete removes, when a link other than a
-// rewires entry holds c. The tombstone takes the rewires of c and a gap entry. It
-// replaces a tombstone that waits at the path of c, keeping the entries of the waiting
-// one that end before the new list starts.
+// write writes a tombstone of c, which a delete removes and a link holds. It replaces
+// any tombstone that waits at the path of c.
 func (t *tombstones) write(
 	ctx context.Context,
 	tx gorp.Tx,
 	c Channel,
-	held []gorp.Dependent,
+	_ []gorp.Dependent,
 ) error {
-	if !slices.ContainsFunc(held, func(d gorp.Dependent) bool { return !isRewire(d) }) {
-		return nil
-	}
-	next := Tombstone{
-		Key:     c.Key(),
-		Name:    c.Name,
-		Group:   c.Group,
-		Rewires: withGap(c.Rewires, telem.Now()),
-	}
-	p, _ := tombstonePath(&next)
-	var waiting []Tombstone
-	if err := t.table.NewRetrieve().
-		Where(t.paths.Filter(p)).
-		Entries(&waiting).
+	if err := t.table.NewDelete().
+		Where(t.paths.Filter(pathOf(c.Name, c.Group))).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
-	if len(waiting) > 0 {
-		keys := make([]Key, len(waiting))
-		for i, w := range waiting {
-			next.Rewires = after(w.Rewires, next.Rewires)
-			keys[i] = w.Key
-		}
-		if err := t.table.NewDelete().
-			Where(gorp.MatchKeys[Key, Tombstone](keys...)).
-			Exec(ctx, tx); err != nil {
-			return err
-		}
-	}
-	return t.table.NewCreate().Entry(&next).Exec(ctx, tx)
-}
-
-func isRewire(d gorp.Dependent) bool {
-	return d.Reference == rewiresReference &&
-		(d.Holder.Table == tableName || d.Holder.Table == tombstoneTableName)
-}
-
-// withGap returns rewires with a gap entry that ends at now, or just after the last
-// entry when that is later, so each at rises. A gap at the end of rewires grows to the
-// new end, so gaps next to each other merge.
-func withGap(rewires []Rewire, now telem.TimeStamp) []Rewire {
-	out := slices.Clone(rewires)
-	at := now
-	if n := len(out); n > 0 {
-		next := out[n-1].At
-		if next < telem.TimeStampMax {
-			next++
-		}
-		at = max(at, next)
-		if out[n-1].From == 0 {
-			out[n-1].At = at
-			return out
-		}
-	}
-	return append(out, Rewire{At: at})
-}
-
-// after returns next behind the entries of prev that end before next starts, oldest
-// first. The rest of prev drops. A gap that ends those entries merges into a gap that
-// starts next.
-func after(prev, next []Rewire) []Rewire {
-	n := 0
-	for n < len(prev) && prev[n].At < next[0].At {
-		n++
-	}
-	if n > 0 && prev[n-1].From == 0 && next[0].From == 0 {
-		n--
-	}
-	return append(slices.Clone(prev[:n]), next...)
+	return t.table.NewCreate().
+		Entry(&Tombstone{Key: c.Key(), Name: c.Name, Group: c.Group}).
+		Exec(ctx, tx)
 }
 
 // Tombstones returns the tombstones of the channels deleted from groups, as seen by
@@ -250,7 +164,7 @@ func (s *Service) Replaced(
 		seen     = make(set.Set[Key], len(keys))
 	)
 	for _, e := range weak {
-		if e.Target.Table != tableName || isRewire(e.Dependent) {
+		if e.Target.Table != tableName {
 			continue
 		}
 		k, err := ParseKey(e.Target.Key)
@@ -422,9 +336,8 @@ func (w Writer) Heal(
 
 // heal moves the links that cfg.Retargets accepts from the deleted channel of each
 // tombstone at the path of one of channels onto that channel, except those of the
-// holders that keep accepts, and deletes those tombstones. Nil keep leaves no holder. A
-// tombstone's list drops, since before a rewire it holds only gaps. Until Heal runs,
-// heal does nothing.
+// holders that keep accepts, and deletes those tombstones. Nil keep leaves no holder.
+// Until Heal runs, heal does nothing.
 func (w Writer) heal(
 	ctx context.Context,
 	channels []Channel,
@@ -549,9 +462,6 @@ func (s *Service) Heals(
 		p, _ := tombstonePath(&taken[i])
 		h := Heal{Channel: arrivals[p], Tombstone: taken[i]}
 		for _, d := range deps[i] {
-			if isRewire(d) {
-				continue
-			}
 			if only(gorp.ReferenceID{Table: d.Holder.Table, Name: d.Reference}) {
 				if !slices.Contains(h.Holders, d.Holder) {
 					h.Holders = append(h.Holders, d.Holder)
