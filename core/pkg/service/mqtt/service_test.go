@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -1261,6 +1262,50 @@ var _ = Describe("Service", func() {
 				Expect(st.Description).To(ContainSubstring(
 					"targets.0.message: message Setpoint: field unit: needs a channel or a default",
 				))
+			},
+		)
+
+		It("Should store a save that fixes one of two breaks that an ICD edit made",
+			func(ctx SpecContext) {
+				ic, m, _ := createSetpoint(ctx)
+				cmd := createCommand(ctx, telem.Float64T)
+				key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+					"targets": []any{
+						messageTarget("plant/x", ic, m, channelBinding(m, 0, cmd)),
+					},
+				}))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return icds.NewWriter(tx).
+						Apply(ctx, ic.Key, icd.NewSetAction(icd.SetPayload{
+							Path: []string{
+								"messages",
+								m.Key.String(),
+								"payload",
+								"fields",
+							},
+							Value: append(
+								jsonFields(m),
+								jsonField("unit", "/unit", icd.StringJSONField{}),
+								jsonField("mode", "/mode", icd.StringJSONField{}),
+							),
+						}))
+				})).To(Succeed())
+				edited := retrieveICD(ctx, ic.Key).Messages[0]
+				save := MustSucceed(patch.Begin(patch.Set{
+					Path: []string{"config", "targets"},
+					Value: []any{messageTarget(
+						"plant/x",
+						ic,
+						edited,
+						channelBinding(edited, 0, cmd),
+						valueBinding(
+							edited,
+							1,
+							map[string]any{"type": "string", "value": "psi"},
+						),
+					)},
+				})).Next()
+				MustSucceed2(svc.Write.Edit(ctx, db, key, "", []patch.Cursor{save}))
 			},
 		)
 
