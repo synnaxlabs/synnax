@@ -73,11 +73,11 @@ func GenerateChannelKey() cesium.ChannelKey {
 	return uint32(channel.NewKey(1, channel.LocalKey(60_000+testKeys.Add(1))))
 }
 
-// mustOpenDBOnFS opens a Cesium DB on fsys with a writer service over it. The DB closes
-// when the spec or container that opens it ends.
-func mustOpenDBOnFS(ctx context.Context, fsys fs.FS) *testDB {
+// mustOpenDBOnFS opens a Cesium DB on fsys and opts with a writer service over it. The
+// DB closes when the spec or container that opens it ends.
+func mustOpenDBOnFS(ctx context.Context, fsys fs.FS, opts ...cesium.Option) *testDB {
 	GinkgoHelper()
-	return openTestDB(ctx, fsys, false, alamos.Instrumentation{})
+	return openTestDB(ctx, fsys, false, alamos.Instrumentation{}, opts...)
 }
 
 // mustOpenLogDBOnFS opens a test DB on the pointer log layout, as mustOpenDBOnFS does.
@@ -99,9 +99,10 @@ func openTestDB(
 	fsys fs.FS,
 	pointerLog bool,
 	ins alamos.Instrumentation,
+	extra ...cesium.Option,
 ) *testDB {
 	GinkgoHelper()
-	opts := []cesium.Option{cesium.WithFS(fsys)}
+	opts := append([]cesium.Option{cesium.WithFS(fsys)}, extra...)
 	if pointerLog {
 		opts = append(opts, cesium.WithPointerLog())
 	}

@@ -51,13 +51,12 @@ type controlled struct {
 	// index is the index of the channel, or zero.
 	index channel.Key
 	gates int
-	// clock is the Cesium writer of an index that the sessions on it share, or nil.
+	// clock is the entry of an index, or nil.
 	clock *clockEntry
 }
 
-// clockEntry returns the entry of the writer that the sessions on the clock ch share,
-// creating it with the controller of ch. It holds the controller as a gate does, until
-// releaseClocks.
+// clockEntry returns the entry of the clock ch, creating it with the controller of ch.
+// It holds the controller as a gate does, until releaseClocks.
 func (cs *controls) clockEntry(ch cesium.Channel) (*clockEntry, error) {
 	ctl, err := cs.acquire(ch)
 	if err != nil {

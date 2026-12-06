@@ -23,12 +23,15 @@ import (
 	"go.uber.org/zap"
 )
 
-// clockEntry is the Cesium writer of one live clock, which the session that holds the
-// clock's control writes through. Each transfer of the clock hands the writer to the
-// new holder as one event, under mu. A transfer drops the uncommitted samples of the
-// old holder with a warning, and the next commit or end of domain of the old holder
-// reports a refusal. A transfer takes mu to write, and a call of a session takes it to
-// read, so a session that is refused does not wait for the holder.
+// clockEntry orders the calls of the sessions on one live clock against the transfers
+// of its control. A transfer takes mu to write, and a call of a session takes it to
+// read, so a call checks every channel of the clock against one state of control, and a
+// session that is refused does not wait for the holder. On the pointer log, the entry
+// also holds the Cesium writer of the clock, which the session that holds the clock's
+// control writes through. Each transfer of the clock hands the writer to the new holder
+// as one event, under mu. A transfer drops the uncommitted samples of the old holder
+// with a warning, and the next commit or end of domain of the old holder reports a
+// refusal.
 //
 // Lock order: mu, then a Cesium claim, then a gate region. The skip predicate of a
 // session never takes mu, and no path takes mu while it holds a claim or a region lock.
@@ -173,8 +176,9 @@ func (e *clockEntry) leave(m *clockMember) error {
 
 // clockWriter is the handle of a session on the Cesium writer of one clock: its own, or
 // the writer of the clock's entry, which only the holder of the clock writes through.
-// On the pointer log, a session that holds a gate on the clock and keeps its own writer
-// still follows the entry, since its transfers move the shared writer.
+// A session that holds gates follows the entry even with its own writer: the entry's
+// lock orders its calls against transfers, and on the pointer log its transfers move
+// the shared writer.
 type clockWriter struct {
 	clock  cesium.ChannelKey
 	own    *cesium.Writer
@@ -199,16 +203,17 @@ func (c *clockWriter) held() (*cesium.Writer, error) {
 	return c.entry.w, nil
 }
 
-// lock locks the entry of a shared writer to read. A session changes only its own
-// member under it, and only the holder writes through the entry's writer.
+// lock locks the entry of the clock to read, so that no transfer on the clock lands
+// between the checks of two channels in a call. A session changes only its own member
+// under it, and only the holder writes through the entry's writer.
 func (c *clockWriter) lock() {
-	if c.shares {
+	if c.entry != nil {
 		c.entry.mu.RLock()
 	}
 }
 
 func (c *clockWriter) unlock() {
-	if c.shares {
+	if c.entry != nil {
 		c.entry.mu.RUnlock()
 	}
 }

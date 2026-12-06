@@ -67,7 +67,7 @@ func (s *Service) newStorage(
 		releaseStored()
 		return nil, err
 	}
-	ws, err := s.clockWriters(cfg, channels)
+	ws, err := s.clockWriters(ctx, cfg, channels)
 	if err != nil {
 		releaseStored()
 		return nil, err
@@ -124,21 +124,24 @@ func join(ctx context.Context, ts *cesium.DB, ws []*clockWriter) error {
 }
 
 // clockWriters returns the handle of the session of cfg on each clock of channels,
-// which are the stored channels of cfg. On the pointer log, a session that persists and
-// streams, and that writes a clock, shares the clock's writer with the other sessions
-// on it. The other handles hold their own writer, which openOwn opens. On the pointer
-// log, a handle whose session holds a gate on the clock also follows the clock's entry.
+// which are the stored channels of cfg. A handle whose session holds gates follows the
+// entry of its clock, so that no transfer on the clock lands within a call of the
+// session. On the pointer log, a session that persists and streams, and that writes the
+// index of a clock, shares the clock's writer with the other sessions on it. The other
+// handles hold their own writer, which openOwn opens.
 func (s *Service) clockWriters(
+	ctx context.Context,
 	cfg Config,
 	channels []cesium.Channel,
 ) ([]*clockWriter, error) {
 	var (
-		clocks  []cesium.ChannelKey
-		keys    = make(map[cesium.ChannelKey][]cesium.ChannelKey, 1)
-		byKey   = make(map[cesium.ChannelKey]cesium.Channel, len(channels))
-		ws      = make([]*clockWriter, 0, 1)
-		sharing = cfg.Mode == ModePersistStream && *s.cfg.PointerLogEnabled
-		follows = cfg.Mode != ModePersistOnly && *s.cfg.PointerLogEnabled
+		clocks    []cesium.ChannelKey
+		unwritten []cesium.ChannelKey
+		keys      = make(map[cesium.ChannelKey][]cesium.ChannelKey, 1)
+		byKey     = make(map[cesium.ChannelKey]cesium.Channel, len(channels))
+		ws        = make([]*clockWriter, 0, 1)
+		sharing   = cfg.Mode == ModePersistStream && *s.cfg.PointerLogEnabled
+		gated     = cfg.Mode != ModePersistOnly
 	)
 	for _, ch := range channels {
 		clock := ch.Clock()
@@ -149,6 +152,20 @@ func (s *Service) clockWriters(
 		byKey[ch.Key] = ch
 	}
 	for _, clock := range clocks {
+		if _, ok := byKey[clock]; !ok && gated {
+			unwritten = append(unwritten, clock)
+		}
+	}
+	if len(unwritten) > 0 {
+		indexes, err := s.cfg.TS.RetrieveChannels(ctx, unwritten...)
+		if err != nil {
+			return nil, err
+		}
+		for _, ch := range indexes {
+			byKey[ch.Key] = ch
+		}
+	}
+	for _, clock := range clocks {
 		c := &clockWriter{
 			clock: clock,
 			member: &clockMember{
@@ -157,13 +174,14 @@ func (s *Service) clockWriters(
 				end:     cfg.Start,
 			},
 		}
-		if ch, writesClock := byKey[clock]; writesClock && follows {
-			entry, err := s.controls.clockEntry(ch)
+		if gated {
+			entry, err := s.controls.clockEntry(byKey[clock])
 			if err != nil {
 				s.controls.releaseClocks(ws)
 				return nil, err
 			}
-			c.entry, c.shares = entry, sharing
+			c.entry = entry
+			c.shares = sharing && slices.Contains(keys[clock], clock)
 		}
 		ws = append(ws, c)
 	}
