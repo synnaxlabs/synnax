@@ -71,7 +71,6 @@ var _ = Describe(
 				Impact:  layer.Impact,
 				Tree:    layer.Tree,
 				Channel: layer.Channel,
-				DB:      db,
 			}))
 			binder := MustSucceed(bind.NewService(bind.ServiceConfig{
 				DB:      db,

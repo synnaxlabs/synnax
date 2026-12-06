@@ -57,7 +57,6 @@ var _ = Describe("Check: refusals of plans with tombstone entries", Ordered, fun
 			Impact:  layer.Impact,
 			Tree:    layer.Tree,
 			Channel: layer.Channel,
-			DB:      db,
 		}))
 		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
 			DB:      db,
