@@ -116,6 +116,11 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			continue
 		}
 		addDeclared(typ, req.Resolutions, "search", searched)
+		sw := newSearchWalker(req.Resolutions)
+		if _, err := sw.walk(typ); err != nil {
+			return nil, err
+		}
+		searched.Add(sw.declared.Slice()...)
 		addDeclared(typ, req.Resolutions, "ref", referenced)
 		w := newRefWalker(req.Resolutions)
 		if _, err := w.walk(typ); err != nil {
@@ -296,6 +301,10 @@ type retrieveInfo struct {
 	// NestedRefs are the references the type holds below its top-level fields.
 	NestedRefs []nestedRef
 	Search     []searchInfo
+	// SearchText is the body of the function that returns the text of an entry, and
+	// SecondaryText of the one that returns its secondary text, or empty when the
+	// type has no @search secondary field.
+	SearchText, SecondaryText string
 	// Sibling is the sibling index of a record whose group field is @group namespaced,
 	// or nil.
 	Sibling *siblingInfo
@@ -322,16 +331,6 @@ type siblingInfo struct {
 
 // HasSearch reports whether the retrieve declared any @search fields.
 func (r retrieveInfo) HasSearch() bool { return len(r.Search) > 0 }
-
-// PrimarySearch returns the @search fields that are not secondary.
-func (r retrieveInfo) PrimarySearch() []searchInfo {
-	return lo.Reject(r.Search, func(f searchInfo, _ int) bool { return f.Secondary })
-}
-
-// SecondarySearch returns the @search secondary fields.
-func (r retrieveInfo) SecondarySearch() []searchInfo {
-	return lo.Filter(r.Search, func(f searchInfo, _ int) bool { return f.Secondary })
-}
 
 // HasIndexes reports whether the retrieve declared any @index, @ref, or @search fields.
 // Used by the template to gate the indexes struct.
@@ -676,6 +675,7 @@ func extractRetrieveInfo(
 		NestedRefs:  c.nested,
 		Search:      c.search,
 	}
+	info.SearchText, info.SecondaryText = c.searchBodies()
 	if indexesOnly && !info.HasIndexes() {
 		return nil, errors.Newf(
 			"%s: @retrieve indexes needs a field with @index, @ref, or @search",
@@ -791,6 +791,8 @@ type fieldCollector struct {
 	indexes     []indexInfo
 	refs        []refInfo
 	search      []searchInfo
+	// nestedSearch are the @search fields below the top-level fields.
+	nestedSearch []searchSite
 }
 
 // collect gathers the fields of a retrieved type, then the references below them.
@@ -810,10 +812,22 @@ func (c *fieldCollector) collect(
 		return err
 	}
 	c.nested = nested
+	if c.nestedSearch, err = newSearchWalker(c.table).walk(c.typ); err != nil {
+		return err
+	}
 	if len(c.search) == 0 {
+		if len(c.nestedSearch) > 0 {
+			// The search term of a retrieve request reads the top-level fields.
+			return errors.Newf(
+				"%s: a @search field below the top-level fields needs a top-level "+
+					"@search field",
+				c.typ.QualifiedName,
+			)
+		}
 		return nil
 	}
-	if lo.EveryBy(c.search, func(f searchInfo) bool { return f.Secondary }) {
+	if lo.EveryBy(c.search, func(f searchInfo) bool { return f.Secondary }) &&
+		lo.EveryBy(c.nestedSearch, func(s searchSite) bool { return s.secondary }) {
 		return errors.Newf(
 			"%s: @search secondary needs a @search field that is not secondary",
 			c.typ.QualifiedName,
@@ -915,40 +929,38 @@ func (c *fieldCollector) addFilterOrIndex(
 }
 
 func (c *fieldCollector) addSearch(field resolution.Field, access string) error {
-	textType := field.Type
-	if textType.IsTypeParam() && textType.TypeParam.HasDefault() {
-		textType = *textType.TypeParam.Default
-	}
-	for _, expr := range field.Domains["search"].Expressions {
-		if expr.Name != "secondary" {
-			return errors.Newf(
-				"%s: @search field %s has unknown expression %s",
-				c.typ.QualifiedName,
-				field.Name,
-				expr.Name,
-			)
-		}
-		if len(expr.Values) > 0 {
-			return errors.Newf(
-				"%s: @search field %s needs no value for secondary",
-				c.typ.QualifiedName,
-				field.Name,
-			)
-		}
-	}
-	if field.Optional || key.ResolvePrimitive(textType, c.table) != "string" {
-		return errors.Newf(
-			"%s: @search field %s must be a string that is not optional",
-			c.typ.QualifiedName,
-			field.Name,
-		)
+	isString, err := checkSearch(c.typ, field, field.Name, c.table)
+	if err != nil {
+		return err
 	}
 	c.search = append(c.search, searchInfo{
 		Access:    access,
-		IsString:  textType.Name == "string",
+		IsString:  isString,
 		Secondary: plugindomain.HasExprFromField(field, "search", "secondary"),
 	})
 	return nil
+}
+
+// searchBodies returns the bodies of the functions that return the text and the
+// secondary text of an entry. The secondary body is empty when the type has no @search
+// secondary field.
+func (c *fieldCollector) searchBodies() (text, secondary string) {
+	if len(c.search) == 0 {
+		return "", ""
+	}
+	isSecondary := func(f searchInfo, _ int) bool { return f.Secondary }
+	siteSecondary := func(s searchSite, _ int) bool { return s.secondary }
+	text = searchBody(
+		lo.Reject(c.search, isSecondary),
+		lo.Reject(c.nestedSearch, siteSecondary),
+		false,
+	)
+	top := lo.Filter(c.search, isSecondary)
+	sites := lo.Filter(c.nestedSearch, siteSecondary)
+	if len(top) == 0 && len(sites) == 0 {
+		return text, ""
+	}
+	return text, searchBody(top, sites, true)
 }
 
 func (c *fieldCollector) addRef(field resolution.Field, hasIndex bool) error {
@@ -1401,24 +1413,21 @@ func newIndexes() indexes {
 {{- range $ref := $ret.NestedRefs}}
 		{{$ref.StructField}}: {{template "nestedReference" $ref}},
 {{- end}}
-{{- if $ret.SecondarySearch}}
+{{- if $ret.SecondaryText}}
 		search: gorp.NewWeightedSearchIndex[{{$ret.KeyType}}, {{$ret.GoName}}](
 			"search",
 			func(e *{{$ret.GoName}}) []string {
-				return []string{ {{- template "searchTexts" $ret.PrimarySearch -}} }
+				{{$ret.SearchText}}
 			},
 			func(e *{{$ret.GoName}}) []string {
-				if {{range $i, $f := $ret.SecondarySearch}}{{if $i}} && {{end}}e.{{$f.Access}} == ""{{end}} {
-					return nil
-				}
-				return []string{ {{- template "searchTexts" $ret.SecondarySearch -}} }
+				{{$ret.SecondaryText}}
 			},
 		),
 {{- else if $ret.HasSearch}}
 		search: gorp.NewSearchIndex[{{$ret.KeyType}}, {{$ret.GoName}}](
 			"search",
 			func(e *{{$ret.GoName}}) []string {
-				return []string{ {{- template "searchTexts" $ret.Search -}} }
+				{{$ret.SearchText}}
 			},
 		),
 {{- end}}
@@ -1790,9 +1799,6 @@ func {{$root.FuncName}}() []gorp.Reference[{{$root.KeyType}}, {{$root.GoName}}] 
 	}
 }
 {{end}}
-{{- define "searchTexts"}}
-{{- range $i, $f := .}}{{if $i}}, {{end}}{{if $f.IsString}}e.{{$f.Access}}{{else}}string(e.{{$f.Access}}){{end}}{{end}}
-{{- end}}
 {{- define "nestedReference"}}{{.Constructor .KeyType .EntryType}}{
 			Name:     "{{.FieldName}}",
 			{{.TablesField}}
