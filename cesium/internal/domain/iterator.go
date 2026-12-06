@@ -38,10 +38,8 @@ func IterRange(tr telem.TimeRange) IteratorConfig { return IteratorConfig{Bounds
 // Iterator is not safe for concurrent use, but it is safe to have multiple iterators
 // over the same DB.
 //
-// It's important to note that an Iterator does NOT iterate over a snapshot of the DB,
-// and is not isolated from any writes that may be committed during the iterators
-// lifetime. This means that the position of an iterator may shift unexpectedly. There
-// are plans to implement MVCC in the future, but until then you have been warned.
+// An Iterator does not iterate over a snapshot of the DB, and is not isolated from
+// writes that commit during its lifetime, so its position may shift unexpectedly.
 type Iterator struct {
 	// db is the DB that the iterator is iterating over.
 	db *DB
@@ -144,8 +142,7 @@ func (i *Iterator) TimeRange() telem.TimeRange { return i.currPtr.TimeRange }
 
 // OpenReader returns a new Reader that can be used to read telemetry from the current
 // domain. The returned Reader is not safe for concurrent use, but it is safe to have
-// multiple Readers open over the same domain. Note that the caller is responsible for
-// closing the reader.
+// multiple Readers open over the same domain. The caller must close the reader.
 func (i *Iterator) OpenReader(ctx context.Context) (*Reader, error) {
 	if i.closed {
 		return nil, ErrIteratorClosed
