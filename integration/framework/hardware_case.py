@@ -78,13 +78,18 @@ class HardwareCase(TestCase):
         self._test_icd_keys.extend(i.key for i in icds)
 
     def delete_racks(self, keys: list[int]) -> None:
-        """Deletes the racks with the tasks and devices on them. The Core refuses to
-        delete a rack while either is attached."""
+        """Deletes the racks with the tasks, devices, NI devices, and NI chassis on
+        them. The Core refuses to delete a rack while any of them is attached."""
         for key in keys:
             if tasks := self.client.tasks.list(rack=key):
                 self.client.tasks.delete([t.key for t in tasks])
             if devices := self.client.devices.retrieve(rack=key):
                 self.client.devices.delete([d.key for d in devices])
+            # An NI device can name its chassis, so the devices go first.
+            if ni_devices := self.client.ni.devices.retrieve(rack=key):
+                self.client.ni.devices.delete([d.key for d in ni_devices])
+            if chassis := self.client.ni.chassis.retrieve(rack=key):
+                self.client.ni.chassis.delete([c.key for c in chassis])
         self.client.racks.delete(keys)
 
     def teardown(self) -> None:
