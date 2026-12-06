@@ -215,7 +215,8 @@ var _ = Describe("Read config", func() {
 		Entry("a message that the ICD lacks", func(f format) []map[string]any {
 			lacked := jsonMessage("Lacked", jsonField("v", "/v", icd.FloatJSONField{}))
 			return []map[string]any{readMessage(lacked, binding(lacked, 0, f.value))}
-		}, "endpoints.0.messages.0.message", "does not exist in ICD Plant"),
+		}, "endpoints.0.messages.0.message",
+			"endpoint GET /values: the ICD Plant does not have the message"),
 		Entry("a field that the message lacks", func(f format) []map[string]any {
 			return []map[string]any{readMessage(f.m, map[string]any{
 				"field": uuid.New(), "channel": f.value.Key(),
@@ -379,7 +380,8 @@ var _ = Describe("Read config", func() {
 				return icd.NewRemoveAction(icd.RemovePayload{
 					Path: []string{"messages"}, Key: f.m.Key.String(),
 				})
-			}, " does not exist in ICD Plant. Change the config, then deploy the task."),
+			}, "Endpoint GET /values: the ICD Plant does not have the message. Change "+
+				"the config, then deploy the task."),
 		)
 
 		It("Should not change when the name of the ICD changes", func(ctx SpecContext) {

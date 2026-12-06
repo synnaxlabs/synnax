@@ -177,8 +177,8 @@ var _ = Describe("Write config", func() {
 			writeConfigOf(writeEndpoint(ic, lacked, cmd)),
 		)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError("endpoints.0.message: message "+lacked.Key.String()+
-				" does not exist in ICD Plant"),
+			MatchError("endpoints.0.message: endpoint PUT /setpoint: the ICD Plant "+
+				"does not have the message"),
 		))
 	})
 
@@ -410,7 +410,8 @@ var _ = Describe("Write config", func() {
 				st := taskStatus(ctx, key)
 				Expect(st.Variant).To(Equal(status.VariantError))
 				Expect(st.Description).To(ContainSubstring(
-					"Message " + m.Key.String() + " does not exist in ICD",
+					"Endpoint PUT /setpoint: the ICD Plant does not have the " +
+						"message. Change the config, then deploy the task.",
 				))
 			},
 		)

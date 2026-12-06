@@ -1787,7 +1787,7 @@ var _ = Describe("Read task", func() {
 					ic := createICD(ctx, stampedMessage("Other", nil))
 					return []kafka.ReadRecord{record("", ic, read(m, index, data))}
 				},
-				"does not exist in ICD Plant",
+				"the ICD Plant does not have the message",
 			),
 			Entry(
 				"an ICD that does not exist",

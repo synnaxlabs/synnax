@@ -11,6 +11,7 @@ package http
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 
 	"github.com/synnaxlabs/alamos"
@@ -124,6 +125,7 @@ func readsOf(cfg *ReadConfig) []read.Read {
 		if !ep.Disabled && ep.ICD != nil {
 			reads = append(reads, read.Read{
 				Path:     []string{"endpoints", strconv.Itoa(i)},
+				Name:     fmt.Sprintf("endpoint %s %s", ep.Method, ep.Path),
 				ICD:      *ep.ICD,
 				Messages: ep.Messages,
 			})

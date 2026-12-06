@@ -517,7 +517,8 @@ var _ = Describe("Service", func() {
 				return icd.NewRemoveAction(icd.RemovePayload{
 					Path: []string{"messages"}, Key: f.m.Key.String(),
 				})
-			}, " does not exist in ICD Plant. Change the config, then deploy the task."),
+			}, `Topic "plant/status": the ICD Plant does not have the message. Change `+
+				"the config, then deploy the task."),
 		)
 
 		It("Should save an entry of a message with no fields and report it on the "+
@@ -556,7 +557,8 @@ var _ = Describe("Service", func() {
 				)
 				read := readMessage(other, binding(other, 0, f.value))
 				return []map[string]any{icdEntry("plant/x", f.ic, read)}
-			}, "entries.0.messages.0.message", "does not exist in ICD Plant"),
+			}, "entries.0.messages.0.message",
+				`topic "plant/x": the ICD Plant does not have the message`),
 			Entry("a field that the message lacks", func(f format) []map[string]any {
 				read := readMessage(f.m, map[string]any{
 					"field": uuid.New(), "channel": f.value.Key(),
@@ -1317,7 +1319,8 @@ var _ = Describe("Service", func() {
 			st := taskStatus(ctx, key)
 			Expect(st.Variant).To(Equal(status.VariantError))
 			Expect(st.Description).To(ContainSubstring(
-				"Message " + m.Key.String() + " does not exist in ICD",
+				"Target plant/x: the ICD Plant does not have the message. Change the " +
+					"config, then deploy the task.",
 			))
 		})
 

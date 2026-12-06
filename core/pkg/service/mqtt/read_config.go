@@ -11,6 +11,7 @@ package mqtt
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 
 	"github.com/synnaxlabs/alamos"
@@ -220,6 +221,7 @@ func tagsOf(cfg *ReadConfig) []channel.Key {
 func readOf(i int, e PlainReadEntry) read.Read {
 	return read.Read{
 		Path:     []string{"entries", strconv.Itoa(i)},
+		Name:     fmt.Sprintf("topic %q", e.Topic),
 		ICD:      e.ICD,
 		Messages: e.Messages,
 	}

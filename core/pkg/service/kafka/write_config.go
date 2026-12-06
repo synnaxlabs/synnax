@@ -121,6 +121,7 @@ func writesOf(cfg *WriteConfig) []write.Write {
 		if !t.Disabled {
 			writes = append(writes, write.Write{
 				Path:    []string{"targets", strconv.Itoa(i)},
+				Name:    "target " + t.Topic,
 				ICD:     t.ICD,
 				Message: t.Message,
 			})

@@ -653,10 +653,7 @@ TEST(Reader, RejectsMessageNotInICD) {
     e.reads[0].message = key;
     const auto err = e.create().second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    ASSERT_EQ(
-        err.data(),
-        "message " + key.to_string() + " does not exist in ICD sensors"
-    );
+    ASSERT_EQ(err.data(), "the ICD sensors does not have the message");
 }
 
 /// @brief it should reject two reads of one message.

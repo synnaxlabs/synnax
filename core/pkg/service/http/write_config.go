@@ -11,6 +11,7 @@ package http
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 
 	"github.com/synnaxlabs/alamos"
@@ -157,6 +158,7 @@ func writesOf(cfg *WriteConfig) ([]write.Write, error) {
 		case ep.ICD != nil && !ep.Disabled:
 			writes = append(writes, write.Write{
 				Path:    path,
+				Name:    fmt.Sprintf("endpoint %s %s", ep.Method, ep.Path),
 				ICD:     *ep.ICD,
 				Message: *ep.Message,
 			})
