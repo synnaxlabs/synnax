@@ -336,10 +336,13 @@ const boxSelect = async (
     { x: a.left - 30, y: a.top - 30 },
   );
   await waitFor(() => expect(selectedKeys()).toEqual(selected));
+  query(".react-flow__nodesselection-rect");
   const at = body(first);
-  expect(
-    document.elementFromPoint(at.x, at.y)?.closest(".react-flow__nodesselection"),
-  ).not.toBeNull();
+  const caught =
+    document.elementFromPoint(at.x, at.y)?.closest(".react-flow__nodesselection") !=
+    null;
+  // A box around one item lets a press through to the item.
+  expect(caught).toBe(selected.length > 1);
 };
 
 const CORNER = Schematic.Edge.Segmented.CORNER_ATTRIBUTE;
@@ -2801,6 +2804,46 @@ describe("Schematic editing", () => {
         await screen.findByRole("menuitem", { name: /^Delete/, hidden: true }),
       ).toBeTruthy();
       expect(selectedKeys()).toEqual(["p"]);
+    });
+  });
+
+  describe("box around one symbol", () => {
+    it("should draw a pipe from a port of the symbol", async () => {
+      const s = await renderSchematic([
+        valve("a", { x: 100, y: 100 }),
+        valve("b", { x: 500, y: 300 }),
+      ]);
+      await boxSelect("a");
+      const from = port("a", "2");
+      const bend = xy.translate(from, { x: 150, y: 0 });
+      await drag(from, bend);
+      await glide(bend, port("b", "1"), 0);
+      await click(port("b", "1"));
+      await waitFor(async () =>
+        expect(ends((await s.stored()).edges)).toEqual(["a:2>b:1"]),
+      );
+    });
+
+    it("should resize the symbol from its corner", async () => {
+      const dimensions = { width: 100, height: 200 };
+      const s = await renderSchematic([
+        {
+          key: "t",
+          position: { x: 100, y: 100 },
+          config: { variant: "tank", dimensions },
+        },
+      ]);
+      await boxSelect("t");
+      const from = center(
+        query(
+          `.react-flow__node[data-id="t"] .react-flow__resize-control.bottom.right`,
+        ),
+      );
+      await drag(from, xy.translate(from, { x: 60, y: 60 }));
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        expect(nodes[0].config).not.toMatchObject({ dimensions });
+      });
     });
   });
 

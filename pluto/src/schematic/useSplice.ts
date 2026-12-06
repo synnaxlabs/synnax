@@ -17,7 +17,6 @@ import type { ElementConfig } from "@/schematic/element";
 import { useDispatch } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
 import { tee } from "@/schematic/tee";
-import { BOX_SELECTOR, useHits } from "@/schematic/useHits";
 import { Diagram as Base } from "@/vis/diagram";
 
 /** TOUCH is how far, in screen pixels, a dropped symbol finds a pipe to join. */
@@ -61,7 +60,6 @@ export const useSplice = (
   const store = useReactFlowStoreApi();
   const key = Scope.use();
   const { beginTransaction } = useDispatch();
-  const hits = useHits(lines);
 
   useEffect(() => {
     const { stub } = Edge.Route.DEFAULT_OPTIONS;
@@ -175,12 +173,7 @@ export const useSplice = (
       release();
       if (e.button !== 0 || !inside(e) || !(e.target instanceof Element)) return;
       if (e.target.closest(".react-flow__handle") != null) return;
-      // The box around a selection covers its symbols, so a press in it finds the
-      // symbol by position.
-      const id =
-        e.target.closest(BOX_SELECTOR) != null
-          ? hits.itemAt({ x: e.clientX, y: e.clientY })
-          : e.target.closest(".react-flow__node")?.getAttribute("data-id");
+      const id = e.target.closest(".react-flow__node")?.getAttribute("data-id");
       const node = id == null ? undefined : nodes().get(id);
       if (id != null && node != null)
         pressed = {
@@ -230,5 +223,5 @@ export const useSplice = (
       window.removeEventListener("pointerup", onPointerUp, true);
       window.removeEventListener("drop", onDrop, true);
     };
-  }, [lines, edges, configs, flow, store, key, beginTransaction, hits]);
+  }, [lines, edges, configs, flow, store, key, beginTransaction]);
 };
