@@ -500,7 +500,17 @@ var _ = Describe("Old API breaker d", func() {
 			ch apichannel.Channel,
 			req apichannel.Channel,
 		) apichannel.Channel {
+			GinkgoHelper()
 			stored := retrieveChannel(ctx, ch.Key)
+			var calc *uuid.UUID
+			if req.Expression != "" {
+				var c calculation.Calculation
+				Expect(layer.Calculation.NewRetrieve().
+					Where(calculation.MatchOutputs(ch.Key)).
+					Entry(&c).
+					Exec(ctx, db)).To(Succeed())
+				calc = new(c.Key)
+			}
 			return apichannel.Channel{
 				Key:         stored.Key(),
 				Name:        stored.Name,
@@ -513,7 +523,8 @@ var _ = Describe("Old API breaker d", func() {
 				Operations:  req.Operations,
 				Group:       stored.Group,
 				// Additive since v0.62, which a v0.62 client ignores.
-				Calculated: req.Expression != "",
+				Calculated:  req.Expression != "",
+				Calculation: calc,
 			}
 		}
 		roundTrip := func(ctx SpecContext, req apichannel.Channel) {
