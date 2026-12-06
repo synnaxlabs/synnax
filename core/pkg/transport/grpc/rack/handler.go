@@ -57,21 +57,19 @@ type (
 )
 
 type (
-	createRequestTranslator    struct{}
-	createResponseTranslator   struct{}
-	retrieveRequestTranslator  struct{}
-	retrieveResponseTranslator struct{}
-	deleteRequestTranslator    struct{}
-	dispatchRequestTranslator  struct{}
+	createRequestTranslator   struct{}
+	createResponseTranslator  struct{}
+	retrieveRequestTranslator struct{}
+	deleteRequestTranslator   struct{}
+	dispatchRequestTranslator struct{}
 )
 
 var (
-	_ grpc.Translator[rack.CreateRequest, *CreateRequest]          = createRequestTranslator{}
-	_ grpc.Translator[rack.CreateResponse, *CreateResponse]        = createResponseTranslator{}
-	_ grpc.Translator[rack.RetrieveRequest, *RetrieveRequest]      = retrieveRequestTranslator{}
-	_ grpc.Translator[rack.RetrieveResponse, *pb.RetrieveResponse] = retrieveResponseTranslator{}
-	_ grpc.Translator[rack.DeleteRequest, *DeleteRequest]          = deleteRequestTranslator{}
-	_ grpc.Translator[rack.DispatchRequest, *DispatchRequest]      = dispatchRequestTranslator{}
+	_ grpc.Translator[rack.CreateRequest, *CreateRequest]     = createRequestTranslator{}
+	_ grpc.Translator[rack.CreateResponse, *CreateResponse]   = createResponseTranslator{}
+	_ grpc.Translator[rack.RetrieveRequest, *RetrieveRequest] = retrieveRequestTranslator{}
+	_ grpc.Translator[rack.DeleteRequest, *DeleteRequest]     = deleteRequestTranslator{}
+	_ grpc.Translator[rack.DispatchRequest, *DispatchRequest] = dispatchRequestTranslator{}
 )
 
 func (createRequestTranslator) Forward(
@@ -141,20 +139,6 @@ func (retrieveRequestTranslator) Backward(
 	return pb.RetrieveRequestFromPB(r.Request)
 }
 
-func (retrieveResponseTranslator) Forward(
-	_ context.Context,
-	res rack.RetrieveResponse,
-) (*pb.RetrieveResponse, error) {
-	return pb.RetrieveResponseToPB(res)
-}
-
-func (retrieveResponseTranslator) Backward(
-	_ context.Context,
-	res *pb.RetrieveResponse,
-) (rack.RetrieveResponse, error) {
-	return pb.RetrieveResponseFromPB(res)
-}
-
 func (deleteRequestTranslator) Forward(
 	_ context.Context,
 	req rack.DeleteRequest,
@@ -182,10 +166,12 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	}
 	t.RackCreate = create
 	retrieve := &retrieveServer{
-		RequestTranslator:  retrieveRequestTranslator{},
-		ResponseTranslator: retrieveResponseTranslator{},
-		ServiceDesc:        &RackRetrieveService_ServiceDesc,
-		Errors:             errs,
+		RequestTranslator: retrieveRequestTranslator{},
+		ResponseTranslator: grpc.ForwardFunc[rack.RetrieveResponse, *pb.RetrieveResponse](
+			pb.RetrieveResponseToPB,
+		),
+		ServiceDesc: &RackRetrieveService_ServiceDesc,
+		Errors:      errs,
 	}
 	t.RackRetrieve = retrieve
 	del := &deleteServer{
