@@ -389,6 +389,22 @@ class WriteFrameAdapter:
         ch = self._channels.get(key)
         if ch is None or not _is_pandas_series(data) or _has_numpy_type(data):
             return Series(data)
+        if data.isna().any():
+            raise PathError(
+                str(key),
+                ValidationError(f"Column for channel {ch.name} has blank values."),
+            )
+        np_dtype = getattr(data.dtype, "numpy_dtype", None)
+        if isinstance(np_dtype, np.dtype):
+            return Series(data.to_numpy(dtype=np_dtype))
+        if not ch.data_type.is_variable:
+            raise PathError(
+                str(key),
+                ValidationError(
+                    f"Column for channel {ch.name} holds {data.dtype} values, but the "
+                    + f"channel has data type {ch.data_type}."
+                ),
+            )
         return Series(data, data_type=ch.data_type)
 
 
@@ -397,7 +413,8 @@ def _is_pandas_series(value: object) -> TypeIs[pd.Series]:
 
 
 # pandas holds text in str and object columns, and integers in nullable dtypes such as
-# Int64. These dtypes name no data type, so the column takes the type of its channel.
+# Int64. A nullable dtype maps to its NumPy dtype. A text column takes the type of its
+# variable-density channel.
 def _has_numpy_type(column: pd.Series) -> bool:
     dtype = column.dtype
     if isinstance(dtype, pd.DatetimeTZDtype):
