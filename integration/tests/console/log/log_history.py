@@ -14,7 +14,12 @@ import numpy as np
 import synnax as sy
 from console.case import ConsoleCase
 from console.log import Log
-from framework.utils import assert_envelope, create_time_index, named_envelope_copy
+from framework.utils import (
+    assert_envelope,
+    create_indexed_channel,
+    create_time_index,
+    named_envelope_copy,
+)
 from x import random_name
 
 ENTRY_COUNT = 1000
@@ -59,11 +64,11 @@ class LogHistory(ConsoleCase):
         self.idx_name = f"log_history_idx_{self.suffix}"
         self.data_name = f"log_history_data_{self.suffix}"
         index_ch = create_time_index(self.client, self.idx_name)
-        self.client.channels.create(
-            name=self.data_name,
+        create_indexed_channel(
+            self.client,
+            self.data_name,
             data_type=sy.DataType.STRING,
-            index=index_ch.key,
-            retrieve_if_name_exists=True,
+            index_key=index_ch.key,
         )
         start = sy.TimeStamp.now() - sy.TimeSpan.SECOND * 5
         timestamps = int(start) + np.arange(ENTRY_COUNT, dtype=np.int64) * int(
