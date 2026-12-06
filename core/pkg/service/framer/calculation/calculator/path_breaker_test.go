@@ -62,6 +62,7 @@ var _ = Describe(
 				DB:      pdb,
 				HostKey: node.Identity.HostKey,
 				Status:  statusSvc,
+				Group:   groups,
 			}))
 			creator = calctestutil.Creator{
 				DB:      pdb,

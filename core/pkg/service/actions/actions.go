@@ -89,6 +89,15 @@ func NoneAdded[A any](err error) (DispatchResponse[A], error) {
 	return DispatchResponse[A]{Actions: []A{}}, nil
 }
 
+// Added returns the response to a dispatch to which the Core added the actions added.
+// It returns a zero response and err when err is not nil.
+func Added[A any](added []A, err error) (DispatchResponse[A], error) {
+	if err != nil {
+		return DispatchResponse[A]{}, err
+	}
+	return DispatchResponse[A]{Actions: added}, nil
+}
+
 // State attaches the action batches of one service to the transactions that apply
 // them. Construct it once in OpenService and hand Dispatcher() to each Writer.
 type State[K comparable, A any] struct {

@@ -34,6 +34,7 @@ import threading
 
 import synnax as sy
 from framework.utils import (
+    create_indexed_channel,
     create_indexed_pair,
     create_time_index,
     create_virtual_channel,
@@ -155,17 +156,17 @@ class ShortCircuit(ArcCase):
 
         self.ss_sensor_time = create_time_index(client, "ss_sensor_time")
 
-        client.channels.create(
-            name="ss_temp_a",
-            index=self.ss_sensor_time.key,
+        create_indexed_channel(
+            client,
+            "ss_temp_a",
             data_type=sy.DataType.FLOAT32,
-            retrieve_if_name_exists=True,
+            index_key=self.ss_sensor_time.key,
         )
-        client.channels.create(
-            name="ss_temp_b",
-            index=self.ss_sensor_time.key,
+        create_indexed_channel(
+            client,
+            "ss_temp_b",
             data_type=sy.DataType.FLOAT32,
-            retrieve_if_name_exists=True,
+            index_key=self.ss_sensor_time.key,
         )
 
         super().setup()

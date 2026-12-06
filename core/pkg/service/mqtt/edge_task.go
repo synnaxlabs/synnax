@@ -119,7 +119,7 @@ func newPublishedTag(
 // validateTagName checks that name is set and that Sparkplug B does not reserve it.
 func validateTagName(name string) error {
 	if name == "" {
-		return errors.Wrap(validate.ErrValidation, "tag: required")
+		return validate.Errorf("the tag name is empty")
 	}
 	if sparkplug.Reserved(name) {
 		return errors.Wrapf(

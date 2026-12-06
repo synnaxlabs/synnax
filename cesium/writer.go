@@ -42,6 +42,8 @@ type Writer struct {
 	skip func(ChannelKey) bool
 	// guarded calls skip with the goroutine marked. It is nil in a release build.
 	guarded func(ChannelKey) bool
+	// log is the writer of the pointer log layout, and nil on the old layout.
+	log *logWriter
 }
 
 // ErrWriterClosed is returned by a call to a Writer that is closed.
@@ -73,6 +75,9 @@ func (w *Writer) Sync() error {
 	w.guard.check()
 	if err := w.check(); err != nil {
 		return err
+	}
+	if w.log != nil {
+		return w.fail(w.log.sync(context.Background()))
 	}
 	return w.fail(w.persist())
 }
@@ -110,6 +115,10 @@ func (w *Writer) Close() error {
 		return w.err
 	}
 	w.closed = true
+	if w.log != nil {
+		w.err = errors.Join(w.err, w.log.close())
+		return w.err
+	}
 	err := w.persist()
 	for _, idx := range w.internal {
 		err = errors.Join(err, idx.Close())
@@ -137,6 +146,18 @@ func (w *Writer) Write(
 		return Frame{}, false, err
 	}
 	skip = w.guardSkip(skip)
+	if w.log != nil {
+		fr, skipped, err := w.log.write(ctx, fr, skip)
+		if err == nil && w.autoCommit {
+			var commitSkipped bool
+			_, commitSkipped, err = w.log.commit(ctx, skip)
+			skipped = skipped || commitSkipped
+		}
+		if err != nil {
+			return Frame{}, false, w.fail(err)
+		}
+		return fr, skipped, nil
+	}
 	var (
 		err           error
 		commitSkipped bool
@@ -174,6 +195,16 @@ func (w *Writer) Commit(
 		return 0, false, err
 	}
 	skip = w.guardSkip(skip)
+	if w.log != nil {
+		if len(indexes) > 0 && !slices.Contains(indexes, w.log.clock) {
+			return telem.TimeStampMin, false, nil
+		}
+		end, skipped, err := w.log.commit(ctx, skip)
+		if err != nil {
+			return 0, false, w.fail(err)
+		}
+		return end, skipped, nil
+	}
 	var (
 		maxTS   = telem.TimeStampMin
 		skipped bool
@@ -218,6 +249,16 @@ func (w *Writer) EndDomain(
 		return false, err
 	}
 	skip = w.guardSkip(skip)
+	if w.log != nil {
+		if !slices.Contains(indexes, w.log.clock) {
+			return false, nil
+		}
+		kept, err := w.log.endStretch(ctx, skip)
+		if err != nil {
+			return false, w.fail(err)
+		}
+		return kept, nil
+	}
 	kept := false
 	for _, idx := range w.internal {
 		if !idx.writingToIdx || !slices.Contains(indexes, idx.idx.ch.Key) {

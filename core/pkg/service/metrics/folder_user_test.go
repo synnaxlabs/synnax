@@ -56,6 +56,7 @@ var _ = Describe("Folder after a user change", func() {
 			DB:      node.DB,
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
+			Group:   groups,
 			Framer:  node.Framer,
 		}))
 		calcs := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
