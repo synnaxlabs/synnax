@@ -783,6 +783,16 @@ func orderingTypes(
 	if !found {
 		return nil, false, true
 	}
+	if lo.ContainsBy(sorts, func(s resolution.Sort) bool { return s.Name == "key" }) {
+		c.report(diagnostics.Errorf(
+			def,
+			"filter %s: %s sorts by key, which the cursor holds as its key; drop "+
+				"@index sorted, since the key already orders ties",
+			where.Name,
+			target.Name,
+		))
+		return nil, false, false
+	}
 	singular := strings.ReplaceAll(casing.TypeSnake(target.Name), "_", " ")
 	if noun, ok := resolution.RetrieveNoun(target); ok {
 		singular = noun

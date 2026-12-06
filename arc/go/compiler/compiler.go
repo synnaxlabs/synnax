@@ -212,10 +212,18 @@ func outputMemorySize(fn ir.Function) (uint32, error) {
 				fn.Key, oParam.Name,
 			)
 		}
-		if oParam.Type.Kind == types.KindString {
+		switch {
+		case oParam.Type.Kind == types.KindString:
 			size += 4
-		} else {
+		case oParam.Type.IsFixedWidth():
 			size += xmath.MustNarrow[uint32](oParam.Type.Density())
+		default:
+			return 0, errors.Newf(
+				"function %s has output %q of type %s, which a named output cannot hold",
+				fn.Key,
+				oParam.Name,
+				oParam.Type,
+			)
 		}
 	}
 	return size, nil

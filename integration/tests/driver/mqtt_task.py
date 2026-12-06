@@ -18,7 +18,12 @@ from examples.mqtt_sim import MQTTSim
 import synnax as sy
 from synnax import mqtt
 from tests.driver.simulator_case import CORE_RACK_NAME, SimulatorCase
-from tests.driver.task import ReadTaskCase, WriteTaskCase
+from tests.driver.task import (
+    ReadTaskCase,
+    WriteTaskCase,
+    create_json_read,
+    create_json_write,
+)
 from x.telem import SampleValue, to_float
 
 WRITE_TIMEOUT = 20 * sy.TimeSpan.SECOND
@@ -40,24 +45,13 @@ def create_plain_entry(
     :param index: The field of bindings whose channel indexes the others. None stamps
         each sample with its arrival time.
     """
-    message = sy.icd.Message(
-        name=topic, payload=sy.icd.JSONPayload(fields=[f for f, _ in bindings])
-    )
-    ic = client.icds.create(name=topic, messages=[message])
+    icd, message = create_json_read(client, topic, bindings, index)
     return mqtt.PlainReadEntry(
         topic=topic,
         qos=qos,
         retained_ignored=retained_ignored,
-        icd=ic.key,
-        messages=[
-            sy.icd.ReadMessage(
-                message=message.key,
-                index=None if index is None else index.key,
-                bindings=[
-                    sy.icd.ReadBinding(field=f.key, channel=ch) for f, ch in bindings
-                ],
-            )
-        ],
+        icd=icd,
+        messages=[message],
     )
 
 
@@ -74,22 +68,8 @@ def create_plain_target(
     :param bindings: Each field that a command channel fills, with the channel.
     :param fields: The other fields of the message. Each sends its default.
     """
-    message = sy.icd.Message(
-        name=topic,
-        payload=sy.icd.JSONPayload(fields=[f for f, _ in bindings] + (fields or [])),
-    )
-    ic = client.icds.create(name=topic, messages=[message])
-    return mqtt.PlainWriteTarget(
-        topic=topic,
-        icd=ic.key,
-        message=sy.icd.WriteMessage(
-            message=message.key,
-            bindings=[
-                sy.icd.ChannelWriteBinding(field=f.key, channel=ch)
-                for f, ch in bindings
-            ],
-        ),
-    )
+    icd, message = create_json_write(client, topic, bindings, fields)
+    return mqtt.PlainWriteTarget(topic=topic, icd=icd, message=message)
 
 
 @contextmanager

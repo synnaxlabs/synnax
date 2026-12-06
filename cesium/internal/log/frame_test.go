@@ -11,11 +11,14 @@ package log_test
 
 import (
 	"encoding/binary"
+	"os"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -115,6 +118,29 @@ var _ = Describe("Frame", func() {
 		},
 		refusalEntries(frameRefusals),
 	)
+
+	It("Should give the size of a frame from its header alone", func() {
+		f := log.Frame{Count: 1, Sequence: 9, Entries: entries}
+		b := f.Append(nil, db, generation, 8_192)
+		b[40] ^= 0xFF
+		size, ok := log.FrameSize(b[:log.FrameHeaderSize])
+		Expect(ok).To(BeTrue())
+		Expect(size).To(Equal(f.Size()))
+	})
+
+	DescribeTable(
+		"Should give no size for a header that breaks the format",
+		func(b []byte) {
+			_, ok := log.FrameSize(b)
+			Expect(ok).To(BeFalse())
+		},
+		Entry("a short header", le32(0x464C5043, 0, 0, 0)),
+		Entry("no magic", concat(le32(0x464C5044, 0, 0, 0), make([]byte, 16))),
+		Entry(
+			"entries past the largest frame",
+			concat(le32(0x464C5043, 0, log.MaxFrame-31, 0), make([]byte, 16)),
+		),
+	)
 })
 
 var _ = Describe("Header", func() {
@@ -203,4 +229,72 @@ var _ = Describe("Header", func() {
 		Expect(log.DecodeHeader(make([]byte, 63), db, generation, 0)).Error().
 			To(MatchError(ContainSubstring("needs 64 bytes, but 63 remain")))
 	})
+
+	It("Should give the crc field of the first copy as its crc", func() {
+		b := header.Encode(0)
+		Expect(header.CRC()).To(Equal(binary.LittleEndian.Uint32(b[60:])))
+		Expect(header.CRC()).ToNot(Equal(
+			binary.LittleEndian.Uint32(header.Encode(log.HeaderCopy)[60:]),
+		))
+	})
+
+	It("Should write both copies to the start of a log file", func() {
+		fs := xfs.NewMem()
+		f := MustSucceed(fs.Open(logName, os.O_CREATE|os.O_RDWR))
+		Expect(log.WriteHeader(f, header)).To(Succeed())
+		Expect(f.Close()).To(Succeed())
+		b := fileBytes(fs)
+		Expect(b).To(HaveLen(log.HeaderCopy + log.HeaderSize))
+		Expect(b[:log.HeaderSize]).To(Equal(header.Encode(0)))
+		Expect(b[log.HeaderSize:log.HeaderCopy]).To(Equal(
+			make([]byte, log.HeaderCopy-log.HeaderSize),
+		))
+		Expect(b[log.HeaderCopy:]).To(Equal(header.Encode(log.HeaderCopy)))
+	})
+
+	DescribeTable(
+		"Should return the error of a copy that fails to write",
+		func(at int64, written []int64) {
+			w := &refusingWriter{at: at}
+			Expect(log.WriteHeader(w, header)).To(MatchError(errRefused))
+			Expect(w.written).To(Equal(written))
+		},
+		Entry("first copy", int64(0), []int64(nil)),
+		Entry("second copy", int64(log.HeaderCopy), []int64{0}),
+	)
+
+	DescribeTable(
+		"Should give the database that a header names, with no check",
+		func(b []byte) {
+			Expect(MustBeOk(log.HeaderDB(b))).To(Equal(uint64(db)))
+		},
+		Entry("a valid copy", header.Encode(0)),
+		Entry("a copy that fails its check", func() []byte {
+			b := header.Encode(0)
+			b[60] ^= 0xFF
+			return b
+		}()),
+		Entry("a log file", concat(header.Encode(0), make([]byte, log.FramesStart))),
+	)
+
+	It("Should give no database for bytes shorter than a header", func() {
+		Expect(log.HeaderDB(header.Encode(0)[:log.HeaderSize-1])).To(BeZero())
+	})
 })
+
+var errRefused = errors.New("refused")
+
+// refusingWriter fails the write at offset at with errRefused, and records the offsets
+// of the writes that it takes.
+type refusingWriter struct {
+	at      int64
+	written []int64
+}
+
+func (w *refusingWriter) WriteAt(p []byte, off int64) (int, error) {
+	if off == w.at {
+		return 0, errRefused
+	}
+	w.written = append(w.written, off)
+	return len(p), nil
+}

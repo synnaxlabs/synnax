@@ -284,7 +284,6 @@ def _assert_group_rotation_transform(
     Uses angular displacement to verify rotation. Each symbol should have
     rotated by approximately ±90 degrees around the group center.
     """
-    # Calculate initial center
     initial_center_x = sum(box_center_x(pos) for pos in initial_positions) / len(
         initial_positions
     )
@@ -292,7 +291,6 @@ def _assert_group_rotation_transform(
         initial_positions
     )
 
-    # Calculate current center
     current_center_x = sum(box_center_x(pos) for pos in current_positions) / len(
         current_positions
     )
@@ -360,7 +358,6 @@ class Alignment(ConsoleCase):
         schematic = console.pages.create(Schematic, "set_output_schematic")
         self._cleanup_pages.append(schematic.page_name)
 
-        # Set up Symbols
         valve_threeway = schematic.create_symbol(
             Valve(
                 label=CHANNEL_NAME,

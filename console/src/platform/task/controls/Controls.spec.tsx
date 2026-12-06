@@ -25,6 +25,7 @@ import {
   isRedeployHidden,
   renderInTaskForm,
   renderInTaskFormWithClient,
+  type RenderInTaskFormWithClientOptions,
 } from "@/platform/task/testutil";
 import { findIconButton, queryIconButton } from "@/testutil";
 
@@ -54,6 +55,20 @@ const runningValues = (overrides: { configHash?: string; rack?: number } = {}) =
   }),
 });
 
+/** Renders the controls with mock deploy and stop handlers in a task form. */
+const renderControls = async (
+  options: RenderInTaskFormWithClientOptions,
+  props: { configuring?: boolean } = {},
+) => {
+  const onDeploy = vi.fn();
+  const onStop = vi.fn();
+  const rendered = await renderInTaskFormWithClient(
+    <Task.Controls.Controls onDeploy={onDeploy} onStop={onStop} {...props} />,
+    { client, ...options },
+  );
+  return { ...rendered, onDeploy, onStop };
+};
+
 const ACME: Task.Integration = {
   prefix: "acme",
   name: "Acme",
@@ -63,14 +78,10 @@ const ACME: Task.Integration = {
 
 describe("Controls.Controls", () => {
   it("should block Start when no running Driver has the integration", async () => {
-    const { container } = await renderInTaskFormWithClient(
-      <Task.Controls.Controls onDeploy={vi.fn()} onStop={vi.fn()} />,
-      {
-        client,
-        values: { key: "1", type: "acme_read" },
-        registry: createRegistry({ integrations: [ACME] }),
-      },
-    );
+    const { container } = await renderControls({
+      values: { key: "1", type: "acme_read" },
+      registry: createRegistry({ integrations: [ACME] }),
+    });
     expect(await screen.findByText("No running Driver has Acme enabled")).toBeTruthy();
     expect(screen.getByText("Start a Driver with Acme enabled.")).toBeTruthy();
     const play = await findIconButton(container, "play");
@@ -90,21 +101,16 @@ describe("Controls.Controls", () => {
     };
     await createRunningRack(client, beta.prefix);
     const taskRack = await createTaskRack(beta.prefix);
-    const onDeploy = vi.fn();
-    const rendered = await renderInTaskFormWithClient(
-      <Task.Controls.Controls onDeploy={onDeploy} onStop={vi.fn()} />,
-      {
-        client,
-        values: {
-          key: "1",
-          type: `${beta.prefix}_read`,
-          rack: taskRack.key,
-          status: taskStatus,
-        },
-        registry: createRegistry({ integrations: [beta] }),
+    const rendered = await renderControls({
+      values: {
+        key: "1",
+        type: `${beta.prefix}_read`,
+        rack: taskRack.key,
+        status: taskStatus,
       },
-    );
-    return { ...rendered, taskRack, onDeploy };
+      registry: createRegistry({ integrations: [beta] }),
+    });
+    return { ...rendered, taskRack };
   };
 
   it("should warn about a stopped task rack and keep Start enabled", async () => {
@@ -139,15 +145,10 @@ describe("Controls.Controls", () => {
   });
 
   it("should keep Stop and the status of a running task no rack can run", async () => {
-    const onStop = vi.fn();
-    const { container } = await renderInTaskFormWithClient(
-      <Task.Controls.Controls onDeploy={vi.fn()} onStop={onStop} />,
-      {
-        client,
-        values: { ...runningValues(), type: "acme_read" },
-        registry: createRegistry({ integrations: [ACME] }),
-      },
-    );
+    const { container, onStop } = await renderControls({
+      values: { ...runningValues(), type: "acme_read" },
+      registry: createRegistry({ integrations: [ACME] }),
+    });
     await screen.findByText("Running smoothly");
     expect(screen.queryByText("No running Driver has Acme enabled")).toBeNull();
     fireEvent.click(await findIconButton(container, "stop"));
@@ -155,47 +156,34 @@ describe("Controls.Controls", () => {
   });
 
   it("should not block Start for a task type of no integration", async () => {
-    const onDeploy = vi.fn();
-    const { container } = await renderInTaskFormWithClient(
-      <Task.Controls.Controls onDeploy={onDeploy} onStop={vi.fn()} />,
-      {
-        client,
-        values: { key: "1", type: "arc" },
-        registry: createRegistry({ integrations: [ACME] }),
-      },
-    );
+    const { container, onDeploy } = await renderControls({
+      values: { key: "1", type: "arc" },
+      registry: createRegistry({ integrations: [ACME] }),
+    });
     fireEvent.click(await findIconButton(container, "play"));
     expect(onDeploy).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/No running Driver has/)).toBeNull();
   });
 
   it("should invoke onDeploy when the start button is pressed", async () => {
-    const onDeploy = vi.fn();
-    const { container } = await renderInTaskFormWithClient(
-      <Task.Controls.Controls onDeploy={onDeploy} onStop={vi.fn()} />,
-      { client, values: { key: "1" } },
-    );
+    const { container, onDeploy } = await renderControls({ values: { key: "1" } });
     fireEvent.click(await findIconButton(container, "play"));
     expect(onDeploy).toHaveBeenCalledTimes(1);
   });
 
   it("should invoke onStop when the task is running", async () => {
-    const onDeploy = vi.fn();
-    const onStop = vi.fn();
-    const { container } = await renderInTaskFormWithClient(
-      <Task.Controls.Controls onDeploy={onDeploy} onStop={onStop} />,
-      { client, values: runningValues() },
-    );
+    const { container, onDeploy, onStop } = await renderControls({
+      values: runningValues(),
+    });
     fireEvent.click(await findIconButton(container, "stop"));
     expect(onStop).toHaveBeenCalledTimes(1);
     expect(onDeploy).not.toHaveBeenCalled();
   });
 
   it("should keep only stop enabled on a running task while it configures", async () => {
-    const onStop = vi.fn();
-    const { container } = await renderInTaskFormWithClient(
-      <Task.Controls.Controls configuring onDeploy={vi.fn()} onStop={onStop} />,
-      { client, values: runningValues({ configHash: "stale" }) },
+    const { container, onStop } = await renderControls(
+      { values: runningValues({ configHash: "stale" }) },
+      { configuring: true },
     );
     await screen.findByText("Configuring task");
     const redeploy = screen.getByRole("button", { name: "Redeploy" });
@@ -205,30 +193,23 @@ describe("Controls.Controls", () => {
   });
 
   it("should not invoke onDeploy when the task has no key", async () => {
-    const onDeploy = vi.fn();
-    const { container } = await renderInTaskFormWithClient(
-      <Task.Controls.Controls onDeploy={onDeploy} onStop={vi.fn()} />,
-      { client, values: { key: undefined } },
-    );
+    const { container, onDeploy } = await renderControls({
+      values: { key: undefined },
+    });
     fireEvent.click(await findIconButton(container, "play"));
     expect(onDeploy).not.toHaveBeenCalled();
   });
 
   it("should collapse the redeploy button when the running config matches", async () => {
-    const { container } = await renderInTaskFormWithClient(
-      <Task.Controls.Controls onDeploy={vi.fn()} onStop={vi.fn()} />,
-      { client, values: runningValues() },
-    );
+    const { container } = await renderControls({ values: runningValues() });
     await findIconButton(container, "stop");
     expect(isRedeployHidden()).toBe(true);
   });
 
   it("should invoke onDeploy from the redeploy button when the task has drifted", async () => {
-    const onDeploy = vi.fn();
-    await renderInTaskFormWithClient(
-      <Task.Controls.Controls onDeploy={onDeploy} onStop={vi.fn()} />,
-      { client, values: runningValues({ configHash: "stale" }) },
-    );
+    const { onDeploy } = await renderControls({
+      values: runningValues({ configHash: "stale" }),
+    });
     await clickRedeploy();
     expect(onDeploy).toHaveBeenCalledTimes(1);
   });
@@ -236,10 +217,7 @@ describe("Controls.Controls", () => {
   it("should disable the redeploy button while a command is in flight", async () => {
     const values = runningValues({ configHash: "stale" });
     values.status = { ...values.status, variant: "loading" };
-    await renderInTaskFormWithClient(
-      <Task.Controls.Controls onDeploy={vi.fn()} onStop={vi.fn()} />,
-      { client, values },
-    );
+    await renderControls({ values });
     await waitFor(() => expect(isRedeployHidden()).toBe(false));
     const button = screen.getByText("Redeploy").closest("button");
     assert(button != null);
@@ -247,10 +225,9 @@ describe("Controls.Controls", () => {
   });
 
   it("should collapse the redeploy button when the task is not running", async () => {
-    const { container } = await renderInTaskFormWithClient(
-      <Task.Controls.Controls onDeploy={vi.fn()} onStop={vi.fn()} />,
-      { client, values: { key: "1", rack: 2, config: CONFIG } },
-    );
+    const { container } = await renderControls({
+      values: { key: "1", rack: 2, config: CONFIG },
+    });
     await findIconButton(container, "play");
     expect(isRedeployHidden()).toBe(true);
   });
@@ -267,10 +244,9 @@ describe("Controls.Controls", () => {
   });
 
   it("should expand the status on click and contract it on a second click", async () => {
-    await renderInTaskFormWithClient(
-      <Task.Controls.Controls onDeploy={vi.fn()} onStop={vi.fn()} />,
-      { client, values: { status: createTaskStatus({ message: "Running smoothly" }) } },
-    );
+    await renderControls({
+      values: { status: createTaskStatus({ message: "Running smoothly" }) },
+    });
     expect(screen.queryByText("Copy diagnostics")).toBeNull();
     fireEvent.click(await screen.findByText("Running smoothly"));
     expect(await screen.findByText("Copy diagnostics")).toBeTruthy();
@@ -300,19 +276,18 @@ describe("Controls.Controls", () => {
       ["Start", "the config that the task last ran", CONFIG_HASH],
       ["Start", "the config whose run ended in an error", CONFIG_HASH, "error"],
     ])("should name the start button %s for %s", async (name, _, deployed, variant) => {
-      const { container } = await renderInTaskFormWithClient(
-        <Task.Controls.Controls onDeploy={vi.fn()} onStop={vi.fn()} />,
-        { client, values: stoppedValues(deployed, variant) },
-      );
+      const { container } = await renderControls({
+        values: stoppedValues(deployed, variant),
+      });
       const start = await findIconButton(container, "play");
       await waitFor(() => expect(start.getAttribute("aria-label")).toBe(name));
     });
 
     it("should name the start button Deploy and start for a user who cannot edit", async () => {
-      const { container } = await renderInTaskFormWithClient(
-        <Task.Controls.Controls onDeploy={vi.fn()} onStop={vi.fn()} />,
-        { client, values: stoppedValues("stale"), mode: "preview" },
-      );
+      const { container } = await renderControls({
+        values: stoppedValues("stale"),
+        mode: "preview",
+      });
       const start = await findIconButton(container, "play");
       await waitFor(() =>
         expect(start.getAttribute("aria-label")).toBe("Deploy and start"),
@@ -327,10 +302,7 @@ describe("Controls.Controls", () => {
       screen.getByRole("button", { name });
 
     it("should turn data saving off from the footer", async () => {
-      const { form } = await renderInTaskFormWithClient(
-        <Task.Controls.Controls onDeploy={vi.fn()} onStop={vi.fn()} />,
-        { client, values: { config: SETTINGS } },
-      );
+      const { form } = await renderControls({ values: { config: SETTINGS } });
       const button = await waitFor(() => getSetting("Data saving"));
       expect(button.textContent).toBe("On");
       fireEvent.click(button);
@@ -339,10 +311,7 @@ describe("Controls.Controls", () => {
     });
 
     it("should turn auto start on from the footer", async () => {
-      const { form } = await renderInTaskFormWithClient(
-        <Task.Controls.Controls onDeploy={vi.fn()} onStop={vi.fn()} />,
-        { client, values: { config: SETTINGS } },
-      );
+      const { form } = await renderControls({ values: { config: SETTINGS } });
       const button = await waitFor(() => getSetting("Auto start"));
       expect(button.textContent).toBe("Off");
       fireEvent.click(button);
@@ -351,10 +320,10 @@ describe("Controls.Controls", () => {
     });
 
     it("should show the settings in preview mode without letting them change", async () => {
-      const { form } = await renderInTaskFormWithClient(
-        <Task.Controls.Controls onDeploy={vi.fn()} onStop={vi.fn()} />,
-        { client, values: { config: SETTINGS }, mode: "preview" },
-      );
+      const { form } = await renderControls({
+        values: { config: SETTINGS },
+        mode: "preview",
+      });
       const button = await waitFor(() => getSetting("Data saving"));
       expect(button.getAttribute("aria-disabled")).toBe("true");
       fireEvent.click(button);
@@ -362,10 +331,7 @@ describe("Controls.Controls", () => {
     });
 
     it("should leave out a setting the config does not carry", async () => {
-      await renderInTaskFormWithClient(
-        <Task.Controls.Controls onDeploy={vi.fn()} onStop={vi.fn()} />,
-        { client, values: { config: { channels: [], autoStart: false } } },
-      );
+      await renderControls({ values: { config: { channels: [], autoStart: false } } });
       await waitFor(() => getSetting("Auto start"));
       expect(screen.queryByRole("button", { name: "Data saving" })).toBeNull();
     });
@@ -374,10 +340,10 @@ describe("Controls.Controls", () => {
   describe("permission to command the task", () => {
     it("should show a viewer the status without any action", async () => {
       const viewer = await roles.get("Viewer");
-      const { container } = await renderInTaskFormWithClient(
-        <Task.Controls.Controls onDeploy={vi.fn()} onStop={vi.fn()} />,
-        { client: viewer, values: runningValues({ configHash: "stale" }) },
-      );
+      const { container } = await renderControls({
+        client: viewer,
+        values: runningValues({ configHash: "stale" }),
+      });
       await waitFor(() => expect(screen.getByText("Running smoothly")).toBeTruthy());
       expect(queryIconButton(container, "stop")).toBeNull();
       expect(queryIconButton(container, "play")).toBeNull();
@@ -386,10 +352,10 @@ describe("Controls.Controls", () => {
 
     it("should offer an operator the full action row", async () => {
       const operator = await roles.get("Operator");
-      const { container } = await renderInTaskFormWithClient(
-        <Task.Controls.Controls onDeploy={vi.fn()} onStop={vi.fn()} />,
-        { client: operator, values: runningValues({ configHash: "stale" }) },
-      );
+      const { container } = await renderControls({
+        client: operator,
+        values: runningValues({ configHash: "stale" }),
+      });
       await findIconButton(container, "stop");
       await waitFor(() => expect(isRedeployHidden()).toBe(false));
     });
