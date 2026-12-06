@@ -18,6 +18,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Command } from "@/app/command";
 import { Panel } from "@/app/panel";
+import { Command as FeatureCommand } from "@/feature/command";
 import { focusResource, primePanel } from "@/platform/panel/testutil";
 import { Session } from "@/session";
 import { createConsoleWrapper, type TestStore } from "@/testutil";
@@ -113,6 +114,43 @@ describe("Command.Sheet", () => {
     await renderSheet();
     toggleSheet();
     expect(screen.queryByText("Undo")).toBeNull();
+  });
+
+  it("should scroll a long list down, never across", async () => {
+    await renderSheet(
+      undefined,
+      <Shortcut.Area active name="Schematic">
+        {Object.keys(Command.BINDINGS)
+          .filter((command) => command !== FeatureCommand.SHEET_COMMAND)
+          .map((command) => (
+            <Provide key={command} command={command} />
+          ))}
+      </Shortcut.Area>,
+    );
+    toggleSheet();
+    const body = document.querySelector(".console-shortcut-sheet__body");
+    if (body == null) throw new Error("no body");
+    expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+    expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth);
+  });
+
+  it("should keep its size while a search narrows the list", async () => {
+    await renderSheet("Schematic");
+    toggleSheet();
+    const dialog = document.querySelector(".console-shortcut-sheet__dialog");
+    if (dialog == null) throw new Error("no dialog");
+    const { height } = dialog.getBoundingClientRect();
+    fireEvent.change(searchField(), { target: { value: "undo" } });
+    expect(dialog.getBoundingClientRect().height).toEqual(height);
+  });
+
+  it("should size the search icon to the search text", async () => {
+    await renderSheet();
+    toggleSheet();
+    const icon = document.querySelector(".lyra-icon--search");
+    if (icon == null) throw new Error("no search icon");
+    const text = parseFloat(getComputedStyle(searchField()).fontSize);
+    expect(icon.getBoundingClientRect().height).toBeCloseTo(text, 0);
   });
 
   it("should put the focus in the search field when it opens", async () => {
