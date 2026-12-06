@@ -29,6 +29,8 @@ class ForceBridgeTable(Analog):
         custom_scale (str): "none", "linear", "map", "table"
     """
 
+    chan_type = "Force bridge table"
+
     def __init__(
         self,
         layout: LayoutClient,
@@ -44,13 +46,7 @@ class ForceBridgeTable(Analog):
         electrical_units: sy.ni.ElectricalUnits | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Force bridge table",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Force units", force_units)
         self._configure_dropdown("Bridge configuration", bridge_configuration)

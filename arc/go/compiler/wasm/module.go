@@ -23,7 +23,6 @@ type FunctionType struct {
 	Results []ValueType
 }
 
-// function represents a WASM function.
 type function struct {
 	Locals  []ValueType
 	Body    []byte
@@ -37,7 +36,6 @@ type Import struct {
 	TypeIdx uint32
 }
 
-// export represents an exported item.
 type export struct {
 	Name  string
 	Kind  ExportKind
@@ -351,7 +349,6 @@ type localGroup struct {
 	typ   ValueType
 }
 
-// groupLocalsByType groups consecutive locals of the same type.
 func groupLocalsByType(locals []ValueType) []localGroup {
 	if len(locals) == 0 {
 		return nil

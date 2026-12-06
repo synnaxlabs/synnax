@@ -53,6 +53,25 @@ var _ = Describe("TS Types Plugin", func() {
 	})
 
 	Describe("Generate", func() {
+		It("Should generate a fixed-size array field as a tuple", func() {
+			resp := MustGenerate(`
+				@ts output "out"
+
+				Point struct {
+					pos float64[3]
+					origin float64[2]?
+					scale float64[2] = [1, 1]
+				}
+			`, "point", loader, typesPlugin)
+			ExpectContent(resp, "types.gen.ts").
+				ToContain(
+					"pos: z.tuple([z.number(), z.number(), z.number()]),",
+					"origin: zod.nullToUndefined(z.tuple([z.number(), z.number()])),",
+					"scale: z.tuple([z.number(), z.number()]).default([1, 1]),",
+				).
+				ToNotContain("z.number().array()")
+		})
+
 		It("Should generate the recursive Where of a filter", func() {
 			AddFilterSchema(loader)
 			resp := MustGenerate(ThingFilter, "thing", loader, typesPlugin)
@@ -489,6 +508,13 @@ var _ = Describe("TS Types Plugin", func() {
 					counts  uint32[] {
 						@ts type "number"
 					}
+					axes    uint32[3] {
+						@ts type "number"
+					}
+					bounded uint32[2] = [1, 1] {
+						@ts type "number"
+						@validate max 10
+					}
 					rate    float64 {
 						@ts type "number"
 					}
@@ -500,6 +526,10 @@ var _ = Describe("TS Types Plugin", func() {
 					"serial: z.int().nonnegative().default(0),",
 					"offset: z.int(),",
 					"counts: z.int().nonnegative().array()",
+					"axes: z.tuple([z.int().nonnegative(), z.int().nonnegative(), "+
+						"z.int().nonnegative()]),",
+					"bounded: z.tuple([z.int().nonnegative().max(10), "+
+						"z.int().nonnegative().max(10)]).default([1, 1]),",
 					"rate: z.number(),",
 				)
 			},

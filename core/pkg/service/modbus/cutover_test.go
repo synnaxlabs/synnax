@@ -562,6 +562,30 @@ var _ = Describe("Cutover", func() {
 			},
 		)
 
+		It("Should keep the bit write key of an enabled task channel over a whole one "+
+			"of a disabled task channel", func(ctx SpecContext) {
+			write := modbus.WriteConfig{Channels: []modbus.WriteChannel{
+				{Variant: modbus.HoldingRegisterBitWriteChannel{
+					BaseWriteChannel: modbus.BaseWriteChannel{Key: "a", Address: 2},
+					RegisterBit:      modbus.RegisterBit{Bit: 3},
+				}},
+				{Variant: modbus.HoldingRegisterWriteChannel{
+					BaseWriteChannel: modbus.BaseWriteChannel{
+						Key:      "b",
+						Address:  2,
+						Disabled: true,
+					},
+					RegisterValue: modbus.RegisterValue{DataType: telem.Uint16T},
+				}},
+			}}
+			s := bind(ctx, nil, map[string]any{
+				"holding-register-bit-output-2-3":  flag.Key(),
+				"holding-register-output-2-uint16": valve.Key(),
+			}, write)
+			Expect(s.Writes).To(HaveLen(1))
+			Expect(s.Writes[0].Channel).To(Equal(flag.Key()))
+		})
+
 		It("Should apply the write key of a task channel before one it overlaps", func(
 			ctx SpecContext,
 		) {

@@ -17,7 +17,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apirack "github.com/synnaxlabs/synnax/pkg/api/rack"
@@ -43,19 +42,6 @@ import (
 )
 
 var rackType = resource.ID{Type: resource.TypeRack}
-
-// denied matches an error that denies u the action on object.
-func denied(u user.User, action access.Action, object resource.ID) types.GomegaMatcher {
-	return SatisfyAll(
-		MatchError(access.ErrDenied),
-		MatchError(ContainSubstring(
-			"%s cannot %s %s",
-			u.ResourceID(),
-			action,
-			object,
-		)),
-	)
-}
 
 // need is an action on an object.
 type need struct {
@@ -178,7 +164,7 @@ var _ = Describe("Create", func() {
 			Expect(create(
 				AuthedCtx(ctx, u),
 				apirack.CreateRequest{Racks: []rack.Rack{{Key: key, Name: "New"}}},
-			)).Error().To(denied(u, needs[refused].action, needs[refused].object))
+			)).Error().To(Denied(u, needs[refused].action, needs[refused].object))
 			Expect(svc.Rack.NewRetrieve().
 				Where(rack.MatchKeys(key)).
 				Exists(ctx, db)).To(BeFalse())
@@ -290,7 +276,7 @@ var _ = Describe("Dispatch", func() {
 		g := createDeviceGroup(ctx, "Dispatch denied")
 		grant(ctx, access.ActionUpdate, u.ResourceID(), g.ResourceID())
 		Expect(dispatchGroup(ctx, u, r, g)).
-			Error().To(denied(u, access.ActionUpdate, r.ResourceID()))
+			Error().To(Denied(u, access.ActionUpdate, r.ResourceID()))
 		Expect(retrieveRack(ctx, r.Key).Group).To(BeNil())
 	})
 	It("Should refuse the actions without update on the group", func(ctx SpecContext) {
@@ -299,7 +285,7 @@ var _ = Describe("Dispatch", func() {
 		g := createDeviceGroup(ctx, "Dispatch group denied")
 		grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
 		Expect(dispatchGroup(ctx, u, r, g)).
-			Error().To(denied(u, access.ActionUpdate, g.ResourceID()))
+			Error().To(Denied(u, access.ActionUpdate, g.ResourceID()))
 		Expect(retrieveRack(ctx, r.Key).Group).To(BeNil())
 	})
 })
@@ -400,7 +386,7 @@ var _ = Describe("Dispatch rename", func() {
 			Expect(dispatch(
 				AuthedCtx(ctx, u),
 				renameTo(r.Key, "After"),
-			)).Error().To(denied(u, access.ActionUpdate, refused(ctx, r)))
+			)).Error().To(Denied(u, access.ActionUpdate, refused(ctx, r)))
 			Expect(retrieveRack(ctx, r.Key).Name).To(Equal("Before"))
 		},
 		Entry("without update on the rack", statusOf, rackID),
@@ -583,7 +569,7 @@ var _ = Describe("Delete", func() {
 			Expect(del(
 				AuthedCtx(ctx, u),
 				apirack.DeleteRequest{Keys: []rack.Key{r.Key}},
-			)).Error().To(denied(u, needs[refused].action, needs[refused].object))
+			)).Error().To(Denied(u, needs[refused].action, needs[refused].object))
 			MustSucceed(svc.Auth.Authenticate(ctx, token))
 		},
 		Entry("without delete on the rack", 0),
@@ -698,17 +684,6 @@ func createDeviceGroup(ctx SpecContext, name string) group.Group {
 }
 
 var _ = Describe("Dispatch group move", func() {
-	// denied matches an error that denies the subject the action on object.
-	denied := func(
-		subject resource.ID,
-		action access.Action,
-		object resource.ID,
-	) types.GomegaMatcher {
-		return SatisfyAll(
-			MatchError(access.ErrDenied),
-			MatchError(ContainSubstring("%s cannot %s %s", subject, action, object)),
-		)
-	}
 	move := func(
 		ctx SpecContext,
 		u user.User,
@@ -739,7 +714,7 @@ var _ = Describe("Dispatch group move", func() {
 			g := createDeviceGroup(ctx, "Set group denied")
 			grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
 			Expect(move(ctx, u, g, r)).
-				Error().To(denied(u.ResourceID(), access.ActionUpdate, g.ResourceID()))
+				Error().To(Denied(u, access.ActionUpdate, g.ResourceID()))
 			Expect(retrieveRack(ctx, r.Key).Group).To(BeNil())
 		},
 	)
@@ -763,7 +738,7 @@ var _ = Describe("Dispatch group move", func() {
 			)
 			Expect(move(ctx, u, to, r)).
 				Error().
-				To(denied(u.ResourceID(), access.ActionUpdate, from.ResourceID()))
+				To(Denied(u, access.ActionUpdate, from.ResourceID()))
 			Expect(retrieveRack(ctx, r.Key).Group).To(Equal(&from.Key))
 		},
 	)
@@ -773,7 +748,7 @@ var _ = Describe("Dispatch group move", func() {
 		g := createDeviceGroup(ctx, "Set group rack denied")
 		grant(ctx, access.ActionUpdate, u.ResourceID(), g.ResourceID())
 		Expect(move(ctx, u, g, r)).
-			Error().To(denied(u.ResourceID(), access.ActionUpdate, r.ResourceID()))
+			Error().To(Denied(u, access.ActionUpdate, r.ResourceID()))
 		Expect(retrieveRack(ctx, r.Key).Group).To(BeNil())
 	})
 	It(
@@ -811,7 +786,7 @@ var _ = Describe("Create in a group", func() {
 			Expect(create(
 				AuthedCtx(ctx, u),
 				apirack.CreateRequest{Racks: []rack.Rack{{Name: "New", Group: &g.Key}}},
-			)).Error().To(denied(u, access.ActionUpdate, g.ResourceID()))
+			)).Error().To(Denied(u, access.ActionUpdate, g.ResourceID()))
 		},
 	)
 	It("Should create the rack with update on the group", func(ctx SpecContext) {

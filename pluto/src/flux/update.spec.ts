@@ -24,9 +24,12 @@ const BASE_UPDATE_PARAMS: Pick<Flux.CreateUpdateParams<number>, "name" | "verbs"
 };
 
 /** Renders an update hook of the base params that runs update. */
-const renderUpdate = (update: Flux.CreateUpdateParams<number>["update"]) => {
+const renderUpdate = (
+  update: Flux.CreateUpdateParams<number>["update"],
+  params?: Flux.UseDirectUpdateParams<number>,
+) => {
   const { useUpdate } = Flux.createUpdate<number>({ ...BASE_UPDATE_PARAMS, update });
-  return renderHook(useUpdate, { wrapper });
+  return renderHook(() => useUpdate(params), { wrapper });
 };
 
 describe("update", () => {
@@ -177,11 +180,7 @@ describe("update", () => {
         return true;
       });
       const update = vi.fn().mockRejectedValue(new Error("update failed"));
-      const { useUpdate } = Flux.createUpdate<number>({
-        ...BASE_UPDATE_PARAMS,
-        update,
-      });
-      const { result } = renderHook(() => useUpdate({ beforeUpdate }), { wrapper });
+      const { result } = renderUpdate(update, { beforeUpdate });
       await act(async () => {
         await result.current.updateAsync(42, { signal: controller.signal });
       });
@@ -203,11 +202,7 @@ describe("update", () => {
         return true;
       });
       const update = vi.fn().mockRejectedValue(new Error("update failed"));
-      const { useUpdate } = Flux.createUpdate<number>({
-        ...BASE_UPDATE_PARAMS,
-        update,
-      });
-      const { result } = renderHook(() => useUpdate({ beforeUpdate }), { wrapper });
+      const { result } = renderUpdate(update, { beforeUpdate });
       await act(async () => {
         await result.current.updateAsync(42, { signal: controller.signal });
       });
@@ -221,11 +216,7 @@ describe("update", () => {
         rollbacks.push(rollback);
         return false;
       });
-      const { useUpdate } = Flux.createUpdate<number>({
-        ...BASE_UPDATE_PARAMS,
-        update,
-      });
-      const { result } = renderHook(() => useUpdate({ beforeUpdate }), { wrapper });
+      const { result } = renderUpdate(update, { beforeUpdate });
       await act(async () => {
         await result.current.updateAsync(42, { signal: controller.signal });
       });
@@ -239,11 +230,7 @@ describe("update", () => {
         return true;
       });
       const update = vi.fn().mockResolvedValue(false);
-      const { useUpdate } = Flux.createUpdate<number>({
-        ...BASE_UPDATE_PARAMS,
-        update,
-      });
-      const { result } = renderHook(() => useUpdate({ beforeUpdate }), { wrapper });
+      const { result } = renderUpdate(update, { beforeUpdate });
       const updated = await act(
         async () => await result.current.updateAsync(42, { signal: controller.signal }),
       );
@@ -257,11 +244,7 @@ describe("update", () => {
         return true;
       });
       const update = vi.fn().mockResolvedValue(42);
-      const { useUpdate } = Flux.createUpdate<number>({
-        ...BASE_UPDATE_PARAMS,
-        update,
-      });
-      const { result } = renderHook(() => useUpdate({ beforeUpdate }), { wrapper });
+      const { result } = renderUpdate(update, { beforeUpdate });
       const updated = await act(
         async () => await result.current.updateAsync(42, { signal: controller.signal }),
       );
@@ -282,11 +265,7 @@ describe("update", () => {
         return true;
       });
       const update = vi.fn().mockRejectedValue(new Error("update failed"));
-      const { useUpdate } = Flux.createUpdate<number>({
-        ...BASE_UPDATE_PARAMS,
-        update,
-      });
-      const { result } = renderHook(() => useUpdate({ beforeUpdate }), { wrapper });
+      const { result } = renderUpdate(update, { beforeUpdate });
       await act(async () => {
         await result.current.updateAsync(42, { signal: controller.signal });
       });
@@ -311,11 +290,7 @@ describe("update", () => {
         return true;
       });
       const update = vi.fn().mockRejectedValue(new Error("update failed"));
-      const { useUpdate } = Flux.createUpdate<number>({
-        ...BASE_UPDATE_PARAMS,
-        update,
-      });
-      const { result } = renderHook(() => useUpdate({ beforeUpdate }), { wrapper });
+      const { result } = renderUpdate(update, { beforeUpdate });
       await act(async () => {
         await result.current.updateAsync(42, { signal: controller.signal });
       });
@@ -334,11 +309,7 @@ describe("update", () => {
         abortController.abort();
         return false;
       });
-      const { useUpdate } = Flux.createUpdate<number>({
-        ...BASE_UPDATE_PARAMS,
-        update,
-      });
-      const { result } = renderHook(() => useUpdate({ beforeUpdate }), { wrapper });
+      const { result } = renderUpdate(update, { beforeUpdate });
       await act(async () => {
         await result.current.updateAsync(42, { signal: abortController.signal });
       });
@@ -356,11 +327,7 @@ describe("update", () => {
         return true;
       });
       const update = vi.fn().mockRejectedValue(new Error("update failed"));
-      const { useUpdate } = Flux.createUpdate<number>({
-        ...BASE_UPDATE_PARAMS,
-        update,
-      });
-      const { result } = renderHook(() => useUpdate({ beforeUpdate }), { wrapper });
+      const { result } = renderUpdate(update, { beforeUpdate });
       await act(async () => {
         await result.current.updateAsync(42, { signal: controller.signal });
       });
@@ -381,16 +348,7 @@ describe("update", () => {
         await onOptimisticComplete(42);
         throw new Error("update failed");
       });
-      const { useUpdate } = Flux.createUpdate<number>({
-        ...BASE_UPDATE_PARAMS,
-        update,
-      });
-      const { result } = renderHook(
-        () => useUpdate({ beforeUpdate, afterOptimistic }),
-        {
-          wrapper,
-        },
-      );
+      const { result } = renderUpdate(update, { beforeUpdate, afterOptimistic });
       await act(async () => {
         await result.current.updateAsync(42, { signal: controller.signal });
       });
@@ -401,11 +359,7 @@ describe("update", () => {
     it("should pass modified data from beforeUpdate to update", async () => {
       const update = vi.fn().mockResolvedValue(100);
       const beforeUpdate = vi.fn().mockResolvedValue(99);
-      const { useUpdate } = Flux.createUpdate<number>({
-        ...BASE_UPDATE_PARAMS,
-        update,
-      });
-      const { result } = renderHook(() => useUpdate({ beforeUpdate }), { wrapper });
+      const { result } = renderUpdate(update, { beforeUpdate });
       await act(async () => {
         await result.current.updateAsync(42, { signal: controller.signal });
       });
@@ -421,11 +375,7 @@ describe("update", () => {
         await onOptimisticComplete(42);
         return 42;
       });
-      const { useUpdate } = Flux.createUpdate<number>({
-        ...BASE_UPDATE_PARAMS,
-        update,
-      });
-      const { result } = renderHook(() => useUpdate({ afterOptimistic }), { wrapper });
+      const { result } = renderUpdate(update, { afterOptimistic });
       await act(async () => {
         await result.current.updateAsync(42, { signal: controller.signal });
       });
@@ -435,11 +385,7 @@ describe("update", () => {
     it("should not call afterOptimistic when the update never invokes onOptimisticComplete", async () => {
       const afterOptimistic = vi.fn();
       const update = vi.fn().mockResolvedValue(42);
-      const { useUpdate } = Flux.createUpdate<number>({
-        ...BASE_UPDATE_PARAMS,
-        update,
-      });
-      const { result } = renderHook(() => useUpdate({ afterOptimistic }), { wrapper });
+      const { result } = renderUpdate(update, { afterOptimistic });
       await act(async () => {
         await result.current.updateAsync(42, { signal: controller.signal });
       });
@@ -458,14 +404,7 @@ describe("update", () => {
         await onOptimisticComplete(42);
         return 42;
       });
-      const { useUpdate } = Flux.createUpdate<number>({
-        ...BASE_UPDATE_PARAMS,
-        update,
-      });
-      const { result } = renderHook(
-        () => useUpdate({ afterOptimistic, afterSuccess }),
-        { wrapper },
-      );
+      const { result } = renderUpdate(update, { afterOptimistic, afterSuccess });
       await act(async () => {
         await result.current.updateAsync(42, { signal: controller.signal });
       });
@@ -478,11 +417,7 @@ describe("update", () => {
         await onOptimisticComplete(99);
         return 99;
       });
-      const { useUpdate } = Flux.createUpdate<number>({
-        ...BASE_UPDATE_PARAMS,
-        update,
-      });
-      const { result } = renderHook(() => useUpdate({ afterOptimistic }), { wrapper });
+      const { result } = renderUpdate(update, { afterOptimistic });
       await act(async () => {
         await result.current.updateAsync(42, { signal: controller.signal });
       });
@@ -506,16 +441,7 @@ describe("update", () => {
         await onOptimisticComplete(42);
         return 42;
       });
-      const { useUpdate } = Flux.createUpdate<number>({
-        ...BASE_UPDATE_PARAMS,
-        update,
-      });
-      const { result } = renderHook(
-        () => useUpdate({ beforeUpdate, afterOptimistic }),
-        {
-          wrapper,
-        },
-      );
+      const { result } = renderUpdate(update, { beforeUpdate, afterOptimistic });
       await act(async () => {
         await result.current.updateAsync(42, { signal: controller.signal });
       });

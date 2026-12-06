@@ -32,7 +32,6 @@ type Domain struct {
 	Channel channel.Channel
 }
 
-// sampleDensity is the density of telem.TimestampT.
 const sampleDensity = telem.Bit64
 
 func sampleCount(size telem.Size) int64 {
