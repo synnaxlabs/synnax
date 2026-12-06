@@ -1,0 +1,273 @@
+# 123 Freighter - Resource URLs and HTTP methods
+
+- **Author**: Patrick Dotson
+- **Date**: 2026-12-03
+- **Related**:
+  [PR #9213 - SY-6895: RFC 0122 idempotency keys for create calls](https://github.com/synnaxlabs/synnax/pull/9213)
+
+## 0 Summary
+
+The Core moves its HTTP API to resource URLs under `/api/v2`: `GET /channels/{key}`,
+`QUERY /channels`, `POST /channels`, `PATCH /channels/{key}`, and
+`DELETE /channels/{key}`. Bulk writes and actions are custom methods on `POST`, such as
+`POST /channels:batchDelete`. Oracle declares every route once and generates the server
+table and the client bindings. Errors get real status codes and
+`application/problem+json`. The `/api/v1` routes stay for one minor, with `Deprecation`
+and `Sunset` headers, so each client breaks once.
+
+## 1 Motivation
+
+Every unary request is a `POST` to an RPC path (`freighter/go/http/router.go:218`), and
+every error is a `400` (`freighter/go/http/unary_server.go:182`).
+
+- **Methods carry no meaning**: A transport cannot retry a safe read (RFC 9110 §9.2.2),
+  and logs cannot tell a read from a delete.
+- **Methods need resource URLs**: `PUT`, `PATCH`, and `DELETE` act on the resource the
+  URL names (RFC 9110 §9.3.4, §9.3.5, RFC 5789 §2). On `/channel/delete`, a `DELETE`
+  would delete the endpoint.
+- **Routes drift**: The Core (`core/pkg/transport/http/http.go`) and each client write
+  the 198 paths by hand.
+- **Errors hide their class**: RFC 9205 §4.6 asks for "the most applicable status code".
+
+## 2 Principles
+
+1. **The URL names the resource, and the method states the operation**: RFC 9110
+   meanings only, and registered methods, status codes, and header fields only (RFC 9205
+   §3.1, §4.5, §4.7).
+2. **One declaration per route**: Oracle declares each route, and every side uses the
+   generated binding. No hand-written path stays.
+3. **One break per client**: The old routes stay for one minor, then go.
+
+## 3 Design
+
+### 3.0 URL scheme
+
+A collection is a plural kebab-case noun: `/channels`, `/api-keys`, `/ni-devices`. A
+record is `/{collection}/{key}`. A record owned by another nests under it:
+`/ranges/{range}/kv/{key}`. Each collection gets the standard methods that its service
+has:
+
+| Operation          | Route                           | Today              | Response |
+| ------------------ | ------------------------------- | ------------------ | -------- |
+| Get one            | `GET /channels/{key}`           | `channel/retrieve` | `200`    |
+| Retrieve by filter | `QUERY /channels`               | `channel/retrieve` | `200`    |
+| Create             | `POST /channels`                | `channel/create`   | `201`    |
+| Update fields      | `PATCH /channels/{key}`         | `channel/dispatch` | `200`    |
+| Apply actions      | `POST /channels/{key}:dispatch` | `channel/dispatch` | `200`    |
+| Delete one         | `DELETE /channels/{key}`        | `channel/delete`   | `200`    |
+| Delete many        | `POST /channels:batchDelete`    | `channel/delete`   | `200`    |
+
+A create keeps its list body, since RFC 9110 §9.3.3 lets one `POST` create several
+records. It sets `Location` when it creates one. A delete answers `200` with its
+response, such as the cascaded keys of a channel delete, and `204` when that is empty. A
+`GET` sends the request's scalar options in the query string
+(`GET /channels/12?include_status=true`); anything structured uses `QUERY`. A custom
+method is a `:verb` suffix in camel case (Google AIP-136, AIP-235): `POST` when it
+writes, `GET` or `QUERY` when it only reads. Appendix §7 maps every current route.
+
+`QUERY` (RFC 10008) carries the filter in the body, since filters are structured and
+URLs get logged (RFC 10008 §4). `PUT` fits only a full replace by key:
+`PUT /statuses/{key}`. `/api/v2` lets old and new paths coexist for a minor; after that,
+versions follow the Core minor again.
+
+### 3.1 Routes that do not fit
+
+- **Dispatch**: An action sequence with a `dispatch_key` echo. RFC 7396 cannot state
+  array moves, inserts, or renames, and RFC 5789 §2.2 would need a registered media type
+  for our format. It is the custom method `POST /{collection}/{key}:dispatch`.
+- **Batch**: `POST /batch` stays one transaction over many routes. An entry names its
+  route by its Oracle route name, such as `channel.dispatch`. `/api/v1/batch` keeps its
+  path-named entries until phase 11.
+- **Streams**: `GET /frames:write`, `GET /frames:iterate`, `GET /frames:stream`, and
+  `GET /arcs:lsp`. A WebSocket opens with a `GET` upgrade (RFC 6455), whatever the
+  stream writes. Fiber serves HTTP/1.1 only; a Core on HTTP/2 or HTTP/3 needs extended
+  `CONNECT` (RFC 8441, RFC 9220). The design sets no HTTP version (RFC 9205 §4.1).
+- **`connectivity/check`**: Every client minor sends it to learn the Core version and
+  report "incompatible". `POST /api/v1/connectivity/check` stays with no end date,
+  beside `GET /connectivity`.
+- **Singletons and actions**: `GET /auth-methods`, `QUERY /license`,
+  `POST /license:activate`, `POST /sessions:renew` (the caller's session), and the rest
+  in §7.
+
+### 3.2 `PATCH`
+
+`PATCH /{collection}/{key}` takes `application/merge-patch+json` (RFC 7396) on each
+record that has a dispatch route and a `Set` action that is or extends `patch.Set`.
+Passwords have only `SetUsername`, and policies and roles have no dispatch, so none of
+them gets `PATCH`. The Core turns each leaf of the patch into one `patch.Set` on that
+path and applies them in one dispatch. A path outside the `@patch` fields, a `null` on a
+required field, or an array that replaces a list with `@patch` entries fails with `422`
+(RFC 5789 §2.2). The changes apply atomically, as RFC 5789 §2 requires. Merge patch is
+JSON only, so a MessagePack client sends JSON here.
+
+A `415` carries `Accept-Patch: application/merge-patch+json` (RFC 5789 §2.2), and so
+does an `OPTIONS` on the record (RFC 5789 §3.1). A merge patch sets values outright, so
+it needs no `If-Match`.
+
+### 3.3 Path parameters
+
+A route template names its parameters with a type: `/channels/{key}`,
+`/ranges/{range}/kv/{key}`. Each parameter is a field of the request type.
+
+- **Encoding**: A client writes integers in decimal and UUIDs in lowercase canonical
+  form, and percent-encodes every other byte outside RFC 3986 `unreserved`, `:` and `/`
+  included. TypeScript uses `encodeURIComponent`, Python `quote(value, safe="")`, and Go
+  a Freighter helper, because `url.PathEscape` keeps `:`.
+- **Composite keys**: Nested segments, never a separator in one segment. A resource ID
+  `channel:12` is `/resources/channel/12`.
+- **Server**: Freighter maps `{key}` to Fiber's `:key` and escapes a custom method's `:`
+  as `\:`; a Fiber v3.7.0 test routes `/channels/12:dispatch` and
+  `/channels:batchDelete` as intended. Fiber passes parameters raw, and
+  `GET /channels/12:dispatch` matches `GET /channels/{key}`, so Freighter rejects a raw
+  `:` or `/` in a parameter with `404`. It unescapes once and decodes the values onto
+  the request after the body, so a path value wins.
+- **Clients**: The generated binding reads each parameter from the request, writes it to
+  the path, and leaves it out of the body. A `GET` or `DELETE` sends no body and no
+  `Content-Type`.
+- **C++**: The C++ client and the Driver use gRPC (`client/cpp/transport.h:34`), so no
+  change. A future C++ HTTP client uses the generated table.
+
+### 3.4 Route declarations in Oracle
+
+A new `routes` declaration names each route, its method, its path template, and its
+request and response types:
+
+```oracle
+routes channel {
+    get      "GET /channels/{key channel.Key}"   RetrieveRequest APIChannel
+    retrieve "QUERY /channels"                   RetrieveRequest RetrieveResponse
+    dispatch "POST /channels/{key channel.Key}:dispatch" DispatchRequest DispatchResponse
+}
+```
+
+The nearest analog is `filter`, which already generates retrieve requests
+(`schemas/synnax/channel.oracle:489`). Oracle generates the Go route table that
+`core/pkg/transport/http/http.go` holds by hand, and typed TypeScript and Python
+bindings. Handlers stay hand-written and bind by route name. Oracle checks path
+parameters against request types it owns; the Go table checks hand-written ones at
+startup. gRPC is out of scope.
+
+### 3.5 Responses
+
+- **Status codes**: The status function of RFC 0122 maps Freighter error types:
+  `sy.validation` to `400`, `sy.auth` to `401` or `403`, a not-found `sy.query` to
+  `404`, RFC 0122's errors to `409` and `422`, and `sy.internal` to `500`. A `401`
+  carries `WWW-Authenticate: Bearer` (RFC 9110 §11.6.1). A rate limit, when the Core
+  gets one, answers `429` with `Retry-After` (RFC 6585 §4).
+- **Problem details**: A `/api/v2` error body is `application/problem+json` (RFC 9457).
+  `type` is `tag:synnaxlabs.com,2026:<freighter type>`, an absolute URI (RFC 9457
+  §3.1.1); `status` equals the response status (RFC 9457 §3.1.2); the Freighter `data`
+  is an extension member. Clients decode it on every non-2xx status and strip the prefix
+  to find the Freighter error. `/api/v1` keeps its `400` and `{type, data}` body.
+- **Method and media type**: Fiber answers `405` with `Allow` (RFC 9110 §15.5.6), which
+  the router gives a problem body. The unary server answers `415` and `406`
+  (`unary_server.go:130`, `134`). A `QUERY` route sends `Accept-Query` (RFC 10008 §3)
+  and fails a request with no `Content-Type` (RFC 10008 §2). The router answers
+  `OPTIONS` with `Allow`, `Accept-Query`, and `Accept-Patch`.
+- **Caching**: `GET` and `QUERY` responses can be stored (RFC 10008 §2.7), and each one
+  depends on the session. The Core sends `Cache-Control: no-store` (RFC 9111 §5.2.2.5),
+  no `ETag`, and no `Content-Location` for `QUERY` results.
+
+### 3.6 Clients and CORS
+
+- **TypeScript**: Sends methods in uppercase, because fetch normalizes `PUT` and
+  `DELETE` but not `PATCH`. Fetch allows any token method, so `QUERY` works.
+- **Python**: urllib3 2.8 accepts any method. Freighter sets `Retry(read=False)`:
+  urllib3 retries `GET`, `PUT`, and `DELETE` by default, and a resent request after a
+  read timeout runs twice. A read timeout stays `Timeout`.
+- **`queryDisabled`**: For a proxy that rejects `QUERY`, this client option sends
+  `QUERY /channels` as `POST /channels:query` with the same body. The Core binds that
+  alias on every `QUERY` route (RFC 9205 §4.5.1). A `QUERY` with a `:verb`, such as
+  `/resources:search`, falls back to `POST` on the same path.
+
+The Tauri Console is cross-origin, and its `Content-Type` and `Authorization` are not
+CORS-safelisted, so every request is preflighted, and the cache is keyed by URL and
+method. Today the 198 fixed paths each pay it once per cache lifetime. Resource URLs add
+one per record: the first `GET /channels/12` or `:dispatch` on a record pays one more
+round trip, under 1 ms on a LAN and 20 to 100 ms to a remote Core. The Console keeps its
+hot paths on fixed URLs: `QUERY` on a collection for reads, and `POST /batch` for
+dispatches. The Core sets `Access-Control-Max-Age` to 7200 s, the Chromium limit
+(`core/pkg/server/http.go:62` sets none, so it is 5 s today), and lists the seven
+methods it binds. The web Console that the Core serves is same-origin.
+
+## 4 Compatibility
+
+- **Release N**: The Core serves `/api/v1` and `/api/v2`. Each `/api/v1` response sends
+  `Deprecation` with the build date of release N (RFC 9745 §2.1), and `Sunset` 90 days
+  later (RFC 8594), which RFC 9745 §4 lets be no earlier. The TypeScript and Python
+  clients of N use `/api/v2` only.
+- **Release N+1**: The first minor after the `Sunset` date removes `/api/v1`, except
+  `connectivity/check`. A client of N-1 then gets `404` and reports the Core as
+  incompatible.
+- **New clients against an old Core**: `/api/v2` is a `404`, and the version check
+  already reports that Core as incompatible.
+- **Drivers**: Not affected, since they use gRPC.
+
+## 5 Prior art
+
+Google AIP-131 to AIP-136 and AIP-231 to AIP-235 give the collection scheme and `:verb`
+methods, and `google.api.http` declares routes in the schema, as §3.4 does. Microsoft
+uses `PATCH` with JSON Merge Patch. Zalando requires verb-free URLs (rule 141), problem
+JSON (rule 176), and `Deprecation` and `Sunset` (rule 189).
+
+## 6 Implementation phases
+
+Phases 1 to 4 add machinery that nothing uses yet. Phase 5 binds `/api/v2` beside
+`/api/v1`. Phase 11 merges in the N+1 cycle.
+
+| Phase | Scope                                        | Touches                                                        | Depends on |
+| ----- | -------------------------------------------- | -------------------------------------------------------------- | ---------- |
+| 1     | Add methods and path params to the Go router | `freighter/go/http`                                            | -          |
+| 2     | Add methods and path params to the TS client | `freighter/ts/src`                                             | -          |
+| 3     | Add methods and path params to the Py client | `freighter/py/freighter`                                       | -          |
+| 4     | Add the Oracle routes declaration            | `oracle`                                                       | -          |
+| 5     | Declare and bind the v2 routes on the Core   | `schemas/synnax`, `core/pkg/transport/http`, `core/pkg/server` | 1, 4       |
+| 6     | Send problem details and status codes on v2  | `freighter/go/http`, `core/pkg/transport/http`                 | 5          |
+| 7     | Accept JSON Merge Patch on v2 records        | `core/pkg/api`, `oracle`                                       | 5          |
+| 8     | Send Deprecation and Sunset on v1 routes     | `core/pkg/transport/http`                                      | 5          |
+| 9     | Move the TS client and Console to v2 routes  | `client/ts/src`, `freighter/ts/src`, `console/src`             | 2, 6       |
+| 10    | Move the Py client to v2 routes              | `client/py/synnax`, `freighter/py/freighter`                   | 3, 6       |
+| 11    | Remove the v1 routes from the Core           | `core/pkg/transport/http`, `core/pkg/api`                      | 8, 9, 10   |
+
+Phase 5 also sets `Cache-Control`, `Accept-Query`, `OPTIONS`, and the CORS settings. It
+adds `QUERY` and `PATCH` to each `cmux.HTTP1Fast` matcher
+(`core/pkg/server/server.go:241`, `http.go:47`, `simple_http.go:54`): the default list
+omits them, so a connection that opens with one reaches gRPC. A test opens a fresh
+connection with each method. Phase 5 splits by service when it passes a few hundred
+lines. Phase 9 checks a `QUERY` with a body in each Tauri webview (WebView2, WKWebView,
+WebKitGTK).
+
+## 7 Appendix: route map
+
+`/api/v2` replaces `/api/v1`. "CRUD" is the §3.0 set: create, get, retrieve, and both
+deletes. "Dispatch" adds `PATCH` and `:dispatch`.
+
+| Today (`/api/v1/...`)                                                                                                                                                                | `/api/v2` collection                        | Standard                         | Other routes                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------- |
+| `channel`                                                                                                                                                                            | `/channels`                                 | CRUD, dispatch                   | `GET :countLimited`                                                             |
+| `user`, `group`, `range`, `project`                                                                                                                                                  | `/users`, `/groups`, `/ranges`, `/projects` | CRUD, dispatch                   | `QUERY /projects:export`, `POST /projects:import`                               |
+| `range/kv`                                                                                                                                                                           | `/ranges/{range}/kv`                        | CRUD, dispatch                   |                                                                                 |
+| `schematic`, `lineplot`, `panel`, `log`, `table`, `label`, `view`                                                                                                                    | plural nouns                                | CRUD, dispatch                   |                                                                                 |
+| `schematic/symbol`                                                                                                                                                                   | `/schematic-symbols`                        | CRUD, dispatch                   | `GET :builtins`, `QUERY :exportGroup`, `POST :importGroup`, `POST :deleteGroup` |
+| `color`                                                                                                                                                                              | `/colors`                                   | CRUD, dispatch                   | `GET :builtins`                                                                 |
+| `enumeration`                                                                                                                                                                        | `/enumerations`                             | CRUD, dispatch                   | `GET :builtins`, `POST /{key}:replace`                                          |
+| `icd`                                                                                                                                                                                | `/icds`                                     | CRUD, dispatch                   | `QUERY :check`, `POST :import`                                                  |
+| `rack`, `task`, `device`                                                                                                                                                             | `/racks`, `/tasks`, `/devices`              | CRUD, dispatch                   |                                                                                 |
+| `ni/device`, `ni/chassis`, `labjack/device`, `opcua/server`, `modbus/server`, `http/server`, `mqtt/broker`, `kafka/cluster`, `ethercat/master`, `ethercat/slave`, `sift/environment` | `/ni-devices`, `/ni-chassis`, ...           | CRUD, dispatch                   |                                                                                 |
+| `arc`                                                                                                                                                                                | `/arcs`                                     | CRUD, dispatch                   | `QUERY :calculations`, `POST :updateTask`, stream `GET :lsp`                    |
+| `arc/directory`                                                                                                                                                                      | `/arc-directories`                          | CRUD, dispatch                   |                                                                                 |
+| `secret`, `certificate`                                                                                                                                                              | `/secrets`, `/certificates`                 | CRUD, dispatch                   | `POST /secret-grants`                                                           |
+| `status`                                                                                                                                                                             | `/statuses`                                 | get, retrieve, deletes, dispatch | `PUT /{key}`, `POST :batchSet`                                                  |
+| `access/policy`, `access/role`                                                                                                                                                       | `/policies`, `/roles`                       | CRUD                             |                                                                                 |
+| `auth/session`                                                                                                                                                                       | `/sessions`                                 | CRUD                             | `POST :renew`                                                                   |
+| `auth/api-key`                                                                                                                                                                       | `/api-keys`                                 | CRUD                             |                                                                                 |
+| `auth/oidc` (link, retrieve, unlink)                                                                                                                                                 | `/oidc-links`                               | CRUD                             |                                                                                 |
+| `auth/password`                                                                                                                                                                      | `/passwords`                                | create, get, retrieve            | `POST /{key}:dispatch`, `POST :set`                                             |
+| `auth/methods`                                                                                                                                                                       | `/auth-methods`                             | `GET`                            |                                                                                 |
+| `license`                                                                                                                                                                            | `/license`                                  | `QUERY`                          | `POST :activate`, `POST :deactivate`                                            |
+| `frame`                                                                                                                                                                              | `/frames`                                   | `QUERY` (read)                   | `POST :delete`, streams `GET :write`, `:iterate`, `:stream`                     |
+| `control/retrieve`                                                                                                                                                                   | `/control-states`                           | `QUERY`                          |                                                                                 |
+| `resource`                                                                                                                                                                           | `/resources/{type}/{key}`                   | get, retrieve                    | `QUERY :search`                                                                 |
+| `impact`                                                                                                                                                                             | `/impact`                                   |                                  | `QUERY :plan`, `POST :apply`                                                    |
+| `imex`                                                                                                                                                                               | `/imex`                                     |                                  | `QUERY :export`, `POST :import`                                                 |
+| `batch`, `connectivity/check`                                                                                                                                                        | `/batch`, `/connectivity`                   |                                  | `POST /batch`; `GET /connectivity` (§3.1)                                       |
