@@ -14,6 +14,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/status/types.gen.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 

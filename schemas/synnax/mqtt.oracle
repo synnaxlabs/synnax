@@ -430,7 +430,7 @@ ReadField struct {
     channel     channel.Key = 0 {
         @doc value "is the Synnax channel the extracted value is written to."
     }
-    pointer     string = "" {
+    pointer     payload.Pointer = "" {
         @doc value """
             is the JSON Pointer to the value within the payload. An empty pointer takes
             the whole payload.
@@ -456,7 +456,7 @@ ReadField struct {
 }
 
 ChannelField struct {
-    pointer     string = "" {
+    pointer     payload.Pointer = "" {
         @doc value """
             is the JSON Pointer where the channel value is placed in the payload. An
             empty pointer sends the bare value as the entire payload, in which case the
@@ -499,7 +499,7 @@ BaseWriteField struct {
         @doc value "uniquely identifies the field within the target."
         @key
     }
-    pointer string = "" {
+    pointer payload.Pointer = "" {
         @doc value "is the JSON Pointer where the value is placed in the payload."
     }
 

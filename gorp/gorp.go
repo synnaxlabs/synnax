@@ -225,6 +225,10 @@ func (db *DB) Close() error {
 	return db.DB.Close()
 }
 
+// ReferencedTables returns the names of the tables that a reference of an open table
+// may point at, in ascending order.
+func (db *DB) ReferencedTables() []string { return db.registry.referenced() }
+
 // KV returns the underlying key-value storage backing the DB.
 func (db *DB) KV() kv.DB { return db.DB }
 
@@ -236,7 +240,7 @@ func (db *DB) KV() kv.DB { return db.DB }
 // DB itself implements the Tx interface, meaning it can be used as a
 // transaction that directly commits its operations in a non-atomic manner. This is
 // ideal for allowing a caller to execute operations within an atomic transaction
-// if they desire to do so, or simply use the DB directly otherwise.
+// if they desire to do so, or use the DB directly otherwise.
 //
 // A Tx is a Snapshot that also sees its own writes. Tx is sealed through Snapshot.
 //

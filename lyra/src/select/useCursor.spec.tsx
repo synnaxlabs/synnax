@@ -396,9 +396,10 @@ describe("Select keyboard hover", () => {
       expect(onChange).not.toHaveBeenCalled();
     });
 
-    it("should not fetch more when only the pinned last row is mounted", () => {
+    /** Renders a virtual list of 300 rows that hovers its last row. */
+    const renderHoveredLast = () => {
       const onFetchMore = vi.fn();
-      const data = Array.from({ length: 300 }, (_, i) => `${i}`);
+      const data = Array.from({ length: 300 }, (_, k) => `${k}`);
       const c = render(
         <Dialog.Frame visible>
           <Select.Frame
@@ -417,6 +418,11 @@ describe("Select keyboard hover", () => {
       );
       const scroller = c.container.querySelector<HTMLElement>(".lyra-list__scroll");
       if (scroller == null) throw new Error("scroll container not found");
+      return { c, data, onFetchMore, scroller };
+    };
+
+    it("should not fetch more when only the pinned last row is mounted", () => {
+      const { c, onFetchMore, scroller } = renderHoveredLast();
       act(() => {
         scroller.scrollTop = 33;
         fireEvent.scroll(scroller);
@@ -431,26 +437,7 @@ describe("Select keyboard hover", () => {
     });
 
     it("should fetch more when the hovered last item scrolls into view", () => {
-      const onFetchMore = vi.fn();
-      const data = Array.from({ length: 300 }, (_, i) => `${i}`);
-      const c = render(
-        <Dialog.Frame visible>
-          <Select.Frame
-            data={data}
-            onChange={vi.fn()}
-            onFetchMore={onFetchMore}
-            initialHover={data.length - 1}
-            itemHeight={33}
-            virtual
-          >
-            <List.Scroll>
-              <Select.Items<string>>{row}</Select.Items>
-            </List.Scroll>
-          </Select.Frame>
-        </Dialog.Frame>,
-      );
-      const scroller = c.container.querySelector<HTMLElement>(".lyra-list__scroll");
-      if (scroller == null) throw new Error("scroll container not found");
+      const { data, onFetchMore, scroller } = renderHoveredLast();
       const calls = onFetchMore.mock.calls.length;
       act(() => {
         scroller.scrollTop = data.length * 33 - 100;

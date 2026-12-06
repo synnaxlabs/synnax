@@ -18,8 +18,10 @@
 #include <cstdint>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 #include "x/cpp/errors/errors.h"
@@ -121,7 +123,8 @@ public:
 
     /// @brief parses a size from text: a plain number of bytes such as "1024", or
     /// whole numbers with units in descending order, such as "256MB", "4 MB", or
-    /// "1GB 500MB". Units are B, KB, MB, GB, and TB in any case, and are decimal.
+    /// "1GB 500MB". Units are B, KB, MB, GB, and TB, which are decimal, and KiB, MiB,
+    /// GiB, and TiB, which are binary, in any case.
     /// @returns a x::errors::VALIDATION error if the text is malformed or the size
     /// overflows an int64.
     static std::pair<Size, errors::Error> parse(const std::string &text);
@@ -146,6 +149,14 @@ inline constexpr Size MEGABYTE = KILOBYTE * 1000;
 inline constexpr Size GIGABYTE = MEGABYTE * 1000;
 /// @brief 1,000 gigabytes.
 inline constexpr Size TERABYTE = GIGABYTE * 1000;
+/// @brief 1,024 bytes.
+inline constexpr Size KIBIBYTE = BYTE * 1024;
+/// @brief 1,024 kibibytes.
+inline constexpr Size MEBIBYTE = KIBIBYTE * 1024;
+/// @brief 1,024 mebibytes.
+inline constexpr Size GIBIBYTE = MEBIBYTE * 1024;
+/// @brief 1,024 gibibytes.
+inline constexpr Size TEBIBYTE = GIBIBYTE * 1024;
 
 namespace details {
 struct SizeUnit {
@@ -153,7 +164,7 @@ struct SizeUnit {
     Size size;
 };
 
-/// @brief the units of a size string, largest first.
+/// @brief the units that Size::to_string writes, largest first.
 inline constexpr std::array<SizeUnit, 5> SIZE_UNITS{{
     {"TB", TERABYTE},
     {"GB", GIGABYTE},
@@ -161,6 +172,23 @@ inline constexpr std::array<SizeUnit, 5> SIZE_UNITS{{
     {"KB", KILOBYTE},
     {"B", BYTE},
 }};
+
+/// @brief the units that Size::parse reads, in upper case and largest first.
+inline constexpr std::array<SizeUnit, 9> PARSE_UNITS{{
+    {"TIB", TEBIBYTE},
+    {"TB", TERABYTE},
+    {"GIB", GIBIBYTE},
+    {"GB", GIGABYTE},
+    {"MIB", MEBIBYTE},
+    {"MB", MEGABYTE},
+    {"KIB", KIBIBYTE},
+    {"KB", KILOBYTE},
+    {"B", BYTE},
+}};
+
+/// @brief the units of a size string, as an error message names them.
+inline constexpr std::string_view
+    UNIT_NAMES = "B, KB, KiB, MB, MiB, GB, GiB, TB, or TiB";
 
 /// @brief returns the length of the valid UTF-8 character at text[i], or 0 if the bytes
 /// there are not one.
@@ -265,7 +293,10 @@ inline std::pair<Size, errors::Error> Size::parse(const std::string &text) {
         if (i == text.size()) break;
         if (text[i] == '-') return invalid("sizes cannot be negative");
         if (!is_digit(text[i]))
-            return invalid("expected a number followed by a unit (B, KB, MB, GB, TB)");
+            return invalid(
+                "expected a number followed by a unit (" +
+                std::string(details::UNIT_NAMES) + ")"
+            );
         std::int64_t count = 0;
         for (; i < text.size() && is_digit(text[i]); ++i) {
             const auto digit = text[i] - '0';
@@ -283,27 +314,34 @@ inline std::pair<Size, errors::Error> Size::parse(const std::string &text) {
         ++terms;
         if (name.empty()) {
             if (i == text.size() && terms == 1) return {Size(count), errors::NIL};
-            return invalid("expected a unit (B, KB, MB, GB, TB) after each number");
+            return invalid(
+                "expected a unit (" + std::string(details::UNIT_NAMES) +
+                ") after each number"
+            );
         }
         std::size_t u = 0;
-        while (u < details::SIZE_UNITS.size() && details::SIZE_UNITS[u].name != name)
+        while (u < details::PARSE_UNITS.size() && details::PARSE_UNITS[u].name != name)
             ++u;
-        if (u == details::SIZE_UNITS.size())
+        if (u == details::PARSE_UNITS.size())
             return invalid(
-                "unknown unit '" + name + "', expected B, KB, MB, GB, or TB"
+                "unknown unit '" + name + "', expected " +
+                std::string(details::UNIT_NAMES)
             );
         if (u < next_unit)
             return invalid("each unit may appear at most once, largest first");
         if (i < text.size() && !is_space(text[i]))
             return invalid("expected a space after each unit");
         next_unit = u + 1;
-        const auto unit = details::SIZE_UNITS[u].size.value;
+        const auto unit = details::PARSE_UNITS[u].size.value;
         if (count > max / unit || count * unit > max - total)
             return invalid("exceeds the maximum size");
         total += count * unit;
     }
     if (terms == 0)
-        return invalid("expected a number followed by a unit (B, KB, MB, GB, TB)");
+        return invalid(
+            "expected a number followed by a unit (" +
+            std::string(details::UNIT_NAMES) + ")"
+        );
     return {Size(total), errors::NIL};
 }
 
@@ -324,5 +362,41 @@ inline Size Size::parse(x::json::Parser parser) {
     auto [size, err] = parse(parser.field<std::string>());
     if (err) parser.field_err("", err);
     return size;
+}
+
+/// @brief reads a size setting from a JSON, environment, or argument parser. The
+/// setting holds text that Size::parse reads, such as "64MB", or a number of bytes.
+/// @returns default_value when the setting is unset. On a bad value, it binds a field
+/// error to p and returns default_value.
+template<typename Parser>
+Size size_field(Parser &p, const std::string &name, const Size &default_value) {
+    std::string text;
+    if constexpr (std::is_same_v<Parser, x::json::Parser>) {
+        const auto value = p.template field<std::optional<x::json::json>>(name);
+        if (!value) return default_value;
+        // 2^63, the first double past the int64 range.
+        constexpr double limit = 0x1p63;
+        const double number = value->is_number_float() ? value->template get<double>()
+                                                       : 0.0;
+        if (value->is_number_float() && number == std::trunc(number) &&
+            std::abs(number) < limit)
+            text = std::to_string(static_cast<std::int64_t>(number));
+        else if (value->is_number())
+            text = value->dump();
+        else if (value->is_string())
+            text = value->template get<std::string>();
+        else {
+            p.field_err(name, R"(expected a size such as "64MB" or a number of bytes)");
+            return default_value;
+        }
+    } else {
+        const auto value = p.field(name, std::optional<std::string>());
+        if (!value) return default_value;
+        text = *value;
+    }
+    const auto [size, err] = Size::parse(text);
+    if (!err) return size;
+    p.field_err(name, err);
+    return default_value;
 }
 }

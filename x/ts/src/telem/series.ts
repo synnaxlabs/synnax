@@ -172,9 +172,7 @@ export class Series<T extends TelemValue = TelemValue> {
   readonly alignmentMultiple: bigint = 1n;
   /** The key of the clock that timed the samples. Zero means no clock. */
   readonly clock: number = 0;
-  /** A cached minimum value. */
   private cachedMin?: numeric.Value;
-  /** A cached maximum value. */
   private cachedMax?: numeric.Value;
   /** Cached per-block minimums for boundsFor. Blocks are append-only. */
   private blockMins?: number[];

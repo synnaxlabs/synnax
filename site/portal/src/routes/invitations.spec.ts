@@ -18,12 +18,12 @@ import { ADMIN_ROLE, MEMBER_ROLE, type Team } from "@/server/directory";
 import { badRequest } from "@/server/errors";
 import { NOW } from "@/server/license/testutil";
 import {
-  body,
   type ContextArgs,
   createAPIContext,
   createHarness,
   createInvitation,
   createOrganization,
+  expectError,
   type Harness,
 } from "@/testutil";
 
@@ -58,15 +58,6 @@ describe("invitation routes", () => {
 
   const call = async (route: APIRoute, args: ContextArgs = {}): Promise<Response> =>
     await route(createAPIContext(h.portal, args));
-
-  const expectError = async (
-    res: Response,
-    status: number,
-    error: string,
-  ): Promise<void> => {
-    expect(res.status).toBe(status);
-    expect(await body(res)).toEqual({ error });
-  };
 
   const invitations = async () => await store.query.select().from(schema.invitation);
 

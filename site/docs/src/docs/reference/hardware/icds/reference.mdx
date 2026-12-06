@@ -989,14 +989,11 @@ save.
 
 <Problem.List>
 
-<Problem.Item
-  message={[
-    "a binary field must be a float, an integer, or an unsigned integer",
-    "a float field must be 32 or 64 bits",
-  ]}
->
-  <Problem.Cause>The type of a binary field does not fit its bits.</Problem.Cause>
-  <Problem.Fix>Select a number type. Give a float field 32 or 64 bits.</Problem.Fix>
+<Problem.Item message={"a float field must be 32 or 64 bits"}>
+  <Problem.Cause>
+    A float field of a binary message has a different width.
+  </Problem.Cause>
+  <Problem.Fix>Give the float field 32 or 64 bits.</Problem.Fix>
 </Problem.Item>
 
 <Problem.Item

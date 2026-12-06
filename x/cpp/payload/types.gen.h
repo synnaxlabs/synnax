@@ -57,6 +57,8 @@ constexpr const char *FORMAT_JSON = "json";
 constexpr const char *FORMAT_TEXT = "text";
 constexpr const char *FORMAT_BINARY = "binary";
 
+using Pointer = std::string;
+
 /// @brief StringEntry maps a payload label to a string channel value.
 struct StringEntry {
     /// @brief label is the label in the payload.

@@ -23,6 +23,7 @@
 #include "client/cpp/status/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
 namespace synnax::ethercat::slave {
@@ -31,6 +32,7 @@ inline StatusDetails StatusDetails::parse(x::json::Parser parser) {
     return StatusDetails{
         .rack = parser.field<::synnax::rack::Key>("rack"),
         .slave = parser.field<Key>("slave"),
+        .connected = parser.field<bool>("connected", false),
     };
 }
 
@@ -38,6 +40,7 @@ inline x::json::json StatusDetails::to_json() const {
     x::json::json j = x::json::json::object();
     j["rack"] = this->rack;
     j["slave"] = this->slave.to_json();
+    j["connected"] = this->connected;
     return j;
 }
 

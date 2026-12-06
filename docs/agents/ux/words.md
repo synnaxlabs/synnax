@@ -20,7 +20,7 @@
   - The channel kind is "Data", and the channel is a "data channel", never "Stored".
   - The UI will say "Enum". SY-6981 tracks the change; until it lands, new UI text may
     keep "Enumeration", and the rename never goes into another PR. Code, PR titles,
-    prose, Oracle schemas, the ontology type, and the Gorp table say "enumeration".
+    prose, Oracle schemas, the resource type, and the Gorp table say "enumeration".
   - Never add an "untested" note, or a "Tested models" section, for hardware support in
     the Console or the docs, unless a silent mismatch is found on real hardware.
   - Say "equipment drawing", not "picture symbol". The parts of a drawing are parts,
