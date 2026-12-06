@@ -121,6 +121,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 				cesium.WithPointerLog(),
 				cesium.WithReadsChecked(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
+				cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
 			))
 			StartRun(db.Run)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
