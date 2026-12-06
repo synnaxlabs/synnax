@@ -416,8 +416,9 @@ var _ = Describe("Channel moves", Ordered, func() {
 			Expect(returns(ctx, a)).To(Equal(fn(name)))
 		})
 
-		It("Should refuse the edit of an Arc that the subject may only retrieve, and "+
-			"apply a pick that keeps its text", func(ctx SpecContext) {
+		It("Should refuse the edit of an Arc that the subject may only retrieve", func(
+			ctx SpecContext,
+		) {
 			live := createChannel(ctx, UniqueChannelName(), nil)
 			a := createArc(ctx, live.Name)
 			u := createUser(ctx, all, channel.ResourceID(live.Key()))
@@ -444,17 +445,6 @@ var _ = Describe("Channel moves", Ordered, func() {
 				MatchError(ContainSubstring(a.String())),
 			))
 			Expect(nameOf(ctx, live.Key())).To(Equal(live.Name))
-			picks := map[string]impact.Effect{a.String(): impact.EffectKeep}
-			kept := renamed(MustSucceed(answer(
-				AuthedCtx(ctx, u),
-				apiimpact.PlanRequest{Change: change, Picks: picks},
-			)))
-			MustSucceed(applyAnswer(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
-				Change: change,
-				Token:  kept.Token,
-				Picks:  picks,
-			}))
-			Expect(nameOf(ctx, live.Key())).To(Equal(name))
 			Expect(returns(ctx, a)).To(Equal(fn(live.Name)))
 		})
 

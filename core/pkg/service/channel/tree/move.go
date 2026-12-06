@@ -245,7 +245,7 @@ func (s *Service) planMove(
 	if err != nil {
 		return impact.Plan{}, healing{}, texting{}, err
 	}
-	entries, t, err := mergeTexts(h.entries, holders, &chosen, true)
+	entries, t, err := mergeTexts(h.entries, holders, &chosen)
 	if err != nil {
 		return impact.Plan{}, healing{}, texting{}, err
 	}

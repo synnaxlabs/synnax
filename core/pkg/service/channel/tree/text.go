@@ -548,63 +548,39 @@ type texting struct {
 
 // mergeTexts returns entries with an entry for each record of holders with an edit or a
 // note, sorted by record, and the text part of the plan. A record with an edit takes
-// update_text, or keep when picked, with both as choices when choices is true. A record
-// with only notes keeps its text and offers no choice.
+// update_text, and a record with only notes keeps its text. Neither offers a choice, so
+// a pick of chosen that names one fails with a validation error.
 func mergeTexts(
 	entries []impact.Entry,
 	holders map[resource.ID]holderText,
 	chosen *impact.Picks,
-	choices bool,
 ) ([]impact.Entry, texting, error) {
 	var (
-		all    = slices.Clone(entries)
+		texts  = make([]impact.Entry, 0, len(holders))
 		edited = make(set.Set[resource.ID])
 	)
 	for id, ht := range holders {
+		effect := impact.EffectKeep
 		switch {
 		case len(ht.edits) > 0:
-			e, err := textEntry(id, ht, chosen, choices)
-			if err != nil {
+			edited.Add(id)
+			effect = impact.EffectUpdateText
+		case len(ht.notes) == 0:
+			continue
+		}
+		texts = append(texts, impact.Entry{Record: id, Effect: effect, Notes: ht.notes})
+	}
+	slices.SortFunc(texts, impact.CompareEntries)
+	if chosen != nil {
+		for _, e := range texts {
+			if _, err := chosen.Of(e); err != nil {
 				return nil, texting{}, err
 			}
-			if e.Effect == impact.EffectUpdateText {
-				edited.Add(id)
-			}
-			all = append(all, e)
-		case len(ht.notes) > 0:
-			all = append(all, impact.Entry{
-				Record: id,
-				Effect: impact.EffectKeep,
-				Notes:  ht.notes,
-			})
 		}
 	}
+	all := slices.Concat(entries, texts)
 	slices.SortFunc(all, impact.CompareEntries)
 	return all, texting{holders: holders, edited: edited}, nil
-}
-
-// textEntry returns the entry of the record id, whose text plan ht holds an edit:
-// update_text, or keep when picked, with both as choices when choices is true.
-func textEntry(
-	id resource.ID,
-	ht holderText,
-	chosen *impact.Picks,
-	choices bool,
-) (impact.Entry, error) {
-	e := impact.Entry{Record: id, Effect: impact.EffectUpdateText, Notes: ht.notes}
-	if !choices {
-		return e, nil
-	}
-	e.Choices = []impact.Effect{impact.EffectUpdateText, impact.EffectKeep}
-	e.Default = new(impact.EffectUpdateText)
-	if chosen == nil {
-		return e, nil
-	}
-	var err error
-	if e.Effect, err = chosen.Of(e); err != nil {
-		return impact.Entry{}, err
-	}
-	return e, nil
 }
 
 // apply writes the edits of each record that t edits in tx through holders, in record

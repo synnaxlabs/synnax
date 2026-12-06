@@ -61,10 +61,10 @@ func moveEdit(groups []group.Key, parent *group.Key) folderEdit {
 // seen by snap, with the picks of opts, and the token that ApplyRenameGroup checks. The
 // token holds name, so the plan of one name does not apply another. Each Arc and
 // calculated channel whose text names a path below the folder is an entry with the
-// effect update_text, or keep when picked, and the choices update_text and keep. A
-// record whose new text Arc cannot read, or whose text does not parse, carries a note.
-// A pick that is not a choice, or a group that is not a channel folder, fails with a
-// validation error. pass is what PrepareRenameGroup prepared, or nil.
+// effect update_text, and offers no choice. A record whose new text Arc cannot read, or
+// whose text does not parse, carries a note. A pick that names an entry or that is not
+// a choice, or a group that is not a channel folder, fails with a validation error.
+// pass is what PrepareRenameGroup prepared, or nil.
 func (s *Service) PlanRenameGroup(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -118,8 +118,9 @@ func (s *Service) PrepareRenameGroup(
 // channel folder parent, or to the top for nil, as seen by snap, with the picks of
 // opts, and the token that ApplyMoveGroups checks. Each Arc and calculated channel
 // whose text names a path below a moved folder is an entry, as PlanRenameGroup lists
-// it. A pick that is not a choice, or a group or parent that is not a channel folder,
-// fails with a validation error. pass is what PrepareMoveGroups prepared, or nil.
+// it. A pick that names an entry or that is not a choice, or a group or parent that is
+// not a channel folder, fails with a validation error. pass is what PrepareMoveGroups
+// prepared, or nil.
 func (s *Service) PlanMoveGroups(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -196,7 +197,7 @@ func (s *Service) DispatchGroup(
 	if err != nil {
 		return err
 	}
-	_, t, err := mergeTexts(nil, holders, nil, true)
+	_, t, err := mergeTexts(nil, holders, nil)
 	if err != nil {
 		return err
 	}
@@ -297,7 +298,7 @@ func (s *Service) planEdit(
 	if err != nil {
 		return impact.Plan{}, texting{}, err
 	}
-	entries, t, err := mergeTexts(nil, holders, &chosen, true)
+	entries, t, err := mergeTexts(nil, holders, &chosen)
 	if err != nil {
 		return impact.Plan{}, texting{}, err
 	}

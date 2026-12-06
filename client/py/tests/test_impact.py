@@ -218,7 +218,7 @@ class TestImpact:
         change = sy.impact.rename_channel(source.key, name)
         planned = client.impact.plan(change)
         assert [(e.record, e.effect, e.choices, e.notes) for e in planned.entries] == [
-            (calc.resource_id, "update_text", ["update_text", "keep"], [])
+            (calc.resource_id, "update_text", [], [])
         ]
         client.impact.apply(change, token=planned.token)
 

@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Text pass", Ordered, func() {
@@ -166,13 +167,7 @@ var _ = Describe("Text pass", Ordered, func() {
 	// fn returns the text of an Arc function that returns body.
 	fn := func(body string) string { return "func a() f64 {\n    return " + body + "\n}" }
 	updateText := func(id resource.ID, notes ...impact.Note) impact.Entry {
-		return impact.Entry{
-			Record:  id,
-			Effect:  impact.EffectUpdateText,
-			Choices: []impact.Effect{impact.EffectUpdateText, impact.EffectKeep},
-			Default: new(impact.EffectUpdateText),
-			Notes:   notes,
-		}
+		return impact.Entry{Record: id, Effect: impact.EffectUpdateText, Notes: notes}
 	}
 	noted := func(id resource.ID, notes ...impact.Note) impact.Entry {
 		return impact.Entry{Record: id, Effect: impact.EffectKeep, Notes: notes}
@@ -275,19 +270,44 @@ var _ = Describe("Text pass", Ordered, func() {
 			Entry("planned under the write lock", false),
 		)
 
-		It("Should keep the text of a holder picked keep", func(ctx SpecContext) {
+		It("Should refuse a pick on a holder whose text it edits", func(
+			ctx SpecContext,
+		) {
 			ch := createIn(ctx, nil)
-			kept := createArc(ctx, fn(ch.Name))
-			edited := createArc(ctx, fn(ch.Name))
+			a := createArc(ctx, fn(ch.Name))
 			name := UniqueChannelName()
-			planned := rename(ctx, ch.Key(), name, map[resource.ID]impact.Effect{
-				kept: impact.EffectKeep,
-			})
-			keep := updateText(kept)
-			keep.Effect = impact.EffectKeep
-			Expect(planned.Entries).To(ConsistOf(keep, updateText(edited)))
-			Expect(arcText(ctx, kept)).To(Equal(fn(ch.Name)))
-			Expect(arcText(ctx, edited)).To(Equal(fn(name)))
+			pass := MustSucceed(svc.PrepareRename(ctx, ch.Key(), name))
+			planned := MustSucceed(svc.PlanRename(
+				ctx,
+				db,
+				ch.Key(),
+				name,
+				pass,
+				impact.PlanOptions{},
+			))
+			Expect(planned.Entries).To(ConsistOf(updateText(a)))
+			picks := map[resource.ID]impact.Effect{a: impact.EffectKeep}
+			refused := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("entry "+a.String()+" cannot take keep")),
+			)
+			Expect(svc.PlanRename(ctx, db, ch.Key(), name, pass, impact.PlanOptions{
+				Picks: picks,
+			})).Error().To(refused)
+			Expect(inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
+				return svc.ApplyRename(
+					ctx,
+					tx,
+					ch.Key(),
+					name,
+					pass,
+					impact.ApplyOptions{
+						Token: planned.Token,
+						Picks: picks,
+					},
+				)
+			})).To(refused)
+			Expect(arcText(ctx, a)).To(Equal(fn(ch.Name)))
 		})
 
 		It("Should edit text that does not parse by its tokens, with a note", func(

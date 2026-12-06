@@ -281,8 +281,7 @@ describe("impact", () => {
         {
           record: channel.resourceID(calc.key),
           effect: "update_text",
-          choices: ["update_text", "keep"],
-          default: "update_text",
+          choices: [],
           notes: [],
         },
       ]);

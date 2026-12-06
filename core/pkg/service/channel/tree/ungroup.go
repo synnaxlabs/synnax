@@ -168,7 +168,6 @@ func (s *Service) planUngroup(
 		slices.Concat(shown, u.heals.entries),
 		holders,
 		nil,
-		false,
 	); err != nil {
 		return ungrouping{}, err
 	}
