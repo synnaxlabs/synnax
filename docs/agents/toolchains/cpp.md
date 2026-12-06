@@ -8,8 +8,8 @@
 ## Bazel
 
 ```bash
-bazel build //...               # everything
-bazel build //driver/cmd:driver # specific target
+bazel build //...    # everything
+bazel build //driver # specific target
 bazel build //driver/... --define platform=nilinuxrt
 bazel test //driver/...
 ```

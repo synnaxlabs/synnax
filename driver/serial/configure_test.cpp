@@ -20,6 +20,7 @@
 #include "client/cpp/serial/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/breaker/breaker.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"

@@ -62,11 +62,12 @@ const valueAt = (doc: unknown, pointer: string): unknown => {
   return value;
 };
 
-/** @returns a field of a shape whose last document holds value at pointer. */
+/** @returns a field of a shape whose documents all hold value at pointer. */
 const sampled = (pointer: string, value: unknown, enumLabels: string[] = []) => ({
   pointer,
   sample: JSON.stringify(value),
   enumLabels,
+  constant: value != null,
 });
 
 describe("route", () => {
@@ -81,8 +82,13 @@ describe("route", () => {
   const route = (
     fields: ReturnType<typeof sampled>[],
     messages: Message[],
-    { count = 1, containers = [] }: { count?: number; containers?: string[] } = {},
-  ) => ICD.route({ fields, containers, count }, messages, (m) => m.pointers ?? []);
+    { containers = [] }: { containers?: string[] } = {},
+  ) =>
+    ICD.route(
+      { fields, containers: containers.map((pointer) => ({ pointer })) },
+      messages,
+      (m) => m.pointers ?? [],
+    );
 
   describe("with a sample cut short", () => {
     // A sample holds at most 64 bytes, so a longer string is no JSON.
@@ -91,6 +97,7 @@ describe("route", () => {
         pointer,
         sample: `"${"a".repeat(63)}`,
         enumLabels: [],
+        constant: false,
       }));
 
     it("should give the message of a value rule that reads the most of the fields", () => {
@@ -171,10 +178,13 @@ describe("route", () => {
     });
   });
 
-  describe("with a shape of many documents", () => {
-    // The sample is the last of many values, so it does not tell the values.
+  describe("with values that differ between documents", () => {
+    // The sample is the last of the values, so it does not tell them.
     const many = (fields: ReturnType<typeof sampled>[], messages: Message[]) =>
-      route(fields, messages, { count: 3 });
+      route(
+        fields.map((f) => ({ ...f, constant: false })),
+        messages,
+      );
 
     it("should give the message that reads the most of the fields over the value rule that the sample meets", () => {
       const status = kind("status", "/kind", "/code");
@@ -246,7 +256,10 @@ describe.each(table.groups)("route: $description", ({ messages, cases }) => {
       );
       expect(
         ICD.route(
-          { fields: sampledFields, containers, count: 1 },
+          {
+            fields: sampledFields,
+            containers: containers.map((pointer) => ({ pointer })),
+          },
           routed,
           ({ pointers }) => pointers,
         ),

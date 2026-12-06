@@ -14,32 +14,17 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	apiview "github.com/synnaxlabs/synnax/pkg/api/view"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/service/view"
 	"github.com/synnaxlabs/x/filter"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
-
-// denied matches an error that denies u the action on object.
-func denied(u user.User, action access.Action, object resource.ID) types.GomegaMatcher {
-	return SatisfyAll(
-		MatchError(access.ErrDenied),
-		MatchError(ContainSubstring(
-			"%s cannot %s %s",
-			u.ResourceID(),
-			action,
-			object,
-		)),
-	)
-}
 
 func createView(ctx SpecContext) view.View {
 	GinkgoHelper()
@@ -115,7 +100,7 @@ var _ = Describe("Create", func() {
 		v := newView()
 		Expect(create(AuthedCtx(ctx, u), apiview.CreateRequest{
 			Views: []view.View{v},
-		})).Error().To(denied(u, access.ActionCreate, v.ResourceID()))
+		})).Error().To(Denied(u, access.ActionCreate, v.ResourceID()))
 		Expect(exists(ctx, v.GorpKey())).To(BeFalse())
 	})
 	It("Should refuse a view whose key exists", func(ctx SpecContext) {
@@ -151,7 +136,7 @@ var _ = Describe("Delete", func() {
 		v := createView(ctx)
 		Expect(del(AuthedCtx(ctx, u), apiview.DeleteRequest{
 			Keys: []view.Key{v.GorpKey()},
-		})).Error().To(denied(u, access.ActionDelete, v.ResourceID()))
+		})).Error().To(Denied(u, access.ActionDelete, v.ResourceID()))
 		Expect(exists(ctx, v.GorpKey())).To(BeTrue())
 	})
 	It("Should need no access to delete a key that matches no view", func(
@@ -175,7 +160,7 @@ var _ = Describe("Dispatch", func() {
 		Expect(dispatch(
 			AuthedCtx(ctx, u),
 			apiview.DispatchRequest{Key: v.GorpKey(), Actions: rename},
-		)).Error().To(denied(u, access.ActionUpdate, v.ResourceID()))
+		)).Error().To(Denied(u, access.ActionUpdate, v.ResourceID()))
 		Expect(retrieveView(ctx, v.GorpKey()).Base().Name).To(Equal("Before"))
 	})
 	It("Should apply the actions with update on the view", func(ctx SpecContext) {

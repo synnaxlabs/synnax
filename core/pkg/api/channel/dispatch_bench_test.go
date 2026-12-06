@@ -70,6 +70,7 @@ func openBenchWriter(b *testing.B, db *gorp.DB, layer *service.Layer) benchWrite
 		Channel:     layer.Channel,
 		Status:      layer.Status,
 		Calculation: layer.Calculation,
+		Holders:     layer.TaskHolders,
 		Impact:      layer.Impact,
 		Tree:        layer.Tree,
 	})
@@ -77,9 +78,10 @@ func openBenchWriter(b *testing.B, db *gorp.DB, layer *service.Layer) benchWrite
 		b.Fatalf("failed to open the API service: %v", err)
 	}
 	binder, err := bind.NewService(bind.ServiceConfig{
-		DB:   db,
-		RBAC: layer.RBAC,
-		Held: apiauth.HeldTables(),
+		DB:      db,
+		RBAC:    layer.RBAC,
+		Held:    apiauth.HeldTables(),
+		Holders: layer.TaskHolders,
 	})
 	if err != nil {
 		b.Fatalf("failed to open the binder: %v", err)

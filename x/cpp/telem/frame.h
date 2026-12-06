@@ -180,8 +180,6 @@ private:
     static inline std::vector<Series> empty_series{};
 };
 
-// ==================== Protobuf translators ====================
-
 inline pb::Frame Frame::to_proto() const {
     pb::Frame pb;
     if (this->channels == nullptr || this->series == nullptr) return pb;

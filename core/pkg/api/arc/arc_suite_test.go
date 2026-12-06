@@ -123,13 +123,15 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Channel:     channelSvc,
 		Status:      svc.Status,
 		Calculation: svc.Calculation,
+		Holders:     svc.TaskHolders,
 		Impact:      svc.Impact,
 		Tree:        svc.Tree,
 	}))
 	binder = MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   db,
-		RBAC: rbacSvc,
-		Held: apiauth.HeldTables(),
+		Holders: svc.TaskHolders,
+		DB:      db,
+		RBAC:    rbacSvc,
+		Held:    apiauth.HeldTables(),
 	}))
 	apiSvc = MustSucceed(apiarc.NewService(apiarc.ServiceConfig{
 		DB:              db,

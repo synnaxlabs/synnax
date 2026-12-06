@@ -15,7 +15,7 @@ import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import CustomSymbol, Schematic
 from console.schematic.symbol_toolbar import SymbolToolbar
-from framework.utils import assert_envelope, get_fixture_path
+from framework.utils import assert_envelope, create_time_index, get_fixture_path
 from x import random_name
 
 TEST_SYMBOL_SVG = get_fixture_path("test_symbol.svg")
@@ -50,11 +50,7 @@ class CustomSymbols(ConsoleCase):
         self.idx_channel_name = f"idx_{self.suffix}"
         self.cmd_channel_name = f"cmd_{self.suffix}"
 
-        index_ch = self.client.channels.create(
-            name=self.idx_channel_name,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
+        index_ch = create_time_index(self.client, self.idx_channel_name)
         self.cmd_channel = self.client.channels.create(
             name=self.cmd_channel_name,
             data_type=sy.DataType.UINT8,

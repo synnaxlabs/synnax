@@ -171,6 +171,7 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 			Channel:     l.Channel,
 			Status:      l.Status,
 			Calculation: l.Calculation,
+			Holders:     l.TaskHolders,
 			Impact:      l.Impact,
 			Tree:        l.Tree,
 		}))
@@ -182,9 +183,10 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 			},
 		))
 		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-			DB:   n.DB,
-			RBAC: l.RBAC,
-			Held: apiauth.HeldTables(),
+			DB:      n.DB,
+			RBAC:    l.RBAC,
+			Held:    apiauth.HeldTables(),
+			Holders: l.TaskHolders,
 		}))
 		authed := AuthedCtx(ctx, u)
 

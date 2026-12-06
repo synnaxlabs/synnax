@@ -7,12 +7,17 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import Literal, TypedDict
+from typing import ClassVar, Literal, TypedDict
 
 import synnax as sy
 from console.layout import LayoutClient
 from console.task.channels.labels import label as console_label
-from console.task.channels.utils import get_port, is_numeric_string, set_port
+from console.task.channels.utils import (
+    FormMixin,
+    get_port,
+    is_numeric_string,
+    set_port,
+)
 
 ScaleType = Literal["none", "linear", "map", "table"]
 
@@ -32,13 +37,15 @@ class Options(OutputOptions, total=False):
     terminal_config: sy.ni.TerminalConfig | None
 
 
-class Analog:
+class Analog(FormMixin):
     """Base class for analog channel types in NI tasks."""
 
     name: str
     layout: LayoutClient
     device: str
     form_values: dict[str, str | bool]
+    chan_type: ClassVar[str]
+    """The channel type that the form names, such as "Voltage"."""
 
     def __init__(
         self,
@@ -46,7 +53,6 @@ class Analog:
         name: str,
         device: str,
         *,
-        chan_type: str,
         port: int | None = None,
         terminal_config: sy.ni.TerminalConfig | None = None,
         min_val: float | None = None,
@@ -59,13 +65,13 @@ class Analog:
         :param layout: LayoutClient for UI operations
         :param name: Channel name
         :param device: Device identifier
-        :param chan_type: Channel type (e.g., "Voltage", "Accelerometer")
         :param port: Physical port number
         :param terminal_config: Terminal configuration
         :param min_val: Minimum value
         :param max_val: Maximum value
         :param custom_scale: Custom scale type
         """
+        chan_type = self.chan_type
         self.layout = layout
         self.device = device
         self.name = name
@@ -212,47 +218,3 @@ class Analog:
         self.layout.page.locator(".lyra-list__item").get_by_text(
             value, exact=True
         ).dispatch_event("click")
-
-    def _configure_input(
-        self,
-        label: str,
-        value: str | float | int | None,
-        *,
-        track: bool = True,
-    ) -> None:
-        """Configure an input field.
-
-        :param label: The UI label for the input field
-        :param value: The value to set, or None to read current value
-        :param track: Whether to track the value in form_values
-        """
-        if value is not None:
-            self.layout.fill_input_field(label, str(value))
-            # Blur the input to trigger UI normalization (e.g., "4.0" -> "4")
-            self.layout.press_key("Escape")
-            if track:
-                self.form_values[label] = self.layout.get_input_field(label)
-        elif track:
-            self.form_values[label] = self.layout.get_input_field(label)
-
-    def _configure_toggle(
-        self,
-        label: str,
-        value: bool | None,
-        *,
-        track: bool = True,
-    ) -> None:
-        """Configure a toggle/checkbox field.
-
-        :param label: The UI label for the toggle
-        :param value: The desired state, or None to read current value
-        :param track: Whether to track the value in form_values
-        """
-        if value is not None:
-            current = self.layout.get_toggle(label)
-            if current != value:
-                self.layout.click_checkbox(label)
-            if track:
-                self.form_values[label] = value
-        elif track:
-            self.form_values[label] = self.layout.get_toggle(label)

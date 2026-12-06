@@ -300,14 +300,13 @@ func (w Writer) DeletePlanned(
 
 // DeleteManyByNames deletes the channels with the given names, compared in NFC. Unless
 // allowBuiltIn is true, deleting any built-in channel returns an error and no channels
-// are deleted. It finds a channel past the license limit. When a writer holds one of
-// the channels, the commit of the transaction fails with an error that wraps
-// cesium.ErrOpen.
+// are deleted. When a writer holds one of the channels, the commit of the transaction
+// fails with an error that wraps cesium.ErrOpen.
 func (w Writer) DeleteManyByNames(
 	ctx context.Context, names []string, allowBuiltIn bool,
 ) error {
 	var res []Channel
-	if err := w.svc.newRetrieve().
+	if err := w.svc.NewRetrieve().
 		Where(MatchNames(normalizeNames(names)...)).
 		Entries(&res).
 		Exec(ctx, w.tx); err != nil {
@@ -390,8 +389,9 @@ func (s *Service) usedIndexes(
 	return used, nil
 }
 
-// Rename renames the channel with the given key to newName. Unless allowBuiltIn is
-// true, renaming a built-in channel returns an error.
+// Rename renames the channel with the given key to newName, and checks only newName, as
+// RenameMany does. Unless allowBuiltIn is true, renaming a built-in channel returns an
+// error.
 func (w Writer) Rename(
 	ctx context.Context, key Key, newName string, allowBuiltIn bool,
 ) error {
@@ -400,7 +400,9 @@ func (w Writer) Rename(
 
 // RenameMany renames the channels with the given keys to the corresponding entries in
 // newNames, which must be parallel to keys, and attaches a rename action for each one.
-// Unless allowBuiltIn is true, renaming any built-in channel returns an error.
+// Unless allowBuiltIn is true, renaming any built-in channel returns an error. It
+// checks only the new names, so it also renames a stored channel that a newer rule
+// refuses, such as one with no data type.
 func (w Writer) RenameMany(
 	ctx context.Context, keys []Key, newNames []string, allowBuiltIn bool,
 ) error {
@@ -655,7 +657,7 @@ func (w Writer) resetStored(
 		}
 	}
 	var existing []Channel
-	if err := w.svc.newRetrieve().
+	if err := w.svc.NewRetrieve().
 		Where(MatchNames(names...)).
 		Entries(&existing).
 		Exec(ctx, w.tx); err != nil {
@@ -747,7 +749,7 @@ func (w Writer) adoptIndexes(
 	}
 	indexNames := Names(indexChannels)
 	var existing []Channel
-	if err := w.svc.newRetrieve().
+	if err := w.svc.NewRetrieve().
 		Where(MatchNames(indexNames...)).
 		Entries(&existing).
 		Exec(ctx, w.tx); err != nil && !errors.Is(err, query.ErrNotFound) {
@@ -869,7 +871,7 @@ func (w Writer) linkStoredIndexes(
 		if ch.LocalKey == 0 || ch.LocalIndex == 0 {
 			continue
 		}
-		exists, err := w.svc.newRetrieve().Where(MatchKeys(ch.Key())).Exists(ctx, w.tx)
+		exists, err := w.svc.NewRetrieve().Where(MatchKeys(ch.Key())).Exists(ctx, w.tx)
 		if err != nil {
 			return nil, err
 		}
@@ -1056,7 +1058,8 @@ func (w Writer) refuseTakenNames(
 }
 
 // checkLimit checks that the channels at newIndices in channels that the limit counts
-// fit the channel limit.
+// fit the channel limit. A create that adds none of them passes, so a Core over the
+// limit still finds its stored channels.
 func (w Writer) checkLimit(
 	channels []Channel,
 	newIndices []int,
@@ -1067,6 +1070,9 @@ func (w Writer) checkLimit(
 		if opts.limited(channels[i]) {
 			externalNewCount++
 		}
+	}
+	if externalNewCount == 0 {
+		return nil
 	}
 	w.svc.mu.RLock()
 	count := w.svc.mu.externalNonVirtualSet.Size()
@@ -1113,7 +1119,7 @@ func indexesFirst(a, b Channel) int {
 // checkNameRule returns a validation error when name breaks the name rule. A Core that
 // validates names takes identifiers only. Otherwise it takes any name but one that
 // holds a '.' or invalid UTF-8, which a path cannot hold. It leaves an empty name to
-// Channel.Validate.
+// its caller.
 func checkNameRule(name string, identifiers bool) error {
 	switch {
 	case name == "":
@@ -1225,6 +1231,9 @@ func (w Writer) delete(
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	if err := w.clearLimitStatus(ctx); err != nil {
+		return err
+	}
 	pending := PendingDrop{Key: uuid.New(), Keys: claimed}
 	var release func()
 	if len(claimed) > 0 {
@@ -1291,9 +1300,6 @@ func (w Writer) rename(
 				return Channel{}, validate.PathedError(err, strconv.Itoa(i))
 			}
 			c.Name = next
-			if err := c.Validate(); err != nil {
-				return Channel{}, err
-			}
 			return c, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
@@ -1302,7 +1308,8 @@ func (w Writer) rename(
 	return nil
 }
 
-// checkRename returns a validation error when c cannot take the name next. A stored
+// checkRename returns a validation error when c cannot take the name next. It checks
+// only the name, so a rename keeps each other field that a newer rule refuses. A stored
 // name that the rule refuses stays writable while a rename keeps it, in any normal
 // form.
 func (w Writer) checkRename(c Channel, next string, allowBuiltIn bool) error {
@@ -1312,6 +1319,10 @@ func (w Writer) checkRename(c Channel, next string, allowBuiltIn bool) error {
 			"can't rename built-in channel %q",
 			c.Name,
 		)
+	}
+	v := validate.New("Channel")
+	if v.NotEmptyString("name", next) {
+		return v.Error()
 	}
 	if next == NormalizeName(c.Name) {
 		return nil

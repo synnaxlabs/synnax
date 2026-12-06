@@ -406,8 +406,7 @@ const (
 
 // shape is the form of the Go value of a type reference.
 type shape struct {
-	kind shapeKind
-	// primitive is the Oracle primitive of a primitive.
+	kind      shapeKind
 	primitive string
 	// converted reports that the Go type is not the Go type of the primitive, so a
 	// write converts it.

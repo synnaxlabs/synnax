@@ -66,6 +66,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Calculation *calculation.Service
+	// Holders maps the holder of each use to the record it stands for, so a use that a
+	// task's records hold names the task.
+	//
+	// [REQUIRED]
+	Holders *taskconfig.Holders
 	// Impact applies channel deletes and the changes they make to the records that hold
 	// the channels.
 	//
@@ -87,6 +92,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Calculation = override.Nil(c.Calculation, other.Calculation)
+	c.Holders = override.Nil(c.Holders, other.Holders)
 	c.Impact = override.Nil(c.Impact, other.Impact)
 	c.Tree = override.Nil(c.Tree, other.Tree)
 	return c
@@ -100,6 +106,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("channel", c.Channel)
 	v.NotNil("status", c.Status)
 	v.NotNil("calculation", c.Calculation)
+	v.NotNil("holders", c.Holders)
 	v.NotNil("impact", c.Impact)
 	v.NotNil("tree", c.Tree)
 	return v.Error()
@@ -112,6 +119,7 @@ type Service struct {
 	internal     *channel.Service
 	status       *status.Service
 	calculations *calculation.Service
+	holders      *taskconfig.Holders
 	impact       *impact.Service
 	tree         *tree.Service
 }
@@ -127,6 +135,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		internal:     cfg.Channel,
 		status:       cfg.Status,
 		calculations: cfg.Calculation,
+		holders:      cfg.Holders,
 		impact:       cfg.Impact,
 		tree:         cfg.Tree,
 	}, nil
@@ -422,7 +431,7 @@ func (s *Service) fillUses(
 		for _, u := range uses[i] {
 			h, ok := holders[u.Holder]
 			if !ok {
-				h.id = taskconfig.RecordOf(u.Holder)
+				h.id = s.holders.RecordOf(u.Holder)
 				h.allowed = snap.Allowed(h.id)
 				holders[u.Holder] = h
 			}

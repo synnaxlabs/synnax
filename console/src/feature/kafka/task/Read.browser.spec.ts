@@ -47,6 +47,7 @@ import {
   createICDReaderClient,
   createSecondKey,
   holdBatches,
+  pickMessage as pickNamedMessage,
   pickMessageFormat,
   pickNewMessage,
   retrieveStoredStates,
@@ -343,10 +344,8 @@ const getMessageSelect = (key: string) =>
 const messageOf = (key: string) => getMessageSelect(key).textContent;
 
 /** Picks option in the select of the message of the shape of key. */
-const pickMessage = async (key: string, option: string) => {
-  fireEvent.click(await waitFor(() => getMessageSelect(key)));
-  fireEvent.click(await screen.findByRole("option", { name: option }));
-};
+const pickMessage = async (key: string, option: string) =>
+  await pickNamedMessage(new RegExp(`^Message of ${key} `), option);
 
 /**
  * Opens the Add data dialog of the task on dev, answers its browse with browse, then
@@ -3609,10 +3608,17 @@ describe("Kafka read form", () => {
         match: { type: "string", pointer: "/kind", value: "reading" },
       });
       await screen.findByRole("treeitem", { name: /^temperature/ });
-      const kind = createInferredField("/kind", "string", "string");
-      const shapeOf = (field: json.InferredField) => ({
+      // Each shape holds one record, so its /kind holds one value.
+      const shapeOf = (kind: string, field: json.InferredField) => ({
         sources: ["oven-2"],
-        fields: [kind, field],
+        fields: [
+          {
+            ...createInferredField("/kind", "string", "string"),
+            sample: JSON.stringify(kind),
+            constant: true,
+          },
+          field,
+        ],
         count: 1,
         present: field.pointer,
       });
@@ -3621,8 +3627,8 @@ describe("Kafka read form", () => {
         key: "oven-2",
       });
       const shapes = [
-        shapeOf(createInferredField("/temperature", "float", "number")),
-        shapeOf(createInferredField("/code", "string", "string")),
+        shapeOf("reading", createInferredField("/temperature", "float", "number")),
+        shapeOf("status", createInferredField("/code", "string", "string")),
       ];
       const records = [
         recordOf(1, { kind: "reading", temperature: 21 }),

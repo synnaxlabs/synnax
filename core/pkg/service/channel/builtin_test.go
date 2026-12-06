@@ -244,6 +244,33 @@ var _ = Describe("Built-in channels", func() {
 		},
 	)
 
+	It("Should skip a suffix that a folder beside the renamed channel holds", func(
+		ctx SpecContext,
+	) {
+		createFolder := func(g *group.Group) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return groupSvc.NewWriter(tx).Create(ctx, g)
+			})).To(Succeed())
+		}
+		parent := group.Group{Name: "folder", Scope: resource.TypeChannel}
+		createFolder(&parent)
+		held := command()
+		held.Group = &parent.Key
+		create(ctx, &held)
+		beside := group.Group{Name: held.Name + "_2", Scope: resource.TypeChannel}
+		beside.Parent = new(group.ResourceID(parent.Key))
+		createFolder(&beside)
+		// A folder at the top holds no name in parent.
+		createFolder(&group.Group{Name: held.Name + "_3", Scope: resource.TypeChannel})
+		ch := command()
+		ch.Name = held.Name
+		Expect(declare(ctx, &ch)).To(Succeed())
+		renamed := retrieve(ctx, held.Name+"_3")
+		Expect(renamed).To(HaveLen(1))
+		Expect(renamed[0].Key()).To(Equal(held.Key()))
+	})
+
 	It("Should let a renamed user channel be deleted", func(ctx SpecContext) {
 		held := command()
 		held.DataType = telem.Float32T

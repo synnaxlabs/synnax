@@ -2098,6 +2098,25 @@ var _ = Describe("C++ PB Plugin", func() {
 						)
 				},
 			)
+
+			It("Should add the proto header to a file that holds only enums", func() {
+				source := `
+					@cpp output "client/cpp/status"
+					@go output "core/status"
+					@pb
+
+					Variant enum {
+						success = "success"
+						error = "error"
+					}
+				`
+				resp := MustGenerate(source, "status", loader, pbPlugin)
+
+				ExpectContent(resp, "proto.gen.h").ToContain(
+					`#include "core/status/pb/status.pb.h"`,
+					"variant_to_pb",
+				)
+			})
 		})
 
 		Context("array wrapper with explicit @pb name", func() {

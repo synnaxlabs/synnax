@@ -21,28 +21,21 @@ func (CreatePayload) Handle(Master) (Master, error) {
 }
 
 // Handle applies the set to the master.
-func (p SetPayload) Handle(m Master) (Master, error) { return apply(m, patch.Set(p)) }
+func (p SetPayload) Handle(m Master) (Master, error) {
+	return patch.Apply(m, patch.Set(p))
+}
 
 // Handle applies the remove to the master.
 func (p RemovePayload) Handle(m Master) (Master, error) {
-	return apply(m, patch.Remove(p))
+	return patch.Apply(m, patch.Remove(p))
 }
 
 // Handle applies the insert to the master.
 func (p InsertPayload) Handle(m Master) (Master, error) {
-	return apply(m, patch.Insert(p))
+	return patch.Apply(m, patch.Insert(p))
 }
 
 // Handle applies the move to the master.
-func (p MovePayload) Handle(m Master) (Master, error) { return apply(m, patch.Move(p)) }
-
-func apply[A patch.Action](m Master, a A) (Master, error) {
-	p, err := patch.Begin(a)
-	if err == nil {
-		err = m.Patch(p)
-	}
-	if err != nil {
-		return Master{}, err
-	}
-	return m, nil
+func (p MovePayload) Handle(m Master) (Master, error) {
+	return patch.Apply(m, patch.Move(p))
 }

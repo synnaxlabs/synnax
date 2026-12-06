@@ -41,6 +41,7 @@ func BenchmarkDelete(b *testing.B) {
 		Channel:     layer.Channel,
 		Status:      layer.Status,
 		Calculation: layer.Calculation,
+		Holders:     layer.TaskHolders,
 		Impact:      layer.Impact,
 		Tree:        layer.Tree,
 	})

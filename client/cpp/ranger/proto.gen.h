@@ -23,6 +23,7 @@
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/filter/proto.gen.h"
 #include "x/cpp/pb/pb.h"
+#include "x/cpp/telem/proto.gen.h"
 #include "x/cpp/telem/telem.h"
 
 #include "core/pkg/api/ranger/pb/ranger.pb.h"

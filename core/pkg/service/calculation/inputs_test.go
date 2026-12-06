@@ -11,7 +11,6 @@ package calculation_test
 
 import (
 	"context"
-	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -21,28 +20,22 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/types"
 )
 
 // openChannels opens a channel service and its status service over node.
-func openChannels(
-	ctx context.Context,
-	node testutil.Node,
-	cfgs ...channel.ServiceConfig,
-) *channel.Service {
+func openChannels(ctx context.Context, node testutil.Node) *channel.Service {
 	GinkgoHelper()
 	statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
-	return MustOpen(channel.OpenService(ctx, append([]channel.ServiceConfig{{
+	return MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
 		Framer:  node.Framer,
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statuses,
-	}}, cfgs...)...))
+	}))
 }
 
 var _ = Describe("Service", func() {
@@ -206,53 +199,6 @@ var _ = Describe("Service", func() {
 			Expect(svc.Inputs(ctx, tx, nil, []calculation.Unsaved{calc})).
 				To(ConsistOf(base.Key()))
 			Expect(inputs(ctx, nil, calc)).To(BeEmpty())
-		})
-		It("Should return the error of a channel read that fails", func(
-			ctx SpecContext,
-		) {
-			var (
-				errLimit = errors.New("channel limit exceeded")
-				limited  atomic.Bool
-			)
-			node := testutil.NewNode(ctx)
-			limitSvc := openChannels(ctx, node, channel.ServiceConfig{
-				Limit: func(types.Uint20) error {
-					if limited.Load() {
-						return errLimit
-					}
-					return nil
-				},
-			})
-			idx := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Leaseholder: 1,
-			}
-			data := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.Int64T,
-				Leaseholder: 1,
-			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				w := limitSvc.NewWriter(tx)
-				if err := w.Create(ctx, &idx); err != nil {
-					return err
-				}
-				data.LocalIndex = idx.LocalKey
-				return w.Create(ctx, &data)
-			})).To(Succeed())
-			limited.Store(true)
-			limitCalcs := MustOpen(calculation.OpenService(
-				ctx,
-				calculation.ServiceConfig{DB: node.DB, Channel: limitSvc},
-			))
-			Expect(limitCalcs.Inputs(
-				ctx,
-				node.DB,
-				nil,
-				[]calculation.Unsaved{unsaved("return " + data.Name + " * 2")},
-			)).Error().To(MatchError(errLimit))
 		})
 		DescribeTable(
 			"Should return nothing",

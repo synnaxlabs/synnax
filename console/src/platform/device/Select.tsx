@@ -89,7 +89,7 @@ export interface SelectProps
   resourceName?: string;
   make: string;
   model?: string;
-  path?: deep.Target<device.Key>;
+  path?: deep.Target<device.Key | undefined>;
   icon: Icon.ReactElement;
   /** How the location of each listed device reads. */
   locationFormat?: Location.Format;
@@ -127,7 +127,7 @@ export const Select = ({
   const canConnect = Access.useCreateGranted(
     connect?.resource ?? device.TYPE_RESOURCE_ID,
   );
-  const handleChange = useHandleChange(onConfigure, source?.retrieve);
+  const handleChange = useHandleChange(onConfigure, path, source?.retrieve);
   const [visible, setVisible] = useState(false);
   Form.useFocusHandler(path, () => setVisible(true));
   return (
@@ -138,6 +138,8 @@ export const Select = ({
       showLabel={showLabel}
       showHelpText={showHelpText}
       onChange={(key, ctx) => {
+        // A cleared device has nothing to configure.
+        if (key == null) return;
         handleChange(key, ctx);
         onChange?.(key, ctx);
       }}

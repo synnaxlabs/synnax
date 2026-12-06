@@ -695,6 +695,8 @@ private:
     x::errors::Error serve(const std::function<void()> &on_started);
     /// @brief opens the streamer for task set/delete/cmd channels.
     x::errors::Error open_streamer();
+    /// @brief closes the streamer and clears it.
+    x::errors::Error close_streamer();
     /// @brief reads the control state. A failed read ends a hold with the last mirror
     /// and leaves the read to the monitor loop, which tries again each poll.
     void read_control_states_or_retry();
