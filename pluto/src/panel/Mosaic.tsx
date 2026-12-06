@@ -29,6 +29,7 @@ import { Errors } from "@/errors";
 import { Mosaic as Base } from "@/mosaic";
 import { createTabDragPayload, parseTabDragPayload } from "@/panel/haul";
 import {
+  landedTabKey,
   useCanEdit,
   useLeafNode,
   useMoveTabToPanel,
@@ -390,14 +391,25 @@ export const Mosaic = ({
 
   const handleClose = (key: string) => dispatch(panel.removeTab({ key }));
 
+  // The insert skips a tab whose resource is already open, so the last tab that landed
+  // is read back from the document.
+  const insertAndSelect = (payload: Parameters<typeof panel.insertTabs>[0]) => {
+    const action = panel.insertTabs(payload);
+    dispatch(action);
+    if (action.type !== "insert_tabs") return;
+    const cached = client?.panels.watch(key).getCached();
+    if (!query.isLive(cached)) return;
+    const landed = action.insertTabs.tabs
+      .map((tab) => landedTabKey(cached.root, tab))
+      .filter((tabKey) => tabKey != null)
+      .at(-1);
+    if (landed != null) onSelect?.(landed);
+  };
+
   const handleAdd = (path: number) => {
     const tab = onCreateTab?.();
     if (tab == null) return;
-    const action = panel.insertTabs({ tabs: [tab], targetLeaf: path });
-    dispatch(action);
-    const inserted =
-      action.type === "insert_tabs" ? action.insertTabs.tabs[0] : undefined;
-    if (inserted != null) onSelect?.(inserted.key);
+    insertAndSelect({ tabs: [tab], targetLeaf: path });
   };
 
   const handleCreate = ({ nodeKey, location, tabKeys, index }: Base.OnCreateProps) => {
@@ -405,11 +417,7 @@ export const Mosaic = ({
       .map((tabKey) => resolveDroppedTab?.(tabKey))
       .filter((tab): tab is panel.NewTab => tab != null);
     if (tabs.length === 0) return;
-    const action = panel.insertTabs({ tabs, targetLeaf: nodeKey, location, index });
-    dispatch(action);
-    const last =
-      action.type === "insert_tabs" ? action.insertTabs.tabs.at(-1) : undefined;
-    if (last != null) onSelect?.(last.key);
+    insertAndSelect({ tabs, targetLeaf: nodeKey, location, index });
   };
 
   const menuProps = Menu.useContextMenu();
