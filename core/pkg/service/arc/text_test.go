@@ -16,7 +16,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
+	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -24,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Text holder", func() {
@@ -69,6 +72,15 @@ var _ = Describe("Text holder", func() {
 		GinkgoHelper()
 		_, now := written(ctx, 0)
 		return now
+	}
+	raw := func(ctx SpecContext, key arc.Key) string {
+		GinkgoHelper()
+		var a arc.Arc
+		Expect(svc.NewRetrieve().
+			Where(arc.MatchKeys(key)).
+			Entry(&a).
+			Exec(ctx, db)).To(Succeed())
+		return textOf(a.Base()).Materialize().Raw
 	}
 	insert := func(ctx SpecContext, key arc.Key, at int, s string) {
 		GinkgoHelper()
@@ -271,6 +283,71 @@ var _ = Describe("Text holder", func() {
 		) {
 			Expect(svc.AnalyzeText(ctx, db, &channel.Lookups{}, uuid.New(), "")).
 				Error().To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("EditText", func() {
+		edit := func(ctx SpecContext, key arc.Key, edits ...text.Edit) error {
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).EditText(ctx, key, edits)
+			})
+		}
+
+		It("Should write the edited text through character actions that every "+
+			"editor applies", func(ctx SpecContext) {
+			src := "return pt + stand.pt"
+			t := createText(ctx, src)
+			rec := &Recorder[arc.Key, arc.Action]{}
+			DeferCleanup(svc.OnAction(rec.Record))
+			edits := []text.Edit{
+				{Start: 7, End: 9, Text: "tc"},
+				{Start: 12, End: 20, Text: "rig.tc"},
+			}
+			Expect(edit(ctx, t, edits...)).To(Succeed())
+			Expect(raw(ctx, t)).To(Equal(text.Rewrite(src, edits)))
+			batches := rec.Snapshot()
+			Expect(batches).To(HaveLen(1))
+			Expect(batches[0].Key).To(Equal(t))
+			Expect(batches[0].DispatchKey).To(BeEmpty())
+			Expect(batches[0].Actions).To(HaveEach(HaveField(
+				"Type",
+				BeElementOf(arc.ActionTypeInsertChar, arc.ActionTypeDeleteChar),
+			)))
+		})
+
+		It("Should keep an insert that an editor made elsewhere against the old text",
+			func(ctx SpecContext) {
+				src := "return pt"
+				t := createText(ctx, src)
+				client := crdt.New(2)
+				var a arc.Arc
+				Expect(svc.NewRetrieve().
+					Where(arc.MatchKeys(t)).
+					Entry(&a).
+					Exec(ctx, db)).To(Succeed())
+				doc := textOf(a.Base()).Doc
+				client.Load(doc.Inserts, doc.Deletes)
+				pending := client.Insert(0, "x := 1\n")
+				Expect(edit(ctx, t, text.Edit{Start: 7, End: 9, Text: "tc"})).
+					To(Succeed())
+				acts := make([]arc.Action, len(pending))
+				for i, op := range pending {
+					acts[i] = arc.NewInsertCharAction(arc.InsertCharPayload{
+						ID:     op.ID,
+						Origin: op.Origin,
+						Side:   op.Side,
+						Char:   op.Char,
+					})
+				}
+				Expect(dispatch(ctx, t, "client", acts)).To(Succeed())
+				Expect(raw(ctx, t)).To(Equal("x := 1\nreturn tc"))
+			},
+		)
+
+		It("Should refuse a graph-mode Arc", func(ctx SpecContext) {
+			g := createGraph(ctx)
+			Expect(edit(ctx, g, text.Edit{Start: 0, End: 0, Text: "x"})).
+				To(MatchError(validate.ErrValidation))
 		})
 	})
 })

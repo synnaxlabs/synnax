@@ -15,12 +15,14 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Expression holder", func() {
@@ -58,6 +60,15 @@ var _ = Describe("Expression holder", func() {
 			return svc.NewWriter(tx).Create(ctx, &calc)
 		})).To(Succeed())
 		return calc
+	}
+	retrieve := func(ctx SpecContext, k channel.Key) channel.Channel {
+		GinkgoHelper()
+		var c channel.Channel
+		Expect(svc.NewRetrieve().
+			Where(channel.MatchKeys(k)).
+			Entry(&c).
+			Exec(ctx, db)).To(Succeed())
+		return c
 	}
 	written := func(ctx SpecContext, since uint64) channel.Keys {
 		GinkgoHelper()
@@ -243,6 +254,60 @@ var _ = Describe("Expression holder", func() {
 					Rename(ctx, data.Key(), UniqueChannelName(), false)
 			})).To(Succeed())
 			Expect(lookups.Unchanged(ctx, db)).To(BeFalse())
+		})
+	})
+
+	Describe("EditExpression", func() {
+		edit := func(ctx SpecContext, k channel.Key, edits ...text.Edit) error {
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).EditExpression(ctx, k, edits)
+			})
+		}
+
+		It("Should write the edited expression and keep the data type", func(
+			ctx SpecContext,
+		) {
+			data := createData(ctx)
+			src := "return " + data.Name
+			calc := createCalculated(ctx, src)
+			before := retrieve(ctx, calc.Key()).DataType
+			e := text.Edit{Start: 7, End: 7 + len(data.Name), Text: "renamed"}
+			Expect(edit(ctx, calc.Key(), e)).To(Succeed())
+			got := retrieve(ctx, calc.Key())
+			Expect(got.Expression).To(Equal(text.Rewrite(src, []text.Edit{e})))
+			Expect(got.DataType).To(Equal(before))
+		})
+
+		It("Should write an expression that does not compile", func(ctx SpecContext) {
+			data := createData(ctx)
+			calc := createCalculated(ctx, "return "+data.Name)
+			Expect(edit(ctx, calc.Key(), text.Edit{
+				Start: 7,
+				End:   7 + len(data.Name),
+				Text:  "no_such_channel",
+			})).To(Succeed())
+			Expect(retrieve(ctx, calc.Key()).Expression).
+				To(Equal("return no_such_channel"))
+		})
+
+		It("Should move the expression stamp", func(ctx SpecContext) {
+			data := createData(ctx)
+			calc := createCalculated(ctx, "return "+data.Name)
+			since := stamp(ctx)
+			Expect(edit(ctx, calc.Key(), text.Edit{Start: 0, End: 0, Text: " "})).
+				To(Succeed())
+			Expect(written(ctx, since)).To(Equal(channel.Keys{calc.Key()}))
+		})
+
+		It("Should refuse a channel that is not calculated", func(ctx SpecContext) {
+			Expect(edit(
+				ctx,
+				createData(ctx).Key(),
+				text.Edit{Start: 0, End: 0, Text: "x"},
+			)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("is not calculated")),
+			))
 		})
 	})
 })

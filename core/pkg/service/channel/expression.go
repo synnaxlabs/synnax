@@ -16,10 +16,12 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/statement"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // ExpressionsWritten returns the keys of the calculated channels whose expression a
@@ -105,6 +107,35 @@ func (s *Service) AnalyzeExpression(
 		}
 		return symbol.ScopeAt(root, line, column)
 	}, true, nil
+}
+
+// EditExpression applies edits, whose offsets count the runes of the expression of the
+// calculated channel with key, and keeps its data type. It does not compile the new
+// expression, so an edit of an expression that does not compile succeeds; the
+// calculation reports the compile when it runs. The edits must not overlap.
+// EditExpression returns a validation error for a channel that is not calculated, and
+// query.ErrNotFound when no channel has key.
+func (w Writer) EditExpression(ctx context.Context, key Key, edits []text.Edit) error {
+	var c Channel
+	if err := w.svc.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, Channel](key)).
+		Entry(&c).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	if !c.IsCalculated() {
+		return errors.Wrapf(validate.ErrValidation, "%q is not calculated", c.Name)
+	}
+	c.Expression = text.Rewrite(c.Expression, edits)
+	if err := w.svc.table.NewCreate().Entry(&c).Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.stampExpressions(key)
+	w.dispatcher.Attach(w.tx, key, NewSetAction(SetPayload{
+		Path:  []string{"expression"},
+		Value: c.Expression,
+	}))
+	return nil
 }
 
 // stampExpressions moves the expression stamp of each channel in keys when the

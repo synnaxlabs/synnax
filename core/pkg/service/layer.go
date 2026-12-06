@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/security"
@@ -1603,7 +1604,7 @@ func channelDeleter(svc *channel.Service, t *tree.Service) impact.Deleter {
 }
 
 // arcText returns the tree.TextHolder of text-mode Arcs, as the text functions of svc
-// read and analyze them.
+// read and edit them.
 func arcText(svc *arc.Service) tree.TextHolder {
 	keyOf := func(id resource.ID) (arc.Key, error) {
 		keys, err := arc.KeysFromResourceIDs([]resource.ID{id})
@@ -1648,11 +1649,23 @@ func arcText(svc *arc.Service) tree.TextHolder {
 			}
 			return svc.AnalyzeText(ctx, snap, lookups, key, src)
 		},
+		Edit: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			id resource.ID,
+			edits []text.Edit,
+		) error {
+			key, err := keyOf(id)
+			if err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).EditText(ctx, key, edits)
+		},
 	}
 }
 
 // expressionText returns the tree.TextHolder of calculated channels, as the expression
-// functions of svc read and analyze them.
+// functions of svc read and edit them.
 func expressionText(svc *channel.Service) tree.TextHolder {
 	keyOf := func(id resource.ID) (channel.Key, error) {
 		keys, err := channel.KeysFromResourceIDs([]resource.ID{id})
@@ -1692,6 +1705,18 @@ func expressionText(svc *channel.Service) tree.TextHolder {
 			src string,
 		) (func(line, column int) *symbol.Symbol, bool, error) {
 			return svc.AnalyzeExpression(ctx, snap, lookups, src)
+		},
+		Edit: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			id resource.ID,
+			edits []text.Edit,
+		) error {
+			key, err := keyOf(id)
+			if err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).EditExpression(ctx, key, edits)
 		},
 	}
 }

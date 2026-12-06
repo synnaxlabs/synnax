@@ -11,6 +11,7 @@ package arc
 
 import (
 	"context"
+	"math/rand/v2"
 
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
@@ -131,6 +132,41 @@ func (s *Service) AnalyzeText(
 	return func(line, column int) *symbol.Symbol {
 		return symbol.ScopeAt(inter.Symbols, line, column)
 	}, true, nil
+}
+
+// EditText applies edits, whose offsets count the runes of the text of the Arc with
+// key, through Apply. It writes them as InsertChar and DeleteChar actions of a replica
+// that the Arc's document does not hold, with an empty dispatch key, so every open
+// editor applies them, the one that sent the write included. The edits must not
+// overlap. EditText returns a validation error for a graph-mode Arc, and
+// query.ErrNotFound when no Arc has key.
+func (w Writer) EditText(ctx context.Context, key Key, edits []arctext.Edit) error {
+	var a Arc
+	if err := w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, Arc](key)).
+		Entry(&a).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	b := a.Base()
+	src, ok := b.Source.Variant.(TextSource)
+	if !ok {
+		return errWrongMode(b, ModeText)
+	}
+	inserts, deletes := arctext.EditDocument(src.Text.Doc, edits, rand.Uint32)
+	acts := make([]Action, 0, len(deletes)+len(inserts))
+	for _, op := range deletes {
+		acts = append(acts, NewDeleteCharAction(DeleteCharPayload{ID: op.ID}))
+	}
+	for _, op := range inserts {
+		acts = append(acts, NewInsertCharAction(InsertCharPayload{
+			ID:     op.ID,
+			Origin: op.Origin,
+			Side:   op.Side,
+			Char:   op.Char,
+		}))
+	}
+	return w.WithDispatchKey("").Apply(ctx, key, acts...)
 }
 
 // moveStamps moves the write stamp of each Arc in keys when the transaction of w
