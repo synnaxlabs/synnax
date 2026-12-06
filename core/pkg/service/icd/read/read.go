@@ -357,10 +357,11 @@ func (c Checker) Bind(rd Read) (*Source, error) {
 		)
 	}
 	if len(rd.Messages) == 0 {
-		return nil, validate.PathedError(
-			validate.Errorf("%s: reads no messages", rd.Name),
-			rd.Path...,
-		)
+		err := validate.Errorf("reads no messages")
+		if rd.Name != "" {
+			err = errors.Wrap(err, rd.Name)
+		}
+		return nil, validate.PathedError(err, rd.Path...)
 	}
 	if err := c.claimIndexes(rd); err != nil {
 		return nil, err
