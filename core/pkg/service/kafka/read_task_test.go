@@ -1830,7 +1830,8 @@ var _ = Describe("Read task", func() {
 					return []kafka.ReadRecord{record(
 						"", createICD(ctx, m), icd.ReadMessage{Message: m.Key},
 					)}
-				}, "topics.0.records.0.messages.0: message Reading binds no fields"),
+				}, "topics.0.records.0.messages.0: the task reads no fields of message "+
+					`"Reading"`),
 			Entry("a field whose kind does not convert to its channel",
 				func(ctx context.Context, _, data channel.Channel) []kafka.ReadRecord {
 					m := jsonMessage("Reading", nil,
