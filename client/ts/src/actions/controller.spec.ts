@@ -2700,6 +2700,26 @@ describe("actions.Controller", () => {
       expect(docs.get("k")).toEqual({ values: { a: 42 } });
     });
 
+    it("applies the frames of one change as one batch of the store", () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      prime(docs, "j", { a: 0 });
+      const batches = vi.fn();
+      docs.subscribeBatch(batches);
+      const written = vi.fn();
+      docs.hold({ held: () => [], written });
+      void controller.listener("docs_dispatch", frameZ).onChange([
+        { key: "k", dispatchKey: "b-1", seq: 1, actions: [set("a", 1)] },
+        { key: "j", dispatchKey: "b-2", seq: 1, actions: [set("a", 2)] },
+      ]);
+      expect(batches).toHaveBeenCalledOnce();
+      expect(batches.mock.calls[0][0].map(({ key }: { key: string }) => key)).toEqual([
+        "k",
+        "j",
+      ]);
+      expect(written).toHaveBeenCalledExactlyOnceWith(["k", "j"]);
+    });
+
     const createFetch = () =>
       vi.fn(async (keys: string[]) => keys.map((key) => ({ key, values: { a: 7 } })));
 

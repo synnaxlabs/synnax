@@ -227,7 +227,7 @@ export class Lists<
     this.release = config.table.hold({
       held: () => this.held(),
       drop: (keys) => this.drop(keys),
-      written: (key) => this.written(key),
+      written: (keys) => this.written(keys),
     });
     const refetchAll = (): void =>
       this.entries.forEach((entry) => {
@@ -336,13 +336,13 @@ export class Lists<
   }
 
   /**
-   * Places a written key in each maintained window again. A fetch that the Core answers
-   * before it commits the write misses the key, and the commit can leave the record as
-   * it was, so no change reaches the window.
+   * Places the written keys in each maintained window again. A fetch that the Core
+   * answers before it commits a write misses the key, and the commit can leave the
+   * record as it was, so no change reaches the window.
    */
-  private written(key: K): void {
+  private written(keys: K[]): void {
     this.entries.forEach((entry) => {
-      if (entry.teardown != null) this.changed(entry, [key]);
+      if (entry.teardown != null) this.changed(entry, keys);
     });
   }
 

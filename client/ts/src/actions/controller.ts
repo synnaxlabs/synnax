@@ -1540,8 +1540,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       channel,
       schema,
       onChange: (frames) => {
-        frames.forEach(({ key, seq, dispatchKey, actions }) =>
-          this.applyRemote(key, seq, dispatchKey, actions),
+        this.docs.batch(() =>
+          frames.forEach(({ key, seq, dispatchKey, actions }) =>
+            this.applyRemote(key, seq, dispatchKey, actions),
+          ),
         );
       },
       onInvalid: (raw) => {

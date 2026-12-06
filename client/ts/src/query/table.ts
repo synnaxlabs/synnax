@@ -108,10 +108,11 @@ export interface Holder<Key extends record.Key> {
   /** Discards anything composed from the dropped records. */
   drop?: (keys: ReadonlySet<Key>) => void;
   /**
-   * Learns of a write to the key, even one that left its record as it was, such as the
-   * echo of a write that the Core committed.
+   * Learns of writes to the keys, even ones that left their records as they were, such
+   * as the echo of a write that the Core committed. A batch tells it of each key once,
+   * when the batch exits.
    */
-  written?: (key: Key) => void;
+  written?: (keys: Key[]) => void;
   /**
    * Returns the keys whose create is in flight. A fetch that misses one of them does
    * not tombstone it, since the Core may not hold it yet.
@@ -271,6 +272,7 @@ export class Table<
   private readonly batchSubscribers = new Set<BatchSubscriber<Key, Value>>();
   private readonly keyedSubscribers = new Map<Key, Set<TableSubscriber<Key, Value>>>();
   private batching: TableEvent<Key, Value>[] | null = null;
+  private writtenInBatch: Set<Key> | null = null;
   private readonly onError: (error: Error) => void;
   private readonly equal: (a: Value, b: Value, key: Key) => boolean;
   private readonly fetchEntries?: (keys: Key[]) => Promise<Array<Keyed<Key, Value>>>;
@@ -589,7 +591,7 @@ export class Table<
   ): destructor.Destructor {
     const arr = array.toArray(values);
     const rollback = this.setMany(arr, origin);
-    arr.forEach(({ key }) => this.stampWrite(key));
+    this.batch(() => arr.forEach(({ key }) => this.stampWrite(key)));
     return rollback;
   }
 
@@ -620,12 +622,14 @@ export class Table<
 
   /**
    * Counts a write that left the key's value as it was, so a fetch that started before
-   * this call cannot overwrite the key. Tells each holder of the write.
+   * this call cannot overwrite the key. Tells each holder of the write, when the batch
+   * exits if one runs.
    */
   stampWrite(key: Key): void {
     if (!this.entries.has(key)) return;
     this.writeStamps.set(key, ++this.writeSeq);
-    this.holders.forEach((holder) => holder.written?.(key));
+    if (this.writtenInBatch != null) this.writtenInBatch.add(key);
+    else this.holders.forEach((holder) => holder.written?.([key]));
   }
 
   private writtenSince(key: Key, since: Stamp): boolean {
@@ -1104,19 +1108,26 @@ export class Table<
   /**
    * Runs fn with event delivery deferred: writes apply to entries immediately, and
    * every event they produce is delivered as one batch when the outermost batch exits.
-   * Delivery stays synchronous, inside this call. Nested batches join the outermost
-   * one. Events flush even when fn throws, since the entries they describe were already
-   * applied.
+   * Each holder then learns of the written keys once. Delivery stays synchronous,
+   * inside this call. Nested batches join the outermost one. Events flush even when fn
+   * throws, since the entries they describe were already applied.
    */
   batch<T>(fn: () => T): T {
     if (this.batching != null) return fn();
     const events: TableEvent<Key, Value>[] = [];
+    const written = new Set<Key>();
     this.batching = events;
+    this.writtenInBatch = written;
     try {
       return fn();
     } finally {
       this.batching = null;
+      this.writtenInBatch = null;
       if (events.length > 0) this.flush(events);
+      if (written.size > 0) {
+        const keys = [...written];
+        this.holders.forEach((holder) => holder.written?.(keys));
+      }
     }
   }
 
