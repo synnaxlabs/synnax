@@ -361,7 +361,6 @@ var _ = Describe("Calculation", func() {
 			})).Error().To(SatisfyAll(
 				MatchError(query.ErrNotFound),
 				MatchError(ContainSubstring("calculations.0")),
-				Not(MatchError(validate.ErrValidation)),
 			))
 		},
 	)

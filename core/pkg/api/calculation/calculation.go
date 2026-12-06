@@ -151,7 +151,11 @@ func (s *Service) Create(
 			err = w.Create(ctx, &c)
 		}
 		if err != nil {
-			return CreateResponse{}, inputError(err, i)
+			return CreateResponse{}, validate.PathedError(
+				err,
+				"calculations",
+				strconv.Itoa(i),
+			)
 		}
 		created[i], outputs[i] = c, c.Output
 	}
@@ -159,16 +163,6 @@ func (s *Service) Create(
 		return CreateResponse{}, err
 	}
 	return CreateResponse{Calculations: created}, nil
-}
-
-// inputError names input i in err. A validation error gets the path calculations.i.
-// Any other error keeps its type, and its message starts with calculations.i.
-func inputError(err error, i int) error {
-	_, pathed := errors.AsType[validate.PathError](err)
-	if pathed || errors.Is(err, validate.ErrValidation) {
-		return validate.PathedError(err, "calculations", strconv.Itoa(i))
-	}
-	return errors.Wrapf(err, "calculations.%d", i)
 }
 
 // madeOutputError returns the error for an input that names its output and also sets
