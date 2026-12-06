@@ -173,7 +173,7 @@ export const Sheet = (): ReactElement => {
           </Flex.Box>
           <div className={CSS.BE("shortcut-sheet", "body")}>
             {shown.length === 0 ? (
-              <Empty.Action full="y" level="small" message="No shortcuts match" />
+              <Empty.Action level="small" message="No shortcuts match" />
             ) : (
               <div className={CSS.BE("shortcut-sheet", "columns")}>
                 {shown.map((section) => (
