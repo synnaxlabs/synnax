@@ -196,12 +196,6 @@ func (f *writeTap) Flow(sCtx signal.Context, opts ...confluence.Option) {
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
-			case _, ok := <-f.In.Outlet():
-				// Keys are applied via setKeys, not through this inlet; we only watch
-				// it for closure.
-				if !ok {
-					return nil
-				}
 			case req := <-f.writes.Outlet():
 				keys := f.keys.Load()
 				if keys == nil {

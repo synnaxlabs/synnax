@@ -18,7 +18,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from synnax import channel as channel_, rack as rack_, secret, status as status_, tls
 from synnax.resource import ID
-from x import filter, http, net, telem, validate
+from x import filter, http, net, payload, telem, validate
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -35,7 +35,7 @@ class BaseResponse(BaseModel):
         pointer: Is the JSON Pointer to the value in the response body.
     """
 
-    pointer: str
+    pointer: payload.Pointer
 
 
 class Request(BaseModel):
@@ -48,7 +48,7 @@ class Request(BaseModel):
     """
 
     method: http.Method = "POST"
-    path: str = ""
+    path: http.Path = ""
     query: list[http.QueryParam] = Field(default_factory=list)
 
 
@@ -62,7 +62,7 @@ class ReadRequest(BaseModel):
     """
 
     method: http.Method = "GET"
-    path: str = ""
+    path: http.Path = ""
     query: list[http.QueryParam] = Field(default_factory=list)
 
 
@@ -247,7 +247,7 @@ class Read(BaseModel):
 
     key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
     request: ReadRequest
-    pointer: str = ""
+    pointer: payload.Pointer = ""
     index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
@@ -291,7 +291,7 @@ class HealthCheck(BaseModel):
     """
 
     method: http.Method = "GET"
-    path: str = ""
+    path: http.Path = ""
     headers: list[http.Header] = Field(default_factory=list)
     query_params: list[http.QueryParam] = Field(default_factory=list)
     body: str = ""

@@ -214,12 +214,12 @@ var _ = Describe("Delete by key and by name", func() {
 				}),
 			)
 			svc = MustSucceed(apichannel.NewService(apichannel.ServiceConfig{
-				Holders:     limited.TaskHolders,
 				DB:          limitedDB,
 				RBAC:        limited.RBAC,
 				Channel:     limited.Channel,
 				Status:      limited.Status,
 				Calculation: limited.Calculation,
+				Holders:     limited.TaskHolders,
 				Impact:      limited.Impact,
 				Tree:        limited.Tree,
 			}))

@@ -786,8 +786,8 @@ var _ = Describe("Build", func() {
 		})
 		createTempChannel(ctx, "build_out")
 		a := createAutomation(ctx, s)
-		// Only s must edit the Arc: the Service of the suite resyncs the Arcs that it
-		// edits, with a compile that this spec does not count.
+		// Every Service on the table resyncs an Arc that any of them edits, so s
+		// compiles at the resync of this edit as well as at the deploy.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return s.NewWriter(tx).
 				Apply(ctx, a.Base().Key, insert("build_in -> build_out")...)

@@ -192,7 +192,7 @@ type Service struct {
 	state    *actions.State[Key, Action]
 	sweeper  textSweeper
 	taskSync *debounce.Keyed[syncKey]
-	// resyncs and deletes hold the Arcs that a transaction dispatched to and deleted.
+	// resyncs and deletes hold the Arcs that a transaction changed and deleted.
 	// followCommit reads them once the transaction commits.
 	resyncs *gorp.Attachment[Key]
 	deletes *gorp.Attachment[Key]
@@ -697,7 +697,9 @@ func channelKeys(held []types.Channels) (reads, writes []channel.Key) {
 }
 
 // collectKeys returns the keys of the map that pick takes from each of held, sorted
-// with no repeats, in one allocation.
+// with no repeats, in one allocation, or nil when it finds none. The map of a function
+// also holds the slot of each channel parameter that its body reads or writes, under a
+// key with a zero lease that no channel has. collectKeys leaves those out.
 func collectKeys(
 	held []types.Channels,
 	pick func(types.Channels) map[uint32]string,
@@ -706,17 +708,24 @@ func collectKeys(
 	for _, c := range held {
 		n += len(pick(c))
 	}
-	if n == 0 {
-		return nil
-	}
 	keys := make([]channel.Key, 0, n)
 	for _, c := range held {
-		for k := range pick(c) {
-			keys = append(keys, channel.Key(k))
-		}
+		keys = appendChannelKeys(keys, pick(c))
+	}
+	if len(keys) == 0 {
+		return nil
 	}
 	slices.Sort(keys)
 	return slices.Compact(keys)
+}
+
+func appendChannelKeys(keys []channel.Key, held map[uint32]string) []channel.Key {
+	for k := range held {
+		if key := channel.Key(k); key.Lease() != 0 {
+			keys = append(keys, key)
+		}
+	}
+	return keys
 }
 
 // retrieveHashed returns the Arc with key in snap and the hash of its content.
@@ -855,13 +864,13 @@ func newService(cfg ServiceConfig) *Service {
 	return &Service{
 		cfg:           cfg,
 		reserved:      reservedNames(),
-		state:         actions.NewState[Key, Action](cfg.DB),
+		state:         cfg.Table.state,
 		table:         cfg.Table.table,
 		indexes:       cfg.Table.indexes,
 		directories:   cfg.Table.directories,
 		root:          cfg.Table.root,
 		drifts:        cfg.Table.drifts,
-		resyncs:       gorp.NewAttachment[Key](),
+		resyncs:       cfg.Table.resyncs,
 		deletes:       gorp.NewAttachment[Key](),
 		editedModules: gorp.NewAttachment[Key](),
 		pathChanges:   gorp.NewAttachment[struct{}](),

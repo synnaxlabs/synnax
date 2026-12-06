@@ -118,12 +118,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	arcSvc = svc.Arc
 	statusSvc = svc.Status
 	apiChannelSvc := MustSucceed(apichannel.NewService(apichannel.ServiceConfig{
-		Holders:     svc.TaskHolders,
 		DB:          db,
 		RBAC:        rbacSvc,
 		Channel:     channelSvc,
 		Status:      svc.Status,
 		Calculation: svc.Calculation,
+		Holders:     svc.TaskHolders,
 		Impact:      svc.Impact,
 		Tree:        svc.Tree,
 	}))

@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/text"
@@ -29,9 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/crdt"
-	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -201,6 +200,70 @@ var _ = Describe("Compile keys", Ordered, func() {
 		},
 	)
 
+	DescribeTable(
+		"Should keep the slots of channel parameters out of the stored and deployed "+
+			"lists of an edited Arc",
+		func(ctx SpecContext, raw string, reads, writes []*channel.Channel) {
+			stored := func(chs []*channel.Channel) []channel.Key {
+				if len(chs) == 0 {
+					return nil
+				}
+				return keys(lo.FromSlicePtr(chs)...)
+			}
+			a := createArc(
+				ctx,
+				arc.TypeAutomation,
+				textBase("ck_slots", "ck_in * 2.0 -> ck_out"),
+			)
+			Eventually(lists(ctx, a.Base().Key)).
+				Should(Equal([2][]channel.Key{keys(in), keys(out)}))
+			overwrite(ctx, a.Base().Key, raw)
+			deploy(ctx, a.Base().Key)
+			want := [2][]channel.Key{stored(reads), stored(writes)}
+			Eventually(lists(ctx, a.Base().Key)).Should(Equal(want))
+			Expect(deployed(ctx, a.Base().Key)()).To(Equal(want))
+		},
+		Entry(
+			"a function that writes through a channel parameter",
+			`func count(target chan f64) {
+	target = 1.0
+}
+ck_other => main
+sequence main {
+	stage first {
+		ck_in > 25.0 => count(target=ck_out)
+	}
+}`,
+			[]*channel.Channel{&in, &other},
+			[]*channel.Channel{&out},
+		),
+		Entry(
+			"a function that reads through a channel parameter",
+			`func positional_read(src chan f64) f64 {
+	if src == 1.0 {
+		return 1.0
+	}
+	return 0.0
+}
+ck_other -> positional_read(ck_in) -> ck_out`,
+			[]*channel.Channel{&in, &other},
+			[]*channel.Channel{&out},
+		),
+		Entry(
+			"a function that no flow calls and that writes through a channel parameter",
+			`func count(target chan f64) {
+	target = 1.0
+}
+ck_other => main
+sequence main {
+	v f64 := 0.0
+	ck_in -> v
+}`,
+			[]*channel.Channel{&in, &other},
+			nil,
+		),
+	)
+
 	It("Should fill the lists of a stored Arc only when FillLists runs", func(
 		ctx SpecContext,
 	) {
@@ -254,9 +317,8 @@ var _ = Describe("Compile keys", Ordered, func() {
 		overwrite(ctx, a.Base().Key, "ck_in * -> ck_out")
 		// The resync of the edit hashes the text that does not compile.
 		Eventually(configHash(ctx, key)).ShouldNot(Equal(compiled))
-		_, err := svc.CompileProgram(ctx, a.Base().Key)
-		_, failed := errors.AsType[*diagnostics.Diagnostics](err)
-		Expect(failed).To(BeTrue(), "compile error: %v", err)
+		Expect(svc.CompileProgram(ctx, a.Base().Key)).Error().
+			To(MatchError(ContainSubstring("syntax error: extraneous input '->'")))
 		Expect(lists(ctx, a.Base().Key)()).To(Equal(want))
 	})
 

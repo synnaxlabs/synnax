@@ -93,6 +93,16 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Records map[channel.Key]signals.Record
+	// References is the reference change channel, which a stream reads from the
+	// provider and never from the relay.
+	//
+	// [OPTIONAL]
+	References signals.ReferenceChanges
+	// ReferenceQueue is the number of commits of reference changes that a stream holds
+	// before it fails for falling behind.
+	//
+	// [OPTIONAL] - Defaults to 1024.
+	ReferenceQueue int
 	// Errors encodes the errors that streams send to clients.
 	//
 	// [REQUIRED]
@@ -120,7 +130,11 @@ type ServiceConfig struct {
 	Namer *apichannel.Namer
 }
 
-var _ config.Config[ServiceConfig] = ServiceConfig{}
+var (
+	_ config.Config[ServiceConfig] = ServiceConfig{}
+	// defaultServiceConfig is the default configuration for the framer API service.
+	defaultServiceConfig = ServiceConfig{ReferenceQueue: 1024}
+)
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -131,6 +145,12 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Calculation = override.Nil(c.Calculation, other.Calculation)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.Records = override.Nil(c.Records, other.Records)
+	c.References = override.If(
+		c.References,
+		other.References,
+		other.References.Key != 0,
+	)
+	c.ReferenceQueue = override.Numeric(c.ReferenceQueue, other.ReferenceQueue)
 	c.Errors = override.Nil(c.Errors, other.Errors)
 	c.User = override.Nil(c.User, other.User)
 	c.APIKey = override.Nil(c.APIKey, other.APIKey)
@@ -149,6 +169,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("calculation", c.Calculation)
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("errors", c.Errors)
+	v.Positive("reference_queue", c.ReferenceQueue)
 	v.NotNil("user", c.User)
 	v.NotNil("api_key", c.APIKey)
 	v.NotNil("password", c.Password)
@@ -164,17 +185,20 @@ type Service struct {
 	calculation *calculation.Service
 	internal    *framer.Service
 	records     map[channel.Key]signals.Record
-	errs        *errors.Codec
-	user        *user.Service
-	apiKey      *apikey.Service
-	password    *password.Service
-	rack        *rack.Service
-	namer       *apichannel.Namer
+	// references and referenceQueue configure each stream's referenceStream.
+	references     signals.ReferenceChanges
+	referenceQueue int
+	errs           *errors.Codec
+	user           *user.Service
+	apiKey         *apikey.Service
+	password       *password.Service
+	rack           *rack.Service
+	namer          *apichannel.Namer
 	alamos.Instrumentation
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(ServiceConfig{}, cfgs...)
+	cfg, err := config.New(defaultServiceConfig, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -186,6 +210,8 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		calculation:     cfg.Calculation,
 		access:          cfg.RBAC,
 		records:         cfg.Records,
+		references:      cfg.References,
+		referenceQueue:  cfg.ReferenceQueue,
 		errs:            cfg.Errors,
 		user:            cfg.User,
 		apiKey:          cfg.APIKey,
@@ -713,13 +739,21 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 	)
 	defer cancel()
 	subject := auth.GetSubject(ctx)
-	streamer, req, err := s.openStreamer(sCtx, subject, stream)
+	req, err := stream.Receive()
 	if err != nil {
 		return err
 	}
 	records, err := s.newRecordSender(sCtx, subject, req.MissedRequested, stream)
 	if err != nil {
 		return err
+	}
+	references := s.newReferenceStream(sCtx, records)
+	defer references.route(nil)
+	streamer, req, err := s.openStreamer(sCtx, subject, req, references.route)
+	if err != nil {
+		// route may have started the references goroutine.
+		cancel()
+		return errors.Combine(err, errors.Skip(sCtx.Wait(), context.Canceled))
 	}
 	var (
 		receiver = &freightfluence.TransformReceiver[StreamerRequest, StreamerRequest]{
@@ -732,13 +766,15 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 					req, err = s.checkStreamRequest(ctx, snap, subject, req)
 					return err
 				})
-				return req, true, err
+				if err != nil {
+					return req, true, err
+				}
+				return references.update(req), true, nil
 			},
 		}
 		sender = &freightfluence.Sender[StreamerResponse]{
-			Sender: freighter.SenderNopCloser[StreamerResponse]{
-				StreamSender: records,
-			},
+			Sender:            references,
+			Merged:            references.out,
 			KeepAliveInterval: req.KeepAlive.Duration(),
 			NewKeepAlive: func() StreamerResponse {
 				return StreamerResponse{KeepAlive: true}
@@ -783,13 +819,10 @@ func (s *Service) checkStreamRequest(
 func (s *Service) openStreamer(
 	ctx context.Context,
 	subject resource.ID,
-	stream StreamerStream,
+	req StreamerRequest,
+	route func(channel.Keys) channel.Keys,
 ) (framer.Streamer, StreamerRequest, error) {
-	req, err := stream.Receive()
-	if err != nil {
-		return nil, req, err
-	}
-	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
 		req, err = s.checkStreamRequest(ctx, snap, subject, req)
 		return err
 	}); err != nil {
@@ -798,6 +831,7 @@ func (s *Service) openStreamer(
 	// The ack fires only after the relay applies this streamer's demands, so a write
 	// issued after the client sees it is guaranteed to be delivered.
 	req.SendOpenAck = true
+	req.Keys = route(req.Keys)
 	streamer, err := s.internal.NewStreamer(ctx, req)
 	if err != nil {
 		return nil, req, err

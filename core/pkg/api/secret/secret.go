@@ -12,6 +12,7 @@
 package secret
 
 import (
+	"cmp"
 	"context"
 	"uuid"
 
@@ -140,8 +141,12 @@ type Input struct {
 	Name string `json:"name"`
 	// Value is the plain text value of a stored secret.
 	Value string `json:"value"`
-	// FileName is the name of a file secret's file in the secrets folder of the rack.
-	FileName string `json:"file_name"`
+	// Filename is the name of a file secret's file in the secrets folder of the rack.
+	Filename string `json:"filename"`
+	// LegacyFilename is the key that clients before v0.63 send for Filename.
+	//
+	// Deprecated: remove in v0.64.
+	LegacyFilename string `json:"file_name"`
 	// Rack is the rack that reads the file of a file secret.
 	Rack rack.Key `json:"rack"`
 	// Key is the key of the new secret, and create fails when it exists. A zero key
@@ -151,10 +156,11 @@ type Input struct {
 
 func (in Input) secret() (Secret, error) {
 	base := secret.Base{Key: in.Key, Name: in.Name}
+	filename := cmp.Or(in.Filename, in.LegacyFilename)
 	v := validate.New("secret")
 	switch in.Source {
 	case secret.SourceStored:
-		v.Ternary("file_name", in.FileName != "", "must be empty for a stored secret")
+		v.Ternary("filename", filename != "", "must be empty for a stored secret")
 		v.Ternary("rack", in.Rack != 0, "must be empty for a stored secret")
 		if err := v.Error(); err != nil {
 			return Secret{}, err
@@ -163,7 +169,7 @@ func (in Input) secret() (Secret, error) {
 	case secret.SourceFile:
 		return Secret{Variant: secret.FileSecret{
 			Base:     base,
-			FileName: in.FileName,
+			FileName: filename,
 			Rack:     in.Rack,
 		}}, nil
 	}

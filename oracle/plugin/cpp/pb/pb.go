@@ -396,6 +396,7 @@ func (p *Plugin) addEnumTranslators(
 			continue
 		}
 		data.EnumTranslators = append(data.EnumTranslators, *enumTranslator)
+		addProtoIncludes(data, []resolution.Type{e})
 		data.AddSystem("string")
 		if enumTranslator.IsIntEnum {
 			data.AddSystem("cstdint")

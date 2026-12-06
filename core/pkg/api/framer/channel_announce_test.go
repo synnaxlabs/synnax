@@ -52,20 +52,20 @@ var _ = Describe("Old API edits that let a subject read a calculation", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		oldAPI = MustSucceed(apichannel.NewService(apichannel.ServiceConfig{
-			Holders:     svc.TaskHolders,
 			DB:          db,
 			RBAC:        svc.RBAC,
 			Channel:     svc.Channel,
 			Status:      svc.Status,
 			Calculation: svc.Calculation,
+			Holders:     svc.TaskHolders,
 			Impact:      svc.Impact,
 			Tree:        svc.Tree,
 		}))
 		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-			Holders: svc.TaskHolders,
 			DB:      db,
 			RBAC:    svc.RBAC,
 			Held:    apiauth.HeldTables(),
+			Holders: svc.TaskHolders,
 		}))
 		retrieve = bind.Read(binder, oldAPI.Retrieve)
 		Expect(channelSvc.NewRetrieve().

@@ -1098,6 +1098,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Status:          l.Status,
 		Signals:         l.Signals,
+		Legacy:          l.Device,
 	}); !ok(err, l.NI) {
 		return nil, err
 	}
@@ -1415,9 +1416,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	// The composition migrations can change configs and the records they hash, so the
-	// tasks store their hashes after them and before the Driver configures the tasks.
-	if err = l.Task.SyncHashes(ctx); !ok(err, nil) {
+	// The migrations can change configs and the records they reference, so the tasks
+	// sync their configs after them and before the Driver configures the tasks.
+	if err = l.Task.SyncConfigs(ctx); !ok(err, nil) {
 		return nil, err
 	}
 	// The composition migrations rewrite stored Arc text, so the Arcs fill their
@@ -1429,6 +1430,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		ctx,
 		cfg.Distribution.DB,
 		l.Channel,
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishReferenceChanges(
+		ctx,
+		l.TaskHolders.RecordOf,
 	); !ok(err, nil) {
 		return nil, err
 	}
@@ -1569,6 +1576,17 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	); !ok(err, l.Metrics) {
 		return nil, err
 	}
+	// Every built-in channel is declared now, so the count holds only the channels
+	// that the limit counts.
+	reportLimit := func(ctx context.Context) {
+		if err := l.Channel.ReportLimit(ctx); err != nil {
+			cfg.L.Error("failed to report the channel limit", zap.Error(err))
+		}
+	}
+	reportLimit(ctx)
+	ok(nil, io.NoFailCloserFunc(l.License.OnChange(
+		func(ctx context.Context, _ string) { reportLimit(ctx) },
+	)))
 	return l, nil
 }
 
@@ -1584,28 +1602,33 @@ var typedDevices = []resource.Type{
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:
-// schematics, tables, and the reads, primary, and reset of calculations move onto the
-// channel that takes the path, while the records that holders names, typed devices,
-// Kafka clusters, Arcs, the index, statuses, path histories, and calculation outputs
-// keep the deleted key. Line plots and logs keep their links, since a delete detaches
-// them before any heal.
+// the display fields of schematics and tables, the lists and read inputs of Arcs, and
+// the reads, primary, and reset of calculations move onto the channel that takes the
+// path, while schematic command fields, the Arc inputs that can write, the records that
+// holders names, typed devices, Kafka clusters, the index, statuses, path histories,
+// and calculation outputs keep the deleted key. A command field and an Arc input that
+// can write keep it because a heal with no dialog, such as a create, must never send
+// commands or Arc output to a channel that no person picked. The lists of an Arc only
+// cache the channels that its text or functions name at each compile. Line plots and
+// logs keep their links, since a delete detaches them before any heal.
 func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
 		Links: map[gorp.ReferenceID]tree.Policy{
 			{Table: "schematic", Name: "nodes.config.channel"}:               retarget,
-			{Table: "schematic", Name: "nodes.config.command_channel"}:       retarget,
+			{Table: "schematic", Name: "nodes.config.command_channel"}:       keep,
 			{Table: "schematic", Name: "nodes.config.state_channel"}:         retarget,
-			{Table: "schematic", Name: "nodes.config.commands.channel"}:      retarget,
-			{Table: "schematic", Name: "nodes.config.states.source.command"}: retarget,
+			{Table: "schematic", Name: "nodes.config.commands.channel"}:      keep,
+			{Table: "schematic", Name: "nodes.config.states.source.command"}: keep,
 			{Table: "schematic", Name: "nodes.config.states.source.key"}:     retarget,
 			{Table: "table", Name: "rows.cells.config.channel"}:              retarget,
 			{Table: "lineplot", Name: "channels"}:                            keep,
 			{Table: "log", Name: "channels.channel"}:                         keep,
 			{Table: "kafka_cluster", Name: "reads.channel"}:                  keep,
 			{Table: "kafka_cluster", Name: "reads.index"}:                    keep,
-			{Table: "arc", Name: "reads"}:                                    keep,
-			{Table: "arc", Name: "writes"}:                                   keep,
+			{Table: "arc", Name: "reads"}:                                    retarget,
+			{Table: "arc", Name: "writes"}:                                   retarget,
+			{Table: "arc", Name: "write_inputs"}:                             keep,
 			{Table: "channel", Name: "index"}:                                keep,
 			{Table: "channel", Name: "rewires.from"}:                         keep,
 			{Table: "channel_tombstone", Name: "rewires.from"}:               keep,

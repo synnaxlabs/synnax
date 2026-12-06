@@ -19,6 +19,8 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/pb/pb.h"
 
+#include "core/pkg/service/resource/pb/resource.pb.h"
+
 namespace synnax::resource {
 
 inline std::pair<::service::resource::pb::Type, x::errors::Error>

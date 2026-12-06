@@ -1006,7 +1006,7 @@ func (s *Symbol) resolveLexical(
 // Search returns symbols matching the given prefix or fuzzy term using the
 // same traversal order as Resolve.
 func (s *Symbol) Search(ctx context.Context, term string) ([]*Symbol, error) {
-	return s.search(ctx, term, keepAll)
+	return s.search(ctx, term, keepAll), nil
 }
 
 func keepAll(*Symbol) bool { return true }
@@ -1017,7 +1017,7 @@ func (s *Symbol) search(
 	ctx context.Context,
 	term string,
 	keep func(*Symbol) bool,
-) ([]*Symbol, error) {
+) []*Symbol {
 	seen := make(set.Set[string])
 	var results []*Symbol
 	add := func(sym *Symbol) {
@@ -1036,13 +1036,11 @@ func (s *Symbol) search(
 		add(sym)
 	}
 	if s.Parent != nil {
-		if parentResults, err := s.Parent.search(ctx, term, keep); err == nil {
-			for _, sym := range parentResults {
-				add(sym)
-			}
+		for _, sym := range s.Parent.search(ctx, term, keep) {
+			add(sym)
 		}
 	}
-	return results, nil
+	return results
 }
 
 // globalMatches returns the symbols that the global resolver of s finds for term and
@@ -1060,7 +1058,7 @@ func (s *Symbol) globalMatches(
 		err     error
 	)
 	if r, ok := s.globalResolver.(scopeResolver); ok {
-		matches, err = r.scope.search(ctx, term, keep)
+		matches = r.scope.search(ctx, term, keep)
 	} else {
 		matches, err = s.globalResolver.Search(ctx, term)
 	}
