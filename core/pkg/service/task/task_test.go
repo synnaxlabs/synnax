@@ -736,6 +736,40 @@ var _ = Describe("Task", Ordered, func() {
 				))
 			},
 		)
+		DescribeTable(
+			"Should refuse an action whose payload does not match its type",
+			func(ctx SpecContext, act task.Action, msg string) {
+				t := &task.Task{
+					Type:   testType,
+					Rack:   testRack.Key,
+					Name:   "Edited Task",
+					Config: msgpack.EncodedJSON{"routing_key": routingKey1},
+				}
+				Expect(w.Create(ctx, t)).To(Succeed())
+				Expect(w.Apply(ctx, t.Key, act)).Error().
+					To(MatchError(ContainSubstring(msg)))
+				var stored task.Task
+				Expect(svc.NewRetrieve().
+					Where(task.MatchKeys(t.Key)).
+					Entry(&stored).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(stored.Config).To(HaveKeyWithValue("routing_key", routingKey1))
+			},
+			Entry("a create that carries a set", task.Action{
+				Type: task.ActionTypeCreate,
+				Set: &task.SetPayload{
+					Path:  []string{"config", "routing_key"},
+					Value: routingKey2,
+				},
+			}, `variant "create"`),
+			Entry("a set that carries a remove", task.Action{
+				Type: task.ActionTypeSet,
+				Remove: &task.RemovePayload{
+					Path: []string{"config"},
+					Key:  "routing_key",
+				},
+			}, `variant "set"`),
+		)
 		It(
 			"Should store the config as a record under the task's key",
 			func(ctx SpecContext) {

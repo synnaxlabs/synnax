@@ -55,6 +55,7 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 			DB:      pdb,
 			HostKey: node.Identity.HostKey,
 			Status:  pstatus,
+			Group:   pgroups,
 		}))
 		g := group.Group{Name: standDir, Scope: resource.TypeChannel}
 		Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {

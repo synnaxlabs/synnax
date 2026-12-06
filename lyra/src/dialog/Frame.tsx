@@ -257,7 +257,7 @@ export const Frame = ({
     onChange: propsOnVisibleChange,
   });
   // Read through a ref, so a caller's onVisibleChange can change identity without
-  // re-subscribing the outside-click and Escape listeners below.
+  // re-subscribing the outside-click and focus listeners below.
   const setVisibleRef = useSyncedRef(setVisible);
   // The part of the trigger the dialog opened against, if not the whole frame.
   const [openedAt, setOpenedAt] = useState<HTMLElement | null>(null);

@@ -15,6 +15,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/config"
@@ -51,8 +52,8 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	EnableAutoCommit *bool
-	// Channels sets the channels that the writer will write to. If a channel does not
-	// exist, the writer fill fail to open.
+	// Channels sets the channels that the writer will write to. The writer takes a
+	// channel listed twice once. If a channel does not exist, the writer fails to open.
 	Channels []channel.Key
 	// Start marks the start of the writer's claim. When Start is zero, the claim
 	// starts at the time the writer opens. If a sample exists for any channel at
@@ -126,6 +127,16 @@ func (db *DB) OpenWriter(
 	}, cfgs...)
 	if err != nil {
 		return nil, err
+	}
+	cfg.Channels = lo.Uniq(cfg.Channels)
+	if db.engine != nil {
+		lw, err := db.openLogWriter(ctx, cfg)
+		if err != nil {
+			return nil, err
+		}
+		w := assembleWriter(cfg, nil, &db.guard)
+		w.log = lw
+		return w, nil
 	}
 	cfg, dbs, err := db.channelDBsFor(cfg)
 	if err != nil {

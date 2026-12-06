@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
@@ -72,12 +73,17 @@ var _ = Describe("Cutover", func() {
 			// No Driver reports for the rack, so a check would overwrite statuses.
 			HealthCheckInterval: telem.Hour,
 		}))
+		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        cdb,
+			NameRules: channeltestutil.NameRules(),
+		}))
 		channels = MustOpen(svcchannel.OpenService(ctx, svcchannel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
 			DB:      cdb,
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
+			Group:   groups,
 			Framer:  node.Framer,
 		}))
 		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
@@ -561,6 +567,30 @@ var _ = Describe("Cutover", func() {
 				Expect(s.Writes[0].Channel).To(Equal(valve.Key()))
 			},
 		)
+
+		It("Should keep the bit write key of an enabled task channel over a whole one "+
+			"of a disabled task channel", func(ctx SpecContext) {
+			write := modbus.WriteConfig{Channels: []modbus.WriteChannel{
+				{Variant: modbus.HoldingRegisterBitWriteChannel{
+					BaseWriteChannel: modbus.BaseWriteChannel{Key: "a", Address: 2},
+					RegisterBit:      modbus.RegisterBit{Bit: 3},
+				}},
+				{Variant: modbus.HoldingRegisterWriteChannel{
+					BaseWriteChannel: modbus.BaseWriteChannel{
+						Key:      "b",
+						Address:  2,
+						Disabled: true,
+					},
+					RegisterValue: modbus.RegisterValue{DataType: telem.Uint16T},
+				}},
+			}}
+			s := bind(ctx, nil, map[string]any{
+				"holding-register-bit-output-2-3":  flag.Key(),
+				"holding-register-output-2-uint16": valve.Key(),
+			}, write)
+			Expect(s.Writes).To(HaveLen(1))
+			Expect(s.Writes[0].Channel).To(Equal(flag.Key()))
+		})
 
 		It("Should apply the write key of a task channel before one it overlaps", func(
 			ctx SpecContext,
