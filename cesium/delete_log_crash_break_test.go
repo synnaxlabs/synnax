@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -30,14 +31,21 @@ const (
 	breakData cesium.ChannelKey = 2
 )
 
-func breakOpen(ctx context.Context, fs xfs.FS) (*cesium.DB, func()) {
+func breakOpen(
+	ctx context.Context,
+	fs xfs.FS,
+	opts ...cesium.Option,
+) (*cesium.DB, func()) {
 	GinkgoHelper()
 	db := MustSucceed(cesium.Open(
 		ctx,
 		"",
-		cesium.WithFS(fs),
-		cesium.WithPointerLog(),
-		cesium.WithRandom(rand.NewPCG(1, 2)),
+		append([]cesium.Option{
+			cesium.WithFS(fs),
+			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(log.MinFileSize),
+			cesium.WithRandom(rand.NewPCG(1, 2)),
+		}, opts...)...,
 	))
 	stop := StartRun(db.Run)
 	return db, func() {
