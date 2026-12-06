@@ -153,7 +153,7 @@ Alignment uint64 {
 
 DataType string {
     @cpp hand
-    @cpp include "x/cpp/telem/telem.h"
+    @cpp include "x/cpp/telem/data_type.h"
     @doc value   """
         is a string identifier specifying the format of telemetry samples. Supports
         fixed-density types (float64, int32, timestamp, etc.) with known byte sizes and
@@ -278,7 +278,6 @@ NumericDataType enum of FixedWidthDataType {
     uint8
 
     @doc value "is a fixed-width integer or float data type."
-    @pb omit
 }
 
 Aggregation enum {

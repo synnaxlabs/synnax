@@ -37,7 +37,6 @@ export const ZERO_FORM_VALUES: FormValues = {
 
 export type FormQuery = { key: opcua.server.Key };
 
-// The key is not a field that a save edits.
 const editedZ = formSchema.omit({ key: true });
 
 type Edited = z.infer<typeof editedZ>;

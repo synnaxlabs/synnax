@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, type schematic } from "@synnaxlabs/client";
+import { DataType, schematic } from "@synnaxlabs/client";
 import { createTestClient, spyOnSend } from "@synnaxlabs/client/testutil";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
@@ -739,6 +739,25 @@ describe("Schematic", () => {
       await waitFor(async () =>
         expect(await lockOf(key)).toEqual({ n1: true, n2: false }),
       );
+    });
+
+    // The second client stands in for another Console that edits the schematic.
+    it("should show a lock and an order change from another client", async () => {
+      const { key, utils } = await renderSchematic(TANKS);
+      await utils.findByText("Pump");
+      const remote = createTestClient();
+      await remote.schematics.retrieve({ key });
+      await act(async () => {
+        await remote.schematics.dispatch(key, [
+          schematic.set({ path: ["nodes", "n1", "locked"], value: true }),
+          schematic.set({ path: ["nodes", "n2", "zIndex"], value: 5 }),
+        ]);
+      });
+      await waitFor(() => {
+        expect(node(utils, "n1").classList.contains("selectable")).toBe(false);
+        expect(node(utils, "n2").style.zIndex).toBe("5");
+      });
+      expect(node(utils, "n2").classList.contains("selectable")).toBe(true);
     });
 
     it("should offer Copy and Unlock alone of the edits on a locked symbol", async () => {

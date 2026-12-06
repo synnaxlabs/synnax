@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -270,6 +271,24 @@ struct ApplyContext {
     std::string cfg_path;
 };
 
+/// @brief sets the terminal attribute of the channel to terminal. An empty terminal
+/// keeps the DAQmx default.
+inline x::errors::Error set_terminal(
+    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
+    TaskHandle task_handle,
+    const ApplyContext &ctx,
+    const int32 attribute,
+    const std::string &terminal
+) {
+    if (terminal.empty()) return x::errors::NIL;
+    return dmx->SetChanAttributeString(
+        task_handle,
+        ctx.cfg_path.c_str(),
+        attribute,
+        terminal.c_str()
+    );
+}
+
 /// @brief prefixes an apply failure with the channel's config path, so the
 /// message names the channel the failure came from.
 inline x::errors::Error
@@ -312,11 +331,18 @@ inline std::pair<ScaledUnits, x::errors::Error> resolve_scaled_units(
     return {{units, std::move(key)}, x::errors::NIL};
 }
 
-inline x::errors::Error apply(
-    const ::synnax::ni::AIAccelChannel &ch,
+/// @brief a SugaredAPI method that creates a current excited sensor channel with a
+/// sensitivity, such as an IEPE accelerometer.
+using CreateIEPEChan = decltype(&daqmx::SugaredAPI::CreateAIAccelChan);
+
+/// @brief applies a current excited sensor channel with a sensitivity through create.
+template<typename Channel>
+x::errors::Error apply_iepe(
+    const Channel &ch,
     const ApplyContext &ctx,
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-    TaskHandle task_handle
+    TaskHandle task_handle,
+    const CreateIEPEChan create
 ) {
     const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
     const ExcitationConfig excitation_config(
@@ -332,7 +358,7 @@ inline x::errors::Error apply(
     const auto terminal_config = parse_terminal_config(ch.terminal_config);
     auto [scaled, scaled_err] = resolve_scaled_units(ch.custom_scale, ch.units, dmx);
     if (scaled_err) return scaled_err;
-    return dmx->CreateAIAccelChan(
+    return ((*dmx).*create)(
         task_handle,
         loc.c_str(),
         ctx.cfg_path.c_str(),
@@ -346,6 +372,15 @@ inline x::errors::Error apply(
         excitation_config.val,
         scaled.scale_key()
     );
+}
+
+inline x::errors::Error apply(
+    const ::synnax::ni::AIAccelChannel &ch,
+    const ApplyContext &ctx,
+    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
+    TaskHandle task_handle
+) {
+    return apply_iepe(ch, ctx, dmx, task_handle, &daqmx::SugaredAPI::CreateAIAccelChan);
 }
 
 inline x::errors::Error apply(
@@ -534,11 +569,18 @@ inline x::errors::Error apply(
     );
 }
 
-inline x::errors::Error apply(
-    const ::synnax::ni::AIForceBridgePolynomialChannel &ch,
+/// @brief a SugaredAPI method that creates a bridge channel with polynomial scaling.
+using CreateBridgePolynomialChan = decltype(&daqmx::SugaredAPI::
+                                                CreateAIForceBridgePolynomialChan);
+
+/// @brief applies a bridge channel with polynomial scaling through create.
+template<typename Channel>
+x::errors::Error apply_bridge_polynomial(
+    const Channel &ch,
     const ApplyContext &ctx,
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-    TaskHandle task_handle
+    TaskHandle task_handle,
+    const CreateBridgePolynomialChan create
 ) {
     const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
     const BridgeConfig bridge_config(ch, ch);
@@ -547,7 +589,7 @@ inline x::errors::Error apply(
     const PolynomialConfig polynomial_config(ch, ch.physical_units);
     auto [scaled, scaled_err] = resolve_scaled_units(ch.custom_scale, ch.units, dmx);
     if (scaled_err) return scaled_err;
-    return dmx->CreateAIForceBridgePolynomialChan(
+    return ((*dmx).*create)(
         task_handle,
         loc.c_str(),
         ctx.cfg_path.c_str(),
@@ -568,11 +610,18 @@ inline x::errors::Error apply(
     );
 }
 
-inline x::errors::Error apply(
-    const ::synnax::ni::AIForceBridgeTableChannel &ch,
+/// @brief a SugaredAPI method that creates a bridge channel with table scaling.
+using CreateBridgeTableChan = decltype(&daqmx::SugaredAPI::
+                                           CreateAIForceBridgeTableChan);
+
+/// @brief applies a bridge channel with table scaling through create.
+template<typename Channel>
+x::errors::Error apply_bridge_table(
+    const Channel &ch,
     const ApplyContext &ctx,
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-    TaskHandle task_handle
+    TaskHandle task_handle,
+    const CreateBridgeTableChan create
 ) {
     const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
     const BridgeConfig bridge_config(ch, ch);
@@ -581,7 +630,7 @@ inline x::errors::Error apply(
     const TableConfig table_config(ch, ch.physical_units);
     auto [scaled, scaled_err] = resolve_scaled_units(ch.custom_scale, ch.units, dmx);
     if (scaled_err) return scaled_err;
-    return dmx->CreateAIForceBridgeTableChan(
+    return ((*dmx).*create)(
         task_handle,
         loc.c_str(),
         ctx.cfg_path.c_str(),
@@ -602,11 +651,19 @@ inline x::errors::Error apply(
     );
 }
 
-inline x::errors::Error apply(
-    const ::synnax::ni::AIForceBridgeTwoPointLinChannel &ch,
+/// @brief a SugaredAPI method that creates a bridge channel with two point linear
+/// scaling.
+using CreateBridgeTwoPointLinChan = decltype(&daqmx::SugaredAPI::
+                                                 CreateAIForceBridgeTwoPointLinChan);
+
+/// @brief applies a bridge channel with two point linear scaling through create.
+template<typename Channel>
+x::errors::Error apply_bridge_two_point_lin(
+    const Channel &ch,
     const ApplyContext &ctx,
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-    TaskHandle task_handle
+    TaskHandle task_handle,
+    const CreateBridgeTwoPointLinChan create
 ) {
     const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
     const BridgeConfig bridge_config(ch, ch);
@@ -615,7 +672,7 @@ inline x::errors::Error apply(
     const TwoPointLinConfig two_point_lin_config(ch, ch.physical_units);
     auto [scaled, scaled_err] = resolve_scaled_units(ch.custom_scale, ch.units, dmx);
     if (scaled_err) return scaled_err;
-    return dmx->CreateAIForceBridgeTwoPointLinChan(
+    return ((*dmx).*create)(
         task_handle,
         loc.c_str(),
         ctx.cfg_path.c_str(),
@@ -637,38 +694,62 @@ inline x::errors::Error apply(
 }
 
 inline x::errors::Error apply(
+    const ::synnax::ni::AIForceBridgePolynomialChannel &ch,
+    const ApplyContext &ctx,
+    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
+    TaskHandle task_handle
+) {
+    return apply_bridge_polynomial(
+        ch,
+        ctx,
+        dmx,
+        task_handle,
+        &daqmx::SugaredAPI::CreateAIForceBridgePolynomialChan
+    );
+}
+
+inline x::errors::Error apply(
+    const ::synnax::ni::AIForceBridgeTableChannel &ch,
+    const ApplyContext &ctx,
+    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
+    TaskHandle task_handle
+) {
+    return apply_bridge_table(
+        ch,
+        ctx,
+        dmx,
+        task_handle,
+        &daqmx::SugaredAPI::CreateAIForceBridgeTableChan
+    );
+}
+
+inline x::errors::Error apply(
+    const ::synnax::ni::AIForceBridgeTwoPointLinChannel &ch,
+    const ApplyContext &ctx,
+    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
+    TaskHandle task_handle
+) {
+    return apply_bridge_two_point_lin(
+        ch,
+        ctx,
+        dmx,
+        task_handle,
+        &daqmx::SugaredAPI::CreateAIForceBridgeTwoPointLinChan
+    );
+}
+
+inline x::errors::Error apply(
     const ::synnax::ni::AIForceIEPEChannel &ch,
     const ApplyContext &ctx,
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
-    const ExcitationConfig excitation_config(
-        static_cast<const ::synnax::ni::CurrentExcitation &>(ch)
-    );
-    const auto max_val = ch.range.upper;
-    const auto min_val = ch.range.lower;
-    const auto sensitivity = ch.sensitivity;
-    const auto [sensitivity_units, sensitivity_units_err] = parse_units(
-        ch.sensitivity_units
-    );
-    if (sensitivity_units_err) return sensitivity_units_err;
-    const auto terminal_config = parse_terminal_config(ch.terminal_config);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch.custom_scale, ch.units, dmx);
-    if (scaled_err) return scaled_err;
-    return dmx->CreateAIForceIEPEChan(
+    return apply_iepe(
+        ch,
+        ctx,
+        dmx,
         task_handle,
-        loc.c_str(),
-        ctx.cfg_path.c_str(),
-        terminal_config,
-        min_val,
-        max_val,
-        scaled.units,
-        sensitivity,
-        sensitivity_units,
-        excitation_config.source,
-        excitation_config.val,
-        scaled.scale_key()
+        &daqmx::SugaredAPI::CreateAIForceIEPEChan
     );
 }
 
@@ -743,31 +824,12 @@ inline x::errors::Error apply(
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
-    const BridgeConfig bridge_config(ch, ch);
-    const auto max_val = ch.range.upper;
-    const auto min_val = ch.range.lower;
-    const PolynomialConfig polynomial_config(ch, ch.physical_units);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch.custom_scale, ch.units, dmx);
-    if (scaled_err) return scaled_err;
-    return dmx->CreateAIPressureBridgePolynomialChan(
+    return apply_bridge_polynomial(
+        ch,
+        ctx,
+        dmx,
         task_handle,
-        loc.c_str(),
-        ctx.cfg_path.c_str(),
-        min_val,
-        max_val,
-        scaled.units,
-        bridge_config.ni_bridge_config,
-        bridge_config.voltage_excit_source,
-        bridge_config.voltage_excit_val,
-        bridge_config.nominal_bridge_resistance,
-        polynomial_config.forward_coeffs.data(),
-        polynomial_config.forward_coeffs.size(),
-        polynomial_config.reverse_coeffs.data(),
-        polynomial_config.reverse_coeffs.size(),
-        polynomial_config.electrical_units,
-        polynomial_config.physical_units,
-        scaled.scale_key()
+        &daqmx::SugaredAPI::CreateAIPressureBridgePolynomialChan
     );
 }
 
@@ -777,31 +839,12 @@ inline x::errors::Error apply(
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
-    const BridgeConfig bridge_config(ch, ch);
-    const auto max_val = ch.range.upper;
-    const auto min_val = ch.range.lower;
-    const TableConfig table_config(ch, ch.physical_units);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch.custom_scale, ch.units, dmx);
-    if (scaled_err) return scaled_err;
-    return dmx->CreateAIPressureBridgeTableChan(
+    return apply_bridge_table(
+        ch,
+        ctx,
+        dmx,
         task_handle,
-        loc.c_str(),
-        ctx.cfg_path.c_str(),
-        min_val,
-        max_val,
-        scaled.units,
-        bridge_config.ni_bridge_config,
-        bridge_config.voltage_excit_source,
-        bridge_config.voltage_excit_val,
-        bridge_config.nominal_bridge_resistance,
-        table_config.electrical_vals.data(),
-        table_config.electrical_vals.size(),
-        table_config.electrical_units,
-        table_config.physical_vals.data(),
-        table_config.physical_vals.size(),
-        table_config.physical_units,
-        scaled.scale_key()
+        &daqmx::SugaredAPI::CreateAIPressureBridgeTableChan
     );
 }
 
@@ -811,31 +854,12 @@ inline x::errors::Error apply(
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
-    const BridgeConfig bridge_config(ch, ch);
-    const auto max_val = ch.range.upper;
-    const auto min_val = ch.range.lower;
-    const TwoPointLinConfig two_point_lin_config(ch, ch.physical_units);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch.custom_scale, ch.units, dmx);
-    if (scaled_err) return scaled_err;
-    return dmx->CreateAIPressureBridgeTwoPointLinChan(
+    return apply_bridge_two_point_lin(
+        ch,
+        ctx,
+        dmx,
         task_handle,
-        loc.c_str(),
-        ctx.cfg_path.c_str(),
-        min_val,
-        max_val,
-        scaled.units,
-        bridge_config.ni_bridge_config,
-        bridge_config.voltage_excit_source,
-        bridge_config.voltage_excit_val,
-        bridge_config.nominal_bridge_resistance,
-        two_point_lin_config.first_electrical_val,
-        two_point_lin_config.second_electrical_val,
-        two_point_lin_config.electrical_units,
-        two_point_lin_config.first_physical_val,
-        two_point_lin_config.second_physical_val,
-        two_point_lin_config.physical_units,
-        scaled.scale_key()
+        &daqmx::SugaredAPI::CreateAIPressureBridgeTwoPointLinChan
     );
 }
 
@@ -1042,31 +1066,12 @@ inline x::errors::Error apply(
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
-    const BridgeConfig bridge_config(ch, ch);
-    const auto max_val = ch.range.upper;
-    const auto min_val = ch.range.lower;
-    const PolynomialConfig polynomial_config(ch, ch.physical_units);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch.custom_scale, ch.units, dmx);
-    if (scaled_err) return scaled_err;
-    return dmx->CreateAITorqueBridgePolynomialChan(
+    return apply_bridge_polynomial(
+        ch,
+        ctx,
+        dmx,
         task_handle,
-        loc.c_str(),
-        ctx.cfg_path.c_str(),
-        min_val,
-        max_val,
-        scaled.units,
-        bridge_config.ni_bridge_config,
-        bridge_config.voltage_excit_source,
-        bridge_config.voltage_excit_val,
-        bridge_config.nominal_bridge_resistance,
-        polynomial_config.forward_coeffs.data(),
-        polynomial_config.forward_coeffs.size(),
-        polynomial_config.reverse_coeffs.data(),
-        polynomial_config.reverse_coeffs.size(),
-        polynomial_config.electrical_units,
-        polynomial_config.physical_units,
-        scaled.scale_key()
+        &daqmx::SugaredAPI::CreateAITorqueBridgePolynomialChan
     );
 }
 
@@ -1076,31 +1081,12 @@ inline x::errors::Error apply(
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
-    const BridgeConfig bridge_config(ch, ch);
-    const auto max_val = ch.range.upper;
-    const auto min_val = ch.range.lower;
-    const TableConfig table_config(ch, ch.physical_units);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch.custom_scale, ch.units, dmx);
-    if (scaled_err) return scaled_err;
-    return dmx->CreateAITorqueBridgeTableChan(
+    return apply_bridge_table(
+        ch,
+        ctx,
+        dmx,
         task_handle,
-        loc.c_str(),
-        ctx.cfg_path.c_str(),
-        min_val,
-        max_val,
-        scaled.units,
-        bridge_config.ni_bridge_config,
-        bridge_config.voltage_excit_source,
-        bridge_config.voltage_excit_val,
-        bridge_config.nominal_bridge_resistance,
-        table_config.electrical_vals.data(),
-        table_config.electrical_vals.size(),
-        table_config.electrical_units,
-        table_config.physical_vals.data(),
-        table_config.physical_vals.size(),
-        table_config.physical_units,
-        scaled.scale_key()
+        &daqmx::SugaredAPI::CreateAITorqueBridgeTableChan
     );
 }
 
@@ -1110,31 +1096,12 @@ inline x::errors::Error apply(
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
-    const BridgeConfig bridge_config(ch, ch);
-    const auto max_val = ch.range.upper;
-    const auto min_val = ch.range.lower;
-    const TwoPointLinConfig two_point_lin_config(ch, ch.physical_units);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch.custom_scale, ch.units, dmx);
-    if (scaled_err) return scaled_err;
-    return dmx->CreateAITorqueBridgeTwoPointLinChan(
+    return apply_bridge_two_point_lin(
+        ch,
+        ctx,
+        dmx,
         task_handle,
-        loc.c_str(),
-        ctx.cfg_path.c_str(),
-        min_val,
-        max_val,
-        scaled.units,
-        bridge_config.ni_bridge_config,
-        bridge_config.voltage_excit_source,
-        bridge_config.voltage_excit_val,
-        bridge_config.nominal_bridge_resistance,
-        two_point_lin_config.first_electrical_val,
-        two_point_lin_config.second_electrical_val,
-        two_point_lin_config.electrical_units,
-        two_point_lin_config.first_physical_val,
-        two_point_lin_config.second_physical_val,
-        two_point_lin_config.physical_units,
-        scaled.scale_key()
+        &daqmx::SugaredAPI::CreateAITorqueBridgeTwoPointLinChan
     );
 }
 
@@ -1144,33 +1111,12 @@ inline x::errors::Error apply(
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
-    const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
-    const ExcitationConfig excitation_config(
-        static_cast<const ::synnax::ni::CurrentExcitation &>(ch)
-    );
-    const auto max_val = ch.range.upper;
-    const auto min_val = ch.range.lower;
-    const auto sensitivity = ch.sensitivity;
-    const auto [sensitivity_units, sensitivity_units_err] = parse_units(
-        ch.sensitivity_units
-    );
-    if (sensitivity_units_err) return sensitivity_units_err;
-    const auto terminal_config = parse_terminal_config(ch.terminal_config);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch.custom_scale, ch.units, dmx);
-    if (scaled_err) return scaled_err;
-    return dmx->CreateAIVelocityIEPEChan(
+    return apply_iepe(
+        ch,
+        ctx,
+        dmx,
         task_handle,
-        loc.c_str(),
-        ctx.cfg_path.c_str(),
-        terminal_config,
-        min_val,
-        max_val,
-        scaled.units,
-        sensitivity,
-        sensitivity_units,
-        excitation_config.source,
-        excitation_config.val,
-        scaled.scale_key()
+        &daqmx::SugaredAPI::CreateAIVelocityIEPEChan
     );
 }
 
@@ -1382,39 +1328,13 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    // Set terminal A if specified (empty string uses DAQmx default)
-    if (!terminal_a.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_Encoder_AInputTerm,
-            terminal_a.c_str()
-        );
-        if (err) return err;
-    }
+    err = set_terminal(dmx, task_handle, ctx, DAQmx_CI_Encoder_AInputTerm, terminal_a);
+    if (err) return err;
 
-    // Set terminal B if specified (empty string uses DAQmx default)
-    if (!terminal_b.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_Encoder_BInputTerm,
-            terminal_b.c_str()
-        );
-        if (err) return err;
-    }
+    err = set_terminal(dmx, task_handle, ctx, DAQmx_CI_Encoder_BInputTerm, terminal_b);
+    if (err) return err;
 
-    // Set terminal Z if specified (empty string uses DAQmx default)
-    if (!terminal_z.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_Encoder_ZInputTerm,
-            terminal_z.c_str()
-        );
-    }
-
-    return err;
+    return set_terminal(dmx, task_handle, ctx, DAQmx_CI_Encoder_ZInputTerm, terminal_z);
 }
 
 inline x::errors::Error apply(
@@ -1445,28 +1365,22 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    // Set terminal A if specified (empty string uses DAQmx default)
-    if (!terminal_a.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_Velocity_Encoder_AInputTerm,
-            terminal_a.c_str()
-        );
-        if (err) return err;
-    }
+    err = set_terminal(
+        dmx,
+        task_handle,
+        ctx,
+        DAQmx_CI_Velocity_Encoder_AInputTerm,
+        terminal_a
+    );
+    if (err) return err;
 
-    // Set terminal B if specified (empty string uses DAQmx default)
-    if (!terminal_b.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_Velocity_Encoder_BInputTerm,
-            terminal_b.c_str()
-        );
-    }
-
-    return err;
+    return set_terminal(
+        dmx,
+        task_handle,
+        ctx,
+        DAQmx_CI_Velocity_Encoder_BInputTerm,
+        terminal_b
+    );
 }
 
 inline x::errors::Error apply(
@@ -1496,17 +1410,7 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    // Set the input terminal if specified (empty string uses DAQmx default)
-    if (!terminal.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_DutyCycle_Term,
-            terminal.c_str()
-        );
-    }
-
-    return err;
+    return set_terminal(dmx, task_handle, ctx, DAQmx_CI_DutyCycle_Term, terminal);
 }
 
 inline x::errors::Error apply(
@@ -1530,17 +1434,7 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    // Set the PFI terminal if specified (empty string uses DAQmx default)
-    if (!terminal.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_CountEdges_Term,
-            terminal.c_str()
-        );
-    }
-
-    return err;
+    return set_terminal(dmx, task_handle, ctx, DAQmx_CI_CountEdges_Term, terminal);
 }
 
 inline x::errors::Error apply(
@@ -1574,17 +1468,7 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    // Set the PFI terminal if specified (empty string uses DAQmx default)
-    if (!terminal.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_Freq_Term,
-            terminal.c_str()
-        );
-    }
-
-    return err;
+    return set_terminal(dmx, task_handle, ctx, DAQmx_CI_Freq_Term, terminal);
 }
 
 inline x::errors::Error apply(
@@ -1626,39 +1510,13 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    // Set terminal A if specified (empty string uses DAQmx default)
-    if (!terminal_a.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_Encoder_AInputTerm,
-            terminal_a.c_str()
-        );
-        if (err) return err;
-    }
+    err = set_terminal(dmx, task_handle, ctx, DAQmx_CI_Encoder_AInputTerm, terminal_a);
+    if (err) return err;
 
-    // Set terminal B if specified (empty string uses DAQmx default)
-    if (!terminal_b.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_Encoder_BInputTerm,
-            terminal_b.c_str()
-        );
-        if (err) return err;
-    }
+    err = set_terminal(dmx, task_handle, ctx, DAQmx_CI_Encoder_BInputTerm, terminal_b);
+    if (err) return err;
 
-    // Set terminal Z if specified (empty string uses DAQmx default)
-    if (!terminal_z.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_Encoder_ZInputTerm,
-            terminal_z.c_str()
-        );
-    }
-
-    return err;
+    return set_terminal(dmx, task_handle, ctx, DAQmx_CI_Encoder_ZInputTerm, terminal_z);
 }
 
 inline x::errors::Error apply(
@@ -1689,28 +1547,22 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    // Set terminal A if specified (empty string uses DAQmx default)
-    if (!terminal_a.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_Velocity_Encoder_AInputTerm,
-            terminal_a.c_str()
-        );
-        if (err) return err;
-    }
+    err = set_terminal(
+        dmx,
+        task_handle,
+        ctx,
+        DAQmx_CI_Velocity_Encoder_AInputTerm,
+        terminal_a
+    );
+    if (err) return err;
 
-    // Set terminal B if specified (empty string uses DAQmx default)
-    if (!terminal_b.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_Velocity_Encoder_BInputTerm,
-            terminal_b.c_str()
-        );
-    }
-
-    return err;
+    return set_terminal(
+        dmx,
+        task_handle,
+        ctx,
+        DAQmx_CI_Velocity_Encoder_BInputTerm,
+        terminal_b
+    );
 }
 
 inline x::errors::Error apply(
@@ -1744,17 +1596,7 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    // Set the PFI terminal if specified (empty string uses DAQmx default)
-    if (!terminal.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_Period_Term,
-            terminal.c_str()
-        );
-    }
-
-    return err;
+    return set_terminal(dmx, task_handle, ctx, DAQmx_CI_Period_Term, terminal);
 }
 
 inline x::errors::Error apply(
@@ -1782,17 +1624,7 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    // Set the PFI terminal if specified (empty string uses DAQmx default)
-    if (!terminal.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_PulseWidth_Term,
-            terminal.c_str()
-        );
-    }
-
-    return err;
+    return set_terminal(dmx, task_handle, ctx, DAQmx_CI_PulseWidth_Term, terminal);
 }
 
 inline x::errors::Error apply(
@@ -1818,17 +1650,7 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    // Set the PFI terminal if specified (empty string uses DAQmx default)
-    if (!terminal.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_SemiPeriod_Term,
-            terminal.c_str()
-        );
-    }
-
-    return err;
+    return set_terminal(dmx, task_handle, ctx, DAQmx_CI_SemiPeriod_Term, terminal);
 }
 
 inline x::errors::Error apply(
@@ -1859,28 +1681,22 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    // Set the first terminal if specified (empty string uses DAQmx default)
-    if (!first_terminal.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_TwoEdgeSep_FirstTerm,
-            first_terminal.c_str()
-        );
-        if (err) return err;
-    }
+    err = set_terminal(
+        dmx,
+        task_handle,
+        ctx,
+        DAQmx_CI_TwoEdgeSep_FirstTerm,
+        first_terminal
+    );
+    if (err) return err;
 
-    // Set the second terminal if specified (empty string uses DAQmx default)
-    if (!second_terminal.empty()) {
-        err = dmx->SetChanAttributeString(
-            task_handle,
-            ctx.cfg_path.c_str(),
-            DAQmx_CI_TwoEdgeSep_SecondTerm,
-            second_terminal.c_str()
-        );
-    }
-
-    return err;
+    return set_terminal(
+        dmx,
+        task_handle,
+        ctx,
+        DAQmx_CI_TwoEdgeSep_SecondTerm,
+        second_terminal
+    );
 }
 
 inline x::errors::Error apply(
@@ -1965,9 +1781,9 @@ auto visit_leaf(const F &f, const U &u) {
 struct Input {
     /// @brief whether data acquisition is enabled for the channel.
     bool enabled = true;
-    /// @brief the key of the device the channel belongs to. Empty when the
-    /// owning task supplies a single device.
-    std::string dev_key;
+    /// @brief the device the channel belongs to. Absent when the channel names no
+    /// device.
+    std::optional<::synnax::ni::device::Key> dev_key;
     /// @brief the channel's path within the task config, used for error
     /// propagation and as the DAQmx channel name.
     std::string cfg_path;
@@ -2004,6 +1820,9 @@ struct Output {
     /// @brief true when the hardware generates the output on its own. The channel
     /// runs with the task and has no command or state channel.
     bool free_running = false;
+    /// @brief the device the channel belongs to. Absent when the channel names no
+    /// device.
+    std::optional<::synnax::ni::device::Key> dev_key;
     /// @brief the channel's path within the task config.
     std::string cfg_path;
     /// @brief the key of the Synnax channel commands are read from.
@@ -2053,7 +1872,7 @@ parse_input(x::json::Parser &cfg, const std::string &task_type) {
         [&](const auto &v) {
             out->enabled = !v.disabled;
             out->synnax_key = v.channel;
-            if constexpr (requires { v.device; }) out->dev_key = v.device;
+            out->dev_key = v.device;
         },
         out->channel
     );
@@ -2077,6 +1896,7 @@ parse_output(x::json::Parser &cfg, const std::string &task_type) {
     visit_leaf(
         [&](const auto &v) {
             out->enabled = !v.disabled;
+            out->dev_key = v.device;
             if constexpr (requires { v.cmd_channel; }) {
                 out->cmd_ch_key = v.cmd_channel;
                 out->state_ch_key = v.state_channel;

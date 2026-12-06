@@ -23,9 +23,38 @@
 #include "x/cpp/telem/series.h"
 
 #include "driver/common/sync.h"
-#include "driver/ni/scan_task.h"
+#include "driver/ni/names.h"
 
 namespace driver::ni {
+/// @brief NI hardware that a scan finds.
+struct Device {
+    /// @brief the serial number of the hardware, or its resource name when the hardware
+    /// is simulated.
+    std::string key;
+    /// @brief the rack of the scan task that found the hardware.
+    synnax::rack::Key rack = 0;
+    /// @brief the name that a new resource gets.
+    std::string name;
+    /// @brief the NI MAX alias, such as cDAQ1Mod1, which NI-DAQmx calls take.
+    std::string alias;
+    /// @brief the product name, without the make.
+    std::string model;
+    /// @brief the NI MAX resource name, which survives renames.
+    std::string resource_name;
+    /// @brief whether the hardware is simulated.
+    bool is_simulated = false;
+    /// @brief whether the hardware is a chassis.
+    bool is_chassis = false;
+    /// @brief the link that the hardware connects to, as a module connects to the link
+    /// of its chassis.
+    std::string connects_to_link_name;
+    /// @brief the link that a chassis provides to its modules.
+    std::string provides_link_name;
+    /// @brief the ports and capabilities of the hardware. Absent when the scan did not
+    /// read them, which keeps the stored value.
+    std::optional<synnax::ni::device::Hardware> hardware;
+};
+
 /// @brief returns the chassis among the scanned hardware.
 std::vector<synnax::ni::chassis::Chassis>
 found_chassis(const std::vector<Device> &scanned);
@@ -61,6 +90,10 @@ public:
 
     /// @brief the channels whose frames go to on_signal.
     static const std::vector<std::string> SIGNALS;
+
+    /// @brief tracks the devices that the Core holds on the rack, so that
+    /// stored_hardware sees them before the first sync.
+    x::errors::Error load();
 
     /// @brief saves the scanned hardware: the chassis first, then the devices under
     /// them.

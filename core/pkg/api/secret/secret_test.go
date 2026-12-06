@@ -152,6 +152,30 @@ var _ = Describe("Service", func() {
 			)).Error().To(MatchError(validate.ErrValidation))
 			Expect(retrieveSecret(ctx, s.Base().Key).Base().Name).To(Equal("Before"))
 		})
+		It("Should read a file secret's filename from the legacy file_name key",
+			func(ctx SpecContext) {
+				u := createUser(ctx)
+				allow(ctx, u.ResourceID(), all, secretType)
+				allow(
+					ctx,
+					u.ResourceID(),
+					[]access.Action{access.ActionRetrieve},
+					rackType,
+				)
+				var in apisecret.Input
+				Expect(json.Unmarshal([]byte(fmt.Sprintf(
+					`{"source":"file","name":"Key","file_name":"k.pem","rack":%d}`,
+					svc.Rack.EmbeddedKey,
+				)), &in)).To(Succeed())
+				res := MustSucceed(create(AuthedCtx(ctx, u),
+					apisecret.CreateRequest{Secrets: []apisecret.Input{in}},
+				))
+				file, ok := retrieveSecret(ctx, res.Secrets[0].Base().Key).
+					Variant.(secret.FileSecret)
+				Expect(ok).To(BeTrue())
+				Expect(file.FileName).To(Equal("k.pem"))
+			},
+		)
 		It("Should create stored and file secrets and never return a value",
 			func(ctx SpecContext) {
 				u := createUser(ctx)
@@ -172,7 +196,7 @@ var _ = Describe("Service", func() {
 						{
 							Source:   secret.SourceFile,
 							Name:     "Key",
-							FileName: "k.pem",
+							Filename: "k.pem",
 							Rack:     svc.Rack.EmbeddedKey,
 						},
 					}},
@@ -202,14 +226,14 @@ var _ = Describe("Service", func() {
 				`source: must be stored or file, not "cloud"`,
 			),
 			Entry(
-				"a stored secret with a file name",
+				"a stored secret with a filename",
 				apisecret.Input{
 					Source:   secret.SourceStored,
 					Name:     "A",
 					Value:    "v",
-					FileName: "a",
+					Filename: "a",
 				},
-				"file_name: must be empty for a stored secret",
+				"filename: must be empty for a stored secret",
 			),
 			Entry(
 				"a stored secret with a rack",
@@ -227,7 +251,7 @@ var _ = Describe("Service", func() {
 					Source:   secret.SourceFile,
 					Name:     "A",
 					Value:    "v",
-					FileName: "a",
+					Filename: "a",
 				},
 				"value: must be empty for a file secret",
 			),
@@ -241,7 +265,7 @@ var _ = Describe("Service", func() {
 				apisecret.CreateRequest{Secrets: []apisecret.Input{{
 					Source:   secret.SourceFile,
 					Name:     "Key",
-					FileName: "k.pem",
+					Filename: "k.pem",
 					Rack:     svc.Rack.EmbeddedKey,
 				}}},
 			)).Error().To(MatchError(
@@ -272,7 +296,7 @@ var _ = Describe("Service", func() {
 						Key:      key,
 						Source:   secret.SourceFile,
 						Name:     "Keyed",
-						FileName: "k",
+						Filename: "k",
 						Rack:     svc.Rack.EmbeddedKey,
 					},
 				}},

@@ -141,7 +141,6 @@ func (r *region) release(g *Gate) (transfer Transfer) {
 	return transfer
 }
 
-// update a gate's authority.
 func (r *region) update(g *Gate, auth control.Authority) (t Transfer) {
 	r.Lock()
 	defer r.Unlock()

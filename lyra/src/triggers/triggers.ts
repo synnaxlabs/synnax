@@ -374,9 +374,9 @@ export interface ModeConfig<M extends string | number | symbol> {
 
 /**
  * DetermineMode determines the mode that should be used given the provided triggers.
- * It's important to note that this object uses Object.entries to iterate over the
- * config, so the order of modes is guaranteed by the insertion order of modes into the
- * config object, or, in the case of numeric keys, the order of the keys.
+ * It iterates over the config with Object.entries, so the order of modes is the
+ * insertion order of modes into the config object, or, for numeric keys, the order of
+ * the keys.
  * @param loose - If true, if the triggers are a superset of the triggers in a mode,
  * then that mode will be used.
  */
