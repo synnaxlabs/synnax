@@ -14,7 +14,7 @@ import { waitFor } from "@testing-library/react";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { Session } from "@/session";
-import { renderHookWithConsole } from "@/testutil";
+import { createTestStore, renderHookWithConsole } from "@/testutil";
 
 const client = createTestClient();
 
@@ -58,10 +58,7 @@ describe("Project.SYNCHRONIZERS", () => {
 
   it("keeps a project selected while the sweep of a deleted one is in flight", async () => {
     const live = await client.projects.create({ name: uniqueName("project") });
-    const { store } = await renderHookWithConsole(() => null, {
-      client,
-      preloadedState: preloadWith(uuid.create()),
-    });
+    const store = await createTestStore({ preloadedState: preloadWith(uuid.create()) });
     const { reconcile } = Session.Project.SYNCHRONIZERS[0].use();
     const sweep = reconcile?.({ client, store, ended: () => false });
     store.dispatch(Session.Project.select(live.key));
