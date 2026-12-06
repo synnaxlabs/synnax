@@ -29,7 +29,21 @@ describe("Region.measure", () => {
   it.each([
     ["no size", ""],
     ["a percent size", 'width="100%" height="100%"'],
+    ["an em size", 'width="2em" height="2ex"'],
   ])("should return 100 by 100 for an svg with no view box and %s", (_, attributes) => {
     expect(Region.measure(svg(attributes))).toEqual({ width: 100, height: 100 });
   });
+
+  it.each([
+    ["only whitespace", " "],
+    ["three numbers", "0 0 40"],
+    ["text", "none"],
+    ["a zero width", "0 0 0 20"],
+  ])(
+    "should return the width and height of an svg whose view box has %s",
+    (_, viewBox) => {
+      const attributes = `viewBox="${viewBox}" width="40" height="20"`;
+      expect(Region.measure(svg(attributes))).toEqual({ width: 40, height: 20 });
+    },
+  );
 });
