@@ -4419,7 +4419,7 @@ describe("MQTT read form", () => {
       const dialog = await openAddData();
       fireEvent.click(dialog.getByRole("button", { name: "Sparkplug B" }));
       fireEvent.click(await dialog.findByRole("button", { name: "Add a tag by name" }));
-      const group = await screen.findByPlaceholderText("plant");
+      const group = await screen.findByLabelText(/^Group/);
       await waitFor(() => expect(document.activeElement).toBe(group));
     });
 
@@ -4432,7 +4432,7 @@ describe("MQTT read form", () => {
       expect(screen.getByText("Group")).toBeTruthy();
       expect(screen.getByText("Data type")).toBeTruthy();
       expect(screen.queryByText("Timestamp")).toBeNull();
-      const tag = screen.getByPlaceholderText("oven/temperature");
+      const tag = screen.getByLabelText(/^Tag( \*)?$/);
       fireEvent.change(tag, { target: { value: "zone 1/temperature" } });
       await waitFor(async () =>
         expect(await retrieveEntries(draft.key)).toMatchObject([

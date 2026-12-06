@@ -85,8 +85,6 @@ interface Format {
   form: ICD.FormatForm;
 }
 
-const TOPIC_INPUT_PROPS = { placeholder: "plant/line1/telemetry" } as const;
-
 /** @returns the messages of the entries' ICDs, reading the open one from its form. */
 const readMessages = async (
   client: Synnax,
@@ -690,12 +688,7 @@ const TopicDetails: FC<TopicDetailsProps> = ({
             )
           }
         >
-          <PForm.TextField
-            path={path.topic}
-            label="Topic"
-            padHelpText={false}
-            inputProps={TOPIC_INPUT_PROPS}
-          />
+          <PForm.TextField path={path.topic} label="Topic" padHelpText={false} />
           {reads.length === 1 && (
             <ICD.MessageFormatField
               icdKey={icdKey}
