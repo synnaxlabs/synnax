@@ -40,7 +40,7 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	Impact *impact.Service
 	// Tree plans and applies the delete, ungroup, rename, and move of channel folders,
-	// and the move of channels.
+	// and the rename and move of channels.
 	//
 	// [REQUIRED]
 	Tree *tree.Service
@@ -98,6 +98,8 @@ func named(c Change) []resource.ID {
 			ids = append(ids, group.ResourceID(*v.Group))
 		}
 		return ids
+	case RenameChannelChange:
+		return []resource.ID{channel.ResourceID(v.Channel)}
 	case RenameGroupChange:
 		return []resource.ID{group.ResourceID(v.Group)}
 	case MoveGroupsChange:
@@ -131,6 +133,8 @@ func respond(c Change, plan impact.Plan) Response {
 		return Response{Variant: UngroupGroupsResponse{Plan: plan}}
 	case MoveChannelsChange:
 		return Response{Variant: MoveChannelsResponse{Plan: plan}}
+	case RenameChannelChange:
+		return Response{Variant: RenameChannelResponse{Plan: plan}}
 	case RenameGroupChange:
 		return Response{Variant: RenameGroupResponse{Plan: plan}}
 	case MoveGroupsChange:
@@ -212,6 +216,26 @@ func (s *Service) Plan(
 			snap,
 			v.Channels,
 			v.Group,
+			impact.PlanOptions{
+				Picks:   picks,
+				Hidden:  req.Hidden,
+				Visible: snap.Allowed,
+			},
+		)
+		if err != nil {
+			return Response{}, err
+		}
+		return respond(req.Change, plan), nil
+	case RenameChannelChange:
+		picks, err := parsePicks(req.Picks)
+		if err != nil {
+			return Response{}, err
+		}
+		plan, err := s.cfg.Tree.PlanRename(
+			ctx,
+			snap,
+			v.Channel,
+			v.Name,
 			impact.PlanOptions{
 				Picks:   picks,
 				Hidden:  req.Hidden,
@@ -335,6 +359,23 @@ func (s *Service) ApplyHandler(
 						Visible: retrievable,
 					},
 				)
+			case RenameChannelChange:
+				picks, err := parsePicks(req.Picks)
+				if err != nil {
+					return impact.Plan{}, err
+				}
+				return s.cfg.Tree.ApplyRename(
+					ctx,
+					tx,
+					v.Channel,
+					v.Name,
+					impact.ApplyOptions{
+						Token:   req.Token,
+						Picks:   picks,
+						Hidden:  req.Hidden,
+						Visible: retrievable,
+					},
+				)
 			case RenameGroupChange:
 				picks, err := parsePicks(req.Picks)
 				if err != nil {
@@ -416,7 +457,7 @@ func (s *Service) stopping(
 ) ([]resource.ID, error) {
 	switch req.Change.Variant.(type) {
 	case DeleteGroupsChange, UngroupGroupsChange, MoveChannelsChange,
-		RenameGroupChange, MoveGroupsChange:
+		RenameChannelChange, RenameGroupChange, MoveGroupsChange:
 		return nil, nil
 	}
 	records, err := deleted(req.Change)

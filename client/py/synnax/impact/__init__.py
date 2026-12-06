@@ -14,6 +14,7 @@ from synnax.impact.client import (
     delete_groups,
     move_channels,
     move_groups,
+    rename_channel,
     rename_group,
     ungroup_groups,
 )
@@ -34,6 +35,8 @@ from synnax.impact.types_gen import (
     MoveGroupsResponse,
     Plan,
     PlanRequest,
+    RenameChannelChange,
+    RenameChannelResponse,
     RenameGroupChange,
     RenameGroupResponse,
     Response,
@@ -61,6 +64,8 @@ __all__ = [
     "Plan",
     "PlanChangedError",
     "PlanRequest",
+    "RenameChannelChange",
+    "RenameChannelResponse",
     "RenameGroupChange",
     "RenameGroupResponse",
     "Response",
@@ -70,6 +75,7 @@ __all__ = [
     "delete_groups",
     "move_channels",
     "move_groups",
+    "rename_channel",
     "rename_group",
     "ungroup_groups",
 ]

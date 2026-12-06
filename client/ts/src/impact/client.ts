@@ -146,6 +146,16 @@ export const moveChannels = (keys: channel.Key[], to?: group.Key): Change => ({
   group: to,
 });
 
+/**
+ * Returns the change that renames the channel with key to name, and heals the tombstone
+ * at its new path.
+ */
+export const renameChannel = (key: channel.Key, name: string): Change => ({
+  type: "rename_channel",
+  channel: key,
+  name,
+});
+
 /** Returns the change that renames the channel folder with key to name. */
 export const renameGroup = (key: group.Key, name: string): Change => ({
   type: "rename_group",
