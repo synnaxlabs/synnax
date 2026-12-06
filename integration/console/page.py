@@ -300,7 +300,6 @@ class ConsolePage:
         self.page.mouse.move(drop_x, drop_y, steps=10)
         sy.sleep(200 * sy.TimeSpan.MILLISECOND)
         self.page.mouse.up()
-        # Wait for the UI
         sy.sleep(500 * sy.TimeSpan.MILLISECOND)
 
     def get_title(self) -> str:
