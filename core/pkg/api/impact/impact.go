@@ -296,64 +296,27 @@ func (s *Service) planOf(
 			return impact.Plan{}, err
 		}
 		return s.cfg.Tree.PlanUngroup(ctx, snap, v.Groups)
-	case MoveChannelsChange:
-		picks, err := parsePicks(ctx, req.Picks, allowed)
-		if err != nil {
-			return impact.Plan{}, err
-		}
-		return s.cfg.Tree.PlanMove(
-			ctx,
-			snap,
-			v.Channels,
-			v.Group,
-			impact.PlanOptions{Picks: picks},
-		)
-	case RenameChannelChange:
-		picks, err := parsePicks(ctx, req.Picks, allowed)
-		if err != nil {
-			return impact.Plan{}, err
-		}
-		return s.cfg.Tree.PlanRename(
-			ctx,
-			snap,
-			v.Channel,
-			v.Name,
-			impact.PlanOptions{Picks: picks},
-		)
-	case RenameGroupChange:
-		picks, err := parsePicks(ctx, req.Picks, allowed)
-		if err != nil {
-			return impact.Plan{}, err
-		}
-		return s.cfg.Tree.PlanRenameGroup(
-			ctx,
-			snap,
-			v.Group,
-			v.Name,
-			impact.PlanOptions{Picks: picks},
-		)
-	case MoveGroupsChange:
-		picks, err := parsePicks(ctx, req.Picks, allowed)
-		if err != nil {
-			return impact.Plan{}, err
-		}
-		return s.cfg.Tree.PlanMoveGroups(
-			ctx,
-			snap,
-			v.Groups,
-			v.Parent,
-			impact.PlanOptions{Picks: picks},
-		)
-	}
-	records, err := deleted(req.Change)
-	if err != nil {
-		return impact.Plan{}, err
 	}
 	picks, err := parsePicks(ctx, req.Picks, allowed)
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	return s.cfg.Impact.Plan(ctx, snap, records, impact.PlanOptions{Picks: picks})
+	opts := impact.PlanOptions{Picks: picks}
+	switch v := req.Change.Variant.(type) {
+	case MoveChannelsChange:
+		return s.cfg.Tree.PlanMove(ctx, snap, v.Channels, v.Group, opts)
+	case RenameChannelChange:
+		return s.cfg.Tree.PlanRename(ctx, snap, v.Channel, v.Name, opts)
+	case RenameGroupChange:
+		return s.cfg.Tree.PlanRenameGroup(ctx, snap, v.Group, v.Name, opts)
+	case MoveGroupsChange:
+		return s.cfg.Tree.PlanMoveGroups(ctx, snap, v.Groups, v.Parent, opts)
+	}
+	records, err := deleted(req.Change)
+	if err != nil {
+		return impact.Plan{}, err
+	}
+	return s.cfg.Impact.Plan(ctx, snap, records, opts)
 }
 
 // ApplyHandler returns the apply route on binder. It plans and applies the change and
@@ -448,67 +411,27 @@ func (s *Service) applyOf(
 			return impact.Plan{}, err
 		}
 		return s.cfg.Tree.ApplyUngroup(ctx, tx, v.Groups, req.Token)
-	case MoveChannelsChange:
-		picks, err := parsePicks(ctx, req.Picks, allowed)
-		if err != nil {
-			return impact.Plan{}, err
-		}
-		return s.cfg.Tree.ApplyMove(
-			ctx,
-			tx,
-			v.Channels,
-			v.Group,
-			impact.ApplyOptions{Token: req.Token, Picks: picks},
-		)
-	case RenameChannelChange:
-		picks, err := parsePicks(ctx, req.Picks, allowed)
-		if err != nil {
-			return impact.Plan{}, err
-		}
-		return s.cfg.Tree.ApplyRename(
-			ctx,
-			tx,
-			v.Channel,
-			v.Name,
-			impact.ApplyOptions{Token: req.Token, Picks: picks},
-		)
-	case RenameGroupChange:
-		picks, err := parsePicks(ctx, req.Picks, allowed)
-		if err != nil {
-			return impact.Plan{}, err
-		}
-		return s.cfg.Tree.ApplyRenameGroup(
-			ctx,
-			tx,
-			v.Group,
-			v.Name,
-			impact.ApplyOptions{Token: req.Token, Picks: picks},
-		)
-	case MoveGroupsChange:
-		picks, err := parsePicks(ctx, req.Picks, allowed)
-		if err != nil {
-			return impact.Plan{}, err
-		}
-		return s.cfg.Tree.ApplyMoveGroups(
-			ctx,
-			tx,
-			v.Groups,
-			v.Parent,
-			impact.ApplyOptions{Token: req.Token, Picks: picks},
-		)
-	}
-	records, err := deleted(req.Change)
-	if err != nil {
-		return impact.Plan{}, err
 	}
 	picks, err := parsePicks(ctx, req.Picks, allowed)
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	return s.cfg.Impact.Apply(ctx, tx, records, impact.ApplyOptions{
-		Token: req.Token,
-		Picks: picks,
-	})
+	opts := impact.ApplyOptions{Token: req.Token, Picks: picks}
+	switch v := req.Change.Variant.(type) {
+	case MoveChannelsChange:
+		return s.cfg.Tree.ApplyMove(ctx, tx, v.Channels, v.Group, opts)
+	case RenameChannelChange:
+		return s.cfg.Tree.ApplyRename(ctx, tx, v.Channel, v.Name, opts)
+	case RenameGroupChange:
+		return s.cfg.Tree.ApplyRenameGroup(ctx, tx, v.Group, v.Name, opts)
+	case MoveGroupsChange:
+		return s.cfg.Tree.ApplyMoveGroups(ctx, tx, v.Groups, v.Parent, opts)
+	}
+	records, err := deleted(req.Change)
+	if err != nil {
+		return impact.Plan{}, err
+	}
+	return s.cfg.Impact.Apply(ctx, tx, records, opts)
 }
 
 // stopping returns the records that the delete of req must stop before it deletes, as
