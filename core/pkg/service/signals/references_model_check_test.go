@@ -188,8 +188,9 @@ var _ = Describe("Reference changes over random commits", Ordered, func() {
 				if len(want) == 0 {
 					continue
 				}
-				var streamed []string
-				for _, s := range receiveSamples(responses) {
+				samples := receiveSamples(responses)
+				streamed := make([]string, 0, len(samples))
+				for _, s := range samples {
 					streamed = append(streamed, string(s))
 				}
 				Expect(streamed).
