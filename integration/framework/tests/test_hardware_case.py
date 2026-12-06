@@ -10,9 +10,14 @@
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
 
 import synnax as sy
 from framework.hardware_case import HardwareCase
+from framework.log_client import LogClient
+from framework.models import STATUS
 
 _RECORDS = [
     "devices",
@@ -112,3 +117,87 @@ class TestDeleteRacks:
         client = _Client(racks=[1])
         _Case(client).delete_racks([1])
         assert client.racks_left == []
+
+
+class Servers:
+    """Records the keys of each delete call."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.deleted: list[list[UUID]] = []
+        self._error = error
+
+    def delete(self, keys: list[UUID]) -> None:
+        self.deleted.append(keys)
+        if self._error is not None:
+            raise self._error
+
+
+class Integration:
+    def __init__(self, servers: Servers) -> None:
+        self.servers = servers
+
+
+class Client:
+    """A client that holds no tasks and records OPC UA server deletes."""
+
+    def __init__(self, opcua: Servers) -> None:
+        self.opcua = Integration(opcua)
+
+
+class Case(HardwareCase):
+    """A HardwareCase that needs no Core."""
+
+    def __init__(self) -> None:
+        self.name = "case"
+        self._status = STATUS.INITIALIZING
+        self._error_message = None
+        self._error_traceback = None
+        self.metrics = {}
+        self.log_client = LogClient(name=self.name)
+        self._test_rack_keys = []
+        self._test_device_keys = []
+        self._test_ni_device_keys = []
+        self._test_server_keys = []
+        self._test_task_keys = []
+        self._test_icd_keys = []
+
+    def run(self) -> None:
+        pass
+
+
+def create_case(monkeypatch: pytest.MonkeyPatch, servers: Servers) -> Case:
+    case = Case()
+    monkeypatch.setattr(case, "client", Client(servers), raising=False)
+    return case
+
+
+class TestTrackTestServers:
+    """Deletes the tracked OPC UA servers in teardown."""
+
+    def test_should_delete_the_tracked_servers(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        servers = Servers()
+        case = create_case(monkeypatch, servers)
+        keys: list[sy.opcua.server.Key] = [uuid4(), uuid4()]
+        case.track_test_servers(keys)
+        case.teardown()
+        assert servers.deleted == [keys]
+        assert case._error_message is None
+
+    def test_should_delete_nothing_with_no_tracked_servers(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        servers = Servers()
+        case = create_case(monkeypatch, servers)
+        case.teardown()
+        assert servers.deleted == []
+
+    def test_should_fail_the_case_when_a_delete_fails(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        servers = Servers(RuntimeError("refused"))
+        case = create_case(monkeypatch, servers)
+        case.track_test_servers([uuid4()])
+        case.teardown()
+        assert case._error_message == "Failed to delete test OPC UA servers: refused"
