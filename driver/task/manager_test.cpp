@@ -859,11 +859,14 @@ protected:
     }
 
     void TearDown() override {
-        if (setup_succeeded) { ASSERT_NIL(streamer.close()); }
         if (manager) {
             manager->stop();
             if (thread.joinable()) thread.join();
+            // Only close stops the workers that a failed run left running, as in
+            // Rack::run.
+            manager->close();
         }
+        if (setup_succeeded) { ASSERT_NIL(streamer.close()); }
     }
 };
 
@@ -1449,18 +1452,20 @@ TEST_F(TaskManagerTest, EndsARunWhoseStreamAndTaskReadFail) {
         std::pair{::driver::outbox::testutil::open(piped->statuses), x::errors::NIL}
     );
     bool served = false;
-    auto run = std::async(std::launch::async, [&] {
+    // A std::async future would wait for the run when the spec ends early, while the
+    // read is still held. This future does not wait: TearDown stops and joins the run.
+    std::packaged_task<x::errors::Error()> serve([&] {
         return manager->run([&] { served = true; });
     });
+    auto run = serve.get_future();
+    thread = std::thread(std::move(serve));
     EVENTUALLY(
         [&] { return tasks_pipe.held() > 0; },
         [] { return "the task read never started"; }
     );
     pipe->cut();
     tasks_pipe.pause();
-    const auto err = run.get();
-    manager->close();
-    ASSERT_OCCURRED_AS(err, freighter::UNREACHABLE);
+    ASSERT_OCCURRED_AS(run.get(), freighter::UNREACHABLE);
     EXPECT_FALSE(served);
 }
 
@@ -2732,6 +2737,7 @@ TEST_F(TaskManagerTest, StopOnShutdown) {
 TEST_F(TaskManagerTest, ParallelConfig) {
     auto factory = std::make_unique<BlockingTaskFactory>();
     auto *f = factory.get();
+    x::defer::defer release([f] { f->release(); });
     start_manager(std::move(factory));
 
     auto blocking = synnax::task::Task{
@@ -4586,10 +4592,24 @@ class ShutdownTest : public testing::Test {
 protected:
     std::shared_ptr<synnax::Synnax> client;
     synnax::rack::Rack rack;
+    std::unique_ptr<Manager> manager;
+    std::thread thread;
 
     void SetUp() override {
         client = std::make_shared<synnax::Synnax>(new_test_client());
         rack = ASSERT_NIL_P(client->racks.create("shutdown_rack"));
+    }
+
+    void TearDown() override {
+        if (!manager) return;
+        manager->stop();
+        if (thread.joinable()) thread.join();
+        manager->close();
+        // A detached worker still uses the manager, so it lives until the binary exits,
+        // as in Rack::~Rack.
+        if (manager->worker_detached()) {
+            [[maybe_unused]] const auto *const leaked = manager.release();
+        }
     }
 };
 
@@ -4597,7 +4617,8 @@ protected:
 TEST_F(ShutdownTest, DuringConfiguration) {
     auto factory = std::make_unique<BlockingTaskFactory>();
     auto *f = factory.get();
-    auto manager = std::make_unique<Manager>(
+    x::defer::defer release([f] { f->release(); });
+    manager = std::make_unique<Manager>(
         rack,
         client,
         std::move(factory),
@@ -4605,7 +4626,7 @@ TEST_F(ShutdownTest, DuringConfiguration) {
     );
 
     std::promise<void> started;
-    std::thread thread([&] { manager->run([&] { started.set_value(); }); });
+    thread = std::thread([&] { manager->run([&] { started.set_value(); }); });
     started.get_future().wait_for((5 * x::telem::SECOND).chrono());
 
     auto task = synnax::task::Task{
@@ -4631,7 +4652,8 @@ TEST_F(ShutdownTest, DuringConfiguration) {
 TEST_F(ShutdownTest, WithPendingOps) {
     auto factory = std::make_unique<BlockingTaskFactory>();
     auto *f = factory.get();
-    auto manager = std::make_unique<Manager>(
+    x::defer::defer release([f] { f->release(); });
+    manager = std::make_unique<Manager>(
         rack,
         client,
         std::move(factory),
@@ -4639,7 +4661,7 @@ TEST_F(ShutdownTest, WithPendingOps) {
     );
 
     std::promise<void> started;
-    std::thread thread([&] { manager->run([&] { started.set_value(); }); });
+    thread = std::thread([&] { manager->run([&] { started.set_value(); }); });
     started.get_future().wait_for((5 * x::telem::SECOND).chrono());
 
     for (int i = 0; i < 3; i++) {
@@ -4721,8 +4743,9 @@ public:
 TEST_F(ShutdownTest, TimeoutDetachesStuckWorkers) {
     auto factory = std::make_unique<BlockingStopFactory>();
     auto *f = factory.get();
+    x::defer::defer release([f] { f->release_all(); });
     // Very short shutdown timeout (500ms) for fast test
-    auto manager = std::make_unique<Manager>(
+    manager = std::make_unique<Manager>(
         rack,
         client,
         std::move(factory),
@@ -4735,7 +4758,7 @@ TEST_F(ShutdownTest, TimeoutDetachesStuckWorkers) {
     );
 
     std::promise<void> started;
-    std::thread thread([&] { manager->run([&] { started.set_value(); }); });
+    thread = std::thread([&] { manager->run([&] { started.set_value(); }); });
     started.get_future().wait_for((5 * x::telem::SECOND).chrono());
 
     auto task = synnax::task::Task{
@@ -4756,10 +4779,6 @@ TEST_F(ShutdownTest, TimeoutDetachesStuckWorkers) {
         std::future_status::ready
     );
     EXPECT_TRUE(manager->worker_detached());
-
-    // Release the blocking stop so the detached thread can exit cleanly
-    f->release_all();
-    std::this_thread::sleep_for((100 * x::telem::MILLISECOND).chrono());
 }
 
 /// @brief Task that takes a fixed time to stop - used to test parallel stopping.
@@ -4813,7 +4832,7 @@ public:
 TEST_F(ShutdownTest, ParallelTaskStop) {
     // Each task takes 200ms to stop
     auto factory = std::make_unique<SlowStopFactory>(200 * x::telem::MILLISECOND);
-    auto manager = std::make_unique<Manager>(
+    manager = std::make_unique<Manager>(
         rack,
         client,
         std::move(factory),
@@ -4821,7 +4840,7 @@ TEST_F(ShutdownTest, ParallelTaskStop) {
     );
 
     std::promise<void> started;
-    std::thread thread([&] { manager->run([&] { started.set_value(); }); });
+    thread = std::thread([&] { manager->run([&] { started.set_value(); }); });
     started.get_future().wait_for((5 * x::telem::SECOND).chrono());
 
     // Create 4 tasks that each take 200ms to stop
@@ -4882,7 +4901,8 @@ public:
 TEST_F(ShutdownTest, StuckWorkerDetach) {
     auto factory = std::make_unique<StuckWorkerFactory>();
     auto *f = factory.get();
-    auto manager = std::make_unique<Manager>(
+    x::defer::defer release([f] { f->release_all(); });
+    manager = std::make_unique<Manager>(
         rack,
         client,
         std::move(factory),
@@ -4895,7 +4915,7 @@ TEST_F(ShutdownTest, StuckWorkerDetach) {
     );
 
     std::promise<void> started;
-    std::thread thread([&] { manager->run([&] { started.set_value(); }); });
+    thread = std::thread([&] { manager->run([&] { started.set_value(); }); });
     started.get_future().wait_for((5 * x::telem::SECOND).chrono());
 
     auto task = synnax::task::Task{
@@ -4918,9 +4938,6 @@ TEST_F(ShutdownTest, StuckWorkerDetach) {
 
     // Should shut down within ~1s (500ms timeout + overhead), not hang forever
     ASSERT_LT(elapsed.milliseconds(), 2000);
-
-    f->release_all();
-    std::this_thread::sleep_for((100 * x::telem::MILLISECOND).chrono());
 }
 
 class ContextCaptureFactory final : public Factory {
@@ -5429,6 +5446,7 @@ public:
 TEST_F(TaskManagerTest, RackMoveDuringDeployDropsStatusFromResend) {
     auto factory = std::make_unique<BlockingUnhandledFactory>();
     auto *f = factory.get();
+    x::defer::defer release([f] { f->released = true; });
     start_manager(std::move(factory));
     auto moved = synnax::task::Task{
         .rack = rack.key,
@@ -5855,8 +5873,6 @@ TEST_F(TaskManagerTest, FailedControlReadOnAMissKeepsTheMirror) {
     ASSERT_FALSE(states->is_authorized(data_ch.key, other_sub));
     ASSERT_TRUE(states->is_authorized(data_ch.key, writer_sub));
     pipe->resume();
-    // The rack closes a manager whose run failed, which stops its workers.
-    manager->close();
     ASSERT_NIL(writer.close());
 }
 namespace {
@@ -6231,9 +6247,6 @@ TEST_F(ScriptedControlTest, OutageAcrossARunRestartKeepsTheLastMirror) {
     const std::vector<double> want{1, 3};
     ASSERT_EQ(got(), want);
     pipe->resume();
-    // Unblock the detached monitor read, which still waits for a reply.
-    this->scripted.control->close();
-    manager->close();
 }
 
 /// @brief it should start with the bus closed when the first control read fails, keep
