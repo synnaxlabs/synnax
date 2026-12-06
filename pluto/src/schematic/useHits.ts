@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { type xy } from "@synnaxlabs/x";
+import type { xy } from "@synnaxlabs/x";
 import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
 
 import { usePinned } from "@/schematic/queries";

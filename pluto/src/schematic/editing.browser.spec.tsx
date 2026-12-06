@@ -864,12 +864,17 @@ describe("Schematic editing", () => {
       });
 
       it("should branch a pipe that lies inside a frame on an ⌥-drag", async () => {
-        const frame = {
-          key: "f",
-          position: { x: 60, y: 40 },
-          config: { variant: "box", dimensions: { width: 700, height: 180 } },
-        };
-        const s = await renderSchematic([frame, ...NODES], [E]);
+        const s = await renderSchematic(
+          [
+            {
+              key: "f",
+              position: { x: 60, y: 40 },
+              config: { variant: "box", dimensions: { width: 700, height: 180 } },
+            },
+            ...NODES,
+          ],
+          [E],
+        );
         await boxSelect("a", "b", ["a", "b", "e", "f"]);
         const from = midpoint("e");
         const bend = xy.translate(from, { x: 0, y: 80 });
