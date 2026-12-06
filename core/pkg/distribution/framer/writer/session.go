@@ -275,23 +275,18 @@ func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 // clock, or when a clock keeps its domain because the session lacks control of one of
 // its channels.
 func (s *session) endDomain(ctx context.Context, indexes channel.Keys) (bool, error) {
-	ended, refused := s.gates.endDomain(indexes)
-	kept := false
+	authorized := true
 	for _, w := range s.ws {
-		switch {
-		case slices.Contains(refused, w.clock):
-			if _, _, err := w.Commit(ctx, s.lacks); err != nil {
-				return false, s.fail(err)
-			}
-		case slices.Contains(ended, w.clock):
-			clockKept, err := w.EndDomain(ctx, s.lacks)
-			if err != nil {
-				return false, s.fail(err)
-			}
-			kept = kept || clockKept
+		if !slices.Contains(indexes, channel.Key(w.clock)) {
+			continue
 		}
+		ended, err := w.EndDomain(ctx, s.lacks, s.gates.endsDomain)
+		if err != nil {
+			return false, s.fail(err)
+		}
+		authorized = authorized && ended
 	}
-	return len(refused) == 0 && !kept, nil
+	return authorized, nil
 }
 
 // fail names the holder in a refusal of err for a time range that another writer holds.

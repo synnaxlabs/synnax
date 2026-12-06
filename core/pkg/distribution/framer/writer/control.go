@@ -371,21 +371,17 @@ func (g *gates) authorities(cfg Config) map[channel.Key]control.Authority {
 	return auths
 }
 
-// endDomain returns the indexes of indexes whose domains the session may end, and the
-// indexes it refuses because another session controls a channel that the index indexes.
-func (g *gates) endDomain(indexes channel.Keys) (ended, refused []cesium.ChannelKey) {
-	for _, index := range indexes {
-		grp, ok := g.groups[index]
-		if !ok || !grp.written {
-			continue
-		}
-		if g.controls.heldIndexed(index, g.written) {
-			refused = append(refused, uint32(index))
-			continue
-		}
-		ended = append(ended, uint32(index))
+// endsDomain reports whether the session writes the index clock, and whether it refuses
+// to end the domain of clock because another session controls a channel that clock
+// indexes. A caller with an entry on clock holds its read lock, so that no transfer on
+// the clock lands before the end.
+func (g *gates) endsDomain(clock cesium.ChannelKey) (writes, refused bool) {
+	index := channel.Key(clock)
+	grp, ok := g.groups[index]
+	if !ok || !grp.written {
+		return false, false
 	}
-	return ended, refused
+	return true, g.controls.heldIndexed(index, g.written)
 }
 
 // release releases every gate of the session and returns the transfers.

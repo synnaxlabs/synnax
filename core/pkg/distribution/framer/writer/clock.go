@@ -24,18 +24,20 @@ import (
 )
 
 // clockEntry orders the calls of the sessions on one live clock against the transfers
-// of its control. A transfer takes mu to write. A call through the entry's writer holds
-// mu to read across the call, and a call through an own writer holds it only to read
-// control of its channels. So a call reads every channel of the clock at one state of
-// control, no transfer waits for a Cesium call of an own writer, and a session that is
-// refused does not wait for the holder. On the pointer log, the entry also holds the
-// Cesium writer of the clock, which the session that holds the clock's control writes
-// through. Each transfer of the clock hands the writer to the new holder as one event,
-// under mu. A transfer drops the uncommitted samples of the old holder with a warning,
-// and the next commit or end of domain of the old holder reports a refusal.
+// of its control. A transfer takes mu to write. A call through the entry's writer, and
+// an end of domain, hold mu to read across the call. Another call through an own writer
+// holds it only to read control of its channels, so no transfer waits for its Cesium
+// call. Each call thus reads every channel of the clock at one state of control, and a
+// session that is refused does not wait for the holder. On the pointer log, the entry
+// also holds the Cesium writer of the clock, which the session that holds the clock's
+// control writes through. Each transfer of the clock hands the writer to the new holder
+// as one event, under mu. A transfer drops the uncommitted samples of the old holder
+// with a warning, and the next commit or end of domain of the old holder reports a
+// refusal.
 //
 // Lock order: mu, then a Cesium claim, then a gate region. The skip predicate of a
 // session never takes mu, and no path takes mu while it holds a claim or a region lock.
+// An open and an end of domain also take controls.mu, and then a controller, under mu.
 type clockEntry struct {
 	mu    sync.RWMutex
 	clock cesium.ChannelKey
@@ -300,6 +302,14 @@ func (c *clockWriter) Commit(
 	skip = c.readControl(skip)
 	c.lock()
 	defer c.unlock()
+	return c.commitHeld(ctx, skip)
+}
+
+// commitHeld is Commit for a caller that holds the entry's lock for a shared writer.
+func (c *clockWriter) commitHeld(
+	ctx context.Context,
+	skip func(cesium.ChannelKey) bool,
+) (telem.TimeStamp, bool, error) {
 	w, err := c.held()
 	switch {
 	case err != nil:
@@ -352,29 +362,43 @@ func (c *clockWriter) Sync() error {
 	return w.Sync()
 }
 
-// EndDomain commits the writer of the clock and ends its domain when the session holds
-// it, as cesium.Writer.EndDomain does. It returns true when the clock keeps its domain:
-// for skip, when the session does not hold the clock, or once after a handoff dropped
-// samples of the session.
+// EndDomain ends the domain of the clock as cesium.Writer.EndDomain does, when decide
+// reports that the session writes the clock's index and does not refuse the end. It
+// commits the clock when decide refuses the end. The decision and the call run under
+// one hold of the entry's read lock, so no transfer on the clock lands between them.
+// EndDomain returns false when decide refuses the end, or when the clock keeps its
+// domain: for skip, when the session does not hold the clock, or once after a handoff
+// dropped samples of the session.
 func (c *clockWriter) EndDomain(
 	ctx context.Context,
 	skip func(cesium.ChannelKey) bool,
+	decide func(cesium.ChannelKey) (writes, refused bool),
 ) (bool, error) {
-	skip = c.readControl(skip)
-	c.lock()
-	defer c.unlock()
+	if c.entry != nil {
+		c.entry.mu.RLock()
+		defer c.entry.mu.RUnlock()
+	}
+	writes, refused := decide(c.clock)
+	if !writes {
+		return true, nil
+	}
+	if refused {
+		_, _, err := c.commitHeld(ctx, skip)
+		return false, err
+	}
 	w, err := c.held()
 	switch {
 	case err != nil:
 		return false, err
 	case w == nil || c.takeDropped():
-		return true, nil
+		return false, nil
 	case c.own == nil:
 		if _, skipped, err := c.commit(ctx, w, skip); err != nil || skipped {
-			return skipped, err
+			return false, err
 		}
 	}
-	return w.EndDomain(ctx, skip)
+	kept, err := w.EndDomain(ctx, skip)
+	return !kept, err
 }
 
 // lockEntries locks the entries of ws in rising order of clock, and returns the
