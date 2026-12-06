@@ -279,7 +279,8 @@ var _ = Describe("PublishReferenceChanges", Ordered, func() {
 		samples := receive()
 		Expect(samples).To(HaveLen(1))
 		ch := retrieveChannel(ctx, "sy_reference_change")
-		Expect(sigs.Records()).To(HaveKey(ch.Key()))
+		// A client writer cannot open the channel, so it cannot forge a change.
+		Expect(sigs.Publishes(ch.Key())).To(BeTrue())
 		record := sigs.Records()[ch.Key()]
 		Expect(record.Deleted).To(BeFalse())
 		Expect(record.Of(samples[0])).To(Equal(resource.ID{
