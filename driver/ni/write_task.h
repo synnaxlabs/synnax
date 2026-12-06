@@ -187,7 +187,7 @@ public:
         std::pair<std::unique_ptr<Hardware>, x::errors::Error>(const WriteTaskConfig
                                                                    &)>;
 
-    /// @brief constructs a CommandSink bound to the provided parent WriteTask.
+    /// @brief constructs a sink that writes with the hardware that make_hw creates.
     explicit WriteTaskSink(WriteTaskConfig cfg, MakeHardware make_hw):
         Sink(cfg.state_rate, cfg.output_channels(), cfg.data_saving_disabled),
         cfg(std::move(cfg)),

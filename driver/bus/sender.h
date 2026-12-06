@@ -61,7 +61,6 @@ class Sender {
 public:
     /// @brief creates a Sender.
     /// @param targets the targets to send, in task order.
-    /// @param positions the position of each of targets in its task, which errors name.
     /// @param icds the ICDs of targets.
     /// @param channels the channels of the channel bindings of targets.
     /// @param enumerations the enumerations that the fields of icds link.
@@ -72,7 +71,6 @@ public:
     /// ICD has no framing, or the icd::Writer or framer of a target fails to create.
     static std::pair<Sender, x::errors::Error> create(
         const std::vector<synnax::bus::WriteTarget> &targets,
-        const std::vector<std::size_t> &positions,
         const std::vector<synnax::icd::ICD> &icds,
         const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
         const codec::Enumerations &enumerations,

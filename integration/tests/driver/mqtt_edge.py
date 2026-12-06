@@ -11,6 +11,7 @@
 from examples.mqtt_sim import MQTTSim
 
 import synnax as sy
+from framework.utils import create_indexed_channel
 from synnax import mqtt
 from tests.driver.mqtt_task import (
     create_plain_entry,
@@ -127,11 +128,11 @@ class MQTTEdgeNode(SimulatorCase, WriteTaskCase[mqtt.EdgeTask]):
         self.log("Testing: Command reaches the command channel")
         device = self.client.devices.retrieve(name=self.device_name)
         set_idx = create_index(self.client, "mqtt_edge_node_setpoint_set_time")
-        set_ch = self.client.channels.create(
-            name="mqtt_edge_node_setpoint_set",
+        set_ch = create_indexed_channel(
+            self.client,
+            "mqtt_edge_node_setpoint_set",
             data_type=sy.DataType.FLOAT64,
-            index=set_idx.key,
-            retrieve_if_name_exists=True,
+            index_key=set_idx.key,
         )
         writer_task = mqtt.WriteTask(
             name=f"{self.task_name} Command Sender",

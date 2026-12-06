@@ -44,7 +44,7 @@ var _ = Describe("Writer", func() {
 		m          master.Master
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(
+		groups := MustOpen(group.OpenService(
 			ctx,
 			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
 		))
@@ -68,6 +68,7 @@ var _ = Describe("Writer", func() {
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  stat,
+			Group:   groups,
 		}))
 		svc = MustOpen(slave.OpenService(ctx, slave.ServiceConfig{
 			DB:     db,

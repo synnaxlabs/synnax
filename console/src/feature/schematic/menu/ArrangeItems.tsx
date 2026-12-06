@@ -35,8 +35,8 @@ const ALIGN_DOWN: Entry[] = [
 ];
 
 const SPACE: Entry[] = [
-  { command: "spaceAcross", icon: <Icon.Distribute.X />, label: "Across" },
-  { command: "spaceDown", icon: <Icon.Distribute.Y />, label: "Down" },
+  { command: "spaceAcross", icon: <Icon.Distribute.X />, label: "Space evenly across" },
+  { command: "spaceDown", icon: <Icon.Distribute.Y />, label: "Space evenly down" },
 ];
 
 const ROTATE: Entry[] = [
@@ -61,13 +61,13 @@ const ORDER: Entry[] = [
 ];
 
 /**
- * The Arrange submenu in edit mode: Align for two symbols when one can move, Space
- * evenly for three that can move, Straighten lines for the lines in or leaving the
- * selection, then Rotate and Flip, then the order of symbols and lines. The symbol that
- * the menu opened on stays still. Renders nothing on the canvas, or when no command
- * applies.
+ * The Align and Arrange submenus in edit mode. Align shows for two symbols when one can
+ * move, and adds Space evenly for three that can move. Arrange has Straighten lines for
+ * the lines in or leaving the selection, then Rotate and Flip, then the order of
+ * symbols and lines. The symbol that the menu opened on stays still. Each submenu
+ * renders nothing on the canvas, or when none of its commands applies.
  */
-export const ArrangeItem = (): ReactElement | null => {
+export const ArrangeItems = (): ReactElement | null => {
   const { editable, target, keys, node } = Schematic.Menu.useContext();
   const nodeTarget = target === "symbol" || target === "symbols" || target === "group";
   const lineTarget = target === "line" || target === "lines";
@@ -86,7 +86,8 @@ export const ArrangeItem = (): ReactElement | null => {
   const space = movable.length >= 3;
   const straighten =
     Schematic.Group.straightenableOf(selected, edges, parentOf, pinned).length > 0;
-  if (!alignable && !straighten && !rotatable && !flippable && !orderable) return null;
+  const arrangeable = straighten || rotatable || flippable || orderable;
+  if (!alignable && !arrangeable) return null;
   const renderEntry = ({ command, icon, label }: Entry): ReactElement => (
     <Menu.Item
       key={command}
@@ -99,52 +100,50 @@ export const ArrangeItem = (): ReactElement | null => {
     </Menu.Item>
   );
   return (
-    <Menu.Sub itemKey="arrange" textValue="Arrange">
-      <Menu.SubTrigger>
-        <Icon.Align.Left />
-        Arrange
-      </Menu.SubTrigger>
-      <Menu.Dialog aria-label="Arrange">
-        <Menu.Menu gap="small">
-          {alignable && (
-            <Menu.Sub itemKey="align" textValue="Align">
-              <Menu.SubTrigger>
-                <Icon.Align.XCenter />
-                Align
-              </Menu.SubTrigger>
-              <Menu.Dialog aria-label="Align">
-                <Menu.Menu gap="small">
-                  {ALIGN_ACROSS.map(renderEntry)}
-                  <Menu.Divider />
-                  {ALIGN_DOWN.map(renderEntry)}
-                </Menu.Menu>
-              </Menu.Dialog>
-            </Menu.Sub>
-          )}
-          {space && (
-            <Menu.Sub itemKey="space" textValue="Space evenly">
-              <Menu.SubTrigger>
-                <Icon.Distribute.X />
-                Space evenly
-              </Menu.SubTrigger>
-              <Menu.Dialog aria-label="Space evenly">
-                <Menu.Menu gap="small">{SPACE.map(renderEntry)}</Menu.Menu>
-              </Menu.Dialog>
-            </Menu.Sub>
-          )}
-          {straighten && (
-            <Menu.Item itemKey="straighten" onClick={() => arrange("straighten", keys)}>
-              <Icon.Straighten />
-              Straighten lines
-            </Menu.Item>
-          )}
-          <Menu.Divider />
-          {rotatable && ROTATE.map(renderEntry)}
-          {flippable && FLIP.map(renderEntry)}
-          <Menu.Divider />
-          {orderable && ORDER.map(renderEntry)}
-        </Menu.Menu>
-      </Menu.Dialog>
-    </Menu.Sub>
+    <>
+      {alignable && (
+        <Menu.Sub itemKey="align" textValue="Align">
+          <Menu.SubTrigger>
+            <Icon.Align.XCenter />
+            Align
+          </Menu.SubTrigger>
+          <Menu.Dialog aria-label="Align">
+            <Menu.Menu gap="small">
+              {ALIGN_ACROSS.map(renderEntry)}
+              <Menu.Divider />
+              {ALIGN_DOWN.map(renderEntry)}
+              <Menu.Divider />
+              {space && SPACE.map(renderEntry)}
+            </Menu.Menu>
+          </Menu.Dialog>
+        </Menu.Sub>
+      )}
+      {arrangeable && (
+        <Menu.Sub itemKey="arrange" textValue="Arrange">
+          <Menu.SubTrigger>
+            <Icon.Arrange />
+            Arrange
+          </Menu.SubTrigger>
+          <Menu.Dialog aria-label="Arrange">
+            <Menu.Menu gap="small">
+              {straighten && (
+                <Menu.Item
+                  itemKey="straighten"
+                  onClick={() => arrange("straighten", keys)}
+                >
+                  <Icon.Straighten />
+                  Straighten lines
+                </Menu.Item>
+              )}
+              <Menu.Divider />
+              {rotatable && ROTATE.map(renderEntry)}
+              {flippable && FLIP.map(renderEntry)}
+              <Menu.Divider />
+              {orderable && ORDER.map(renderEntry)}
+            </Menu.Menu>
+          </Menu.Dialog>
+        </Menu.Sub>
+      )}
+    </>
   );
 };

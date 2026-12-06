@@ -70,9 +70,6 @@ const ENTRIES = deep.path<{ config: { entries: bus.ReadEntry[] } }>().config.ent
 
 const entryPath = (key: string): deep.Path<bus.ReadEntry> => ENTRIES[key];
 
-const MISSING_DESCRIPTION =
-  "The ICD no longer has this message. Add a message to the entry, then remove this one.";
-
 /** @returns the payload of each message that one of entries reads and its ICD holds. */
 const payloadsIn = (entries: bus.ReadEntry[], messages: Messages): icd.Payload[] =>
   entries
@@ -144,11 +141,7 @@ const EntryItem = (props: Tree.ItemRenderProps<string>) => {
       label={<EntryLabel icdKey={icdKey} message={messages[0]?.message} />}
       off={disabled}
     >
-      <MessageMark
-        icdKey={icdKey}
-        messages={messages.map(({ message }) => message)}
-        missingDescription={() => MISSING_DESCRIPTION}
-      />
+      <MessageMark icdKey={icdKey} messages={messages.map(({ message }) => message)} />
       <Task.EnabledCheckbox path={path.disabled} />
     </Task.Views.TreeGroupItem>
   );
@@ -170,7 +163,6 @@ const messageProps = (
     // A new index field keeps the channel of the old one.
     indexChannel: bindings.find(({ field }) => field === index)?.channel ?? 0,
     sourceLabel: "Arrival time",
-    missingDescription: MISSING_DESCRIPTION,
   };
 };
 
@@ -301,7 +293,6 @@ const Panes = ({
     sourceOf: (entry) => entry,
     pathOf: entryPath,
     SourceItem: EntryItem,
-    missingDescription: () => MISSING_DESCRIPTION,
     bindingOf: (_, __, { key }) => icd.readBindingZ.parse({ field: key }),
     messageName: (_, held) => numberedName(held),
     fallbackPayload: () => streamPayload(ctx.get(ENTRIES).value, messagesOf(formats)),

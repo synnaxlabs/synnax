@@ -841,7 +841,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 					_, data := createIndexed(ctx, telem.Float64T)
 					return readConfig(
 						ctx, dev, tagEntry("plant", "", "", "temperature", data[0]),
-					), "edge_node: required"
+					), "the edge node ID is empty"
 				},
 			),
 			Entry("a group with a topic separator",
@@ -851,7 +851,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 						ctx,
 						dev,
 						tagEntry("plant/a", "line1", "", "temperature", data[0]),
-					), "group: plant/a must not hold /, +, or #"
+					), "group ID plant/a must not hold /, +, or #"
 				},
 			),
 			Entry("an entry with no tag",
@@ -862,7 +862,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 							dev,
 							tagEntry("plant", "line1", "", "", data[0]),
 						),
-						"tag: required"
+						"the tag name is empty"
 				},
 			),
 			Entry("a tag that appears two times",

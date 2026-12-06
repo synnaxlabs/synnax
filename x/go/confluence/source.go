@@ -57,7 +57,7 @@ func (aus *AbstractUnarySource[O]) OutTo(inlets ...Inlet[O]) {
 	aus.Out = inlets[0]
 }
 
-// CloseInlets implements the InletCloser interface.
+// CloseInlets closes the output stream of the source.
 func (aus *AbstractUnarySource[O]) CloseInlets() { aus.Out.Close() }
 
 // AbstractAddressableSource is an implementation of a Source that stores its

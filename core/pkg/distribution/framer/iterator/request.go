@@ -85,10 +85,11 @@ const (
 
 // Response is a response from an Iterator.
 type Response struct {
-	// Error is only relevant for variant AckResponse. It is an error returned during a
-	// call to Iterator.Error
+	// Error is only relevant for variant ResponseVariantAck. It is an error returned
+	// during a call to Iterator.Error
 	Error error `json:"error"`
-	// Frame is only relevant for DataResponse. It is the data returned by the Iterator.
+	// Frame is only relevant for variant ResponseVariantData. It is the data returned
+	// by the Iterator.
 	Frame frame.Frame `json:"frame"`
 	// SeqNum is the position of the request that triggered the response, counting the
 	// requests of the iterator from 0.
@@ -98,7 +99,7 @@ type Response struct {
 	// Command is the command that produced this response. It is non-zero only for
 	// acknowledgment responses.
 	Command Command `json:"command"`
-	// Ack is only relevant for variant AckResponse. Is true if the Iterator
+	// Ack is only relevant for variant ResponseVariantAck. Is true if the Iterator
 	// successfully executed the request.
 	Ack bool `json:"ack"`
 }
