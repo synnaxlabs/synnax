@@ -13,7 +13,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Dialog } from "@/dialog";
 import { Select } from "@/select";
-import { Triggers } from "@/triggers";
 
 describe("Select.Item", () => {
   it("should render a collection of buttons", () => {
@@ -150,28 +149,24 @@ describe("Select.Item", () => {
   });
 
   describe("keys", () => {
-    const pressArrowDownEnter = (
-      enableTriggers?: boolean,
-    ): ReturnType<typeof vi.fn> => {
+    const pressArrowDownEnter = (keysActive?: boolean): ReturnType<typeof vi.fn> => {
       const onChange = vi.fn();
       render(
-        <Triggers.Provider>
-          <Dialog.Frame visible>
-            <Select.Buttons
-              value={undefined}
-              onChange={onChange}
-              allowNone
-              enableTriggers={enableTriggers}
-            >
-              <Select.Item itemKey={1}>Option 1</Select.Item>
-              <Select.Item itemKey={2}>Option 2</Select.Item>
-            </Select.Buttons>
-          </Dialog.Frame>
-        </Triggers.Provider>,
+        <Dialog.Frame visible>
+          <Select.Buttons
+            value={undefined}
+            onChange={onChange}
+            allowNone
+            keysActive={keysActive}
+          >
+            <Select.Item itemKey={1}>Option 1</Select.Item>
+            <Select.Item itemKey={2}>Option 2</Select.Item>
+          </Select.Buttons>
+        </Dialog.Frame>,
       );
       act(() => {
-        fireEvent.keyDown(window, { code: "ArrowDown" });
-        fireEvent.keyDown(window, { code: "Enter" });
+        fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" });
+        fireEvent.keyDown(window, { key: "Enter", code: "Enter" });
       });
       return onChange;
     };
@@ -201,18 +196,16 @@ describe("Select.Item", () => {
     it("should ignore the keys", () => {
       const onChange = vi.fn();
       render(
-        <Triggers.Provider>
-          <Dialog.Frame visible>
-            <Select.Buttons value={undefined} onChange={onChange} allowNone disabled>
-              <Select.Item itemKey={1}>Option 1</Select.Item>
-              <Select.Item itemKey={2}>Option 2</Select.Item>
-            </Select.Buttons>
-          </Dialog.Frame>
-        </Triggers.Provider>,
+        <Dialog.Frame visible>
+          <Select.Buttons value={undefined} onChange={onChange} allowNone disabled>
+            <Select.Item itemKey={1}>Option 1</Select.Item>
+            <Select.Item itemKey={2}>Option 2</Select.Item>
+          </Select.Buttons>
+        </Dialog.Frame>,
       );
       act(() => {
-        fireEvent.keyDown(window, { code: "ArrowDown" });
-        fireEvent.keyDown(window, { code: "Enter" });
+        fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" });
+        fireEvent.keyDown(window, { key: "Enter", code: "Enter" });
       });
       expect(onChange).not.toHaveBeenCalled();
     });

@@ -55,9 +55,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 //
 // The Service must be closed after use.
 type Service struct {
-	cfg     ServiceConfig
-	updates observe.Observer[Update]
-	// disconnectFramer stops the framer subscription.
+	cfg              ServiceConfig
+	updates          observe.Observer[Update]
 	disconnectFramer observe.Disconnect
 }
 
@@ -96,8 +95,7 @@ func (s *Service) Retrieve(_ context.Context, keys ...channel.Key) ([]State, err
 }
 
 // OnChange registers handler to receive every control transfer that the framer
-// arbitrates.
-// The returned function unregisters the handler.
+// arbitrates. The returned function unregisters the handler.
 func (s *Service) OnChange(
 	handler func(context.Context, Update),
 ) observe.Disconnect {

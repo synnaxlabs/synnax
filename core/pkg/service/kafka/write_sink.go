@@ -238,27 +238,29 @@ func validateTopics(targets []WriteTarget) error {
 		if wt.Disabled {
 			continue
 		}
-		if problem := topicProblem(wt.Topic); problem != "" {
-			return validate.PathedError(
-				validate.Errorf("%s", problem), "targets", strconv.Itoa(i), "topic",
-			)
+		if err := validateTopic(wt.Topic); err != nil {
+			return validate.PathedError(err, "targets", strconv.Itoa(i), "topic")
 		}
 	}
 	return nil
 }
 
-// topicProblem returns why Kafka does not accept topic as a topic name, or "" when it
-// does.
-func topicProblem(topic string) string {
+// validateTopic returns a validation error that says why Kafka does not accept topic as
+// a topic name, or nil when it does.
+func validateTopic(topic string) error {
 	switch {
 	case topic == "":
-		return "required"
+		return validate.Errorf("the topic is empty")
 	case topic == "." || topic == "..":
-		return `cannot be "." or ".."`
+		return validate.Errorf(`the topic cannot be "." or ".."`)
 	case len(topic) > maxTopicLength || strings.ContainsFunc(topic, notTopicRune):
-		return "must be 1 to 249 letters, digits, periods, underscores, or hyphens"
+		return validate.Errorf(
+			"topic %q must be 1 to 249 letters, digits, periods, underscores, or "+
+				"hyphens",
+			topic,
+		)
 	}
-	return ""
+	return nil
 }
 
 // notTopicRune reports whether r cannot be in a topic name.
@@ -290,8 +292,8 @@ func (f *factory) configureWrite(
 		return !wt.Disabled
 	})
 	if len(enabled) == 0 {
-		return nil, false, errors.Wrap(
-			validate.ErrValidation, "targets: the task has no enabled targets",
+		return nil, false, validate.PathedError(
+			validate.Errorf("the task has no enabled targets"), "targets",
 		)
 	}
 	targets, streamed, err := f.buildWriteTargets(ctx, &cfg, enabled)

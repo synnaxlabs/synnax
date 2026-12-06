@@ -49,6 +49,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	TS *cesium.DB
+	// PointerLogEnabled is true when TS is on its pointer log layout.
+	//
+	// [OPTIONAL] - Defaults to false.
+	PointerLogEnabled *bool
 	// Instrumentation is used for logging, tracing, etc.
 	//
 	// [OPTIONAL]
@@ -68,6 +72,7 @@ func (c ServiceConfig) Validate() error {
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.TS = override.Nil(c.TS, other.TS)
+	c.PointerLogEnabled = override.Nil(c.PointerLogEnabled, other.PointerLogEnabled)
 	return c
 }
 
@@ -99,10 +104,11 @@ func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	if s.writer, err = writer.NewService(writer.ServiceConfig{
-		Instrumentation: cfg.Child("writer"),
-		TS:              cfg.TS,
-		Writes:          writes,
-		RelayStopped:    s.relay.Stopped(),
+		Instrumentation:   cfg.Child("writer"),
+		TS:                cfg.TS,
+		PointerLogEnabled: cfg.PointerLogEnabled,
+		Writes:            writes,
+		RelayStopped:      s.relay.Stopped(),
 	}); err != nil {
 		return nil, err
 	}
@@ -177,7 +183,7 @@ func (s *Service) NewStreamer(cfg StreamerConfig) (Streamer, error) {
 // SetChannelResolver injects the resolver that the writer and deleter services use to
 // look up the records of channels that Cesium does not store. It must be called before
 // opening writers on such channels or deleting time ranges of channels that are not
-// free; the service layer registers its channel service here at startup.
+// free.
 func (s *Service) SetChannelResolver(resolver channel.Resolver) {
 	s.writer.SetChannelResolver(resolver)
 	s.deleter.SetChannelResolver(resolver)

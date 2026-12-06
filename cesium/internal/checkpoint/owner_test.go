@@ -148,7 +148,10 @@ var _ = Describe("Owner", func() {
 			Expect(prepared.generations).To(Equal([]uint64{4}))
 			Expect(prepared.errs).To(HaveExactElements(MatchError(context.Canceled)))
 			Expect(failed.generations).To(Equal([]uint64{3}))
-			Expect(failed.errs).To(HaveExactElements(MatchError(context.Canceled)))
+			Expect(failed.errs).To(HaveExactElements(SatisfyAll(
+				MatchError(context.Canceled),
+				MatchError(ContainSubstring("failed to write the head of log 3")),
+			)))
 			Expect(fs.Exists(checkpoint.Name(3))).To(BeFalse())
 			Expect(fs.Exists(log.Name(4))).To(BeFalse())
 		})
@@ -241,7 +244,10 @@ var _ = Describe("Owner", func() {
 				Expect(exists(checkpoint.Name(1))).To(BeTrue(), "the newest older head")
 				Expect(exists(log.Name(1))).To(BeTrue())
 				Expect(failed.generations).To(Equal([]uint64{2}))
-				Expect(failed.errs[0]).To(MatchError(ContainSubstring("exists")))
+				Expect(failed.errs[0]).To(SatisfyAll(
+					MatchError(ContainSubstring("failed to write the head of log 2")),
+					MatchError(ContainSubstring("exists")),
+				))
 			})
 
 			It("Should report a failed clean and keep the head that it wrote", func() {
@@ -266,7 +272,12 @@ var _ = Describe("Owner", func() {
 				fc.Head(2, sample(2))
 				Eventually(f.count).WithTimeout(fileTimeout).Should(Equal(1))
 				Expect(f.generations).To(Equal([]uint64{2}))
-				Expect(f.errs[0]).To(MatchError(errRead))
+				Expect(f.errs[0]).To(SatisfyAll(
+					MatchError(errRead),
+					MatchError(ContainSubstring(
+						"remove the heads and logs that log 2 no longer needs",
+					)),
+				))
 				_, s := MustSucceed2(checkpoint.Read(fs, 2))
 				Expect(s.Sequence).To(Equal(sample(2).Sequence))
 				Expect(exists(checkpoint.Name(1))).To(BeTrue())

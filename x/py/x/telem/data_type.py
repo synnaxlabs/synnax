@@ -146,24 +146,20 @@ class DataType(StrEnum):
     def __get_pydantic_core_schema__(
         cls, source_type: Any, handler: GetCoreSchemaHandler
     ) -> core_schema.CoreSchema:
-        """Implemented for pydantic validation. Should not be used externally."""
         return core_schema.no_info_after_validator_function(cls, handler(str))
 
     @classmethod
     def validate(cls, v: Any, *args: Any, **kwargs: Any) -> DataType:
-        """Implemented for pydantic validation. Should not be used externally."""
         return cls(v)
 
     @classmethod
     def __modify_schema__(cls, field_schema: dict[str, Any]) -> None:
-        """Implemented for pydantic validation. Should not be used externally."""
         field_schema.update(type="string")
 
     @classmethod
     def __get_pydantic_json_schema__(
         cls, _schema_generator: Any, _field_schema: Any
     ) -> dict[str, str]:
-        """Implemented for pydantic validation. Should not be used externally."""
         return {"type": "string"}
 
     @property

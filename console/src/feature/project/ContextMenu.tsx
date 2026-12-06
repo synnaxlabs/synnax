@@ -10,7 +10,6 @@
 import { imex, lineplot, log, project, schematic, table } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import {
   Access,
   LinePlot as PLinePlot,
@@ -42,8 +41,8 @@ export interface ContextMenuProps {
   primaryMenuItems?: ReactNode;
   /** Edits the name of the project. Without it, Rename is absent. */
   onRename?: (record: project.Project) => void;
-  /** The key that renames on this surface. Rename shows it and binds nothing. */
-  renameTrigger?: Triggers.Trigger;
+  /** The command whose keys Rename shows on this surface. Rename binds nothing. */
+  renameShortcut?: string;
   /** Items the surface adds after Rename, such as Group selection in a tree. */
   editMenuItems?: ReactNode;
   /** Items the surface adds among the copy and export items. */
@@ -60,7 +59,7 @@ export const ContextMenu = ({
   keys,
   primaryMenuItems,
   onRename,
-  renameTrigger,
+  renameShortcut,
   editMenuItems,
   extraMenuItems,
 }: ContextMenuProps): ReactElement => {
@@ -110,7 +109,7 @@ export const ContextMenu = ({
           {single != null && onRename != null && (
             <Base.RenameItem
               onClick={() => onRename(single)}
-              triggerIndicator={renameTrigger}
+              shortcut={renameShortcut}
             />
           )}
           {editMenuItems}

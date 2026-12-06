@@ -15,7 +15,6 @@ import type { Haul } from "@/haul";
 import { List } from "@/list";
 import { createRenderCounter, mockGeometry } from "@/testutil";
 import { Tree } from "@/tree";
-import { Triggers } from "@/triggers";
 
 const KEY = "node-1";
 const OTHER: Haul.Item = { type: "other_type", key: "other" };
@@ -299,21 +298,19 @@ describe("Tree keys", () => {
   }: ComponentProps) => {
     const props = Tree.use({ nodes });
     return (
-      <Triggers.Provider>
-        <Tree.Tree
-          {...props}
-          getItem={getItem}
-          onKeyDown={onKeyDown}
-          onContextMenu={onContextMenu}
-        >
-          {({ key, ...rest }) => (
-            <Tree.Item key={key} {...rest} onDoubleClick={() => onDoubleClick?.(key)}>
-              {key}
-              {key === "b" && <input aria-label="b name" />}
-            </Tree.Item>
-          )}
-        </Tree.Tree>
-      </Triggers.Provider>
+      <Tree.Tree
+        {...props}
+        getItem={getItem}
+        onKeyDown={onKeyDown}
+        onContextMenu={onContextMenu}
+      >
+        {({ key, ...rest }) => (
+          <Tree.Item key={key} {...rest} onDoubleClick={() => onDoubleClick?.(key)}>
+            {key}
+            {key === "b" && <input aria-label="b name" />}
+          </Tree.Item>
+        )}
+      </Tree.Tree>
     );
   };
 
@@ -462,10 +459,10 @@ describe("Tree keys", () => {
     const onDoubleClick = vi.fn();
     render(<Component onDoubleClick={onDoubleClick} />);
     fireEvent.click(row("b"));
-    fireEvent.keyDown(window, { code: "Control" });
-    fireEvent.click(row("c"));
-    fireEvent.click(row("c"));
-    fireEvent.keyUp(window, { code: "Control" });
+    fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
+    fireEvent.click(row("c"), { ctrlKey: true });
+    fireEvent.click(row("c"), { ctrlKey: true });
+    fireEvent.keyUp(window, { key: "Control" });
     expect(selected()).toEqual(["b"]);
     press("Enter");
     expect(onDoubleClick).toHaveBeenCalledExactlyOnceWith("b");
@@ -512,10 +509,10 @@ describe("Tree keys", () => {
       <Component nodes={[{ key: "a" }, { key: "b" }, { key: "c" }, { key: "d" }]} />,
     );
     fireEvent.click(row("a"));
-    fireEvent.keyDown(window, { code: "Control" });
-    fireEvent.click(row("c"));
-    fireEvent.click(row("c"));
-    fireEvent.keyUp(window, { code: "Control" });
+    fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
+    fireEvent.click(row("c"), { ctrlKey: true });
+    fireEvent.click(row("c"), { ctrlKey: true });
+    fireEvent.keyUp(window, { key: "Control" });
     expect(selected()).toEqual(["a"]);
     press("ArrowDown");
     expect(selected()).toEqual(["d"]);
@@ -534,10 +531,10 @@ describe("Tree keys", () => {
         fireEvent.scroll(scroller);
       });
     scrollTo(200);
-    fireEvent.keyDown(window, { code: "Control" });
-    fireEvent.click(row("200"));
-    fireEvent.click(row("200"));
-    fireEvent.keyUp(window, { code: "Control" });
+    fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
+    fireEvent.click(row("200"), { ctrlKey: true });
+    fireEvent.click(row("200"), { ctrlKey: true });
+    fireEvent.keyUp(window, { key: "Control" });
     scrollTo(201);
     expect(screen.queryByText("1", { exact: true })).toBeNull();
     press("Enter");
@@ -557,10 +554,10 @@ describe("Tree keys", () => {
         fireEvent.scroll(scroller);
       });
     scrollTo(200);
-    fireEvent.keyDown(window, { code: "Control" });
-    fireEvent.click(row("200"));
-    fireEvent.click(row("200"));
-    fireEvent.keyUp(window, { code: "Control" });
+    fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
+    fireEvent.click(row("200"), { ctrlKey: true });
+    fireEvent.click(row("200"), { ctrlKey: true });
+    fireEvent.keyUp(window, { key: "Control" });
     scrollTo(201);
     fireEvent.keyDown(tree(), { key: "F10", code: "F10", shiftKey: true });
     expect(onContextMenu).toHaveBeenCalledOnce();
@@ -573,15 +570,13 @@ describe("Tree keys", () => {
     const Counter = () => {
       const props = Tree.use({ nodes });
       return (
-        <Triggers.Provider>
-          <Tree.Tree {...props} getItem={getItem}>
-            {({ key, ...rest }) => (
-              <Counted key={key} id={key}>
-                <Tree.Item {...rest}>{key}</Tree.Item>
-              </Counted>
-            )}
-          </Tree.Tree>
-        </Triggers.Provider>
+        <Tree.Tree {...props} getItem={getItem}>
+          {({ key, ...rest }) => (
+            <Counted key={key} id={key}>
+              <Tree.Item {...rest}>{key}</Tree.Item>
+            </Counted>
+          )}
+        </Tree.Tree>
       );
     };
     render(<Counter />);
@@ -601,7 +596,7 @@ describe("Tree keys", () => {
     fireEvent.click(row("a"));
     press("ArrowDown");
     press("ArrowDown");
-    fireEvent.keyDown(window, { code: "Shift" });
+    fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
     fireEvent.click(row("d"), { shiftKey: true });
     expect(selected()).toEqual(["c", "d"]);
   });

@@ -16,12 +16,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -31,42 +27,29 @@ import (
 
 var _ = Describe("Writer", func() {
 	var (
-		svc     *master.Service
-		slaves  *slave.Service
-		stat    *status.Service
-		rackSvc *rack.Service
-		tx      gorp.Tx
-		w       master.Writer
+		env    *racktestutil.Services
+		svc    *master.Service
+		slaves *slave.Service
+		tx     gorp.Tx
+		w      master.Writer
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    1,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
-		}))
+		env = racktestutil.OpenServices(ctx)
 		svc = MustOpen(master.OpenService(ctx, master.ServiceConfig{
-			DB:     db,
-			Status: stat,
+			DB:     env.DB,
+			Status: env.Status,
 		}))
 		slaves = MustOpen(slave.OpenService(ctx, slave.ServiceConfig{
-			DB:     db,
-			Status: stat,
+			DB:     env.DB,
+			Status: env.Status,
 		}))
-		tx = DeferClose(db.OpenTx())
+		tx = DeferClose(env.DB.OpenTx())
 		w = svc.NewWriter(tx)
 	})
 
 	newMaster := func() master.Master {
 		return master.Master{
-			Rack:      rackSvc.EmbeddedKey,
+			Rack:      env.Rack.EmbeddedKey,
 			Name:      "EtherCAT eth0",
 			Interface: "eth0",
 		}
@@ -89,7 +72,7 @@ var _ = Describe("Writer", func() {
 	statusOf := func(ctx context.Context, m master.Master) master.Status {
 		GinkgoHelper()
 		var s master.Status
-		Expect(stat.NewRetrieve[master.StatusDetails]().
+		Expect(env.Status.NewRetrieve[master.StatusDetails]().
 			Where(status.MatchOwners[master.StatusDetails](m.ResourceID())).
 			Entry(&s).
 			Exec(ctx, tx)).To(Succeed())
@@ -162,7 +145,7 @@ var _ = Describe("Writer", func() {
 		It("Should move the status with the rack", func(ctx SpecContext) {
 			m := create(ctx)
 			other := rack.Rack{Name: "Other"}
-			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+			Expect(env.Rack.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 			Expect(set(ctx, m.Key, "rack", other.Key)).To(Succeed())
 			Expect(statusOf(ctx, m).Details.Rack).To(Equal(other.Key))
 		})
@@ -171,7 +154,9 @@ var _ = Describe("Writer", func() {
 			ctx SpecContext,
 		) {
 			m := create(ctx)
-			Expect(stat.NewWriter(tx).DeleteOwned(ctx, m.ResourceID())).To(Succeed())
+			Expect(
+				env.Status.NewWriter(tx).DeleteOwned(ctx, m.ResourceID()),
+			).To(Succeed())
 			Expect(set(ctx, m.Key, "name", "Renamed")).To(Succeed())
 			s := statusOf(ctx, m)
 			Expect(s.Message).To(Equal("Waiting for the Driver"))
@@ -213,7 +198,7 @@ var _ = Describe("Writer", func() {
 			Expect(slaves.NewRetrieve().Where(slave.MatchKeys(s.Key)).Exists(ctx, tx)).
 				To(BeFalse())
 			var statuses []master.Status
-			Expect(stat.NewRetrieve[master.StatusDetails]().
+			Expect(env.Status.NewRetrieve[master.StatusDetails]().
 				Where(status.MatchOwners[master.StatusDetails](m.ResourceID())).
 				Entries(&statuses).
 				Exec(ctx, tx)).To(Succeed())

@@ -300,6 +300,7 @@ func (e *crashEngine) openServices(ctx context.Context, store kv.DB) (err error)
 		DB:      e.db,
 		HostKey: 1,
 		Status:  statuses,
+		Group:   groups,
 		Framer:  frames,
 	}); err != nil {
 		return err
@@ -360,7 +361,13 @@ func (e *crashEngine) Commit(
 		},
 	)
 	start := telem.TimeStamp(r.ID) * telem.SecondTS
-	if err := e.cesium.Write(ctx, start, frame); err != nil {
+	if err := commitFrame(
+		ctx,
+		e.cesium,
+		cesium.ChannelKey(e.clock.Key()),
+		start,
+		frame,
+	); err != nil {
 		return 0, err
 	}
 	if err := crash.Writeback(e.fs); err != nil {
@@ -506,7 +513,6 @@ func (e *crashEngine) checkScratch(
 	return nil
 }
 
-// names returns the names of the files in dir.
 func names(fs xfs.FS, dir string) []string {
 	GinkgoHelper()
 	infos := MustSucceed(fs.List(dir))
@@ -543,14 +549,18 @@ func (e *crashEngine) Close() error {
 }
 
 // runOnCore runs the harness under Strict on the adapter, and checks each crash image.
-func runOnCore(ctx context.Context, dirsDurable bool) (crash.Result, error) {
+func runOnCore(
+	ctx context.Context,
+	dirsDurable bool,
+	wrap func(*crashEngine) crash.Engine,
+) (crash.Result, error) {
 	return crash.Run(ctx, crash.Config{
 		Open: func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
 			e, err := openEngine(ctx, fs, dirsDurable)
 			if err != nil {
 				return nil, err
 			}
-			return e, nil
+			return wrap(e), nil
 		},
 		Commits:    4,
 		Stride:     1,
@@ -582,8 +592,17 @@ func orphans(locals ...distchannel.LocalKey) []string {
 // directory changes durable, a crash also keeps the directory of a create with no meta
 // file. Open skips it, and the audit finds its key with no record.
 var _ = DescribeTable("Crash harness on the channel services",
-	func(ctx SpecContext, dirsDurable bool, want []string) {
-		result, err := runOnCore(ctx, dirsDurable)
+	func(
+		ctx SpecContext,
+		dirsDurable bool,
+		wrap func(*crashEngine) crash.Engine,
+		want []string,
+	) {
+		result, err := runOnCore(ctx, dirsDurable, wrap)
+		if len(want) == 0 {
+			Expect(err).ToNot(HaveOccurred())
+			return
+		}
 		var first *crash.Violation
 		Expect(errors.As(err, &first)).To(BeTrue(), "no violation: %v", err)
 		Expect(result.Violations[0]).To(Equal(*first))
@@ -593,18 +612,61 @@ var _ = DescribeTable("Crash harness on the channel services",
 		}
 		Expect(found.Slice()).To(ConsistOf(want))
 	},
-	Entry("plain", false, orphans(4, 5, 6, 7, 8, 9)),
-	Entry("with durable Cesium directories", true, orphans(1, 2, 3, 4, 5, 6, 7, 8, 9)),
+	Entry("plain", false, asEngine, orphans(4, 5, 6, 7, 8, 9)),
+	Entry(
+		"plain, with a refused delete of the index",
+		false,
+		withRefusedDelete,
+		orphans(4, 5, 6, 7, 8, 9, 10, 11, 12, 13),
+	),
+	Entry(
+		"with durable Cesium directories",
+		true,
+		asEngine,
+		orphans(1, 2, 3, 4, 5, 6, 7, 8, 9),
+	),
 )
+
+func asEngine(e *crashEngine) crash.Engine { return e }
+
+func withRefusedDelete(e *crashEngine) crash.Engine { return refusedDelete{e} }
+
+// refusedDelete is a crashEngine whose every commit then runs a transaction that
+// creates the channel x<k> and tries to delete the clock, which d<k> uses as its index.
+// The delete is refused, and the transaction commits the create.
+type refusedDelete struct{ *crashEngine }
+
+func (e refusedDelete) Commit(
+	ctx context.Context,
+	r crash.Record,
+	ack crash.Ack,
+) (crash.Ack, error) {
+	got, err := e.crashEngine.Commit(ctx, r, ack)
+	if err != nil {
+		return 0, err
+	}
+	other := e.samples("x" + strconv.FormatUint(r.ID, 10))
+	return got, e.db.WithTx(ctx, func(tx gorp.Tx) error {
+		w := e.svc.NewWriter(tx)
+		var restricted gorp.RestrictError
+		if err := w.Delete(ctx, e.clock.Key(), false); !errors.As(err, &restricted) {
+			return errors.Join(
+				errors.New("the delete of the clock was not refused"),
+				err,
+			)
+		}
+		return w.Create(ctx, &other)
+	})
+}
 
 var _ = Describe("Crash adapter on the channel services", func() {
 	var (
 		disk *fault.FS
 		e    *crashEngine
 	)
-	BeforeEach(func(ctx SpecContext) {
+	BeforeEach(func() {
 		disk = MustSucceed(fault.New(fault.Config{}))
-		e = MustSucceed(openCrashEngine(ctx, disk))
+		e = MustSucceed(openCrashEngine(GinkgoT().Context(), disk))
 		DeferCleanup(func() { Expect(e.Close()).To(Succeed()) })
 	})
 	// write creates the channels d1 and s1, and writes payload to both.
@@ -616,9 +678,10 @@ var _ = Describe("Crash adapter on the channel services", func() {
 		data, scratch := e.samples("d1"), e.samples("s1")
 		Expect(e.create(ctx, &data)).To(Succeed())
 		Expect(e.create(ctx, &scratch)).To(Succeed())
-		Expect(e.cesium.Write(ctx, telem.SecondTS, telem.MultiFrame(
+		clock := cesium.ChannelKey(e.clock.Key())
+		Expect(commitFrame(ctx, e.cesium, clock, telem.SecondTS, telem.MultiFrame(
 			[]cesium.ChannelKey{
-				cesium.ChannelKey(e.clock.Key()),
+				clock,
 				cesium.ChannelKey(data.Key()),
 				cesium.ChannelKey(scratch.Key()),
 			},
@@ -652,7 +715,7 @@ var _ = Describe("Crash adapter on the channel services", func() {
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			})).To(Succeed())
-			Expect(e.cesium.Write(ctx, telem.SecondTS, telem.MultiFrame(
+			Expect(commitFrame(ctx, e.cesium, 99, telem.SecondTS, telem.MultiFrame(
 				[]cesium.ChannelKey{99},
 				[]telem.Series{stamps(1, 1)},
 			))).To(Succeed())
@@ -692,3 +755,26 @@ var _ = Describe("Crash adapter on the channel services", func() {
 		},
 	)
 })
+
+// commitFrame writes fr from start with one writer on clock, commits it, and closes the
+// writer.
+func commitFrame(
+	ctx context.Context,
+	db *cesium.DB,
+	clock cesium.ChannelKey,
+	start telem.TimeStamp,
+	fr cesium.Frame,
+) error {
+	w, err := db.OpenWriter(ctx, cesium.WriterConfig{
+		Channels: fr.KeysSlice(),
+		Clock:    clock,
+		Start:    start,
+	})
+	if err != nil {
+		return err
+	}
+	if _, _, err = w.Write(ctx, fr, nil); err == nil {
+		_, _, err = w.Commit(ctx, nil)
+	}
+	return errors.Join(err, w.Close())
+}

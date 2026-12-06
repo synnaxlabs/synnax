@@ -224,13 +224,13 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
     return res.colors;
   }
 
-  private async execRetrieve(params: RetrieveRequest): Promise<Named[]> {
+  private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<Named>> {
     const res = await this.unary.send(
       "/color/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.colors;
+    return { records: res.colors, seq: res.seq };
   }
 }

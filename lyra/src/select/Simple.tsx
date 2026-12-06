@@ -112,7 +112,7 @@ export const Simple = <K extends record.Key>({
   allowNone,
   autoSelectOnNone,
   initialHover,
-  enableTriggers,
+  keysActive,
   closeDialogOnSelect,
   onReselect,
   children,
@@ -144,7 +144,7 @@ export const Simple = <K extends record.Key>({
     allowNone,
     autoSelectOnNone,
     initialHover,
-    enableTriggers,
+    keysActive,
     closeDialogOnSelect: closeDialogOnSelect ?? multiple !== true,
   };
   const dialog = (

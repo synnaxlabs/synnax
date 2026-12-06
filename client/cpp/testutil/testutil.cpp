@@ -78,6 +78,19 @@ create_indexed_pair(synnax::Synnax &client) {
     return {idx, data};
 }
 
+synnax::framer::WriterConfig absolute_writer_config(
+    const std::vector<synnax::channel::Key> &keys,
+    const x::telem::TimeStamp start,
+    const std::string &subject
+) {
+    return synnax::framer::WriterConfig{
+        .channels = keys,
+        .start = start,
+        .authorities = std::vector(keys.size(), x::control::AUTHORITY_ABSOLUTE),
+        .subject = x::control::Subject{subject},
+    };
+}
+
 void assert_frames_equal(
     const x::telem::Frame &expected,
     const x::telem::Frame &actual

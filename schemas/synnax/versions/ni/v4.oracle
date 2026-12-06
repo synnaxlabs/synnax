@@ -101,8 +101,11 @@ TwoPointLin = v2.TwoPointLin
 CustomScale = v2.CustomScale
 
 BaseAIChannel struct extends v3.BaseAIChannel {
-    port uint16 = 0 {
+    port   uint16 = 0 {
         @doc value "is the physical port the channel reads from."
+    }
+    device ni_device.Key? {
+        @doc value "is the key of the device the channel belongs to, if any."
     }
 }
 
@@ -133,8 +136,11 @@ ZIndexPhase = v2.ZIndexPhase
 ZIndex = v2.ZIndex
 
 BaseCIChannel struct extends v3.BaseCIChannel {
-    port uint16 = 0 {
+    port   uint16 = 0 {
         @doc value "is the physical counter the channel uses."
+    }
+    device ni_device.Key? {
+        @doc value "is the key of the device the counter belongs to, if any."
     }
 }
 
@@ -210,8 +216,11 @@ CIChannel union on type ni_device.CIChannelType extends v3.CIChannel {
 WaveType = v2.WaveType
 
 BaseAOChannel struct extends v3.BaseAOChannel {
-    port uint16 = 0 {
+    port   uint16 = 0 {
         @doc value "is the physical port the channel writes to."
+    }
+    device ni_device.Key? {
+        @doc value "is the key of the device the channel belongs to, if any."
     }
 }
 
@@ -252,14 +261,20 @@ AOChannel union on type ni_device.AOChannelType extends BaseAOChannel {
 }
 
 DIChannel struct extends v3.DIChannel {
-    port uint16 = 0 {
+    port   uint16 = 0 {
         @doc value "is the physical port the channel reads from."
+    }
+    device ni_device.Key? {
+        @doc value "is the key of the device the channel belongs to, if any."
     }
 }
 
 DOChannel struct extends v3.DOChannel {
-    port uint16 = 0 {
+    port   uint16 = 0 {
         @doc value "is the physical port the channel writes to."
+    }
+    device ni_device.Key? {
+        @doc value "is the key of the device the channel belongs to, if any."
     }
 }
 
@@ -267,11 +282,23 @@ AnalogReadConfig struct extends v3.AnalogReadConfig {}
 
 CounterReadConfig struct extends v3.CounterReadConfig {}
 
-WriteConfig = v2.WriteConfig
+WriteConfig struct extends task.PersistConfig {
+    state_rate telem.Rate = 10Hz {
+        @doc value   """
+            is the rate at which output state is reported to Synnax, in Hertz.
+        """
+        @validate gt 0
+    }
+
+    @doc value  "carries the configuration fields shared by NI write tasks."
+    @go marshal
+}
 
 AnalogWriteConfig struct extends v3.AnalogWriteConfig {}
 
-DigitalReadConfig struct extends v3.DigitalReadConfig {}
+DigitalReadConfig struct extends v3.DigitalReadConfig {
+    -device
+}
 
 DigitalWriteConfig struct extends v3.DigitalWriteConfig {}
 

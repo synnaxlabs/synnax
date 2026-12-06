@@ -63,9 +63,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	binder := MustSucceed(
 		bind.NewService(bind.ServiceConfig{
-			DB:   node.DB,
-			RBAC: svc.RBAC,
-			Held: apiauth.HeldTables(),
+			Holders: svc.TaskHolders,
+			DB:      node.DB,
+			RBAC:    svc.RBAC,
+			Held:    apiauth.HeldTables(),
 		}),
 	)
 	search = bind.Read(binder, apiSvc.Search)

@@ -86,9 +86,8 @@ class TestEtherCATMasterClient:
         assert [len(p) for p in pages] == [2, 1]
         assert [m.name for p in pages for m in p] == ["A", "b", "c"]
 
-    def test_delete(self, client: sy.Synnax) -> None:
+    def test_delete(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should delete a master and the slaves on its bus."""
-        rack = client.racks.create(name="ethercat_master_rack")
         master = _create_master(client, rack)
         slave = _create_slave(client, master)
         client.ethercat.masters.delete(master.key)
@@ -100,9 +99,8 @@ class TestEtherCATMasterClient:
 
 @pytest.mark.ethercat
 class TestEtherCATSlaveClient:
-    def test_create_and_retrieve_by_key(self, client: sy.Synnax) -> None:
+    def test_create_and_retrieve_by_key(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should create a slave and retrieve it by key with its status."""
-        rack = client.racks.create(name="ethercat_slave_rack")
         master = _create_master(client, rack)
         slave = _create_slave(client, master)
         got = client.ethercat.slaves.retrieve(slave.key, include_status=True)
@@ -110,9 +108,8 @@ class TestEtherCATSlaveClient:
         assert got.product_code == 203304018
         assert got.status is not None
 
-    def test_retrieve_by_master(self, client: sy.Synnax) -> None:
+    def test_retrieve_by_master(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should retrieve the slaves of one master."""
-        rack = client.racks.create(name="ethercat_slave_rack")
         master = _create_master(client, rack)
         other = _create_master(client, rack)
         first = _create_slave(client, master, serial=1)
@@ -121,9 +118,8 @@ class TestEtherCATSlaveClient:
         got = client.ethercat.slaves.retrieve(master=master.key)
         assert {s.key for s in got} == {first.key, second.key}
 
-    def test_retrieve_order(self, client: sy.Synnax) -> None:
+    def test_retrieve_order(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should page through slaves by name without regard to case."""
-        rack = client.racks.create(name="ethercat_slave_rack")
         master = _create_master(client, rack)
         for serial, name in enumerate(["b", "A", "c"], start=1):
             _create_slave(client, master, serial=serial, name=name)
@@ -138,9 +134,8 @@ class TestEtherCATSlaveClient:
         assert [len(p) for p in pages] == [2, 1]
         assert [s.name for p in pages for s in p] == ["A", "b", "c"]
 
-    def test_delete(self, client: sy.Synnax) -> None:
+    def test_delete(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should delete a slave and keep its master."""
-        rack = client.racks.create(name="ethercat_slave_rack")
         master = _create_master(client, rack)
         slave = _create_slave(client, master)
         client.ethercat.slaves.delete(slave.key)

@@ -166,7 +166,7 @@ var _ = Describe("Sparkplug B browse", func() {
 			expectFailed(
 				ctx,
 				browseCommand(dev, args),
-				"group: pl+nt must not hold /, +, or #: validation error",
+				"group ID pl+nt must not hold /, +, or #",
 			)
 		})
 
@@ -252,12 +252,12 @@ var _ = Describe("Sparkplug B browse", func() {
 			},
 			Entry("an edge node with a topic separator",
 				"plant", "line/1",
-				"edge_node: line/1 must not hold /, +, or #: validation error",
+				"edge node ID line/1 must not hold /, +, or #",
 			),
 			Entry("an edge node with a wildcard",
-				"plant", "+", "edge_node: + must not hold /, +, or #: validation error",
+				"plant", "+", "edge node ID + must not hold /, +, or #",
 			),
-			Entry("no group", "", "line1", "group: required: validation error"),
+			Entry("no group", "", "line1", "the group ID is empty"),
 		)
 	})
 

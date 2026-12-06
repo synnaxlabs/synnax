@@ -119,4 +119,7 @@ message RetrieveRequest {
 message RetrieveResponse {
   // channels are the channels the request selects.
   repeated Channel channels = 1;
+  // seq is the number of the last commit that the retrieve reads. The response holds
+  // each action batch with a seq at or below it.
+  uint64 seq = 2;
 }
