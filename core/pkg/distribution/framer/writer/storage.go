@@ -125,10 +125,10 @@ func join(ctx context.Context, ts *cesium.DB, ws []*clockWriter) error {
 
 // clockWriters returns the handle of the session of cfg on each clock of channels,
 // which are the stored channels of cfg. A handle whose session holds gates follows the
-// entry of its clock, so that no transfer on the clock lands within a call of the
-// session. On the pointer log, a session that persists and streams, and that writes the
-// index of a clock, shares the clock's writer with the other sessions on it. The other
-// handles hold their own writer, which openOwn opens.
+// entry of its clock, so that a call of the session reads control of the clock's
+// channels at one state. On the pointer log, a session that persists and streams, and
+// that writes the index of a clock, shares the clock's writer with the other sessions
+// on it. The other handles hold their own writer, which openOwn opens.
 func (s *Service) clockWriters(
 	ctx context.Context,
 	cfg Config,
@@ -182,6 +182,10 @@ func (s *Service) clockWriters(
 			}
 			c.entry = entry
 			c.shares = sharing && slices.Contains(keys[clock], clock)
+			if !c.shares {
+				c.lacked = make([]bool, len(c.member.keys))
+				c.skipLacked = c.lackedAtRead
+			}
 		}
 		ws = append(ws, c)
 	}

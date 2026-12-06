@@ -1339,7 +1339,7 @@ var _ = Describe("Calls while control moves", func() {
 	}
 
 	DescribeTable(
-		"Should land a handoff on a clock after a write of the clock in progress",
+		"Should keep each channel of a write in progress when a handoff lands",
 		func(ctx SpecContext, highChannels func() []cesium.ChannelKey) {
 			fs := newWriteHoldFS(dirOf(d1), dirOf(d2))
 			DeferCleanup(fs.free)
@@ -1356,10 +1356,9 @@ var _ = Describe("Calls while control moves", func() {
 			}()
 			Eventually(fs.entered).Should(BeClosed())
 			handed := handOff(high, highChannels()...)
-			Consistently(handed, 100*time.Millisecond).ShouldNot(BeClosed())
+			Eventually(handed).Should(BeClosed())
 			fs.free()
 			Eventually(written).Should(Receive())
-			Eventually(handed).Should(BeClosed())
 			Expect(high.Close()).To(Succeed())
 			MustSucceed(low.Commit(ctx))
 			expectFirstTwo(ctx, db)
@@ -1376,7 +1375,7 @@ var _ = Describe("Calls while control moves", func() {
 	)
 
 	It(
-		"Should land a handoff on a clock after a commit of the clock in progress",
+		"Should keep each channel of a commit in progress when a handoff lands",
 		func(ctx SpecContext) {
 			fs := newHoldFS(dirOf(idx))
 			DeferCleanup(fs.free)
@@ -1396,10 +1395,9 @@ var _ = Describe("Calls while control moves", func() {
 			}()
 			Eventually(fs.entered).Should(BeClosed())
 			handed := handOff(high, idx, d1, d2)
-			Consistently(handed, 100*time.Millisecond).ShouldNot(BeClosed())
+			Eventually(handed).Should(BeClosed())
 			fs.free()
 			Eventually(committed).Should(Receive())
-			Eventually(handed).Should(BeClosed())
 			expectFirstTwo(ctx, db)
 			Expect(high.Close()).To(Succeed())
 			Expect(low.Close()).To(Succeed())
