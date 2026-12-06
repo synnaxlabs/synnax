@@ -210,7 +210,11 @@ var _ = Describe("Check: state", func() {
 		Expect(w.Commit(commit(2, n, 0, 100, 110, slot(id, 16)))).To(Succeed())
 		// The sync of the segment fails: the writer sends no Commit, takes its samples
 		// back, and logs the Seals that TakeBack returns.
-		seals := MustSucceed(w.TakeBack())
+		seals, taken := MustSucceed2(w.TakeBack())
+		// Readers saw the samples at 100 and 110, so the take back names them.
+		Expect(taken).To(ConsistOf(Satisfy(func(t state.Taken) bool {
+			return t.Key == 5 && t.TimeRange.Start <= 100 && t.TimeRange.End > 110
+		})))
 		records := make([]log.Record, len(seals))
 		for i := range seals {
 			records[i] = &seals[i]
