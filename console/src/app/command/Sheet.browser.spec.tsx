@@ -174,6 +174,25 @@ describe("Command.Sheet", () => {
     expect(screen.getByText("No shortcuts match")).toBeTruthy();
   });
 
+  it("should center the message when no shortcut matches", async () => {
+    await renderSheet();
+    toggleSheet();
+    fireEvent.change(searchField(), { target: { value: "nosuchcommand" } });
+    const body = document.querySelector(".console-shortcut-sheet__body");
+    if (body == null) throw new Error("no body");
+    const text = document.createRange();
+    text.selectNodeContents(screen.getByText("No shortcuts match"));
+    const message = text.getBoundingClientRect();
+    const box = body.getBoundingClientRect();
+    const style = getComputedStyle(body);
+    const top = box.top + parseFloat(style.paddingTop);
+    const bottom = box.bottom - parseFloat(style.paddingBottom);
+    const x = message.left + message.width / 2 - (box.left + box.width / 2);
+    const y = message.top + message.height / 2 - (top + bottom) / 2;
+    expect(Math.abs(x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(y)).toBeLessThanOrEqual(1);
+  });
+
   it("should find a shortcut by the keys a person presses", async () => {
     await renderSheet("Schematic");
     toggleSheet();
