@@ -10,6 +10,7 @@
 package text
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -863,17 +864,13 @@ func lowerExprTriggers[T antlr.ParserRuleContext](
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) ([]ir.Node, []ir.Edge) {
-	names := make([]string, 0, len(exprSym.Channels.Read))
-	for _, name := range exprSym.Channels.Read {
-		names = append(names, name)
-	}
-	slices.Sort(names)
 	var (
 		nodes []ir.Node
 		edges []ir.Edge
 	)
-	for _, name := range names {
-		chanSym, err := ctx.Scope.Resolve(ctx, name)
+	for _, key := range sortedReads(exprSym.Channels.Read) {
+		name := exprSym.Channels.Read[key]
+		chanSym, err := resolveChannelRead(ctx, key, name)
 		if err != nil {
 			continue
 		}
@@ -892,6 +889,29 @@ func lowerExprTriggers[T antlr.ParserRuleContext](
 		})
 	}
 	return nodes, edges
+}
+
+// sortedReads returns the keys of reads, ordered by channel name.
+func sortedReads(reads map[uint32]string) []uint32 {
+	keys := slices.Collect(maps.Keys(reads))
+	slices.SortFunc(keys, func(a, b uint32) int {
+		return cmp.Or(strings.Compare(reads[a], reads[b]), cmp.Compare(a, b))
+	})
+	return keys
+}
+
+// resolveChannelRead returns the symbol of the channel that a read of key resolves
+// to. name is the name in the scope that reads it, such as a module's alias, which
+// can be undefined or name another symbol in ctx's scope.
+func resolveChannelRead[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	key uint32,
+	name string,
+) (*symbol.Symbol, error) {
+	if sym, err := ctx.Scope.Resolve(ctx, name); err == nil && channelKey(sym) == key {
+		return sym, nil
+	}
+	return ctx.Scope.ResolveChannelKey(ctx, key)
 }
 
 // varReadRef references vn's held value. The empty node Key tells the flow
@@ -1084,14 +1104,10 @@ func buildDispatcherTriggers[T antlr.ParserRuleContext](
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) types.Params {
-	names := make([]string, 0, len(union.Read))
-	for _, name := range union.Read {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	params := make(types.Params, 0, len(names))
-	for ti, name := range names {
-		chanSym, err := ctx.Scope.Resolve(ctx, name)
+	params := make(types.Params, 0, len(union.Read))
+	for ti, key := range sortedReads(union.Read) {
+		name := union.Read[key]
+		chanSym, err := resolveChannelRead(ctx, key, name)
 		if err != nil {
 			continue
 		}
@@ -1933,8 +1949,10 @@ func implicitTriggers[T antlr.ParserRuleContext](
 	head antlr.ParserRuleContext,
 ) ([]nodeResult, bool) {
 	var triggers []nodeResult
-	for _, chName := range headChannelReads(ctx, head) {
-		chanSym, err := ctx.Scope.Resolve(ctx, chName)
+	reads := headChannelReads(ctx, head)
+	for _, key := range sortedReads(reads) {
+		chName := reads[key]
+		chanSym, err := resolveChannelRead(ctx, key, chName)
 		if err != nil {
 			continue
 		}
