@@ -4589,10 +4589,19 @@ class ShutdownTest : public testing::Test {
 protected:
     std::shared_ptr<synnax::Synnax> client;
     synnax::rack::Rack rack;
+    std::unique_ptr<Manager> manager;
+    std::thread thread;
 
     void SetUp() override {
         client = std::make_shared<synnax::Synnax>(new_test_client());
         rack = ASSERT_NIL_P(client->racks.create("shutdown_rack"));
+    }
+
+    void TearDown() override {
+        if (!manager) return;
+        manager->stop();
+        if (thread.joinable()) thread.join();
+        manager->close();
     }
 };
 
@@ -4600,7 +4609,7 @@ protected:
 TEST_F(ShutdownTest, DuringConfiguration) {
     auto factory = std::make_unique<BlockingTaskFactory>();
     auto *f = factory.get();
-    auto manager = std::make_unique<Manager>(
+    manager = std::make_unique<Manager>(
         rack,
         client,
         std::move(factory),
@@ -4608,7 +4617,7 @@ TEST_F(ShutdownTest, DuringConfiguration) {
     );
 
     std::promise<void> started;
-    std::thread thread([&] { manager->run([&] { started.set_value(); }); });
+    thread = std::thread([&] { manager->run([&] { started.set_value(); }); });
     started.get_future().wait_for((5 * x::telem::SECOND).chrono());
 
     auto task = synnax::task::Task{
@@ -4634,7 +4643,7 @@ TEST_F(ShutdownTest, DuringConfiguration) {
 TEST_F(ShutdownTest, WithPendingOps) {
     auto factory = std::make_unique<BlockingTaskFactory>();
     auto *f = factory.get();
-    auto manager = std::make_unique<Manager>(
+    manager = std::make_unique<Manager>(
         rack,
         client,
         std::move(factory),
@@ -4642,7 +4651,7 @@ TEST_F(ShutdownTest, WithPendingOps) {
     );
 
     std::promise<void> started;
-    std::thread thread([&] { manager->run([&] { started.set_value(); }); });
+    thread = std::thread([&] { manager->run([&] { started.set_value(); }); });
     started.get_future().wait_for((5 * x::telem::SECOND).chrono());
 
     for (int i = 0; i < 3; i++) {
@@ -4725,7 +4734,7 @@ TEST_F(ShutdownTest, TimeoutDetachesStuckWorkers) {
     auto factory = std::make_unique<BlockingStopFactory>();
     auto *f = factory.get();
     // Very short shutdown timeout (500ms) for fast test
-    auto manager = std::make_unique<Manager>(
+    manager = std::make_unique<Manager>(
         rack,
         client,
         std::move(factory),
@@ -4738,7 +4747,7 @@ TEST_F(ShutdownTest, TimeoutDetachesStuckWorkers) {
     );
 
     std::promise<void> started;
-    std::thread thread([&] { manager->run([&] { started.set_value(); }); });
+    thread = std::thread([&] { manager->run([&] { started.set_value(); }); });
     started.get_future().wait_for((5 * x::telem::SECOND).chrono());
 
     auto task = synnax::task::Task{
@@ -4816,7 +4825,7 @@ public:
 TEST_F(ShutdownTest, ParallelTaskStop) {
     // Each task takes 200ms to stop
     auto factory = std::make_unique<SlowStopFactory>(200 * x::telem::MILLISECOND);
-    auto manager = std::make_unique<Manager>(
+    manager = std::make_unique<Manager>(
         rack,
         client,
         std::move(factory),
@@ -4824,7 +4833,7 @@ TEST_F(ShutdownTest, ParallelTaskStop) {
     );
 
     std::promise<void> started;
-    std::thread thread([&] { manager->run([&] { started.set_value(); }); });
+    thread = std::thread([&] { manager->run([&] { started.set_value(); }); });
     started.get_future().wait_for((5 * x::telem::SECOND).chrono());
 
     // Create 4 tasks that each take 200ms to stop
@@ -4885,7 +4894,7 @@ public:
 TEST_F(ShutdownTest, StuckWorkerDetach) {
     auto factory = std::make_unique<StuckWorkerFactory>();
     auto *f = factory.get();
-    auto manager = std::make_unique<Manager>(
+    manager = std::make_unique<Manager>(
         rack,
         client,
         std::move(factory),
@@ -4898,7 +4907,7 @@ TEST_F(ShutdownTest, StuckWorkerDetach) {
     );
 
     std::promise<void> started;
-    std::thread thread([&] { manager->run([&] { started.set_value(); }); });
+    thread = std::thread([&] { manager->run([&] { started.set_value(); }); });
     started.get_future().wait_for((5 * x::telem::SECOND).chrono());
 
     auto task = synnax::task::Task{
