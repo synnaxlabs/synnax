@@ -1371,7 +1371,7 @@ const openAddData = async (
 /** @returns the item of a value of the response in the Add data dialog. */
 const findValue = async (dialog: ReturnType<typeof within>, pointer: string) => {
   const box = await dialog.findByRole("checkbox", { name: `Record ${pointer}` });
-  const item = box.closest<HTMLElement>('[role="option"]');
+  const item: HTMLElement | null = box.closest('[role="option"]');
   assertDefined(item);
   return within(item);
 };

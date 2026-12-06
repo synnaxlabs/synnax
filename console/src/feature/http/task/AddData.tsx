@@ -14,7 +14,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { id, type json, math } from "@synnaxlabs/x";
+import { type json, math } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import { type ReactNode, useEffect, useState } from "react";
 
@@ -60,7 +60,7 @@ export interface Params {
 }
 
 /** @returns the name of an endpoint, such as `GET /status`. */
-export const nameOf = ({ method, path }: Pick<Device.Request, "method" | "path">) =>
+const nameOf = ({ method, path }: Pick<Device.Request, "method" | "path">) =>
   `${method} ${path}`.trim();
 
 type Sampled =
@@ -195,27 +195,22 @@ const ResponseValues = ({ source, response, value, onChange }: ResponseValuesPro
   );
 };
 
-/** The endpoint that the scan task samples, and the task. */
+/** The scan task that sends the requests. */
 interface Listing {
-  /** Names the listen, so each one samples again. */
-  key: string;
   scanTask: Device.ScanTask;
 }
 
-export type AddDataProps = Modals.ContentProps<Params, Additions>;
+type AddDataProps = Modals.ContentProps<Params, Additions>;
 
 /**
  * Sends the request of each endpoint that the user selects once, and lists the values
  * of its response. Resolves with what the picks add to each endpoint.
  */
-export const AddData = ({ device, sources, initial, close }: AddDataProps) => {
+const AddData = ({ device, sources, initial, close }: AddDataProps) => {
   const [selected, setSelected] = useState(initial);
   const [additions, setAdditions] = useState<Additions>(() => new Map());
   const { result, listen, follow, reads } = ICD.Picker.useListen<Listing, Sampled>(
-    async (client) => ({
-      key: id.create(),
-      scanTask: await Device.retrieveScanTask(client, device),
-    }),
+    async (client) => ({ scanTask: await Device.retrieveScanTask(client, device) }),
     { message: "Failed to send requests", name: device.name },
     [device.key],
   );
@@ -304,9 +299,9 @@ export const AddData = ({ device, sources, initial, close }: AddDataProps) => {
     pane = <Status.Summary center status={activeSample.status} />;
   else pane = <ICD.Picker.PaneSkeleton noun="Field" title={nameOf(active)} />;
 
+  const sending = result.variant === "loading" || activeSample?.variant === "loading";
   let statusText = "";
-  if (result.variant === "loading" || activeSample?.variant === "loading")
-    statusText = "Sending the request";
+  if (sending) statusText = "Sending the request";
   else if (activeSample?.variant === "success") statusText = "Response received";
   else if (activeSample?.variant === "error") statusText = "Request failed";
 
@@ -322,7 +317,7 @@ export const AddData = ({ device, sources, initial, close }: AddDataProps) => {
       >
         <ICD.Picker.Status
           status={statusText}
-          loading={statusText === "Sending the request"}
+          loading={sending}
           listenLabel="Send the request again"
           onListen={() => {
             if (active == null || listing == null) listen();

@@ -75,8 +75,9 @@ export const retrieveScanTask = async (
     schemas: SCAN_SCHEMAS,
   });
 
-// The request itself waits for the timeout of the device.
-const SAMPLE_TIMEOUT = TimeSpan.seconds(15);
+// The reply waits for the request, which ends at the timeout of the device, and then
+// for the answer of the Core.
+const SAMPLE_MARGIN = TimeSpan.seconds(15);
 
 /**
  * Sends a request to a server once, through the scan task of its rack.
@@ -91,7 +92,7 @@ export const sample = async (
 ): Promise<icd.ShapesResponse> => {
   const res = await scanTask.executeCommandSync({
     type: SAMPLE_COMMAND_TYPE,
-    timeout: SAMPLE_TIMEOUT,
+    timeout: TimeSpan.milliseconds(device.properties.timeoutMs).add(SAMPLE_MARGIN),
     args: {
       connection: connectionOf(device.location, device.properties),
       endpoint: { method, path, queryParams, headers, body },
