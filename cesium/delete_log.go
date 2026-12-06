@@ -26,8 +26,8 @@ import (
 
 // deleteLog deletes keys as Delete does on the pointer log layout. It logs a delete
 // intent for each key in one entry, and returns once the entry is durable. Run then
-// removes their files. A key with a live intent makes Run try its removal again. The
-// caller holds db.mu.
+// removes their files. A key that already has a live intent gets no new intent, and Run
+// tries its removal again. The caller holds db.mu.
 func (db *DB) deleteLog(keys []ChannelKey) error {
 	asked := lo.Uniq(keys)
 	keys = lo.Filter(asked, func(key ChannelKey, _ int) bool {
