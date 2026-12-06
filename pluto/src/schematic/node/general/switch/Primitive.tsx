@@ -57,11 +57,12 @@ export const Switch = ({
         CSS.dir(location.direction(orientation)),
       )}
       style={style}
-      onMouseDown={hold.onMouseDown}
     >
       <BaseInput.Switch
         value={enabled}
         disabled={disabled}
+        // The input covers the switch, so the press lands on it, not on the wrapper.
+        onMouseDown={hold.onMouseDown}
         onClick={hold.onClick}
         onChange={() => {}}
         // The diagram's key guard lets inputs through, so the checkbox blocks its own.
