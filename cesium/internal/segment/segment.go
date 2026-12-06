@@ -14,7 +14,6 @@ package segment
 
 import (
 	"encoding/binary"
-	"io"
 	"math"
 
 	"github.com/synnaxlabs/cesium/internal/place"
@@ -80,25 +79,12 @@ func (c Config) FileOffset(x int64) int64 { return x + c.trailer()*(x/BlockSize)
 
 // BlockOffset returns the file offset of the n stream bytes at stream offset off, and
 // true, when they lie in one block, so that one read of the file holds them. It
-// inlines, so that read skips the call and the block loop of ReadAt.
+// inlines, so that read skips the call and the block loop of Committed.ReadStored.
 func (c Config) BlockOffset(off int64, n int) (int64, bool) {
 	if off%BlockSize+int64(n) > BlockSize {
 		return 0, false
 	}
 	return c.FileOffset(off), true
-}
-
-// ReadAt reads len(p) stream bytes from stream offset off of the segment in r, with no
-// check, and leaves out the trailers.
-func (c Config) ReadAt(r io.ReaderAt, p []byte, off int64) error {
-	for len(p) > 0 {
-		n := min(BlockSize-int(off%BlockSize), len(p))
-		if _, err := r.ReadAt(p[:n], c.FileOffset(off)); err != nil {
-			return errors.Wrapf(err, "read of %d bytes at stream offset %d", n, off)
-		}
-		p, off = p[n:], off+int64(n)
-	}
-	return nil
 }
 
 // cursor is the position of a writer in its stream.
