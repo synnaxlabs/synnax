@@ -243,7 +243,7 @@ describe("Schematic tab content", () => {
       await renderMenu(["a"]);
       await open(getElement("a"));
       const item = screen.getByRole("menuitem", { name: /^Delete/, hidden: true });
-      const hint = item.querySelector('[aria-label="trigger-indicator"]');
+      const hint = item.querySelector('[aria-label="shortcut"]');
       expect(hint?.textContent).toBe("⌫");
     });
 
