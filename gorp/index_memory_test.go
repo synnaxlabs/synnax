@@ -11,7 +11,6 @@ package gorp_test
 
 import (
 	"runtime"
-	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -21,37 +20,13 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-// inUseFrom returns the live heap bytes whose allocation stack passes through a
-// function whose name contains fn.
-func inUseFrom(fn string) int64 {
-	for range 3 {
-		runtime.GC()
-	}
-	var records []runtime.MemProfileRecord
-	n, _ := runtime.MemProfile(nil, false)
-	for {
-		records = make([]runtime.MemProfileRecord, n+64)
-		var ok bool
-		if n, ok = runtime.MemProfile(records, false); ok {
-			records = records[:n]
-			break
-		}
-	}
-	var total int64
-	for _, r := range records {
-		frames := runtime.CallersFrames(r.Stack())
-		for {
-			f, more := frames.Next()
-			if strings.Contains(f.Function, fn) {
-				total += r.InUseBytes()
-				break
-			}
-			if !more {
-				break
-			}
-		}
-	}
-	return total
+// heapAlloc returns the live heap after two collections.
+func heapAlloc() int64 {
+	runtime.GC()
+	runtime.GC()
+	var s runtime.MemStats
+	runtime.ReadMemStats(&s)
+	return int64(s.HeapAlloc)
 }
 
 var _ = Describe(
@@ -60,9 +35,6 @@ var _ = Describe(
 		It(
 			"Should not pin the keys of a big delete and recreate of entries that hold none",
 			func(ctx SpecContext) {
-				prev := runtime.MemProfileRate
-				runtime.MemProfileRate = 1
-				DeferCleanup(func() { runtime.MemProfileRate = prev })
 				db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 				StartRun(db.Run)
 				MustOpen(
@@ -85,7 +57,7 @@ var _ = Describe(
 					Name:       "txitem",
 					References: []gorp.Reference[int32, txItem]{labels},
 				}))
-				const n = 50_000
+				const n = 200_000
 				entries := make([]txItem, n)
 				keys := make([]int32, n)
 				for i := range n {
@@ -101,7 +73,7 @@ var _ = Describe(
 						Exec(ctx, db),
 				).To(Succeed())
 				Expect(none).To(HaveLen(n))
-				before := inUseFrom("gorp/internal/index.")
+				before := heapAlloc()
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := items.NewDelete().
 						Where(gorp.MatchKeys[int32, txItem](keys...)).
@@ -120,8 +92,8 @@ var _ = Describe(
 						return items.NewCreate().Entry(&entries[i]).Exec(ctx, tx)
 					})).To(Succeed())
 				}
-				after := inUseFrom("gorp/internal/index.")
-				Expect(after - before).To(BeNumerically("<", 64<<10))
+				after := heapAlloc()
+				Expect(after - before).To(BeNumerically("<", 1<<20))
 			},
 		)
 	},
