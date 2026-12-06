@@ -2495,11 +2495,18 @@ var _ = Describe("Task", Ordered, func() {
 				)
 				Eventually(matchClear(ctx, key)).Should(Succeed())
 				stat := MustSucceed(retrieveStatus(ctx, key))
-				var refused atomic.Bool
+				// A write that the start of the task left can still commit, so every
+				// commit fails until the warning had time to try.
+				var (
+					refusing atomic.Bool
+					refused  atomic.Int32
+				)
+				refusing.Store(true)
 				DeferCleanup(hookedKV.HookKey(
 					[]byte(stat.Key),
 					func(commit func() error) error {
-						if refused.CompareAndSwap(false, true) {
+						if refusing.Load() {
+							refused.Add(1)
 							return errCommit
 						}
 						return commit()
@@ -2507,9 +2514,10 @@ var _ = Describe("Task", Ordered, func() {
 				))
 				holder := openHolder(ctx, ch, named("Schematic 1"), 200)
 				defer func() { Expect(holder.Close()).To(Succeed()) }()
-				Eventually(refused.Load).Should(BeTrue())
+				Eventually(refused.Load).Should(BeNumerically(">=", 1))
 				Consistently(matchClear(ctx, key), 500*time.Millisecond).
 					Should(Succeed())
+				refusing.Store(false)
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
 					"Schematic 1 controls %s[200]. %s", ch.Name, advice,
 				))).WithTimeout(5 * time.Second).Should(Succeed())
