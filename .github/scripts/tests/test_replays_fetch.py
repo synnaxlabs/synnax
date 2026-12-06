@@ -691,6 +691,7 @@ class TestWorkflow:
             "SANDBOX",
             "STARTED",
             "TITLE",
+            "TRANSCRIPT_KEY",
         }
         assert "CLAUDE_CODE_OAUTH_TOKEN" in given - public
         assert given - public <= set(SECRETS)
