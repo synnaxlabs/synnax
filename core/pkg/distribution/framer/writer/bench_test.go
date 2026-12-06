@@ -200,7 +200,7 @@ func benchWriteStored(b *testing.B, channels int, contended bool) {
 		return xtestutil.MustSucceed(dist.Framer.OpenWriter(
 			b.Context(),
 			writer.Config{
-				ControlSubject: control.Subject{Key: subject},
+				ControlSubject: control.Subject{Key: subject, Name: subject},
 				Keys:           keys,
 				Start:          10 * telem.SecondTS,
 				Authorities:    []control.Authority{auth},
