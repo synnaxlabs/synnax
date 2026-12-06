@@ -40,6 +40,7 @@ export interface UseProps
         | "selecting"
         | "visibleStart"
         | "rowEntries"
+        | "links"
         | "computedLineHeight"
         | "channelNames"
         | "channelDataTypes"

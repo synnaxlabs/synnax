@@ -16,9 +16,11 @@ import { useCombinedRefs, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
+import { Text } from "@synnaxlabs/lyra/text";
+import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { box, strings } from "@synnaxlabs/x";
-import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
+import { box, deep, type link, runtime, strings, xy } from "@synnaxlabs/x";
+import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { CSS } from "@/css";
 import { log } from "@/log/aether";
@@ -40,6 +42,9 @@ const TRIGGER_CONFIG: Triggers.ModeConfig<Mode> = {
 };
 
 const FLATTENED_TRIGGERS = Triggers.flattenConfig(TRIGGER_CONFIG);
+
+// Control with a click opens the context menu on macOS, so Meta opens a link there.
+const LINK_KEY = runtime.getOS() === "macOS" ? "metaKey" : "ctrlKey";
 
 // Pixels the log scrolls per frame for each pixel a selection drag is past its edge.
 const EDGE_SCROLL_RATE = 0.2;
@@ -76,12 +81,45 @@ const EMPTY_CONTENT = (
   </Status.Summary>
 );
 
+interface TargetProps {
+  // The boxes of the link, from the top left of the log.
+  regions: box.Box[];
+  color: string;
+  target: string;
+}
+
+// Underlines the link below the pointer, and shows where it goes in a tooltip.
+const Target = ({ regions, color, target }: TargetProps): ReactElement => {
+  const [anchor, setAnchor] = useState<HTMLSpanElement | null>(null);
+  return (
+    <>
+      {regions.map((region, i) => (
+        <span
+          key={`${box.left(region)},${box.top(region)}`}
+          ref={i === 0 ? setAnchor : undefined}
+          className={CSS.BE("log", "link")}
+          style={{ ...box.css(region), color }}
+        />
+      ))}
+      {anchor != null && (
+        <Tooltip.Frame anchor={anchor} className={CSS.BE("log", "target")}>
+          <Text.Text level="small" variant="code" color={11}>
+            {target}
+          </Text.Text>
+        </Tooltip.Frame>
+      )}
+    </>
+  );
+};
+
 export interface BaseProps extends UseProps, Omit<Flex.BoxProps, "color"> {
   emptyContent?: ReactElement;
   extraContextMenuItems?: ReactNode;
   /** When set, the context menu offers undo and redo for the host document. */
   undoRedo?: Menu.UndoRedoItemsProps;
   enableTriggers?: Triggers.Condition;
+  /** Called with the link on a click with Meta on macOS, or Control elsewhere. */
+  onLinkOpen?: (link: link.Link) => void | Promise<void>;
 }
 
 export const Base = ({
@@ -104,6 +142,7 @@ export const Base = ({
   onHold,
   position,
   onLeave,
+  onLinkOpen,
   children,
   ...rest
 }: BaseProps): ReactElement | null => {
@@ -132,6 +171,8 @@ export const Base = ({
     selectionStart,
     selectionEnd,
     rowEntries,
+    region,
+    links,
     newLines,
   } = state;
 
@@ -149,6 +190,12 @@ export const Base = ({
   const frameRef = useRef<number | null>(null);
   const detachDragRef = useRef<(() => void) | null>(null);
   useEffect(() => () => detachDragRef.current?.(), []);
+  const [hovered, setHovered] = useState<(typeof links)[number]>();
+  const addStatus = Status.useAdder();
+  const handleError = Status.useErrorHandler();
+
+  // A link that moved since the hover can sit over other text now.
+  const hoveredLink = links.find((l) => deep.equal(l, hovered));
 
   // The row of the view at the pointer, counted from the top.
   const rowAt = (clientY: number): number => {
@@ -215,8 +262,21 @@ export const Base = ({
     window.addEventListener("blur", stop);
   };
 
+  const linkAt = (e: React.MouseEvent) => {
+    // A child of the log, such as its controls, covers the links below it.
+    if (e.target !== e.currentTarget) return undefined;
+    const point = { x: e.clientX, y: e.clientY };
+    return links.find(({ regions }) => regions.some((r) => box.contains(r, point)));
+  };
+
   const handleMouseDown = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
+    const clicked = e[LINK_KEY] ? linkAt(e) : undefined;
+    if (clicked != null)
+      return handleError(
+        async () => await onLinkOpen?.({ kind: clicked.kind, target: clicked.target }),
+        "Failed to open link",
+      );
     const idx = mouseYToEntryIndex(e.clientY);
     startDrag(e.clientY);
     if (e.shiftKey) setState((s) => ({ ...s, selectionEnd: idx }));
@@ -227,9 +287,6 @@ export const Base = ({
         return { ...s, selectionStart: idx, selectionEnd: idx };
       });
   };
-
-  const addStatus = Status.useAdder();
-  const handleError = Status.useErrorHandler();
 
   // The worker formats the lines only now, so a large selection costs nothing until a
   // copy. The write must start inside the user gesture, so the item holds promises. An
@@ -314,12 +371,18 @@ export const Base = ({
         ref={combinedRef}
         role="log"
         tabIndex={-1}
-        className={CSS.cls(CSS.B("log"), className)}
+        className={CSS.cls(
+          CSS.B("log"),
+          hoveredLink != null && CSS.BM("log", "link-hovered"),
+          className,
+        )}
         onWheel={(e) => {
           if (e.deltaY < 0 && !scrolling) setHold(true);
           setState((s) => ({ ...s, wheelPos: s.wheelPos - e.deltaY }));
         }}
         onMouseDown={handleMouseDown}
+        onMouseMove={(e) => setHovered(linkAt(e))}
+        onMouseLeave={() => setHovered(undefined)}
         onCopy={(e) => {
           if (!hasSelection) return;
           e.preventDefault();
@@ -342,6 +405,15 @@ export const Base = ({
         <NewLinesContext value={newLines}>
           {empty ? emptyContent : children}
         </NewLinesContext>
+        {hoveredLink != null && (
+          <Target
+            regions={hoveredLink.regions.map((r) =>
+              box.translate(r, xy.scale(box.topLeft(region), -1)),
+            )}
+            color={hoveredLink.color}
+            target={hoveredLink.target}
+          />
+        )}
       </div>
     </Menu.ContextMenu>
   );
