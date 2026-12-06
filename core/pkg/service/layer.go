@@ -1546,8 +1546,6 @@ func channelPolicies() tree.Policies {
 			{Table: "kafka_cluster", Name: "reads.channel"}:                  keep,
 			{Table: "kafka_cluster", Name: "reads.index"}:                    keep,
 			{Table: "channel", Name: "index"}:                                keep,
-			{Table: "channel", Name: "rewires.from"}:                         keep,
-			{Table: "channel_tombstone", Name: "rewires.from"}:               keep,
 			{Table: "status", Name: "owner"}:                                 keep,
 		},
 		Kept: func(table string) bool {
