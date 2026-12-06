@@ -303,13 +303,13 @@ export class Client extends query.Retriever<
     return await this.store.track(
       async (since) =>
         await statuses.track(async (statusSince) => {
-          const { devices } = await this.cfg.unary.send(
+          const { devices, seq } = await this.cfg.unary.send(
             "/labjack/device/retrieve",
             req,
             retrieveParamsZ,
             retrieveResponseZ,
           );
-          this.store.ingest(devices.map(stripStatus), { since });
+          this.store.ingest(devices.map(stripStatus), { since, seq });
           devices.forEach(({ status: st }) => {
             if (st != null) statuses.ingest(st, { since: statusSince });
           });

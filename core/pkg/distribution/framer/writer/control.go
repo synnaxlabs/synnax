@@ -14,6 +14,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -38,6 +39,7 @@ type (
 // controls holds the controller of each channel that a session writes, and notifies
 // handlers of every control transfer.
 type controls struct {
+	ins     alamos.Instrumentation
 	updates observe.Observer[ControlUpdate]
 	byKey   map[channel.Key]*controlled
 	mu      sync.Mutex
@@ -49,10 +51,44 @@ type controlled struct {
 	// index is the index of the channel, or zero.
 	index channel.Key
 	gates int
+	// clock is the Cesium writer of an index that the sessions on it share, or nil.
+	clock *clockEntry
 }
 
-func newControls() *controls {
+// clockEntry returns the entry of the writer that the sessions on the clock ch share,
+// creating it with the controller of ch. It holds the controller as a gate does, until
+// releaseClocks.
+func (cs *controls) clockEntry(ch cesium.Channel) (*clockEntry, error) {
+	ctl, err := cs.acquire(ch)
+	if err != nil {
+		return nil, err
+	}
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	if ctl.clock == nil {
+		ctl.clock = &clockEntry{
+			clock:   ch.Key,
+			ctl:     ctl,
+			members: make(map[string]*clockMember),
+			ins:     cs.ins,
+		}
+	}
+	return ctl.clock, nil
+}
+
+// releaseClocks drops the hold of each handle of ws on the controller of its clock,
+// which clockEntry takes.
+func (cs *controls) releaseClocks(ws []*clockWriter) {
+	for _, c := range ws {
+		if c.entry != nil {
+			cs.release(channel.Key(c.clock))
+		}
+	}
+}
+
+func newControls(ins alamos.Instrumentation) *controls {
 	return &controls{
+		ins:     ins,
 		updates: observe.New[ControlUpdate](),
 		byKey:   make(map[channel.Key]*controlled),
 	}
@@ -121,7 +157,6 @@ func (cs *controls) heldIndexed(index channel.Key, written set.Set[channel.Key])
 	return false
 }
 
-// notify notifies handlers of the transfers that occurred.
 func (cs *controls) notify(transfers []transfer) {
 	transfers = slices.DeleteFunc(
 		transfers,

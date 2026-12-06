@@ -281,13 +281,13 @@ export class Client extends query.Retriever<
     return await this.store.track(
       async (since) =>
         await statuses.track(async (statusSince) => {
-          const { environments } = await this.cfg.unary.send(
+          const { environments, seq } = await this.cfg.unary.send(
             "/sift/environment/retrieve",
             req,
             retrieveParamsZ,
             retrieveResponseZ,
           );
-          this.store.ingest(environments.map(stripStatus), { since });
+          this.store.ingest(environments.map(stripStatus), { since, seq });
           environments.forEach(({ status: st }) => {
             if (st != null) statuses.ingest(st, { since: statusSince });
           });

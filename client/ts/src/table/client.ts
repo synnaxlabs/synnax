@@ -244,13 +244,13 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ta
     });
   }
 
-  private async execRetrieve(params: RetrieveRequest): Promise<Table[]> {
+  private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<Table>> {
     const res = await this.cfg.unary.send(
       "/table/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.tables;
+    return { records: res.tables, seq: res.seq };
   }
 }

@@ -377,6 +377,23 @@ describe("createDocumentForm", () => {
     );
   });
 
+  it("should leave each held value out of the savable values", async () => {
+    const t = await createTask();
+    const { result } = await renderHookSuspended(
+      () => useEntryForm({ query: { key: t.key } }),
+      { wrapper },
+    );
+    act(() => {
+      result.current.form.set(path.config.alerts.a.status, "");
+      result.current.form.set(path.config.routingKey, OTHER_ROUTING_KEY);
+    });
+    expect(result.current.form.get(path.config.alerts.a.status).value).toBe("");
+    expect(result.current.savable().config).toMatchObject({
+      routingKey: OTHER_ROUTING_KEY,
+      alerts: [{ key: "a", status: "st-a" }],
+    });
+  });
+
   describe("a held value inside a list entry", () => {
     const renderEntryForm = async () => {
       const t = await testRack.createTask({

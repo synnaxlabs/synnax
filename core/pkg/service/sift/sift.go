@@ -43,7 +43,6 @@ const Make = "sift"
 // streams that idle for 60 s.
 const keepaliveTime = 20 * time.Second
 
-// retrieveDevice returns the device with the given key.
 func retrieveDevice(
 	ctx context.Context,
 	cfg FactoryConfig,

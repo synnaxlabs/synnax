@@ -180,6 +180,9 @@ struct Order {
 struct RetrieveResponse {
     /// @brief enumerations are the enumerations the request selects.
     std::vector<Enumeration> enumerations;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

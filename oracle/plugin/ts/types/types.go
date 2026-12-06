@@ -511,7 +511,7 @@ func findKeyTypeTypeOverride(
 			if f.Name == keyFieldName {
 				if typ, ok := table.Get(f.Type.Name); ok {
 					// Check if the type has a @ts type override
-					return getTypeTypeOverride(typ, "ts")
+					return getTypeTypeOverride(typ)
 				}
 			}
 		}
@@ -548,7 +548,7 @@ func (p *Plugin) processTypeDef(td resolution.Type, data *templateData) typeDefD
 	switch form := td.Form.(type) {
 	case resolution.DistinctForm:
 		toNumber, toString := typeDefConversions(td)
-		if typeOverride := getTypeTypeOverride(td, "ts"); typeOverride != "" {
+		if typeOverride := getTypeTypeOverride(td); typeOverride != "" {
 			return p.processOverriddenTypeDef(
 				td, form, typeOverride, toNumber, toString, data,
 			)
@@ -1887,7 +1887,7 @@ func (p *Plugin) overrideSchema(
 		field.Type,
 		table,
 		data,
-		"",
+		typeOverride,
 		false,
 	)
 	fd.ZodSchemaType = defaultSchemaWrapper(
@@ -2020,7 +2020,13 @@ func (p *Plugin) wrapArray(
 			fd.ZodType = fmt.Sprintf(
 				"%s.default(%s)",
 				arrayZod,
-				p.tsDefaultLiteral(field.Type, *field.Default, table, data),
+				p.tsDefaultLiteral(
+					field.Type,
+					*field.Default,
+					table,
+					data,
+					getFieldTypeOverride(field, "ts"),
+				),
 			)
 		} else {
 			fd.ZodType = arrayZod + ".default(() => [])"
@@ -2283,8 +2289,8 @@ func getFieldTypeOverride(field resolution.Field, domainName string) string {
 	return domain.GetFieldType(field, domainName)
 }
 
-func getTypeTypeOverride(typ resolution.Type, domainName string) string {
-	return domain.GetType(typ, domainName)
+func getTypeTypeOverride(typ resolution.Type) string {
+	return domain.GetType(typ, "ts")
 }
 
 func (p *Plugin) typeRefToZod(
@@ -2965,7 +2971,12 @@ func (p *Plugin) applyValidation(
 		zodType = applyBytesRules(zodType, rules, data)
 	}
 	if isNumber {
-		zodType = applyNumberRules(zodType, rules, fieldName)
+		zodType = applyNumberRules(
+			zodType,
+			rules,
+			fieldName,
+			isBigInt(typeRef, table, tsTypeOverride),
+		)
 	}
 	// A hand-written number schema such as telem.numericTimeSpanZ, used directly or
 	// through a @ts type override, has no .min or .max, so its bounds go through
@@ -3026,6 +3037,31 @@ func validationType(
 		}
 	}
 	return effectiveType
+}
+
+// isBigInt reports whether the schema of a value of typeRef, with the field-level
+// tsTypeOverride, parses to a bigint.
+func isBigInt(
+	typeRef resolution.TypeRef,
+	table *resolution.Table,
+	tsTypeOverride string,
+) bool {
+	if tsTypeOverride != "" {
+		return isBigIntPrimitive(tsTypeOverride)
+	}
+	for _, t := range validation.TypeChain(typeRef, table) {
+		if o := getTypeTypeOverride(t); o != "" {
+			return isBigIntPrimitive(o)
+		}
+		if omit.IsSkipped(t, "ts") {
+			return false
+		}
+	}
+	return isBigIntPrimitive(validationType(typeRef, table, ""))
+}
+
+func isBigIntPrimitive(primitive string) bool {
+	return primitive == "int64" || primitive == "uint64"
 }
 
 // applyBytesRules bounds the decoded byte count, not the length of the base64 text.
@@ -3176,33 +3212,44 @@ func applyNumberRules(
 	zodType string,
 	rules *validation.Rules,
 	fieldName string,
+	bigInt bool,
 ) string {
+	suffix := ""
+	if bigInt {
+		suffix = "n"
+	}
 	if rules.Required {
 		zodType = fmt.Sprintf(
-			"%s.refine((v) => v !== 0, \"%s is required\")",
+			"%s.refine((v) => v !== 0%s, \"%s is required\")",
 			zodType,
+			suffix,
 			casing.Label(fieldName),
 		)
 	}
 	if rules.Min != nil {
-		zodType = numberBoundCall(zodType, "min", *rules.Min)
+		zodType = numberBoundCall(zodType, "min", *rules.Min, suffix)
 	}
 	if rules.GT != nil {
-		zodType = numberBoundCall(zodType, "gt", *rules.GT)
+		zodType = numberBoundCall(zodType, "gt", *rules.GT, suffix)
 	}
 	if rules.Max != nil {
-		zodType = numberBoundCall(zodType, "max", *rules.Max)
+		zodType = numberBoundCall(zodType, "max", *rules.Max, suffix)
 	}
 	if rules.MultipleOf != nil {
-		zodType = numberBoundCall(zodType, "multipleOf", *rules.MultipleOf)
+		zodType = numberBoundCall(zodType, "multipleOf", *rules.MultipleOf, suffix)
 	}
 	return zodType
 }
 
-// numberBoundCall appends a call to the zod number method with the bound n.
-func numberBoundCall(zodType, method string, n validation.Number) string {
+// numberBoundCall appends a call to the zod number method with the bound n. suffix
+// follows an integer bound, such as "n" for a bigint.
+func numberBoundCall(
+	zodType, method string,
+	n validation.Number,
+	suffix string,
+) string {
 	if n.IsInt {
-		return fmt.Sprintf("%s.%s(%d)", zodType, method, n.Int)
+		return fmt.Sprintf("%s.%s(%d%s)", zodType, method, n.Int, suffix)
 	}
 	return fmt.Sprintf("%s.%s(%s)", zodType, method, literal.Float(n.Float))
 }
@@ -3290,7 +3337,7 @@ func (p *Plugin) applyDefault(
 		return fmt.Sprintf(
 			"%s.default(%s)",
 			zodType,
-			p.tsDefaultLiteral(typeRef, defaultVal, table, data),
+			p.tsDefaultLiteral(typeRef, defaultVal, table, data, tsTypeOverride),
 		), false
 	case resolution.ValueKindStruct:
 		// .prefault re-parses the literal, so a partial value a caller supplies is
@@ -3298,7 +3345,7 @@ func (p *Plugin) applyDefault(
 		return fmt.Sprintf(
 			"%s.prefault(%s)",
 			zodType,
-			p.tsDefaultLiteral(typeRef, defaultVal, table, data),
+			p.tsDefaultLiteral(typeRef, defaultVal, table, data, tsTypeOverride),
 		), true
 	default:
 		panic(fmt.Sprintf("unknown value kind %d", defaultVal.Kind))
@@ -3316,7 +3363,7 @@ func intDefault(
 	stringTyped := tsTypeOverride == "string"
 	if !stringTyped {
 		if resolved, ok := typeRef.Resolve(table); ok &&
-			getTypeTypeOverride(resolved, "ts") == "string" {
+			getTypeTypeOverride(resolved) == "string" {
 			stringTyped = true
 		}
 	}
@@ -3342,7 +3389,25 @@ func intDefault(
 	if ok {
 		return fmt.Sprintf("%s.default(%s)", zodType, expr)
 	}
-	return fmt.Sprintf("%s.default(%d)", zodType, value)
+	return fmt.Sprintf(
+		"%s.default(%s)",
+		zodType,
+		intLiteral(value, typeRef, table, tsTypeOverride),
+	)
+}
+
+// intLiteral renders value as a literal of the TypeScript type that the schema of
+// typeRef parses to: a bigint or a number.
+func intLiteral(
+	value int64,
+	typeRef resolution.TypeRef,
+	table *resolution.Table,
+	tsTypeOverride string,
+) string {
+	if isBigInt(typeRef, table, tsTypeOverride) {
+		return strconv.FormatInt(value, 10) + "n"
+	}
+	return strconv.FormatInt(value, 10)
 }
 
 func floatDefault(
@@ -3489,12 +3554,13 @@ func (p *Plugin) tsDefaultLiteral(
 	val resolution.ExpressionValue,
 	table *resolution.Table,
 	data *templateData,
+	tsTypeOverride string,
 ) string {
 	switch val.Kind {
 	case resolution.ValueKindString:
 		return tsStringLiteral(val.StringValue)
 	case resolution.ValueKindInt:
-		return strconv.FormatInt(val.IntValue, 10)
+		return intLiteral(val.IntValue, typeRef, table, tsTypeOverride)
 	case resolution.ValueKindFloat:
 		return literal.Float(val.FloatValue)
 	case resolution.ValueKindBool:
@@ -3508,7 +3574,10 @@ func (p *Plugin) tsDefaultLiteral(
 		elem := arrayElementType(typeRef)
 		parts := make([]string, 0, len(val.Elements))
 		for _, el := range val.Elements {
-			parts = append(parts, p.tsDefaultLiteral(elem, el, table, data))
+			parts = append(
+				parts,
+				p.tsDefaultLiteral(elem, el, table, data, tsTypeOverride),
+			)
 		}
 		return "[" + strings.Join(parts, ", ") + "]"
 	case resolution.ValueKindStruct:
@@ -3529,12 +3598,19 @@ func (p *Plugin) tsStructLiteral(
 	fieldsByName := structFieldsByName(typeRef, table)
 	parts := make([]string, 0, len(val.Fields))
 	for _, fv := range val.Fields {
+		field := fieldsByName[fv.Name]
 		parts = append(
 			parts,
 			fmt.Sprintf(
 				"%s: %s",
 				FieldName(fv.Name),
-				p.tsDefaultLiteral(fieldsByName[fv.Name].Type, fv.Value, table, data),
+				p.tsDefaultLiteral(
+					field.Type,
+					fv.Value,
+					table,
+					data,
+					getFieldTypeOverride(field, "ts"),
+				),
 			),
 		)
 	}

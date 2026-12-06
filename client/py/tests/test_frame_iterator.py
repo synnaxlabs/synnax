@@ -385,68 +385,40 @@ class TestIterator:
         result = client.read_latest(data_ch.key)
         assert np.array_equal(result, np.array([10]))
 
-    def test_stride_factor_2(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    @pytest.mark.parametrize(
+        ("factor", "expected"),
+        [
+            (0, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]),
+            (1, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]),
+            (2, [1.0, 3.0, 5.0, 7.0]),
+            (3, [1.0, 4.0, 7.0]),
+        ],
+    )
+    def test_stride_factor(
+        self,
+        factor: int,
+        expected: list[float],
+        indexed_pair: tuple[sy.Channel, sy.Channel],
+        client: sy.Synnax,
     ) -> None:
-        """Should keep every second sample and report a multiple of 2"""
+        """Should keep every factor-th sample and report the factor as the multiple,
+        and keep every sample under a factor of 0 or 1"""
         idx_ch, data_ch = indexed_pair
-        time_data = seconds_linspace(1, count=8)
-        data = np.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], dtype=np.float32)
-        idx_ch.write(sy.TimeSpan.SECOND * 1, time_data)
-        data_ch.write(sy.TimeSpan.SECOND * 1, data)
-
+        idx_ch.write(sy.TimeSpan.SECOND * 1, seconds_linspace(1, count=8))
+        data_ch.write(
+            sy.TimeSpan.SECOND * 1,
+            np.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], dtype=np.float32),
+        )
         with client.open_iterator(
             sy.TimeRange.MAX,
             [idx_ch.key, data_ch.key],
-            reduction=sy.StrideReduction(factor=2),
+            reduction=sy.StrideReduction(factor=factor),
         ) as i:
             assert i.seek_first()
             assert i.next(sy.framer.AUTO_SPAN)
             series = i.value[data_ch.key]
-            assert np.array_equal(series.to_numpy(), np.array([1.0, 3.0, 5.0, 7.0]))
-            assert series.series[0].alignment_multiple == 2
-
-    def test_stride_factor_3(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
-        """Should keep every third sample under a factor of 3"""
-        idx_ch, data_ch = indexed_pair
-        time_data = seconds_linspace(1, count=9)
-        data = np.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0], dtype=np.float32)
-        idx_ch.write(sy.TimeSpan.SECOND * 1, time_data)
-        data_ch.write(sy.TimeSpan.SECOND * 1, data)
-
-        with client.open_iterator(
-            sy.TimeRange.MAX,
-            [idx_ch.key, data_ch.key],
-            reduction=sy.StrideReduction(factor=3),
-        ) as i:
-            assert i.seek_first()
-            assert i.next(sy.framer.AUTO_SPAN)
-            result = i.value[data_ch.key].to_numpy()
-            assert np.array_equal(result, np.array([1.0, 4.0, 7.0]))
-
-    @pytest.mark.parametrize("factor", [0, 1])
-    def test_stride_factor_lte_1(
-        self,
-        factor: int,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
-        client: sy.Synnax,
-    ) -> None:
-        """Should keep every sample under a factor of 0 or 1"""
-        idx_ch, data_ch = indexed_pair
-        time_data = seconds_linspace(1, count=4)
-        data = np.array([1.0, 2.0, 3.0, 4.0], dtype=np.float32)
-        idx_ch.write(sy.TimeSpan.SECOND * 1, time_data)
-        data_ch.write(sy.TimeSpan.SECOND * 1, data)
-
-        with client.open_iterator(
-            sy.TimeRange.MAX, data_ch.key, reduction=sy.StrideReduction(factor=factor)
-        ) as i:
-            assert i.seek_first()
-            assert i.next(sy.framer.AUTO_SPAN)
-            result = i.value[data_ch.key].to_numpy()
-            assert np.array_equal(result, np.array([1.0, 2.0, 3.0, 4.0]))
+            assert np.array_equal(series.to_numpy(), np.array(expected))
+            assert series.series[0].alignment_multiple == max(factor, 1)
 
     def test_stride_multiple_domains(self, client: sy.Synnax) -> None:
         """Should keep every factor-th sample of each domain"""

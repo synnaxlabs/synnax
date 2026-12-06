@@ -171,13 +171,13 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Vi
     });
   }
 
-  private async execRetrieve(req: RetrieveRequest): Promise<View[]> {
+  private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<View>> {
     const res = await this.cfg.unary.send(
       "/view/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.views;
+    return { records: res.views, seq: res.seq };
   }
 }

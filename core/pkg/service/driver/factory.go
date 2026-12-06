@@ -23,12 +23,12 @@ const NoCommand = ""
 // Factory is an interface for creating tasks based on their type.
 type Factory interface {
 	// ConfigureTask creates a task instance if this factory handles the task type.
-	// ConfigureTask should return ErrNotHandled if it does not handle the task type.
-	// cmdKey is the start command driving the deploy, NoCommand at boot. A factory
-	// returning any other error must first write a status carrying cmdKey: that
+	// ConfigureTask should return ErrTaskNotHandled if it does not handle the task
+	// type. cmdKey is the start command driving the deploy, NoCommand at boot. A
+	// factory returning any other error must first write a status carrying cmdKey: that
 	// status is what answers the caller waiting on the command. Given NoCommand, the
-	// status replaces the one stored by the last run. A factory starts the task only
-	// at boot, when its config asks for that: the Driver runs the start command of any
+	// status replaces the one stored by the last run. A factory starts the task only at
+	// boot, when its config asks for that: the Driver runs the start command of any
 	// other deploy.
 	ConfigureTask(ctx context.Context, t task.Task, cmdKey string) (Task, error)
 	// InitialTasks returns the internal tasks this factory needs on the Driver's

@@ -268,7 +268,9 @@ var _ = Describe("Resolver", func() {
 				writeAt(0, given.Key, writeOf(setpoint, bind(temp))),
 				writeAt(1, given.Key, writeOf(tagged)),
 				writeAt(2, given.Key, writeOf(binary)),
-			)).To(MatchError("targets.1.message: message Tagged binds no channels"))
+			)).To(MatchError(
+				`targets.1.message: message "Tagged" has no field on a channel`,
+			))
 		})
 
 		Describe("A field with a zero scale", func() {
@@ -449,7 +451,7 @@ var _ = Describe("Resolver", func() {
 			},
 			Entry("no channel binding",
 				writeOf(counts, valueOf(unit.Base().Key, icd.UnsignedWriteValue{})),
-				"targets.0.message: message Counts binds no channels",
+				`targets.0.message: message "Counts" has no field on a channel`,
 			),
 			Entry("a value of another kind than its field",
 				writeOf(
@@ -590,7 +592,9 @@ var _ = Describe("Resolver", func() {
 			ctx SpecContext,
 		) {
 			Expect(check(ctx, writeAt(0, given.Key, writeOf(tagged)))).
-				To(MatchError("targets.0.message: message Tagged binds no channels"))
+				To(MatchError(
+					`targets.0.message: message "Tagged" has no field on a channel`,
+				))
 		})
 
 		It("Should refuse a write that binds a field of a message with no fields", func(
@@ -702,6 +706,59 @@ var _ = Describe("Resolver", func() {
 			Expect(check(ctx, writeAt(0, given.Key, writeOf(setpoint, bind(temp))))).
 				To(MatchError("no channels"))
 		})
+	})
+
+	Describe("CheckBound", func() {
+		var stored icd.ICD
+		BeforeEach(func(ctx SpecContext) {
+			stored = icd.ICD{
+				Name:     "Stored",
+				Messages: []icd.Message{setpoint, tagged, empty, binary, blank},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icdSvc.NewWriter(tx).Create(ctx, &stored)
+			})).To(Succeed())
+		})
+
+		DescribeTable("Should return an error at the path of the first write with no "+
+			"bindings of a message with no fields",
+			func(ctx SpecContext, m icd.Message) {
+				Expect(resolver.CheckBound(ctx, db, []write.Write{
+					writeAt(0, stored.Key, writeOf(setpoint, bind(temp))),
+					writeAt(1, stored.Key, writeOf(m)),
+					writeAt(2, stored.Key, writeOf(empty)),
+				})).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(`targets.1.message: message "`+m.Name+
+						`" has no fields`),
+				))
+			},
+			Entry("JSON", empty),
+			Entry("binary", binary),
+			Entry("text", blank),
+		)
+
+		DescribeTable(
+			"Should pass writes that a task can start with",
+			func(ctx SpecContext, w func() write.Write) {
+				Expect(resolver.CheckBound(ctx, db, []write.Write{w()})).To(Succeed())
+			},
+			Entry("a write that binds a channel", func() write.Write {
+				return writeAt(0, stored.Key, writeOf(setpoint, bind(temp)))
+			}),
+			Entry(
+				"a write with no bindings of a message with fields",
+				func() write.Write {
+					return writeAt(0, stored.Key, writeOf(tagged))
+				},
+			),
+			Entry("a write of an ICD that does not exist", func() write.Write {
+				return writeAt(0, uuid.New(), writeOf(empty))
+			}),
+			Entry("a write of a message that does not exist", func() write.Write {
+				return writeAt(0, stored.Key, writeOf(jsonMessage("Gone")))
+			}),
+		)
 	})
 
 	Describe("NewChecker", func() {

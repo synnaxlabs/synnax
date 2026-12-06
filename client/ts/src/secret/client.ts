@@ -293,13 +293,13 @@ export class Client extends query.Retriever<
     return res.grant;
   }
 
-  private async execRetrieve(req: RetrieveRequest): Promise<Secret[]> {
+  private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<Secret>> {
     const res = await this.cfg.unary.send(
       "/secret/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.secrets;
+    return { records: res.secrets, seq: res.seq };
   }
 }

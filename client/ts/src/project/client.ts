@@ -249,13 +249,13 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
       this.store.set(key, { ...prev, ...record.purgeUndefined(changes) });
   }
 
-  private async execRetrieve(req: RetrieveRequest): Promise<Project[]> {
+  private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<Project>> {
     const res = await this.cfg.unary.send(
       "/project/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.projects;
+    return { records: res.projects, seq: res.seq };
   }
 }

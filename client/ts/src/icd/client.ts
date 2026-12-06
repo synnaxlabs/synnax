@@ -324,13 +324,13 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, IC
     });
   }
 
-  private async execRetrieve(req: RetrieveRequest): Promise<ICD[]> {
+  private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<ICD>> {
     const res = await this.cfg.unary.send(
       "/icd/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.icds;
+    return { records: res.icds, seq: res.seq };
   }
 }

@@ -52,12 +52,14 @@ import {
   type CommandAnswer,
   countFailedSaves,
   deployAndAwaitTask,
+  expectRedeployTooltip,
   findDetailsButton,
   findDetailsPane,
   findListButton,
   preloadForms,
   renderTaskFormTab,
   type RenderTaskFormTabOptions,
+  reportTaskRunning,
 } from "@/platform/task/testutil";
 import { findDialogTriggerByText } from "@/testutil";
 
@@ -1378,6 +1380,18 @@ describe("Kafka Write form", () => {
       expect(name).toHaveProperty("value", "");
       const [stored] = (await client.icds.retrieve(ic.key)).messages[0].payload.fields;
       expect(stored).toMatchObject({ name: "speed", scale: 2 });
+    });
+
+    it("should name the ICD of each target, in the order of the targets, in the redeploy tooltip", async () => {
+      const first = await createTarget([createField("speed", "float")], { key: "t1" });
+      const second = await createTarget([createField("open", "boolean")], {
+        key: "t2",
+      });
+      const { draft } = await renderWrite([second.target, first.target]);
+      await reportTaskRunning(client, draft, "stale");
+      await expectRedeployTooltip(
+        `This task or the ICDs ${second.ic.name} and ${first.ic.name} changed since deploy. Redeploy to apply.`,
+      );
     });
 
     it("should create a command channel for each channel binding and keep it in the cluster", async () => {

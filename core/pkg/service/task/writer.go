@@ -11,7 +11,6 @@ package task
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"slices"
 	"uuid"
@@ -438,15 +437,14 @@ func (w Writer) reportFit(
 		next.Variant = status.VariantSuccess
 		next.Message = "Task running"
 		if prev.Details.ConfigHash != t.ConfigHash {
-			next.Description = "The config fits again. The task still runs its last " +
-				"deployed config. Deploy the task to run the new one."
+			next.Description = "The task still runs its last deployed config. " +
+				"Deploy the task to run the new one."
 		}
 	default:
 		next.Variant = status.VariantInfo
 		next.Message = "Task can start"
-		next.Description = "The config fits again."
 		if prev.Details.ConfigHash != t.ConfigHash {
-			next.Description += " Deploy the task to run it."
+			next.Description = "Deploy the task to run the new config."
 		}
 	}
 	if err = w.status.Set(ctx, &next); err != nil {
@@ -456,16 +454,13 @@ func (w Writer) reportFit(
 }
 
 // unfitDescription returns the description of the error status of a task whose config
-// does not fit, for the reason unfit. running says whether the task still runs.
+// does not fit, for the validation error unfit. running says whether the task still
+// runs.
 func unfitDescription(unfit error, running bool) string {
-	d := fmt.Sprintf(
-		"The config does not fit: %s. Change the config, then deploy the task.",
-		errors.MessageWithout(unfit, validate.ErrValidation),
-	)
 	if running {
-		return "The task still runs its last deployed config. " + d
+		return "The task still runs its last deployed config. " + Describe(unfit)
 	}
-	return d
+	return Describe(unfit)
 }
 
 // withStore returns the task with the given key and the config store of its type.

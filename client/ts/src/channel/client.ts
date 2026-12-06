@@ -57,6 +57,7 @@ import {
   resourceID,
   type RetrieveRequest,
   retrieveRequestZ,
+  retrieveResponseZ,
   statusZ,
   TYPE_RESOURCE_ID,
   type Use,
@@ -270,7 +271,9 @@ const retrieveParamsZ = filter.requestInputZ(
   retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
 );
 
-const retrieveResZ = z.object({ channels: payloadZ.array().default(() => []) });
+const retrieveResZ = retrieveResponseZ.extend({
+  channels: payloadZ.array().default(() => []),
+});
 
 /** The window in which the path reads of single queries share one request. */
 const PATH_READ_WINDOW = TimeSpan.milliseconds(10);
@@ -379,7 +382,7 @@ export class Client extends query.Retriever<
     exec: async (entries) => {
       const keys = [...new Set(entries.map(({ req }) => req))];
       const req = { where: { key: { in: keys } }, includePath: true };
-      await this.paths.fill(await this.execRetrieve(req));
+      await this.paths.fill((await this.execRetrieve(req)).records);
       entries.forEach(({ resolve }) => resolve());
     },
   });
@@ -393,10 +396,10 @@ export class Client extends query.Retriever<
     const store = cache.createTable<Key, Channel>({
       name: "channels",
       equal: (a, b) => deep.equal(a.payload, b.payload),
-      fetch: async (keys) =>
-        (await this.execRetrieve(query.keysRequest(keys))).map((p) =>
-          sugar(stripComposed(p)),
-        ),
+      fetch: async (keys) => {
+        const { records, seq } = await this.execRetrieve(query.keysRequest(keys));
+        return { records: records.map((p) => sugar(stripComposed(p))), seq };
+      },
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });
     // Every write to a channel reaches the client as actions.
@@ -441,9 +444,9 @@ export class Client extends query.Retriever<
       table: store,
       key: z.uint32(),
       retrieve: async (req) => {
-        const payloads = await this.execRetrieve(req);
+        const { records: payloads, seq } = await this.execRetrieve(req);
         if (req.includePath === true) await this.paths.fill(payloads);
-        return payloads.map(sugar);
+        return { records: payloads.map(sugar), seq };
       },
       request: (key) => ({ where: { key }, includeUses: true }),
       type: TYPE_RESOURCE_ID.type,
@@ -455,7 +458,7 @@ export class Client extends query.Retriever<
     let builtIns: Set<Key> | null = null;
     cache.onEpoch(() => {
       this.execRetrieve({ where: { builtIn: { eq: true } } })
-        .then((channels) => {
+        .then(({ records: channels }) => {
           builtIns = new Set(channels.map(({ key }) => key));
         })
         .catch((exc: unknown) => {
@@ -739,10 +742,13 @@ export class Client extends query.Retriever<
    */
   private async fetchWithPaths(req: RetrieveRequest): Promise<Payload[]> {
     const payloads = await this.store.track(async (since) => {
-      const found = await this.execRetrieve({ ...req, includePath: true });
+      const { records: found, seq } = await this.execRetrieve({
+        ...req,
+        includePath: true,
+      });
       this.store.ingest(
         found.map((p) => this.sugar(stripComposed(p))),
-        { since },
+        { since, seq },
       );
       return found;
     });
@@ -882,7 +888,7 @@ export class Client extends query.Retriever<
    * Fetches channel payloads. Missing channels are omitted, not thrown. Saves the
    * statuses the Core returns.
    */
-  private async execRetrieve(request: RetrieveRequest): Promise<Payload[]> {
+  private async execRetrieve(request: RetrieveRequest): Promise<query.Answer<Payload>> {
     const { store } = this.cfg.statuses;
     // A status that streams in during the fetch is newer than the fetched one.
     return await store.track(async (since) => {
@@ -895,7 +901,7 @@ export class Client extends query.Retriever<
       res.channels.forEach(({ status }) => {
         if (status != null) store.ingest(status, { since });
       });
-      return res.channels;
+      return { records: res.channels, seq: res.seq };
     });
   }
 
@@ -925,10 +931,10 @@ export class Client extends query.Retriever<
     return ch;
   }
 
-  private async fetchRequest(req: RetrieveRequest): Promise<Channel[]> {
+  private async fetchRequest(req: RetrieveRequest): Promise<query.Answer<Channel>> {
     if (req.includeUses === true) return await this.uses.fetch(req);
-    const payloads = await this.execRetrieve(req);
+    const { records: payloads, seq } = await this.execRetrieve(req);
     if (req.includePath === true) await this.paths.fill(payloads);
-    return payloads.map((p) => this.sugar(stripComposed(p)));
+    return { records: payloads.map((p) => this.sugar(stripComposed(p))), seq };
   }
 }

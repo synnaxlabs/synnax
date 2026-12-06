@@ -281,14 +281,14 @@ export class Client extends query.Retriever<
     drop();
   }
 
-  private async execRetrieve(req: RetrieveRequest): Promise<Symbol[]> {
+  private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<Symbol>> {
     const res = await this.cfg.unary.send(
       "/schematic/symbol/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.symbols;
+    return { records: res.symbols, seq: res.seq };
   }
 
   /**
