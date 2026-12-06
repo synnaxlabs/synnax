@@ -2956,11 +2956,11 @@ describe("written", () => {
     return { table, written, release };
   };
 
-  it("should tell each holder of a set", () => {
+  it("should tell each holder of a set once, with every key it wrote", () => {
     const { table, written } = held();
     table.set("a", doc("a"));
     table.set([doc("b"), doc("c")]);
-    expect(written.mock.calls).toEqual([["a"], ["b"], ["c"]]);
+    expect(written.mock.calls).toEqual([[["a"]], [["b", "c"]]]);
   });
 
   it("should tell each holder of a set that leaves the record as it was", () => {
@@ -2971,7 +2971,7 @@ describe("written", () => {
     written.mockClear();
     table.set("a", doc("a"));
     expect(subscriber).not.toHaveBeenCalled();
-    expect(written).toHaveBeenCalledExactlyOnceWith("a");
+    expect(written).toHaveBeenCalledExactlyOnceWith(["a"]);
   });
 
   it("should tell each holder of a stamped write", () => {
@@ -2979,7 +2979,7 @@ describe("written", () => {
     table.set("a", doc("a"));
     written.mockClear();
     table.stampWrite("a");
-    expect(written).toHaveBeenCalledExactlyOnceWith("a");
+    expect(written).toHaveBeenCalledExactlyOnceWith(["a"]);
   });
 
   it("should tell each holder of a delete rollback that restores a record", () => {
@@ -2989,7 +2989,23 @@ describe("written", () => {
     written.mockClear();
     rollback();
     expect(table.get("a")).toEqual(doc("a"));
-    expect(written).toHaveBeenCalledExactlyOnceWith("a");
+    expect(written).toHaveBeenCalledExactlyOnceWith(["a"]);
+  });
+
+  it("should tell each holder of the writes of a batch once, after its events", () => {
+    const { table, written } = held();
+    table.set([doc("a"), doc("b")]);
+    written.mockClear();
+    const order: string[] = [];
+    table.subscribeBatch(() => order.push("events"));
+    written.mockImplementation(() => order.push("written"));
+    table.batch(() => {
+      table.mirrorSet("a", doc("a", "x"));
+      table.mirrorSet("b", doc("b", "y"));
+      table.stampWrite("a");
+    });
+    expect(written).toHaveBeenCalledExactlyOnceWith(["a", "b"]);
+    expect(order).toEqual(["events", "written"]);
   });
 
   it("should not tell the holders of a key the table does not hold", () => {
