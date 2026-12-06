@@ -829,6 +829,24 @@ read(ch=m.c) -> out8`)
 				Expect(n.Inputs[0].Value).To(Equal(uint32(100)))
 				Expect(triggerKeys(i, "read")).To(ConsistOf(uint32(100)))
 			})
+
+			It("Should trigger a dispatcher whose derivations read one", func(
+				ctx SpecContext,
+			) {
+				i, diag := analyzeIR(
+					ctx,
+					"import m\n\nsequence s {\n\tv := m.c * 2\n\tv = m.c * 3\n}",
+				)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				var dispType string
+				for _, n := range i.Nodes {
+					if strings.HasPrefix(n.Type, ir.DispatcherSyntheticPrefix) {
+						dispType = n.Type
+					}
+				}
+				Expect(dispType).ToNot(BeEmpty(), "expected a dispatcher node")
+				Expect(triggerKeys(i, dispType)).To(ConsistOf(uint32(100)))
+			})
 		})
 	})
 
