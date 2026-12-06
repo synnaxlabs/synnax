@@ -23,11 +23,11 @@ describe("resolveKindName", () => {
   });
 
   it("should name a calculated channel", () => {
-    const ch = parse({ expression: "return x + 1", virtual: true });
+    const ch = parse({ calculated: true, expression: "return x + 1", virtual: true });
     expect(Channel.resolveKindName(ch)).toBe("Calculated");
   });
 
-  it("should name a virtual channel with no expression", () => {
+  it("should name a virtual channel that no calculation writes", () => {
     expect(Channel.resolveKindName(parse({ virtual: true }))).toBe("Virtual");
   });
 
