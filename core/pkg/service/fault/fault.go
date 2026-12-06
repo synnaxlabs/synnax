@@ -210,8 +210,10 @@ func build(err error) status.Status[any] {
 	case errors.Is(err, cesium.ErrCleanFailed):
 		st.Key, st.Message = cleanKey, "Failed to remove unused storage files"
 		st.Description = fmt.Sprintf(
-			"Storage could not remove files that hold no data, and tries again at the "+
-				"next start. Until then they take disk space. %s",
+			"Storage could not remove files that hold no data. They take disk space "+
+				"until a later start, or for old logs a later log switch, removes "+
+				"them. This status clears at the next start that does not report the "+
+				"fault. %s",
 			err.Error(),
 		)
 	case errors.Is(err, cesium.ErrDeletesDamaged):
