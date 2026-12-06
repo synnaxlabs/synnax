@@ -12,7 +12,6 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { array, sleep, TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -334,8 +333,7 @@ export interface LiveTreeHandle extends RenderResult {
 /**
  * Renders the real Tree.Tree against the live Core inside the full console
  * provider stack, with a mounted modal stack so context-menu flows can open prompts.
- * The Triggers provider is included so held-modifier interactions (control-click
- * multi-select) behave as they do in the app. An active project is established so
+ * An active project is established so
  * onSelect handlers that place a tab have a project to create panels under.
  */
 interface SearchableTreeProps extends Pick<Tree.TreeProps, "listRoot"> {
@@ -380,7 +378,7 @@ export const renderLiveTree = async ({
   await selectTestProject(store, projectClient);
   const SearchableTree = search == null ? null : createSearchableTree(search);
   const rendered = render(
-    <Triggers.Provider>
+    <>
       <Haul.Provider>
         <Tree.Provider items={items} contextMenus={contextMenus}>
           {SearchableTree == null ? (
@@ -392,7 +390,7 @@ export const renderLiveTree = async ({
         </Tree.Provider>
       </Haul.Provider>
       {extra}
-    </Triggers.Provider>,
+    </>,
     { wrapper, onCaughtError },
   );
   return { ...rendered, store };

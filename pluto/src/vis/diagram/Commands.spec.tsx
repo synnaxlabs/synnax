@@ -28,7 +28,7 @@ const renderCommands = ({ focused = false, ...props }: RenderProps): void => {
     onEditableChange: noop,
     viewportMode: "select",
     onViewportModeChange: noop,
-    triggers: Viewport.DEFAULT_TRIGGERS.select,
+    gestures: Viewport.SELECT_GESTURES,
     fitViewOnResize: false,
     setFitViewOnResize: noop,
     fitViewOptions: {},

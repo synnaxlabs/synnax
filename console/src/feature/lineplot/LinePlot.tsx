@@ -465,7 +465,7 @@ const Internal = (): ReactElement => {
   const { enableTooltip, clickMode, hold } = Session.LinePlot.useSelectControlState();
   const breaksHidden = Session.LinePlot.useSelectBreaksHidden();
   const mode = Session.LinePlot.useSelectViewportMode();
-  const triggers = Viewport.DEFAULT_TRIGGERS[mode];
+  const gestures = Viewport.DEFAULT_GESTURES[mode];
   // Only setViewport bumps the trigger. A stored viewport came from the plot itself.
   const [applied, setApplied] = useState(vis.viewport);
   if (applied.renderTrigger !== vis.viewport.renderTrigger) setApplied(vis.viewport);
@@ -474,7 +474,6 @@ const Internal = (): ReactElement => {
     location.BOTTOM_LEFT,
   );
 
-  Hold.useTrigger({ key, enabled: hasUpdatePermission });
   Zoom.useResetOnRangeChange({ key });
 
   const handleViewportChange = useDebouncedCallback(
@@ -571,12 +570,12 @@ const Internal = (): ReactElement => {
 
   return (
     <div className={CSS.cls(CSS.BE("line-plot", "container"), menuProps.className)}>
+      {hasUpdatePermission && <Hold.Handler pKey={key} />}
       <Menu.ContextMenu {...menuProps} menu={menuRenderProp}>
         <Base.LinePlot
           ref={linePlotRef}
           aetherKey={key}
           editable={hasUpdatePermission}
-          enableTriggers={hasUpdatePermission}
           ranges={ranges}
           enableTooltip={enableTooltip}
           enableMeasure={clickMode === "measure"}
@@ -584,7 +583,7 @@ const Internal = (): ReactElement => {
           onMeasureModeChange={handleMeasureModeChange}
           initialViewport={initialViewport}
           onViewportChange={handleViewportChange}
-          viewportTriggers={triggers}
+          viewportGestures={gestures}
           rangeProviderProps={rangeProviderProps}
           onSelectRule={handleSelectRule}
           hiddenLines={new Set(hidden.lines)}

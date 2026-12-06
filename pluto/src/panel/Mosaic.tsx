@@ -20,7 +20,6 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import type { direction } from "@synnaxlabs/x";
 import { type DragEventHandler, memo, type ReactElement, type ReactNode } from "react";
 
@@ -116,7 +115,9 @@ export const CREATE_TAB_COMMAND = "panel_create_tab";
 
 const CREATE_TAB_TOOLTIP = <Shortcut.Text command={CREATE_TAB_COMMAND} level="small" />;
 
-const EXIT_FOCUS_TOOLTIP = <Triggers.Text trigger={Triggers.ESCAPE} level="small" />;
+const EXIT_FOCUS_TOOLTIP = (
+  <Shortcut.Text command={Shortcut.CANCEL_COMMAND} level="small" />
+);
 
 interface CreateTabProps {
   /** The leaf's own selected tab, absent when the leaf holds none. */

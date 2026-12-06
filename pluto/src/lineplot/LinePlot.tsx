@@ -16,7 +16,7 @@ import {
 } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import {
   box,
   color,
@@ -101,15 +101,19 @@ const LOCATION_ICONS: Record<location.Outer, Icon.ReactElement> = {
 export const axisIcon = (key: lineplot.AxisKey): Icon.ReactElement =>
   LOCATION_ICONS[AXIS_LOCATIONS[key]];
 
-interface UseUndoRedoTriggersProps {
-  key: lineplot.Key;
-  enabled: Triggers.Condition;
+interface UndoRedoProps {
+  pKey: lineplot.Key;
 }
 
-const useUndoRedoTriggers = ({ key, enabled }: UseUndoRedoTriggersProps) => {
-  const { undo } = useUndo({ key });
-  const { redo } = useRedo({ key });
-  Triggers.useUndoRedo({ undo, redo, enabled });
+const UndoRedo = ({ pKey }: UndoRedoProps): ReactElement => {
+  const { undo } = useUndo({ key: pKey });
+  const { redo } = useRedo({ key: pKey });
+  return (
+    <>
+      <Shortcut.Handler command={Shortcut.UNDO_COMMAND} onRun={undo} />
+      <Shortcut.Handler command={Shortcut.REDO_COMMAND} onRun={redo} />
+    </>
+  );
 };
 
 /**
@@ -758,8 +762,8 @@ export interface Hovered extends TraceKey {
 }
 
 export interface LinePlotProps extends FrameProps {
+  /** Whether the plot takes edits, undo and redo included. */
   editable?: boolean;
-  enableTriggers?: Triggers.Condition;
   /** The plot's ranges, in order. */
   ranges?: RangeSpec[];
   enableTooltip?: boolean;
@@ -767,7 +771,7 @@ export interface LinePlotProps extends FrameProps {
   measureMode?: measure.Mode;
   onMeasureModeChange?: (mode: measure.Mode) => void;
   initialViewport?: Viewport.UseProps["initial"];
-  viewportTriggers?: Viewport.UseProps["triggers"];
+  viewportGestures?: Viewport.Gestures;
   rangeProviderProps?: Range.ProviderProps;
   onSelectRule?: (key: string) => void;
   /**
@@ -855,7 +859,6 @@ const fetchingMessage = (ranges: RangeSpec[] | undefined): string | undefined =>
 
 export const LinePlot = ({
   editable = true,
-  enableTriggers = true,
   ranges = [],
   enableTooltip = true,
   enableMeasure = false,
@@ -863,7 +866,7 @@ export const LinePlot = ({
   onMeasureModeChange,
   initialViewport = box.DECIMAL,
   onViewportChange,
-  viewportTriggers,
+  viewportGestures,
   rangeProviderProps,
   onSelectRule,
   hiddenLines,
@@ -878,7 +881,6 @@ export const LinePlot = ({
   ...rest
 }: LinePlotProps): ReactElement => {
   const key = useKey();
-  useUndoRedoTriggers({ key, enabled: enableTriggers });
   const xAxisKeys = useXAxisKeys({ key });
   const x1 = useXAxis({ key, axisKey: "x1" });
   const relative = isRelative(x1);
@@ -934,9 +936,10 @@ export const LinePlot = ({
         onHoverChange={setHoverKey}
       />
       <Title pKey={key} editable={editable} />
+      {editable && <UndoRedo pKey={key} />}
       <BaseViewport
         initial={initialViewport}
-        triggers={viewportTriggers}
+        gestures={viewportGestures}
         ref={viewportRef}
         {...plotDropProps}
       >

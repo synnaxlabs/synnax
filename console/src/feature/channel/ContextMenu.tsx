@@ -10,7 +10,6 @@
 import { channel, isCalculated } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Access, Channel as PChannel } from "@synnaxlabs/pluto";
 import type { ReactElement, ReactNode } from "react";
 
@@ -33,8 +32,8 @@ export interface ContextMenuProps {
   replacedItems?: readonly MenuItemKey[];
   /** Edits the name of the channel. Without it, Rename is absent. */
   onRename?: (record: channel.Channel) => void;
-  /** The key that renames on this surface. Rename shows it and binds nothing. */
-  renameTrigger?: Triggers.Trigger;
+  /** The command whose keys Rename shows on this surface. Rename binds nothing. */
+  renameShortcut?: string;
   /** Items the surface adds after Rename, such as Group selection in a tree. */
   editMenuItems?: ReactNode;
   /** Items the surface adds among the copy and link items. */
@@ -54,7 +53,7 @@ export const ContextMenu = ({
   primaryMenuItems,
   replacedItems = NO_ITEMS,
   onRename,
-  renameTrigger,
+  renameShortcut,
   editMenuItems,
   extraMenuItems,
 }: ContextMenuProps): ReactElement => {
@@ -96,7 +95,7 @@ export const ContextMenu = ({
           {single != null && onRename != null && !single.builtIn && (
             <Base.RenameItem
               onClick={() => onRename(single)}
-              triggerIndicator={renameTrigger}
+              shortcut={renameShortcut}
             />
           )}
           {editMenuItems}

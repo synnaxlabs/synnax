@@ -403,9 +403,9 @@ describe("ICD editor", () => {
     await renderEditor(ic);
     await findMessageItem("A");
     const c = await findMessageItem("C");
-    fireEvent.keyDown(document.body, { code: "Control" });
-    fireEvent.click(c);
-    fireEvent.keyUp(document.body, { code: "Control" });
+    fireEvent.keyDown(document.body, { key: "Control", ctrlKey: true });
+    fireEvent.click(c, { ctrlKey: true });
+    fireEvent.keyUp(document.body, { key: "Control" });
     await removeFromContextMenu(c);
     await waitFor(() => expect(screen.queryByText("A")).toBeNull());
     expect(screen.queryByText("C")).toBeNull();

@@ -15,4 +15,5 @@ export {
   type DragScopeProps,
   useDragReport,
 } from "@/cursor/DragScope";
+export * from "@/cursor/modifiers";
 export * from "@/cursor/virtual";
