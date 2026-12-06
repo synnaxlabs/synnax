@@ -118,7 +118,7 @@ describe("Kafka.Cluster.useConnectModal", () => {
     await openEdit(cluster.key);
     await screen.findByDisplayValue(cluster.name);
     await selectFromDropdown("None", "SCRAM-SHA-512");
-    fireEvent.change(await screen.findByPlaceholderText("username"), {
+    fireEvent.change(await screen.findByLabelText(/^Username/), {
       target: { value: "operator" },
     });
     fireEvent.click(await findDialogTriggerByText("Select a secret"));

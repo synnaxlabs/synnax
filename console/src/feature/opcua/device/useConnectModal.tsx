@@ -521,10 +521,7 @@ const NAME_INPUT_PROPS = {
   "aria-label": "Name",
 } as const;
 
-const ENDPOINT_INPUT_PROPS = {
-  placeholder: "opc.tcp://localhost:4840",
-  autoFocus: true,
-} as const;
+const ENDPOINT_INPUT_PROPS = { autoFocus: true } as const;
 
 const TIMING_BOUNDS = { lower: TimeSpan.MILLISECOND };
 

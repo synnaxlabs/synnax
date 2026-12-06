@@ -292,9 +292,8 @@ const AuthField = ({ value, onChange }: Input.Control<opcua.server.Auth>) => {
         <div className={CSS.BE("opc-connect", "login")}>
           <Form.TextField
             path={USERNAME.username}
-            showLabel={false}
+            label="User name"
             padHelpText={false}
-            inputProps={USERNAME_INPUT_PROPS}
           />
           <Input.Item label="Password" padHelpText={false}>
             <Secret.Select
@@ -366,9 +365,4 @@ const NAME_INPUT_PROPS = {
   "aria-label": "Name",
 } as const;
 
-const ENDPOINT_INPUT_PROPS = {
-  placeholder: "opc.tcp://localhost:4840",
-  autoFocus: true,
-} as const;
-
-const USERNAME_INPUT_PROPS = { placeholder: "User name", "aria-label": "User name" };
+const ENDPOINT_INPUT_PROPS = { autoFocus: true } as const;
