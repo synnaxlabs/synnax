@@ -142,8 +142,12 @@ func (r Resolver) Check(
 			continue
 		}
 		path := slices.Concat(w.Path, []string{"message"})
-		if _, ok = ic.Message(w.Message.Message); !ok && w.Name != "" {
-			return validate.PathedError(errors.Wrap(noMessage(ic), w.Name), path...)
+		if _, ok = ic.Message(w.Message.Message); !ok {
+			err = noMessage(ic)
+			if w.Name != "" {
+				err = errors.Wrap(err, w.Name)
+			}
+			return validate.PathedError(err, path...)
 		}
 		if _, err = newEncoder(w.Message, ic, dataTypes, c.enumerations); err != nil {
 			return validate.PathedError(err, path...)
