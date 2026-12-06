@@ -11,6 +11,7 @@ import {
   type channel,
   DataType,
   lineplot as lineplotClient,
+  query,
   type ranger,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
@@ -47,7 +48,16 @@ import {
   Suspense,
   useState,
 } from "react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { Aether } from "@/aether";
 import { aether } from "@/aether/aether";
@@ -55,6 +65,7 @@ import { Channel } from "@/channel";
 import { LinePlot } from "@/lineplot";
 import { lineplot } from "@/lineplot/aether";
 import { range } from "@/lineplot/range/aether";
+import { rule } from "@/lineplot/rule/aether";
 import { tooltip } from "@/lineplot/tooltip/aether";
 import { Ranger } from "@/ranger";
 import { telemTest } from "@/telem/aether/testutil";
@@ -266,6 +277,100 @@ describe("LinePlot", () => {
       act(() => result.current.toggleZoom("range", { lower: 0.2, upper: 0.6 }));
       expect(onViewport.mock.calls.at(-1)?.[0].box).toEqual(zoomed);
       expect(resets(onViewportChange)).toEqual(0);
+    });
+  });
+
+  describe("not editable", () => {
+    let roots: aether.Root[] = [];
+    beforeEach(async () => {
+      roots = [];
+      wrapper = await createAsyncSynnaxWrapper({
+        client,
+        additionalRegistry: { ...lineplot.REGISTRY, ...range.REGISTRY },
+        renderContext: canvasTest.record(),
+        onRoot: (r) => roots.push(r),
+      });
+    });
+
+    const renderLocked = async (
+      actions: lineplotClient.Action[],
+    ): Promise<{ key: string; result: RenderResult }> => {
+      const key = await createPlot([LINE]);
+      const { result: dispatch } = renderHook(() => LinePlot.useDispatch(), {
+        wrapper,
+      });
+      await act(async () => {
+        await dispatch.current.dispatchAsync({ key, actions });
+      });
+      const result = render(
+        <LinePlot.Scope.Provider value={key}>
+          <LinePlot.LinePlot editable={false} />
+        </LinePlot.Scope.Provider>,
+        { wrapper },
+      );
+      return { key, result };
+    };
+
+    const stored = (key: string): lineplotClient.LinePlot | undefined => {
+      const plot = client.lineplots.watch(key).getCached();
+      return query.isLive(plot) ? plot : undefined;
+    };
+
+    const commit = (el: HTMLElement, value: string): void => {
+      fireEvent.dblClick(el);
+      el.innerText = value;
+      fireEvent.keyDown(el, { key: "Enter" });
+    };
+
+    it.each(["x1", "y1"] as const)(
+      "should show the label of the %s axis as plain text",
+      async (axisKey) => {
+        const { result } = await renderLocked([
+          lineplotClient.setAxisLabel({ key: axisKey, label: "Old" }),
+        ]);
+        const label = await result.findByText("Old");
+        expect(label.getAttribute("contenteditable")).toBeNull();
+      },
+    );
+
+    it("should not save an edit to the label of the x axis", async () => {
+      const { key, result } = await renderLocked([
+        lineplotClient.setAxisLabel({ key: "x1", label: "Old" }),
+      ]);
+      commit(await result.findByText("Old"), "New");
+      await expect(
+        waitFor(() => expect(stored(key)?.axes.x1.label).toBe("New"), {
+          timeout: 300,
+        }),
+      ).rejects.toThrow();
+    });
+
+    it("should not save an edit to the label of a rule", async () => {
+      const { key, result } = await renderLocked([
+        lineplotClient.setRule({
+          rule: {
+            key: "rule",
+            label: "Old",
+            axis: "y1",
+            lineWidth: 1,
+            lineDash: 0,
+            units: "",
+            position: 0.5,
+          },
+        }),
+      ]);
+      const leaf = await waitFor(() => {
+        const found = roots.flatMap(all).find((c) => c instanceof rule.Rule);
+        assert(found instanceof rule.Rule);
+        return found;
+      });
+      act(() => leaf.setState((p) => ({ ...p, pixelPosition: 10 })));
+      commit(await result.findByText("Old"), "New");
+      await expect(
+        waitFor(() => expect(stored(key)?.rules[0].label).toBe("New"), {
+          timeout: 300,
+        }),
+      ).rejects.toThrow();
     });
   });
 

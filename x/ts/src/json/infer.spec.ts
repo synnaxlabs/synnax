@@ -19,6 +19,7 @@ const field = {
   enumLabels: [],
   optional: false,
   sample: "1767323045123",
+  constant: false,
 };
 
 describe("shapeZ", () => {
@@ -59,7 +60,9 @@ describe("shapeZ", () => {
 describe("shapeKey", () => {
   const shape = (pointers: string[], containers: string[] = []) => ({
     fields: pointers.map((pointer) => json.inferredFieldZ.parse({ ...field, pointer })),
-    containers,
+    containers: containers.map((pointer) =>
+      json.inferredContainerZ.parse({ pointer, optional: false }),
+    ),
   });
 
   it("should give shapes with one set of fields one key, in any order", () => {

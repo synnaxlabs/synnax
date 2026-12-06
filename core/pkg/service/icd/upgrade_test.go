@@ -66,10 +66,14 @@ type decodeFailure struct {
 	Error   string `json:"error"`
 }
 
-// decodeFixture is the bindings of the first message and the cases of a fixture in
-// testdata/decode.
+// decodeFixture is the messages of one source from testdata/decode, which the Go codec
+// specs and the Driver also read, the error that creating a decoder returns, and the
+// cases it decodes.
 type decodeFixture struct {
+	Error    string `json:"error"`
 	Messages []struct {
+		Name     string           `json:"name"`
+		Payload  icd.Payload      `json:"payload"`
 		Bindings []fixtureBinding `json:"bindings"`
 	} `json:"messages"`
 	Cases []decodeCase `json:"cases"`

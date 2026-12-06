@@ -46,6 +46,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = node.DB
 	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	binder = MustSucceed(bind.NewService(bind.ServiceConfig{
+		Holders:     svc.TaskHolders,
 		DB:          db,
 		RBAC:        svc.RBAC,
 		Held:        apiauth.HeldTables(),
