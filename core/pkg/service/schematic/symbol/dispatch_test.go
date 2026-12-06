@@ -190,6 +190,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         created.Key,
 				DispatchKey: "dk",
 				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
 				Actions: []symbol.Action{
 					symbol.NewCreateAction(symbol.CreatePayload{Symbol: created}),
 				},
@@ -198,6 +199,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         sym.Key,
 				DispatchKey: "dk",
 				Seq:         frames[1].Seq,
+				ID:          frames[1].ID,
 				Actions:     []symbol.Action{set("name", "After")},
 			},
 		}))
@@ -241,8 +243,20 @@ var _ = Describe("Dispatch", func() {
 		Expect(frames).To(HaveLen(2))
 		want := []symbol.Action{set("group", &g.Key)}
 		Expect(frames).To(Equal([]frame{
-			{Key: sym.Key, DispatchKey: "dk", Seq: frames[0].Seq, Actions: want},
-			{Key: other.Key, DispatchKey: "dk", Seq: frames[1].Seq, Actions: want},
+			{
+				Key:         sym.Key,
+				DispatchKey: "dk",
+				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
+				Actions:     want,
+			},
+			{
+				Key:         other.Key,
+				DispatchKey: "dk",
+				Seq:         frames[1].Seq,
+				ID:          frames[1].ID,
+				Actions:     want,
+			},
 		}))
 	})
 
@@ -297,6 +311,7 @@ var _ = Describe("Dispatch", func() {
 			Expect(frames).To(ConsistOf(frame{
 				Key: painted.Key,
 				Seq: frames[0].Seq,
+				ID:  frames[0].ID,
 				Actions: []symbol.Action{
 					symbol.NewCreateAction(symbol.CreatePayload{Symbol: stored}),
 				},

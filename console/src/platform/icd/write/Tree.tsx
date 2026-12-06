@@ -34,7 +34,11 @@ import {
 import { type Field, fieldsPath, jsonFields, writeFields } from "@/platform/icd/read";
 import { Tree as ICDTree } from "@/platform/icd/tree";
 import { FieldDetails } from "@/platform/icd/write/Details";
-import { type ChannelNaming, unselected } from "@/platform/icd/write/write";
+import {
+  type ChannelNaming,
+  propertiesKey,
+  unselected,
+} from "@/platform/icd/write/write";
 import { Task } from "@/platform/task";
 
 /** A target of a write task, in the task's form. */
@@ -153,7 +157,7 @@ const plannedOf = (
   { naming }: TargetMessage,
   field: TreeField,
 ): { stored: channel.Key; name: string } => {
-  const plan = plans.get(naming.key(field));
+  const plan = plans.get(propertiesKey(naming, field));
   if (plan == null || "keeps" in plan)
     return { stored: plan?.keeps ?? 0, name: naming.name(field) };
   return { stored: 0, name: plan.creates };

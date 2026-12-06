@@ -181,8 +181,8 @@ var _ = Describe("Access", func() {
 			Expect(batches).To(HaveLen(2))
 			lookup := svc.BatchChecks(commit)
 			reader := except(channel.ResourceID(secret.Key()))
-			first := MustBeOk(lookup(c.Key, batches[0].Seq))
-			last := MustBeOk(lookup(c.Key, batches[1].Seq))
+			first := MustBeOk(lookup(c.Key, batches[0].ID))
+			last := MustBeOk(lookup(c.Key, batches[1].ID))
 			Expect(first(reader)).To(BeFalse())
 			Expect(last(reader)).To(BeTrue())
 		})
@@ -220,7 +220,7 @@ var _ = Describe("Access", func() {
 			lookup := svc.ChannelBatchChecks(commit)
 			var announce, rename func(func(resource.ID) bool) bool
 			for _, b := range channels.Actions().Of(commit) {
-				check := MustBeOk(lookup(b.Key, b.Seq))
+				check := MustBeOk(lookup(b.Key, b.ID))
 				switch b.Key {
 				case output.Key():
 					announce = check
@@ -244,7 +244,7 @@ var _ = Describe("Access", func() {
 			})
 			batches := channels.Actions().Of(commit)
 			Expect(batches).To(HaveLen(1))
-			check := MustBeOk(svc.ChannelBatchChecks(commit)(ch.Key(), batches[0].Seq))
+			check := MustBeOk(svc.ChannelBatchChecks(commit)(ch.Key(), batches[0].ID))
 			Expect(check).To(BeNil())
 		})
 	})

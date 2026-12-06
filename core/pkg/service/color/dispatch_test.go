@@ -70,6 +70,7 @@ var _ = Describe("Broadcasts", func() {
 			Key:         n.Key,
 			DispatchKey: "dk",
 			Seq:         frames[0].Seq,
+			ID:          frames[0].ID,
 			Actions: []color.Action{
 				color.NewCreateAction(color.CreatePayload{Named: n}),
 			},
@@ -110,6 +111,7 @@ var _ = Describe("Broadcasts", func() {
 				Key:         n.Key,
 				DispatchKey: "dk",
 				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
 				Actions:     acts,
 			}))
 		})

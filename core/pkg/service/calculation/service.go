@@ -76,7 +76,7 @@ type Service struct {
 
 // batchCheck checks one action batch by the calculation as the batch leaves it.
 type batchCheck[K comparable] struct {
-	id    batchID[K]
+	batch batchID[K]
 	check func(allowed func(resource.ID) bool) bool
 }
 
@@ -86,13 +86,13 @@ type batchID[K comparable] struct {
 	id  uint64
 }
 
-// checksOf returns the check of each batch in attached, by its ID.
+// checksOf returns the check of each batch in attached, by its key and ID.
 func checksOf[K comparable](
 	attached []batchCheck[K],
 ) map[batchID[K]]func(func(resource.ID) bool) bool {
 	byBatch := make(map[batchID[K]]func(func(resource.ID) bool) bool, len(attached))
 	for _, b := range attached {
-		byBatch[b.id] = b.check
+		byBatch[b.batch] = b.check
 	}
 	return byBatch
 }
