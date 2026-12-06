@@ -599,13 +599,15 @@ func (r *registry) walk(ctx context.Context, snap Snapshot, w *planWalk) error {
 	return nil
 }
 
-// planned returns the plan that effects describe, for a delete from the table named
-// table that PlanDelete planned in tx and that is still current. It fails with the
-// RestrictError of a holder in effects.Restricts that tx has not deleted since, and on
-// a detach through a reference that its holder's table does not have.
+// planned returns the plan that effects describe, for a delete of the entries with the
+// text keys keys from the table named table that PlanDelete planned in tx and that is
+// still current. It fails with the RestrictError of a holder in effects.Restricts that
+// tx has not deleted since, and on a detach through a reference that its holder's table
+// does not have.
 func (r *registry) planned(
 	tx Tx,
 	table string,
+	keys []string,
 	effects DeleteEffects,
 	weak bool,
 ) (*deletePlan, error) {
@@ -620,11 +622,10 @@ func (r *registry) planned(
 			}
 		}
 	}
-	p := &deletePlan{
-		table:      table,
-		cascades:   make(map[string]set.Set[string], len(effects.Cascades)),
-		detaches:   make(map[Target][]detachOp, len(effects.Detaches)),
-		heldWanted: weak,
+	p := newDeletePlan(table)
+	p.heldWanted = weak
+	for _, k := range keys {
+		p.request(k)
 	}
 	for _, e := range effects.Cascades {
 		p.cascade(e.Holder)

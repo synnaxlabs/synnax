@@ -77,6 +77,7 @@ var _ = Describe("Cutover", func() {
 			DB:      node.DB,
 			HostKey: node.Identity.HostKey,
 			Status:  stat,
+			Group:   groups,
 		}))
 		devices = MustOpen(legacy.OpenService(ctx, legacy.ServiceConfig{
 			DB:     node.DB,

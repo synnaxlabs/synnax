@@ -135,6 +135,11 @@ export interface New extends z.input<typeof namedZ> {}
 export const retrieveResponseZ = z.object({
   /** colors are the colors the request selects. */
   colors: namedZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

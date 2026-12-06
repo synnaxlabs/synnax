@@ -1000,15 +1000,23 @@ describe("Shortcut", () => {
       input.remove();
     });
 
-    it("should leave Mod+C to a native copy when no area provides copy", () => {
-      const { result } = renderHook(() => Shortcut.useContext(), {
-        wrapper: ({ children }) => (
-          <Shortcut.Provider os="Windows">{children}</Shortcut.Provider>
-        ),
-      });
-      expect(result.current.bindings(Shortcut.COPY_COMMAND)).toHaveLength(1);
-      expect(press({ key: "c", code: "KeyC", ctrlKey: true })).toBe(true);
-    });
+    it.each([
+      { command: Shortcut.COPY_COMMAND, key: "c" },
+      { command: Shortcut.CUT_COMMAND, key: "x" },
+      { command: Shortcut.PASTE_COMMAND, key: "v" },
+    ])(
+      "should leave Mod+$key to the page when no area provides $command",
+      ({ command, key }) => {
+        const { result } = renderHook(() => Shortcut.useContext(), {
+          wrapper: ({ children }) => (
+            <Shortcut.Provider os="Windows">{children}</Shortcut.Provider>
+          ),
+        });
+        expect(result.current.bindings(command)).toHaveLength(1);
+        const code = `Key${key.toUpperCase()}`;
+        expect(press({ key, code, ctrlKey: true })).toBe(true);
+      },
+    );
 
     it("should let the host replace the keys of cancel", () => {
       const handler = renderCancel({ [Shortcut.CANCEL_COMMAND]: ["Mod+."] });

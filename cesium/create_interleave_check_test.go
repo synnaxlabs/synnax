@@ -178,7 +178,7 @@ var _ = Describe("Create interleavings", func() {
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			})).To(Succeed())
-			Expect(db.Write(ctx, telem.SecondTS, telem.UnaryFrame(
+			Expect(commitFrame(ctx, db, telem.SecondTS, telem.UnaryFrame(
 				index,
 				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6, 7, 8, 9),
 			))).To(Succeed())
@@ -213,6 +213,7 @@ var _ = Describe("Create interleavings", func() {
 			Eventually(created).Should(Receive(BeNil()))
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{data},
+				Clock:    index,
 				Start:    3 * telem.SecondTS,
 			}))
 			Expect(w.Close()).To(Succeed())

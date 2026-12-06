@@ -18,8 +18,11 @@ import (
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/testutil"
 )
 
@@ -60,6 +63,33 @@ type Moves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, A]] struct {
 	// SetName returns the action that renames an entry. The specs apply it beside
 	// moves, so it must not move the entry.
 	SetName func(name string) A
+	// The fields below are read only by DescribeAppliedMoves.
+	//
+	// Resource is the resource type of an entry.
+	Resource resource.Type
+	// HasGroup reads the entries with the given keys that sit in a group when grouped
+	// is true, and the entries that do not when it is false.
+	HasGroup func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		keys []K,
+		grouped bool,
+	) ([]E, error)
+	// OnAction calls handler with each action batch that the service broadcasts.
+	OnAction func(
+		handler func(context.Context, actions.Scoped[K, A]),
+	) observe.Disconnect
+	// MoveGroups moves the entries in groups into the project top in tx.
+	MoveGroups func(
+		ctx context.Context,
+		tx gorp.Tx,
+		groups []group.Key,
+		top *resource.ID,
+	) error
+	// RemoveGroup is the action that moves an entry out of its group.
+	RemoveGroup A
+	// RemoveProject is the action that removes the project of an entry.
+	RemoveProject A
 }
 
 // ItKeepsConcurrentMoves adds the specs of moves in concurrent transactions. noun
@@ -88,9 +118,9 @@ func (m Moves[K, E, A, W]) keepAppliedGroup(ctx context.Context) {
 			Name:   fmt.Sprintf("Concurrent %d", i),
 			Parent: new(project.ResourceID(m.Project)),
 		}
-		m.createGroup(ctx, &groups[i])
+		m.createTempGroup(ctx, &groups[i])
 	}
-	created := m.create(ctx, "concurrent")
+	created := m.createTemp(ctx, "concurrent")
 	retrieveGroup := func() *group.Key {
 		ginkgo.GinkgoHelper()
 		g, _ := m.Location(m.retrieve(ctx, m.DB, created.GorpKey()))
@@ -141,9 +171,9 @@ func (m Moves[K, E, A, W]) keepProjectOfGroup(ctx context.Context) {
 			Name:   "moving",
 			Parent: new(project.ResourceID(p)),
 		}
-		m.createGroup(ctx, &groups[i])
+		m.createTempGroup(ctx, &groups[i])
 	}
-	key := m.create(ctx, "moving").GorpKey()
+	key := m.createTemp(ctx, "moving").GorpKey()
 	groupProject := map[group.Key]project.Key{
 		groups[0].Key: m.Project,
 		groups[1].Key: dest.Key,
@@ -181,8 +211,8 @@ func (m Moves[K, E, A, W]) keepProjectOfGroup(ctx context.Context) {
 	wg.Wait()
 }
 
-// createGroup creates g and deletes it when the spec ends.
-func (m Moves[K, E, A, W]) createGroup(ctx context.Context, g *group.Group) {
+// createTempGroup creates g and deletes it when the spec ends.
+func (m Moves[K, E, A, W]) createTempGroup(ctx context.Context, g *group.Group) {
 	ginkgo.GinkgoHelper()
 	gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		return m.Groups.NewWriter(tx).Create(ctx, g)
@@ -194,9 +224,9 @@ func (m Moves[K, E, A, W]) createGroup(ctx context.Context, g *group.Group) {
 	})
 }
 
-// create creates an entry with the given name in Project and deletes it when the spec
-// ends.
-func (m Moves[K, E, A, W]) create(ctx context.Context, name string) E {
+// createTemp creates an entry with the given name in Project and deletes it when the
+// spec ends.
+func (m Moves[K, E, A, W]) createTemp(ctx context.Context, name string) E {
 	ginkgo.GinkgoHelper()
 	e := m.New(name, m.Project)
 	gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {

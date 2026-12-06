@@ -280,13 +280,15 @@ export class Client extends query.Retriever<
     });
   }
 
-  private async execRetrieve(params: RetrieveRequest): Promise<Schematic[]> {
+  private async execRetrieve(
+    params: RetrieveRequest,
+  ): Promise<query.Answer<Schematic>> {
     const res = await this.cfg.unary.send(
       "/schematic/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.schematics;
+    return { records: res.schematics, seq: res.seq };
   }
 }

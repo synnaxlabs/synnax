@@ -15,11 +15,13 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 )
 
 var _ = Describe("ServiceConfig", func() {
 	full := func() bind.ServiceConfig {
 		return bind.ServiceConfig{
+			Holders:     taskconfig.NewHolders(),
 			DB:          &gorp.DB{},
 			RBAC:        &rbac.Service{},
 			Held:        []string{"held"},
@@ -52,6 +54,11 @@ var _ = Describe("ServiceConfig", func() {
 				"rbac: must be non-nil",
 			),
 			Entry(
+				"holders",
+				func(c *bind.ServiceConfig) { c.Holders = nil },
+				"holders: must be non-nil",
+			),
+			Entry(
 				"held",
 				func(c *bind.ServiceConfig) { c.Held = nil },
 				"held: must be non-empty",
@@ -73,6 +80,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Held).To(Equal(cfg.Held))
 			Expect(merged.Owned).To(Equal(cfg.Owned))
 			Expect(merged.OwnedPlaces).To(Equal(cfg.OwnedPlaces))
+			Expect(merged.Holders).To(BeIdenticalTo(cfg.Holders))
 			Expect(merged.Mirrors).To(Equal(cfg.Mirrors))
 		})
 
@@ -84,6 +92,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Held).To(Equal(cfg.Held))
 			Expect(merged.Owned).To(Equal(cfg.Owned))
 			Expect(merged.OwnedPlaces).To(Equal(cfg.OwnedPlaces))
+			Expect(merged.Holders).To(BeIdenticalTo(cfg.Holders))
 			Expect(merged.Mirrors).To(Equal(cfg.Mirrors))
 		})
 	})
@@ -92,8 +101,9 @@ var _ = Describe("ServiceConfig", func() {
 var _ = Describe("NewService", func() {
 	It("Should return the error of an invalid config", func() {
 		Expect(bind.NewService(bind.ServiceConfig{
-			RBAC: &rbac.Service{},
-			Held: []string{"held"},
+			Holders: taskconfig.NewHolders(),
+			RBAC:    &rbac.Service{},
+			Held:    []string{"held"},
 		})).Error().To(MatchError("db: must be non-nil"))
 	})
 })
