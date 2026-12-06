@@ -154,6 +154,16 @@ TEST(HasRequestBodyTest, QUERY) {
     EXPECT_TRUE(has_request_body(Method::QUERY_METHOD));
 }
 
+/// @brief it should name an endpoint by its method and path.
+TEST(EndpointNameTest, Path) {
+    EXPECT_EQ(endpoint_name("GET", "/a"), "endpoint GET /a");
+}
+
+/// @brief it should name an endpoint with an empty path as a new endpoint.
+TEST(EndpointNameTest, EmptyPath) {
+    EXPECT_EQ(endpoint_name("GET", ""), "new GET endpoint");
+}
+
 TEST(HasResponseBodyTest, GET) {
     EXPECT_TRUE(has_response_body(Method::GET));
 }

@@ -74,8 +74,11 @@ import { Context } from "@/vis/diagram/Context";
 import type { snap } from "@/vis/diagram/snap";
 import { Guides, useSnap } from "@/vis/diagram/useSnap";
 import {
+  BOX_SELECTOR,
   calculateCursorPosition,
   internalNodeBox,
+  ITEM_SELECTOR,
+  itemUnder,
   partitionNodeChanges,
 } from "@/vis/diagram/util";
 import { View } from "@/vis/diagram/view";
@@ -160,10 +163,6 @@ const keyCodeOf = (gestures: BaseViewport.Gesture[]): string[] | null => {
   const modifier = gestures.find((g) => g.modifier != null)?.modifier;
   return modifier == null ? null : KEY_CODES[modifier];
 };
-
-// A modified click on a node or edge belongs to the selection, so only a click on the
-// empty canvas resets the zoom.
-const ELEMENT_SELECTOR = ".react-flow__node, .react-flow__edge";
 
 export type ClipboardHandler = (
   this: void,
@@ -533,8 +532,15 @@ export const create = ({
 
     const handlePointerDownCapture = (e: ReactPointerEvent<HTMLDivElement>): void => {
       if (BaseViewport.modeOf(gestures, e.button, e) !== "zoomReset") return;
-      if (e.target instanceof Element && e.target.closest(ELEMENT_SELECTOR) != null)
-        return;
+      // A modified click on a node or edge belongs to the selection, so only a click on
+      // the empty canvas resets the zoom. In the box around a selection, the click acts
+      // on what lies under the box.
+      const target = e.target instanceof Element ? e.target : null;
+      const item =
+        target?.closest(BOX_SELECTOR) != null
+          ? itemUnder({ x: e.clientX, y: e.clientY })
+          : target?.closest(ITEM_SELECTOR);
+      if (item != null) return;
       fitView(fitViewOptions);
     };
 

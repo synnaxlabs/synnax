@@ -483,10 +483,7 @@ TEST(Writer, RefusesMessageWithOnlyItsIdentifierField) {
 TEST(Writer, RefuseInvalidMessage) {
     auto missing = setpoints();
     missing.wm.message = x::uuid::create();
-    assert_refuses(
-        missing,
-        "message " + missing.wm.message.to_string() + " does not exist in ICD valves"
-    );
+    assert_refuses(missing, "the ICD valves does not have the message");
     assert_refuses(message(), "message \"cmd\" has no fields");
     auto unbound = message();
     auto f = at("a", 0);

@@ -14,7 +14,7 @@ export {
   useCommand,
   useKeysActive,
 } from "@/shortcut/Area";
-export { type Binding, type Chord, format, parse } from "@/shortcut/chord";
+export { type Binding, type Chord, eventChords, format, parse } from "@/shortcut/chord";
 export { Handler, type HandlerProps } from "@/shortcut/Handler";
 export { Keys, type KeysProps } from "@/shortcut/Keys";
 export {

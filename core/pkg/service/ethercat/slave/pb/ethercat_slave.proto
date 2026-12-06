@@ -172,8 +172,9 @@ message Slave {
   uint32 rack = 2;
   // name is a human-readable name for the slave.
   string name = 3;
-  // serial is the serial number of the slave. 0 when the slave reports none.
-  uint32 serial = 4;
+  // serial is the serial number of the slave. 0 when the slave reports none. At most
+  // 2^53 - 1, so that TypeScript reads it exactly.
+  uint64 serial = 4;
   // vendor_id is the EtherCAT vendor ID of the slave.
   uint32 vendor_id = 5;
   // product_code is the product code of the slave.
@@ -226,6 +227,26 @@ message UuidSet {
   // in matches a value equal to an element of in.
   UuidList in = 2;
 }
+message Uint64List {
+  repeated uint64 values = 1;
+}
+
+// Uint64Ordered selects numbers and times. A value must match every operator that is
+// set.
+message Uint64Ordered {
+  // eq matches a value equal to eq.
+  optional uint64 eq = 1;
+  // in matches a value equal to an element of in.
+  Uint64List in = 2;
+  // gt matches a value greater than gt.
+  optional uint64 gt = 3;
+  // gte matches a value greater than or equal to gte.
+  optional uint64 gte = 4;
+  // lt matches a value less than lt.
+  optional uint64 lt = 5;
+  // lte matches a value less than or equal to lte.
+  optional uint64 lte = 6;
+}
 message Uint32List {
   repeated uint32 values = 1;
 }
@@ -272,7 +293,7 @@ message Where {
   // name selects by name.
   optional .x.filter.pb.String name = 5;
   // serial selects by serial.
-  optional Uint32Ordered serial = 6;
+  optional Uint64Ordered serial = 6;
   // vendor_id selects by vendor_id.
   optional Uint32Ordered vendor_id = 7;
   // product_code selects by product_code.
@@ -288,7 +309,7 @@ message Identity {
   // rack is the key of the rack the slave is connected to.
   uint32 rack = 1;
   // serial is the serial number of the slave. 0 when the slave reports none.
-  uint32 serial = 2;
+  uint64 serial = 2;
   // vendor_id is the EtherCAT vendor ID of the slave.
   uint32 vendor_id = 3;
   // product_code is the product code of the slave.
