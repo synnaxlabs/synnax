@@ -449,8 +449,8 @@ export const useCommandChannels = (): ((
 /**
  * Gives each channel binding of each enabled target a command channel that its field
  * takes, in order: the one it has, the one that record holds at its key, the one that
- * record holds at its address for a field of its name that no target has, or a new
- * one. Changes the bindings of targets and the channels of record in place.
+ * record holds at its address for a field of its name that no target has, or a new one.
+ * Changes the bindings of targets and the channels of record in place.
  */
 export const configureChannels = async (
   client: Synnax,

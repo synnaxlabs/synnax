@@ -505,7 +505,7 @@ export const newCommandChannelName = (
 
 /**
  * Plans the command channels of the write targets of a task, in deploy order, as
- * configureCommandChannel gives them. Changes nothing.
+ * configureCommandChannels gives them. Changes nothing.
  *
  * @returns the plan of the first target of each properties key, by that key. A later
  * target of the key with no channel gets the same channel.
