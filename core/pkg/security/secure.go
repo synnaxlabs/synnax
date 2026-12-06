@@ -58,7 +58,7 @@ func (p *secureProvider) VerifyCertHost(src cert.Source, host string) error {
 	return leaf.VerifyHostname(host)
 }
 
-func (p *secureProvider) VerifyCertTrustAnchors(src cert.Source) error {
+func (p *secureProvider) VerifyCertForDriver(src cert.Source) error {
 	leaf, intermediates, err := chainOf(src)
 	if err != nil {
 		return err
@@ -71,8 +71,28 @@ func (p *secureProvider) VerifyCertTrustAnchors(src cert.Source) error {
 	if !pool.AppendCertsFromPEM(anchors) {
 		return errors.New("no trust anchors could be parsed")
 	}
-	_, err = leaf.Verify(x509.VerifyOptions{Roots: pool, Intermediates: intermediates})
-	return err
+	chains, err := leaf.Verify(
+		x509.VerifyOptions{Roots: pool, Intermediates: intermediates},
+	)
+	if err != nil {
+		return err
+	}
+	for _, c := range chains[0] {
+		if usesMLDSA(c) {
+			return errors.Newf(
+				"certificate %q uses ML-DSA, which the embedded Driver cannot verify",
+				c.Subject.CommonName,
+			)
+		}
+	}
+	return nil
+}
+
+func usesMLDSA(c *x509.Certificate) bool {
+	return c.PublicKeyAlgorithm == x509.MLDSA ||
+		c.SignatureAlgorithm == x509.MLDSA44 ||
+		c.SignatureAlgorithm == x509.MLDSA65 ||
+		c.SignatureAlgorithm == x509.MLDSA87
 }
 
 // chainOf returns src's leaf certificate and the intermediates it presents alongside.
