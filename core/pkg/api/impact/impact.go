@@ -212,9 +212,10 @@ func (s *Service) PlanHandler(
 	}
 }
 
-// prepare prepares the text part of the plan of c outside the write lock, or brings the
-// text index up to date for a delete of records, so that a plan or an apply under the
-// lock lexes only what changed since. It returns nil for a change with no text part.
+// prepare prepares the text part of the plan of c, or brings the text index up to date
+// for a delete of records, so that a plan or an apply under the lock lexes only what
+// changed since. It returns nil for a change with no text part. It opens its own
+// snapshots, so a caller that holds one deadlocks with a waiting transaction.
 func (s *Service) prepare(ctx context.Context, c Change) (*tree.TextPass, error) {
 	switch v := c.Variant.(type) {
 	case UngroupGroupsChange:
