@@ -9,6 +9,7 @@
 
 import subprocess
 import sys
+import uuid
 from datetime import UTC
 from types import MappingProxyType
 from typing import Any
@@ -627,6 +628,7 @@ class TestWriteFrameAdapter:
             for dt in (
                 sy.DataType.STRING,
                 sy.DataType.JSON,
+                sy.DataType.UUID,
                 sy.DataType.INT64,
                 sy.DataType.FLOAT32,
             )
@@ -681,6 +683,18 @@ class TestWriteFrameAdapter:
         f = adapter.adapt({ch.key: col})
         assert f.series[0].data_type == sy.DataType.JSON
         assert list(f.series[0]) == [{"a": 1}, {"b": 2}]
+
+    def test_adapt_pandas_object_column_to_uuid(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+    ) -> None:
+        """Should give a pandas object column of UUIDs the type of its UUID channel."""
+        ch = pandas_channels[sy.DataType.UUID]
+        values = [uuid.uuid4(), uuid.uuid4()]
+        f = pandas_adapters[True].adapt({ch.key: pd.Series(values, dtype="object")})
+        assert f.series[0].data_type == sy.DataType.UUID
+        assert list(f.series[0]) == values
 
     def test_adapt_pandas_nullable_integer_column(
         self,

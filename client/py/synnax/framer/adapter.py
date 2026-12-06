@@ -397,7 +397,7 @@ class WriteFrameAdapter:
         np_dtype = getattr(data.dtype, "numpy_dtype", None)
         if isinstance(np_dtype, np.dtype):
             return Series(data.to_numpy(dtype=np_dtype))
-        if not ch.data_type.is_variable:
+        if ch.data_type.has_np:
             raise PathError(
                 str(key),
                 ValidationError(
@@ -413,8 +413,8 @@ def _is_pandas_series(value: object) -> TypeIs[pd.Series]:
 
 
 # pandas holds text in str and object columns, and integers in nullable dtypes such as
-# Int64. A nullable dtype maps to its NumPy dtype. A text column takes the type of its
-# variable-density channel.
+# Int64. A nullable dtype maps to its NumPy dtype. A text or object column takes the type
+# of its channel when that type has no NumPy dtype.
 def _has_numpy_type(column: pd.Series) -> bool:
     dtype = column.dtype
     if isinstance(dtype, pd.DatetimeTZDtype):
