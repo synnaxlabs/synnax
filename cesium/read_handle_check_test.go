@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -33,6 +34,7 @@ var _ = Describe("Check: the read handles of a deleted key", func() {
 				"",
 				cesium.WithFS(faulty),
 				cesium.WithPointerLog(),
+				cesium.WithLogFileSize(log.MinFileSize),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithFileSizeCap(1),
 			))
