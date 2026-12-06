@@ -409,7 +409,7 @@ var _ = Describe("Change channels", func() {
 		),
 	)
 
-	It("Should send the reference changes of a deployed program through its task", func(
+	It("Should send the reference changes of a deployed program", func(
 		ctx SpecContext,
 	) {
 		chs := []channel.Channel{
