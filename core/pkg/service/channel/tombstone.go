@@ -628,7 +628,7 @@ func (s *Service) arrivals(
 		}
 		name := c.Name
 		if n, ok := renames[c.Key()]; ok {
-			name = normalizeName(n)
+			name = NormalizeName(n)
 		}
 		if name != c.Name || !sameGroup(c.Group, g) {
 			arrivals[pathOf(name, g)] = c.Key()

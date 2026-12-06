@@ -653,24 +653,15 @@ var _ = Describe("Move", func() {
 			show(ctx, dead.Key())
 			del(ctx, dead.Key())
 			g := createFolder(ctx, nil)
-			idx := channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.TimestampT,
-				IsIndex:  true,
+			calc := channel.Channel{
+				Name:        UniqueChannelName(),
+				DataType:    telem.Float32T,
+				Virtual:     true,
+				Leaseholder: node.KeyFree,
 			}
-			data := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
-			calc := channel.Channel{Name: UniqueChannelName()}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				w := channels.NewWriter(tx)
-				if err := w.Create(ctx, &idx); err != nil {
-					return err
-				}
-				data.LocalIndex = idx.LocalKey
-				if err := w.Create(ctx, &data); err != nil {
-					return err
-				}
-				calc.Expression = "return " + data.Name
-				if err := w.Create(ctx, &calc); err != nil {
+				if err := w.Create(ctx, &calc, channel.FreeIndex()); err != nil {
 					return err
 				}
 				if err := w.SetGroup(ctx, &g.Key, calc.Key()); err != nil {
