@@ -24,6 +24,7 @@ import (
 	apipassword "github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	apisession "github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
+	"github.com/synnaxlabs/synnax/pkg/api/calculation"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
@@ -368,6 +369,21 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ColorRetrieveBuiltins = noop.UnaryServer[
 		struct{},
 		color.RetrieveBuiltinsResponse,
+	]{}
+
+	// CALCULATION
+	t.CalculationCreate = noop.UnaryServer[
+		calculation.CreateRequest,
+		calculation.CreateResponse,
+	]{}
+	t.CalculationRetrieve = noop.UnaryServer[
+		calculation.RetrieveRequest,
+		calculation.RetrieveResponse,
+	]{}
+	t.CalculationDelete = noop.UnaryServer[calculation.DeleteRequest, struct{}]{}
+	t.CalculationDispatch = noop.UnaryServer[
+		calculation.DispatchRequest,
+		calculation.DispatchResponse,
 	]{}
 
 	// ENUMERATION
