@@ -452,7 +452,7 @@ func (f Frame[K]) KeepTimed(keys, untimed set.Set[K]) Frame[K] {
 	return Frame[K]{keys: fKeys, series: fSeries}
 }
 
-// notContain is defined statically so that it doesn't accidentally escape to the heap,
+// notContains is defined statically so that it doesn't accidentally escape to the heap,
 // applying more pressure on GC.
 func notContains[T comparable](s []T, e T) bool { return !lo.Contains(s, e) }
 
