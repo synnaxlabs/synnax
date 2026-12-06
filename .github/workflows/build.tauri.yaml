@@ -71,10 +71,6 @@ on:
         required: false
       POSTHOG_CLI_API_KEY:
         required: false
-      TAURI_KEY_PASSWORD:
-        required: false
-      TAURI_PRIVATE_KEY:
-        required: false
       TURBO_TOKEN:
         required: false
 
@@ -87,8 +83,6 @@ jobs:
     # gh release upload adds the bundles to the draft release.
     permissions:
       contents: write
-    outputs:
-      app_version: ${{ steps.config.outputs.app_version }}
     env:
       SYNNAX_TS_ENV: prod
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -328,8 +322,8 @@ jobs:
             chmod +x "$BINARY_DIR/synnax-desktop-key$EXECUTABLE"
           fi
 
-      # tauri build signs the updater bundles and fails with no key. The sign job signs
-      # them again with the real key, so this job never holds it.
+      # tauri build signs the updater bundles and fails with no key. The sign jobs of
+      # release.yaml sign them again with the real key, so the build never holds it.
       - name: Make a throwaway updater key
         if: inputs.sign_binaries && inputs.stage != 'compile'
         working-directory: console
@@ -413,71 +407,3 @@ jobs:
           timeout_minutes: 5
           max_attempts: 3
           command: gh release upload --clobber "$RELEASE_TAG" bundles/*
-
-  # The build runs many npm and Cargo build scripts, so only this job gets the updater
-  # key. It signs the updater bundles of the build: the macOS archive and the Windows
-  # installers. release.yaml takes the signatures from the release or, for Desktop,
-  # from the artifacts that start with synnax-desktop-.
-  sign:
-    name: Sign updater bundles (${{ matrix.os }})
-    needs: build
-    if: inputs.sign_binaries && inputs.stage != 'compile'
-    environment: release-signing
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      RELEASE_TAG: ${{ inputs.release_tag }}
-      APP_VERSION: ${{ needs.build.outputs.app_version }}
-      ARTIFACT:
-        ${{ inputs.use_simple_artifact_names && format('synnax-{0}-{1}', inputs.desktop
-        && 'desktop' || 'console', startsWith(matrix.os, 'macos') && 'macos' ||
-        'windows') || format('synnax-{0}-v{1}-{2}', inputs.desktop && 'desktop' ||
-        'console', needs.build.outputs.app_version, startsWith(matrix.os, 'macos') &&
-        'macos' || 'windows') }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ${{ fromJSON(inputs.os) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Download bundles
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: ${{ env.ARTIFACT }}
-          path: bundles
-
-      - name: Sign updater bundles
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-        run: |
-          shopt -s nullglob
-          FILES=(bundles/*.app.tar.gz bundles/*.msi bundles/*-setup.exe)
-          if [ "${#FILES[@]}" -eq 0 ]; then
-            echo "::error::$ARTIFACT has no updater bundle"
-            exit 1
-          fi
-          for FILE in "${FILES[@]}"; do
-            npx --yes @tauri-apps/cli@2.12.6 signer sign \
-              --app-version "$APP_VERSION" "$FILE"
-          done
-
-      - name: Upload signatures as artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ${{ env.ARTIFACT }}-signatures
-          path: bundles/*.sig
-          retention-days: 7
-          if-no-files-found: error
-
-      - name: Upload signatures to the release
-        if: inputs.release_tag != ''
-        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4
-        with:
-          shell: bash
-          timeout_minutes: 5
-          max_attempts: 3
-          command: gh release upload --clobber "$RELEASE_TAG" bundles/*.sig
