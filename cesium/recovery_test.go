@@ -40,6 +40,7 @@ var _ = Describe("Recovery", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		)
 	}
@@ -291,6 +292,7 @@ var _ = Describe("Recovery", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
 			cesium.WithFileSizeCap(1<<30+1),
 		)).Error().To(MatchError(validate.ErrValidation))
 		Expect(fs.List("")).To(BeEmpty())
@@ -299,6 +301,7 @@ var _ = Describe("Recovery", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
 			cesium.WithFileSizeCap(1<<30),
 		))
 		Expect(db.Close()).To(Succeed())
