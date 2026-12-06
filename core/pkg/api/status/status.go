@@ -240,7 +240,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	res := RetrieveResponse{Statuses: []status.Status[any]{}}
+	res := RetrieveResponse{Statuses: []status.Status[any]{}, Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve[any]().Entries(&res.Statuses))
 	if err != nil {
 		return RetrieveResponse{}, err

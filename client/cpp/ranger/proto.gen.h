@@ -426,6 +426,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_ranges() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -434,6 +435,7 @@ RetrieveResponse::from_proto(const ::api::ranger::pb::RetrieveResponse &pb) {
     RetrieveResponse cpp;
     if (auto err = x::pb::from_proto_repeated<Range>(cpp.ranges, pb.ranges()))
         return {{}, err};
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 

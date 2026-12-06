@@ -75,7 +75,7 @@ interface Stores {
 /** Creates the range and range KV tables on the given cache. */
 const createTables = (
   cache: query.Cache,
-  fetch: (keys: Key[]) => Promise<Range[]>,
+  fetch: (keys: Key[]) => Promise<query.Answer<Range>>,
 ): Stores => {
   const ranges = cache.createTable<Key, Range>({
     name: "ranges",
@@ -472,14 +472,16 @@ export class Client extends query.Retriever<
     return await super.retrieve(params);
   }
 
-  private async execRetrieve(req: RetrieveMultipleParams): Promise<Range[]> {
-    const { ranges } = await this.cfg.unary.send(
+  private async execRetrieve(
+    req: RetrieveMultipleParams,
+  ): Promise<query.Answer<Range>> {
+    const { ranges, seq } = await this.cfg.unary.send(
       "/range/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return this.sugarMany(ranges);
+    return { records: this.sugarMany(ranges), seq };
   }
 
   /** Subscribes to every range set delivered to the cache. */

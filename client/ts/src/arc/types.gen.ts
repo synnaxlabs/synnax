@@ -216,6 +216,11 @@ export type New = z.input<typeof arcZ>;
 export const retrieveResponseZ = z.object({
   /** arcs are the arcs the request selects. */
   arcs: arcZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
