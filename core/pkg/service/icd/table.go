@@ -344,6 +344,8 @@ func (t *table) readField(row int, cells []string) (BinaryField, error) {
 		field.Variant = IntegerBinaryField{BinaryBaseField: f}
 	case UnsignedBinaryFieldType:
 		field.Variant = UnsignedBinaryField{BinaryBaseField: f}
+	default:
+		panic(errors.Newf("icd: unknown binary field type %s", kind))
 	}
 	return field, nil
 }
