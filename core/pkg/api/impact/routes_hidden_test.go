@@ -267,41 +267,28 @@ var _ = Describe(
 
 		Describe("A tombstone whose path passes a folder that the subject cannot "+
 			"retrieve", func() {
-			// setUp makes a folder top, a folder in it, and a channel at the top level
-			// named name, and a user that may retrieve, update, and delete all but top.
-			// It returns the folders, the channel, and the user.
+			// setUp makes a folder top, a folder g in it, and a channel named name in g
+			// that a schematic shows and that is then deleted, so its tombstone holds a
+			// path through top. It then makes a channel named liveName at the top
+			// level, and a user that may retrieve, update, and delete all but top.
 			setUp := func(
 				ctx SpecContext,
-				name string,
-			) (top, g group.Group, live channel.Channel, u user.User) {
+				name, liveName string,
+			) (top, g group.Group, live, dead channel.Channel, u user.User) {
 				GinkgoHelper()
 				top = createFolder(ctx, nil)
 				g = createFolder(ctx, &top)
-				live = createChannel(ctx, name, nil)
-				u = createUser(ctx, all, g.ResourceID(), channel.ResourceID(live.Key()))
-				return top, g, live, u
-			}
-			// deleteShownAs deletes a channel named name in g that a schematic shows,
-			// and grants u all on the channel and the schematic.
-			deleteShownAs := func(
-				ctx SpecContext,
-				u user.User,
-				name string,
-				g group.Group,
-			) (channel.Channel, schematic.Key) {
-				GinkgoHelper()
 				dead, s := deleteShown(ctx, name, g)
-				MustSucceed(rbactestutil.Grant(
+				live = createChannel(ctx, liveName, nil)
+				u = createUser(
 					ctx,
-					db,
-					layer.RBAC,
-					layer.User,
-					u.Key,
 					all,
+					g.ResourceID(),
+					channel.ResourceID(live.Key()),
 					channel.ResourceID(dead.Key()),
 					schematic.ResourceID(s),
-				))
-				return dead, s
+				)
+				return top, g, live, dead, u
 			}
 			moveTo := func(g group.Group, live channel.Channel) apiimpact.Change {
 				return apiimpact.Change{Variant: apiimpact.MoveChannelsChange{
@@ -326,8 +313,7 @@ var _ = Describe(
 				ctx SpecContext,
 			) {
 				name := UniqueChannelName()
-				top, g, live, u := setUp(ctx, name)
-				dead, _ := deleteShownAs(ctx, u, name, g)
+				top, g, live, dead, u := setUp(ctx, name, name)
 				MustSucceed(rbactestutil.Grant(
 					ctx,
 					db,
@@ -351,8 +337,7 @@ var _ = Describe(
 
 			It("Should refuse the plan", func(ctx SpecContext) {
 				name := UniqueChannelName()
-				top, g, live, u := setUp(ctx, name)
-				dead, _ := deleteShownAs(ctx, u, name, g)
+				top, g, live, dead, u := setUp(ctx, name, name)
 				Expect(plan(
 					AuthedCtx(ctx, u),
 					apiimpact.PlanRequest{Change: moveTo(g, live)},
@@ -362,8 +347,7 @@ var _ = Describe(
 
 			It("Should refuse the apply, and write nothing", func(ctx SpecContext) {
 				name := UniqueChannelName()
-				top, g, live, u := setUp(ctx, name)
-				dead, _ := deleteShownAs(ctx, u, name, g)
+				top, g, live, dead, u := setUp(ctx, name, name)
 				// An apply with no token returns no entries to check. A token names no
 				// subject, so the service's plan gives one.
 				planned := MustSucceed(layer.Tree.PlanMove(
@@ -384,7 +368,7 @@ var _ = Describe(
 				ctx SpecContext,
 			) {
 				name := UniqueChannelName()
-				top, g, live, u := setUp(ctx, name)
+				top, g, live, dead, u := setUp(ctx, name, UniqueChannelName())
 				planned := MustSucceed(plan(
 					AuthedCtx(ctx, u),
 					apiimpact.PlanRequest{Change: moveTo(g, live)},
@@ -392,7 +376,12 @@ var _ = Describe(
 				moved, ok := planned.Variant.(apiimpact.MoveChannelsResponse)
 				Expect(ok).To(BeTrue())
 				Expect(moved.Plan.Entries).To(BeEmpty())
-				dead, _ := deleteShownAs(ctx, u, name, g)
+				// Channel names are unique, so live takes the name of dead only now.
+				// The move then lands on the tombstone of dead.
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Channel.NewWriter(tx).
+						Rename(ctx, live.Key(), name, false)
+				})).To(Succeed())
 				Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 					Change: moveTo(g, live),
 					Token:  moved.Plan.Token,
