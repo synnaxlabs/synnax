@@ -2845,6 +2845,16 @@ describe("Schematic editing", () => {
         expect(nodes[0].config).not.toMatchObject({ dimensions });
       });
     });
+
+    it("should move the symbol on an arrow key", async () => {
+      const s = await renderSchematic([valve("a", { x: 100, y: 100 })]);
+      await boxSelect("a");
+      await press("ArrowRight");
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        expect(nodes[0].position.x).toBeGreaterThan(100);
+      });
+    });
   });
 
   describe("lock", () => {
