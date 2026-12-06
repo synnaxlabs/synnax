@@ -225,7 +225,7 @@ export const Frame = ({
   children,
   hold = false,
   onHold,
-  visible,
+  visible = true,
   breaksHidden = false,
   loadingMessage,
   ref,

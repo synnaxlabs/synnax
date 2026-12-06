@@ -20,6 +20,12 @@ const wrapper = ({ children }: PropsWithChildren) => (
   <Status.Aggregator log={quiet}>{children}</Status.Aggregator>
 );
 
+/** Renders an adder beside the notifications of the aggregator it adds to. */
+const renderAdder = () =>
+  renderHook(() => ({ add: Status.useAdder(), statuses: Status.useNotifications() }), {
+    wrapper,
+  });
+
 describe("Aggregator", () => {
   it("should correctly render an aggregator", () => {
     const { getByText } = render(
@@ -32,13 +38,7 @@ describe("Aggregator", () => {
 
   describe("add", () => {
     it("should allow the caller to add a status", () => {
-      const { result } = renderHook(
-        () => ({
-          add: Status.useAdder(),
-          statuses: Status.useNotifications(),
-        }),
-        { wrapper },
-      );
+      const { result } = renderAdder();
       act(() => {
         result.current.add({
           variant: "success",
@@ -79,13 +79,7 @@ describe("Aggregator", () => {
     });
 
     it("should allow the caller to silence a notification", () => {
-      const { result } = renderHook(
-        () => ({
-          add: Status.useAdder(),
-          statuses: Status.useNotifications(),
-        }),
-        { wrapper },
-      );
+      const { result } = renderAdder();
       act(() => {
         result.current.add({
           variant: "success",
@@ -136,13 +130,7 @@ describe("Aggregator", () => {
         vi.useFakeTimers({
           toFake: ["setTimeout", "clearTimeout", "Date", "Temporal"],
         });
-        const { result } = renderHook(
-          () => ({
-            add: Status.useAdder(),
-            statuses: Status.useNotifications(),
-          }),
-          { wrapper },
-        );
+        const { result } = renderAdder();
         act(() => {
           result.current.add({
             variant: "warning",
@@ -194,13 +182,7 @@ describe("Aggregator", () => {
 
   describe("grouping", () => {
     it("should fold identical statuses into one", () => {
-      const { result } = renderHook(
-        () => ({
-          add: Status.useAdder(),
-          statuses: Status.useNotifications(),
-        }),
-        { wrapper },
-      );
+      const { result } = renderAdder();
       act(() => {
         result.current.add({ variant: "error", message: "Test" });
       });
@@ -212,13 +194,7 @@ describe("Aggregator", () => {
     });
 
     it("should keep statuses with distinct names separate", () => {
-      const { result } = renderHook(
-        () => ({
-          add: Status.useAdder(),
-          statuses: Status.useNotifications(),
-        }),
-        { wrapper },
-      );
+      const { result } = renderAdder();
       act(() => {
         result.current.add({ variant: "error", message: "Discrepancy", name: "1" });
       });
@@ -235,13 +211,7 @@ describe("Aggregator", () => {
     });
 
     it("should keep statuses with distinct descriptions separate", () => {
-      const { result } = renderHook(
-        () => ({
-          add: Status.useAdder(),
-          statuses: Status.useNotifications(),
-        }),
-        { wrapper },
-      );
+      const { result } = renderAdder();
       act(() => {
         result.current.add({
           variant: "error",
@@ -267,13 +237,7 @@ describe("Aggregator", () => {
 
   describe("silence", () => {
     it("should silence a notification", () => {
-      const { result } = renderHook(
-        () => ({
-          add: Status.useAdder(),
-          statuses: Status.useNotifications(),
-        }),
-        { wrapper },
-      );
+      const { result } = renderAdder();
       act(() => {
         result.current.add({
           variant: "success",
@@ -290,13 +254,7 @@ describe("Aggregator", () => {
     });
 
     it("should silence all identical notifications at once", () => {
-      const { result } = renderHook(
-        () => ({
-          add: Status.useAdder(),
-          statuses: Status.useNotifications(),
-        }),
-        { wrapper },
-      );
+      const { result } = renderAdder();
       act(() => {
         result.current.add({
           variant: "success",
@@ -322,13 +280,7 @@ describe("Aggregator", () => {
     });
 
     it("should not silence a notification with a different name", () => {
-      const { result } = renderHook(
-        () => ({
-          add: Status.useAdder(),
-          statuses: Status.useNotifications(),
-        }),
-        { wrapper },
-      );
+      const { result } = renderAdder();
       act(() => {
         result.current.add({ variant: "error", message: "Discrepancy", name: "1" });
       });
@@ -345,13 +297,7 @@ describe("Aggregator", () => {
     });
 
     it("should not silence a notification with a different description", () => {
-      const { result } = renderHook(
-        () => ({
-          add: Status.useAdder(),
-          statuses: Status.useNotifications(),
-        }),
-        { wrapper },
-      );
+      const { result } = renderAdder();
       act(() => {
         result.current.add({
           variant: "error",
@@ -379,13 +325,7 @@ describe("Aggregator", () => {
 
   describe("silenceAll", () => {
     it("should silence every active notification", () => {
-      const { result } = renderHook(
-        () => ({
-          add: Status.useAdder(),
-          statuses: Status.useNotifications(),
-        }),
-        { wrapper },
-      );
+      const { result } = renderAdder();
       act(() => {
         result.current.add({ variant: "success", message: "First" });
       });
@@ -400,13 +340,7 @@ describe("Aggregator", () => {
     });
 
     it("should not silence a notification added afterward", () => {
-      const { result } = renderHook(
-        () => ({
-          add: Status.useAdder(),
-          statuses: Status.useNotifications(),
-        }),
-        { wrapper },
-      );
+      const { result } = renderAdder();
       act(() => {
         result.current.add({ variant: "success", message: "First" });
       });

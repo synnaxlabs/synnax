@@ -9,9 +9,9 @@
 
 import { table } from "@synnaxlabs/client";
 import { createTestClient, spyOnSend } from "@synnaxlabs/client/testutil";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { type border, box, type scale, scheduler, xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
@@ -284,16 +284,19 @@ describe("Table", () => {
     });
   });
 
-  describe("undo and redo triggers", () => {
-    // The shortcut used to be filtered by the table's own region, so it only fired
-    // while the pointer happened to sit over the table. Undo is a tab-wide action; the
-    // pointer is parked far outside the table here to hold that line.
+  describe("keys", () => {
+    const BINDINGS = { [Table.ERASE_COMMAND]: ["Delete", "Backspace"] };
+
+    // Undo is a tab-wide action, so it runs while the focus is outside the table.
     const pressUndo = (): void => {
-      fireEvent.mouseMove(window, { clientX: 5000, clientY: 5000 });
-      fireEvent.keyDown(window, { key: "Control", code: "ControlLeft" });
-      fireEvent.keyDown(window, { code: "KeyZ" });
-      fireEvent.keyUp(window, { code: "KeyZ" });
-      fireEvent.keyUp(window, { key: "Control", code: "ControlLeft" });
+      fireEvent.keyDown(document.body, { code: "KeyZ", key: "z", ctrlKey: true });
+    };
+
+    const pressDelete = (): void => {
+      fireEvent.keyDown(document.activeElement ?? document.body, {
+        code: "Delete",
+        key: "Delete",
+      });
     };
 
     const createTextTable = async (): Promise<table.Key> => {
@@ -351,19 +354,14 @@ describe("Table", () => {
       );
     });
 
-    /**
-     * Renders a text table and edits its cell from "before" to "after". Without a
-     * Triggers.Provider the context's listen is a no-op, so a shortcut assertion would
-     * pass no matter what the table binds.
-     */
     const renderEdited = async (editable: boolean) => {
       const textKey = await createTextTable();
       const c = render(
-        <Triggers.Provider>
+        <Shortcut.Provider bindings={BINDINGS} os="Linux">
           <Table.Suspended tableKey={textKey}>
             <Table.Table editable={editable} visible />
           </Table.Suspended>
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
         { wrapper },
       );
       const { result } = renderHook(() => Table.useDispatch(), { wrapper });
@@ -382,7 +380,7 @@ describe("Table", () => {
       return c;
     };
 
-    it("should undo an edit while the pointer sits outside the table", async () => {
+    it("should undo an edit while the focus sits outside the table", async () => {
       const c = await renderEdited(true);
       act(pressUndo);
       await waitFor(() => expect(c.getByText("before")).toBeTruthy());
@@ -393,6 +391,38 @@ describe("Table", () => {
       act(pressUndo);
       await act(async () => {});
       expect(c.getByText("after")).toBeTruthy();
+    });
+
+    const renderSelected = async () => {
+      const textKey = await createTextTable();
+      const c = render(
+        <Shortcut.Provider bindings={BINDINGS} os="Linux">
+          <button>Outside</button>
+          <Table.Suspended tableKey={textKey}>
+            <Table.Table editable visible selected={["a"]} />
+          </Table.Suspended>
+        </Shortcut.Provider>,
+        { wrapper },
+      );
+      await waitFor(() => expect(c.getByText("before")).toBeTruthy());
+      return c;
+    };
+
+    it("should erase the selected cells on Delete while the table has the focus", async () => {
+      const c = await renderSelected();
+      const tableEl = c.container.querySelector("table");
+      if (tableEl == null) throw new Error("no table rendered");
+      act(() => tableEl.focus());
+      act(pressDelete);
+      await waitFor(() => expect(c.queryByText("before")).toBeNull());
+    });
+
+    it("should leave the cells alone on Delete while the focus is elsewhere", async () => {
+      const c = await renderSelected();
+      act(() => c.getByText("Outside").focus());
+      act(pressDelete);
+      await act(async () => {});
+      expect(c.getByText("before")).toBeTruthy();
     });
   });
 

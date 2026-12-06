@@ -28,7 +28,7 @@ import {
   retrieveChildGroupKeys,
   searchTree,
 } from "@/platform/tree/testutil";
-import { getIconButton, uniqueToken, withControlHeld } from "@/testutil";
+import { getIconButton, uniqueToken } from "@/testutil";
 
 const client = createTestClient();
 
@@ -235,7 +235,7 @@ describe("Group search selection", () => {
     searchTree(tok);
     fireEvent.click(await findTreeRow(itemName(a.name)));
     const rowB = await findTreeRow(itemName(b.name));
-    withControlHeld(() => fireEvent.click(rowB));
+    fireEvent.click(rowB, { ctrlKey: true });
     fireEvent.contextMenu(rowB);
     await screen.findByText("group service menu");
     const [props] = menuSpy.mock.lastCall as [Tree.ContextMenuProps];
@@ -278,7 +278,7 @@ describe("Group search selection", () => {
       `.lyra-tree:not(.console-tree--hidden) [id="${resource.idToString(folderID)}"]`,
     );
     if (folderRow == null) throw new Error("folder result not found");
-    withControlHeld(() => fireEvent.click(folderRow));
+    fireEvent.click(folderRow, { ctrlKey: true });
     fireEvent.dragStart(folderRow, { dataTransfer: new DataTransfer() });
     fireEvent.drop(await findTreeRow(itemName(dest.name)), {
       dataTransfer: new DataTransfer(),

@@ -167,6 +167,11 @@ export interface New extends z.input<typeof environmentZ> {}
 export const retrieveResponseZ = z.object({
   /** environments are the environments the request selects. */
   environments: environmentZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

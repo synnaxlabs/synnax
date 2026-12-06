@@ -45,7 +45,6 @@ func (db *DB) References(table string) []ReferenceInfo {
 	return out
 }
 
-// referenceID returns the ID of r.
 func referenceID(r registeredReference) ReferenceID {
 	return ReferenceID{Table: r.ownerTable(), Name: r.referenceName()}
 }

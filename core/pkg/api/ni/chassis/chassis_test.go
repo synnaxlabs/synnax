@@ -10,7 +10,6 @@
 package chassis_test
 
 import (
-	"bytes"
 	"slices"
 	"uuid"
 
@@ -372,25 +371,15 @@ var _ = Describe("Service", func() {
 			)
 			BeforeEach(func(ctx SpecContext) {
 				prefix = uuid.New().String()
-				named := func(name string) chassis.Key {
-					GinkgoHelper()
-					return createChassis(
-						ctx,
-						func(d *chassis.Chassis) { d.Name = prefix + name },
-					).Key
-				}
-				beta := named("beta")
-				upper := named("Alpha")
-				gamma := named("Gamma")
-				lower := named("alpha")
-				tie := []chassis.Key{upper, lower}
-				// Gorp orders equal names by the trailing bytes of the key.
-				slices.SortFunc(tie, func(a, b chassis.Key) int {
-					slices.Reverse(a[:])
-					slices.Reverse(b[:])
-					return bytes.Compare(a[:], b[:])
-				})
-				byName = []chassis.Key{tie[0], tie[1], beta, gamma}
+				byName = testutil.CreateNameOrder(
+					prefix,
+					func(name string) chassis.Key {
+						return createChassis(
+							ctx,
+							func(d *chassis.Chassis) { d.Name = name },
+						).Key
+					},
+				)
 				grantRetrieve(ctx)
 			})
 			page := func(ctx SpecContext, order apichassis.Order) []chassis.Key {
@@ -404,12 +393,7 @@ var _ = Describe("Service", func() {
 						testutil.AuthedCtx(ctx, u),
 						apichassis.RetrieveRequest{
 							Where: &chassis.Where{Name: &filter.String{
-								In: []string{
-									prefix + "beta",
-									prefix + "Alpha",
-									prefix + "Gamma",
-									prefix + "alpha",
-								},
+								In: testutil.OrderNames(prefix),
 							}},
 							Order: &order,
 							After: after,

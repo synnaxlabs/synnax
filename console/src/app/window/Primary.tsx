@@ -18,7 +18,6 @@ import { Link } from "@/app/link";
 import { Mosaic } from "@/app/mosaic";
 import { Nav } from "@/app/nav";
 import { Notifications } from "@/app/notifications";
-import { Triggers } from "@/app/triggers";
 import { Guard } from "@/app/window/guard";
 import { Device } from "@/feature/device";
 import { EtherCAT } from "@/feature/ethercat";
@@ -39,20 +38,15 @@ const useListenForLabJackDevices = FLAGS.typedLabJackDevices
   ? LabJack.Device.useListenForChanges
   : () => {};
 
-const useListenForNIDevices = FLAGS.typedNIDevices
-  ? NI.Device.useListenForChanges
-  : () => {};
-
 const SideEffect = (): null => {
   Device.useListenForChanges();
   useListenForEtherCATSlaves();
-  useListenForNIDevices();
+  NI.Device.useListenForChanges();
   useListenForLabJackDevices();
   EtherCAT.Device.useListenForReplacements();
   Notifications.useForward();
   Link.useDeep();
   Persist.useStoreStatus();
-  Triggers.use();
   return null;
 };
 

@@ -384,7 +384,6 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
     def __get_pydantic_core_schema__(
         cls, source_type: object, handler: GetCoreSchemaHandler
     ) -> core_schema.CoreSchema:
-        """Implemented for pydantic validation. Should not be used externally."""
         payload = handler.generate_schema(_Payload)
         serialization = core_schema.plain_serializer_function_ser_schema(
             _to_payload, return_schema=payload

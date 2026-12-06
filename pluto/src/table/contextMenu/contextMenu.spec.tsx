@@ -10,6 +10,7 @@
 import type { table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -110,16 +111,27 @@ describe("table ContextMenu.Default", () => {
     expect(screen.queryByText("Redo")).toBeNull();
   });
 
-  it("advertises the erase shortcut the table binds", async () => {
-    renderMenu({ editable: true, selected: ["a"] });
-    const item = (await screen.findByText("Erase cell")).closest("button");
-    const hint = item?.querySelector('[aria-label="trigger-indicator"]');
-    // The item never binds the key itself, so a hint that drifted from the trigger
-    // Table registers would advertise a key that does nothing. Keycaps follow the host
-    // platform's casing, so the comparison ignores it.
-    expect(hint?.textContent?.toLowerCase()).toContain(
-      ContextMenu.ERASE_TRIGGER[0].toLowerCase(),
+  it("advertises the keys of the command the table runs", async () => {
+    const bindings = { [Table.ERASE_COMMAND]: ["Delete"] };
+    render(
+      <Shortcut.Provider bindings={bindings} os="Windows">
+        <ContextMenu.Default
+          resourceKey={key}
+          targetID={null}
+          selected={["a"]}
+          editable
+          onAddRow={vi.fn()}
+          onAddCol={vi.fn()}
+          onRemoveRow={vi.fn()}
+          onRemoveCol={vi.fn()}
+          onEraseCells={vi.fn()}
+        />
+      </Shortcut.Provider>,
+      { wrapper },
     );
+    const item = (await screen.findByText("Erase cell")).closest("button");
+    const hint = item?.querySelector('[aria-label="shortcut"]');
+    expect(hint?.textContent).toContain("Delete");
   });
 
   it("omits the centering item when onCenteredChange is not provided", () => {

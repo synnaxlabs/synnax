@@ -43,7 +43,7 @@ var _ = Describe("Check: the error of a failed chunk end lookup", func() {
 			cesium.Channel{Key: keys[0], DataType: telem.TimestampT, IsIndex: true},
 			cesium.Channel{Key: keys[1], DataType: telem.Int64T, Index: keys[0]},
 		)).To(Succeed())
-		Expect(db.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
+		Expect(commitFrame(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 			keys,
 			[]telem.Series{
 				telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14),
@@ -152,7 +152,7 @@ var _ = Describe("Check: the error of a failed chunk end lookup", func() {
 	)
 
 	It("Should return no frame beside the error of a Read", func(ctx SpecContext) {
-		Expect(db.Write(ctx, 15*telem.SecondTS, telem.MultiFrame(
+		Expect(commitFrame(ctx, db, 15*telem.SecondTS, telem.MultiFrame(
 			keys,
 			[]telem.Series{
 				telem.NewSeriesSecondsTSV(15, 16),

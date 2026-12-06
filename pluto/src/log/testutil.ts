@@ -62,3 +62,28 @@ export const createAetherSetup =
 /** @returns the initial state of the first log that the `Aether.use` mock mounted. */
 export const initialStateOf = (use: Mock): Record<string, unknown> =>
   use.mock.calls[0][0].initialState;
+
+/**
+ * Returns the Aether module with `Aether.use` routed to mockUse for the log type, for a
+ * `vi.mock("@/aether")` factory. The other Aether consumers, such as Status and Flux,
+ * get the real implementation through the test providers.
+ */
+export const mockLogAether = async (
+  importOriginal: <T>() => Promise<T>,
+  mockUse: Mock,
+): Promise<Record<string, unknown>> => {
+  // vitest types importOriginal only through import() annotations, which lint forbids.
+  const actual = await importOriginal<Record<string, unknown>>();
+  const realAether = actual.Aether as Record<string, unknown>;
+  return {
+    ...actual,
+    Aether: {
+      ...realAether,
+      use: (...args: unknown[]) => {
+        const opts = args[0] as { type?: string } | undefined;
+        if (opts?.type === "log") return mockUse(...args);
+        return (realAether.use as (...a: unknown[]) => unknown)(...args);
+      },
+    },
+  };
+};

@@ -235,6 +235,14 @@ struct Base {
     Source source = Source{std::in_place_type<TextSource>};
     /// @brief directory is the key of the directory that holds the Arc.
     std::optional<x::uuid::UUID> directory;
+    /// @brief reads are the channels that the Arc reads, as the last compile of its
+    /// source that succeeded found them. A graph holds only the channels its functions
+    /// read, since each node config holds its own.
+    std::vector<::synnax::channel::Key> reads = {};
+    /// @brief writes are the channels that the Arc writes, as the last compile of its
+    /// source that succeeded found them. A graph holds only the channels its functions
+    /// write, since each node config holds its own.
+    std::vector<::synnax::channel::Key> writes = {};
 
     static Base parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -365,6 +373,9 @@ std::pair<Arc, x::errors::Error> arc_from_proto(const ::service::arc::pb::Arc &p
 struct RetrieveResponse {
     /// @brief arcs are the arcs the request selects.
     std::vector<Arc> arcs;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

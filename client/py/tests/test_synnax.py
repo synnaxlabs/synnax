@@ -10,21 +10,10 @@
 import subprocess
 import sys
 import threading
-from collections.abc import Iterator
 
 import pytest
 
 import synnax as sy
-
-
-@pytest.fixture
-def fresh_client(login_info: tuple[str, int, str, str]) -> Iterator[sy.Synnax]:
-    host, port, username, password = login_info
-    client = sy.Synnax(
-        host=host, port=port, username=username, password=password, secure=False
-    )
-    yield client
-    client.close()
 
 
 class TestSubClients:
