@@ -172,8 +172,7 @@ func (s *streamer) Flow(ctx signal.Context, opts ...confluence.Option) {
 		}
 		defer func() {
 			// Disconnect and drain the responses before the demands change, or the
-			// relay
-			// can deadlock.
+			// relay can deadlock.
 			disconnect()
 			s.relay.removeDemand(s.addr, state)
 		}()
