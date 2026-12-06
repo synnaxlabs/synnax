@@ -105,3 +105,62 @@ var _ = Describe("Check: a channel edit that reads a hidden channel", func() {
 		},
 	)
 })
+
+var _ = Describe("Check: a channel edit that keeps a hidden read", func() {
+	It("Should refuse an edit of the operations with a denial that hides the "+
+		"channel, and keep the operations", func(ctx SpecContext) {
+		in, out := createChannel(
+			ctx,
+			telem.Float32T,
+		), createChannel(
+			ctx,
+			telem.Float32T,
+		)
+		c := calculation.Calculation{
+			Output:     out.Key(),
+			Expression: "return " + in.Name,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Calculation.NewWriter(tx).Create(ctx, &c)
+		})).To(Succeed())
+		u := MustSucceed(
+			rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{
+				Name: "edit-" + uuid.New().String(),
+			}),
+		)
+		grantOn(
+			ctx,
+			u.ResourceID(),
+			access.AllActions,
+			resource.ID{Type: resource.TypeCalculation},
+		)
+		grantOn(
+			ctx,
+			u.ResourceID(),
+			access.AllActions,
+			append(
+				framer.ResourceIDs(channel.Keys{out.Key()}),
+				channel.ResourceID(out.Key()),
+			)...,
+		)
+		Expect(dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
+			Key: out.Key(),
+			Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
+				Path: []string{"operations"},
+				Value: []channel.Operation{
+					{Type: channel.OperationTypeMax, Duration: telem.Second},
+				},
+			})},
+		})).Error().To(SatisfyAll(
+			MatchError(access.ErrDenied),
+			Not(MatchError(ContainSubstring(strconv.Itoa(int(in.Key()))))),
+			Not(MatchError(ContainSubstring(in.Name))),
+		))
+		var stored calculation.Calculation
+		Expect(layer.Calculation.NewRetrieve().
+			Where(calculation.MatchOutputs(out.Key())).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		Expect(stored.Operations).To(BeEmpty())
+	})
+})
