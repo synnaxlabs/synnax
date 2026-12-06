@@ -113,8 +113,7 @@ var _ = Describe("Sync check", func() {
 					break
 				}
 				// Caller B's sync failed and has not returned. Caller A syncs now. A
-				// sync
-				// that does not wait for B returns inside the window.
+				// sync that does not wait for B returns inside the window.
 				aDone := callWithin(
 					func() error { return b.Sync([]*segment.Handle{h}) },
 				)
