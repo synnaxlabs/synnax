@@ -1548,7 +1548,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const i = r?.pending.findIndex((p) => p.dispatchKey === dispatchKey) ?? -1;
     if (r != null && i !== -1) {
       // The read replaced the base, so the base holds the entry.
-      clearTimeout(r.pending.splice(i, 1)[0].deadline);
+      this.leave(...r.pending.splice(i, 1));
       this.write(key, r);
       if (r.pending.length === 0) this.release(key);
       return;

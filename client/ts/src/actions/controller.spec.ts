@@ -1663,6 +1663,19 @@ describe("actions.Controller", () => {
         expect(await done()).toBe(true);
       });
 
+      it("resolves when a read that holds its dispatch comes before the echo", async () => {
+        const { docs, controller, send } = setupStore();
+        docs.ingest("k", { values: { a: 0 } }, { seq: 1 });
+        const tx = controller.transaction("k");
+        tx.add(set("a", 1));
+        expect(await tx.commit()).toBe(true);
+        const done = watch(tx.settled());
+        expect(await done()).toBe(false);
+        docs.ingest("k", { values: { a: 1 } }, { mode: "set", seq: 2 });
+        controller.applyRemote("k", 2, send.mock.calls[0][2], [set("a", 1)]);
+        expect(await done()).toBe(true);
+      });
+
       it("resolves at once when the commit sent nothing", async () => {
         const { docs, controller } = setupStore();
         prime(docs, "k", { a: 0 });
