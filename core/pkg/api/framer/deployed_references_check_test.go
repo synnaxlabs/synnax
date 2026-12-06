@@ -129,8 +129,10 @@ var _ = Describe("Deployed program reference changes", func() {
 		got = nil
 		mu.Unlock()
 		key := references.Key()
+		stopped := make(chan struct{})
 		go func() {
 			defer GinkgoRecover()
+			defer close(stopped)
 			for {
 				res, err := client.Receive()
 				if err != nil {
@@ -145,6 +147,11 @@ var _ = Describe("Deployed program reference changes", func() {
 				mu.Unlock()
 			}
 		}()
+		// A late append would put the targets of this spec in the got of the next spec.
+		// Receive returns when Ginkgo cancels ctx at the end of the It.
+		DeferCleanup(func() {
+			Eventually(stopped).WithTimeout(5 * time.Second).Should(BeClosed())
+		})
 	}
 	// received returns the targets of each response since open.
 	received := func() []string {
