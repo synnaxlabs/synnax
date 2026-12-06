@@ -69,8 +69,10 @@ half of a delete.
 
 Channel v1 shipped in `core/v0.61.0` and is still the version of `core/v0.62.0`. Phases
 1, 3, and 10 share v2: a phase edits v2 in place while no stable release holds it, and
-mints the next version with the same lines if one does. RFC 0120 Phase 50 builds v3,
-after index channels stop being channels.
+mints the next version with the same lines if one does. Phase 17 added a `rewires` list
+to v2 and to the tombstone, and Phase 43 takes it out of both, in place while no stable
+release holds v2 (§6.14). RFC 0120 Phase 50 builds v3, after index channels stop being
+channels.
 
 | Field         | Bytes         | v1  | v2, Phase 1 | v2, Phase 3 | v2, Phase 10 | v3  |
 | ------------- | ------------- | --- | ----------- | ----------- | ------------ | --- |
@@ -351,27 +353,26 @@ Channel struct {
   each target whose holders changed by resource type and key, and no holder. A subject
   gets a target's sample only when it can retrieve the target.
 - **Retarget**: Oracle generates `Retarget func(e *E, to map[T]T)` for every key
-  reference. The retargets of one action apply as one map, so a swap swaps the lines of
-  a plot and keeps their styles. `Table.Retarget(from, to)` of `main`
-  (`gorp/retarget.go:33`) needs both entries to exist and moves every holder, so a plan
-  calls NEW `Table.RetargetHolders(to, holders...)`, which takes a dead key and moves
-  only the holders that the plan picks, never a holder that keeps. The Tag stays the
-  direction alone; the wiring site gives `channel/tree` the list of holders that `keep`
-  instead (§4.11).
+  reference. The retargets of one action apply as one map. `Table.Retarget(from, to)` of
+  `main` (`gorp/retarget.go:33`) needs both entries to exist and moves every holder, so
+  a plan calls NEW `Table.RetargetHolders(to, holders...)`, which takes a dead key and
+  moves only the holders that the plan picks, never a holder that keeps. The Tag stays
+  the direction alone; the wiring site gives `channel/tree` the list of holders that
+  `keep` instead (§4.11).
 
-| Holder                       | Field                                                           | Kind              | On delete                                                | Direction       | On heal                                                                                                                     |
-| ---------------------------- | --------------------------------------------------------------- | ----------------- | -------------------------------------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Task configs                 | channel fields                                                  | `use`             | `restrict`, as today                                     | per field       | `keep`                                                                                                                      |
-| Line plot, log               | channel lists                                                   | `use`             | `weak` from Phase 33: "deleted channel"; `detach` before | `read`          | `retarget`                                                                                                                  |
-| Schematic symbol, table cell | channel fields                                                  | `use`             | `weak`: "deleted channel"                                | per field       | `retarget`; command fields `keep`                                                                                           |
-| Arc                          | `reads`, `writes`, and the channel inputs of graph node configs | `use`             | `weak`                                                   | `read`, `write` | Text pass (§4.5); graph inputs `retarget`, through the Arc's `Retarget`, which rewrites node configs and the lists together |
-| Arc task                     | `reads`, `writes` of the deployed compile, in its drift record  | `use`             | `weak`                                                   | `read`, `write` | Never; a note until the next deploy                                                                                         |
-| Calculation                  | `output`                                                        | `place`, `unique` | `cascade`                                                | `write`         | Never                                                                                                                       |
-| Calculation                  | `reads`, `operations[].reset`, `primary`                        | `use`             | `weak`                                                   | `read`          | Text pass; `reset`, `primary` `retarget`                                                                                    |
-| Channel                      | `group`                                                         | `place`           | `detach`                                                 | none            | Never                                                                                                                       |
-| Channel                      | `index` (until RFC 0120 Phase 50)                               | `use`             | `restrict`                                               | `read`          | Never                                                                                                                       |
-| Tombstone                    | `group`                                                         | `place`           | `restrict`                                               | none            | Never                                                                                                                       |
-| Status                       | `owner`                                                         | `place`, `unique` | `cascade`                                                | none            | Never                                                                                                                       |
+| Holder                       | Field                                                             | Kind              | On delete                                                | Direction       | On heal                                                                                                                     |
+| ---------------------------- | ----------------------------------------------------------------- | ----------------- | -------------------------------------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Task configs                 | channel fields                                                    | `use`             | `restrict`, as today                                     | per field       | `keep`                                                                                                                      |
+| Line plot, log               | channel lists                                                     | `use`             | `weak` from Phase 33: "deleted channel"; `detach` before | `read`          | `retarget`                                                                                                                  |
+| Schematic symbol, table cell | channel fields                                                    | `use`             | `weak`: "deleted channel"                                | per field       | `retarget`; command fields `keep`                                                                                           |
+| Arc                          | `reads`, `writes`, and the channel inputs of graph node configs   | `use`             | `weak`                                                   | `read`, `write` | Text pass (§4.5); graph inputs `retarget`, through the Arc's `Retarget`, which rewrites node configs and the lists together |
+| Arc task                     | `reads`, `writes` of the deployed compile, in its drift record    | `use`             | `weak`                                                   | `read`, `write` | Never; a note until the next deploy                                                                                         |
+| Calculation                  | `output`                                                          | `place`, `unique` | `cascade`                                                | `write`         | Never                                                                                                                       |
+| Calculation                  | `reads`, `operations[].reset`, `primary` (from RFC 0120 Phase 21) | `use`             | `weak`                                                   | `read`          | Text pass; `reset`, `primary` `retarget`                                                                                    |
+| Channel                      | `group`                                                           | `place`           | `detach`                                                 | none            | Never                                                                                                                       |
+| Channel                      | `index` (until RFC 0120 Phase 50)                                 | `use`             | `restrict`                                               | `read`          | Never                                                                                                                       |
+| Tombstone                    | `group`                                                           | `place`           | `restrict`                                               | none            | Never                                                                                                                       |
+| Status                       | `owner`                                                           | `place`, `unique` | `cascade`                                                | none            | Never                                                                                                                       |
 
 Nothing cascades to a channel (RFC 0100 §4.5). A delete runs through its plan (§4.11). A
 heal moves a schematic's display fields to the channel that takes the path, but its
@@ -384,7 +385,9 @@ so a delete with no picks fails with the restrict error (`core/pkg/api/restrict.
 
 A calculation has no name and no folder: both are those of its output channel. The live
 file `schemas/synnax/calculation.oracle` follows. Its v0 version file keeps the
-declarations with the `@key` and `@go` lines only.
+declarations with the `@key` and `@go` lines only. Phase 3 ships the record without
+`primary`, which lands with its first reader, RFC 0120 Phase 21: that phase adds it to
+v0 in place while no stable release holds v0, and mints v1 if one does.
 
 ```
 Key = uuid
@@ -436,7 +439,8 @@ Calculation struct {
 | read key             | 4                    | `00 10 00 05`                          |
 | read key             | 4                    | `00 10 00 06`                          |
 
-The example value is 86 B. The Pebble key is `gorp.Calculation` and the 16 key bytes.
+The example value is 86 B, or 81 B without `primary`. The Pebble key is
+`gorp.Calculation` and the 16 key bytes.
 
 - **`output`**: At most one calculation per channel. A delete of the channel deletes the
   calculation, then its status. Code finds a calculation with one probe of the `output`
@@ -532,14 +536,12 @@ The example value is 86 B. The Pebble key is `gorp.Calculation` and the 16 key b
   (`core/pkg/service/metrics/metrics.go:80-93`).
 - **Text pass**: A plan that changes a path (§4.11) lexes the text of every Arc and
   calculation outside the write lock, so a holder whose last compile failed is still
-  found. A token whose path the action gives to another channel keeps it: it follows the
-  measurement and binds the new holder at the next compile. A token whose path no
-  channel holds after the action gets `update_text`, with no choice. A tombstone's path
-  counts as held: a token that names it follows the tombstone when the action changes
-  that path, so the text binds at the heal. All edits of one holder come from one lex.
-  The helper is a pure function in `arc/go` (precedent: `arc/go/lsp/rename.go:114`). The
-  Arc service writes text actions, as the Core already does
-  (`core/pkg/service/arc/actions.go:106`).
+  found. A token whose path no channel holds after the action gets `update_text`, with
+  no choice. A tombstone's path counts as held: a token that names it follows the
+  tombstone when the action changes that path, so the text binds at the heal. All edits
+  of one holder come from one lex. The helper is a pure function in `arc/go` (precedent:
+  `arc/go/lsp/rename.go:114`). The Arc service writes text actions, as the Core already
+  does (`core/pkg/service/arc/actions.go:106`).
 - **Form**: An edit writes the bare form only when every segment is an identifier and
   none is an Arc keyword, literal, or type name, and the name does not clash with a
   variable or a module member. Until the quotes land, an edit of any other path is not
@@ -786,8 +788,9 @@ or without the flag.
   cannot retrieve, before any plan, so an apply never acts on effects that the caller
   could not see. The refusal names the key that the caller sent. The API layer checks
   every entry of every plan that it returns, the plan in an `impact.PlanChangedError`
-  included. A plan that holds an entry for a record that the caller cannot retrieve
-  fails the request with an access error that names no record
+  included. A plan that holds an entry for a record that the caller cannot retrieve, or
+  a tombstone entry whose path passes a folder that the caller cannot retrieve, as for a
+  channel's `path` (§4.2), fails the request with an access error that names no record
   (`core/pkg/api/bind/write.go:188`), so no plan shows a record that the caller cannot
   see. The `kept` count names no record and is not checked. Applying an entry needs
   update access on its record, or delete access for a delete. An entry that the caller
@@ -815,10 +818,12 @@ or without the flag.
   own schema, `schemas/synnax/impact_api.oracle`, which imports `impact`, `channel`, and
   `group`. `impact.oracle` keeps the plan, its entries, and the effect list, and imports
   only `resource`. A plan carries a token, an 8 B xxHash-64 over length-prefixed fields:
-  the change and each entry. A pick names an entry by its record and covers every change
-  of that record in the plan. A tombstone entry carries its `path`, with segments joined
-  by `.`. The Console shows one dialog for every plan; the clients, imports, and Git
-  apply pass picks.
+  the change and each entry. A pick names a record and covers each entry of that record
+  that offers the pick. An entry that offers no choice, such as a text edit, applies
+  whatever the picks, so a `keep` on an Arc keeps its heal links and still edits its
+  text. A pick that no entry of its record offers fails as an invalid choice. A
+  tombstone entry carries its `path`, with segments joined by `.`. The Console shows one
+  dialog for every plan; the clients, imports, and Git apply pass picks.
 - **Check at apply**: Parses and lexing run outside the write lock. Under it, the Core
   plans the Gorp entries again and compares each text holder's hash; a holder that
   changed reruns its edit once, inline, with no retry loop. It also lexes each text
@@ -829,7 +834,8 @@ or without the flag.
   schematic symbol or table cell keeps the dead key and shows "deleted channel", and a
   line plot or log keeps it too from Phase 33 (it detaches before). A rename or a move:
   the text pass (§4.5). A create, rename, or move onto a tombstone's path: the heal
-  (§4.12). A rename onto a taken path fails, as on `main`.
+  (§4.12). A rename onto a taken path fails, and so does a request whose renames chain
+  or swap names, as on `main` (`core/pkg/service/channel/writer.go:1312`).
 
 ### 4.12 Tombstones and heals
 
@@ -878,8 +884,11 @@ lines, about 2,000 hand-written lines each. Phase 13 landed on `main` in #6416
 (SY-5020), and Phase 32, which drops the folder naming rules, in #9426 (SY-6393). Phases
 34 to 38, path history and measured reads, and Phase 41, the routing of every path
 write, are dropped (§6.14, §8). The table keeps all these numbers, so the numbers of the
-later phases do not change. Phase 31 is a small switch, Phase 39 is documentation, Phase
-40 splits the impact service, and Phase 42 brings the number rule to every lookup.
+later phases do not change. Phases 43 to 45 take the code of the dropped designs out of
+`main`: the `rewires` list (§6.14), the hidden entries of a plan (§4.11), and the holder
+filter of the reference change signal (§4.3). Phase 31 is a small switch, Phase 39 is
+documentation, Phase 40 splits the impact service, and Phase 42 brings the number rule
+to every lookup.
 
 - **Names**: Phase 5 gives Arc the quoted token, and Phase 10 the path filter. Phases 25
   to 30 add bare paths, the two lists, the lookup at each compile, the text pass, the
@@ -927,6 +936,7 @@ the issues of these phases take their blockers from this table too.
 | 25    | RFC 0120 Phase 1, which carries code moves that it needs                                                                          |
 | 29    | Phase 40, which moves the folder edits to `channel/tree`                                                                          |
 | 39    | RFC 0120 Phases 20 to 28 and 52                                                                                                   |
+| 44    | Phase 29's first PR (SY-6541), the rename plan with its heals, whose hidden entries it takes out                                  |
 
 Other RFCs wait on this one: RFC 0120 Phases 21 and 24 on Phase 3, the calculation
 record, which also stops the Core from reading node bits; RFC 0120 Phase 43 on Phase 29,
@@ -979,6 +989,9 @@ RFC 0121 moves the storage half of create, rename, and delete out of the commit 
 | 40    | Move channel folder edits and heal policies to channel/tree | `core/pkg/service/channel/tree`, `core/pkg/service/impact`, `schemas/synnax/impact_api.oracle`, `core/pkg/api/impact`, `client/ts/src/impact`, `client/py/synnax/impact`                                                                                                                                                                                                                                                                                                                                                                                                  | 15, 16, 18    |
 | 41    | Drop the routing of every path write from the RFC           | `docs/tech/rfc/0119-channel-names-references-and-records.md`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | -             |
 | 42    | Read a digit-only string as a path in every lookup          | `core/pkg/service/channel`, `client/ts/src/channel`, `client/ts/src/framer`, `client/py/synnax/channel`, `client/cpp/channel`, `console/src/feature/labjack/task`, `console/src/feature/modbus/task`, `console/src/feature/ni/task`                                                                                                                                                                                                                                                                                                                                       | 12            |
+| 43    | Remove rewires from channels and tombstones                 | `schemas/synnax/channel.oracle`, `schemas/synnax/versions/channel/v2.oracle`, `core/pkg/service/channel`, `core/pkg/service/channel/tree`, `core/pkg/service`                                                                                                                                                                                                                                                                                                                                                                                                             | 17, 40        |
+| 44    | Refuse plans that hold a record the caller cannot retrieve  | `schemas/synnax/impact.oracle`, `schemas/synnax/impact_api.oracle`, `core/pkg/service/impact`, `core/pkg/service/channel/tree`, `core/pkg/api/impact`, `client/ts/src/impact`, `client/py/synnax/impact`, `console/src/platform/impact`                                                                                                                                                                                                                                                                                                                                   | 40            |
+| 45    | Filter reference change samples by target access only       | `core/pkg/api/framer`, `core/pkg/service/signals`, `core/pkg/service`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | 2             |
 
 ## 6 Resolved decisions
 
