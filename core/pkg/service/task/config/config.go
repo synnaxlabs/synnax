@@ -52,14 +52,14 @@ type Store interface {
 	) (Record, error)
 	// Edit applies the path actions at cursors to the record stored under key, removes
 	// each part that references a part of a record that no longer exists, as Detach
-	// does, then prepares the result as Prepare does. A part of the result that fails a
-	// check against other records passes when the stored part with its key fails too,
-	// so an edit keeps a break that the record already had and refuses a new one. Each
-	// cursor is past the segment that names the config. Edit returns the record to
-	// write, and whether it differs from the result of the actions alone, such as by a
-	// filled default or a removed part. It returns an error wrapping query.ErrNotFound
-	// when no record exists, or validate.ErrValidation when an action or the result is
-	// not valid.
+	// does, then prepares the result as Prepare does. An error of a check against other
+	// records passes when the stored record had one at the same path, with the same
+	// value there, so an edit keeps a break that the record already had and refuses a
+	// new one. Each cursor is past the segment that names the config. Edit returns the
+	// record to write, and whether it differs from the result of the actions alone,
+	// such as by a filled default or a removed part. It returns an error wrapping
+	// query.ErrNotFound when no record exists, or validate.ErrValidation when an action
+	// or the result is not valid.
 	Edit(
 		ctx context.Context,
 		snap gorp.Snapshot,

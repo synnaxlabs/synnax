@@ -12,6 +12,7 @@ package bus_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strconv"
 	"uuid"
 
@@ -651,20 +652,78 @@ var _ = Describe("Service", func() {
 			Expect(st.Description).To(ContainSubstring("binds no channels"))
 		})
 
-		It("Should accept a save of a target whose only field on a channel an ICD "+
-			"edit removed", func(ctx SpecContext) {
-			stored := target(nil)
-			stored["key"] = "pump"
-			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
-				"targets": []any{stored},
-			}))
-			Expect(apply(ctx, remove(
-				valveField.Base().Key.String(),
-				"messages", command.Key.String(), "payload", "fields",
-			))).To(Succeed())
-			stored["period"] = 100 * telem.Millisecond
-			MustSucceed2(svc.Write.Edit(ctx, db, key, "", setList("targets", stored)))
-		})
+		Describe("A save after an ICD edit removes the only field on a channel",
+			func() {
+				var key task.Key
+				BeforeEach(func(ctx SpecContext) {
+					stored := target(nil)
+					stored["key"] = "pump"
+					key = MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+						"targets": []any{stored},
+					}))
+					Expect(apply(ctx, remove(
+						valveField.Base().Key.String(),
+						"messages", command.Key.String(), "payload", "fields",
+					))).To(Succeed())
+				})
+
+				// unit returns the target that the edit left, with the unit field bound
+				// to binding.
+				unit := func(binding map[string]any) map[string]any {
+					b := map[string]any{"field": unitField.Base().Key}
+					maps.Copy(b, binding)
+					return map[string]any{
+						"key": "pump",
+						"icd": ic.Key,
+						"message": map[string]any{
+							"message":  command.Key,
+							"bindings": []any{b},
+						},
+					}
+				}
+				fixed := map[string]any{
+					"type":  "value",
+					"value": map[string]any{"type": "unsigned", "value": 3},
+				}
+
+				It("Should accept a save that keeps the break", func(ctx SpecContext) {
+					t := target(nil)
+					t["key"] = "pump"
+					t["period"] = 100 * telem.Millisecond
+					MustSucceed2(
+						svc.Write.Edit(ctx, db, key, "", setList("targets", t)),
+					)
+				})
+
+				It("Should accept a save that gives another field a fixed value",
+					func(ctx SpecContext) {
+						MustSucceed2(svc.Write.Edit(
+							ctx, db, key, "", setList("targets", unit(fixed)),
+						))
+					},
+				)
+
+				It("Should refuse the break again once a save binds a channel",
+					func(ctx SpecContext) {
+						rec, _ := MustSucceed2(svc.Write.Edit(
+							ctx, db, key, "", setList("targets", unit(map[string]any{
+								"type": "channel", "channel": valve,
+							})),
+						))
+						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+							return rec.Write(ctx, tx)
+						})).To(Succeed())
+						Expect(svc.Write.Edit(
+							ctx, db, key, "", setList("targets", unit(fixed)),
+						)).Error().To(SatisfyAll(
+							MatchError(validate.ErrValidation),
+							MatchError(ContainSubstring("targets.0.message.message: "+
+								"message Command binds no channels")),
+						))
+					},
+				)
+			},
+		)
 
 		It("Should keep a target whose message an ICD edit removes and report it "+
 			"on the task status", func(ctx SpecContext) {

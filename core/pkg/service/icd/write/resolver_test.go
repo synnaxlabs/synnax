@@ -271,7 +271,7 @@ var _ = Describe("Resolver", func() {
 				writeAt(1, given.Key, writeOf(tagged)),
 				writeAt(2, given.Key, writeOf(binary)),
 			)).To(MatchError(
-				"targets.1.message.bindings: message Tagged binds no channels",
+				"targets.1.message.message: message Tagged binds no channels",
 			))
 		})
 
@@ -288,7 +288,7 @@ var _ = Describe("Resolver", func() {
 					nil,
 					testutil.KeepAt("targets.0."),
 				)).To(MatchError(
-					"targets.1.message.bindings: message Tagged binds no channels",
+					"targets.1.message.message: message Tagged binds no channels",
 				))
 			},
 		)
@@ -476,7 +476,7 @@ var _ = Describe("Resolver", func() {
 			},
 			Entry("no channel binding",
 				writeOf(counts, valueOf(unit.Base().Key, icd.UnsignedWriteValue{})),
-				"targets.0.message.bindings: message Counts binds no channels",
+				"targets.0.message.message: message Counts binds no channels",
 			),
 			Entry("a value of another kind than its field",
 				writeOf(
@@ -627,7 +627,7 @@ var _ = Describe("Resolver", func() {
 			ctx SpecContext,
 		) {
 			Expect(check(ctx, writeAt(0, given.Key, writeOf(tagged)))).
-				To(MatchError("targets.0.message.bindings: message Tagged binds no channels"))
+				To(MatchError("targets.0.message.message: message Tagged binds no channels"))
 		})
 
 		It("Should refuse a write that binds a field of a message with no fields", func(
