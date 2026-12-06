@@ -101,8 +101,8 @@ func (r Retrieve[K, E]) HasPrefix() bool { return r.prefix != nil }
 // HasFilterKeys returns true if the resolved filter is bounded by a primary
 // key set — either set directly via Where(MatchKeys(...)) or carried by an
 // indexed filter (LookupIndex.Filter / SortedIndex.Filter) whose keys have
-// already been resolved. Note that for filters carrying a deferred resolver,
-// this returns false until resolveFilter has populated keys.
+// already been resolved. For filters carrying a deferred resolver, this returns false
+// until resolveFilter has populated keys.
 func (r Retrieve[K, E]) HasFilterKeys() bool { return r.filter.keys.Bounded() }
 
 // GetFilterKeys returns the resolved filter's primary key set, or nil if the
@@ -164,7 +164,6 @@ func (r Retrieve[K, E]) OrderBy(o OrderQuery[K, E]) Retrieve[K, E] {
 	return r
 }
 
-// hasOrderBy returns true if OrderBy was set on the query.
 func (r Retrieve[K, E]) hasOrderBy() bool { return r.orderBy != nil }
 
 // Validate attaches a batch validator that runs once on the final bound

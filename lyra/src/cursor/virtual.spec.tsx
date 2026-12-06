@@ -13,35 +13,7 @@ import { type ReactElement, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Cursor } from "@/cursor";
-
-// useVirtualDrag drives the gesture through pointer capture (el.onpointermove, plus a
-// once-only pointerup listener on the element). The shared setup file stubs the capture
-// APIs with no-ops, so install a faithful per-element implementation and restore the
-// stubs afterwards.
-const installPointerCapture = () => {
-  const captured = new WeakMap<HTMLElement, Set<number>>();
-  const setPointerCapture = vi.fn(function (this: HTMLElement, id: number) {
-    const ids = captured.get(this) ?? new Set<number>();
-    ids.add(id);
-    captured.set(this, ids);
-  });
-  const releasePointerCapture = vi.fn(function (this: HTMLElement, id: number) {
-    captured.get(this)?.delete(id);
-  });
-  const hasPointerCapture = vi.fn(function (this: HTMLElement, id: number) {
-    return captured.get(this)?.has(id) ?? false;
-  });
-  HTMLElement.prototype.setPointerCapture = setPointerCapture;
-  HTMLElement.prototype.releasePointerCapture = releasePointerCapture;
-  HTMLElement.prototype.hasPointerCapture = hasPointerCapture;
-  return { setPointerCapture, releasePointerCapture, hasPointerCapture };
-};
-
-const restorePointerCapture = () => {
-  HTMLElement.prototype.setPointerCapture = () => {};
-  HTMLElement.prototype.releasePointerCapture = () => {};
-  HTMLElement.prototype.hasPointerCapture = () => false;
-};
+import { installPointerCapture, restorePointerCapture } from "@/cursor/testutil";
 
 type VirtualProps = Omit<Cursor.UseVirtualDragProps, "ref">;
 
@@ -262,5 +234,59 @@ describe("Cursor.useVirtualDrag", () => {
     unmount();
     down(el, 0, 0);
     expect(onStart).not.toHaveBeenCalled();
+  });
+
+  describe("drag scope", () => {
+    const renderInScope = (
+      props: VirtualProps,
+      scope: Cursor.DragListener,
+    ): { el: HTMLElement; unmount: () => void } => {
+      const c = render(
+        <Cursor.DragScope {...scope}>
+          <Harness {...props} />
+        </Cursor.DragScope>,
+      );
+      return { el: c.getByTestId("target"), unmount: c.unmount };
+    };
+
+    it("should tell the scope when a press starts and when it ends", () => {
+      const scope = { onStart: vi.fn(), onEnd: vi.fn() };
+      const { el } = renderInScope({}, scope);
+      down(el, 0, 0);
+      expect(scope.onStart).toHaveBeenCalledTimes(1);
+      move(el, 20, 0);
+      expect(scope.onEnd).not.toHaveBeenCalled();
+      up(el, 20, 0);
+      expect(scope.onEnd).toHaveBeenCalledTimes(1);
+    });
+
+    it("should hold the drag's own start and end inside the scope's", () => {
+      const calls: string[] = [];
+      const { el } = renderInScope(
+        { onStart: () => calls.push("start"), onEnd: () => calls.push("end") },
+        {
+          onStart: () => calls.push("scope start"),
+          onEnd: () => calls.push("scope end"),
+        },
+      );
+      down(el, 0, 0);
+      up(el, 20, 0);
+      expect(calls).toEqual(["scope start", "start", "end", "scope end"]);
+    });
+
+    it("should end the scope's drag when the element unmounts during a press", () => {
+      const scope = { onStart: vi.fn(), onEnd: vi.fn() };
+      const { el, unmount } = renderInScope({}, scope);
+      down(el, 0, 0);
+      unmount();
+      expect(scope.onEnd).toHaveBeenCalledTimes(1);
+    });
+
+    it("should tell the scope nothing when the element unmounts with no press", () => {
+      const scope = { onStart: vi.fn(), onEnd: vi.fn() };
+      const { unmount } = renderInScope({}, scope);
+      unmount();
+      expect(scope.onEnd).not.toHaveBeenCalled();
+    });
   });
 });

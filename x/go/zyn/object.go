@@ -58,7 +58,6 @@ func (o ObjectZ) fieldByName(v reflect.Value, field string) reflect.Value {
 // Optional marks the object field as optional. Optional fields can be nil or omitted.
 func (o ObjectZ) Optional() ObjectZ { o.optional = true; return o }
 
-// objectShape represents the shape of an object schema.
 type objectShape struct {
 	fields map[string]Shape
 	baseZ

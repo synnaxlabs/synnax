@@ -10,8 +10,11 @@
 package fs_test
 
 import (
+	"bytes"
 	"os"
+	"strconv"
 	"syscall"
+	"testing"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -143,6 +146,40 @@ var _ = Describe("Mem", func() {
 				})
 			})
 		}
+	})
+
+	It("Should grow a file past its end in one step, with zeros in the gap", func() {
+		fsys := fs.NewMem()
+		f := MustOpen(fsys.Open("f.bin", os.O_CREATE|os.O_RDWR))
+		MustSucceed(f.WriteAt(bytes.Repeat([]byte{0xff}, 8), 0))
+		Expect(f.Truncate(2)).To(Succeed())
+		MustSucceed(f.WriteAt([]byte{1, 2}, 6))
+		Expect(MustSucceed(f.Stat()).Size()).To(BeEquivalentTo(8))
+		read := make([]byte, 8)
+		MustSucceed(f.ReadAt(read, 0))
+		Expect(read).To(Equal([]byte{0xff, 0xff, 0, 0, 0, 0, 1, 2}))
+
+		tail := []byte{1, 2}
+		// growAllocs returns the allocations of a write at offset into an empty file.
+		// AllocsPerRun counts the allocations of the whole process and returns the
+		// integer part of their mean, so other goroutines must allocate runs times or
+		// more to change it.
+		growAllocs := func(offset int64) float64 {
+			GinkgoHelper()
+			const runs = 100
+			// AllocsPerRun calls the function once more before it counts.
+			files := make([]fs.File, runs+1)
+			for i := range files {
+				name := strconv.FormatInt(offset, 10) + "-" + strconv.Itoa(i) + ".bin"
+				files[i] = MustOpen(fsys.Open(name, os.O_CREATE|os.O_RDWR))
+			}
+			next := 0
+			return testing.AllocsPerRun(runs, func() {
+				MustSucceed(files[next].WriteAt(tail, offset))
+				next++
+			})
+		}
+		Expect(growAllocs(1 << 16)).To(Equal(growAllocs(1 << 10)))
 	})
 
 	It("Should advance the modification time on every write", func() {

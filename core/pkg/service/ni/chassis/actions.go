@@ -22,31 +22,20 @@ func (CreatePayload) Handle(Chassis) (Chassis, error) {
 
 // Handle applies the set to the chassis.
 func (p SetPayload) Handle(c Chassis) (Chassis, error) {
-	return apply(c, patch.Set(p))
+	return patch.Apply(c, patch.Set(p))
 }
 
 // Handle applies the remove to the chassis.
 func (p RemovePayload) Handle(c Chassis) (Chassis, error) {
-	return apply(c, patch.Remove(p))
+	return patch.Apply(c, patch.Remove(p))
 }
 
 // Handle applies the insert to the chassis.
 func (p InsertPayload) Handle(c Chassis) (Chassis, error) {
-	return apply(c, patch.Insert(p))
+	return patch.Apply(c, patch.Insert(p))
 }
 
 // Handle applies the move to the chassis.
 func (p MovePayload) Handle(c Chassis) (Chassis, error) {
-	return apply(c, patch.Move(p))
-}
-
-func apply[A patch.Action](c Chassis, a A) (Chassis, error) {
-	p, err := patch.Begin(a)
-	if err == nil {
-		err = c.Patch(p)
-	}
-	if err != nil {
-		return Chassis{}, err
-	}
-	return c, nil
+	return patch.Apply(c, patch.Move(p))
 }

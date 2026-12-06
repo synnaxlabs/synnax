@@ -269,79 +269,79 @@ export const refresh = <Query extends query.Params, Data extends query.Data>(
   ensureFetch(params, fetchParams).catch(() => {});
 };
 
-export interface PendingFetch<Data> {
-  /** The promise the attempt being replayed suspended on, if there is one. */
-  promise: Promise<Data> | null;
-  /** Records the promise this attempt suspends on. */
-  set: (promise: Promise<Data>) => void;
-  /**
-   * Wraps a value as {@link fulfilled} does, but returns the same promise while the
-   * value stays the same. A replay must pass `use` the promise its attempt read.
-   */
-  fulfill: (value: Data) => Promise<Data>;
+export interface PendingFetch {
+  /** The promises the attempt being replayed passed to `use`, by call. */
+  signals: readonly Promise<void>[];
+  /** Records the promise this attempt passes to its `use` call at the index. */
+  hold: (index: number, signal: Promise<void>) => Promise<void>;
 }
 
 /**
- * Remembers the promise an attempt suspends on until the render commits. React ends
- * a replayed component's recorded hook list at its `use` call, so an attempt that
- * suspended has to resume through the same promise. Reaching the answer any other
- * way leaves every hook after the read reading a list that has already run out.
+ * Remembers the promises an attempt suspends on until the render commits. React 19
+ * gives a replayed `use` call the promise its attempt recorded at the same call, and
+ * ends a replayed component's recorded hook list at that call. A replay must pass the
+ * same promise to each `use` call, or React logs an uncached promise and every hook
+ * after the read reads a list that has already run out.
  * @returns a new object on each render, so a compiled caller runs again any call that
- * takes it, such as {@link promiseFor}.
+ * takes it, such as {@link signalFor}.
  */
-export const usePendingFetch = <Query extends query.Params, Data>(
+export const usePendingFetch = <Query extends query.Params>(
   q: Query | null,
-): PendingFetch<Data> => {
-  // A replay must read the promise its suspended attempt wrote, which only a ref holds
+): PendingFetch => {
+  // A replay must read the promises its suspended attempt wrote, which only a ref holds
   // across the replay.
   "use no memo";
-  const pending = useRef<{ query: Query | null; promise: Promise<Data> } | null>(null);
-  const settled = useRef<{ value: Data; promise: Promise<Data> } | null>(null);
+  const pending = useRef<{ query: Query | null; signals: Promise<void>[] } | null>(
+    null,
+  );
   useLayoutEffect(() => {
     pending.current = null;
   });
   /* eslint-disable synnax/react-compiler */
   const held = pending.current;
   return {
-    promise: held != null && held.query === q ? held.promise : null,
-    set: (promise) => {
-      pending.current = { query: q, promise };
-    },
-    fulfill: (value) => {
-      if (settled.current == null || settled.current.value !== value)
-        settled.current = { value, promise: fulfilled(value) };
-      return settled.current.promise;
+    signals: held != null && held.query === q ? held.signals : [],
+    hold: (index, signal) => {
+      if (pending.current?.query !== q) pending.current = { query: q, signals: [] };
+      pending.current.signals[index] = signal;
+      return signal;
     },
   };
   /* eslint-enable synnax/react-compiler */
 };
 
-/**
- * @returns a promise already fulfilled with the value, so `use` reads it without
- * suspending. A hook that suspended must call `use` again when it finishes, or React
- * flags the read as a conditional `use`. Call `use` in the hook itself: the compiler
- * caches a call to a plain function, which would skip a `use` inside it.
- */
-export const fulfilled = <Data>(value: Data): Promise<Data> =>
-  Object.assign(Promise.resolve(value), { status: "fulfilled" as const, value });
+const READY: Promise<void> = Object.assign(Promise.resolve(), {
+  status: "fulfilled" as const,
+  value: undefined,
+});
+
+/** @returns the answer the query settled to, if the local cache holds one. */
+export const settledFor = <Query extends query.Params, Data>(
+  params: RetrieveParams<Query>,
+  local: LocalCache<Data>,
+): Settled<Data> | undefined => local.settled.get(query.hash(params.query));
 
 /**
- * @returns the promise a suspending read passes to `use`: the one the replayed attempt
- * suspended on, the settled answer, or a new fetch.
- * @throws the error the query last settled to.
+ * @returns the promise a read passes to its `use` call at the index: the one the
+ * replayed attempt passed there, a fulfilled one when the read's state holds an answer,
+ * or one that resolves when the query's fetch ends. It never rejects and carries no
+ * answer: after its `use`, the read answers from its state, and calls `use` at the next
+ * index when the state holds none.
  */
-export const promiseFor = <Query extends query.Params, Data extends query.Data>(
+export const signalFor = <Query extends query.Params, Data extends query.Data>(
   params: RetrieveParams<Query>,
   fetchParams: EnsureFetchParams<Query, Data>,
-  pending: PendingFetch<Data>,
-): Promise<Data> => {
-  if (pending.promise != null) return pending.promise;
-  const settled = fetchParams.local.settled.get(query.hash(params.query));
-  if (settled != null) {
-    if ("error" in settled) throw settled.error;
-    return pending.fulfill(settled.data);
-  }
-  const promise = ensureFetch(params, fetchParams);
-  pending.set(promise);
-  return promise;
+  pending: PendingFetch,
+  index: number,
+  answered: boolean,
+): Promise<void> => {
+  const held = pending.signals[index];
+  if (held != null) return held;
+  if (answered) return pending.hold(index, READY);
+  // A failed fetch settles its error first, and the read throws it from there.
+  const ended = ensureFetch(params, fetchParams).then(
+    () => {},
+    () => {},
+  );
+  return pending.hold(index, ended);
 };

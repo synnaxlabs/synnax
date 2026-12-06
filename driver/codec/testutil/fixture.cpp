@@ -29,7 +29,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/json/pointer.h"
 #include "x/cpp/json/text.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -96,8 +96,6 @@ Message parse_message(const nlohmann::json &m) {
         .name = m["name"].get<std::string>(),
         .payload = decltype(Message::payload)::parse(parser),
     };
-    // A fixture may hold a bit length, name, or delimiter that the schema refuses, to
-    // test the codec's own check of it.
     for (const auto &err:
          parser.error_json().value("errors", nlohmann::json::array())) {
         const auto path = err["path"].get<std::string>();

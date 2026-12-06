@@ -39,10 +39,6 @@ class ArcClient(ResourceClient):
         toolbar.wait_for(state="visible", timeout=5000)
 
     def _get_controls(self) -> Locator:
-        """Get the Arc editor controls locator.
-
-        :returns: Locator for the Arc editor controls section.
-        """
         controls = self.layout.page.locator(self.CONTROLS_CLASS)
         controls.wait_for(state="visible", timeout=5000)
         return controls

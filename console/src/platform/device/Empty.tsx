@@ -65,8 +65,10 @@ const Body = ({
 }: BodyProps): ReactElement => {
   const ctx = Form.useContext();
   const isPreview = Task.useIsPreview(ctx);
-  const canConnect = Access.useCreateGranted(device.TYPE_RESOURCE_ID);
-  const handleChange = useHandleChange(onConfigure, retrieve);
+  const canConnect = Access.useCreateGranted(
+    connect.resource ?? device.TYPE_RESOURCE_ID,
+  );
+  const handleChange = useHandleChange(onConfigure, path.config.device, retrieve);
   if (any)
     return (
       <Empty.Action

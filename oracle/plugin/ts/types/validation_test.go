@@ -60,6 +60,167 @@ var _ = Describe("Validation Rules", func() {
 			ToContain(`.regex(/^[a-z]+$/)`)
 	})
 
+	It(
+		"Should write bigint literals for the defaults and rules of int64 fields",
+		func() {
+			resp := MustGenerate(`
+			@ts output "out"
+
+			Counter struct {
+				count int64 = 5
+				steps uint64[] = [1, 2]
+				limit uint64 @validate {
+					required
+					min 1
+					max 10
+				}
+				shown uint64 = 3 { @ts type "number" }
+			}
+		`, "counter", loader, p)
+			ExpectContent(resp, "types.gen.ts").ToContain(
+				"count: z.int64().default(5n),",
+				"steps: z.uint64().array().default([1n, 2n]),",
+				`limit: z.uint64().refine((v) => v !== 0n, "Limit is required").min(1n).max(10n),`,
+				"shown: z.int().nonnegative().default(3),",
+			)
+		},
+	)
+
+	It(
+		"Should write the tuple default of a fixed-size array with its ts type override",
+		func() {
+			resp := MustGenerate(`
+			@ts output "out"
+
+			Counter struct {
+				shown uint64[2] = [1, 1] { @ts type "number" }
+				wide int32[2] = [1, 1] { @ts type "int64" }
+			}
+		`, "counter", loader, p)
+			ExpectContent(resp, "types.gen.ts").ToContain(
+				"shown: z.tuple([z.int().nonnegative(), z.int().nonnegative()]).default([1, 1]),",
+				"wide: z.tuple([z.int64(), z.int64()]).default([1n, 1n]),",
+			)
+		},
+	)
+
+	It(
+		"Should write bigint literals for the gt and multiple_of bounds of int64",
+		func() {
+			resp := MustGenerate(`
+			@ts output "out"
+
+			Counter struct {
+				count int64 @validate {
+					gt          0
+					multiple_of 4
+				}
+			}
+		`, "counter", loader, p)
+			ExpectContent(resp, "types.gen.ts").
+				ToContain("count: z.int64().gt(0n).multipleOf(4n),")
+		},
+	)
+
+	It(
+		"Should write bigint literals for the int64 members of a struct default",
+		func() {
+			resp := MustGenerate(`
+			@ts output "out"
+
+			Inner struct {
+				count int64
+				shown int64 { @ts type "number" }
+			}
+
+			Outer struct {
+				inner Inner = { count = 5, shown = 6 }
+			}
+		`, "outer", loader, p)
+			ExpectContent(resp, "types.gen.ts").
+				ToContain("inner: innerZ.prefault({ count: 5n, shown: 6 }),")
+		},
+	)
+
+	It(
+		"Should write number literals for an int64 type with a ts type override",
+		func() {
+			resp := MustGenerate(`
+			@ts output "out"
+
+			Count uint64 {
+				@ts type "number"
+			}
+
+			Counter struct {
+				count Count = 5 @validate { min 1 }
+			}
+		`, "counter", loader, p)
+			ExpectContent(resp, "types.gen.ts").ToContain(".min(1).default(5)")
+		},
+	)
+
+	It("Should write bigint literals for a ts type override to int64", func() {
+		resp := MustGenerate(`
+			@ts output "out"
+
+			Count int32 {
+				@ts type "uint64"
+			}
+
+			Counter struct {
+				count Count = 5 @validate { min 1 }
+				n     int32 = 7 {
+					@ts type "int64"
+					@validate max 9
+				}
+			}
+		`, "counter", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			".min(1n).default(5n)",
+			"n: z.int64().max(9n).default(7n),",
+		)
+	})
+
+	DescribeTable(
+		"Should escape each character that would end the regex literal",
+		func(field, expected string) {
+			resp := MustGenerate(`
+			@ts output "out"
+
+			Item struct {
+				`+field+`
+			}
+		`, "item", loader, p)
+			ExpectContent(resp, "types.gen.ts").ToContain(expected)
+		},
+		Entry(
+			"optional field",
+			`path string? @validate { pattern "^a/b$" }`,
+			`.regex(/^a\/b$/)`,
+		),
+		Entry(
+			"pattern with a message",
+			`path string? @validate { pattern "^[/]a/b$" "must be a path" }`,
+			`.regex(/^[\/]a\/b$/, "must be a path")`,
+		),
+		Entry(
+			"required field",
+			"path string @validate {\n required\n pattern \"^a/b$\"\n}",
+			`.refine((v) => /^a\/b$/.test(v)`,
+		),
+		Entry(
+			"slash that the pattern already escapes",
+			`path string? @validate { pattern "^a\\/b$" }`,
+			`.regex(/^a\/b$/)`,
+		),
+		Entry(
+			"line feed and carriage return",
+			`path string? @validate { pattern "^a\nb[\r]$" }`,
+			`.regex(/^a\nb[\r]$/)`,
+		),
+	)
+
 	It("Should emit min/max for number fields", func() {
 		source := `
 			@ts output "out"
