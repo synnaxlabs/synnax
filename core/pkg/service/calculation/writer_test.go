@@ -564,6 +564,22 @@ var _ = Describe("Writer", func() {
 			).To(MatchError(validate.ErrValidation))
 		})
 
+		It("Should return no channels when the calculation fails to create", func(
+			ctx SpecContext,
+		) {
+			createVirtual(ctx, "wide")
+			first := calculation.Calculation{Expression: "return wide * 2"}
+			Expect(createOutput(ctx, &first, "doubled")).To(Succeed())
+			c := calculation.Calculation{Key: first.Key, Expression: "return wide * 3"}
+			var created []channel.Channel
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				created, err = svc.NewWriter(tx).
+					CreateOutput(ctx, &c, channel.Channel{Name: "tripled"})
+				return err
+			})).To(MatchError(ContainSubstring("already exists")))
+			Expect(created).To(BeNil())
+		})
+
 		It("Should keep the diagnostics of a made output that does not compile", func(
 			ctx SpecContext,
 		) {
