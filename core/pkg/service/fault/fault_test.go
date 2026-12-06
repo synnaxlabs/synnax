@@ -207,12 +207,12 @@ var _ = Describe("Reporter", func() {
 			Equal("disk failed"),
 		),
 		Entry(
-			"a failed removal of files that hold no data",
+			"a failed clean of files that hold no data",
 			cleanFailed(),
 			"storage_fault/clean",
-			"Failed to remove unused storage files",
+			"Failed to clean unused storage files",
 			SatisfyAll(
-				ContainSubstring("files that hold no data"),
+				ContainSubstring("clean the files, and the ends of files, that"),
 				ContainSubstring("or for old logs a later log switch"),
 				ContainSubstring("clears at the next start that does not report"),
 				ContainSubstring("disk failed a removal"),

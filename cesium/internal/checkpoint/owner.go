@@ -23,9 +23,9 @@ import (
 // next log.
 var ErrDiskFull = errors.New("disk full")
 
-// ErrCleanFailed marks the error that OnFailed gets when the removal of the heads and
-// logs that a switch no longer needs fails.
-var ErrCleanFailed = errors.New("failed to remove the files that no data needs")
+// ErrCleanFailed marks the error that OnFailed gets when Clean fails, so the heads and
+// logs that a switch no longer needs stay.
+var ErrCleanFailed = errors.New("failed to clean the files that no data needs")
 
 // maxLogs is the most logs that the root keeps while heads fail.
 const maxLogs = 16

@@ -53,10 +53,10 @@ var (
 	// ErrRemoveFailed marks an error of the error handler: a removal of the files of a
 	// deleted channel failed, and the next Open removes them.
 	ErrRemoveFailed = errors.New("failed to remove the files of a deleted channel")
-	// ErrCleanFailed marks an error of the error handler: a removal of files that no
-	// data needs failed, such as a segment file with no live data or an old log. The
-	// next Open tries the removal again, and so does each later log switch for an old
-	// log.
+	// ErrCleanFailed marks an error of the error handler: storage failed to clean the
+	// files, or the ends of files, that no data needs, such as a segment file with no
+	// live data or an old log. The next Open tries again, and so does each later log
+	// switch for an old log.
 	ErrCleanFailed = checkpoint.ErrCleanFailed
 	// ErrHandoffRefused marks an error of Handoff that refused its writer before the
 	// open of the next writer: on the old layout, or when the writer failed, failed to
