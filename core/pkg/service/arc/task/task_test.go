@@ -17,6 +17,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"uuid"
@@ -2716,45 +2717,115 @@ var _ = Describe("Task", Ordered, func() {
 			},
 		)
 
+		// holdIndexed opens a writer named name that controls a new indexed channel at
+		// authority a.
+		holdIndexed := func(
+			ctx SpecContext,
+			name string,
+			a control.Authority,
+		) (channel.Channel, *framer.Writer) {
+			GinkgoHelper()
+			idx, data := createIndexed(ctx, "blocked_cmd")
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{idx.Key(), data.Key()},
+				Start:          telem.Now(),
+				Authorities:    []control.Authority{a},
+				ControlSubject: named(name),
+			}))
+			return data, w
+		}
+
+		holders := func(ctx SpecContext, ch channel.Channel) func() []string {
+			return func() []string {
+				states := MustSucceed(controlSvc.Retrieve(ctx, ch.Key()))
+				names := make([]string, len(states))
+				for i, s := range states {
+					names[i] = s.Subject.Name
+				}
+				return names
+			}
+		}
+
+		// startFailing starts a task at 200 that writes chs. fail makes the run panic,
+		// which writes no status.
+		startFailing := func(
+			ctx SpecContext,
+			chs ...channel.Channel,
+		) (key task.Key, t driver.Task, fail func()) {
+			GinkgoHelper()
+			trig := createVirtualCh(ctx, "blocked_trig", telem.Uint8T)
+			var raw strings.Builder
+			raw.WriteString("authority 200\n")
+			for _, ch := range chs {
+				fmt.Fprintf(&raw, "%s -> %s\n", trig.Name, ch.Name)
+			}
+			var (
+				panics   atomic.Bool
+				panicked = make(chan struct{})
+				once     sync.Once
+			)
+			key, t = startProgram(
+				ctx,
+				raw.String(),
+				arctask.FactoryConfig{Now: func() telem.TimeStamp {
+					if panics.Load() {
+						once.Do(func() { close(panicked) })
+						panic("clock failed")
+					}
+					return telem.Now()
+				}},
+			)
+			fail = func() {
+				GinkgoHelper()
+				panics.Store(true)
+				w := openHolder(ctx, trig, named("Trigger"), 255)
+				Expect(
+					w.Write(frame.NewUnary(trig.Key(), telem.NewSeriesV[uint8](1))),
+				).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+				Eventually(panicked).Should(BeClosed())
+				panics.Store(false)
+			}
+			return key, t, fail
+		}
+
+		It(
+			"Should not warn after a run fails with no status and a waiting writer "+
+				"takes control",
+			func(ctx SpecContext) {
+				data, holder := holdIndexed(ctx, "Schematic 1", 100)
+				defer func() { Expect(holder.Close()).To(Succeed()) }()
+				key, t, fail := startFailing(ctx, data)
+				Eventually(matchClear(ctx, key)).Should(Succeed())
+				fail()
+				Eventually(holders(ctx, data)).Should(Equal([]string{"Schematic 1"}))
+				Consistently(matchClear(ctx, key), 300*time.Millisecond).
+					Should(Succeed())
+				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				Consistently(matchClear(ctx, key), 200*time.Millisecond).
+					Should(Succeed())
+			},
+		)
+
 		It(
 			"Should clear a warning that a run left after it failed with no status, "+
 				"on a start that is not blocked",
 			func(ctx SpecContext) {
-				idx, data := createIndexed(ctx, "blocked_cmd")
-				trig := createVirtualCh(ctx, "blocked_trig", telem.Uint8T)
-				holder := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:           channel.Keys{idx.Key(), data.Key()},
-					Start:          telem.Now(),
-					Authorities:    []control.Authority{100},
-					ControlSubject: named("Schematic 1"),
-				}))
-				defer func() { Expect(holder.Close()).To(Succeed()) }()
-				var panics atomic.Bool
-				key, t := startProgram(
-					ctx,
-					fmt.Sprintf("authority 200\n%s -> %s\n", trig.Name, data.Name),
-					arctask.FactoryConfig{Now: func() telem.TimeStamp {
-						if panics.Load() {
-							panic("clock failed")
-						}
-						return telem.Now()
-					}},
-				)
-				Eventually(matchClear(ctx, key)).Should(Succeed())
-				panics.Store(true)
-				w := openHolder(ctx, trig, named("Trigger"), 255)
-				Expect(w.Write(frame.NewUnary(trig.Key(), telem.NewSeriesV[uint8](1)))).
-					To(BeTrue())
-				Expect(w.Close()).To(Succeed())
-				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
-					"Schematic 1 controls %s[100], %s[100]. %s",
-					idx.Name, data.Name, advice,
-				))).Should(Succeed())
-				panics.Store(false)
+				blockedCh, above := holdIndexed(ctx, "Schematic 1", 250)
+				heldCh, below := holdIndexed(ctx, "Schematic 2", 100)
+				key, t, fail := startFailing(ctx, blockedCh, heldCh)
+				message := func() string {
+					return MustSucceed(retrieveStatus(ctx, key)).Message
+				}
+				Eventually(message).Should(Equal("Writes blocked"))
+				fail()
+				Eventually(holders(ctx, heldCh)).Should(Equal([]string{"Schematic 2"}))
+				Expect(message()).To(Equal("Writes blocked"))
+				Expect(above.Close()).To(Succeed())
+				Expect(below.Close()).To(Succeed())
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 				Eventually(matchClear(ctx, key)).Should(Succeed())
-				Expect(MustSucceed(retrieveStatus(ctx, key)).Message).
-					To(Equal("Started task"))
+				Expect(message()).To(Equal("Started task"))
 			},
 		)
 	})

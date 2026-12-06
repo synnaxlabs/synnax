@@ -243,7 +243,9 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 		return nil, err
 	}
 	t.sCtx = sCtx
-	statusCtx, stopStatus := context.WithCancel(context.Background())
+	// A runtime that fails cancels sCtx and writes no status, so the status writers
+	// stop with it.
+	statusCtx, stopStatus := context.WithCancel(sCtx)
 	var statusWG sync.WaitGroup
 	statusWG.Go(func() { t.writeScopes(statusCtx, scopes) })
 	if drt.blocked != nil {
@@ -927,6 +929,11 @@ func (t *impl) writeBlocked(ctx context.Context, b *blocked) {
 			return
 		case <-b.changed:
 		case <-retry:
+		}
+		// A failed runtime releases control after it cancels ctx, so the change that
+		// the release causes must not write.
+		if ctx.Err() != nil {
+			return
 		}
 		retry = nil
 		// A stop waits for the write in progress instead of canceling it.
