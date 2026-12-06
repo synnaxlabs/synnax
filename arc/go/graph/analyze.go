@@ -41,14 +41,19 @@ func resolveQualified(
 	scope *symbol.Symbol,
 	name string,
 ) (*symbol.Symbol, error) {
-	if sym, err := scope.Resolve(ctx, name, symbol.IncludeInternal); err == nil {
+	sym, err := scope.Resolve(
+		ctx, name, symbol.IncludeInternal, symbol.ExcludeGlobals,
+	)
+	if err == nil {
 		return sym, nil
 	}
 	head, tail, ok := strings.Cut(name, ".")
 	if !ok {
-		return scope.Resolve(ctx, name)
+		return scope.Resolve(ctx, name, symbol.ExcludeGlobals)
 	}
-	return scope.ResolveMember(ctx, head, tail, symbol.IncludeInternal)
+	return scope.ResolveMember(
+		ctx, head, tail, symbol.IncludeInternal, symbol.ExcludeGlobals,
+	)
 }
 
 // Analyze compiles a visual graph into executable IR with type inference,
