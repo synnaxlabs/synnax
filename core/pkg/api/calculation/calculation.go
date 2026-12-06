@@ -132,10 +132,16 @@ func (s *Service) Create(
 	outputs := make(channel.Keys, len(req.Calculations))
 	for i, in := range req.Calculations {
 		c := in.Calculation
+		// Only the Core writes the status of a calculation.
+		c.Status = nil
 		var err error
 		switch {
 		case c.Output == 0:
-			_, err = w.CreateOutput(ctx, &c, in.Name, in.Group)
+			_, err = w.CreateOutput(
+				ctx,
+				&c,
+				channel.Channel{Name: in.Name, Group: in.Group},
+			)
 		case in.Name != "":
 			err = madeOutputError("name")
 		case in.Group != nil:
