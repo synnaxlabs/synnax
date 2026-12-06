@@ -141,12 +141,10 @@ func (s *streamer) Flow(ctx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(s.Out)
 	ctx.Go(func(ctx context.Context) error {
-		// We only set demands when we start the streamer, avoiding unnecessary overhead
-		// when the streamer is not in use. We also need to make sure we send these
-		// demands before we connect to the delta, otherwise, under extreme load we may
-		// cause deadlock. When an open ack is requested, ack lets us block below until
-		// the relay has applied the demand to its taps, so the ack is a true readiness
-		// signal; otherwise there is nothing to gate and we leave it nil.
+		// Set demands only when the streamer starts, and before it connects to the
+		// delta, or extreme load can deadlock it. With an open ack, ack blocks below
+		// until the relay applies the demand to its taps, so the ack signals
+		// readiness.
 		var ack chan struct{}
 		if s.sendOpenAck {
 			ack = make(chan struct{})
