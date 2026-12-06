@@ -536,8 +536,10 @@ The example value is 86 B, or 81 B without `primary`. The Pebble key is
   (`core/pkg/service/metrics/metrics.go:80-93`).
 - **Text pass**: A plan that changes a path (§4.11) lexes the text of every Arc and
   calculation outside the write lock, so a holder whose last compile failed is still
-  found. A token whose path no channel holds after the action gets `update_text`, with
-  no choice. A tombstone's path counts as held: a token that names it follows the
+  found. A token whose path no channel holds after the action gets an edit. A holder
+  with an edit gets `update_text`, and a holder with only notes, such as an edit that
+  waits for the quotes or text that does not parse, gets `keep` with its notes. Neither
+  offers a choice. A tombstone's path counts as held: a token that names it follows the
   tombstone when the action changes that path, so the text binds at the heal. All edits
   of one holder come from one lex. The helper is a pure function in `arc/go` (precedent:
   `arc/go/lsp/rename.go:114`). The Arc service writes text actions, as the Core already
@@ -743,11 +745,11 @@ or without the flag.
   `retarget`, and `keep` are both. A plan checks the words that each kind of entry
   allows. A restrict holder offers `cancel` (default) or `delete`, and `delete` only
   when its type has a `Deleter`. So a device holder offers only `cancel`, and a delete
-  of a channel that a device binds is refused, as on `main`. A `delete` pick on an entry
-  that does not offer it fails as an invalid choice. A heal link offers `retarget`
-  (default) or `keep`. A text holder gets `update_text`, with no choice (§4.5). Each
-  entry names its record by resource ID. A tombstone entry uses the dead channel's ID
-  and carries its path.
+  of a channel that a device binds is refused, as on `main`. A `delete` pick on a record
+  with no entry that offers it fails as an invalid choice (Routes, below). A heal link
+  offers `retarget` (default) or `keep`. A text holder gets `update_text`, or `keep`
+  when it has only notes, with no choice (§4.5). Each entry names its record by resource
+  ID. A tombstone entry uses the dead channel's ID and carries its path.
 - **Policies**: Each pair of a Gorp table and a reference with a channel link maps to
   exactly one policy: `retarget`, `keep`, or a text holder. The wiring site gives
   `channel/tree` the map and injects the two text holders, Arc and calculation. The
