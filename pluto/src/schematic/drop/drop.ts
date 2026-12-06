@@ -131,7 +131,7 @@ export const fill = (
         : { command: first.key };
   else if (channels.length === 2) {
     const pair = pairOf(first, channels);
-    if (pair == null || pair.state === pair.command) return null;
+    if (pair == null) return null;
     slots = { state: pair.state.key, command: pair.command.key };
   } else return null;
   const room = new Set(Node.slotsIn(config, spec));

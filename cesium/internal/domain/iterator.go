@@ -57,7 +57,7 @@ type Iterator struct {
 	rewrites uint64
 	// valid stores whether the iterator is currently valid.
 	valid bool
-	// closed stores whether the iterator is still open
+	// closed is true once the iterator is closed.
 	closed bool
 }
 

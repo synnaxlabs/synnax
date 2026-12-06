@@ -18,9 +18,9 @@ import (
 )
 
 // branch serves the requests of one branch of a writer: its session or its free writer.
-// The first error of a request sticks, as in v0.62.0: every later request gets it as
-// authorized without running, and run returns it when the requests end. A write gets a
-// response only when the writer is sync, or with the first error.
+// The first error of a request sticks: every later request gets it as authorized
+// without running, and run returns it when the requests end. A write gets a response
+// only when the writer is sync, or with the first error.
 type branch struct {
 	confluence.UnarySink[Request]
 	confluence.AbstractUnarySource[Response]

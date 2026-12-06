@@ -15,7 +15,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
 	apirole "github.com/synnaxlabs/synnax/pkg/api/access/role"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
@@ -31,19 +30,6 @@ import (
 )
 
 var roleType = resource.ID{Type: resource.TypeRole}
-
-// denied matches an error that denies u the action on object.
-func denied(u user.User, action access.Action, object resource.ID) types.GomegaMatcher {
-	return SatisfyAll(
-		MatchError(access.ErrDenied),
-		MatchError(ContainSubstring(
-			"%s cannot %s %s",
-			u.ResourceID(),
-			action,
-			object,
-		)),
-	)
-}
 
 // need is an action on an object.
 type need struct {
@@ -76,7 +62,7 @@ var _ = Describe("Create", func() {
 		r := newRole()
 		Expect(create(AuthedCtx(ctx, u), apirole.CreateRequest{
 			Roles: []role.Role{r},
-		})).Error().To(denied(u, access.ActionCreate, role.ResourceID(r.Key)))
+		})).Error().To(Denied(u, access.ActionCreate, role.ResourceID(r.Key)))
 		Expect(roleExists(ctx, r.Key)).To(BeFalse())
 	})
 
@@ -160,7 +146,7 @@ var _ = Describe("Delete", func() {
 		grantAll(ctx, u, need{access.ActionRetrieve, p.ResourceID()})
 		Expect(del(AuthedCtx(ctx, u), apirole.DeleteRequest{
 			Keys: []role.Key{r.Key},
-		})).Error().To(denied(u, needs[refused].action, needs[refused].object))
+		})).Error().To(Denied(u, needs[refused].action, needs[refused].object))
 		Expect(roleExists(ctx, r.Key)).To(BeTrue())
 		Expect(MustSucceed(svc.RBAC.Policy.NewRetrieve().
 			Where(policy.MatchKeys(p.Key)).

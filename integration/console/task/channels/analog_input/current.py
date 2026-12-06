@@ -23,6 +23,8 @@ class Current(Analog):
         resistance (float): Shunt resistance value
     """
 
+    chan_type = "Current"
+
     def __init__(
         self,
         layout: LayoutClient,
@@ -33,13 +35,7 @@ class Current(Analog):
         resistance: float | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Current",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Shunt resistor location", shunt_resistor)
         self._configure_input("Shunt resistance", resistance)

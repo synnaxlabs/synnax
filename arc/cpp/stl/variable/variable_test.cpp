@@ -187,8 +187,6 @@ make_register(Program &p, const std::string &node_type) {
     );
 }
 
-// ----- NewSymbols -----
-
 class SymbolShapeTest : public ::testing::TestWithParam<std::string> {};
 
 TEST_P(SymbolShapeTest, HandlesTheInternalFlowSymbol) {
@@ -209,8 +207,6 @@ TEST(VariableSymbolsTest, HandlesExactlyTheTwoVariableSymbols) {
     EXPECT_TRUE(module.handles(stateful_symbol_name));
     EXPECT_FALSE(module.handles("constant"));
 }
-
-// ----- Create -----
 
 TEST(VariableModuleTest, ReturnsNotFoundForAnUnknownNodeType) {
     Program p(register_ir(types::Kind::I64, 42));
@@ -293,8 +289,6 @@ TEST(VariableModuleTest, CreatesANodeForAnEdgeFedStatefulVariable) {
     );
 }
 
-// ----- Register -----
-
 TEST(RegisterTest, EmitsItsPendingInitialValueOnFirstNext) {
     Program p(register_ir(types::Kind::I64, 42));
     std::vector<size_t> marked;
@@ -353,8 +347,6 @@ TEST(RegisterTest, DoesNotAliasTheFeedersOutputBuffer) {
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
 }
 
-// ----- Register with a := variable -----
-
 TEST(RegisterScopedTest, RestoresTheInitialValueOnReset) {
     Program p(register_ir(types::Kind::I64, 42));
     const auto n = make_register(p, "variable");
@@ -409,8 +401,6 @@ TEST(RegisterScopedTest, DoesNotAliasTheInitialValueOnReset) {
     n->reset(ctx);
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{42});
 }
-
-// ----- Register with a $= variable -----
 
 TEST(RegisterStatefulTest, EmitsItsInitialValueOnFirstNext) {
     Program p(register_ir(types::Kind::I64, 42));
@@ -468,8 +458,6 @@ TEST(RegisterStatefulTest, StaysARegisterWhenItsFirstInputHasNoValue) {
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
 }
 
-// ----- Register with a string variable -----
-
 TEST(RegisterStringTest, InitializesAndEmitsStringValues) {
     Program p(register_ir(types::Kind::String, "hello"));
     std::vector<size_t> marked;
@@ -493,8 +481,6 @@ TEST(RegisterStringTest, InitializesAndEmitsStringValues) {
     n->reset(ctx);
     EXPECT_EQ(p.node("v").output(0)->strings(), std::vector<std::string>{"hello"});
 }
-
-// ----- ExprRead -----
 
 /// @brief creates the deref node over "v" for an edge-fed value param.
 static std::unique_ptr<runtime::node::Node> make_expr_read(Program &p) {
@@ -588,8 +574,6 @@ TEST(ExprReadTest, EmitsTheSoleDerivationWhenNoSelInputExists) {
     EXPECT_EQ(marked, std::vector<size_t>{0});
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{5});
 }
-
-// ----- ExprRead Reset -----
 
 TEST(ExprReadResetTest, FiresTheFirstValueAfterAResetAbsorbedInitialSel) {
     Program p(expr_read_ir());

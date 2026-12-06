@@ -10,7 +10,9 @@
 package writer_test
 
 import (
+	"context"
 	"fmt"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -125,6 +127,23 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 					ofChannel(idx),
 				))
 				Expect(l.Close()).To(Succeed())
+			},
+		)
+	})
+
+	Describe("Open", func() {
+		It(
+			"Should release its hold on the context when the open fails",
+			func(ctx SpecContext) {
+				parent := &afterFuncContext{
+					Context: context.WithoutCancel(ctx),
+					done:    make(chan struct{}),
+				}
+				Expect(db.svc.Open(parent, writer.Config{
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{channel.Key(GenerateChannelKey())},
+				})).Error().To(MatchError(cesium.ErrChannelNotFound))
+				Expect(parent.active.Load()).To(BeZero())
 			},
 		)
 	})
@@ -256,3 +275,18 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 	Entry("on the old layout", false),
 	Entry("on the pointer log layout", true),
 )
+
+// afterFuncContext is a context that never ends. It counts the functions that derived
+// contexts register with AfterFunc and do not yet stop.
+type afterFuncContext struct {
+	context.Context
+	done   chan struct{}
+	active atomic.Int32
+}
+
+func (c *afterFuncContext) Done() <-chan struct{} { return c.done }
+
+func (c *afterFuncContext) AfterFunc(func()) func() bool {
+	c.active.Add(1)
+	return func() bool { return c.active.Add(-1) >= 0 }
+}

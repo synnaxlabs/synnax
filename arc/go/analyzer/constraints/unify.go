@@ -22,7 +22,6 @@ import (
 
 // Sentinel errors for type unification failures.
 var (
-	// errConstraints is the base constraints error type.
 	errConstraints = errors.New("constraints")
 	// errCyclicType indicates a type variable occurs within its own substitution.
 	errCyclicType = codes.UnresolvedType.Mark(

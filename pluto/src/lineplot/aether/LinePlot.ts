@@ -331,8 +331,7 @@ export class LinePlot
   requestRender(priority: render.Priority, reason: string): void {
     const { renderCtx: ctx } = this.internal;
     let canvases = RENDER_CANVASES;
-    // Optimization for tooltips, measures and other utilities. In this case, we only
-    // need to render the upper2d canvas.
+    // Tooltips, measures, and other tools render only the upper2d canvas.
     if (reason === "tool") canvases = TOOL_RENDER_CANVASES;
     ctx.loop.set({
       key: `${this.type}-${this.key}`,

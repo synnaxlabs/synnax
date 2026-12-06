@@ -41,6 +41,7 @@ export const tagKey = (id: SparkplugTagID): string =>
 
 /** What a browse dialog reads from a message of a topic that a task holds. */
 export interface HeldMessage {
+  key: icd.MessageKey;
   name: string;
   match?: icd.JSONMatch;
   fields: { pointer: string }[];
@@ -48,7 +49,7 @@ export interface HeldMessage {
 
 /** What a browse dialog reads from an item that a task holds. */
 export type HeldEntry =
-  | { type: "plain"; topic: string; messages: HeldMessage[] }
+  | { type: "plain"; topic: string; icd: icd.Key; messages: HeldMessage[] }
   | ({ type: "sparkplug" } & SparkplugTagID);
 
 const deployTopicZ = z

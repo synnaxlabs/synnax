@@ -244,9 +244,9 @@ export class Client extends query.Retriever<
   async create(rack: New | New[]): Promise<Rack | Rack[]> {
     const isSingle = !Array.isArray(rack);
     const { store: statuses } = this.cfg.statuses;
-    // A status streamed during the request is newer than the reply.
     const racks = array.toArray(rack);
     const keys = racks.flatMap(({ key }) => (key == null || key === 0 ? [] : [key]));
+    // A status streamed during the request is newer than the reply.
     const res = await statuses.track(async (since) => {
       const res = await this.dispatcher.create(
         keys,
