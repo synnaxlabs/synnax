@@ -23,8 +23,8 @@ import (
 // name, so the plan of one name does not apply another. A rename onto the path of a
 // tombstone heals it, with the entries that PlanMove gives a heal. Each Arc and
 // calculated channel whose text names the channel is an entry, as PlanRenameGroup lists
-// it. A pick that its entry does not offer fails with a validation error. pass is what
-// PrepareRename prepared, or nil.
+// it. A pick that no entry of its record offers fails with a validation error. pass is
+// what PrepareRename prepared, or nil.
 func (s *Service) PlanRename(
 	ctx context.Context,
 	snap gorp.Snapshot,

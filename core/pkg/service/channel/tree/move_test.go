@@ -368,6 +368,30 @@ var _ = Describe("Move", func() {
 			),
 		)
 
+		It("Should refuse a pick of the healed tombstone, which offers no choice", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx, nil)
+			dead, _, _ := deletedAt(ctx, &g)
+			live := create(ctx, dead.Name, nil)
+			tombstone := channel.ResourceID(dead.Key())
+			Expect(svc.PlanMove(
+				ctx,
+				db,
+				[]channel.Key{live.Key()},
+				&g.Key,
+				nil,
+				impact.PlanOptions{
+					Picks: map[resource.ID]impact.Effect{tombstone: impact.EffectKeep},
+				},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"entry "+tombstone.String()+" cannot take keep",
+				)),
+			))
+		})
+
 		It("Should list no entries for a move onto a free path", func(
 			ctx SpecContext,
 		) {

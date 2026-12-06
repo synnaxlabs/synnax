@@ -30,8 +30,8 @@ import (
 // choice. A record that holds the deleted channel only through links that a heal leaves
 // counts in Plan.Kept. Each Arc and calculated channel whose text names a moved channel
 // by its path is an entry, as PlanRenameGroup lists it; a bare name keeps its text. An
-// entry whose record or path opts.Visible hides counts in Plan.Hidden. A pick that its
-// entry does not offer, or a folder that is not a channel folder, fails with a
+// entry whose record or path opts.Visible hides counts in Plan.Hidden. A pick that no
+// entry of its record offers, or a folder that is not a channel folder, fails with a
 // validation error. pass is what PrepareMove prepared, or nil.
 func (s *Service) PlanMove(
 	ctx context.Context,

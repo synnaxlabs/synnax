@@ -547,10 +547,10 @@ type texting struct {
 }
 
 // mergeTexts returns entries with an entry for each record of holders with an edit or a
-// note, sorted by record, and the text part of the plan. A record with an edit takes
-// update_text, and a record with only notes keeps its text. Neither offers a choice, so
-// a pick of chosen leaves them, and fails with a validation error when no other entry
-// of its record offers it.
+// note, sorted by record with a record's text entry last, and the text part of the
+// plan. A record with an edit takes update_text, and a record with only notes keeps its
+// text. Neither offers a choice, so a pick of chosen leaves them, and fails with a
+// validation error when no other entry of its record offers it.
 func mergeTexts(
 	entries []impact.Entry,
 	holders map[resource.ID]holderText,
@@ -572,7 +572,7 @@ func mergeTexts(
 		texts = append(texts, impact.Entry{Record: id, Effect: effect, Notes: ht.notes})
 	}
 	all := slices.Concat(entries, texts)
-	slices.SortFunc(all, impact.CompareEntries)
+	slices.SortStableFunc(all, impact.CompareEntries)
 	if chosen != nil {
 		if err := chosen.Check(all); err != nil {
 			return nil, texting{}, err

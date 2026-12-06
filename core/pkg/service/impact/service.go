@@ -134,8 +134,8 @@ type PlanOptions struct {
 // as seen by snap, and the token that Apply checks. A delete pick on a record adds it
 // to the delete, as Apply does. A pick for a record that the plan does not reach has no
 // effect, and the token does not hold it. Plan writes nothing. A pick that is not a
-// choice, or that its entry does not allow, fails with a validation error, and so does
-// a record of a type that the service cannot delete.
+// choice, or that no entry of its record offers, fails with a validation error, and so
+// does a record of a type that the service cannot delete.
 func (s *Service) Plan(
 	ctx context.Context,
 	snap gorp.Snapshot,
