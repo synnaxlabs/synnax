@@ -388,6 +388,42 @@ describe("schematic clipboard", () => {
       expect(pasteEvent.preventDefault).toHaveBeenCalled();
     });
 
+    it("pastes a copy of a keyed valve with no control key", async () => {
+      const Wrapper = await createAsyncSynnaxWrapper({ client });
+      const proj = await client.projects.create({ name: `project_${uuid.create()}` });
+      const controlKeys = [{ function: 1, shifted: false, node: "v1" }];
+      const schem = await client.schematics.create({
+        project: proj.key,
+        name: `schem_${uuid.create()}`,
+        nodes: [
+          {
+            key: "v1",
+            position: { x: 0, y: 0 },
+            config: { variant: "symbol", spec: { type: "builtin", name: "valve" } },
+          },
+        ],
+        controlKeys,
+      });
+      expect(schem.controlKeys).toEqual(controlKeys);
+      await loadSchematic(Wrapper, schem.key);
+      const { result } = renderHook(
+        () => ({
+          clipboard: Schematic.useClipboard({ selected: ["v1"] }),
+          nodes: Schematic.useAllNodes({ key: schem.key }),
+          keys: Schematic.useControlKeys(),
+        }),
+        { wrapper: scoped(Wrapper, schem.key) },
+      );
+      await copyAndPaste(result.current.clipboard);
+      await waitFor(() => expect(result.current.nodes).toHaveLength(2));
+      expect(result.current.keys).toEqual(controlKeys);
+      await waitFor(async () => {
+        const stored = await client.schematics.retrieve({ key: schem.key });
+        expect(stored.nodes).toHaveLength(2);
+        expect(stored.controlKeys).toEqual(controlKeys);
+      });
+    });
+
     it("pastes a copy of a locked node unlocked", async () => {
       const Wrapper = await createAsyncSynnaxWrapper({ client });
       const proj = await client.projects.create({ name: `project_${uuid.create()}` });

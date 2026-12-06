@@ -329,6 +329,35 @@ describe("button symbol", () => {
   });
 });
 
+describe("pressPlan", () => {
+  const HANDLERS = { onClick: "click", onMouseDown: "press", onMouseUp: "release" };
+  const DELAY = TimeSpan.milliseconds(500);
+
+  it.each([
+    ["momentary", 0, { down: "press", up: "release" }, TimeSpan.ZERO],
+    ["momentary", DELAY, { down: "press", up: "release" }, TimeSpan.ZERO],
+    ["pulse", 0, { down: "press" }, TimeSpan.ZERO],
+    ["pulse", DELAY, { click: "press" }, DELAY],
+    ["fire", 0, { click: "click" }, TimeSpan.ZERO],
+    ["fire", DELAY, { click: "click" }, DELAY],
+  ] as const)(
+    "should plan a %s press with a delay of %s",
+    (mode, delay, edges, planned) => {
+      const { delay: got, ...rest } = Primitive.pressPlan(mode, delay, false, HANDLERS);
+      expect(rest).toEqual(edges);
+      expect(got.equals(planned)).toBe(true);
+    },
+  );
+
+  it.each(["momentary", "pulse", "fire"] as const)(
+    "should plan nothing for a disabled %s button",
+    (mode) => {
+      const { delay: _, ...rest } = Primitive.pressPlan(mode, DELAY, true, HANDLERS);
+      expect(rest).toEqual({});
+    },
+  );
+});
+
 const CONFIG_Z = schematic.buttonNodeConfigZ;
 
 const CONFIG = CONFIG_Z.parse({

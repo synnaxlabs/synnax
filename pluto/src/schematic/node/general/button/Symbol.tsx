@@ -12,6 +12,7 @@ import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
+import { ControlKey } from "@/schematic/controlKey";
 import { Control } from "@/schematic/node/common/control";
 import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
@@ -36,12 +37,11 @@ export const Symbol = ({
 }: NodeProps<schematic.ButtonNodeConfig>): ReactElement => {
   const resolve = Color.useResolve();
   const sink = Telem.booleanSink(commandChannel);
-  const { onClick, onMouseDown, onMouseUp } = BaseButton.use({
-    aetherKey: nodeKey,
-    sink,
-    mode,
-  });
+  const handlers = BaseButton.use({ aetherKey: nodeKey, sink, mode });
   const deleted = Channel.useDeleted(commandChannel);
+  ControlKey.useTargets(nodeKey, {
+    whole: Primitive.pressPlan(mode, rest.onClickDelay, deleted, handlers),
+  });
   return (
     <Grid.Grid
       orientation={orientation}
@@ -60,9 +60,7 @@ export const Symbol = ({
       <Primitive.Button
         label={label}
         mode={mode}
-        onClick={onClick}
-        onMouseDown={onMouseDown}
-        onMouseUp={onMouseUp}
+        {...handlers}
         orientation={orientation}
         fillColor={resolve(fillColor)}
         {...rest}

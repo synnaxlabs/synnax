@@ -17,13 +17,14 @@ import {
   type Factory,
 } from "@/telem/aether/factory";
 import { PipelineFactory } from "@/telem/aether/pipeline";
-import type {
-  Result,
-  Sink,
-  Source,
-  Spec,
-  Telem,
-  ValueProps,
+import {
+  hold,
+  type Result,
+  type Sink,
+  type Source,
+  type Spec,
+  type Telem,
+  type ValueProps,
 } from "@/telem/aether/telem";
 
 /** Provides utilities for creating and managing telemetry sources and sinks. */
@@ -127,6 +128,10 @@ export class MemoizedSource<V, S extends Source<V> = Source<V>> extends Memoized
 class MemoizedSink<V> extends Memoized<Sink<V>> {
   set(...values: V[]): void {
     this.wrapped.set(...values);
+  }
+
+  hold(value: V, rest: V): destructor.Destructor {
+    return hold(this.wrapped, value, rest);
   }
 
   cleanup(): void {

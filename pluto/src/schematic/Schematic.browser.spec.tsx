@@ -7,13 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, schematic } from "@synnaxlabs/client";
-import { createTestClient, spyOnSend } from "@synnaxlabs/client/testutil";
+import { type channel, DataType, schematic } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  spyOnSend,
+  testClientParams,
+} from "@synnaxlabs/client/testutil";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { id, TimeSpan, uuid, xy } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { type ReactElement, type ReactNode, useState } from "react";
@@ -33,8 +38,11 @@ import { aether } from "@/aether/aether";
 import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
 import { PartsMenu } from "@/schematic/testutil";
+import { Control } from "@/telem/control";
+import { control } from "@/telem/control/aether";
 import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+import { button } from "@/vis/button/aether";
 import { diagram } from "@/vis/diagram/aether";
 import { BINDINGS } from "@/vis/diagram/testutil";
 import { latestSample } from "@/vis/latestSample/aether";
@@ -76,7 +84,30 @@ interface RenderOptions {
   /** Whether the schematic has a canvas menu. */
   menu?: boolean;
   children?: ReactNode;
+  controlKeys?: schematic.New["controlKeys"];
+  /**
+   * Mounts the schematic under a controller that reaches the Core, as the Console
+   * does, beside a button that takes control.
+   */
+  controlled?: boolean;
+  /** Called with each status that the page or the worker tree adds. */
+  onAdd?: (status: Status.Status) => void;
 }
+
+// Stands in for the Console's control toggle, and shows the state of the controller.
+const TakeControl = (): ReactElement => {
+  const { acquire, status, needsControlOf } = Control.useContext();
+  return (
+    <button
+      type="button"
+      aria-label="Take control"
+      data-needs-control-of={needsControlOf.join(",")}
+      onClick={() => acquire()}
+    >
+      {status}
+    </button>
+  );
+};
 
 const renderSchematic = async (
   nodes: schematic.New["nodes"] = PUMP,
@@ -88,6 +119,9 @@ const renderSchematic = async (
     onSelectionChange = () => {},
     menu = true,
     children,
+    controlKeys,
+    controlled = false,
+    onAdd,
   }: RenderOptions = {},
 ): Promise<{
   key: string;
@@ -99,35 +133,54 @@ const renderSchematic = async (
     name: "schematic",
     nodes,
     edges,
+    controlKeys,
   });
   const wrapper = await createAsyncSynnaxWrapper({
     client,
-    additionalRegistry: { ...diagram.REGISTRY, ...registry },
+    additionalRegistry: {
+      ...diagram.REGISTRY,
+      ...(controlled ? control.REGISTRY : {}),
+      ...registry,
+    },
     renderContext: canvasTest.record(),
     telemFactories: [],
+    onAdd,
+    workerParams: controlled ? testClientParams() : undefined,
   });
+  const content = (
+    <Schematic.Schematic
+      editable={editable}
+      visible
+      viewport={{ position: xy.ZERO, zoom: 1 }}
+      onViewportChange={() => {}}
+      onEditableChange={() => {}}
+      fitViewOnResize={false}
+      setFitViewOnResize={() => {}}
+      viewportMode="zoom"
+      onViewportModeChange={() => {}}
+      selected={selected}
+      onSelectionChange={onSelectionChange}
+      menu={menu ? <PartsMenu /> : undefined}
+    >
+      {children}
+    </Schematic.Schematic>
+  );
   // A tooltip that shows again does so at once, so a spec sees it before it settles.
   const View = (): ReactElement => (
     <Shortcut.Provider bindings={BINDINGS} os="Windows">
       <Tooltip.Config skipDelay={TimeSpan.HOUR}>
         <Errors.SuspenseBoundary loading={null}>
           <Schematic.Suspended schematicKey={key}>
-            <Schematic.Schematic
-              editable={editable}
-              visible
-              viewport={{ position: xy.ZERO, zoom: 1 }}
-              onViewportChange={() => {}}
-              onEditableChange={() => {}}
-              fitViewOnResize={false}
-              setFitViewOnResize={() => {}}
-              viewportMode="zoom"
-              onViewportModeChange={() => {}}
-              selected={selected}
-              onSelectionChange={onSelectionChange}
-              menu={menu ? <PartsMenu /> : undefined}
-            >
-              {children}
-            </Schematic.Schematic>
+            {controlled ? (
+              <Control.Colors>
+                <Control.Controller name="schematic">
+                  <TakeControl />
+                  {content}
+                </Control.Controller>
+              </Control.Colors>
+            ) : (
+              content
+            )}
           </Schematic.Suspended>
         </Errors.SuspenseBoundary>
       </Tooltip.Config>
@@ -1188,5 +1241,120 @@ describe("Schematic", () => {
     expect(utils.queryByText("Stale timeout")).toBeNull();
     fireEvent.mouseMove(button);
     await utils.findByText("Stale timeout", undefined, { timeout: 3000 });
+  });
+
+  describe("control keys", { timeout: 30_000 }, () => {
+    const VENT = "vent";
+    const F1 = { key: "F1", code: "F1" };
+    // Long enough for a write to take control and reach the Core.
+    const SETTLE = TimeSpan.seconds(1);
+    const POLL = { timeout: 5000 };
+
+    const createCommand = async (): Promise<channel.Channel> =>
+      await client.channels.create({
+        name: `vent_${id.create()}`,
+        dataType: DataType.UINT8,
+        virtual: true,
+      });
+
+    // Collects the values that the Core streams for the channel until the test ends.
+    const streamValues = async (key: channel.Key): Promise<number[]> => {
+      const streamer = await client.openStreamer(key);
+      const values: number[] = [];
+      const done = (async () => {
+        for await (const frame of streamer)
+          values.push(...Array.from(frame.get(key), Number));
+      })();
+      onTestFinished(async () => {
+        streamer.close();
+        await done;
+      });
+      return values;
+    };
+
+    // A momentary button on the command channel, which F1 presses.
+    const renderVent = async (
+      command: channel.Key,
+      options: RenderOptions,
+    ): Promise<{ key: string; utils: ReturnType<typeof render> }> => {
+      const rendered = await renderSchematic(
+        [
+          {
+            key: VENT,
+            position: xy.ZERO,
+            config: {
+              variant: "button",
+              mode: "momentary",
+              commandChannel: command,
+              label: { label: "Vent" },
+            },
+          },
+        ],
+        {
+          controlKeys: [{ function: 1, node: VENT }],
+          controlled: true,
+          registry: button.REGISTRY,
+          ...options,
+        },
+      );
+      await rendered.utils.findByText("Vent");
+      // The controller has found the channel, so no retrieve is in flight at unmount.
+      const take = rendered.utils.getByLabelText("Take control");
+      await waitFor(() => expect(take.dataset.needsControlOf).toBe(command.toString()));
+      return rendered;
+    };
+
+    const pressF1 = (): void => {
+      fireEvent.keyDown(document.body, F1);
+      fireEvent.keyUp(document.body, F1);
+    };
+
+    it("should warn and write nothing on a control key pressed without control", async () => {
+      const command = await createCommand();
+      const values = await streamValues(command.key);
+      const onAdd = vi.fn<(status: Status.Status) => void>();
+      const { key, utils } = await renderVent(command.key, { editable: false, onAdd });
+      pressF1();
+      expect(onAdd).toHaveBeenCalledWith(
+        expect.objectContaining({
+          key: `control-key-${key}`,
+          variant: "warning",
+          name: "schematic",
+          message: "Control key not active",
+          description: "Take control of schematic to use F1.",
+        }),
+      );
+      await sleep.sleep(SETTLE);
+      expect(values).toEqual([]);
+      expect(utils.getByLabelText("Take control").textContent).toBe("released");
+    });
+
+    it("should add no status on a control key pressed in edit mode", async () => {
+      const command = await createCommand();
+      const onAdd = vi.fn<(status: Status.Status) => void>();
+      await renderVent(command.key, { editable: true, onAdd });
+      pressF1();
+      expect(onAdd).not.toHaveBeenCalledWith(
+        expect.objectContaining({ message: "Control key not active" }),
+      );
+    });
+
+    it("should write what a mouse press writes on a control key pressed with control", async () => {
+      const command = await createCommand();
+      const values = await streamValues(command.key);
+      const { utils } = await renderVent(command.key, { editable: false });
+      const take = utils.getByLabelText("Take control");
+      fireEvent.click(take);
+      await waitFor(() => expect(take.textContent).toBe("acquired"));
+      const vent = utils.getByText("Vent");
+      fireEvent.mouseDown(vent);
+      await expect.poll(() => [...values], POLL).toEqual([1]);
+      fireEvent.mouseUp(vent);
+      await expect.poll(() => [...values], POLL).toEqual([1, 0]);
+      fireEvent.keyDown(document.body, F1);
+      await expect.poll(() => [...values], POLL).toEqual([1, 0, 1]);
+      fireEvent.keyUp(document.body, F1);
+      await expect.poll(() => [...values], POLL).toEqual([1, 0, 1, 0]);
+    });
   });
 });

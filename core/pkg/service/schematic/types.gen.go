@@ -339,6 +339,9 @@ type EdgeLabel = versions.EdgeLabel
 // EdgeLabelPosition is where one copy of an edge's label sits.
 type EdgeLabelPosition = versions.EdgeLabelPosition
 
+// ControlKey binds a function key to one control of a schematic.
+type ControlKey = versions.ControlKey
+
 // Where is a filter that selects schematics.
 type Where struct {
 	// And matches when every child matches.

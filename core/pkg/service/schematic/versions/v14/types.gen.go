@@ -2287,6 +2287,29 @@ func (u NodeConfig) Validate() error {
 	return v.Error()
 }
 
+// ControlKey binds a function key to one control of a schematic.
+type ControlKey struct {
+	// Function is the number of the function key, 1 for F1 to 12 for F12.
+	Function uint8 `json:"function" msgpack:"function"`
+	// Shifted is true when the key is pressed with Shift.
+	Shifted bool `json:"shifted" msgpack:"shifted"`
+	// Node is the key of the node whose control the key presses.
+	Node string `json:"node" msgpack:"node"`
+	// Interaction is the key of the part interaction of the node's custom symbol that
+	// the key presses. When absent, the key presses the node's whole-drawing control.
+	// It never names the whole-drawing interaction.
+	Interaction *string `json:"interaction,omitzero" msgpack:"interaction,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c ControlKey) Validate() error {
+	v := validate.New("ControlKey")
+	v.GreaterThanEq("function", c.Function, 1)
+	v.LessThanEq("function", c.Function, 12)
+	return v.Error()
+}
+
 // Schematic is a visual diagram editor component for drawing system schematics, control
 // flows, and process diagrams. Schematics support interactive symbols, connection
 // handles, and dynamic state visualization.
@@ -2303,6 +2326,9 @@ type Schematic struct {
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project that holds the schematic.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// ControlKeys are the function keys that press controls of the schematic while an
+	// operator holds control of it. No two share a function key and Shift.
+	ControlKeys []ControlKey `json:"control_keys" msgpack:"control_keys"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -2315,6 +2341,11 @@ func (s Schematic) Validate() error {
 	}
 	for i := range s.Edges {
 		v.Exec(func() error { return validate.PathedError(s.Edges[i].Validate(), "edges", strconv.Itoa(i)) })
+	}
+	for i := range s.ControlKeys {
+		v.Exec(func() error {
+			return validate.PathedError(s.ControlKeys[i].Validate(), "control_keys", strconv.Itoa(i))
+		})
 	}
 	return v.Error()
 }

@@ -74,11 +74,11 @@ func (w Writer) Create(ctx context.Context, s *Symbol) error {
 
 // Apply applies the actions to the symbol with the given key and attaches them to the
 // transaction of w, so its commit broadcasts them with the dispatch key of w. In the
-// same transaction, it removes the node bindings and overrides that the result
-// orphans. Apply returns an error wrapping validate.ErrValidation when an action is a
-// create, the result fails to decode or validate or breaks a rule of the symbol model,
-// or the new group cannot hold a symbol, and an error wrapping query.ErrNotFound when
-// no symbol has the key.
+// same transaction, it removes the node bindings, overrides, and schematic control keys
+// that the result orphans. Apply returns an error wrapping validate.ErrValidation when
+// an action is a create, the result fails to decode or validate or breaks a rule of the
+// symbol model, or the new group cannot hold a symbol, and an error wrapping
+// query.ErrNotFound when no symbol has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	var saved Symbol
 	if err := w.table.NewUpdate().

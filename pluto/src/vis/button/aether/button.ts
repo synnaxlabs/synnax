@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { destructor } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
@@ -29,6 +30,7 @@ export const buttonMethodsZ = {
 
 interface InternalState {
   sink: telem.BooleanSink;
+  endHold?: destructor.Destructor;
 }
 
 export class Button
@@ -49,14 +51,22 @@ export class Button
 
   onMouseDown(): void {
     const { mode } = this.state;
-    if (mode === "momentary") this.internal.sink.set(true);
+    if (mode === "momentary")
+      this.internal.endHold = telem.hold(this.internal.sink, true, false);
     else if (mode === "pulse") this.internal.sink.set(true, false);
   }
 
   onMouseUp(): void {
     const { mode } = this.state;
     if (mode === "fire") this.internal.sink.set(true);
-    else if (mode === "momentary") this.internal.sink.set(false);
+    else if (mode === "momentary") this.release();
+  }
+
+  private release(): void {
+    const { endHold } = this.internal;
+    this.internal.endHold = undefined;
+    if (endHold != null) endHold();
+    else this.internal.sink.set(false);
   }
 
   override afterDelete(): void {

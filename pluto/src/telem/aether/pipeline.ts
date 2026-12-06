@@ -15,6 +15,7 @@ import type { Factory } from "@/telem/aether/factory";
 import {
   AbstractSink,
   AbstractSource,
+  hold,
   type Result,
   type Sink,
   type SinkSpec,
@@ -169,6 +170,10 @@ export class SinkPipeline<V>
 
   set(...values: V[]): void {
     return this.inlet.set(...values);
+  }
+
+  hold(value: V, rest: V): destructor.Destructor {
+    return hold(this.inlet, value, rest);
   }
 
   override cleanup(): void {

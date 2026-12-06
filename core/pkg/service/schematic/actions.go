@@ -12,6 +12,7 @@ package schematic
 import (
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/x/patch"
 )
@@ -45,9 +46,9 @@ func (p SetNodePayload) Handle(state Schematic) (Schematic, error) {
 	return state, nil
 }
 
-// Handle removes the node with the matching key and the edges that connect to it. The
-// children of a removed group box move to the parent of the group box. No-op if no node
-// matches.
+// Handle removes the node with the matching key, the edges that connect to it, and its
+// control keys. The children of a removed group box move to the parent of the group
+// box. No-op if no node matches.
 func (p RemoveNodePayload) Handle(state Schematic) (Schematic, error) {
 	i := slices.IndexFunc(state.Nodes, func(n Node) bool { return n.Key == p.Key })
 	if i == -1 {
@@ -58,6 +59,10 @@ func (p RemoveNodePayload) Handle(state Schematic) (Schematic, error) {
 	state.Edges = slices.DeleteFunc(
 		state.Edges,
 		func(e Edge) bool { return e.Source.Node == p.Key || e.Target.Node == p.Key },
+	)
+	state.ControlKeys = lo.Filter(
+		state.ControlKeys,
+		func(k ControlKey, _ int) bool { return k.Node != p.Key },
 	)
 	for j, n := range state.Nodes {
 		if n.Parent != nil && *n.Parent == p.Key {
@@ -89,6 +94,31 @@ func (p RemoveEdgePayload) Handle(state Schematic) (Schematic, error) {
 	return state, nil
 }
 
+// Handle appends the control key to the schematic. No-op when its node does not exist,
+// or when another control key has its function key and Shift.
+func (p AddControlKeyPayload) Handle(state Schematic) (Schematic, error) {
+	if !hasNode(state, p.Key.Node) ||
+		slices.ContainsFunc(state.ControlKeys, func(k ControlKey) bool {
+			return k.Function == p.Key.Function && k.Shifted == p.Key.Shifted
+		}) {
+		return state, nil
+	}
+	state.ControlKeys = append(state.ControlKeys, p.Key)
+	return state, nil
+}
+
+// Handle removes the control key with the matching function key and Shift. No-op if no
+// control key matches.
+func (p RemoveControlKeyPayload) Handle(state Schematic) (Schematic, error) {
+	state.ControlKeys = lo.Filter(
+		state.ControlKeys,
+		func(k ControlKey, _ int) bool {
+			return k.Function != p.Function || k.Shifted != p.Shifted
+		},
+	)
+	return state, nil
+}
+
 func hasNode(state Schematic, key string) bool {
 	return slices.ContainsFunc(state.Nodes, func(n Node) bool { return n.Key == key })
 }
@@ -97,9 +127,9 @@ func hasEdge(state Schematic, key string) bool {
 	return slices.ContainsFunc(state.Edges, func(e Edge) bool { return e.Key == key })
 }
 
-// Handle applies the set to the schematic's name, group, or project, to the config,
-// parent, lock, or stacking order of a node, or to the config or stacking order of an
-// edge.
+// Handle applies the set to the schematic's name, group, project, or control keys, to
+// the config, parent, lock, or stacking order of a node, or to the config or stacking
+// order of an edge.
 func (p SetPayload) Handle(state Schematic) (Schematic, error) {
 	return apply(state, patch.Set(p))
 }
@@ -120,10 +150,10 @@ func (p MovePayload) Handle(state Schematic) (Schematic, error) {
 	return apply(state, patch.Move(p))
 }
 
-// apply applies a path action to the schematic's name, group, or project, to the
-// config, parent, lock, or stacking order of a node, or to the config or stacking order
-// of an edge. Any other path fails, except that a path through a node or edge that does
-// not exist does nothing.
+// apply applies a path action to the schematic's name, group, project, or control keys,
+// to the config, parent, lock, or stacking order of a node, or to the config or
+// stacking order of an edge. Any other path fails, except that a path through a node or
+// edge that does not exist does nothing.
 func apply[A patch.Action](state Schematic, a A) (Schematic, error) {
 	c, err := patch.Begin(a)
 	if err != nil {

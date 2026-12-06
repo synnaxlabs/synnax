@@ -392,6 +392,46 @@ class TestClient:
         with pytest.raises(sy.ValidationError, match="ghost is not a group box"):
             client.schematics.create(diagram)
 
+    def keyed(self, project: sy.Project, *keys: schematic.ControlKey) -> sy.Schematic:
+        return sy.Schematic(
+            project=project.key,
+            name="Keys",
+            nodes=[
+                schematic.Node(
+                    key="button",
+                    position=spatial.XY(x=0, y=0),
+                    config=schematic.ButtonNodeConfig(),
+                ),
+            ],
+            control_keys=list(keys),
+        )
+
+    def test_control_key_round_trip(
+        self, client: sy.Synnax, project: sy.Project
+    ) -> None:
+        """Should keep the control keys through create and retrieve."""
+        keys = [
+            schematic.ControlKey(function=1, node="button"),
+            schematic.ControlKey(function=1, shifted=True, node="button"),
+        ]
+        created = client.schematics.create(self.keyed(project, *keys))
+        retrieved = client.schematics.retrieve(key=created.key)
+        for s in (created, retrieved):
+            assert s.control_keys == keys
+
+    def test_create_duplicate_control_key(
+        self, client: sy.Synnax, project: sy.Project
+    ) -> None:
+        """Should reject two control keys on one function key and Shift."""
+        with pytest.raises(sy.ValidationError, match="another control key is F2"):
+            client.schematics.create(
+                self.keyed(
+                    project,
+                    schematic.ControlKey(function=2, node="button"),
+                    schematic.ControlKey(function=2, node="button"),
+                )
+            )
+
     def test_create_shared_key(self, client: sy.Synnax, project: sy.Project) -> None:
         """Should reject an edge whose key is the key of a node."""
         diagram = sy.Schematic(

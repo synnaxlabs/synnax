@@ -10,7 +10,7 @@
 import { record } from "@synnaxlabs/x";
 
 import type { symbol } from "@/schematic/symbol";
-import type { SymbolNodeConfig } from "@/schematic/types.gen";
+import type { ControlKey, NodeConfig, SymbolNodeConfig } from "@/schematic/types.gen";
 
 /** A field of a state binding that replaces a default of its state. */
 export type Override = "bounds" | "enumeration" | "match" | "default";
@@ -76,3 +76,37 @@ export const dropOrphans = (
     commands: config.commands.filter((b) => !lost.commands.includes(b.key)),
   };
 };
+
+// presses reports whether a node with config, whose custom symbol has interactions,
+// can press k. An unknown custom symbol presses every key, since nothing can check it.
+const presses = (
+  k: ControlKey,
+  config: NodeConfig,
+  interactions?: symbol.Interaction[],
+): boolean => {
+  if (config.variant === "button") return k.interaction == null;
+  if (config.variant !== "symbol") return false;
+  if (config.spec.type === "builtin") return k.interaction == null;
+  if (config.spec.type === "missing" || interactions == null) return true;
+  return interactions.some((i) =>
+    k.interaction == null ? i.part == null : i.key === k.interaction && i.part != null,
+  );
+};
+
+/**
+ * @returns the control keys of the node with key node that the node cannot press once
+ * it has config. A key on a node that is neither a button nor a symbol is orphaned, as
+ * is a key that names a part interaction of a button or a built-in symbol. For a custom
+ * symbol, a key is orphaned when the symbol lacks the part interaction that the key
+ * names, or lacks a whole-drawing interaction when the key names none.
+ * @param interactions - The interactions of the custom symbol that config draws, or
+ * undefined when they are not known. A save of the symbol removes the keys it orphans
+ * from each schematic that draws it.
+ */
+export const keyOrphans = (
+  keys: ControlKey[],
+  node: string,
+  config: NodeConfig,
+  interactions?: symbol.Interaction[],
+): ControlKey[] =>
+  keys.filter((k) => k.node === node && !presses(k, config, interactions));
