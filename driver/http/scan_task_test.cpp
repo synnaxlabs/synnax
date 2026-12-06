@@ -654,6 +654,112 @@ TEST(HTTPScanTask, ScanHealthCheckValidationFailure) {
     server.stop();
 }
 
+/// @brief it should compare the whole response body when the response pointer is
+/// empty.
+TEST(HTTPScanTask, ScanHealthCheckEmptyPointerComparesWholeBody) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::GET,
+                .path = "/health",
+                .response_body = R"({"status": "degraded"})",
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+
+    auto dev = make_device(
+        host_port_from_url(server.base_url()),
+        {
+            {"health_check",
+             {
+                 {"method", "GET"},
+                 {"path", "/health"},
+                 {"response",
+                  {
+                      {"pointer", ""},
+                      {"expected_value", {{"status", "ok"}}},
+                  }},
+             }},
+        }
+    );
+
+    std::unordered_map<std::string, synnax::device::Device> devices;
+    devices[dev.key] = dev;
+    common::ScannerContext scan_ctx{.devices = &devices};
+
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    task.rack = 1;
+    task.name = "HTTP Scanner";
+
+    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto processor = std::make_shared<Processor>();
+    Scanner scanner(ctx, task, processor);
+
+    const auto result = ASSERT_NIL_P(scanner.scan(scan_ctx));
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0].status.value().variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(result[0].status.value().message, "Health check failed");
+    EXPECT_EQ(
+        result[0].status.value().description,
+        "The value at '' is {\"status\":\"degraded\"}, but the health check expects "
+        "{\"status\":\"ok\"}."
+    );
+
+    server.stop();
+}
+
+/// @brief it should quote at most MAX_BODY_EXCERPT_SIZE bytes of a mismatched value.
+TEST(HTTPScanTask, ScanHealthCheckCapsTheMismatchedValue) {
+    const std::string long_value(MAX_BODY_EXCERPT_SIZE * 2, 'a');
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::GET,
+                .path = "/health",
+                .response_body = x::json::json(long_value).dump(),
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+
+    auto dev = make_device(
+        host_port_from_url(server.base_url()),
+        {
+            {"health_check",
+             {
+                 {"method", "GET"},
+                 {"path", "/health"},
+                 {"response", {{"pointer", ""}, {"expected_value", "ok"}}},
+             }},
+        }
+    );
+
+    std::unordered_map<std::string, synnax::device::Device> devices;
+    devices[dev.key] = dev;
+    common::ScannerContext scan_ctx{.devices = &devices};
+
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    task.rack = 1;
+    task.name = "HTTP Scanner";
+
+    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto processor = std::make_shared<Processor>();
+    Scanner scanner(ctx, task, processor);
+
+    const auto result = ASSERT_NIL_P(scanner.scan(scan_ctx));
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(
+        result[0].status.value().description,
+        "The value at '' is \"" + std::string(MAX_BODY_EXCERPT_SIZE - 1, 'a') +
+            "..., but the health check expects \"ok\"."
+    );
+
+    server.stop();
+}
+
 TEST(HTTPScanTask, ScanHealthCheckValidationSuccess) {
     testutil::Server server(
         testutil::ServerConfig{
