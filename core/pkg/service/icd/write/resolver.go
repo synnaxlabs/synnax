@@ -30,6 +30,9 @@ import (
 type Write struct {
 	// Path is the path of the write in its config.
 	Path []string
+	// Name names the write in an error, such as target plant/x, or is empty for a write
+	// with no name.
+	Name string
 	// ICD is the key of the ICD that holds the message.
 	ICD icd.Key
 	// Message is the message to send and the binding of each field.
@@ -138,8 +141,15 @@ func (r Resolver) Check(
 		if !ok || unfilled(ic, w.Message) {
 			continue
 		}
+		path := slices.Concat(w.Path, []string{"message"})
+		if _, ok = ic.Message(w.Message.Message); !ok {
+			err = noMessage(ic)
+			if w.Name != "" {
+				err = errors.Wrap(err, w.Name)
+			}
+			return validate.PathedError(err, path...)
+		}
 		if _, err = newEncoder(w.Message, ic, dataTypes, c.enumerations); err != nil {
-			path := slices.Concat(w.Path, []string{"message"})
 			return validate.PathedError(err, path...)
 		}
 	}

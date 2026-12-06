@@ -235,6 +235,16 @@ const storedFor = (
 };
 
 /**
+ * @returns the name of an endpoint in a status, as the Core and the Driver name it:
+ * `endpoint GET /a`, or `new GET endpoint` for an empty path.
+ */
+const endpointName = ({
+  method,
+  path,
+}: Pick<ReadEndpoint, "method" | "path">): string =>
+  path === "" ? `new ${method} endpoint` : `endpoint ${method} ${path}`;
+
+/**
  * @returns a name for a new message of an endpoint, after its method and path, that no
  * message in taken has. A taken name gets a number, such as `GET /status 2`.
  */
@@ -777,7 +787,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   // Every format is checked before any channel is created.
   const bound = enabled.flatMap((ep) =>
     ep.messages.map((_, read) =>
-      ICD.boundMessage(messages, ep, read, `endpoint ${ep.method} ${ep.path}`),
+      ICD.boundMessage(messages, ep, read, endpointName(ep)),
     ),
   );
   // A deploy that fails partway keeps the channels it made for the next one.
