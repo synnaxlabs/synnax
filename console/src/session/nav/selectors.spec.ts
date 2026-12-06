@@ -10,12 +10,10 @@
 import { combineReducers } from "@reduxjs/toolkit";
 import { Drift, MAIN_WINDOW } from "@synnaxlabs/drift";
 import { act, renderHook } from "@testing-library/react";
-import type { FC, PropsWithChildren, ReactElement } from "react";
-import { Provider } from "react-redux";
 import { describe, expect, it } from "vitest";
 
 import { Nav } from "@/session/nav";
-import { createMinimalStore } from "@/testutil";
+import { createMinimalStore, createStoreWrapper } from "@/testutil";
 
 const rootReducer = combineReducers({
   [Nav.SLICE_NAME]: Nav.reducer,
@@ -24,22 +22,12 @@ const rootReducer = combineReducers({
 
 const createStore = () => createMinimalStore({ reducer: rootReducer });
 
-const createWrapper = (
-  store: ReturnType<typeof createStore>,
-): FC<PropsWithChildren> => {
-  const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
-    <Provider store={store}>{children}</Provider>
-  );
-  Wrapper.displayName = "Wrapper";
-  return Wrapper;
-};
-
 describe("nav selectors", () => {
   describe("reactive hooks", () => {
     it("useSelectLeft should re-render with the active window's left state", () => {
       const store = createStore();
       const { result } = renderHook(() => Nav.useSelectLeft(), {
-        wrapper: createWrapper(store),
+        wrapper: createStoreWrapper(store),
       });
       expect(result.current.selected).toBeUndefined();
       act(() => {
@@ -52,7 +40,7 @@ describe("nav selectors", () => {
     it("useSelectLeftSelected should re-render with the selected left item", () => {
       const store = createStore();
       const { result } = renderHook(() => Nav.useSelectLeftSelected(), {
-        wrapper: createWrapper(store),
+        wrapper: createStoreWrapper(store),
       });
       expect(result.current).toBeUndefined();
       act(() => {
@@ -64,7 +52,7 @@ describe("nav selectors", () => {
     it("useSelectBottom should re-render with the active window's bottom state", () => {
       const store = createStore();
       const { result } = renderHook(() => Nav.useSelectBottom(), {
-        wrapper: createWrapper(store),
+        wrapper: createStoreWrapper(store),
       });
       expect(result.current.visible).toBe(false);
       act(() => {
@@ -76,7 +64,7 @@ describe("nav selectors", () => {
     it("useSelectBottomVisible should re-render with the bottom visibility", () => {
       const store = createStore();
       const { result } = renderHook(() => Nav.useSelectBottomVisible(), {
-        wrapper: createWrapper(store),
+        wrapper: createStoreWrapper(store),
       });
       expect(result.current).toBe(false);
       act(() => {
