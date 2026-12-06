@@ -1,6 +1,6 @@
 {
   "auto_start": true,
-  "device": "fixture-http-write-device",
+  "device": "53c38531-3dbf-5212-8baa-93b72f8dac32",
   "endpoints": [
     {
       "disabled": false,

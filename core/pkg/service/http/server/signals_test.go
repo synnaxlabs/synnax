@@ -95,13 +95,21 @@ var _ = Describe("Signals", Ordered, func() {
 			Channel: channelSvc,
 			Framer:  node.Framer,
 		}))
+		secrets := secrettestutil.OpenService(
+			ctx,
+			node.DB,
+			secret.ServiceConfig{EncryptionKey: secretsKey},
+		)
 		svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
-			Secret: secrettestutil.OpenService(
+			Secret: secrets,
+			Certificate: openCertificates(
 				ctx,
 				node.DB,
-				secret.ServiceConfig{EncryptionKey: secretsKey},
+				secrets,
+				stat,
+				rackSvc.EmbeddedKey,
 			),
 			Signals: sigs,
 		}))

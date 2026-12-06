@@ -19,6 +19,7 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/http/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/breaker/breaker.h"
@@ -30,6 +31,7 @@
 #include "driver/http/device/device.h"
 #include "driver/http/errors/errors.h"
 #include "driver/http/testutil/server.h"
+#include "driver/http/testutil/testutil.h"
 #include "driver/http/write_task.h"
 #include "driver/icd/writer.h"
 #include "driver/pipeline/testutil/pipeline.h"
@@ -95,13 +97,10 @@ std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
     const std::string &base_url,
     const synnax::icd::ICD &ic = command_icd()
 ) {
-    auto conn_json = x::json::json{
-        {"base_url", base_url},
-        {"timeout_ms", 1000},
-        {"verify_ssl", false},
+    const device::ConnectionConfig conn{
+        .base_url = base_url,
+        .tls = {.verification_disabled = true},
     };
-    auto conn_parser = x::json::Parser(conn_json);
-    auto conn = device::ConnectionConfig(conn_parser);
 
     std::vector<synnax::channel::Key> cmd_keys;
     std::vector<driver::icd::Writer> writers;
@@ -172,7 +171,7 @@ testutil::ReceivedRequest send_once(const synnax::icd::ICD &ic) {
     EXPECT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.endpoints = {endpoint("POST", "/api/control", 1, ic)};
     auto [sink, processor] = make_sink(cfg, server.base_url(), ic);
     x::telem::Frame frame;
@@ -199,7 +198,7 @@ testutil::ServerConfig control_server() {
 /// @brief config for one POST endpoint at /api/control that sends channel 1.
 WriteTaskConfig single_endpoint_cfg() {
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.endpoints = {endpoint("POST", "/api/control", 1)};
     return cfg;
 }
@@ -209,7 +208,7 @@ WriteTaskConfig single_endpoint_cfg() {
 TEST(HTTPWriteTask, ParseConfigEmptyEndpoints) {
     synnax::task::Task task;
     task.config = {
-        {"device", "dev-001"},
+        {"device", x::uuid::create().to_string()},
         {"endpoints", x::json::json::array()},
     };
     ASSERT_OCCURRED_AS_P(WriteTaskConfig::parse(task), x::errors::VALIDATION);
@@ -219,7 +218,7 @@ TEST(HTTPWriteTask, ParseConfigEmptyEndpoints) {
 TEST(HTTPWriteTask, ParseConfigAllEndpointsDisabled) {
     synnax::task::Task task;
     task.config = {
-        {"device", "dev-001"},
+        {"device", x::uuid::create().to_string()},
         {"endpoints",
          {{
              {"disabled", true},
@@ -234,7 +233,7 @@ TEST(HTTPWriteTask, ParseConfigAllEndpointsDisabled) {
 TEST(HTTPWriteTask, ParseConfigHeaderMissingNameErrors) {
     synnax::task::Task task;
     task.config = {
-        {"device", "dev-001"},
+        {"device", x::uuid::create().to_string()},
         {"endpoints",
          {{
              {"method", "POST"},
@@ -251,7 +250,7 @@ TEST(HTTPWriteTask, ParseConfigHeaderMissingNameErrors) {
 TEST(HTTPWriteTask, ParseConfigDuplicateHeaderErrors) {
     synnax::task::Task task;
     task.config = {
-        {"device", "dev-001"},
+        {"device", x::uuid::create().to_string()},
         {"endpoints",
          {{
              {"method", "POST"},
@@ -273,7 +272,7 @@ TEST(HTTPWriteTask, ParseConfigDuplicateHeaderErrors) {
 TEST(HTTPWriteTask, ParseConfigHeaderMissingValueErrors) {
     synnax::task::Task task;
     task.config = {
-        {"device", "dev-001"},
+        {"device", x::uuid::create().to_string()},
         {"endpoints",
          {{
              {"method", "POST"},
@@ -293,7 +292,7 @@ TEST(HTTPWriteTask, ParseConfigHeaderMissingValueErrors) {
 TEST(HTTPWriteTask, ParseConfigQueryParamMissingParameterErrors) {
     synnax::task::Task task;
     task.config = {
-        {"device", "dev-001"},
+        {"device", x::uuid::create().to_string()},
         {"endpoints",
          {{
              {"method", "POST"},
@@ -311,7 +310,7 @@ TEST(HTTPWriteTask, ParseConfigQueryParamMissingParameterErrors) {
 TEST(HTTPWriteTask, ParseConfigQueryParamMissingValueDefaultsEmpty) {
     synnax::task::Task task;
     task.config = {
-        {"device", "dev-001"},
+        {"device", x::uuid::create().to_string()},
         {"endpoints",
          {{
              {"method", "POST"},
@@ -329,7 +328,7 @@ TEST(HTTPWriteTask, ParseConfigQueryParamMissingValueDefaultsEmpty) {
 TEST(HTTPWriteTask, ParseConfigDuplicateQueryParamErrors) {
     synnax::task::Task task;
     task.config = {
-        {"device", "dev-001"},
+        {"device", x::uuid::create().to_string()},
         {"endpoints",
          {{
              {"method", "POST"},
@@ -479,7 +478,7 @@ TEST(HTTPWriteTask, MultipleEndpointsFireIndependently) {
     x::defer::defer stop_server([&server] { server.stop(); });
 
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.auto_start = false;
 
     auto ep1 = endpoint("POST", "/api/temp", 1);
@@ -535,7 +534,7 @@ TEST(HTTPWriteTask, ParallelMultipleEndpoints) {
     x::defer::defer stop_server([&server] { server.stop(); });
 
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.auto_start = false;
 
     auto ep1 = endpoint("POST", "/api/temp", 1);
@@ -606,7 +605,7 @@ TEST(HTTPWriteTask, ParallelBatchPartialFailure) {
     x::defer::defer stop_server([&server] { server.stop(); });
 
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.auto_start = false;
 
     auto ep1 = endpoint("POST", "/api/good", 1);
@@ -656,7 +655,7 @@ TEST(HTTPWriteTask, ParallelBatchAllFailures) {
     x::defer::defer stop_server([&server] { server.stop(); });
 
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.auto_start = false;
 
     auto ep1 = endpoint("POST", "/api/client-err", 1);
@@ -916,7 +915,7 @@ TEST(HTTPWriteTask, DisabledEndpointSkipped) {
     x::defer::defer stop_server([&server] { server.stop(); });
 
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.auto_start = false;
 
     auto ep1 = endpoint("POST", "/api/active", 1);
@@ -949,7 +948,7 @@ TEST(HTTPWriteTask, EndpointHeaders) {
     x::defer::defer stop_server([&server] { server.stop(); });
 
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.auto_start = false;
 
     auto ep = endpoint("POST", "/api/control", 1);
@@ -978,7 +977,7 @@ TEST(HTTPWriteTask, EndpointQueryParams) {
     x::defer::defer stop_server([&server] { server.stop(); });
 
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.auto_start = false;
 
     auto ep = endpoint("POST", "/api/control", 1);
@@ -1030,7 +1029,7 @@ TEST(HTTPWriteTask, FailingEndpointDropsItsLaterCommands) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.endpoints = {
         endpoint("POST", "/api/good", 1),
         endpoint("POST", "/api/bad", 2),
@@ -1092,7 +1091,7 @@ TEST(HTTPWriteTask, TemporaryFailuresSendOnce) {
     x::defer::defer stop_server([&server] { server.stop(); });
 
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.auto_start = false;
 
     auto ep1 = endpoint("POST", "/api/a", 1);
@@ -1139,7 +1138,7 @@ TEST(HTTPWriteTask, ClientErrorStopsTaskAfterOtherEndpoints) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.endpoints = {
         endpoint("POST", "/api/rejected", 1),
         endpoint("POST", "/api/good", 2),
@@ -1221,7 +1220,7 @@ TEST(HTTPWriteTask, AllCriticalNoRetry) {
     x::defer::defer stop_server([&server] { server.stop(); });
 
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.auto_start = false;
 
     auto ep1 = endpoint("POST", "/api/a", 1);
@@ -1355,13 +1354,17 @@ TEST(HTTPWriteTask, BuildWritersRejectsEndpointWithNoMessage) {
 TEST(HTTPWriteTask, ConfigureRejectsEndpointWithNoMessage) {
     synnax::task::Task task;
     task.config = {
-        {"device", "dev-001"},
+        {"device", x::uuid::create().to_string()},
         {"endpoints", {{{"method", "PUT"}, {"path", "/api/setpoint"}}}},
     };
-    const auto ctx = std::make_shared<task::MockContext>(
-        std::make_shared<synnax::Synnax>(new_test_client())
-    );
-    const auto err = configure_write(ctx, task, std::make_shared<Processor>()).second;
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto err = configure_write(
+                         std::make_shared<task::MockContext>(client),
+                         task,
+                         std::make_shared<Processor>(),
+                         secret::Reader(client, secret::Config{})
+    )
+                         .second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     EXPECT_EQ(
         err.data(),
@@ -1398,5 +1401,35 @@ TEST(HTTPWriteTask, BuildWritersNamesEndpointOfMessageError) {
         err.data(),
         "endpoint POST /a: message Setpoint: channel 1 does not exist"
     );
+}
+
+/// @brief it should configure a task that writes to a stored server, and refuse one
+/// whose server does not exist.
+TEST(HTTPWriteTask, ConfigureResolvesServer) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("http_write_test_rack"))
+    );
+    const auto server = ASSERT_NIL_P(
+        testutil::create_server(*client, rack.key, "http://localhost:1")
+    );
+    const auto ep = create_icd_endpoint(*client, "/a", create_command_channel(*client));
+    const auto configure = [&](const x::uuid::UUID &key) {
+        synnax::task::Task task;
+        task.config = {
+            {"device", key.to_string()},
+            {"endpoints", x::json::json::array({ep.to_json()})},
+        };
+        return configure_write(
+            std::make_shared<task::MockContext>(client),
+            task,
+            std::make_shared<Processor>(),
+            secret::Reader(client, secret::Config{})
+        );
+    };
+    auto [res, err] = configure(server.key);
+    ASSERT_NIL(err);
+    EXPECT_NE(res.task, nullptr);
+    ASSERT_OCCURRED_AS_P(configure(x::uuid::create()), x::errors::NOT_FOUND);
 }
 }

@@ -86,6 +86,8 @@ message Write {
   Request request = 2;
   // channel is the channel whose commands send the request.
   uint32 channel = 3;
+  // field is the ICD field whose values the commands of the channel set, if any.
+  optional string field = 4;
 }
 
 // StatusDetails identifies the server and rack that a status pertains to.

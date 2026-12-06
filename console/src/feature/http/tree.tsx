@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { http, status } from "@synnaxlabs/client";
+import { http, status, task } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
@@ -16,16 +16,30 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { Access, Status } from "@synnaxlabs/pluto";
 
-import { useConnectModal } from "@/feature/http/server/Connect";
-import { useDelete, useRetrieve } from "@/feature/http/server/queries";
+import { Server } from "@/feature/http/server";
+import { Task } from "@/feature/http/task";
 import { ContextMenu } from "@/platform/context-menu";
+import { Device } from "@/platform/device";
 import { Tree } from "@/platform/tree";
 
 const useDeleteServer = Tree.createUseDelete({
   type: "HTTP server",
-  useUpdate: useDelete,
+  useUpdate: Server.useDelete,
   convertKey: String,
 });
+
+const TASK_ITEMS = [
+  Device.createTaskContextMenuItem({
+    itemKey: "http.readTask",
+    label: "Create read task",
+    useCreate: Task.useCreateRead,
+  }),
+  Device.createTaskContextMenuItem({
+    itemKey: "http.writeTask",
+    label: "Create write task",
+    useCreate: Task.useCreateWrite,
+  }),
+];
 
 const TreeContextMenu: Tree.ContextMenu = (props) => {
   const {
@@ -34,9 +48,10 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const resourceIDs = ids.map((id) => http.server.resourceID(id.key));
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
   const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
+  const hasCreateTaskPermission = Access.useCreateGranted(task.TYPE_RESOURCE_ID);
   const handleDelete = useDeleteServer(props);
   const resources = Tree.useResources(props.state, ids);
-  const connect = useConnectModal();
+  const connect = Server.useConnectModal();
   if (ids.length === 0) return null;
   return (
     <ContextMenu.Menu>
@@ -49,6 +64,18 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
           Edit connection
         </Menu.Item>
       )}
+      {ids.length === 1 && hasCreateTaskPermission && (
+        <>
+          {TASK_ITEMS.map((Item) => (
+            <Item
+              key={Item.itemKey}
+              deviceKeys={[ids[0].key]}
+              beforeCreate={() => {}}
+            />
+          ))}
+          <Menu.Divider />
+        </>
+      )}
       <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />
       {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
@@ -60,7 +87,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
 
 const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
   const { itemKey } = rest;
-  const { data: server } = useRetrieve({ key: resource.id.key });
+  const { data: server } = Server.useRetrieve({ key: resource.id.key });
   const highlight = Tree.useHighlight();
   return (
     <PTree.Item {...rest}>
