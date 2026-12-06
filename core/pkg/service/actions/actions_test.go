@@ -102,9 +102,8 @@ var _ = Describe("DispatchResponse", func() {
 		"Should return a zero response and the error of a failed added dispatch",
 		func() {
 			err := errors.New("failed")
-			res, got := actions.Added([]testAction{{Type: "x"}}, err)
-			Expect(got).To(MatchError(err))
-			Expect(res).To(Equal(actions.DispatchResponse[testAction]{}))
+			Expect(actions.Added([]testAction{{Type: "x"}}, err)).
+				Error().To(MatchError(err))
 		},
 	)
 })
