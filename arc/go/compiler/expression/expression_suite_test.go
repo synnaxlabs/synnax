@@ -100,7 +100,9 @@ func compileWithCtxAndHint(
 	)
 	if hint.Kind == types.KindSeries {
 		if lit := parser.GetLiteral(expr); lit != nil {
-			ctx.TypeMap[lit] = hint
+			if series := lit.SeriesLiteral(); series != nil {
+				ctx.TypeMap[series] = hint
+			}
 		}
 	}
 	exprType := MustSucceedWithOffset[types.Type](
@@ -265,7 +267,9 @@ func expectSeriesLiteralWithHint(
 
 	if hint.IsValid() && hint.Kind == types.KindSeries {
 		if lit := parser.GetLiteral(parsedExpr); lit != nil {
-			analyzerCtx.TypeMap[lit] = hint
+			if series := lit.SeriesLiteral(); series != nil {
+				analyzerCtx.TypeMap[series] = hint
+			}
 		}
 	}
 
