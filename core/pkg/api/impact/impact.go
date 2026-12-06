@@ -252,8 +252,7 @@ func deny(ctx context.Context, id resource.ID, allowed bind.Retrievable) error {
 // Plan returns every record that the change touches with the subject's picks, under the
 // type of the change. A pick on a record that the subject cannot retrieve, a plan with
 // an entry whose record it cannot retrieve, and a plan with a tombstone entry whose
-// path
-// passes a folder that it cannot retrieve fail with a denial that names no record.
+// path passes a folder that it cannot retrieve fail with a denial that names no record.
 func (s *Service) Plan(
 	ctx context.Context,
 	snap bind.Snapshot,
@@ -432,7 +431,7 @@ func (s *Service) applyOf(
 }
 
 // stopping returns the records that the delete of req must stop before it deletes, as
-// impact.Service.Stopping does. It first refuses as the apply route does.
+// impact.Service.Stopping does.
 func (s *Service) stopping(
 	ctx context.Context,
 	snap bind.Snapshot,
@@ -441,9 +440,6 @@ func (s *Service) stopping(
 	switch req.Change.Variant.(type) {
 	case DeleteGroupsChange, UngroupGroupsChange, MoveChannelsChange:
 		return nil, nil
-	}
-	if err := s.refuseApply(ctx, snap, snap.Allowed, req); err != nil {
-		return nil, err
 	}
 	records, err := deleted(req.Change)
 	if err != nil {
