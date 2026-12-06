@@ -142,8 +142,7 @@ func (b BoolZ) Parse(data, dest any) error {
 	return nil
 }
 
-// Bool creates a new boolean schema. This is the entry point for creating boolean
-// validation schemas.
+// Bool creates a new boolean schema.
 func Bool() BoolZ {
 	z := BoolZ{dataType: BoolT, expectedType: reflect.TypeFor[bool]()}
 	z.wrapper = z
