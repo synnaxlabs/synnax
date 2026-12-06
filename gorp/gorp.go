@@ -128,6 +128,19 @@ func (db *DB) txIdentity() *txState { return nil }
 type snapshot struct {
 	kv.Reader
 	encoding.Decoder
+	// seq is the Seq of the last Commit that the snapshot reads.
+	seq uint64
+}
+
+// SeqOf returns the Seq of the last Commit that snap reads: snap reads every commit
+// with a lower or equal Seq, and no commit with a higher one. It panics unless
+// DB.WithSnapshot passed snap.
+func SeqOf(snap Snapshot) uint64 {
+	s, ok := snap.(snapshot)
+	if !ok {
+		panic("[gorp] - SeqOf needs a snapshot that WithSnapshot passed")
+	}
+	return s.seq
 }
 
 // txIdentity returns nil, because a snapshot stages no writes.
@@ -162,7 +175,7 @@ func (db *DB) WithSnapshot(_ context.Context, f func(Snapshot) error) error {
 			zap.Duration("wait", wait),
 		)
 	}
-	return f(snapshot{Reader: db.DB, Decoder: db.Codec})
+	return f(snapshot{Reader: db.DB, Decoder: db.Codec, seq: db.delivery.seq})
 }
 
 // Run populates the indexes of the tables that open on the DB until ctx ends. It then

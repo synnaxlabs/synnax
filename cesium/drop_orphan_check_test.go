@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -62,6 +63,7 @@ var _ = Describe("Check: a Delete during the orphan pass", func() {
 					"",
 					cesium.WithFS(fs),
 					cesium.WithPointerLog(),
+					cesium.WithLogFileSize(log.MinFileSize),
 					cesium.WithRandom(rand.NewPCG(1, 2)),
 				))
 			}
@@ -81,6 +83,7 @@ var _ = Describe("Check: a Delete during the orphan pass", func() {
 			)).To(Succeed())
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
+				Clock:    1,
 				Start:    10 * telem.SecondTS,
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{

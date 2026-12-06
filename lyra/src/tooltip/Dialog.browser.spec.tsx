@@ -14,7 +14,6 @@ import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { Shortcut } from "@/shortcut";
 import { Tooltip } from "@/tooltip";
-import { Triggers } from "@/triggers";
 
 const DELAY = TimeSpan.milliseconds(100);
 const SKIP_DELAY = TimeSpan.milliseconds(300);
@@ -56,11 +55,9 @@ const centeredLeft = (tip: HTMLElement, x: number): string =>
 
 const Wrapper = ({ children }: { children: ReactNode }): ReactElement => (
   <Shortcut.Provider>
-    <Triggers.Provider>
-      <Tooltip.Config delay={DELAY} skipDelay={SKIP_DELAY}>
-        {children}
-      </Tooltip.Config>
-    </Triggers.Provider>
+    <Tooltip.Config delay={DELAY} skipDelay={SKIP_DELAY}>
+      {children}
+    </Tooltip.Config>
   </Shortcut.Provider>
 );
 

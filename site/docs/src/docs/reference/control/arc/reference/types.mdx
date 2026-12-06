@@ -115,6 +115,18 @@ of a channel is `chan T`, where `T` is its data type, such as `chan f64`.
 The zero value is `0` for numbers and `false` for `bool`. For when each part runs, see
 the [execution model](/reference/control/arc/execution-model).
 
+To refer to a channel in a folder by its path, join the folder names and the channel
+name with dots, such as `stand.sensors.pt_01 -> stand.valve_cmd`. A path works in each
+place that a channel name works. A path that no channel has fails with `E4011`:
+`stand.pt_02 does not exist`.
+
+A dotted name that a call follows, such as `math.avg()`, is always a module member. A
+dotted name that is both a member of an imported module and the path of a channel, such
+as `math.inf`, fails with `E4010`. Import the module with `as`, or rename the channel.
+Each part of a path must be an
+[identifier](/reference/control/arc/reference/syntax#identifiers), so Arc cannot read a
+path through a folder whose name has a space or starts with a digit.
+
 In a function body, write to a channel with `=`. A function can also take a channel as
 an input of type `chan T`:
 

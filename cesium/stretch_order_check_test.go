@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -36,7 +37,17 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 	)
 	open := func(ctx context.Context) {
 		GinkgoHelper()
-		d := MustSucceed(cesium.Open(ctx, "", append(opts, cesium.WithFS(fs))...))
+		d := MustSucceed(
+			cesium.Open(
+				ctx,
+				"",
+				append(
+					opts,
+					cesium.WithFS(fs),
+					cesium.WithLogFileSize(log.MinFileSize),
+				)...,
+			),
+		)
 		DeferCleanup(func() { Expect(d.Close()).To(Succeed()) })
 		db, stop = d, StartRun(d.Run)
 	}
@@ -76,6 +87,7 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Start:    ms(start),
+			Clock:    idx,
 		}))
 	}
 	// values returns the value of each sample of the series of fr.

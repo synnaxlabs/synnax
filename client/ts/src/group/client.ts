@@ -336,13 +336,15 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
     apply?.();
   }
 
-  private async execRetrieve(req: z.input<typeof retrieveRequestZ>): Promise<Group[]> {
+  private async execRetrieve(
+    req: z.input<typeof retrieveRequestZ>,
+  ): Promise<query.Answer<Group>> {
     const res = await this.cfg.unary.send(
       "/group/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.groups;
+    return { records: res.groups, seq: res.seq };
   }
 }

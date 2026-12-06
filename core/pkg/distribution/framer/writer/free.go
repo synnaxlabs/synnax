@@ -132,7 +132,7 @@ func (w *freeWriter) exec(
 			fr, refused = w.gates.exclude(fr)
 		}
 		w.writeRefused = w.writeRefused || refused
-		if w.mode.Stream() {
+		if w.mode.stream() {
 			if err := sendWrite(
 				ctx,
 				w.writes,

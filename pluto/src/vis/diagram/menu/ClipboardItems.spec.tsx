@@ -8,12 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { Menu as Base } from "@synnaxlabs/lyra/menu";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { fireEvent, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { Diagram } from "@/vis/diagram";
 import { Menu } from "@/vis/diagram/menu";
+import { BINDINGS } from "@/vis/diagram/testutil";
 
 interface RenderProps extends Partial<Menu.ClipboardItemsProps> {}
 
@@ -25,15 +25,17 @@ const renderItems = ({
   hasSelection = true,
 }: RenderProps = {}) => {
   const c = render(
-    <Base.Menu>
-      <Menu.ClipboardItems
-        cut={cut}
-        copy={copy}
-        paste={paste}
-        duplicate={duplicate}
-        hasSelection={hasSelection}
-      />
-    </Base.Menu>,
+    <Shortcut.Provider bindings={BINDINGS} os="Windows">
+      <Base.Menu>
+        <Menu.ClipboardItems
+          cut={cut}
+          copy={copy}
+          paste={paste}
+          duplicate={duplicate}
+          hasSelection={hasSelection}
+        />
+      </Base.Menu>
+    </Shortcut.Provider>,
   );
   return { c, cut, copy, paste, duplicate };
 };
@@ -50,17 +52,9 @@ describe("Menu.ClipboardItems", () => {
     expect(paste).toHaveBeenCalledTimes(1);
   });
 
-  it("should advertise the shortcuts its host binds", () => {
+  it("should show the keys of the cut, copy, and paste commands", () => {
     const { c } = renderItems();
-    // The entries never bind the shortcut themselves, so a hint that drifted from
-    // Triggers.CUT / COPY / PASTE would advertise keys that do nothing. Modifiers
-    // render as icons, so the cap count is what ties the hint back to the constant.
-    const [cutHint, copyHint, pasteHint] = c.getAllByLabelText("trigger-indicator");
-    const caps = (el: HTMLElement): number =>
-      el.querySelectorAll(".lyra-text--keyboard").length;
-    expect(caps(cutHint)).toBe(Triggers.CUT.length);
-    expect(caps(copyHint)).toBe(Triggers.COPY.length);
-    expect(caps(pasteHint)).toBe(Triggers.PASTE.length);
+    const [cutHint, copyHint, pasteHint] = c.getAllByLabelText("shortcut");
     expect(cutHint.textContent).toContain("X");
     expect(copyHint.textContent).toContain("C");
     expect(pasteHint.textContent).toContain("V");
@@ -90,12 +84,9 @@ describe("Menu.ClipboardItems", () => {
       expect(duplicate).toHaveBeenCalledOnce();
     });
 
-    it("should advertise the duplicate shortcut", () => {
+    it("should show the keys of the duplicate command", () => {
       const { c } = renderItems({ duplicate: vi.fn() });
-      const hint = c.getAllByLabelText("trigger-indicator")[3];
-      expect(hint.querySelectorAll(".lyra-text--keyboard")).toHaveLength(
-        Diagram.DUPLICATE_TRIGGER.length,
-      );
+      const hint = c.getAllByLabelText("shortcut")[3];
       expect(hint.textContent).toContain("D");
     });
 

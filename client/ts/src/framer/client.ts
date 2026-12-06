@@ -49,8 +49,8 @@ export interface ClientConfig {
 }
 
 /**
- * Reads and writes telemetry on a Core. Reach it through `client.telem` rather than
- * building one: `read` and `write` cover one-shot access, and the `open*` methods hand
+ * Reads and writes telemetry on a Core. The `Synnax` client extends it, so do not
+ * build one: `read` and `write` cover one-shot access, and the `open*` methods hand
  * back a long-lived stream the caller must close.
  */
 export class Client {
