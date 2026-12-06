@@ -462,6 +462,18 @@ describe("Lists", () => {
       expect(names(list.getCached())).toEqual(["a", "c", "e"]);
     });
 
+    it("should deliver the stream writes of one batch once", async () => {
+      const records = [rec("1", "b"), rec("2", "d")];
+      const { table, list, handler } = await maintained(records, { order: byName });
+      handler.mockClear();
+      table.batch(() => {
+        table.mirrorSet("1", rec("1", "e"));
+        table.mirrorSet("3", rec("3", "a"));
+      });
+      expect(handler).toHaveBeenCalledOnce();
+      expect(names(list.getCached())).toEqual(["a", "d", "e"]);
+    });
+
     it("should order a descending list from its largest value", async () => {
       const { table, list } = await maintained([rec("1", "a"), rec("2", "c")], {
         order: { field: "name", descending: true },

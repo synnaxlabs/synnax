@@ -112,7 +112,7 @@ export interface Holder<Key extends record.Key> {
    * as the echo of a write that the Core committed. A batch tells it of each key once,
    * when the batch exits.
    */
-  written?: (keys: Key[]) => void;
+  written?: (keys: readonly Key[]) => void;
   /**
    * Returns the keys whose create is in flight. A fetch that misses one of them does
    * not tombstone it, since the Core may not hold it yet.

@@ -340,7 +340,7 @@ export class Lists<
    * answers before it commits a write misses the key, and the commit can leave the
    * record as it was, so no change reaches the window.
    */
-  private written(keys: K[]): void {
+  private written(keys: readonly K[]): void {
     this.entries.forEach((entry) => {
       if (entry.teardown != null) this.changed(entry, keys);
     });
@@ -621,7 +621,7 @@ export class Lists<
       );
   }
 
-  private changed(entry: Entry<Q, K, D, V, C>, keys: K[]): void {
+  private changed(entry: Entry<Q, K, D, V, C>, keys: readonly K[]): void {
     if (entry.rechecks != null) keys.forEach((key) => entry.rechecks?.add(key));
     if (!entry.fetched) return;
     if (!entry.ranked) {
