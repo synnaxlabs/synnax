@@ -551,10 +551,12 @@ wasmtime::Val make_wasm_val(const std::string &suffix, double v) {
     TEST_ELEMENT_OP(suffix, element_sub, 3, 7, get_val)                                \
     TEST_ELEMENT_OP(suffix, element_mul, 2, 20, get_val)                               \
     TEST_ELEMENT_OP(suffix, element_div, 2, 5, get_val)                                \
+    TEST_ELEMENT_OP(suffix, element_mod, 3, 1, get_val)                                \
     TEST_ELEMENT_OP_NULL(suffix, element_add)                                          \
     TEST_ELEMENT_OP_NULL(suffix, element_sub)                                          \
     TEST_ELEMENT_OP_NULL(suffix, element_mul)                                          \
     TEST_ELEMENT_OP_NULL(suffix, element_div)                                          \
+    TEST_ELEMENT_OP_NULL(suffix, element_mod)                                          \
     TEST_REVERSE_OP(suffix, element_radd, 5, 15, get_val)                              \
     TEST_REVERSE_OP(suffix, element_rsub, 30, 20, get_val)                             \
     TEST_REVERSE_OP(suffix, element_rmul, 2, 20, get_val)                              \
@@ -566,8 +568,6 @@ wasmtime::Val make_wasm_val(const std::string &suffix, double v) {
 
 #define ALL_ELEMENT_TESTS_INT(suffix, get_val)                                         \
     ALL_ELEMENT_TESTS(suffix, get_val)                                                 \
-    TEST_ELEMENT_OP(suffix, element_mod, 3, 1, get_val)                                \
-    TEST_ELEMENT_OP_NULL(suffix, element_mod)                                          \
     TEST_REVERSE_OP(suffix, element_rmod, 23, 3, get_val)                              \
     TEST_REVERSE_OP_NULL(suffix, element_rmod)                                         \
     TEST_ELEMENT_ZERO_DIVISOR_TRAPS(suffix, element_div)                               \
