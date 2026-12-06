@@ -477,6 +477,23 @@ describe("Select.useCursor", () => {
     expect(click).toHaveBeenCalledExactlyOnceWith("alpha");
   });
 
+  it("should forget a pointer move after it stops tracking the pointer", () => {
+    const { result, rerender } = renderHook(
+      ({ enableTriggers }: { enableTriggers: boolean }) =>
+        Select.useCursor({
+          order: { getOrder, subscribe, scrollTo: vi.fn(), click: vi.fn() },
+          enableTriggers,
+        }),
+      { wrapper: Triggers.Provider, initialProps: { enableTriggers: true } },
+    );
+    fireEvent.pointerMove(window, { clientX: 1 });
+    fireEvent.pointerMove(window, { clientX: 2 });
+    rerender({ enableTriggers: false });
+    rerender({ enableTriggers: true });
+    act(() => result.current.setHover("bravo"));
+    expect(result.current.hover).toBeUndefined();
+  });
+
   it("should not re-render when the options change around its target", () => {
     let notify = (): void => {};
     const listen = (listener: () => void) => {
