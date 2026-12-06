@@ -516,9 +516,7 @@ describe("ICD editor", () => {
       await renderEditor(ic);
       fireEvent.click(await findMessageItem("A"));
       const b = await findMessageItem("B");
-      fireEvent.keyDown(document.body, { code: "Control" });
-      fireEvent.click(b);
-      fireEvent.keyUp(document.body, { code: "Control" });
+      selectAlso(b);
       await removeFromContextMenu(b);
       await screen.findByText("Remove 2 messages?");
       screen.getByText(
