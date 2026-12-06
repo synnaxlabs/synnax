@@ -812,27 +812,38 @@ var _ = Describe("Server Lifecycle", func() {
 
 var _ = Describe("Republish Races", func() {
 	var (
-		server   *lsp.Server
-		docURI   uri.URI
-		client   *MockClient
-		observer observe.Observer[struct{}]
-		gated    atomic.Bool
-		entered  chan struct{}
-		release  chan struct{}
+		server    *lsp.Server
+		docURI    uri.URI
+		client    *MockClient
+		observer  observe.Observer[struct{}]
+		resolver  atomic.Pointer[StaticResolver]
+		gated     atomic.Bool
+		entered   chan struct{}
+		release   func()
+		myChannel = symbol.Symbol{
+			Name: "my_channel",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.F32()),
+		}
 	)
 
 	BeforeEach(func() {
 		gated.Store(false)
-		entered, release = make(chan struct{}), make(chan struct{})
+		resolver.Store(&StaticResolver{})
+		entered = make(chan struct{})
+		released := make(chan struct{})
+		release = sync.OnceFunc(func() { close(released) })
 		observer = observe.New[struct{}]()
 		server, docURI, client = SetupTestServerWithClient(lsp.Config{
 			NewRoot: func() *symbol.Symbol {
-				// The first analysis after the gate opens waits for release.
+				r := *resolver.Load()
+				// The first analysis after the gate opens waits for release, then
+				// returns the root of the state it read before the wait.
 				if gated.CompareAndSwap(true, false) {
 					close(entered)
-					<-release
+					<-released
 				}
-				return NewRoot(StaticResolver{})
+				return NewRoot(r)
 			},
 			OnExternalChange: observer,
 			DebounceDelay:    time.Millisecond,
@@ -840,9 +851,13 @@ var _ = Describe("Republish Races", func() {
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(server.Shutdown(ctx)).To(Succeed())
 		})
+		// Runs before the shutdown, so a failed spec does not leave an analysis
+		// waiting.
+		DeferCleanup(func() { release() })
 	})
 
 	startRepublish := func(ctx context.Context) {
+		GinkgoHelper()
 		gated.Store(true)
 		observer.Notify(ctx, struct{}{})
 		Eventually(entered).Should(BeClosed())
@@ -858,7 +873,7 @@ var _ = Describe("Republish Races", func() {
 			ChangeDocument(server, ctx, docURI, "func test() {}", 2)
 			Eventually(client.PublishCount).Should(BeNumerically(">", baseline))
 			Expect(client.Diagnostics()).To(BeEmpty())
-			close(release)
+			release()
 			Consistently(client.Diagnostics, 200*time.Millisecond).Should(BeEmpty())
 		},
 	)
@@ -873,7 +888,29 @@ var _ = Describe("Republish Races", func() {
 				TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
 			})).To(Succeed())
 			Expect(client.Diagnostics()).To(BeEmpty())
-			close(release)
+			release()
+			Consistently(client.Diagnostics, 200*time.Millisecond).Should(BeEmpty())
+		},
+	)
+
+	It(
+		"Should not publish diagnostics of an analysis that read old external state",
+		func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := my_channel\n}")
+			Expect(client.Diagnostics()).To(HaveLen(1))
+			gated.Store(true)
+			ChangeDocument(
+				server,
+				ctx,
+				docURI,
+				"func test() {\n\ty := my_channel\n}",
+				2,
+			)
+			Eventually(entered).Should(BeClosed())
+			resolver.Store(new(resolver.Load().With(myChannel)))
+			observer.Notify(ctx, struct{}{})
+			Eventually(client.Diagnostics).Should(BeEmpty())
+			release()
 			Consistently(client.Diagnostics, 200*time.Millisecond).Should(BeEmpty())
 		},
 	)

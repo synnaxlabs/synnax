@@ -154,11 +154,14 @@ var ErrAnalysisPanic = errors.New("internal error while analyzing the program")
 // Server implements the Language Server Protocol for arc.
 type Server struct {
 	protocol.UnimplementedServer
-	capabilities             protocol.ServerCapabilities
-	client                   protocol.Client
-	documents                map[uri.URI]*document
-	cfg                      Config
-	mu                       sync.RWMutex
+	capabilities protocol.ServerCapabilities
+	client       protocol.Client
+	documents    map[uri.URI]*document
+	cfg          Config
+	mu           sync.RWMutex
+	// generation counts external changes. An analysis that read an older generation
+	// used old external state, and the republish of the newer generation replaces it.
+	generation               uint64
 	republishMu              sync.Mutex
 	cancelRepublish          context.CancelFunc
 	externalChangeDisconnect observe.Disconnect
@@ -257,6 +260,9 @@ func (s *Server) SetClient(client protocol.Client) {
 				)
 				s.cancelRepublish = cancel
 				s.republishMu.Unlock()
+				s.mu.Lock()
+				s.generation++
+				s.mu.Unlock()
 				s.republishWG.Go(func() { s.republishAllDiagnostics(ctx) })
 			},
 		)
@@ -473,13 +479,14 @@ func (s *Server) runAnalysis(
 	s.mu.RLock()
 	content := doc.Content
 	meta := *doc.metadata
+	generation := s.generation
 	s.mu.RUnlock()
 
 	pDiagnostics, docIR, docDiag := s.analyze(ctx, content, meta)
 	if ctx.Err() != nil {
 		return
 	}
-	if !s.storeAnalysis(doc, docURI, content, docIR, docDiag) {
+	if !s.storeAnalysis(doc, docURI, content, generation, docIR, docDiag) {
 		return
 	}
 	s.sendDiagnostics(ctx, docURI, pDiagnostics)
@@ -487,12 +494,13 @@ func (s *Server) runAnalysis(
 }
 
 // storeAnalysis sets the analysis of content on doc, and returns false without a change
-// when doc closed or its content changed after the analysis read it. The analysis of
-// the new content publishes its own diagnostics.
+// when doc closed, or its content or the external state changed after the analysis
+// read them. The analysis of the new state publishes its own diagnostics.
 func (s *Server) storeAnalysis(
 	doc *document,
 	docURI uri.URI,
 	content string,
+	generation uint64,
 	docIR ir.IR,
 	docDiag diagnostics.Diagnostics,
 ) bool {
@@ -500,7 +508,9 @@ func (s *Server) storeAnalysis(
 	doc.tokens.of(content)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.documents[docURI] != doc || doc.Content != content {
+	if s.documents[docURI] != doc ||
+		doc.Content != content ||
+		s.generation != generation {
 		return false
 	}
 	doc.IR = docIR
@@ -635,10 +645,11 @@ func (s *Server) publishDiagnostics(
 		return
 	}
 	meta := *doc.metadata
+	generation := s.generation
 	s.mu.RUnlock()
 
 	pDiagnostics, docIR, docDiag := s.analyze(ctx, content, meta)
-	if s.storeAnalysis(doc, docURI, content, docIR, docDiag) {
+	if s.storeAnalysis(doc, docURI, content, generation, docIR, docDiag) {
 		s.sendDiagnostics(ctx, docURI, pDiagnostics)
 	}
 }
