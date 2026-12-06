@@ -554,14 +554,14 @@ The example value is 86 B. The Pebble key is `gorp.Calculation` and the 16 key b
   still found. The function bodies of a graph keep their paths, since no action edits
   them, and fail at the next compile. A token whose path the action gives to another
   channel keeps it: it follows the measurement and binds the new holder at the next
-  compile. A token whose path no channel holds after the action gets `update_text`
-  (default) or `keep`, except a token of the renamed channel's old path in a rewire,
-  which defaults to `keep` (§4.13). A tombstone's path counts as held: a token that
-  names it follows the tombstone when the action changes that path, so the text binds at
-  the heal. In a swap, this rule decides each token. All edits of one holder come from
-  one lex. The helper is a pure function in `arc/go` (precedent:
-  `arc/go/lsp/rename.go:114`). The Arc service writes text actions, as the Core already
-  does (`core/pkg/service/arc/actions.go:106`).
+  compile. A token whose path no channel holds after the action gets an edit. A holder
+  with an edit gets `update_text`, and a holder with only notes, such as an edit that
+  waits for the quotes or text that does not parse, gets `keep` with its notes. Neither
+  offers a choice. A tombstone's path counts as held: a token that names it follows the
+  tombstone when the action changes that path, so the text binds at the heal. In a swap,
+  this rule decides each token. All edits of one holder come from one lex. The helper is
+  a pure function in `arc/go` (precedent: `arc/go/lsp/rename.go:114`). The Arc service
+  writes text actions, as the Core already does (`core/pkg/service/arc/actions.go:106`).
 - **Form**: An edit writes the bare form only when every segment is an identifier and
   none is an Arc keyword, literal, or type name, and the name does not clash with a
   variable or a module member. Until the quotes land, an edit of any other path is not
@@ -762,24 +762,25 @@ or without the flag.
   the choices for each, and the default. Key holders that need no change and offer no
   choice are one `kept` count, not entries.
 - **Effects**: One closed list holds every effect and every choice, in words that fit
-  any record. `restrict`, `cascade`, and `detach` are effects only. `cancel`, which
-  cancels the whole action, is a choice only. `rename`, `delete`, `drop`, `retarget`,
-  `keep`, and `update_text` are both. A plan checks the words that each kind of entry
-  allows. A restrict holder offers `cancel` (default) or `delete`, and `delete` only
-  when its type has a `Deleter`. So a device holder offers only `cancel`, and a delete
-  of a channel that a device binds is refused, as on `main`. A `delete` pick on an entry
-  that does not offer it fails as an invalid choice. A heal link offers `retarget`
-  (default) or `keep`, a text holder `update_text` (default) or `keep`, an arriving
-  channel's list that holds a past holder `cancel` (default) or `drop` (§4.12), and the
-  displaced channel of a rewire `cancel` (default), `rename`, or `delete` (§4.13). Each
-  entry names its record by resource ID. A tombstone entry uses the dead channel's ID
-  and carries its path. Hidden entries are one count per effect. An entry's `notes` are
-  a closed list of what the plan saw in a text holder: `unreadable_path` (an edit that
-  the Form refuses), `unparsed`, `bare_rebind` (a bare name whose channel's path Arc
-  cannot read bare), and `format_split`, which waits for the quotes. A note never sets
-  the effect, a holder with notes and no edit keeps its text with no choice, a hidden
-  entry counts by its effect alone, and the token holds the notes. Clients show each
-  note in words.
+  any record. `restrict`, `cascade`, `detach`, and `update_text` are effects only.
+  `cancel`, which cancels the whole action, is a choice only. `rename`, `delete`,
+  `drop`, `retarget`, and `keep` are both. A plan checks the words that each kind of
+  entry allows. A restrict holder offers `cancel` (default) or `delete`, and `delete`
+  only when its type has a `Deleter`. So a device holder offers only `cancel`, and a
+  delete of a channel that a device binds is refused, as on `main`. A `delete` pick on a
+  record with no entry that offers it fails as an invalid choice (Routes, below). A heal
+  link offers `retarget` (default) or `keep`, an arriving channel's list that holds a
+  past holder `cancel` (default) or `drop` (§4.12), and the displaced channel of a
+  rewire `cancel` (default), `rename`, or `delete` (§4.13). A text holder gets
+  `update_text`, or `keep` when it has only notes, with no choice (§4.5). Each entry
+  names its record by resource ID. A tombstone entry uses the dead channel's ID and
+  carries its path. Hidden entries are one count per effect. An entry's `notes` are a
+  closed list of what the plan saw in a text holder: `unreadable_path` (an edit that the
+  Form refuses), `unparsed`, `bare_rebind` (a bare name whose channel's path Arc cannot
+  read bare), and `format_split`, which waits for the quotes. A note never sets the
+  effect, a holder with notes and no edit keeps its text with no choice, a hidden entry
+  counts by its effect alone, and the token holds the notes. Clients show each note in
+  words.
 - **Policies**: Each pair of a Gorp table and a reference with a channel link maps to
   exactly one policy: `retarget`, `keep`, or a text holder. The wiring site gives
   `channel/tree` the map and injects the two text holders, Arc and calculation. The
@@ -861,11 +862,13 @@ or without the flag.
   `impact`, `channel`, and `group`. `impact.oracle` keeps the plan, its entries, the
   hidden counts, and the effect list, and imports only `resource`. A plan carries a
   token, an 8 B xxHash-64 over length-prefixed fields: the change, each visible entry,
-  and the hidden count for each effect. It holds no hidden data. A pick names an entry
-  by its record and covers every change of that record in the plan, so its text edit and
-  its heal follow or keep together. A tombstone entry carries its `path`, with segments
-  joined by `.`. The Console shows one dialog for every plan; the clients, imports, and
-  Git apply pass picks.
+  and the hidden count for each effect. It holds no hidden data. A pick names a record
+  and covers each entry of that record that offers the pick. An entry that offers no
+  choice, such as a text edit, applies whatever the picks, so a `keep` on an Arc keeps
+  its heal links and still edits its text. A pick that no entry of its record offers
+  fails as an invalid choice. A tombstone entry carries its `path`, with segments joined
+  by `.`. The Console shows one dialog for every plan; the clients, imports, and Git
+  apply pass picks.
 - **Check at apply**: Parses and lexing run outside the write lock. Under it, the Core
   plans the Gorp entries again and compares each text holder's hash; a holder that
   changed reruns its edit once, inline, with no retry loop. It also lexes each text
