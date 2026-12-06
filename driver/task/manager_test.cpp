@@ -1461,9 +1461,7 @@ TEST_F(TaskManagerTest, EndsARunWhoseStreamAndTaskReadFail) {
     );
     pipe->cut();
     tasks_pipe.pause();
-    const auto err = run.get();
-    manager->close();
-    ASSERT_OCCURRED_AS(err, freighter::UNREACHABLE);
+    ASSERT_OCCURRED_AS(run.get(), freighter::UNREACHABLE);
     EXPECT_FALSE(served);
 }
 
@@ -5867,8 +5865,6 @@ TEST_F(TaskManagerTest, FailedControlReadOnAMissKeepsTheMirror) {
     ASSERT_FALSE(states->is_authorized(data_ch.key, other_sub));
     ASSERT_TRUE(states->is_authorized(data_ch.key, writer_sub));
     pipe->resume();
-    // The rack closes a manager whose run failed, which stops its workers.
-    manager->close();
     ASSERT_NIL(writer.close());
 }
 namespace {
@@ -6243,9 +6239,6 @@ TEST_F(ScriptedControlTest, OutageAcrossARunRestartKeepsTheLastMirror) {
     const std::vector<double> want{1, 3};
     ASSERT_EQ(got(), want);
     pipe->resume();
-    // Unblock the detached monitor read, which still waits for a reply.
-    this->scripted.control->close();
-    manager->close();
 }
 
 /// @brief it should start with the bus closed when the first control read fails, keep
