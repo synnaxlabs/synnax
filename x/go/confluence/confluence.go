@@ -43,7 +43,7 @@
 //
 //  2. Source - A Source is the part of the Segment that can send values to output
 //     streams (Inlet(sink)). Inlets(sink) are bound to the Sink (and therefore Segment)
-//     by calling the ApplySink.OutTo(inlets ...Inlet[ValueType]) method.
+//     by calling the Source.OutTo(inlets ...Inlet[ValueType]) method.
 //
 //  3. Sink - A Sink is the part of the Segment that can receive values. Input streams
 //     (Outlet(sink)). Outlet(sink) are bound to the Sink (and therefore Segment) by

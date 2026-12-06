@@ -47,9 +47,9 @@ package alamos
 // with the With* options:
 //
 //	// define a tracing config
-//	tracingConfig := tracing.Properties{}
-//	devTracer := tracing.NewTracer(tracingConfig)
-//	ins := alamos.Name(alamos.WithTracer(devTracer))
+//	tracingConfig := alamos.TracingConfig{}
+//	devTracer, err := alamos.NewTracer(tracingConfig)
+//	ins := alamos.New("dev", alamos.WithTracer(devTracer))
 //
 // Use the same approach to configure the Logger and Reporter.
 //
