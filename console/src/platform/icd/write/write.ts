@@ -18,6 +18,7 @@ import {
   appendFields,
   editable,
   type EditParams,
+  formatOf,
   type Formats,
   type Inserter,
   useFormats,
@@ -179,7 +180,7 @@ export const create = (
  * sends it.
  * @returns the fields it appends.
  */
-export const append = (
+const append = (
   to: Inserter,
   message: icd.Message,
   fields: icd.JSONField[],
@@ -264,6 +265,45 @@ export const send = async ({
       paths.map((path) => icd.set({ path: String(path).split("."), value })),
     );
   return write;
+};
+
+export interface ReuseParams {
+  client: Synnax;
+  /** The open forms of the ICDs. */
+  formats: Formats;
+  /** The held message to send. Its ICD must have an open form. */
+  fit: Reuse.HeldFit;
+  /** The fields that the target sends, as a sample of its topic infers them. */
+  fields: icd.JSONField[];
+}
+
+/**
+ * @returns the write of the held message of fit, as send gives it. The message gains
+ * each of fields that it lacks. Each field of the message at a pointer of fields takes
+ * a channel, but a timestamp sends the time of each write.
+ */
+export const reuse = async ({
+  client,
+  formats,
+  fit,
+  fields,
+}: ReuseParams): Promise<icd.WriteMessage> => {
+  const form = formatOf(formats, fit.icd);
+  const messageOf = (): icd.Message => {
+    const message = form.value().messages.find(({ key }) => key === fit.message.key);
+    if (message == null) throw new Error(`The ICD no longer has ${fit.message.name}`);
+    return message;
+  };
+  append(form, messageOf(), fields);
+  const message = messageOf();
+  const bound = jsonFields(message)
+    .filter(
+      (f) =>
+        f.type !== "timestamp" &&
+        fields.some(({ pointer }) => Reuse.covers(f, pointer)),
+    )
+    .map(({ key }) => key);
+  return await send({ client, formats, icd: fit.icd, message, bound });
 };
 
 /**
