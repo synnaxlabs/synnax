@@ -40,13 +40,14 @@
   Under them, "New JSON message", "New text message", and "New binary message" make an
   empty message of that format in the topic's ICD and pick it, with no modal: the item
   names the format, and the name is the one that Add message gives. The user renames it
-  in the ICD. The create items ignore the search, which matches ICD names. A new topic's
-  message goes into the ICD that most of the task's topics read. A pick deletes the
-  message that the topic read before when it is a message the task made, has no fields,
-  and no other topic reads it, so new topics leave no empty messages behind. A message
-  that the user made in the ICD editor stays. The form knows the messages that the task
-  made only while it stays open, so after a reload or a reopened tab, an empty message
-  stays too. Rejected: a stored task-level ICD, which repeats each topic's ICD key.
+  in the ICD. The create items ignore the search, which matches ICD names and the names
+  of their messages. A new topic's message goes into the ICD that most of the task's
+  topics read. A pick deletes the message that the topic read before when it is a
+  message the task made, has no fields, and no other topic reads it, so new topics leave
+  no empty messages behind. A message that the user made in the ICD editor stays. The
+  form knows the messages that the task made only while it stays open, so after a reload
+  or a reopened tab, an empty message stays too. Rejected: a stored task-level ICD,
+  which repeats each topic's ICD key.
 - A field's format stays short, so its channel shows with no scroll: Scale and Offset
   share a line, Units shows only for a number type, and Enumeration is one picker until
   it links one. Enum mapping, on a string field or a field that still holds a mapping,

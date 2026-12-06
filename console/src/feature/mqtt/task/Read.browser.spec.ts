@@ -16,7 +16,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { treatment } from "@synnaxlabs/lyra/styletest";
-import { DataType, type payload, TimeStamp, uuid } from "@synnaxlabs/x";
+import { DataType, id, type payload, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -3214,11 +3214,14 @@ describe("MQTT read form", () => {
   });
 
   describe("message format", () => {
-    /** Creates an ICD that holds one message of the fields, with a unique name. */
+    /**
+     * Creates an ICD that holds one message of the fields, with a unique name. The
+     * message name is one word, so a search for it matches no other message.
+     */
     const createShared = async (fields: icd.JSONField[], key?: icd.Key) => {
       const message: icd.Message = {
         key: uuid.create(),
-        name: uniqueName("status"),
+        name: `status${id.create()}`,
         payload: { format: "json", fields },
       };
       const shared = await client.icds.create({
@@ -3475,6 +3478,29 @@ describe("MQTT read form", () => {
         (await dialog.findByRole("option", { name: new RegExp(name) })).textContent;
       expect(await option(text.name)).toBe(`TEXT${text.name}${shared.name}`);
       expect(await option(binary.name)).toBe(`BINARY${binary.name}${shared.name}`);
+    });
+
+    it("should find a message by its name", async () => {
+      const entry = await createEntry({
+        fields: [createField("temperature", "float")],
+      });
+      const { shared, message } = await createShared([
+        createField("pressure", "float"),
+      ]);
+      const { draft } = await renderRead({ entries: [entry] });
+      await openTopic();
+      const dialog = await searchMessageFormats(TOPIC, message.name);
+      const option = await dialog.findByRole("option", {
+        name: new RegExp(message.name),
+      });
+      expect(option.textContent).toContain(shared.name);
+      fireEvent.click(option);
+      await waitFor(async () =>
+        expect(plainOf((await retrieveEntries(draft.key))[0])).toMatchObject({
+          icd: shared.key,
+          messages: [{ message: message.key }],
+        }),
+      );
     });
 
     it("should read a new message in the ICD of the topic", async () => {
