@@ -80,7 +80,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}
 })
 
-// rename gives the channel with key the name name.
 // add adds ch to g with the calculation that writes it.
 func add(ctx context.Context, g *graph.Graph, ch channel.Channel) error {
 	GinkgoHelper()
@@ -93,6 +92,7 @@ func update(ctx context.Context, g *graph.Graph, ch channel.Channel) error {
 	return g.Update(ctx, ch, MustSucceed(creator.CalculationOf(ctx, ch.Key())))
 }
 
+// rename gives the channel with key the name name.
 func rename(ctx context.Context, key channel.Key, name string) {
 	GinkgoHelper()
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
