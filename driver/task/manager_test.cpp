@@ -2912,12 +2912,12 @@ TEST_F(TaskManagerTest, StopAnswersAfterEveryQueuedStartItRemoved) {
     ASSERT_NIL(rack.tasks.create(task));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.details.cmd == "start-cmd" &&
+        return s.details.cmd == unique_key("start-cmd") &&
                s.variant == synnax::status::VARIANT_ERROR;
     });
     for (int i = 0; i < QUEUED; i++)
-        send_start(client, task, "queued-" + std::to_string(i));
-    send_cmd(client, {.task = task.key, .type = "stop", .key = "stop-cmd"});
+        send_start(client, task, unique_key("queued-" + std::to_string(i)));
+    send_cmd(client, {.task = task.key, .type = "stop", .key = unique_key("stop-cmd")});
     std::set<std::string> answered;
     const auto removed = [&answered](const synnax::task::Status &s) {
         if (!s.details.cmd.starts_with("queued-")) return false;
@@ -2932,7 +2932,7 @@ TEST_F(TaskManagerTest, StopAnswersAfterEveryQueuedStartItRemoved) {
         task,
         [&removed](const synnax::task::Status &s) {
             removed(s);
-            return s.details.cmd == "stop-cmd";
+            return s.details.cmd == unique_key("stop-cmd");
         }
     );
     EXPECT_EQ(answered.size(), QUEUED);
