@@ -1253,8 +1253,7 @@ var _ = Describe("Change channels", func() {
 		}
 		// settle returns once the commits before it have passed the relay of the change
 		// channel with the given name, so a stream that opens after it gets none of
-		// their
-		// changes.
+		// their changes.
 		settle := func(ctx SpecContext, name string) {
 			GinkgoHelper()
 			find(ctx, name)
@@ -1298,20 +1297,20 @@ var _ = Describe("Change channels", func() {
 			Expect(probe.CloseSend()).To(Succeed())
 			Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
 		}
-		// change is one sample of a change channel.
-		type change struct {
+		// changeSample is one sample of a change channel.
+		type changeSample struct {
 			Record resource.ID
 			Text   string
 		}
 		// changes returns each sample in the next frame.
-		changes := func() []change {
+		changes := func() []changeSample {
 			GinkgoHelper()
 			res := MustSucceed(client.Receive())
 			recordOf := svc.Signals.Records()[ch.Key()].Of
-			var out []change
+			var out []changeSample
 			for _, series := range res.Frame.Get(ch.Key()).Series {
 				for sample := range series.Samples() {
-					out = append(out, change{
+					out = append(out, changeSample{
 						Record: MustSucceed(recordOf(sample)),
 						Text:   string(sample),
 					})
