@@ -164,9 +164,8 @@ func (c FactoryConfig) Validate() error {
 // status of each stream task as the task is deleted or renamed, whether or not the task
 // runs, and repairs the changes it missed when it opens. Safe for concurrent use.
 type Factory struct {
-	cfg FactoryConfig
-	mu  sync.Mutex
-	// uploads holds the uploads of each rack.
+	cfg     FactoryConfig
+	mu      sync.Mutex
 	uploads map[rack.Key]*rackUploads
 	// stopping holds, for each rack whose scan task stops, a channel that closes when
 	// the task releases the rack.

@@ -380,7 +380,7 @@ Rewire struct {
 | ---------------------------- | --------------------------------------------------------------- | ----------------- | -------------------------------------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Task configs                 | channel fields                                                  | `use`             | `restrict`, as today                                     | per field       | `keep`                                                                                                                      |
 | Line plot, log               | channel lists                                                   | `use`             | `weak` from Phase 33: "deleted channel"; `detach` before | `read`          | `retarget`                                                                                                                  |
-| Schematic symbol, table cell | channel fields                                                  | `use`             | `weak`: "deleted channel"                                | per field       | `retarget`                                                                                                                  |
+| Schematic symbol, table cell | channel fields                                                  | `use`             | `weak`: "deleted channel"                                | per field       | `retarget`; command fields `keep`                                                                                           |
 | Arc                          | `reads`, `writes`, and the channel inputs of graph node configs | `use`             | `weak`                                                   | `read`, `write` | Text pass (§4.5); graph inputs `retarget`, through the Arc's `Retarget`, which rewrites node configs and the lists together |
 | Arc task                     | `reads`, `writes` of the deployed compile, in its drift record  | `use`             | `weak`                                                   | `read`, `write` | Never; a note until the next deploy                                                                                         |
 | Calculation                  | `output`                                                        | `place`, `unique` | `cascade`                                                | `write`         | Never                                                                                                                       |
@@ -392,9 +392,12 @@ Rewire struct {
 | Tombstone                    | `group`                                                         | `place`           | `restrict`                                               | none            | Never                                                                                                                       |
 | Status                       | `owner`                                                         | `place`, `unique` | `cascade`                                                | none            | Never                                                                                                                       |
 
-Nothing cascades to a channel (RFC 0100 §4.5). A delete runs through its plan (§4.11).
-With no picks a task holder defaults to `cancel`, so a delete with no picks fails with
-the restrict error (`core/pkg/api/restrict.go:53`).
+Nothing cascades to a channel (RFC 0100 §4.5). A delete runs through its plan (§4.11). A
+heal moves a schematic's display fields to the channel that takes the path, but its
+command fields (the command channel of a button, input, select, or setpoint, and the
+commands and state command sources of an equipment symbol) keep the dead key, so no heal
+rebinds an operator control (§4.12). With no picks a task holder defaults to `cancel`,
+so a delete with no picks fails with the restrict error (`core/pkg/api/restrict.go:53`).
 
 ### 4.4 The calculation record
 
@@ -906,20 +909,23 @@ Tombstone struct {
   goes, whatever the picks, so a path holds at most one. A `rewires` link is never a
   heal target. From Phase 18 every channel create heals a tombstone at its path with the
   defaults, whatever its caller, such as a task save or `Declare`, so no create shares a
-  path with a tombstone. A rename or move outside `channel/tree` can (One per path).
-  Text holders need no entry: the path binds at the next compile. A graph-mode Arc that
-  holds the dead key in a node config is a key holder and gets an entry. A list of gap
-  entries only covers no time, so in every heal it drops with no choice. An arriving
-  channel's list that holds a past holder (`from` not 0) gets an entry: `cancel`
-  (default) or `drop` (that history of the path it leaves goes, and the past holders
-  keep their data), so the result writes one list. So a heal with no picks fails on such
-  a list, by every route (a rename or move with no picks, an ungroup), as a rewire with
-  no picks does (§4.13). The error names the channel only to a caller who can retrieve
-  it, and else gives a hidden count (§4.11). A create holds no list, and `Declare`'s
-  suffix skips tombstone paths, so neither meets one. `uses` leaves out tombstone
-  holders, which have no resource type. A script that makes channels again on each run
-  heals every display on each run, and a remake for another purpose heals by default
-  too; only the dialog shows it.
+  path with a tombstone. A rename or move outside `channel/tree` can (One per path). A
+  schematic's command fields keep the dead key in every heal, with or without a dialog,
+  and the symbol shows "deleted channel" until a person picks a channel; in a dialog the
+  schematic's entry moves only its display fields, and a schematic whose only link is a
+  command field counts as kept. Text holders need no entry: the path binds at the next
+  compile. A graph-mode Arc that holds the dead key in a node config is a key holder and
+  gets an entry. A list of gap entries only covers no time, so in every heal it drops
+  with no choice. An arriving channel's list that holds a past holder (`from` not 0)
+  gets an entry: `cancel` (default) or `drop` (that history of the path it leaves goes,
+  and the past holders keep their data), so the result writes one list. So a heal with
+  no picks fails on such a list, by every route (a rename or move with no picks, an
+  ungroup), as a rewire with no picks does (§4.13). The error names the channel only to
+  a caller who can retrieve it, and else gives a hidden count (§4.11). A create holds no
+  list, and `Declare`'s suffix skips tombstone paths, so neither meets one. `uses`
+  leaves out tombstone holders, which have no resource type. A script that makes
+  channels again on each run heals every display on each run, and a remake for another
+  purpose heals by default too; only the dialog shows it.
 
 ### 4.13 Rewires and measured reads
 

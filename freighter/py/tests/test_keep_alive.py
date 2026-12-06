@@ -17,13 +17,15 @@ import pytest
 from websockets.exceptions import ConnectionClosedError
 from websockets.frames import Frame, Opcode
 from websockets.server import ServerProtocol
-from websockets.sync.server import ServerConnection, serve
+from websockets.sync.server import ServerConnection
 
 from freighter import EOF, URL, Empty, KeepAlive, Unreachable
 from freighter.keep_alive import Liveness
 from freighter.websocket import AsyncWebsocketClient, Message, WebsocketClient
 from x.codec import JSONCodec
 from x.exceptions import Registry
+
+from .ws_server import serve_in_thread
 
 _INTERVAL = 0.05
 _TIMEOUT = 1.0
@@ -98,12 +100,8 @@ class _Server:
 def server() -> Iterator[tuple[URL, _Server]]:
     s = _Server()
 
-    with serve(s.handle, "127.0.0.1", 0) as ws_server:
-        thread = threading.Thread(target=ws_server.serve_forever)
-        thread.start()
-        yield URL(host="127.0.0.1", port=ws_server.socket.getsockname()[1]), s
-        ws_server.shutdown()
-        thread.join()
+    with serve_in_thread(s.handle, "127.0.0.1") as url:
+        yield url, s
 
 
 def _sync(url: URL, keep_alive: KeepAlive = _KEEP_ALIVE, **kw: Any) -> WebsocketClient:

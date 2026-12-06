@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import random
+from uuid import uuid4
 
 import synnax as sy
 from console.case import ConsoleCase
@@ -34,7 +35,7 @@ class ConnectHardware(HardwareCase, ConsoleCase):
             f"Other rack {self.suffix}", integrations=["ni"]
         )
         self.toolbar_dev, self.task_dev, self.footer_dev, self.other_dev = (
-            self.create_test_devices(
+            self.create_test_ni_devices(
                 [
                     self._create_ni_device(self.rack, "Toolbar"),
                     self._create_ni_device(self.rack, "Task"),
@@ -44,13 +45,13 @@ class ConnectHardware(HardwareCase, ConsoleCase):
             )
         )
 
-    def _create_ni_device(self, rack: sy.Rack, name: str) -> sy.Device:
-        return sy.ni.Device(
+    def _create_ni_device(self, rack: sy.Rack, name: str) -> sy.ni.device.Device:
+        return sy.ni.device.Device(
             rack=rack.key,
             name=f"{name} {self.suffix}",
             model="NI 9229",
-            location=f"{name}Mod1",
-            identifier=f"{name}Mod1",
+            resource_name=str(uuid4()),
+            alias=f"{name}Mod1",
         )
 
     @staticmethod
@@ -101,17 +102,15 @@ class ConnectHardware(HardwareCase, ConsoleCase):
         tasks = [
             t
             for t in self.client.tasks.retrieve(types=["ni_analog_read"])
-            if self._reads_from(t, self.task_dev.key)
+            if self._reads_from(t, str(self.task_dev.key))
         ]
         self.track_test_tasks(tasks)
         assert len(tasks) == 1, f"One read task should use '{name}', got {len(tasks)}"
 
-        dev = self.client.devices.retrieve(key=self.task_dev.key)
-        assert dev.configured, f"'{name}' should be configured"
+        dev = self.client.ni.devices.retrieve(self.task_dev.key)
         assert dev.name == name, f"Device name should be '{name}', got '{dev.name}'"
-        identifier = dev.properties.get("identifier")
-        assert identifier == "readdev", (
-            f"Identifier should be 'readdev', got {identifier}"
+        assert dev.identifier == "readdev", (
+            f"Identifier should be 'readdev', got {dev.identifier}"
         )
 
     def test_find_from_rack(self) -> None:
@@ -134,7 +133,7 @@ class ConnectHardware(HardwareCase, ConsoleCase):
         )
         self.console.layout.press_escape()
         devices.modal.wait_for(state="hidden", timeout=5000)
-        assert self.client.devices.retrieve(key=self.toolbar_dev.key).configured, (
+        assert self.client.ni.devices.retrieve(self.toolbar_dev.key).identifier, (
             f"'{name}' should be configured"
         )
 

@@ -145,12 +145,10 @@ class TimeStamp(int):
     def __get_pydantic_core_schema__(
         cls, source_type: Any, handler: GetCoreSchemaHandler
     ) -> core_schema.CoreSchema:
-        """Implemented for pydantic validation. Should not be used externally."""
         return core_schema.no_info_after_validator_function(cls, handler(int))
 
     @classmethod
     def validate(cls, value: Any, *args: Any, **kwargs: Any) -> TimeStamp:
-        """Implemented for pydantic validation. Should not be used externally."""
         return cls(value)
 
     @classmethod

@@ -316,7 +316,7 @@ var _ = Describe("Writer", func() {
 				"/c.pem",
 				new("/etc/ssl/private/other.key"),
 				nil,
-				"private_key_file: must be a file name, not a path",
+				"private_key_file: must be a filename, not a path",
 			),
 		)
 	})

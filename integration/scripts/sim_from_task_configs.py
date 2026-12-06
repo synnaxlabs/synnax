@@ -161,52 +161,11 @@ class SimDAQ:
             if not ch.enabled:
                 continue
 
-            line = ch.line
-            config_cmd_key = ch.cmd_channel
-            config_state_key = ch.state_channel
-
-            # Create simple sequential names like valve_1_cmd, valve_1_state
-            cmd_name = f"valve_{line}_cmd"
-            state_name = f"valve_{line}_state"
-
-            # Each command channel gets its own unique index
-            cmd_idx = self.get_index(f"{cmd_name}_time")
-
-            cmd_ch = self.client.channels.create(
-                name=cmd_name,
-                data_type=sy.DataType.UINT8,
-                index=cmd_idx.key,
-                retrieve_if_name_exists=True,
+            cmd_name, state_name = self._create_output_pair(
+                ch, f"valve_{ch.line}", sy.DataType.UINT8, state_idx
             )
-
-            state_ch = self.client.channels.create(
-                name=state_name,
-                data_type=sy.DataType.UINT8,
-                index=state_idx.key,
-                retrieve_if_name_exists=True,
-            )
-
-            # Record mapping
-            if config_cmd_key:
-                self.channel_mapping.append(
-                    {
-                        "name": cmd_name,
-                        "config_key": config_cmd_key,
-                        "synnax_key": cmd_ch.key,
-                    }
-                )
-            if config_state_key:
-                self.channel_mapping.append(
-                    {
-                        "name": state_name,
-                        "config_key": config_state_key,
-                        "synnax_key": state_ch.key,
-                    }
-                )
-
             self.valve_pairs.append((cmd_name, state_name))
             self.valve_states[state_name] = 0.0
-            print(f"  ✓ {cmd_name} / {state_name}")
 
     def _create_analog_inputs(
         self, channels: list[_ChannelConfig], filename: str
@@ -234,15 +193,7 @@ class SimDAQ:
                 retrieve_if_name_exists=True,
             )
 
-            # Record mapping
-            if config_key:
-                self.channel_mapping.append(
-                    {
-                        "name": name,
-                        "config_key": config_key,
-                        "synnax_key": created_ch.key,
-                    }
-                )
+            self._record_mapping(name, config_key, created_ch.key)
 
             self.sensor_channels.append((name, ch_type))
             print(f"  ✓ {name}")
@@ -259,52 +210,53 @@ class SimDAQ:
             if not ch.enabled:
                 continue
 
-            port = ch.port
-            config_cmd_key = ch.cmd_channel
-            config_state_key = ch.state_channel
-
-            # Simple sequential naming
-            cmd_name = f"ao_{port}_cmd"
-            state_name = f"ao_{port}_state"
-
-            # Each command channel gets its own unique index
-            cmd_idx = self.get_index(f"{cmd_name}_time")
-
-            cmd_ch = self.client.channels.create(
-                name=cmd_name,
-                data_type=sy.DataType.FLOAT32,
-                index=cmd_idx.key,
-                retrieve_if_name_exists=True,
+            cmd_name, state_name = self._create_output_pair(
+                ch, f"ao_{ch.port}", sy.DataType.FLOAT32, state_idx
             )
-
-            state_ch = self.client.channels.create(
-                name=state_name,
-                data_type=sy.DataType.FLOAT32,
-                index=state_idx.key,
-                retrieve_if_name_exists=True,
-            )
-
-            # Record mapping
-            if config_cmd_key:
-                self.channel_mapping.append(
-                    {
-                        "name": cmd_name,
-                        "config_key": config_cmd_key,
-                        "synnax_key": cmd_ch.key,
-                    }
-                )
-            if config_state_key:
-                self.channel_mapping.append(
-                    {
-                        "name": state_name,
-                        "config_key": config_state_key,
-                        "synnax_key": state_ch.key,
-                    }
-                )
-
             self.ao_pairs.append((cmd_name, state_name))
             self.ao_states[state_name] = 0.0
-            print(f"  ✓ {cmd_name} / {state_name}")
+
+    def _create_output_pair(
+        self,
+        ch: _ChannelConfig,
+        prefix: str,
+        data_type: sy.DataType,
+        state_idx: sy.Channel,
+    ) -> tuple[str, str]:
+        """Create the command and state channels <prefix>_cmd and <prefix>_state of an
+        output, and record both in the channel mapping. The command channel gets its
+        own index.
+
+        :returns: The names of the command and state channels.
+        """
+        cmd_name = f"{prefix}_cmd"
+        state_name = f"{prefix}_state"
+        cmd_idx = self.get_index(f"{cmd_name}_time")
+        cmd_ch = self.client.channels.create(
+            name=cmd_name,
+            data_type=data_type,
+            index=cmd_idx.key,
+            retrieve_if_name_exists=True,
+        )
+        state_ch = self.client.channels.create(
+            name=state_name,
+            data_type=data_type,
+            index=state_idx.key,
+            retrieve_if_name_exists=True,
+        )
+        self._record_mapping(cmd_name, ch.cmd_channel, cmd_ch.key)
+        self._record_mapping(state_name, ch.state_channel, state_ch.key)
+        print(f"  ✓ {cmd_name} / {state_name}")
+        return cmd_name, state_name
+
+    def _record_mapping(
+        self, name: str, config_key: int | None, synnax_key: sy.channel.Key
+    ) -> None:
+        """Record which channel of the task configs a created channel replaces."""
+        if config_key:
+            self.channel_mapping.append(
+                {"name": name, "config_key": config_key, "synnax_key": synnax_key}
+            )
 
     def _generate_sensor_name(
         self, ch: _ChannelConfig, port: int | str, ch_type: str, index: int
