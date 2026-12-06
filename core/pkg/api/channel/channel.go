@@ -245,11 +245,7 @@ func (s *Service) Create(
 	if err != nil {
 		return CreateResponse{}, err
 	}
-	if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionRetrieve,
-		Objects: framer.ResourceIDs(inputs),
-	}); err != nil {
+	if err = EnforceData(ctx, tx, s.access, inputs); err != nil {
 		return CreateResponse{}, err
 	}
 	stored, err := s.createChannels(
@@ -1007,6 +1003,34 @@ func LookUpToAct(
 	}, paths)
 }
 
+// EnforceData returns an error that wraps access.ErrDenied when the subject of ctx
+// cannot retrieve the data of a channel among keys, by the policies in tx. The error
+// names the data of a channel only when the subject can retrieve the channel.
+func EnforceData(
+	ctx context.Context,
+	tx gorp.Tx,
+	rbacSvc *rbac.Service,
+	keys channel.Keys,
+) error {
+	subject := auth.GetSubject(ctx)
+	enforcer := rbacSvc.NewEnforcer(tx)
+	err := enforcer.Enforce(ctx, access.Request{
+		Subject: subject,
+		Action:  access.ActionRetrieve,
+		Objects: framer.ResourceIDs(keys),
+	})
+	if !errors.Is(err, access.ErrDenied) {
+		return err
+	}
+	allowed, aErr := enforcer.Allowed(ctx, subject, access.ActionRetrieve)
+	if aErr != nil {
+		return aErr
+	}
+	return bind.Redact(err, func(id resource.ID) bool {
+		return allowed(resource.ID{Type: resource.TypeChannel, Key: id.Key})
+	})
+}
+
 // DispatchRequest carries an action sequence to apply to a single channel. DispatchKey
 // is a client-generated identifier for the batch, echoed on the broadcast so the sender
 // recognizes its own echo.
@@ -1056,11 +1080,7 @@ func (s *Service) Dispatch(
 	if err != nil {
 		return DispatchResponse{}, err
 	}
-	if err = s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionRetrieve,
-		Objects: framer.ResourceIDs(inputs),
-	}); err != nil {
+	if err = EnforceData(ctx, tx, s.access, inputs); err != nil {
 		return DispatchResponse{}, err
 	}
 	return DispatchResponse{Actions: computed}, nil
