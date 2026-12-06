@@ -106,7 +106,6 @@ var _ = Describe("Pointer log recovery breaker", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(log.MinFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		)
 	}
