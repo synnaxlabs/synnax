@@ -2742,20 +2742,25 @@ var _ = Describe("MatchArcs", func() {
 })
 
 var _ = Describe("MatchICDs", func() {
-	It("Should keep the tasks and drafts whose config uses the ICDs", func(
-		ctx SpecContext,
-	) {
-		db := DeferClose(gorp.Wrap(memkv.New()))
+	var (
+		db      *gorp.DB
+		stat    *status.Service
+		racks   *rack.Service
+		icds    *icd.Service
+		configs config.Registry
+	)
+	BeforeEach(func(ctx SpecContext) {
+		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+		racks = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
 			DB:         db,
 			HostKey:    1,
 			Status:     stat,
 			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
 		}))
-		icds := MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
+		icds = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
 			DB:   db,
 			ImEx: imex.NewService(),
 			Enumeration: MustOpen(enumeration.OpenService(
@@ -2791,14 +2796,24 @@ var _ = Describe("MatchICDs", func() {
 				},
 			}),
 		)
-		svc := MustOpen(task.OpenService(ctx, task.ServiceConfig{
+		configs = MustSucceed(config.NewRegistry(writes))
+	})
+	openService := func(ctx SpecContext, holders *config.Holders) *task.Service {
+		GinkgoHelper()
+		return MustOpen(task.OpenService(ctx, task.ServiceConfig{
 			DB:      db,
 			Rack:    racks,
 			Status:  stat,
 			ImEx:    imex.NewService(),
-			Configs: MustSucceed(config.NewRegistry(writes)),
+			Configs: configs,
 			ICDUses: icds.Uses,
+			Holders: holders,
 		}))
+	}
+	It("Should keep the tasks and drafts whose config uses the ICDs", func(
+		ctx SpecContext,
+	) {
+		svc := openService(ctx, config.NewHolders())
 		createICD := func() icd.Key {
 			GinkgoHelper()
 			ic := icd.ICD{Name: "Plant"}
@@ -2833,6 +2848,16 @@ var _ = Describe("MatchICDs", func() {
 			Exec(ctx, db)).To(Succeed())
 		Expect(lo.Map(res, func(t task.Task, _ int) task.Key { return t.Key })).
 			To(ConsistOf(saved, draft))
+	})
+
+	It("Should fail to filter by ICD on a service with no holders", func(
+		ctx SpecContext,
+	) {
+		Expect(openService(ctx, nil).NewRetrieve().
+			Where(task.MatchICDs(uuid.New())).
+			Entries(&[]task.Task{}).
+			Exec(ctx, db)).
+			To(MatchError("this task service cannot filter tasks by ICD"))
 	})
 })
 
