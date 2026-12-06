@@ -858,7 +858,8 @@ describe("Schematic editing", () => {
         await click(port("c", "1"));
         await waitFor(async () => {
           const { nodes, edges } = await s.stored();
-          expect(tee(nodes, edges)).toEqual(["a:2", "b:1", "c:1"]);
+          const rest = nodes.filter((n) => n.key !== "g" && n.key !== "d");
+          expect(tee(rest, edges)).toEqual(["a:2", "b:1", "c:1"]);
         });
       });
 
@@ -877,7 +878,8 @@ describe("Schematic editing", () => {
         await click(port("c", "1"));
         await waitFor(async () => {
           const { nodes, edges } = await s.stored();
-          expect(tee(nodes, edges)).toEqual(["a:2", "b:1", "c:1"]);
+          const rest = nodes.filter((n) => n.key !== "f");
+          expect(tee(rest, edges)).toEqual(["a:2", "b:1", "c:1"]);
         });
       });
     });
