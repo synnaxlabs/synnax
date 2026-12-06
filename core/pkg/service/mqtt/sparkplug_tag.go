@@ -71,7 +71,7 @@ func (t tagID) validate() error {
 	}
 	// A tag name is not a topic level, so it can hold a slash.
 	if t.name == "" {
-		return errors.Wrap(validate.ErrValidation, "tag: required")
+		return validate.Errorf("the tag name is empty")
 	}
 	return nil
 }

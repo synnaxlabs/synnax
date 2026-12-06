@@ -111,12 +111,8 @@ std::pair<common::ConfigureResult, x::errors::Error> Factory::configure_scan(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task
 ) {
-    auto parser = x::json::Parser(task.config);
-    auto cfg = ScanTaskConfig(parser);
-    common::ConfigureResult res;
-    if (parser.error()) return {std::move(res), parser.error()};
-    res.task = std::make_unique<common::ScanTask>(
-        std::make_unique<Scanner>(
+    return common::configure_scan<ScanTaskConfig>(ctx, task, [&](const auto &cfg) {
+        return std::make_unique<Scanner>(
             this->syscfg,
             this->dmx,
             cfg,
@@ -126,13 +122,7 @@ std::pair<common::ConfigureResult, x::errors::Error> Factory::configure_scan(
                 std::make_unique<DeviceStore>(ctx->client),
                 task.rack
             )
-        ),
-        ctx,
-        task,
-        x::breaker::default_config(task.name),
-        cfg
-    );
-    res.auto_start = true;
-    return {std::move(res), x::errors::NIL};
+        );
+    });
 }
 }

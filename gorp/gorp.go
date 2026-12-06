@@ -68,7 +68,6 @@ type DB struct {
 	run runState
 }
 
-// runState is the state of DB.Run.
 type runState struct {
 	// guard orders the start of Run against Close.
 	guard lifetime.Guard

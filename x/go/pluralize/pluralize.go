@@ -181,15 +181,11 @@ func isAlreadyPlural(lower string) bool {
 		// If the stem doesn't end in a sibilant, this looks like a regular plural.
 		if stemEnd != 's' && stemEnd != 'x' && stemEnd != 'z' &&
 			!strings.HasSuffix(stem, "ch") && !strings.HasSuffix(stem, "sh") {
-			// But singular words ending in 's' (like "status", "alias", "bus")
-			// also end in 's'. We need to distinguish. A good heuristic: if the
-			// last char before 's' is a vowel + consonant pattern that forms a
-			// common singular ending, it's likely singular. For our use case,
-			// we check if removing the 's' leaves a word ending in a common
-			// singular suffix like "us", "is", "as".
+			// Singular words such as "status", "alias", and "bus" end in 's' too. A
+			// stem that ends in 'u', 'i', or 'a' leaves a singular suffix such as "us",
+			// "is", or "as".
 			if strings.HasSuffix(stem, "u") || strings.HasSuffix(stem, "i") ||
 				strings.HasSuffix(stem, "a") {
-				// e.g. "status" ends in "us", "alias" ends in "as" - these are singular
 				return false
 			}
 			return true

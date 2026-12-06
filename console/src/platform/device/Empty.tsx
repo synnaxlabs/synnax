@@ -68,7 +68,7 @@ const Body = ({
   const canConnect = Access.useCreateGranted(
     connect.resource ?? device.TYPE_RESOURCE_ID,
   );
-  const handleChange = useHandleChange(onConfigure, retrieve);
+  const handleChange = useHandleChange(onConfigure, path.config.device, retrieve);
   if (any)
     return (
       <Empty.Action

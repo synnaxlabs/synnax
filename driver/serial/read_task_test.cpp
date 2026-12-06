@@ -113,7 +113,6 @@ protected:
                 {{.icd = lines.ic.key,
                   .messages = {lines.read},
                   .poll = std::move(poll)}},
-                {0},
                 {lines.ic},
                 lines.channels,
                 {},

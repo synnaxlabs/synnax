@@ -425,13 +425,14 @@ void Manager::process_task_cmd(const x::telem::Series &series) {
 
 void Manager::process_stop(const synnax::task::Command &cmd) {
     std::vector<synnax::task::Status> answers;
+    std::shared_ptr<Operation> cancelled;
+    bool answered = false;
     {
         std::lock_guard<std::mutex> lock(this->mu);
         const auto it = this->entries.find(cmd.task);
         if (it == this->entries.end()) return;
         const auto &entry = it->second;
         const auto &running = entry->op;
-        std::shared_ptr<Operation> cancelled;
         if (running != nullptr &&
             (running->cmd.type == synnax::task::START_CMD_TYPE || entry->booting) &&
             running->cancel(cmd))
@@ -466,17 +467,18 @@ void Manager::process_stop(const synnax::task::Command &cmd) {
             auto status = cancelled_start_status(cmd.task, name, hash);
             status.details.cmd = cmd.key;
             answers.push_back(std::move(status));
-        } else {
-            VLOG(1) << "queuing stop command for task " << cmd.task;
-            this->op_queue.push_back(
-                Op{Op::Type::COMMAND, cmd.task, {}, cmd, cancelled}
-            );
-            this->cv.notify_one();
+            answered = true;
         }
     }
-    // Written here and not by a worker, because every worker may be busy.
+    // Written here and not by a worker, because every worker may be busy. The stop
+    // queues after these writes, so it never answers before the starts that it removed.
     for (auto &status: answers)
         this->ctx->set_status(status);
+    if (answered) return;
+    VLOG(1) << "queuing stop command for task " << cmd.task;
+    std::lock_guard<std::mutex> lock(this->mu);
+    this->op_queue.push_back(Op{Op::Type::COMMAND, cmd.task, {}, cmd, cancelled});
+    this->cv.notify_one();
 }
 
 void Manager::process_start(const synnax::task::Command &cmd) {
