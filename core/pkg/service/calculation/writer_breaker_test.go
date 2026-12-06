@@ -16,6 +16,8 @@ import (
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -35,6 +37,11 @@ var _ = Describe("Writer breaker", func() {
 			status.OpenService(ctx, status.ServiceConfig{DB: node.DB}),
 		)
 		DeferCleanup(func() { Expect(statuses.Close()).To(Succeed()) })
+		groups := MustSucceed(group.OpenService(ctx, group.ServiceConfig{
+			DB:        node.DB,
+			NameRules: channeltestutil.NameRules(),
+		}))
+		DeferCleanup(func() { Expect(groups.Close()).To(Succeed()) })
 		channels = MustSucceed(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
@@ -42,6 +49,7 @@ var _ = Describe("Writer breaker", func() {
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
 			Framer:  node.Framer,
+			Group:   groups,
 		}))
 		DeferCleanup(func() { Expect(channels.Close()).To(Succeed()) })
 		svc = MustSucceed(calculation.OpenService(ctx, calculation.ServiceConfig{
