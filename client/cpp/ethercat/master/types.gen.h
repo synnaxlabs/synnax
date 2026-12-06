@@ -265,6 +265,9 @@ struct Master {
 struct RetrieveResponse {
     /// @brief masters are the masters the request selects.
     std::vector<Master> masters;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

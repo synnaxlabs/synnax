@@ -395,6 +395,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_masters() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -403,6 +404,7 @@ RetrieveResponse::from_proto(const ::api::ethercat_master::pb::RetrieveResponse 
     RetrieveResponse cpp;
     if (auto err = x::pb::from_proto_repeated<Master>(cpp.masters, pb.masters()))
         return {{}, err};
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 

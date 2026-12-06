@@ -24,7 +24,7 @@ export const SelectAllItem = (): ReactElement | null => {
     <Menu.Item
       itemKey="selectAll"
       onClick={selectAll}
-      triggerIndicator={Diagram.SELECT_ALL_TRIGGER}
+      shortcut={Diagram.SELECT_ALL_COMMAND}
     >
       <Icon.Selection />
       Select all
@@ -66,7 +66,7 @@ export const SelectSameKindItem = (): ReactElement | null => {
     <Menu.Item
       itemKey="selectSameKind"
       onClick={selectKind}
-      triggerIndicator={Diagram.SELECT_KIND_TRIGGER}
+      shortcut={Diagram.SELECT_KIND_COMMAND}
     >
       <Icon.Selection />
       Select same kind

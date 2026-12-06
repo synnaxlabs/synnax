@@ -242,13 +242,13 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Lo
     });
   }
 
-  private async execRetrieve(params: RetrieveRequest): Promise<Log[]> {
+  private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<Log>> {
     const res = await this.cfg.unary.send(
       "/log/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.logs;
+    return { records: res.logs, seq: res.seq };
   }
 }

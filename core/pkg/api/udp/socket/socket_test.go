@@ -204,6 +204,21 @@ var _ = Describe("Service", func() {
 			)).Error().To(MatchError(access.ErrDenied))
 		})
 
+		It("Should answer the seq of the commit that the retrieve reads", func(
+			ctx SpecContext,
+		) {
+			s := createSocket(ctx)
+			grantRetrieve(ctx)
+			res := MustSucceed(retrieve(
+				testutil.AuthedCtx(ctx, u),
+				apisocket.RetrieveRequest{
+					Where: &socket.Where{Key: &filter.Set[socket.Key]{Eq: &s.Key}},
+				},
+			))
+			Expect(res.Sockets).To(HaveLen(1))
+			Expect(res.Seq).To(BeNumerically(">", uint64(0)))
+		})
+
 		It("Should attach the status", func(ctx SpecContext) {
 			s := createSocket(ctx)
 			grantRetrieve(ctx)

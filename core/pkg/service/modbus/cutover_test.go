@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
@@ -72,12 +73,17 @@ var _ = Describe("Cutover", func() {
 			// No Driver reports for the rack, so a check would overwrite statuses.
 			HealthCheckInterval: telem.Hour,
 		}))
+		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        cdb,
+			NameRules: channeltestutil.NameRules(),
+		}))
 		channels = MustOpen(svcchannel.OpenService(ctx, svcchannel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
 			DB:      cdb,
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
+			Group:   groups,
 			Framer:  node.Framer,
 		}))
 		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{

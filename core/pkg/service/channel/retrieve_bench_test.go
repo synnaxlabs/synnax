@@ -72,6 +72,7 @@ func newBenchEnv(b *testing.B, count int) *benchEnv {
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	})
 	if err != nil {
 		b.Fatalf("failed to open channel service: %v", err)

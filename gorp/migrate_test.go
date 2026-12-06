@@ -19,8 +19,11 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	. "github.com/synnaxlabs/gorp/testutil"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/hookkv"
+	"github.com/synnaxlabs/x/testutil/memkv"
 	"go.uber.org/zap/zapcore"
 )
 
@@ -43,6 +46,13 @@ func migrateWithEntryV1(
 		Namespace:  testNamespace,
 		Migrations: migrations,
 	})
+}
+
+func noop(key string) gorp.Migration {
+	return migrate.New(
+		key,
+		func(context.Context, gorp.Tx, alamos.Instrumentation) error { return nil },
+	)
 }
 
 var _ = Describe("Migrate", func() {
@@ -80,6 +90,27 @@ var _ = Describe("Migrate", func() {
 			Expect(migrateWithEntryV1(ctx, testDB, migrations)).To(Succeed())
 			Expect(executionCount).To(Equal(1))
 		})
+
+		DescribeTable(
+			"Should not commit when no migration is pending",
+			func(ctx SpecContext, migrations []gorp.Migration) {
+				testDB := gorp.Wrap(
+					hookkv.Wrap(memkv.New()),
+					gorp.WithCodec(msgpack.Codec),
+				)
+				defer func() { Expect(testDB.Close()).To(Succeed()) }()
+				Expect(migrateWithEntryV1(ctx, testDB, migrations)).To(Succeed())
+				commits := 0
+				counted := hookkv.WithHook(ctx, func(commit func() error) error {
+					commits++
+					return commit()
+				})
+				Expect(migrateWithEntryV1(counted, testDB, migrations)).To(Succeed())
+				Expect(commits).To(BeZero())
+			},
+			Entry("with no migrations", nil),
+			Entry("with each migration applied", []gorp.Migration{noop("applied")}),
+		)
 
 		It(
 			"Should only run new migrations after partial completion",
@@ -311,12 +342,6 @@ var _ = Describe("Migrate", func() {
 	})
 
 	Describe("Logging", func() {
-		noop := func(key string) gorp.Migration {
-			return migrate.New(
-				key,
-				func(context.Context, gorp.Tx, alamos.Instrumentation) error { return nil },
-			)
-		}
 		run := func(
 			ctx context.Context,
 			testDB *gorp.DB,

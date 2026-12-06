@@ -27,7 +27,7 @@ Modbus TCP/IP) to Synnax.
 4. **Device integrations** — each implements
    `Factory → {Read|Write|Scan}Task → Source/Sink → Device API`.
 
-Shared task bases in `/driver/task/common/`: `sample_clock.h` (hardware/software timed),
+Shared task bases in `/driver/common/`: `sample_clock.h` (hardware/software timed),
 `read_task.h` (`common::Source`), `write_task.h` (`common::Sink`), `scan_task.h`,
 `status.h`, `factory.h`.
 
@@ -48,9 +48,9 @@ Shared task bases in `/driver/task/common/`: `sample_clock.h` (hardware/software
   swap config. Readers: `RegisterReader` (holding/input registers), `BitReader`
   (coils/discrete inputs). Channel types: `holding_register`, `input_register`, `coil`,
   `discrete_input`. **Excluded on NI Linux Real-Time.**
-- **OPC UA** (`/driver/opcua/`) — vendored open62541 on BCR mbedtls.
-  `util::ConnectionPool` shared clients; ReadTask modes for array vs scalar reads;
-  NodeId-based writes; security policy support. Windows/Linux/macOS.
+- **OPC UA** (`/driver/opcua/`) — vendored open62541 on BCR mbedtls. `connection::Pool`
+  shared clients; ReadTask modes for array vs scalar reads; NodeId-based writes;
+  security policy support. Windows/Linux/macOS.
 - **EtherCAT** (`/driver/ethercat/`): SOEM and IgH masters. Read `ethercat/DEWESOFT.md`
   before work on Dewesoft modules: it holds hardware facts the code does not show.
 

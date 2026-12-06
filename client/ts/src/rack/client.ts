@@ -108,6 +108,14 @@ const singleQueryZ = z
 /** The table never holds statuses; the status table is their single home. */
 const stripStatus = ({ status: _, ...rack }: Payload): Omit<Payload, "status"> => rack;
 
+const stripAnswer = ({
+  records,
+  seq,
+}: query.Answer<Payload>): query.Answer<Omit<Payload, "status">> => ({
+  records: records.map(stripStatus),
+  seq,
+});
+
 export interface ClientConfig {
   unary: UnaryClient;
   tasks: task.Client;
@@ -138,7 +146,7 @@ export class Client extends query.Retriever<
     const store = cache.createTable<Key, Omit<Payload, "status">>({
       name: "racks",
       fetch: async (keys) =>
-        (await this.fetchThrough(query.keysRequest(keys))).map(stripStatus),
+        stripAnswer(await this.fetchThrough(query.keysRequest(keys))),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });
     // Every write to a rack reaches the client as actions.
@@ -180,7 +188,7 @@ export class Client extends query.Retriever<
       request: {
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
-        fetch: async (req) => (await this.fetchThrough(req)).map(stripStatus),
+        fetch: async (req) => stripAnswer(await this.fetchThrough(req)),
         matches: (r, req) => matches(LINES, r, req.where),
         serverComputed: (req) => serverComputed(LINES, req.where),
         triggers: [
@@ -303,27 +311,30 @@ export class Client extends query.Retriever<
     return parsed.success ? parsed.data : undefined;
   }
 
-  private async execRetrieve(params: RetrieveParams): Promise<Payload[]> {
+  private async execRetrieve(params: RetrieveParams): Promise<query.Answer<Payload>> {
     const res = await this.cfg.unary.send(
       "/rack/retrieve",
       params,
       retrieveParamsZ,
       retrieveResponseZ,
     );
-    return res.racks;
+    return { records: res.racks, seq: res.seq };
   }
 
-  private async fetchThrough(req: RetrieveParams): Promise<Payload[]> {
+  private async fetchThrough(req: RetrieveParams): Promise<query.Answer<Payload>> {
     const { store: statuses } = this.cfg.statuses;
     return await this.store.track(
       async (since) =>
         await statuses.track(async (statusSince) => {
-          const racks = await this.execRetrieve(req);
-          this.store.ingest(racks.map(stripStatus), { since });
-          racks.forEach(({ status: st }) => {
+          const answer = await this.execRetrieve(req);
+          this.store.ingest(answer.records.map(stripStatus), {
+            since,
+            seq: answer.seq,
+          });
+          answer.records.forEach(({ status: st }) => {
             if (st != null) statuses.ingest(st, { since: statusSince });
           });
-          return racks;
+          return answer;
         }),
     );
   }
@@ -341,7 +352,7 @@ export class Client extends query.Retriever<
       );
       return this.sugar(racks[0]);
     }
-    const racks = await this.fetchThrough(q);
+    const { records: racks } = await this.fetchThrough(q);
     const where = "key" in q ? { key: { eq: q.key } } : { name: { eq: q.name } };
     util.checkForMultipleOrNoResults("rack", { where }, racks, true);
     return this.sugar(racks[0]);
