@@ -130,6 +130,7 @@ var _ = Describe("Pointer log storage fault breaker", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(log.MinFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
 		runCtx, cancel := context.WithCancel(context.Background())
@@ -231,6 +232,7 @@ var _ = Describe("Pointer log breaker", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(log.MinFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
 		opened, run, closed := db, GoRun(GinkgoT().Context(), db.Run), false
