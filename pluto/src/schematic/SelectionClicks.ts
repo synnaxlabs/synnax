@@ -12,7 +12,6 @@ import { xy } from "@synnaxlabs/x";
 import { useOptionsStore, useReactFlowStoreApi } from "@xyflow/react";
 import { type Ref, useEffect, useImperativeHandle } from "react";
 
-import { Edge } from "@/schematic/edge";
 import { BOX_SELECTOR, type Hits, useHits } from "@/schematic/useHits";
 import { Diagram } from "@/vis/diagram";
 
@@ -51,7 +50,7 @@ export const SelectionClicks = ({
   onClick,
 }: SelectionClicksProps): null => {
   const store = useReactFlowStoreApi();
-  const hits = useHits(Edge.Lines.useStore("Schematic.SelectionClicks"));
+  const hits = useHits();
   const domNode = useOptionsStore((s) => s.domNode);
   const onClickRef = useSyncedRef(onClick);
 

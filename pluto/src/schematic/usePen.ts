@@ -164,7 +164,7 @@ export const usePen = (
   const flow = useReactFlow();
   const store = useReactFlowStoreApi();
   const dispatch = useSingleDispatch();
-  const hits = useHits(lines);
+  const hits = useHits();
 
   useEffect(() => {
     const width = Edge.Lines.tubeWidth(Edge.REGISTRY.pipe.defaultConfig().strokeWidth);

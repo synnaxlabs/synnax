@@ -794,6 +794,22 @@ describe("Schematic editing", () => {
       });
     });
 
+    it("should keep drawing a pipe when the view zooms", async () => {
+      const s = await renderSchematic([
+        valve("a", { x: 100, y: 100 }),
+        valve("b", { x: 500, y: 300 }),
+      ]);
+      const from = port("a", "2");
+      const bend = xy.translate(from, { x: 150, y: 0 });
+      await drag(from, bend);
+      await zoomOut(bend);
+      await glide(bend, port("b", "1"), 0);
+      await click(port("b", "1"));
+      await waitFor(async () =>
+        expect(ends((await s.stored()).edges)).toEqual(["a:2>b:1"]),
+      );
+    });
+
     describe("in the box around a selection", () => {
       const NODES = [
         valve("a", { x: 100, y: 100 }),
@@ -821,6 +837,48 @@ describe("Schematic editing", () => {
         await boxSelect("a", "b", ["a", "b", "e"]);
         await tap(midpoint("e"), { altKey: true });
         expect(selectedKeys()).toEqual(["e"]);
+      });
+
+      it("should branch a pipe that lies over a group box on an ⌥-drag", async () => {
+        const s = await renderSchematic(
+          [
+            { key: "g", position: { x: 80, y: 60 }, config: { variant: "group_box" } },
+            { ...valve("a", { x: 100, y: 100 }), parent: "g" },
+            { ...valve("b", { x: 300, y: 100 }), parent: "g" },
+            valve("d", { x: 300, y: 300 }),
+            valve("c", { x: 600, y: 300 }, "top"),
+          ],
+          [E],
+        );
+        await boxSelect("a", "d", ["a", "b", "d", "e", "g"]);
+        const from = midpoint("e");
+        const bend = xy.translate(from, { x: 0, y: 80 });
+        await drag(from, bend, { altKey: true });
+        await glide(bend, port("c", "1"), 0);
+        await click(port("c", "1"));
+        await waitFor(async () => {
+          const { nodes, edges } = await s.stored();
+          expect(tee(nodes, edges)).toEqual(["a:2", "b:1", "c:1"]);
+        });
+      });
+
+      it("should branch a pipe that lies inside a frame on an ⌥-drag", async () => {
+        const frame = {
+          key: "f",
+          position: { x: 60, y: 40 },
+          config: { variant: "box", dimensions: { width: 700, height: 180 } },
+        };
+        const s = await renderSchematic([frame, ...NODES], [E]);
+        await boxSelect("a", "b", ["a", "b", "e", "f"]);
+        const from = midpoint("e");
+        const bend = xy.translate(from, { x: 0, y: 80 });
+        await drag(from, bend, { altKey: true });
+        await glide(bend, port("c", "1"), 0);
+        await click(port("c", "1"));
+        await waitFor(async () => {
+          const { nodes, edges } = await s.stored();
+          expect(tee(nodes, edges)).toEqual(["a:2", "b:1", "c:1"]);
+        });
       });
     });
 
