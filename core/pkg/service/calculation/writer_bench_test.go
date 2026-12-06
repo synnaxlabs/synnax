@@ -86,8 +86,7 @@ func createOutputs(
 			_, err := svc.NewWriter(tx).CreateOutput(
 				b.Context(),
 				&c,
-				fmt.Sprintf("bench_output_%d", i),
-				nil,
+				channel.Channel{Name: fmt.Sprintf("bench_output_%d", i)},
 			)
 			return err
 		}); err != nil {
@@ -112,7 +111,8 @@ func BenchmarkCreateOutput(b *testing.B) {
 	for i := range b.N {
 		c := calculation.Calculation{Expression: "return bench_input * 2"}
 		if err := db.WithTx(b.Context(), func(tx gorp.Tx) error {
-			_, err := svc.NewWriter(tx).CreateOutput(b.Context(), &c, names[i], nil)
+			_, err := svc.NewWriter(tx).
+				CreateOutput(b.Context(), &c, channel.Channel{Name: names[i]})
 			return err
 		}); err != nil {
 			b.Fatalf("failed to create calculation: %v", err)

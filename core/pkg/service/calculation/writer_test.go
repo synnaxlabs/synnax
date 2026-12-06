@@ -428,7 +428,8 @@ var _ = Describe("Writer", func() {
 	Describe("CreateOutput", func() {
 		createOutput := func(ctx SpecContext, c *calculation.Calculation, name string) error {
 			return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.NewWriter(tx).CreateOutput(ctx, c, name, nil)
+				_, err := svc.NewWriter(tx).
+					CreateOutput(ctx, c, channel.Channel{Name: name})
 				return err
 			})
 		}
@@ -463,6 +464,32 @@ var _ = Describe("Writer", func() {
 				Expect(index.Virtual).To(BeTrue())
 			},
 		)
+
+		It("Should keep the description of the output and set its other fields", func(
+			ctx SpecContext,
+		) {
+			createVirtual(ctx, "wide")
+			c := calculation.Calculation{Expression: "return wide * 2"}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.NewWriter(tx).CreateOutput(ctx, &c, channel.Channel{
+					Name:        "doubled",
+					Description: "twice the width",
+					DataType:    telem.StringT,
+					IsIndex:     true,
+				})
+				return err
+			})).To(Succeed())
+			var output channel.Channel
+			Expect(channels.NewRetrieve().
+				Where(channel.MatchKeys(c.Output)).
+				Entry(&output).
+				Exec(ctx, node.DB)).To(Succeed())
+			Expect(output.Name).To(Equal("doubled"))
+			Expect(output.Description).To(Equal("twice the width"))
+			Expect(output.DataType).To(Equal(telem.Float32T))
+			Expect(output.IsIndex).To(BeFalse())
+			Expect(output.Virtual).To(BeTrue())
+		})
 
 		It(
 			"Should hold no calculation in the creates of the output and its index, and "+

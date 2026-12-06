@@ -679,7 +679,8 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			g *group.Key,
 		) error {
 			return db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := layer.Calculation.NewWriter(tx).CreateOutput(ctx, c, name, g)
+				_, err := layer.Calculation.NewWriter(tx).
+					CreateOutput(ctx, c, channel.Channel{Name: name, Group: g})
 				return err
 			})
 		}

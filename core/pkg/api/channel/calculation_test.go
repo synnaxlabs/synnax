@@ -143,6 +143,21 @@ var _ = Describe("Calculation records", func() {
 		Expect(output.DataType).To(Equal(telem.Float64T))
 	})
 
+	It("Should keep the description of a calculated channel", func(ctx SpecContext) {
+		req := calculated(createChannel(ctx, telem.Float32T))
+		req.Description = "twice the inlet pressure"
+		output := create(ctx, apichannel.CreateRequest{
+			Channels: []apichannel.Channel{req},
+		})
+		Expect(output.Description).To(Equal(req.Description))
+		var stored channel.Channel
+		Expect(channelSvc.NewRetrieve().
+			Where(channel.MatchKeys(output.Key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		Expect(stored.Description).To(Equal(req.Description))
+	})
+
 	It("Should write the record of a calculated channel", func(ctx SpecContext) {
 		input := createChannel(ctx, telem.Float32T)
 		reset := createChannel(ctx, telem.BooleanT)
