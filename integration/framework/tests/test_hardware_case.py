@@ -76,9 +76,10 @@ class _Client:
 
 
 class _Case(HardwareCase):
-    """A HardwareCase that needs no Core."""
+    """A HardwareCase that needs no Core. It takes the fake as Any, since it is not a
+    Synnax client."""
 
-    def __init__(self, client: _Client) -> None:
+    def __init__(self, client: Any) -> None:
         self.client = client
 
     def run(self) -> None:
