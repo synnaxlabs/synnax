@@ -158,7 +158,8 @@ TEST_F(VCANTest, KernelDropsFramesThatMatchNoFilter) {
     ASSERT_NIL(writer->write(frame(0x124, {1}), TIMEOUT));
     ASSERT_NIL(writer->write(frame(0x123 | EXTENDED_FLAG, {2}), TIMEOUT));
     ASSERT_NIL(writer->write(frame(0x123, {3}), TIMEOUT));
-    const auto f = ASSERT_NIL_P(parse(next(*reader)));
+    const auto bytes = next(*reader);
+    const auto f = ASSERT_NIL_P(parse(bytes));
     EXPECT_EQ(f.id, 0x123);
     EXPECT_FALSE(f.extended);
     EXPECT_EQ(f.data[0], 3);
@@ -193,7 +194,8 @@ TEST_F(VCANTest, ReadsExtendedFrame) {
     const auto reader = this->open_on(props(), {filter_of(0x18FEF100, true)});
     const auto writer = this->open_on(props(), {});
     ASSERT_NIL(writer->write(frame(0x18FEF100 | EXTENDED_FLAG, {9}), TIMEOUT));
-    const auto f = ASSERT_NIL_P(parse(next(*reader)));
+    const auto bytes = next(*reader);
+    const auto f = ASSERT_NIL_P(parse(bytes));
     EXPECT_EQ(f.id, 0x18FEF100);
     EXPECT_TRUE(f.extended);
 }
