@@ -130,6 +130,20 @@ const namingOf = (
   };
 };
 
+/** @returns the endpoints of a task that send ICD messages, as deploying keys them. */
+const commandTargets = (
+  device: string,
+  endpoints: WriteEndpoint[],
+): ICD.Write.CommandTarget[] =>
+  endpoints.filter(sendsICD).map((ep) => ({ ...ep, naming: namingOf(device, ep) }));
+
+/** Reads the endpoints of the other write tasks on a device. */
+const othersParams = (device: string) => ({
+  config: WRITE_SCHEMAS.config,
+  targetsOf: ({ endpoints }: { endpoints: WriteEndpoint[] }) =>
+    commandTargets(device, endpoints),
+});
+
 /** @returns the name that an endpoint gives the message it sends. */
 const messageName = ({ method, path }: RequestLine): string =>
   `${method} ${path}`.trim();
@@ -303,9 +317,11 @@ const Endpoints = ({
   const sending = endpoints.filter(sendsICD);
   const addDisabledReason = ICD.useAddDisabledReason(sending);
   const commandChannelsOf = ICD.Write.useCommandChannels();
+  const others = ICD.Write.useOthers(device.key, othersParams(device.name));
   const specs = commandChannelsOf(
-    sending.map((ep) => ({ ...ep, naming: namingOf(device.name, ep) })),
+    commandTargets(device.name, endpoints),
     device.properties.write,
+    others,
   );
   const plans = Task.useCommandChannelPlans(device.properties.write, specs);
   const messageOf = (ep: WriteEndpoint): ICD.Write.TargetMessage | null => {
@@ -439,6 +455,8 @@ const Form = PlatformDevice.wrapTaskForm({
 const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
+  _,
+  task,
 ) => {
   const dev = await client.devices.retrieve({
     key: config.device,
@@ -449,9 +467,12 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
     await ICD.Write.configureChannels(
       client,
       dev.properties.write,
-      config.endpoints
-        .filter(sendsICD)
-        .map((ep) => ({ ...ep, naming: namingOf(dev.name, ep) })),
+      commandTargets(dev.name, config.endpoints),
+      await ICD.Write.retrieveOthers(
+        client,
+        { type: WRITE_TYPE, task, device: dev.key },
+        othersParams(dev.name),
+      ),
     );
   } finally {
     await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);

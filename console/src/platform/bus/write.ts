@@ -53,6 +53,9 @@ export const createWrite = <
     device,
     schemas,
     Content: ICD.Targets,
-    configure: async (client, { targets }, dev) =>
-      await ICD.configureTargets(client, targets, dev, dev.properties.write),
+    configure: async (client, { targets }, dev, task) =>
+      await ICD.configureTargets(client, targets, dev, dev.properties.write, {
+        type: schemas.type.value,
+        task,
+      }),
   });

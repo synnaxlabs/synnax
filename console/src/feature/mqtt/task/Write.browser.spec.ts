@@ -408,6 +408,14 @@ describe("MQTT Write form", () => {
       MQTT.Task.FORMS[MQTT.Task.WRITE_TYPE],
       { client, taskKey: first.draft.key },
     );
+    const { name } = await client.channels.retrieve(stored);
+    const field = await screen.findByRole("treeitem", { name: /^setpoint/ });
+    fireEvent.click(field);
+    expect(await screen.findByDisplayValue(name)).toBeTruthy();
+    // A field shows a new channel until its plan loads.
+    await waitFor(() =>
+      expect(within(field).queryByRole("img", { name: "New channel" })).toBeNull(),
+    );
     const redeployed = await deployAndAwaitTask(
       client,
       container,
@@ -415,6 +423,34 @@ describe("MQTT Write form", () => {
       MQTT.Task.WRITE_SCHEMAS,
     );
     expect(boundChannels(redeployed.config.targets[0])).toEqual([stored]);
+  });
+
+  it("should give a field a new command channel, not the one of another task that writes its topic", async () => {
+    const valve = await createFormatTarget([createField("setpoint", "float")]);
+    const first = await renderWrite([valve.target]);
+    const deployed = await deployAndAwaitTask(
+      client,
+      first.container,
+      first.draft.key,
+      MQTT.Task.WRITE_SCHEMAS,
+    );
+    const [held] = boundChannels(deployed.config.targets[0]);
+    expect(held).not.toBe(0);
+    first.unmount();
+    const pump = await createFormatTarget([createField("setpoint", "float")]);
+    const second = await renderWrite([pump.target], { dev: first.dev });
+    const { name } = await client.channels.retrieve(held);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^setpoint/ }));
+    expect(await screen.findByDisplayValue(`${name}_2`)).toBeTruthy();
+    const redeployed = await deployAndAwaitTask(
+      client,
+      second.container,
+      second.draft.key,
+      MQTT.Task.WRITE_SCHEMAS,
+    );
+    const [bound] = boundChannels(redeployed.config.targets[0]);
+    expect(bound).not.toBe(0);
+    expect(bound).not.toBe(held);
   });
 
   it("should bind a tag to the command channel the broker stores, and leave a plain target as it is", async () => {

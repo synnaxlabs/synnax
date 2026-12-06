@@ -64,6 +64,20 @@ const namingOf = (deviceName: string, target: WriteTarget): ICD.Write.ChannelNam
   };
 };
 
+/** @returns the targets of a task, keyed and named as deploying does. */
+const commandTargets = (
+  deviceName: string,
+  targets: WriteTarget[],
+): ICD.Write.CommandTarget[] =>
+  targets.map((t) => ({ ...t, naming: namingOf(deviceName, t) }));
+
+/** Reads the targets of the other write tasks on a device. */
+const othersParams = (deviceName: string) => ({
+  config: WRITE_SCHEMAS.config,
+  targetsOf: ({ targets }: { targets: WriteTarget[] }) =>
+    commandTargets(deviceName, targets),
+});
+
 /**
  * Each channel binding of an enabled target gets a command channel, which the device
  * keeps for the next deploy.
@@ -71,6 +85,8 @@ const namingOf = (deviceName: string, target: WriteTarget): ICD.Write.ChannelNam
 const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
+  _,
+  task,
 ) => {
   const dev = await client.devices.retrieve({
     key: config.device,
@@ -81,7 +97,12 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
     await ICD.Write.configureChannels(
       client,
       dev.properties.write,
-      config.targets.map((t) => ({ ...t, naming: namingOf(dev.name, t) })),
+      commandTargets(dev.name, config.targets),
+      await ICD.Write.retrieveOthers(
+        client,
+        { type: WRITE_TYPE, task, device: dev.key },
+        othersParams(dev.name),
+      ),
     );
   } finally {
     await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
@@ -241,9 +262,11 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
   const addDisabledReason = ICD.useAddDisabledReason(all);
   const addTargets = useAddTargetsModal();
   const commandChannelsOf = ICD.Write.useCommandChannels();
+  const others = ICD.Write.useOthers(device.key, othersParams(device.name));
   const specs = commandChannelsOf(
-    all.map((t) => ({ ...t, naming: namingOf(device.name, t) })),
+    commandTargets(device.name, all),
     device.properties.write,
+    others,
   );
   const plans = Task.useCommandChannelPlans(device.properties.write, specs);
   const messageOf = (target: WriteTarget): ICD.Write.TargetMessage => {

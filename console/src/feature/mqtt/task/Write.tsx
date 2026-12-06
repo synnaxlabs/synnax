@@ -48,6 +48,7 @@ import {
   type SparkplugTag,
   type SparkplugWriteTarget,
   WRITE_SCHEMAS,
+  WRITE_TYPE,
   type WriteSchemas,
   type WriteTarget,
 } from "@/feature/mqtt/task/types";
@@ -76,6 +77,22 @@ const plainNaming = (
     name: (field) => ICD.Write.commandName(prefix, field),
   };
 };
+
+/** @returns the plain targets of a task, keyed and named as deploying does. */
+const plainTargets = (
+  devName: string,
+  targets: WriteTarget[],
+): ICD.Write.CommandTarget[] =>
+  targets.flatMap((t) =>
+    t.type === "plain" ? [{ ...t, naming: plainNaming(devName, t) }] : [],
+  );
+
+/** Reads the plain targets of the other write tasks on a device. */
+const othersParams = (devName: string) => ({
+  config: WRITE_SCHEMAS.config,
+  targetsOf: ({ targets }: { targets: WriteTarget[] }) =>
+    plainTargets(devName, targets),
+});
 
 /** What the command channel of a tag needs from deploying. */
 const sparkplugCommand = (
@@ -358,11 +375,13 @@ const Targets = ({
   const newMessageDisabledReason = ICD.useAddDisabledReason(plain);
   const discover = useDiscoverModal();
   const commandChannelsOf = ICD.Write.useCommandChannels();
+  const others = ICD.Write.useOthers(device.key, othersParams(device.name));
   // Deploying gives plain targets their channels before Sparkplug B targets.
   const specs = [
     ...commandChannelsOf(
-      plain.map((t) => ({ ...t, naming: plainNaming(device.name, t) })),
+      plainTargets(device.name, targets),
       device.properties.write,
+      others,
     ),
     ...targets.flatMap((t) =>
       t.type === "sparkplug" && !t.disabled ? [sparkplugCommand(device.name, t)] : [],
@@ -532,6 +551,8 @@ const Form = PlatformDevice.wrapTaskForm({
 const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
+  _,
+  task,
 ) => {
   const dev = await client.devices.retrieve({
     key: config.device,
@@ -542,8 +563,11 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
     await ICD.Write.configureChannels(
       client,
       dev.properties.write,
-      config.targets.flatMap((t) =>
-        t.type === "plain" ? [{ ...t, naming: plainNaming(dev.name, t) }] : [],
+      plainTargets(dev.name, config.targets),
+      await ICD.Write.retrieveOthers(
+        client,
+        { type: WRITE_TYPE, task, device: dev.key },
+        othersParams(dev.name),
       ),
     );
     for (const target of config.targets) {

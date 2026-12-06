@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { icd } from "@synnaxlabs/client";
+import { type channel, icd } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -413,7 +413,7 @@ describe("ICD.Write.configureChannels", () => {
     const { x, write } = await createWrite(prefix, "PUT /a");
     const former = await createCommandChannel(prefix, x);
     const record = { [`PUT /a#${uuid.create()}`]: former };
-    await ICD.Write.configureChannels(client, record, [write]);
+    await ICD.Write.configureChannels(client, record, [write], []);
     expect(write.message.bindings).toEqual([onChannel(x, former)]);
     expect(record[`PUT /a#${x.key}`]).toBe(former);
   });
@@ -428,7 +428,7 @@ describe("ICD.Write.configureChannels", () => {
       const { x, y, write } = await createWrite(prefix, "PUT /a");
       const former = await createCommandChannel(prefix, x);
       const record = { [keyOf(y)]: former };
-      await ICD.Write.configureChannels(client, record, [write]);
+      await ICD.Write.configureChannels(client, record, [write], []);
       const [binding] = write.message.bindings;
       if (binding.type !== "channel") throw new Error("expected a channel binding");
       expect(binding.channel).not.toBe(former);
@@ -444,7 +444,7 @@ describe("ICD.Write.configureChannels", () => {
     valve.write.message.bindings = [onChannel(valve.x, held)];
     const record = { [`T#${valve.x.key}`]: held };
     // The write that holds the channel comes last, so it has not kept it yet.
-    await ICD.Write.configureChannels(client, record, [pump.write, valve.write]);
+    await ICD.Write.configureChannels(client, record, [pump.write, valve.write], []);
     const [binding] = pump.write.message.bindings;
     if (binding.type !== "channel") throw new Error("expected a channel binding");
     expect(binding.channel).not.toBe(held);
@@ -460,10 +460,33 @@ describe("ICD.Write.configureChannels", () => {
     const pump = await createWrite(prefix, "T");
     const former = await createCommandChannel(prefix, valve.x);
     const record = { [`T#${uuid.create()}`]: former };
-    await ICD.Write.configureChannels(client, record, [valve.write, pump.write]);
+    await ICD.Write.configureChannels(client, record, [valve.write, pump.write], []);
     expect(valve.write.message.bindings).toEqual([onChannel(valve.x, former)]);
     const [binding] = pump.write.message.bindings;
     if (binding.type !== "channel") throw new Error("expected a channel binding");
     expect(binding.channel).not.toBe(former);
   });
+
+  it.each([
+    ["binds", (ch: channel.Key) => ch],
+    ["reads at its key", () => 0],
+  ])(
+    "should not take the channel of a removed field that another task %s",
+    async (_, boundOf) => {
+      const prefix = uniqueName("pump");
+      const valve = await createWrite(prefix, "T");
+      const pump = await createWrite(prefix, "T");
+      const held = await createCommandChannel(prefix, valve.x);
+      valve.write.message.bindings = [onChannel(valve.x, boundOf(held))];
+      const record = { [`T#${valve.x.key}`]: held };
+      await ICD.Write.configureChannels(client, record, [pump.write], [valve.write]);
+      const [binding] = pump.write.message.bindings;
+      if (binding.type !== "channel") throw new Error("expected a channel binding");
+      expect(binding.channel).not.toBe(held);
+      expect(record).toEqual({
+        [`T#${valve.x.key}`]: held,
+        [`T#${pump.x.key}`]: binding.channel,
+      });
+    },
+  );
 });

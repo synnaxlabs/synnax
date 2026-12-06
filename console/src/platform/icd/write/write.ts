@@ -7,10 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, DisconnectedError, icd, type Synnax } from "@synnaxlabs/client";
+import {
+  channel,
+  type device,
+  DisconnectedError,
+  icd,
+  type Synnax,
+  type task,
+} from "@synnaxlabs/client";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Status } from "@synnaxlabs/lyra/status";
-import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { ICD as PICD, Synnax as PSynnax, Task as PTask } from "@synnaxlabs/pluto";
 import { DataType, deep } from "@synnaxlabs/x";
+import type { z } from "zod";
 
 import { bindingDataType, encodes, valueKind } from "@/platform/icd/dataType";
 import { ZERO_DEFAULTS } from "@/platform/icd/default";
@@ -345,25 +354,36 @@ export interface CommandTarget {
 const boundChannels = ({ bindings }: icd.WriteMessage): channel.Key[] =>
   bindings.flatMap((b) => (b.type === "channel" ? [b.channel] : []));
 
+/** @returns the keys in the write record of the device that the bindings read. */
+const boundKeys = ({ naming, message }: CommandTarget): string[] =>
+  message.bindings.flatMap((b) =>
+    b.type === "channel" ? [propertiesKey(naming, { key: b.field })] : [],
+  );
+
 /**
  * @returns a function that gives the channels that record holds at an address for
  * fields that no target has. A channel that a field or a binding of a target holds is
- * never one.
+ * never one, and nor is one that a binding of another task on the device holds or
+ * reads at its key.
  */
 const formerChannels = (
   record: Record<string, channel.Key>,
   targets: { target: CommandTarget; fields: Field[] }[],
+  others: CommandTarget[],
 ): ((address: string) => channel.Key[]) => {
-  const live = new Set(
-    targets.flatMap(({ target, fields }) =>
+  const live = new Set([
+    ...targets.flatMap(({ target, fields }) =>
       fields.map((field) => propertiesKey(target.naming, field)),
     ),
-  );
+    ...others.flatMap(boundKeys),
+  ]);
   const held = new Set([
     ...Object.entries(record)
       .filter(([key]) => live.has(key))
       .map(([, ch]) => ch),
-    ...targets.flatMap(({ target }) => boundChannels(target.message)),
+    ...[...targets.map(({ target }) => target), ...others].flatMap(({ message }) =>
+      boundChannels(message),
+    ),
   ]);
   return (address) => {
     const prefix = `${address}#`;
@@ -394,12 +414,13 @@ const commandChannels = (
   targets: CommandTarget[],
   messages: Messages,
   record: Record<string, channel.Key>,
+  others: CommandTarget[],
 ): [icd.ChannelWriteBinding, Task.CommandChannelSpec][] => {
   const withFields = targets.map((target) => ({
     target,
     fields: fieldsOf(messages, target),
   }));
-  const formerAt = formerChannels(record, withFields);
+  const formerAt = formerChannels(record, withFields, others);
   return withFields.flatMap(({ target, fields }) => {
     if (target.disabled === true) return [];
     const { naming, message } = target;
@@ -432,37 +453,102 @@ const commandChannels = (
   });
 };
 
+/** The config of a task that writes to one device. */
+interface DeviceConfig {
+  device: device.Key;
+}
+
+/** Reads the writes of the tasks of one type. */
+export interface OthersParams<C extends DeviceConfig> {
+  /** Parses the config of a task of the type. */
+  config: z.ZodType<C>;
+  /** @returns the writes of a config, keyed and named as its task deploys them. */
+  targetsOf: (config: C) => CommandTarget[];
+}
+
+interface OthersOfParams {
+  /** The task to leave out, or null for none. */
+  task: task.Key | null;
+  device: device.Key;
+}
+
+const othersOf = <C extends DeviceConfig>(
+  tasks: task.Task[],
+  { task: key, device }: OthersOfParams,
+  { config, targetsOf }: OthersParams<C>,
+): CommandTarget[] =>
+  tasks.flatMap((t) =>
+    t.key === key || t.config.device !== device
+      ? []
+      : targetsOf(config.parse(t.config)),
+  );
+
+/**
+ * @returns the writes of the other tasks on device of the type of the enclosing task
+ * form, current with each change. Suspends until the tasks load.
+ * @throws {ZodError} if the config of such a task does not parse.
+ */
+export const useOthers = <C extends DeviceConfig>(
+  device: device.Key,
+  params: OthersParams<C>,
+): CommandTarget[] => {
+  const key = Task.useKey();
+  const type = Form.useFieldValue(Task.formPath.type);
+  const tasks = PTask.useMultiple({ where: { type: { eq: type } } });
+  return othersOf(tasks, { task: key, device }, params);
+};
+
+export interface RetrieveOthersParams extends OthersOfParams {
+  type: string;
+}
+
+/**
+ * @returns the writes of the tasks of type on device, other than task.
+ * @throws {ZodError} if the config of such a task does not parse.
+ */
+export const retrieveOthers = async <C extends DeviceConfig>(
+  client: Synnax,
+  { type, ...rest }: RetrieveOthersParams,
+  params: OthersParams<C>,
+): Promise<CommandTarget[]> =>
+  othersOf(await client.tasks.retrieve({ type }), rest, params);
+
 /**
  * @returns a function that gives what the command channel of each channel binding of
  * the enabled targets of a task needs, in order, from the fields of the open ICDs,
- * current with each edit, and the write record of the device.
+ * current with each edit, the write record of the device, and the writes of the other
+ * tasks on the device.
  */
 export const useCommandChannels = (): ((
   targets: CommandTarget[],
   record: Record<string, channel.Key>,
+  others: CommandTarget[],
 ) => Task.CommandChannelSpec[]) => {
   const messages = useMessages();
-  return (targets, record) =>
-    commandChannels(targets, messages, record).map(([, spec]) => spec);
+  return (targets, record, others) =>
+    commandChannels(targets, messages, record, others).map(([, spec]) => spec);
 };
 
 /**
  * Gives each channel binding of each enabled target a command channel that its field
  * takes, in order: the one it has, the one that record holds at its key, the one that
- * record holds at its address for a field of its name that no target has, or a new one.
- * Changes the bindings of targets and the channels of record in place.
+ * record holds at its address for a field of its name that no target has and no other
+ * task uses, or a new one. Changes the bindings of targets and the channels of record
+ * in place.
+ * @param others - The writes of the other tasks on the device.
  */
 export const configureChannels = async (
   client: Synnax,
   record: Record<string, channel.Key>,
   targets: CommandTarget[],
+  others: CommandTarget[],
 ): Promise<void> => {
   if (!targets.some(({ message }) => boundChannels(message).length > 0)) return;
   const messages = await retrieveMessages(
     client,
     targets.map(({ icd }) => icd),
   );
-  const channels = commandChannels(targets, messages, record);
+  const channels = commandChannels(targets, messages, record, others);
   const keys = await Task.configureCommandChannels(
     client,
     record,
