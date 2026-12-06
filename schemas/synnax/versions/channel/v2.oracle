@@ -32,14 +32,14 @@ Channel struct extends v1.Channel {
 }
 
 Tombstone struct {
-    key     Key        {
+    key   Key        {
         @doc value "is the key of the deleted channel."
         @key
     }
-    name    Name       {
+    name  Name       {
         @doc value "is the name of the deleted channel."
     }
-    group   group.Key? {
+    group group.Key? {
         @doc value "is the group of the deleted channel, if any."
     }
 
