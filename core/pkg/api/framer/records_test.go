@@ -1451,7 +1451,7 @@ var _ = Describe("Change channels", func() {
 				Should(Receive(HaveField("Missed", BeTrue())))
 			Expect(lagging.CloseSend()).To(Succeed())
 			Eventually(finished).WithTimeout(5 * time.Second).Should(BeClosed())
-			Expect(streamErr).To(Succeed())
+			Expect(streamErr).ToNot(HaveOccurred())
 		}, SpecTimeout(time.Minute))
 
 		Describe("Channel actions", func() {
