@@ -105,9 +105,9 @@ const Item = (props: List.ItemRenderProps<string>): ReactElement | null => {
 };
 
 const REMOVE_ONE_DESCRIPTION =
-  "A task that uses it shows a warning until someone changes the task.";
+  "A task that uses it shows an error until someone changes the task.";
 const REMOVE_MANY_DESCRIPTION =
-  "A task that uses one of them shows a warning until someone changes the task.";
+  "A task that uses one of them shows an error until someone changes the task.";
 
 interface ContextMenuProps extends Menu.ContextMenuMenuProps {
   onDuplicate: (keys: string[]) => void;

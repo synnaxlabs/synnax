@@ -478,7 +478,7 @@ describe("ICD editor", () => {
       await removeFromContextMenu(a);
       await screen.findByText("Remove A?");
       screen.getByText(
-        "A task that uses it shows a warning until someone changes the task.",
+        "A task that uses it shows an error until someone changes the task.",
       );
       await screen.findByText(used.name);
       fireEvent.click(findLastButton("Cancel"));
@@ -522,7 +522,7 @@ describe("ICD editor", () => {
       await removeFromContextMenu(b);
       await screen.findByText("Remove 2 messages?");
       screen.getByText(
-        "A task that uses one of them shows a warning until someone changes the task.",
+        "A task that uses one of them shows an error until someone changes the task.",
       );
       fireEvent.click(findLastButton("Remove"));
       await waitFor(async () =>
@@ -989,7 +989,7 @@ describe("ICD editor", () => {
       await screen.findByText(`Tasks that use ${ic.name}`);
       await screen.findByText(used.name);
       screen.getByText(
-        "This removes its field. A task that uses the message shows a warning " +
+        "This removes its field. A task that uses the message shows an error " +
           "until someone changes it.",
       );
     });
@@ -1001,7 +1001,7 @@ describe("ICD editor", () => {
       fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
       await screen.findByText(CONFIRM);
       screen.getByText(
-        "A task that uses the message shows a warning until someone changes it.",
+        "A task that uses the message shows an error until someone changes it.",
       );
       fireEvent.click(findLastButton("Change format"));
       await waitFor(async () => {
