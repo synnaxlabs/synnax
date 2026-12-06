@@ -65,6 +65,12 @@ const Provides = ({ handler }: ProvidesProps): null => {
   return null;
 };
 
+// Runs a command the way the menu bar does.
+const RunsFromMenu = ({ command }: { command: string }): ReactElement => {
+  const { run } = Shortcut.useContext();
+  return <button onClick={() => run(command)}>Menu item</button>;
+};
+
 const ProvidesOther = (): null => {
   Shortcut.useCommand("other", vi.fn());
   return null;
@@ -157,6 +163,31 @@ describe("Command.create", () => {
     });
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(onKey).toHaveBeenCalledTimes(1);
+  });
+
+  it("should run the palette's action when a menu runs the command", async () => {
+    const onSelect = vi.fn();
+    const onKey = vi.fn();
+    const Cmd = Command.create({
+      key: "cc",
+      name: "Hook Command",
+      icon: <Icon.Close />,
+      useOnSelect: () => onSelect,
+      useOnKey: () => onKey,
+    });
+    const { wrapper } = await createConsoleWrapper({ client: null, bindings: {} });
+    const { Handler } = Cmd;
+    if (Handler == null) throw new Error("the command has no handler");
+    render(
+      <>
+        <Handler inMenu />
+        <RunsFromMenu command="cc" />
+      </>,
+      { wrapper },
+    );
+    fireEvent.click(screen.getByText("Menu item"));
+    expect(onSelect).toHaveBeenCalledOnce();
+    expect(onKey).not.toHaveBeenCalled();
   });
 
   it("should not run the action while the command is not visible", async () => {
