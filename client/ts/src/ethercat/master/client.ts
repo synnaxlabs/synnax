@@ -136,7 +136,9 @@ export class Client extends query.Retriever<
     const single = cache.queries<RetrieveSingleParams, Master, Key, Master>({
       name: "ethercat.master",
       table: composed,
-      fetch: async (q) => [(await this.fetchSingle(q)).key],
+      fetch: async (q) => [
+        (await util.retrieveSingleWithStatus(this.store, "EtherCAT master", q)).key,
+      ],
       compose: (records, q) =>
         q.includeStatus === true ? records[0] : stripStatus(records[0]),
       keyOf: (q) => q.key,
@@ -266,36 +268,17 @@ export class Client extends query.Retriever<
   private async fetchThrough(
     req: RetrieveParams | OneParams | FilterParams,
   ): Promise<Master[]> {
-    const { store: statuses } = this.cfg.statuses;
-    return await this.store.track(
-      async (since) =>
-        await statuses.track(async (statusSince) => {
-          const { masters } = await this.cfg.unary.send(
+    return await util.fetchWithStatuses(
+      { store: this.store, statuses: this.cfg.statuses.store, strip: stripStatus },
+      async () =>
+        (
+          await this.cfg.unary.send(
             "/ethercat/master/retrieve",
             req,
             retrieveParamsZ,
             retrieveResponseZ,
-          );
-          this.store.ingest(masters.map(stripStatus), { since });
-          masters.forEach(({ status: st }) => {
-            if (st != null) statuses.ingest(st, { since: statusSince });
-          });
-          return masters;
-        }),
+          )
+        ).masters,
     );
-  }
-
-  private async fetchSingle(q: RetrieveSingleParams): Promise<Stored> {
-    // The refresh covers a cached master whose status has not synced.
-    const masters = await this.store.retrieve([q.key], {
-      refresh: q.includeStatus === true,
-    });
-    util.checkForMultipleOrNoResults(
-      "EtherCAT master",
-      { where: { key: { eq: q.key } } },
-      masters,
-      true,
-    );
-    return masters[0];
   }
 }
