@@ -83,7 +83,7 @@ public:
 
     /// @brief reads data from the task.
     /// @param breaker the breaker used to stop the read.
-    /// @param fr the frame to write the data to.
+    /// @param frame the frame to write the data to.
     /// @returns the read result.
     common::ReadResult
     read(x::breaker::Breaker &breaker, x::telem::Frame &frame) override;

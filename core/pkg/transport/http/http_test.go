@@ -310,6 +310,26 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/udp/socket/delete",
 			),
 			Entry(
+				"unary serial port create",
+				http.MethodPost,
+				"/api/v1/serial/port/create",
+			),
+			Entry(
+				"unary serial port retrieve",
+				http.MethodPost,
+				"/api/v1/serial/port/retrieve",
+			),
+			Entry(
+				"unary serial port dispatch",
+				http.MethodPost,
+				"/api/v1/serial/port/dispatch",
+			),
+			Entry(
+				"unary serial port delete",
+				http.MethodPost,
+				"/api/v1/serial/port/delete",
+			),
+			Entry(
 				"unary MQTT broker dispatch",
 				http.MethodPost,
 				"/api/v1/mqtt/broker/dispatch",

@@ -2677,7 +2677,6 @@ type templateData struct {
 	NeedsRecordArrayHelpers bool
 }
 
-// translatorData holds data for a single type's translators.
 type translatorData struct {
 	Name        string
 	SliceName   string
@@ -2694,7 +2693,6 @@ type translatorData struct {
 	Defaults bool
 }
 
-// fieldTranslatorData holds data for a single field translation.
 type fieldTranslatorData struct {
 	// IsMessage marks a required struct or union field, which proto holds as a
 	// message that is nil when the sender omits it.
@@ -2756,7 +2754,6 @@ type mapValueConversionData struct {
 	BackwardHasError bool
 }
 
-// enumTranslatorData holds data for enum translator functions.
 type enumTranslatorData struct {
 	Name      string
 	GoType    string

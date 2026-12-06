@@ -13,27 +13,21 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { renderThemed, treatment } from "@synnaxlabs/lyra/styletest";
 import { color, id } from "@synnaxlabs/x";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { type FC, type PropsWithChildren, type ReactElement, useState } from "react";
-import { beforeAll, describe, expect, it, type Mock, vi } from "vitest";
+import type { FC, PropsWithChildren } from "react";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { Enumeration } from "@/enumeration";
+import {
+  changes,
+  createEntry,
+  createEnumeration,
+  type OnChange,
+  renderTable,
+  TableHarness,
+} from "@/enumeration/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
-
-const createEntry = (
-  name: string,
-  value: number,
-  extra: Partial<enumeration.Entry> = {},
-): enumeration.Entry => ({ key: id.create(), name, value, abnormal: false, ...extra });
-
-type OnChange = (edit: Enumeration.Edit) => void;
-
-/** @returns the entries that each edit changes, for each edit that changes any. */
-const changes = (onChange: Mock<OnChange>): enumeration.Entry[][] =>
-  onChange.mock.calls
-    .map(([edit]) => edit.changed)
-    .filter((changed) => changed.length > 0);
 
 /** @returns whether a pointer at the element's center lands on it. */
 const takesPointer = (el: Element): boolean => {
@@ -92,37 +86,6 @@ describe("Enumeration.Table", () => {
   describe("swatch and drag", () => {
     const wrapper = createSynnaxWrapper({ client: null });
 
-    interface HarnessProps {
-      initial: enumeration.Entry[];
-      onChange?: OnChange;
-      preview?: boolean;
-    }
-
-    // Holds the entries and applies each edit, as a form would.
-    const Harness = ({ initial, onChange, ...rest }: HarnessProps): ReactElement => {
-      const [value, setValue] = useState(initial);
-      return (
-        <Enumeration.Table
-          value={value}
-          onChange={(edit) => {
-            onChange?.(edit);
-            const { changed, added, removed } = edit;
-            setValue((prev) => [
-              ...prev
-                .filter((e) => !removed.includes(e.key))
-                .map((e) => changed.find((c) => c.key === e.key) ?? e),
-              ...added,
-            ]);
-          }}
-          onMove={vi.fn()}
-          {...rest}
-        />
-      );
-    };
-
-    const renderTable = (props: HarnessProps, as: FC<PropsWithChildren> = wrapper) =>
-      render(<Harness {...props} />, { wrapper: as });
-
     it("should send a color picked in the swatch once, when the picker closes", () => {
       const onChange = vi.fn<OnChange>();
       renderTable({ initial: [createEntry("Off", 0)], onChange });
@@ -146,7 +109,7 @@ describe("Enumeration.Table", () => {
       const fixed = { type: "fixed" as const, value: color.construct("#00ff00") };
       render(
         <Haul.Provider>
-          <Harness initial={[createEntry("Running", 1, { color: fixed })]} />
+          <TableHarness initial={[createEntry("Running", 1, { color: fixed })]} />
         </Haul.Provider>,
         { wrapper },
       );
@@ -192,18 +155,16 @@ describe("Enumeration.Entries", () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
   });
 
-  const createEnumeration = async (
-    entries: enumeration.Entry[],
-  ): Promise<enumeration.Enumeration> =>
-    await client.enumerations.create({ name: id.create(), entries });
-
   // The editor's client shows its pending actions, so the Core reads through another.
   const core = createTestClient();
   const stored = async (key: enumeration.Key): Promise<enumeration.Entry[]> =>
     (await core.enumerations.retrieve(key)).entries;
 
   it("should save a move with the arrow keys", async () => {
-    const e = await createEnumeration([createEntry("Off", 0), createEntry("On", 1)]);
+    const e = await createEnumeration(client, [
+      createEntry("Off", 0),
+      createEntry("On", 1),
+    ]);
     render(<Enumeration.Entries enumeration={e.key} />, { wrapper });
     fireEvent.keyDown(await screen.findByRole("button", { name: "Move entry 2" }), {
       key: "ArrowUp",
@@ -214,7 +175,7 @@ describe("Enumeration.Entries", () => {
   });
 
   it("should save a move down with the arrow keys", async () => {
-    const e = await createEnumeration([
+    const e = await createEnumeration(client, [
       createEntry("Off", 0),
       createEntry("On", 1),
       createEntry("Idle", 2),

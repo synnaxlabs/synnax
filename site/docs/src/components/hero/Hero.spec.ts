@@ -21,16 +21,7 @@ import { Hero } from "@/components/hero";
 import linePlots from "@/components/hero/stills/console/line-plots/hero.json";
 import schematics from "@/components/hero/stills/console/schematics/hero.json";
 import { CDN } from "@/components/media/cdn";
-
-const elements = (node: Root | Element): Element[] =>
-  node.children.flatMap((child) =>
-    child.type === "element" ? [child, ...elements(child)] : [],
-  );
-
-const withClass = (node: Root | Element, name: string): Element[] =>
-  elements(node).filter(({ properties: { className } }) =>
-    Array.isArray(className) ? className.includes(name) : false,
-  );
+import { elements, withClass } from "@/testutil/hast";
 
 /** The classes of the hero's root element. */
 const classes = (root: Root): unknown =>

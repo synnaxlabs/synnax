@@ -339,13 +339,13 @@ func (c Checker) Tag(
 }
 
 // Bind returns the Source of rd, a read that passes Read and is not framed, and claims
-// each index channel whose timestamps rd writes. Run it after Read and Tag of the whole
-// config, so that a claim error is at the path of the message that does not bind the
-// index channel. Bind returns a validation error at the path of the problem when the
-// ICD of rd or the channel of a binding does not exist, a binding has no channel, rd
-// reads no messages, a message binds no fields, or the decoder cannot tell two messages
-// apart.
-func (c Checker) Bind(rd Read) (*Source, error) {
+// each index channel whose timestamps rd writes. name names rd in an error, such as by
+// its topic. Run Bind after Read and Tag of the whole config, so that a claim error is
+// at the path of the message that does not bind the index channel. Bind returns a
+// validation error at the path of the problem when the ICD of rd or the channel of a
+// binding does not exist, a binding has no channel, rd reads no messages, it reads no
+// fields of a message, or the decoder cannot tell two messages apart.
+func (c Checker) Bind(rd Read, name string) (*Source, error) {
 	ic, ok := c.icds[rd.ICD]
 	if !ok {
 		return nil, validate.PathedError(
@@ -355,7 +355,7 @@ func (c Checker) Bind(rd Read) (*Source, error) {
 	}
 	if len(rd.Messages) == 0 {
 		return nil, validate.PathedError(
-			validate.Errorf("reads no messages"),
+			validate.Errorf("%s: reads no messages", name),
 			rd.Path...,
 		)
 	}

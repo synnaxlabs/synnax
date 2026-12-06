@@ -18,6 +18,21 @@ const TriggersWrapper = ({ children }: PropsWithChildren): ReactElement => (
   <Triggers.Provider>{children}</Triggers.Provider>
 );
 
+/** The event a trigger on the document body calls back with at the origin. */
+const bodyEvent = (
+  stage: Triggers.Stage,
+  triggers: Triggers.Trigger[],
+  prevTriggers: Triggers.Trigger[],
+) => ({
+  target: document.body,
+  triggers,
+  prevTriggers,
+  cursor: { x: 0, y: 0 },
+  stage,
+  stopPropagation: expect.any(Function),
+  preventDefault: expect.any(Function),
+});
+
 describe("Triggers", () => {
   describe("filter", () => {
     describe("not loose", () => {
@@ -200,26 +215,10 @@ describe("Triggers", () => {
       });
       fireEvent.keyDown(document.body, { code: "KeyA" });
       expect(callback).toHaveBeenCalledOnce();
-      expect(callback).toHaveBeenCalledWith({
-        target: document.body,
-        triggers: [["A"]],
-        prevTriggers: [],
-        cursor: { x: 0, y: 0 },
-        stage: "start",
-        stopPropagation: expect.any(Function),
-        preventDefault: expect.any(Function),
-      });
+      expect(callback).toHaveBeenCalledWith(bodyEvent("start", [["A"]], []));
       fireEvent.keyUp(document.body, { code: "KeyA" });
       expect(callback).toHaveBeenCalledTimes(2);
-      expect(callback).toHaveBeenLastCalledWith({
-        target: document.body,
-        triggers: [["A"]],
-        prevTriggers: [["A"]],
-        cursor: { x: 0, y: 0 },
-        stage: "end",
-        stopPropagation: expect.any(Function),
-        preventDefault: expect.any(Function),
-      });
+      expect(callback).toHaveBeenLastCalledWith(bodyEvent("end", [["A"]], [["A"]]));
     });
 
     it("should handle multi-key combinations", async () => {
@@ -232,26 +231,14 @@ describe("Triggers", () => {
       expect(callback).not.toHaveBeenCalled();
 
       fireEvent.keyDown(document.body, { code: "KeyA" });
-      expect(callback).toHaveBeenCalledWith({
-        target: document.body,
-        triggers: [["Control", "A"]],
-        prevTriggers: [["Control"]],
-        cursor: { x: 0, y: 0 },
-        stage: "start",
-        stopPropagation: expect.any(Function),
-        preventDefault: expect.any(Function),
-      });
+      expect(callback).toHaveBeenCalledWith(
+        bodyEvent("start", [["Control", "A"]], [["Control"]]),
+      );
 
       fireEvent.keyUp(document.body, { code: "KeyA" });
-      expect(callback).toHaveBeenLastCalledWith({
-        target: document.body,
-        triggers: [["Control", "A"]],
-        prevTriggers: [["Control", "A"]],
-        cursor: { x: 0, y: 0 },
-        stage: "end",
-        stopPropagation: expect.any(Function),
-        preventDefault: expect.any(Function),
-      });
+      expect(callback).toHaveBeenLastCalledWith(
+        bodyEvent("end", [["Control", "A"]], [["Control", "A"]]),
+      );
 
       fireEvent.keyUp(document.body, { code: "ControlLeft" });
     });
@@ -263,26 +250,12 @@ describe("Triggers", () => {
       });
 
       fireEvent.mouseDown(document.body, { button: 0 });
-      expect(callback).toHaveBeenCalledWith({
-        target: document.body,
-        triggers: [["MouseLeft"]],
-        prevTriggers: [],
-        cursor: { x: 0, y: 0 },
-        stage: "start",
-        stopPropagation: expect.any(Function),
-        preventDefault: expect.any(Function),
-      });
+      expect(callback).toHaveBeenCalledWith(bodyEvent("start", [["MouseLeft"]], []));
 
       fireEvent.mouseUp(document.body, { button: 0 });
-      expect(callback).toHaveBeenLastCalledWith({
-        target: document.body,
-        triggers: [["MouseLeft"]],
-        prevTriggers: [["MouseLeft"]],
-        cursor: { x: 0, y: 0 },
-        stage: "end",
-        stopPropagation: expect.any(Function),
-        preventDefault: expect.any(Function),
-      });
+      expect(callback).toHaveBeenLastCalledWith(
+        bodyEvent("end", [["MouseLeft"]], [["MouseLeft"]]),
+      );
     });
 
     it("should handle double key presses", async () => {
@@ -297,26 +270,12 @@ describe("Triggers", () => {
 
       // Quick second press (within 300ms)
       fireEvent.keyDown(document.body, { code: "KeyA" });
-      expect(callback).toHaveBeenCalledWith({
-        target: document.body,
-        triggers: [["A", "A"]],
-        prevTriggers: [],
-        cursor: { x: 0, y: 0 },
-        stage: "start",
-        stopPropagation: expect.any(Function),
-        preventDefault: expect.any(Function),
-      });
+      expect(callback).toHaveBeenCalledWith(bodyEvent("start", [["A", "A"]], []));
 
       fireEvent.keyUp(document.body, { code: "KeyA" });
-      expect(callback).toHaveBeenLastCalledWith({
-        target: document.body,
-        triggers: [["A", "A"]],
-        prevTriggers: [["A", "A"]],
-        cursor: { x: 0, y: 0 },
-        stage: "end",
-        stopPropagation: expect.any(Function),
-        preventDefault: expect.any(Function),
-      });
+      expect(callback).toHaveBeenLastCalledWith(
+        bodyEvent("end", [["A", "A"]], [["A", "A"]]),
+      );
     });
 
     it("should handle loose matching", async () => {
@@ -330,28 +289,14 @@ describe("Triggers", () => {
       fireEvent.keyDown(document.body, { code: "ControlLeft" });
       fireEvent.keyDown(document.body, { code: "KeyA" });
 
-      expect(callback).toHaveBeenCalledWith({
-        target: document.body,
-        triggers: [["Control"]],
-        prevTriggers: [],
-        cursor: { x: 0, y: 0 },
-        stage: "start",
-        stopPropagation: expect.any(Function),
-        preventDefault: expect.any(Function),
-      });
+      expect(callback).toHaveBeenCalledWith(bodyEvent("start", [["Control"]], []));
 
       fireEvent.keyUp(document.body, { code: "KeyA" });
       fireEvent.keyUp(document.body, { code: "ControlLeft" });
 
-      expect(callback).toHaveBeenLastCalledWith({
-        target: document.body,
-        triggers: [["Control"]],
-        prevTriggers: [["Control"]],
-        cursor: { x: 0, y: 0 },
-        stage: "end",
-        stopPropagation: expect.any(Function),
-        preventDefault: expect.any(Function),
-      });
+      expect(callback).toHaveBeenLastCalledWith(
+        bodyEvent("end", [["Control"]], [["Control"]]),
+      );
     });
 
     it("should handle multiple simultaneous triggers", async () => {
@@ -371,15 +316,9 @@ describe("Triggers", () => {
       fireEvent.keyDown(document.body, { code: "ControlLeft" });
       fireEvent.keyDown(document.body, { code: "KeyA" });
 
-      expect(callback).toHaveBeenCalledWith({
-        target: document.body,
-        triggers: [["Control", "A"]],
-        prevTriggers: [["Control"]],
-        cursor: { x: 0, y: 0 },
-        stage: "start",
-        stopPropagation: expect.any(Function),
-        preventDefault: expect.any(Function),
-      });
+      expect(callback).toHaveBeenCalledWith(
+        bodyEvent("start", [["Control", "A"]], [["Control"]]),
+      );
 
       fireEvent.keyUp(document.body, { code: "KeyA" });
       fireEvent.keyUp(document.body, { code: "ControlLeft" });
@@ -387,15 +326,9 @@ describe("Triggers", () => {
       fireEvent.keyDown(document.body, { code: "ControlLeft" });
       fireEvent.keyDown(document.body, { code: "KeyB" });
 
-      expect(callback).toHaveBeenCalledWith({
-        target: document.body,
-        triggers: [["Control", "A"]],
-        prevTriggers: [["Control", "A"]],
-        cursor: { x: 0, y: 0 },
-        stage: "end",
-        stopPropagation: expect.any(Function),
-        preventDefault: expect.any(Function),
-      });
+      expect(callback).toHaveBeenCalledWith(
+        bodyEvent("end", [["Control", "A"]], [["Control", "A"]]),
+      );
 
       fireEvent.keyUp(document.body, { code: "KeyB" });
       fireEvent.keyUp(document.body, { code: "ControlLeft" });
@@ -1335,15 +1268,9 @@ describe("Triggers", () => {
         shiftKey: true,
       });
       fireEvent.keyDown(document.body, { code: "KeyP", metaKey: true, shiftKey: true });
-      expect(callback).toHaveBeenCalledWith({
-        target: document.body,
-        triggers: [["Control", "Shift", "P"]],
-        prevTriggers: [["Control", "Shift"]],
-        cursor: { x: 0, y: 0 },
-        stage: "start",
-        stopPropagation: expect.any(Function),
-        preventDefault: expect.any(Function),
-      });
+      expect(callback).toHaveBeenCalledWith(
+        bodyEvent("start", [["Control", "Shift", "P"]], [["Control", "Shift"]]),
+      );
 
       // macOS suppresses the key up event for P while Cmd is held — only Shift and Cmd
       // key up events arrive. Without the fix, "P" stays stuck in the state.
