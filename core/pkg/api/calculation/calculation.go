@@ -17,14 +17,12 @@ import (
 	"strconv"
 
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
+	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -33,6 +31,11 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// CompoundTables returns the tables of the records that a subject reads only with each
+// channel that they link: the calculations. The write binder hides such a channel in a
+// denial.
+func CompoundTables() []string { return []string{string(resource.TypeCalculation)} }
 
 // ServiceConfig is the configuration for the calculation API service.
 type ServiceConfig struct {
@@ -299,11 +302,7 @@ func (s *Service) enforceInputs(
 	if err != nil {
 		return err
 	}
-	return s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionRetrieve,
-		Objects: framer.ResourceIDs(inputs),
-	})
+	return apichannel.EnforceData(ctx, tx, s.access, inputs)
 }
 
 // DeleteRequest selects the calculations to delete.
