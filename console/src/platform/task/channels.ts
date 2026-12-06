@@ -458,8 +458,8 @@ export interface CommandChannelSpec {
    */
   dataTypes?: string[];
   /**
-   * The channels that the device stores for entries that the target no longer has.
-   * With no channel that suits, the target keeps the one that has name and suits.
+   * The channels that the device stores for entries that the target no longer has. With
+   * no channel that suits, the target keeps the one that has name and suits.
    */
   former?: channel.Key[];
 }
