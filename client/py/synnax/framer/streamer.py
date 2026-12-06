@@ -179,8 +179,7 @@ class Streamer:
             _report_missed(self._on_missed)
 
     def update_channels(self, channels: channel.Params) -> None:
-        """Updates the list of channels to stream. This method will replace the current
-        list of channels with the new list, not add to it.
+        """Replaces the list of channels to stream with the new list.
 
         :param channels: The list of channels to stream.
         :raises NotFoundError: If any of the channels in the list are not found.
@@ -301,9 +300,8 @@ class AsyncStreamer:
 
     async def close_loop(self) -> None:
         """Closes the sending end of the streamer, requiring the caller to process all
-        remaining frames and close acknowledgments by calling read. This method is
-        useful for managing the lifecycle of a streamer within a separate event loop or
-        thread.
+        remaining frames and close acknowledgments by calling read, as when the
+        streamer runs in a separate event loop or thread.
         """
         await self._stream.close_send()
 
