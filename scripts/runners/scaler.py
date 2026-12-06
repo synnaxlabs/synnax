@@ -16,7 +16,7 @@ a stop writes <runner>_ec2_cmd for dispatch.py to act on."""
 import synnax as sy
 
 from commander import Commander
-from common import IDLE, OFFLINE, Writes, instance_for
+from common import BUSY, IDLE, OFFLINE, Writes, instance_for
 from gate import Gate
 from github import GitHub
 from log import Log
@@ -26,8 +26,8 @@ from pools import POOLS, Pool, pool_of
 SCALER_CMD = "runner_scaler_cmd"
 # Beats the scaler's current state every heartbeat interval;
 SCALER_ENABLED = "runner_scaler_enabled"
-# Every line the scaler logs, one sample per line.
-SCALER_LOG = "runner_scaler_log"
+# Every line the scaler logs, one sample per line, stored on runner_scaler_history_time.
+SCALER_LOG = "runner_scaler_history"
 
 
 class Scaler:
@@ -82,6 +82,8 @@ class Scaler:
         # The decisions logged while disabled, by command channel.
         self.logged: dict[str, bool] = {}
         self.announced: dict[Pool, str] = {}
+        # The time of the start each runner was last logged online after.
+        self.online: dict[str, sy.TimeStamp] = {}
 
     def refresh_writer(self, known: set[str]) -> None:
         if self.enabled:
@@ -106,6 +108,7 @@ class Scaler:
         self.refresh_writer(known)
         # After the command writer opens, so commands land after its start.
         now = sy.TimeStamp.now()
+        self.log_online(status, now=now)
 
         def idle_on(r: str) -> bool:
             iid = instance_for(r, found=found)
@@ -159,13 +162,13 @@ class Scaler:
             startable = [r for r in spare if r in ready]
             covered = len(idle.get(pool, [])) + len(booting.get(pool, []))
             starting = startable[: max(n - covered, 0)]
-            # Once a pool has been acted on, stay quiet until something changes for
-            # it; only a pool with nothing left to start keeps reporting.
-            if starting or not spare:
-                self.announce(pool, queued=n, spare=len(spare), starting=len(starting))
+            self.announce(
+                pool, queued=n, covered=covered, spare=len(spare), starting=starting
+            )
             commands.update(dict.fromkeys(starting, True))
         for pool in [p for p in self.announced if p not in queued]:
             del self.announced[pool]
+            self.log(f"{POOLS[pool].title}: 0 jobs queued")
         runners_ready = self.gate.commander.ready(known, now=now)
         drains: dict[str, bool] = {}
         for pool, runners in stoppable.items():
@@ -224,12 +227,28 @@ class Scaler:
         last = self.gate.commander.commanded.get(runner)
         return last is not None and not last[1]
 
-    def announce(self, pool: Pool, *, queued: int, spare: int, starting: int) -> None:
+    def log_online(self, status: dict[str, int], *, now: sy.TimeStamp) -> None:
+        """Logs each runner that came online since its last start."""
+        for r, (at, start) in sorted(self.commander.commanded.items()):
+            if start and status.get(r) in (IDLE, BUSY) and self.online.get(r) != at:
+                self.online[r] = at
+                span = now.span(at).trunc(sy.TimeSpan.SECOND)
+                self.log(f"{r} online {span} after its start")
+
+    def announce(
+        self, pool: Pool, *, queued: int, covered: int, spare: int, starting: list[str]
+    ) -> None:
         """Logs a pool's demand once per distinct message, so a queue that sits for
         several polls does not repeat itself."""
-        action = f"starting {starting}" if starting else "none to start"
+        if starting:
+            action = f"starting {', '.join(starting)}"
+        else:
+            action = "none needed" if spare else "none to start"
         title = POOLS[pool].title
-        line = f"{title}: {queued} jobs queued, {spare} instances offline, {action}"
+        line = (
+            f"{title}: {queued} jobs queued, {covered} runners idle or booting, "
+            f"{spare} instances offline, {action}"
+        )
         if self.announced.get(pool) != line:
             self.announced[pool] = line
             self.log(line)
