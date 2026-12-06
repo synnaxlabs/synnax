@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package sift connects the Core to Sift. A Sift device holds the address of a Sift
-// API and the secret that holds its API key.
+// Package sift connects the Core to Sift. A Sift environment holds the address of a
+// Sift API, its transport, and the secret that holds its API key.
 package sift
 
 import (
