@@ -134,8 +134,8 @@ void check_case(
 }
 
 /// @brief checks that an Encoder for the message of doc encodes the samples of its
-/// cases, or fails to create with its error. The Driver refuses a message that does not
-/// parse before it creates an Encoder, so the Core must refuse it too.
+/// cases, or fails to create with its error. A message that does not parse breaks a
+/// schema rule that the Core checks on save, so its fixture must hold an error.
 template<typename Encoder, typename Message>
 void check_codec(const std::string &doc) {
     const auto expected = string_at(doc, "/error");

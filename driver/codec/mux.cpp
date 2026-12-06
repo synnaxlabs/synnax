@@ -19,7 +19,6 @@
 
 #include "driver/codec/bits.h"
 #include "driver/codec/errors.h"
-#include "driver/codec/field.h"
 #include "driver/codec/mux.h"
 
 namespace driver::codec {

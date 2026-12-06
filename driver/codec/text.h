@@ -108,8 +108,8 @@ public:
     /// @brief creates a Text decoder for messages that share one source of lines. A
     /// line belongs to the message with the longest prefix that starts it, or else to
     /// the message with no prefix.
-    /// @param messages parsed messages. The delimiter of each is not empty, which the
-    /// parse checks.
+    /// @param messages the messages. The delimiter of each must not be empty, which the
+    /// Core checks when it saves the ICD.
     /// @returns CONFIG_ERROR when two messages have the same prefix or no prefix, a tag
     /// is empty, contains its delimiter, or starts with whitespace, a binding names no
     /// field of its message, a bound field has a zero scale, a default does not fit its
@@ -198,8 +198,8 @@ class TextEncoder {
 public:
     /// @brief creates an encoder of message. Each binding names a field that takes a
     /// sample, in sample order, and every other field takes its default.
-    /// @param message a parsed message. Its delimiter is not empty, which the parse
-    /// checks.
+    /// @param message the message. Its delimiter must not be empty, which the Core
+    /// checks when it saves the ICD.
     /// @returns CONFIG_ERROR when a binding names no field, a field has two bindings, a
     /// tag is empty, contains the delimiter, or starts with whitespace, two fields have
     /// the same position, a position is past 65535, the prefix fills the position of a

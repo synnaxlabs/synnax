@@ -30,7 +30,7 @@
 namespace driver::codec {
 namespace {
 /// @brief the Core's check fixtures. Each holds one ICD, and an invalid one says
-/// whether the framer or a codec rejects it too.
+/// whether the parse, the framer, or a codec rejects it too.
 const std::filesystem::path FIXTURES = "core/pkg/service/icd/testdata/fixtures";
 
 /// @brief returns the data type of a channel that takes a field of kind unscaled.
@@ -66,8 +66,8 @@ std::optional<Message> bind(nlohmann::json m) {
     return testutil::parse_message<Message>(m);
 }
 
-/// @brief returns true when the Driver refuses the messages of format: when one does
-/// not parse, or the decoder of all of them does not build.
+/// @brief returns true when a message of format does not parse, or the decoder of all
+/// of them does not build.
 template<typename Decoder, typename Message>
 bool rejects(const nlohmann::json &messages, const std::string &format) {
     std::vector<Message> bound;
@@ -91,7 +91,8 @@ bool framing_rejects(const nlohmann::json &icd) {
     return static_cast<bool>(framing::create(framing).second);
 }
 
-/// @brief reports whether the framer or a codec of the Driver rejects icd.
+/// @brief reports whether a message of icd does not parse, or the framer or a codec of
+/// the Driver rejects icd.
 bool codec_rejects(const nlohmann::json &icd) {
     const auto &messages = icd["messages"];
     return framing_rejects(icd) || rejects<Binary, BinaryMessage>(messages, "binary") ||

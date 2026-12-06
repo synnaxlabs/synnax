@@ -183,8 +183,8 @@ void check_case(
 }
 
 /// @brief checks that a Decoder for the messages of doc decodes its cases, or fails to
-/// create with its error. The Driver refuses a message that does not parse before it
-/// creates a Decoder, so the Core must refuse it too.
+/// create with its error. A message that does not parse breaks a schema rule that the
+/// Core checks on save, so its fixture must hold an error.
 template<typename Decoder, typename Message>
 void check_codec(const std::string &doc) {
     const auto expected = string_at(doc, "/error");
