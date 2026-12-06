@@ -13,6 +13,7 @@ import {
   createTestClientWithRole,
   holdRequests,
 } from "@synnaxlabs/client/testutil";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { DataType, type payload, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
@@ -1240,6 +1241,35 @@ describe("Read", () => {
     });
     const ch = await client.channels.retrieve(kept);
     expect(ch.name).toBe(`${channel.escapeInvalidName(dev.name)}_data_v`);
+  });
+
+  it("should name an endpoint with an empty path as a new endpoint when its message is gone", async () => {
+    const ep = await createEndpoint({ key: "ep1", fields: [createField("v")] });
+    assertDefined(ep.icd, "the endpoint reads no ICD");
+    const dev = await createHTTPDevice(client);
+    const draft = await createDraft(client, createReadConfig(dev.key, [ep]));
+    await client.icds.dispatch(
+      ep.icd,
+      icd.remove({ path: ["messages"], key: ep.messages[0].message }),
+    );
+    const statuses: Status.NotificationSpec[] = [];
+    const { container } = await renderRead({
+      taskKey: draft.key,
+      onStatuses: (next) => {
+        statuses.length = 0;
+        statuses.push(...next);
+      },
+    });
+    await screen.findByRole("treeitem", { name: /New endpoint/ });
+    await clickDeploy(container);
+    await waitFor(() =>
+      expect(statuses).toContainEqual(
+        expect.objectContaining({
+          message: "Failed to start task",
+          description: "The message of new GET endpoint is missing",
+        }),
+      ),
+    );
   });
 
   it("should skip a disabled endpoint on deploy", async () => {
