@@ -1301,6 +1301,42 @@ describe("cached reads", () => {
     );
 
     it(
+      "should read only the channels that entered the cache after the last read",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const first = await createCalculatedWithoutStatus();
+        const other = await createCalculated();
+        const local = createTestClient();
+        await local.channels.retrieve([first.key]);
+        await local.connect();
+        await waitForStreamLive(local.connection);
+        const count = await countRequests(local);
+        const { owner } = await breakCalculation(other);
+        assert(owner != null);
+        await expect.poll(() => retrievesOf(count, [first.key])).toHaveLength(1);
+        const second = await createCalculatedWithoutStatus();
+        await local.channels.retrieve([second.key]);
+        const before = retrievesOf(count, [second.key]).length;
+        await remote.statuses.set({
+          owner,
+          name: other.calc.name,
+          variant: "error",
+          message: "failed again",
+          time: TimeStamp.now(),
+        });
+        await expect
+          .poll(() => retrievesOf(count, [second.key]))
+          .toHaveLength(before + 1);
+        const read = channel.retrieveRequestZ.parse(
+          retrievesOf(count, [second.key]).at(-1),
+        );
+        expect(read.includeStatus).toBe(true);
+        expect(read.where?.key?.in).not.toContain(first.key);
+        expect(retrievesOf(count, [first.key])).toHaveLength(1);
+      },
+    );
+
+    it(
       "should never fetch for a list of plain channels",
       { retry: RECONCILE_RETRY },
       async () => {
