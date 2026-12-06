@@ -66,9 +66,10 @@ func (f unlinkFaultFS) Remove(name string) error {
 	return f.FS.Remove(name)
 }
 
-var _ = Describe("Check: a failed unlink of a dead segment across a start", func() {
-	It("Should raise a storage fault, then clear it at the next start, whose "+
-		"orphan pass removes the file", func(ctx SpecContext) {
+var _ = Describe("Check: a failed unlink of a dead segment across starts", func() {
+	It("Should raise a storage fault, keep it with the new description while the "+
+		"next start fails the clean again, and clear it at a start whose orphan "+
+		"pass removes the file", func(ctx SpecContext) {
 		const other, idx, data cesium.ChannelKey = 1, 2, 3
 		node := testutil.NewNode(ctx)
 		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
@@ -91,6 +92,15 @@ var _ = Describe("Check: a failed unlink of a dead segment across a start", func
 			}
 			return keys
 		}
+		// described returns the description of the status of key.
+		described := func(key string) (string, error) {
+			var st status.Status[any]
+			err := layer.Status.NewRetrieve[any]().
+				Where(status.MatchKeys[any](key)).
+				Entry(&st).
+				Exec(ctx, node.DB)
+			return st.Description, err
+		}
 		// segs returns the number of segment files of data in fs.
 		segs := func(fs xfs.FS) int {
 			GinkgoHelper()
@@ -102,25 +112,37 @@ var _ = Describe("Check: a failed unlink of a dead segment across a start", func
 			}
 			return n
 		}
+		// open starts a fault reporter and a DB on fs, binds the reporter once the DB
+		// runs, as the Core does, and returns the DB and a stop of both.
+		open := func(fs xfs.FS) (*cesium.DB, func()) {
+			GinkgoHelper()
+			reporter := fault.New(fault.Config{})
+			stopReporter := StartRun(reporter.Run)
+			db := MustSucceed(cesium.Open(
+				ctx,
+				"",
+				cesium.WithFS(fs),
+				cesium.WithPointerLog(),
+				cesium.WithErrorHandler(reporter.Handle),
+			))
+			stopDB := StartRun(db.Run)
+			reporter.Bind(node.DB, layer.Status)
+			return db, func() {
+				stopDB()
+				Expect(db.Close()).To(Succeed())
+				stopReporter()
+			}
+		}
 		mem := xfs.NewMem()
 		dirs, removes := new(atomic.Bool), new(atomic.Bool)
 		removes.Store(true)
-		reporter := fault.New(fault.Config{})
-		stopReporter := StartRun(reporter.Run)
-		reporter.Bind(node.DB, layer.Status)
-		db := MustSucceed(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(unlinkFaultFS{
-				FS:      mem,
-				prefix:  fmt.Sprintf("%d/", data),
-				dirs:    dirs,
-				removes: removes,
-			}),
-			cesium.WithPointerLog(),
-			cesium.WithErrorHandler(reporter.Handle),
-		))
-		stopDB := StartRun(db.Run)
+		faulty := unlinkFaultFS{
+			FS:      mem,
+			prefix:  fmt.Sprintf("%d/", data),
+			dirs:    dirs,
+			removes: removes,
+		}
+		db, stop := open(faulty)
 		Expect(db.CreateChannel(
 			ctx,
 			cesium.Channel{Key: other, IsIndex: true, DataType: telem.TimestampT},
@@ -163,32 +185,26 @@ var _ = Describe("Check: a failed unlink of a dead segment across a start", func
 		raised := faults()
 		Expect(faulted.Close()).To(MatchError(errUnlinkSync))
 		Expect(clean.Close()).To(Succeed())
-		stopDB()
-		Expect(db.Close()).To(Succeed())
-		stopReporter()
+		stop()
 		Expect(segs(mem)).To(Equal(1))
 
-		// The next start, with a working disk.
-		reporter = fault.New(fault.Config{})
-		DeferCleanup(StartRun(reporter.Run))
-		db = MustSucceed(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(mem),
-			cesium.WithPointerLog(),
-			cesium.WithErrorHandler(reporter.Handle),
-		))
-		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
-		DeferCleanup(StartRun(db.Run))
+		// The next start, whose orphan pass fails to remove the file again.
+		_, stop = open(faulty)
+		for _, key := range raised {
+			Eventually(described).WithArguments(key).
+				Should(ContainSubstring("the orphan pass failed"), "status %s", key)
+		}
+		stop()
+		Expect(segs(mem)).To(Equal(1))
+
+		// The start after, with a working disk.
+		_, stop = open(mem)
+		DeferCleanup(stop)
 		Eventually(segs).WithArguments(mem).Should(BeZero())
-		reporter.Bind(node.DB, layer.Status)
 		for _, key := range raised {
 			Eventually(func() error {
-				var st status.Status[any]
-				return layer.Status.NewRetrieve[any]().
-					Where(status.MatchKeys[any](key)).
-					Entry(&st).
-					Exec(ctx, node.DB)
+				_, err := described(key)
+				return err
 			}).Should(MatchError(query.ErrNotFound), "status %s", key)
 		}
 	})
