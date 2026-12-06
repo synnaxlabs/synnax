@@ -635,6 +635,71 @@ var _ = Describe("Scope", func() {
 				Expect(resolved.Internal).To(BeTrue())
 			},
 		)
+		Describe("ExcludeGlobals", func() {
+			// buildShadowedRoot returns a root whose global resolver holds a channel
+			// that has the name of an ambient function.
+			buildShadowedRoot := func() *symbol.Symbol {
+				ambient := &symbol.Symbol{Kind: symbol.KindAmbient}
+				ambient.AddChild(&symbol.Symbol{
+					Name: "on",
+					Kind: symbol.KindFunction,
+					Type: types.Function(types.FunctionProperties{}),
+				})
+				root := symbol.NewRoot(StaticResolver{
+					{
+						Name: "on",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F32()),
+					},
+					{
+						Name: "ch",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F32()),
+					},
+				}, nil)
+				ambient.AddChild(root)
+				return root
+			}
+
+			It(
+				"Should skip a channel of the global resolver and find the ambient function",
+				func(bCtx SpecContext) {
+					root := buildShadowedRoot()
+					Expect(MustSucceed(root.Resolve(bCtx, "on")).Kind).
+						To(Equal(symbol.KindChannel))
+					Expect(
+						MustSucceed(
+							root.Resolve(bCtx, "on", symbol.ExcludeGlobals),
+						).Kind,
+					).To(Equal(symbol.KindFunction))
+				},
+			)
+
+			It(
+				"Should not find a name that only the global resolver holds",
+				func(bCtx SpecContext) {
+					root := buildShadowedRoot()
+					_, err := root.Resolve(bCtx, "ch", symbol.ExcludeGlobals)
+					Expect(
+						MustBeOk(errors.AsType[*symbol.UndefinedSymbolError](err)).Name,
+					).
+						To(Equal("ch"))
+				},
+			)
+
+			It("Should apply to the head of ResolveMember", func(bCtx SpecContext) {
+				root := buildShadowedRoot()
+				Expect(
+					MustSucceed(
+						root.ResolveMember(bCtx, "on", "", symbol.ExcludeGlobals),
+					).Kind,
+				).To(Equal(symbol.KindFunction))
+				_, err := root.ResolveMember(bCtx, "ch", "", symbol.ExcludeGlobals)
+				Expect(MustBeOk(errors.AsType[*symbol.UndefinedSymbolError](err)).Name).
+					To(Equal("ch"))
+			})
+		})
+
 		It(
 			"Should read a numeric name as a name, never as an ID",
 			func(bCtx SpecContext) {

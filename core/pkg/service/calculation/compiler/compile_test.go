@@ -157,13 +157,15 @@ var _ = Describe("Compile", func() {
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 			Name:       UniqueChannelName(),
 			DataType:   telem.Int64T,
-			Expression: "return " + channels[2].Name + " * 2",
+			Expression: "return write + " + channels[2].Name + " * 2",
 		}))
 		mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
 			ChannelService: channelSvc,
 			Channel:        calc,
 		}))
-		Expect(mod.Dependencies.Reads.Slice()).To(ContainElement(channels[2].Key()))
+		Expect(mod.Dependencies.Reads.Slice()).To(ContainElements(
+			channels[1].Key(), channels[2].Key(),
+		))
 		Expect(mod.Dependencies.Writes.Slice()).To(ContainElement(calc.Key()))
 	})
 
