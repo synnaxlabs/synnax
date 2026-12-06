@@ -250,9 +250,9 @@ const removeFromContextMenu = async (item: HTMLElement): Promise<void> =>
   await chooseFromContextMenu(item, "Remove");
 
 const selectAlso = (item: HTMLElement): void => {
-  fireEvent.keyDown(document.body, { code: "Control" });
-  fireEvent.click(item);
-  fireEvent.keyUp(document.body, { code: "Control" });
+  fireEvent.keyDown(document.body, { key: "Control", ctrlKey: true });
+  fireEvent.click(item, { ctrlKey: true });
+  fireEvent.keyUp(document.body, { key: "Control" });
 };
 
 const paste = (target: HTMLElement, text: string): void => {

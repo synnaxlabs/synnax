@@ -403,6 +403,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_chassis() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -411,6 +412,7 @@ RetrieveResponse::from_proto(const ::api::ni_chassis::pb::RetrieveResponse &pb) 
     RetrieveResponse cpp;
     if (auto err = x::pb::from_proto_repeated<Chassis>(cpp.chassis, pb.chassis()))
         return {{}, err};
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 

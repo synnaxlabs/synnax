@@ -22,6 +22,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -85,6 +86,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(log.MinFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
 		closed := Succeed()
@@ -153,6 +155,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 				}
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys,
+					Clock:    idx,
 					Start:    10 * telem.SecondTS,
 				}))
 				MustSucceed2(w.Write(ctx, frame(10), nil))
@@ -286,6 +289,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 			create(ctx, telem.StringT)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
+				Clock:    idx,
 				Start:    telem.SecondTS,
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{

@@ -207,11 +207,13 @@ func (s *Service) Create(
 	if err != nil {
 		return CreateResponse{}, err
 	}
-	if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionRetrieve,
-		Objects: framer.ResourceIDs(inputs),
-	}); err != nil {
+	if err = EnforceData(
+		ctx,
+		tx,
+		s.access,
+		auth.GetSubject(ctx),
+		inputs,
+	); err != nil {
 		return CreateResponse{}, err
 	}
 	opts := []channel.CreateOption{}
@@ -253,6 +255,7 @@ func (s *Service) Retrieve(
 	}
 	res := RetrieveResponse{
 		Channels: translateChannelsForward(resChannels, s.internal.IsBuiltIn),
+		Seq:      snap.Seq(),
 	}
 	if req.IncludeStatus {
 		statuses, err := s.status.Join[struct{}](
@@ -786,6 +789,37 @@ func LookUpToAct(
 		}
 		return act(id)
 	}, paths)
+}
+
+// EnforceData returns an error wrapping access.ErrDenied when subject cannot retrieve
+// the data of a channel among keys, by the policies in snap. The error names the data
+// of a channel only when subject can retrieve the channel. It returns nil for no keys.
+func EnforceData(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	rbacSvc *rbac.Service,
+	subject resource.ID,
+	keys channel.Keys,
+) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	enforcer := rbacSvc.NewEnforcer(snap)
+	err := enforcer.Enforce(ctx, access.Request{
+		Subject: subject,
+		Action:  access.ActionRetrieve,
+		Objects: framer.ResourceIDs(keys),
+	})
+	if !errors.Is(err, access.ErrDenied) {
+		return err
+	}
+	allowed, aErr := enforcer.Allowed(ctx, subject, access.ActionRetrieve)
+	if aErr != nil {
+		return aErr
+	}
+	return bind.Redact(err, func(id resource.ID) bool {
+		return allowed(resource.ID{Type: resource.TypeChannel, Key: id.Key})
+	})
 }
 
 // DispatchRequest carries an action sequence to apply to a single channel. DispatchKey

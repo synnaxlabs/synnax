@@ -7,4 +7,5 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * as Triggers from "@/app/triggers/use";
+export { COMMANDS } from "@/feature/schematic/symbol/edit/commands";
+export * from "@/feature/schematic/symbol/edit/useModal";

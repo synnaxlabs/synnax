@@ -294,13 +294,13 @@ export class Client extends query.Retriever<
     return await this.store.track(
       async (since) =>
         await statuses.track(async (statusSince) => {
-          const { slaves } = await this.cfg.unary.send(
+          const { slaves, seq } = await this.cfg.unary.send(
             "/ethercat/slave/retrieve",
             req,
             retrieveParamsZ,
             retrieveResponseZ,
           );
-          this.store.ingest(slaves.map(stripStatus), { since });
+          this.store.ingest(slaves.map(stripStatus), { since, seq });
           slaves.forEach(({ status: st }) => {
             if (st != null) statuses.ingest(st, { since: statusSince });
           });

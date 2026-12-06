@@ -14,11 +14,15 @@ import (
 	"context"
 	"math/rand/v2"
 	"path"
+	"slices"
+	"strconv"
+	"strings"
 	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -86,6 +90,51 @@ func brkFiles(fs xfs.FS, dir string, out map[string][]byte) {
 	}
 }
 
+// brkLogView is what two runs of one workload share in a log file: both copies of its
+// header, its entries in log order, and whether its last frame is a clean mark. A step
+// of the log owner puts each entry queued at its start in one frame, and an idle step
+// adds a mark, so the frames, their offsets, and their links depend on timing.
+type brkLogView struct {
+	headers [2]log.Header
+	entries []byte
+	count   uint64
+	clean   bool
+}
+
+// brkView returns the brkLogView of the log file name with bytes b, or the zero
+// brkLogView when no switch started the log. It fails when a byte of the file outside
+// its headers and frames is not zero.
+func brkView(name string, b []byte) brkLogView {
+	GinkgoHelper()
+	generation := MustSucceed(
+		strconv.ParseUint(strings.TrimSuffix(name, ".log"), 16, 64),
+	)
+	var v brkLogView
+	rest := bytes.Clone(b)
+	db := MustBeOk(log.HeaderDB(b))
+	if h, err := log.DecodeHeader(b, db, generation, 0); err == nil {
+		v.headers = [2]log.Header{
+			h,
+			MustSucceed(
+				log.DecodeHeader(b[log.HeaderCopy:], db, generation, log.HeaderCopy),
+			),
+		}
+		// The link to the log before depends on where its frames went.
+		v.headers[0].PrevCRC, v.headers[1].PrevCRC = 0, 0
+		clear(rest[:log.HeaderSize])
+		clear(rest[log.HeaderCopy : log.HeaderCopy+log.HeaderSize])
+		brkLogWalk(b, generation, func(off int64, f log.Frame) {
+			v.entries = append(v.entries, f.Entries...)
+			v.count += uint64(f.Count)
+			v.clean = f.Clean
+			clear(rest[off : off+int64(f.Size())])
+		})
+	}
+	Expect(slices.IndexFunc(rest, func(c byte) bool { return c != 0 })).
+		To(Equal(-1), "a byte of %s outside its headers and frames is not zero", name)
+	return v
+}
+
 var _ = Describe("Pointer log replay breaker", func() {
 	// workload runs one fixed workload on a new database in fs and returns its files.
 	workload := func(ctx context.Context) map[string][]byte {
@@ -98,6 +147,7 @@ var _ = Describe("Pointer log replay breaker", func() {
 				"",
 				cesium.WithFS(fs),
 				cesium.WithPointerLog(),
+				cesium.WithLogFileSize(log.MinFileSize),
 				cesium.WithRandom(rand.NewPCG(9, 9)),
 				cesium.WithExecutor(serial.run),
 			))
@@ -128,6 +178,7 @@ var _ = Describe("Pointer log replay breaker", func() {
 		for range 3 {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
+				Clock:    idx,
 				Start:    (second + 1) * telem.SecondTS,
 			}))
 			for i := range 40 {
@@ -142,7 +193,7 @@ var _ = Describe("Pointer log replay breaker", func() {
 					Expect(w.Sync()).To(Succeed())
 				}
 				if i%17 == 0 {
-					Expect(w.EndDomain(ctx, nil, idx)).To(BeFalse())
+					Expect(w.EndDomain(ctx, nil)).To(BeFalse())
 				}
 			}
 			Expect(w.Close()).To(Succeed())
@@ -163,13 +214,17 @@ var _ = Describe("Pointer log replay breaker", func() {
 		return files
 	}
 
-	It("Should write the same bytes to every file in two runs of one workload", func(
-		ctx SpecContext,
-	) {
+	It("Should log the same entries in two runs of one workload, and write the same "+
+		"bytes to every other file", func(ctx SpecContext) {
 		first, second := workload(ctx), workload(ctx)
 		Expect(second).To(HaveLen(len(first)))
 		for name, b := range first {
 			Expect(second).To(HaveKey(name))
+			if strings.HasSuffix(name, ".log") {
+				Expect(brkView(name, second[name])).
+					To(Equal(brkView(name, b)), "file %s differs", name)
+				continue
+			}
 			Expect(bytes.Equal(second[name], b)).To(BeTrue(), "file %s differs", name)
 		}
 	})
