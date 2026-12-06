@@ -50,14 +50,13 @@ TEST(StreamerTests, testStreamBasic) {
     auto data = create_virtual_channel(client);
     auto now = x::telem::TimeStamp::now();
 
-    std::vector channels = {data.key};
     auto streamer = ASSERT_NIL_P(client.telem.open_streamer(
         synnax::framer::StreamerConfig{
-            channels,
+            {data.key},
         }
     ));
     auto writer = ASSERT_NIL_P(
-        client.telem.open_writer(absolute_writer_config(channels, now))
+        client.telem.open_writer(absolute_writer_config({data.key}, now))
     );
 
     auto frame = x::telem::Frame(1);
@@ -300,17 +299,15 @@ TEST(StreamerTests, testExcludeGroupsPassesZeroGroup) {
     auto client = new_test_client();
     auto data = create_virtual_channel(client);
     auto now = x::telem::TimeStamp::now();
-    std::vector channels = {data.key};
-
     auto streamer = ASSERT_NIL_P(client.telem.open_streamer(
         synnax::framer::StreamerConfig{
-            .channels = channels,
+            .channels = {data.key},
             .exclude_groups = {42},
         }
     ));
 
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        absolute_writer_config(channels, now, "ungrouped_writer")
+        absolute_writer_config({data.key}, now, "ungrouped_writer")
     ));
 
     auto frame = x::telem::Frame(1);
