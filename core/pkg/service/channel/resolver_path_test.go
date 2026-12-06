@@ -17,7 +17,9 @@ import (
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -73,15 +75,15 @@ var _ = Describe("Arc paths", Ordered, func() {
 	) {
 		first := create(ctx, "pt_01")
 		path := standDir + ".pt_01"
-		Expect(svc.NewArcSymbolResolver(db).Resolve(ctx, path)).
+		Expect(resolver.New(svc, db).Resolve(ctx, path)).
 			To(HaveField("ID", int(first.Key())))
 		deleteChannel(ctx, first.Key())
-		Expect(svc.NewArcSymbolResolver(db).Resolve(ctx, path)).Error().
+		Expect(resolver.New(svc, db).Resolve(ctx, path)).Error().
 			To(MatchError(ContainSubstring(`no channel named "` + path + `"`)))
 		second := create(ctx, "pt_01")
 		DeferCleanup(func(ctx SpecContext) { deleteChannel(ctx, second.Key()) })
 		Expect(second.Key()).ToNot(Equal(first.Key()))
-		Expect(svc.NewArcSymbolResolver(db).Resolve(ctx, path)).
+		Expect(resolver.New(svc, db).Resolve(ctx, path)).
 			To(HaveField("ID", int(second.Key())))
 	})
 
@@ -89,7 +91,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 		ch := create(ctx, "pt_21")
 		DeferCleanup(func(ctx SpecContext) { deleteChannel(ctx, ch.Key()) })
 		path := standDir + ".pt_21"
-		Expect(svc.NewArcSymbolResolver(db).Resolve(ctx, path)).To(SatisfyAll(
+		Expect(resolver.New(svc, db).Resolve(ctx, path)).To(SatisfyAll(
 			HaveField("ID", int(ch.Key())),
 			HaveField("Name", path),
 		))
@@ -99,7 +101,8 @@ var _ = Describe("Arc paths", Ordered, func() {
 		func(ctx SpecContext) {
 			ch := create(ctx, "pt_31")
 			DeferCleanup(func(ctx SpecContext) { deleteChannel(ctx, ch.Key()) })
-			hidden := svc.NewSubjectResolver(
+			hidden := resolver.NewSubject(
+				svc,
 				db,
 				func(context.Context) (func(resource.ID) bool, error) {
 					return func(id resource.ID) bool { return id != standID }, nil
@@ -115,13 +118,11 @@ var _ = Describe("Arc paths", Ordered, func() {
 		read := create(ctx, "tc_01")
 		DeferCleanup(func(ctx SpecContext) { deleteChannel(ctx, read.Key()) })
 		result := MustSucceed(
-			channel.NewCalculationAnalyzer(svc.NewArcSymbolResolver(db)).Analyze(
+			compiler.NewAnalyzer(resolver.New(svc, db)).AnalyzeExpression(
 				ctx,
-				channel.Channel{
-					Name:       UniqueChannelName(),
-					Virtual:    true,
-					Expression: "return " + standDir + ".tc_01 * 2",
-				},
+				channel.Channel{Name: UniqueChannelName(), Virtual: true},
+				"return "+standDir+".tc_01 * 2",
+				false,
 			),
 		)
 		Expect(result.Deps).To(ConsistOf(read.Key()))
@@ -129,17 +130,15 @@ var _ = Describe("Arc paths", Ordered, func() {
 
 	analyze := func(
 		ctx SpecContext,
-		resolver arc.SymbolResolver,
+		r arc.SymbolResolver,
 		expression string,
 	) error {
 		GinkgoHelper()
-		_, err := channel.NewCalculationAnalyzer(resolver).Analyze(
+		_, err := compiler.NewAnalyzer(r).AnalyzeExpression(
 			ctx,
-			channel.Channel{
-				Name:       UniqueChannelName(),
-				Virtual:    true,
-				Expression: expression,
-			},
+			channel.Channel{Name: UniqueChannelName(), Virtual: true},
+			expression,
+			false,
 		)
 		return err
 	}
@@ -150,7 +149,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 		near := create(ctx, "flow_01")
 		DeferCleanup(func(ctx SpecContext) { deleteChannel(ctx, near.Key()) })
 		Eventually(func(g Gomega) {
-			g.Expect(analyze(ctx, svc.NewArcSymbolResolver(db), "return flow_02 * 2")).
+			g.Expect(analyze(ctx, resolver.New(svc, db), "return flow_02 * 2")).
 				To(MatchError(ContainSubstring(
 					"did you mean: " + standDir + ".flow_01?",
 				)))
@@ -163,10 +162,11 @@ var _ = Describe("Arc paths", Ordered, func() {
 		near := create(ctx, "flow_11")
 		DeferCleanup(func(ctx SpecContext) { deleteChannel(ctx, near.Key()) })
 		Eventually(func(g Gomega) {
-			g.Expect(svc.NewArcSymbolResolver(db).Search(ctx, "flow_11")).
+			g.Expect(resolver.New(svc, db).Search(ctx, "flow_11")).
 				To(ContainElement(HaveField("ID", int(near.Key()))))
 		}).Should(Succeed())
-		hidden := svc.NewSubjectResolver(
+		hidden := resolver.NewSubject(
+			svc,
 			db,
 			func(context.Context) (func(resource.ID) bool, error) {
 				return func(id resource.ID) bool { return id != standID }, nil
@@ -180,14 +180,12 @@ var _ = Describe("Arc paths", Ordered, func() {
 
 	It("Should name a bare path that matches nothing", func(ctx SpecContext) {
 		missing := standDir + ".missing"
-		analyzer := channel.NewCalculationAnalyzer(svc.NewArcSymbolResolver(db))
-		res, err := analyzer.Analyze(
+		analyzer := compiler.NewAnalyzer(resolver.New(svc, db))
+		res, err := analyzer.AnalyzeExpression(
 			ctx,
-			channel.Channel{
-				Name:       UniqueChannelName(),
-				Virtual:    true,
-				Expression: "return " + missing + " * 2",
-			},
+			channel.Channel{Name: UniqueChannelName(), Virtual: true},
+			"return "+missing+" * 2",
+			false,
 		)
 		Expect(err).
 			To(MatchError(ContainSubstring(missing + " does not exist")))

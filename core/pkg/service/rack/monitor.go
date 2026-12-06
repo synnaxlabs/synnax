@@ -347,7 +347,8 @@ func (m *monitor) handleChange(
 			resource.TypeKafkaCluster,
 			resource.TypeTCPServer,
 			resource.TypeUDPSocket,
-			resource.TypeSerialPort:
+			resource.TypeSerialPort,
+			resource.TypeCalculation:
 		}
 	}
 }

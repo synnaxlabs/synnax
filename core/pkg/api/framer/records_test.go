@@ -11,6 +11,7 @@ package framer_test
 
 import (
 	"context"
+	"encoding/json/v2"
 	"fmt"
 	"slices"
 	"strconv"
@@ -33,11 +34,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -46,6 +52,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	httpframer "github.com/synnaxlabs/synnax/pkg/transport/http/framer"
@@ -630,13 +637,14 @@ var _ = Describe("Change channels", func() {
 				grants...,
 			)...)
 			resolver := MustSucceed(apichannel.NewService(apichannel.ServiceConfig{
-				DB:      db,
-				RBAC:    svc.RBAC,
-				Channel: svc.Channel,
-				Status:  svc.Status,
-				Holders: svc.TaskHolders,
-				Impact:  svc.Impact,
-				Tree:    svc.Tree,
+				DB:          db,
+				RBAC:        svc.RBAC,
+				Channel:     svc.Channel,
+				Calculation: svc.Calculation,
+				Status:      svc.Status,
+				Holders:     svc.TaskHolders,
+				Impact:      svc.Impact,
+				Tree:        svc.Tree,
 			}))
 			var server apiframer.StreamerStream
 			client, server = freightertestutil.NewStreams[
@@ -800,6 +808,7 @@ var _ = Describe("Change channels", func() {
 				DB:             db,
 				Framer:         svc.Framer,
 				Channel:        svc.Channel,
+				Calculation:    svc.Calculation,
 				RBAC:           svc.RBAC,
 				Records:        svc.Signals.Records(),
 				References:     svc.Signals.ReferenceChanges(),
@@ -1203,6 +1212,378 @@ var _ = Describe("Change channels", func() {
 		createLabels(ctx, removed)
 		createLabels(ctx, granted)
 		Expect(received()).To(Equal([]resource.ID{label.ResourceID(granted.Key)}))
+	})
+
+	Describe("Calculations", func() {
+		virtual := func(ctx SpecContext) channel.Channel {
+			GinkgoHelper()
+			ch := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Channel.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			return ch
+		}
+		calculate := func(ctx SpecContext, expression string) calculation.Calculation {
+			GinkgoHelper()
+			output := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				Expression: expression,
+			}))
+			return MustSucceed(creator.CalculationOf(ctx, output.Key()))
+		}
+		// edit sets the expression of c through an action.
+		edit := func(ctx SpecContext, c calculation.Calculation, expression string) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.Calculation.NewWriter(tx).Apply(
+					ctx,
+					c.Key,
+					calculation.NewSetAction(calculation.SetPayload{
+						Path:  []string{"expression"},
+						Value: expression,
+					}),
+				)
+				return err
+			})).To(Succeed())
+		}
+		times := func(ch channel.Channel, n int) string {
+			return fmt.Sprintf("return %s * %d", ch.Name, n)
+		}
+		// settle returns once the commits before it have passed the relay of the change
+		// channel with the given name, so a stream that opens after it gets none of
+		// their changes.
+		settle := func(ctx SpecContext, name string) {
+			GinkgoHelper()
+			find(ctx, name)
+			u := createUserGranted(
+				ctx,
+				resource.ID{Type: resource.TypeCalculation},
+				resource.ID{Type: resource.TypeChannel},
+				resource.ID{Type: resource.TypeFramer},
+			)
+			probe, server := freightertestutil.NewStreams[
+				apiframer.StreamerRequest,
+				apiframer.StreamerResponse,
+			](ctx)
+			done := make(chan error, 1)
+			go func() { done <- apiSvc.Stream(subjectCtx(ctx, u.ResourceID()), server) }()
+			Expect(probe.Send(apiframer.StreamerRequest{
+				Keys: channel.Keys{ch.Key()},
+			})).To(Succeed())
+			Expect(MustSucceed(probe.Receive()).Frame.Empty()).To(BeTrue())
+			marker := calculation.ResourceID(calculate(ctx, "return 1").Key)
+			recordOf := svc.Signals.Records()[ch.Key()].Of
+			arrived := make(chan struct{})
+			go func() {
+				for {
+					res, err := probe.Receive()
+					if err != nil {
+						return
+					}
+					for _, series := range res.Frame.Get(ch.Key()).Series {
+						for sample := range series.Samples() {
+							if record, err := recordOf(sample); err == nil &&
+								record == marker {
+								close(arrived)
+								return
+							}
+						}
+					}
+				}
+			}()
+			Eventually(arrived).WithTimeout(10 * time.Second).Should(BeClosed())
+			Expect(probe.CloseSend()).To(Succeed())
+			Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
+		}
+		// changeSample is one sample of a change channel.
+		type changeSample struct {
+			Record resource.ID
+			Text   string
+		}
+		// changes returns each sample in the next frame.
+		changes := func() []changeSample {
+			GinkgoHelper()
+			res := MustSucceed(client.Receive())
+			recordOf := svc.Signals.Records()[ch.Key()].Of
+			var out []changeSample
+			for _, series := range res.Frame.Get(ch.Key()).Series {
+				for sample := range series.Samples() {
+					out = append(out, changeSample{
+						Record: MustSucceed(recordOf(sample)),
+						Text:   string(sample),
+					})
+				}
+			}
+			return out
+		}
+		// links returns every calculation and the channels that the calculations link,
+		// except secret.
+		links := func(
+			secret channel.Channel,
+			calcs ...calculation.Calculation,
+		) []resource.ID {
+			ids := []resource.ID{{Type: resource.TypeCalculation}}
+			for _, c := range calcs {
+				for _, id := range svc.Calculation.Channels(c) {
+					if id != channel.ResourceID(secret.Key()) {
+						ids = append(ids, id)
+					}
+				}
+			}
+			return ids
+		}
+
+		DescribeTable(
+			"Should send a change to a calculation only to a subject that can read "+
+				"every channel that it links",
+			func(ctx SpecContext, name string) {
+				open, secret := virtual(ctx), virtual(ctx)
+				readable := calculate(ctx, times(open, 2))
+				denied := calculate(ctx, times(secret, 2))
+				settle(ctx, name)
+				stream(ctx, name, links(secret, readable, denied)...)
+				edit(ctx, denied, times(secret, 3))
+				edit(ctx, readable, times(open, 3))
+				Expect(received()).To(Equal(
+					[]resource.ID{calculation.ResourceID(readable.Key)},
+				))
+			},
+			Entry("a calculation set", "sy_calculation_set"),
+			Entry("a calculation action", "sy_calculation_action_set"),
+		)
+
+		DescribeTable(
+			"Should not send the change that makes a calculation read a channel "+
+				"that the subject cannot read",
+			func(ctx SpecContext, name string) {
+				open, secret := virtual(ctx), virtual(ctx)
+				c := calculate(ctx, times(open, 2))
+				witness := calculate(ctx, times(open, 4))
+				settle(ctx, name)
+				stream(ctx, name, links(secret, c, witness)...)
+				edit(ctx, c, times(secret, 2))
+				edit(ctx, witness, times(open, 5))
+				got := changes()
+				// A sample of the edit of c leaks the hidden read. A sample of the
+				// create of c means the create reached the stream.
+				for _, s := range got {
+					Expect(s.Text).ToNot(
+						ContainSubstring(times(secret, 2)),
+						"the sample of %s leaks the hidden read",
+						s.Record,
+					)
+				}
+				Expect(got).To(
+					ConsistOf(HaveField("Record", calculation.ResourceID(witness.Key))),
+					"samples: %v",
+					got,
+				)
+			},
+			Entry("a calculation set", "sy_calculation_set"),
+			Entry("a calculation action", "sy_calculation_action_set"),
+		)
+
+		// A subject who can retrieve statuses gets every status, whatever its owner.
+		It("Should send the status of a calculation to a subject who can retrieve "+
+			"statuses but not the calculation", func(ctx SpecContext) {
+			in := virtual(ctx)
+			c := calculate(ctx, times(in, 2))
+			var output channel.Channel
+			Expect(channelSvc.NewRetrieve().
+				Where(channel.MatchKeys(c.Output)).
+				Entry(&output).
+				Exec(ctx, db)).To(Succeed())
+			stream(ctx, "sy_status_set", resource.ID{Type: resource.TypeStatus})
+			st := calculation.StatusFromError(
+				c.Key,
+				output.Name,
+				errors.New("undefined symbol: "+in.Name),
+			)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Status.NewWriter(tx).Set(ctx, st)
+			})).To(Succeed())
+			Expect(received()).To(Equal([]resource.ID{status.ResourceID(st.Key)}))
+		})
+
+		It("Should send a missed marker to a stream that lags past the checks of its "+
+			"changes, and keep the stream open", func(ctx SpecContext) {
+			in, other := virtual(ctx), virtual(ctx)
+			c := calculate(ctx, times(in, 2))
+			find(ctx, "sy_calculation_action_set")
+			u := newUser(ctx, links(other, c)...)
+			lagging, server := freightertestutil.NewStreams[
+				apiframer.StreamerRequest,
+				apiframer.StreamerResponse,
+			](ctx)
+			var streamErr error
+			finished := make(chan struct{})
+			go func() {
+				defer close(finished)
+				streamErr = apiSvc.Stream(subjectCtx(ctx, u.ResourceID()), server)
+			}()
+			Expect(lagging.Send(apiframer.StreamerRequest{
+				Keys:            channel.Keys{ch.Key()},
+				MissedRequested: true,
+			})).To(Succeed())
+			Expect(MustSucceed(lagging.Receive()).Frame.Empty()).To(BeTrue())
+			// The stream reads nothing while more commits go by than its channel holds
+			// checks for, so the frames that it buffered outlive their checks.
+			edits := 2 * (relayBuffer + streamer.BufferSize)
+			for i := range edits {
+				edit(ctx, c, times(in, i+3))
+			}
+			// Each frame can bring a missed marker with it.
+			responses := make(chan apiframer.StreamerResponse, 2*edits+2)
+			go func() {
+				defer close(responses)
+				for {
+					res, err := lagging.Receive()
+					if err != nil {
+						return
+					}
+					responses <- res
+				}
+			}()
+			Eventually(responses).
+				WithTimeout(10 * time.Second).
+				Should(Receive(HaveField("Missed", BeTrue())))
+			Expect(lagging.CloseSend()).To(Succeed())
+			Eventually(finished).WithTimeout(5 * time.Second).Should(BeClosed())
+			Expect(streamErr).ToNot(HaveOccurred())
+		}, SpecTimeout(time.Minute))
+
+		Describe("Channel actions", func() {
+			type batch = actions.Scoped[channel.Key, channel.Action]
+			// batches returns the channel action batches in the next frame.
+			batches := func() []batch {
+				GinkgoHelper()
+				res := MustSucceed(client.Receive())
+				var out []batch
+				for _, series := range res.Frame.Get(ch.Key()).Series {
+					for sample := range series.Samples() {
+						var b batch
+						Expect(json.Unmarshal(sample, &b)).To(Succeed())
+						out = append(out, b)
+					}
+				}
+				return out
+			}
+			setsExpression := func(b batch) bool {
+				return slices.ContainsFunc(b.Actions, func(a channel.Action) bool {
+					return a.Set != nil &&
+						slices.Equal(a.Set.Path, []string{"expression"})
+				})
+			}
+			createOn := func(ctx SpecContext, output, in channel.Channel) calculation.Key {
+				GinkgoHelper()
+				c := calculation.Calculation{
+					Output:     output.Key(),
+					Expression: times(in, 2),
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Calculation.NewWriter(tx).Create(ctx, &c)
+				})).To(Succeed())
+				return c.Key
+			}
+			rename := func(ctx SpecContext, witness channel.Channel) {
+				GinkgoHelper()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Channel.NewWriter(tx).
+						Rename(ctx, witness.Key(), UniqueChannelName(), false)
+				})).To(Succeed())
+			}
+
+			It(
+				"Should send only the calculated flag of an existing output to a "+
+					"subject that cannot read its calculation",
+				func(ctx SpecContext) {
+					in, output, witness := virtual(ctx), virtual(ctx), virtual(ctx)
+					stream(
+						ctx,
+						"sy_channel_action_set",
+						channel.ResourceID(in.Key()),
+						channel.ResourceID(output.Key()),
+						channel.ResourceID(witness.Key()),
+					)
+					key := createOn(ctx, output, in)
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.Calculation.NewWriter(tx).Delete(ctx, key)
+					})).To(Succeed())
+					rename(ctx, witness)
+					var calculated []any
+					for {
+						received := batches()
+						for _, b := range received {
+							Expect(setsExpression(b)).To(BeFalse())
+							if b.Key != output.Key() {
+								continue
+							}
+							for _, a := range b.Actions {
+								Expect(a.Set).ToNot(BeNil())
+								Expect(a.Set.Path).To(Equal([]string{"calculated"}))
+								calculated = append(calculated, a.Set.Value)
+							}
+						}
+						if slices.ContainsFunc(received, func(b batch) bool {
+							return b.Key == witness.Key()
+						}) {
+							break
+						}
+					}
+					Expect(calculated).To(Equal([]any{true, false}))
+				},
+				SpecTimeout(30*time.Second),
+			)
+
+			It(
+				"Should send the calculation of an existing output to a subject that "+
+					"reads its calculation",
+				func(ctx SpecContext) {
+					in, output := virtual(ctx), virtual(ctx)
+					stream(
+						ctx,
+						"sy_channel_action_set",
+						resource.ID{Type: resource.TypeCalculation},
+						channel.ResourceID(in.Key()),
+						channel.ResourceID(output.Key()),
+					)
+					createOn(ctx, output, in)
+					Expect(batches()).To(ContainElement(SatisfyAll(
+						HaveField("Key", output.Key()),
+						Satisfy(setsExpression),
+					)))
+				},
+				SpecTimeout(30*time.Second),
+			)
+
+			It(
+				"Should send the create of a new output with no expression to a subject "+
+					"that cannot read its calculation",
+				func(ctx SpecContext) {
+					in := virtual(ctx)
+					stream(
+						ctx,
+						"sy_channel_action_set",
+						resource.ID{Type: resource.TypeChannel},
+					)
+					c := calculate(ctx, times(in, 2))
+					received := batches()
+					Expect(received).To(ContainElement(SatisfyAll(
+						HaveField("Key", c.Output),
+						HaveField("Actions", ContainElement(HaveField(
+							"Create.Channel.Expression",
+							BeEmpty(),
+						))),
+					)))
+					Expect(received).ToNot(ContainElement(Satisfy(setsExpression)))
+				},
+				SpecTimeout(30*time.Second),
+			)
+		})
 	})
 
 	Describe("Access changes", func() {

@@ -122,6 +122,9 @@ Type enum {
     serial_port      = "serial_port" {
         @doc value "identifies a serial port."
     }
+    calculation      = "calculation" {
+        @doc value "identifies a calculation."
+    }
 
     @doc value "is the type of the resource."
 }

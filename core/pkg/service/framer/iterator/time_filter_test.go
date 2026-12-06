@@ -29,7 +29,7 @@ var _ = Describe("Time filter", func() {
 			ctx SpecContext,
 		) {
 			node := testutil.NewNode(ctx)
-			iteratorSvc, channelSvc := openServices(ctx, node)
+			iteratorSvc, channelSvc, _ := openServices(ctx, node)
 			idx := &channel.Channel{
 				Name:     "filter_index",
 				DataType: telem.TimestampT,

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { control, DataType, id, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { beforeAll, describe, expect, it, test, vi } from "vitest";
+import { assert, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { channel } from "@/channel";
 import { NotFoundError, PathError, ValidationError } from "@/index";
@@ -654,7 +654,7 @@ describe("Channel", () => {
           ch.key,
           channel.set({ path: ["expression"], value: "" }),
         ),
-      ).rejects.toThrow("its expression cannot be empty");
+      ).rejects.toThrow("expression: required");
       expect(client.channels.store.get(ch.key)).toBe(before);
     });
   });
@@ -822,20 +822,6 @@ describe("cached reads", () => {
             expression: `return ${source.name} + 1`,
           }),
         ]);
-        // One status request needs both statuses to exist: the calculation
-        // engine only writes them once data flows, so create them directly.
-        await Promise.all(
-          created.map(
-            async ({ key }) =>
-              await client.statuses.set({
-                owner: channel.resourceID(key),
-                name: "Calculation Status",
-                variant: "info",
-                message: "calculating",
-                time: TimeStamp.now(),
-              }),
-          ),
-        );
         const keys = created.map(({ key }) => key);
         const local = createTestClient();
         const count = await countRequests(local);
@@ -843,6 +829,7 @@ describe("cached reads", () => {
           keys.map(async (key) => await local.channels.retrieve(key)),
         );
         expect(res.map(({ key }) => key)).toEqual(keys);
+        // One fetch of the channels, then one read of their statuses.
         expect(retrievesOf(count, keys)).toHaveLength(1);
         expect(count.to("/status/retrieve")).toHaveLength(1);
       },
@@ -1099,7 +1086,14 @@ describe("cached reads", () => {
   describe("calculated channel cached without a status", () => {
     // Outlasts the query layer's refetch debounce.
     const REFETCH_WINDOW = 150;
-    const createCalculated = async () => {
+    const FAILED = "Failed to compile calculation";
+
+    interface Calculated {
+      calc: channel.Channel;
+      source: channel.Channel;
+    }
+
+    const createCalculated = async (): Promise<Calculated> => {
       const source = await createVirtual();
       const calc = await client.channels.create({
         name: `qry_${id.create()}`,
@@ -1107,34 +1101,43 @@ describe("cached reads", () => {
         virtual: true,
         expression: `return ${source.name} * 2`,
       });
-      // The Core clears a new calculated channel's status: let that settle.
-      await sleep.sleep(TimeSpan.milliseconds(500));
-      return calc;
+      return { calc, source };
     };
 
-    const setStatus = async (calc: channel.Channel, message: string) =>
-      await client.statuses.set({
-        owner: channel.resourceID(calc.key),
-        name: calc.name,
-        variant: "error",
-        message,
-        time: TimeStamp.now(),
+    /** Reads the status of ch with a client that holds nothing in its cache. */
+    const readStatus = async (ch: channel.Channel) => {
+      const [read] = await createTestClient().channels.retrieve({
+        where: { key: { in: [ch.key] } },
+        includeStatus: true,
       });
+      return read.status;
+    };
+
+    /**
+     * Deletes the input of a calculated channel, so the Core writes an error status to
+     * its calculation.
+     * @returns the status.
+     */
+    const breakCalculation = async ({
+      calc,
+      source,
+    }: Calculated): Promise<channel.Status> => {
+      await client.channels.delete(source.key);
+      await expect
+        .poll(async () => (await readStatus(calc))?.message, { interval: 200 })
+        .toBe(FAILED);
+      const status = await readStatus(calc);
+      assert(status != null);
+      return status;
+    };
 
     const createCalculatedWithStatus = async () => {
-      const calc = await createCalculated();
-      await setStatus(calc, "invalid expression");
-      return calc;
+      const calculated = await createCalculated();
+      await breakCalculation(calculated);
+      return calculated.calc;
     };
 
-    const createCalculatedWithoutStatus = async () => {
-      const calc = await createCalculated();
-      const held = await client.statuses.retrieve({
-        owners: [channel.resourceID(calc.key)],
-      });
-      await client.statuses.delete(held.map((s) => s.key));
-      return calc;
-    };
+    const createCalculatedWithoutStatus = async () => (await createCalculated()).calc;
 
     it("should fetch the status after a status-free fetch", async () => {
       const calc = await createCalculatedWithStatus();
@@ -1142,10 +1145,10 @@ describe("cached reads", () => {
       await local.channels.retrieve([calc.key]);
       expect(local.channels.watch(calc.key).getCached()).toBeUndefined();
       const retrieved = await local.channels.retrieve(calc.key);
-      expect(retrieved.status?.message).toBe("invalid expression");
+      expect(retrieved.status?.message).toBe(FAILED);
       expect(
         expectLive(local.channels.watch(calc.key).getCached()).status?.message,
-      ).toBe("invalid expression");
+      ).toBe(FAILED);
     });
 
     it("should fetch the status after a channel arrives on the stream", async () => {
@@ -1159,7 +1162,7 @@ describe("cached reads", () => {
       });
       try {
         await client.channels.rename(calc.key, `qry_${id.create()}`);
-        await expect.poll(() => seen.at(-1)?.message).toBe("invalid expression");
+        await expect.poll(() => seen.at(-1)?.message).toBe(FAILED);
         expect(seen.every((st) => st != null)).toBe(true);
       } finally {
         stop();
@@ -1175,7 +1178,7 @@ describe("cached reads", () => {
         if (query.isLive(cached)) seen.push(cached.status);
       });
       try {
-        await expect.poll(() => seen.at(-1)?.message).toBe("invalid expression");
+        await expect.poll(() => seen.at(-1)?.message).toBe(FAILED);
         expect(seen.every((st) => st != null)).toBe(true);
       } finally {
         stop();
@@ -1189,7 +1192,7 @@ describe("cached reads", () => {
       const stop = local.channels.watch(calc.key).onChange(() => {});
       stop();
       const retrieved = await local.channels.retrieve(calc.key);
-      expect(retrieved.status?.message).toBe("invalid expression");
+      expect(retrieved.status?.message).toBe(FAILED);
     });
 
     it(
@@ -1232,28 +1235,61 @@ describe("cached reads", () => {
         await Promise.all(keys.map(async (key) => await local.channels.retrieve(key)));
         await sleep.sleep(TimeSpan.milliseconds(REFETCH_WINDOW));
         expect(count.to("/status/retrieve")).toHaveLength(1);
+        expect(retrievesOf(count, keys)).toEqual([]);
       } finally {
         stops.forEach((stop) => stop());
       }
     });
 
-    it("should deliver a status written after a fetch found none", async () => {
-      const calc = await createCalculatedWithoutStatus();
-      const local = createTestClient();
-      await local.channels.retrieve([calc.key]);
-      const seen: (channel.Status | undefined)[] = [];
-      const stop = local.channels.watch(calc.key).onChange((cached) => {
-        if (query.isLive(cached)) seen.push(cached.status);
-      });
-      await waitForStreamLive(local.connection);
-      try {
-        await local.channels.retrieve(calc.key);
-        await setStatus(calc, "broken expression");
-        await expect.poll(() => seen.at(-1)?.message).toBe("broken expression");
-      } finally {
-        stop();
-      }
-    });
+    it(
+      "should deliver a status written after a fetch found none with no request",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const { calc, source } = await createCalculated();
+        const local = createTestClient();
+        await local.channels.retrieve([calc.key]);
+        const seen: (channel.Status | undefined)[] = [];
+        const stop = local.channels.watch(calc.key).onChange((cached) => {
+          if (query.isLive(cached)) seen.push(cached.status);
+        });
+        await waitForStreamLive(local.connection);
+        try {
+          await local.channels.retrieve(calc.key);
+          const count = await countRequests(local);
+          await client.channels.delete(source.key);
+          await expect.poll(() => seen.at(-1)?.message).toBe(FAILED);
+          expect(retrievesOf(count, [calc.key])).toEqual([]);
+          expect(count.to("/status/retrieve")).toEqual([]);
+        } finally {
+          stop();
+        }
+      },
+    );
+
+    it(
+      "should send no request for the status of a calculation that it does not hold",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const held = await createCalculatedWithoutStatus();
+        const other = await createCalculated();
+        const local = createTestClient();
+        await local.channels.retrieve([held.key]);
+        await local.connect();
+        await waitForStreamLive(local.connection);
+        const count = await countRequests(local);
+        const names: string[] = [];
+        const stop = local.statuses.onWrite((st) => names.push(st.name));
+        try {
+          await breakCalculation(other);
+          await expect.poll(() => names).toContain(other.calc.name);
+          await sleep.sleep(TimeSpan.milliseconds(REFETCH_WINDOW));
+          expect(retrievesOf(count, [held.key])).toEqual([]);
+          expect(count.to("/status/retrieve")).toEqual([]);
+        } finally {
+          stop();
+        }
+      },
+    );
 
     it(
       "should never fetch for a list of plain channels",
@@ -1282,7 +1318,7 @@ describe("cached reads", () => {
   });
 
   describe("statuses", () => {
-    const createCalculated = async (): Promise<channel.Channel> => {
+    it("composes statuses only for a request that includes them", async () => {
       const source = await createVirtual();
       const ch = await client.channels.create({
         name: `qry_${id.create()}`,
@@ -1290,36 +1326,30 @@ describe("cached reads", () => {
         virtual: true,
         expression: `return ${source.name} * 2`,
       });
-      await setStatus(ch.key, "calculating");
-      return ch;
-    };
-
-    const setStatus = async (key: number, message: string): Promise<void> => {
-      await remote.statuses.set({
-        owner: channel.resourceID(key),
-        name: "Calculation Status",
-        variant: "info",
-        message,
-        time: TimeStamp.now(),
-      });
-    };
-
-    it("composes statuses only for a request that includes them", async () => {
-      const ch = await createCalculated();
+      // The Core writes an error status to the calculation once its input is gone.
+      await client.channels.delete(source.key);
       const local = createTestClient();
       await local.connect();
       const where = { key: { in: [ch.key] } };
       const [bare] = await local.channels.retrieve({ where });
       expect(bare.status).toBeUndefined();
-      const [withStatus] = await local.channels.retrieve({
-        where,
-        includeStatus: true,
-      });
-      expect(withStatus.status?.message).toEqual("calculating");
+      await expect
+        .poll(
+          async () =>
+            (await local.channels.retrieve({ where, includeStatus: true }))[0].status
+              ?.variant,
+        )
+        .toEqual("error");
     });
 
     it("delivers a remote status change to a request that includes them", async () => {
-      const ch = await createCalculated();
+      const source = await createVirtual();
+      const ch = await client.channels.create({
+        name: `qry_${id.create()}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        expression: `return ${source.name} * 2`,
+      });
       const list = client.channels.watch({
         where: { key: { in: [ch.key] } },
         includeStatus: true,
@@ -1328,11 +1358,49 @@ describe("cached reads", () => {
       const off = list.onChange((w) => results.push(w?.records));
       try {
         await list.retrieve();
-        await setStatus(ch.key, "done");
-        await expect.poll(() => results.at(-1)?.[0]?.status?.message).toEqual("done");
+        // The Core writes an error status to the calculation once its input is gone.
+        await client.channels.delete(source.key);
+        await expect.poll(() => results.at(-1)?.[0]?.status?.variant).toEqual("error");
       } finally {
         off();
       }
     });
+  });
+});
+
+describe("old API edits of a calculated channel", () => {
+  it("should reach a client that holds the channel in its cache", async () => {
+    const local = createTestClient();
+    // The local client must stream before the edit, or it misses the edit's broadcast.
+    await local.connect();
+    await waitForStreamLive(local.connection);
+    const source = await local.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT32,
+      virtual: true,
+    });
+    const ch = await local.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT32,
+      virtual: true,
+      expression: `return ${source.name} * 2`,
+    });
+    // A watch makes the cache hold the calculated channel.
+    const stop = local.channels.watch(ch.key).onChange(() => {});
+    try {
+      await local.channels.retrieve(ch.key);
+      const operations: channel.Operation[] = [
+        { type: "avg", resetChannel: 0, duration: TimeSpan.seconds(5) },
+      ];
+      await remote.channels.dispatch(
+        ch.key,
+        channel.set({ path: ["operations"], value: operations }),
+      );
+      await expect
+        .poll(() => expectLive(local.channels.watch(ch.key).getCached()).operations)
+        .toEqual(operations);
+    } finally {
+      stop();
+    }
   });
 });

@@ -71,6 +71,12 @@ message Channel {
   optional string path = 15;
   // description is free text that says what the channel holds.
   string description = 16;
+  // calculated is true if a calculation writes the channel, whether or not the caller
+  // can retrieve the calculation.
+  bool calculated = 17;
+  // calculation is the key of the calculation that writes the channel. It is set only
+  // when the caller can retrieve the calculation.
+  optional string calculation = 18;
 }
 
 // Cursor is a position in an order of channels: the sort value and the key of a

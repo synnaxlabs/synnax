@@ -72,7 +72,8 @@ func (s *Service) newRecordSender(
 // no samples is not sent, and the next response that Send sends carries its Applied.
 // When the policies grant other access than at the last check, Send then sends a missed
 // marker to a stream that asked for one, since the stream did not carry the changes to
-// records that the subject could not read.
+// records that the subject could not read. Send also drops each sample whose check is
+// gone because the stream lags, and then sends a missed marker in the same way.
 func (s *recordSender) Send(res StreamerResponse) error {
 	if !s.carriesRecords(res.Frame) {
 		return s.send(res)
@@ -85,6 +86,7 @@ func (s *recordSender) Send(res StreamerResponse) error {
 	var (
 		keys   channel.Keys
 		series []telem.Series
+		gone   bool
 	)
 	for key, sr := range res.Frame.Entries() {
 		if record, ok := s.service.records[key]; ok {
@@ -92,9 +94,11 @@ func (s *recordSender) Send(res StreamerResponse) error {
 			if record.Deleted {
 				keep = deleted
 			}
-			if sr, err = keepAllowed(sr, record.Of, keep); err != nil {
+			var lost bool
+			if sr, lost, err = keepAllowed(sr, record, keep); err != nil {
 				return err
 			}
+			gone = gone || lost
 			if sr.Size() == 0 {
 				continue
 			}
@@ -108,14 +112,15 @@ func (s *recordSender) Send(res StreamerResponse) error {
 	} else if err = s.send(res); err != nil {
 		return err
 	}
-	if !changed || !s.missedRequested {
+	if (!changed && !gone) || !s.missedRequested {
 		return nil
 	}
 	return s.send(StreamerResponse{Missed: true, MissedRanges: s.missedRanges()})
 }
 
 // missedRanges maps each record channel to the zero range, because a change of access
-// can hide a change on any of them, and record channels store no samples.
+// or a gone check can hide a change on any of them, and record channels store no
+// samples.
 func (s *recordSender) missedRanges() map[channel.Key]telem.TimeRange {
 	ranges := make(map[channel.Key]telem.TimeRange, len(s.service.records))
 	for key := range s.service.records {
@@ -200,13 +205,40 @@ func (s *recordSender) currentPolicies() ([]policy.Policy, error) {
 	return policies, err
 }
 
-// keepAllowed returns a copy of the series with only the samples whose record allowed
-// accepts. Streams share the series they receive, so it never changes them.
+// admits returns whether a subject that allowed admits may receive sample, a sample of
+// the channel of record: by the check of record when it has one, and else by the record
+// of the sample. It also returns whether the check of sample is gone, which admits
+// none.
+func admits(
+	record signals.Record,
+	allowed func(resource.ID) bool,
+	sample []byte,
+) (admitted, gone bool, err error) {
+	if record.Check != nil {
+		check, found := record.Check(sample)
+		if !found {
+			return false, true, nil
+		}
+		// A batch with no check of its own goes by its resource.
+		if check != nil {
+			return check(allowed), false, nil
+		}
+	}
+	id, err := record.Of(sample)
+	if err != nil {
+		return false, false, err
+	}
+	return allowed(id), false, nil
+}
+
+// keepAllowed returns a copy of the series with only the samples that a subject that
+// allowed admits may receive, and whether it dropped a sample whose check is gone.
+// Streams share the series they receive, so it never changes them.
 func keepAllowed(
 	series telem.Series,
-	recordOf signals.RecordOf,
+	record signals.Record,
 	allowed func(resource.ID) bool,
-) (telem.Series, error) {
+) (telem.Series, bool, error) {
 	kept := telem.Series{
 		TimeRange:         series.TimeRange,
 		DataType:          series.DataType,
@@ -215,12 +247,14 @@ func keepAllowed(
 		Clock:             series.Clock,
 	}
 	variable := series.DataType.IsVariable()
+	anyGone := false
 	for sample := range series.Samples() {
-		record, err := recordOf(sample)
+		ok, gone, err := admits(record, allowed, sample)
 		if err != nil {
-			return telem.Series{}, err
+			return telem.Series{}, false, err
 		}
-		if !allowed(record) {
+		anyGone = anyGone || gone
+		if !ok {
 			continue
 		}
 		if variable {
@@ -228,5 +262,5 @@ func keepAllowed(
 		}
 		kept.Data = append(kept.Data, sample...)
 	}
-	return kept, nil
+	return kept, anyGone, nil
 }

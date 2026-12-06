@@ -212,3 +212,7 @@ func (s *Service) DeleteTimeRange(
 ) error {
 	return s.writer.NameHolder(s.deleter.DeleteTimeRange(ctx, keys, tr))
 }
+
+// StreamerBufferSize returns the most frames that the relay holds for each streamer
+// before it drops them.
+func (s *Service) StreamerBufferSize() int { return s.relay.StreamerBufferSize() }

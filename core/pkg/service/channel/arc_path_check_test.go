@@ -14,7 +14,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -63,12 +65,12 @@ var _ = Describe(
 		}
 		analyze := func(ctx SpecContext, expression string) error {
 			GinkgoHelper()
-			_, err := channel.NewCalculationAnalyzer(svc.NewArcSymbolResolver(db)).
-				Analyze(ctx, channel.Channel{
-					Name:       UniqueChannelName(),
-					Virtual:    true,
-					Expression: expression,
-				})
+			_, err := compiler.NewAnalyzer(resolver.New(svc, db)).AnalyzeExpression(
+				ctx,
+				channel.Channel{Name: UniqueChannelName(), Virtual: true},
+				expression,
+				false,
+			)
 			return err
 		}
 		inUnreadableFolder := func(ctx SpecContext, folderName string) (
@@ -80,7 +82,7 @@ var _ = Describe(
 			ch := create(ctx, UniqueChannelName(), &g.Key)
 			path := folderName + "." + ch.Name
 			Eventually(func(g Gomega) {
-				g.Expect(svc.NewArcSymbolResolver(db).Search(ctx, ch.Name)).
+				g.Expect(resolver.New(svc, db).Search(ctx, ch.Name)).
 					To(ContainElement(HaveField("Name", path)))
 			}).Should(Succeed())
 			return ch, path
@@ -132,7 +134,7 @@ var _ = Describe(
 			higher.Name = lower.Name
 			Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, higher)).
 				To(Succeed())
-			r := svc.NewArcSymbolResolver(db)
+			r := resolver.New(svc, db)
 			Expect(r.Resolve(ctx, lower.Name)).To(HaveField("ID", int(higher.Key())))
 			Expect(r.Resolve(ctx, "repeat_a."+lower.Name)).
 				To(HaveField("ID", int(higher.Key())))

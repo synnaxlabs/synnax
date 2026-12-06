@@ -17,6 +17,7 @@ import (
 	symboltestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
@@ -42,7 +43,7 @@ var _ = Describe("Check: module clash upgrade", func() {
 		Expect(arc.CompileText(
 			ctx,
 			arc.Text{Raw: sourceOf(ctx, n, arcs[0])},
-			symboltestutil.NewRoot(l.Channel.NewArcSymbolResolver(n.DB)),
+			symboltestutil.NewRoot(resolver.New(l.Channel, n.DB)),
 		)).Error().ToNot(HaveOccurred())
 		Expect(folderName(ctx, n, math.Key)).To(Equal("math_2"))
 	})
@@ -63,7 +64,7 @@ var _ = Describe("Check: module clash upgrade", func() {
 					Body: ir.Body{Raw: sourceOf(ctx, n, arcs[0])},
 				},
 			},
-		}, symboltestutil.NewRoot(l.Channel.NewArcSymbolResolver(n.DB)))).
+		}, symboltestutil.NewRoot(resolver.New(l.Channel, n.DB)))).
 			Error().ToNot(HaveOccurred())
 		Expect(folderName(ctx, n, math.Key)).To(Equal("math_2"))
 	})

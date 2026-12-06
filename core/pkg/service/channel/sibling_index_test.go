@@ -59,14 +59,15 @@ var _ = Describe("Sibling clash of an adopted index", func() {
 		chs := []channel.Channel{
 			{Name: UniqueChannelName(), DataType: telem.Float32T, Virtual: true},
 			{
-				Name:       name,
-				DataType:   telem.Float64T,
-				Expression: "return 1.0",
-				Group:      &parent.Key,
+				Name:        name,
+				DataType:    telem.Float64T,
+				Virtual:     true,
+				Leaseholder: node.KeyFree,
+				Group:       &parent.Key,
 			},
 		}
 		err := db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).CreateMany(ctx, &chs)
+			return svc.NewWriter(tx).CreateMany(ctx, &chs, channel.FreeIndex())
 		})
 		Expect(err).To(MatchError(validate.ErrValidation))
 		pe, ok := errors.AsType[validate.PathError](err)

@@ -41,8 +41,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/ranges"
 	arcstatus "github.com/synnaxlabs/synnax/pkg/service/arc/status"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -114,6 +116,7 @@ var _ = Describe("Task", Ordered, func() {
 		db         *gorp.DB
 		statusSvc  *status.Service
 		channelSvc *channel.Service
+		calcSvc    *calculation.Service
 		framerSvc  *framer.Service
 		rangerSvc  *ranger.Service
 		taskSvc    *task.Service
@@ -190,16 +193,22 @@ var _ = Describe("Task", Ordered, func() {
 			HostKey: node.Identity.HostKey,
 			Status:  statusSvc,
 		}))
-		channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+		calcSvc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      node.DB,
 			Channel: channelSvc,
-			Status:  statusSvc,
-			Group:   groupSvc,
+		}))
+		channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+			DB:          node.DB,
+			Calculation: calcSvc,
+			Channel:     channelSvc,
+			Status:      statusSvc,
+			Group:       groupSvc,
 		}))
 		framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 			DB:           node.DB,
 			Framer:       node.Framer,
 			Channel:      channelSvc,
+			Calculation:  calcSvc,
 			ChannelGraph: channelGraph,
 		}))
 		StartRun(framerSvc.Run)
@@ -270,9 +279,9 @@ var _ = Describe("Task", Ordered, func() {
 				key uuid.UUID,
 				_ rack.Key,
 			) (svcarc.AutomationArc, error) {
-				resolver := channelSvc.NewArcSymbolResolver(db)
+				symbols := resolver.New(channelSvc, db)
 				root := symbol.NewRoot(
-					resolver,
+					symbols,
 					slices.Concat(stl.NewSymbols(), arcstatus.NewSymbols()),
 				)
 				module, err := arc.CompileGraph(ctx, g, root)
@@ -302,8 +311,8 @@ var _ = Describe("Task", Ordered, func() {
 				_ uuid.UUID,
 				_ rack.Key,
 			) (svcarc.AutomationArc, error) {
-				resolver := channelSvc.NewArcSymbolResolver(db)
-				root := symbol.NewRoot(resolver, slices.Concat(
+				symbols := resolver.New(channelSvc, db)
+				root := symbol.NewRoot(symbols, slices.Concat(
 					stl.NewSymbols(),
 					arcstatus.NewSymbols(),
 					program.NewSymbols(),
@@ -658,8 +667,8 @@ var _ = Describe("Task", Ordered, func() {
 			Expect(stat.Details.Running).To(BeFalse())
 		})
 
-		Describe("channel.ErrLookupsChanged", func() {
-			// changingGetter returns channel.ErrLookupsChanged for the first changes
+		Describe("resolver.ErrLookupsChanged", func() {
+			// changingGetter returns resolver.ErrLookupsChanged for the first changes
 			// calls, and counts each call in calls.
 			changingGetter := func(changes int, calls *int) arctask.GetProgramFunc {
 				return func(
@@ -669,7 +678,7 @@ var _ = Describe("Task", Ordered, func() {
 				) (svcarc.AutomationArc, error) {
 					*calls++
 					if *calls <= changes {
-						return svcarc.AutomationArc{}, channel.ErrLookupsChanged
+						return svcarc.AutomationArc{}, resolver.ErrLookupsChanged
 					}
 					return svcarc.AutomationArc{Key: key}, nil
 				}
@@ -688,7 +697,7 @@ var _ = Describe("Task", Ordered, func() {
 				}
 				createTask(ctx, svcTask)
 				Expect(factory.ConfigureTask(ctx, svcTask, "cmd-1")).Error().
-					To(MatchError(channel.ErrLookupsChanged))
+					To(MatchError(resolver.ErrLookupsChanged))
 				// The program fetch compiles again itself, so the configure asks once.
 				Expect(calls).To(Equal(1))
 			})
@@ -4573,13 +4582,20 @@ var _ = Describe("Task", Ordered, func() {
 			func(ctx SpecContext) {
 				input := createVirtualCh(ctx, "oor_input", telem.Float64T)
 				output := createVirtualCh(ctx, "oor_output", telem.Int8T)
-				calc := &channel.Channel{
-					Name:       "oor_calc_" + uuid.New().String()[:8],
-					Virtual:    true,
+				record := calculation.Calculation{
 					Expression: fmt.Sprintf("return i8(%s)", input.Name),
 				}
+				var calc channel.Channel
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, calc)
+					created, err := calcSvc.NewWriter(tx).CreateOutput(
+						ctx,
+						&record,
+						channel.Channel{Name: "oor_calc_" + uuid.New().String()[:8]},
+					)
+					if err == nil {
+						calc = created[0]
+					}
+					return err
 				})).To(Succeed())
 				Expect(calc.DataType).To(Equal(telem.Int8T))
 				prog := arc.Text{Raw: fmt.Sprintf("%s -> %s", calc.Name, output.Name)}
@@ -4587,10 +4603,10 @@ var _ = Describe("Task", Ordered, func() {
 				// The task compiled the channel as int8, and a channel change does not
 				// recompile it.
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					_, err := channelSvc.NewWriter(tx).Apply(
+					_, err := calcSvc.NewWriter(tx).Apply(
 						ctx,
-						calc.Key(),
-						channel.NewSetAction(channel.SetPayload{
+						record.Key,
+						calculation.NewSetAction(calculation.SetPayload{
 							Path:  []string{"expression"},
 							Value: "return " + input.Name,
 						}),

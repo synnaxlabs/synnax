@@ -77,13 +77,14 @@ var _ = Describe("Reference change holds", func() {
 			resource.ID{Type: resource.TypeSchematic},
 		)...)
 		resolver := MustSucceed(apichannel.NewService(apichannel.ServiceConfig{
-			DB:      db,
-			RBAC:    svc.RBAC,
-			Channel: svc.Channel,
-			Status:  svc.Status,
-			Holders: svc.TaskHolders,
-			Impact:  svc.Impact,
-			Tree:    svc.Tree,
+			DB:          db,
+			RBAC:        svc.RBAC,
+			Channel:     svc.Channel,
+			Calculation: svc.Calculation,
+			Status:      svc.Status,
+			Holders:     svc.TaskHolders,
+			Impact:      svc.Impact,
+			Tree:        svc.Tree,
 		}))
 		// The stream outlives the spec context, so that a close at cleanup ends it
 		// with no error.

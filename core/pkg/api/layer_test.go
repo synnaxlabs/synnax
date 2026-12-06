@@ -31,6 +31,7 @@ import (
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
@@ -952,14 +953,15 @@ var _ = Describe("BindTo", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Channel.NewWriter(tx).Create(ctx, &source)
 		})).To(Succeed())
-		calc := channel.Channel{
-			Name:       UniqueChannelName(),
-			DataType:   telem.Float64T,
-			Virtual:    true,
-			Expression: "return " + source.Name + " * 2",
-		}
+		var calc channel.Channel
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Channel.NewWriter(tx).Create(ctx, &calc)
+			c := calculation.Calculation{Expression: "return " + source.Name + " * 2"}
+			created, err := svc.Calculation.NewWriter(tx).
+				CreateOutput(ctx, &c, channel.Channel{Name: UniqueChannelName()})
+			if err == nil {
+				calc = created[0]
+			}
+			return err
 		})).To(Succeed())
 		status, body := readFrames(calc.Key())
 		Expect(status).To(Equal(http.StatusBadRequest))

@@ -30,7 +30,9 @@ import (
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channelversions "github.com/synnaxlabs/synnax/pkg/service/channel/versions"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -187,12 +189,15 @@ func sourceOf(ctx context.Context, n testutil.Node, key svcarc.Key) string {
 	return ""
 }
 
-// expressionOf returns the expression of the stored channel with key.
+// expressionOf returns the expression of the stored calculation that writes the channel
+// with key.
 func expressionOf(ctx context.Context, n testutil.Node, key channel.Key) string {
 	GinkgoHelper()
-	var c channel.Channel
-	Expect(gorp.NewRetrieve[channel.Key, channel.Channel]().
-		Where(gorp.MatchKeys[channel.Key, channel.Channel](key)).
+	var c calculation.Calculation
+	Expect(gorp.NewRetrieve[calculation.Key, calculation.Calculation]().
+		Where(gorp.Match(func(_ gorp.Context, rec *calculation.Calculation) (bool, error) {
+			return rec.Output == key, nil
+		})).
 		Entry(&c).
 		Exec(ctx, n.DB)).To(Succeed())
 	return c.Expression
@@ -345,17 +350,12 @@ var _ = Describe("Name upgrade", func() {
 			names := namesOf(ctx, n, stored)
 			Expect(names[bound]).To(Equal("pt"))
 			Expect(names[other]).To(Equal("pt_2"))
-			var calc channel.Channel
-			Expect(gorp.NewRetrieve[channel.Key, channel.Channel]().
-				Where(gorp.MatchKeys[channel.Key, channel.Channel](stored[2].Key())).
-				Entry(&calc).
-				Exec(ctx, n.DB)).To(Succeed())
-			Expect(l.Channel.CalculationInputs(ctx, n.DB, []channel.Channel{calc})).
+			Expect(l.Calculation.Inputs(ctx, n.DB, channel.Keys{stored[2].Key()}, nil)).
 				To(ConsistOf(bound))
 			prog := MustSucceed(arc.CompileText(
 				ctx,
 				arc.Text{Raw: "pt -> out"},
-				symboltestutil.NewRoot(l.Channel.NewArcSymbolResolver(n.DB)),
+				symboltestutil.NewRoot(resolver.New(l.Channel, n.DB)),
 			))
 			deps := MustSucceed(runtime.NewDependencies(ctx, n.DB, l.Channel, prog))
 			Expect(deps.Reads.Contains(bound)).To(BeTrue())

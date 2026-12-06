@@ -35,6 +35,7 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 		psvc    *channel.Service
 		pstatus *status.Service
 		pgroups *group.Service
+		pcalcs  calctestutil.Creator
 		stand   group.Key
 	)
 	const standDir = "heal_stand"
@@ -56,6 +57,14 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 			HostKey: node.Identity.HostKey,
 			Status:  pstatus,
 		}))
+		pcalcs = calctestutil.Creator{
+			DB:      pdb,
+			Channel: psvc,
+			Calculation: MustOpen(calculation.OpenService(
+				ctx,
+				calculation.ServiceConfig{DB: pdb, Channel: psvc},
+			)),
+		}
 		g := group.Group{Name: standDir, Scope: resource.TypeChannel}
 		Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {
 			return pgroups.NewWriter(tx).Create(ctx, &g)
@@ -83,9 +92,10 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 	}
 	hasStatus := func(ctx SpecContext, key channel.Key) bool {
 		GinkgoHelper()
+		c := MustSucceed(pcalcs.CalculationOf(ctx, key))
 		var statuses []calculation.Status
 		Expect(pstatus.NewRetrieve[struct{}]().
-			Where(status.MatchOwners[struct{}](channel.ResourceID(key))).
+			Where(status.MatchOwners[struct{}](calculation.ResourceID(c.Key))).
 			Entries(&statuses).
 			Exec(ctx, pdb)).To(Succeed())
 		return len(statuses) > 0
@@ -94,13 +104,14 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 	DescribeTable("G1 heals a calculation when the channel at its path is made again",
 		func(ctx SpecContext, dep, ref string) {
 			MustOpen(graph.Open(ctx, graph.Config{
-				DB:      pdb,
-				Channel: psvc,
-				Status:  pstatus,
-				Group:   pgroups,
+				DB:          pdb,
+				Channel:     psvc,
+				Calculation: pcalcs.Calculation,
+				Status:      pstatus,
+				Group:       pgroups,
 			}))
 			first := createInStand(ctx, dep)
-			calc := MustSucceed(calctestutil.Creator{DB: pdb, Channel: psvc}.Create(
+			calc := MustSucceed(pcalcs.Create(
 				ctx,
 				calctestutil.Calculation{
 					Name:       dep + "_calc",

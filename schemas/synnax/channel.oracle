@@ -95,13 +95,12 @@ Operation struct {
         """
     }
 
-    @doc value  """
+    @doc value """
         defines an aggregation operation applied to channel data. Operations calculate
         min, max, average, or derivative values over a time duration or triggered by a
         reset channel.
     """
-    @go marshal
-    @go output  "core/pkg/service/channel"
+    @go output "core/pkg/service/channel"
     @pb
 }
 
@@ -199,15 +198,6 @@ Channel struct {
             channels can have a policy of shared concurrency.
         """
     }
-    operations  Operation[]         {
-        @doc value "contains aggregation operations applied to this channel's data."
-    }
-    expression  string              {
-        @doc value """
-            is an Arc expression for calculated channels. If set, the channel is
-            automatically configured as virtual.
-        """
-    }
     group       group.Key?          {
         @doc value        "is the group the channel sits in, if any."
         @group namespaced
@@ -225,7 +215,7 @@ Channel struct {
     }
 
     action Create {
-        channel Channel
+        channel Created
 
         @doc value """
             replaces the channel with the given created state. Emitted by the Core when
@@ -264,6 +254,28 @@ Channel struct {
     @retrieve custom
     @retrieve key    "Key"
     @ts hand
+}
+
+Created struct extends Channel {
+    expression string      {
+        @doc value """
+            is empty. A set after the create carries the expression to each subject who
+            reads the calculation that writes the channel.
+        """
+    }
+    operations Operation[] {
+        @doc value "are empty. A set after the create carries them, as the expression."
+    }
+
+    @cpp omit
+    @doc value """
+        is a channel that a create action carries. It holds no field that a retrieve
+        hides, so its expression and operations are empty.
+    """
+    @go output "core/pkg/service/channel"
+    @pb omit
+    @py omit
+    @ts omit
 }
 
 CommandStatePair struct {
@@ -383,6 +395,20 @@ APIChannel struct {
         @doc value           "is free text that says what the channel holds."
         @validate max_length 1024
     }
+    calculated  bool = false {
+        @cpp omit
+        @doc value """
+            is true if a calculation writes the channel, whether or not the caller can
+            retrieve the calculation.
+        """
+    }
+    calculation uuid?               {
+        @cpp omit
+        @doc value """
+            is the key of the calculation that writes the channel. It is set only when
+            the caller can retrieve the calculation.
+        """
+    }
 
     @cpp name      "Channel"
     @create
@@ -473,8 +499,8 @@ Where filter Channel {
     }
     virtual     bool               {
         @doc value """
-            matches virtual channels that are not calculated, or every other channel
-            when false.
+            matches virtual channels, or every other channel when false. The channel API
+            counts the output of a calculation as not virtual.
         """
     }
     path        filter.Set<string> {

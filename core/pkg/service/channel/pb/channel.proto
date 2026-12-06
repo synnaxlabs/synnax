@@ -79,17 +79,12 @@ message Channel {
   // concurrency sets the policy for concurrent writes to the channel's data. Only
   // virtual channels can have a policy of shared concurrency.
   .x.control.pb.Concurrency concurrency = 8;
-  // operations contains aggregation operations applied to this channel's data.
-  repeated Operation operations = 9;
-  // expression is an Arc expression for calculated channels. If set, the channel is
-  // automatically configured as virtual.
-  string expression = 10;
   // group is the group the channel sits in, if any.
-  optional string group = 11;
+  optional string group = 9;
   // rewires are the channels that held the path before this one, oldest first.
-  RewireList rewires = 12;
+  RewireList rewires = 10;
   // description is free text that says what the channel holds.
-  string description = 13;
+  string description = 11;
 }
 
 // CommandStatePair is the pair of channels that writes to one port.
@@ -174,8 +169,8 @@ message Where {
   optional .x.filter.pb.Bool is_index = 8;
   // built_in matches the built-in channels, or every other channel when false.
   optional .x.filter.pb.Bool built_in = 9;
-  // virtual matches virtual channels that are not calculated, or every other channel
-  // when false.
+  // virtual matches virtual channels, or every other channel when false. The channel
+  // API counts the output of a calculation as not virtual.
   optional bool virtual = 10;
   // path matches the channels at full paths: the names of the folders from the top,
   // then the channel's name, joined by '.'.

@@ -32,7 +32,7 @@ var _ = Describe("Read time", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node = testutil.NewNode(ctx)
-		iteratorSvc, channelSvc = openServices(ctx, node)
+		iteratorSvc, channelSvc, _ = openServices(ctx, node)
 		idx = &channel.Channel{
 			Name:     "breaker_index",
 			DataType: telem.TimestampT,

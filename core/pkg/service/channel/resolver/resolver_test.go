@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package channel_test
+package resolver_test
 
 import (
 	"context"
@@ -21,16 +21,19 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("NewArcSymbolResolver", func() {
+var _ = Describe("New", func() {
 	It("Should resolve a channel by name", func(ctx SpecContext) {
 		ch := &channel.Channel{
 			Name:     "resolver_test_ch",
@@ -42,7 +45,7 @@ var _ = Describe("NewArcSymbolResolver", func() {
 		})).To(Succeed())
 
 		sym := MustSucceed(
-			svc.NewArcSymbolResolver(db).Resolve(ctx, "resolver_test_ch"),
+			resolver.New(svc, db).Resolve(ctx, "resolver_test_ch"),
 		)
 		Expect(sym.Name).To(Equal("resolver_test_ch"))
 		Expect(sym.Kind).To(Equal(symbol.KindChannel))
@@ -62,7 +65,7 @@ var _ = Describe("NewArcSymbolResolver", func() {
 		})).To(Succeed())
 
 		sym := MustSucceed(
-			svc.NewArcSymbolResolver(db).Resolve(ctx, "resolver_built_in_ch"),
+			resolver.New(svc, db).Resolve(ctx, "resolver_built_in_ch"),
 		)
 		Expect(sym.Renameable).To(BeFalse())
 	})
@@ -95,7 +98,7 @@ var _ = Describe("NewArcSymbolResolver", func() {
 				return w.Delete(ctx, builtIn.Key(), true)
 			})).To(Succeed())
 		})
-		Expect(svc.NewArcSymbolResolver(db).Search(ctx, "kiwiberry mangosteen")).
+		Expect(resolver.New(svc, db).Search(ctx, "kiwiberry mangosteen")).
 			To(ConsistOf(HaveField("ID", int(partial.Key()))))
 	})
 
@@ -110,7 +113,7 @@ var _ = Describe("NewArcSymbolResolver", func() {
 		})).To(Succeed())
 
 		sym := MustSucceed(
-			svc.NewArcSymbolResolver(db).ResolveKey(ctx, uint32(ch.Key())),
+			resolver.New(svc, db).ResolveKey(ctx, uint32(ch.Key())),
 		)
 		Expect(sym.Name).To(Equal("resolver_key_test_ch"))
 		Expect(sym.Kind).To(Equal(symbol.KindChannel))
@@ -127,12 +130,12 @@ var _ = Describe("NewArcSymbolResolver", func() {
 			return svc.NewWriter(tx).Create(ctx, keyed)
 		})).To(Succeed())
 		digits := strconv.Itoa(int(keyed.Key()))
-		Expect(svc.NewArcSymbolResolver(db).Resolve(ctx, digits)).Error().
+		Expect(resolver.New(svc, db).Resolve(ctx, digits)).Error().
 			To(MatchError(query.ErrNotFound))
 	})
 
 	It("Should return an error for a nonexistent symbol", func(ctx SpecContext) {
-		Expect(svc.NewArcSymbolResolver(db).Resolve(ctx, "does_not_exist_anywhere")).
+		Expect(resolver.New(svc, db).Resolve(ctx, "does_not_exist_anywhere")).
 			Error().To(MatchError(query.ErrNotFound))
 	})
 
@@ -173,7 +176,7 @@ var _ = Describe("NewArcSymbolResolver", func() {
 		})
 
 		It("Should not resolve a hidden channel by name", func(ctx SpecContext) {
-			r := svc.NewSubjectResolver(db, hide())
+			r := resolver.NewSubject(svc, db, hide())
 			Expect(r.Resolve(ctx, hidden.Name)).Error().
 				To(MatchError(query.ErrNotFound))
 			Expect(r.Resolve(ctx, visible.Name)).
@@ -181,7 +184,7 @@ var _ = Describe("NewArcSymbolResolver", func() {
 		})
 
 		It("Should not resolve a hidden channel by key", func(ctx SpecContext) {
-			r := svc.NewSubjectResolver(db, hide())
+			r := resolver.NewSubject(svc, db, hide())
 			Expect(r.ResolveKey(ctx, uint32(hidden.Key()))).Error().
 				To(MatchError(query.ErrNotFound))
 			Expect(r.ResolveKey(ctx, uint32(visible.Key()))).
@@ -190,13 +193,13 @@ var _ = Describe("NewArcSymbolResolver", func() {
 
 		It("Should leave a hidden channel out of search", func(ctx SpecContext) {
 			Eventually(func(g Gomega) {
-				g.Expect(svc.NewArcSymbolResolver(db).Search(ctx, "resolver_filter")).
+				g.Expect(resolver.New(svc, db).Search(ctx, "resolver_filter")).
 					To(ContainElements(
 						HaveField("ID", int(visible.Key())),
 						HaveField("ID", int(hidden.Key())),
 					))
 			}).Should(Succeed())
-			Expect(svc.NewSubjectResolver(db, hide()).Search(ctx, "resolver_filter")).
+			Expect(resolver.NewSubject(svc, db, hide()).Search(ctx, "resolver_filter")).
 				To(SatisfyAll(
 					ContainElement(HaveField("ID", int(visible.Key()))),
 					Not(ContainElement(HaveField("ID", int(hidden.Key())))),
@@ -218,7 +221,7 @@ var _ = Describe("NewArcSymbolResolver", func() {
 					return svc.NewWriter(tx).Delete(ctx, full.Key(), false)
 				})).To(Succeed())
 			})
-			r := svc.NewSubjectResolver(db, func(
+			r := resolver.NewSubject(svc, db, func(
 				context.Context,
 			) (func(resource.ID) bool, error) {
 				return func(id resource.ID) bool { return id != full.ResourceID() }, nil
@@ -231,7 +234,7 @@ var _ = Describe("NewArcSymbolResolver", func() {
 
 		It("Should return the error of the access check", func(ctx SpecContext) {
 			errAccess := errors.New("access check failed")
-			r := svc.NewSubjectResolver(db, func(
+			r := resolver.NewSubject(svc, db, func(
 				context.Context,
 			) (func(resource.ID) bool, error) {
 				return nil, errAccess
@@ -251,8 +254,22 @@ var _ = Describe("NewArcSymbolResolver", func() {
 			ShouldNotLeakGoroutines()
 			node := testutil.NewNode(ctx)
 			db = node.DB
-			cfg, groupSvc := serviceConfig(ctx, node, node.DB)
-			svc = MustOpen(channel.OpenService(ctx, cfg))
+			groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+				DB: db,
+				NameRules: map[resource.Type]group.NameRule{
+					resource.TypeChannel: channel.CheckFolderName,
+				},
+			}))
+			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
+			statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+			svc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+				Channel: node.Channel,
+				TS:      node.Storage.TS,
+				Framer:  node.Framer,
+				DB:      db,
+				HostKey: node.Identity.HostKey,
+				Status:  statusSvc,
+			}))
 			folder = MustSucceed(
 				groupSvc.CreateOrRetrieve(ctx, "Stand A", resource.TypeChannel),
 			)
@@ -275,14 +292,14 @@ var _ = Describe("NewArcSymbolResolver", func() {
 			ctx SpecContext,
 		) {
 			ch := create(ctx, UniqueChannelName(), &folder.Key)
-			Expect(svc.NewArcSymbolResolver(db).Resolve(ctx, ch.Name)).
+			Expect(resolver.New(svc, db).Resolve(ctx, ch.Name)).
 				To(HaveField("ID", int(ch.Key())))
 		})
 
 		It("Should resolve a channel that the subject can see in a folder that it "+
 			"cannot", func(ctx SpecContext) {
 			ch := create(ctx, UniqueChannelName(), &folder.Key)
-			r := svc.NewSubjectResolver(db, func(
+			r := resolver.NewSubject(svc, db, func(
 				context.Context,
 			) (func(resource.ID) bool, error) {
 				return func(id resource.ID) bool {
@@ -299,17 +316,45 @@ var _ = Describe("NewArcSymbolResolver", func() {
 		) {
 			lower := create(ctx, UniqueChannelName(), nil)
 			higher := create(ctx, UniqueChannelName(), &folder.Key)
-			// A v0.62 Core can store one name twice. The highest key wins, as there.
+			// A v0.62 Core can store one name twice. The highest key wins.
 			higher.Name = lower.Name
 			Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, higher)).
 				To(Succeed())
-			Expect(svc.NewArcSymbolResolver(db).Resolve(ctx, lower.Name)).
+			Expect(resolver.New(svc, db).Resolve(ctx, lower.Name)).
 				To(HaveField("ID", int(higher.Key())))
 		})
 	})
+	It("Should resolve a channel created through the service by name", func(
+		ctx SpecContext,
+	) {
+		ch := channel.Channel{
+			Name:     "arc_resolver_by_name",
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		sym := MustSucceed(resolver.New(svc, db).Resolve(ctx, ch.Name))
+		Expect(sym.Name).To(Equal(ch.Name))
+		Expect(sym.ID).To(Equal(int(ch.Key())))
+	})
+
+	It("Should fuzzy-search channels by name", func(ctx SpecContext) {
+		ch := channel.Channel{
+			Name:     "catalina",
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		Expect(resolver.New(svc, db).Search(ctx, ch.Name)).
+			To(ContainElement(HaveField("Name", ch.Name)))
+	})
 })
 
-var _ = Describe("NewConsistentResolver", func() {
+var _ = Describe("NewConsistent", func() {
 	var ch *channel.Channel
 	BeforeEach(func(ctx SpecContext) {
 		ch = &channel.Channel{
@@ -330,7 +375,7 @@ var _ = Describe("NewConsistentResolver", func() {
 	It(
 		"Should resolve a renamed channel by the name it first had",
 		func(ctx SpecContext) {
-			r := channel.NewConsistentResolver(svc.NewArcSymbolResolver(db))
+			r := resolver.NewConsistent(resolver.New(svc, db))
 			Expect(r.Resolve(ctx, "consistent_resolver_ch")).
 				To(HaveField("ID", int(ch.Key())))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -346,7 +391,7 @@ var _ = Describe("NewConsistentResolver", func() {
 	It(
 		"Should keep reporting a missing name after it is created",
 		func(ctx SpecContext) {
-			r := channel.NewConsistentResolver(svc.NewArcSymbolResolver(db))
+			r := resolver.NewConsistent(resolver.New(svc, db))
 			Expect(r.Resolve(ctx, "consistent_resolver_later")).Error().
 				To(MatchError(query.ErrNotFound))
 			later := &channel.Channel{
@@ -364,7 +409,7 @@ var _ = Describe("NewConsistentResolver", func() {
 			})
 			Expect(r.Resolve(ctx, "consistent_resolver_later")).Error().
 				To(MatchError(query.ErrNotFound))
-			Expect(channel.NewConsistentResolver(svc.NewArcSymbolResolver(db)).
+			Expect(resolver.NewConsistent(resolver.New(svc, db)).
 				Resolve(ctx, "consistent_resolver_later")).
 				To(HaveField("ID", int(later.Key())))
 		},
@@ -373,7 +418,7 @@ var _ = Describe("NewConsistentResolver", func() {
 	It("Should resolve a renamed channel by key the way it first did", func(
 		ctx SpecContext,
 	) {
-		r := channel.NewConsistentResolver(svc.NewArcSymbolResolver(db))
+		r := resolver.NewConsistent(resolver.New(svc, db))
 		Expect(r.ResolveKey(ctx, uint32(ch.Key()))).
 			To(HaveField("Name", "consistent_resolver_ch"))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -383,13 +428,13 @@ var _ = Describe("NewConsistentResolver", func() {
 		})).To(Succeed())
 		Expect(r.ResolveKey(ctx, uint32(ch.Key()))).
 			To(HaveField("Name", "consistent_resolver_ch"))
-		Expect(channel.NewConsistentResolver(svc.NewArcSymbolResolver(db)).
+		Expect(resolver.NewConsistent(resolver.New(svc, db)).
 			ResolveKey(ctx, uint32(ch.Key()))).
 			To(HaveField("Name", "consistent_resolver_ch_by_key"))
 	})
 
 	It("Should return a separate symbol for each lookup", func(ctx SpecContext) {
-		r := channel.NewConsistentResolver(svc.NewArcSymbolResolver(db))
+		r := resolver.NewConsistent(resolver.New(svc, db))
 		first := MustSucceed(r.Resolve(ctx, "consistent_resolver_ch"))
 		first.Name = "changed"
 		Expect(r.Resolve(ctx, "consistent_resolver_ch")).
@@ -397,7 +442,7 @@ var _ = Describe("NewConsistentResolver", func() {
 	})
 
 	It("Should resolve the same name from many goroutines", func(ctx SpecContext) {
-		r := channel.NewConsistentResolver(svc.NewArcSymbolResolver(db))
+		r := resolver.NewConsistent(resolver.New(svc, db))
 		var wg sync.WaitGroup
 		for range 8 {
 			wg.Go(func() {
@@ -412,7 +457,7 @@ var _ = Describe("NewConsistentResolver", func() {
 	})
 
 	It("Should search through the wrapped resolver", func(ctx SpecContext) {
-		r := channel.NewConsistentResolver(svc.NewArcSymbolResolver(db))
+		r := resolver.NewConsistent(resolver.New(svc, db))
 		Eventually(func(g Gomega) {
 			g.Expect(r.Search(ctx, "consistent_resolver")).
 				To(ContainElement(HaveField("ID", int(ch.Key()))))

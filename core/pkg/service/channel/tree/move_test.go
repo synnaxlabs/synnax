@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -591,27 +592,15 @@ var _ = Describe("Move", func() {
 				dead := create(ctx, name+"_time", &g)
 				p := show(ctx, dead.Key())
 				del(ctx, dead.Key())
-				data := channel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.Float32T,
+				calc := channel.Channel{
+					Name:        name,
+					DataType:    telem.Float32T,
+					Virtual:     true,
+					Leaseholder: node.KeyFree,
 				}
-				idx := channel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.TimestampT,
-					IsIndex:  true,
-				}
-				calc := channel.Channel{Name: name}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					w := channels.NewWriter(tx)
-					if err := w.Create(ctx, &idx); err != nil {
-						return err
-					}
-					data.LocalIndex = idx.LocalKey
-					if err := w.Create(ctx, &data); err != nil {
-						return err
-					}
-					calc.Expression = "return " + data.Name
-					return w.Create(ctx, &calc)
+					return channels.NewWriter(tx).
+						Create(ctx, &calc, channel.FreeIndex())
 				})).To(Succeed())
 				dispatch(ctx, calc.Key(), setGroup(g))
 				Expect(groupOf(ctx, calc.Index())).To(Equal(&g.Key))

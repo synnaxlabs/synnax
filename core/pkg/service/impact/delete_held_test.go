@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
@@ -66,12 +67,14 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 	}
 	createCalculated := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
-		return createChannel(ctx, channel.Channel{
+		return MustSucceed(calctestutil.Creator{
+			DB:          db,
+			Channel:     layer.Channel,
+			Calculation: layer.Calculation,
+		}.Create(ctx, calctestutil.Calculation{
 			Name:       UniqueChannelName(),
-			DataType:   telem.Float64T,
 			Expression: "return 1 + 1",
-			Virtual:    true,
-		})
+		}))
 	}
 	exists := func(ctx SpecContext, keys ...channel.Key) bool {
 		GinkgoHelper()

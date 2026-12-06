@@ -35,6 +35,7 @@ var _ = Describe("Check: a folder change under a calculation that reads a path",
 			svc       *channel.Service
 			groups    *group.Service
 			statusSvc *status.Service
+			calcs     calctestutil.Creator
 		)
 		BeforeAll(func(ctx SpecContext) {
 			ShouldNotLeakGoroutines()
@@ -56,11 +57,20 @@ var _ = Describe("Check: a folder change under a calculation that reads a path",
 				HostKey: node.Identity.HostKey,
 				Status:  statusSvc,
 			}))
-			MustOpen(graph.Open(ctx, graph.Config{
+			calcs = calctestutil.Creator{
 				DB:      db,
 				Channel: svc,
-				Status:  statusSvc,
-				Group:   groups,
+				Calculation: MustOpen(calculation.OpenService(
+					ctx,
+					calculation.ServiceConfig{DB: db, Channel: svc},
+				)),
+			}
+			MustOpen(graph.Open(ctx, graph.Config{
+				DB:          db,
+				Channel:     svc,
+				Calculation: calcs.Calculation,
+				Status:      statusSvc,
+				Group:       groups,
 			}))
 		})
 		folder := func(ctx SpecContext, name string) group.Group {
@@ -92,7 +102,7 @@ var _ = Describe("Check: a folder change under a calculation that reads a path",
 		}
 		calc := func(ctx SpecContext, name, expression string) channel.Channel {
 			GinkgoHelper()
-			return MustSucceed(calctestutil.Creator{DB: db, Channel: svc}.Create(
+			return MustSucceed(calcs.Create(
 				ctx,
 				calctestutil.Calculation{
 					Name:       name,
@@ -103,9 +113,10 @@ var _ = Describe("Check: a folder change under a calculation that reads a path",
 		}
 		hasStatus := func(ctx SpecContext, key channel.Key) func() bool {
 			return func() bool {
+				c := MustSucceed(calcs.CalculationOf(ctx, key))
 				var statuses []calculation.Status
 				Expect(statusSvc.NewRetrieve[struct{}]().
-					Where(status.MatchOwners[struct{}](channel.ResourceID(key))).
+					Where(status.MatchOwners[struct{}](calculation.ResourceID(c.Key))).
 					Entries(&statuses).
 					Exec(ctx, db)).To(Succeed())
 				return len(statuses) > 0

@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -54,11 +55,16 @@ var _ = Describe("Channel limit", func() {
 				return nil
 			},
 		}))
+		calcs := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+			DB:      n.DB,
+			Channel: channels,
+		}))
 		open := func() *metrics.Service {
 			GinkgoHelper()
 			return MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
 				Status:             statuses,
 				Channel:            channels,
+				Calculation:        calcs,
 				Group:              groups,
 				Framer:             framerSvc,
 				DB:                 n.DB,

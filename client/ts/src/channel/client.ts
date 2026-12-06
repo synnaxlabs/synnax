@@ -138,6 +138,16 @@ export class Channel {
    */
   readonly expression: string;
   readonly operations: Operation[];
+  /**
+   * Whether a calculation writes the channel, even one the caller cannot retrieve.
+   */
+  readonly calculated: boolean;
+  /**
+   * The key of the calculation that writes the channel, if the caller can retrieve it.
+   * A private field named calculation would keep a channel from passing as a New or a
+   * Payload.
+   */
+  private readonly calculationKey?: string;
   readonly concurrency: control.Concurrency;
   /** The status of the channel. */
   readonly status?: status.Status;
@@ -173,6 +183,8 @@ export class Channel {
     status: argsStatus,
     expression = "",
     operations = [],
+    calculated = false,
+    calculation,
     concurrency = control.Concurrency.exclusive,
     group: groupKey,
     uses,
@@ -191,6 +203,8 @@ export class Channel {
     this.operations = zod.parse(operationsZ, operations, {
       label: "channel operations",
     });
+    this.calculated = calculated;
+    this.calculationKey = calculation;
     this.concurrency = concurrency;
     this.group = groupKey;
     this.uses = uses;
@@ -227,6 +241,8 @@ export class Channel {
         expression: this.expression,
         status: this.status,
         operations: this.operations,
+        calculated: this.calculated,
+        calculation: this.calculationKey,
         concurrency: this.concurrency,
         group: this.group,
         uses: this.uses,
@@ -237,7 +253,7 @@ export class Channel {
   }
 
   get isCalculated(): boolean {
-    return isCalculated(this.payload);
+    return this.calculated;
   }
 
   /** @returns the resource ID of the channel */
@@ -274,6 +290,14 @@ const retrieveResZ = z.object({ channels: payloadZ.array().default(() => []) });
 
 /** The window in which the path reads of single queries share one request. */
 const PATH_READ_WINDOW = TimeSpan.milliseconds(10);
+
+const CALCULATION: resource.Type = "calculation";
+
+/** @returns the owner of the status of a channel: the calculation that writes it. */
+const ownerOf = (payload: Payload): resource.ID | undefined =>
+  isCalculated(payload) && payload.calculation != null
+    ? { type: CALCULATION, key: payload.calculation }
+    : undefined;
 
 /** Names one channel, and asks for its path when `includePath` is true. */
 export type RetrieveSingleParams = { key: Key; includePath?: boolean };
@@ -387,8 +411,6 @@ export class Client extends query.Retriever<
   constructor(cfg: ClientConfig) {
     const { writer, statuses, cache } = cfg;
     const statusStore = statuses.store;
-    const affectedChannelKeys = (event: query.TableEvent<status.Key, status.Status>) =>
-      statuses.ownerKeys(event, "channel")?.map(Number) ?? null;
     const sugar = (payload: Payload): Channel => this.sugar(payload);
     const store = cache.createTable<Key, Channel>({
       name: "channels",
@@ -399,6 +421,19 @@ export class Client extends query.Retriever<
         ),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });
+    const byCalculation = store.index(
+      new query.LookupIndex<Key, Channel, string>((ch) =>
+        ch.isCalculated ? (ch.payload.calculation ?? null) : null,
+      ),
+    );
+    const affectedChannelKeys = (
+      event: query.TableEvent<status.Key, status.Status>,
+    ) => {
+      const calculations = statuses.ownerKeys(event, CALCULATION);
+      return calculations == null
+        ? null
+        : byCalculation.get(calculations).map(({ key }) => key);
+    };
     // Every write to a channel reaches the client as actions.
     const dispatcher = new actions.Controller<Key, Channel, Action>({
       store,
@@ -432,7 +467,10 @@ export class Client extends query.Retriever<
         query.deriveTrigger(statusStore, (event) => affectedChannelKeys(event)),
       ],
     });
-    statuses.holdOwned(store, resourceID);
+    statuses.holdOwned(store, (key) => {
+      const ch = store.get(key);
+      return ch == null ? undefined : ownerOf(ch.payload);
+    });
     // The channel table never holds uses. A retrieve that asks for them reads these.
     const uses = new query.Uses<Key, Channel, RetrieveRequest>({
       name: "channel",
@@ -847,10 +885,9 @@ export class Client extends query.Retriever<
     { status, uses }: { status: boolean; uses: boolean },
   ): Channel {
     const next: Payload = { ...payload, status: undefined, uses: undefined };
-    if (status && isCalculated(payload)) {
-      const parsed = statusZ.safeParse(
-        this.cfg.statuses.ownedBy(resourceID(payload.key)),
-      );
+    const owner = ownerOf(payload);
+    if (status && owner != null) {
+      const parsed = statusZ.safeParse(this.cfg.statuses.ownedBy(owner));
       if (parsed.success) next.status = parsed.data;
     }
     if (uses) next.uses = this.uses.usesOf(payload.key);
@@ -917,8 +954,9 @@ export class Client extends query.Retriever<
     }
     // A cached calculated channel without a cached status is ambiguous: the
     // status may not exist, or may simply never have been fetched.
-    if (ch.isCalculated && this.cfg.statuses.ownedBy(resourceID(key)) == null)
-      await this.cfg.statuses.retrieveOwned([resourceID(key)]);
+    const owner = ownerOf(ch.payload);
+    if (owner != null && this.cfg.statuses.ownedBy(owner) == null)
+      await this.cfg.statuses.retrieveOwned([owner]);
     if (includePath === true && !this.paths.known(ch))
       await this.pathReads.enqueue(key);
     return ch;

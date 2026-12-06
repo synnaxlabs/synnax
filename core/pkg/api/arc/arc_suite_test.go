@@ -110,17 +110,22 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	rackSvc = svc.Rack
 	taskSvc = svc.Task
 	channelSvc = svc.Channel
-	creator = calctestutil.Creator{DB: db, Channel: channelSvc}
+	creator = calctestutil.Creator{
+		DB:          db,
+		Channel:     channelSvc,
+		Calculation: svc.Calculation,
+	}
 	arcSvc = svc.Arc
 	statusSvc = svc.Status
 	apiChannelSvc := MustSucceed(apichannel.NewService(apichannel.ServiceConfig{
-		Holders: svc.TaskHolders,
-		DB:      db,
-		RBAC:    rbacSvc,
-		Channel: channelSvc,
-		Status:  svc.Status,
-		Impact:  svc.Impact,
-		Tree:    svc.Tree,
+		DB:          db,
+		RBAC:        rbacSvc,
+		Channel:     channelSvc,
+		Status:      svc.Status,
+		Calculation: svc.Calculation,
+		Holders:     svc.TaskHolders,
+		Impact:      svc.Impact,
+		Tree:        svc.Tree,
 	}))
 	binder = MustSucceed(bind.NewService(bind.ServiceConfig{
 		Holders: svc.TaskHolders,
@@ -133,6 +138,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Arc:             arcSvc,
 		Status:          statusSvc,
 		Channel:         channelSvc,
+		Calculation:     svc.Calculation,
 		RBAC:            rbacSvc,
 		DispatchChannel: bind.Write(binder, apiChannelSvc.Dispatch),
 		Stopper:         svc.TaskStopper,

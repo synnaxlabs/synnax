@@ -96,6 +96,8 @@ const (
 	TypeUDPSocket Type = v0.TypeUDPSocket
 	// TypeSerialPort identifies a serial port.
 	TypeSerialPort Type = v0.TypeSerialPort
+	// TypeCalculation identifies a calculation.
+	TypeCalculation Type = v0.TypeCalculation
 )
 
 // ID is a unique identifier for a Resource. An example:

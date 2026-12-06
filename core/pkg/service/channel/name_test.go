@@ -273,6 +273,14 @@ var _ = Describe("Unique names", Ordered, func() {
 var _ = Describe("Name normalization", func() {
 	const decomposed, composed = "cafe\u0301", "caf\u00e9"
 	byName := func(f filter.String) channel.Where { return channel.Where{Name: &f} }
+	DescribeTable("NormalizeName",
+		func(in, expected string) {
+			Expect(channel.NormalizeName(in)).To(Equal(expected))
+		},
+		Entry("a decomposed name", decomposed, composed),
+		Entry("a composed name", composed, composed),
+		Entry("an ASCII name", "pressure_1", "pressure_1"),
+	)
 	DescribeTable("NormalizeWhere",
 		func(in, expected channel.Where) {
 			Expect(channel.NormalizeWhere(in)).To(Equal(expected))

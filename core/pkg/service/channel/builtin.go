@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // builtInSet holds the keys of the built-in channels, shaped so that a key needs one
@@ -100,18 +99,11 @@ func (s *Service) IsBuiltIn(k Key) bool { return s.builtIns.Load().contains(k) }
 
 // Declare finds the channel named ch.Name or creates ch, and makes its key a built-in
 // channel when the transaction commits. A channel of that name at the root, with the
-// data type and virtual flag of ch and no expression, becomes the built-in. Declare
-// renames any other channel of that name with the first free suffix (_2, _3) and writes
-// a warning status for it. Declare fills ch with the stored channel. It returns an
-// error when another built-in holds the name, or when ch is calculated.
+// data type and virtual flag of ch, becomes the built-in, unless the holder of one of
+// its uses computes it. Declare renames any other channel of that name with the first
+// free suffix (_2, _3) and writes a warning status for it. Declare fills ch with the
+// stored channel. It returns an error when another built-in holds the name.
 func (w Writer) Declare(ctx context.Context, ch *Channel) error {
-	if ch.IsCalculated() {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"built-in channel %q can't be calculated",
-			ch.Name,
-		)
-	}
 	var holders []Channel
 	if err := w.svc.NewRetrieve().
 		Where(MatchNames(ch.Name)).
@@ -120,11 +112,17 @@ func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 		return err
 	}
 	match := slices.IndexFunc(holders, func(h Channel) bool {
-		return h.Group == nil &&
-			h.DataType == ch.DataType &&
-			h.Virtual == ch.Virtual &&
-			!h.IsCalculated()
+		return h.Group == nil && h.DataType == ch.DataType && h.Virtual == ch.Virtual
 	})
+	if match >= 0 {
+		computed, err := w.computed(ctx, holders[match].Key())
+		if err != nil {
+			return err
+		}
+		if computed {
+			match = -1
+		}
+	}
 	for i, h := range holders {
 		if i == match {
 			continue
@@ -161,6 +159,18 @@ func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 		}
 	})
 	return nil
+}
+
+// computed reports whether the holder of a use of the channel with key computes it.
+func (w Writer) computed(ctx context.Context, key Key) (bool, error) {
+	if w.svc.cfg.Computes == nil {
+		return false, nil
+	}
+	uses, err := w.svc.Uses(ctx, w.tx, []Key{key})
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(uses[0], w.svc.cfg.Computes), nil
 }
 
 // rehome renames h, a channel that holds the name of a built-in, with the first free
