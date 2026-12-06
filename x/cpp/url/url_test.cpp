@@ -9,6 +9,7 @@
 
 #include "gtest/gtest.h"
 
+#include "x/cpp/testutil/testutil.h"
 #include "x/cpp/url/url.h"
 
 namespace x::url {
@@ -101,36 +102,67 @@ TEST(URLTest, PathNormalization) {
     EXPECT_EQ(url3.path, "/api/v1/");
 }
 
-/// @brief it should handle empty and invalid string construction gracefully.
-TEST(URLTest, EmptyAndInvalidStringConstruction) {
-    URL empty("");
-    EXPECT_TRUE(empty.ip.empty());
-    EXPECT_EQ(empty.port, 0);
-    EXPECT_TRUE(empty.path.empty());
-
-    URL no_port("localhost");
-    EXPECT_EQ(no_port.ip, "localhost");
-    EXPECT_EQ(no_port.port, 0);
-    EXPECT_TRUE(no_port.path.empty());
-
-    URL invalid_port("localhost:abc");
-    EXPECT_EQ(invalid_port.ip, "localhost");
-    EXPECT_EQ(invalid_port.port, 0);
-    EXPECT_TRUE(invalid_port.path.empty());
+/// @brief it should parse a host with no port as port 0.
+TEST(URLTest, PortlessHost) {
+    const auto url = ASSERT_NIL_P(URL::parse("localhost"));
+    EXPECT_EQ(url.ip, "localhost");
+    EXPECT_EQ(url.port, 0);
+    EXPECT_TRUE(url.path.empty());
 }
 
-/// @brief it should parse the largest port and leave a larger one at zero.
+/// @brief it should parse a bracketed IPv6 host with a port.
+TEST(URLTest, IPv6WithPort) {
+    const auto url = ASSERT_NIL_P(URL::parse("[::1]:9090"));
+    EXPECT_EQ(url.ip, "::1");
+    EXPECT_EQ(url.port, 9090);
+    EXPECT_TRUE(url.path.empty());
+}
+
+/// @brief it should parse a bracketed IPv6 host with a port and a path.
+TEST(URLTest, IPv6WithPath) {
+    const auto url = ASSERT_NIL_P(URL::parse("[fe80::1]:9090/api/v1"));
+    EXPECT_EQ(url.ip, "fe80::1");
+    EXPECT_EQ(url.port, 9090);
+    EXPECT_EQ(url.path, "/api/v1/");
+}
+
+/// @brief it should bracket an IPv6 host in to_string and host_address.
+TEST(URLTest, IPv6RoundTrip) {
+    const URL url("::1", 9090, "/api");
+    EXPECT_EQ(url.host_address(), "[::1]:9090");
+    EXPECT_EQ(url.to_string(), "[::1]:9090/api/");
+    const auto parsed = ASSERT_NIL_P(URL::parse(url.to_string()));
+    EXPECT_EQ(parsed.ip, "::1");
+    EXPECT_EQ(parsed.port, 9090);
+    EXPECT_EQ(parsed.path, "/api/");
+}
+
+/// @brief it should reject an IPv6 host with no closing bracket.
+TEST(URLTest, IPv6UnclosedBracket) {
+    ASSERT_OCCURRED_AS_P(URL::parse("[::1:9090"), INVALID);
+    ASSERT_OCCURRED_AS_P(URL::parse("[::1]9090"), INVALID);
+}
+
+/// @brief it should reject a port that is not a number.
+TEST(URLTest, NonNumericPort) {
+    ASSERT_OCCURRED_AS_P(URL::parse("localhost:abc"), INVALID);
+    ASSERT_OCCURRED_AS_P(URL::parse("localhost:80abc"), INVALID);
+    ASSERT_OCCURRED_AS_P(URL::parse("localhost:"), INVALID);
+    ASSERT_OCCURRED_AS_P(URL::parse("localhost:+80"), INVALID);
+    ASSERT_OCCURRED_AS_P(URL::parse("localhost: 80"), INVALID);
+}
+
+/// @brief it should accept ports from 1 to 65535 and reject others.
 TEST(URLTest, PortBounds) {
-    EXPECT_EQ(URL("localhost:65535").port, 65535);
-    EXPECT_EQ(URL("localhost:65536").port, 0);
-    const URL past_max("localhost:70000/api");
-    EXPECT_EQ(past_max.port, 0);
-    EXPECT_EQ(past_max.path, "/api/");
+    EXPECT_EQ(ASSERT_NIL_P(URL::parse("localhost:1")).port, 1);
+    EXPECT_EQ(ASSERT_NIL_P(URL::parse("localhost:65535")).port, 65535);
+    ASSERT_OCCURRED_AS_P(URL::parse("localhost:0"), INVALID);
+    ASSERT_OCCURRED_AS_P(URL::parse("localhost:65536"), INVALID);
+    ASSERT_OCCURRED_AS_P(URL::parse("localhost:70000/api"), INVALID);
 }
 
-/// @brief it should leave a port with a sign or a leading space at zero.
-TEST(URLTest, PortWithSignOrSpace) {
-    EXPECT_EQ(URL("localhost:+80").port, 0);
-    EXPECT_EQ(URL("localhost: 80").port, 0);
+/// @brief it should throw from the string constructor on an invalid address.
+TEST(URLTest, ConstructorThrows) {
+    EXPECT_THROW(URL("localhost:99999"), std::invalid_argument);
 }
 }
