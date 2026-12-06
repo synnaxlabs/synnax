@@ -30,10 +30,18 @@ export interface Command extends FC<CommandProps> {
    */
   useVisible: () => boolean;
   /**
-   * Provides the command to the window while it is visible and a key runs it. Mount it
-   * once per window. Undefined when an area provides the command.
+   * Provides the command to the window while it is visible and a key or a menu runs
+   * it. Mount it once per window. Undefined when an area provides the command.
    */
-  Handler?: FC;
+  Handler?: FC<HandlerProps>;
+}
+
+export interface HandlerProps {
+  /**
+   * Whether a menu or a button runs the command, so the window provides it with no
+   * keys.
+   */
+  inMenu?: boolean;
 }
 
 export interface ListItemProps extends Omit<Palette.ListItemProps, "children"> {
@@ -125,6 +133,8 @@ export const createBindings = (
 
 const useAlwaysVisible = (): boolean => true;
 
+const useNoKey = (): undefined => undefined;
+
 /**
  * Keeps a command that an area provides out of the palette, while its keys still run
  * it. Use it for a command that acts on what has the focus, since the palette takes the
@@ -206,18 +216,21 @@ export const create = ({
     return Cmd;
   }
   Cmd.useVisible = useVisible;
-  const useKey = useOnKey ?? useOnSelect;
+  const useKey = useOnKey ?? useNoKey;
+  // A menu runs the palette's action, and a key runs its own.
   const Active = (): null => {
-    const handle = useKey();
-    Shortcut.useCommand(key, () => handle());
+    const handleSelect = useOnSelect();
+    const handleKey = useKey();
+    Shortcut.useCommand(key, handleSelect, handleKey);
     return null;
   };
   const Visible = (): ReactElement | null => (useVisible() ? <Active /> : null);
   // A person can give keys to a command that has none by default, so every command the
-  // window provides gets a handler, mounted only while some key runs it.
-  const Handler = (): ReactElement | null => {
+  // window provides gets a handler. It mounts only while a key, a menu, or a button
+  // runs the command.
+  const Handler = ({ inMenu = false }: HandlerProps): ReactElement | null => {
     const { bindings } = Shortcut.useContext();
-    return bindings(key).length > 0 ? <Visible /> : null;
+    return inMenu || bindings(key).length > 0 ? <Visible /> : null;
   };
   Cmd.Handler = Handler;
   return Cmd;
