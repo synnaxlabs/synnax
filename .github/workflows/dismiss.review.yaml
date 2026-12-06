@@ -9,8 +9,9 @@
 
 # Dismisses the change requests of a reviewer whom the author of a pull request asked
 # for a new review. A change request blocks the merge until its reviewer approves, so a
-# fixed pull request waits on the reviewer. The reviewer can block it again with a new
-# review. Relay - Pull request dispatches this on each new review request.
+# fixed pull request waits on the reviewer. The request lifts the block at once, so the
+# pull request can merge before the reviewer looks again. Relay - Pull request
+# dispatches this on each new review request from a person who wrote the pull request.
 
 name: Dismiss - Review
 run-name: ${{ inputs.pr }} ${{ inputs.reviewer }}
@@ -28,6 +29,11 @@ on:
         required: true
 
 permissions: {}
+
+# Two runs for one reviewer would dismiss the same reviews.
+concurrency:
+  group: dismiss-review-${{ inputs.pr }}-${{ inputs.reviewer }}
+  cancel-in-progress: false
 
 jobs:
   dismiss:
@@ -62,16 +68,13 @@ jobs:
           ids=$(.github/scripts/gh_api.sh --paginate "$pull/reviews?per_page=100" \
             --jq '.[] | select(.user.login == env.REVIEWER and
               .state == "CHANGES_REQUESTED") | .id')
+          # A retried dismissal that already landed fails, so the state decides.
           for id in $ids; do
-            .github/scripts/gh_api.sh "$pull/reviews/$id/dismissals" -X PUT \
+            if ! .github/scripts/gh_api.sh "$pull/reviews/$id/dismissals" -X PUT \
               -f event=DISMISS -f message="The author asked $REVIEWER for a new review."
+            then
+              state=$(.github/scripts/gh_api.sh "$pull/reviews/$id" --jq .state)
+              [ "$state" = DISMISSED ] || exit 1
+            fi
             echo "Dismissed review $id"
           done
-
-  relay-failure:
-    name: Relay the failure
-    needs: dismiss
-    if: always() && needs.dismiss.result == 'failure'
-    permissions:
-      actions: write
-    uses: ./.github/workflows/relay.failure.yaml

@@ -158,13 +158,15 @@ jobs:
 
   dismiss:
     name: Relay new review request
-    # Only the author's request for a new review dismisses the change requests of a
-    # reviewer, so a team request or another writer's request starts nothing.
+    # Only a request from the person who wrote the pull request dismisses the change
+    # requests of a reviewer. An agent cannot lift the block of a person, and a team
+    # request or another writer's request starts nothing.
     if: >-
       github.event.action == 'review_requested' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.requested_reviewer.login != '' && github.event.sender.login ==
-      github.event.pull_request.user.login
+      github.event.pull_request.user.login && !contains(fromJSON(vars.AGENT_LOGINS ||
+      '["synnax-claude-code[bot]", "synnax-codex[bot]"]'), github.event.sender.login)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
