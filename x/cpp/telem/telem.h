@@ -811,7 +811,7 @@ number_span(const std::string &text, const TimeSpan &unit) {
     // 2^63, the first double past the int64 range.
     constexpr double LIMIT = 9223372036854775808.0;
     if (!std::isfinite(ns) || ns >= LIMIT || ns < -LIMIT) return std::nullopt;
-    return TimeSpan(static_cast<std::int64_t>(ns));
+    return TimeSpan(static_cast<std::int64_t>(std::llround(ns)));
 }
 }
 

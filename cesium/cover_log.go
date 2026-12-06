@@ -291,13 +291,19 @@ func (e *engine) takeFailed() []ChannelKey {
 // the keys whose directory is due. The orphan pass of the next Open removes a file that
 // unlink fails to remove.
 func (e *engine) unlink(dead []state.Dead) ([]ChannelKey, error) {
-	errs := make([]error, 0, 2*len(dead))
+	var err error
 	for _, d := range dead {
-		errs = append(
-			errs,
+		if segErr := errors.Join(
 			e.closeHandle(d.Key, d.Segment),
 			e.fs.Remove(segmentName(d.Key, d.Segment)),
-		)
+		); segErr != nil {
+			err = errors.Join(err, errors.Wrapf(
+				segErr,
+				"segment %d of channel %d",
+				d.Segment,
+				d.Key,
+			))
+		}
 	}
 	var dirs []ChannelKey
 	e.cover.Lock()
@@ -312,7 +318,7 @@ func (e *engine) unlink(dead []state.Dead) ([]ChannelKey, error) {
 	}
 	e.cover.ended()
 	e.cover.Unlock()
-	return dirs, errors.Join(errs...)
+	return dirs, err
 }
 
 // dropDir removes the directory of key, which a Drop that the log covers took out of

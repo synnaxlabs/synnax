@@ -407,7 +407,6 @@ func (w *refWalker) holdsRef(typ resolution.Type, seen set.Set[string]) bool {
 	return false
 }
 
-// siteCount returns the number of sites the walk has found.
 func (w *refWalker) siteCount() int {
 	n := 0
 	for _, r := range w.refs {
@@ -453,7 +452,6 @@ func declarer(typ resolution.Type, name string, table *resolution.Table) string 
 	return typ.QualifiedName
 }
 
-// isMapType reports whether ref is a map.
 func isMapType(ref resolution.TypeRef) bool {
 	return ref.Name == "Map" && len(ref.TypeArgs) == 2
 }

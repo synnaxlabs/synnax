@@ -75,7 +75,7 @@ into a new ICD named after the task, with one message for each endpoint.
    **Type**.
 5. Under **Channel**, set the **Data type** of the field's channel.
 6. Select the endpoint, and under **Timestamp**, set the **Source**.
-7. Click <Icon.Play /> (**Start**).
+7. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates a channel for each field that the task reads, and an index channel
 for each message. It names them after the server, the path, and the field. To change the
@@ -267,14 +267,14 @@ to the Core at once.
 
 Each setting shows its Console label, then its Python field.
 
-| Setting                                         | Default | Notes                                                                                                    |
-| ----------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------- |
-| Method <small>`method`</small>                  | `GET`   | `GET` or `POST` in the Console. Code also takes `HEAD`, `PUT`, `DELETE`, `PATCH`, `OPTIONS`, or `QUERY`. |
-| Path <small>`path`</small>                      |         | Added to the base address of the server.                                                                 |
-| Query parameters <small>`query_params`</small>  | None    | A list of `{parameter, value}`.                                                                          |
-| Headers <small>`headers`</small>                | None    | A list of `{name, value}`.                                                                               |
-| Body <small>`body`</small>                      | Empty   | Sent only with methods that take a body, as `application/json`.                                          |
-| Message format <small>`icd`, `messages`</small> |         | The ICD of the endpoint, the messages of it that the endpoint reads, and the channel of each field.      |
+| Setting                                         | Default | Notes                                                                                                             |
+| ----------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------- |
+| Method <small>`method`</small>                  | `GET`   | `GET` or `POST` in the Console. Code also takes `HEAD`, `PUT`, `DELETE`, `PATCH`, `OPTIONS`, or `QUERY`.          |
+| Path <small>`path`</small>                      |         | Added to the base address of the server.                                                                          |
+| Query parameters <small>`query_params`</small>  | None    | A list of `{parameter, value}`.                                                                                   |
+| Headers <small>`headers`</small>                | None    | A list of `{name, value}`.                                                                                        |
+| Body <small>`body`</small>                      | Empty   | Sent only with methods that take a body, as `application/json`, unless a `Content-Type` header sets another type. |
+| Message format <small>`icd`, `messages`</small> |         | The ICD of the endpoint, the messages of it that the endpoint reads, and the channel of each field.               |
 
 The [ICD reference](/reference/hardware/icds/reference) describes the settings of a
 field.

@@ -60,27 +60,33 @@ x::json::json base_analog_config() {
     };
 }
 
-/// @brief it should parse basic analog read task configuration.
-TEST(ReadTaskConfigTest, testBasicAnalogReadTaskConfigParse) {
-    auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::ni::device::Device{
+/// @brief creates an NI device and a virtual channel, and returns the base analog
+/// config with its one channel set to read them.
+x::json::json create_analog_config(const std::shared_ptr<synnax::Synnax> &client) {
+    const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
+    synnax::ni::device::Device dev{
         .rack = rack.key,
         .name = "my_device",
         .resource_name = x::uuid::create().to_string(),
         .alias = "dev1",
         .model = "PXI-6255",
     };
-    ASSERT_NIL(client->ni.devices.create(dev));
-    auto ch = ASSERT_NIL_P(client->channels.create(
+    EXPECT_NIL(client->ni.devices.create(dev));
+    const auto ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("virtual"),
         x::telem::FLOAT64_T,
         true
     ));
-
     auto j = base_analog_config();
     j["channels"][0]["device"] = dev.key.to_string();
     j["channels"][0]["channel"] = ch.key;
+    return j;
+}
+
+/// @brief it should parse basic analog read task configuration.
+TEST(ReadTaskConfigTest, testBasicAnalogReadTaskConfigParse) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto j = create_analog_config(client);
 
     auto p = x::json::Parser(j);
     auto cfg = std::make_unique<ni::ReadTaskConfig>(client, p, "ni_analog_read");
@@ -91,23 +97,7 @@ TEST(ReadTaskConfigTest, testBasicAnalogReadTaskConfigParse) {
 /// once instead of starting the task again.
 TEST(ReadTaskConfigTest, testApplyTurnsOffReadAutoStart) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::ni::device::Device{
-        .rack = rack.key,
-        .name = "my_device",
-        .resource_name = x::uuid::create().to_string(),
-        .alias = "dev1",
-        .model = "PXI-6255",
-    };
-    ASSERT_NIL(client->ni.devices.create(dev));
-    auto ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("virtual"),
-        x::telem::FLOAT64_T,
-        true
-    ));
-    auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key.to_string();
-    j["channels"][0]["channel"] = ch.key;
+    auto j = create_analog_config(client);
     auto p = x::json::Parser(j);
     const ni::ReadTaskConfig cfg(client, p, "ni_analog_read");
     ASSERT_NIL(p.error());
@@ -164,25 +154,7 @@ TEST(ReadTaskConfigTest, testNonExistentAnalogReadChannel) {
 /// stream rate.
 TEST(ReadTaskConfigTest, testSampleRateLessThanStreamRate) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::ni::device::Device{
-        .rack = rack.key,
-        .name = "my_device",
-        .resource_name = x::uuid::create().to_string(),
-        .alias = "dev1",
-        .model = "PXI-6255",
-    };
-    ASSERT_NIL(client->ni.devices.create(dev));
-
-    auto ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("virtual"),
-        x::telem::FLOAT64_T,
-        true
-    ));
-
-    auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key.to_string();
-    j["channels"][0]["channel"] = ch.key;
+    auto j = create_analog_config(client);
     j["sample_rate"] = 10;
 
     auto p = x::json::Parser(j);
@@ -193,24 +165,7 @@ TEST(ReadTaskConfigTest, testSampleRateLessThanStreamRate) {
 /// @brief it should return a validation error if no channels in the task are enabled.
 TEST(ReadTaskConfigTest, testNoEnabledChannels) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::ni::device::Device{
-        .rack = rack.key,
-        .name = "my_device",
-        .resource_name = x::uuid::create().to_string(),
-        .alias = "dev1",
-        .model = "PXI-6255",
-    };
-    ASSERT_NIL(client->ni.devices.create(dev));
-    auto ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("virtual"),
-        x::telem::FLOAT64_T,
-        true
-    ));
-
-    auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key.to_string();
-    j["channels"][0]["channel"] = ch.key;
+    auto j = create_analog_config(client);
     j["channels"][0]["disabled"] = true;
 
     auto p = x::json::Parser(j);
@@ -221,24 +176,7 @@ TEST(ReadTaskConfigTest, testNoEnabledChannels) {
 /// @brief it should return a validation error if a channel has an unknown type.
 TEST(ReadTaskConfigTest, testUnknownChannelType) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::ni::device::Device{
-        .rack = rack.key,
-        .name = "my_device",
-        .resource_name = x::uuid::create().to_string(),
-        .alias = "dev1",
-        .model = "PXI-6255",
-    };
-    ASSERT_NIL(client->ni.devices.create(dev));
-    auto ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("virtual"),
-        x::telem::FLOAT64_T,
-        true
-    ));
-
-    auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key.to_string();
-    j["channels"][0]["channel"] = ch.key;
+    auto j = create_analog_config(client);
     j["channels"][0]["type"] = "unknown_channel_type"; // Set an invalid channel type
 
     auto p = x::json::Parser(j);
@@ -1786,25 +1724,8 @@ TEST_F(CounterReadTest, testSkewWarningSuppressedForCounterRead) {
 
 TEST(ReadTaskConfigTest, testNIDriverSetsAutoCommitTrue) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
-    auto dev = synnax::ni::device::Device{
-        .rack = rack.key,
-        .name = "test_device",
-        .resource_name = x::uuid::create().to_string(),
-        .alias = "dev1",
-        .model = "PXI-6255",
-    };
-    ASSERT_NIL(client->ni.devices.create(dev));
-    auto ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("test_channel"),
-        x::telem::FLOAT64_T,
-        true
-    ));
-
-    auto j = base_analog_config();
+    auto j = create_analog_config(client);
     j["data_saving_disabled"] = false;
-    j["channels"][0]["device"] = dev.key.to_string();
-    j["channels"][0]["channel"] = ch.key;
 
     auto p = x::json::Parser(j);
     auto cfg = std::make_unique<ni::ReadTaskConfig>(client, p, "ni_analog_read");

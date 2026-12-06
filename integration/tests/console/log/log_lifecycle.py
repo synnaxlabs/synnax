@@ -14,7 +14,14 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 import synnax as sy
 from console.case import ConsoleCase
 from console.log import Log
-from framework.utils import assert_envelope, assert_link_format, create_time_index, hold
+from framework.utils import (
+    assert_envelope,
+    assert_link_format,
+    create_indexed_channel,
+    create_time_index,
+    hold,
+)
+from tests.console.open_page import assert_opened
 from x import random_name
 
 
@@ -46,11 +53,11 @@ class LogLifecycle(ConsoleCase):
         self.virtual_name = f"log_virtual_{self.suffix}"
 
         index_ch = create_time_index(self.client, self.idx_name)
-        self.client.channels.create(
-            name=self.data_name,
+        create_indexed_channel(
+            self.client,
+            self.data_name,
             data_type=sy.DataType.FLOAT32,
-            index=index_ch.key,
-            retrieve_if_name_exists=True,
+            index_key=index_ch.key,
         )
         self.client.channels.create(
             name=self.timestamp_name,
@@ -250,16 +257,7 @@ class LogLifecycle(ConsoleCase):
 
         log = self.console.pages.open(Log, log_name)
 
-        assert log.pane_locator is not None, "Log pane should be visible"
-        assert log.pane_locator.is_visible(), "Log pane should be visible"
-
-        opened_link = log.copy_link()
-        assert opened_link == expected_link, (
-            f"Opened log link should match: expected {expected_link}, got {opened_link}"
-        )
-
-        log.close()
-        assert not log.is_open, "Log should be closed after close()"
+        assert_opened(log, expected_link)
 
     def test_drag_log_onto_mosaic(self, log_name: str, *, expected_link: str) -> None:
         """Test dragging a log from the resources toolbar onto the mosaic."""
@@ -267,16 +265,7 @@ class LogLifecycle(ConsoleCase):
 
         log = self.console.pages.drag_to_mosaic(Log, log_name)
 
-        assert log.pane_locator is not None, "Log pane should be visible"
-        assert log.pane_locator.is_visible(), "Log pane should be visible"
-
-        opened_link = log.copy_link()
-        assert opened_link == expected_link, (
-            f"Opened log link should match: expected {expected_link}, got {opened_link}"
-        )
-
-        log.close()
-        assert not log.is_open, "Log should be closed after close()"
+        assert_opened(log, expected_link)
 
     def test_open_log_from_search(self, log_name: str, *, expected_link: str) -> None:
         """Test opening a log by searching its name in the command palette."""
@@ -284,16 +273,7 @@ class LogLifecycle(ConsoleCase):
 
         log = self.console.pages.open_from_search(Log, log_name)
 
-        assert log.pane_locator is not None, "Log pane should be visible"
-        assert log.pane_locator.is_visible(), "Log pane should be visible"
-
-        opened_link = log.copy_link()
-        assert opened_link == expected_link, (
-            f"Opened log link should match: expected {expected_link}, got {opened_link}"
-        )
-
-        log.close()
-        assert not log.is_open, "Log should be closed after close()"
+        assert_opened(log, expected_link)
 
     def test_ctx_operations(self) -> None:
         """Test non-destructive context menu operations using shared log."""
