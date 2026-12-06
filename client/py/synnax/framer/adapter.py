@@ -413,8 +413,8 @@ def _is_pandas_series(value: object) -> TypeIs[pd.Series]:
 
 
 # pandas holds text in str and object columns, and integers in nullable dtypes such as
-# Int64. A nullable dtype maps to its NumPy dtype. A text or object column takes the type
-# of its channel when that type has no NumPy dtype.
+# Int64. A nullable dtype maps to its NumPy dtype. A text or object column takes the
+# type of its channel when that type has no NumPy dtype.
 def _has_numpy_type(column: pd.Series) -> bool:
     dtype = column.dtype
     if isinstance(dtype, pd.DatetimeTZDtype):
