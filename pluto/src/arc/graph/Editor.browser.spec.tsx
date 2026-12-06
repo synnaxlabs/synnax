@@ -11,7 +11,6 @@ import { arc } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { id, TimeSpan, TimeStamp, xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { type CSSProperties, type ReactElement, useState } from "react";
@@ -102,31 +101,29 @@ const renderEditor = async ({
       onSelectionChange(next);
     };
     return (
-      <Triggers.Provider>
-        <Shortcut.Provider bindings={BINDINGS} os="Windows">
-          <Errors.SuspenseBoundary loading={null}>
-            <Arc.Suspended arcKey={key}>
-              <div style={SIZE}>
-                <Arc.Graph.Editor
-                  editable={editable}
-                  visible
-                  viewport={{ position: xy.ZERO, zoom: 1 }}
-                  onViewportChange={() => {}}
-                  onEditableChange={() => {}}
-                  fitViewOnResize={false}
-                  setFitViewOnResize={() => {}}
-                  viewportMode="zoom"
-                  onViewportModeChange={() => {}}
-                  selected={selected}
-                  onSelectionChange={handleSelectionChange}
-                >
-                  <Probe />
-                </Arc.Graph.Editor>
-              </div>
-            </Arc.Suspended>
-          </Errors.SuspenseBoundary>
-        </Shortcut.Provider>
-      </Triggers.Provider>
+      <Shortcut.Provider bindings={BINDINGS} os="Windows">
+        <Errors.SuspenseBoundary loading={null}>
+          <Arc.Suspended arcKey={key}>
+            <div style={SIZE}>
+              <Arc.Graph.Editor
+                editable={editable}
+                visible
+                viewport={{ position: xy.ZERO, zoom: 1 }}
+                onViewportChange={() => {}}
+                onEditableChange={() => {}}
+                fitViewOnResize={false}
+                setFitViewOnResize={() => {}}
+                viewportMode="zoom"
+                onViewportModeChange={() => {}}
+                selected={selected}
+                onSelectionChange={handleSelectionChange}
+              >
+                <Probe />
+              </Arc.Graph.Editor>
+            </div>
+          </Arc.Suspended>
+        </Errors.SuspenseBoundary>
+      </Shortcut.Provider>
     );
   };
   let utils!: ReturnType<typeof render>;
@@ -186,32 +183,30 @@ const renderEmptyEditor = async () => {
   });
   const onViewportChange = vi.fn<(viewport: Diagram.Viewport) => void>();
   const View = (): ReactElement => (
-    <Triggers.Provider>
-      <Shortcut.Provider bindings={BINDINGS} os="Windows">
-        <Haul.Provider>
-          <Errors.SuspenseBoundary loading={null}>
-            <Arc.Suspended arcKey={arc.key}>
-              <div style={{ width: 1000, height: 600 }}>
-                <Arc.Graph.Editor
-                  editable
-                  visible
-                  viewport={VIEWPORT}
-                  onViewportChange={onViewportChange}
-                  onEditableChange={noop}
-                  fitViewOnResize={false}
-                  setFitViewOnResize={noop}
-                  viewportMode="select"
-                  onViewportModeChange={noop}
-                  triggers={Viewport.DEFAULT_TRIGGERS.select}
-                  selected={[]}
-                  onSelectionChange={noop}
-                />
-              </div>
-            </Arc.Suspended>
-          </Errors.SuspenseBoundary>
-        </Haul.Provider>
-      </Shortcut.Provider>
-    </Triggers.Provider>
+    <Shortcut.Provider bindings={BINDINGS} os="Windows">
+      <Haul.Provider>
+        <Errors.SuspenseBoundary loading={null}>
+          <Arc.Suspended arcKey={arc.key}>
+            <div style={{ width: 1000, height: 600 }}>
+              <Arc.Graph.Editor
+                editable
+                visible
+                viewport={VIEWPORT}
+                onViewportChange={onViewportChange}
+                onEditableChange={noop}
+                fitViewOnResize={false}
+                setFitViewOnResize={noop}
+                viewportMode="select"
+                onViewportModeChange={noop}
+                gestures={Viewport.DEFAULT_GESTURES.select}
+                selected={[]}
+                onSelectionChange={noop}
+              />
+            </div>
+          </Arc.Suspended>
+        </Errors.SuspenseBoundary>
+      </Haul.Provider>
+    </Shortcut.Provider>
   );
   await act(async () => {
     render(<View />, { wrapper });

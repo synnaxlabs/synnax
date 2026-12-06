@@ -66,8 +66,15 @@ const fieldKeeps = (chord: Chord): boolean =>
   FIELD_CHORDS.has(format([chord])) ||
   (!chord.alt && !chord.control && CARET_KEYS.has(chord.key));
 
+// Alt with a character types a symbol on macOS, and Alt with a caret key moves by word,
+// so only Alt with a key that types nothing, such as Enter or F2, leaves the field.
+const typesNothing = ({ key }: Chord): boolean =>
+  key.length > 1 && key !== "Space" && key !== "Plus" && !CARET_KEYS.has(key);
+
 const reachesCommands = (chord: Chord): boolean =>
-  chord.key === "Escape" || (chord.mod && !fieldKeeps(chord));
+  chord.key === "Escape" ||
+  (chord.mod && !fieldKeeps(chord)) ||
+  (chord.alt && typesNothing(chord));
 
 interface Handler {
   command: string;
@@ -190,13 +197,14 @@ interface Index {
 const foldControl = (chord: Chord): Chord =>
   chord.control ? { ...chord, mod: true, control: false } : chord;
 
+const parseFor = (text: string, mac: boolean): Binding =>
+  mac ? parse(text) : parse(text).map(foldControl);
+
 const index = (bindings: Record<string, string[]>, mac: boolean): Index => {
   const byCommand = new Map<string, Binding[]>();
   const byBinding = new Map<string, string[]>();
   for (const [command, texts] of Object.entries(bindings)) {
-    const list = texts.map((text) =>
-      mac ? parse(text) : parse(text).map(foldControl),
-    );
+    const list = texts.map((text) => parseFor(text, mac));
     byCommand.set(command, list);
     for (const binding of list) {
       const text = format(binding);
@@ -214,9 +222,16 @@ export interface ProviderProps extends PropsWithChildren {
    * {@link CANCEL_COMMAND}. Defaults to none.
    */
   bindings?: Record<string, string[]>;
+  /**
+   * Chords, such as "Mod+P", that the browser never acts on, even when no command runs
+   * them. Defaults to none.
+   */
+  preventDefaultOn?: string[];
   /** The platform that decides what Mod means. Defaults to the one the page runs on. */
   os?: runtime.OS;
 }
+
+const NO_CHORDS: string[] = [];
 
 /**
  * Listens for keydown on the document and runs the command a press is bound to. A key
@@ -227,10 +242,14 @@ export interface ProviderProps extends PropsWithChildren {
  */
 export const Provider = ({
   bindings = {},
+  preventDefaultOn = NO_CHORDS,
   os = runtime.getOS(),
   children,
 }: ProviderProps): ReactElement => {
   const parsed = index({ ...DEFAULT_BINDINGS, ...bindings }, isMac(os));
+  const blocked = new Set(
+    preventDefaultOn.map((text) => format(parseFor(text, isMac(os)))),
+  );
   const handlers = useRef(new Map<string, Handler[]>());
   const order = useRef(0);
   const [pending, setPending, pendingRef] = useCombinedStateAndRef<Binding>([]);
@@ -326,12 +345,15 @@ export const Provider = ({
     if (isInputOrContentEditable(e)) chords = chords.filter(reachesCommands);
     if (chords.length === 0) return;
     const texts = chords.map((c) => format([c]));
-    if (e.repeat) {
-      if (!texts.some((t) => claimed.current.has(t))) return;
-    } else {
-      const handled = press(chords);
+    let handled: boolean;
+    if (e.repeat) handled = texts.some((t) => claimed.current.has(t));
+    else {
+      handled = press(chords);
       claimed.current = new Set(handled ? texts : []);
-      if (!handled) return;
+    }
+    if (!handled) {
+      if (texts.some((t) => blocked.has(t))) e.preventDefault();
+      return;
     }
     e.preventDefault();
     e.stopPropagation();
