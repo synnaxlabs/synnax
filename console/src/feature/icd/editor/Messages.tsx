@@ -21,6 +21,7 @@ import { ICD as PICD } from "@synnaxlabs/pluto";
 import { type payload, uuid } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import type { ReactElement } from "react";
+import type { z } from "zod";
 
 import { ContextMenu as PlatformContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
@@ -142,24 +143,28 @@ export interface MessagesProps {
   selected: string[];
   onSelect: (keys: string[]) => void;
   onAdd: () => void;
+  /** The values of the ICD without the edits the form holds because they fail. */
+  savable: () => z.infer<typeof PICD.formSchema>;
 }
 
 /**
  * Lists the messages of the ICD and adds them. Shift selects a range and Cmd toggles a
  * message. The context menu renames a message, and duplicates or removes the selected
- * messages. Each copy follows its message, named "<name> copy".
+ * messages. Each copy follows its message, named "<name> copy". A copy leaves out each
+ * edit that the form holds because it fails, so the copy saves.
  */
 export const Messages = ({
   selected,
   onSelect,
   onAdd,
+  savable,
 }: MessagesProps): ReactElement => {
   const messages = Form.useFieldList(PICD.formPath.messages);
   const { mode, batch, insert } = Form.useContext();
   const menuProps = Menu.useContextMenu();
   const handleRemove = (keys: string[]) => onSelect(messages.remove(keys).slice(0, 1));
   const handleDuplicate = (keys: string[]) => {
-    const current = messages.value();
+    const current = savable().messages;
     const taken = new Set(current.map(({ name }) => name));
     const copies: string[] = [];
     batch(() => {

@@ -171,29 +171,23 @@ const retrieveMessage = async (key: icd.Key): Promise<icd.Message> => {
 };
 
 /** Reads the ICD through a new client, so the result is what the Core stored. */
-const retrieveStoredMessage = async (key: icd.Key): Promise<icd.Message> => {
+const retrieveStored = async (key: icd.Key): Promise<icd.ICD> => {
   const core = createTestClient();
   try {
-    return (await core.icds.retrieve({ key })).messages[0];
+    return await core.icds.retrieve({ key });
   } finally {
     await core.close();
   }
 };
+
+const retrieveStoredMessage = async (key: icd.Key): Promise<icd.Message> =>
+  (await retrieveStored(key)).messages[0];
 
 const createFramedICD = async (framing?: icd.Framing): Promise<icd.ICD> =>
   await client.icds.create({ name: uniqueName("icd"), framing });
 
-/** Reads the framing through a new client, so the result is what the Core stored. */
-const retrieveStoredFraming = async (
-  key: icd.Key,
-): Promise<icd.Framing | undefined> => {
-  const core = createTestClient();
-  try {
-    return (await core.icds.retrieve({ key })).framing;
-  } finally {
-    await core.close();
-  }
-};
+const retrieveStoredFraming = async (key: icd.Key): Promise<icd.Framing | undefined> =>
+  (await retrieveStored(key)).framing;
 
 const SYNC: icd.SyncFraming = {
   type: "sync",
@@ -489,6 +483,30 @@ describe("ICD editor", () => {
     expect(copyOfC.key).not.toBe(c.key);
     expect(copyOfA.payload).toEqual(a.payload);
     await screen.findByDisplayValue("A copy");
+  });
+
+  it("should copy a field as the Core holds it while the field holds an edit that fails", async () => {
+    const fields = [createBinaryField("Rpm", 0), createBinaryField("Temp", 8)];
+    const a = createMessage(fields, "A");
+    const ic = await createICD([a, createMessage([], "B")]);
+    await renderEditor(ic);
+    // A field needs a name, so the form holds the edit unsent.
+    await commit("Name", 1, "");
+    const b = await findMessageItem("B");
+    selectAlso(b);
+    await chooseFromContextMenu(b, "Duplicate");
+    await waitFor(async () =>
+      expect((await retrieveStored(ic.key)).messages.map(({ name }) => name)).toEqual([
+        "A",
+        "A copy",
+        "B",
+        "B copy",
+      ]),
+    );
+    const { messages } = await retrieveStored(ic.key);
+    expect(messages[1].payload).toEqual(a.payload);
+    const [held] = (await retrieveMessage(ic.key)).payload.fields;
+    expect(held.name).toBe("");
   });
 
   it("should number the copy of a message when its copy name is taken", async () => {
