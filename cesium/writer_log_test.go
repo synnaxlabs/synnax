@@ -52,6 +52,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
 		stop = StartRun(db.Run)
@@ -1091,6 +1092,7 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 			"",
 			cesium.WithFS(logGateFS{FS: mem, gate: gate}),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
 		))
 		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
 		// The context of a setup node ends with the node, so Run takes the spec's.
@@ -1139,7 +1141,13 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 			clock = GenerateChannelKey()
 			dir   = strconv.Itoa(int(clock))
 			db    = MustSucceed(
-				cesium.Open(ctx, "", cesium.WithFS(mem), cesium.WithPointerLog()),
+				cesium.Open(
+					ctx,
+					"",
+					cesium.WithFS(mem),
+					cesium.WithPointerLog(),
+					cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+				),
 			)
 			stop = GoRun(ctx, db.Run)
 		)
@@ -1170,6 +1178,7 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 			"",
 			cesium.WithFS(logGateFS{FS: mem, gate: gate}),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
 			cesium.WithInstrumentation(ins),
 		))
 		gate.after(0)
@@ -1197,7 +1206,13 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 
 		Expect(db.Close()).To(Succeed())
 		db = MustSucceed(
-			cesium.Open(ctx, "", cesium.WithFS(mem), cesium.WithPointerLog()),
+			cesium.Open(
+				ctx,
+				"",
+				cesium.WithFS(mem),
+				cesium.WithPointerLog(),
+				cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+			),
 		)
 		Expect(mem.Exists(dir)).To(BeFalse())
 		stop = GoRun(ctx, db.Run)
@@ -1347,6 +1362,7 @@ var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
 				"",
 				cesium.WithFS(hold),
 				cesium.WithPointerLog(),
+				cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
 				cesium.WithErrorHandler(func(err error) { failed <- err }),
 			))
 			runCtx, cancel = context.WithCancel(ctx)
@@ -1382,7 +1398,13 @@ var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
 
 		Expect(db.Close()).To(Succeed())
 		db = MustSucceed(
-			cesium.Open(ctx, "", cesium.WithFS(mem), cesium.WithPointerLog()),
+			cesium.Open(
+				ctx,
+				"",
+				cesium.WithFS(mem),
+				cesium.WithPointerLog(),
+				cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+			),
 		)
 		stop = GoRun(ctx, db.Run)
 		Expect(db.RetrieveChannel(ctx, clock)).Error().
@@ -1421,6 +1443,7 @@ var _ = Describe("Delete on the pointer log, with a removal that fails after its
 				fail:    fail,
 			}),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
 			cesium.WithErrorHandler(func(err error) { failed <- err }),
 		))
 		stop := GoRun(ctx, db.Run)
@@ -1703,6 +1726,7 @@ var _ = Describe("WithExecutor", func() {
 			"",
 			cesium.WithFS(xfs.NewMem()),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
 			cesium.WithExecutor(func(f func()) {
 				ran.Add(1)
 				go f()
