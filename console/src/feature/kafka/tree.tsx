@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { kafka, status } from "@synnaxlabs/client";
+import { kafka, status, task } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
@@ -16,21 +16,36 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { Access, Status } from "@synnaxlabs/pluto";
 
-import { useDelete, useRename, useRetrieve } from "@/feature/kafka/cluster/queries";
+import { Cluster } from "@/feature/kafka/cluster";
+import { Task } from "@/feature/kafka/task";
 import { ContextMenu } from "@/platform/context-menu";
+import { Device } from "@/platform/device";
 import { Tree } from "@/platform/tree";
 
 const useDeleteCluster = Tree.createUseDelete({
   type: "Kafka cluster",
-  useUpdate: useDelete,
+  useUpdate: Cluster.useDelete,
   convertKey: String,
 });
 
 const useRenameCluster = Tree.createUseRename({
-  useUpdate: useRename,
+  useUpdate: Cluster.useRename,
   resourceID: kafka.cluster.resourceID,
   convertKey: String,
 });
+
+const TASK_ITEMS = [
+  Device.createTaskContextMenuItem({
+    itemKey: "kafka.readTask",
+    label: "Create read task",
+    useCreate: Task.useCreateRead,
+  }),
+  Device.createTaskContextMenuItem({
+    itemKey: "kafka.writeTask",
+    label: "Create write task",
+    useCreate: Task.useCreateWrite,
+  }),
+];
 
 const TreeContextMenu: Tree.ContextMenu = (props) => {
   const {
@@ -39,12 +54,23 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const resourceIDs = ids.map((id) => kafka.cluster.resourceID(id.key));
   const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
+  const hasCreateTaskPermission = Access.useCreateGranted(task.TYPE_RESOURCE_ID);
   const handleDelete = useDeleteCluster(props);
   const resources = Tree.useResources(props.state, ids);
   const rename = useRenameCluster();
+  const connect = Cluster.useConnectModal();
   if (ids.length === 0) return null;
   return (
     <ContextMenu.Menu>
+      {hasUpdatePermission && ids.length === 1 && (
+        <Menu.Item
+          itemKey="editConnection"
+          onClick={() => void connect({ deviceKey: ids[0].key })}
+        >
+          <Icon.Edit />
+          Edit connection
+        </Menu.Item>
+      )}
       {hasUpdatePermission && ids.length === 1 && (
         <ContextMenu.RenameItem
           onClick={() => rename(resources[0])}
@@ -52,6 +78,18 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
         />
       )}
       <Menu.Divider />
+      {ids.length === 1 && hasCreateTaskPermission && (
+        <>
+          {TASK_ITEMS.map((Item) => (
+            <Item
+              key={Item.itemKey}
+              deviceKeys={[ids[0].key]}
+              beforeCreate={() => {}}
+            />
+          ))}
+          <Menu.Divider />
+        </>
+      )}
       <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />
       {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
@@ -63,7 +101,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
 
 const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
   const { itemKey } = rest;
-  const { data: cluster } = useRetrieve({ key: resource.id.key });
+  const { data: cluster } = Cluster.useRetrieve({ key: resource.id.key });
   const highlight = Tree.useHighlight();
   return (
     <PTree.Item {...rest}>

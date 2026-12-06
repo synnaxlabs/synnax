@@ -42,6 +42,7 @@ from synnax import (
     icd,
     imex as imex_,
     impact as impact_,
+    kafka as kafka_,
     label,
     labjack as labjack_,
     license as license_,
@@ -408,6 +409,11 @@ class Synnax(framer.Client):
     def http(self) -> http_.Client:
         """The clients of the HTTP resources in the Core."""
         return http_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def kafka(self) -> kafka_.Client:
+        """The clients of the Kafka resources in the Core."""
+        return kafka_.Client(client=self._transport.unary)
 
     @_Lazy
     def ni(self) -> ni_.Client:

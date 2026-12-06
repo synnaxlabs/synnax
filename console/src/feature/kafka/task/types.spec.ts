@@ -32,6 +32,14 @@ describe("Kafka Task Types", () => {
       expect(Kafka.Task.deployReadConfigZ.safeParse(valid).success).toBe(true);
     });
 
+    it("should reject a config with no cluster", () => {
+      const result = Kafka.Task.deployReadConfigZ.safeParse({
+        ...valid,
+        device: undefined,
+      });
+      expect(result.error?.issues.map(({ path }) => path)).toEqual([["device"]]);
+    });
+
     it("should reject an empty topic", () => {
       const result = Kafka.Task.deployReadConfigZ.safeParse({
         ...valid,
@@ -135,6 +143,13 @@ describe("Kafka Task Types", () => {
         Kafka.Task.deployWriteConfigZ.safeParse({ device: "dev", targets }).error
           ?.issues ?? []
       ).map(({ message, path }) => ({ message, path: path.join(".") }));
+
+    it("should reject a config with no cluster", () => {
+      const result = Kafka.Task.deployWriteConfigZ.safeParse({
+        targets: [createTarget("plant.pumps")],
+      });
+      expect(result.error?.issues.map(({ path }) => path)).toEqual([["device"]]);
+    });
 
     it("should accept a target with a topic", () => {
       expect(issuesOf([createTarget("plant.pumps")])).toEqual([]);

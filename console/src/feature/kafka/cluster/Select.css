@@ -9,20 +9,18 @@
  * included in the file licenses/APL.txt.
  */
 
-.console-kafka-connect {
-    width: 155rem;
+/* ITEM_HEIGHT in Select.tsx matches the height. */
+.console-kafka-cluster-select__item {
+    gap: 1.5rem;
+    height: 8rem;
+    padding-block: 0;
 }
 
-/* Fits the longest label, so the column holds still as fields show and hide. */
-.console-kafka-connect__sections {
-    grid-template-columns: minmax(18rem, max-content) minmax(0, 1fr);
+.console-kafka-cluster-select__item-text {
+    gap: 0.5rem;
+    min-width: 0;
 }
 
-.console-kafka-connect__sasl {
-    width: 180px;
-}
-
-.console-kafka-connect__ca {
-    min-height: 12rem;
-    font-family: var(--pluto-code-font-family);
+.console-kafka-cluster-select__dialog {
+    min-width: 360px;
 }

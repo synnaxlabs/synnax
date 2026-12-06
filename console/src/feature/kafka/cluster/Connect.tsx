@@ -24,13 +24,12 @@ import {
   useForm,
   ZERO_FORM_VALUES,
 } from "@/feature/kafka/cluster/queries";
+import { INTEGRATION_KEY, MAKE, SCAN_TYPE } from "@/feature/kafka/cluster/scan";
 import { Address } from "@/platform/address";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
 import { Secret } from "@/platform/secret";
 import { TLS } from "@/platform/tls";
-
-const INTEGRATION = "kafka";
 
 const DEFAULT_NAME = "Kafka";
 
@@ -214,7 +213,7 @@ const Connect = ({
   });
   const rack = Form.useFieldValue(path.rack, { ctx: form });
   const reason = Rack.useBlockedReason({
-    integration: INTEGRATION,
+    integration: INTEGRATION_KEY,
     name: "Kafka",
     rack,
   });
@@ -231,7 +230,7 @@ const Connect = ({
           <Form.Sections>
             <Form.Section title="Connection">
               <BrokersField />
-              <PlatformDevice.RackField integration={INTEGRATION} />
+              <PlatformDevice.RackField integration={INTEGRATION_KEY} />
             </Form.Section>
             <Form.Section title="Security">
               <TransportFields />
@@ -252,7 +251,22 @@ const Connect = ({
   );
 };
 
-export const useConnectModal = PlatformDevice.createConnectModal(Connect, INTEGRATION);
+export const useConnectModal = PlatformDevice.createConnectModal(
+  Connect,
+  INTEGRATION_KEY,
+);
+
+export const NETWORK: PlatformDevice.Network = {
+  key: INTEGRATION_KEY,
+  name: "Kafka",
+  title: "Kafka cluster",
+  description: "Consume and produce messages on Kafka topics.",
+  icon: <Icon.Logo.Kafka />,
+  make: MAKE,
+  scanType: SCAN_TYPE,
+  location: { shape: "list" },
+  Connect,
+};
 
 const HEADER = ["Kafka cluster", "Connect"];
 
