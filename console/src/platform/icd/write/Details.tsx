@@ -343,7 +343,8 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
           title="Source"
           actions={
             unsent
-              ? binding?.type === "channel" && (
+              ? binding?.type === "channel" &&
+                !isPreview && (
                   <Button.Button
                     variant="text"
                     size="small"
@@ -387,13 +388,15 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
           {stale && (
             <Flex.Box x align="center" justify="between">
               <Text.Text status="error">{STALE_VALUE_HELP}</Text.Text>
-              <Button.Button
-                variant="text"
-                size="small"
-                onClick={() => handleMode("value")}
-              >
-                Reset value
-              </Button.Button>
+              {!isPreview && (
+                <Button.Button
+                  variant="text"
+                  size="small"
+                  onClick={() => handleMode("value")}
+                >
+                  Reset value
+                </Button.Button>
+              )}
             </Flex.Box>
           )}
           {!unsent &&

@@ -1157,6 +1157,7 @@ describe("MQTT Write form", () => {
       const renderBound = async (
         fields: icd.BinaryField[],
         bindings: icd.WriteBinding[],
+        options: RenderWriteOptions = {},
       ) => {
         const message = icd.messageZ.parse({
           name: "Command",
@@ -1166,15 +1167,18 @@ describe("MQTT Write form", () => {
           name: uniqueName("format"),
           messages: [message],
         });
-        const { draft } = await renderWrite([
-          mqtt.plainWriteTargetZ.parse({
-            type: "plain",
-            key: "t1",
-            topic: "plant/valve/set",
-            icd: ic.key,
-            message: { message: message.key, bindings },
-          }),
-        ]);
+        const { draft } = await renderWrite(
+          [
+            mqtt.plainWriteTargetZ.parse({
+              type: "plain",
+              key: "t1",
+              topic: "plant/valve/set",
+              icd: ic.key,
+              message: { message: message.key, bindings },
+            }),
+          ],
+          options,
+        );
         await screen.findByRole("treeitem", { name: /plant\/valve\/set/ });
         return { draft, keys: { icd: ic.key, message: message.key } };
       };
@@ -1287,6 +1291,45 @@ describe("MQTT Write form", () => {
         expect(saved.type === "plain" ? saved.message.bindings : []).toEqual(bindings);
         fireEvent.click(group.getByRole("button", { name: "Value" }));
         await waitFor(() => expect(group.queryByText(refused)).toBeNull());
+      });
+
+      it("should offer no Remove channel or Reset value in a read-only form", async () => {
+        const { mode, low, fields } = createMultiplexed({ default: "1" });
+        const count = icd.binaryFieldZ.parse({ ...fields[3], default: "0" });
+        const defaulted = [
+          mode,
+          low,
+          icd.binaryFieldZ.parse({ ...fields[2], default: "0" }),
+          count,
+        ];
+        const { keys } = await renderBound(
+          defaulted,
+          [
+            { type: "channel", field: low.key, channel: 0 },
+            {
+              type: "value",
+              field: count.key,
+              value: { type: "unsigned", value: "1" },
+            },
+          ],
+          { as: await createTestClientWithRole(client, "Viewer") },
+        );
+        await setField(client, keys, icd.binaryFieldZ.parse({ ...mode, default: "2" }));
+        await setField(
+          client,
+          keys,
+          icd.binaryFieldZ.parse({ ...count, kind: "integer" }),
+        );
+        const lowGroup = await fieldGroup(low.name);
+        await lowGroup.findByText(
+          "A fixed multiplexor does not select this field, so it cannot take a channel.",
+        );
+        expect(lowGroup.queryByRole("button", { name: "Remove channel" })).toBeNull();
+        const countGroup = await fieldGroup(count.name);
+        await countGroup.findByText(
+          "The type of this field changed, so its value no longer fits.",
+        );
+        expect(countGroup.queryByRole("button", { name: "Reset value" })).toBeNull();
       });
 
       it("should let the user reset a fixed value of a field that the task does not send", async () => {
