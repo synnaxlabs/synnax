@@ -62,6 +62,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	creator = calctestutil.Creator{DB: db, Channel: channelSvc}
 })

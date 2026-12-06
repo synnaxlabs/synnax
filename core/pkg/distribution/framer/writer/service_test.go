@@ -10,12 +10,15 @@
 package writer_test
 
 import (
+	"context"
 	"fmt"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -127,6 +130,23 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	Describe("Open", func() {
+		It(
+			"Should release its hold on the context when the open fails",
+			func(ctx SpecContext) {
+				parent := &afterFuncContext{
+					Context: context.WithoutCancel(ctx),
+					done:    make(chan struct{}),
+				}
+				Expect(db.svc.Open(parent, writer.Config{
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{channel.Key(GenerateChannelKey())},
+				})).Error().To(MatchError(cesium.ErrChannelNotFound))
+				Expect(parent.active.Load()).To(BeZero())
+			},
+		)
+	})
+
 	Describe("NameHolder", func() {
 		It(
 			"Should name the persist only writer that holds the time range, not a "+
@@ -223,3 +243,18 @@ var _ = Describe("Service", func() {
 		})
 	})
 })
+
+// afterFuncContext is a context that never ends. It counts the functions that derived
+// contexts register with AfterFunc and do not yet stop.
+type afterFuncContext struct {
+	context.Context
+	done   chan struct{}
+	active atomic.Int32
+}
+
+func (c *afterFuncContext) Done() <-chan struct{} { return c.done }
+
+func (c *afterFuncContext) AfterFunc(func()) func() bool {
+	c.active.Add(1)
+	return func() bool { return c.active.Add(-1) >= 0 }
+}

@@ -877,6 +877,11 @@ var _ = Describe("Filter definitions", func() {
 				"key uuid { @key }\n name string\n flag bool { @index sorted }",
 				"flag: only a string or a number can be sorted",
 			),
+			Entry(
+				"on the key, which the cursor already holds",
+				"key string { @key @index sorted }\n name string",
+				"sorts by key, which the cursor holds as its key",
+			),
 		)
 
 		It("Should hold a generic target over any", func() {

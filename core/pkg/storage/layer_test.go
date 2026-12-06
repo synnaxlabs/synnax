@@ -10,6 +10,7 @@
 package storage_test
 
 import (
+	"math/rand/v2"
 	"os"
 	"path"
 	"path/filepath"
@@ -159,6 +160,56 @@ var _ = Describe("storage", func() {
 		fields := entries[0].ContextMap()
 		Expect(fields).To(HaveKeyWithValue("dir", "data"))
 		Expect(fields).To(HaveKeyWithValue("error", syscall.EIO.Error()))
+	})
+
+	It("Should open the time-series engine on the pointer log when it is enabled", func(
+		ctx SpecContext,
+	) {
+		tsFS := xfs.NewMem()
+		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname:           "data",
+			Version:           "0.0.0",
+			KVFS:              vfs.NewMem(),
+			TSFS:              tsFS,
+			Random:            rand.NewPCG(1, 2),
+			PointerLogEnabled: new(true),
+		}))
+		StartRun(l.Run)()
+		Expect(tsFS.Exists(
+			path.Join("data", "cesium", "0000000000000001.head"),
+		)).To(BeTrue())
+	})
+
+	It("Should make each log file of the pointer log the log file size of the config",
+		func(ctx SpecContext) {
+			tsFS := xfs.NewMem()
+			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+				Dirname:           "data",
+				Version:           "0.0.0",
+				KVFS:              vfs.NewMem(),
+				TSFS:              tsFS,
+				Random:            rand.NewPCG(1, 2),
+				PointerLogEnabled: new(true),
+				LogFileSize:       8 << 20,
+			}))
+			StartRun(l.Run)()
+			info := MustSucceed(tsFS.Stat(
+				path.Join("data", "cesium", "0000000000000001.log"),
+			))
+			Expect(info.Size()).To(Equal(int64(8 << 20)))
+		})
+
+	It("Should refuse a log file size below the minimum of the pointer log", func(
+		ctx SpecContext,
+	) {
+		Expect(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname:           "data",
+			Version:           "0.0.0",
+			KVFS:              vfs.NewMem(),
+			TSFS:              xfs.NewMem(),
+			PointerLogEnabled: new(true),
+			LogFileSize:       1 << 20,
+		})).Error().To(MatchError(ContainSubstring("log file size 1048576")))
 	})
 
 	Describe("Run", func() {

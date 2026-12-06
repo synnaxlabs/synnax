@@ -63,6 +63,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:      dist.DB,
 		HostKey: dist.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:      dist.DB,

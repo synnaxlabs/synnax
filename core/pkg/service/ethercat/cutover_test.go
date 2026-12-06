@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -59,6 +60,10 @@ var _ = Describe("Cutover", func() {
 			// No Driver reports for the rack, so a check would overwrite statuses.
 			HealthCheckInterval: telem.Hour,
 		}))
+		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        cdb,
+			NameRules: channeltestutil.NameRules(),
+		}))
 		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
@@ -66,6 +71,7 @@ var _ = Describe("Cutover", func() {
 			DB:      cdb,
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
+			Group:   groups,
 		}))
 		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     cdb,

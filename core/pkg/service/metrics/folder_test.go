@@ -53,6 +53,7 @@ var _ = Describe("Folder", func() {
 			DB:      node.DB,
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
+			Group:   groups,
 			Framer:  node.Framer,
 		}))
 		graph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{

@@ -10,7 +10,7 @@
 import synnax as sy
 from synnax import http
 from tests.driver.http_task import HTTPWriteTaskCase
-from tests.driver.task import create_channel, create_index
+from tests.driver.task import create_channel, create_index, create_json_write
 from x import http as xhttp
 
 
@@ -28,23 +28,8 @@ def create_endpoint(
     :param bindings: Each field that a command channel fills, with the channel.
     :param fields: The other fields of the message. Each sends its default.
     """
-    message = sy.icd.Message(
-        name=f"{method} {path}",
-        payload=sy.icd.JSONPayload(fields=[f for f, _ in bindings] + (fields or [])),
-    )
-    ic = client.icds.create(name=message.name, messages=[message])
-    return http.WriteEndpoint(
-        method=method,
-        path=path,
-        icd=ic.key,
-        message=sy.icd.WriteMessage(
-            message=message.key,
-            bindings=[
-                sy.icd.ChannelWriteBinding(field=f.key, channel=ch)
-                for f, ch in bindings
-            ],
-        ),
-    )
+    icd, message = create_json_write(client, f"{method} {path}", bindings, fields)
+    return http.WriteEndpoint(method=method, path=path, icd=icd, message=message)
 
 
 class HTTPWriteSetpoint(HTTPWriteTaskCase):

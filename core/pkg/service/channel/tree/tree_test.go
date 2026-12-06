@@ -86,6 +86,7 @@ var _ = Describe("Service", Ordered, func() {
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
+			Group:   groups,
 		}))
 		displays = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, display]{
 			DB:   db,
