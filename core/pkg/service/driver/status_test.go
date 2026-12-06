@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/testutil/hookkv"
+	"github.com/synnaxlabs/x/validate"
 )
 
 type statusCall = func(context.Context, *driver.StatusHandler) error
@@ -538,6 +539,46 @@ var _ = Describe("StatusHandler", func() {
 			Expect(stat.Details.Cmd).To(Equal("cmd-9"))
 			Expect(stat.Details.Running).To(BeFalse())
 			Expect(stat.Details.ConfigHash).To(BeEmpty())
+		})
+		It("should describe a validation error with no config path", func(
+			ctx SpecContext,
+		) {
+			err := validate.PathedError(
+				validate.Errorf("topic plant/+/x: must not hold the wildcards + or #"),
+				"entries", "0",
+			)
+			reporter().Report(ctx, t, "cmd-9", err)
+			Expect(retrieve(ctx).Description).To(Equal(
+				"Topic plant/+/x: must not hold the wildcards + or #. Change the " +
+					"config, then deploy the task.",
+			))
+		})
+		It("should describe a validation error with no config path when the task "+
+			"still runs its last deployed config", func(ctx SpecContext) {
+			Expect(sendFirst(ctx, handler)).To(Succeed())
+			changed := t
+			changed.ConfigHash = "hash-2"
+			err := validate.PathedError(
+				validate.Errorf("channel 4 does not exist"), "entries", "0",
+			)
+			reporter().Report(ctx, changed, "cmd-2", err)
+			Expect(retrieve(ctx).Description).To(Equal(
+				"The task still runs its last deployed config. Channel 4 does not " +
+					"exist. Change the config, then deploy the task.",
+			))
+		})
+		It("should describe a Failure with its own description", func(
+			ctx SpecContext,
+		) {
+			reporter().Report(ctx, t, "cmd-9", driver.Failure{
+				Message:     "Invalid cluster settings",
+				Description: "The cluster has no brokers. Edit the cluster settings.",
+			})
+			stat := retrieve(ctx)
+			Expect(stat.Message).To(Equal("Failed to configure task"))
+			Expect(stat.Description).To(Equal(
+				"The cluster has no brokers. Edit the cluster settings.",
+			))
 		})
 		It("should write an error status at boot", func(ctx SpecContext) {
 			reporter().Report(ctx, t, driver.NoCommand, cfgErr)

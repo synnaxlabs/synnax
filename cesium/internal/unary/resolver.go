@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium/internal/domain"
@@ -42,6 +43,8 @@ type offsetTable struct {
 	end         telem.TimeStamp
 	offsets     []uint32
 	sampleCount int64
+	// size is the bytes of the range that a table at a location covers.
+	size telem.Size
 }
 
 func (t *offsetTable) byteOffsetAt(sampleIdx int64) telem.Size {
@@ -56,10 +59,42 @@ func (t *offsetTable) byteOffsetAt(sampleIdx int64) telem.Size {
 type offsetCache struct {
 	mu     sync.RWMutex
 	tables map[telem.TimeStamp]*offsetTable
+	// located holds the tables of the ranges that have a location.
+	located map[domain.Location]*locatedTable
+}
+
+// locatedTable is the offset table of the range at one location. Committed bytes never
+// change, so a scan of a longer view of the range only appends to the table.
+type locatedTable struct {
+	// mu serializes the scans that grow t.
+	mu sync.Mutex
+	// t is the table. A scan stores a longer one, whose offsets share their array with
+	// the tables before it, which read only the slots that they hold.
+	t atomic.Pointer[offsetTable]
 }
 
 func newOffsetCache() *offsetCache {
-	return &offsetCache{tables: make(map[telem.TimeStamp]*offsetTable)}
+	return &offsetCache{
+		tables:  make(map[telem.TimeStamp]*offsetTable),
+		located: make(map[domain.Location]*locatedTable),
+	}
+}
+
+// entry returns the table of loc, which it adds when c holds none.
+func (c *offsetCache) entry(loc domain.Location) *locatedTable {
+	c.mu.RLock()
+	e, ok := c.located[loc]
+	c.mu.RUnlock()
+	if ok {
+		return e
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if e, ok = c.located[loc]; !ok {
+		e = &locatedTable{}
+		c.located[loc] = e
+	}
+	return e
 }
 
 func (c *offsetCache) get(start telem.TimeStamp) (*offsetTable, bool) {
@@ -83,19 +118,38 @@ func (c *offsetCache) invalidateAll() {
 
 func buildOffsetTable(
 	ins alamos.Instrumentation,
-	r *domain.Reader,
+	r domain.RangeReader,
 	domainSize telem.Size,
 	tr telem.TimeRange,
 ) (*offsetTable, error) {
+	offsets, err := appendOffsets(ins, r, nil, 0, domainSize, tr)
+	if err != nil {
+		return nil, err
+	}
+	return &offsetTable{
+		end:         tr.End,
+		offsets:     offsets,
+		sampleCount: int64(len(offsets)),
+	}, nil
+}
+
+// appendOffsets appends to offsets the offset of each sample of r that starts at or
+// after from, which is the start of a sample, and ends at or before domainSize.
+func appendOffsets(
+	ins alamos.Instrumentation,
+	r domain.RangeReader,
+	offsets []uint32,
+	from, domainSize telem.Size,
+	tr telem.TimeRange,
+) ([]uint32, error) {
 	var (
-		t       = &offsetTable{end: tr.End}
-		bufSize = min(scanBufferSize, domainSize)
+		bufSize = min(scanBufferSize, domainSize-from)
 		br      = bufio.NewReaderSize(
-			io.NewSectionReader(r, 0, int64(domainSize)),
+			io.NewSectionReader(r, int64(from), int64(domainSize-from)),
 			int(bufSize),
 		)
 		lenBuf = make([]byte, 4)
-		pos    int64
+		pos    = int64(from)
 	)
 	for pos+4 <= int64(domainSize) {
 		// The loop guard guarantees the SectionReader still has 4 bytes of
@@ -113,7 +167,7 @@ func buildOffsetTable(
 			}
 			return nil, err
 		}
-		t.offsets = append(t.offsets, uint32(pos))
+		offsets = append(offsets, uint32(pos))
 		length := int64(telem.ByteOrder.Uint32(lenBuf))
 		if length > 0 {
 			// Discard signals "fewer bytes than requested" with io.EOF (not
@@ -129,9 +183,8 @@ func buildOffsetTable(
 			}
 		}
 		pos += 4 + length
-		t.sampleCount++
 	}
-	return t, nil
+	return offsets, nil
 }
 
 // logTruncation records a warning when the on-disk file underlying a domain
@@ -183,7 +236,7 @@ func newOffsetResolver(dt telem.DataType, ins alamos.Instrumentation) *offsetRes
 // byte offset.
 func (r *offsetResolver) byteOffset(
 	ctx context.Context,
-	iter *domain.Iterator,
+	iter *domain.Cursor,
 	sampleIdx int64,
 ) (telem.Size, error) {
 	if r.cache == nil {
@@ -205,7 +258,7 @@ func (r *offsetResolver) byteOffset(
 
 func (r *offsetResolver) domainSampleCount(
 	ctx context.Context,
-	iter *domain.Iterator,
+	iter *domain.Cursor,
 ) (int64, error) {
 	if r.cache == nil {
 		return r.density.SampleCount(iter.Size()), nil
@@ -225,15 +278,18 @@ func (r *offsetResolver) invalidate() {
 
 func (r *offsetResolver) tableFor(
 	ctx context.Context,
-	iter *domain.Iterator,
-) (*offsetTable, error) {
+	iter *domain.Cursor,
+) (offsetTable, error) {
+	if loc, ok := iter.Location(); ok {
+		return r.tableAt(ctx, iter, loc)
+	}
 	tr := iter.TimeRange()
 	// A pointer's Start is immutable; its End advances on commit. Match End
 	// exactly: a stale-behind cache (cached.end < tr.End) misses tail samples,
 	// and a stale-ahead cache (cached.end > tr.End, published by a concurrent
 	// commit) inflates sampleCount and yields offsets past iter.Size().
 	if cached, ok := r.cache.get(tr.Start); ok && cached.end == tr.End {
-		return cached, nil
+		return *cached, nil
 	}
 	// Concurrent callers missing on the same (Start, End) collapse into one scan
 	// via singleflight; the leader rebuilds and the waiters share its result. End
@@ -269,13 +325,70 @@ func (r *offsetResolver) tableFor(
 		return t, nil
 	})
 	if err != nil {
-		return nil, err
+		return offsetTable{}, err
 	}
 	table, ok := result.(*offsetTable)
 	if !ok {
 		panic(fmt.Sprintf("offset table rebuild returned %T", result))
 	}
-	return table, nil
+	return *table, nil
+}
+
+// tableAt returns the offsets of the samples of the range of iter, which starts at loc,
+// from the table of loc, which it first grows to the size of the range.
+func (r *offsetResolver) tableAt(
+	ctx context.Context,
+	iter *domain.Cursor,
+	loc domain.Location,
+) (offsetTable, error) {
+	e := r.cache.entry(loc)
+	size := iter.Size()
+	t := e.t.Load()
+	if t == nil || t.size < size {
+		var err error
+		if t, err = e.grow(ctx, r.ins, iter, size); err != nil {
+			return offsetTable{}, err
+		}
+	}
+	n, _ := slices.BinarySearch(t.offsets, uint32(size))
+	return offsetTable{offsets: t.offsets[:n], sampleCount: int64(n)}, nil
+}
+
+// grow scans the bytes of the range of iter from the end of the table to size, and
+// stores and returns the longer table.
+func (e *locatedTable) grow(
+	ctx context.Context,
+	ins alamos.Instrumentation,
+	iter *domain.Cursor,
+	size telem.Size,
+) (t *offsetTable, err error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if t = e.t.Load(); t != nil && t.size >= size {
+		return t, nil
+	}
+	grown := &offsetTable{}
+	if t != nil {
+		grown.offsets, grown.size = t.offsets, t.size
+	}
+	rd, err := iter.OpenReader(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Combine(err, rd.Close()) }()
+	if grown.offsets, err = appendOffsets(
+		ins,
+		rd,
+		grown.offsets,
+		grown.size,
+		size,
+		iter.TimeRange(),
+	); err != nil {
+		return nil, err
+	}
+	grown.size, grown.sampleCount = size, int64(len(grown.offsets))
+	e.t.Store(grown)
+	return grown, nil
 }
 
 // newTracker returns an offsetTracker bound to this resolver. Fixed-density trackers

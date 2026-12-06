@@ -93,6 +93,7 @@ export const createInferredField = (
   enumLabels: [],
   optional: false,
   sample: "",
+  constant: false,
 });
 
 /** Creates a rack that runs the Kafka integration on the live Core. */

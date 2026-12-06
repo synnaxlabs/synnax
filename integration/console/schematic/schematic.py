@@ -434,7 +434,6 @@ class Schematic(ConsolePage):
         subject = "selection" if group else "symbols"
         label = f"Rotate {subject} {direction}"
 
-        # Select all symbols
         symbols[0].click()
         for symbol in symbols[1:]:
             symbol.shift_click()

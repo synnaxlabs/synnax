@@ -10,6 +10,7 @@
 import asyncio
 from collections.abc import Callable
 from types import MappingProxyType
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -32,6 +33,24 @@ from x.codec import Codec
 from x.exceptions import ExceptionPayload
 from x.strings import random_name
 from x.telem import CrudeSeries, seconds_linspace
+
+
+def _write_variable(
+    client: sy.Synnax, data_type: sy.DataType, samples: list[Any]
+) -> sy.MultiSeries:
+    """Writes samples to a new indexed channel of data_type and reads them back."""
+    idx = client.channels.create(
+        name=random_name(), is_index=True, data_type=sy.DataType.TIMESTAMP
+    )
+    data = client.channels.create(
+        name=random_name(), index=idx.key, data_type=data_type
+    )
+    with client.open_writer(
+        start=1 * sy.TimeSpan.SECOND, channels=[idx.key, data.key]
+    ) as w:
+        w.write({idx.key: seconds_linspace(1, count=len(samples)), data.key: samples})
+        w.commit()
+    return client.read(sy.TimeRange.MAX, data.key)
 
 
 def _assert_authority_change(
@@ -715,55 +734,13 @@ class TestWriter:
 
     def test_write_string_channel(self, client: sy.Synnax) -> None:
         """Should write and read persisted string data"""
-        idx = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        data = client.channels.create(
-            name=random_name(),
-            index=idx.key,
-            data_type=sy.DataType.STRING,
-        )
-        with client.open_writer(
-            start=1 * sy.TimeSpan.SECOND,
-            channels=[idx.key, data.key],
-        ) as w:
-            w.write(
-                {
-                    idx.key: seconds_linspace(1, count=2),
-                    data.key: ["hello", "world"],
-                }
-            )
-            w.commit()
-        f = client.read(sy.TimeRange.MAX, data.key)
+        f = _write_variable(client, sy.DataType.STRING, ["hello", "world"])
         assert list(f) == ["hello", "world"]
 
     def test_write_json_channel(self, client: sy.Synnax) -> None:
         """Should write and read persisted JSON data"""
-        idx = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        data = client.channels.create(
-            name=random_name(),
-            index=idx.key,
-            data_type=sy.DataType.JSON,
-        )
-        with client.open_writer(
-            start=1 * sy.TimeSpan.SECOND,
-            channels=[idx.key, data.key],
-        ) as w:
-            samples: list[dict[str, str | int]] = [{"key": "value"}, {"num": 42}]
-            w.write(
-                {
-                    idx.key: seconds_linspace(1, count=2),
-                    data.key: samples,
-                }
-            )
-            w.commit()
-        f = client.read(sy.TimeRange.MAX, data.key)
+        samples: list[dict[str, str | int]] = [{"key": "value"}, {"num": 42}]
+        f = _write_variable(client, sy.DataType.JSON, samples)
         assert len(f) == 2
         assert f[0] == {"key": "value"}
         assert f[1] == {"num": 42}
@@ -803,28 +780,8 @@ class TestWriter:
 
     def test_write_string_with_newlines(self, client: sy.Synnax) -> None:
         """Should persist strings containing newlines correctly"""
-        idx = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        data = client.channels.create(
-            name=random_name(),
-            index=idx.key,
-            data_type=sy.DataType.STRING,
-        )
-        with client.open_writer(
-            start=1 * sy.TimeSpan.SECOND,
-            channels=[idx.key, data.key],
-        ) as w:
-            w.write(
-                {
-                    idx.key: seconds_linspace(1, count=2),
-                    data.key: ["line1\nline2", "no newline"],
-                }
-            )
-            w.commit()
-        f = client.read(sy.TimeRange.MAX, data.key)
+        samples = ["line1\nline2", "no newline"]
+        f = _write_variable(client, sy.DataType.STRING, samples)
         assert list(f) == ["line1\nline2", "no newline"]
 
 

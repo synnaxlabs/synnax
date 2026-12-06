@@ -472,7 +472,6 @@ const planCommandChannel = (
   write: Record<string, channel.Key>,
   { propertiesKey, channel: current, name, dataTypes }: CommandChannelSpec,
 ): CommandChannelPlan => {
-  if (dataTypes == null && primitive.isNonZero(current)) return { keeps: current };
   const suits = (ch: channel.Channel) =>
     dataTypes == null || dataTypes.includes(ch.dataType.toString());
   const ch = planner.retrieve(current);

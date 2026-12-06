@@ -40,20 +40,21 @@ func (p MovePayload) Handle(t Task) (Task, error) {
 	return patch.Apply(t, patch.Move(p))
 }
 
-// cursor returns the cursor of a path action, and false for a create.
+// cursor returns the cursor of a path action, and false for a create or for an action
+// with no payload of its type, which Reduce refuses.
 func (a Action) cursor() (patch.Cursor, bool, error) {
 	var (
 		c   patch.Cursor
 		err error
 	)
 	switch {
-	case a.Set != nil:
+	case a.Type == ActionTypeSet && a.Set != nil:
 		c, err = patch.Begin(patch.Set(*a.Set))
-	case a.Remove != nil:
+	case a.Type == ActionTypeRemove && a.Remove != nil:
 		c, err = patch.Begin(patch.Remove(*a.Remove))
-	case a.Insert != nil:
+	case a.Type == ActionTypeInsert && a.Insert != nil:
 		c, err = patch.Begin(patch.Insert(*a.Insert))
-	case a.Move != nil:
+	case a.Type == ActionTypeMove && a.Move != nil:
 		c, err = patch.Begin(patch.Move(*a.Move))
 	default:
 		return patch.Cursor{}, false, nil

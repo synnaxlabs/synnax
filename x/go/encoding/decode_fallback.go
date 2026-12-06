@@ -45,8 +45,7 @@ func (f *decodeFallbackCodec) Decode(data []byte, value any) error {
 }
 
 func (f *decodeFallbackCodec) DecodeStream(r io.Reader, value any) error {
-	// We need to read out all the data here, otherwise an initial codec that fails will
-	// leave the reader in a bad state. It's not ideal, but we need to do it.
+	// Read all the data first, or a codec that fails leaves the reader in a bad state.
 	data, err := io.ReadAll(r)
 	if err != nil {
 		return err

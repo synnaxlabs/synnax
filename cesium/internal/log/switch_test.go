@@ -115,7 +115,7 @@ var _ = Describe("Switch", func() {
 				GinkgoHelper()
 				var seq uint64
 				for range 3 {
-					seq = MustSucceed(l.Append(bigEntry(logSize / 4)).Wait())
+					seq = MustSucceed(l.Append(deleteEntry(logSize / 4)).Wait())
 				}
 				return seq
 			}
@@ -201,28 +201,31 @@ var _ = Describe("Switch", func() {
 				},
 			)
 
-			It("Should take Commits again in the next log after a Commit that did not "+
-				"fit in the last one", func() {
-				done := make(chan uint64, 4)
-				open(func(next uint64) {
-					ready(next)
-					done <- next
-				})
-				Eventually(done, zeroFill).
-					Should(Receive(Equal(uint64(generation + 1))))
-				Expect(l.Append(commitEntry(log.MaxFrame)).Wait()).Error().
-					To(MatchError(ContainSubstring("does not fit in log 3")))
-				Expect(l.Append(commitEntry(64)).Wait()).Error().To(MatchError(
-					ContainSubstring(
-						"log 3 refuses each Commit after one that did not " +
-							"fit",
-					),
-				))
-				Expect(fill()).To(Equal(uint64(7)))
-				Expect(l.Append(commitEntry(64)).Wait()).To(Equal(uint64(8)))
-				_, switched := calls.get()
-				Expect(switched).To(Equal([]uint64{4}))
-			})
+			It(
+				"Should take fenced entries again in the next log after one did not fit "+
+					"in the last",
+				func() {
+					done := make(chan uint64, 4)
+					open(func(next uint64) {
+						ready(next)
+						done <- next
+					})
+					Eventually(done, zeroFill).
+						Should(Receive(Equal(uint64(generation + 1))))
+					Expect(l.Append(commitEntry(log.MaxFrame)).Wait()).Error().
+						To(MatchError(ContainSubstring("does not fit in log 3")))
+					Expect(l.Append(commitEntry(64)).Wait()).Error().To(MatchError(
+						ContainSubstring(
+							"log 3 refuses each fenced entry after one that did not " +
+								"fit",
+						),
+					))
+					Expect(fill()).To(Equal(uint64(7)))
+					Expect(l.Append(commitEntry(64)).Wait()).To(Equal(uint64(8)))
+					_, switched := calls.get()
+					Expect(switched).To(Equal([]uint64{4}))
+				},
+			)
 
 			// failing answers each Prepare with an error, and sends its generation on
 			// failed once the log has the answer.
@@ -290,7 +293,7 @@ var _ = Describe("Switch", func() {
 				clock.Advance(retry)
 				Expect(l.Append(commitEntry(64)).Wait()).Error().To(MatchError(
 					ContainSubstring(
-						"log 3 refuses each Commit after one that did not fit",
+						"log 3 refuses each fenced entry after one that did not fit",
 					),
 				))
 				Eventually(done, zeroFill).
