@@ -715,10 +715,17 @@ func (s *Service) Close() error {
 }
 
 // updateRequests adds requests for the channels with the added keys, and removes the
-// requests for the channels with the removed keys.
+// requests for the channels with the removed keys. It returns query.ErrNotFound when a
+// channel with an added key does not exist.
 func (s *Service) updateRequests(
 	ctx context.Context, added, removed []channel.Key,
 ) error {
+	// A job that waits for Run returns no error to do, so a missing channel fails here.
+	if err := s.cfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(added...)).
+		Exec(ctx, s.cfg.DB); err != nil {
+		return err
+	}
 	err := s.do(ctx.Done(), func(ctx context.Context) error {
 		return s.applyRequests(ctx, added, removed)
 	})
@@ -731,7 +738,10 @@ func (s *Service) updateRequests(
 // applyRequests adds a request for each of the channels with the added keys, and
 // removes a request for each of the removed keys. It runs on the goroutine of Run, as
 // applyChanges does, so no calculation change lands between its read and its requests.
-func (s *Service) applyRequests(ctx context.Context, added, removed []channel.Key) error {
+func (s *Service) applyRequests(
+	ctx context.Context,
+	added, removed []channel.Key,
+) error {
 	var (
 		channels []channel.Channel
 		calcs    map[channel.Key]calculation.Calculation
