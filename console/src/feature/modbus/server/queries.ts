@@ -12,6 +12,8 @@ import { Flux } from "@synnaxlabs/pluto";
 import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
 import { z } from "zod";
 
+import { Device as PlatformDevice } from "@/platform/device";
+
 const RESOURCE_NAME = "Modbus server";
 
 const BASE_QUERY = { includeStatus: true } as const;
@@ -30,6 +32,9 @@ export const { useResult: useRetrieve } = Flux.createRetrieve<
     client.modbus.servers.watch(query).onChange(handler),
   getCached: ({ client, query }) => client.modbus.servers.watch(query).getCached(),
 });
+
+/** The server that the task form's config names, or undefined until it resolves. */
+export const useFromConfig = PlatformDevice.createUseFromConfig(useRetrieve);
 
 export type DeleteParams = modbus.server.Key | modbus.server.Key[];
 

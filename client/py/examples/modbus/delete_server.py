@@ -46,9 +46,9 @@ print(f"Target Server Name: {DEVICE_NAME}")
 print()
 
 # Check if server exists
-existing_device = client.devices.retrieve(name=DEVICE_NAME, ignore_not_found=True)
+existing = client.modbus.servers.retrieve(name=[DEVICE_NAME])
 
-if existing_device is None:
+if not existing:
     print("✓ Server not found - nothing to delete.")
     print()
     print("The server is already disconnected from Synnax.")
@@ -57,9 +57,8 @@ if existing_device is None:
 
 # Server found - show info and prompt for confirmation
 print("Server found:")
-print(f"- Name: {existing_device.name}")
-print(f"- Key: {existing_device.key}")
-print(f"- Location: {existing_device.location}")
+print(f"- Name: {existing[0].name}")
+print(f"- Key: {existing[0].key}")
 print()
 print("Are you sure you want to delete this server? [Y/N]: ", end="", flush=True)
 
@@ -75,7 +74,7 @@ if response in ("y", "yes"):
     print("Deleting server...")
 
     try:
-        client.devices.delete([existing_device.key])
+        client.modbus.servers.delete(existing[0].key)
 
         print("✓ Server deleted successfully!")
         print()

@@ -9,7 +9,7 @@
 
 import "@/feature/modbus/task/Task.css";
 
-import { channel, NotFoundError } from "@synnaxlabs/client";
+import { channel, type modbus, type Synnax } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
@@ -17,8 +17,14 @@ import { List } from "@synnaxlabs/lyra/list";
 import { DataType, deep, errors, id, primitive } from "@synnaxlabs/x";
 import type { FC } from "react";
 
-import { Device } from "@/feature/modbus/device";
+import { Server } from "@/feature/modbus/server";
 import { AddressField } from "@/feature/modbus/task/AddressField";
+import {
+  bind,
+  channelExists,
+  readChannel,
+  readLocation,
+} from "@/feature/modbus/task/bindings";
 import { ByteOrderField } from "@/feature/modbus/task/ByteOrder";
 import { getOpenReadChannel } from "@/feature/modbus/task/create";
 import { DataTypeCell } from "@/feature/modbus/task/DataTypeCell";
@@ -37,18 +43,16 @@ import {
   type ReadChannel,
   readChannelName,
   readDataType,
-  readMapKey,
   type ReadSchemas,
   UNSUPPORTED_DATA_TYPES,
 } from "@/feature/modbus/task/types";
-import { Device as PlatformDevice } from "@/platform/device";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<ReadSchemas>>();
 
 const Properties = () => (
   <>
-    <Device.Select />
+    <Server.Select />
     <Flex.Box x grow wrap>
       <Task.Fields.SampleRate />
       <Task.Fields.StreamRate />
@@ -70,7 +74,7 @@ const COLUMNS: List.Column[] = [
 const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
   const entry = path.config.channels[itemKey];
   const ch = PForm.useFieldValue(entry);
-  const dev = Device.useFromConfig();
+  const dev = Server.useFromConfig();
   const overlapping = useOverlaps(path.config.channels, itemKey);
   return (
     <Task.Views.ListChannelItem
@@ -133,9 +137,9 @@ const map = ({ selected, onSelect }: Task.Views.PortsProps<ReadChannel>) => (
 );
 
 const Form: FC = () => {
-  const dev = Device.useFromConfig();
+  const dev = Server.useFromConfig();
   const resolve = (c: ReadChannel) =>
-    dev == null ? null : { channel: dev.properties.read.channels[readMapKey(c)] ?? 0 };
+    dev == null ? null : { channel: readChannel(dev, c) };
   return (
     <RegisterMapProvider>
       <Task.Views.List
@@ -153,72 +157,69 @@ const Form: FC = () => {
   );
 };
 
-const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, config) => {
-  const dev = await client.devices.retrieve({
-    key: config.device,
-    schemas: Device.SCHEMAS,
-  });
-  const before = deep.copy(dev.properties);
-  let shouldCreateIndex = false;
-  if (dev.properties.read.index)
-    try {
-      await client.channels.retrieve(dev.properties.read.index);
-    } catch (e) {
-      if (NotFoundError.matches(e)) shouldCreateIndex = true;
-      else throw errors.fromUnknown(e);
-    }
-  else shouldCreateIndex = true;
-  let modified = false;
-  const safeName = channel.escapeInvalidName(dev.name);
-  try {
-    if (shouldCreateIndex) {
-      modified = true;
-      const index = await client.channels.create({
-        name: `${safeName}_time`,
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      dev.properties.read.index = index.key;
-    }
+// A task keeps the index of the reads it bound before. A task with none takes the index
+// of the first read on the server, as the tasks of a legacy device shared its index.
+const retrieveIndex = async (
+  client: Synnax,
+  { reads }: modbus.server.Server,
+  channels: ReadChannel[],
+): Promise<channel.Key | null> => {
+  const own = new Set(channels.map((c) => c.channel).filter((k) => k !== 0));
+  const index = (reads.find((b) => own.has(b.channel)) ?? reads.at(0))?.index;
+  if (index == null || !(await channelExists(client, index))) return null;
+  return index;
+};
 
-    const toCreate: ReadChannel[] = [];
-    for (const c of config.channels) {
-      const key = readMapKey(c);
-      const existing = dev.properties.read.channels[key];
-      if (existing == null) toCreate.push(c);
-      else
-        try {
-          await client.channels.retrieve(existing);
-        } catch (e) {
-          if (NotFoundError.matches(e)) toCreate.push(c);
-          else throw errors.fromUnknown(e);
-        }
-    }
-    if (toCreate.length > 0) {
-      modified = true;
-      const channels = await client.channels.create(
+const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, config) => {
+  if (config.device == null) throw new Error("Select a server for the task");
+  const server = await client.modbus.servers.retrieve({ key: config.device });
+  const safeName = channel.escapeInvalidName(server.name);
+  let index = await retrieveIndex(client, server, config.channels);
+  let createdIndex = false;
+  if (index == null) {
+    const created = await client.channels.create({
+      name: `${safeName}_time`,
+      dataType: "timestamp",
+      isIndex: true,
+    });
+    index = created.key;
+    createdIndex = true;
+  }
+  const bound = new Map<string, channel.Key>();
+  const toCreate: ReadChannel[] = [];
+  for (const c of config.channels) {
+    const existing = readChannel(server, c, index);
+    if (await channelExists(client, existing)) bound.set(c.key, existing);
+    else toCreate.push(c);
+  }
+  if (toCreate.length > 0) {
+    let channels: channel.Channel[];
+    try {
+      channels = await client.channels.create(
         toCreate.map((c) => ({
           name: primitive.isNonZero(c.name) ? c.name : readChannelName(safeName, c),
           dataType: readDataType(c) ?? DataType.UINT8.toString(),
-          index: dev.properties.read.index,
+          index,
         })),
       );
-
-      channels.forEach((c, i) => {
-        const channel = toCreate[i];
-        dev.properties.read.channels[readMapKey(channel)] = c.key;
-      });
+    } catch (e) {
+      // Left in place, the new index would take its name from a retry.
+      if (createdIndex) await client.channels.delete(index);
+      throw errors.fromUnknown(e);
     }
-  } finally {
-    if (modified)
-      await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
+    channels.forEach((ch, i) => bound.set(toCreate[i].key, ch.key));
   }
-
   config.channels.forEach((c) => {
-    c.channel = dev.properties.read.channels[readMapKey(c)];
+    c.channel = bound.get(c.key) ?? 0;
   });
-
-  return [config, dev.rack];
+  await bind(client, server, {
+    reads: config.channels.map((c) => ({
+      location: readLocation(c),
+      index,
+      channel: c.channel,
+    })),
+  });
+  return [config, server.rack];
 };
 
 export const Read = Task.wrapForm({

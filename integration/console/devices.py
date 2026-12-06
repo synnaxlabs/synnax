@@ -43,6 +43,7 @@ class DevicesClient(ResourceClient):
 
     RACK_PREFIX = "rack:"
     DEVICE_PREFIX = "device:"
+    MODBUS_SERVER_PREFIX = "modbus_server:"
 
     def __init__(self, *, layout: LayoutClient, client: sy.Synnax):
         super().__init__(layout)
@@ -132,23 +133,24 @@ class DevicesClient(ResourceClient):
         return sy.Rack.model_validate_json(self.layout.read_clipboard())
 
     def _ensure_device_visible(self, name: str) -> Locator | None:
-        """Expand ancestor nodes so a device becomes visible in the tree.
+        """Expand ancestor nodes so a device or a Modbus server becomes visible in the
+        tree.
 
-        Uses the Python client to look up the device's ancestry, then
-        expands nodes in order: rack → groups → parent chassis → groups.
+        Uses the Python client to look up the item's rack, then expands nodes in
+        order: rack → groups → parent chassis → groups.
 
-        :param name: Name of the device.
-        :returns: The Locator if the device is now visible, None otherwise.
+        :param name: Name of the device or Modbus server.
+        :returns: The Locator if the item is now visible, None otherwise.
         """
         self.show_toolbar()
-        item = self.tree.find_by_name(self.DEVICE_PREFIX, name, exact=False)
+        item = self._find_device_or_server(name)
         if item is not None:
             return item
-        device = self.client.devices.retrieve(name=name, ignore_not_found=True)
-        if device is None:
+        rack_key = self._retrieve_rack_key(name)
+        if rack_key is None:
             return None
-        # Expand the rack that owns this device, waiting for it to appear.
-        rack = self.client.racks.retrieve(device.rack)
+        # Expand the rack that owns this item, waiting for it to appear.
+        rack = self.client.racks.retrieve(rack_key)
         rack_item = self.tree.find_by_name(self.RACK_PREFIX, rack.name, exact=False)
         if rack_item is None:
             self.layout.page.locator(f"div[id^='{self.RACK_PREFIX}']").filter(
@@ -166,7 +168,24 @@ class DevicesClient(ResourceClient):
             if item.is_visible() and not self.tree.is_expanded(item):
                 self.tree.expand(item)
         self._expand_visible_groups()
-        return self.tree.find_by_name(self.DEVICE_PREFIX, name, exact=False)
+        return self._find_device_or_server(name)
+
+    def _find_device_or_server(self, name: str) -> Locator | None:
+        """Find a visible device or Modbus server item by name."""
+        for prefix in (self.DEVICE_PREFIX, self.MODBUS_SERVER_PREFIX):
+            item = self.tree.find_by_name(prefix, name, exact=False)
+            if item is not None:
+                return item
+        return None
+
+    def _retrieve_rack_key(self, name: str) -> int | None:
+        """Return the rack of the device or Modbus server named name, or None if
+        neither exists."""
+        device = self.client.devices.retrieve(name=name, ignore_not_found=True)
+        if device is not None:
+            return device.rack
+        servers = self.client.modbus.servers.retrieve(name=[name])
+        return servers[0].rack if servers else None
 
     def _expand_visible_groups(self) -> None:
         """Expand all visible collapsed group nodes."""

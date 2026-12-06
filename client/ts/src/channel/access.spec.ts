@@ -128,14 +128,10 @@ describe("channel", () => {
         dataType: DataType.FLOAT32,
       });
       const rack = await client.racks.create({ name: "test" });
-      const device = await client.devices.create({
-        key: id.create(),
+      const device = await client.modbus.servers.create({
         rack: rack.key,
-        location: "127.0.0.1:502",
         name: "plc",
-        make: "modbus",
-        model: "modbus",
-        properties: {},
+        connection: { transport: "tcp", address: { host: "127.0.0.1" } },
       });
       const task = await rack.createTask({
         name: "read",
