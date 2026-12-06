@@ -157,7 +157,6 @@ class TestAccessClient:
 
     def test_retrieve_by_internal_flag(self, client: sy.Synnax, role: sy.Role) -> None:
         """Should filter policies by internal flag."""
-        # Create a non-internal policy
         created = client.access.policies.create(
             sy.Policy(
                 name="Test Non-Internal Policy",
@@ -174,7 +173,6 @@ class TestAccessClient:
         assert all(p.internal is True for p in internal_policies)
         assert not any(p.key == created.key for p in internal_policies)
 
-        # Retrieve only non-internal policies
         non_internal_policies = client.access.policies.retrieve(internal=False)
         assert all(p.internal is not True for p in non_internal_policies)
         assert any(p.key == created.key for p in non_internal_policies)
@@ -353,7 +351,6 @@ class TestRoleClient:
 
     def test_retrieve_by_internal_flag(self, client: sy.Synnax) -> None:
         """Should filter roles by internal flag."""
-        # Create a non-internal role
         created = client.access.roles.create(
             sy.Role(name="Test Non-Internal Role", description="Test role")
         )
@@ -365,7 +362,6 @@ class TestRoleClient:
         assert all(r.internal is True for r in internal_roles)
         assert not any(r.key == created.key for r in internal_roles)
 
-        # Retrieve only non-internal roles
         non_internal_roles = client.access.roles.retrieve(internal=False)
         assert all(r.internal is not True for r in non_internal_roles)
         assert any(r.key == created.key for r in non_internal_roles)
