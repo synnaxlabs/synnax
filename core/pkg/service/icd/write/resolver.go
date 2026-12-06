@@ -28,6 +28,9 @@ import (
 
 // Write is a write of one ICD message, at a path of a task config.
 type Write struct {
+	// Key is the key of the part of its config that holds the write, unique in the
+	// config.
+	Key string
 	// Path is the path of the write in its config.
 	Path []string
 	// ICD is the key of the ICD that holds the message.
@@ -117,13 +120,15 @@ func (r Resolver) NewChecker(
 // write whose ICD does not exist, which the reference check of the write reports. It
 // also skips a write with no bindings of a message with no fields, because only
 // deploying refuses it. It returns the validation error of the first write that does
-// not build, at the path of its message.
+// not build, at the path of its message, unless keep, when not nil, goes on past it
+// for the key of the write.
 func (r Resolver) Check(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	writes []Write,
 	icds map[icd.Key]icd.ICD,
 	enumerations []enumeration.Enumeration,
+	keep func(key string, err error) bool,
 ) error {
 	c, err := r.NewChecker(ctx, snap, writes, nil, icds, enumerations)
 	if err != nil {
@@ -139,8 +144,10 @@ func (r Resolver) Check(
 			continue
 		}
 		if _, err = newEncoder(w.Message, ic, dataTypes, c.enumerations); err != nil {
-			path := slices.Concat(w.Path, []string{"message"})
-			return validate.PathedError(err, path...)
+			err = validate.PathedError(err, slices.Concat(w.Path, []string{"message"})...)
+			if keep == nil || !keep(w.Key, err) {
+				return err
+			}
 		}
 	}
 	return nil

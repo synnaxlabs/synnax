@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/content"
 )
 
@@ -40,8 +41,14 @@ func (r readResolver) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	name string,
-	cfg *ReadConfig,
+	stored, cfg *ReadConfig,
 ) (func(context.Context, gorp.Tx) error, error) {
+	keep, err := config.Ratchet(stored, func(c *ReadConfig, keep config.Keep) error {
+		return r.reads.Check(ctx, snap, readsOf(c), nil, nil, keep)
+	})
+	if err != nil {
+		return nil, err
+	}
 	in := enumeration.NewPendingInterner()
 	ic, ok, err := v5.ResolveReadConfig(
 		ctx, snap, r.channels, name, cfg, in.Intern, v5.NoteLift(r.ins, cfg.Key),
@@ -53,7 +60,7 @@ func (r readResolver) resolve(
 	if ok {
 		icds[ic.Key] = ic
 	}
-	err = r.reads.Check(ctx, snap, readsOf(cfg), icds, in.Pending())
+	err = r.reads.Check(ctx, snap, readsOf(cfg), icds, in.Pending(), keep)
 	if err != nil || !ok {
 		return nil, err
 	}
@@ -86,7 +93,7 @@ func (r readResolver) checkReferences(
 	cfg *ReadConfig,
 ) error {
 	reads := readsOf(cfg)
-	if err := r.reads.Check(ctx, snap, reads, nil, nil); err != nil {
+	if err := r.reads.Check(ctx, snap, reads, nil, nil, nil); err != nil {
 		return err
 	}
 	return r.reads.CheckBound(ctx, snap, reads)
@@ -123,6 +130,7 @@ func readsOf(cfg *ReadConfig) []read.Read {
 	for i, ep := range cfg.Endpoints {
 		if !ep.Disabled && ep.ICD != nil {
 			reads = append(reads, read.Read{
+				Key:      ep.Key,
 				Path:     []string{"endpoints", strconv.Itoa(i)},
 				ICD:      *ep.ICD,
 				Messages: ep.Messages,

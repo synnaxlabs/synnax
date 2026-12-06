@@ -474,6 +474,7 @@ var _ = Describe("Service", func() {
 					gorp.Snapshot,
 					string,
 					*arctask.Config,
+					*arctask.Config,
 				) (write, error)
 			)
 			// openResolving opens the store on a DB of its own, as two stores of one
@@ -520,7 +521,7 @@ var _ = Describe("Service", func() {
 					_ context.Context,
 					snap gorp.Snapshot,
 					_ string,
-					c *arctask.Config,
+					_, c *arctask.Config,
 				) (write, error) {
 					Expect(snap).ToNot(BeNil())
 					c.Performance = "low"
@@ -542,6 +543,7 @@ var _ = Describe("Service", func() {
 					gorp.Snapshot,
 					string,
 					*arctask.Config,
+					*arctask.Config,
 				) (write, error) {
 					return nil, errors.New("resolve failed")
 				})
@@ -558,7 +560,7 @@ var _ = Describe("Service", func() {
 					_ context.Context,
 					_ gorp.Snapshot,
 					name string,
-					_ *arctask.Config,
+					_, _ *arctask.Config,
 				) (write, error) {
 					names = append(names, name)
 					return nil, nil
@@ -581,7 +583,7 @@ var _ = Describe("Service", func() {
 						_ context.Context,
 						_ gorp.Snapshot,
 						_ string,
-						c *arctask.Config,
+						_, c *arctask.Config,
 					) (write, error) {
 						key := c.GorpKey()
 						return func(ctx context.Context, tx gorp.Tx) error {
@@ -604,6 +606,7 @@ var _ = Describe("Service", func() {
 					context.Context,
 					gorp.Snapshot,
 					string,
+					*arctask.Config,
 					*arctask.Config,
 				) (write, error) {
 					return func(context.Context, gorp.Tx) error {

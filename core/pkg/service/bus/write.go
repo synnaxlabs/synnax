@@ -27,6 +27,7 @@ func framedWrites(targets []WriteTarget) []write.Write {
 			continue
 		}
 		writes = append(writes, write.Write{
+			Key:     t.Key,
 			Path:    []string{"targets", strconv.Itoa(i)},
 			ICD:     t.ICD,
 			Message: t.Message,

@@ -349,7 +349,7 @@ var _ = Describe("Task", Ordered, func() {
 					_ context.Context,
 					_ gorp.Snapshot,
 					name string,
-					_ *kafka.ReadConfig,
+					_, _ *kafka.ReadConfig,
 				) (func(context.Context, gorp.Tx) error, error) {
 					names = append(names, name)
 					return nil, nil

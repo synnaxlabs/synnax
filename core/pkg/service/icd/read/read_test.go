@@ -223,7 +223,7 @@ var _ = Describe("Read", func() {
 		) {
 			Expect(resolver.Check(ctx, db, []read.Read{
 				readAt(0, plant.Key, readOf(status, bind(temp, valueKey))),
-			}, icds, nil)).To(Succeed())
+			}, icds, nil, nil)).To(Succeed())
 		})
 
 		It("Should let reads that are not framed read one message twice", func(
@@ -232,7 +232,7 @@ var _ = Describe("Read", func() {
 			Expect(resolver.Check(ctx, db, []read.Read{
 				readAt(0, plant.Key, readOf(status, bind(temp, valueKey))),
 				readAt(1, plant.Key, readOf(status, bind(temp, pressureKey))),
-			}, icds, nil)).To(Succeed())
+			}, icds, nil, nil)).To(Succeed())
 		})
 
 		It("Should return the error of the first read that it refuses", func(
@@ -242,7 +242,7 @@ var _ = Describe("Read", func() {
 				readAt(0, plant.Key, readOf(status, bind(temp, valueKey))),
 				readAt(1, plant.Key, readOf(status, bind(state, valueKey))),
 				readAt(2, plant.Key, icd.ReadMessage{Message: uuid.New()}),
-			}, icds, nil)).To(MatchError(
+			}, icds, nil, nil)).To(MatchError(
 				"reads.1.messages.0.bindings.0.channel: field state of kind string " +
 					"cannot read into channel value of data type float64",
 			))
@@ -254,7 +254,7 @@ var _ = Describe("Read", func() {
 			Expect(resolver.Check(ctx, db, []read.Read{
 				readAt(0, plant.Key, readOf(status, bind(temp, valueKey))),
 				readAt(1, plant.Key, readOf(status, bind(temp, levelKey))),
-			}, icds, nil)).To(MatchError(
+			}, icds, nil, nil)).To(MatchError(
 				"reads.1.messages.0: channel 1 is also written by reads.0.messages.0",
 			))
 		})

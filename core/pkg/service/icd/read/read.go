@@ -36,6 +36,9 @@ import (
 
 // Read is a read of messages of an ICD, at a path of a task config.
 type Read struct {
+	// Key is the key of the part of its config that holds the read, unique in the
+	// config.
+	Key string
 	// Path is the path of the read in its config.
 	Path []string
 	// ICD is the key of the ICD that holds the messages.
@@ -169,47 +172,60 @@ func (r Resolver) Hash(
 // enumerations holds the enumerations that a write has yet to create, as in NewChecker.
 // The framed reads share one stream, so they must then frame it the same way, read each
 // message once, and read messages of one format. It returns the validation error of the
-// first problem.
+// first problem, unless keep, when not nil, goes on past it for the key of its read.
 func (r Resolver) Check(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	reads []Read,
 	icds map[icd.Key]icd.ICD,
 	enumerations []enumeration.Enumeration,
+	keep func(key string, err error) bool,
 ) error {
 	c, err := r.NewChecker(ctx, snap, reads, nil, icds, enumerations)
 	if err != nil {
 		return err
 	}
 	for _, rd := range reads {
-		if err = c.Read(rd); err != nil {
+		if err = pass(keep, rd, c.Read(rd)); err != nil {
 			return err
 		}
 	}
 	for _, rd := range reads {
-		if err = c.claimIndexes(rd); err != nil {
+		if err = pass(keep, rd, c.claimIndexes(rd)); err != nil {
 			return err
 		}
 	}
 	return c.checkStream(lo.Filter(reads, func(rd Read, _ int) bool {
 		_, held := c.icds[rd.ICD]
 		return rd.Framed && held
-	}))
+	}), keep)
+}
+
+// pass returns nil when keep, when not nil, goes on past err, the error of rd, and else
+// err.
+func pass(keep func(key string, err error) bool, rd Read, err error) error {
+	if err == nil || (keep != nil && keep(rd.Key, err)) {
+		return nil
+	}
+	return err
 }
 
 // checkStream returns a validation error when reads, which share one stream and pass
 // Read, frame the stream differently, read one message twice, or read messages of
-// different formats. A message name includes its ICD when reads have more than one.
-func (c Checker) checkStream(reads []Read) error {
+// different formats, unless keep goes on past it. A message name includes its ICD when
+// reads have more than one.
+func (c Checker) checkStream(reads []Read, keep func(key string, err error) bool) error {
 	if len(reads) == 0 {
 		return nil
 	}
 	first := c.icds[reads[0].ICD]
 	for _, rd := range reads {
 		if ic := c.icds[rd.ICD]; !reflect.DeepEqual(ic.Framing, first.Framing) {
-			return validate.PathedError(validate.Errorf(
+			if err := pass(keep, rd, validate.PathedError(validate.Errorf(
 				"ICDs %s and %s frame the stream differently", first.Name, ic.Name,
-			), slices.Concat(rd.Path, []string{"icd"})...)
+			), slices.Concat(rd.Path, []string{"icd"})...)); err != nil {
+				return err
+			}
 		}
 	}
 	several := slices.ContainsFunc(reads, func(rd Read) bool {
@@ -243,18 +259,22 @@ func (c Checker) checkStream(reads []Read) error {
 			}
 			read := message{icd: ic.Key, key: rm.Message}
 			if seen.Contains(read) {
-				return validate.PathedError(
+				if err := pass(keep, rd, validate.PathedError(
 					validate.Errorf("message %s is read twice", name),
 					path...,
-				)
+				)); err != nil {
+					return err
+				}
 			}
 			seen.Add(read)
 			if format := msg.Payload.Format(); firstFormat == "" {
 				firstName, firstFormat = name, format
 			} else if format != firstFormat {
-				return validate.PathedError(validate.Errorf(
+				if err := pass(keep, rd, validate.PathedError(validate.Errorf(
 					"messages %s and %s have different formats", firstName, name,
-				), path...)
+				), path...)); err != nil {
+					return err
+				}
 			}
 		}
 	}

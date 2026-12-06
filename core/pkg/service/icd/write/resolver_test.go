@@ -246,6 +246,7 @@ var _ = Describe("Resolver", func() {
 				writes,
 				map[icd.Key]icd.ICD{given.Key: given},
 				nil,
+				nil,
 			)
 		}
 
@@ -288,6 +289,7 @@ var _ = Describe("Resolver", func() {
 					db,
 					[]write.Write{writeAt(0, valves.Key, wm)},
 					map[icd.Key]icd.ICD{valves.Key: valves},
+					nil,
 					nil,
 				)
 			}
@@ -350,7 +352,7 @@ var _ = Describe("Resolver", func() {
 				)
 				Expect(resolver.Check(ctx, db, []write.Write{w}, map[icd.Key]icd.ICD{
 					ic.Key: ic,
-				}, nil)).To(matcher)
+				}, nil, nil)).To(matcher)
 			},
 			Entry(
 				"its own data type",
@@ -622,6 +624,7 @@ var _ = Describe("Resolver", func() {
 					[]write.Write{writeAt(0, valves.Key, wm)},
 					map[icd.Key]icd.ICD{valves.Key: valves},
 					nil,
+					nil,
 				)
 			}
 			Expect(checkFixed(1)).To(Succeed())
@@ -656,6 +659,7 @@ var _ = Describe("Resolver", func() {
 					[]write.Write{writeAt(0, valves.Key, writeOf(m, bind(pos)))},
 					map[icd.Key]icd.ICD{valves.Key: valves},
 					enumerations,
+					nil,
 				)
 			}
 			Expect(checkWith([]enumeration.Enumeration{pending})).To(Succeed())
