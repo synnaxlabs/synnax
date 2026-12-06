@@ -41,19 +41,22 @@ permissions:
 concurrency:
   group:
     ${{ github.workflow }}-${{ (github.event_name == 'status' && (github.event.context
-    != 'license/cla' || github.event.branches[0])) && github.run_id || inputs.pr ||
-    github.event.sha }}
+    != 'license/cla' || github.event.branches[0] &&
+    !startsWith(github.event.branches[0].name, 'dependabot/'))) && github.run_id ||
+    inputs.pr || github.event.sha }}
   cancel-in-progress: false
 
 jobs:
   gate:
     # The ruleset matches check runs by name too, so a skipped job named Review gate
-    # would block the merge. CLA Assistant reports on every pull request, but only the
-    # gate of a fork reads it, and a fork's commit is on no branch of the repository.
+    # would block the merge. CLA Assistant reports on every pull request, but only a
+    # fork, on no branch of the repository, and Dependabot, which Relay - Pull request
+    # skips, need the status to start the gate.
     name: Report review gate
     if:
       github.event_name == 'workflow_dispatch' || (github.event.context == 'license/cla'
-      && !github.event.branches[0])
+      && (!github.event.branches[0] || startsWith(github.event.branches[0].name,
+      'dependabot/')))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
