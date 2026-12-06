@@ -26,7 +26,7 @@ type Single<K extends record.Key> = Request & { key: K };
 /** A record whose retrieve can fill the resources that use it. */
 type Used<K extends record.Key> = Keyed<K> & object & { uses?: unknown[] };
 
-/** The least time between two refetches of uses. */
+/** Limits refetches of uses to one per interval while changes keep coming. */
 const REFETCH_INTERVAL = TimeSpan.milliseconds(100);
 
 /** The channel on which the Core names the records whose holders changed. */
