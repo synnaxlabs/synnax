@@ -12,6 +12,7 @@ import type { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { deep, type TimeStamp } from "@synnaxlabs/x";
+import type { ReactNode } from "react";
 
 import { Framer } from "@/platform/framer";
 import { Rack } from "@/platform/rack";
@@ -66,13 +67,20 @@ export interface DeployFailure {
   status: status.Status;
   /** The time of the task status when the deploy failed. Absent for no status. */
   taskStatusTime?: TimeStamp;
+  /** The hash of the config that the deploy tried. */
+  configHash: string;
 }
 
 export interface ControlsProps extends Flex.BoxProps {
   /** Whether a deploy runs and has not sent its start command yet. */
   configuring?: boolean;
-  /** Shown in place of the task status until the Core sends a new task status. */
+  /**
+   * Shown in place of the task status until the Core sends a new task status, or until
+   * the config differs from the one that the deploy tried.
+   */
   failure?: DeployFailure;
+  /** The tooltip of Redeploy. Defaults to a text that says the config changed. */
+  redeployTooltip?: ReactNode;
   /** Runs the deploy pipeline: configure, save the row, issue start. */
   onDeploy: () => void;
   /** Issues a stop command to the live instance. */
@@ -83,11 +91,13 @@ export interface ControlsProps extends Flex.BoxProps {
 export const Controls = ({
   configuring = false,
   failure,
+  redeployTooltip,
   onDeploy,
   onStop,
   ...props
 }: ControlsProps) => {
   const taskStatus = useStatus();
+  const configHash = Form.useFieldValue(formPath.configHash);
   const running = useIsRunning();
   const key = useKey();
   const drifted = useDrifted();
@@ -124,7 +134,8 @@ export const Controls = ({
     });
   else if (
     failure != null &&
-    failure.taskStatusTime?.valueOf() === taskStatus?.time.valueOf()
+    failure.taskStatusTime?.valueOf() === taskStatus?.time.valueOf() &&
+    failure.configHash === configHash
   )
     shownStatus = failure.status;
   else if (warning != null && !running)
@@ -143,6 +154,7 @@ export const Controls = ({
       running={running}
       drifted={drifted}
       startDeploys={undeployed}
+      redeployTooltip={redeployTooltip}
       hideActions={!canControl}
       disabled={(configuring || blocked != null) && !running}
       startStopVariant={startStopVariant}

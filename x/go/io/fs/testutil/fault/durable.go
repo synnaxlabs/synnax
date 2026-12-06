@@ -164,7 +164,6 @@ func (d *disk) writeback(n *node) {
 	n.durable, n.dirty, n.written = slices.Clone(n.data), nil, nil
 }
 
-// entry names one directory entry.
 type entry struct {
 	dir  *node
 	name string

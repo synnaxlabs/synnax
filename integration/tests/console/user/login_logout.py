@@ -17,7 +17,6 @@ class UserLoginLogout(ConsoleCase):
     """Test logging out and logging back in as a different user."""
 
     def run(self) -> None:
-        # Create a new user (as admin)
         username = f"testuser_{random_name()}"
         password = "testpassword123"
         name = "Test User"
@@ -34,11 +33,9 @@ class UserLoginLogout(ConsoleCase):
 
         self.log("User registered, now logging out...")
 
-        # Log out
         self.console.access.log_out()
         self.log("Logged out successfully")
 
-        # Log in as the new user
         self.log(f"Logging in as {username}...")
         self.console.access.log_in(username=username, password=password)
 

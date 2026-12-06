@@ -817,9 +817,28 @@ var _ = Describe("Read task", func() {
 			stat := taskStatus(ctx, t)
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Message).To(Equal("Failed to configure task"))
-			Expect(stat.Description).To(ContainSubstring(message))
+			Expect(stat.Description).To(containSubstringFold(message))
 			Expect(stat.Details.Cmd).To(Equal("cmd-1"))
 		}
+
+		It("Should reject a broker whose settings cannot open a client, and say to "+
+			"edit the broker settings", func(ctx SpecContext) {
+			bad := createBrokerDevice(ctx, rackKey, 0, msgpack.EncodedJSON{"port": 0})
+			_, data := createIndexed(ctx, telem.Float64T)
+			t := newTask(ctx, rackKey, mqtt.ReadTaskType, readConfig(
+				ctx, bad, plainEntry("plant/x", field("v", data[0], "")),
+			))
+			const description = "The port must be 1 to 65535. Edit the broker settings."
+			Expect(factory.ConfigureTask(ctx, t, "cmd-1")).Error().To(MatchError(
+				driver.Failure{
+					Message:     "Invalid broker settings",
+					Description: description,
+				},
+			))
+			stat := taskStatus(ctx, t)
+			Expect(stat.Message).To(Equal("Failed to configure task"))
+			Expect(stat.Description).To(Equal(description))
+		})
 
 		DescribeTable(
 			"Should reject a config that is not valid",
@@ -831,12 +850,12 @@ var _ = Describe("Read task", func() {
 				expectRejected(ctx, cfg, message)
 			},
 			Entry("no broker", func(context.Context) (msgpack.EncodedJSON, string) {
-				return msgpack.EncodedJSON{}, "device: a broker is required"
+				return msgpack.EncodedJSON{}, "a broker is required"
 			}),
 			Entry("a broker that does not exist",
 				func(context.Context) (msgpack.EncodedJSON, string) {
 					return msgpack.EncodedJSON{"device": "missing"},
-						"device: broker missing does not exist"
+						"broker missing does not exist"
 				},
 			),
 			Entry("a device that is not a broker",
@@ -853,7 +872,7 @@ var _ = Describe("Read task", func() {
 						return deviceSvc.NewWriter(tx).Create(ctx, &other)
 					})).To(Succeed())
 					return msgpack.EncodedJSON{"device": other.Key},
-						"device: Card is not an MQTT broker"
+						"Card is not an MQTT broker"
 				},
 			),
 			Entry("no enabled entries",
@@ -862,12 +881,12 @@ var _ = Describe("Read task", func() {
 					entry := plainEntry("plant/x", field("v", data[0], ""))
 					entry["disabled"] = true
 					return readConfig(ctx, dev, entry),
-						"entries: the task has no enabled entries"
+						"the task has no enabled entries"
 				},
 			),
 			Entry("a null entry", func(context.Context) (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"device": dev.Key, "entries": []any{nil}},
-					"entries: an entry is null"
+					"the entry is null"
 			}),
 			Entry("a topic with a wildcard",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
@@ -882,7 +901,7 @@ var _ = Describe("Read task", func() {
 					_, data := createIndexed(ctx, telem.Float64T)
 					entry := plainEntry("plant/x", field("v", data[0], ""))
 					entry["qos"] = "bogus"
-					return readConfig(ctx, dev, entry), `qos: unknown value "bogus"`
+					return readConfig(ctx, dev, entry), `unknown QoS "bogus"`
 				},
 			),
 			Entry("a topic that appears two times",
@@ -893,7 +912,7 @@ var _ = Describe("Read task", func() {
 						ctx, dev,
 						plainEntry("plant/x", field("a", a[0], "/a")),
 						plainEntry("plant/x", field("b", b[0], "/b")),
-					), "entries: topic plant/x appears more than once"
+					), "topic plant/x appears more than once"
 				},
 			),
 			Entry("a channel that does not exist",
@@ -906,8 +925,7 @@ var _ = Describe("Read task", func() {
 						"pointer": "",
 					}
 					return readConfig(ctx, dev, plainEntry("plant/x", missing)),
-						"entries.0.messages.0.bindings.0.channel: channel 4000000 " +
-							"does not exist"
+						"channel 4000000 does not exist"
 				},
 			),
 			Entry("an entry value that does not fit the channel",
@@ -940,8 +958,7 @@ var _ = Describe("Read task", func() {
 							plainEntry("plant/x", field("v", data[0], "")),
 							plainEntry("plant/y", field("v", data[0], "")),
 						), fmt.Sprintf(
-							"entries.1.messages.0.bindings.0.channel: channel %d is "+
-								"also written by "+
+							"channel %d is also written by "+
 								"entries.0.messages.0.bindings.0.channel",
 							data[0].Key(),
 						)
