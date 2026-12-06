@@ -82,6 +82,24 @@ cc_library(
     ],
 )
 
+cc_test(
+    name = "socketcan_test",
+    size = "small",
+    srcs = ["socketcan_test.cpp"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        ":frame",
+        ":link",
+        ":socketcan",
+        "//client/cpp/can",
+        "//client/cpp/icd",
+        "//driver/transport",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "tasks",
     srcs = [
