@@ -176,10 +176,10 @@ const receivePreloadedStateAndListen = async <
  * based on the platform you are running on (Tauri, etc.).
  * @param options.debug - If true, Drift will log debug information to the console.
  * @default false
- * @param props.enablePrerender - If true, Drift will create an invisible, pre-rendered
+ * @param options.enablePrerender - If true, Drift will create an invisible, pre-rendered
  * window before it is needed. While it adds an additional process to your application,
  * it also dramatically reduces the time it takes to open a new window. @default true
- * @param props.defaultWindowProps - A partial set of window props to merge with the
+ * @param options.defaultWindowProps - A partial set of window props to merge with the
  * props passed to drift.createWindow. This is useful for setting default window
  * properties, especially with prerendering. @default {}
  * @returns A !PROMISE! that resolves to a Redux store. This is necessary because the
