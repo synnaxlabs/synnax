@@ -1177,6 +1177,7 @@ jobs:
       ${{ !cancelled() && inputs.release_tag != '' && (inputs.core || inputs.driver) &&
       needs.setup.outputs.matrix != '[]' && !contains(needs.*.result, 'failure') &&
       !contains(needs.*.result, 'cancelled') }}
+    environment: release-signing
     runs-on: ubuntu-latest
     permissions:
       contents: write
