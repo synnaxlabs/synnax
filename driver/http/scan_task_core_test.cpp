@@ -58,7 +58,7 @@ TEST(HTTPScanTaskCore, SampleReturnsShapes) {
     EXPECT_EQ(status.message, "Sampled endpoint");
     EXPECT_EQ(status.details.cmd, "cmd-1");
     ASSERT_TRUE(status.details.data.has_value());
-    const x::json::json data = *status.details.data;
+    const x::json::json data = status.details.data.value();
     EXPECT_EQ(
         data["samples"],
         x::json::json::array({{
