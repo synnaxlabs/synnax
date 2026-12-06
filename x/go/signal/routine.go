@@ -49,8 +49,8 @@ FailureReason: %s,
 type (
 	RoutineState uint8
 	panicPolicy  uint8
-	// contextPolicy is a private enum to keep enabling us to use the CancelOnExit()
-	// and CancelOnFail() options pattern.
+	// contextPolicy is a private enum to keep enabling us to use the CancelOnFail()
+	// option pattern.
 	contextPolicy uint8
 )
 
@@ -161,9 +161,7 @@ func WithRetryOnPanic(maxRetries ...int) RoutineOption {
 	}
 }
 
-// CancelOnFail instructs the goroutine to cancel upon failing (error)
-// If CancelOnFail or CancelOnExit is already called, this overrides the previous
-// configuration.
+// CancelOnFail instructs the goroutine to cancel upon failing (error).
 func CancelOnFail() RoutineOption {
 	return func(r *routineOptions) {
 		r.contextPolicy = cancelOnFail
@@ -194,16 +192,14 @@ type routineOptions struct {
 
 type routine struct {
 	// span traces the goroutine's execution.
-	span alamos.Span
-	ctx  *core
-	L    *alamos.Logger
-	// state represents the current state of the routine
+	span  alamos.Span
+	ctx   *core
+	L     *alamos.Logger
 	state struct {
 		// err is the error that cause the routine to exit.
 		err   error
 		state RoutineState
 	}
-	// breaker is the circuit breaker used in the goroutine
 	breaker breaker.Breaker
 	routineOptions
 }

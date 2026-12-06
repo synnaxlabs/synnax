@@ -285,7 +285,10 @@ func (x *RetrieveRequest) GetIncludeStatus() bool {
 type RetrieveResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// tasks are the tasks the request selects.
-	Tasks         []*pb.Task `protobuf:"bytes,1,rep,name=tasks,proto3" json:"tasks,omitempty"`
+	Tasks []*pb.Task `protobuf:"bytes,1,rep,name=tasks,proto3" json:"tasks,omitempty"`
+	// seq is the number of the last commit that the retrieve reads. The response holds
+	// each action batch with a seq at or below it.
+	Seq           uint64 `protobuf:"varint,2,opt,name=seq,proto3" json:"seq,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -327,6 +330,13 @@ func (x *RetrieveResponse) GetTasks() []*pb.Task {
 	return nil
 }
 
+func (x *RetrieveResponse) GetSeq() uint64 {
+	if x != nil {
+		return x.Seq
+	}
+	return 0
+}
+
 var File_core_pkg_api_task_pb_task_proto protoreflect.FileDescriptor
 
 const file_core_pkg_api_task_pb_task_proto_rawDesc = "" +
@@ -352,9 +362,10 @@ const file_core_pkg_api_task_pb_task_proto_rawDesc = "" +
 	"\x06_whereB\b\n" +
 	"\x06_orderB\b\n" +
 	"\x06_afterB\b\n" +
-	"\x06_limit\"?\n" +
+	"\x06_limit\"Q\n" +
 	"\x10RetrieveResponse\x12+\n" +
-	"\x05tasks\x18\x01 \x03(\v2\x15.service.task.pb.TaskR\x05tasks*?\n" +
+	"\x05tasks\x18\x01 \x03(\v2\x15.service.task.pb.TaskR\x05tasks\x12\x10\n" +
+	"\x03seq\x18\x02 \x01(\x04R\x03seq*?\n" +
 	"\n" +
 	"OrderField\x12\x1b\n" +
 	"\x17ORDER_FIELD_UNSPECIFIED\x10\x00\x12\x14\n" +

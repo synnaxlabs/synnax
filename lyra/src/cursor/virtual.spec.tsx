@@ -13,35 +13,7 @@ import { type ReactElement, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Cursor } from "@/cursor";
-
-// useVirtualDrag drives the gesture through pointer capture (el.onpointermove, plus a
-// once-only pointerup listener on the element). The shared setup file stubs the capture
-// APIs with no-ops, so install a faithful per-element implementation and restore the
-// stubs afterwards.
-const installPointerCapture = () => {
-  const captured = new WeakMap<HTMLElement, Set<number>>();
-  const setPointerCapture = vi.fn(function (this: HTMLElement, id: number) {
-    const ids = captured.get(this) ?? new Set<number>();
-    ids.add(id);
-    captured.set(this, ids);
-  });
-  const releasePointerCapture = vi.fn(function (this: HTMLElement, id: number) {
-    captured.get(this)?.delete(id);
-  });
-  const hasPointerCapture = vi.fn(function (this: HTMLElement, id: number) {
-    return captured.get(this)?.has(id) ?? false;
-  });
-  HTMLElement.prototype.setPointerCapture = setPointerCapture;
-  HTMLElement.prototype.releasePointerCapture = releasePointerCapture;
-  HTMLElement.prototype.hasPointerCapture = hasPointerCapture;
-  return { setPointerCapture, releasePointerCapture, hasPointerCapture };
-};
-
-const restorePointerCapture = () => {
-  HTMLElement.prototype.setPointerCapture = () => {};
-  HTMLElement.prototype.releasePointerCapture = () => {};
-  HTMLElement.prototype.hasPointerCapture = () => false;
-};
+import { installPointerCapture, restorePointerCapture } from "@/cursor/testutil";
 
 type VirtualProps = Omit<Cursor.UseVirtualDragProps, "ref">;
 

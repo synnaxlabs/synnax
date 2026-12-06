@@ -615,6 +615,7 @@ class Client:
         if retrieve_if_name_exists:
             res = self.retrieve(names=[r.name for r in to_create])
             if is_single and len(res) > 1:
+                name, time_range = to_create[0].name, to_create[0].time_range
                 filtered = [r for r in res if r.time_range == time_range]
                 if len(filtered) == 0:
                     raise NotFoundError(

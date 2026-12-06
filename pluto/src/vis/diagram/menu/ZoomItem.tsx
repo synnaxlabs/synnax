@@ -11,8 +11,8 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { ReactElement } from "react";
 
+import { ZOOM_COMMANDS } from "@/vis/diagram/Commands";
 import { useContext } from "@/vis/diagram/Context";
-import { ZOOM_TRIGGERS } from "@/vis/diagram/triggers";
 import type { View } from "@/vis/diagram/view";
 
 interface Entry {
@@ -43,7 +43,7 @@ export const ZoomItem = ({ command, ...rest }: ZoomItemProps): ReactElement => {
     <Menu.Item
       itemKey={`zoom-${command}`}
       onClick={() => zoom(command)}
-      triggerIndicator={ZOOM_TRIGGERS[command][0]}
+      shortcut={ZOOM_COMMANDS[command]}
       {...rest}
     >
       {icon}
