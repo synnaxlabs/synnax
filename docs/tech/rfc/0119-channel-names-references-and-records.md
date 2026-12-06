@@ -169,7 +169,7 @@ Channel struct {
   of the name is a user channel: `Declare` renames it with the first free suffix, writes
   a warning status, and creates the built-in at once, since its callers take the key at
   open (`core/pkg/service/task/service.go:231-250`). The rename edits no text, as on
-  `main` (`core/pkg/service/channel/builtin.go:166-190`): text that names the old path
+  `main` (`core/pkg/service/channel/builtin.go:166-195`): text that names the old path
   binds the built-in at its next compile. Until Phase 31 it looks in every folder. A
   release that changes the shape of a built-in ships a migration that edits the record
   in place.
@@ -349,7 +349,7 @@ Channel struct {
   the caller cannot retrieve. Clients fetch `uses` again on one Core signal for every
   record type, `sy_reference_change`: one frame per commit that changes a link, naming
   each target whose holders changed by resource type and key, and no holder. A subject
-  gets a target's sample when it can retrieve the target.
+  gets a target's sample only when it can retrieve the target.
 - **Retarget**: Oracle generates `Retarget func(e *E, to map[T]T)` for every key
   reference. The retargets of one action apply as one map, so a swap swaps the lines of
   a plot and keeps their styles. `Table.Retarget(from, to)` of `main`
@@ -536,10 +536,10 @@ The example value is 86 B. The Pebble key is `gorp.Calculation` and the 16 key b
   measurement and binds the new holder at the next compile. A token whose path no
   channel holds after the action gets `update_text`, with no choice. A tombstone's path
   counts as held: a token that names it follows the tombstone when the action changes
-  that path, so the text binds at the heal. In a swap, this rule decides each token. All
-  edits of one holder come from one lex. The helper is a pure function in `arc/go`
-  (precedent: `arc/go/lsp/rename.go:114`). The Arc service writes text actions, as the
-  Core already does (`core/pkg/service/arc/actions.go:106`).
+  that path, so the text binds at the heal. All edits of one holder come from one lex.
+  The helper is a pure function in `arc/go` (precedent: `arc/go/lsp/rename.go:114`). The
+  Arc service writes text actions, as the Core already does
+  (`core/pkg/service/arc/actions.go:106`).
 - **Form**: An edit writes the bare form only when every segment is an identifier and
   none is an Arc keyword, literal, or type name, and the name does not clash with a
   variable or a module member. Until the quotes land, an edit of any other path is not
@@ -602,7 +602,7 @@ map probe and a 1 to 2 µs keyed read. The sibling index costs about 175 B per c
 
 | Path                             | Target                                                                                                                                                                | Sketch                                                                                                                                                                    |
 | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Retrieve by key; by name         | Within 5% of base's time on the same API benchmark, no more allocations. On the bench host: a page of 100 at most 1.34 x F_keys(100), one key at most 6.0 x F_keys(1) | Same paths; the v3 value is 16 B smaller. Base: a page is 1.27 x F_keys(100) and one key 5.7 x F_keys(1), since the API call adds access and translation to the Gorp read |
+| Retrieve by key; by name         | Within 5% of base's time on the same API benchmark, no more allocations. On the bench host: a page of 100 at most 1.34 x F_keys(100), one key at most 6.0 x F_keys(1) | Same paths; the v3 value is 17 B smaller. Base: a page is 1.27 x F_keys(100) and one key 5.7 x F_keys(1), since the API call adds access and translation to the Gorp read |
 | Retrieve by path, depth d        | <= (d + 1) x F_name, no scan                                                                                                                                          | d + 1 probes, 1 read: 1.5 µs at depth 3                                                                                                                                   |
 | Path fill, page of 100           | <= 1.5 x the page; 0 when not asked                                                                                                                                   | 10 folders per level: 30 reads against 100                                                                                                                                |
 | Create, rename, move             | <= 1.10 x F_create per entry that adds no link                                                                                                                        | 3 probes with the tombstone index, 1 staged entry: 0.5 µs; a create keeps one name query per batch                                                                        |
@@ -791,7 +791,8 @@ or without the flag.
   (`core/pkg/api/bind/write.go:188`), so no plan shows a record that the caller cannot
   see. The `kept` count names no record and is not checked. Applying an entry needs
   update access on its record, or delete access for a delete. An entry that the caller
-  may not apply fails the apply with an access error that names its record.
+  may not apply fails the apply with an access error, which names the record only when
+  the caller can retrieve it.
 - **Running tasks**: A delete stops each running task that it removes before its record
   goes, as `/task/delete` does. The task's `impact.Deleter` holds an optional stop hook.
   The apply route's prepare phase finds the tasks to stop, checks delete access on each,
@@ -810,14 +811,14 @@ or without the flag.
   none, and the API refuses one that holds a pick.
 - **Routes**: `/impact/plan` and `/impact/apply` take one change union, with a record
   arm that `impact` serves and the channel tree arms that `channel/tree` serves. The
-  response holds an `impact.Plan`, keyed like the change. The change union and the route
-  types live in their own schema, `schemas/synnax/impact_api.oracle`, which imports
-  `impact`, `channel`, and `group`. `impact.oracle` keeps the plan, its entries, and the
-  effect list, and imports only `resource`. A plan carries a token, an 8 B xxHash-64
-  over length-prefixed fields: the change and each entry. A pick names an entry by its
-  record and covers every change of that record in the plan. A tombstone entry carries
-  its `path`, with segments joined by `.`. The Console shows one dialog for every plan;
-  the clients, imports, and Git apply pass picks.
+  response holds an `impact.Plan`. The change union and the route types live in their
+  own schema, `schemas/synnax/impact_api.oracle`, which imports `impact`, `channel`, and
+  `group`. `impact.oracle` keeps the plan, its entries, and the effect list, and imports
+  only `resource`. A plan carries a token, an 8 B xxHash-64 over length-prefixed fields:
+  the change and each entry. A pick names an entry by its record and covers every change
+  of that record in the plan. A tombstone entry carries its `path`, with segments joined
+  by `.`. The Console shows one dialog for every plan; the clients, imports, and Git
+  apply pass picks.
 - **Check at apply**: Parses and lexing run outside the write lock. Under it, the Core
   plans the Gorp entries again and compares each text holder's hash; a holder that
   changed reruns its edit once, inline, with no retry loop. It also lexes each text
@@ -910,11 +911,11 @@ later phases do not change. Phase 31 is a small switch, Phase 39 is documentatio
   `channel_name`, sends the local name, as today. Sift channels take the local name, and
   a Sift flow takes the name stored in its config (RFC 0120 §5). Status details that
   hold channel keys stay untracked links.
-- **Phase 3: The whole calculation shape.** Each compile of a calculation fills its
-  `reads` from Phase 3: a save and the graph's start compile, never the migration, which
-  parses no Arc. Phase 26 adds the Arc's lists. Nothing reads `primary` until RFC 0120
-  Phase 21. The `weak` and `direction` tags on its links are live-only and arrive with
-  Phase 1.
+- **Phase 3: The calculation shape.** Each compile of a calculation fills its `reads`
+  from Phase 3: a save and the graph's start compile, never the migration, which parses
+  no Arc. Phase 26 adds the Arc's lists. `primary` lands with its first reader, RFC 0120
+  Phase 21, not in Phase 3. The `weak` and `direction` tags on its links are live-only
+  and arrive with Phase 1.
 
 Waits that the phase table cannot hold: its depends-on cells name only earlier phases of
 this RFC, so a wait on a later phase, on another RFC, or on other work goes here, and
@@ -1010,12 +1011,11 @@ text edits commit in one transaction, and text that does not parse is edited fro
 lexer tokens, so no parse fails a rename (RFC 0082 §5.6).
 
 **6.5 A compile looks each path up again, and nothing pins it.** A path names a
-measurement on a stand, so a sensor moved to another port is a rename of the channel
-that it feeds, and a channel made again at a path is that measurement. An import into
-another Core binds by path, so a remade channel binds the same way. Rejected: an entry
-that pins a name to its first key and fails compile after a delete and a remake, with
-"Save to accept" or a `Rebind` action to move it: it makes text mean a key that the user
-cannot see, and a script that sends the same text again fails on every Core but the
+measurement on a stand, so a channel made again at a path is that measurement. An import
+into another Core binds by path, so a remade channel binds the same way. Rejected: an
+entry that pins a name to its first key and fails compile after a delete and a remake,
+with "Save to accept" or a `Rebind` action to move it: it makes text mean a key that the
+user cannot see, and a script that sends the same text again fails on every Core but the
 first.
 
 **6.6 Two lists on an Arc, one quoted token per path.** One list with a direction
@@ -1057,7 +1057,7 @@ character. Typed paths are not needed: the shared space gives the check.
 **6.13 One plan for every link change.** Observers in each service decide alone, so no
 dialog can show the whole change. A text edit offers no `keep`: a token kept on a path
 that no channel holds fails at the next compile, and its owner gets no word. A caller
-who may not edit a text holder gets a refusal that names it.
+who may retrieve a text holder but not edit it gets a refusal that names it.
 
 **6.14 A path names one channel, with no history.** A rename onto a taken path fails, as
 on `main`. Users change the port in the task and expect the channel to stay, so a moved
