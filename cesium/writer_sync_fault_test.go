@@ -102,6 +102,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		}
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Clock:    idx,
 			Start:    stamps[0],
 		}))
 		defer func() { err = xerrors.Join(err, w.Close()) }()
@@ -125,6 +126,32 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		}
 		return values
 	}
+
+	It("Should refuse a writer on a handoff when its close fails, and let the next "+
+		"writer open", func(ctx SpecContext) {
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    idx,
+			Start:    10 * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(10, 11),
+			telem.NewSeriesV[int64](10, 11),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		next := cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{idx},
+			Clock:    idx,
+			Start:    12 * telem.SecondTS,
+		}
+		faults.segmentSyncs.Store(true)
+		Expect(db.Handoff(ctx, w, next)).Error().To(SatisfyAll(
+			MatchError(errSyncFault),
+			beMarked(cesium.ErrHandoffRefused),
+		))
+		faults.segmentSyncs.Store(false)
+		Expect(MustSucceed(db.OpenWriter(ctx, next)).Close()).To(Succeed())
+	})
 
 	It("Should keep running after a failed directory sync of a new segment, and sync "+
 		"the directory at the next segment", func(ctx SpecContext) {

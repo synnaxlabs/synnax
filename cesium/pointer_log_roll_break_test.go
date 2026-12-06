@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -32,6 +33,7 @@ var _ = Describe("Pointer log roll breaker", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(log.MinFileSize),
 			cesium.WithFileSizeCap(1<<20),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
@@ -51,6 +53,7 @@ var _ = Describe("Pointer log roll breaker", func() {
 		)).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Clock:    idx,
 			Start:    2,
 		}))
 		// Sample i has stamp 2(i + 1) and value i mod 251. The clock's segment reaches
@@ -108,7 +111,8 @@ var _ = Describe("Pointer log roll breaker", func() {
 })
 
 var _ = Describe("Pointer log seek breaker", func() {
-	DescribeTable("Should seek at or before the largest stamp",
+	DescribeTable(
+		"Should seek at or before the largest stamp",
 		func(ctx SpecContext, opts ...cesium.Option) {
 			db := MustSucceed(cesium.Open(
 				ctx,
@@ -116,6 +120,7 @@ var _ = Describe("Pointer log seek breaker", func() {
 				append([]cesium.Option{
 					cesium.WithFS(xfs.NewMem()),
 					cesium.WithRandom(rand.NewPCG(1, 2)),
+					cesium.WithLogFileSize(log.MinFileSize),
 				}, opts...)...,
 			))
 			stop := StartRun(db.Run)
@@ -134,13 +139,20 @@ var _ = Describe("Pointer log seek breaker", func() {
 					Key: data, Index: idx, DataType: telem.Int64T,
 				},
 			)).To(Succeed())
-			Expect(db.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    10 * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(
 				keys,
 				[]telem.Series{
 					telem.NewSeriesSecondsTSV(10, 11),
 					telem.NewSeriesV[int64](10, 11),
 				},
-			))).To(Succeed())
+			), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
 			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 				Channels: []cesium.ChannelKey{data},
 				Bounds:   telem.TimeRangeMax,

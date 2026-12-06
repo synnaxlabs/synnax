@@ -41,6 +41,7 @@ var _ = Describe("Check: a DB.Close that an open writer refuses", func() {
 		)).To(Succeed())
 		stamps := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{index},
+			Clock:    index,
 			Start:    10 * telem.SecondTS,
 		}))
 		MustSucceed2(stamps.Write(ctx, telem.MultiFrame(
@@ -51,6 +52,7 @@ var _ = Describe("Check: a DB.Close that an open writer refuses", func() {
 		Expect(stamps.Close()).To(Succeed())
 		values := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{data},
+			Clock:    index,
 			Start:    10 * telem.SecondTS,
 		}))
 		MustSucceed2(values.Write(ctx, telem.MultiFrame(

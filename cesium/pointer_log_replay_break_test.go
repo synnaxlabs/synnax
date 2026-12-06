@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -98,6 +99,7 @@ var _ = Describe("Pointer log replay breaker", func() {
 				"",
 				cesium.WithFS(fs),
 				cesium.WithPointerLog(),
+				cesium.WithLogFileSize(log.MinFileSize),
 				cesium.WithRandom(rand.NewPCG(9, 9)),
 				cesium.WithExecutor(serial.run),
 			))
@@ -128,6 +130,7 @@ var _ = Describe("Pointer log replay breaker", func() {
 		for range 3 {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
+				Clock:    idx,
 				Start:    (second + 1) * telem.SecondTS,
 			}))
 			for i := range 40 {
@@ -142,7 +145,7 @@ var _ = Describe("Pointer log replay breaker", func() {
 					Expect(w.Sync()).To(Succeed())
 				}
 				if i%17 == 0 {
-					Expect(w.EndDomain(ctx, nil, idx)).To(BeFalse())
+					Expect(w.EndDomain(ctx, nil)).To(BeFalse())
 				}
 			}
 			Expect(w.Close()).To(Succeed())
