@@ -381,18 +381,25 @@ func (e *engine) waitCovered(ctx context.Context, sequence uint64) error {
 	}
 }
 
-// unlink closes the read handles of each segment of dead and removes its file. The
-// orphan pass of the next Open removes a file that unlink fails to remove.
+// unlink closes the read handles of each segment of dead and removes its file. It goes
+// on past a failed segment, and the orphan pass of the next Open removes a file that it
+// fails to remove.
 func (e *engine) unlink(dead []state.Dead) error {
+	var err error
 	for _, d := range dead {
-		if err := errors.Join(
+		if segErr := errors.Join(
 			e.closeHandle(d.Key, d.Segment),
 			e.fs.Remove(segmentName(d.Key, d.Segment)),
-		); err != nil {
-			return errors.Wrap(err, "failed to unlink the file of a dead segment")
+		); segErr != nil {
+			err = errors.Join(err, errors.Wrapf(
+				segErr,
+				"segment %d of channel %d",
+				d.Segment,
+				d.Key,
+			))
 		}
 	}
-	return nil
+	return errors.Wrap(err, "failed to unlink the file of a dead segment")
 }
 
 // segmentHandles holds the read handles of one segment file. A read takes one that no
