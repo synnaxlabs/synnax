@@ -13,7 +13,7 @@ import { useOptionsStore, useReactFlowStoreApi } from "@xyflow/react";
 import { type Ref, useEffect, useImperativeHandle } from "react";
 
 import { Edge } from "@/schematic/edge";
-import { type Hits, useHits } from "@/schematic/useHits";
+import { BOX_SELECTOR, type Hits, useHits } from "@/schematic/useHits";
 import { Diagram } from "@/vis/diagram";
 
 /** CLICK_SLOP is how far, in screen pixels, a press may move and still be a click. */
@@ -63,7 +63,7 @@ export const SelectionClicks = ({
     const handlePointerDown = (e: PointerEvent): void => {
       press =
         e.button === 0 && e.target instanceof Element
-          ? { at: clientOf(e), inBox: e.target.closest(Diagram.BOX_SELECTOR) != null }
+          ? { at: clientOf(e), inBox: e.target.closest(BOX_SELECTOR) != null }
           : null;
     };
     const handleClick = (e: MouseEvent): void => {

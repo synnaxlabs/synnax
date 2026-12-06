@@ -24,7 +24,7 @@ import { Node } from "@/schematic/node";
 import { port } from "@/schematic/port";
 import { useSingleDispatch } from "@/schematic/queries";
 import { tee } from "@/schematic/tee";
-import { useHits } from "@/schematic/useHits";
+import { BOX_SELECTOR, useHits } from "@/schematic/useHits";
 import { Diagram as Base } from "@/vis/diagram";
 
 /** PULL is how far, in screen pixels, the cursor snaps onto a target or a direction. */
@@ -582,7 +582,7 @@ export const usePen = (
       // The box around a selection covers its pipes, so a press in it finds the pipe by
       // position. Holding back the mouse events keeps the box from dragging the
       // selection, and a press that stays still still clicks the pipe.
-      if (e.target.closest(Base.BOX_SELECTOR) != null) {
+      if (e.target.closest(BOX_SELECTOR) != null) {
         const pipe = hits.itemAt(client);
         if (pipe == null || pipeOf(pipe) == null) return;
         e.preventDefault();

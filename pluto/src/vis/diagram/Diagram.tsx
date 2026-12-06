@@ -150,9 +150,6 @@ export const MULTI_SELECT_KEYS: Triggers.Key[] = ["Shift"];
 // empty canvas resets the zoom.
 const ELEMENT_SELECTOR = ".react-flow__node, .react-flow__edge";
 
-/** BOX_SELECTOR matches the box around a selection, which covers its items. */
-export const BOX_SELECTOR = ".react-flow__nodesselection";
-
 export type ClipboardHandler = (
   this: void,
   e: ReactClipboardEvent<HTMLDivElement>,
@@ -222,11 +219,6 @@ export interface DiagramProps
    * that lets the pointer through, or null to keep hit, the node that took the pointer.
    */
   pointedNode?: (client: xy.XY, hit: string | null) => string | null;
-  /**
-   * Returns the node or edge under a client point in the box around a selection, which
-   * covers them, or null. Without it, a press in the box finds no item.
-   */
-  itemAt?: (client: xy.XY) => string | null;
   /**
    * Called when a person deletes the selection, in place of a remove change for each
    * item. It lists the removed nodes and the selected edges, but not the edges joined
@@ -345,7 +337,6 @@ export const create = ({
     onCut,
     onPaste,
     pointedNode,
-    itemAt,
     onDelete,
     onMouseMove,
     onContextMenu,
@@ -536,11 +527,7 @@ export const create = ({
       callback: ({ stage, cursor, target }: Triggers.UseEvent) => {
         const reg = triggerRef.current;
         if (reg == null || stage !== "start" || !box.contains(reg, cursor)) return;
-        const hit =
-          target.closest(BOX_SELECTOR) != null
-            ? itemAt?.(cursor)
-            : target.closest(ELEMENT_SELECTOR);
-        if (hit != null) return;
+        if (target.closest(ELEMENT_SELECTOR) != null) return;
         fitView(fitViewOptions);
       },
     });

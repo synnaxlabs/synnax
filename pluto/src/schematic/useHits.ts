@@ -21,6 +21,9 @@ import { Diagram } from "@/vis/diagram";
  */
 const LINE_REACH = 9;
 
+/** BOX_SELECTOR matches the box around a selection, which covers its items. */
+export const BOX_SELECTOR = ".react-flow__nodesselection";
+
 /** Hits finds what sits under a point on the screen. */
 export interface Hits {
   /** pinnedAt returns the topmost node that a lock holds under the point, or null. */

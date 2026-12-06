@@ -17,7 +17,7 @@ import type { ElementConfig } from "@/schematic/element";
 import { useDispatch } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
 import { tee } from "@/schematic/tee";
-import { useHits } from "@/schematic/useHits";
+import { BOX_SELECTOR, useHits } from "@/schematic/useHits";
 import { Diagram as Base } from "@/vis/diagram";
 
 /** TOUCH is how far, in screen pixels, a dropped symbol finds a pipe to join. */
@@ -178,7 +178,7 @@ export const useSplice = (
       // The box around a selection covers its symbols, so a press in it finds the
       // symbol by position.
       const id =
-        e.target.closest(Base.BOX_SELECTOR) != null
+        e.target.closest(BOX_SELECTOR) != null
           ? hits.itemAt({ x: e.clientX, y: e.clientY })
           : e.target.closest(".react-flow__node")?.getAttribute("data-id");
       const node = id == null ? undefined : nodes().get(id);
