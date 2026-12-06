@@ -17,7 +17,7 @@ import { describeResourceItem } from "@/platform/tree/testutil";
 describeResourceItem("Kafka cluster tree item", {
   noun: "cluster",
   typeName: "Kafka cluster",
-  items: Kafka.Cluster.TREE_ITEMS,
+  items: Kafka.TREE_ITEMS,
   resourceID: kafka.cluster.resourceID,
   createRack,
   create: async (client, rack) => await createTypedCluster(client, rack),

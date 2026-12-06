@@ -1363,6 +1363,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.PagerDuty.SecretMigration(taskNames(l.Task)),
 			l.Kafka.ICDMigration(taskNames(l.Task)),
 			l.Kafka.WriteICDMigration(taskNames(l.Task)),
+			l.Kafka.DeviceMigration(l.Device),
 			l.HTTP.ICDMigration(taskNames(l.Task)),
 			l.HTTP.WriteICDMigration(taskNames(l.Task)),
 			l.MQTT.ICDMigration(taskNames(l.Task)),
@@ -1435,7 +1436,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	kafkaFactory, err := kafka.NewFactory(kafka.FactoryConfig{
 		Instrumentation: cfg.Child("kafka"),
 		DB:              cfg.Distribution.DB,
-		Device:          l.Device,
 		Clusters:        l.Kafka.Clusters,
 		Secret:          l.Secret,
 		Certificate:     l.Certificate,

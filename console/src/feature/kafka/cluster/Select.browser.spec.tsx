@@ -12,49 +12,37 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Kafka } from "@/feature/kafka";
-import { createKafkaDevice } from "@/feature/kafka/testutil";
+import { createRack, createTypedCluster } from "@/feature/kafka/testutil";
 import { renderWithDeviceForm } from "@/platform/device/testutil";
 import { Modals } from "@/platform/modals";
-import { findDialogTrigger, pickOption } from "@/testutil";
+import { findDialogTrigger } from "@/testutil";
 
 const client = createTestClient();
 
-describe("Kafka.Device.Select", () => {
-  it("should display the selected cluster in the trigger", async () => {
-    const dev = await createKafkaDevice(client);
-    await renderWithDeviceForm(<Kafka.Device.Select />, {
-      deviceKey: dev.key,
+describe("Kafka.Cluster.Select", async () => {
+  const rack = await createRack(client);
+
+  it("should show the selected cluster in the trigger", async () => {
+    const cluster = await createTypedCluster(client, rack.key);
+    await renderWithDeviceForm(<Kafka.Cluster.Select />, {
+      deviceKey: cluster.key,
       client,
     });
     expect(screen.getByText("Kafka cluster")).toBeTruthy();
     const trigger = await findDialogTrigger();
-    await waitFor(() => expect(trigger.textContent).toContain(dev.name));
+    await waitFor(() => expect(trigger.textContent).toContain(cluster.name));
   });
 
-  it("should open the connect modal from the footer", async () => {
+  it("should open the connect form from the footer", async () => {
     await renderWithDeviceForm(
       <>
-        <Kafka.Device.Select />
+        <Kafka.Cluster.Select />
         <Modals.Stack />
       </>,
       { deviceKey: "", client },
     );
     fireEvent.click(await findDialogTrigger());
     fireEvent.click(await screen.findByText("Connect Kafka cluster"));
-    expect(await screen.findByLabelText("Broker")).toBeTruthy();
-  });
-
-  it("should open the connect modal when an unconfigured cluster is selected", async () => {
-    const dev = await createKafkaDevice(client, { configured: false });
-    await renderWithDeviceForm(
-      <>
-        <Kafka.Device.Select />
-        <Modals.Stack />
-      </>,
-      { deviceKey: "", client },
-    );
-    fireEvent.click(await findDialogTrigger());
-    await pickOption(dev.name, "Search devices...");
-    await waitFor(() => expect(screen.getByDisplayValue(dev.name)).toBeTruthy());
+    expect(await screen.findByPlaceholderText("Cluster name")).toBeTruthy();
   });
 });
