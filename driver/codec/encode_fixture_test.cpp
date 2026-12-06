@@ -135,20 +135,21 @@ void check_case(
 
 /// @brief checks that an Encoder for the message of doc encodes the samples of its
 /// cases, or fails to create with its error. A message that does not parse breaks a
-/// schema rule that the Core checks on save, so its fixture must hold an error.
+/// schema rule that the Core checks on save, so its fixture names the path of the rule
+/// at /parse_rejects_at.
 template<typename Encoder, typename Message>
 void check_codec(const std::string &doc) {
     const auto expected = string_at(doc, "/error");
-    auto message = testutil::parse_message<Message>(
-        nlohmann::json::parse(required_at(doc, "/message"))
+    auto [message, errors] = testutil::parse_message<Message>(
+        nlohmann::json::parse(required_at(doc, "/message")),
+        "message"
     );
-    if (!message.has_value()) {
-        ASSERT_FALSE(expected.empty()) << "the message does not parse";
-        return;
-    }
+    const auto rejects_at = testutil::parse_rejects_at(doc);
+    if (testutil::parse_rejects(errors, rejects_at)) return;
+    ASSERT_TRUE(rejects_at.empty()) << "the message parses";
     if constexpr (std::is_same_v<Message, JSONMessage>)
-        message->enumerations = testutil::enumerations_of(doc);
-    auto [enc, err] = Encoder::create(*message);
+        message.enumerations = testutil::enumerations_of(doc);
+    auto [enc, err] = Encoder::create(message);
     if (!expected.empty()) {
         ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
         ASSERT_EQ(err.data(), error_data(expected));
@@ -160,7 +161,7 @@ void check_codec(const std::string &doc) {
     std::vector<std::uint8_t> payload;
     for (std::size_t i = 0; raw_at(doc, "/cases/" + std::to_string(i)); i++) {
         SCOPED_TRACE("case " + std::to_string(i));
-        check_case(enc, *message, doc, "/cases/" + std::to_string(i), payload);
+        check_case(enc, message, doc, "/cases/" + std::to_string(i), payload);
     }
 }
 

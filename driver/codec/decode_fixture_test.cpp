@@ -50,18 +50,25 @@ const std::filesystem::path FIXTURES = "core/pkg/service/icd/testdata/decode";
 /// does not copy that text, so a case checks only the error text before it.
 constexpr std::string_view SYNTAX_PREFIX = "jsontext: ";
 
-/// @brief returns the messages of doc, or nothing when one does not parse.
+/// @brief returns the messages of doc, and the path in doc of each value of their
+/// payloads that does not parse.
 template<typename Message>
-std::optional<std::vector<Message>> parse_messages(const std::string &doc) {
+std::pair<std::vector<Message>, std::vector<std::string>>
+parse_messages(const std::string &doc) {
+    const auto messages = nlohmann::json::parse(required_at(doc, "/messages"));
     std::vector<Message> out;
-    for (const auto &m: nlohmann::json::parse(required_at(doc, "/messages"))) {
-        auto message = testutil::parse_message<Message>(m);
-        if (!message.has_value()) return std::nullopt;
-        out.push_back(std::move(*message));
+    std::vector<std::string> errors;
+    for (std::size_t i = 0; i < messages.size(); i++) {
+        auto [message, errs] = testutil::parse_message<Message>(
+            messages[i],
+            "messages." + std::to_string(i)
+        );
+        errors.insert(errors.end(), errs.begin(), errs.end());
+        out.push_back(std::move(message));
         if constexpr (std::is_same_v<Message, JSONMessage>)
             out.back().enumerations = testutil::enumerations_of(doc);
     }
-    return out;
+    return {std::move(out), std::move(errors)};
 }
 
 /// @brief returns v as the fixtures write it: a number, or a string for NaN, Infinity,
@@ -184,16 +191,15 @@ void check_case(
 
 /// @brief checks that a Decoder for the messages of doc decodes its cases, or fails to
 /// create with its error. A message that does not parse breaks a schema rule that the
-/// Core checks on save, so its fixture must hold an error.
+/// Core checks on save, so its fixture names the path of the rule at /parse_rejects_at.
 template<typename Decoder, typename Message>
 void check_codec(const std::string &doc) {
     const auto expected = string_at(doc, "/error");
-    const auto messages = parse_messages<Message>(doc);
-    if (!messages.has_value()) {
-        ASSERT_FALSE(expected.empty()) << "a message does not parse";
-        return;
-    }
-    auto [dec, err] = Decoder::create(*messages);
+    const auto [messages, errors] = parse_messages<Message>(doc);
+    const auto rejects_at = testutil::parse_rejects_at(doc);
+    if (testutil::parse_rejects(errors, rejects_at)) return;
+    ASSERT_TRUE(rejects_at.empty()) << "the messages parse";
+    auto [dec, err] = Decoder::create(messages);
     if (!expected.empty()) {
         ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
         ASSERT_EQ(err.data(), error_data(expected));
@@ -203,7 +209,7 @@ void check_codec(const std::string &doc) {
     ASSERT_TRUE(raw_at(doc, "/cases/0").has_value());
     for (std::size_t i = 0; raw_at(doc, "/cases/" + std::to_string(i)); i++) {
         SCOPED_TRACE("case " + std::to_string(i));
-        check_case(dec, *messages, doc, "/cases/" + std::to_string(i));
+        check_case(dec, messages, doc, "/cases/" + std::to_string(i));
     }
 }
 
