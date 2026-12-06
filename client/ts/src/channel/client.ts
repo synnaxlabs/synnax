@@ -126,7 +126,7 @@ export class Channel {
   /** This is set to true if the channel is an index channel, and false otherwise. */
   readonly isIndex: boolean;
   /** This is set to true if the channel is built-in, and false otherwise. */
-  readonly builtIn: boolean;
+  readonly builtin: boolean;
   /**
    * Whether the channel is virtual. Virtual channels do not store any data in the
    * database, but can still be used for streaming purposes.
@@ -159,7 +159,7 @@ export class Channel {
 
   constructor(args: New & { frameClient?: framer.Client; uses?: Use[] });
 
-  // Only the Core sets builtIn, so New leaves it out. A payload from the Core holds it.
+  // Only the Core sets builtin, so New leaves it out. A payload from the Core holds it.
   constructor({
     dataType,
     name,
@@ -167,7 +167,7 @@ export class Channel {
     key = 0,
     isIndex = false,
     index = 0,
-    builtIn = false,
+    builtin = false,
     virtual = false,
     frameClient,
     status: argsStatus,
@@ -178,14 +178,14 @@ export class Channel {
     uses,
     path,
     description = "",
-  }: New & { frameClient?: framer.Client; uses?: Use[]; builtIn?: boolean }) {
+  }: New & { frameClient?: framer.Client; uses?: Use[]; builtin?: boolean }) {
     this.key = zod.parse(keyZ, key, { label: "channel key" });
     this.name = name;
     this.dataType = new DataType(dataType);
     this.leaseholder = leaseholder;
     this.index = zod.parse(keyZ, index, { label: "channel index" });
     this.isIndex = isIndex;
-    this.builtIn = builtIn;
+    this.builtin = builtin;
     this.virtual = virtual;
     this.expression = expression;
     this.operations = zod.parse(operationsZ, operations, {
@@ -222,7 +222,7 @@ export class Channel {
         leaseholder: this.leaseholder,
         index: this.index,
         isIndex: this.isIndex,
-        builtIn: this.builtIn,
+        builtin: this.builtin,
         virtual: this.virtual,
         expression: this.expression,
         status: this.status,
@@ -453,7 +453,7 @@ export class Client extends query.Retriever<
     // the next answer, since a list that checks the line itself needs them.
     let builtIns: Set<Key> | null = null;
     cache.onEpoch(() => {
-      this.execRetrieve({ where: { builtIn: { eq: true } } })
+      this.execRetrieve({ where: { builtin: { eq: true } } })
         .then((channels) => {
           builtIns = new Set(channels.map(({ key }) => key));
         })

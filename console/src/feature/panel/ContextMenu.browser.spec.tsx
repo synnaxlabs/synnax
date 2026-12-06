@@ -15,7 +15,7 @@ import {
   type Synnax as Client,
 } from "@synnaxlabs/client";
 import {
-  type BuiltInRole,
+  type BuiltinRole,
   createTestClient,
   RoleClients,
 } from "@synnaxlabs/client/testutil";
@@ -440,7 +440,7 @@ describe("Panel.TabMenuItems permissions", () => {
     mocks.engine = "tauri";
   });
 
-  it.each<BuiltInRole>(["Viewer", "Operator"])(
+  it.each<BuiltinRole>(["Viewer", "Operator"])(
     "should withhold rename and both moves from a %s",
     async (role) => {
       const tab = await resourceTab();

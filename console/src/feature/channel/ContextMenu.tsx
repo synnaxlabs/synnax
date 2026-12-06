@@ -93,7 +93,7 @@ export const ContextMenu = ({
       <Menu.Divider />
       {canUpdate && (
         <>
-          {single != null && onRename != null && !single.builtIn && (
+          {single != null && onRename != null && !single.builtin && (
             <Base.RenameItem
               onClick={() => onRename(single)}
               triggerIndicator={renameTrigger}

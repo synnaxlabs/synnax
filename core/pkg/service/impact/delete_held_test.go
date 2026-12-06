@@ -231,7 +231,7 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 			func(ctx SpecContext) {
 				var internal []channel.Channel
 				Expect(layer.Channel.NewRetrieve().
-					Where(channel.MatchBuiltIn(true)).
+					Where(channel.MatchBuiltin(true)).
 					Entries(&internal).
 					Exec(ctx, db)).To(Succeed())
 				builtIns := channel.KeysFromChannels(internal)
@@ -252,7 +252,7 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 			"fails on a built-in channel", func(ctx SpecContext) {
 			var internal []channel.Channel
 			Expect(layer.Channel.NewRetrieve().
-				Where(channel.MatchBuiltIn(true)).
+				Where(channel.MatchBuiltin(true)).
 				Entries(&internal).
 				Exec(ctx, db)).To(Succeed())
 			builtIn := channel.KeysFromChannels(internal)[0]

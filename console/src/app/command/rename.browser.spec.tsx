@@ -156,7 +156,7 @@ describe("Mod+E", () => {
 
   it("should leave the name of a built-in channel alone", async () => {
     // Clients cannot create built-in channels, so this reads one the Core made.
-    const [ch] = await client.channels.retrieve({ builtIn: true, limit: 1 });
+    const [ch] = await client.channels.retrieve({ builtin: true, limit: 1 });
     assertDefined(ch);
     const host = createHostItems((c) => [
       Tree.createSource(c.channels, query.keysRequest([ch.key]), (r) =>
