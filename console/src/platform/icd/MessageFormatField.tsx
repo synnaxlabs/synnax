@@ -149,9 +149,9 @@ export interface MessageFormatFieldProps extends Pick<
 
 /**
  * Picks a message from the messages of every ICD in formats, beside a button that opens
- * the editor at it. A search matches ICD names on the Core and lists every message of
- * each match in formats. The field shows a picked message of any format, and under it
- * the tasks that use its ICD.
+ * the editor at it. A search matches the names of ICDs and of their messages on the
+ * Core, and lists every message of each match in formats. The field shows a picked
+ * message of any format, and under it the tasks that use its ICD.
  */
 export const MessageFormatField = ({
   icdKey,

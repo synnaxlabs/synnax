@@ -281,7 +281,9 @@ class Client:
         :param not_: Keeps ICDs that do not match the filter.
         :param where: A filter tree that the ICDs must also match.
         :param keys: Keeps ICDs with one of these keys.
-        :param search_term: A fuzzy search term matched against ICD names.
+        :param search_term: A fuzzy search term matched against ICD names and the names
+            of their messages. A match in an ICD name ranks above the same match in a
+            message name.
         :param order: Sorts the ICDs. With no order, they come in no set order.
         :param limit: The maximum number of ICDs to retrieve.
         :param after: Retrieves the ICDs strictly past this position in their order.

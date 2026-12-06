@@ -15,15 +15,9 @@ import type { ReactElement } from "react";
 import { Command } from "@/app/command";
 import { Mosaic } from "@/app/mosaic";
 import { Nav } from "@/app/nav";
-import { Triggers } from "@/app/triggers";
 import { Guard } from "@/app/window/guard";
 import { Panel } from "@/feature/panel";
 import { CSS } from "@/platform/css";
-
-const SideEffect = (): null => {
-  Triggers.use();
-  return null;
-};
 
 // Tear-off reads the required project selectors, so it mounts inside the guard.
 const ProjectSideEffect = (): null => {
@@ -37,8 +31,8 @@ const ProjectSideEffect = (): null => {
  */
 export const Secondary = (): ReactElement => (
   <>
-    <SideEffect />
     <Command.Handlers />
+    <Command.Sheet />
     <Guard.Guard>
       <ProjectSideEffect />
       <Nav.Bar.Top secondary />

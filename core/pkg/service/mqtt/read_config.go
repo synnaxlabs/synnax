@@ -11,6 +11,7 @@ package mqtt
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 
 	"github.com/synnaxlabs/alamos"
@@ -218,9 +219,13 @@ func tagsOf(cfg *ReadConfig) []channel.Key {
 
 // readOf returns the read of e, the plain entry at i of a config.
 func readOf(i int, e PlainReadEntry) read.Read {
-	return read.Read{
+	rd := read.Read{
 		Path:     []string{"entries", strconv.Itoa(i)},
 		ICD:      e.ICD,
 		Messages: e.Messages,
 	}
+	if e.Topic != "" {
+		rd.Name = fmt.Sprintf("topic %q", e.Topic)
+	}
+	return rd
 }

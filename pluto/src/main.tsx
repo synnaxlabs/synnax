@@ -15,7 +15,9 @@ import type { ReactElement } from "react";
 import ReactDOM from "react-dom/client";
 
 import { Pluto } from "@/pluto";
-import { Showcase } from "@/showcase";
+import { SHORTCUT_BINDINGS, Showcase } from "@/showcase";
+
+const SHORTCUT = { bindings: SHORTCUT_BINDINGS };
 
 const Main = (): ReactElement => (
   <Pluto.Provider
@@ -26,6 +28,7 @@ const Main = (): ReactElement => (
       username: "synnax",
       password: "seldon",
     }}
+    shortcut={SHORTCUT}
   >
     <Showcase />
   </Pluto.Provider>

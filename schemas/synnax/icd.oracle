@@ -475,7 +475,8 @@ Message struct {
         @doc value "is the unique identifier for the message within its ICD."
     }
     name       string          {
-        @doc value "is the name of the message, unique within its ICD."
+        @doc value        "is the name of the message, unique within its ICD."
+        @search secondary
     }
     payload    Payload         {
         @doc value "is the layout of the message's payload."

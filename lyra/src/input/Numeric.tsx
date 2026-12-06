@@ -15,7 +15,6 @@ import { useCombinedStateAndRef, useSyncedRef } from "@/hooks";
 import { DragButton, type DragButtonExtraProps } from "@/input/DragButton";
 import { Text, type TextProps } from "@/input/Text";
 import type { Control } from "@/input/types";
-import { Triggers } from "@/triggers";
 
 const parseNumber = (raw: string): number | null => {
   const n = Number(raw);
@@ -236,7 +235,7 @@ export const Numeric = ({
           evaluation.current++;
           return setIsValueValid(true);
         }
-        if (Triggers.eventKey(e) !== "Enter") return;
+        if (e.key !== "Enter") return;
         updateActualValue();
         onBlur?.();
       }}

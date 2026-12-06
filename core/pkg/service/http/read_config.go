@@ -117,6 +117,16 @@ func (r readResolver) detachReferences(
 	)
 }
 
+// endpointName names an endpoint in an error as the task tree of the Console shows it:
+// "endpoint GET /a", or "new GET endpoint" for an empty path, which reads the base URL
+// of the device.
+func endpointName(method, path string) string {
+	if path == "" {
+		return "new " + method + " endpoint"
+	}
+	return "endpoint " + method + " " + path
+}
+
 // readsOf returns the read of each enabled endpoint of cfg that names an ICD.
 func readsOf(cfg *ReadConfig) []read.Read {
 	var reads []read.Read
@@ -124,6 +134,7 @@ func readsOf(cfg *ReadConfig) []read.Read {
 		if !ep.Disabled && ep.ICD != nil {
 			reads = append(reads, read.Read{
 				Path:     []string{"endpoints", strconv.Itoa(i)},
+				Name:     endpointName(string(ep.Method), ep.Path),
 				ICD:      *ep.ICD,
 				Messages: ep.Messages,
 			})

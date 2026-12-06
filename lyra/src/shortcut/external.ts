@@ -7,8 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export { Area, type AreaProps, useCommand } from "@/shortcut/Area";
-export { type Binding, type Chord, format, parse } from "@/shortcut/chord";
+export {
+  Area,
+  type AreaProps,
+  type Condition,
+  useCommand,
+  useKeysActive,
+} from "@/shortcut/Area";
+export { type Binding, type Chord, eventChords, format, parse } from "@/shortcut/chord";
 export { Handler, type HandlerProps } from "@/shortcut/Handler";
 export { Keys, type KeysProps } from "@/shortcut/Keys";
 export {
