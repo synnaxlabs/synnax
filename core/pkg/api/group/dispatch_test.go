@@ -129,7 +129,7 @@ var _ = Describe("Dispatch", func() {
 				))
 			}
 			u := newUser(ctx, policies...)
-			match := denied(u, access.ActionUpdate, a.ResourceID())
+			match := Denied(u, access.ActionUpdate, a.ResourceID())
 			if !retrievable {
 				match = SatisfyAll(
 					MatchError(access.ErrDenied),

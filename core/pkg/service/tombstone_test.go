@@ -813,6 +813,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				db,
 				keys,
 				&g.Key,
+				nil,
 				impact.PlanOptions{},
 			))
 		}
@@ -1054,6 +1055,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 						tx,
 						keys,
 						&g.Key,
+						nil,
 						impact.ApplyOptions{Token: planned.Token},
 					)
 					return err
@@ -1100,6 +1102,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 					tx,
 					keys,
 					&g.Key,
+					nil,
 					impact.ApplyOptions{Token: planned.Token},
 				)
 				return err
