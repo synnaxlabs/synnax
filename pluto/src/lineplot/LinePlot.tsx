@@ -552,9 +552,9 @@ const Rule = ({
       lineWidth={lineWidth}
       lineDash={lineDash}
       units={units}
-      onLabelChange={handleLabelChange}
-      onPositionChange={handlePositionChange}
-      onUnitsChange={handleUnitsChange}
+      onLabelChange={editable ? handleLabelChange : undefined}
+      onPositionChange={editable ? handlePositionChange : undefined}
+      onUnitsChange={editable ? handleUnitsChange : undefined}
       onClick={handleClick}
     />
   );
