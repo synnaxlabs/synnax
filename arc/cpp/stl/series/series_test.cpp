@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -68,7 +69,6 @@ std::string build_element_ops_wat(const std::string &suffix) {
     const std::vector<std::string> ops =
         {"element_add", "element_mul", "element_sub", "element_div", "element_mod"};
     for (const auto &op: ops) {
-        if (is_float(suffix) && op == "element_mod") continue;
         w << R"(  (import "series" ")" << op << "_" << suffix << "\" (func $" << op
           << " (param i32 " << wt << ") (result i32)))\n";
     }
@@ -94,7 +94,6 @@ std::string build_element_ops_wat(const std::string &suffix) {
     w << "    (call $index (local.get 0) (local.get 1)))\n";
 
     for (const auto &op: ops) {
-        if (is_float(suffix) && op == "element_mod") continue;
         w << "  (func (export \"" << op << "\") (param i32 " << wt
           << ") (result i32)\n";
         w << "    (call $" << op << " (local.get 0) (local.get 1)))\n";
@@ -497,16 +496,34 @@ wasmtime::Val make_wasm_val(const std::string &suffix, double v) {
         EXPECT_EQ(result[0].i32(), 0);                                                 \
     }
 
-#define TEST_ELEMENT_DIV_ZERO(suffix)                                                  \
-    TEST(SeriesModule, element_divByZero_##suffix) {                                   \
-        SETUP_ELEMENT_FIXTURE(suffix, 10, 20)                                          \
+#define TEST_ELEMENT_FLOAT_ZERO_DIVISOR(suffix, cpptype)                               \
+    TEST(SeriesModule, element_divByZeroGivesInfinity_##suffix) {                      \
+        SETUP_ELEMENT_FIXTURE(suffix, 10, -20)                                         \
         auto result = f.get("element_div")                                             \
                           .call(                                                       \
                               f.store,                                                 \
                               {wasmtime::Val(h), make_wasm_val(#suffix, 0)}            \
                           )                                                            \
                           .unwrap();                                                   \
-        EXPECT_EQ(result[0].i32(), 0);                                                 \
+        const auto *s = f.state->get(static_cast<uint32_t>(result[0].i32()));          \
+        ASSERT_NE(s, nullptr);                                                         \
+        ASSERT_EQ(s->size(), 2);                                                       \
+        EXPECT_EQ(s->at<cpptype>(0), std::numeric_limits<cpptype>::infinity());        \
+        EXPECT_EQ(s->at<cpptype>(1), -std::numeric_limits<cpptype>::infinity());       \
+    }                                                                                  \
+    TEST(SeriesModule, element_modByZeroGivesNaN_##suffix) {                           \
+        SETUP_ELEMENT_FIXTURE(suffix, 10, -20)                                         \
+        auto result = f.get("element_mod")                                             \
+                          .call(                                                       \
+                              f.store,                                                 \
+                              {wasmtime::Val(h), make_wasm_val(#suffix, 0)}            \
+                          )                                                            \
+                          .unwrap();                                                   \
+        const auto *s = f.state->get(static_cast<uint32_t>(result[0].i32()));          \
+        ASSERT_NE(s, nullptr);                                                         \
+        ASSERT_EQ(s->size(), 2);                                                       \
+        EXPECT_TRUE(std::isnan(s->at<cpptype>(0)));                                    \
+        EXPECT_TRUE(std::isnan(s->at<cpptype>(1)));                                    \
     }
 
 #define TEST_ELEMENT_ZERO_DIVISOR_TRAPS(suffix, op_name)                               \
@@ -568,8 +585,8 @@ ALL_ELEMENT_TESTS_INT(i32, i32)
 ALL_ELEMENT_TESTS_INT(i64, i64)
 ALL_ELEMENT_TESTS(f32, f32)
 ALL_ELEMENT_TESTS(f64, f64)
-TEST_ELEMENT_DIV_ZERO(f32)
-TEST_ELEMENT_DIV_ZERO(f64)
+TEST_ELEMENT_FLOAT_ZERO_DIVISOR(f32, float)
+TEST_ELEMENT_FLOAT_ZERO_DIVISOR(f64, double)
 
 #define TEST_ELEMENT_SIGNED_OVERFLOW(suffix, cpptype, get_val)                         \
     TEST(SeriesModule, element_divSignedMinByNegativeOneWraps_##suffix) {              \
@@ -640,7 +657,7 @@ TEST_ELEMENT_SIGNED_OVERFLOW(i64, int64_t, i64)
 #undef TEST_REVERSE_ZERO_DIVISOR_TRAPS
 #undef TEST_ELEMENT_ZERO_DIVISOR_TRAPS
 #undef TEST_ELEMENT_SIGNED_OVERFLOW
-#undef TEST_ELEMENT_DIV_ZERO
+#undef TEST_ELEMENT_FLOAT_ZERO_DIVISOR
 #undef ALL_ELEMENT_TESTS
 #undef ALL_ELEMENT_TESTS_INT
 
