@@ -25,8 +25,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
+	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -83,7 +83,7 @@ func valueBinding(m icd.Message, i int, v map[string]any) map[string]any {
 	return map[string]any{"type": "value", "field": fieldKey(m, i), "value": v}
 }
 
-func writeConfig(dev device.Device, targets ...map[string]any) msgpack.EncodedJSON {
+func writeConfig(dev mqttbroker.Broker, targets ...map[string]any) msgpack.EncodedJSON {
 	return msgpack.EncodedJSON{"device": dev.Key, "targets": lo.ToAnySlice(targets)}
 }
 
@@ -91,7 +91,7 @@ var _ = Describe("Write task", func() {
 	var (
 		broker  *testBroker
 		rackKey rack.Key
-		dev     device.Device
+		dev     mqttbroker.Broker
 		factory driver.Factory
 	)
 
@@ -99,7 +99,7 @@ var _ = Describe("Write task", func() {
 		broker = startBroker(0)
 		broker.collect("#")
 		rackKey = createRack(ctx)
-		dev = createBrokerDevice(ctx, rackKey, broker.port, nil)
+		dev = createBroker(ctx, rackKey, broker.port)
 		factory = newFactory(64)
 	})
 

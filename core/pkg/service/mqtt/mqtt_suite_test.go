@@ -69,6 +69,8 @@ var (
 	icdSvc         *icd.Service
 	enumerationSvc *enumeration.Service
 	mqttSvc        *mqtt.Service
+	secretSvc      *secret.Service
+	certSvc        *certificate.Service
 	// host is the key of the Core that the services run on.
 	host node.Key
 )
@@ -164,26 +166,27 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		ImEx:        imex.NewService(),
 		Enumeration: enumerationSvc,
 	}))
-	secrets := secrettestutil.OpenService(
+	secretSvc = secrettestutil.OpenService(
 		ctx,
 		db,
 		secret.ServiceConfig{EncryptionKey: secret.NewEncryptionKey()},
 	)
+	certSvc = MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
+		DB:      db,
+		Secret:  secretSvc,
+		Status:  statusSvc,
+		Rack:    rackSvc.EmbeddedKey,
+		HostKey: 1,
+	}))
 	mqttSvc = MustOpen(mqtt.OpenService(ctx, mqtt.ServiceConfig{
 		DB:          db,
 		Channel:     channelSvc,
 		ICD:         icdSvc,
 		Enumeration: enumerationSvc,
 		Status:      statusSvc,
-		Secret:      secrets,
-		Certificate: MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
-			DB:      db,
-			Secret:  secrets,
-			Status:  statusSvc,
-			Rack:    rackSvc.EmbeddedKey,
-			HostKey: 1,
-		})),
-		Rack: rackSvc,
+		Secret:      secretSvc,
+		Certificate: certSvc,
+		Rack:        rackSvc,
 	}))
 	taskSvc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
 		DB:      db,

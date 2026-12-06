@@ -19,7 +19,7 @@ import { describeResourceItem, findTreeRow } from "@/platform/tree/testutil";
 describeResourceItem("MQTT broker tree item", {
   noun: "broker",
   typeName: "MQTT broker",
-  items: MQTT.Broker.TREE_ITEMS,
+  items: MQTT.TREE_ITEMS,
   resourceID: mqtt.broker.resourceID,
   createRack,
   create: async (client, rack) => await createTypedBroker(client, rack),

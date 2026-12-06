@@ -11,13 +11,12 @@ import { mqtt, status, type Synnax } from "@synnaxlabs/client";
 import { json, TimeSpan } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import { retrieveScanTask } from "@/feature/mqtt/device/retrieveScanTask";
 import {
   BROWSE_COMMAND_TYPE,
   BROWSE_SPARKPLUG_COMMAND_TYPE,
+  retrieveScanTask,
   SAMPLE_COMMAND_TYPE,
-} from "@/feature/mqtt/device/scan";
-import type { Device } from "@/feature/mqtt/device/types";
+} from "@/feature/mqtt/broker/scan";
 import type { ICD } from "@/platform/icd";
 
 const browsedTopicZ = z.object({
@@ -78,14 +77,14 @@ interface BrowseResult {
 
 export const browseTopics = async (
   client: Synnax,
-  device: Device,
+  broker: Pick<mqtt.broker.Broker, "key" | "rack">,
   filter: string,
 ): Promise<BrowseResult> => {
-  const scanTask = await retrieveScanTask(client, device.rack);
+  const scanTask = await retrieveScanTask(client, broker.rack);
   const res = await scanTask.executeCommandSync({
     type: BROWSE_COMMAND_TYPE,
     timeout: BROWSE_TIMEOUT,
-    args: { device: device.key, filter, duration: BROWSE_DURATION.milliseconds },
+    args: { broker: broker.key, filter, duration: BROWSE_DURATION.milliseconds },
   });
   if (res.variant !== "success") throw status.toError(res);
   const data = browseResultZ.parse(res.details?.data);
@@ -103,15 +102,15 @@ export const browseTopics = async (
  */
 export const sampleTopic = async (
   client: Synnax,
-  device: Device,
+  broker: Pick<mqtt.broker.Broker, "key" | "rack">,
   topic: string,
 ): Promise<ICD.Sample | null> => {
-  const scanTask = await retrieveScanTask(client, device.rack);
+  const scanTask = await retrieveScanTask(client, broker.rack);
   const res = await scanTask.executeCommandSync({
     type: SAMPLE_COMMAND_TYPE,
     timeout: BROWSE_TIMEOUT,
     args: {
-      device: device.key,
+      broker: broker.key,
       topics: [topic],
       count: 1,
       duration: BROWSE_DURATION.milliseconds,
@@ -137,15 +136,15 @@ interface BrowseArgs {
 
 export const browseSparkplug = async (
   client: Synnax,
-  device: Device,
+  broker: Pick<mqtt.broker.Broker, "key" | "rack">,
   { group, edgeNode }: BrowseArgs,
 ) => {
-  const scanTask = await retrieveScanTask(client, device.rack);
+  const scanTask = await retrieveScanTask(client, broker.rack);
   const res = await scanTask.executeCommandSync({
     type: BROWSE_SPARKPLUG_COMMAND_TYPE,
     timeout: BROWSE_TIMEOUT,
     args: {
-      device: device.key,
+      broker: broker.key,
       group,
       edge_node: edgeNode,
       duration: BROWSE_DURATION.milliseconds,

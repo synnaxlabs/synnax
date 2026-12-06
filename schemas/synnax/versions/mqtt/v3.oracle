@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/versions/channel/v0"
-import "schemas/synnax/versions/device/v0"
 import "schemas/synnax/versions/icd/v1"
+import "schemas/synnax/versions/mqtt_broker/v0"
 import "schemas/synnax/versions/task/v2"
+import "schemas/x/versions/control/v0"
 import "schemas/x/versions/telem/v0"
 
 QoS = v1.QoS
@@ -27,7 +28,11 @@ InlineRead = v2.InlineRead
 
 ReadEntry union on type extends v2.ReadEntry {}
 
-ReadConfig struct extends v2.ReadConfig {}
+ReadConfig struct extends v2.ReadConfig {
+    device mqtt_broker.Key? {
+        @doc value "is the key of the MQTT broker to read from, if any."
+    }
+}
 
 ChannelField = v1.ChannelField
 
@@ -128,13 +133,13 @@ WriteTarget union on type extends BaseWriteTarget {
 }
 
 WriteConfig struct extends task.StartConfig {
-    device  device.Key = "" {
-        @doc value "is the key of the broker device to write to."
+    device  mqtt_broker.Key? {
+        @doc value "is the key of the MQTT broker to write to, if any."
     }
-    targets WriteTarget[] {
+    targets WriteTarget[]    {
         @doc value "contains the topics and tags to write to."
     }
-    inline  InlineWrite?  {
+    inline  InlineWrite?     {
         @doc value  """
             holds the plain targets of a config from before ICDs. A write moves their
             payloads into a new ICD, adds the targets, and clears it.
@@ -156,4 +161,8 @@ ScanConfig = v1.ScanConfig
 
 EdgeTag = v1.EdgeTag
 
-EdgeConfig = v1.EdgeConfig
+EdgeConfig struct extends v1.EdgeConfig {
+    device mqtt_broker.Key? {
+        @doc value "is the key of the MQTT broker to publish to, if any."
+    }
+}

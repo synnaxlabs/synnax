@@ -19,7 +19,7 @@ import (
 
 	paho "github.com/eclipse/paho.mqtt.golang"
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
@@ -29,8 +29,8 @@ import (
 )
 
 const (
-	// browseSparkplugCommand lists the edge nodes of a broker device, or the tags of
-	// one edge node.
+	// browseSparkplugCommand lists the edge nodes of a broker, or the tags of one edge
+	// node.
 	browseSparkplugCommand = "browse_sparkplug"
 	// birthQuiet is the silence after a node birth that ends a browse of its tags. The
 	// births of the devices follow the birth of their edge node at once.
@@ -38,8 +38,8 @@ const (
 )
 
 type browseSparkplugArgs struct {
-	// Device is the key of the broker device to browse.
-	Device device.Key `json:"device"`
+	// Broker is the key of the broker to browse.
+	Broker broker.Key `json:"broker"`
 	// Group limits a browse for edge nodes to one group ID.
 	Group string `json:"group"`
 	// EdgeNode selects a browse for the tags of this edge node of Group. Empty selects
@@ -90,7 +90,7 @@ func (s *scanner) browseSparkplug(
 			validate.ErrValidation, "invalid arguments: %s", err.Error(),
 		)
 	}
-	props, cfg, err := s.browseConfig(ctx, args.Device)
+	b, cfg, err := s.browseConfig(ctx, args.Broker)
 	if err != nil {
 		return browseSparkplugResult{}, err
 	}
@@ -105,7 +105,7 @@ func (s *scanner) browseSparkplug(
 			ctx,
 			s.ins,
 			cfg,
-			nodeFilters(props, args.Group),
+			nodeFilters(b, args.Group),
 			duration,
 		); err != nil {
 			return browseSparkplugResult{}, err
@@ -123,12 +123,12 @@ func (s *scanner) browseSparkplug(
 }
 
 // nodeFilters returns the topic filters of a browse for edge nodes: the group that
-// the user gave, else the groups in the broker properties, else every group.
-func nodeFilters(props properties, group string) []string {
+// the user gave, else the groups of the broker, else every group.
+func nodeFilters(b broker.Broker, group string) []string {
 	if group != "" {
 		return sparkplug.GroupFilters([]string{group})
 	}
-	return sparkplug.GroupFilters(props.Sparkplug.Groups)
+	return sparkplug.GroupFilters(b.Sparkplug.Groups)
 }
 
 // browseNodes lists the edge nodes and devices that publish during duration. An edge
