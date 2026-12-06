@@ -120,7 +120,6 @@ func (s *Integer[T]) delete(i int) {
 	*s = slices.Delete(*s, i, i+1)
 }
 
-// insert inserts r into s.
 func (s *Integer[T]) insert(r intRange[T]) {
 	if r.size() == 0 {
 		return
@@ -191,7 +190,6 @@ func (s *Integer[T]) insert(r intRange[T]) {
 	*s = slices.Insert(*s, i, r)
 }
 
-// remove removes the intRange r from s.
 func (s *Integer[T]) remove(r intRange[T]) {
 	if len(*s) == 0 || r.size() == 0 {
 		return

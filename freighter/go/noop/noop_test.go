@@ -14,97 +14,74 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/noop"
 )
 
+// server is the part of a freighter server that the noop servers share.
+type server interface {
+	Use(middleware ...freighter.Middleware)
+	Report() alamos.Report
+}
+
+var passThrough = freighter.MiddlewareFunc(func(
+	ctx freighter.Context,
+	next freighter.Next,
+) (freighter.Context, error) {
+	return next(ctx)
+})
+
 var _ = Describe("Noop", func() {
-	Describe("UnaryServer", func() {
-		var server noop.UnaryServer[string, string]
+	servers := []TableEntry{
+		Entry("UnaryServer", noop.UnaryServer[string, string]{}),
+		Entry("StreamServer", noop.StreamServer[string, string]{}),
+	}
 
-		BeforeEach(func() {
-			server = noop.UnaryServer[string, string]{}
-		})
+	DescribeTable("should accept middleware without panicking", func(s server) {
+		Expect(func() { s.Use(passThrough) }).ToNot(Panic())
+	}, servers)
 
-		It("should accept middleware without panicking", func() {
-			Expect(func() {
-				server.Use(freighter.MiddlewareFunc(func(
-					ctx freighter.Context,
-					next freighter.Next,
-				) (freighter.Context, error) {
-					return next(ctx)
-				}))
-			}).ToNot(Panic())
-		})
+	DescribeTable(
+		"should accept multiple middleware without panicking",
+		func(s server) {
+			Expect(
+				func() { s.Use(passThrough, passThrough, passThrough) },
+			).ToNot(Panic())
+		},
+		servers,
+	)
 
-		It("should accept multiple middleware without panicking", func() {
-			mw := freighter.MiddlewareFunc(func(
-				ctx freighter.Context,
-				next freighter.Next,
-			) (freighter.Context, error) {
-				return next(ctx)
-			})
-			Expect(func() { server.Use(mw, mw, mw) }).ToNot(Panic())
-		})
-
-		It("should accept a handler without panicking", func() {
-			Expect(func() {
-				server.BindHandler(func(_ context.Context, req string) (string, error) {
-					return req, nil
-				})
-			}).ToNot(Panic())
-		})
-
-		It("should return a report with empty protocol and encodings", func() {
-			report := server.Report()
+	DescribeTable(
+		"should return a report with empty protocol and encodings",
+		func(s server) {
+			report := s.Report()
 			Expect(report).To(HaveKeyWithValue("protocol", ""))
 			Expect(report).To(HaveKeyWithValue("encodings", BeNil()))
+		},
+		servers,
+	)
+
+	Describe("UnaryServer", func() {
+		It("should accept a handler without panicking", func() {
+			Expect(func() {
+				noop.UnaryServer[string, string]{}.BindHandler(
+					func(_ context.Context, req string) (string, error) { return req, nil },
+				)
+			}).ToNot(Panic())
 		})
 	})
 
 	Describe("StreamServer", func() {
-		var server noop.StreamServer[string, string]
-
-		BeforeEach(func() {
-			server = noop.StreamServer[string, string]{}
-		})
-
-		It("should accept middleware without panicking", func() {
-			Expect(func() {
-				server.Use(freighter.MiddlewareFunc(func(
-					ctx freighter.Context,
-					next freighter.Next,
-				) (freighter.Context, error) {
-					return next(ctx)
-				}))
-			}).ToNot(Panic())
-		})
-
-		It("should accept multiple middleware without panicking", func() {
-			mw := freighter.MiddlewareFunc(func(
-				ctx freighter.Context,
-				next freighter.Next,
-			) (freighter.Context, error) {
-				return next(ctx)
-			})
-			Expect(func() { server.Use(mw, mw, mw) }).ToNot(Panic())
-		})
-
 		It("should accept a handler without panicking", func() {
 			Expect(func() {
-				server.BindHandler(func(
+				noop.StreamServer[string, string]{}.BindHandler(func(
 					context.Context,
 					freighter.ServerStream[string, string],
 				) error {
 					return nil
 				})
 			}).ToNot(Panic())
-		})
-
-		It("should return a report with empty protocol and encodings", func() {
-			report := server.Report()
-			Expect(report).To(HaveKeyWithValue("protocol", ""))
-			Expect(report).To(HaveKeyWithValue("encodings", BeNil()))
 		})
 	})
 })

@@ -15,6 +15,8 @@ import (
 	"uuid"
 
 	"github.com/onsi/ginkgo/v2"
+	"github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -59,5 +61,18 @@ func Grant(
 	ginkgo.GinkgoHelper()
 	testutil.MustSucceed(
 		rbactestutil.Grant(ctx, db, svc.RBAC, svc.User, u.Key, actions, objects...),
+	)
+}
+
+// Denied matches an error that denies u the action on object.
+func Denied(u user.User, action access.Action, object resource.ID) types.GomegaMatcher {
+	return gomega.SatisfyAll(
+		gomega.MatchError(access.ErrDenied),
+		gomega.MatchError(gomega.ContainSubstring(
+			"%s cannot %s %s",
+			u.ResourceID(),
+			action,
+			object,
+		)),
 	)
 }

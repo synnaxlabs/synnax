@@ -84,7 +84,6 @@ func (b *builtInSet) without(k Key) *builtInSet {
 	return next
 }
 
-// keys returns the keys of b.
 func (b *builtInSet) keys() []Key {
 	keys := slices.Clone(b.leased)
 	for word, mask := range b.free {

@@ -37,11 +37,12 @@ class CDAQDigitalRead(NIDigitalReadTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.DIChannel]:
         idx = create_index(client, "hitl_cdaq_di_time")
         return [
             sy.ni.DIChannel(
+                device=devices["SY2Mod1"].key,
                 port=0,
                 line=i,
                 channel=create_channel(
@@ -65,12 +66,13 @@ class CDAQDigitalWrite(NIDigitalWriteTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.DOChannel]:
         cmd_idx = create_index(client, "hitl_cdaq_do_cmd_time")
         state_idx = create_index(client, "hitl_cdaq_do_state_time")
         return [
             sy.ni.DOChannel(
+                device=devices["SY2Mod1"].key,
                 cmd_channel=create_channel(
                     client,
                     name=f"hitl_cdaq_do_cmd_{i}",

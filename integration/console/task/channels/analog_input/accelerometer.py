@@ -23,14 +23,9 @@ class Accelerometer(Analog):
         units (str): "mVoltsPerG" or "VoltsPerG"
         excitation_source (str): "Internal", "External", or "None"
         excitation_value (float): Current excitation value
-
-    Base kwargs from Analog:
-        port (int): Physical port number
-        terminal_config (str): "Cfg_Default", "Diff", etc.
-        min_val (float): Minimum value
-        max_val (float): Maximum value
-        custom_scale (str): "none", "linear", "map", "table"
     """
+
+    chan_type = "Accelerometer"
 
     def __init__(
         self,
@@ -44,13 +39,7 @@ class Accelerometer(Analog):
         current_excitation_value: float | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Accelerometer",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_input("Sensitivity", sensitivity)
 

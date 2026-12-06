@@ -15,7 +15,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
 	apipanel "github.com/synnaxlabs/synnax/pkg/api/panel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
@@ -31,19 +30,6 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
-
-// denied matches an error that denies u the action on object.
-func denied(u user.User, action access.Action, object resource.ID) types.GomegaMatcher {
-	return SatisfyAll(
-		MatchError(access.ErrDenied),
-		MatchError(ContainSubstring(
-			"%s cannot %s %s",
-			u.ResourceID(),
-			action,
-			object,
-		)),
-	)
-}
 
 // createPanel persists a panel in the suite project and returns it with its key
 // populated. The write commits at once so the api enforcer can observe the new panel.
@@ -77,7 +63,7 @@ var _ = Describe("Service", func() {
 			p := panel.Panel{Key: uuid.New(), Name: "denied", Project: &proj.Key}
 			Expect(create(AuthedCtx(ctx, u), apipanel.CreateRequest{
 				Panels: []panel.Panel{p},
-			})).Error().To(denied(u, access.ActionCreate, p.ResourceID()))
+			})).Error().To(Denied(u, access.ActionCreate, p.ResourceID()))
 			Expect(panelSvc.NewRetrieve().
 				Where(panel.MatchKeys(p.Key)).
 				Entry(&panel.Panel{}).
@@ -406,7 +392,7 @@ var _ = Describe("Service", func() {
 				refusedOn func() resource.ID,
 			) {
 				grant(ctx, u.ResourceID(), granted, grantedOn())
-				Expect(deleteAs(ctx)).Error().To(denied(u, refused, refusedOn()))
+				Expect(deleteAs(ctx)).Error().To(Denied(u, refused, refusedOn()))
 				Expect(retrievePanel(ctx, p.Key).Key).To(Equal(p.Key))
 			},
 			Entry(
@@ -699,7 +685,7 @@ var _ = Describe("Dispatch of a move", func() {
 			before := retrievePanel(ctx, target.Key)
 			acts, granted, refused := move()
 			Expect(moveAs(ctx, acts, granted...)).Error().
-				To(denied(u, access.ActionUpdate, refused))
+				To(Denied(u, access.ActionUpdate, refused))
 			Expect(retrievePanel(ctx, target.Key)).To(Equal(before))
 			Expect(rec.Snapshot()).To(BeEmpty())
 		},

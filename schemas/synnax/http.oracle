@@ -81,9 +81,8 @@ ReadEndpoint struct {
     method       http.Method = get {
         @doc value "is the HTTP method used to poll the endpoint."
     }
-    path         string = "" {
-        @doc value   "is the URL path appended to the device's base URL."
-        @go validate pattern "^[^?#[:space:]]*$" "Path must not hold a query, a fragment, or whitespace"
+    path         http.Path = "" {
+        @doc value "is the URL path appended to the device's base URL."
     }
     headers      http.Header[]     {
         @doc value "contains additional headers merged into the request."
@@ -255,9 +254,8 @@ WriteEndpoint struct {
     method       http.Method = post {
         @doc value "is the HTTP method used to send the request."
     }
-    path         string = "" {
-        @doc value   "is the URL path appended to the device's base URL."
-        @go validate pattern "^[^?#[:space:]]*$" "Path must not hold a query, a fragment, or whitespace"
+    path         http.Path = "" {
+        @doc value "is the URL path appended to the device's base URL."
     }
     headers      http.Header[]     {
         @doc value "contains additional headers merged into the request."

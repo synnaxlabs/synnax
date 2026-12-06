@@ -42,7 +42,6 @@ class SymbolToolbar:
         self.layout.show_visualization_toolbar()
 
     def _select_symbols_tab(self) -> None:
-        """Select the Symbols tab."""
         tab = self.page.get_by_text("Symbols", exact=True).first
         tab.wait_for(state="visible", timeout=5000)
         click_past(tab)

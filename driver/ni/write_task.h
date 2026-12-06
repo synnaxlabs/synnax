@@ -53,9 +53,9 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
     /// client to fetch any remote data from the Synnax cluster.
     /// @param client - Synnax client used to fetch remote data from the cluster.
     /// @param cfg - The JSON configuration for the task.
-    /// @details any errors encountered while parsing the configuration will be
-    /// added as field errors to the provided parser. The caller should use
-    /// cfg.error() after this constructor in order to check for these errors.
+    /// @details any errors encountered while parsing the configuration will be added
+    /// as field errors to the provided parser. The caller should use cfg.error() after
+    /// this constructor to check for these errors.
     explicit WriteTaskConfig(
         const std::shared_ptr<synnax::Synnax> &client,
         x::json::Parser &cfg,
@@ -74,13 +74,19 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
             cfg.field_err("channels", "task must have at least one enabled channel");
             return;
         }
-        auto [dev, err] = client->devices.retrieve(this->device);
-        if (err) {
-            cfg.field_err("device", "failed to retrieve device " + err.data());
-            return;
-        }
+        std::vector<std::optional<::synnax::ni::device::Key>> dev_keys;
+        dev_keys.reserve(this->generators.size() + this->channels.size());
         for (const auto &generator: this->generators)
-            generator->dev_loc = dev.location;
+            dev_keys.push_back(generator->dev_key);
+        for (const auto &[_, ch]: this->channels)
+            dev_keys.push_back(ch->dev_key);
+        const auto aliases = retrieve_aliases(client, cfg, dev_keys);
+        if (aliases.empty()) return;
+        std::size_t alias_index = 0;
+        for (const auto &generator: this->generators)
+            generator->dev_loc = aliases[alias_index++];
+        for (const auto &[_, ch]: this->channels)
+            ch->dev_loc = aliases[alias_index++];
         if (channels.empty()) return;
 
         std::vector<synnax::channel::Key> state_keys;
@@ -102,7 +108,7 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
         }
         for (const auto &state_ch: state_channels) {
             auto &ch = this->channels[state_to_cmd[state_ch.key]];
-            ch->bind_remote_info(state_ch, dev.location);
+            ch->bind_remote_info(state_ch, ch->dev_loc);
         }
     }
 
@@ -164,8 +170,8 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
     }
 };
 
-/// @brief sink is passed to the command pipeline in order to receive incoming
-/// data from Synnax, write it to the device, and update the state.
+/// @brief sink is passed to the command pipeline to receive incoming data from Synnax,
+/// write it to the device, and update the state.
 template<typename T>
 class WriteTaskSink final : public common::Sink {
     const WriteTaskConfig cfg;

@@ -38,18 +38,27 @@ scan_config(const x::telem::Rate rate, const bool disabled = false) {
     return cfg;
 }
 
-/// @brief builds a scan task at 1 Hz over the scanner and cluster API, on a mock
-/// context.
+/// @brief creates a mock task context with no client and an open outbox.
+std::shared_ptr<task::MockContext> create_context() {
+    return std::make_shared<task::MockContext>(
+        nullptr,
+        ::driver::outbox::testutil::open({})
+    );
+}
+
+/// @brief builds a scan task at 1 Hz over the scanner and cluster API, on ctx.
 ScanTask create_scan_task(
     std::unique_ptr<Scanner> scanner,
-    std::unique_ptr<ClusterAPI> cluster_api
+    std::unique_ptr<ClusterAPI> cluster_api,
+    const std::shared_ptr<task::Context> &ctx =
+        std::make_shared<task::MockContext>(nullptr)
 ) {
     synnax::task::Task task;
     task.key = x::uuid::create();
     task.name = "Test Scan Task";
     return {
         std::move(scanner),
-        std::make_shared<task::MockContext>(nullptr),
+        ctx,
         task,
         x::breaker::Config{},
         scan_config(x::telem::HERTZ * 1),
@@ -630,22 +639,10 @@ TEST(TestScanTask, TestUpdateWhenModelChanges) {
     );
     const auto *cluster_api_ptr = cluster_api.get();
 
-    auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    ScanTask scan_task(
+    auto scan_task = create_scan_task(
         std::move(scanner),
-        ctx,
-        task,
-        x::breaker::Config{},
-        scan_config(x::telem::HERTZ * 1),
-        std::move(cluster_api)
+        std::move(cluster_api),
+        create_context()
     );
 
     ASSERT_NIL(scan_task.init());
@@ -691,22 +688,10 @@ TEST(TestScanTask, TestRetryFailedUpdate) {
     const x::errors::Error unreachable("unreachable", "Core unreachable");
     cluster_api->dispatch_errors = {unreachable};
 
-    auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    ScanTask scan_task(
+    auto scan_task = create_scan_task(
         std::move(scanner),
-        ctx,
-        task,
-        x::breaker::Config{},
-        scan_config(x::telem::HERTZ * 1),
-        std::move(cluster_api)
+        std::move(cluster_api),
+        create_context()
     );
 
     ASSERT_NIL(scan_task.init());
@@ -745,10 +730,7 @@ TEST(TestScanTask, TestRetryFailedCreate) {
         std::make_unique<MockScanner>(
             std::vector<std::vector<synnax::device::Device>>{{dev}, {dev}, {dev}}
         ),
-        std::make_shared<task::MockContext>(
-            nullptr,
-            ::driver::outbox::testutil::open({})
-        ),
+        create_context(),
         task,
         x::breaker::Config{},
         scan_config(x::telem::HERTZ * 1),
@@ -789,10 +771,7 @@ TEST(TestScanTask, TestNoStatusForAFailedCreate) {
         std::make_unique<MockScanner>(
             std::vector<std::vector<synnax::device::Device>>{{dev}, {dev}}
         ),
-        std::make_shared<task::MockContext>(
-            nullptr,
-            ::driver::outbox::testutil::open({})
-        ),
+        create_context(),
         task,
         x::breaker::Config{},
         scan_config(x::telem::HERTZ * 1),
@@ -837,10 +816,7 @@ TEST(TestScanTask, TestTakeOverDeviceOnOtherRack) {
         std::make_unique<MockScanner>(
             std::vector<std::vector<synnax::device::Device>>{{scanned}, {scanned}}
         ),
-        std::make_shared<task::MockContext>(
-            nullptr,
-            ::driver::outbox::testutil::open({})
-        ),
+        create_context(),
         task,
         x::breaker::Config{},
         scan_config(x::telem::HERTZ * 1),
@@ -893,10 +869,7 @@ TEST(TestScanTask, TestRetryFailedTakeOver) {
         std::make_unique<MockScanner>(
             std::vector<std::vector<synnax::device::Device>>{{scanned}, {scanned}}
         ),
-        std::make_shared<task::MockContext>(
-            nullptr,
-            ::driver::outbox::testutil::open({})
-        ),
+        create_context(),
         task,
         x::breaker::Config{},
         scan_config(x::telem::HERTZ * 1),
@@ -1016,10 +989,7 @@ TEST(TestScanTask, TestUserEditDuringFailedUpdate) {
     scanner->make = stored.make;
     ScanTask scan_task(
         std::move(scanner),
-        std::make_shared<task::MockContext>(
-            nullptr,
-            ::driver::outbox::testutil::open({})
-        ),
+        create_context(),
         task,
         x::breaker::Config{},
         scan_config(x::telem::HERTZ * 50),
@@ -1346,10 +1316,7 @@ TEST(TestScanTask, DisconnectedDeviceWithoutStatus) {
         std::make_unique<MockScanner>(
             std::vector<std::vector<synnax::device::Device>>{}
         ),
-        std::make_shared<task::MockContext>(
-            nullptr,
-            ::driver::outbox::testutil::open({})
-        ),
+        create_context(),
         synnax::task::Task{},
         x::breaker::Config{},
         scan_config(x::telem::HERTZ * 1),
@@ -1384,10 +1351,7 @@ TEST(TestScanTask, testCustomCommandDelegation) {
         created_devices
     );
 
-    auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    auto ctx = create_context();
 
     synnax::task::Task task;
     task.key = x::uuid::create();
@@ -1477,10 +1441,7 @@ inline synnax::task::Task new_test_task_record() {
 /// @brief it should report itself as running while the scan loop is live, and as not
 /// running once it stops.
 TEST(TestScanTask, testRunningTransitions) {
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task);
 
@@ -1595,10 +1556,7 @@ TEST(TestScanTask, testDisabledAnswersWithItsStateAfterAScan) {
 /// the retry.
 TEST(TestScanTask, testStartRecoversAfterFailedStart) {
     x::breaker::Breaker cancel;
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     const auto task = new_test_task_record();
     const auto start_err = x::errors::Error(x::errors::INTERNAL, "scanner unavailable");
     const auto scan_task = new_test_task(ctx, task, {}, {start_err});
@@ -1639,10 +1597,7 @@ TEST(TestScanTask, testStartRecoversAfterFailedStart) {
 /// status, since nothing else writes one.
 TEST(TestScanTask, testStartOnRunningTaskAcknowledges) {
     x::breaker::Breaker cancel;
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task);
     scan_task->start();
@@ -1673,10 +1628,7 @@ TEST(TestScanTask, testStartOnRunningTaskAcknowledges) {
 /// seeded at construction.
 TEST(TestScanTask, testStopOnStoppedTaskAcknowledges) {
     x::breaker::Breaker cancel;
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task);
 
@@ -1700,10 +1652,7 @@ TEST(TestScanTask, testStopOnStoppedTaskAcknowledges) {
 /// @brief it should answer a command type nothing handles with an error.
 TEST(TestScanTask, testUnknownCommandAnswersWithError) {
     x::breaker::Breaker cancel;
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task);
 
@@ -1728,10 +1677,7 @@ TEST(TestScanTask, testUnknownCommandAnswersWithError) {
 /// preceded it.
 TEST(TestScanTask, testScanWarningDoesNotClaimCommand) {
     x::breaker::Breaker cancel;
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task, {x::errors::Error("scan failed")});
 
@@ -1858,22 +1804,10 @@ TEST(TestScanTask, TestNoUpdateWhenScannerOmitsParent) {
     );
     const auto *cluster_api_ptr = cluster_api.get();
 
-    auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    ScanTask scan_task(
+    auto scan_task = create_scan_task(
         std::move(scanner),
-        ctx,
-        task,
-        x::breaker::Config{},
-        scan_config(x::telem::HERTZ * 1),
-        std::move(cluster_api)
+        std::move(cluster_api),
+        create_context()
     );
 
     ASSERT_NIL(scan_task.init());
@@ -1910,22 +1844,10 @@ TEST(TestScanTask, TestUpdateKeepsStoredParent) {
     );
     auto *cluster_api_ptr = cluster_api.get();
 
-    auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    ScanTask scan_task(
+    auto scan_task = create_scan_task(
         std::move(scanner),
-        ctx,
-        task,
-        x::breaker::Config{},
-        scan_config(x::telem::HERTZ * 1),
-        std::move(cluster_api)
+        std::move(cluster_api),
+        create_context()
     );
 
     ASSERT_NIL(scan_task.init());
@@ -2034,10 +1956,7 @@ TEST(TestScanTask, testSignalMonitoringAddsDevicesToContext) {
     auto scanner = std::make_unique<DeviceCapturingScanner>(cfg);
     auto *scanner_ptr = scanner.get();
 
-    auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    auto ctx = create_context();
 
     synnax::task::Task task;
     task.key = x::uuid::create();
@@ -2094,10 +2013,7 @@ TEST(TestScanTask, testSignalMonitoringRemovesDevicesFromContext) {
     auto scanner = std::make_unique<DeviceCapturingScanner>(cfg);
     auto *scanner_ptr = scanner.get();
 
-    auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    auto ctx = create_context();
 
     synnax::task::Task task;
     task.key = x::uuid::create();
@@ -2175,10 +2091,7 @@ TEST(TestScanTask, testSignalMonitoringFiltersByMake) {
     auto scanner = std::make_unique<DeviceCapturingScanner>(cfg);
     auto *scanner_ptr = scanner.get();
 
-    auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    auto ctx = create_context();
 
     synnax::task::Task task;
     task.key = x::uuid::create();
@@ -2219,10 +2132,7 @@ TEST(TestScanTask, PartialScanKeepsDevices) {
             std::vector<x::errors::Error>{},
             std::vector<x::errors::Error>{}
         ),
-        std::make_shared<task::MockContext>(
-            nullptr,
-            ::driver::outbox::testutil::open({})
-        ),
+        create_context(),
         new_test_task_record(),
         x::breaker::Config{},
         scan_config(x::telem::HERTZ * 1),
@@ -2241,10 +2151,7 @@ TEST(TestScanTask, PartialScanKeepsDevices) {
 /// @brief it should warn once while scans fail the same way, and report success once
 /// they recover.
 TEST(TestScanTask, ScanWarningIsSentOnceAndClears) {
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     const auto partial = x::errors::Error(PARTIAL_SCAN_ERROR, "eth1: cannot open");
     const auto scan_task = new_test_task(
         ctx,
@@ -2270,10 +2177,7 @@ TEST(TestScanTask, ScanWarningIsSentOnceAndClears) {
 /// @brief it should send the data of the scanner with a scan warning, and warn again
 /// when only the data changes.
 TEST(TestScanTask, ScanWarningCarriesTheDataOfTheScanner) {
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     const auto partial = x::errors::Error(PARTIAL_SCAN_ERROR, "eth1: cannot open");
     const x::json::json::object_t first{{"filtered", x::json::json::array({"eth1"})}};
     const x::json::json::object_t second{{"filtered", x::json::json::array()}};
@@ -2302,10 +2206,7 @@ TEST(TestScanTask, ScanWarningCarriesTheDataOfTheScanner) {
 /// @brief it should send the scan warning again after the scanner answers a command
 /// with its own status.
 TEST(TestScanTask, ScanWarningFollowsAnAnswerOfTheScanner) {
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     const auto task = new_test_task_record();
     const auto partial = x::errors::Error(PARTIAL_SCAN_ERROR, "eth1: cannot open");
     const auto scan_task = new_test_task(ctx, task, {partial, partial, partial});
@@ -2333,10 +2234,7 @@ TEST(TestScanTask, ScanWarningFollowsAnAnswerOfTheScanner) {
 /// @brief it should send the running status again after the scanner answers a command
 /// with its own status.
 TEST(TestScanTask, RunningStatusFollowsAnAnswerOfTheScanner) {
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task);
     scan_task->start();

@@ -173,8 +173,7 @@ describe("Panel.TabMenuItems", () => {
       expect(editing.textContent).toEqual("Resolved Name");
     });
 
-    // The focused tab owns the rename key. A menu that bound it too renamed a second
-    // tab on the same press.
+    // The focused tab owns the rename key, so the menu must not bind it.
     it("leaves the rename key to the focused tab", async () => {
       await renderNamedMenu();
 
