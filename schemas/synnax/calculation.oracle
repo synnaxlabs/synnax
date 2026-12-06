@@ -15,7 +15,6 @@ import "schemas/x/telem"
 
 @go output "core/pkg/service/calculation"
 @py output "client/py/synnax/calculation"
-@ts output "client/ts/src/calculation"
 
 Key = uuid {
     @doc value "is the key of a calculation."
