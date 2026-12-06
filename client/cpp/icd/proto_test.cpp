@@ -345,13 +345,17 @@ TEST(RetrieveRequest, RoundTripsProto) {
         {"search_term", "rig"},
         {"after", {{"key", KEY_B}}},
         {"limit", 10},
+        {"include_uses", true},
     });
 }
 
 /// @brief it should round trip a retrieve request that selects every ICD through
 /// protobuf.
 TEST(RetrieveRequest, RoundTripsEmptyProto) {
-    expect_request_round_trips<RetrieveRequest>({{"search_term", ""}});
+    expect_request_round_trips<RetrieveRequest>({
+        {"search_term", ""},
+        {"include_uses", false},
+    });
 }
 
 /// @brief it should round trip a retrieve response through protobuf.

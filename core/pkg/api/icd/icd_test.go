@@ -23,7 +23,12 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
@@ -170,6 +175,113 @@ var _ = Describe("ICD", func() {
 					Where: &icd.Where{Key: &filter.Set[icd.Key]{In: []icd.Key{ic.Key}}},
 				},
 			)).Error().To(MatchError(access.ErrDenied))
+		})
+
+		Describe("Uses", func() {
+			var (
+				u            user.User
+				ic           icd.ICD
+				saved, draft task.Task
+			)
+			createUsing := func(ctx SpecContext, r rack.Key) task.Task {
+				GinkgoHelper()
+				t := task.Task{
+					Type: kafka.WriteTaskType,
+					Rack: r,
+					Name: "Setpoints",
+					Config: msgpack.EncodedJSON{"targets": []any{
+						map[string]any{
+							"key":   "plant",
+							"topic": "plant",
+							"icd":   ic.Key.String(),
+							"message": map[string]any{
+								"message": ic.Messages[0].Key.String(),
+							},
+						},
+					}},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Task.NewWriter(tx).Create(ctx, &t)
+				})).To(Succeed())
+				return t
+			}
+			withUses := func(include bool) apiicd.RetrieveRequest {
+				return apiicd.RetrieveRequest{
+					Where: &icd.Where{
+						Key: &filter.Set[icd.Key]{In: []icd.Key{ic.Key}},
+					},
+					IncludeUses: include,
+				}
+			}
+			BeforeEach(func(ctx SpecContext) {
+				ic = icd.ICD{Name: "Plant", Messages: []icd.Message{{
+					Key:     uuid.New(),
+					Name:    "Setpoint",
+					Payload: icd.Payload{Variant: icd.JSONPayload{}},
+				}}}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.ICD.NewWriter(tx).Create(ctx, &ic)
+				})).To(Succeed())
+				saved = createUsing(ctx, svc.Rack.EmbeddedKey)
+				draft = createUsing(ctx, 0)
+				u = createUser(ctx)
+				grantOn(ctx, u.ResourceID(), access.ActionRetrieve, ic.ResourceID())
+			})
+
+			It("Should fill the uses with the tasks and drafts that use the ICD", func(
+				ctx SpecContext,
+			) {
+				grantOn(
+					ctx,
+					u.ResourceID(),
+					access.ActionRetrieve,
+					task.ResourceID(saved.Key),
+					task.ResourceID(draft.Key),
+				)
+				res := MustSucceed(retrieve(AuthedCtx(ctx, u), withUses(true)))
+				Expect(res.ICDs).To(HaveLen(1))
+				Expect(res.ICDs[0].Uses).To(ConsistOf(
+					task.ResourceID(saved.Key),
+					task.ResourceID(draft.Key),
+				))
+			})
+
+			It("Should leave out the tasks that the caller cannot read", func(
+				ctx SpecContext,
+			) {
+				grantOn(
+					ctx,
+					u.ResourceID(),
+					access.ActionRetrieve,
+					task.ResourceID(saved.Key),
+				)
+				res := MustSucceed(retrieve(AuthedCtx(ctx, u), withUses(true)))
+				Expect(res.ICDs).To(HaveLen(1))
+				Expect(res.ICDs[0].Uses).
+					To(Equal([]resource.ID{task.ResourceID(saved.Key)}))
+			})
+
+			It("Should give empty uses when the caller can read no task", func(
+				ctx SpecContext,
+			) {
+				res := MustSucceed(retrieve(AuthedCtx(ctx, u), withUses(true)))
+				Expect(res.ICDs).To(HaveLen(1))
+				Expect(res.ICDs[0].Uses).To(Equal([]resource.ID{}))
+			})
+
+			It("Should leave uses nil when the request does not ask for them", func(
+				ctx SpecContext,
+			) {
+				grantOn(
+					ctx,
+					u.ResourceID(),
+					access.ActionRetrieve,
+					task.ResourceID(saved.Key),
+				)
+				res := MustSucceed(retrieve(AuthedCtx(ctx, u), withUses(false)))
+				Expect(res.ICDs).To(HaveLen(1))
+				Expect(res.ICDs[0].Uses).To(BeNil())
+			})
 		})
 	})
 

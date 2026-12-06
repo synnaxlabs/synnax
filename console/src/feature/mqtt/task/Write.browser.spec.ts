@@ -1776,6 +1776,33 @@ describe("MQTT Write form", () => {
       expect(focusedIn(store, ic.key)).toBeUndefined();
     });
 
+    it("should name the ICD of the message and count the tasks that use it", async () => {
+      const { target, ic } = await createFormatTarget([
+        createField("setpoint", "float"),
+      ]);
+      // A name that ends in the type noun shows the noun once.
+      const name = `${ic.name} ICD`;
+      await client.icds.rename(ic.key, name);
+      const { dev } = await renderWrite([target]);
+      await screen.findByRole("button", { name: `${name} · Used by 1 task` });
+      const other = await client.tasks.create(
+        {
+          ...ZERO_DRAFT,
+          name: uniqueName("other"),
+          config: createWriteConfig(dev.key, [target]),
+        },
+        MQTT.Task.WRITE_SCHEMAS,
+      );
+      const count = await screen.findByRole("button", {
+        name: `${name} · Used by 2 tasks`,
+      });
+      await act(async () => {
+        fireEvent.pointerEnter(count);
+      });
+      const dialog = await screen.findByRole("dialog");
+      await within(dialog).findByText(other.name);
+    });
+
     it("should open the editor at the selected field", async () => {
       const setpoint = createField("setpoint", "float");
       const { target, ic, message } = await createFormatTarget([setpoint]);
