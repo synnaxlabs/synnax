@@ -21,7 +21,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Panel as PlutoPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { aether } from "@synnaxlabs/pluto/ether";
-import { color, id } from "@synnaxlabs/x";
+import { color, id, type runtime } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -215,6 +215,8 @@ export interface RenderSchematicOptions {
   visible?: boolean;
   /** Keys bound beside the schematic's own commands, by command. */
   bindings?: Record<string, string[]>;
+  /** The platform the keys show for. Defaults to the Console wrapper's. */
+  os?: runtime.OS;
 }
 
 const BINDINGS = Command.createBindings([
@@ -237,6 +239,7 @@ export const renderSchematic = async (
     as = client,
     visible = false,
     bindings,
+    os,
   }: RenderSchematicOptions = {},
 ) => {
   const created = await createSchematic(overrides);
@@ -245,6 +248,7 @@ export const renderSchematic = async (
     preloadedState: createPreloadedState(created.key, sessionState),
     additionalRegistry,
     bindings: { ...BINDINGS, ...bindings },
+    os,
   });
   await loadSchematic(Wrapper, created.key);
   const { panelKey, tabKey } = await createResourceTab(
