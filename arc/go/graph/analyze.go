@@ -56,7 +56,7 @@ func resolveQualified(
 // in the returned Diagnostics.
 //
 // The root parameter is the pre-built program root. Callers construct it
-// (typically via stl.NewRoot) so the graph package never needs to know
+// (typically via symbol.NewRoot) so the graph package never needs to know
 // which built-ins are loaded or where external symbols come from.
 func Analyze(
 	ctx context.Context,
