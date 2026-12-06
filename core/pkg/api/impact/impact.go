@@ -206,31 +206,36 @@ func (s *Service) plan(
 	snap bind.Snapshot,
 	req PlanRequest,
 ) (Response, error) {
+	plan, err := s.planOf(ctx, snap, req)
+	if err != nil {
+		return Response{}, err
+	}
+	return respond(req.Change, plan), nil
+}
+
+// planOf returns the plan of req as snap sees it.
+func (s *Service) planOf(
+	ctx context.Context,
+	snap bind.Snapshot,
+	req PlanRequest,
+) (impact.Plan, error) {
 	switch v := req.Change.Variant.(type) {
 	case DeleteGroupsChange:
 		if err := noPicks(req.Picks, req.Hidden); err != nil {
-			return Response{}, err
+			return impact.Plan{}, err
 		}
-		plan, err := s.cfg.Tree.PlanDelete(ctx, snap, v.Groups, snap.Allowed)
-		if err != nil {
-			return Response{}, err
-		}
-		return respond(req.Change, plan), nil
+		return s.cfg.Tree.PlanDelete(ctx, snap, v.Groups, snap.Allowed)
 	case UngroupGroupsChange:
 		if err := noPicks(req.Picks, req.Hidden); err != nil {
-			return Response{}, err
+			return impact.Plan{}, err
 		}
-		plan, err := s.cfg.Tree.PlanUngroup(ctx, snap, v.Groups, snap.Allowed)
-		if err != nil {
-			return Response{}, err
-		}
-		return respond(req.Change, plan), nil
+		return s.cfg.Tree.PlanUngroup(ctx, snap, v.Groups, snap.Allowed)
 	case MoveChannelsChange:
 		picks, err := parsePicks(req.Picks)
 		if err != nil {
-			return Response{}, err
+			return impact.Plan{}, err
 		}
-		plan, err := s.cfg.Tree.PlanMove(
+		return s.cfg.Tree.PlanMove(
 			ctx,
 			snap,
 			v.Channels,
@@ -241,16 +246,12 @@ func (s *Service) plan(
 				Visible: snap.Allowed,
 			},
 		)
-		if err != nil {
-			return Response{}, err
-		}
-		return respond(req.Change, plan), nil
 	case RenameChannelChange:
 		picks, err := parsePicks(req.Picks)
 		if err != nil {
-			return Response{}, err
+			return impact.Plan{}, err
 		}
-		plan, err := s.cfg.Tree.PlanRename(
+		return s.cfg.Tree.PlanRename(
 			ctx,
 			snap,
 			v.Channel,
@@ -261,16 +262,12 @@ func (s *Service) plan(
 				Visible: snap.Allowed,
 			},
 		)
-		if err != nil {
-			return Response{}, err
-		}
-		return respond(req.Change, plan), nil
 	case RenameGroupChange:
 		picks, err := parsePicks(req.Picks)
 		if err != nil {
-			return Response{}, err
+			return impact.Plan{}, err
 		}
-		plan, err := s.cfg.Tree.PlanRenameGroup(
+		return s.cfg.Tree.PlanRenameGroup(
 			ctx,
 			snap,
 			v.Group,
@@ -281,16 +278,12 @@ func (s *Service) plan(
 				Visible: snap.Allowed,
 			},
 		)
-		if err != nil {
-			return Response{}, err
-		}
-		return respond(req.Change, plan), nil
 	case MoveGroupsChange:
 		picks, err := parsePicks(req.Picks)
 		if err != nil {
-			return Response{}, err
+			return impact.Plan{}, err
 		}
-		plan, err := s.cfg.Tree.PlanMoveGroups(
+		return s.cfg.Tree.PlanMoveGroups(
 			ctx,
 			snap,
 			v.Groups,
@@ -301,28 +294,20 @@ func (s *Service) plan(
 				Visible: snap.Allowed,
 			},
 		)
-		if err != nil {
-			return Response{}, err
-		}
-		return respond(req.Change, plan), nil
 	}
 	records, err := deleted(req.Change)
 	if err != nil {
-		return Response{}, err
+		return impact.Plan{}, err
 	}
 	picks, err := parsePicks(req.Picks)
 	if err != nil {
-		return Response{}, err
+		return impact.Plan{}, err
 	}
-	plan, err := s.cfg.Impact.Plan(ctx, snap, records, impact.PlanOptions{
+	return s.cfg.Impact.Plan(ctx, snap, records, impact.PlanOptions{
 		Picks:   picks,
 		Hidden:  req.Hidden,
 		Visible: snap.Allowed,
 	})
-	if err != nil {
-		return Response{}, err
-	}
-	return Response{Variant: DeleteResponse{Plan: plan}}, nil
 }
 
 // ApplyHandler returns the apply route on binder. It plans and applies the change and
