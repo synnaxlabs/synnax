@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -24,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
@@ -141,6 +143,37 @@ var _ = Describe("Calculation records", func() {
 			}},
 		})
 		Expect(output.DataType).To(Equal(telem.Float64T))
+	})
+
+	It("Should return the status of a calculated channel with its owner", func(
+		ctx SpecContext,
+	) {
+		ch := create(ctx, apichannel.CreateRequest{
+			Channels: []apichannel.Channel{
+				calculated(createChannel(ctx, telem.Float32T)),
+			},
+		})
+		owner := calculation.ResourceID(recordsOf(ctx, ch.Key)[0].Key)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return statusSvc.NewWriter(tx).Set(ctx, &apichannel.Status{
+				Owner:   new(owner),
+				Name:    ch.Name,
+				Variant: status.VariantError,
+				Message: "Failed to compile calculation",
+				Time:    telem.Now(),
+			})
+		})).To(Succeed())
+		res := MustSucceed(retrieveChannels(
+			AuthedCtx(ctx, u),
+			apichannel.RetrieveRequest{
+				Where: &channel.Where{
+					Key: &filter.Set[channel.Key]{In: channel.Keys{ch.Key}},
+				},
+				IncludeStatus: true,
+			},
+		)).Channels
+		Expect(res).To(HaveLen(1))
+		Expect(res[0].Status).To(HaveField("Owner", HaveValue(Equal(owner))))
 	})
 
 	It("Should keep the description of a calculated channel", func(ctx SpecContext) {
