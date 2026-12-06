@@ -277,14 +277,13 @@ var _ = Describe("Calculation change stream breaker", func() {
 				edit(ctx, c, times(in, i+3))
 			}
 			Expect(samples(ch)).To(HaveLen(1))
+			// The stream drops the second change when its check is gone and stays open
+			// for the third. An ended stream sends nothing more, so the wait ends when
+			// it does.
+			want := 4
 			if past {
-				Eventually(ctx, done).Should(Receive(
-					MatchError("[signals] - the check of a change is gone"),
-				))
-				Expect(client.CloseSend()).To(Succeed())
-				return
+				want = 5
 			}
-			// A stream that fails sends nothing more, so the wait ends when it does.
 			next := make(chan []string, 1)
 			go func() {
 				defer GinkgoRecover()
@@ -293,6 +292,7 @@ var _ = Describe("Calculation change stream breaker", func() {
 			select {
 			case received := <-next:
 				Expect(received).To(HaveLen(1))
+				Expect(received[0]).To(ContainSubstring(times(in, want) + `"`))
 			case err := <-done:
 				Fail(fmt.Sprintf("the stream ended before its next frame: %v", err))
 			case <-ctx.Done():
