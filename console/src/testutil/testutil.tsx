@@ -243,6 +243,7 @@ const composeConsole = (
   store: EnhancedStore,
   portal: Portal.Client = createTestPortal().client,
   bindings: Record<string, string[]> = NO_BINDINGS,
+  os: runtime.OS = SHORTCUT_OS,
 ): FC<PropsWithChildren> => {
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <SynnaxWrapper>
@@ -252,7 +253,7 @@ const composeConsole = (
               when a spec unmounts its editor before the first tokens arrive. */}
           <Code.Provider>
             <FileBrowser.Provider>
-              <Shortcut.Provider bindings={bindings} os={SHORTCUT_OS}>
+              <Shortcut.Provider bindings={bindings} os={os}>
                 <Provider store={store}>
                   <Session.Modals.Context>
                     <div style={WINDOW_STYLE}>{children}</div>
@@ -368,6 +369,8 @@ export interface CreateConsoleWrapperParams {
   skipPermissionLoad?: boolean;
   /** The keys of each command. Defaults to none. */
   bindings?: Record<string, string[]>;
+  /** The platform of the Shortcut.Provider. Defaults to {@link SHORTCUT_OS}. */
+  os?: runtime.OS;
 }
 
 export const createConsoleWrapper = async ({
@@ -378,6 +381,7 @@ export const createConsoleWrapper = async ({
   portal,
   skipPermissionLoad = false,
   bindings,
+  os,
 }: CreateConsoleWrapperParams): Promise<{
   wrapper: FC<PropsWithChildren>;
   store: TestStore;
@@ -394,7 +398,7 @@ export const createConsoleWrapper = async ({
     additionalRegistry: { ...ADDITIONAL_REGISTRY, ...additionalRegistry },
   });
   return {
-    wrapper: composeConsole(SynnaxWrapper, resolvedStore, portal, bindings),
+    wrapper: composeConsole(SynnaxWrapper, resolvedStore, portal, bindings, os),
     store: resolvedStore,
   };
 };
