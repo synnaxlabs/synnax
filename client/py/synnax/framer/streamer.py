@@ -191,7 +191,7 @@ class Streamer:
         """Closes the streamer and frees all network resources.
 
         :param timeout: The maximum amount of time to wait for the server to acknowledge
-        the closure before raising a TimeoutError: a number of seconds or a synnax
+        the closure before raising a TimeoutError, as a number of seconds or a synnax
         TimeSpan. With no timeout, the close blocks until the server acknowledges it.
         """
         self._stream.close_send()

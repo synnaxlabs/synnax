@@ -1130,7 +1130,7 @@ class TestCalculationsAcrossDomains:
         # calc_c = sensor + 10 = [16,17,18,19,20]
         # calc_d = sensor * 5 = [30,35,40,45,50]
         # calc_e = calc_c + calc_d = [46,52,58,64,70]
-        # The diamond pattern can increment the alignment.
+        # The diamond pattern can increment the domain index, so the test skips it.
         assert calc_multi.series[1].alignment.sample_index == 0
         assert np.allclose(
             calc_multi.series[1],
