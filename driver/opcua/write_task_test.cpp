@@ -395,6 +395,13 @@ TEST_F(TestWriteTask, testBasicWriteTask) {
     EXPECT_EQ(second_state.message, "Stopped task");
 }
 
+/// @brief reads the first value of the node, or the zero value when the read fails.
+template<typename T>
+T read_value(const std::shared_ptr<UA_Client> &client, const std::string &node) {
+    auto [series, err] = testutil::simple_read(client, node);
+    return err ? T{} : series.template at<T>(0);
+}
+
 TEST_F(TestWriteTask, testWriteValuesArePersisted) {
     auto wt = create_task();
     wt->start("start_cmd", this->cancel);
@@ -404,31 +411,13 @@ TEST_F(TestWriteTask, testWriteValuesArePersisted) {
         1
     );
 
-    // Give the write task time to process the frame
-    std::this_thread::sleep_for(std::chrono::milliseconds(500));
-
-    // Connect and read back the values to verify they were written
+    // The frame reaches the task through the mock streamer, so the writes land later.
     auto client = ASSERT_NIL_P(
         connection::connect(conn_cfg, {}, "[test.write_verification] ")
     );
-
-    // Verify boolean value (should be 1)
-    const auto bool_result = ASSERT_NIL_P(
-        testutil::simple_read(client, "NS=1;S=TestBoolean")
-    );
-    EXPECT_EQ(bool_result.at<uint8_t>(0), 1);
-
-    // Verify uint32 value (should be 12345)
-    const auto uint32_result = ASSERT_NIL_P(
-        testutil::simple_read(client, "NS=1;S=TestUInt32")
-    );
-    EXPECT_EQ(uint32_result.at<uint32_t>(0), 12345);
-
-    // Verify float value (should be 2.718f)
-    const auto float_result = ASSERT_NIL_P(
-        testutil::simple_read(client, "NS=1;S=TestFloat")
-    );
-    EXPECT_FLOAT_EQ(float_result.at<float>(0), 2.718f);
+    ASSERT_EVENTUALLY_EQ(read_value<uint8_t>(client, "NS=1;S=TestBoolean"), 1);
+    ASSERT_EVENTUALLY_EQ(read_value<uint32_t>(client, "NS=1;S=TestUInt32"), 12345);
+    ASSERT_EVENTUALLY_EQ(read_value<float>(client, "NS=1;S=TestFloat"), 2.718f);
 }
 
 /// @brief when a frame contains multiple samples for a channel, only the last
