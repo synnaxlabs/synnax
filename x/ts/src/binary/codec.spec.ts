@@ -33,6 +33,12 @@ describe("Codec", () => {
       expect(binary.JSON_CODEC.decode(encoded, sampleSchema)).toEqual(sample);
     });
 
+    it("should keep the text of a string value", () => {
+      const encoded = binary.JSON_CODEC.encode("fooBar", z.string());
+      expect(new TextDecoder().decode(encoded)).toBe('"fooBar"');
+      expect(binary.JSON_CODEC.decodeString('"foo_bar"', z.string())).toBe("foo_bar");
+    });
+
     it("should decode a wire color to a tuple", () => {
       const schema = z.object({ fillColor: color.colorZ });
       const decoded = new binary.JSONCodec().decodeString(
