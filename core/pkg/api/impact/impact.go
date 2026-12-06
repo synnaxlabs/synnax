@@ -189,9 +189,9 @@ func (s *Service) PlanHandler(
 	plan := bind.Read(binder, s.plan)
 	return func(ctx context.Context, req PlanRequest) (Response, error) {
 		if _, ok := req.Change.Variant.(DeleteChange); ok {
-			// The refresh takes a snapshot of its own, so it must end before the
+			// The refresh opens snapshots of its own, so it must end before the
 			// snapshot of the plan opens: a transaction that waits between the two
-			// would block the second.
+			// would deadlock them.
 			if err := s.cfg.Tree.Refresh(ctx); err != nil {
 				return Response{}, err
 			}
