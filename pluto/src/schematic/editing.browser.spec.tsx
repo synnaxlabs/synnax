@@ -2793,8 +2793,11 @@ describe("Schematic editing", () => {
       expect(selectedKeys()).toEqual([]);
     });
 
-    it("should keep only a pipe that lies over a group box, as outside the box", async () => {
+    it("should keep only a selected pipe that lies over a group box", async () => {
       await renderSchematic(GROUPED, [pipe("e", ["a", "2"], ["b", "1"])]);
+      // With no box, a first click takes the group, and a second takes its pipe.
+      await tap(midpoint("e"));
+      expect(selectedKeys()).toEqual(["a", "b", "e", "g"]);
       await tap(midpoint("e"));
       expect(selectedKeys()).toEqual(["e"]);
       await boxSelect("a", "d", ["a", "b", "d", "e", "g"]);
