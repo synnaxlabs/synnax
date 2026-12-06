@@ -160,7 +160,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				ctx context.Context,
 				snap gorp.Snapshot,
 				_ string,
-				c *ReadConfig,
+				_, c *ReadConfig,
 			) (func(context.Context, gorp.Tx) error, error) {
 				return nil, v4.ResolveReadConfig(ctx, snap, slaves, c)
 			},
@@ -195,7 +195,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				ctx context.Context,
 				snap gorp.Snapshot,
 				_ string,
-				c *WriteConfig,
+				_, c *WriteConfig,
 			) (func(context.Context, gorp.Tx) error, error) {
 				return nil, v4.ResolveWriteConfig(ctx, snap, slaves, c)
 			},

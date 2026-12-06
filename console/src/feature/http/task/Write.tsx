@@ -192,11 +192,12 @@ const MessageDetails = ({ epKey, onAddField }: DetailsProps) => {
         formats={payload.FORMATS}
         preview={isPreview}
       />
-      <ICD.MessageWarning
+      <ICD.MessageError
         message={message}
         missingDescription={ICD.Write.MISSING_DESCRIPTION}
         written
       />
+      <ICD.Write.ChannelError path={path.message.bindings} message={message} />
     </PForm.Section>
   );
 };
@@ -396,9 +397,6 @@ const Endpoints = ({
           onClick={handleAdd}
         />
       )}
-      {sending.map(({ key, icd: icdKey }) => (
-        <ICD.Write.Suit key={key} icdKey={icdKey} path={icdPath(key).message} />
-      ))}
     </Task.Views.Panes>
   );
 };

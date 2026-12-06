@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -87,6 +88,24 @@ func readConfigOf(ic icd.ICD, reads ...map[string]any) msgpack.EncodedJSON {
 		endpoints[i] = endpointOf(ic, r)
 	}
 	return msgpack.EncodedJSON{"endpoints": endpoints}
+}
+
+// setEndpoints returns the cursors of a save that sets the endpoints of a config.
+func setEndpoints(endpoints ...map[string]any) []patch.Cursor {
+	GinkgoHelper()
+	return []patch.Cursor{MustSucceed(patch.Begin(patch.Set{
+		Path: []string{"config", "endpoints"}, Value: endpoints,
+	})).Next()}
+}
+
+// removeMessage removes the message with key from ic.
+func removeMessage(ctx context.Context, ic icd.ICD, key icd.Key) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return icdSvc.NewWriter(tx).Apply(ctx, ic.Key, icd.NewRemoveAction(
+			icd.RemovePayload{Path: []string{"messages"}, Key: key.String()},
+		))
+	})).To(Succeed())
 }
 
 // taskStatus returns the status of the task with the given key.
@@ -278,6 +297,37 @@ var _ = Describe("Read config", func() {
 			},
 		),
 	)
+
+	Describe("A save after an ICD edit removes the message of an endpoint", func() {
+		var (
+			f      format
+			key    task.Key
+			stored map[string]any
+		)
+		BeforeEach(func(ctx SpecContext) {
+			f = createFormat(ctx)
+			stored = endpointOf(f.ic, readMessage(f.m, binding(f.m, 1, f.value)))
+			key = MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"endpoints": []any{stored},
+			}))
+			removeMessage(ctx, f.ic, f.m.Key)
+		})
+
+		It("Should accept the endpoint that the edit broke", func(ctx SpecContext) {
+			stored["path"] = "/status"
+			MustSucceed2(svc.Read.Edit(ctx, db, key, "", setEndpoints(stored)))
+		})
+
+		It("Should refuse a new endpoint with the same break", func(ctx SpecContext) {
+			added := endpointOf(f.ic, readMessage(f.m, binding(f.m, 1, f.value)))
+			Expect(svc.Read.Edit(ctx, db, key, "", setEndpoints(stored, added))).
+				Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("endpoints.1.messages.0.message: message "+
+					f.m.Key.String()+" does not exist in ICD Plant")),
+			))
+		})
+	})
 
 	Describe("Config hash", func() {
 		var (

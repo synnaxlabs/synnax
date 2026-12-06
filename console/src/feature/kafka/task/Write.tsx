@@ -196,11 +196,12 @@ const TargetDetails = ({ path, onAddField }: TargetDetailsProps) => {
             formats={payload.FORMATS}
             preview={isPreview}
           />
-          <ICD.MessageWarning
+          <ICD.MessageError
             message={message}
             missingDescription={ICD.Write.MISSING_DESCRIPTION}
             written
           />
+          <ICD.Write.ChannelError path={path.message.bindings} message={message} />
         </PForm.Section>
       </PForm.Sections>
     </Flex.Box>
@@ -431,13 +432,6 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
         ) : (
           <Empty.Action grow message="Select a record key of the topic" />
         ))}
-      {all.map(({ key, icd: icdKey }) => (
-        <ICD.Write.Suit
-          key={key}
-          icdKey={icdKey}
-          path={root.config.targets[key].message}
-        />
-      ))}
     </Task.Views.Panes>
   );
 };

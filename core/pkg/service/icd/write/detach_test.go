@@ -126,6 +126,25 @@ var _ = Describe("Detach", func() {
 			Expect(items[0].wm.Bindings).To(HaveLen(2))
 		})
 
+		It("Should keep a binding that names no field, for the check to report", func(
+			ctx SpecContext,
+		) {
+			withFields(value)
+			store(ctx)
+			wm.Bindings = append(wm.Bindings, icd.WriteBinding{
+				Variant: icd.ChannelWriteBinding{
+					WriteBaseBinding: icd.WriteBaseBinding{Field: uuid.Nil()},
+					Channel:          2,
+				},
+			})
+			items := []item{{wm: &wm}}
+			Expect(write.DetachEach(ctx, db, resolver, items, of, with)).To(BeTrue())
+			Expect(items[0].wm.Bindings).To(HaveExactElements(
+				HaveField("Variant", HaveField("Field", value)),
+				HaveField("Variant", HaveField("Field", uuid.Nil())),
+			))
+		})
+
 		It("Should skip an item whose ICD does not exist", func(ctx SpecContext) {
 			withFields(value)
 			items := []item{{wm: &wm}}

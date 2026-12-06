@@ -187,20 +187,24 @@ const FieldItem = ({
     payload.format === "binary" && unselected(payload, bindings).has(field.key);
   const i = bindings.findIndex((b) => b.field === field.key);
   const source = i < 0 ? "default" : bindings[i].type;
+  const onChannel = !unsent && source === "channel";
   return (
     <Task.Views.TreeFieldItem
       {...props}
       label={field.name}
       emptyLabel="Unnamed field"
-      channel={
-        source === "channel" ? deep.variant(path[i], "type", "channel").channel : null
-      }
+      channel={onChannel ? deep.variant(path[i], "type", "channel").channel : null}
       off={false}
       skipped={skipped}
       stored={stored}
     >
-      {source !== "channel" && (
-        <Text.Text level="small" color={8}>
+      {!onChannel && (
+        // The Core refuses a channel on a field that the task never sends.
+        <Text.Text
+          level="small"
+          color={8}
+          status={source === "channel" ? "error" : undefined}
+        >
           {unsent ? "Not sent" : source === "value" ? "Value" : "Default"}
         </Text.Text>
       )}
@@ -328,19 +332,30 @@ export const useTree = <T extends Target>({
   };
 
   /**
-   * Adds a field to the message of a target and to its ICD, and selects it. The Suit of
-   * the target binds it.
+   * Adds a field to the message of a target and to its ICD, and selects it. Each target
+   * that sends the message sends the field from a channel that deploying creates.
    */
   const addField = (target: string) => {
     const sent = sending(target);
     const held = heldMessage(formats, sent.icd, sent.message);
     if (held == null) throw new Error(`ICD ${sent.icd} has no message ${sent.message}`);
     const field = createMessageField(held.payload);
-    formatOf(formats, sent.icd).insert(
-      fieldsPath(sent.message),
-      field,
-      held.payload.fields.at(-1)?.key,
-    );
+    ctx.batch(() => {
+      formatOf(formats, sent.icd).insert(
+        fieldsPath(sent.message),
+        field,
+        held.payload.fields.at(-1)?.key,
+      );
+      for (const t of targets()) {
+        const other = messageOf(t);
+        if (other?.message !== sent.message) continue;
+        const bindings = ctx.get(other.path.bindings).value;
+        ctx.set(other.path.bindings, [
+          ...bindings,
+          { type: "channel", field: field.key, channel: 0 },
+        ]);
+      }
+    });
     setAdded(field.key);
     setCreated((prev) => [...prev, field.key]);
     const mark = openKey(target);

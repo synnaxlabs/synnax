@@ -383,7 +383,7 @@ func (f *Factory) configureRead(
 	}
 	var w writers
 	if err = f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		c, err := check(ctx, snap, f.reads, &cfg, nil, nil)
+		c, err := check(ctx, snap, f.reads, &cfg, nil, nil, nil)
 		if err != nil {
 			return err
 		}

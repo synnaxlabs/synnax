@@ -474,6 +474,7 @@ var _ = Describe("Service", func() {
 					gorp.Snapshot,
 					string,
 					*arctask.Config,
+					*arctask.Config,
 				) (write, error)
 			)
 			// openResolving opens the store on a DB of its own, as two stores of one
@@ -520,7 +521,7 @@ var _ = Describe("Service", func() {
 					_ context.Context,
 					snap gorp.Snapshot,
 					_ string,
-					c *arctask.Config,
+					_, c *arctask.Config,
 				) (write, error) {
 					Expect(snap).ToNot(BeNil())
 					c.Performance = "low"
@@ -542,6 +543,7 @@ var _ = Describe("Service", func() {
 					gorp.Snapshot,
 					string,
 					*arctask.Config,
+					*arctask.Config,
 				) (write, error) {
 					return nil, errors.New("resolve failed")
 				})
@@ -558,7 +560,7 @@ var _ = Describe("Service", func() {
 					_ context.Context,
 					_ gorp.Snapshot,
 					name string,
-					_ *arctask.Config,
+					_, _ *arctask.Config,
 				) (write, error) {
 					names = append(names, name)
 					return nil, nil
@@ -567,6 +569,28 @@ var _ = Describe("Service", func() {
 				MustSucceed2(resolving.Edit(ctx, db, key, "Pump", nil))
 				Expect(names).To(Equal([]string{testType, "Pump"}))
 			})
+
+			It("Should give the hook the stored entry on an edit, and none on a create",
+				func(ctx SpecContext) {
+					var stored []*arctask.Config
+					resolving, tasks, db := openResolving(ctx, func(
+						_ context.Context,
+						_ gorp.Snapshot,
+						_ string,
+						s, _ *arctask.Config,
+					) (write, error) {
+						stored = append(stored, s)
+						return nil, nil
+					})
+					created := data()
+					key := MustSucceed(tasks.Create(ctx, resolving, created))
+					MustSucceed2(resolving.Edit(ctx, db, key, "", nil))
+					Expect(stored).To(HaveLen(2))
+					Expect(stored[0]).To(BeNil())
+					Expect(stored[1].GorpKey()).To(Equal(key))
+					Expect(stored[1].ArcKey.String()).To(Equal(created["arc_key"]))
+				},
+			)
 
 			It(
 				"Should run the hook's write on the record write, before the entry",
@@ -581,7 +605,7 @@ var _ = Describe("Service", func() {
 						_ context.Context,
 						_ gorp.Snapshot,
 						_ string,
-						c *arctask.Config,
+						_, c *arctask.Config,
 					) (write, error) {
 						key := c.GorpKey()
 						return func(ctx context.Context, tx gorp.Tx) error {
@@ -604,6 +628,7 @@ var _ = Describe("Service", func() {
 					context.Context,
 					gorp.Snapshot,
 					string,
+					*arctask.Config,
 					*arctask.Config,
 				) (write, error) {
 					return func(context.Context, gorp.Tx) error {
@@ -1403,6 +1428,48 @@ var _ = Describe("With a detach reference", func() {
 				Expect(svc.Check(ctx, ldb, uuid.New())).
 					To(MatchError(query.ErrNotFound))
 			})
+		})
+
+		Describe("Prepare and Edit", func() {
+			BeforeEach(func() {
+				svc.OnTargetSet(func(context.Context, gorp.Tx, uuid.UUID) error {
+					return nil
+				})
+			})
+
+			It("Should not run the detach hook when it prepares a new record", func(
+				ctx SpecContext,
+			) {
+				setTarget(ctx, "detach")
+				rec := MustSucceed(svc.Prepare(ctx, ldb, key, "", msgpack.EncodedJSON{
+					"arc_key": t.Key.String(),
+				}))
+				Expect(MustSucceed(rec.Data())).
+					To(HaveKeyWithValue("performance", "auto"))
+			})
+
+			It("Should store a created task with the parts that the hook would remove",
+				func(ctx SpecContext) {
+					setTarget(ctx, "detach")
+					created := MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
+						"arc_key": t.Key.String(),
+					}))
+					Expect(MustSucceed(svc.Read(ctx, ldb, created))).
+						To(HaveKeyWithValue("performance", "auto"))
+				},
+			)
+
+			DescribeTable("Should report a change when the detach hook removes a part",
+				func(ctx SpecContext, name string, changed bool, performance string) {
+					setTarget(ctx, name)
+					rec, edited := MustSucceed2(svc.Edit(ctx, ldb, key, "", nil))
+					Expect(edited).To(Equal(changed))
+					Expect(MustSucceed(rec.Data())).
+						To(HaveKeyWithValue("performance", performance))
+				},
+				Entry("for a target that the hook detaches", "detach", true, "high"),
+				Entry("for a target that the hook keeps", "b", false, "auto"),
+			)
 		})
 
 		Describe("Detach", func() {

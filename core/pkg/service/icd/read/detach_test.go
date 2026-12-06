@@ -150,6 +150,23 @@ var _ = Describe("Detach", func() {
 			))
 		})
 
+		It("Should keep a binding and an index that name no field, for the check "+
+			"to report", func(ctx SpecContext) {
+			withFields(temp)
+			store(ctx)
+			rm := reading(uuid.Nil(), temp, state)
+			rm.Index = new(uuid.Nil())
+			items := []item{{reads: []icd.ReadMessage{rm}}}
+			Expect(read.DetachEach(ctx, db, resolver, items, of, with)).To(BeTrue())
+			Expect(items[0].reads).To(HaveExactElements(SatisfyAll(
+				HaveField("Index", HaveValue(Equal(uuid.Nil()))),
+				HaveField("Bindings", HaveExactElements(
+					HaveField("Field", uuid.Nil()),
+					HaveField("Field", temp),
+				)),
+			)))
+		})
+
 		It("Should keep a read that loses its last binding", func(ctx SpecContext) {
 			withFields(ts)
 			store(ctx)
