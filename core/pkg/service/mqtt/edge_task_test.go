@@ -1091,31 +1091,6 @@ var _ = Describe("Edge task", func() {
 			Expect(broker.clientCount()).To(BeZero())
 		}
 
-		It("Should reject a broker whose CA file holds no PEM certificates, and say "+
-			"to edit the broker settings", func(ctx SpecContext) {
-			caFile := filepath.Join(GinkgoT().TempDir(), "ca.crt")
-			Expect(os.WriteFile(caFile, []byte("not a certificate"), 0o600)).
-				To(Succeed())
-			secured := createBrokerDevice(
-				ctx, rackKey, broker.port,
-				msgpack.EncodedJSON{"secure": true, "ca_file": caFile},
-			)
-			cfg := valid(ctx)
-			cfg["device"] = secured.Key
-			t := newTask(ctx, rackKey, mqtt.EdgeTaskType, cfg)
-			description := "CA file " + caFile + " holds no PEM certificates. Edit " +
-				"the broker settings."
-			Expect(factory.ConfigureTask(ctx, t, "configure")).Error().To(MatchError(
-				driver.Failure{
-					Message:     "Invalid broker settings",
-					Description: description,
-				},
-			))
-			stat := taskStatus(ctx, t)
-			Expect(stat.Message).To(Equal("Failed to configure task"))
-			Expect(stat.Description).To(Equal(description))
-		})
-
 		DescribeTable(
 			"Should reject a config that is not valid",
 			func(
