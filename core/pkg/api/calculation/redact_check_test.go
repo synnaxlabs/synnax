@@ -198,7 +198,7 @@ var _ = Describe("Check: an edit that leaves a read of a hidden channel", func()
 				channel.ResourceID(out.Key()),
 			)...,
 		)
-		_, err := dispatch(AuthedCtx(ctx, u), apicalculation.DispatchRequest{
+		Expect(dispatch(AuthedCtx(ctx, u), apicalculation.DispatchRequest{
 			Key: c.Key,
 			Actions: []calculation.Action{calculation.NewSetAction(
 				calculation.SetPayload{
@@ -208,8 +208,7 @@ var _ = Describe("Check: an edit that leaves a read of a hidden channel", func()
 					}}},
 				},
 			)},
-		})
-		Expect(err).To(SatisfyAll(
+		})).Error().To(SatisfyAll(
 			MatchError(access.ErrDenied),
 			Not(MatchError(ContainSubstring(strconv.Itoa(int(in.Key()))))),
 			Not(MatchError(ContainSubstring(in.Name))),
