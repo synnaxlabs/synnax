@@ -105,8 +105,8 @@ var _ = Describe("Checked read check", func() {
 			},
 			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 		)).To(Succeed())
-		// 2,000 samples of 8 bytes span four blocks of each segment.
-		const count = 2_000
+		// 40,000 samples of 8 bytes fill four full blocks and a tail of each segment.
+		const count = 40_000
 		stamps := make([]telem.TimeStamp, count)
 		values := make([]int64, count)
 		for i := range count {
@@ -137,10 +137,11 @@ var _ = Describe("Checked read check", func() {
 			return out
 		}
 		Expect(read(telem.TimeRangeMax)).To(Equal(values))
-		// A bounded read looks up its stamps in the clock segment first.
+		// A bounded read looks up its stamps in the clock segment first. Its bounds lie
+		// inside the full blocks 0 and 3, so it holds a full block with its trailer.
 		Expect(read(telem.TimeRange{
-			Start: stamps[600],
-			End:   stamps[1_400],
-		})).To(Equal(values[600:1_400]))
+			Start: stamps[5_000],
+			End:   stamps[30_000],
+		})).To(Equal(values[5_000:30_000]))
 	})
 })
