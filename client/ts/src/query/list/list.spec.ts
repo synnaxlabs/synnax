@@ -474,6 +474,18 @@ describe("Lists", () => {
       expect(names(list.getCached())).toEqual(["a", "d", "e"]);
     });
 
+    it("should place a member that a batch moves after it deletes another", async () => {
+      const records = [rec("1", "a"), rec("2", "b")];
+      const { table, list, handler } = await maintained(records, { order: byName });
+      handler.mockClear();
+      table.batch(() => {
+        table.mirrorDelete(["1"]);
+        table.mirrorSet("2", rec("2", "c"));
+      });
+      expect(handler).toHaveBeenCalledOnce();
+      expect(names(list.getCached())).toEqual(["c"]);
+    });
+
     it("should order a descending list from its largest value", async () => {
       const { table, list } = await maintained([rec("1", "a"), rec("2", "c")], {
         order: { field: "name", descending: true },
