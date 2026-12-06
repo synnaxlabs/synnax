@@ -739,6 +739,34 @@ class TestWriter:
         f = client.read(sy.TimeRange.MAX, data.key)
         assert list(f) == ["hello", "world"]
 
+    def test_write_data_frame_text_and_nullable_columns(
+        self, client: sy.Synnax
+    ) -> None:
+        """Should write a DataFrame whose columns pandas holds as text and as nullable
+        integers to channels of those types"""
+        idx = client.channels.create(
+            name=random_name(),
+            is_index=True,
+            data_type=sy.DataType.TIMESTAMP,
+        )
+        text = client.channels.create(
+            name=random_name(), index=idx.key, data_type=sy.DataType.STRING
+        )
+        ints = client.channels.create(
+            name=random_name(), index=idx.key, data_type=sy.DataType.INT64
+        )
+        df = pd.DataFrame(
+            {
+                idx.name: seconds_linspace(1, count=2),
+                text.name: pd.Series(["hello", "world"], dtype="string"),
+                ints.name: pd.Series([1, 2], dtype="Int64"),
+            }
+        )
+        client.write(1 * sy.TimeSpan.SECOND, df)
+        f = client.read(sy.TimeRange.MAX, [text.key, ints.key])
+        assert list(f[text.key]) == ["hello", "world"]
+        assert list(f[ints.key]) == [1, 2]
+
     def test_write_json_channel(self, client: sy.Synnax) -> None:
         """Should write and read persisted JSON data"""
         idx = client.channels.create(

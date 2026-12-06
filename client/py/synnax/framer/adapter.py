@@ -7,9 +7,16 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+# On Python 3.15 and later, pandas loads on first use. Older versions ignore this.
+__lazy_modules__ = ["pandas"]
+
+import sys
 import warnings
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, TypeIs
+
+import numpy as np
+import pandas as pd
 
 import synnax.channel.payload as channel
 from synnax.channel.retrieve import Retriever
@@ -312,7 +319,7 @@ class WriteFrameAdapter:
                 """
                 )
             key = self._adapt_to_key(channels_or_data)
-            return Frame([key], [Series(series)])
+            return Frame([key], [self._series(key, series)])
 
         if isinstance(channels_or_data, (list, tuple)):
             if series is None:
@@ -334,7 +341,7 @@ class WriteFrameAdapter:
             for i, ch in enumerate(channels_or_data):
                 key = self._adapt_to_key(ch)
                 channels.append(key)
-                o_series.append(Series(series_list[i]))
+                o_series.append(self._series(key, series_list[i]))
 
             return Frame(channels, o_series)
 
@@ -342,12 +349,13 @@ class WriteFrameAdapter:
             channels_or_data = Frame(channels_or_data)
 
         if isinstance(channels_or_data, Frame) or is_dataframe(channels_or_data):
+            columns: list[CrudeSeries]
             if isinstance(channels_or_data, Frame):
                 cols: list[channel.Key | str] = channels_or_data.channels
-                columns = channels_or_data.series
+                columns = list(channels_or_data.series)
             else:
                 cols = list(channels_or_data.columns)
-                columns = [Series(channels_or_data[col]) for col in cols]
+                columns = [channels_or_data[col] for col in cols]
             adapted_channels: list[channel.Key] = []
             adapted_series: list[Series] = []
             for col, column in zip(cols, columns, strict=True):
@@ -360,18 +368,55 @@ class WriteFrameAdapter:
                         )
                     continue
                 adapted_channels.append(col_key)
-                adapted_series.append(column)
+                adapted_series.append(self._series(col_key, column))
             return Frame(channels=adapted_channels, series=adapted_series)
 
         if isinstance(channels_or_data, Mapping):
             dict_channels: list[channel.Key] = []
             dict_series: list[Series] = []
             for k, v in channels_or_data.items():
-                dict_channels.append(self._adapt_to_key(k))
-                dict_series.append(Series(v))
+                key = self._adapt_to_key(k)
+                dict_channels.append(key)
+                dict_series.append(self._series(key, v))
 
             return Frame(dict_channels, dict_series)
 
         raise TypeError(
             f"""Cannot construct frame from {channels_or_data} and {series}"""
         )
+
+    def _series(self, key: channel.Key, data: CrudeSeries) -> Series:
+        ch = self._channels.get(key)
+        if ch is None or not _is_pandas_series(data) or _has_numpy_type(data):
+            return Series(data)
+        if data.isna().any():
+            raise PathError(
+                str(key),
+                ValidationError(f"Column for channel {ch.name} has blank values."),
+            )
+        np_dtype = getattr(data.dtype, "numpy_dtype", None)
+        if isinstance(np_dtype, np.dtype):
+            return Series(data.to_numpy(dtype=np_dtype))
+        if ch.data_type.has_np:
+            raise PathError(
+                str(key),
+                ValidationError(
+                    f"Column for channel {ch.name} holds {data.dtype} values, but the "
+                    + f"channel has data type {ch.data_type}."
+                ),
+            )
+        return Series(data, data_type=ch.data_type)
+
+
+def _is_pandas_series(value: object) -> TypeIs[pd.Series]:
+    return "pandas" in sys.modules and isinstance(value, pd.Series)
+
+
+# pandas holds text in str and object columns, and integers in nullable dtypes such as
+# Int64. A nullable dtype maps to its NumPy dtype. A text or object column takes the
+# type of its channel when that type has no NumPy dtype.
+def _has_numpy_type(column: pd.Series) -> bool:
+    dtype = column.dtype
+    if isinstance(dtype, pd.DatetimeTZDtype):
+        return True
+    return isinstance(dtype, np.dtype) and dtype.kind != "O"
