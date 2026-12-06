@@ -22,11 +22,19 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { Diagram, Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { canvas } from "@synnaxlabs/pluto/ether";
-import { box, color, location, sleep, TimeSpan, type xy } from "@synnaxlabs/x";
+import {
+  box,
+  color,
+  location,
+  type runtime,
+  sleep,
+  TimeSpan,
+  type xy,
+} from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
 import { Schematic } from "@/feature/schematic";
@@ -187,13 +195,24 @@ describe("Schematic tab content", () => {
 
     const renderMenu = async (
       selected: string[],
-      { nodes = NODES, edges = EDGES, editable = true } = {},
+      {
+        nodes = NODES,
+        edges = EDGES,
+        editable = true,
+        os,
+      }: {
+        nodes?: schematic.Node[];
+        edges?: schematic.Edge[];
+        editable?: boolean;
+        os?: runtime.OS;
+      } = {},
     ) => {
       const rendered = await renderSchematic(Content, {
         schematic: { nodes, edges },
         sessionState: { editable, selected },
         additionalRegistry: STUB_REGISTRY,
         visible: true,
+        os,
       });
       await waitFor(() => getElement(nodes[0].key));
       return rendered;
@@ -265,10 +284,7 @@ describe("Schematic tab content", () => {
     });
 
     it("should show the Mac delete glyph on Delete", async () => {
-      const agent = vi.spyOn(window.navigator, "userAgent", "get");
-      agent.mockReturnValue("Macintosh");
-      onTestFinished(() => agent.mockRestore());
-      await renderMenu(["a"]);
+      await renderMenu(["a"], { os: "macOS" });
       await open(getElement("a"));
       const item = screen.getByRole("menuitem", { name: /^Delete/, hidden: true });
       const hint = item.querySelector('[aria-label="shortcut"]');
