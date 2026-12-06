@@ -193,10 +193,12 @@ var _ = Describe(
 		// refused matches the denial of a record that the subject cannot retrieve,
 		// which holds none of hidden.
 		refused := func(hidden ...string) types.GomegaMatcher {
-			matchers := []types.GomegaMatcher{
+			matchers := make([]types.GomegaMatcher, 0, 2+len(hidden))
+			matchers = append(
+				matchers,
 				MatchError(access.ErrDenied),
 				MatchError(ContainSubstring("a record that it cannot retrieve")),
-			}
+			)
 			for _, h := range hidden {
 				matchers = append(matchers, Not(MatchError(ContainSubstring(h))))
 			}
