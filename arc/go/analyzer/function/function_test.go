@@ -1409,6 +1409,31 @@ var _ = Describe("Function Analyzer", func() {
 				`, nil)
 			})
 
+			It("should detect assignment in a for loop", func(bCtx SpecContext) {
+				analyzeExpectSuccess(bCtx, `
+					func compute() (result i64) {
+						for i := range(3) {
+							result = i
+						}
+					}
+				`, nil)
+			})
+
+			It(
+				"should detect assignment in an if in a for loop",
+				func(bCtx SpecContext) {
+					analyzeExpectSuccess(bCtx, `
+					func compute() (result i64) {
+						for i := range(3) {
+							if i > 1 {
+								result = i
+							}
+						}
+					}
+				`, nil)
+				},
+			)
+
 			It("should detect assignment in else clause", func(bCtx SpecContext) {
 				analyzeExpectSuccess(bCtx, `
 					func compute() (result f64) {

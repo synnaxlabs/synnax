@@ -177,17 +177,8 @@ func taskOverrides(
 	}
 	for _, cfg := range writes {
 		for _, ch := range cfg.Channels {
-			if v, ok := ch.Variant.(HoldingRegisterWriteChannel); ok {
-				loc := wholeLocation(
-					server.HoldingRegisterLocationType,
-					v.Address,
-					v.RegisterValue,
-				)
-				loc.write = true
-				add(cfg.Device, loc, taskOverride{
-					bytesSwapped: v.BytesSwapped,
-					wordsSwapped: v.WordsSwapped,
-				}, v.Disabled)
+			if loc, o, disabled, ok := writeOverride(ch); ok {
+				add(cfg.Device, loc, o, disabled)
 			}
 		}
 	}
@@ -275,11 +266,25 @@ func wholeLocation(t server.LocationType, addr uint16, v RegisterValue) location
 	}
 }
 
+func bitLocation(t server.LocationType, addr uint16, bit uint8) location {
+	return location{table: t, address: addr, value: server.BitValueType, bit: bit}
+}
+
 func readOverride(ch ReadChannel) (loc location, o taskOverride, disabled, ok bool) {
 	str := func(t server.LocationType, addr uint16) location {
 		return location{table: t, address: addr, value: server.StringValueType}
 	}
 	switch v := ch.Variant.(type) {
+	case CoilReadChannel:
+		return location{table: server.CoilLocationType, address: v.Address},
+			o, v.Disabled, true
+	case DiscreteInputReadChannel:
+		return location{table: server.DiscreteInputLocationType, address: v.Address},
+			o, v.Disabled, true
+	case HoldingRegisterBitReadChannel:
+		return bitLocation(holding, v.Address, v.Bit), o, v.Disabled, true
+	case InputRegisterBitReadChannel:
+		return bitLocation(input, v.Address, v.Bit), o, v.Disabled, true
 	case HoldingRegisterReadChannel:
 		return wholeLocation(holding, v.Address, v.RegisterValue),
 			taskOverride{bytesSwapped: v.BytesSwapped, wordsSwapped: v.WordsSwapped},
@@ -298,6 +303,25 @@ func readOverride(ch ReadChannel) (loc location, o taskOverride, disabled, ok bo
 			v.Disabled, true
 	}
 	return loc, o, false, false
+}
+
+func writeOverride(ch WriteChannel) (loc location, o taskOverride, disabled, ok bool) {
+	switch v := ch.Variant.(type) {
+	case CoilWriteChannel:
+		loc = location{table: server.CoilLocationType, address: v.Address}
+		disabled = v.Disabled
+	case HoldingRegisterWriteChannel:
+		loc = wholeLocation(holding, v.Address, v.RegisterValue)
+		o = taskOverride{bytesSwapped: v.BytesSwapped, wordsSwapped: v.WordsSwapped}
+		disabled = v.Disabled
+	case HoldingRegisterBitWriteChannel:
+		loc = bitLocation(holding, v.Address, v.Bit)
+		disabled = v.Disabled
+	default:
+		return loc, o, false, false
+	}
+	loc.write = true
+	return loc, o, disabled, true
 }
 
 // binding is a channel map entry of a legacy device.

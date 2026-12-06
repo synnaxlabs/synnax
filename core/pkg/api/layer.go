@@ -68,6 +68,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/api/secret"
+	serialport "github.com/synnaxlabs/synnax/pkg/api/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/api/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/api/status"
 	"github.com/synnaxlabs/synnax/pkg/api/table"
@@ -394,6 +395,18 @@ type Transport struct {
 	]
 	UDPSocketDispatch freighter.UnaryServer[udpsocket.DispatchRequest, struct{}]
 	UDPSocketDelete   freighter.UnaryServer[udpsocket.DeleteRequest, struct{}]
+
+	// SERIAL PORT
+	SerialPortCreate freighter.UnaryServer[
+		serialport.CreateRequest,
+		serialport.CreateResponse,
+	]
+	SerialPortRetrieve freighter.UnaryServer[
+		serialport.RetrieveRequest,
+		serialport.RetrieveResponse,
+	]
+	SerialPortDispatch freighter.UnaryServer[serialport.DispatchRequest, struct{}]
+	SerialPortDelete   freighter.UnaryServer[serialport.DeleteRequest, struct{}]
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
 	AccessDeletePolicy   freighter.UnaryServer[policy.DeleteRequest, struct{}]
@@ -512,6 +525,7 @@ type Layer struct {
 	SiftEnvironment *environment.Service
 	TCPServer       *tcpserver.Service
 	UDPSocket       *udpsocket.Service
+	SerialPort      *serialport.Service
 }
 
 // Errors returns the codec that encodes the errors the API sends to clients.
@@ -530,6 +544,7 @@ func (l *Layer) BindTo(t Transport) {
 			l.config.Distribution.DB,
 			l.config.Service.Resource,
 			l.config.Service.RBAC,
+			l.config.Service.TaskHolders,
 		)
 		names              = channelNamesMiddleware(l.namer)
 		insecureMiddleware = []freighter.Middleware{rec, instrumentation}
@@ -797,6 +812,12 @@ func (l *Layer) BindTo(t Transport) {
 		t.UDPSocketRetrieve,
 		t.UDPSocketDispatch,
 		t.UDPSocketDelete,
+
+		// SERIAL PORT
+		t.SerialPortCreate,
+		t.SerialPortRetrieve,
+		t.SerialPortDispatch,
+		t.SerialPortDelete,
 
 		// ACCESS
 		t.AccessCreatePolicy,
@@ -1161,6 +1182,12 @@ func (l *Layer) BindTo(t Transport) {
 	t.UDPSocketDispatch.BindHandler(bind.Write(l.binder, l.UDPSocket.Dispatch))
 	t.UDPSocketDelete.BindHandler(bind.Write(l.binder, l.UDPSocket.Delete))
 
+	// SERIAL PORT
+	t.SerialPortCreate.BindHandler(bind.Write(l.binder, l.SerialPort.Create))
+	t.SerialPortRetrieve.BindHandler(bind.Read(l.binder, l.SerialPort.Retrieve))
+	t.SerialPortDispatch.BindHandler(bind.Write(l.binder, l.SerialPort.Dispatch))
+	t.SerialPortDelete.BindHandler(bind.Write(l.binder, l.SerialPort.Delete))
+
 	// ACCESS
 	t.AccessCreatePolicy.BindHandler(bind.Write(l.binder, l.Policy.Create))
 	t.AccessDeletePolicy.BindHandler(bind.Write(l.binder, l.Policy.Delete))
@@ -1241,6 +1268,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		OwnedPlaces: panel.OwnedPlaces(),
 		Mirrors:     svcchannel.MirrorTables(),
 		Vouched:     secret.Vouched(cfg.Service.Certificate),
+		Holders:     cfg.Service.TaskHolders,
 	}); err != nil {
 		return nil, err
 	}
@@ -1311,6 +1339,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Channel:         cfg.Service.Channel,
 		RBAC:            cfg.Service.RBAC,
 		Records:         cfg.Service.Signals.Records(),
+		References:      cfg.Service.Signals.ReferenceChanges(),
 		Errors:          cfg.Errors,
 		User:            cfg.Service.User,
 		APIKey:          cfg.Service.APIKey,
@@ -1325,6 +1354,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		RBAC:    cfg.Service.RBAC,
 		Channel: cfg.Service.Channel,
 		Status:  cfg.Service.Status,
+		Holders: cfg.Service.TaskHolders,
 		Impact:  cfg.Service.Impact,
 		Tree:    cfg.Service.Tree,
 	}); err != nil {
@@ -1476,6 +1506,12 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}); err != nil {
 		return nil, err
 	}
+	if l.SerialPort, err = serialport.NewService(serialport.ServiceConfig{
+		Port:   cfg.Service.Serial.Ports,
+		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
 	if l.NIChassis, err = nichassis.NewService(nichassis.ServiceConfig{
 		Chassis: cfg.Service.NI.Chassis,
 		Status:  cfg.Service.Status,
@@ -1557,6 +1593,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Secret, err = secret.NewService(secret.ServiceConfig{
+		Holders:     cfg.Service.TaskHolders,
 		Secret:      cfg.Service.Secret,
 		RBAC:        cfg.Service.RBAC,
 		Task:        cfg.Service.Task,

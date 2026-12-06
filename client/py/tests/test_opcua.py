@@ -455,7 +455,6 @@ class TestOPCWriteTask:
         # Deserialize from database
         retrieved_task = sy.opcua.WriteTask(created_task)
 
-        # Verify all fields match
         assert retrieved_task.config.device == original_task.config.device
         assert retrieved_task.config.auto_start == original_task.config.auto_start
         assert len(retrieved_task.config.channels) == len(original_task.config.channels)

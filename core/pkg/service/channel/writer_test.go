@@ -2673,5 +2673,29 @@ var _ = Describe("Writer", func() {
 				))
 			},
 		)
+		It("Should move a stored channel with no data type off its name with Rename",
+			func(ctx SpecContext) {
+				untyped := channel.Channel{
+					Name:        UniqueChannelName(),
+					Leaseholder: node.KeyFree,
+					LocalKey:    9003,
+					Virtual:     true,
+				}
+				Expect(gorp.NewCreate[channel.Key, channel.Channel]().
+					Entry(&untyped).
+					Exec(ctx, db)).To(Succeed())
+				name := UniqueChannelName()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Rename(ctx, untyped.Key(), name, false)
+				})).To(Succeed())
+				var renamed channel.Channel
+				Expect(svc.NewRetrieve().
+					Where(channel.MatchKeys(untyped.Key())).
+					Entry(&renamed).
+					Exec(ctx, db)).To(Succeed())
+				Expect(renamed.Name).To(Equal(name))
+				Expect(renamed.DataType).To(BeEmpty())
+			},
+		)
 	})
 })

@@ -82,6 +82,7 @@ func OpenSignals(ctx context.Context) *Signals {
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  stat,
+		Group:   groups,
 	}))
 	graph := testutil.MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:      node.DB,

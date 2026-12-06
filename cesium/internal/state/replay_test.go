@@ -111,6 +111,9 @@ var _ = Describe("Load", func() {
 		Entry("a segment in two keys", func(d *draft) {
 			d.six[0].ID = 2
 		}, refused(), "head names segment 2 twice"),
+		Entry("a sealed segment with no pointer", func(d *draft) {
+			d.six[0].Sealed, d.six[0].Pointers = true, nil
+		}, refused(), "head names segment 3, sealed with no pointer"),
 		Entry("a version this binary does not read", func(d *draft) {
 			d.six[0].Version = 2
 		}, MatchError(log.ErrUnknown), "segment 3 has format version 2"),
@@ -217,6 +220,20 @@ var _ = Describe("Replay", func() {
 		},
 	)
 
+	It("Should show readers the replayed state at EndReplay, before Run", func() {
+		Expect(s.Channel(9)).To(BeNil())
+		Expect(s.Replay(10, []log.Record{
+			create(7, 9, 5),
+			commit(2, 3, 0, 60, 70, slot(7, 8)),
+		})).To(Succeed())
+		Expect(s.Channel(9)).To(BeNil())
+		s.EndReplay()
+		Expect(segments(s.Channel(9))).To(HaveLen(1))
+		Expect(segments(s.Channel(9))[0].Pointers).To(HaveLen(1))
+		run(s)
+		Expect(segments(s.Channel(9))[0].Pointers).To(HaveLen(1))
+	})
+
 	It("Should seal every open segment at a restart", func() {
 		Expect(replay(&log.Restart{})).To(Succeed())
 		run(s)
@@ -227,6 +244,21 @@ var _ = Describe("Replay", func() {
 			}
 		}
 	})
+
+	DescribeTable("Should bury a segment that a record seals with no durable pointer",
+		func(sealing log.Record) {
+			Expect(replay(create(7, 9, 5), sealing)).To(Succeed())
+			run(s)
+			Expect(MustSucceed(s.Snapshot()).Channels).To(HaveLen(2))
+			Expect(s.Channel(9)).To(BeNil())
+			Expect(s.HasDead()).To(BeTrue())
+			Expect(s.TakeDead()).
+				To(Equal([]state.Dead{{Segment: 7, Key: 9, Sequence: 10}}))
+			Expect(s.HasDead()).To(BeFalse())
+		},
+		Entry("a Seal", &log.Seal{Segment: 7}),
+		Entry("a Restart", &log.Restart{}),
+	)
 
 	It("Should raise the limits with a reserve", func() {
 		Expect(replay(&log.Reserve{Segments: 40, Alignments: 100})).To(Succeed())
