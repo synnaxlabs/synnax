@@ -1266,6 +1266,57 @@ var _ = Describe("Delete on the pointer log, with a removal that fails after its
 	})
 })
 
+var _ = Describe("Delete on the pointer log, with a removal that fails before its "+
+	"Drop", func() {
+	It("Should start the removal again at a repeat Delete of the key", func(
+		ctx SpecContext,
+	) {
+		var (
+			mem        = xfs.NewMem()
+			key        = GenerateChannelKey()
+			dir        = strconv.Itoa(int(key))
+			errChannel = xerrors.New("the removal of the channel file failed")
+			fail       = make(chan struct{})
+			failed     = make(chan error, 8)
+		)
+		close(fail)
+		db := MustSucceed(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(removeHoldFS{
+				FS:      mem,
+				name:    dir + "/channel",
+				err:     errChannel,
+				held:    new(atomic.Bool),
+				entered: make(chan struct{}, 1),
+				fail:    fail,
+			}),
+			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+			cesium.WithErrorHandler(func(err error) { failed <- err }),
+		))
+		stop := GoRun(ctx, db.Run)
+		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+		DeferCleanup(func() { Expect(stop()).To(Succeed()) })
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key: key, IsIndex: true, DataType: telem.TimestampT,
+		})).To(Succeed())
+		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
+		Eventually(failed).Should(Receive(SatisfyAll(
+			MatchError(errChannel),
+			beMarked(cesium.ErrRemoveFailed),
+		)))
+		Expect(mem.Exists(dir + "/channel")).To(BeTrue())
+		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
+		Eventually(mem.Exists).WithArguments(dir).Should(BeFalse())
+		Eventually(db.Keys).Should(BeEmpty())
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key: key, IsIndex: true, DataType: telem.TimestampT,
+		})).To(Succeed())
+		Expect(failed).ToNot(Receive())
+	})
+})
+
 // removeHoldFS holds the first Remove of name until fail closes, then fails it with
 // err. Each later Remove of name goes through.
 type removeHoldFS struct {
