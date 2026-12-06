@@ -12,6 +12,7 @@ import { Log } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 
 import {
+  type SearchState,
   SLICE_NAME,
   type SliceState,
   type State,
@@ -50,3 +51,8 @@ const selectPosition = (params: KeyedSelectorParams): string =>
   selectState(params).position;
 
 export const useSelectPosition = createSelector(selectPosition);
+
+const selectSearch = (params: KeyedSelectorParams): SearchState =>
+  selectState(params).search;
+
+export const useSelectSearch = createSelector(selectSearch);
