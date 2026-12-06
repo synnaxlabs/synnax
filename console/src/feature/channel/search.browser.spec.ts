@@ -51,6 +51,17 @@ describe("channel/search pane", () => {
     expect(await screen.findByText("Calculated")).toBeTruthy();
     expect(screen.queryByText("Edit calculation")).toBeNull();
   });
+
+  it("should rename in place of an edit when the user cannot retrieve the calculation", async () => {
+    await renderCalculatedPane(
+      await createTestClientWithGrants(client, {
+        retrieve: [channel.TYPE_RESOURCE_ID],
+        update: [channel.TYPE_RESOURCE_ID],
+      }),
+    );
+    expect(await screen.findByText("Rename")).toBeTruthy();
+    expect(screen.queryByText("Edit calculation")).toBeNull();
+  });
 });
 
 interface Shown {
