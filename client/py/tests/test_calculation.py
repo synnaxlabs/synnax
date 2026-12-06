@@ -113,6 +113,11 @@ class TestCalculationClient:
         with pytest.raises(sy.ValidationError, match="stores its samples"):
             client.calculations.create(output=stored.key, expression="return 2")
 
+    def test_create_on_missing_output(self, client: sy.Synnax) -> None:
+        """Should raise a not found error for an output that does not exist."""
+        with pytest.raises(sy.NotFoundError):
+            client.calculations.create(output=1 << 30, expression="return 2")
+
     def test_create_on_written_output(self, client: sy.Synnax) -> None:
         """Should refuse an output that another calculation writes."""
         out = _virtual(client)

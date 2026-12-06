@@ -119,9 +119,10 @@ type CreateResponse struct {
 // Create creates the calculations, stopping at the first error. It returns a validation
 // error when a calculation is not valid, when its output is not a virtual channel that
 // no other record writes, or when an input both names an output and sets the fields of
-// one to make. It returns an error wrapping access.ErrDenied when the subject cannot
-// retrieve the data of a channel that a calculation reads, directly or through another
-// calculation.
+// one to make. It returns an error wrapping query.ErrNotFound when an output that a
+// calculation names does not exist, and an error wrapping access.ErrDenied when the
+// subject cannot retrieve the data of a channel that a calculation reads, directly or
+// through another calculation.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -150,11 +151,7 @@ func (s *Service) Create(
 			err = w.Create(ctx, &c)
 		}
 		if err != nil {
-			return CreateResponse{}, validate.PathedError(
-				err,
-				"calculations",
-				strconv.Itoa(i),
-			)
+			return CreateResponse{}, inputError(err, i)
 		}
 		created[i], outputs[i] = c, c.Output
 	}
@@ -162,6 +159,16 @@ func (s *Service) Create(
 		return CreateResponse{}, err
 	}
 	return CreateResponse{Calculations: created}, nil
+}
+
+// inputError names input i in err. A validation error gets the path calculations.i.
+// Any other error keeps its type, and its message starts with calculations.i.
+func inputError(err error, i int) error {
+	_, pathed := errors.AsType[validate.PathError](err)
+	if pathed || errors.Is(err, validate.ErrValidation) {
+		return validate.PathedError(err, "calculations", strconv.Itoa(i))
+	}
+	return errors.Wrapf(err, "calculations.%d", i)
 }
 
 // madeOutputError returns the error for an input that names its output and also sets
@@ -187,7 +194,8 @@ func (r RetrieveRequest) Named() []resource.ID {
 // Retrieve returns the calculations that req selects and that the subject can retrieve.
 // The subject can retrieve a calculation only when it can retrieve the calculation, its
 // output, and every channel that it reads. When req names by key a calculation that the
-// subject cannot retrieve, Retrieve returns an error wrapping access.ErrDenied.
+// subject cannot retrieve, Retrieve returns an error wrapping access.ErrDenied that
+// names no channel the subject cannot retrieve.
 func (s *Service) Retrieve(
 	ctx context.Context,
 	snap bind.Snapshot,
@@ -209,10 +217,16 @@ func (s *Service) Retrieve(
 		if !denied {
 			return true, nil
 		}
-		if slices.Contains(named, calculation.ResourceID(c.Key)) {
-			return false, snap.Enforce(id)
+		key := calculation.ResourceID(c.Key)
+		if !slices.Contains(named, key) {
+			return false, nil
 		}
-		return false, nil
+		denial := snap.Enforce(id)
+		if id != key {
+			// The subject did not name the channel, so the denial hides it.
+			denial = bind.Redact(denial, snap.Allowed)
+		}
+		return false, denial
 	})).Exec(ctx, snap); err != nil {
 		return RetrieveResponse{}, err
 	}

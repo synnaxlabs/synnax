@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -327,13 +328,43 @@ var _ = Describe("Calculation", func() {
 			anyCalculation,
 		)
 		Expect(retrieve(AuthedCtx(ctx, u), byKey(c))).Error().To(MatchError(
+			u.ResourceID().String() +
+				" cannot retrieve a record that it cannot retrieve: " +
+				access.ErrDenied.Error(),
+		))
+	})
+
+	It("Should name a calculation that a retrieve names and the subject cannot "+
+		"retrieve", func(ctx SpecContext) {
+		u := createUser(ctx)
+		c := createCalculation(ctx, createVirtual(ctx))
+		Expect(retrieve(AuthedCtx(ctx, u), byKey(c))).Error().To(MatchError(
 			access.Denied(
 				u.ResourceID(),
 				access.ActionRetrieve,
-				channel.ResourceID(out.Key()),
+				calculation.ResourceID(c.Key),
 			),
 		))
 	})
+
+	It("Should refuse a create whose output does not exist with a not found error",
+		func(ctx SpecContext) {
+			u := createUser(ctx)
+			grant(ctx, access.AllActions, u.ResourceID(), anyCalculation, anyChannel)
+			Expect(create(AuthedCtx(ctx, u), apicalculation.CreateRequest{
+				Calculations: []apicalculation.Input{{
+					Calculation: calculation.Calculation{
+						Output:     channel.Key(1 << 30),
+						Expression: "return 2",
+					},
+				}},
+			})).Error().To(SatisfyAll(
+				MatchError(query.ErrNotFound),
+				MatchError(ContainSubstring("calculations.0")),
+				Not(MatchError(validate.ErrValidation)),
+			))
+		},
+	)
 
 	Describe("Inputs", func() {
 		var (
