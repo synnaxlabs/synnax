@@ -135,8 +135,6 @@ var _ = Describe("Calculation access checks", func() {
 		},
 	)
 
-	// Question: bind.Read denies a named record the subject cannot retrieve. A
-	// calculation named by key whose output is hidden reads as absent instead.
 	It("Should deny a retrieve by key of a calculation whose output is hidden", func(
 		ctx SpecContext,
 	) {
