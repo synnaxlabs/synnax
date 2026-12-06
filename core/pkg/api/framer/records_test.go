@@ -1250,6 +1250,74 @@ var _ = Describe("Change channels", func() {
 		times := func(ch channel.Channel, n int) string {
 			return fmt.Sprintf("return %s * %d", ch.Name, n)
 		}
+		// settle returns once the commits before it have passed the relay of the change
+		// channel with the given name, so a stream that opens after it gets none of
+		// their
+		// changes.
+		settle := func(ctx SpecContext, name string) {
+			GinkgoHelper()
+			find(ctx, name)
+			u := createUserGranted(
+				ctx,
+				resource.ID{Type: resource.TypeCalculation},
+				resource.ID{Type: resource.TypeChannel},
+				resource.ID{Type: resource.TypeFramer},
+			)
+			probe, server := freightertestutil.NewStreams[
+				apiframer.StreamerRequest,
+				apiframer.StreamerResponse,
+			](ctx)
+			done := make(chan error, 1)
+			go func() { done <- apiSvc.Stream(subjectCtx(ctx, u.ResourceID()), server) }()
+			Expect(probe.Send(apiframer.StreamerRequest{
+				Keys: channel.Keys{ch.Key()},
+			})).To(Succeed())
+			Expect(MustSucceed(probe.Receive()).Frame.Empty()).To(BeTrue())
+			marker := calculation.ResourceID(calculate(ctx, "return 1").Key)
+			recordOf := svc.Signals.Records()[ch.Key()].Of
+			arrived := make(chan struct{})
+			go func() {
+				for {
+					res, err := probe.Receive()
+					if err != nil {
+						return
+					}
+					for _, series := range res.Frame.Get(ch.Key()).Series {
+						for sample := range series.Samples() {
+							if record, err := recordOf(sample); err == nil &&
+								record == marker {
+								close(arrived)
+								return
+							}
+						}
+					}
+				}
+			}()
+			Eventually(arrived).WithTimeout(10 * time.Second).Should(BeClosed())
+			Expect(probe.CloseSend()).To(Succeed())
+			Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
+		}
+		// change is one sample of a change channel.
+		type change struct {
+			Record resource.ID
+			Text   string
+		}
+		// changes returns each sample in the next frame.
+		changes := func() []change {
+			GinkgoHelper()
+			res := MustSucceed(client.Receive())
+			recordOf := svc.Signals.Records()[ch.Key()].Of
+			var out []change
+			for _, series := range res.Frame.Get(ch.Key()).Series {
+				for sample := range series.Samples() {
+					out = append(out, change{
+						Record: MustSucceed(recordOf(sample)),
+						Text:   string(sample),
+					})
+				}
+			}
+			return out
+		}
 		// links returns every calculation and the channels that the calculations link,
 		// except secret.
 		links := func(
@@ -1274,6 +1342,7 @@ var _ = Describe("Change channels", func() {
 				open, secret := virtual(ctx), virtual(ctx)
 				readable := calculate(ctx, times(open, 2))
 				denied := calculate(ctx, times(secret, 2))
+				settle(ctx, name)
 				stream(ctx, name, links(secret, readable, denied)...)
 				edit(ctx, denied, times(secret, 3))
 				edit(ctx, readable, times(open, 3))
@@ -1292,12 +1361,25 @@ var _ = Describe("Change channels", func() {
 				open, secret := virtual(ctx), virtual(ctx)
 				c := calculate(ctx, times(open, 2))
 				witness := calculate(ctx, times(open, 4))
+				settle(ctx, name)
 				stream(ctx, name, links(secret, c, witness)...)
 				edit(ctx, c, times(secret, 2))
 				edit(ctx, witness, times(open, 5))
-				Expect(received()).To(Equal(
-					[]resource.ID{calculation.ResourceID(witness.Key)},
-				))
+				got := changes()
+				// A sample of the edit of c leaks the hidden read. A sample of the
+				// create of c means the create reached the stream.
+				for _, s := range got {
+					Expect(s.Text).ToNot(
+						ContainSubstring(times(secret, 2)),
+						"the sample of %s leaks the hidden read",
+						s.Record,
+					)
+				}
+				Expect(got).To(
+					ConsistOf(HaveField("Record", calculation.ResourceID(witness.Key))),
+					"samples: %v",
+					got,
+				)
 			},
 			Entry("a calculation set", "sy_calculation_set"),
 			Entry("a calculation action", "sy_calculation_action_set"),
