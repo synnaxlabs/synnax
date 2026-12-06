@@ -601,6 +601,15 @@ var _ = Describe("External Change Notifications", func() {
 	)
 
 	It(
+		"Should not refresh semantic tokens when no document is open",
+		func(ctx SpecContext) {
+			MustSucceed(server.Initialize(ctx, initializeParams(true)))
+			observer.Notify(ctx, struct{}{})
+			Consistently(client.SemanticRefreshCount).Should(BeZero())
+		},
+	)
+
+	It(
 		"Should show errors when a previously valid symbol is removed",
 		func(ctx SpecContext) {
 			resolver = resolver.With(symbol.Symbol{

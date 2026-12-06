@@ -672,6 +672,11 @@ func (s *Server) republishAllDiagnostics(ctx context.Context) {
 		docs[docURI] = doc.Content
 	}
 	s.mu.RUnlock()
+	// A document opens only after initialized, so a refresh with none open could reach
+	// the client before the initialize result.
+	if len(docs) == 0 {
+		return
+	}
 	for docURI, content := range docs {
 		if ctx.Err() != nil {
 			return
