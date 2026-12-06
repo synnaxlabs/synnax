@@ -20,6 +20,7 @@ import {
   createTestClient,
   expectDeleted,
   expectLive,
+  waitForCacheCurrent,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -154,6 +155,26 @@ describe("enumeration.Client", () => {
       });
       expect(retrieved.map((e) => e.key)).toEqual([kept.key]);
     });
+
+    it.each([
+      ["without uses", false],
+      ["with uses", true],
+    ])(
+      "should hold the seq of the read for a where query %s",
+      async (_, includeUses) => {
+        const created = await createEnumeration();
+        const reader = createTestClient();
+        // A read that starts before the stream opens holds no seq.
+        await reader.connect();
+        await waitForCacheCurrent(reader);
+        const found = await reader.enumerations.retrieve({
+          where: { name: { eq: created.name } },
+          includeUses,
+        });
+        expect(found.map((e) => e.key)).toEqual([created.key]);
+        expect(reader.enumerations.store.seqOf(created.key)).toBeGreaterThan(0);
+      },
+    );
 
     it("should retrieve enumerations by search term", async () => {
       const prefix = `searchable-${id.create()}`;

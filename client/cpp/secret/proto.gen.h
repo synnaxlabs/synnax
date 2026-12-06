@@ -381,6 +381,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_secrets() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -392,6 +393,7 @@ RetrieveResponse::from_proto(const ::api::secret::pb::RetrieveResponse &pb) {
         if (err) return {{}, err};
         cpp.secrets.push_back(v);
     }
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 
