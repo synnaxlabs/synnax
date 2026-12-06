@@ -126,8 +126,8 @@ class ConsolePage:
     ) -> None:
         """Initialize a page wrapper around an existing UI page.
 
-        The page must already exist in the Console UI: project.create_page() creates
-        it, and this constructor only binds to it.
+        The page must already be open in the Console UI: PagesClient.create() or
+        PagesClient.open() opens it, and this constructor only binds to it.
 
         :param layout: LayoutClient for UI operations (includes notifications)
         :param client: Synnax client instance
@@ -193,7 +193,7 @@ class ConsolePage:
     def _initialize_from_project(self, tab_locator: Locator, page_id: str) -> None:
         """Initialize page after project creates it.
 
-        This is called by project after create_page() to set up the page instance.
+        PagesClient.create() calls this to set up the page instance.
         """
         self.tab_locator = tab_locator
         self.id = page_id
