@@ -460,10 +460,20 @@ func (s *Service) retrieveReadChannels(
 		}
 		// An encoder writes every index it receives, so an index the caller never named
 		// still needs its own check.
-		if indexKeys := channel.KeysFromChannels(indexes); len(indexKeys) > 0 {
-			return s.enforceRetrieve(ctx, snap, subject, indexKeys)
+		indexKeys := channel.KeysFromChannels(indexes)
+		if len(indexKeys) == 0 {
+			return nil
 		}
-		return nil
+		if err = apichannel.EnforceData(
+			ctx,
+			snap,
+			s.access,
+			subject,
+			indexKeys,
+		); err != nil {
+			return err
+		}
+		return s.enforceInputs(ctx, snap, subject, indexKeys)
 	}); err != nil {
 		return nil, nil, nil, err
 	}
@@ -557,6 +567,25 @@ func (s *Service) enforceRetrieve(
 	subject resource.ID,
 	keys channel.Keys,
 ) error {
+	if err := s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
+		Subject: subject,
+		Action:  access.ActionRetrieve,
+		Objects: framer.ResourceIDs(keys),
+	}); err != nil {
+		return err
+	}
+	return s.enforceInputs(ctx, snap, subject, keys)
+}
+
+// enforceInputs reports whether subject may retrieve every channel that the calculated
+// channels among keys read. It reads through snap. A denial names a read channel only
+// when subject can retrieve the channel.
+func (s *Service) enforceInputs(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	subject resource.ID,
+	keys channel.Keys,
+) error {
 	var calculated []channel.Channel
 	if err := s.channel.NewRetrieve().
 		Where(channel.MatchKeys(keys...)).
@@ -569,11 +598,7 @@ func (s *Service) enforceRetrieve(
 	if err != nil {
 		return err
 	}
-	return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
-		Subject: subject,
-		Action:  access.ActionRetrieve,
-		Objects: framer.ResourceIDs(append(slices.Clone(keys), inputs...)),
-	})
+	return apichannel.EnforceData(ctx, snap, s.access, subject, inputs)
 }
 
 // retrieveMissingIndexes returns the records of every index channel the given channels

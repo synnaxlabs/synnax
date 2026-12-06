@@ -58,7 +58,6 @@ import {
   openContextMenu,
   openSubmenu,
   queryIcon,
-  withControlHeld,
 } from "@/testutil";
 
 afterEach(() => {
@@ -2708,7 +2707,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       });
       await clickShape("#b");
       await expectHeading("B");
-      withControlHeld(() => fireEvent.click(getTreeItem("Lamp")));
+      fireEvent.click(getTreeItem("Lamp"), { ctrlKey: true });
       expect(await expectHeading("1 part, 1 shape")).toBeDefined();
       expect(within(getInspector()).getByText("Lamp, no part")).toBeDefined();
     });
@@ -2954,7 +2953,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         { parts: [BODY, { key: "lamp", name: "Lamp", selectors: [] }] },
         createElement(CaptureStatuses, { onStatuses: (s) => (statuses = s) }),
       );
-      withControlHeld(() => fireEvent.click(getTreeItem("Lamp")));
+      fireEvent.click(getTreeItem("Lamp"), { ctrlKey: true });
       await expectHeading("2 parts");
       const clipboardData = new DataTransfer();
       const setData = vi.spyOn(clipboardData, "setData");
