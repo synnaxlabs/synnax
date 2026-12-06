@@ -101,40 +101,35 @@ type brkLogView struct {
 	clean   bool
 }
 
-// brkView returns what two runs of one workload share in the file name with bytes b:
-// the brkLogView of a log file whose header passes, or else b. It fails when a byte of
-// a log file outside its headers and frames is not zero.
-func brkView(name string, b []byte) any {
+// brkView returns the brkLogView of the log file name with bytes b, or the zero
+// brkLogView when no switch started the log. It fails when a byte of the file outside
+// its headers and frames is not zero.
+func brkView(name string, b []byte) brkLogView {
 	GinkgoHelper()
-	if !strings.HasSuffix(name, ".log") {
-		return b
-	}
 	generation := MustSucceed(
 		strconv.ParseUint(strings.TrimSuffix(name, ".log"), 16, 64),
 	)
-	db, _ := log.HeaderDB(b)
-	h, err := log.DecodeHeader(b, db, generation, 0)
-	if err != nil {
-		// The file of a log that no switch started holds zeros.
-		return b
-	}
-	v := brkLogView{headers: [2]log.Header{
-		h,
-		MustSucceed(
-			log.DecodeHeader(b[log.HeaderCopy:], db, generation, log.HeaderCopy),
-		),
-	}}
-	// The link to the log before depends on where its frames went.
-	v.headers[0].PrevCRC, v.headers[1].PrevCRC = 0, 0
+	var v brkLogView
 	rest := bytes.Clone(b)
-	clear(rest[:log.HeaderSize])
-	clear(rest[log.HeaderCopy : log.HeaderCopy+log.HeaderSize])
-	brkLogWalk(b, generation, func(off int64, f log.Frame) {
-		v.entries = append(v.entries, f.Entries...)
-		v.count += uint64(f.Count)
-		v.clean = f.Clean
-		clear(rest[off : off+int64(f.Size())])
-	})
+	db := MustBeOk(log.HeaderDB(b))
+	if h, err := log.DecodeHeader(b, db, generation, 0); err == nil {
+		v.headers = [2]log.Header{
+			h,
+			MustSucceed(
+				log.DecodeHeader(b[log.HeaderCopy:], db, generation, log.HeaderCopy),
+			),
+		}
+		// The link to the log before depends on where its frames went.
+		v.headers[0].PrevCRC, v.headers[1].PrevCRC = 0, 0
+		clear(rest[:log.HeaderSize])
+		clear(rest[log.HeaderCopy : log.HeaderCopy+log.HeaderSize])
+		brkLogWalk(b, generation, func(off int64, f log.Frame) {
+			v.entries = append(v.entries, f.Entries...)
+			v.count += uint64(f.Count)
+			v.clean = f.Clean
+			clear(rest[off : off+int64(f.Size())])
+		})
+	}
 	Expect(slices.IndexFunc(rest, func(c byte) bool { return c != 0 })).
 		To(Equal(-1), "a byte of %s outside its headers and frames is not zero", name)
 	return v
@@ -223,8 +218,12 @@ var _ = Describe("Pointer log replay breaker", func() {
 		Expect(second).To(HaveLen(len(first)))
 		for name, b := range first {
 			Expect(second).To(HaveKey(name))
-			Expect(brkView(name, second[name])).
-				To(Equal(brkView(name, b)), "file %s differs", name)
+			if strings.HasSuffix(name, ".log") {
+				Expect(brkView(name, second[name])).
+					To(Equal(brkView(name, b)), "file %s differs", name)
+				continue
+			}
+			Expect(bytes.Equal(second[name], b)).To(BeTrue(), "file %s differs", name)
 		}
 	})
 })

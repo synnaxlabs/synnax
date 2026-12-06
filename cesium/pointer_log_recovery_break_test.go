@@ -38,8 +38,8 @@ func brkLogEnd(
 	return brkLogWalk(b, generation, func(int64, log.Frame) {})
 }
 
-// brkLogWalk walks the valid frames of the log of generation in b as brkLogEnd does,
-// and calls each with the offset of each frame, in log order.
+// brkLogWalk does what brkLogEnd does, and also calls each with each valid frame and
+// its offset, in log order.
 func brkLogWalk(
 	b []byte,
 	generation uint64,
