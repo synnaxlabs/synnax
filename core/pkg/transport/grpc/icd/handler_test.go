@@ -112,6 +112,7 @@ var _ = Describe("Handler", func() {
 				Type:    payload.JSONTypeNumber,
 				Sample:  "1",
 			}},
+			Containers: []json.InferredContainer{},
 		}
 		transport.ICDShapes.BindHandler(func(
 			_ context.Context,
