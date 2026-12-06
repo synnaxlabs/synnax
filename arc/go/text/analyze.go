@@ -2063,9 +2063,9 @@ func calleeChannelReads[T antlr.ParserRuleContext](
 		if !ok {
 			continue
 		}
-		argName := parser.GetExpressionText(expr)
-		if arg, err := ctx.Scope.Resolve(ctx, argName); err == nil {
-			reads[channelKey(arg)] = argName
+		n := parser.ExpressionName(expr)
+		if arg, err := ctx.Scope.ResolveName(ctx, n); err == nil {
+			reads[channelKey(arg)] = n.String()
 		}
 	}
 	return reads
@@ -2498,8 +2498,7 @@ func (p *inputParser) parseChannel(
 	paramType types.Type,
 	paramName string,
 ) (any, types.Type, bool) {
-	channelName := parser.GetExpressionText(expr)
-	sym, err := p.ctx.Scope.Resolve(p.ctx, channelName)
+	sym, err := p.ctx.Scope.ResolveName(p.ctx, parser.ExpressionName(expr))
 	if err != nil {
 		p.ctx.Diagnostics.Add(diagnostics.Error(err, expr))
 		return nil, paramType, false

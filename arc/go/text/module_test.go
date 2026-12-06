@@ -818,6 +818,17 @@ export sequence s {
 				Expect(diag.Ok()).To(BeTrue(), diag.String())
 				Expect(triggerKeys(i, "m.f")).To(ConsistOf(uint32(100)))
 			})
+
+			It("Should pass one to a channel input", func(ctx SpecContext) {
+				i, diag := analyzeIR(ctx, `import m
+
+func read(ch chan u8) u8 { return ch }
+read(ch=m.c) -> out8`)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				n := MustBeOk(i.Nodes.Find("read_0"))
+				Expect(n.Inputs[0].Value).To(Equal(uint32(100)))
+				Expect(triggerKeys(i, "read")).To(ConsistOf(uint32(100)))
+			})
 		})
 	})
 
