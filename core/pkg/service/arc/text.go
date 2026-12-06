@@ -105,7 +105,7 @@ func (s *Service) AnalyzeText(
 		Exec(ctx, snap); err != nil {
 		return nil, false, err
 	}
-	cfg := parser.Config{AllowDashedNames: s.AllowDashedNames()}
+	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
 	parsed, diag := arctext.Parse(arctext.Text{Raw: src}, cfg)
 	if parses := diag == nil || diag.Ok(); !parses {
 		channels := symbol.NewRoot(
@@ -119,7 +119,7 @@ func (s *Service) AnalyzeText(
 	if a.Type() == TypeModule {
 		analyze = arctext.AnalyzeModule
 	}
-	inter, diag := analyze(ctx, parsed, s.NewRoot(snap, lookups), cfg)
+	inter, diag := analyze(ctx, parsed, s.checkedRoot(snap, lookups), cfg)
 	if diag != nil && !diag.Ok() {
 		// A text that does not compile still holds the scopes that its edits bind in.
 		s.cfg.L.Debug(
