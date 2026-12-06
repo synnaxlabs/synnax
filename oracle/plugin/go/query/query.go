@@ -377,8 +377,8 @@ func (r retrieveInfo) needsSlices() bool {
 	return lo.SomeBy(r.Filters, func(f filterInfo) bool {
 		return f.Ref == nil && f.IsSlice
 	}) || lo.SomeBy(r.Refs, func(ref refInfo) bool {
-		// Only the Detach of an array reference calls the slices package.
-		return ref.IsSlice && ref.Detaches()
+		// Only the Detach and the Drop of an array reference call the slices package.
+		return ref.IsSlice && (ref.Detaches() || ref.Drops())
 	}) || lo.SomeBy(r.NestedRefs, func(ref nestedRef) bool { return ref.usesSlices })
 }
 
@@ -1387,6 +1387,13 @@ func newIndexes() indexes {
 			Detach: func(e *{{$ret.GoName}}, _ {{$ref.TargetType}}) { e.{{$ref.GoName}} = nil },
 {{- end}}
 {{- end}}
+{{- if and $ref.IsSlice $ref.Drops}}
+			Drop: func(e *{{$ret.GoName}}, t {{$ref.TargetType}}) {
+				e.{{$ref.GoName}} = slices.DeleteFunc(e.{{$ref.GoName}}, func(v {{$ref.ElemGoType}}) bool {
+					return {{$ref.TargetOf "v"}} == t
+				})
+			},
+{{- end}}
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -1818,6 +1825,11 @@ func {{$root.FuncName}}() []gorp.Reference[{{$root.KeyType}}, {{$root.GoName}}] 
 {{- if .DetachBody}}
 			Detach: func(e *{{.EntryType}}, t {{.TargetType}}) {
 				{{.DetachBody -}}
+			},
+{{- end}}
+{{- if .DropBody}}
+			Drop: func(e *{{.EntryType}}, t {{.TargetType}}) {
+				{{.DropBody -}}
 			},
 {{- end}}
 			Retarget: func(

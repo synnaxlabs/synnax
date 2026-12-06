@@ -32,6 +32,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Note } from "@synnaxlabs/lyra/note";
+import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -39,6 +40,7 @@ import { Synnax } from "@synnaxlabs/pluto";
 import { compare, type record, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import {
   type ReactElement,
+  type ReactNode,
   useEffect,
   useId,
   useLayoutEffect,
@@ -95,6 +97,18 @@ type Picks = Record<string, impact.Effect>;
 
 const recordKey = (e: impact.Entry): string => resource.idToString(e.record);
 
+/**
+ * How the user clears a blocker: a selector when it offers drop, a check when it offers
+ * only delete, and nothing in the dialog when it offers neither.
+ */
+type PickKind = "choice" | "check" | "stuck";
+
+const kindOf = (e: impact.Entry): PickKind => {
+  if (e.choices.includes("drop")) return "choice";
+  if (e.choices.includes("delete")) return "check";
+  return "stuck";
+};
+
 /** Reports whether the caller may pick to delete the record of e with the change. */
 const deletable = (e: impact.Entry): boolean => e.choices.includes("delete");
 
@@ -146,23 +160,29 @@ const blockedOf = (count: number): string =>
   count === 1 ? "1 record blocks the delete" : `${count} records block the delete`;
 
 /**
- * Returns what to do about count blockers, of which stuck offer no delete. The user
- * removes the channel from those.
+ * Returns what to do about the blockers, counted by kind. The user removes the channel
+ * from each stuck one.
  */
-const blockedNextOf = (count: number, stuck: number, plural: boolean): string => {
+const blockedNextOf = (
+  { choice, check, stuck }: Record<PickKind, number>,
+  plural: boolean,
+): string => {
+  const count = choice + check + stuck;
   const channel = plural ? "channels" : "channel";
-  if (stuck === 0)
-    return count === 1
-      ? `Check "${PICK_LABEL}", or cancel.`
-      : `Check "${PICK_LABEL}" on each one, or cancel.`;
   if (stuck === count)
     return count === 1
       ? `Remove the ${channel} from it, or cancel.`
       : `Remove the ${channel} from each one, or cancel.`;
-  return (
-    `Check "${PICK_LABEL}" where it shows, remove the ${channel} from the rest, ` +
-    "or cancel."
-  );
+  const options = `"${CHOICE_NAMES.drop}" or "${CHOICE_NAMES.delete}"`;
+  const pick =
+    choice === 0
+      ? `Check "${PICK_LABEL}"`
+      : check === 0
+        ? `Select ${options}`
+        : `Check "${PICK_LABEL}", or select ${options},`;
+  if (stuck > 0)
+    return `${pick} where it shows, remove the ${channel} from the rest, or cancel.`;
+  return count === 1 ? `${pick}, or cancel.` : `${pick} on each one, or cancel.`;
 };
 
 /** What failed: listing the records, or the delete itself. */
@@ -300,6 +320,9 @@ const useSpinner = (loading: boolean): boolean => {
   return shownAt != null;
 };
 
+/** Matches the checks and the selector triggers of the picks, in document order. */
+const PICK_CONTROLS = `.${CSS.BE("impact", "pick")} :is(input, button)`;
+
 /** The label of every check that deletes a blocking record too. */
 const PICK_LABEL = "Delete too";
 
@@ -307,6 +330,14 @@ const PICK_LABEL = "Delete too";
 const USES = "Uses the channel";
 /** STOPS names the stop of a running task that a pick deletes, before the delete. */
 const STOPS = "A running task stops first.";
+/** STAYS_STOPPED names the stop of a running task that a pick drops a channel from. */
+const STAYS_STOPPED = "A running task stops and stays stopped.";
+
+/** The note of each pick that stops a running task. */
+const TASK_NOTES: Partial<Record<impact.Effect, string>> = {
+  drop: STAYS_STOPPED,
+  delete: STOPS,
+};
 
 /** Returns the stop note of the hidden check, which may delete count hidden tasks. */
 const hiddenStopsOf = (count: number): string =>
@@ -314,16 +345,55 @@ const hiddenStopsOf = (count: number): string =>
     ? "If it is a running task, it stops first."
     : "A running task among them stops first.";
 
-interface CheckProps {
+/** Says why the record of a pick control blocks, or what else its pick does. */
+interface PickNotes {
+  /** mark says why the record blocks, after a delete that did not pick it. */
+  mark?: string;
+  /** note names what the pick does besides the delete, such as a stop. */
+  note?: string;
+}
+
+/** Returns the id of the text that describes the pick control of id. */
+const describedByOf = (id: string, { mark, note }: PickNotes): string | undefined =>
+  mark != null ? `${id}-mark` : note != null ? `${id}-note` : undefined;
+
+interface PickFrameProps extends PickNotes {
+  /** id is the id of the pick control, which the notes take their ids from. */
+  id: string;
+  children: ReactNode;
+}
+
+/**
+ * Lays out a pick control after its mark and note. The notes are hidden from a screen
+ * reader, which reads them once, as the control's description.
+ */
+const PickFrame = ({ id, mark, note, children }: PickFrameProps): ReactElement => (
+  <Flex.Box x align="center" gap="small" className={CSS.BE("impact", "pick")}>
+    {mark != null && (
+      <Text.Text
+        id={`${id}-mark`}
+        level="small"
+        aria-hidden
+        className={CSS.BE("impact", "error")}
+      >
+        {mark}
+      </Text.Text>
+    )}
+    {note != null && (
+      <Text.Text id={`${id}-note`} level="small" color={9} aria-hidden>
+        {note}
+      </Text.Text>
+    )}
+    {children}
+  </Flex.Box>
+);
+
+interface CheckProps extends PickNotes {
   label: string;
   /** nameID is the id of the text that names the record, read before the label. */
   nameID?: string;
   picked: boolean;
   indeterminate?: boolean;
-  /** mark says why the record blocks, after a delete that did not pick it. */
-  mark?: string;
-  /** note names what the pick does besides the delete, such as a stop. */
-  note?: string;
   disabled: boolean;
   onChange: (picked: boolean) => void;
 }
@@ -333,53 +403,125 @@ const Check = ({
   nameID,
   picked,
   indeterminate,
-  mark,
-  note,
   disabled,
   onChange,
+  ...notes
 }: CheckProps): ReactElement => {
   const id = useId();
-  // The check's name and description hold the label and mark, so a screen reader reads
-  // each once, on the check.
   return (
-    <Flex.Box x align="center" gap="small" className={CSS.BE("impact", "pick")}>
-      {mark != null && (
+    <PickFrame id={id} {...notes}>
+      <Flex.Box x align="center" gap="small" className={CSS.BE("impact", "control")}>
+        <Input.Checkbox
+          id={id}
+          className={CSS.BE("impact", "box")}
+          aria-labelledby={nameID == null ? `${id}-label` : `${nameID} ${id}-label`}
+          aria-describedby={describedByOf(id, notes)}
+          value={picked}
+          indeterminate={indeterminate}
+          disabled={disabled}
+          onChange={onChange}
+        />
         <Text.Text
-          id={`${id}-mark`}
+          el="label"
+          id={`${id}-label`}
+          htmlFor={id}
           level="small"
           aria-hidden
-          className={CSS.BE("impact", "error")}
+          className={CSS.cls(CSS.BE("impact", "label"), disabled && CSS.M("disabled"))}
         >
-          {mark}
+          {label}
         </Text.Text>
-      )}
-      {note != null && (
-        <Text.Text id={`${id}-note`} level="small" color={9} aria-hidden>
-          {note}
-        </Text.Text>
-      )}
-      <Input.Checkbox
-        id={id}
-        aria-labelledby={nameID == null ? `${id}-label` : `${nameID} ${id}-label`}
-        aria-describedby={
-          mark != null ? `${id}-mark` : note != null ? `${id}-note` : undefined
-        }
-        value={picked}
-        indeterminate={indeterminate}
-        disabled={disabled}
+      </Flex.Box>
+    </PickFrame>
+  );
+};
+
+/** The name of each pick that a selector offers. */
+const CHOICE_NAMES = {
+  cancel: "Blocks the delete",
+  drop: "Remove from task",
+  delete: "Delete task",
+} as const satisfies Partial<Record<impact.Effect, string>>;
+
+type Choice = keyof typeof CHOICE_NAMES;
+
+const CHOICE_ORDER: Choice[] = ["cancel", "drop", "delete"];
+
+const CHOICE_ICONS: Record<Choice, Icon.ReactElement> = {
+  cancel: <Icon.Lock />,
+  drop: <Icon.Disconnect />,
+  delete: <Icon.Delete />,
+};
+
+const choiceDescriptionOf = (choice: Choice, plural: boolean): string => {
+  switch (choice) {
+    case "cancel":
+      return "Nothing is deleted.";
+    case "drop":
+      return plural
+        ? "The task stays without each entry that uses a deleted channel."
+        : "The task stays without each entry that uses the channel.";
+    case "delete":
+      return "The task is deleted too.";
+  }
+};
+
+interface ChoiceSelectProps extends PickNotes {
+  /** name names the record, read before the pick. */
+  name: string;
+  choices: impact.Effect[];
+  value: impact.Effect;
+  plural: boolean;
+  disabled: boolean;
+  onChange: (effect: impact.Effect) => void;
+}
+
+/** A selector for the pick of a record that offers a choice besides delete. */
+const ChoiceSelect = ({
+  name,
+  choices,
+  value,
+  plural,
+  disabled,
+  onChange,
+  ...notes
+}: ChoiceSelectProps): ReactElement => {
+  const id = useId();
+  return (
+    <PickFrame id={id} {...notes}>
+      <Select.Simple<impact.Effect>
+        className={CSS.BE("impact", "control")}
+        value={value}
         onChange={onChange}
-      />
-      <Text.Text
-        el="label"
-        id={`${id}-label`}
-        htmlFor={id}
-        level="small"
-        aria-hidden
-        className={CSS.cls(CSS.BE("impact", "label"), disabled && CSS.M("disabled"))}
+        resourceName="pick"
+        allowNone={false}
+        searchHidden
+        variant="floating"
+        disabled={disabled}
+        triggerProps={{
+          id,
+          size: "small",
+          // The trigger's name is this label, then the name of the pick.
+          "aria-label": name,
+          "aria-describedby": describedByOf(id, notes),
+        }}
       >
-        {label}
-      </Text.Text>
-    </Flex.Box>
+        {CHOICE_ORDER.filter((c) => choices.includes(c)).map((c) => (
+          <Select.Item<impact.Effect>
+            key={c}
+            itemKey={c}
+            label={CHOICE_NAMES[c]}
+            textValue={CHOICE_NAMES[c]}
+          >
+            {CHOICE_ICONS[c]}
+            {CHOICE_NAMES[c]}
+            <Select.ItemDescription>
+              {choiceDescriptionOf(c, plural)}
+            </Select.ItemDescription>
+          </Select.Item>
+        ))}
+      </Select.Simple>
+    </PickFrame>
   );
 };
 
@@ -387,18 +529,21 @@ interface EntryProps {
   resolved: ResolvedEntry;
   index: number;
   translate?: number;
-  picked: boolean;
+  /** pick is the user's pick for the entry, cancel when there is none. */
+  pick: impact.Effect;
   unpicked: boolean;
+  plural: boolean;
   disabled: boolean;
-  onPick: (keys: string[], picked: boolean) => void;
+  onPick: (keys: string[], effect: impact.Effect) => void;
 }
 
 const Entry = ({
   resolved: { key, entry, resource: res, fresh },
   index,
   translate,
-  picked,
+  pick,
   unpicked,
+  plural,
   disabled,
   onPick,
 }: EntryProps): ReactElement => {
@@ -408,6 +553,45 @@ const Entry = ({
   const name = nameOf({ entry, resource: res });
   const treeIcon = res == null ? undefined : Item.icon(res);
   const icon = treeIcon ?? (TypeIcon == null ? null : <TypeIcon />);
+  const mark = unpicked ? USES : undefined;
+  const note = entry.record.type === "task" ? TASK_NOTES[pick] : undefined;
+  let control: ReactNode = null;
+  if (entry.effect === "restrict")
+    switch (kindOf(entry)) {
+      case "choice":
+        control = (
+          <ChoiceSelect
+            name={name}
+            choices={entry.choices}
+            value={pick}
+            plural={plural}
+            mark={mark}
+            note={note}
+            disabled={disabled}
+            onChange={(effect) => onPick([key], effect)}
+          />
+        );
+        break;
+      case "check":
+        control = (
+          <Check
+            label={PICK_LABEL}
+            nameID={`${id}-name`}
+            picked={pick === "delete"}
+            mark={mark}
+            note={note}
+            disabled={disabled}
+            onChange={(v) => onPick([key], v ? "delete" : "cancel")}
+          />
+        );
+        break;
+      case "stuck":
+        control = unpicked && (
+          <Text.Text level="small" className={CSS.BE("impact", "error")}>
+            {USES}
+          </Text.Text>
+        );
+    }
   return (
     <List.Item<string>
       itemKey={key}
@@ -422,24 +606,7 @@ const Entry = ({
         {name}
       </Text.Text>
       {fresh && <Badge.Badge status="warning">New</Badge.Badge>}
-      {entry.effect === "restrict" &&
-        (deletable(entry) ? (
-          <Check
-            label={PICK_LABEL}
-            nameID={`${id}-name`}
-            picked={picked}
-            mark={unpicked ? USES : undefined}
-            note={picked && entry.record.type === "task" ? STOPS : undefined}
-            disabled={disabled}
-            onChange={(v) => onPick([key], v)}
-          />
-        ) : (
-          unpicked && (
-            <Text.Text level="small" className={CSS.BE("impact", "error")}>
-              {USES}
-            </Text.Text>
-          )
-        ))}
+      {control}
     </List.Item>
   );
 };
@@ -496,7 +663,10 @@ interface GroupProps {
   initiallyOpen: boolean;
   /** pickable is true for the records that block the delete, which the user picks. */
   pickable: boolean;
-  onPick: (keys: string[], picked: boolean) => void;
+  plural: boolean;
+  onPick: (keys: string[], effect: impact.Effect) => void;
+  /** onPickAll picks delete on the records of keys, or puts back their picks. */
+  onPickAll: (keys: string[], picked: boolean) => void;
   /** hidden is the number of the group's records that the user cannot see. */
   hidden: number;
   /** hiddenFresh is true when the hidden count grew since the plan before. */
@@ -523,7 +693,9 @@ const Group = ({
   unpicked,
   initiallyOpen,
   pickable,
+  plural,
   onPick,
+  onPickAll,
   hidden,
   hiddenFresh,
   hiddenCheck,
@@ -545,8 +717,12 @@ const Group = ({
     (hiddenPicks > 0 && hiddenCheck.picked ? 1 : 0);
   const scrolls = items.length > DISPLAY_ITEMS;
   const scrollsClass = scrolls && CSS.M("scrolls");
+  const choices = pickable && entries.some((e) => kindOf(e.entry) === "choice");
   return (
-    <section className={CSS.BE("impact", "group")} aria-label={title}>
+    <section
+      className={CSS.cls(CSS.BE("impact", "group"), choices && CSS.M("choices"))}
+      aria-label={title}
+    >
       <Header.Group size="large" open={open} onOpenChange={setOpen}>
         {title}
         <Text.Text level="tiny" color={9}>
@@ -567,7 +743,7 @@ const Group = ({
             indeterminate={pickedCount > 0 && pickedCount < pickCount}
             disabled={disabled}
             onChange={(v) => {
-              onPick(
+              onPickAll(
                 checkable.map((e) => e.key),
                 v,
               );
@@ -625,8 +801,9 @@ const Group = ({
                     resolved={byKey.get(key) as ResolvedEntry}
                     index={index}
                     translate={translate}
-                    picked={picks[key] === "delete"}
+                    pick={picks[key] ?? "cancel"}
                     unpicked={unpicked.has(key)}
+                    plural={plural}
                     disabled={disabled}
                     onPick={onPick}
                   />
@@ -647,7 +824,7 @@ const Group = ({
 
 interface EntriesProps extends Pick<
   GroupProps,
-  "picks" | "unpicked" | "onPick" | "hiddenCheck" | "disabled"
+  "picks" | "unpicked" | "onPick" | "onPickAll" | "hiddenCheck" | "disabled"
 > {
   view: View;
   plural: boolean;
@@ -683,6 +860,7 @@ const Entries = ({ view, plural, ...rest }: EntriesProps): ReactElement => {
             note={note}
             entries={entries}
             pickable={effect === "restrict"}
+            plural={plural}
             hidden={hidden}
             hiddenFresh={view.freshHidden.has(effect)}
             initiallyOpen={initiallyOpen}
@@ -712,6 +890,8 @@ interface Selection {
   picks: Picks;
   /** hiddenPicked is true when the user checked the hidden records that block. */
   hiddenPicked: boolean;
+  /** saved holds the picks that "Delete all too" replaced, for its uncheck. */
+  saved: Picks;
   /**
    * request is the input of the plan to show. Only a pick, a retry, or a refused token
    * sets it, so a plan that drops picks plans nothing more.
@@ -720,7 +900,13 @@ interface Selection {
 }
 
 type SelectionAction =
-  | { type: "pick"; keys: string[]; picked: boolean }
+  /** pick sets the pick of each record of keys, and cancel clears it. */
+  | { type: "pick"; keys: string[]; effect: impact.Effect }
+  /**
+   * pickAll picks delete on each record of keys and saves the pick that it replaces, or
+   * restores the saved picks.
+   */
+  | { type: "pickAll"; keys: string[]; picked: boolean }
   | { type: "pickHidden"; picked: boolean }
   /** keep drops each pick whose record the plan does not list. */
   | { type: "keep"; plan: impact.Plan }
@@ -730,6 +916,7 @@ type SelectionAction =
 const INITIAL_SELECTION: Selection = {
   picks: {},
   hiddenPicked: false,
+  saved: {},
   request: { picks: {} },
 };
 
@@ -742,10 +929,29 @@ const updateSelection = (s: Selection, action: SelectionAction): Selection => {
   switch (action.type) {
     case "pick": {
       const picks = { ...s.picks };
+      const saved = { ...s.saved };
+      for (const key of action.keys) {
+        if (action.effect === "cancel") delete picks[key];
+        else picks[key] = action.effect;
+        delete saved[key];
+      }
+      return { ...s, picks, saved, request: requestOf(picks, s.hiddenPicked) };
+    }
+    case "pickAll": {
+      const picks = { ...s.picks };
+      const saved = { ...s.saved };
       for (const key of action.keys)
-        if (action.picked) picks[key] = "delete";
-        else delete picks[key];
-      return { ...s, picks, request: requestOf(picks, s.hiddenPicked) };
+        if (action.picked) {
+          const prior = picks[key];
+          if (prior != null && prior !== "delete") saved[key] = prior;
+          picks[key] = "delete";
+        } else {
+          const prior = saved[key];
+          if (prior == null) delete picks[key];
+          else picks[key] = prior;
+          delete saved[key];
+        }
+      return { ...s, picks, saved, request: requestOf(picks, s.hiddenPicked) };
     }
     case "pickHidden":
       return {
@@ -756,15 +962,22 @@ const updateSelection = (s: Selection, action: SelectionAction): Selection => {
     case "keep": {
       const listed = new Set(action.plan.entries.map(recordKey));
       const kept = Object.entries(s.picks).filter(([key]) => listed.has(key));
+      const keptSaved = Object.entries(s.saved).filter(([key]) => listed.has(key));
       // A plan with no hidden blocker drops the hidden pick, so the hidden pick goes
       // out only while a hidden record blocks.
       const hiddenPicked = s.hiddenPicked && action.plan.hidden.restrict > 0;
       if (
         kept.length === Object.keys(s.picks).length &&
+        keptSaved.length === Object.keys(s.saved).length &&
         hiddenPicked === s.hiddenPicked
       )
         return s;
-      return { ...s, picks: Object.fromEntries(kept), hiddenPicked };
+      return {
+        ...s,
+        picks: Object.fromEntries(kept),
+        saved: Object.fromEntries(keptSaved),
+        hiddenPicked,
+      };
     }
     case "request":
       return { ...s, request: requestOf(s.picks, s.hiddenPicked) };
@@ -777,6 +990,7 @@ const Dialog = ({
   close,
 }: Modals.ContentProps<DialogParams, void>): ReactElement => {
   const client = Synnax.use();
+  const addStatus = Status.useAdder();
   const [change] = useState(() => impact.deleteChannels(channels));
   const [selection, dispatch] = useReducer(updateSelection, INITIAL_SELECTION);
   const { picks, hiddenPicked, request } = selection;
@@ -867,14 +1081,24 @@ const Dialog = ({
     dispatch({ type: "request" });
   };
 
-  const handlePick = (keys: string[], picked: boolean) => {
+  // A pick clears the marks that a blocked delete left on its records.
+  const clearMarks = (keys: string[]) => {
     setUnpicked((prev) => {
       const next = new Set(prev);
       for (const key of keys) next.delete(key);
       return next;
     });
     setFooter(null);
-    dispatch({ type: "pick", keys, picked });
+  };
+
+  const handlePick = (keys: string[], effect: impact.Effect) => {
+    clearMarks(keys);
+    dispatch({ type: "pick", keys, effect });
+  };
+
+  const handlePickAll = (keys: string[], picked: boolean) => {
+    clearMarks(keys);
+    dispatch({ type: "pickAll", keys, picked });
   };
 
   const handleHidden = (picked: boolean) => {
@@ -885,21 +1109,25 @@ const Dialog = ({
 
   const handleDelete = async () => {
     if (client == null || view == null) return;
-    const blockers = view.plan.entries
-      .filter((e) => e.effect === "restrict" && picks[recordKey(e)] !== "delete")
-      .map(recordKey);
+    // Each pick but cancel clears its entry as a blocker, and cancel leaves no pick.
+    const blockers = view.plan.entries.filter(
+      (e) => e.effect === "restrict" && picks[recordKey(e)] == null,
+    );
     const hiddenBlockers = hiddenPicked ? 0 : view.plan.hidden.restrict;
     const blocking = blockers.length + hiddenBlockers;
     if (blocking > 0) {
-      const stuck = view.plan.entries.filter(
-        (e) => e.effect === "restrict" && !deletable(e),
-      ).length;
-      setUnpicked(new Set(blockers));
+      const kinds: Record<PickKind, number> = {
+        choice: 0,
+        check: hiddenBlockers,
+        stuck: 0,
+      };
+      for (const e of blockers) kinds[kindOf(e)]++;
+      setUnpicked(new Set(blockers.map(recordKey)));
       setHiddenUnpicked(hiddenBlockers > 0);
       setFooter({
         variant: "error",
         message: blockedOf(blocking),
-        description: blockedNextOf(blocking, stuck, plural),
+        description: blockedNextOf(kinds, plural),
       });
       return;
     }
@@ -920,6 +1148,15 @@ const Dialog = ({
     }
     setApplying(false);
     if (applied != null) {
+      for (const e of view.plan.entries)
+        if (picks[recordKey(e)] === "drop")
+          addStatus({
+            variant: "success",
+            name: nameOf({ entry: e, resource: view.resources.get(recordKey(e)) }),
+            message: "Updated task",
+            description:
+              "Removed each entry that used a deleted channel. Start the task to use the change.",
+          });
       close();
       return;
     }
@@ -965,14 +1202,12 @@ const Dialog = ({
   const shown = listing || listFailed ? null : view;
   const plan = shown?.plan;
   const status = updating ? UPDATING : footer;
-  // Once the first records show, focus goes to the first check. With no check it stays
-  // on the dialog, so Enter never deletes.
+  // Once the first records show, focus goes to the first pick control. With none it
+  // stays on the dialog, so Enter never deletes.
   useEffect(() => {
     if (focused.current || !painted || shown == null) return;
     focused.current = true;
-    frameRef.current
-      ?.querySelector<HTMLInputElement>('input[type="checkbox"]')
-      ?.focus();
+    frameRef.current?.querySelector<HTMLElement>(PICK_CONTROLS)?.focus();
   }, [painted, shown]);
   const empty =
     plan != null &&
@@ -1034,6 +1269,7 @@ const Dialog = ({
             picks={picks}
             unpicked={unpicked}
             onPick={handlePick}
+            onPickAll={handlePickAll}
             hiddenCheck={{
               picked: hiddenPicked,
               unpicked: hiddenUnpicked,

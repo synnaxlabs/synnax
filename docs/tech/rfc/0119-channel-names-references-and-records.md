@@ -764,14 +764,18 @@ or without the flag.
   cancels the whole action, is a choice only. `rename`, `delete`, `drop`, `retarget`,
   `keep`, and `update_text` are both. A plan checks the words that each kind of entry
   allows. A restrict holder offers `cancel` (default) or `delete`, and `delete` only
-  when its type has a `Deleter`. So a device holder offers only `cancel`, and a delete
-  of a channel that a device binds is refused, as on `main`. A `delete` pick on an entry
-  that does not offer it fails as an invalid choice. A heal link offers `retarget`
-  (default) or `keep`, a text holder `update_text` (default) or `keep`, an arriving
-  channel's list that holds a past holder `cancel` (default) or `drop` (§4.12), and the
-  displaced channel of a rewire `cancel` (default), `rename`, or `delete` (§4.13). Each
-  entry names its record by resource ID. A tombstone entry uses the dead channel's ID
-  and carries its path. Hidden entries are one count per effect.
+  when its type has a `Deleter`. A task holder also offers `drop`: the task stays, and
+  each entry of its config that holds a deleted record goes, with no field reset to
+  zero. A running task that a pick deletes or drops from stops first and stays stopped.
+  The Core names the types whose holders offer `drop` (only a task), and an entry offers
+  it only when each of its links can drop. So a device holder offers only `cancel`, and
+  a delete of a channel that a device binds is refused, as on `main`. A `delete` pick on
+  an entry that does not offer it fails as an invalid choice. A heal link offers
+  `retarget` (default) or `keep`, a text holder `update_text` (default) or `keep`, an
+  arriving channel's list that holds a past holder `cancel` (default) or `drop` (§4.12),
+  and the displaced channel of a rewire `cancel` (default), `rename`, or `delete`
+  (§4.13). Each entry names its record by resource ID. A tombstone entry uses the dead
+  channel's ID and carries its path. Hidden entries are one count per effect.
 - **Policies**: Each pair of a Gorp table and a reference with a channel link maps to
   exactly one policy: `retarget`, `keep`, or a text holder. The wiring site gives
   `channel/tree` the map and injects the two text holders, Arc and calculation. The
@@ -860,13 +864,14 @@ or without the flag.
   holder written since the plan's lex, and one that gains an entry changes the plan. A
   changed plan fails with `impact.PlanChangedError`, which carries the new plan. One
   action commits in one transaction.
-- **Defaults**: A delete: a task holder `cancel`s (default) or is deleted too, a
-  schematic symbol or table cell keeps the dead key and shows "deleted channel", and a
-  line plot or log keeps it too from Phase 33 (it detaches before). A rename or a move:
-  the text pass (§4.5). A create, rename, or move onto a tombstone's path: the heal
-  (§4.12). A rename onto a taken path plans a rewire whose default is `cancel` (§4.13).
-  A delete of data: an entry that warns for each holder whose history uses the range; a
-  delete with no picks applies it, which deletes the key's own data.
+- **Defaults**: A delete: a task holder `cancel`s (default), drops the deleted channels
+  from its config, or is deleted too, a schematic symbol or table cell keeps the dead
+  key and shows "deleted channel", and a line plot or log keeps it too from Phase 33 (it
+  detaches before). A rename or a move: the text pass (§4.5). A create, rename, or move
+  onto a tombstone's path: the heal (§4.12). A rename onto a taken path plans a rewire
+  whose default is `cancel` (§4.13). A delete of data: an entry that warns for each
+  holder whose history uses the range; a delete with no picks applies it, which deletes
+  the key's own data.
 
 ### 4.12 Tombstones and heals
 

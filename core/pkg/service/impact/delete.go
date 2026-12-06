@@ -169,8 +169,9 @@ func (s *Service) orderBatches(p *planned, removed map[resource.ID]int) error {
 // addEntries gives each record that holds a record of p.batches one entry, for the
 // first of its effects in the order restrict, cascade, detach, and counts in p.Kept
 // each other record that keeps a weak link. A holder in removed gets neither, since p
-// deletes it. A restrict entry offers cancel, and delete only when the service has a
-// Deleter for the type of its record.
+// deletes it. A restrict entry offers cancel; drop when Drops holds the type of its
+// record and each of its links to a removed record can drop; and delete only when the
+// service has a Deleter for that type.
 func (s *Service) addEntries(p *planned, removed map[resource.ID]int) {
 	var restricts, cascades, detaches int
 	for _, b := range p.batches {
@@ -194,6 +195,9 @@ func (s *Service) addEntries(p *planned, removed map[resource.ID]int) {
 		entry := Entry{Record: record, Effect: effect}
 		if effect == EffectRestrict {
 			entry.Choices = []Effect{EffectCancel}
+			if s.droppable(p.batches, record) {
+				entry.Choices = append(entry.Choices, EffectDrop)
+			}
 			if _, ok := s.cfg.Deleters[record.Type]; ok {
 				entry.Choices = append(entry.Choices, EffectDelete)
 			}
@@ -311,4 +315,20 @@ func Token(kind string, records []resource.ID, p Plan) string {
 		h.Uint(uint64(n))
 	}
 	return h.Sum()
+}
+
+// droppable reports whether the entry of record may take drop in the delete of batches:
+// Drops holds the type of record, and each link of its holders to a record that the
+// delete removes can drop.
+func (s *Service) droppable(batches []batch, record resource.ID) bool {
+	if !s.cfg.Drops.Contains(record.Type) {
+		return false
+	}
+	holds := func(holder gorp.Target) bool { return s.cfg.RecordOf(holder) == record }
+	for _, b := range batches {
+		if _, err := b.effects.Drop(holds); err != nil {
+			return false
+		}
+	}
+	return true
 }
