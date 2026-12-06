@@ -10,6 +10,12 @@
 package impact_test
 
 import (
+	"context"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -28,11 +34,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -44,10 +52,11 @@ import (
 
 var _ = Describe("Routes", Ordered, func() {
 	var (
-		layer *service.Layer
-		db    *gorp.DB
-		plan  freighter.UnaryHandler[apiimpact.PlanRequest, impact.Plan]
-		apply freighter.UnaryHandler[apiimpact.ApplyRequest, impact.Plan]
+		layer  *service.Layer
+		db     *gorp.DB
+		binder *bind.Service
+		plan   freighter.UnaryHandler[apiimpact.PlanRequest, impact.Plan]
+		apply  freighter.UnaryHandler[apiimpact.ApplyRequest, impact.Plan]
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -59,7 +68,7 @@ var _ = Describe("Routes", Ordered, func() {
 			Impact: layer.Impact,
 			Tree:   layer.Tree,
 		}))
-		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
+		binder = MustSucceed(bind.NewService(bind.ServiceConfig{
 			DB:      db,
 			RBAC:    layer.RBAC,
 			Held:    apiauth.HeldTables(),
@@ -198,6 +207,70 @@ var _ = Describe("Routes", Ordered, func() {
 		Expect(applied.Token).To(Equal(planned.Token))
 		Expect(applied.Entries).To(ContainElement(noted))
 		Expect(exists(ctx, ch.Key())).To(BeFalse())
+	})
+
+	It("Should plan a delete while a transaction waits for the write lock", func(
+		ctx SpecContext,
+	) {
+		ch := createChannel(ctx)
+		u := createUser(ctx)
+		grant(ctx, u, retrieve, channel.ResourceID(ch))
+		var (
+			armed   atomic.Bool
+			started sync.Once
+			written = make(chan error, 1)
+		)
+		// The first holder that the armed refresh reads starts a transaction inside the
+		// refresh's snapshot, and returns once the transaction waits for the lock. The
+		// next holder's snapshot then opens behind the waiting transaction.
+		holder := tree.TextHolder{Written: func(
+			_ context.Context,
+			_ gorp.Snapshot,
+			since uint64,
+		) ([]resource.ID, uint64, error) {
+			if armed.Load() {
+				started.Do(func() {
+					go func() {
+						written <- db.WithTx(ctx, func(gorp.Tx) error { return nil })
+					}()
+					Eventually(lockWaiters).Should(BeNumerically(">=", 1))
+				})
+			}
+			return nil, since, nil
+		}}
+		tr := MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
+			Channel:  layer.Channel,
+			Group:    layer.Group,
+			RecordOf: taskconfig.RecordOf,
+			DB:       db,
+			TextHolders: map[resource.Type]tree.TextHolder{
+				resource.TypeArc:     holder,
+				resource.TypeChannel: holder,
+			},
+		}))
+		svc := MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
+			RBAC:   layer.RBAC,
+			Impact: layer.Impact,
+			Tree:   tr,
+		}))
+		planned := make(chan error, 1)
+		armed.Store(true)
+		go func() {
+			defer GinkgoRecover()
+			_, err := svc.PlanHandler(binder)(
+				AuthedCtx(ctx, u),
+				apiimpact.PlanRequest{Change: deleteOf(ch)},
+			)
+			planned <- err
+		}()
+		Eventually(planned).WithTimeout(10*time.Second).Should(
+			Receive(BeNil()),
+			func() string {
+				stacks := make([]byte, 1<<22)
+				return string(stacks[:runtime.Stack(stacks, true)])
+			},
+		)
+		Eventually(written).Should(Receive(BeNil()))
 	})
 
 	It("Should count a record that the subject cannot retrieve as hidden", func(
@@ -469,3 +542,18 @@ var _ = Describe("Routes", Ordered, func() {
 		Expect(got.Plan).To(Equal(changed.Plan))
 	})
 })
+
+// lockWaiters returns the count of goroutines parked in gorp.DB.OpenTx on the write
+// lock, each of which blocks a new snapshot of its DB until it gets the lock.
+func lockWaiters() int {
+	stacks := make([]byte, 1<<22)
+	stacks = stacks[:runtime.Stack(stacks, true)]
+	n := 0
+	for g := range strings.SplitSeq(string(stacks), "\n\n") {
+		if strings.Contains(g, "[sync.RWMutex.Lock") &&
+			strings.Contains(g, "gorp.(*DB).OpenTx") {
+			n++
+		}
+	}
+	return n
+}
