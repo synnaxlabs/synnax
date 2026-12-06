@@ -156,12 +156,11 @@ func writesOf(cfg *WriteConfig) ([]write.Write, error) {
 				append(path, "icd")...,
 			)
 		case ep.ICD != nil && !ep.Disabled:
-			writes = append(writes, write.Write{
-				Path:    path,
-				Name:    fmt.Sprintf("endpoint %s %s", ep.Method, ep.Path),
-				ICD:     *ep.ICD,
-				Message: *ep.Message,
-			})
+			w := write.Write{Path: path, ICD: *ep.ICD, Message: *ep.Message}
+			if ep.Path != "" {
+				w.Name = fmt.Sprintf("endpoint %s %s", ep.Method, ep.Path)
+			}
+			writes = append(writes, w)
 		}
 	}
 	return writes, nil

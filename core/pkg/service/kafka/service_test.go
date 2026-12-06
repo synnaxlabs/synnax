@@ -388,6 +388,35 @@ var _ = Describe("Service", func() {
 		})
 
 		DescribeTable(
+			"Should name a record of a topic with no name, whose message the ICD "+
+				"lacks, by its record key alone",
+			func(ctx SpecContext, recordKey, expected string) {
+				f := createFormat(ctx)
+				other := jsonMessage(
+					"Other",
+					nil,
+					jsonField("v", "/v", icd.FloatJSONField{}),
+				)
+				rec := icdRecord(
+					recordKey,
+					f.ic,
+					readMessage(other, binding(other, 0, f.value)),
+				)
+				Expect(prepare(ctx, msgpack.EncodedJSON{"topics": []any{
+					map[string]any{"key": "t-1", "name": "", "records": []any{rec}},
+				}})).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(HavePrefix(
+						"topics.0.records.0.messages.0.message: "+expected,
+					)),
+				))
+			},
+			Entry("no record key", "", "the ICD Plant does not have the message"),
+			Entry("a record key", "k",
+				`record key "k": the ICD Plant does not have the message`),
+		)
+
+		DescribeTable(
 			"Should reject a record with the path of the problem",
 			func(
 				ctx SpecContext,
@@ -998,6 +1027,19 @@ var _ = Describe("Service", func() {
 				)}}
 			}, "targets.0.message: message Setpoint: field mode: cannot write float64 "+
 				"channels to string fields"),
+			Entry("a message that the ICD lacks, in a target with no topic",
+				func() kafka.WriteConfig {
+					other := jsonMessage(
+						"Other",
+						nil,
+						jsonField("v", "/v", icd.FloatJSONField{}),
+					)
+					return kafka.WriteConfig{Targets: []kafka.WriteTarget{writeTarget(
+						"", ic, other, command(other, 0, value),
+					)}}
+				},
+				"targets.0.message: the ICD Plant does not have the message",
+			),
 		)
 
 		Describe("Import", func() {

@@ -196,6 +196,28 @@ var _ = Describe("Read config", func() {
 		))
 	})
 
+	It("Should name no endpoint with no path that reads a message its ICD lacks",
+		func(ctx SpecContext) {
+			f := createFormat(ctx)
+			lacked := jsonMessage("Lacked", jsonField("v", "/v", icd.FloatJSONField{}))
+			ep := endpointOf(f.ic, readMessage(lacked, binding(lacked, 0, f.value)))
+			ep["path"] = ""
+			Expect(svc.Read.Prepare(
+				ctx,
+				db,
+				uuid.New(),
+				"Pump",
+				msgpack.EncodedJSON{"endpoints": []any{ep}},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(HavePrefix(
+					"endpoints.0.messages.0.message: the ICD Plant does not have the "+
+						"message",
+				)),
+			))
+		},
+	)
+
 	DescribeTable("Should reject an endpoint with the path of the problem",
 		func(
 			ctx SpecContext,

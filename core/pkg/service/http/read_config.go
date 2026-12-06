@@ -123,12 +123,15 @@ func readsOf(cfg *ReadConfig) []read.Read {
 	var reads []read.Read
 	for i, ep := range cfg.Endpoints {
 		if !ep.Disabled && ep.ICD != nil {
-			reads = append(reads, read.Read{
+			rd := read.Read{
 				Path:     []string{"endpoints", strconv.Itoa(i)},
-				Name:     fmt.Sprintf("endpoint %s %s", ep.Method, ep.Path),
 				ICD:      *ep.ICD,
 				Messages: ep.Messages,
-			})
+			}
+			if ep.Path != "" {
+				rd.Name = fmt.Sprintf("endpoint %s %s", ep.Method, ep.Path)
+			}
+			reads = append(reads, rd)
 		}
 	}
 	return reads
