@@ -281,6 +281,23 @@ protected:
         conn_pool = std::make_shared<connection::Pool>(testutil::create_store());
     }
 
+    /// @returns a read task of cfg that reads through a source of type Source.
+    template<typename Source>
+    std::unique_ptr<common::ReadTask> create_task(ReadTaskConfig &&cfg) {
+        return std::make_unique<common::ReadTask>(
+            this->task,
+            this->ctx,
+            x::breaker::default_config(this->task.name),
+            std::make_unique<Source>(
+                this->ctx->client,
+                this->conn_pool,
+                this->reader,
+                std::move(cfg)
+            ),
+            this->mock_factory
+        );
+    }
+
     /// @returns a unary source that reads cfg_json.
     std::unique_ptr<UnaryReadTaskSource> create_source(const x::json::json &cfg_json) {
         auto p = x::json::Parser(cfg_json);
@@ -365,20 +382,7 @@ protected:
 
     std::unique_ptr<common::ReadTask> create_task() {
         auto p = x::json::Parser(task_cfg_json);
-        auto cfg = std::make_unique<ReadTaskConfig>(ctx->client, p);
-
-        return std::make_unique<common::ReadTask>(
-            task,
-            ctx,
-            x::breaker::default_config(task.name),
-            std::make_unique<UnaryReadTaskSource>(
-                ctx->client,
-                conn_pool,
-                reader,
-                std::move(*cfg)
-            ),
-            mock_factory
-        );
+        return this->create_task<UnaryReadTaskSource>(ReadTaskConfig(ctx->client, p));
     }
 };
 
@@ -1172,18 +1176,7 @@ TEST_F(TestReadTask, testInvalidDataHandlingInArrayMode) {
     auto p = x::json::Parser(array_task_cfg);
     auto cfg = std::make_unique<ReadTaskConfig>(ctx->client, p);
 
-    auto rt = std::make_unique<common::ReadTask>(
-        task,
-        ctx,
-        x::breaker::default_config(task.name),
-        std::make_unique<ArrayReadTaskSource>(
-            ctx->client,
-            conn_pool,
-            reader,
-            std::move(*cfg)
-        ),
-        mock_factory
-    );
+    auto rt = this->create_task<ArrayReadTaskSource>(std::move(*cfg));
 
     rt->start("start_cmd", this->cancel);
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -1379,18 +1372,7 @@ TEST_F(TestReadTask, testErrorAggregationInArrayMode) {
     auto p = x::json::Parser(multi_channel_array_cfg);
     auto cfg = std::make_unique<ReadTaskConfig>(ctx->client, p);
 
-    auto rt = std::make_unique<common::ReadTask>(
-        task,
-        ctx,
-        x::breaker::default_config(task.name),
-        std::make_unique<ArrayReadTaskSource>(
-            ctx->client,
-            conn_pool,
-            reader,
-            std::move(*cfg)
-        ),
-        mock_factory
-    );
+    auto rt = this->create_task<ArrayReadTaskSource>(std::move(*cfg));
 
     rt->start("start_cmd", this->cancel);
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -1473,18 +1455,7 @@ TEST_F(TestReadTask, testSkipSampleWithInvalidBooleanData) {
     auto p = x::json::Parser(invalid_bool_cfg);
     auto cfg = std::make_unique<ReadTaskConfig>(ctx->client, p);
 
-    auto rt = std::make_unique<common::ReadTask>(
-        task,
-        ctx,
-        x::breaker::default_config(task.name),
-        std::make_unique<UnaryReadTaskSource>(
-            ctx->client,
-            conn_pool,
-            reader,
-            std::move(*cfg)
-        ),
-        mock_factory
-    );
+    auto rt = this->create_task<UnaryReadTaskSource>(std::move(*cfg));
 
     rt->start("start_cmd", this->cancel);
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -1558,18 +1529,7 @@ TEST_F(TestReadTask, testSkipSampleWithInvalidFloatData) {
     auto p = x::json::Parser(invalid_float_cfg);
     auto cfg = std::make_unique<ReadTaskConfig>(ctx->client, p);
 
-    auto rt = std::make_unique<common::ReadTask>(
-        task,
-        ctx,
-        x::breaker::default_config(task.name),
-        std::make_unique<UnaryReadTaskSource>(
-            ctx->client,
-            conn_pool,
-            reader,
-            std::move(*cfg)
-        ),
-        mock_factory
-    );
+    auto rt = this->create_task<UnaryReadTaskSource>(std::move(*cfg));
 
     rt->start("start_cmd", this->cancel);
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -1643,18 +1603,7 @@ TEST_F(TestReadTask, testFrameClearWithInvalidDoubleArrayData) {
     auto p = x::json::Parser(invalid_double_cfg);
     auto cfg = std::make_unique<ReadTaskConfig>(ctx->client, p);
 
-    auto rt = std::make_unique<common::ReadTask>(
-        task,
-        ctx,
-        x::breaker::default_config(task.name),
-        std::make_unique<ArrayReadTaskSource>(
-            ctx->client,
-            conn_pool,
-            reader,
-            std::move(*cfg)
-        ),
-        mock_factory
-    );
+    auto rt = this->create_task<ArrayReadTaskSource>(std::move(*cfg));
 
     rt->start("start_cmd", this->cancel);
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -1743,18 +1692,7 @@ TEST_F(TestReadTask, testArrayTimestampsTrailTheClock) {
     auto cfg = std::make_unique<ReadTaskConfig>(ctx->client, p);
     ASSERT_NIL(p.error());
 
-    const auto rt = std::make_unique<common::ReadTask>(
-        task,
-        ctx,
-        x::breaker::default_config(task.name),
-        std::make_unique<ArrayReadTaskSource>(
-            ctx->client,
-            conn_pool,
-            reader,
-            std::move(*cfg)
-        ),
-        mock_factory
-    );
+    const auto rt = this->create_task<ArrayReadTaskSource>(std::move(*cfg));
 
     rt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { rt->stop("stop_cmd", true); });

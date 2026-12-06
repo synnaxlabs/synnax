@@ -142,9 +142,9 @@ func ParseExpressionAt(
 
 // ParseStatement parses a single Arc statement.
 //
-// Useful for line-by-line parsing in interactive environments. Note that
-// some statements (like function declarations) are only valid at the top level
-// of a program and will fail when parsed as standalone statements.
+// Useful for line-by-line parsing in interactive environments. Some statements (like
+// function declarations) are only valid at the top level of a program and fail when
+// parsed as standalone statements.
 //
 // Example:
 //

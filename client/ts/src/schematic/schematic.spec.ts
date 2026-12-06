@@ -13,7 +13,12 @@ import { describe, expect, it, test } from "vitest";
 import { NotFoundError } from "@/index";
 import { query } from "@/query";
 import { schematic } from "@/schematic";
-import { createTestClient, expectDeleted, expectLive } from "@/testutil";
+import {
+  createTestClient,
+  expectDeleted,
+  expectLive,
+  waitForStreamLive,
+} from "@/testutil";
 
 const newProjectSchematic = async (client: ReturnType<typeof createTestClient>) => {
   const proj = await client.projects.create({ name: "dispatch" });
@@ -489,6 +494,12 @@ describe("Schematic", () => {
         const { schem } = await newProjectSchematic(client);
         const a = createTestClient();
         const b = createTestClient();
+        // A stream that goes live after the retrieve fetches the schematic again. That
+        // fetch can hold the nodes before their frame arrives, and the late frame
+        // makes the first edit of a look like an edit that another client changed.
+        await Promise.all(
+          [a, b].map(async (c) => await waitForStreamLive(c.connection)),
+        );
         await a.schematics.retrieve(schem.key);
         await b.schematics.retrieve(schem.key);
         // xOf reads where the client's cache holds a node.

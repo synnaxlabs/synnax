@@ -16,6 +16,8 @@ from console.task.channels.analog import Analog, Options
 class Voltage(Analog):
     """Voltage channel type for NI analog read tasks."""
 
+    chan_type = "Voltage"
+
     def __init__(
         self,
         layout: LayoutClient,
@@ -24,10 +26,4 @@ class Voltage(Analog):
         **kwargs: Unpack[Options],
     ) -> None:
         """Initialize voltage channel with configuration."""
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Voltage",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)

@@ -13,7 +13,7 @@ import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import Button, Valve
 from console.schematic.schematic import Schematic
-from framework.utils import create_time_index, hold
+from framework.utils import create_indexed_channel, create_time_index, hold
 from x import random_name
 
 # Configured activation delay and the hold that must satisfy it. The hold is
@@ -28,11 +28,8 @@ class HoldToActuate(ConsoleCase):
 
     def _create_cmd_channel(self, name: str) -> None:
         idx = create_time_index(self.client, f"{name}_idx")
-        self.client.channels.create(
-            name=name,
-            data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-            retrieve_if_name_exists=True,
+        create_indexed_channel(
+            self.client, name, data_type=sy.DataType.FLOAT64, index_key=idx.key
         )
 
     def run(self) -> None:

@@ -9,6 +9,7 @@
 
 export * from "@/schematic/node/common/form/ActivationDelay";
 export * from "@/schematic/node/common/form/Color";
+export * from "@/schematic/node/common/form/Command";
 export * from "@/schematic/node/common/form/Control";
 export * from "@/schematic/node/common/form/input";
 export * from "@/schematic/node/common/form/Label";

@@ -19,9 +19,8 @@ import (
 
 type Option func(o *options)
 
-// WithCodec sets the encoder (and decoder) used to serialize entries. It's
-// important to note that reading data encoded in a different format may cause
-// undefined behavior.
+// WithCodec sets the encoder (and decoder) used to serialize entries. Reading data
+// encoded in a different format may cause undefined behavior.
 func WithCodec(codec encoding.Codec) Option {
 	return func(opts *options) { opts.Codec = codec }
 }

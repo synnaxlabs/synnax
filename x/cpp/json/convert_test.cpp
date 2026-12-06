@@ -1630,8 +1630,6 @@ TEST(ToSampleValue, StringToTimestampISO8601JustBeforeMinTimestamp) {
     );
 }
 
-// ==================== EnumMap ====================
-
 TEST(ToSampleValueEnum, StringToFloat64ViaEnum) {
     x::json::EnumMap enums = {{"ON", 1.0}, {"OFF", 0.0}};
     const auto sv = ASSERT_NIL_P(

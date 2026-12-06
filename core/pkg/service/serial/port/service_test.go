@@ -16,10 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -32,32 +28,19 @@ import (
 
 var _ = Describe("Service", func() {
 	var (
-		stat    *status.Service
-		rackSvc *rack.Service
+		env     *racktestutil.Services
 		svc     *port.Service
 		tx      gorp.Tx
 		rackKey rack.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    node.Identity.HostKey,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
-		}))
-		rackKey = rackSvc.EmbeddedKey
+		env = racktestutil.OpenServices(ctx)
+		rackKey = env.Rack.EmbeddedKey
 		svc = MustOpen(port.OpenService(ctx, port.ServiceConfig{
-			DB:     db,
-			Status: stat,
+			DB:     env.DB,
+			Status: env.Status,
 		}))
-		tx = DeferClose(db.OpenTx())
+		tx = DeferClose(env.DB.OpenTx())
 	})
 
 	newPort := func() port.Port {
@@ -91,7 +74,7 @@ var _ = Describe("Service", func() {
 	}
 	retrieveStatus := func(ctx context.Context, key port.Key) (port.Status, error) {
 		var s port.Status
-		err := stat.NewRetrieve[port.StatusDetails]().
+		err := env.Status.NewRetrieve[port.StatusDetails]().
 			Where(status.MatchOwners[port.StatusDetails](port.ResourceID(key))).
 			Entry(&s).
 			Exec(ctx, tx)
@@ -104,7 +87,7 @@ var _ = Describe("Service", func() {
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
 			func(ctx SpecContext, field string, unset func(*port.ServiceConfig)) {
-				cfg := port.ServiceConfig{DB: db, Status: stat}
+				cfg := port.ServiceConfig{DB: env.DB, Status: env.Status}
 				unset(&cfg)
 				Expect(port.OpenService(ctx, cfg)).Error().
 					To(MatchError(ContainSubstring(field + ": must be non-nil")))
@@ -114,9 +97,13 @@ var _ = Describe("Service", func() {
 		)
 
 		It("Should let a later config override an earlier one", func() {
-			cfg := port.ServiceConfig{DB: db}.Override(port.ServiceConfig{Status: stat})
-			Expect(cfg.DB).To(BeIdenticalTo(db))
-			Expect(cfg.Status).To(BeIdenticalTo(stat))
+			cfg := port.ServiceConfig{
+				DB: env.DB,
+			}.Override(
+				port.ServiceConfig{Status: env.Status},
+			)
+			Expect(cfg.DB).To(BeIdenticalTo(env.DB))
+			Expect(cfg.Status).To(BeIdenticalTo(env.Status))
 			Expect(cfg.Validate()).To(Succeed())
 		})
 	})
@@ -198,7 +185,7 @@ var _ = Describe("Service", func() {
 		) {
 			s := create(ctx)
 			other := rack.Rack{Name: "Other"}
-			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+			Expect(env.Rack.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 			Expect(svc.NewWriter(tx).
 				Apply(ctx, s.Key, set([]string{"rack"}, other.Key))).
 				To(Succeed())
@@ -246,11 +233,11 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			other := rack.Rack{Name: "Other"}
-			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+			Expect(env.Rack.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 			s := newPort()
 			s.Rack = other.Key
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-			Expect(rackSvc.NewWriter(tx).Delete(ctx, nil, other.Key)).
+			Expect(env.Rack.NewWriter(tx).Delete(ctx, nil, other.Key)).
 				To(MatchError(ContainSubstring("serial_port")))
 		})
 

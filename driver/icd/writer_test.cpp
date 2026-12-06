@@ -463,8 +463,23 @@ TEST(Writer, AcceptValueThatRoundsToLimit) {
     );
 }
 
-/// @brief it should refuse a write of a message that does not exist, and one that binds
-/// no channels or a channel that does not exist.
+/// @brief it should refuse a write of a binary message whose only field is its
+/// identifier, since the write sets that field itself.
+TEST(Writer, RefusesMessageWithOnlyItsIdentifierField) {
+    auto c = binary_message();
+    const auto id = byte<synnax::icd::UnsignedBinaryField>("id", 0);
+    c.add(id);
+    std::get<synnax::icd::BinaryPayload>(c.ic.messages[0].payload)
+        .identifier = synnax::icd::FieldIdentifier{
+        .field = id.key,
+        .value = synnax::icd::UnsignedRawValue{.value = 1},
+    };
+    assert_refuses(c, "message \"cmd\" has only its identifier field");
+}
+
+/// @brief it should refuse a write of a message that does not exist, of a message with
+/// no fields, of a message that puts no field on a channel, and of a channel that does
+/// not exist.
 TEST(Writer, RefuseInvalidMessage) {
     auto missing = setpoints();
     missing.wm.message = x::uuid::create();
@@ -472,11 +487,12 @@ TEST(Writer, RefuseInvalidMessage) {
         missing,
         "message " + missing.wm.message.to_string() + " does not exist in ICD valves"
     );
+    assert_refuses(message(), "message \"cmd\" has no fields");
     auto unbound = message();
     auto f = at("a", 0);
     unbound.add(f);
     unbound.fix(f.key, synnax::icd::FloatWriteValue{.value = 1});
-    assert_refuses(unbound, "message cmd: binds no channels");
+    assert_refuses(unbound, "message \"cmd\" has no field on a channel");
     auto lost = setpoints();
     lost.channels.erase(3);
     assert_refuses(lost, "message cmd: channel 3 does not exist");
