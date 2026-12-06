@@ -9,7 +9,7 @@
 
 import { Unreachable } from "@synnaxlabs/freighter";
 import { Series } from "@synnaxlabs/x";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 
 import { framer } from "@/framer";
@@ -176,5 +176,56 @@ describe("Uses", () => {
     expect(store.status("b")).toBe("unknown");
     expect(onError).not.toHaveBeenCalled();
     await cache.close();
+  });
+
+  it("should refetch the uses of a watched record during a stream of changes", async () => {
+    // The stream polls on a timer, so it reads frames only as fake time passes.
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const stream = new PushStreamer();
+    const cache = new query.Cache({ openStreamer: async () => stream });
+    let usesOfA: string[] = [];
+    const retrieve = vi.fn(async ({ keys }: Request): Promise<Rec[]> =>
+      keys.map((key) => ({ key, uses: key === "a" ? usesOfA : [] })),
+    );
+    const uses = new query.Uses<string, Rec, Request>({
+      name: "recs",
+      cache,
+      table: cache.createTable<string, Rec>({ name: "recs" }),
+      key: z.string(),
+      retrieve,
+      request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
+      type: "recs",
+    });
+    uses.created(["a"]);
+    uses.trigger.attach(
+      { keys: ["a"], includeUses: true },
+      () => {},
+      () => ["a"],
+    );
+    await cache.ensureStreaming();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(retrieve).toHaveBeenCalledTimes(1);
+    const change = async (key: string): Promise<void> => {
+      stream.push(
+        new framer.Frame({
+          [query.REFERENCE_CHANGE_CHANNEL_NAME]: new Series([`recs:${key}`]),
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(20);
+    };
+    usesOfA = ["x"];
+    await change("a");
+    for (let i = 0; i < 20; i++) await change("b");
+    expect(uses.usesOf("a")).toEqual(["x"]);
+    usesOfA = ["x", "y"];
+    await change("a");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(uses.usesOf("a")).toEqual(["x", "y"]);
+    const closed = cache.close();
+    await vi.advanceTimersByTimeAsync(5);
+    await closed;
   });
 });
