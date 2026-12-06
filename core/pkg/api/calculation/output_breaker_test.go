@@ -32,7 +32,11 @@ var _ = Describe("Calculation output breaker", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			c := calculation.Calculation{Expression: "return " + input.Name + " * 2"}
 			created, err := svc.Calculation.NewWriter(tx).
-				CreateOutput(ctx, &c, "calc_"+uuid.New().String()[:8], nil)
+				CreateOutput(
+					ctx,
+					&c,
+					channel.Channel{Name: "calc_" + uuid.New().String()[:8]},
+				)
 			calc = created[0]
 			return err
 		})).To(Succeed())
