@@ -48,6 +48,21 @@ class MQTTCase(MQTTBrokerCase, ConsoleTaskCase):
         """Select the simulator's broker and wait for the form body."""
         page.select_broker(self.device_name)
 
+    def recorded_channel_keys(self) -> set[int]:
+        """Return every channel that deploy recorded on the broker, including ones a
+        later config edit no longer references."""
+        if self.broker is None:
+            return set()
+        try:
+            broker = self.client.mqtt.brokers.retrieve(key=self.broker.key)
+        except sy.NotFoundError:
+            return set()
+        keys = {w.channel for w in broker.writes}
+        keys.update(c.channel for c in broker.edge_commands)
+        for r in broker.reads:
+            keys.update((r.index, r.channel))
+        return keys
+
     @staticmethod
     def channel_keys(task: sy.Task) -> list[int]:
         """Return every Synnax channel key an MQTT task config points at.
