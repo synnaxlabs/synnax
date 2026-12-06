@@ -577,8 +577,8 @@ TEST(Sender, RefusesStreamICDWithNoFraming) {
 /// @brief it should refuse an ICD whose framing fails to create, and name the ICD.
 TEST(Sender, RefusesICDWhoseFramingFailsToCreate) {
     auto cfg = setpoints();
-    cfg.ic.framing = synnax::icd::SyncFraming{.byte_order = "middle_endian"};
-    assert_refuses(cfg, "ICD valves: unknown byte order middle_endian");
+    cfg.ic.framing = synnax::icd::SyncFraming{.length_size = "three"};
+    assert_refuses(cfg, "ICD valves: unknown length size three");
 }
 
 /// @brief it should refuse a target whose message the Writer refuses, with the error

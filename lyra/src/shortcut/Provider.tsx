@@ -123,6 +123,11 @@ export interface ContextValue {
   bindings: (command: string) => Binding[];
   /** @returns the command that the binding runs now, or undefined when none does. */
   commandOf: (binding: Binding) => string | undefined;
+  /**
+   * @returns the name of the nearest named area around the handler that a key runs for
+   * the command now, or undefined when no named area holds it or no key runs it.
+   */
+  areaOf: (command: string) => string | undefined;
   /** The platform that decides what Mod means. */
   os: runtime.OS | undefined;
 }
@@ -133,6 +138,7 @@ const INERT: ContextValue = {
   available: () => false,
   bindings: () => [],
   commandOf: () => undefined,
+  areaOf: () => undefined,
   os: undefined,
 };
 
@@ -264,6 +270,7 @@ export const Provider = ({
       overlay: false,
       focus: null,
       mounted: { current: 0 },
+      name: { current: undefined },
     },
     next: () => ++order.current,
     provide: (command, node, run) => {
@@ -384,6 +391,11 @@ export const Provider = ({
     bindings: (command) => parsed.byCommand.get(command) ?? [],
     commandOf: (binding) =>
       winner(parsed.byBinding.get(format(binding)) ?? [], true)?.command,
+    areaOf: (command) => {
+      for (let n = winner([command], true)?.node ?? null; n != null; n = n.parent)
+        if (n.name.current != null) return n.name.current;
+      return undefined;
+    },
     os,
   };
 

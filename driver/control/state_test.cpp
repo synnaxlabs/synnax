@@ -415,6 +415,61 @@ TEST(StatesTest, SetAppliesUpdatesThatLandDuringTheRead) {
     ASSERT_TRUE(states.is_authorized(2, ARC));
 }
 
+/// @brief it should call each listener after every change of the mirror, and not after
+/// a read that it ignores or an increase that changes nothing.
+TEST(StatesTest, WatchCallsListenersOnEachChange) {
+    States states;
+    int calls = 0;
+    states.watch([&calls] { calls++; });
+    states.apply(
+        x::control::Update<synnax::channel::Key>{
+            .transfers = {{
+                .from = std::nullopt,
+                .to = x::control::State<synnax::channel::Key>{
+                    .subject = ARC,
+                    .resource = 1,
+                    .authority = 100
+                },
+            }}
+        }
+    );
+    ASSERT_EQ(calls, 1);
+    states.set({{.subject = ARC, .resource = 1, .authority = 100}});
+    ASSERT_EQ(calls, 2);
+    states.apply_increase(OPERATOR, 1, 200);
+    ASSERT_EQ(calls, 3);
+    states.apply_increase(ARC, 1, 200);
+    ASSERT_EQ(calls, 3);
+    const auto read = states.begin_read();
+    states.outdate_reads();
+    ASSERT_FALSE(states.set({}, read));
+    ASSERT_EQ(calls, 3);
+}
+
+/// @brief it should stop calling a listener once it is unwatched.
+TEST(StatesTest, UnwatchStopsCalls) {
+    States states;
+    int first = 0;
+    int second = 0;
+    const auto key = states.watch([&first] { first++; });
+    states.watch([&second] { second++; });
+    states.unwatch(key);
+    states.set({});
+    ASSERT_EQ(first, 0);
+    ASSERT_EQ(second, 1);
+}
+
+/// @brief it should return the state of a controlled channel, and nullopt for one that
+/// no subject controls.
+TEST(StatesTest, HolderReturnsTheStateOfAChannel) {
+    States states;
+    states.set({{.subject = OPERATOR, .resource = 1, .authority = 200}});
+    const auto holder = states.holder(1).value();
+    ASSERT_EQ(holder.subject, OPERATOR);
+    ASSERT_EQ(holder.authority, 200);
+    ASSERT_FALSE(states.holder(2).has_value());
+}
+
 /// @brief it should ignore a read that began before a stream restart and lands after
 /// the read of the new run.
 TEST(StatesTest, SetIgnoresAReadThatARestartOutdated) {

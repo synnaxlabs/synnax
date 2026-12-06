@@ -8,4 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/app/command/commands";
+export * from "@/app/command/Keyboard";
 export * from "@/app/command/List";
+export * from "@/app/command/Sheet";

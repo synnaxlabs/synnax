@@ -102,6 +102,60 @@ time_format_from_pb(::x::payload::pb::TimeFormat pb) {
     }
 }
 
+inline std::pair<::x::payload::pb::JSONType, x::errors::Error>
+json_type_to_pb(const std::string &cpp) {
+    static const std::unordered_map<std::string, ::x::payload::pb::JSONType> kMap = {
+        {JSON_TYPE_NUMBER, ::x::payload::pb::JSON_TYPE_NUMBER},
+        {JSON_TYPE_STRING, ::x::payload::pb::JSON_TYPE_STRING},
+        {JSON_TYPE_BOOLEAN, ::x::payload::pb::JSON_TYPE_BOOLEAN},
+    };
+    auto it = kMap.find(cpp);
+    if (it == kMap.end())
+        return {{}, x::errors::Error("unrecognized JSONType value: " + cpp)};
+    return {it->second, x::errors::NIL};
+}
+
+inline std::pair<std::string, x::errors::Error>
+json_type_from_pb(::x::payload::pb::JSONType pb) {
+    switch (pb) {
+        case ::x::payload::pb::JSON_TYPE_NUMBER:
+            return {JSON_TYPE_NUMBER, x::errors::NIL};
+        case ::x::payload::pb::JSON_TYPE_STRING:
+            return {JSON_TYPE_STRING, x::errors::NIL};
+        case ::x::payload::pb::JSON_TYPE_BOOLEAN:
+            return {JSON_TYPE_BOOLEAN, x::errors::NIL};
+        default:
+            return {{}, x::errors::Error("unrecognized JSONType protobuf value")};
+    }
+}
+
+inline std::pair<::x::payload::pb::Format, x::errors::Error>
+format_to_pb(const std::string &cpp) {
+    static const std::unordered_map<std::string, ::x::payload::pb::Format> kMap = {
+        {FORMAT_JSON, ::x::payload::pb::FORMAT_JSON},
+        {FORMAT_TEXT, ::x::payload::pb::FORMAT_TEXT},
+        {FORMAT_BINARY, ::x::payload::pb::FORMAT_BINARY},
+    };
+    auto it = kMap.find(cpp);
+    if (it == kMap.end())
+        return {{}, x::errors::Error("unrecognized Format value: " + cpp)};
+    return {it->second, x::errors::NIL};
+}
+
+inline std::pair<std::string, x::errors::Error>
+format_from_pb(::x::payload::pb::Format pb) {
+    switch (pb) {
+        case ::x::payload::pb::FORMAT_JSON:
+            return {FORMAT_JSON, x::errors::NIL};
+        case ::x::payload::pb::FORMAT_TEXT:
+            return {FORMAT_TEXT, x::errors::NIL};
+        case ::x::payload::pb::FORMAT_BINARY:
+            return {FORMAT_BINARY, x::errors::NIL};
+        default:
+            return {{}, x::errors::Error("unrecognized Format protobuf value")};
+    }
+}
+
 inline std::pair<::x::payload::pb::StringEntry, x::errors::Error>
 StringEntry::to_proto() const {
     ::x::payload::pb::StringEntry pb;

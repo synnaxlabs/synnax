@@ -95,6 +95,7 @@ const Icon: Panel.TabIcon = (props) => {
 };
 
 export const TAB: Panel.Tab = {
+  title: "Task",
   Content,
   Name,
   Icon,

@@ -111,6 +111,7 @@ struct Transport {
     std::shared_ptr<arc::CalculationsClient> arc_calculations;
     std::shared_ptr<icd::CreateClient> icd_create;
     std::shared_ptr<icd::RetrieveClient> icd_retrieve;
+    std::shared_ptr<icd::ShapesClient> icd_shapes;
     std::shared_ptr<enumeration::RetrieveClient> enumeration_retrieve;
     std::unique_ptr<connection::CheckClient> connectivity_check;
     std::shared_ptr<control::RetrieveClient> control_retrieve;

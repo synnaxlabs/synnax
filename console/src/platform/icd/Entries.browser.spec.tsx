@@ -181,6 +181,23 @@ describe("ICD.Entries", () => {
     });
   });
 
+  it("should add a message with the default delimiter beside a text message whose delimiter is cleared", async () => {
+    const entry = await createEntry(client, { ...TEMPERATURE, delimiter: ";" });
+    await renderEntries({ entries: [entry] });
+    const { name } = await client.icds.retrieve(entry.icd);
+    fireEvent.click(await screen.findByRole("treeitem", { name: new RegExp(name) }));
+    const details = await findDetailsPane();
+    fireEvent.change(await within(details).findByLabelText(/^Delimiter/), {
+      target: { value: "" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Add message" }));
+    await waitFor(async () =>
+      expect(
+        (await client.icds.retrieve(entry.icd)).messages.map(({ payload }) => payload),
+      ).toMatchObject([{ format: "text" }, { format: "text", delimiter: "," }]),
+    );
+  });
+
   it("should add a field to the message of an entry from its details", async () => {
     const json = icd.jsonPayloadZ.parse({ format: "json" });
     const entry = await createEntry(client, json);

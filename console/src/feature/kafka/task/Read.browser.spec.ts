@@ -5084,6 +5084,7 @@ describe("Kafka read form", () => {
             await held.promise;
             return await tx.commit();
           },
+          settled: async () => await tx.settled(),
         };
       });
       const { draft, statuses } = await renderRead({

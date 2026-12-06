@@ -347,7 +347,8 @@ var _ = Describe("Service", func() {
 			}, `Message "Reading" has no fields. Change the config, then deploy the task.`),
 			Entry("removing the message that it reads", func() icd.Action {
 				return remove(reading.Key.String(), "messages")
-			}, " does not exist in ICD Pump. Change the config, then deploy the task."),
+			}, "The ICD Pump does not have the message. Change the config, then "+
+				"deploy the task."),
 		)
 
 		It("Should decode an entry that a save refuses", func(ctx SpecContext) {
@@ -363,8 +364,8 @@ var _ = Describe("Service", func() {
 			)))
 			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "Pump", data)).Error().
 				To(MatchError(ContainSubstring(
-					"entries.0.messages.0.message: message " + gone.String() +
-						" does not exist in ICD Pump",
+					"entries.0.messages.0.message: the ICD Pump does not have the " +
+						"message",
 				)))
 		})
 
@@ -627,7 +628,8 @@ var _ = Describe("Service", func() {
 			st := taskStatus(ctx, statusSvc, key)
 			Expect(st.Variant).To(Equal(status.VariantError))
 			Expect(st.Description).To(ContainSubstring(
-				"Message " + command.Key.String() + " does not exist in ICD",
+				"The ICD Pump does not have the message. Change the config, then " +
+					"deploy the task.",
 			))
 		})
 
@@ -671,8 +673,8 @@ var _ = Describe("Service", func() {
 					},
 				)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError("targets.1.message: message "+gone.String()+
-						" does not exist in ICD Pump"),
+					MatchError("targets.1.message: the ICD Pump does not have the "+
+						"message"),
 				))
 			},
 		)
