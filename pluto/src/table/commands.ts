@@ -7,10 +7,5 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * from "@/triggers/hooks";
-export * from "@/triggers/Provider";
-export * from "@/triggers/Scope";
-export * from "@/triggers/Status";
-export * from "@/triggers/Text";
-export * from "@/triggers/triggers";
-export * from "@/triggers/useDrag";
+/** Erases the selected cells of a table. */
+export const ERASE_COMMAND = "table_erase_cells";

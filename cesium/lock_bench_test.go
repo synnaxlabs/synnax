@@ -70,7 +70,7 @@ func BenchmarkDeleteTimeRange(b *testing.B) {
 	start := telem.SecondTS
 	for range b.N {
 		b.StopTimer()
-		if err := db.Write(b.Context(), start, benchFrame(keys, start)); err != nil {
+		if err := write(b.Context(), db, start, benchFrame(keys, start)); err != nil {
 			b.Fatal(err)
 		}
 		b.StartTimer()

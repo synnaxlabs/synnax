@@ -21,7 +21,6 @@ import { Icon } from "@/icon";
 import { Input } from "@/input";
 import { Shortcut } from "@/shortcut";
 import { computed, height, renderThemed, resolve, withMotionAsync } from "@/styletest";
-import { Triggers } from "@/triggers";
 
 const renderInput = async (
   props: Partial<Input.TextProps> = {},
@@ -205,20 +204,18 @@ describe("Input", () => {
     it("should leave a press in a dialog that a slot button opens to the dialog", async () => {
       const { getByRole } = await renderThemed(
         <Shortcut.Provider>
-          <Triggers.Provider>
-            <Input.Text
-              value=""
-              onChange={() => {}}
-              placeholder="Name"
-              startContent={
-                <Color.Swatch
-                  value="#ff0000"
-                  onChange={() => {}}
-                  aria-label="Pick color"
-                />
-              }
-            />
-          </Triggers.Provider>
+          <Input.Text
+            value=""
+            onChange={() => {}}
+            placeholder="Name"
+            startContent={
+              <Color.Swatch
+                value="#ff0000"
+                onChange={() => {}}
+                aria-label="Pick color"
+              />
+            }
+          />
         </Shortcut.Provider>,
       );
       await userEvent.click(getByRole("button", { name: "Pick color" }));
@@ -328,13 +325,11 @@ describe("Input", () => {
     it("should close on Enter and give the focus to the trigger", async () => {
       await renderThemed(
         <Shortcut.Provider>
-          <Triggers.Provider>
-            <Input.DateTime
-              value={TimeStamp.now().nanoseconds}
-              onChange={() => {}}
-              aria-label="Start"
-            />
-          </Triggers.Provider>
+          <Input.DateTime
+            value={TimeStamp.now().nanoseconds}
+            onChange={() => {}}
+            aria-label="Start"
+          />
         </Shortcut.Provider>,
       );
       const trigger = page.getByRole("button", { name: "Start" }).element();
@@ -351,14 +346,12 @@ describe("Input", () => {
     it("should stay closed after a click on a reading of an inline editor", async () => {
       await renderThemed(
         <Shortcut.Provider>
-          <Triggers.Provider>
-            <Input.TimeSpan
-              inline
-              value={TimeSpan.HOUR.nanoseconds}
-              onChange={() => {}}
-              aria-label="Period"
-            />
-          </Triggers.Provider>
+          <Input.TimeSpan
+            inline
+            value={TimeSpan.HOUR.nanoseconds}
+            onChange={() => {}}
+            aria-label="Period"
+          />
         </Shortcut.Provider>,
       );
       await userEvent.click(page.getByRole("textbox", { name: "Period" }));
@@ -374,14 +367,12 @@ describe("Input", () => {
     it("should keep the edit when the field takes the focus back", async () => {
       await renderThemed(
         <Shortcut.Provider>
-          <Triggers.Provider>
-            <Input.TimeSpan
-              inline
-              value={TimeSpan.HOUR.nanoseconds}
-              onChange={() => {}}
-              aria-label="Period"
-            />
-          </Triggers.Provider>
+          <Input.TimeSpan
+            inline
+            value={TimeSpan.HOUR.nanoseconds}
+            onChange={() => {}}
+            aria-label="Period"
+          />
         </Shortcut.Provider>,
       );
       const field = page.getByRole("textbox", { name: "Period" });
@@ -400,14 +391,12 @@ describe("Input", () => {
       it("should close a modal on one Escape from an input in it", () => {
         const c = render(
           <Shortcut.Provider>
-            <Triggers.Provider>
-              <Dialog.Frame variant="modal">
-                <Dialog.Trigger>Open</Dialog.Trigger>
-                <Dialog.Dialog>
-                  <Input.Text value="" onChange={vi.fn()} aria-label="Name" />
-                </Dialog.Dialog>
-              </Dialog.Frame>
-            </Triggers.Provider>
+            <Dialog.Frame variant="modal">
+              <Dialog.Trigger>Open</Dialog.Trigger>
+              <Dialog.Dialog>
+                <Input.Text value="" onChange={vi.fn()} aria-label="Name" />
+              </Dialog.Dialog>
+            </Dialog.Frame>
           </Shortcut.Provider>,
         );
         fireEvent.click(c.getByText("Open"));
@@ -420,20 +409,18 @@ describe("Input", () => {
       it("should close only a dropdown in a modal on Escape from its search", () => {
         const c = render(
           <Shortcut.Provider>
-            <Triggers.Provider>
-              <Dialog.Frame variant="modal">
-                <Dialog.Trigger>Open</Dialog.Trigger>
-                <Dialog.Dialog>
-                  <p>Modal content</p>
-                  <Dialog.Frame variant="connected">
-                    <Dialog.Trigger>Pick</Dialog.Trigger>
-                    <Dialog.Dialog>
-                      <Input.Search value="" onChange={vi.fn()} aria-label="Search" />
-                    </Dialog.Dialog>
-                  </Dialog.Frame>
-                </Dialog.Dialog>
-              </Dialog.Frame>
-            </Triggers.Provider>
+            <Dialog.Frame variant="modal">
+              <Dialog.Trigger>Open</Dialog.Trigger>
+              <Dialog.Dialog>
+                <p>Modal content</p>
+                <Dialog.Frame variant="connected">
+                  <Dialog.Trigger>Pick</Dialog.Trigger>
+                  <Dialog.Dialog>
+                    <Input.Search value="" onChange={vi.fn()} aria-label="Search" />
+                  </Dialog.Dialog>
+                </Dialog.Frame>
+              </Dialog.Dialog>
+            </Dialog.Frame>
           </Shortcut.Provider>,
         );
         fireEvent.click(c.getByText("Open"));

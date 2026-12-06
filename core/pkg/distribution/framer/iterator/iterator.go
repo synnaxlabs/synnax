@@ -28,45 +28,43 @@ type Iterator struct {
 	value    []Response
 }
 
-// Next reads all channel data occupying the next span of time. Returns true
-// if the current IteratorServer.View is pointing to any valid segments.
+// Next reads all channel data occupying the next span of time. Returns true if the view
+// of the Iterator holds any valid segments.
 func (i *Iterator) Next(span telem.TimeSpan) bool {
 	i.value = nil
 	return i.exec(Request{Command: CommandNext, Span: span}).Ack
 }
 
-// Prev reads all channel data occupying the previous span of time. Returns true
-// if the current IteratorServer.View is pointing to any valid segments.
+// Prev reads all channel data occupying the previous span of time. Returns true if the
+// view of the Iterator holds any valid segments.
 func (i *Iterator) Prev(span telem.TimeSpan) bool {
 	i.value = nil
 	return i.exec(Request{Command: CommandPrev, Span: span}).Ack
 }
 
-// SeekFirst seeks the Iterator the start of the Iterator range.
-// Returns true if the current IteratorServer.View is pointing to any valid segments.
+// SeekFirst seeks the Iterator the start of the Iterator range. Returns true if the
+// view of the Iterator holds any valid segments.
 func (i *Iterator) SeekFirst() bool {
 	i.value = nil
 	return i.exec(Request{Command: CommandSeekFirst}).Ack
 }
 
-// SeekLast seeks the Iterator the end of the Iterator range.
-// Returns true if the current IteratorServer.View is pointing to any valid segments.
+// SeekLast seeks the Iterator the end of the Iterator range. Returns true if the view
+// of the Iterator holds any valid segments.
 func (i *Iterator) SeekLast() bool {
 	i.value = nil
 	return i.exec(Request{Command: CommandSeekLast}).Ack
 }
 
-// SeekLE seeks the Iterator to the first whose timestamp is less than or equal
-// to the given timestamp. Returns true if the current IteratorServer.View is pointing
-// to any valid segments.
+// SeekLE seeks the Iterator to the first whose timestamp is less than or equal to the
+// given timestamp. Returns true if the view of the Iterator holds any valid segments.
 func (i *Iterator) SeekLE(stamp telem.TimeStamp) bool {
 	i.value = nil
 	return i.exec(Request{Command: CommandSeekLE, Stamp: stamp}).Ack
 }
 
-// SeekGE seeks the Iterator to the first whose timestamp is greater than the
-// given timestamp. Returns true if the current IteratorServer.View is pointing to
-// any valid segments.
+// SeekGE seeks the Iterator to the first whose timestamp is greater than the given
+// timestamp. Returns true if the view of the Iterator holds any valid segments.
 func (i *Iterator) SeekGE(stamp telem.TimeStamp) bool {
 	i.value = nil
 	return i.exec(Request{Command: CommandSeekGE, Stamp: stamp}).Ack

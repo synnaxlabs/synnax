@@ -68,7 +68,6 @@ them. It returns after the stream on the `read` channels is open.
 | Raises            | When                                                                     |
 | ----------------- | ------------------------------------------------------------------------ |
 | `NotFoundError`   | A channel in `write` does not exist.                                     |
-| `TypeError`       | A list mixes channel names and keys.                                     |
 | `ValidationError` | The Core rejects the writer, such as for too many authorities in a list. |
 
 Use the controller in a `with` block. Leaving the block calls [`release`](#release).

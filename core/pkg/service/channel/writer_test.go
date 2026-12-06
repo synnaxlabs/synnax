@@ -1407,12 +1407,19 @@ var _ = Describe("Writer", func() {
 						return svc.NewWriter(tx).CreateMany(ctx, &chs)
 					})).To(Succeed())
 					kept, open := chs[0].Key(), chs[1].Key()
-					Expect(dist.Storage.TS.WriteSeries(
-						ctx,
+					tw := MustSucceed(
+						dist.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+							Channels: []cesium.ChannelKey{uint32(kept)},
+							Clock:    uint32(kept),
+							Start:    10 * telem.SecondTS,
+						}),
+					)
+					MustSucceed2(tw.Write(ctx, telem.UnaryFrame(
 						uint32(kept),
-						10*telem.SecondTS,
 						telem.NewSeriesSecondsTSV(10, 11, 12),
-					)).To(Succeed())
+					), nil))
+					MustSucceed2(tw.Commit(ctx, nil))
+					Expect(tw.Close()).To(Succeed())
 					w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
 						Keys:           channel.Keys{open},
 						Start:          20 * telem.SecondTS,
@@ -1458,12 +1465,19 @@ var _ = Describe("Writer", func() {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).Create(ctx, &ch)
 					})).To(Succeed())
-					Expect(dist.Storage.TS.WriteSeries(
-						ctx,
+					tw := MustSucceed(
+						dist.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+							Channels: []cesium.ChannelKey{uint32(ch.Key())},
+							Clock:    uint32(ch.Key()),
+							Start:    10 * telem.SecondTS,
+						}),
+					)
+					MustSucceed2(tw.Write(ctx, telem.UnaryFrame(
 						uint32(ch.Key()),
-						10*telem.SecondTS,
 						telem.NewSeriesSecondsTSV(10, 11, 12),
-					)).To(Succeed())
+					), nil))
+					MustSucceed2(tw.Commit(ctx, nil))
+					Expect(tw.Close()).To(Succeed())
 					i := MustSucceed(dist.Storage.TS.OpenIterator(cesium.IteratorConfig{
 						Bounds:   telem.TimeRangeMax,
 						Channels: []cesium.ChannelKey{uint32(ch.Key())},

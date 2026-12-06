@@ -9,7 +9,6 @@
 
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import type { FC, PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
@@ -27,9 +26,7 @@ vi.mock("@/aether", async (importOriginal) => {
 
 const SynnaxWrapper = createSynnaxWrapper({ client: null });
 const Wrapper: FC<PropsWithChildren> = ({ children }) => (
-  <SynnaxWrapper>
-    <Triggers.Provider>{children}</Triggers.Provider>
-  </SynnaxWrapper>
+  <SynnaxWrapper>{children}</SynnaxWrapper>
 );
 
 const setupAether = createAetherSetup(mockAetherUse);

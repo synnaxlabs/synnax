@@ -12,7 +12,6 @@ import "@/platform/arc/ContextMenu.css";
 import { arc, task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Access, Arc, Task } from "@synnaxlabs/pluto";
 import type { ReactElement, ReactNode } from "react";
 
@@ -39,8 +38,8 @@ export interface ContextMenuProps {
   replacedItems?: readonly MenuItemKey[];
   /** Edits the name of the Arc. Without it, Rename is absent. */
   onRename?: (record: arc.Arc) => void;
-  /** The key that renames on this surface. Rename shows it and binds nothing. */
-  renameTrigger?: Triggers.Trigger;
+  /** The command whose keys Rename shows on this surface. Rename binds nothing. */
+  renameShortcut?: string;
   /** Items the surface adds among the copy and link items. */
   extraMenuItems?: ReactNode;
 }
@@ -55,7 +54,7 @@ export const ContextMenu = ({
   primaryMenuItems,
   replacedItems = NO_ITEMS,
   onRename,
-  renameTrigger,
+  renameShortcut,
   extraMenuItems,
 }: ContextMenuProps): ReactElement => {
   const arcs = Arc.useResultMultiple({ keys }).data ?? [];
@@ -136,10 +135,7 @@ export const ContextMenu = ({
       )}
       <Menu.Divider />
       {canUpdate && single != null && onRename != null && (
-        <Base.RenameItem
-          onClick={() => onRename(single)}
-          triggerIndicator={renameTrigger}
-        />
+        <Base.RenameItem onClick={() => onRename(single)} shortcut={renameShortcut} />
       )}
       <Menu.Divider />
       <Tree.CopyContextMenuItem resources={arcs.map(toResource)} />

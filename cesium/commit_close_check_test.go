@@ -85,6 +85,7 @@ var _ = Describe("Check: a writer commit that the closing state refuses", func()
 		)).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Clock:    idx,
 			Start:    10 * telem.SecondTS,
 		}))
 		write := func(seconds ...telem.TimeStamp) {

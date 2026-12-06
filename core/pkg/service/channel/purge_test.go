@@ -59,13 +59,20 @@ var _ = Describe("Purge", func() {
 			Index:    uint32(index),
 			DataType: telem.Float64T,
 		})
-		Expect(node.Storage.TS.Write(ctx, telem.SecondTS, telem.MultiFrame(
+		w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{uint32(index), uint32(data)},
+			Clock:    uint32(index),
+			Start:    telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(
 			[]cesium.ChannelKey{uint32(index), uint32(data)},
 			[]telem.Series{
 				telem.NewSeriesSecondsTSV(1, 2, 3),
 				telem.NewSeriesV(1.0, 2.0, 3.0),
 			},
-		))).To(Succeed())
+		), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
 		cfg, _ := serviceConfig(ctx, node, node.DB)
 		svc := MustSucceed(channel.OpenService(ctx, cfg))
 		ch := channel.Channel{

@@ -200,7 +200,7 @@ const Edge: Edge = ({
   };
 
   const slideStart = Cursor.useDrag({
-    onStart: (start: xy.XY, _: unknown, el: HTMLElement) => {
+    onStart: (start: xy.XY, el: HTMLElement) => {
       const copy = line?.labels[Number(el.getAttribute(LABEL_ATTRIBUTE))];
       if (line == null || copy == null) return;
       const from = flow.screenToFlowPosition(start);
@@ -290,7 +290,7 @@ const Edge: Edge = ({
   };
 
   const dragStart = Cursor.useDrag({
-    onStart: (start: xy.XY, _: unknown, el: HTMLElement) => {
+    onStart: (start: xy.XY, el: HTMLElement) => {
       if (line == null) return;
       const corner = el.getAttribute(CORNER_ATTRIBUTE);
       const part = el.getAttribute(PART_ATTRIBUTE);

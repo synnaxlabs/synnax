@@ -283,10 +283,6 @@
       "types": "./dist/tree/index.d.ts",
       "default": "./dist/tree/index.js"
     },
-    "./triggers": {
-      "types": "./dist/triggers/index.d.ts",
-      "default": "./dist/triggers/index.js"
-    },
     "./util": {
       "types": "./dist/util/index.d.ts",
       "default": "./dist/util/index.js"

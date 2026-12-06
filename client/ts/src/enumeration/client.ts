@@ -310,13 +310,15 @@ export class Client extends query.Retriever<
     return res.enumerations;
   }
 
-  private async execRetrieve(params: RetrieveRequest): Promise<Enumeration[]> {
+  private async execRetrieve(
+    params: RetrieveRequest,
+  ): Promise<query.Answer<Enumeration>> {
     const res = await this.unary.send(
       "/enumeration/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.enumerations;
+    return { records: res.enumerations, seq: res.seq };
   }
 }

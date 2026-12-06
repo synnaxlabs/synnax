@@ -95,6 +95,17 @@ func expressionOf(ctx SpecContext, key channel.Key) string {
 }
 
 var _ = Describe("Service", func() {
+	// hidden matches a denial that names no record to subject.
+	hidden := func(subject resource.ID) types.GomegaMatcher {
+		return SatisfyAll(
+			MatchError(access.ErrDenied),
+			MatchError(fmt.Sprintf(
+				"%s cannot retrieve a record that it cannot retrieve: %s",
+				subject,
+				access.ErrDenied,
+			)),
+		)
+	}
 	Describe("Create", func() {
 		var (
 			u              user.User
@@ -157,7 +168,7 @@ var _ = Describe("Service", func() {
 			"Should refuse a calculation that reads a channel the subject cannot read",
 			func(ctx SpecContext) {
 				Expect(create(ctx, calculate(secret.Name))).
-					Error().To(MatchError(access.ErrDenied))
+					Error().To(hidden(u.ResourceID()))
 			},
 		)
 		It(
@@ -217,8 +228,7 @@ var _ = Describe("Service", func() {
 					Virtual:     true,
 				}
 				calc.Expression = fmt.Sprintf("return %s * 2", stored.Name)
-				Expect(create(ctx, plain, calc)).
-					Error().To(MatchError(access.ErrDenied))
+				Expect(create(ctx, plain, calc)).Error().To(hidden(u.ResourceID()))
 				Expect(expressionOf(ctx, calc.Key)).
 					To(Equal(fmt.Sprintf("return %s * 2", public.Name)))
 			},
@@ -526,12 +536,17 @@ var _ = Describe("Service", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).Create(ctx, &ch)
 			})).To(Succeed())
-			Expect(dist.Storage.TS.WriteSeries(
-				ctx,
+			w := MustSucceed(dist.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{uint32(ch.Key())},
+				Clock:    uint32(ch.Key()),
+				Start:    start,
+			}))
+			MustSucceed2(w.Write(ctx, telem.UnaryFrame(
 				uint32(ch.Key()),
-				start,
 				telem.NewSeriesSecondsTSV(10, 11, 12),
-			)).To(Succeed())
+			), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
 			outsider = MustSucceed(rbactestutil.CreateUser(
 				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
 			))
@@ -849,49 +864,40 @@ var _ = Describe("Service", func() {
 			),
 		)
 	})
+
 	Describe("EnforceData", func() {
 		var (
 			ch      channel.Channel
 			subject user.User
 		)
 		BeforeEach(func(ctx SpecContext) {
-			ch = channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.Float32T,
-				Virtual:  true,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			ch = createChannel(ctx, telem.Float32T)
 			subject = MustSucceed(rbactestutil.CreateUser(
 				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
 			))
 		})
-		enforce := func(ctx SpecContext) error {
-			return db.WithTx(ctx, func(tx gorp.Tx) error {
-				return apichannel.EnforceData(
-					AuthedCtx(ctx, subject),
-					tx,
-					rbacSvc,
-					channel.Keys{ch.Key()},
-				)
-			})
+		enforce := func(ctx SpecContext, keys ...channel.Key) error {
+			return apichannel.EnforceData(ctx, db, rbacSvc, subject.ResourceID(), keys)
 		}
 		data := func() resource.ID {
 			return framer.ResourceIDs(channel.Keys{ch.Key()})[0]
 		}
 		retrieve := []access.Action{access.ActionRetrieve}
 
+		It("Should pass no keys", func(ctx SpecContext) {
+			Expect(enforce(ctx)).To(Succeed())
+		})
+
 		It("Should pass a subject that can retrieve the data", func(ctx SpecContext) {
 			grantOn(ctx, subject.ResourceID(), retrieve, data())
-			Expect(enforce(ctx)).To(Succeed())
+			Expect(enforce(ctx, ch.Key())).To(Succeed())
 		})
 
 		It("Should name the data when the subject can retrieve only the channel", func(
 			ctx SpecContext,
 		) {
 			grantOn(ctx, subject.ResourceID(), retrieve, channel.ResourceID(ch.Key()))
-			Expect(enforce(ctx)).To(MatchError(
+			Expect(enforce(ctx, ch.Key())).To(MatchError(
 				access.Denied(subject.ResourceID(), access.ActionRetrieve, data()),
 			))
 		})
@@ -899,14 +905,7 @@ var _ = Describe("Service", func() {
 		It("Should name no record when the subject cannot retrieve the channel", func(
 			ctx SpecContext,
 		) {
-			Expect(enforce(ctx)).To(SatisfyAll(
-				MatchError(access.ErrDenied),
-				MatchError(fmt.Sprintf(
-					"%s cannot retrieve a record that it cannot retrieve: %s",
-					subject.ResourceID(),
-					access.ErrDenied,
-				)),
-			))
+			Expect(enforce(ctx, ch.Key())).To(hidden(subject.ResourceID()))
 		})
 	})
 

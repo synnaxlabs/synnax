@@ -531,6 +531,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_channels() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -539,6 +540,7 @@ RetrieveResponse::from_proto(const ::api::channel::pb::RetrieveResponse &pb) {
     RetrieveResponse cpp;
     if (auto err = x::pb::from_proto_repeated<Channel>(cpp.channels, pb.channels()))
         return {{}, err};
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 

@@ -217,9 +217,9 @@ describe("ICD.Tree.use", () => {
           return found;
         });
         fireEvent.click(first);
-        fireEvent.keyDown(window, { code: "Shift" });
+        fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
         fireEvent.click(second, { shiftKey: true });
-        fireEvent.keyUp(window, { code: "Shift" });
+        fireEvent.keyUp(window, { key: "Shift" });
         fireEvent.contextMenu(second);
         fireEvent.click(await screen.findByText("Tare"));
       }, [false, true]);
@@ -282,9 +282,9 @@ describe("ICD.Tree.use", () => {
     // Chooses the items and opens the menu on the last of them.
     const openMenu = async (...items: HTMLElement[]): Promise<void> => {
       fireEvent.click(items[0]);
-      fireEvent.keyDown(window, { code: "Control" });
-      for (const item of items.slice(1)) fireEvent.click(item);
-      fireEvent.keyUp(window, { code: "Control" });
+      fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
+      for (const item of items.slice(1)) fireEvent.click(item, { ctrlKey: true });
+      fireEvent.keyUp(window, { key: "Control" });
       fireEvent.contextMenu(items.at(-1) as HTMLElement);
     };
 

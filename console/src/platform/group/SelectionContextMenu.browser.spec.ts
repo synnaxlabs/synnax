@@ -25,7 +25,6 @@ import {
   awaitTextEditingElement,
   commitTextEdit,
   createTestClientWithGrants,
-  withControlHeld,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -61,7 +60,7 @@ const setupMixedSelection = async (as: Client = client): Promise<MixedSelection>
   await screen.findByText(child.name);
   await screen.findByText(ch.name);
   fireEvent.click(getTreeRow(child.name));
-  withControlHeld(() => fireEvent.click(getTreeRow(ch.name)));
+  fireEvent.click(getTreeRow(ch.name), { ctrlKey: true });
   fireEvent.contextMenu(getTreeRow(ch.name));
   return { child, ch };
 };
