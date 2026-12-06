@@ -27,7 +27,7 @@ export const createSiblingPayload = (
 ): icd.Payload => {
   const [first] = siblings;
   if (first?.format === "text")
-    return { format: "text", delimiter: first.delimiter, prefix: "", fields: [] };
+    return icd.payloadZ.parse({ format: "text", delimiter: first.delimiter });
   if ((first?.format ?? format) !== "json")
     return createPayload(first?.format ?? format);
   const rule = siblings.find((p) => p.format === "json" && p.match != null);

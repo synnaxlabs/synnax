@@ -751,8 +751,8 @@ TEST(JSON, NamesMessageOfFailure) {
 }
 
 namespace {
-/// @brief returns an enumeration named Valve with the entries closed, open, and half,
-/// whose values are 0, 1, and 0.5.
+/// @brief returns an enumeration named Valve with the entries closed and open, whose
+/// values are 0 and 1.
 synnax::enumeration::Enumeration valve() {
     return {
         .key = x::uuid::create(),
@@ -760,7 +760,6 @@ synnax::enumeration::Enumeration valve() {
         .entries = {
             {.key = "closed", .value = 0, .name = "Closed"},
             {.key = "open", .value = 1, .name = "Open"},
-            {.key = "half", .value = 0.5, .name = "Half"},
         },
     };
 }
@@ -770,17 +769,15 @@ Enumerations held(const synnax::enumeration::Enumeration &en) {
     return {{en.key, en}};
 }
 
-/// @brief returns a field of type F named name at /name whose words link en. Two words
-/// name the entry open.
-template<typename F>
-F worded(const synnax::enumeration::Enumeration &en, const std::string &name = "v") {
-    auto f = field<F>(name);
+/// @brief returns an integer field named name at /name whose words link en.
+icd::IntegerJSONField
+worded(const synnax::enumeration::Enumeration &en, const std::string &name = "v") {
+    auto f = field<icd::IntegerJSONField>(name);
     f.states = icd::States{
         .enumeration = en.key,
         .words = {
             {.text = "SHUT", .entry = "closed"},
             {.text = "OPEN", .entry = "open"},
-            {.text = "OPENED", .entry = "open"},
         },
     };
     return f;
@@ -800,26 +797,22 @@ JSONMessage reading_of(
         .enumerations = enumerations,
     };
 }
-
-/// @brief returns the one sample of type T that a decoder for m gives doc.
-template<typename T>
-T decoded(const JSONMessage &m, const std::string &doc) {
-    auto dec = ASSERT_NIL_P(JSON::create({m}));
-    EXPECT_EQ(ASSERT_NIL_P(dec.decode(doc)), std::size_t{0});
-    EXPECT_TRUE(dec.failures(0).empty());
-    return dec.samples(0)[0].at<T>(0);
-}
 }
 
 /// @brief it should decode no value as the default of an integer field with words, an
 /// entry value with no scale.
 TEST(JSON, DecodesIntegerDefaultOfWordsWithNoScale) {
     const auto en = valve();
-    auto in = worded<icd::IntegerJSONField>(en);
+    auto in = worded(en);
     in.scale = 10;
     in.offset = 5;
     in.default_ = 1;
-    ASSERT_EQ(decoded<double>(reading_of(in, x::telem::FLOAT64_T, held(en)), "{}"), 1);
+    auto dec = ASSERT_NIL_P(
+        JSON::create({reading_of(in, x::telem::FLOAT64_T, held(en))})
+    );
+    ASSERT_EQ(ASSERT_NIL_P(dec.decode("{}")), std::size_t{0});
+    ASSERT_TRUE(dec.failures(0).empty());
+    ASSERT_EQ(dec.samples(0)[0].at<double>(0), 1);
 }
 
 /// @brief it should reject a word whose entry names no entry of the enumeration.
@@ -842,7 +835,7 @@ TEST(JSON, RejectsWordWithUnknownEntry) {
 /// word has.
 TEST(JSONEncoder, FailsBoundDefaultWithNoWord) {
     const auto en = valve();
-    auto mode = worded<icd::IntegerJSONField>(en, "mode");
+    auto mode = worded(en, "mode");
     mode.default_ = 5;
     auto bound = command({mode}, {x::telem::INT64_T});
     bound.enumerations = held(en);
@@ -865,7 +858,7 @@ TEST(JSONEncoder, FailsBoundDefaultWithNoWord) {
 /// @brief it should reject a field whose enumeration the message does not hold.
 TEST(JSONEncoder, RejectsMissingEnumeration) {
     const auto en = valve();
-    const auto m = command({worded<icd::IntegerJSONField>(en)}, {x::telem::INT64_T});
+    const auto m = command({worded(en)}, {x::telem::INT64_T});
     const auto err = JSONEncoder::create(m).second;
     ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
     ASSERT_EQ(
