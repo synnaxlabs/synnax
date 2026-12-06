@@ -46,8 +46,6 @@ describe("Sift.Device.Select", () => {
     );
     fireEvent.click(await findDialogTrigger());
     fireEvent.click(await screen.findByText("Connect Sift"));
-    expect(
-      await screen.findByPlaceholderText("grpc-api.siftstack.com:443"),
-    ).toBeTruthy();
+    expect(await screen.findByLabelText(/^URI/)).toBeTruthy();
   });
 });
