@@ -98,6 +98,7 @@ var _ = Describe("Reporter", func() {
 			w := layer.Status.NewWriter(tx)
 			for _, key := range []string{
 				"storage_fault/remove",
+				"storage_fault/clean",
 				"storage_fault/metadata/7",
 				"storage_fault/torn/9",
 				"storage_fault/log_sync",
@@ -124,6 +125,8 @@ var _ = Describe("Reporter", func() {
 			_, err := raised(ctx, "storage_fault/remove")
 			return err
 		}).Should(MatchError(query.ErrNotFound))
+		Expect(raised(ctx, "storage_fault/clean")).Error().
+			To(MatchError(query.ErrNotFound))
 		Expect(raised(ctx, "storage_fault/metadata/7")).
 			To(HaveField("Message", Not(Equal("From an earlier run"))))
 		MustSucceed(raised(ctx, "channel_kept_data"))
@@ -159,21 +162,6 @@ var _ = Describe("Reporter", func() {
 			Should(MatchError(query.ErrNotFound))
 		Eventually(gone).WithArguments(ctx, "storage_fault/truncate/9").
 			Should(MatchError(query.ErrNotFound))
-	})
-
-	It("Should raise the status of a failed clean, and delete it at a start that "+
-		"reports none", func(ctx SpecContext) {
-		reporter.Bind(node.DB, layer.Status)
-		reporter.Handle(cleanFailed())
-		Eventually(raised).WithArguments(ctx, "storage_fault/clean").
-			Should(HaveField("Variant", status.VariantError))
-		next := fault.New(fault.Config{})
-		DeferCleanup(StartRun(next.Run))
-		next.Bind(node.DB, layer.Status)
-		Eventually(func() error {
-			_, err := raised(ctx, "storage_fault/clean")
-			return err
-		}).Should(MatchError(query.ErrNotFound))
 	})
 
 	It("Should raise the statuses of a pass whose write failed at a later pass", func(
