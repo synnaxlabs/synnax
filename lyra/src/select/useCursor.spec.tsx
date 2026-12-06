@@ -559,17 +559,17 @@ describe("Select.useCursor", () => {
 
   it("should forget a pointer move after it stops tracking the pointer", () => {
     const { result, rerender } = renderHook(
-      ({ enableTriggers }: { enableTriggers: boolean }) =>
+      ({ keysActive }: { keysActive: boolean }) =>
         Select.useCursor({
           order: { getOrder, subscribe, scrollTo: vi.fn(), click: vi.fn() },
-          enableTriggers,
+          keysActive,
         }),
-      { wrapper: Triggers.Provider, initialProps: { enableTriggers: true } },
+      { initialProps: { keysActive: true } },
     );
     fireEvent.pointerMove(window, { clientX: 1 });
     fireEvent.pointerMove(window, { clientX: 2 });
-    rerender({ enableTriggers: false });
-    rerender({ enableTriggers: true });
+    rerender({ keysActive: false });
+    rerender({ keysActive: true });
     act(() => result.current.setHover("bravo"));
     expect(result.current.hover).toBeUndefined();
   });
