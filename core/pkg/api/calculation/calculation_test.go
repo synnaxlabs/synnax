@@ -262,7 +262,7 @@ var _ = Describe("Calculation", func() {
 					Output:     out.Key(),
 					Expression: "return 2",
 				},
-				Group: new(group.Key(uuid.New())),
+				Group: new(uuid.New()),
 			})).Error().To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("calculations.0.group")),
