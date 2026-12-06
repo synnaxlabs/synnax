@@ -11,15 +11,17 @@ import "@/feature/schematic/symbol/edit/Edit.css";
 
 import type { schematic } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
+import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Tree } from "@synnaxlabs/lyra/tree";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Schematic } from "@synnaxlabs/pluto";
 import { type record, state } from "@synnaxlabs/x";
 import pluralize from "pluralize";
@@ -42,9 +44,6 @@ import { CSS } from "@/platform/css";
 const path = Schematic.Symbol.formPath;
 
 const WHOLE_DRAWING = "whole-drawing";
-
-// Shift, and Cmd or Ctrl, add to the selection of the tree or take from it.
-const ADDITIVE_TRIGGERS: Triggers.Trigger[] = [["Shift"], ["Control"]];
 
 // Tree keys are DOM ids. A selector can hold spaces, so the key encodes it.
 const shapeKey = (part: string, entry: Spec.Shape): string =>
@@ -362,7 +361,7 @@ export const PartList = ({
               .map(([k]) => k),
           ];
 
-  const additive = Triggers.useHeldRef({ triggers: ADDITIVE_TRIGGERS, loose: true });
+  const modifiers = Cursor.useModifiersRef();
   const tree = Tree.use({
     nodes,
     expanded,
@@ -374,7 +373,8 @@ export const PartList = ({
       if (keys.includes(WHOLE_DRAWING) && !selected.includes(WHOLE_DRAWING))
         return onSelect({ parts: [], shapes: [] });
       const picked = membersOf(keys.filter((k) => k !== WHOLE_DRAWING));
-      if (!additive.current.held) return onSelect(picked);
+      // Shift, and Cmd or Ctrl, add to the selection of the tree or take from it.
+      if (!Select.hasModifier(modifiers.current)) return onSelect(picked);
       // An added item keeps the selected shapes that the tree does not list, such as a
       // shape of no part or of a closed part.
       const listed = new Set([...shapes.values()].map((s) => s.entry.selector));
@@ -455,7 +455,7 @@ export const PartList = ({
             )}
             <Menu.Item
               itemKey="copy"
-              triggerIndicator={Triggers.COPY}
+              shortcut={Shortcut.COPY_COMMAND}
               onClick={() => copy(copied.text, copied.what, copied.name)}
             >
               <Icon.Copy />

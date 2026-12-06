@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -189,7 +188,7 @@ func (f *factory) buildReadRecords(
 					rec.topic, rec.RecordKey,
 				)
 			}
-			source, err := c.Bind(rec.read, rec.name())
+			source, err := c.Bind(rec.read)
 			if err != nil {
 				return err
 			}
@@ -209,14 +208,6 @@ type topicRecord struct {
 	topic string
 	ReadRecord
 	read read.Read
-}
-
-// name names r in an error, by its topic and its record key.
-func (r topicRecord) name() string {
-	if r.RecordKey == "" {
-		return fmt.Sprintf("topic %q", r.topic)
-	}
-	return fmt.Sprintf("topic %q: record key %q", r.topic, r.RecordKey)
 }
 
 // enabledRecords returns the enabled records of cfg. It returns a validation error when
@@ -242,7 +233,7 @@ func enabledRecords(cfg ReadConfig) ([]topicRecord, error) {
 				enabled = append(enabled, topicRecord{
 					topic:      topic.Name,
 					ReadRecord: rec,
-					read:       readOf(t, i, rec),
+					read:       readOf(t, i, topic.Name, rec),
 				})
 			}
 		}
@@ -441,9 +432,9 @@ func (t *readTask) openWriter(ctx context.Context) (*framer.Writer, error) {
 	for _, g := range t.groups {
 		keys = append(keys, g.keys...)
 	}
-	mode := cesium.WriterModePersistStream
+	mode := framer.WriterModePersistStream
 	if t.cfg.DataSavingDisabled {
-		mode = cesium.WriterModeStreamOnly
+		mode = framer.WriterModeStreamOnly
 	}
 	return t.factoryCfg.Framer.OpenWriter(ctx, framer.WriterConfig{
 		ControlSubject: control.Subject{

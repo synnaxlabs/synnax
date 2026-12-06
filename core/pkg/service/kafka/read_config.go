@@ -11,7 +11,9 @@ package kafka
 
 import (
 	"context"
+	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -154,16 +156,24 @@ func readsOf(cfg *ReadConfig) []read.Read {
 			if rec.Disabled {
 				continue
 			}
-			reads = append(reads, readOf(t, i, rec))
+			reads = append(reads, readOf(t, i, topic.Name, rec))
 		}
 	}
 	return reads
 }
 
-// readOf returns the read of rec, record i of topic t.
-func readOf(t, i int, rec ReadRecord) read.Read {
+// readOf returns the read of rec, record i of topic t, which is named topic.
+func readOf(t, i int, topic string, rec ReadRecord) read.Read {
+	var names []string
+	if topic != "" {
+		names = append(names, fmt.Sprintf("topic %q", topic))
+	}
+	if rec.RecordKey != "" {
+		names = append(names, fmt.Sprintf("record key %q", rec.RecordKey))
+	}
 	return read.Read{
 		Path:     []string{"topics", strconv.Itoa(t), "records", strconv.Itoa(i)},
+		Name:     strings.Join(names, ": "),
 		ICD:      rec.ICD,
 		Messages: rec.Messages,
 	}

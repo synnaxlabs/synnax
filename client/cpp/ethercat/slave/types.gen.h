@@ -218,7 +218,7 @@ struct Where {
     /// @brief name selects by name.
     ::x::filter::Field<::x::filter::String> name;
     /// @brief serial selects by serial.
-    ::x::filter::Field<::x::filter::Ordered<std::uint32_t>> serial;
+    ::x::filter::Field<::x::filter::Ordered<std::uint64_t>> serial;
     /// @brief vendor_id selects by vendor_id.
     ::x::filter::Field<::x::filter::Ordered<std::uint32_t>> vendor_id;
     /// @brief product_code selects by product_code.
@@ -647,7 +647,8 @@ struct Slave {
     /// @brief name is a human-readable name for the slave.
     std::string name;
     /// @brief serial is the serial number of the slave. 0 when the slave reports none.
-    std::uint32_t serial = 0;
+    /// At most 2^53 - 1, so that TypeScript reads it exactly.
+    std::uint64_t serial = 0;
     /// @brief vendor_id is the EtherCAT vendor ID of the slave.
     std::uint32_t vendor_id = 0;
     /// @brief product_code is the product code of the slave.
@@ -702,7 +703,7 @@ struct Identity {
     /// @brief rack is the key of the rack the slave is connected to.
     ::synnax::rack::Key rack = 0;
     /// @brief serial is the serial number of the slave. 0 when the slave reports none.
-    std::uint32_t serial = 0;
+    std::uint64_t serial = 0;
     /// @brief vendor_id is the EtherCAT vendor ID of the slave.
     std::uint32_t vendor_id = 0;
     /// @brief product_code is the product code of the slave.
@@ -733,6 +734,9 @@ struct Identity {
 struct RetrieveResponse {
     /// @brief slaves are the slaves the request selects.
     std::vector<Slave> slaves;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

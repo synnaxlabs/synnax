@@ -128,6 +128,7 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(
         cfg.unary,
         "/schematic/symbol/dispatch",
@@ -280,14 +281,14 @@ export class Client extends query.Retriever<
     drop();
   }
 
-  private async execRetrieve(req: RetrieveRequest): Promise<Symbol[]> {
+  private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<Symbol>> {
     const res = await this.cfg.unary.send(
       "/schematic/symbol/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.symbols;
+    return { records: res.symbols, seq: res.seq };
   }
 
   /**

@@ -919,11 +919,11 @@ describe("Kafka read form", () => {
     it("should not offer to remove a topic chosen with a record", async () => {
       await renderRead({ fields: [createField("temperature", "float")] });
       fireEvent.click(await screen.findByRole("treeitem", { name: /Topic.*oven/ }));
-      fireEvent.keyDown(window, { code: "Shift" });
+      fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
       fireEvent.click(screen.getByRole("treeitem", { name: /JSON.*Any key/ }), {
         shiftKey: true,
       });
-      fireEvent.keyUp(window, { code: "Shift" });
+      fireEvent.keyUp(window, { key: "Shift" });
       fireEvent.contextMenu(screen.getByRole("treeitem", { name: /JSON.*Any key/ }));
       await screen.findByText("Reload Console");
       expect(screen.queryByText("Remove")).toBeNull();
@@ -5084,6 +5084,7 @@ describe("Kafka read form", () => {
             await held.promise;
             return await tx.commit();
           },
+          settled: async () => await tx.settled(),
         };
       });
       const { draft, statuses } = await renderRead({

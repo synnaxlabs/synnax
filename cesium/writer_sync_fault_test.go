@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -31,7 +32,10 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
-var errSyncFault = xerrors.New("sync fault")
+var (
+	errSyncFault   = xerrors.New("sync fault")
+	errRemoveFault = xerrors.New("remove fault")
+)
 
 var _ = Describe("Writer storage faults on the pointer log", func() {
 	var (
@@ -70,16 +74,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		return xerrors.Join(runErr, db.Close())
 	}
 	BeforeEach(func(ctx SpecContext) {
-		for _, b := range []*atomic.Bool{
-			&faults.dirs,
-			&faults.logSyncs,
-			&faults.segmentSyncs,
-			&faults.lose,
-			&faults.segmentsFull,
-			&faults.logFull,
-		} {
-			b.Store(false)
-		}
+		faults = syncFaults{}
 		mem = xfs.NewMem()
 		open(ctx)
 		DeferCleanup(func() { Expect(shut()).To(Succeed()) })
@@ -107,6 +102,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		}
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Clock:    idx,
 			Start:    stamps[0],
 		}))
 		defer func() { err = xerrors.Join(err, w.Close()) }()
@@ -130,6 +126,32 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		}
 		return values
 	}
+
+	It("Should refuse a writer on a handoff when its close fails, and let the next "+
+		"writer open", func(ctx SpecContext) {
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    idx,
+			Start:    10 * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(10, 11),
+			telem.NewSeriesV[int64](10, 11),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		next := cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{idx},
+			Clock:    idx,
+			Start:    12 * telem.SecondTS,
+		}
+		faults.segmentSyncs.Store(true)
+		Expect(db.Handoff(ctx, w, next)).Error().To(SatisfyAll(
+			MatchError(errSyncFault),
+			beMarked(cesium.ErrHandoffRefused),
+		))
+		faults.segmentSyncs.Store(false)
+		Expect(MustSucceed(db.OpenWriter(ctx, next)).Close()).To(Succeed())
+	})
 
 	It("Should keep running after a failed directory sync of a new segment, and sync "+
 		"the directory at the next segment", func(ctx SpecContext) {
@@ -156,7 +178,10 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Expect(write(ctx, 20, 21)).To(MatchError(errSyncFault))
 		Consistently(ran).ShouldNot(Receive())
 		faults.logSyncs.Store(false)
-		Expect(write(ctx, 30, 31)).To(MatchError(errSyncFault))
+		Expect(write(ctx, 30, 31)).To(SatisfyAll(
+			MatchError(errSyncFault),
+			MatchError(cesium.ErrLogSyncFailed),
+		))
 		Consistently(ran).ShouldNot(Receive())
 		Expect(shut()).To(MatchError(errSyncFault))
 		open(ctx)
@@ -178,16 +203,23 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 	It("Should log a failed log sync once, and a full log disk not at all", func(
 		ctx SpecContext,
 	) {
-		const failed = "the log failed a sync"
+		failedSyncs := func() int {
+			return logs.Filter(func(e observer.LoggedEntry) bool {
+				return strings.Contains(
+					fmt.Sprint(e.ContextMap()["error"]),
+					"the log failed a sync",
+				)
+			}).Len()
+		}
 		Expect(write(ctx, 10, 11, 12)).To(Succeed())
 		faults.logFull.Store(true)
 		Expect(write(ctx, 20, 21)).To(MatchError(syscall.ENOSPC))
 		faults.logFull.Store(false)
-		Expect(logs.FilterMessageSnippet(failed).Len()).To(BeZero())
+		Expect(failedSyncs()).To(BeZero())
 		faults.logSyncs.Store(true)
 		Expect(write(ctx, 30, 31)).To(MatchError(errSyncFault))
 		Expect(write(ctx, 40, 41)).To(MatchError(errSyncFault))
-		Expect(logs.FilterMessageSnippet(failed).Len()).To(Equal(1))
+		Expect(failedSyncs()).To(Equal(1))
 		faults.logSyncs.Store(false)
 		Expect(shut()).To(MatchError(errSyncFault))
 		open(ctx)
@@ -247,12 +279,13 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 
 // syncFaults are the faults that a syncFaultFS injects while each is set: a failed
 // SyncDir, a failed Sync of a log file, which also zeros the writes since the last sync
-// when lose is set, a failed Sync of a segment file, and a full disk for writes of
-// segment files or log files. synced counts each SyncDir that passes.
+// when lose is set, a failed Sync of a segment or head file, a full disk for writes of
+// segment files or log files, and a failed Remove of a segment file or a log file.
+// synced counts each SyncDir that passes.
 type syncFaults struct {
-	dirs, logSyncs, segmentSyncs, lose atomic.Bool
-	segmentsFull, logFull              atomic.Bool
-	synced                             atomic.Int64
+	dirs, logSyncs, segmentSyncs, headSyncs, lose     atomic.Bool
+	segmentsFull, logFull, segmentRemoves, logRemoves atomic.Bool
+	synced                                            atomic.Int64
 }
 
 type syncFaultFS struct {
@@ -300,13 +333,25 @@ func (f syncFaultFS) Open(name string, flag int) (xfs.File, error) {
 			sync: &f.faults.segmentSyncs,
 			full: &f.faults.segmentsFull,
 		}, nil
+	case strings.HasSuffix(name, ".head"):
+		return &syncFaultFile{File: file, sync: &f.faults.headSyncs}, nil
 	}
 	return file, nil
 }
 
+func (f syncFaultFS) Remove(name string) error {
+	if f.faults.segmentRemoves.Load() && strings.HasSuffix(name, ".seg") {
+		return errRemoveFault
+	}
+	if f.faults.logRemoves.Load() && strings.HasSuffix(name, ".log") {
+		return errRemoveFault
+	}
+	return f.FS.Remove(name)
+}
+
 // syncFaultFile fails each Sync while sync is set, and zeros the writes since its last
 // Sync then when lose is set. It fails each WriteAt with ENOSPC while full is set. lose
-// may be nil.
+// and full may be nil.
 type syncFaultFile struct {
 	xfs.File
 	sync, lose, full *atomic.Bool
@@ -331,7 +376,7 @@ func (f *syncFaultFile) Sync() error {
 }
 
 func (f *syncFaultFile) WriteAt(p []byte, off int64) (int, error) {
-	if f.full.Load() {
+	if f.full != nil && f.full.Load() {
 		return 0, syscall.ENOSPC
 	}
 	f.unsynced = append(f.unsynced, [2]int64{off, int64(len(p))})

@@ -134,6 +134,7 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(
         cfg.unary,
         "/serial/port/dispatch",
@@ -283,13 +284,13 @@ export class Client extends query.Retriever<
     return await this.store.track(
       async (since) =>
         await statuses.track(async (statusSince) => {
-          const { ports } = await this.cfg.unary.send(
+          const { ports, seq } = await this.cfg.unary.send(
             "/serial/port/retrieve",
             req,
             retrieveParamsZ,
             retrieveResponseZ,
           );
-          this.store.ingest(ports.map(stripStatus), { since });
+          this.store.ingest(ports.map(stripStatus), { since, seq });
           ports.forEach(({ status: st }) => {
             if (st != null) statuses.ingest(st, { since: statusSince });
           });

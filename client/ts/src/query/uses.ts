@@ -14,7 +14,13 @@ import { NotFoundError } from "@/errors";
 import type { Cache } from "@/query/cache";
 import { isOffline } from "@/query/offline";
 import { type Retrieves, type Trigger, trigger } from "@/query/query";
-import { fetchSurvivors, type Keyed, type Table } from "@/query/table";
+import {
+  type Answer,
+  answerOf,
+  fetchSurvivors,
+  type Keyed,
+  type Table,
+} from "@/query/table";
 import type { Params } from "@/query/types";
 
 /** A retrieve that can ask for the uses of the records it selects. */
@@ -75,8 +81,8 @@ export interface UsesConfig<
   table: Table<K, R>;
   /** The schema of a record key. */
   key: z.ZodType<K, K>;
-  /** Sends a retrieve to the Core. */
-  retrieve: (request: Q) => Promise<R[]>;
+  /** Sends a retrieve to the Core. An {@link Answer} keeps the seq of the Core read. */
+  retrieve: (request: Q) => Promise<R[] | Answer<R>>;
   /** Builds a retrieve, with uses, of the records whose keys match the filter. */
   request: (key: { eq: K } | { in: K[] }) => Q;
   /**
@@ -254,13 +260,13 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
   }
 
   /**
-   * Fetches the records that the request selects. A request that asks for uses keeps
-   * them apart from the records it returns.
+   * Fetches the records that the request selects, with the seq of the Core read. A
+   * request that asks for uses keeps them apart from the records it returns.
    */
-  async fetch(request: Q): Promise<R[]> {
-    if (request.includeUses !== true) return await this.cfg.retrieve(request);
+  async fetch(request: Q): Promise<Answer<R>> {
+    if (request.includeUses !== true) return answerOf(await this.cfg.retrieve(request));
     const changes = this.changes.count;
-    const records = await this.retrieve(request);
+    const { records, seq } = await this.retrieve(request);
     this.store.relay(
       records.map(({ key, uses }) => ({ key, uses })),
       "fetch",
@@ -270,7 +276,7 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
       this.name(records.map(({ key }) => String(key)));
       this.refetch();
     }
-    return records.map(this.cfg.strip ?? stripCopy);
+    return { records: records.map(this.cfg.strip ?? stripCopy), seq };
   }
 
   private watched(): Set<K> {
@@ -303,10 +309,9 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
       await store.track(async (since) => {
         const { found } = await fetchSurvivors(
           async (keys: K[]) =>
-            (await this.retrieve(cfg.request({ in: keys }))).map(({ key, uses }) => ({
-              key,
-              uses,
-            })),
+            (await this.retrieve(cfg.request({ in: keys }))).records.map(
+              ({ key, uses }) => ({ key, uses }),
+            ),
           keys,
         );
         store.ingest(found, { mode: "set", since });
@@ -323,19 +328,21 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
 
   // A delete of a record that a retrieve returns makes its uses stale, so the retrieve
   // runs again.
-  private async retrieve(request: Q): Promise<R[]> {
+  private async retrieve(request: Q): Promise<Answer<R>> {
     const { deletes } = this;
     const since = deletes.seq;
     deletes.inFlight++;
-    let records: R[];
+    let answer: Answer<R>;
     try {
-      records = await this.cfg.retrieve(request);
+      answer = answerOf(await this.cfg.retrieve(request));
     } finally {
       deletes.inFlight--;
     }
-    const overtaken = records.some(({ key }) => (deletes.at.get(key) ?? 0) > since);
+    const overtaken = answer.records.some(
+      ({ key }) => (deletes.at.get(key) ?? 0) > since,
+    );
     if (deletes.inFlight === 0) deletes.at.clear();
-    return overtaken ? await this.retrieve(request) : records;
+    return overtaken ? await this.retrieve(request) : answer;
   }
 
   private async fetchSingle({ key, includeUses }: Single<K>): Promise<K> {
@@ -343,12 +350,12 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
     const notFound = () => new NotFoundError(`${name} with key ${key} not found`);
     if (includeUses === true)
       return await table.track(async (since) => {
-        const records = await this.fetch(request({ eq: key }));
+        const { records, seq } = await this.fetch(request({ eq: key }));
         if (records.length === 0) {
           table.ingestDeletes([key], since);
           throw notFound();
         }
-        table.ingest(records, { since });
+        table.ingest(records, { since, seq });
         return key;
       });
     if ((await table.retrieve([key])).length === 0) throw notFound();

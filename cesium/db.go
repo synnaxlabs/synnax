@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/cesium/internal/unary"
@@ -51,6 +52,16 @@ var (
 	// ErrRemoveFailed marks an error of the error handler: a removal of the files of a
 	// deleted channel failed, and the next Open removes them.
 	ErrRemoveFailed = errors.New("failed to remove the files of a deleted channel")
+	// ErrHandoffRefused marks an error of Handoff that refused its writer before the
+	// open of the next writer: on the old layout, or when the writer failed, failed to
+	// close, or held uncommitted samples. Handoff closed the writer and did not try the
+	// open, so the caller can open the next writer itself.
+	ErrHandoffRefused = errors.New("refused to hand off the writer")
+	// ErrTruncateFailed marks an error of the error handler: Open failed to truncate a
+	// channel to the samples its index has stamps for, and the next Open tries again.
+	ErrTruncateFailed = errors.New(
+		"failed to truncate a channel to the samples its index has stamps for",
+	)
 	// ErrDeletesDamaged marks an error of the error handler: Open found damaged records
 	// of deletes, and the channels that they deleted keep their data.
 	ErrDeletesDamaged = errors.New("damaged channel deletes")
@@ -61,6 +72,10 @@ var (
 	// ErrTornDomains marks an error of the error handler: Open dropped the domains of a
 	// channel that a crash left torn, with their data.
 	ErrTornDomains = domain.ErrTorn
+	// ErrLogSyncFailed marks an error of the error handler, and of each later Sync,
+	// Close, or Commit of a writer that syncs: a sync of the pointer log failed, and no
+	// write is durable until the next Open.
+	ErrLogSyncFailed = log.ErrSyncFailed
 )
 
 // HeldError is the refusal of a writer open, a commit, or a delete that reaches the
@@ -141,39 +156,6 @@ type DB struct {
 
 type channelDBs struct {
 	unary map[ChannelKey]unary.DB
-}
-
-// Write writes the frame to database at the specified start time. It commits each
-// index group of the frame right after it writes the group, in index key order, so a
-// group that fails, for example on a validation error, leaves the groups before it
-// committed.
-func (db *DB) Write(ctx context.Context, start telem.TimeStamp, frame Frame) error {
-	db.guard.check()
-	if db.closed.Load() {
-		return ErrDBClosed
-	}
-	_, span := db.T.Bench(ctx, "write")
-	defer span.End()
-	w, err := db.OpenWriter(ctx, WriterConfig{
-		Start:            start,
-		Channels:         frame.KeysSlice(),
-		EnableAutoCommit: new(true),
-	})
-	if err != nil {
-		return span.Error(err)
-	}
-	_, _, err = w.Write(ctx, frame, nil)
-	return span.Error(errors.Combine(err, w.Close()))
-}
-
-// WriteSeries writes a series into the specified channel at the specified start time.
-func (db *DB) WriteSeries(
-	ctx context.Context,
-	key channel.Key,
-	start telem.TimeStamp,
-	series telem.Series,
-) error {
-	return db.Write(ctx, start, telem.UnaryFrame(key, series))
 }
 
 // Read reads from the database at the specified time range and outputs a frame.

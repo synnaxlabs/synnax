@@ -88,6 +88,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, La
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(cfg.unary, "/label/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       encode,
@@ -175,13 +176,13 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, La
     drop();
   }
 
-  private async execRetrieve(params: RetrieveRequest): Promise<Label[]> {
+  private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<Label>> {
     const res = await this.cfg.unary.send(
       "/label/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.labels;
+    return { records: res.labels, seq: res.seq };
   }
 }

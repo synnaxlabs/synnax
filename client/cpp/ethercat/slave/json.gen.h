@@ -248,11 +248,11 @@ inline x::json::json WriteBinding::to_json() const {
 }
 
 inline Slave Slave::parse(x::json::Parser parser) {
-    return Slave{
+    Slave result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .rack = parser.field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
-        .serial = parser.field<std::uint32_t>("serial", 0),
+        .serial = parser.field<std::uint64_t>("serial", 0),
         .vendor_id = parser.field<std::uint32_t>("vendor_id"),
         .product_code = parser.field<std::uint32_t>("product_code"),
         .revision = parser.field<std::uint32_t>("revision"),
@@ -289,6 +289,9 @@ inline Slave Slave::parse(x::json::Parser parser) {
         ),
         .status = parser.field<std::optional<Status>>("status"),
     };
+    if (!parser.field_has_err("serial") && result.serial > 9007199254740991)
+        parser.field_err("serial", "must be less than or equal to 9007199254740991");
+    return result;
 }
 
 inline x::json::json Slave::to_json() const {
@@ -330,7 +333,7 @@ inline Where Where::parse(x::json::Parser parser) {
         .not_ = parser.field<x::mem::indirect<Where>>("not"),
         .key = parser.field<std::optional<::x::filter::Set<Key>>>("key"),
         .name = parser.field<std::optional<::x::filter::String>>("name"),
-        .serial = parser.field<std::optional<::x::filter::Ordered<std::uint32_t>>>(
+        .serial = parser.field<std::optional<::x::filter::Ordered<std::uint64_t>>>(
             "serial"
         ),
         .vendor_id = parser.field<std::optional<::x::filter::Ordered<std::uint32_t>>>(
@@ -367,7 +370,7 @@ inline x::json::json Where::to_json() const {
 inline Identity Identity::parse(x::json::Parser parser) {
     return Identity{
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
-        .serial = parser.field<std::uint32_t>("serial", 0),
+        .serial = parser.field<std::uint64_t>("serial", 0),
         .vendor_id = parser.field<std::uint32_t>("vendor_id"),
         .product_code = parser.field<std::uint32_t>("product_code"),
         .revision = parser.field<std::uint32_t>("revision"),
@@ -449,12 +452,14 @@ inline x::json::json RetrieveRequest::to_json() const {
 inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
     return RetrieveResponse{
         .slaves = parser.field<std::vector<Slave>>("slaves", std::vector<Slave>{}),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["slaves"] = x::json::to_array(this->slaves);
+    j["seq"] = this->seq;
     return j;
 }
 

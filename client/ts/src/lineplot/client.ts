@@ -107,6 +107,7 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       reduce: reduceAll,
       send: actions.sender(cfg.unary, "/lineplot/dispatch", dispatchReqZ, dispatchResZ),
       kindOf,
@@ -258,13 +259,13 @@ export class Client extends query.Retriever<
     });
   }
 
-  private async execRetrieve(params: RetrieveRequest): Promise<LinePlot[]> {
+  private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<LinePlot>> {
     const res = await this.cfg.unary.send(
       "/lineplot/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.linePlots;
+    return { records: res.linePlots, seq: res.seq };
   }
 }

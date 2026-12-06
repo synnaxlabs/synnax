@@ -287,8 +287,7 @@ std::pair<Reader, x::errors::Error> Reader::create(
                     Reader{},
                     x::errors::Error(
                         driver::errors::CONFIGURATION_ERROR,
-                        "message " + rm.message.to_string() +
-                            " does not exist in ICD " + ic.name
+                        "the ICD " + ic.name + " does not have the message"
                     ),
                 };
             const auto name = several ? msg->name + " of ICD " + ic.name : msg->name;
