@@ -26,6 +26,8 @@ class Thermocouple(Analog):
         cjc_port (int): CJC port when using "chan" source
     """
 
+    chan_type = "Thermocouple"
+
     def __init__(
         self,
         layout: LayoutClient,
@@ -39,13 +41,7 @@ class Thermocouple(Analog):
         cjc_port: int | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Thermocouple",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Temperature units", temperature_units)
         self._configure_dropdown("Thermocouple type", thermocouple_type)

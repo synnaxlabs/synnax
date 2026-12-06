@@ -85,6 +85,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		layer.RBAC
 	userSvc = layer.User
 	apiSvc = MustSucceed(apichannel.NewService(apichannel.ServiceConfig{
+		Holders: layer.TaskHolders,
 		DB:      db,
 		RBAC:    rbacSvc,
 		Channel: channelSvc,
@@ -94,6 +95,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	binder := MustSucceed(
 		bind.NewService(bind.ServiceConfig{
+			Holders: layer.TaskHolders,
 			DB:      db,
 			RBAC:    rbacSvc,
 			Held:    apiauth.HeldTables(),

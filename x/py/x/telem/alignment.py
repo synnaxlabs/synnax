@@ -86,12 +86,10 @@ class Alignment(int):
     def __get_pydantic_core_schema__(
         cls, source_type: Any, handler: GetCoreSchemaHandler
     ) -> core_schema.CoreSchema:
-        """Implemented for pydantic validation. Should not be used externally."""
         return core_schema.no_info_after_validator_function(cls._validate, handler(int))
 
     @classmethod
     def _validate(cls, value: int) -> Alignment:
-        """Implemented for pydantic validation. Should not be used externally."""
         # Use the constructor to handle all conversion logic
         return cls(value)
 
