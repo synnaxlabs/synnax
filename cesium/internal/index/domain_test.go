@@ -316,6 +316,7 @@ var _ = Describe("Domain", func() {
 					) {
 						actual, e := idx2.Distance(ctx, tr, true)
 						if err == nil {
+							Expect(e).ToNot(HaveOccurred())
 							Expect(actual.Approximation).To(Equal(expected))
 						} else {
 							Expect(e).To(MatchError(err))
@@ -335,6 +336,16 @@ var _ = Describe("Domain", func() {
 							(16*telem.SecondTS).Range(32*telem.SecondTS),
 							index.Exactly[int64](0),
 							index.ErrDiscontinuous,
+						),
+						Entry("end at the end of a later domain",
+							(16*telem.SecondTS).Range(22*telem.SecondTS+1),
+							index.Between[int64](5, 6),
+							nil,
+						),
+						Entry("end at the end of the effective domain",
+							(16*telem.SecondTS).Range(26*telem.SecondTS+1),
+							index.Between[int64](7, 8),
+							nil,
 						),
 						Entry(
 							"inexact",
