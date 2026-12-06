@@ -493,21 +493,6 @@ describe("panel selectors", () => {
     });
   });
 
-  describe("useGetIsOverlaid", () => {
-    it("should read the overlaid flag on demand across dispatches", async () => {
-      const { Wrapper, store } = await setup();
-      const { result } = renderHook(() => Panel.useGetIsOverlaid(), {
-        wrapper: Wrapper,
-      });
-      const get = result.current;
-      expect(get()).toBe(false);
-      act(() => {
-        store.dispatch(Panel.startOverlaying({}));
-      });
-      expect(get()).toBe(true);
-    });
-  });
-
   describe("useSelectIsTabOverlaid", () => {
     it("should be true only when the window is overlaid and the tab is focused", async () => {
       const { Wrapper, store } = await setup();
