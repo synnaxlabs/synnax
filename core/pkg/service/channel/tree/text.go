@@ -99,15 +99,21 @@ func (c change) empty() bool {
 		len(c.rebind) == 0
 }
 
-// addRebind adds key to the keys that c.rebind maps name to.
-func (c *change) addRebind(name string, key channel.Key) {
-	if c.rebind == nil {
-		c.rebind = make(map[string]set.Set[channel.Key])
+// addRebind adds key to the keys that rebind maps name to, and returns rebind, as
+// append does.
+func addRebind(
+	rebind map[string]set.Set[channel.Key],
+	name string,
+	key channel.Key,
+) map[string]set.Set[channel.Key] {
+	if rebind == nil {
+		rebind = make(map[string]set.Set[channel.Key])
 	}
-	if c.rebind[name] == nil {
-		c.rebind[name] = make(set.Set[channel.Key])
+	if rebind[name] == nil {
+		rebind[name] = make(set.Set[channel.Key])
 	}
-	c.rebind[name].Add(key)
+	rebind[name].Add(key)
+	return rebind
 }
 
 // prefixed returns the new path of path when it sits below a folder that c moves.
@@ -687,7 +693,7 @@ func (s *Service) renamePaths(
 	m := pathMove{from: join(dir, ch.Name), to: join(dir, name), bare: name}
 	c := change{channels: map[channel.Key]pathMove{key: m}}
 	if !s.readable(m.from) || !s.readable(m.to) {
-		c.addRebind(ch.Name, key)
+		c.rebind = addRebind(c.rebind, ch.Name, key)
 	}
 	return c, nil
 }
@@ -744,7 +750,7 @@ func (s *Service) movePaths(
 		}
 		c.channels[ch.Key()] = m
 		if !s.readable(m.from) || !s.readable(m.to) {
-			c.addRebind(ch.Name, ch.Key())
+			c.rebind = addRebind(c.rebind, ch.Name, ch.Key())
 		}
 	}
 	return c, nil
@@ -810,7 +816,7 @@ func (s *Service) folderPaths(
 		return change{}, err
 	}
 	for _, m := range members {
-		c.addRebind(m.Name, m.Key())
+		c.rebind = addRebind(c.rebind, m.Name, m.Key())
 	}
 	return c, nil
 }
