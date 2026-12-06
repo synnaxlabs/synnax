@@ -179,7 +179,12 @@ const container = (): HTMLElement =>
 
 // Each button moves the view away from the fit to its zoom, so a fit or a reset has
 // something to change.
-const ZOOMS = { Pan: 0.5, "Zoom between stops": 1.03, "Zoom in far": 4 };
+const ZOOMS = {
+  Pan: 0.5,
+  "Zoom between stops": 1.03,
+  "Zoom in far": 4,
+  "Zoom out far": 0.25,
+};
 
 const Pan = (): ReactElement => {
   const { setViewport } = useReactFlow();
@@ -445,6 +450,24 @@ describe("Diagram", () => {
           container().focus();
         }
         pressCommand(code, shift);
+        await waitFor(() => expect(zoomOf(onViewportChange)).toBeCloseTo(to));
+      },
+    );
+
+    // The second press steps from where the first one goes, so it shows that the first
+    // one stayed at the limit.
+    it.each([
+      { from: "Zoom in far", first: "Equal", next: "Minus", to: 3 },
+      { from: "Zoom out far", first: "Minus", next: "Equal", to: 0.33 },
+    ] as const)(
+      "should hold the zoom at $from on Command+$first",
+      async ({ from, first, next, to }) => {
+        const onViewportChange = await renderFocused();
+        fireEvent.click(screen.getByRole("button", { name: from }));
+        await waitFor(() => expect(zoomOf(onViewportChange)).toBe(ZOOMS[from]));
+        container().focus();
+        pressCommand(first);
+        pressCommand(next);
         await waitFor(() => expect(zoomOf(onViewportChange)).toBeCloseTo(to));
       },
     );

@@ -56,11 +56,14 @@ from synnax import (
     resource,
     schematic,
     secret,
+    serial as serial_,
     sift as sift_,
     signals as signals_,
     status,
     table,
     task,
+    tcp as tcp_,
+    udp as udp_,
     user,
     view,
 )
@@ -428,9 +431,24 @@ class Synnax(framer.Client):
         return opcua_.Client(client=self._transport.unary)
 
     @_Lazy
+    def serial(self) -> serial_.Client:
+        """The clients of the serial resources in the Core."""
+        return serial_.Client(client=self._transport.unary)
+
+    @_Lazy
     def sift(self) -> sift_.Client:
         """The clients of the Sift resources in the Core."""
         return sift_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def tcp(self) -> tcp_.Client:
+        """The clients of the TCP resources in the Core."""
+        return tcp_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def udp(self) -> udp_.Client:
+        """The clients of the UDP resources in the Core."""
+        return udp_.Client(client=self._transport.unary)
 
     @_Lazy
     def icds(self) -> icd.Client:

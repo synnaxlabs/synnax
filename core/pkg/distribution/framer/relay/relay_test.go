@@ -1485,8 +1485,7 @@ var _ = Describe("Relay", func() {
 
 	Describe("Applied", func() {
 		It(
-			"Should count each request that lists keys on the next response, and no "+
-				"request with none",
+			"Should count each request on the next response, one with no keys too",
 			func(ctx SpecContext) {
 				svc := testutil.NewNode(ctx)
 				chs := MustSucceed(svc.CreateChannels(ctx, []channel.Channel{
@@ -1529,7 +1528,7 @@ var _ = Describe("Relay", func() {
 				req.Inlet() <- relay.Request{AckRequested: true}
 				Eventually(res.Outlet()).Should(Receive(&got))
 				Expect(got.Ack).To(BeTrue())
-				Expect(got.Applied).To(BeZero())
+				Expect(got.Applied).To(Equal(1))
 				req.Close()
 				confluence.Drain(res)
 			},

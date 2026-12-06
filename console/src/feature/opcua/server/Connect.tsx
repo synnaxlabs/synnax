@@ -258,7 +258,6 @@ const Connect = ({
   );
 };
 
-/** The connect form of a typed OPC UA server. */
 export const NETWORK: PlatformDevice.Network = { ...DEVICE_NETWORK, Connect };
 
 /** Opens the connect form of a new typed OPC UA server, or of the one with the key. */

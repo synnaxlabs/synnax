@@ -9,6 +9,7 @@
 
 
 from synnax.serial import port
+from synnax.serial.client import Client
 from synnax.serial.types import ReadTask, WriteTask
 from synnax.serial.types_gen import (
     Properties,
@@ -17,6 +18,7 @@ from synnax.serial.types_gen import (
 )
 
 __all__ = [
+    "Client",
     "Properties",
     "ReadConfig",
     "ReadTask",

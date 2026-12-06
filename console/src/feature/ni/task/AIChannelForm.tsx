@@ -96,7 +96,7 @@ const terminalConfigItems = (
 const TerminalConfigField = ({
   path,
 }: {
-  path: deep.Path<{ terminalConfig: TerminalConfig; device: string; port: number }>;
+  path: deep.Path<{ terminalConfig: TerminalConfig; device?: string; port: number }>;
 }) => {
   const port = useAnalogInputPort(path);
   const current = Form.useFieldValue(path.terminalConfig);

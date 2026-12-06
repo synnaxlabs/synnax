@@ -53,6 +53,25 @@ var _ = Describe("TS Types Plugin", func() {
 	})
 
 	Describe("Generate", func() {
+		It("Should generate a fixed-size array field as a tuple", func() {
+			resp := MustGenerate(`
+				@ts output "out"
+
+				Point struct {
+					pos float64[3]
+					origin float64[2]?
+					scale float64[2] = [1, 1]
+				}
+			`, "point", loader, typesPlugin)
+			ExpectContent(resp, "types.gen.ts").
+				ToContain(
+					"pos: z.tuple([z.number(), z.number(), z.number()]),",
+					"origin: zod.nullToUndefined(z.tuple([z.number(), z.number()])),",
+					"scale: z.tuple([z.number(), z.number()]).default([1, 1]),",
+				).
+				ToNotContain("z.number().array()")
+		})
+
 		It("Should generate the recursive Where of a filter", func() {
 			AddFilterSchema(loader)
 			resp := MustGenerate(ThingFilter, "thing", loader, typesPlugin)
@@ -86,7 +105,7 @@ var _ = Describe("TS Types Plugin", func() {
 			`, "thing", loader, typesPlugin)
 			ExpectContent(resp, "thing/types.gen.ts").ToContain(
 				"serial?: filter.Ordered<z.ZodNumber>;",
-				"serial: filter.orderedZ(z.number()).optional(),",
+				"serial: filter.orderedZ(z.int().nonnegative()).optional(),",
 				"count?: filter.Ordered<z.ZodBigInt>;",
 				"count: filter.orderedZ(z.int64()).optional(),",
 			)
@@ -466,6 +485,53 @@ var _ = Describe("TS Types Plugin", func() {
 				resp := MustGenerate(source, "config", loader, typesPlugin)
 				ExpectContent(resp, "types.gen.ts").
 					ToContain("rate: rateZ.check(z.lte(100))")
+			},
+		)
+
+		It(
+			"Should keep an integer overridden to number a safe integer",
+			func() {
+				source := `
+				@ts output "out"
+
+				Count int32 {
+					@ts type "number"
+				}
+
+				Config struct {
+					serial  uint64 = 0 {
+						@ts type "number"
+					}
+					offset  int64 {
+						@ts type "number"
+					}
+					counts  uint32[] {
+						@ts type "number"
+					}
+					axes    uint32[3] {
+						@ts type "number"
+					}
+					bounded uint32[2] = [1, 1] {
+						@ts type "number"
+						@validate max 10
+					}
+					rate    float64 {
+						@ts type "number"
+					}
+				}
+			`
+				resp := MustGenerate(source, "config", loader, typesPlugin)
+				ExpectContent(resp, "types.gen.ts").ToContain(
+					"export const countZ = z.int();",
+					"serial: z.int().nonnegative().default(0),",
+					"offset: z.int(),",
+					"counts: z.int().nonnegative().array()",
+					"axes: z.tuple([z.int().nonnegative(), z.int().nonnegative(), "+
+						"z.int().nonnegative()]),",
+					"bounded: z.tuple([z.int().nonnegative().max(10), "+
+						"z.int().nonnegative().max(10)]).default([1, 1]),",
+					"rate: z.number(),",
+				)
 			},
 		)
 
@@ -4356,6 +4422,31 @@ var _ = Describe("TS Union Generation", func() {
 			Expect(content).To(ContainSubstring(
 				"export const aiVoltageChannelZ = baseAIChanZ.extend(rangeZ.shape)",
 			))
+		},
+	)
+
+	It(
+		"Should name a dropped base field by its wire key in the omit",
+		func() {
+			source := `
+			@ts output "out"
+
+			BaseAIChan struct {
+				channel_id uint32
+				enabled bool
+			}
+
+			AIChannel union on type extends BaseAIChan {
+				ai_voltage {}
+				ai_temp_builtin {
+					-channel_id
+					units string
+				}
+			}
+		`
+			resp := MustGenerate(source, "ni", loader, typesPlugin)
+			ExpectContent(resp, "types.gen.ts").
+				ToContain("channelId: z.uint32()", ".omit({ channelId: true })")
 		},
 	)
 

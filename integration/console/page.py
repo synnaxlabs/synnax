@@ -155,7 +155,6 @@ class ConsolePage:
         self.tree = layout.tree
 
     def _get_tab(self) -> Locator:
-        """Get the tab locator for this page."""
         return self.layout.get_tab(self.page_name)
 
     def close(self) -> None:
@@ -195,12 +194,10 @@ class ConsolePage:
         self.page_name = new_name
 
     def _dblclick_canvas(self) -> None:
-        """Double click on canvas."""
         if self.pane_locator and self.pane_locator.count() > 0:
             self.pane_locator.dblclick()
 
     def _click_canvas(self) -> None:
-        """Single click on canvas."""
         if self.pane_locator and self.pane_locator.count() > 0:
             self.pane_locator.click()
 

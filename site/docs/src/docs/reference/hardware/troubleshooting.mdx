@@ -225,14 +225,16 @@ The Driver no longer finds a device that it found before.
 <Problem.Body>
 <Problem.Cause>
 
-The Driver cannot connect to a Modbus, OPC UA, or HTTP device.
+The Driver cannot connect to a Modbus, OPC UA, HTTP, TCP, or serial device.
 
 </Problem.Cause>
 <Problem.Fix>
 
-1. Make sure that the device is on and on the same network as the Driver.
+1. Make sure that the device is on and on the same network as the Driver. For a serial
+   device, check the cable, and close any other program that holds the port.
 2. Right-click the device in the devices toolbar and select **Edit connection**.
-3. Check the address and port, then click **Connect**.
+3. Check the address and port, or the **Port** of a serial device, then click
+   **Connect**.
 
 </Problem.Fix>
 </Problem.Body>

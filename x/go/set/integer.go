@@ -91,19 +91,6 @@ func (s *Integer[T]) Remove(nums ...T) {
 	s.remove(r)
 }
 
-// NumLessThan returns the total number of integers in s less than num.
-func (s Integer[T]) NumLessThan(num T) T {
-	counter := T(0)
-	for i := 0; i < len(s) && s[i].start < num; i++ {
-		if s[i].end > num {
-			counter += num - s[i].start
-		} else {
-			counter += s[i].size()
-		}
-	}
-	return counter
-}
-
 // Size returns the total unique numbers in Integer s.
 func (s Integer[T]) Size() T {
 	counter := T(0)

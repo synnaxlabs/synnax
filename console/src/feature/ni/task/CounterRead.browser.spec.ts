@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, type task } from "@synnaxlabs/client";
+import { ni, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { caseconv, id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -49,7 +49,6 @@ const createChannel = (
     ...NI.Task.createCIChannel(type),
     key: id.create(),
     port,
-    device: "",
     ...overrides,
   }) as NI.Task.CIChannel;
 
@@ -232,13 +231,14 @@ describe("CounterRead", () => {
     const named = await client.channels.retrieve(c1.channel);
     expect(named.name).toBe(namedChannel);
 
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: NI.Device.SCHEMAS,
-    });
-    expect(updated.properties.counterInput.channels["0"]).toBe(c0.channel);
-    expect(updated.properties.counterInput.channels["1"]).toBe(c1.channel);
-    const index = await client.channels.retrieve(updated.properties.counterInput.index);
+    const [updated] = await NI.Device.retrieveTargets(
+      client,
+      [dev.key],
+      "counterInput",
+    );
+    expect(updated.channels.channels["0"]).toBe(c0.channel);
+    expect(updated.channels.channels["1"]).toBe(c1.channel);
+    const index = await client.channels.retrieve(updated.channels.index);
     expect(index.name).toBe(`${identifier}_ctr_time`);
     expect(index.isIndex).toBe(true);
   });
@@ -429,9 +429,9 @@ describe("CounterRead channel names", () => {
     );
     await findChannelListItem(`${dev.properties.identifier}_ctr_1`);
     const identifier = id.create();
-    await client.devices.dispatch(
+    await client.ni.devices.dispatch(
       dev.key,
-      device.set({ path: ["properties", "identifier"], value: identifier }),
+      ni.device.set({ path: ["identifier"], value: identifier }),
     );
     expect(await findChannelListItem(`${identifier}_ctr_1`)).toBeTruthy();
   });
@@ -445,10 +445,10 @@ describe("CounterRead hardware", () => {
     );
     await findChannelListItem(`${dev.properties.identifier}_ctr_4`);
     expect(screen.queryByText("The device has no counter ctr4")).toBeNull();
-    await client.devices.dispatch(
+    await client.ni.devices.dispatch(
       dev.key,
-      device.set({
-        path: ["properties", "hardware"],
+      ni.device.set({
+        path: ["hardware"],
         value: caseconv.camelToSnake(createHardware()),
       }),
     );

@@ -40,7 +40,7 @@ type Key = v13.Key
 
 // Node is a diagram node representing a symbol in the schematic.
 type Node struct {
-	// Key is the unique node identifier within the schematic.
+	// Key is the key of the node, unique among the nodes and edges of the schematic.
 	Key string `json:"key" msgpack:"key"`
 	// Position is the top-left position of the node.
 	Position spatial.XY `json:"position" msgpack:"position"`
@@ -72,7 +72,7 @@ type Handle = v13.Handle
 
 // Edge is a connection between two nodes in the schematic.
 type Edge struct {
-	// Key is the unique edge identifier within the schematic.
+	// Key is the key of the edge, unique among the nodes and edges of the schematic.
 	Key string `json:"key" msgpack:"key"`
 	// Source is the source endpoint of the edge.
 	Source Handle `json:"source" msgpack:"source"`
