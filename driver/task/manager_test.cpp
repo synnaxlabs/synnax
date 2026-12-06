@@ -2737,6 +2737,7 @@ TEST_F(TaskManagerTest, StopOnShutdown) {
 TEST_F(TaskManagerTest, ParallelConfig) {
     auto factory = std::make_unique<BlockingTaskFactory>();
     auto *f = factory.get();
+    x::defer::defer release([f] { f->release(); });
     start_manager(std::move(factory));
 
     auto blocking = synnax::task::Task{
@@ -4593,8 +4594,6 @@ protected:
     synnax::rack::Rack rack;
     std::unique_ptr<Manager> manager;
     std::thread thread;
-    /// @brief frees the work that the factory of a spec blocks.
-    std::function<void()> release;
 
     void SetUp() override {
         client = std::make_shared<synnax::Synnax>(new_test_client());
@@ -4602,7 +4601,6 @@ protected:
     }
 
     void TearDown() override {
-        if (release) release();
         if (!manager) return;
         manager->stop();
         if (thread.joinable()) thread.join();
@@ -4619,7 +4617,7 @@ protected:
 TEST_F(ShutdownTest, DuringConfiguration) {
     auto factory = std::make_unique<BlockingTaskFactory>();
     auto *f = factory.get();
-    release = [f] { f->release(); };
+    x::defer::defer release([f] { f->release(); });
     manager = std::make_unique<Manager>(
         rack,
         client,
@@ -4654,7 +4652,7 @@ TEST_F(ShutdownTest, DuringConfiguration) {
 TEST_F(ShutdownTest, WithPendingOps) {
     auto factory = std::make_unique<BlockingTaskFactory>();
     auto *f = factory.get();
-    release = [f] { f->release(); };
+    x::defer::defer release([f] { f->release(); });
     manager = std::make_unique<Manager>(
         rack,
         client,
@@ -4745,7 +4743,7 @@ public:
 TEST_F(ShutdownTest, TimeoutDetachesStuckWorkers) {
     auto factory = std::make_unique<BlockingStopFactory>();
     auto *f = factory.get();
-    release = [f] { f->release_all(); };
+    x::defer::defer release([f] { f->release_all(); });
     // Very short shutdown timeout (500ms) for fast test
     manager = std::make_unique<Manager>(
         rack,
@@ -4903,7 +4901,7 @@ public:
 TEST_F(ShutdownTest, StuckWorkerDetach) {
     auto factory = std::make_unique<StuckWorkerFactory>();
     auto *f = factory.get();
-    release = [f] { f->release_all(); };
+    x::defer::defer release([f] { f->release_all(); });
     manager = std::make_unique<Manager>(
         rack,
         client,
@@ -5448,6 +5446,7 @@ public:
 TEST_F(TaskManagerTest, RackMoveDuringDeployDropsStatusFromResend) {
     auto factory = std::make_unique<BlockingUnhandledFactory>();
     auto *f = factory.get();
+    x::defer::defer release([f] { f->released = true; });
     start_manager(std::move(factory));
     auto moved = synnax::task::Task{
         .rack = rack.key,
