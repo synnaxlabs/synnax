@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -68,7 +69,13 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 			GinkgoHelper()
 			Expect(db.Close()).To(Succeed())
 			db = MustSucceed(
-				cesium.Open(ctx, "", cesium.WithFS(mem), cesium.WithPointerLog()),
+				cesium.Open(
+					ctx,
+					"",
+					cesium.WithFS(mem),
+					cesium.WithPointerLog(),
+					cesium.WithLogFileSize(log.MinFileSize),
+				),
 			)
 		}
 		DeferCleanup(func() {
@@ -86,6 +93,7 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 				failed: new(atomic.Bool),
 			}),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(log.MinFileSize),
 			cesium.WithErrorHandler(func(err error) { failed <- err }),
 		))
 		stop := StartRun(db.Run)
@@ -178,6 +186,7 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 				rootSyncRefuseFS{FS: mem, name: dir, removed: new(atomic.Bool)},
 			),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(log.MinFileSize),
 			cesium.WithErrorHandler(func(err error) { errs <- err }),
 		))
 		stop := StartRun(db.Run)
@@ -232,7 +241,13 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 		stop()
 		Expect(db.Close()).To(Succeed())
 		db = MustSucceed(
-			cesium.Open(ctx, "", cesium.WithFS(mem), cesium.WithPointerLog()),
+			cesium.Open(
+				ctx,
+				"",
+				cesium.WithFS(mem),
+				cesium.WithPointerLog(),
+				cesium.WithLogFileSize(log.MinFileSize),
+			),
 		)
 		Expect(db.RetrieveChannel(ctx, data)).To(Equal(created))
 		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: data}}))
