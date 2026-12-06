@@ -196,7 +196,8 @@ var _ = Describe("Read config", func() {
 		))
 	})
 
-	It("Should name no endpoint with no path that reads a message its ICD lacks",
+	It("Should name an endpoint with an empty path that reads a message its ICD lacks "+
+		"as a new endpoint",
 		func(ctx SpecContext) {
 			f := createFormat(ctx)
 			lacked := jsonMessage("Lacked", jsonField("v", "/v", icd.FloatJSONField{}))
@@ -211,8 +212,8 @@ var _ = Describe("Read config", func() {
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(HavePrefix(
-					"endpoints.0.messages.0.message: the ICD Plant does not have the "+
-						"message",
+					"endpoints.0.messages.0.message: new GET endpoint: the ICD Plant "+
+						"does not have the message",
 				)),
 			))
 		},

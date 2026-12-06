@@ -183,8 +183,8 @@ var _ = Describe("Write config", func() {
 		},
 		Entry("named by its method and path", "/setpoint",
 			"endpoint PUT /setpoint: the ICD Plant does not have the message"),
-		Entry("with no path, with no name", "",
-			"the ICD Plant does not have the message"),
+		Entry("with an empty path, as a new endpoint", "",
+			"new PUT endpoint: the ICD Plant does not have the message"),
 	)
 
 	It("Should save a disabled endpoint without checking its message", func(

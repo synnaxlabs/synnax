@@ -81,6 +81,15 @@ inline Method parse_method(x::json::Parser &parser, const std::string &path) {
     return method;
 }
 
+/// @brief names an endpoint in an error as the task tree of the Console shows it.
+/// @param method the HTTP method of the endpoint.
+/// @param path the path of the endpoint, empty for the base URL of its device.
+/// @returns "endpoint GET /a", or "new GET endpoint" for an empty path.
+inline std::string endpoint_name(const std::string &method, const std::string &path) {
+    if (path.empty()) return "new " + method + " endpoint";
+    return "endpoint " + method + " " + path;
+}
+
 /// @brief returns true if the method allows a request body.
 constexpr bool has_request_body(const Method m) {
     switch (m) {
