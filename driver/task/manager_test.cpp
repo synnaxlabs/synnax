@@ -859,11 +859,14 @@ protected:
     }
 
     void TearDown() override {
-        if (setup_succeeded) { ASSERT_NIL(streamer.close()); }
         if (manager) {
             manager->stop();
             if (thread.joinable()) thread.join();
+            // A run that returned an error leaves its workers running, and stop does
+            // not stop them, so the manager closes as Rack::run does.
+            manager->close();
         }
+        if (setup_succeeded) { ASSERT_NIL(streamer.close()); }
     }
 };
 
