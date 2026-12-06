@@ -10,6 +10,7 @@
 package impact_test
 
 import (
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -263,6 +264,78 @@ var _ = Describe(
 					Change: deleteOf(ch),
 					Token:  deleted.Plan.Token,
 				})).Error().To(refused(tsk.Key.String()))
+				expectKept(ctx, ch, tsk)
+			})
+
+			It("Should answer a pick for a hidden record as it answers a pick for no "+
+				"record", func(ctx SpecContext) {
+				ch := createChannel(ctx, UniqueChannelName(), nil)
+				tsk := createTask(ctx, ch.Key())
+				u := createUser(ctx, all, channel.ResourceID(ch.Key()))
+				answers := func(guess resource.ID) []string {
+					GinkgoHelper()
+					picks := map[string]impact.Effect{guess.String(): impact.EffectKeep}
+					planned, planErr := plan(
+						AuthedCtx(ctx, u),
+						apiimpact.PlanRequest{Change: deleteOf(ch), Picks: picks},
+					)
+					Expect(planned).To(BeZero())
+					Expect(planErr).To(refused(guess.String()))
+					applied, applyErr := apply(
+						AuthedCtx(ctx, u),
+						apiimpact.ApplyRequest{
+							Change: deleteOf(ch),
+							Picks:  picks,
+						},
+					)
+					Expect(applied).To(BeZero())
+					Expect(applyErr).To(refused(guess.String()))
+					return []string{planErr.Error(), applyErr.Error()}
+				}
+				right := task.ResourceID(tsk.Key)
+				wrong := task.ResourceID(uuid.New())
+				Expect(answers(right)).To(Equal(answers(wrong)))
+				expectKept(ctx, ch, tsk)
+			})
+
+			It("Should answer the token of a plan with a hidden holder as it answers "+
+				"the token of another plan", func(ctx SpecContext) {
+				ch := createChannel(ctx, UniqueChannelName(), nil)
+				tsk := createTask(ctx, ch.Key())
+				u := createUser(ctx, all, channel.ResourceID(ch.Key()))
+				owner := createUser(
+					ctx,
+					all,
+					channel.ResourceID(ch.Key()),
+					task.ResourceID(tsk.Key),
+				)
+				planned := MustSucceed(plan(
+					AuthedCtx(ctx, owner),
+					apiimpact.PlanRequest{Change: deleteOf(ch)},
+				))
+				deleted, ok := planned.Variant.(apiimpact.DeleteResponse)
+				Expect(ok).To(BeTrue())
+				Expect(deleted.Plan.Entries).To(HaveLen(1))
+				guessed := deleted.Plan
+				guessed.Token = ""
+				guessed.Entries = slices.Clone(guessed.Entries)
+				guessed.Entries[0].Record = task.ResourceID(uuid.New())
+				wrong := impact.Token(
+					"delete",
+					[]resource.ID{channel.ResourceID(ch.Key())},
+					guessed,
+				)
+				answer := func(token string) string {
+					GinkgoHelper()
+					applied, err := apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+						Change: deleteOf(ch),
+						Token:  token,
+					})
+					Expect(applied).To(BeZero())
+					Expect(err).To(refused(tsk.Key.String()))
+					return err.Error()
+				}
+				Expect(answer(deleted.Plan.Token)).To(Equal(answer(wrong)))
 				expectKept(ctx, ch, tsk)
 			})
 		})

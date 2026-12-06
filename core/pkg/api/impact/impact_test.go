@@ -325,6 +325,7 @@ var _ = Describe("Routes", Ordered, func() {
 			u,
 			[]access.Action{access.ActionRetrieve, access.ActionDelete},
 			channel.ResourceID(ch),
+			task.ResourceID(tsk.Key),
 		)
 		picks := map[string]impact.Effect{
 			task.ResourceID(tsk.Key).String(): impact.EffectDelete,
