@@ -28,7 +28,7 @@ from pydantic import (
     field_validator,
 )
 
-from framework.target_filter import TargetFilter
+from framework.target_filter import TargetFilter, any_match
 from framework.test_case import TestCase
 
 _DEFAULT_TIMEOUT = 300.0
@@ -215,19 +215,17 @@ class ConfigClient:
                     # the class name (e.g. "NIAnalogReadScaled"), so you can filter into
                     # individual classes: `tc driver/ni -f Scaled` matches one class.
                     expanded = self._expand_parameters(class_def)
-                    if target_filter.case_filter is not None:
-                        matches_case = target_filter.matches_case(case_path)
-                        matches_class = (
+                    for patterns in target_filter.case_filters:
+                        if any_match(patterns, case_path) or (
                             class_def.name is not None
-                            and target_filter.matches_case(class_def.name)
-                        )
-                        if not matches_case and not matches_class:
-                            expanded = [
-                                t
-                                for t in expanded
-                                if t.name is not None
-                                and target_filter.matches_case(t.name)
-                            ]
+                            and any_match(patterns, class_def.name)
+                        ):
+                            continue
+                        expanded = [
+                            t
+                            for t in expanded
+                            if t.name is not None and any_match(patterns, t.name)
+                        ]
                     expanded_tests.extend(expanded)
 
             if target_filter.exclude is not None:
@@ -252,8 +250,10 @@ class ConfigClient:
 
                 original_count = len(raw_tests)
                 num_expanded = len(expanded_tests)
-                if target_filter.case_filter:
-                    filter_desc = ",".join(target_filter.case_filter)
+                if target_filter.case_filters:
+                    filter_desc = "' and '".join(
+                        ",".join(f) for f in target_filter.case_filters
+                    )
                     self._log(
                         f"Loaded sequence '{seq_name}' with {num_expanded} tests "
                         f"matching '{filter_desc}' ({seq_order})"
@@ -273,8 +273,7 @@ class ConfigClient:
             parts: list[str] = []
             if target_filter.sequence_filter:
                 parts.append(f"sequence='{target_filter.sequence_filter}'")
-            if target_filter.case_filter:
-                parts.append(f"case='{','.join(target_filter.case_filter)}'")
+            parts.extend(f"case='{','.join(f)}'" for f in target_filter.case_filters)
             raise ValueError(f"No tests found matching filters: {', '.join(parts)}")
 
         return sequences
