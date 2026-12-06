@@ -74,9 +74,21 @@ var (
 		Name:    "Frame",
 		Payload: icd.Payload{Variant: icd.BinaryPayload{}},
 	}
+	// ping holds only its identifier field.
+	ping = icd.Message{
+		Key:  uuid.New(),
+		Name: "Ping",
+		Payload: icd.Payload{Variant: icd.BinaryPayload{
+			Fields: []icd.BinaryField{kind},
+			Identifier: &icd.Identifier{Variant: icd.FieldIdentifier{
+				Field: kind.Base().Key,
+				Value: icd.RawValue{Variant: icd.UnsignedRawValue{Value: 1}},
+			}},
+		}},
+	}
 	plant = icd.ICD{
 		Name:     "Plant",
-		Messages: []icd.Message{setpoint, tagged, empty, binary},
+		Messages: []icd.Message{setpoint, tagged, empty, binary, ping},
 	}
 )
 
@@ -387,7 +399,11 @@ var _ = Describe("Checker.Payloads", func() {
 		),
 		Entry("a message with no fields",
 			writeOf(empty),
-			`message "Empty" has no field on a channel`,
+			`message "Empty" has no fields`,
+		),
+		Entry("a message with only its identifier field",
+			writeOf(ping),
+			`message "Ping" has only its identifier field`,
 		),
 		Entry("a message whose bindings all have values",
 			writeOf(

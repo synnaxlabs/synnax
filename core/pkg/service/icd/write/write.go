@@ -76,7 +76,7 @@ func newEncoder(
 	if !slices.ContainsFunc(wm.Bindings, func(b icd.WriteBinding) bool {
 		return b.Type() == icd.ChannelWriteBindingType
 	}) {
-		return nil, validate.Errorf("message %q has no field on a channel", msg.Name)
+		return nil, unsent(msg)
 	}
 	p, bindings, err := bind(wm, msg.Payload, dataTypes, enumerations)
 	if err != nil {
@@ -201,6 +201,21 @@ func (f field) dataType() telem.DataType {
 		return telem.Float64T
 	}
 	return defaultDataTypes[f.kind]
+}
+
+// unsent returns the validation error of a write of msg that puts no field on a
+// channel. It says whether msg has no fields, only its identifier field, or no field
+// that the write puts on a channel.
+func unsent(msg icd.Message) error {
+	fields := fieldsOf(msg.Payload)
+	switch {
+	case len(fields) == 0:
+		return validate.Errorf("message %q has no fields", msg.Name)
+	case !slices.ContainsFunc(fields, func(f field) bool { return !f.identifier }):
+		return validate.Errorf("message %q has only its identifier field", msg.Name)
+	default:
+		return validate.Errorf("message %q has no field on a channel", msg.Name)
+	}
 }
 
 // fieldsOf returns the fields of p, in order. A text field encodes a float.

@@ -238,8 +238,8 @@ func taskConnection(
 	}
 	clusterKey, err := uuid.Parse(key)
 	if err != nil {
-		return connection{}, errors.Wrapf(
-			validate.ErrValidation, "device: %q is not a cluster key", key,
+		return connection{}, validate.PathedError(
+			validate.Errorf("%q is not a cluster key", key), "device",
 		)
 	}
 	var conn connection

@@ -708,7 +708,7 @@ var _ = Describe("Write task", func() {
 			stat := taskStatus(ctx, t)
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Message).To(Equal("Failed to configure task"))
-			Expect(stat.Description).To(ContainSubstring(message))
+			Expect(stat.Description).To(containSubstringFold(message))
 			Expect(stat.Details.Cmd).To(Equal("configure"))
 		}
 
@@ -756,8 +756,10 @@ var _ = Describe("Write task", func() {
 			stat := taskStatus(ctx, t)
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Message).To(Equal("Failed to deploy changes"))
-			Expect(stat.Description).To(HavePrefix(
-				"The task still runs its last deployed config. " + msg,
+			Expect(stat.Description).To(Equal(
+				"The task still runs its last deployed config. Target plant/edit: " +
+					"message Command: field unit: needs a channel or a default. " +
+					"Change the config, then deploy the task.",
 			))
 			Expect(stat.Details.Running).To(BeTrue())
 		})
@@ -782,12 +784,12 @@ var _ = Describe("Write task", func() {
 					)
 					disabled["disabled"] = true
 					return writeConfig(dev, disabled),
-						"targets: the task has no enabled targets"
+						"the task has no enabled targets"
 				},
 			),
 			Entry("a null target", func(context.Context) (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"device": dev.Key, "targets": []any{nil}},
-					"targets: a target is null"
+					"the target is null"
 			}),
 			Entry("a topic that holds a wildcard",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
@@ -805,7 +807,7 @@ var _ = Describe("Write task", func() {
 					)
 					target["qos"] = "bogus"
 					return writeConfig(dev, target),
-						`target plant/x: qos: unknown value "bogus"`
+						`target plant/x: unknown QoS "bogus"`
 				},
 			),
 			Entry("a channel that does not exist",
