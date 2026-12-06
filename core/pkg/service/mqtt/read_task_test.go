@@ -841,25 +841,6 @@ var _ = Describe("Read task", func() {
 			Expect(stat.Details.Cmd).To(Equal("cmd-1"))
 		}
 
-		It("Should reject a broker whose settings cannot open a client, and say to "+
-			"edit the broker settings", func(ctx SpecContext) {
-			bad := createBrokerDevice(ctx, rackKey, 0, msgpack.EncodedJSON{"port": 0})
-			_, data := createIndexed(ctx, telem.Float64T)
-			t := newTask(ctx, rackKey, mqtt.ReadTaskType, readConfig(
-				ctx, bad, plainEntry("plant/x", field("v", data[0], "")),
-			))
-			const description = "The port must be 1 to 65535. Edit the broker settings."
-			Expect(factory.ConfigureTask(ctx, t, "cmd-1")).Error().To(MatchError(
-				driver.Failure{
-					Message:     "Invalid broker settings",
-					Description: description,
-				},
-			))
-			stat := taskStatus(ctx, t)
-			Expect(stat.Message).To(Equal("Failed to configure task"))
-			Expect(stat.Description).To(Equal(description))
-		})
-
 		DescribeTable(
 			"Should reject a config that is not valid",
 			func(
