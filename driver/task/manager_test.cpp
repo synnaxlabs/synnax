@@ -1452,9 +1452,13 @@ TEST_F(TaskManagerTest, EndsARunWhoseStreamAndTaskReadFail) {
         std::pair{::driver::outbox::testutil::open(piped->statuses), x::errors::NIL}
     );
     bool served = false;
-    auto run = std::async(std::launch::async, [&] {
+    // A std::async future would wait for the run when the spec ends early, while the
+    // read is still held. This future does not wait: TearDown stops and joins the run.
+    std::packaged_task<x::errors::Error()> serve([&] {
         return manager->run([&] { served = true; });
     });
+    auto run = serve.get_future();
+    thread = std::thread(std::move(serve));
     EVENTUALLY(
         [&] { return tasks_pipe.held() > 0; },
         [] { return "the task read never started"; }
