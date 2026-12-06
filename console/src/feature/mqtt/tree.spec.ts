@@ -42,7 +42,7 @@ describe("MQTT broker tree item", async () => {
             Tree.toResource("mqtt_broker"),
           ),
         ]),
-        ...MQTT.Broker.TREE_ITEMS,
+        ...MQTT.TREE_ITEMS,
       },
     });
     return broker;
@@ -72,7 +72,7 @@ describe("MQTT broker tree item", async () => {
 
   it("should preview a dragged broker with its type name", () => {
     render(
-      MQTT.Broker.TREE_ITEMS.mqtt_broker.haulPreview({
+      MQTT.TREE_ITEMS.mqtt_broker.haulPreview({
         resource: createResource(mqtt.broker.resourceID(uuid.create()), "Broker A"),
         client,
         count: 1,

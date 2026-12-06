@@ -25,7 +25,7 @@ import {
   useState,
 } from "react";
 
-import { Device } from "@/feature/mqtt/device";
+import { Broker } from "@/feature/mqtt/broker";
 import type { Format, Kind } from "@/feature/mqtt/task/discover/Discover";
 import { createDiscoverModal } from "@/feature/mqtt/task/discover/modal";
 import { formatOf, type TopicPick } from "@/feature/mqtt/task/discover/Topics";
@@ -42,6 +42,11 @@ import {
 import { SparkplugTagFields } from "@/feature/mqtt/task/SparkplugTagFields";
 import { SparkplugTypeField } from "@/feature/mqtt/task/SparkplugTypeField";
 import {
+  retrieveStored,
+  saveStored,
+  type StoredBroker,
+} from "@/feature/mqtt/task/stored";
+import {
   deployWriteConfigZ,
   type HeldEntry,
   type PlainWriteTarget,
@@ -51,15 +56,16 @@ import {
   type WriteSchemas,
   type WriteTarget,
 } from "@/feature/mqtt/task/types";
+import { wrapForm } from "@/feature/mqtt/task/wrapForm";
 import { CSS } from "@/platform/css";
-import { Device as PlatformDevice } from "@/platform/device";
+import type { Device as PlatformDevice } from "@/platform/device";
 import { Empty } from "@/platform/empty";
 import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<WriteSchemas>>();
 
-const Properties = () => <Device.Select />;
+const Properties = () => <Broker.Select />;
 
 /** The name deploying gives a tag's command channel while it has none. */
 const defaultCommandName = (devName: string, target: SparkplugWriteTarget): string =>
@@ -330,7 +336,7 @@ const duplicate = (target: WriteTarget): WriteTarget =>
       };
 
 interface TargetsProps {
-  device: Device.Device;
+  device: StoredBroker;
   selected: string[];
   onSelect: Dispatch<SetStateAction<string[]>>;
   expanded: string[];
@@ -489,7 +495,7 @@ const Targets = ({
   );
 };
 
-const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device.Device>) => {
+const Content = ({ device }: PlatformDevice.TaskFormContentProps<StoredBroker>) => {
   const targets = PForm.useFieldValue(root.config.targets);
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string[]>(() =>
@@ -519,21 +525,14 @@ const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device.Device>)
   );
 };
 
-const Form = PlatformDevice.wrapTaskForm({
-  use: Device.use,
-  useConfigure: Device.useConnectModal,
-  useNoneSelected: Device.useNoneSelected,
-  Content,
-});
+const Form = wrapForm(Content);
 
 const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
 ) => {
-  const dev = await client.devices.retrieve({
-    key: config.device,
-    schemas: Device.SCHEMAS,
-  });
+  if (config.device == null) throw new Error("Select a broker for the task");
+  const dev = await retrieveStored(client, config.device);
   const before = deep.copy(dev.properties);
   try {
     for (const target of config.targets) {
@@ -554,7 +553,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
       );
     }
   } finally {
-    await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
+    await saveStored(client, dev, before);
   }
   return [config, dev.rack];
 };

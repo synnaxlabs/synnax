@@ -64,7 +64,7 @@ const RULES: Notifications.Rules = {
     FileBrowser.TASK_TYPE,
     HTTP.Device.SCAN_TYPE,
     Kafka.Device.SCAN_TYPE,
-    MQTT.Device.SCAN_TYPE,
+    MQTT.Broker.SCAN_TYPE,
   ]),
 };
 
