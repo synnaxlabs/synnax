@@ -63,9 +63,9 @@ const ORDER: Entry[] = [
 /**
  * The Align and Arrange submenus in edit mode. Align shows for two symbols when one can
  * move, and adds Space evenly for three that can move. Arrange has Straighten lines for
- * the lines in or leaving the selection, then Rotate and Flip, then the order of symbols
- * and lines. The symbol that the menu opened on stays still. Each submenu renders
- * nothing on the canvas, or when none of its commands applies.
+ * the lines in or leaving the selection, then Rotate and Flip, then the order of
+ * symbols and lines. The symbol that the menu opened on stays still. Each submenu
+ * renders nothing on the canvas, or when none of its commands applies.
  */
 export const ArrangeItems = (): ReactElement | null => {
   const { editable, target, keys, node } = Schematic.Menu.useContext();
