@@ -213,36 +213,64 @@ func isChoice(e Effect) bool {
 // sees reports whether the caller may see r.
 func (p Picks) sees(r resource.ID) bool { return p.visible == nil || p.visible(r) }
 
-// Of returns the pick for e, or its default, or nothing when e allows no pick. A pick
-// that names a hidden entry does not reach it, so it answers as a pick for no entry
-// does, and the hidden pick reaches only a hidden entry that allows it. A pick that e
-// does not allow fails with a validation error.
-func (p Picks) Of(e Entry) (Effect, error) {
+// Of returns the pick for e when e offers it, else the default of e, or nothing when e
+// has no default. A pick names a record and reaches each entry of that record that
+// offers it. A pick that names a hidden entry does not reach it, and the hidden pick
+// reaches only a hidden entry that offers it. Check refuses a pick that no entry of its
+// record offers.
+func (p Picks) Of(e Entry) Effect {
 	var (
-		pick    Effect
-		ok      bool
-		visible = p.sees(e.Record)
+		pick Effect
+		ok   bool
 	)
 	switch {
-	case visible:
+	case p.sees(e.Record):
 		pick, ok = p.named[e.Record]
-	case p.hidden != nil && slices.Contains(e.Choices, *p.hidden):
+	case p.hidden != nil:
 		pick, ok = *p.hidden, true
 	}
-	if !ok {
-		if e.Default == nil {
-			return "", nil
+	if ok && slices.Contains(e.Choices, pick) {
+		return pick
+	}
+	if e.Default == nil {
+		return ""
+	}
+	return *e.Default
+}
+
+// Check fails with a validation error when a pick names a record of entries that no
+// entry of that record offers, for the smallest such record. A pick for a record that
+// entries do not hold, or that the caller cannot see, has no effect.
+func (p Picks) Check(entries []Entry) error {
+	if len(p.named) == 0 {
+		return nil
+	}
+	picked, offered := make(set.Set[resource.ID]), make(set.Set[resource.ID])
+	for _, e := range entries {
+		pick, ok := p.named[e.Record]
+		if !ok || !p.sees(e.Record) {
+			continue
 		}
-		return *e.Default, nil
+		picked.Add(e.Record)
+		if slices.Contains(e.Choices, pick) {
+			offered.Add(e.Record)
+		}
 	}
-	if slices.Contains(e.Choices, pick) {
-		return pick, nil
+	var refused []resource.ID
+	for r := range picked {
+		if !offered.Contains(r) {
+			refused = append(refused, r)
+		}
 	}
-	return "", errors.Wrapf(
+	if len(refused) == 0 {
+		return nil
+	}
+	r := slices.MinFunc(refused, compareRecords)
+	return errors.Wrapf(
 		validate.ErrValidation,
 		"entry %s cannot take %s",
-		e.Record,
-		pick,
+		r,
+		p.named[r],
 	)
 }
 
@@ -445,18 +473,17 @@ func withEarlier(entries, earlier []Entry) []Entry {
 
 // choose applies chosen to the entries of p. It returns the records that the picks
 // delete, and the error of the first entry that takes cancel, in the order that the
-// delete reaches the entries.
+// delete reaches the entries. A pick that chosen.Check refuses fails.
 func choose(p planned, chosen Picks) ([]resource.ID, *gorp.RestrictError, error) {
+	if err := chosen.Check(p.Entries); err != nil {
+		return nil, nil, err
+	}
 	var (
 		records   []resource.ID
 		cancelled set.Set[resource.ID]
 	)
 	for _, e := range p.Entries {
-		pick, err := chosen.Of(e)
-		if err != nil {
-			return nil, nil, err
-		}
-		switch pick {
+		switch pick := chosen.Of(e); pick {
 		case EffectCancel:
 			if cancelled == nil {
 				cancelled = set.New[resource.ID]()

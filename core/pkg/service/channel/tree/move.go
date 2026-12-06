@@ -301,9 +301,7 @@ func (s *Service) planHeals(
 			if chosen != nil {
 				e.Choices = []impact.Effect{impact.EffectRetarget, impact.EffectKeep}
 				e.Default = new(impact.EffectRetarget)
-				if e.Effect, err = chosen.Of(e); err != nil {
-					return healing{}, err
-				}
+				e.Effect = chosen.Of(e)
 			}
 			listed.Add(record)
 			if e.Effect == impact.EffectKeep {
