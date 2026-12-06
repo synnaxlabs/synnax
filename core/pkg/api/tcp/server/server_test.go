@@ -189,6 +189,21 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Retrieve", func() {
+		It("Should answer the seq of the commit that the retrieve reads", func(
+			ctx SpecContext,
+		) {
+			s := createServer(ctx)
+			grantRetrieve(ctx)
+			res := MustSucceed(retrieve(
+				testutil.AuthedCtx(ctx, u),
+				apiserver.RetrieveRequest{
+					Where: &server.Where{Key: &filter.Set[server.Key]{Eq: &s.Key}},
+				},
+			))
+			Expect(res.Servers).To(HaveLen(1))
+			Expect(res.Seq).To(BeNumerically(">", uint64(0)))
+		})
+
 		It("Should attach the status", func(ctx SpecContext) {
 			s := createServer(ctx)
 			grantRetrieve(ctx)

@@ -107,6 +107,7 @@ var _ = Describe("Move", func() {
 			DB:        db,
 			HostKey:   node.Identity.HostKey,
 			Status:    statuses,
+			Group:     groups,
 			Retargets: func(id gorp.ReferenceID) bool { return id.Table == "panel" },
 		}))
 		panels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, panel]{

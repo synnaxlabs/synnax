@@ -21,7 +21,6 @@ export * from "@/feature/schematic/link";
 export * from "@/feature/schematic/search";
 export * from "@/feature/schematic/symbol";
 export * from "@/feature/schematic/tree";
-export * from "@/feature/schematic/triggers";
 export * from "@/platform/schematic/external";
 
 const TAB_TYPE = schematic.TYPE_RESOURCE_ID.type;

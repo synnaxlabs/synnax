@@ -52,6 +52,7 @@ import {
   resourceID,
   type RetrieveRequest,
   retrieveRequestZ,
+  retrieveResponseZ,
   type Status,
   type StatusDetailsZodObject,
   statusZ,
@@ -350,7 +351,7 @@ interface RetrieveSchemas<S extends Schemas = Schemas> {
 }
 
 const retrieveResZ = <S extends Schemas = Schemas>(schemas?: S) =>
-  z.object({
+  retrieveResponseZ.extend({
     tasks: payloadZ(schemas)
       .array()
       .default(() => []),
@@ -645,7 +646,7 @@ export class Client extends query.Retriever<
         if (!res.success) throw util.singleQueryError("task", request, res.error);
       }
       const req = retrieveParamsZ.parse(request);
-      const sugared = await this.execRetrieve<S>(req, schemas);
+      const { records: sugared } = await this.execRetrieve<S>(req, schemas);
       util.checkForMultipleOrNoResults("task", req, sugared, isSingle);
       return isSingle ? sugared[0] : sugared;
     }
@@ -656,14 +657,14 @@ export class Client extends query.Retriever<
   private async execRetrieve<S extends Schemas = Schemas>(
     params: RetrieveParams | OneParams | FilterParams,
     schemas?: S,
-  ): Promise<Task<S>[]> {
+  ): Promise<query.Answer<Task<S>>> {
     const res = await this.cfg.unary.send(
       "/task/retrieve",
       params,
       retrieveParamsZ,
       retrieveResZ(schemas),
     );
-    return this.sugar(res.tasks as Payload<S>[], schemas);
+    return { records: this.sugar(res.tasks as Payload<S>[], schemas), seq: res.seq };
   }
 
   /** Rebuilds a cached task with its cached status attached. */
@@ -792,22 +793,27 @@ export class Client extends query.Retriever<
     if (task.status != null) this.cfg.statuses.store.set(task.status);
   }
 
-  private hydrate(task: Task, since: query.Stamp, statusSince: query.Stamp): void {
-    this.store.ingest(task, { since });
+  private hydrate(
+    task: Task,
+    since: query.Stamp,
+    statusSince: query.Stamp,
+    seq?: number,
+  ): void {
+    this.store.ingest(task, { since, seq });
     if (task.status != null && !this.holdsLocal(task.key))
       this.cfg.statuses.store.ingest(task.status, { since: statusSince });
   }
 
-  private async fetchThrough(req: RetrieveRequest): Promise<Task[]> {
+  private async fetchThrough(req: RetrieveRequest): Promise<query.Answer<Task>> {
     const { store: statuses } = this.cfg.statuses;
     // A status that streams in during the fetch is newer than the fetched one.
     return await statuses.track(async (since) => {
-      const tasks = await this.execRetrieve({ ...req, includeStatus: true });
-      tasks.forEach((t) => {
+      const answer = await this.execRetrieve({ ...req, includeStatus: true });
+      answer.records.forEach((t) => {
         if (t.status != null && !this.holdsLocal(t.key))
           statuses.ingest(t.status, { since });
       });
-      return tasks;
+      return answer;
     });
   }
 
@@ -833,9 +839,12 @@ export class Client extends query.Retriever<
     return await this.store.track(
       async (since) =>
         await this.cfg.statuses.store.track(async (statusSince) => {
-          const tasks = await this.execRetrieve({ where, includeStatus: true });
+          const { records: tasks, seq } = await this.execRetrieve({
+            where,
+            includeStatus: true,
+          });
           util.checkForMultipleOrNoResults("task", { where }, tasks, true);
-          this.hydrate(tasks[0], since, statusSince);
+          this.hydrate(tasks[0], since, statusSince, seq);
           return tasks[0];
         }),
     );

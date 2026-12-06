@@ -253,6 +253,7 @@ func (s *Service) Retrieve(
 	}
 	res := RetrieveResponse{
 		Channels: translateChannelsForward(resChannels, s.internal.IsBuiltIn),
+		Seq:      snap.Seq(),
 	}
 	if req.IncludeStatus {
 		statuses, err := s.status.Join[struct{}](

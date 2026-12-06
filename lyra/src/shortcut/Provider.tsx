@@ -153,6 +153,16 @@ export const REDO_COMMAND = "redo";
  * stays with the page, as a native copy.
  */
 export const COPY_COMMAND = "copy";
+/**
+ * Cuts the selection. Its keys default to Mod+X. Where no area provides it, Mod+X stays
+ * with the page, as a native cut.
+ */
+export const CUT_COMMAND = "cut";
+/**
+ * Pastes the clipboard. Its keys default to Mod+V. Where no area provides it, Mod+V
+ * stays with the page, as a native paste.
+ */
+export const PASTE_COMMAND = "paste";
 
 const DEFAULT_BINDINGS: Record<string, string[]> = {
   [CANCEL_COMMAND]: ["Escape"],
@@ -160,6 +170,8 @@ const DEFAULT_BINDINGS: Record<string, string[]> = {
   [UNDO_COMMAND]: ["Mod+Z"],
   [REDO_COMMAND]: ["Mod+Shift+Z"],
   [COPY_COMMAND]: ["Mod+C"],
+  [CUT_COMMAND]: ["Mod+X"],
+  [PASTE_COMMAND]: ["Mod+V"],
 };
 
 const [PendingContext, usePending] = context.create<Binding>({

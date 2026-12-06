@@ -68,7 +68,7 @@ export const iteratorConfigZ = z.object({
   reduction: reductionZ.optional(),
 });
 
-/** Config for an iterator. Pass it to `client.telem.openIterator`. */
+/** Config for an iterator. Pass it to `client.openIterator`. */
 export interface IteratorConfig extends z.input<typeof iteratorConfigZ> {}
 
 /**

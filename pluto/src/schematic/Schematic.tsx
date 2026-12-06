@@ -15,7 +15,6 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
-import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import { box, TimeSpan, unique, xy } from "@synnaxlabs/x";
 import type { IsValidConnection } from "@xyflow/react";
 import {
@@ -83,7 +82,6 @@ export interface SchematicProps extends Omit<
   | "onSelectionDragStop"
 > {
   onSelectionChange?: (selected: string[], options?: SelectionOptions) => void;
-  enableTriggers?: Triggers.Condition;
   /**
    * The items of the context menu, built from the parts in `Schematic.Menu` and the
    * caller's own. Each part reads what the menu acts on from
@@ -144,7 +142,6 @@ export const Schematic = ({
   onNodeDoubleClick,
   onSelectionChange,
   selected,
-  enableTriggers,
   menu,
   editable,
   emptyContent,
@@ -278,7 +275,9 @@ export const Schematic = ({
     onDrop: handleDrop,
   });
 
-  // Inside a group, Escape selects the whole group and leaves it.
+  // Inside a group, Escape selects the whole group and leaves it. With nothing
+  // selected, Escape goes on to the next area.
+  const hasSelection = (selected?.length ?? 0) > 0;
   const handleClearSelection = () => {
     const f = focusRef.current;
     if (f == null) select([]);
@@ -664,13 +663,12 @@ export const Schematic = ({
             onSelectAll={handleSelectAll}
             onDuplicate={duplicating.duplicate}
             onSelectKind={handleSelectKind}
-            onClearSelection={handleClearSelection}
+            onClearSelection={hasSelection ? handleClearSelection : undefined}
             onUndo={undo}
             onRedo={redo}
             onGroup={handleGroup}
             onUngroup={handleUngroup}
             onToggleLock={handleToggleLock}
-            enabled={enableTriggers}
             editable={editable}
             menuKeys={editable ? (selected ?? []) : []}
             onOpenMenu={menu == null ? undefined : handleOpenMenu}
