@@ -132,10 +132,12 @@ var _ = Describe("Move", func() {
 			},
 		}))
 		Expect(channels.Heal(ctx)).To(Succeed())
-		svc = MustSucceed(tree.OpenService(tree.ServiceConfig{
-			Channel:  channels,
-			Group:    groups,
-			RecordOf: recordOf,
+		svc = MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
+			Channel:     channels,
+			Group:       groups,
+			RecordOf:    recordOf,
+			DB:          db,
+			TextHolders: map[resource.Type]tree.TextHolder{},
 		}))
 	})
 

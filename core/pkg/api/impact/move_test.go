@@ -65,7 +65,7 @@ var _ = Describe("Channel moves", Ordered, func() {
 			Held:    apiauth.HeldTables(),
 			Mirrors: channel.MirrorTables(),
 		}))
-		answer = bind.Read(binder, svc.Plan)
+		answer = svc.PlanHandler(binder)
 		plan = movePlanOf(answer)
 		applyAnswer = svc.ApplyHandler(binder)
 		apply = movePlanOf(applyAnswer)

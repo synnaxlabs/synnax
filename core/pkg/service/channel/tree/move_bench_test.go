@@ -91,10 +91,12 @@ func openMoveBench(b *testing.B) moveBench {
 	if err = m.channels.Heal(ctx); err != nil {
 		b.Fatalf("failed to start healing: %v", err)
 	}
-	if m.svc, err = tree.OpenService(tree.ServiceConfig{
-		Channel:  m.channels,
-		Group:    m.groups,
-		RecordOf: recordOf,
+	if m.svc, err = tree.OpenService(ctx, tree.ServiceConfig{
+		Channel:     m.channels,
+		Group:       m.groups,
+		RecordOf:    recordOf,
+		DB:          m.db,
+		TextHolders: map[resource.Type]tree.TextHolder{},
 	}); err != nil {
 		b.Fatalf("failed to open the tree: %v", err)
 	}

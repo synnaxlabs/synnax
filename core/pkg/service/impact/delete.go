@@ -94,7 +94,7 @@ func (s *Service) planDelete(
 			return planned{}, err
 		}
 	}
-	s.addEntries(&p, removed)
+	held := s.addEntries(&p, removed)
 	added := false
 	for _, b := range p.batches {
 		if b.deleter.Entries == nil {
@@ -104,10 +104,16 @@ func (s *Service) planDelete(
 		if err != nil {
 			return planned{}, err
 		}
-		p.Entries = append(p.Entries, more...)
-		added = added || len(more) > 0
+		for _, e := range more {
+			if !foldNotes(&p, held, e) {
+				p.Entries = append(p.Entries, e)
+				added = true
+			}
+		}
 		for _, e := range hidden {
-			p.Hidden.count(e.Effect)
+			if !foldNotes(&p, held, e) {
+				p.Hidden.count(e.Effect)
+			}
 		}
 	}
 	if added {
@@ -170,8 +176,12 @@ func (s *Service) orderBatches(p *planned, removed map[resource.ID]int) error {
 // first of its effects in the order restrict, cascade, detach, and counts in p.Kept
 // each other record that keeps a weak link. A holder in removed gets neither, since p
 // deletes it. A restrict entry offers cancel, and delete only when the service has a
-// Deleter for the type of its record.
-func (s *Service) addEntries(p *planned, removed map[resource.ID]int) {
+// Deleter for the type of its record. It returns the effect of each record with an
+// entry, and no effect for each record that p.Kept counts.
+func (s *Service) addEntries(
+	p *planned,
+	removed map[resource.ID]int,
+) map[resource.ID]Effect {
 	var restricts, cascades, detaches int
 	for _, b := range p.batches {
 		restricts += len(b.effects.Restricts)
@@ -224,6 +234,19 @@ func (s *Service) addEntries(p *planned, removed map[resource.ID]int) {
 			add(e, EffectDetach)
 		}
 	}
+	s.countKept(p, effectOf, removed)
+	slices.SortFunc(p.Entries, CompareEntries)
+	return effectOf
+}
+
+// countKept counts in p.Kept each record that keeps a weak link and holds no entry of
+// effectOf, and gives it no effect in effectOf. A holder in removed is not counted,
+// since p deletes it.
+func (s *Service) countKept(
+	p *planned,
+	effectOf map[resource.ID]Effect,
+	removed map[resource.ID]int,
+) {
 	for _, b := range p.batches {
 		for _, e := range b.effects.Weak {
 			record := s.cfg.RecordOf(e.Holder)
@@ -233,7 +256,27 @@ func (s *Service) addEntries(p *planned, removed map[resource.ID]int) {
 			}
 		}
 	}
-	slices.SortFunc(p.Entries, CompareEntries)
+}
+
+// foldNotes gives the notes of e, an entry that a Deleter adds beyond the holders, to
+// the entry that p already gives its record, and reports true, so each record keeps one
+// entry and a note never sets its effect. A record that p.Kept counts leaves the count,
+// and foldNotes reports false, so e takes its place.
+func foldNotes(p *planned, held map[resource.ID]Effect, e Entry) bool {
+	effect, ok := held[e.Record]
+	if !ok {
+		return false
+	}
+	if effect == "" {
+		delete(held, e.Record)
+		p.Kept--
+		return false
+	}
+	i := slices.IndexFunc(p.Entries, func(x Entry) bool { return x.Record == e.Record })
+	notes := slices.Concat(p.Entries[i].Notes, e.Notes)
+	slices.Sort(notes)
+	p.Entries[i].Notes = slices.Compact(notes)
+	return true
 }
 
 func hasKey[V any](m map[resource.ID]V, k resource.ID) bool {
@@ -271,11 +314,11 @@ func compareRecords(a, b resource.ID) int {
 
 // Token returns the token of p, the plan of a change to records as the caller sees it:
 // a hash of kind, values, the records in sorted order, each visible entry's record,
-// effect, and path, and the hidden counts. kind names the change as its API arm does,
-// so two kinds of change never share a token. values are what the change holds beyond
-// its records, such as the new name of a rename, so two changes of one kind to the same
-// records never share a token. The token detects a stale view, not a forged one, so it
-// needs no cryptographic hash.
+// effect, path, and notes, and the hidden counts. kind names the change as its API arm
+// does, so two kinds of change never share a token. values are what the change holds
+// beyond its records, such as the new name of a rename, so two changes of one kind to
+// the same records never share a token. The token detects a stale view, not a forged
+// one, so it needs no cryptographic hash.
 func Token(kind string, records []resource.ID, p Plan, values ...string) string {
 	sorted := records
 	if !slices.IsSortedFunc(records, compareRecords) {
@@ -302,6 +345,10 @@ func Token(kind string, records []resource.ID, p Plan, values ...string) string 
 		h.String(string(e.Effect))
 		h.Bool(e.Path != nil)
 		h.String(lo.FromPtr(e.Path))
+		h.Len(len(e.Notes))
+		for _, n := range e.Notes {
+			h.String(string(n))
+		}
 	}
 	for _, n := range []uint32{
 		p.Hidden.Restrict,

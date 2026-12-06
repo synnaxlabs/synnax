@@ -947,8 +947,12 @@ func (l *Layer) BindTo(t Transport) {
 	t.ChannelCreate.BindHandler(bind.Write(l.binder, l.Channel.Create))
 	t.ChannelRetrieve.BindHandler(bind.Read(l.binder, l.Channel.Retrieve))
 	t.ConnectivityCheck.BindHandler(l.Connectivity.Check)
-	t.ChannelDelete.BindHandler(bind.Write(l.binder, l.Channel.Delete))
-	t.ImpactPlan.BindHandler(bind.Read(l.binder, l.Impact.Plan))
+	t.ChannelDelete.BindHandler(bind.WritePrepared(
+		l.binder,
+		l.Channel.PrepareDelete,
+		l.Channel.Delete,
+	))
+	t.ImpactPlan.BindHandler(l.Impact.PlanHandler(l.binder))
 	t.ImpactApply.BindHandler(l.Impact.ApplyHandler(l.binder))
 	t.ChannelCountLimited.BindHandler(bind.Read(l.binder, l.Channel.CountLimited))
 	t.ChannelDispatch.BindHandler(bind.Write(l.binder, l.Channel.Dispatch))
