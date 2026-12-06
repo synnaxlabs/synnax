@@ -40,7 +40,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -242,7 +241,7 @@ var _ = Describe("Routes", Ordered, func() {
 		tr := MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
 			Channel:  layer.Channel,
 			Group:    layer.Group,
-			RecordOf: taskconfig.RecordOf,
+			RecordOf: layer.TaskHolders.RecordOf,
 			DB:       db,
 			TextHolders: map[resource.Type]tree.TextHolder{
 				resource.TypeArc:     holder,
