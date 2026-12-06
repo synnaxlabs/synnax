@@ -14,9 +14,13 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
+
+#include "x/go/json/pb/json.pb.h"
 
 namespace x::json {
 
@@ -47,6 +51,12 @@ struct InferredField {
 
     static InferredField parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::x::json::pb::InferredField;
+    [[nodiscard]] std::pair<::x::json::pb::InferredField, x::errors::Error>
+    to_proto() const;
+    static std::pair<InferredField, x::errors::Error>
+    from_proto(const ::x::json::pb::InferredField &pb);
 };
 
 /// @brief Shape is the layout of one cluster of JSON documents, from one or more
@@ -73,5 +83,10 @@ struct Shape {
 
     static Shape parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::x::json::pb::Shape;
+    [[nodiscard]] std::pair<::x::json::pb::Shape, x::errors::Error> to_proto() const;
+    static std::pair<Shape, x::errors::Error>
+    from_proto(const ::x::json::pb::Shape &pb);
 };
 }

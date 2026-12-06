@@ -21,6 +21,7 @@
 #include "client/cpp/enumeration/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/filter/json.gen.h"
+#include "x/cpp/json/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/payload/json.gen.h"
 #include "x/cpp/payload/number.h"
@@ -326,6 +327,54 @@ inline x::json::json States::to_json() const {
     x::json::json j = x::json::json::object();
     j["enumeration"] = this->enumeration.to_json();
     j["words"] = x::json::to_array(this->words);
+    return j;
+}
+
+inline Sample Sample::parse(x::json::Parser parser) {
+    return Sample{
+        .format = parser.field<std::string>("format"),
+        .payload = parser.field<std::string>("payload"),
+        .truncated = parser.field<bool>("truncated"),
+    };
+}
+
+inline x::json::json Sample::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["format"] = this->format;
+    j["payload"] = this->payload;
+    j["truncated"] = this->truncated;
+    return j;
+}
+
+inline ShapesRequest ShapesRequest::parse(x::json::Parser parser) {
+    return ShapesRequest{
+        .documents = parser.field<std::vector<std::vector<std::uint8_t>>>(
+            "documents",
+            std::vector<std::vector<std::uint8_t>>{}
+        ),
+    };
+}
+
+inline x::json::json ShapesRequest::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["documents"] = x::json::to_array(this->documents);
+    return j;
+}
+
+inline ShapesResponse ShapesResponse::parse(x::json::Parser parser) {
+    return ShapesResponse{
+        .samples = parser.field<std::vector<Sample>>("samples", std::vector<Sample>{}),
+        .shapes = parser.field<std::vector<::x::json::Shape>>(
+            "shapes",
+            std::vector<::x::json::Shape>{}
+        ),
+    };
+}
+
+inline x::json::json ShapesResponse::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["samples"] = x::json::to_array(this->samples);
+    j["shapes"] = x::json::to_array(this->shapes);
     return j;
 }
 

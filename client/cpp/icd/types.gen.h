@@ -25,6 +25,7 @@
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/json/types.gen.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/payload/number.h"
 #include "x/cpp/payload/types.gen.h"
@@ -39,12 +40,15 @@ namespace synnax::icd {
 
 struct JSONBaseMatch;
 struct Word;
+struct Sample;
+struct ShapesRequest;
 struct Where;
 struct Cursor;
 struct BaseField;
 struct ReadBinding;
 struct WriteBaseBinding;
 struct States;
+struct ShapesResponse;
 struct Checksum;
 struct Order;
 struct TextBaseField;
@@ -111,6 +115,41 @@ struct Word {
     to_proto() const;
     static std::pair<Word, x::errors::Error>
     from_proto(const ::service::icd::pb::Word &pb);
+};
+
+/// @brief Sample is a document that a sample read, as a person reads it.
+struct Sample {
+    /// @brief format is the format of the whole document.
+    std::string format;
+    /// @brief payload is the start of the document, from at most 16 KiB: text when the
+    /// format is json or text, and hex digits otherwise.
+    std::string payload;
+    /// @brief truncated is true when the Core cut the document at the sample limit.
+    bool truncated = false;
+
+    static Sample parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::icd::pb::Sample;
+    [[nodiscard]] std::pair<::api::icd::pb::Sample, x::errors::Error> to_proto() const;
+    static std::pair<Sample, x::errors::Error>
+    from_proto(const ::api::icd::pb::Sample &pb);
+};
+
+/// @brief ShapesRequest asks for the shapes of documents that a client read from a
+/// device.
+struct ShapesRequest {
+    /// @brief documents are the documents, such as the bodies of responses, in order.
+    std::vector<std::vector<std::uint8_t>> documents;
+
+    static ShapesRequest parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::icd::pb::ShapesRequest;
+    [[nodiscard]] std::pair<::api::icd::pb::ShapesRequest, x::errors::Error>
+    to_proto() const;
+    static std::pair<ShapesRequest, x::errors::Error>
+    from_proto(const ::api::icd::pb::ShapesRequest &pb);
 };
 
 /// @brief ConstantTimestampDefault is one fixed timestamp.
@@ -601,6 +640,25 @@ struct States {
     to_proto() const;
     static std::pair<States, x::errors::Error>
     from_proto(const ::service::icd::pb::States &pb);
+};
+
+/// @brief ShapesResponse holds the documents of a request and the shapes of its JSON
+/// documents.
+struct ShapesResponse {
+    /// @brief samples are the documents as a person reads them, in the order of the
+    /// request.
+    std::vector<Sample> samples;
+    /// @brief shapes are the shapes of the JSON documents.
+    std::vector<::x::json::Shape> shapes;
+
+    static ShapesResponse parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::icd::pb::ShapesResponse;
+    [[nodiscard]] std::pair<::api::icd::pb::ShapesResponse, x::errors::Error>
+    to_proto() const;
+    static std::pair<ShapesResponse, x::errors::Error>
+    from_proto(const ::api::icd::pb::ShapesResponse &pb);
 };
 
 /// @brief Checksum is the CRC that ends a sync frame and covers every byte before it.
