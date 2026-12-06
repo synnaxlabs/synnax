@@ -546,9 +546,9 @@ const commandChannels = (
   });
 };
 
-/** The config of a task that writes to one device. */
+/** The config of a task that writes to one device, or to none yet. */
 interface DeviceConfig {
-  device: device.Key;
+  device?: device.Key;
 }
 
 /** Reads the writes of the tasks of one type. */
