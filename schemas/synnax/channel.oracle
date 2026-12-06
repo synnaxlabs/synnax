@@ -402,6 +402,13 @@ APIChannel struct {
             retrieve the calculation.
         """
     }
+    calculation uuid?               {
+        @cpp omit
+        @doc value """
+            is the key of the calculation that writes the channel. It is set only when
+            the caller can retrieve the calculation.
+        """
+    }
 
     @cpp name      "Channel"
     @create

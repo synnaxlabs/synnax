@@ -130,7 +130,10 @@ type Channel struct {
 	Description string `protobuf:"bytes,16,opt,name=description,proto3" json:"description,omitempty"`
 	// calculated is true if a calculation writes the channel, whether or not the caller
 	// can retrieve the calculation.
-	Calculated    bool `protobuf:"varint,17,opt,name=calculated,proto3" json:"calculated,omitempty"`
+	Calculated bool `protobuf:"varint,17,opt,name=calculated,proto3" json:"calculated,omitempty"`
+	// calculation is the key of the calculation that writes the channel. It is set only
+	// when the caller can retrieve the calculation.
+	Calculation   *string `protobuf:"bytes,18,opt,name=calculation,proto3,oneof" json:"calculation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -275,6 +278,13 @@ func (x *Channel) GetCalculated() bool {
 		return x.Calculated
 	}
 	return false
+}
+
+func (x *Channel) GetCalculation() string {
+	if x != nil && x.Calculation != nil {
+		return *x.Calculation
+	}
+	return ""
 }
 
 // Cursor is a position in an order of channels: the sort value and the key of a
@@ -551,7 +561,7 @@ var File_core_pkg_api_channel_pb_channel_proto protoreflect.FileDescriptor
 
 const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\n" +
-	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a'core/pkg/service/status/pb/status.proto\x1a\x1dx/go/control/pb/control.proto\"\xc2\x04\n" +
+	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a'core/pkg/service/status/pb/status.proto\x1a\x1dx/go/control/pb/control.proto\"\xf9\x04\n" +
 	"\aChannel\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -575,10 +585,12 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\vdescription\x18\x10 \x01(\tR\vdescription\x12\x1e\n" +
 	"\n" +
 	"calculated\x18\x11 \x01(\bR\n" +
-	"calculatedB\t\n" +
+	"calculated\x12%\n" +
+	"\vcalculation\x18\x12 \x01(\tH\x03R\vcalculation\x88\x01\x01B\t\n" +
 	"\a_statusB\b\n" +
 	"\x06_groupB\a\n" +
-	"\x05_pathJ\x04\b\x0e\x10\x0f\"<\n" +
+	"\x05_pathB\x0e\n" +
+	"\f_calculationJ\x04\b\x0e\x10\x0f\"<\n" +
 	"\x06Cursor\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01B\a\n" +

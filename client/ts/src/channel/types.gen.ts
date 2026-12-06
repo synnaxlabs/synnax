@@ -251,6 +251,11 @@ export const payloadZ = z.object({
    * can retrieve the calculation.
    */
   calculated: z.boolean().default(false),
+  /**
+   * calculation is the key of the calculation that writes the channel. It is set only
+   * when the caller can retrieve the calculation.
+   */
+  calculation: z.uuid().optional(),
 });
 export interface Payload extends z.infer<typeof payloadZ> {}
 

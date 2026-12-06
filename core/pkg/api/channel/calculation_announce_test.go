@@ -175,13 +175,12 @@ var _ = Describe("Calculation announcements", func() {
 		}
 		return out
 	}
-	// calculatedSets returns the value of each set of calculated in batches, by
-	// channel.
-	calculatedSets := func(batches []batch) map[channel.Key][]any {
+	// sets returns the value of each set of field in batches, by channel.
+	sets := func(field string, batches []batch) map[channel.Key][]any {
 		out := map[channel.Key][]any{}
 		for _, b := range batches {
 			for _, a := range b.Actions {
-				if a.Set != nil && a.Set.Path[0] == "calculated" {
+				if a.Set != nil && a.Set.Path[0] == field {
 					out[b.Key] = append(out[b.Key], a.Set.Value)
 				}
 			}
@@ -253,6 +252,9 @@ var _ = Describe("Calculation announcements", func() {
 			rename(ctx, witness)
 			received := until(witness)
 			Expect(expressions(received)).To(Equal([]string{times(visible, 2)}))
+			Expect(sets("calculation", received)).To(Equal(map[channel.Key][]any{
+				open1.Key(): {calcOf(ctx, open1.Key()).Key.String()},
+			}))
 			Expect(received).To(ContainElement(SatisfyAll(
 				HaveField("Key", open2.Key()),
 				HaveField("Actions", ContainElement(HaveField("Rename", Not(BeNil())))),
@@ -289,7 +291,7 @@ var _ = Describe("Calculation announcements", func() {
 			rename(ctx, witness)
 			received := until(witness)
 			Expect(expressions(received)).To(BeEmpty())
-			Expect(calculatedSets(received)).To(Equal(map[channel.Key][]any{
+			Expect(sets("calculated", received)).To(Equal(map[channel.Key][]any{
 				output.Key(): {true, false},
 			}))
 		},
@@ -331,11 +333,14 @@ var _ = Describe("Calculation announcements", func() {
 			})).To(Succeed())
 			rename(ctx, witness)
 			received := until(witness)
-			Expect(calculatedSets(received)).To(Equal(map[channel.Key][]any{
+			Expect(sets("calculated", received)).To(Equal(map[channel.Key][]any{
 				shownOut.Key:  {false},
 				hiddenOut.Key: {false},
 			}))
 			Expect(expressions(received)).To(Equal([]string{""}))
+			Expect(sets("calculation", received)).To(Equal(map[channel.Key][]any{
+				shownOut.Key: {nil},
+			}))
 			Expect(slices.ContainsFunc(received, func(b batch) bool {
 				return b.Key == hiddenOut.Key && slices.Contains(paths(b), "expression")
 			})).To(BeFalse())
@@ -399,7 +404,7 @@ var _ = Describe("Calculation announcements", func() {
 			rename(ctx, witness)
 			received := until(witness)
 			Expect(expressions(received)).To(BeEmpty())
-			Expect(calculatedSets(received)[out.Key]).To(Equal([]any{true}))
+			Expect(sets("calculated", received)[out.Key]).To(Equal([]any{true}))
 		},
 		SpecTimeout(60*time.Second),
 	)
@@ -430,7 +435,7 @@ var _ = Describe("Calculation announcements", func() {
 			rename(ctx, witness)
 			received := until(witness)
 			Expect(expressions(received)).To(BeEmpty())
-			Expect(calculatedSets(received)).To(Equal(map[channel.Key][]any{
+			Expect(sets("calculated", received)).To(Equal(map[channel.Key][]any{
 				output.Key(): {true, false},
 			}))
 		},
@@ -519,7 +524,11 @@ var _ = Describe("Calculation announcements", func() {
 			func(ctx SpecContext) {
 				Expect(retype(ctx, resource.ID{Type: resource.TypeCalculation})).
 					To(Equal([][][]string{
-						{{"data_type"}, {"calculated"}, {"expression", "operations"}},
+						{
+							{"data_type"},
+							{"calculated"},
+							{"expression", "operations", "calculation"},
+						},
 					}))
 			},
 			SpecTimeout(60*time.Second),

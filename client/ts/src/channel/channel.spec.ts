@@ -830,14 +830,8 @@ describe("cached reads", () => {
         );
         expect(res.map(({ key }) => key)).toEqual(keys);
         // One fetch of the channels, then one read of their statuses.
-        const reads = retrievesOf(count, keys).map((req) =>
-          channel.retrieveRequestZ.parse(req),
-        );
-        expect(reads.map(({ includeStatus }) => includeStatus === true)).toEqual([
-          false,
-          true,
-        ]);
-        expect(count.to("/status/retrieve")).toHaveLength(0);
+        expect(retrievesOf(count, keys)).toHaveLength(1);
+        expect(count.to("/status/retrieve")).toHaveLength(1);
       },
     );
 
@@ -1218,8 +1212,8 @@ describe("cached reads", () => {
           expect(cached.key).toBe(calc.key);
           expect(cached.status).toBeUndefined();
           await sleep.sleep(TimeSpan.milliseconds(REFETCH_WINDOW));
-          expect(count.to("/status/retrieve")).toEqual([]);
-          expect(retrievesOf(count, [calc.key])).toHaveLength(1);
+          expect(count.to("/status/retrieve")).toHaveLength(1);
+          expect(retrievesOf(count, [calc.key])).toEqual([]);
         } finally {
           stop();
         }
@@ -1240,33 +1234,40 @@ describe("cached reads", () => {
       try {
         await Promise.all(keys.map(async (key) => await local.channels.retrieve(key)));
         await sleep.sleep(TimeSpan.milliseconds(REFETCH_WINDOW));
-        expect(count.to("/status/retrieve")).toEqual([]);
-        expect(retrievesOf(count, keys)).toHaveLength(1);
+        expect(count.to("/status/retrieve")).toHaveLength(1);
+        expect(retrievesOf(count, keys)).toEqual([]);
       } finally {
         stops.forEach((stop) => stop());
       }
     });
 
-    it("should deliver a status written after a fetch found none", async () => {
-      const { calc, source } = await createCalculated();
-      const local = createTestClient();
-      await local.channels.retrieve([calc.key]);
-      const seen: (channel.Status | undefined)[] = [];
-      const stop = local.channels.watch(calc.key).onChange((cached) => {
-        if (query.isLive(cached)) seen.push(cached.status);
-      });
-      await waitForStreamLive(local.connection);
-      try {
-        await local.channels.retrieve(calc.key);
-        await client.channels.delete(source.key);
-        await expect.poll(() => seen.at(-1)?.message).toBe(FAILED);
-      } finally {
-        stop();
-      }
-    });
+    it(
+      "should deliver a status written after a fetch found none with no request",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const { calc, source } = await createCalculated();
+        const local = createTestClient();
+        await local.channels.retrieve([calc.key]);
+        const seen: (channel.Status | undefined)[] = [];
+        const stop = local.channels.watch(calc.key).onChange((cached) => {
+          if (query.isLive(cached)) seen.push(cached.status);
+        });
+        await waitForStreamLive(local.connection);
+        try {
+          await local.channels.retrieve(calc.key);
+          const count = await countRequests(local);
+          await client.channels.delete(source.key);
+          await expect.poll(() => seen.at(-1)?.message).toBe(FAILED);
+          expect(retrievesOf(count, [calc.key])).toEqual([]);
+          expect(count.to("/status/retrieve")).toEqual([]);
+        } finally {
+          stop();
+        }
+      },
+    );
 
     it(
-      "should read the cached channels once for a calculation that it does not hold",
+      "should send no request for the status of a calculation that it does not hold",
       { retry: RECONCILE_RETRY },
       async () => {
         const held = await createCalculatedWithoutStatus();
@@ -1276,63 +1277,17 @@ describe("cached reads", () => {
         await local.connect();
         await waitForStreamLive(local.connection);
         const count = await countRequests(local);
-        const { owner } = await breakCalculation(other);
-        assert(owner != null);
-        await expect.poll(() => retrievesOf(count, [held.key])).toHaveLength(1);
-        const messages: string[] = [];
-        const stop = local.statuses.onWrite((st) => {
-          if (st.owner?.key === owner.key) messages.push(st.message);
-        });
+        const names: string[] = [];
+        const stop = local.statuses.onWrite((st) => names.push(st.name));
         try {
-          await remote.statuses.set({
-            owner,
-            name: other.calc.name,
-            variant: "error",
-            message: "failed again",
-            time: TimeStamp.now(),
-          });
-          await expect.poll(() => messages).toContain("failed again");
+          await breakCalculation(other);
+          await expect.poll(() => names).toContain(other.calc.name);
           await sleep.sleep(TimeSpan.milliseconds(REFETCH_WINDOW));
-          expect(retrievesOf(count, [held.key])).toHaveLength(1);
+          expect(retrievesOf(count, [held.key])).toEqual([]);
+          expect(count.to("/status/retrieve")).toEqual([]);
         } finally {
           stop();
         }
-      },
-    );
-
-    it(
-      "should read only the channels that entered the cache after the last read",
-      { retry: RECONCILE_RETRY },
-      async () => {
-        const first = await createCalculatedWithoutStatus();
-        const other = await createCalculated();
-        const local = createTestClient();
-        await local.channels.retrieve([first.key]);
-        await local.connect();
-        await waitForStreamLive(local.connection);
-        const count = await countRequests(local);
-        const { owner } = await breakCalculation(other);
-        assert(owner != null);
-        await expect.poll(() => retrievesOf(count, [first.key])).toHaveLength(1);
-        const second = await createCalculatedWithoutStatus();
-        await local.channels.retrieve([second.key]);
-        const before = retrievesOf(count, [second.key]).length;
-        await remote.statuses.set({
-          owner,
-          name: other.calc.name,
-          variant: "error",
-          message: "failed again",
-          time: TimeStamp.now(),
-        });
-        await expect
-          .poll(() => retrievesOf(count, [second.key]))
-          .toHaveLength(before + 1);
-        const read = channel.retrieveRequestZ.parse(
-          retrievesOf(count, [second.key]).at(-1),
-        );
-        expect(read.includeStatus).toBe(true);
-        expect(read.where?.key?.in).not.toContain(first.key);
-        expect(retrievesOf(count, [first.key])).toHaveLength(1);
       },
     );
 
