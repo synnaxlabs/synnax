@@ -538,7 +538,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			pass := MustSucceed(svc.PrepareUngroup(ctx, keys))
 			later := createArc(ctx, fn(f.Name+"."+ch.Name))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.ApplyUngroup(ctx, tx, keys, pass, "", nil)
+				_, err := svc.ApplyUngroup(ctx, tx, keys, pass, "")
 				return err
 			})).To(Succeed())
 			Expect(arcText(ctx, later)).To(Equal(fn(ch.Name)))
@@ -616,7 +616,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 		keys := []group.Key{outer.Key, inner.Key}
 		pass := MustSucceed(svc.PrepareUngroup(ctx, keys))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := svc.ApplyUngroup(ctx, tx, keys, pass, "", nil)
+			_, err := svc.ApplyUngroup(ctx, tx, keys, pass, "")
 			return err
 		})).To(Succeed())
 		Expect(arcText(ctx, a)).To(Equal(fn(x.Name + " + " + y.Name)))
