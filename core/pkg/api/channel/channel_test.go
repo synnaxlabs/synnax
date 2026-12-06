@@ -104,6 +104,17 @@ var _ = Describe("Service", func() {
 				apichannel.CreateRequest{Channels: channels},
 			)
 		}
+		// hidden matches a denial that names no record to u.
+		hidden := func() types.GomegaMatcher {
+			return SatisfyAll(
+				MatchError(access.ErrDenied),
+				MatchError(fmt.Sprintf(
+					"%s cannot retrieve a record that it cannot retrieve: %s",
+					u.ResourceID(),
+					access.ErrDenied,
+				)),
+			)
+		}
 		BeforeEach(func(ctx SpecContext) {
 			u = MustSucceed(rbactestutil.CreateUser(
 				ctx,
@@ -130,8 +141,7 @@ var _ = Describe("Service", func() {
 		It(
 			"Should refuse a calculation that reads a channel the subject cannot read",
 			func(ctx SpecContext) {
-				Expect(create(ctx, calculate(secret.Name))).
-					Error().To(MatchError(access.ErrDenied))
+				Expect(create(ctx, calculate(secret.Name))).Error().To(hidden())
 			},
 		)
 		It(
@@ -187,8 +197,7 @@ var _ = Describe("Service", func() {
 					Virtual:     true,
 				}
 				calc.Expression = fmt.Sprintf("return %s * 2", stored.Name)
-				Expect(create(ctx, plain, calc)).
-					Error().To(MatchError(access.ErrDenied))
+				Expect(create(ctx, plain, calc)).Error().To(hidden())
 				Expect(retrieveChannel(ctx, calc.Key).Expression).
 					To(Equal(fmt.Sprintf("return %s * 2", public.Name)))
 			},
@@ -835,6 +844,57 @@ var _ = Describe("Service", func() {
 				nil,
 			),
 		)
+	})
+
+	Describe("EnforceData", func() {
+		var (
+			ch      channel.Channel
+			subject user.User
+		)
+		BeforeEach(func(ctx SpecContext) {
+			ch = createChannel(ctx, telem.Float32T)
+			subject = MustSucceed(rbactestutil.CreateUser(
+				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
+			))
+		})
+		enforce := func(ctx SpecContext, keys ...channel.Key) error {
+			return apichannel.EnforceData(ctx, db, rbacSvc, subject.ResourceID(), keys)
+		}
+		data := func() resource.ID {
+			return framer.ResourceIDs(channel.Keys{ch.Key()})[0]
+		}
+		retrieve := []access.Action{access.ActionRetrieve}
+
+		It("Should pass no keys", func(ctx SpecContext) {
+			Expect(enforce(ctx)).To(Succeed())
+		})
+
+		It("Should pass a subject that can retrieve the data", func(ctx SpecContext) {
+			grantOn(ctx, subject.ResourceID(), retrieve, data())
+			Expect(enforce(ctx, ch.Key())).To(Succeed())
+		})
+
+		It("Should name the data when the subject can retrieve only the channel", func(
+			ctx SpecContext,
+		) {
+			grantOn(ctx, subject.ResourceID(), retrieve, channel.ResourceID(ch.Key()))
+			Expect(enforce(ctx, ch.Key())).To(MatchError(
+				access.Denied(subject.ResourceID(), access.ActionRetrieve, data()),
+			))
+		})
+
+		It("Should name no record when the subject cannot retrieve the channel", func(
+			ctx SpecContext,
+		) {
+			Expect(enforce(ctx, ch.Key())).To(SatisfyAll(
+				MatchError(access.ErrDenied),
+				MatchError(fmt.Sprintf(
+					"%s cannot retrieve a record that it cannot retrieve: %s",
+					subject.ResourceID(),
+					access.ErrDenied,
+				)),
+			))
+		})
 	})
 
 	Describe("Dispatch group move", func() {
