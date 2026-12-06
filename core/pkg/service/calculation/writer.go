@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -104,16 +103,16 @@ func (w Writer) attach(c Calculation, acts ...Action) {
 	})
 }
 
-// CreateOutput creates c with a new output: a virtual channel named name in the group
-// with key group, or at the root when group is nil, typed by the expression of c, with
-// a free index that timestamps it. It returns the output, then its index. It returns an
-// error wrapping validate.ErrValidation when c names an output or the output is not
-// valid, with the path of the field at fault, and fails as Create does.
+// CreateOutput creates c with a new output: a virtual channel with the name, group, and
+// description of output, at the root when output has no group, typed by the expression
+// of c, with a free index that timestamps it. It sets every other field of output. It
+// returns the output, then its index. It returns an error wrapping
+// validate.ErrValidation when c names an output or the output is not valid, with the
+// path of the field at fault, and fails as Create does.
 func (w Writer) CreateOutput(
 	ctx context.Context,
 	c *Calculation,
-	name string,
-	group *group.Key,
+	output channel.Channel,
 ) ([]channel.Channel, error) {
 	if c.Output != 0 {
 		return nil, validate.PathedError(errors.Wrap(
@@ -124,11 +123,12 @@ func (w Writer) CreateOutput(
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
-	output := channel.Channel{
-		Name:        name,
+	output = channel.Channel{
+		Name:        output.Name,
+		Group:       output.Group,
+		Description: output.Description,
 		Virtual:     true,
 		Leaseholder: node.KeyFree,
-		Group:       group,
 	}
 	result, err := w.newAnalyzer().AnalyzeExpression(
 		ctx,

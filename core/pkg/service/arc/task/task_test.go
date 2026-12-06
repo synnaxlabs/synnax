@@ -4590,8 +4590,7 @@ var _ = Describe("Task", Ordered, func() {
 					created, err := calcSvc.NewWriter(tx).CreateOutput(
 						ctx,
 						&record,
-						"oor_calc_"+uuid.New().String()[:8],
-						nil,
+						channel.Channel{Name: "oor_calc_" + uuid.New().String()[:8]},
 					)
 					if err == nil {
 						calc = created[0]

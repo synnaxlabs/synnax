@@ -142,7 +142,7 @@ func (f *actionFeed[K, A]) append(c gorp.Commit, fr framer.Frame) framer.Frame {
 func (f *actionFeed[K, A]) records() map[channel.Key]Record {
 	r := Record{Of: recordOf(unmarshalKey[K], f.cfg.Resource)}
 	if f.cfg.BatchChecks != nil {
-		r.Check = func(sample []byte) (check, error) { return f.checks.get(sample) }
+		r.Check = func(sample []byte) (check, bool) { return f.checks.get(sample) }
 	}
 	return map[channel.Key]Record{f.ch.Key(): r}
 }

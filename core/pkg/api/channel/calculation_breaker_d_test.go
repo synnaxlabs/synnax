@@ -226,7 +226,7 @@ var _ = Describe("Old API breaker d", func() {
 	})
 
 	Describe("Status", func() {
-		It("Should compose the status with the channel as its owner", func(
+		It("Should compose the status with the calculation as its owner", func(
 			ctx SpecContext,
 		) {
 			input := createChannel(ctx, telem.Float32T)
@@ -251,7 +251,12 @@ var _ = Describe("Old API breaker d", func() {
 				g.Expect(res.Channels[0].Status).ToNot(BeNil())
 				st = res.Channels[0].Status
 			}).Should(Succeed())
-			Expect(st.Owner).To(Equal(new(channel.ResourceID(ch.Key))))
+			var c calculation.Calculation
+			Expect(layer.Calculation.NewRetrieve().
+				Where(calculation.MatchOutputs(ch.Key)).
+				Entry(&c).
+				Exec(ctx, db)).To(Succeed())
+			Expect(st.Owner).To(Equal(new(calculation.ResourceID(c.Key))))
 		})
 	})
 

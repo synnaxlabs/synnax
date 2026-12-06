@@ -17,16 +17,16 @@ import { Panel } from "@/platform/panel";
 import { Session } from "@/session";
 
 /**
- * Returns whether a channel opens in a log instead of a plot. A virtual channel with no
- * expression has no stored data to plot, and an index plots as a diagonal line, so a
- * log shows their samples. A calculated channel plots like a stored one.
+ * Returns whether a channel opens in a log instead of a plot. A virtual channel that no
+ * calculation writes has no stored data to plot, and an index plots as a diagonal line,
+ * so a log shows their samples. A calculated channel plots like a stored one.
  */
 export const opensInLog = ({
   virtual,
-  expression,
+  calculated,
   isIndex,
-}: Pick<channel.Payload, "virtual" | "expression" | "isIndex">): boolean =>
-  isIndex || (virtual && expression === "");
+}: Pick<channel.Payload, "virtual" | "calculated" | "isIndex">): boolean =>
+  isIndex || (virtual && !calculated);
 
 export interface OpenOptions {
   /** Opens a new plot or log even when one that fits has focus. */

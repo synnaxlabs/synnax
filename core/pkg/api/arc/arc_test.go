@@ -123,7 +123,8 @@ func createOutput(
 	expression string,
 ) error {
 	c := calculation.Calculation{Expression: expression}
-	created, err := svc.Calculation.NewWriter(tx).CreateOutput(ctx, &c, ch.Name, nil)
+	created, err := svc.Calculation.NewWriter(tx).
+		CreateOutput(ctx, &c, channel.Channel{Name: ch.Name})
 	if err == nil {
 		*ch = created[0]
 	}

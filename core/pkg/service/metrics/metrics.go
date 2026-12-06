@@ -106,6 +106,10 @@ func createCalculatedMetrics(
 		tsSizeMetricName,
 		kvSizeMetricName,
 	)}
-	_, err = cfg.Calculation.NewWriter(tx).CreateOutput(ctx, &c, name, g)
+	_, err = cfg.Calculation.NewWriter(tx).CreateOutput(
+		ctx,
+		&c,
+		channel.Channel{Name: name, Group: g},
+	)
 	return err
 }

@@ -249,7 +249,7 @@ func (f *tableFeed[K, E]) append(c gorp.Commit, fr framer.Frame) framer.Frame {
 func (f *tableFeed[K, E]) records() map[channel.Key]Record {
 	del := Record{Of: recordOf(unmarshalKeySample[K], f.cfg.Resource), Deleted: true}
 	if f.cfg.DeleteChecks != nil {
-		del.Check = func(sample []byte) (check, error) {
+		del.Check = func(sample []byte) (check, bool) {
 			return f.deleteChecks.get(sample)
 		}
 	}
@@ -257,7 +257,7 @@ func (f *tableFeed[K, E]) records() map[channel.Key]Record {
 	if f.set != nil {
 		r := Record{Of: recordOf(f.cfg.SetKey, f.cfg.Resource)}
 		if f.cfg.SetCheck != nil {
-			r.Check = func(sample []byte) (check, error) {
+			r.Check = func(sample []byte) (check, bool) {
 				return f.setChecks.get(sample)
 			}
 		}

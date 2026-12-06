@@ -67,7 +67,8 @@ var _ = Describe("Service", func() {
 				return channels.NewWriter(tx).Create(ctx, ch)
 			}
 			c := calculation.Calculation{Expression: expression, Operations: ops}
-			created, err := svc.NewWriter(tx).CreateOutput(ctx, &c, ch.Name, nil)
+			created, err := svc.NewWriter(tx).
+				CreateOutput(ctx, &c, channel.Channel{Name: ch.Name})
 			if err == nil {
 				*ch = created[0]
 			}

@@ -67,7 +67,7 @@ var _ = Describe("Built-in channel named like a calculation's output", func() {
 		var outputs []channel.Channel
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			outputs, err = l.Calculation.NewWriter(tx).
-				CreateOutput(ctx, &c, "computed", nil)
+				CreateOutput(ctx, &c, channel.Channel{Name: "computed"})
 			return err
 		})).To(Succeed())
 		output := outputs[0]

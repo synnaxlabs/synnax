@@ -419,15 +419,19 @@ export class Client extends query.Retriever<
 
   /**
    * Keeps the status of each held record in the table from the cache's trim.
-   * @param owner - Returns the resource that a record key names.
+   * @param owner - Returns the resource that owns the status of a record, or undefined
+   * when the record has no known owner.
    */
   holdOwned<K extends record.Key>(
     table: { held: () => Iterable<K> },
-    owner: (key: K) => resource.ID,
+    owner: (key: K) => resource.ID | undefined,
   ): void {
     this.store.hold({
       held: () =>
-        [...table.held()].flatMap((key) => this.ownedBy(owner(key))?.key ?? []),
+        [...table.held()].flatMap((key) => {
+          const id = owner(key);
+          return id == null ? [] : (this.ownedBy(id)?.key ?? []);
+        }),
     });
   }
 

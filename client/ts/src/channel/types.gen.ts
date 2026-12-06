@@ -239,11 +239,6 @@ export const payloadZ = z.object({
    */
   uses: zod.nullToUndefined(useZ.array()),
   /**
-   * calculated is true if a calculation writes the channel, whether or not the caller
-   * can retrieve the calculation.
-   */
-  calculated: z.boolean().default(false),
-  /**
    * path is the names of the channel's folders from the top, then its name, joined by
    * '.'. It is filled only when a retrieve request asks for it, and only when the
    * caller can retrieve every folder on it.
@@ -251,6 +246,11 @@ export const payloadZ = z.object({
   path: z.string().optional(),
   /** description is free text that says what the channel holds. */
   description: z.string().check(zod.maxLength(1024)).default(""),
+  /**
+   * calculated is true if a calculation writes the channel, whether or not the caller
+   * can retrieve the calculation.
+   */
+  calculated: z.boolean().default(false),
 });
 export interface Payload extends z.infer<typeof payloadZ> {}
 
