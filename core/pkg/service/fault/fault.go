@@ -32,6 +32,7 @@ import (
 // channel.
 const (
 	removeKey   = "storage_fault/remove"
+	cleanKey    = "storage_fault/clean"
 	deletesKey  = "storage_fault/deletes"
 	metadataKey = "storage_fault/metadata"
 	tornKey     = "storage_fault/torn"
@@ -102,11 +103,12 @@ func (r *Reporter) signal() {
 }
 
 // Run raises the status of each queued error once r is bound, until ctx ends. Storage
-// reports a failed removal, damaged deletes, a skipped channel, and a failed truncation
-// again at each open while they last, so in its first pass after Bind, Run also deletes
-// each status of those kinds that this start did not report. A status of any other
-// kind, such as torn domains, stays until a person deletes it. A pass whose write fails
-// keeps its statuses and runs again after retryInterval. It returns nil when ctx ends.
+// reports a failed removal, a failed clean, damaged deletes, a skipped channel, and a
+// failed truncation again at each open while they last, so in its first pass after
+// Bind, Run also deletes each status of those kinds that this start did not report. A
+// status of any other kind, such as torn domains, stays until a person deletes it. A
+// pass whose write fails keeps its statuses and runs again after retryInterval. It
+// returns nil when ctx ends.
 func (r *Reporter) Run(ctx context.Context) error {
 	var (
 		cleared bool
@@ -205,6 +207,13 @@ func build(err error) status.Status[any] {
 	switch {
 	case errors.Is(err, cesium.ErrRemoveFailed):
 		st.Key, st.Message = removeKey, "Failed to delete the data of deleted channels"
+	case errors.Is(err, cesium.ErrCleanFailed):
+		st.Key, st.Message = cleanKey, "Failed to remove unused storage files"
+		st.Description = fmt.Sprintf(
+			"Storage could not remove files that hold no data, and tries again at the "+
+				"next start. Until then they take disk space. %s",
+			err.Error(),
+		)
 	case errors.Is(err, cesium.ErrDeletesDamaged):
 		st.Key, st.Message = deletesKey, "Found damaged channel deletes"
 	case errors.Is(err, cesium.ErrLogSyncFailed):
@@ -256,6 +265,7 @@ func build(err error) status.Status[any] {
 // at each open while it lasts.
 func isCondition(key string) bool {
 	return key == removeKey ||
+		key == cleanKey ||
 		key == deletesKey ||
 		strings.HasPrefix(key, metadataKey+"/") ||
 		strings.HasPrefix(key, truncateKey+"/")

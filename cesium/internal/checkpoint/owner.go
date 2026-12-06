@@ -23,6 +23,10 @@ import (
 // next log.
 var ErrDiskFull = errors.New("disk full")
 
+// ErrCleanFailed marks the error that OnFailed gets when the removal of the heads and
+// logs that a switch no longer needs fails.
+var ErrCleanFailed = errors.New("failed to remove the files that no data needs")
+
 // maxLogs is the most logs that the root keeps while heads fail.
 const maxLogs = 16
 
@@ -46,9 +50,9 @@ type Config struct {
 	OnPrepared func(next uint64, err error)
 	// OnFailed gets the generation of each head that fails, and an error that names the
 	// failed step: the write of the head, or the removal of the heads and logs that the
-	// switch no longer needs. After a failed removal the head stands, and the next
-	// switch tries the removal again. It runs on the step of the owner or as Run
-	// returns, and must return at once.
+	// switch no longer needs, which ErrCleanFailed marks. After a failed removal the
+	// head stands, and the next switch tries the removal again. It runs on the step of
+	// the owner or as Run returns, and must return at once.
 	//
 	// [REQUIRED]
 	OnFailed func(generation uint64, err error)
@@ -195,11 +199,11 @@ func (o *Owner) write(h head) error {
 		return errors.Wrapf(err, writeFailed, h.generation)
 	}
 	if err := Clean(o.cfg.FS, h.generation); err != nil {
-		return errors.Wrapf(
+		return errors.Mark(errors.Wrapf(
 			err,
 			"failed to remove the heads and logs that log %d no longer needs",
 			h.generation,
-		)
+		), ErrCleanFailed)
 	}
 	return nil
 }

@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/log"
@@ -52,6 +53,10 @@ var (
 	// ErrRemoveFailed marks an error of the error handler: a removal of the files of a
 	// deleted channel failed, and the next Open removes them.
 	ErrRemoveFailed = errors.New("failed to remove the files of a deleted channel")
+	// ErrCleanFailed marks an error of the error handler: a removal of files that no
+	// data needs failed, such as a segment file with no live data or an old log. The
+	// files stay until the next Open removes them.
+	ErrCleanFailed = checkpoint.ErrCleanFailed
 	// ErrHandoffRefused marks an error of Handoff that refused its writer before the
 	// open of the next writer: on the old layout, or when the writer failed, failed to
 	// close, or held uncommitted samples. Handoff closed the writer and did not try the
