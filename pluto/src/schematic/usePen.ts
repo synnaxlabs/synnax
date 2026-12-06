@@ -24,6 +24,7 @@ import { Node } from "@/schematic/node";
 import { port } from "@/schematic/port";
 import { useSingleDispatch } from "@/schematic/queries";
 import { tee } from "@/schematic/tee";
+import { useHits } from "@/schematic/useHits";
 import { Diagram as Base } from "@/vis/diagram";
 
 /** PULL is how far, in screen pixels, the cursor snaps onto a target or a direction. */
@@ -163,6 +164,7 @@ export const usePen = (
   const flow = useReactFlow();
   const store = useReactFlowStoreApi();
   const dispatch = useSingleDispatch();
+  const hits = useHits();
 
   useEffect(() => {
     const width = Edge.Lines.tubeWidth(Edge.REGISTRY.pipe.defaultConfig().strokeWidth);
@@ -577,6 +579,16 @@ export const usePen = (
         return;
       }
       if (e.target.closest(HANDLES) != null || !e.altKey) return;
+      // The box around a selection covers its pipes, so a press in it finds the pipe by
+      // position. Holding back the mouse events keeps the box from dragging the
+      // selection, and a press that stays still still clicks the pipe.
+      if (e.target.closest(Base.BOX_SELECTOR) != null) {
+        const pipe = hits.itemAt(client);
+        if (pipe == null || pipeOf(pipe) == null) return;
+        e.preventDefault();
+        press = { client, pipe, end: null };
+        return;
+      }
       const pipe = e.target.closest(".react-flow__edge")?.getAttribute("data-id");
       if (pipe != null) press = { client, pipe, end: null };
     };
@@ -729,5 +741,5 @@ export const usePen = (
       detach();
       clear();
     };
-  }, [lines, edges, configs, flow, store, dispatch]);
+  }, [lines, edges, configs, flow, store, dispatch, hits]);
 };

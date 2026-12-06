@@ -406,6 +406,12 @@ is false by default, with doc as its doc comment.
 ranks below the same match in the other `@search` fields, and an empty value indexes
 nothing. A type needs one `@search` field that is not secondary.
 
+`@search` can go on a field below the top-level fields, through struct fields, optional
+structs, and arrays of structs, such as `Message.name` in `ICD.messages`. Its text joins
+the text of the entry. The type still needs a top-level `@search` field, because only
+that gives the retrieve request a search term. A `@search` field below a map, a union,
+or a recursive type fails generation.
+
 `@index sorted` with several values on a struct field declares one sorted index per
 sub-field: `@index sorted start end` on `time_range` gives `OrderByTimeRangeStart` and
 `OrderByTimeRangeEnd`. Hand-written matchers filter each index by a range of values with
