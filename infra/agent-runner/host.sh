@@ -22,3 +22,26 @@ mkdir -p /etc/needrestart/conf.d
 cat > /etc/needrestart/conf.d/runners.conf << 'EOF'
 $nrconf{override_rc}{qr(^(?:actions\.runner\.|docker\.|containerd\.))} = 0;
 EOF
+
+# Under the bug hunt, the jobs of one day use about 170 GiB of the Go build cache, and
+# Go deletes only entries unused for 5 days, so the cache fills the disk. This keeps the entries used last
+# under a cap, and under a lower cap when less than a fifth of the disk is free. Go
+# refreshes the time of an entry it uses at most once an hour, so entries used in the
+# last 2 hours stay: a running build can need them. A missing entry is a cache miss.
+go_cache=/home/runner/.cache/go-build
+if [ -d "$go_cache" ]; then
+    cap_gib=80
+    if [ "$(df --output=pcent / | tail -n 1 | tr -dc 0-9)" -gt 80 ]; then
+        cap_gib=40
+    fi
+    find "$go_cache" -type f -printf '%T@ %s %p\n' | sort -rn | awk \
+        -v cap=$((cap_gib * 1024 * 1024 * 1024)) -v old=$(($(date +%s) - 7200)) \
+        '{ total += $2 } total > cap && $1 < old { print $3 }' \
+        | xargs -r rm -f
+fi
+
+# A runner keeps the logs of each job, about 400 KiB, and never deletes them.
+if [ -d /home/runner/runners ]; then
+    find /home/runner/runners -path '*/_diag/*' -type f -mtime +7 \
+        \( -name 'Worker_*.log' -o -path '*/_diag/pages/*' \) -delete
+fi
