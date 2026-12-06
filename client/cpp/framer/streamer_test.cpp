@@ -56,14 +56,9 @@ TEST(StreamerTests, testStreamBasic) {
             channels,
         }
     ));
-    auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        synnax::framer::WriterConfig{
-            channels,
-            now,
-            {x::control::AUTHORITY_ABSOLUTE},
-            x::control::Subject{"test_writer"}
-        }
-    ));
+    auto writer = ASSERT_NIL_P(
+        client.telem.open_writer(absolute_writer_config(channels, now))
+    );
 
     auto frame = x::telem::Frame(1);
     float v = 1.0;
@@ -90,14 +85,9 @@ TEST(StreamerTests, testStreamSetChannels) {
 
     ASSERT_NIL(streamer.set_channels({data.key}));
 
-    auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        synnax::framer::WriterConfig{
-            {data.key},
-            now,
-            {x::control::AUTHORITY_ABSOLUTE},
-            x::control::Subject{"test_writer"}
-        }
-    ));
+    auto writer = ASSERT_NIL_P(
+        client.telem.open_writer(absolute_writer_config({data.key}, now))
+    );
 
     auto frame = x::telem::Frame(1);
     frame.emplace(
@@ -125,12 +115,7 @@ TEST(StreamerTests, StreamSetSameChannels) {
     );
     ASSERT_NIL(streamer.set_channels({data.key}));
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        synnax::framer::WriterConfig{
-            {data.key},
-            x::telem::TimeStamp::now(),
-            {x::control::AUTHORITY_ABSOLUTE},
-            x::control::Subject{"test_writer"}
-        }
+        absolute_writer_config({data.key}, x::telem::TimeStamp::now())
     ));
     const auto frame = x::telem::Frame(data.key, x::telem::Series(1.0f));
     auto res_frame = ASSERT_NIL_P(read_while_writing(streamer, writer, frame));
@@ -150,12 +135,7 @@ TEST(StreamerTests, StreamSetChannelsAfterNone) {
     ASSERT_NIL(streamer.set_channels({}));
     ASSERT_NIL(streamer.set_channels({data.key}));
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        synnax::framer::WriterConfig{
-            {data.key},
-            x::telem::TimeStamp::now(),
-            {x::control::AUTHORITY_ABSOLUTE},
-            x::control::Subject{"test_writer"}
-        }
+        absolute_writer_config({data.key}, x::telem::TimeStamp::now())
     ));
     const auto frame = x::telem::Frame(data.key, x::telem::Series(1.0f));
     auto res_frame = ASSERT_NIL_P(read_while_writing(streamer, writer, frame));
@@ -217,14 +197,9 @@ TEST(StreamerTests, TestStreamVariableChannel) {
         }
     ));
 
-    auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        synnax::framer::WriterConfig{
-            channels,
-            now,
-            std::vector{x::control::AUTHORITY_ABSOLUTE},
-            x::control::Subject{"test_writer"}
-        }
-    ));
+    auto writer = ASSERT_NIL_P(
+        client.telem.open_writer(absolute_writer_config(channels, now))
+    );
 
     const std::string value = "cat";
     auto frame = x::telem::Frame(data.key, x::telem::Series(value));
@@ -246,14 +221,9 @@ void test_downsample(
     auto data = create_virtual_channel(client, x::telem::INT32_T);
     auto now = x::telem::TimeStamp::now();
     std::vector channels = {data.key};
-    auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        synnax::framer::WriterConfig{
-            channels,
-            now,
-            std::vector{x::control::AUTHORITY_ABSOLUTE},
-            x::control::Subject{"test_writer"}
-        }
-    ));
+    auto writer = ASSERT_NIL_P(
+        client.telem.open_writer(absolute_writer_config(channels, now))
+    );
 
     auto streamer = ASSERT_NIL_P(client.telem.open_streamer(
         synnax::framer::StreamerConfig{channels, downsample_factor}
@@ -340,12 +310,7 @@ TEST(StreamerTests, testExcludeGroupsPassesZeroGroup) {
     ));
 
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        synnax::framer::WriterConfig{
-            .channels = channels,
-            .start = now,
-            .authorities = {x::control::AUTHORITY_ABSOLUTE},
-            .subject = x::control::Subject{"ungrouped_writer"},
-        }
+        absolute_writer_config(channels, now, "ungrouped_writer")
     ));
 
     auto frame = x::telem::Frame(1);
@@ -377,14 +342,9 @@ void test_downsample_string(
 
     auto now = x::telem::TimeStamp::now();
     std::vector channels = {virtual_channel.key};
-    auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        synnax::framer::WriterConfig{
-            channels,
-            now,
-            std::vector{x::control::AUTHORITY_ABSOLUTE},
-            x::control::Subject{"test_writer"}
-        }
-    ));
+    auto writer = ASSERT_NIL_P(
+        client.telem.open_writer(absolute_writer_config(channels, now))
+    );
 
     auto streamer = ASSERT_NIL_P(client.telem.open_streamer(
         synnax::framer::StreamerConfig{channels, downsample_factor}

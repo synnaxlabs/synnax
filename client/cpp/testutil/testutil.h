@@ -11,6 +11,7 @@
 
 #include <random>
 #include <string>
+#include <vector>
 
 #include "client/cpp/synnax.h"
 
@@ -59,6 +60,14 @@ create_indexed_pair(synnax::Synnax &client);
 /// channel order.
 /// @param expected the frame to compare against.
 /// @param actual the frame being checked.
+/// @returns the config of a writer on keys that starts at start and holds absolute
+/// authority on each key, under a subject with the given name.
+synnax::framer::WriterConfig absolute_writer_config(
+    const std::vector<synnax::channel::Key> &keys,
+    x::telem::TimeStamp start,
+    const std::string &subject = "test_writer"
+);
+
 void assert_frames_equal(
     const x::telem::Frame &expected,
     const x::telem::Frame &actual
