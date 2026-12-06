@@ -765,8 +765,7 @@ func exactLookups(where *channel.Where) []channel.Where {
 
 // translateForward returns the old API form of channels. Each channel that a
 // calculation in calcs writes is calculated, and has the key, expression, and
-// operations
-// of that calculation when shown holds it.
+// operations of that calculation when shown holds it.
 func (s *Service) translateForward(
 	channels []channel.Channel,
 	calcs map[channel.Key]calculation.Calculation,

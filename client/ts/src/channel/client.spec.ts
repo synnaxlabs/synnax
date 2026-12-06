@@ -344,13 +344,15 @@ describe("channel.Client", () => {
       expect(calculated()).toBe(false);
     });
 
-    it("should keep calculated and the expression through other sets and a create", async () => {
+    it("should keep the calculation fields through other sets and a create", async () => {
       const client = await createStreamedClient();
+      const calculation = "9d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f60";
       await pushActions(
         client,
         RENAMED.key,
         setOf("calculated", true),
         setOf("expression", "return 1"),
+        setOf("calculation", calculation),
       );
       await pushActions(
         client,
@@ -364,6 +366,7 @@ describe("channel.Client", () => {
       );
       const next = client.channels.store.get(RENAMED.key);
       expect(next?.expression).toEqual("return 1");
+      expect(next?.payload.calculation).toEqual(calculation);
       expect(next != null && channel.isCalculated(next)).toBe(true);
     });
 
