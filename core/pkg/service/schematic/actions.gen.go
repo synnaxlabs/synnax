@@ -31,6 +31,12 @@ const (
 	ActionTypeAddEdge = "add_edge"
 	// ActionTypeRemoveEdge is the Type of an Action that carries RemoveEdgePayload.
 	ActionTypeRemoveEdge = "remove_edge"
+	// ActionTypeAddControlKey is the Type of an Action that carries
+	// AddControlKeyPayload.
+	ActionTypeAddControlKey = "add_control_key"
+	// ActionTypeRemoveControlKey is the Type of an Action that carries
+	// RemoveControlKeyPayload.
+	ActionTypeRemoveControlKey = "remove_control_key"
 	// ActionTypeSet is the Type of an Action that carries SetPayload.
 	ActionTypeSet = "set"
 	// ActionTypeRemove is the Type of an Action that carries RemovePayload.
@@ -59,9 +65,9 @@ type SetNodePayload struct {
 	Node Node `json:"node" msgpack:"node"`
 }
 
-// RemoveNodePayload removes the node and the edges that connect to it. The children of
-// a removed group box move to the parent of the group box. No-op when no node has the
-// key.
+// RemoveNodePayload removes the node, the edges that connect to it, and its control
+// keys. The children of a removed group box move to the parent of the group box. No-op
+// when no node has the key.
 type RemoveNodePayload struct {
 	Key string `json:"key" msgpack:"key"`
 }
@@ -77,9 +83,22 @@ type RemoveEdgePayload struct {
 	Key string `json:"key" msgpack:"key"`
 }
 
-// SetPayload replaces the value at a path in the schematic's name, group, or project,
-// in the config, parent, lock, or stacking order of a node, or in the config or
-// stacking order of an edge. No-op when no node or edge has the key.
+// AddControlKeyPayload appends the control key to the schematic. No-op when its node
+// does not exist, or when another control key has its function key and Shift.
+type AddControlKeyPayload struct {
+	Key ControlKey `json:"key" msgpack:"key"`
+}
+
+// RemoveControlKeyPayload removes the control key with the given function key and
+// Shift, if present.
+type RemoveControlKeyPayload struct {
+	Function uint8 `json:"function" msgpack:"function"`
+	Shifted  bool  `json:"shifted" msgpack:"shifted"`
+}
+
+// SetPayload replaces the value at a path in the schematic's name, group, project, or
+// control keys, in the config, parent, lock, or stacking order of a node, or in the
+// config or stacking order of an edge. No-op when no node or edge has the key.
 type SetPayload patch.Set
 
 // RemovePayload removes an entry from a list or a field from an object in the
@@ -98,17 +117,19 @@ type MovePayload patch.Move
 // Action is a discriminated union for all Schematic mutations. Type names
 // the variant; the matching pointer field carries the payload and others are nil.
 type Action struct {
-	Type            string                  `json:"type" msgpack:"type"`
-	Create          *CreatePayload          `json:"create,omitzero" msgpack:"create,omitempty"`
-	SetNodePosition *SetNodePositionPayload `json:"set_node_position,omitzero" msgpack:"set_node_position,omitempty"`
-	SetNode         *SetNodePayload         `json:"set_node,omitzero" msgpack:"set_node,omitempty"`
-	RemoveNode      *RemoveNodePayload      `json:"remove_node,omitzero" msgpack:"remove_node,omitempty"`
-	AddEdge         *AddEdgePayload         `json:"add_edge,omitzero" msgpack:"add_edge,omitempty"`
-	RemoveEdge      *RemoveEdgePayload      `json:"remove_edge,omitzero" msgpack:"remove_edge,omitempty"`
-	Set             *SetPayload             `json:"set,omitzero" msgpack:"set,omitempty"`
-	Remove          *RemovePayload          `json:"remove,omitzero" msgpack:"remove,omitempty"`
-	Insert          *InsertPayload          `json:"insert,omitzero" msgpack:"insert,omitempty"`
-	Move            *MovePayload            `json:"move,omitzero" msgpack:"move,omitempty"`
+	Type             string                   `json:"type" msgpack:"type"`
+	Create           *CreatePayload           `json:"create,omitzero" msgpack:"create,omitempty"`
+	SetNodePosition  *SetNodePositionPayload  `json:"set_node_position,omitzero" msgpack:"set_node_position,omitempty"`
+	SetNode          *SetNodePayload          `json:"set_node,omitzero" msgpack:"set_node,omitempty"`
+	RemoveNode       *RemoveNodePayload       `json:"remove_node,omitzero" msgpack:"remove_node,omitempty"`
+	AddEdge          *AddEdgePayload          `json:"add_edge,omitzero" msgpack:"add_edge,omitempty"`
+	RemoveEdge       *RemoveEdgePayload       `json:"remove_edge,omitzero" msgpack:"remove_edge,omitempty"`
+	AddControlKey    *AddControlKeyPayload    `json:"add_control_key,omitzero" msgpack:"add_control_key,omitempty"`
+	RemoveControlKey *RemoveControlKeyPayload `json:"remove_control_key,omitzero" msgpack:"remove_control_key,omitempty"`
+	Set              *SetPayload              `json:"set,omitzero" msgpack:"set,omitempty"`
+	Remove           *RemovePayload           `json:"remove,omitzero" msgpack:"remove,omitempty"`
+	Insert           *InsertPayload           `json:"insert,omitzero" msgpack:"insert,omitempty"`
+	Move             *MovePayload             `json:"move,omitzero" msgpack:"move,omitempty"`
 }
 
 // Reduce applies the given actions sequentially to state by dispatching on each
@@ -149,6 +170,16 @@ func Reduce(state Schematic, actions ...Action) (Schematic, error) {
 				return Schematic{}, union.MissingPayload(a.Type)
 			}
 			state, err = a.RemoveEdge.Handle(state)
+		case ActionTypeAddControlKey:
+			if a.AddControlKey == nil {
+				return Schematic{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.AddControlKey.Handle(state)
+		case ActionTypeRemoveControlKey:
+			if a.RemoveControlKey == nil {
+				return Schematic{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.RemoveControlKey.Handle(state)
 		case ActionTypeSet:
 			if a.Set == nil {
 				return Schematic{}, union.MissingPayload(a.Type)
@@ -207,6 +238,16 @@ func NewAddEdgeAction(p AddEdgePayload) Action {
 // NewRemoveEdgeAction wraps a RemoveEdgePayload in an Action envelope.
 func NewRemoveEdgeAction(p RemoveEdgePayload) Action {
 	return Action{Type: ActionTypeRemoveEdge, RemoveEdge: &p}
+}
+
+// NewAddControlKeyAction wraps a AddControlKeyPayload in an Action envelope.
+func NewAddControlKeyAction(p AddControlKeyPayload) Action {
+	return Action{Type: ActionTypeAddControlKey, AddControlKey: &p}
+}
+
+// NewRemoveControlKeyAction wraps a RemoveControlKeyPayload in an Action envelope.
+func NewRemoveControlKeyAction(p RemoveControlKeyPayload) Action {
+	return Action{Type: ActionTypeRemoveControlKey, RemoveControlKey: &p}
 }
 
 // NewSetAction wraps a SetPayload in an Action envelope.

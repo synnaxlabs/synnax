@@ -13,10 +13,12 @@ import type { Draft } from "immer";
 import { actions } from "@/actions";
 import {
   type Action,
+  addControlKey,
   addEdge,
   createReduceAll,
   type HandlerResult,
   type Handlers,
+  removeControlKey,
   removeEdge,
   removeNode,
   set,
@@ -25,6 +27,7 @@ import {
 } from "@/schematic/actions.gen";
 import { type ElementConfig, type ElementField, fieldOf } from "@/schematic/element";
 import {
+  type ControlKey,
   edgeConfigZ,
   nodeConfigZ,
   type Schematic,
@@ -36,6 +39,7 @@ const ELEMENT_FIELDS: readonly string[] = ["nodes", "edges"] satisfies ElementFi
 const CONFIG_FIELD = "config";
 
 const PARENT_FIELD = "parent";
+const CONTROL_KEYS_FIELD = "control_keys";
 
 // The fields of a node or an edge that a path may name besides its config.
 const OWN_FIELDS: Record<ElementField, readonly string[]> = {
@@ -48,6 +52,13 @@ const hasNode = (state: Draft<Schematic>, key: string): boolean =>
 
 const hasEdge = (state: Draft<Schematic>, key: string): boolean =>
   state.edges.some((e) => e.key === key);
+
+// A function key and Shift name at most one control key of a schematic.
+const findControlKey = (
+  state: Draft<Schematic>,
+  { function: fn, shifted }: Pick<ControlKey, "function" | "shifted">,
+): number =>
+  state.controlKeys.findIndex((k) => k.function === fn && k.shifted === shifted);
 
 // A path into a node or edge goes into its config, or names one of its own fields. An
 // action on a node or edge that does not exist does nothing.
@@ -124,6 +135,13 @@ const handlers: Handlers = {
     state.edges = state.edges.filter(
       (e) => e.source.node !== payload.key && e.target.node !== payload.key,
     );
+    const keys = state.controlKeys.filter((k) => k.node === payload.key);
+    if (keys.length > 0) {
+      for (const k of keys)
+        inverse.push(addControlKey({ key: actions.snapshotDraft(k) }));
+      state.controlKeys = state.controlKeys.filter((k) => k.node !== payload.key);
+      targets.push(CONTROL_KEYS_FIELD);
+    }
     const { parent } = oldNode;
     for (const n of state.nodes) {
       if (n.parent !== payload.key) continue;
@@ -155,6 +173,23 @@ const handlers: Handlers = {
     const oldEdge = actions.snapshotDraft(state.edges[idx]);
     state.edges.splice(idx, 1);
     return { inverse: [addEdge({ edge: oldEdge })], targets: [payload.key] };
+  },
+  addControlKey: (state, payload) => {
+    const { key } = payload;
+    if (!hasNode(state, key.node) || findControlKey(state, key) !== -1)
+      return actions.NO_OP_RESULT;
+    state.controlKeys.push(key);
+    return {
+      inverse: [removeControlKey({ function: key.function, shifted: key.shifted })],
+      targets: [CONTROL_KEYS_FIELD],
+    };
+  },
+  removeControlKey: (state, payload) => {
+    const idx = findControlKey(state, payload);
+    if (idx === -1) return actions.NO_OP_RESULT;
+    const oldKey = actions.snapshotDraft(state.controlKeys[idx]);
+    state.controlKeys.splice(idx, 1);
+    return { inverse: [addControlKey({ key: oldKey })], targets: [CONTROL_KEYS_FIELD] };
   },
   ...actions.createPathHandlers(applyPath),
 };

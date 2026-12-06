@@ -147,8 +147,20 @@ export const PROPERTIES_COMMANDS = {
   }),
 };
 
+/**
+ * Takes control of the active schematic, or releases it. The control button of the
+ * schematic runs it, so it acts only where that button shows. It has no default key,
+ * as it can take control of hardware from another operator.
+ */
+export const TOGGLE_CONTROL_COMMAND = Command.create({
+  key: "schematic_toggle_control",
+  name: "Take or release control",
+  icon: <Icon.Circle />,
+});
+
 export const COMMANDS = [
   CreateCommand,
+  TOGGLE_CONTROL_COMMAND,
   ...Object.values(ARRANGE_COMMANDS),
   ...Object.values(PROPERTIES_COMMANDS),
   ...Symbol.Edit.COMMANDS,

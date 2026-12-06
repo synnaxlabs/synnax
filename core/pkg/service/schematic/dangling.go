@@ -13,7 +13,9 @@ import "github.com/synnaxlabs/gorp"
 
 // DanglingMigration returns a migration identified by key that streams every stored
 // schematic and removes the links that gorp.Table.DropDangling removes, asking issued
-// whether a channel key was issued.
+// whether a channel key was issued. It does not remove the control keys of a node that
+// it removes, and each later write refuses such a key, so run it only on schematics
+// with no control keys.
 func (s *Service) DanglingMigration(key string, issued gorp.IssuedFunc) gorp.Migration {
 	return s.table.IssuedDanglingMigration(key, issued)
 }

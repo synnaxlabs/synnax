@@ -156,6 +156,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 	) {
 		sch := decode(ctx, "../testdata/released/v0.62.0/locked_groups.json")
 		Expect(sch.Nodes).To(HaveLen(5))
+		Expect(sch.ControlKeys).To(BeEmpty())
 		locked := set.New[string]()
 		for _, n := range sch.Nodes {
 			if n.Locked {

@@ -25,6 +25,7 @@ import type { z } from "zod";
 
 import type { aether } from "@/aether/aether";
 import type { status } from "@/status/aether";
+import { telem } from "@/telem/aether";
 import { control } from "@/telem/control/aether";
 import { renderAether } from "@/testutil/internal";
 
@@ -65,6 +66,9 @@ const createIndexed = async (): Promise<channel.Channel> => {
     index: index.key,
   });
 };
+
+const valuesOf = async (key: channel.Key): Promise<number[]> =>
+  Array.from(await client.read(TimeRange.MAX, key), Number);
 
 interface Holder {
   subject: string;
@@ -583,6 +587,110 @@ describe("control/aether/Controller", SUITE, () => {
     await expect.poll(() => controller.state.status, POLL).toEqual("acquired");
     setState({ disabled: false });
     expect(controller.state.status).toEqual("acquired");
+  });
+
+  describe("held presses", () => {
+    /** Takes control and holds 1 on the channel, with 0 as the rest value. */
+    const holdPress = async (openWriter?: control.OpenWriter) => {
+      const ch = await createIndexed();
+      const mounted = await setup([ch.key], openWriter);
+      const sink = mounted.controller.create<telem.NumberSink>(
+        control.setChannelValue({ channel: ch.key }),
+      );
+      assert(sink != null);
+      mounted.controller.acquire();
+      await expect
+        .poll(() => mounted.source.value().data.variant, POLL)
+        .toEqual("success");
+      const end = telem.hold(sink, 1, 0);
+      await expect.poll(async () => await valuesOf(ch.key), POLL).toEqual([1]);
+      return { ...mounted, ch, end };
+    };
+
+    it("should write the rest value when the hold ends", async () => {
+      const { controller, ch, end } = await holdPress();
+      end();
+      await expect.poll(async () => await valuesOf(ch.key), POLL).toEqual([1, 0]);
+      expect(controller.state.status).toEqual("acquired");
+    });
+
+    it("should take control again to write the rest value after an error dropped the writer", async () => {
+      const intercept = interceptWrites((attempt) =>
+        attempt === 2 ? new StreamClosed() : null,
+      );
+      let opens = 0;
+      const openWriter: control.OpenWriter = async (c, config) => {
+        opens += 1;
+        if (opens === 2) throw new Error("Core unreachable");
+        return await intercept.openWriter(c, config);
+      };
+      const { controller, ch, end } = await holdPress(openWriter);
+      await controller.set({ [ch.key]: [1] });
+      expect(controller.state.status).toEqual("failed");
+      end();
+      await expect.poll(async () => await valuesOf(ch.key), POLL).toEqual([1, 0]);
+      expect(controller.state.status).toEqual("acquired");
+    });
+
+    it("should write the rest value before it releases control", async () => {
+      const { controller, ch } = await holdPress();
+      controller.release();
+      await expect.poll(() => controller.state.status, POLL).toEqual("released");
+      await expect.poll(async () => await valuesOf(ch.key), POLL).toEqual([1, 0]);
+    });
+
+    it("should write the rest value before it gives up control once disabled", async () => {
+      const { controller, ch, setState } = await holdPress();
+      setState({ disabled: true });
+      await expect.poll(() => controller.state.status, POLL).toEqual("released");
+      await expect.poll(async () => await valuesOf(ch.key), POLL).toEqual([1, 0]);
+    });
+
+    it("should write the rest value before it releases control at delete", async () => {
+      const { ch, handle } = await holdPress();
+      handle.deleteChild(CONTROLLER_KEY);
+      await expect.poll(async () => await valuesOf(ch.key), POLL).toEqual([1, 0]);
+    });
+
+    it("should not write or open a writer when a hold ends after a release", async () => {
+      const { openWriter, openCount, writeCount } = interceptWrites();
+      const { controller, ch, end } = await holdPress(openWriter);
+      controller.release();
+      await expect.poll(() => controller.state.status, POLL).toEqual("released");
+      end();
+      await expect.poll(async () => await valuesOf(ch.key), POLL).toEqual([1, 0]);
+      expect(writeCount()).toEqual(2);
+      expect(openCount()).toEqual(1);
+      expect(controller.state.status).toEqual("released");
+    });
+
+    it("should write nothing at release once another operator took control", async () => {
+      const { controller, source, ch } = await holdPress();
+      const other = await client.openWriter({
+        start: TimeStamp.now(),
+        channels: [ch.key, ch.index],
+        controlSubject: { key: "other", name: "other" },
+        authorities: AUTHORITY,
+        autoIndex: true,
+      });
+      openWriters.push(other);
+      await expect.poll(() => source.value().data.variant, POLL).toEqual("error");
+      controller.release();
+      await expect.poll(() => controller.state.status, POLL).toEqual("released");
+      await other.write({ [ch.key]: [5] });
+      await expect.poll(async () => await valuesOf(ch.key), POLL).toEqual([1, 5]);
+    });
+
+    it("should write nothing at release when the writer's session ended", async () => {
+      const { openWriter } = interceptWrites((attempt) =>
+        attempt === 2 ? new SessionEndedError("session ended") : null,
+      );
+      const { controller, ch, handle } = await holdPress(openWriter);
+      controller.release();
+      await expect.poll(() => controller.state.status, POLL).toEqual("released");
+      expect(await valuesOf(ch.key)).toEqual([1]);
+      expect(statusesOf(handle)).toEqual([]);
+    });
   });
 });
 

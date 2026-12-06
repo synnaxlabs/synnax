@@ -58,6 +58,7 @@ import {
   TabToolbar,
   testProjectKey,
 } from "@/feature/schematic/testutil";
+import { findCommand } from "@/platform/command/testutil";
 import { Nav } from "@/platform/nav";
 import { createResource } from "@/platform/tree/testutil";
 import { Vis } from "@/platform/vis";
@@ -65,6 +66,7 @@ import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 import {
   createTestClientWithGrants,
+  findIconButton,
   getIconButton,
   type Grants,
   HaulProvider,
@@ -137,6 +139,32 @@ describe("Schematic tab content", () => {
     it("should not offer control to a user who cannot command", async () => {
       await openMenu(EDIT);
       expect(screen.queryByText("Take control")).toBeNull();
+    });
+
+    it("should click the control toggle from the palette command", async () => {
+      let context: Shortcut.ContextValue | undefined;
+      const Bench = (): ReactElement => {
+        context = Shortcut.useContext();
+        return <Content />;
+      };
+      await renderSchematic(Bench, {
+        as: await createTestClientWithGrants(client, {
+          ...EDIT,
+          create: [framer.TYPE_RESOURCE_ID],
+        }),
+        additionalRegistry: STUB_REGISTRY,
+        sessionState: { editable: false },
+        visible: true,
+      });
+      const toggle = await findIconButton(document.body, "circle");
+      const onClick = vi.fn();
+      toggle.addEventListener("click", onClick);
+      const { key } = findCommand(Schematic.COMMANDS, "Take or release control");
+      expect(context?.available(key)).toBe(true);
+      await act(async () => {
+        expect(context?.run(key)).toBe(true);
+      });
+      expect(onClick).toHaveBeenCalledOnce();
     });
   });
 

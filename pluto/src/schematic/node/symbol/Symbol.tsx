@@ -14,6 +14,7 @@ import { type ReactElement, type RefCallback, useState } from "react";
 import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { CSS } from "@/css";
+import { ControlKey } from "@/schematic/controlKey";
 import { Control } from "@/schematic/node/common/control";
 import { Custom } from "@/schematic/node/common/custom";
 import { Deleted } from "@/schematic/node/common/deleted";
@@ -231,11 +232,23 @@ export const Node = ({
   const interactions = bound.spec?.interactions ?? [];
   const onClick = clickOf(interactions.find(({ part }) => part == null));
   const partClicks: Record<string, () => void> = {};
+  const keyTargets: Record<string, ControlKey.Target> = {};
   for (const interaction of interactions) {
     if (interaction.part == null) continue;
     const click = clickOf(interaction);
-    if (click != null) partClicks[interaction.part] = click;
+    if (click == null) continue;
+    partClicks[interaction.part] = click;
+    keyTargets[interaction.key] = { click, delay: config.onClickDelay };
   }
+  ControlKey.useTargets(
+    nodeKey,
+    deleted
+      ? {}
+      : {
+          whole: onClick && { click: onClick, delay: config.onClickDelay },
+          parts: keyTargets,
+        },
+  );
   const unmatched = Custom.useUnmatched(bound.spec, value);
   const scaleResize = Grid.useScaleResize(config, onConfigChange);
   return (

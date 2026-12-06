@@ -337,6 +337,7 @@ interface RenderOptions {
   snap?: Diagram.snap.State;
   /** Whether the schematic is in edit mode. Defaults to true. */
   editable?: boolean;
+  controlKeys?: schematic.ControlKey[];
   /** The client that the schematic renders with. Defaults to the spec's client. */
   viewer?: Synnax;
 }
@@ -345,7 +346,7 @@ const renderSchematic = async (
   nodes: NewNode[],
   edges: NewEdge[] = [],
   selected: string[] = [],
-  { snap, editable = true, viewer = client }: RenderOptions = {},
+  { snap, editable = true, controlKeys, viewer = client }: RenderOptions = {},
 ): Promise<Rendered> => {
   const project = await client.projects.create({ name: `project_${uuid.create()}` });
   const { key } = await client.schematics.create({
@@ -353,6 +354,7 @@ const renderSchematic = async (
     name: "schematic",
     nodes,
     edges,
+    controlKeys,
   });
   const wrapper = await createAsyncSynnaxWrapper({
     client: viewer,
@@ -1907,6 +1909,18 @@ describe("Schematic editing", () => {
         expect(copies.map((n) => n.key)).toContain(copied.source.node);
         expect(copies.map((n) => n.key)).toContain(copied.target.node);
       });
+    });
+
+    it("should give the copy of a keyed valve no control key", async () => {
+      const controlKeys = [{ function: 1, shifted: false, node: "a" }];
+      const s = await renderSchematic([valve("a", { x: 102, y: 102 })], [], ["a"], {
+        controlKeys,
+      });
+      expect((await s.stored()).controlKeys).toEqual(controlKeys);
+      focusCanvas();
+      await pressDuplicate();
+      await nodesOf(s, 2);
+      expect((await s.stored()).controlKeys).toEqual(controlKeys);
     });
 
     it("should duplicate from the menu of a symbol", async () => {
