@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { mqtt } from "@synnaxlabs/client";
+import { mqtt, TimeSpan } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -19,7 +19,7 @@ import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
 import { createSecret } from "@/platform/secret/testutil";
-import { selectFromDropdown } from "@/platform/task/testutil";
+import { commitFieldInput, selectFromDropdown } from "@/platform/task/testutil";
 import { findDialogTriggerByText } from "@/testutil";
 
 const client = createTestClient();
@@ -31,6 +31,14 @@ const openEdit = async (key: string) =>
   await renderModalOpener(MQTT.Broker.useConnectModal, [{ deviceKey: key }], {
     client,
   });
+
+// openAdvanced opens the edit form of the broker with key and shows its advanced
+// settings.
+const openAdvanced = async (key: string, name: string) => {
+  await openEdit(key);
+  await screen.findByDisplayValue(name);
+  fireEvent.click(screen.getByRole("button", { name: "Show" }));
+};
 
 describe("MQTT.Broker.useConnectModal", () => {
   it("should populate the form from an existing broker", async () => {
@@ -191,5 +199,156 @@ describe("MQTT.Broker.useConnectModal", () => {
     );
     expect(await screen.findByDisplayValue(renamed)).toBeTruthy();
     expect(screen.getByDisplayValue(broker.address.host)).toBeTruthy();
+  });
+
+  describe("advanced settings", () => {
+    it("should hide the advanced settings until they are shown", async () => {
+      const rack = await createRack();
+      const broker = await createTypedBroker(client, rack.key);
+      await openEdit(broker.key);
+      await screen.findByDisplayValue(broker.name);
+      expect(screen.queryByPlaceholderText("Derived")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Show" }));
+      expect(await screen.findByPlaceholderText("Derived")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Hide" }));
+      expect(screen.queryByPlaceholderText("Derived")).toBeNull();
+    });
+
+    it("should save a client ID to the broker", async () => {
+      const rack = await createRack();
+      const broker = await createTypedBroker(client, rack.key);
+      await openAdvanced(broker.key, broker.name);
+      fireEvent.change(await screen.findByPlaceholderText("Derived"), {
+        target: { value: "plant-client" },
+      });
+      pressSubmit();
+      await waitFor(async () =>
+        expect((await client.mqtt.brokers.retrieve({ key: broker.key })).clientId).toBe(
+          "plant-client",
+        ),
+      );
+    });
+
+    it("should load the client ID of a broker", async () => {
+      const rack = await createRack();
+      const broker = await createTypedBroker(client, rack.key, {
+        clientId: "stored-client",
+      });
+      await openEdit(broker.key);
+      expect(await screen.findByDisplayValue("stored-client")).toBeTruthy();
+    });
+
+    it("should store no client ID when the field is empty", async () => {
+      const rack = await createRack();
+      const broker = await createTypedBroker(client, rack.key, {
+        clientId: "stored-client",
+      });
+      await openEdit(broker.key);
+      fireEvent.change(await screen.findByDisplayValue("stored-client"), {
+        target: { value: "" },
+      });
+      pressSubmit();
+      await waitFor(async () =>
+        expect(
+          (await client.mqtt.brokers.retrieve({ key: broker.key })).clientId,
+        ).toBeUndefined(),
+      );
+    });
+
+    it("should keep the advanced settings open while a stored client ID is cleared", async () => {
+      const rack = await createRack();
+      const broker = await createTypedBroker(client, rack.key, {
+        clientId: "stored-client",
+      });
+      await openEdit(broker.key);
+      fireEvent.change(await screen.findByDisplayValue("stored-client"), {
+        target: { value: "" },
+      });
+      expect(screen.getByPlaceholderText("Derived")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Hide" })).toBeTruthy();
+    });
+
+    it("should save a keep alive to the broker", async () => {
+      const rack = await createRack();
+      const broker = await createTypedBroker(client, rack.key);
+      await openAdvanced(broker.key, broker.name);
+      commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("30s"), "45s");
+      pressSubmit();
+      await waitFor(async () =>
+        expect(
+          (await client.mqtt.brokers.retrieve({ key: broker.key })).keepAlive,
+        ).toBe(Number(TimeSpan.seconds(45).valueOf())),
+      );
+    });
+
+    it("should load the keep alive of a broker", async () => {
+      const rack = await createRack();
+      const broker = await createTypedBroker(client, rack.key, {
+        keepAlive: Number(TimeSpan.seconds(45).valueOf()),
+      });
+      await openEdit(broker.key);
+      expect(await screen.findByDisplayValue("45s")).toBeTruthy();
+    });
+
+    it("should read a keep alive typed as a number alone in seconds", async () => {
+      const rack = await createRack();
+      const broker = await createTypedBroker(client, rack.key);
+      await openAdvanced(broker.key, broker.name);
+      commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("30s"), "45");
+      pressSubmit();
+      await waitFor(async () =>
+        expect(
+          (await client.mqtt.brokers.retrieve({ key: broker.key })).keepAlive,
+        ).toBe(Number(TimeSpan.seconds(45).valueOf())),
+      );
+    });
+
+    it("should refuse a keep alive that is not a whole number of seconds", async () => {
+      const rack = await createRack();
+      const broker = await createTypedBroker(client, rack.key);
+      await openAdvanced(broker.key, broker.name);
+      const input = await screen.findByDisplayValue<HTMLInputElement>("30s");
+      fireEvent.focus(input);
+      fireEvent.change(input, { target: { value: "1.5s" } });
+      expect(
+        await screen.findByText("Keep alive must be a whole number of seconds"),
+      ).toBeTruthy();
+    });
+
+    it("should show the advanced settings of a broker with a client ID", async () => {
+      const rack = await createRack();
+      const broker = await createTypedBroker(client, rack.key, {
+        clientId: "stored-client",
+      });
+      await openEdit(broker.key);
+      expect(await screen.findByDisplayValue("stored-client")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Hide" })).toBeTruthy();
+    });
+
+    it("should save Sparkplug groups to the broker", async () => {
+      const rack = await createRack();
+      const broker = await createTypedBroker(client, rack.key);
+      await openEdit(broker.key);
+      await screen.findByDisplayValue(broker.name);
+      commitFieldInput(
+        screen.getByPlaceholderText<HTMLInputElement>("All groups"),
+        "plant, line 2,",
+      );
+      pressSubmit();
+      await waitFor(async () =>
+        expect(
+          (await client.mqtt.brokers.retrieve({ key: broker.key })).sparkplug.groups,
+        ).toEqual(["plant", "line 2"]),
+      );
+    });
+
+    it("should load the Sparkplug groups of a broker", async () => {
+      const rack = await createRack();
+      const broker = await createTypedBroker(client, rack.key, {
+        sparkplug: { groups: ["plant", "line 2"] },
+      });
+      await openEdit(broker.key);
+      expect(await screen.findByDisplayValue("plant, line 2")).toBeTruthy();
+    });
   });
 });
