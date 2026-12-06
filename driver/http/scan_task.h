@@ -18,6 +18,7 @@
 
 #include "client/cpp/http/types.gen.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/telem/telem.h"
 
 #include "driver/common/scan_task.h"
 #include "driver/http/device/device.h"
@@ -33,6 +34,9 @@ const std::string TEST_CONNECTION_CMD_TYPE = "test_connection";
 const std::string SAMPLE_CMD_TYPE = "sample";
 /// @brief the most bytes of a response body that a sample reads.
 constexpr std::int64_t SAMPLE_MAX_RESPONSE_SIZE = std::int64_t{1} << 20;
+/// @brief the longest that a sample waits for a response. The scan task runs one
+/// command at a time, so a sample holds its other commands for at most this long.
+const x::telem::TimeSpan SAMPLE_MAX_TIMEOUT = 10 * x::telem::SECOND;
 
 /// @brief configuration for the HTTP scanner.
 struct ScanTaskConfig : common::ScanTaskConfig {
@@ -118,6 +122,12 @@ struct SampleCommandArgs {
         connection(device::ConnectionConfig(parser.child("connection"))),
         endpoint(::synnax::http::ReadEndpoint::parse(parser.child("endpoint"))) {}
 };
+
+/// @brief returns the request that a sample sends: the request of the endpoint of args,
+/// with a timeout of at most SAMPLE_MAX_TIMEOUT and a response body of at most
+/// SAMPLE_MAX_RESPONSE_SIZE bytes.
+/// @param args parsed arguments whose endpoint is valid.
+[[nodiscard]] Request sample_request(const SampleCommandArgs &args);
 
 /// @brief HTTP scanner implementing the common::Scanner interface. Handles device
 /// health monitoring by pinging each HTTP device.

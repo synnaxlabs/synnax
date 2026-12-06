@@ -24,12 +24,14 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -265,4 +267,39 @@ var _ = Describe("Discover", func() {
 		Entry("text cut at a rune boundary", "ééé", 5, "éé"),
 		Entry("a rune longer than the limit", "é", 1, ""),
 	)
+
+	Describe("Infer", func() {
+		It("Should return the shapes of the JSON documents and each document", func() {
+			shapes, samples := driver.Infer([]json.Document{
+				{Data: []byte(`{"pressure":12.5}`)},
+				{Data: []byte("ON")},
+			}, driver.FormatOf)
+			Expect(shapes).To(HaveLen(1))
+			Expect(shapes[0].Fields).To(HaveLen(1))
+			Expect(shapes[0].Fields[0].Pointer).To(Equal("/pressure"))
+			Expect(samples).To(Equal([]driver.Sample{
+				{Format: payload.FormatJSON, Payload: `{"pressure":12.5}`},
+				{Format: payload.FormatText, Payload: "ON"},
+			}))
+		})
+
+		It("Should give a document that is not JSON the format of formatOf", func() {
+			_, samples := driver.Infer(
+				[]json.Document{{Data: []byte("ON")}, {Data: []byte(`{"v":1}`)}},
+				func([]byte) payload.Format { return payload.FormatBinary },
+			)
+			Expect(samples).To(Equal([]driver.Sample{
+				{Format: payload.FormatBinary, Payload: "4f4e"},
+				{Format: payload.FormatJSON, Payload: `{"v":1}`},
+			}))
+		})
+
+		It("Should cut a document that is longer than the display limit", func() {
+			data := []byte(strings.Repeat("a", driver.DisplayLimit+1))
+			_, samples := driver.Infer([]json.Document{{Data: data}}, driver.FormatOf)
+			Expect(samples).To(HaveLen(1))
+			Expect(samples[0].Truncated).To(BeTrue())
+			Expect(samples[0].Payload).To(HaveLen(driver.DisplayLimit))
+		})
+	})
 })

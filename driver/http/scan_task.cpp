@@ -18,6 +18,7 @@
 #include "driver/http/errors/errors.h"
 #include "driver/http/read_task.h"
 #include "driver/http/scan_task.h"
+#include "driver/http/types/types.h"
 
 namespace driver::http {
 Scanner::Scanner(
@@ -284,9 +285,20 @@ void Scanner::test_connection(const synnax::task::Command &cmd) const {
     ctx->set_status(status);
 }
 
+Request sample_request(const SampleCommandArgs &args) {
+    auto request = build_requests(args.connection, {args.endpoint}).front();
+    request.max_response_size = std::min(
+        request.max_response_size,
+        SAMPLE_MAX_RESPONSE_SIZE
+    );
+    request.timeout = std::min(request.timeout, SAMPLE_MAX_TIMEOUT);
+    return request;
+}
+
 void Scanner::sample(const synnax::task::Command &cmd) const {
     x::json::Parser parser(cmd.args);
     const SampleCommandArgs args(parser);
+    validate_request(args.endpoint, parser);
     auto status = this->command_status(cmd);
     if (!parser.ok()) {
         status.message = "Failed to parse sample command";
@@ -294,11 +306,7 @@ void Scanner::sample(const synnax::task::Command &cmd) const {
         ctx->set_status(status);
         return;
     }
-    auto request = build_requests(args.connection, {args.endpoint}).front();
-    request.max_response_size = std::min(
-        request.max_response_size,
-        SAMPLE_MAX_RESPONSE_SIZE
-    );
+    const auto request = sample_request(args);
     const auto [resp, err] = this->processor->execute(request);
     if (err.matches(errors::TOO_LARGE_ERROR)) {
         status.message = "Response too large to sample";

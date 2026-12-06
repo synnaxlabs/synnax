@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
 )
 
@@ -139,6 +140,36 @@ func Display(data []byte, format payload.Format, limit int) (string, bool) {
 		return hex.EncodeToString(data[:min(len(data), limit)]), truncated
 	}
 	return CutText(data, limit), truncated
+}
+
+// Sample is a document that a sample read, as a person reads it.
+type Sample struct {
+	// Format is the format of the whole document.
+	Format payload.Format
+	// Payload is the start of the document as Display shows it, from at most
+	// DisplayLimit bytes.
+	Payload string
+	// Truncated is true when Payload holds only the start of the document.
+	Truncated bool
+}
+
+// Infer returns the shapes of the JSON documents of docs, and each document as a person
+// reads it. A document that is not JSON takes the format that formatOf gives it.
+func Infer(
+	docs []json.Document,
+	formatOf func([]byte) payload.Format,
+) ([]json.Shape, []Sample) {
+	shapes, isJSON := json.Infer(docs)
+	samples := make([]Sample, len(docs))
+	for i, d := range docs {
+		s := &samples[i]
+		s.Format = payload.FormatJSON
+		if !isJSON[i] {
+			s.Format = formatOf(d.Data)
+		}
+		s.Payload, s.Truncated = Display(d.Data, s.Format, DisplayLimit)
+	}
+	return shapes, samples
 }
 
 // CutText returns at most limit bytes from the start of text, cut at a rune boundary.

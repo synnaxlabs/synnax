@@ -75,8 +75,10 @@ export const retrieveScanTask = async (
     schemas: SCAN_SCHEMAS,
   });
 
-// The reply waits for the request, which ends at the timeout of the device, and then
-// for the answer of the Core.
+// The Driver waits at most this long for the response of a sample, as its scan task
+// runs one command at a time.
+const SAMPLE_MAX_TIMEOUT = TimeSpan.seconds(10);
+// The reply also waits for the answer of the Core.
 const SAMPLE_MARGIN = TimeSpan.seconds(15);
 
 /**
@@ -90,9 +92,13 @@ export const sample = async (
   device: Pick<Device, "location" | "properties">,
   { method, path, queryParams, headers, body }: Request,
 ): Promise<icd.ShapesResponse> => {
+  const requested = TimeSpan.milliseconds(device.properties.timeoutMs);
+  const wait = requested.greaterThan(SAMPLE_MAX_TIMEOUT)
+    ? SAMPLE_MAX_TIMEOUT
+    : requested;
   const res = await scanTask.executeCommandSync({
     type: SAMPLE_COMMAND_TYPE,
-    timeout: TimeSpan.milliseconds(device.properties.timeoutMs).add(SAMPLE_MARGIN),
+    timeout: wait.add(SAMPLE_MARGIN),
     args: {
       connection: connectionOf(device.location, device.properties),
       endpoint: { method, path, queryParams, headers, body },

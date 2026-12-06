@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -199,19 +198,10 @@ func (s *Service) Shapes(_ context.Context, req ShapesRequest) (ShapesResponse, 
 	for i, d := range req.Documents {
 		docs[i] = json.Document{Data: d}
 	}
-	shapes, isJSON := json.Infer(docs)
-	res := ShapesResponse{Samples: make([]Sample, len(docs)), Shapes: shapes}
-	for i, d := range req.Documents {
-		sample := &res.Samples[i]
-		sample.Format = payload.FormatJSON
-		if !isJSON[i] {
-			sample.Format = driver.FormatOf(d)
-		}
-		sample.Payload, sample.Truncated = driver.Display(
-			d,
-			sample.Format,
-			driver.DisplayLimit,
-		)
+	shapes, samples := driver.Infer(docs, driver.FormatOf)
+	res := ShapesResponse{Samples: make([]Sample, len(samples)), Shapes: shapes}
+	for i, s := range samples {
+		res.Samples[i] = Sample(s)
 	}
 	return res, nil
 }

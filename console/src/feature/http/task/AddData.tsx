@@ -16,7 +16,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { type json, math } from "@synnaxlabs/x";
 import pluralize from "pluralize";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Device } from "@/feature/http/device";
 import { CSS } from "@/platform/css";
@@ -67,6 +67,10 @@ type Sampled =
   | { variant: "loading" }
   | { variant: "success"; data: icd.ShapesResponse }
   | { variant: "error"; status: status.Status };
+
+const NOT_JSON =
+  "The response is not JSON, so it has no values to pick. Add fields by hand.";
+const NO_VALUES = "The response has no values to pick. Add fields by hand.";
 
 const NO_MESSAGE: ICD.Picker.Block = {
   note: "No message of the endpoint takes this response. Add a message that does.",
@@ -148,11 +152,11 @@ const ResponseValues = ({ source, response, value, onChange }: ResponseValuesPro
   const sample = response.samples.at(0);
   const shape = response.shapes.at(0);
   const note = sample?.truncated === true ? "Shown in part" : undefined;
-  if (shape == null)
+  if (shape == null || shape.fields.length === 0)
     return (
       <>
         <ICD.Picker.PaneHeader title={nameOf(source)} note={note} />
-        <ICD.Picker.Notice message="The response is not JSON, so it has no values to pick. Add fields by hand." />
+        <ICD.Picker.Notice message={sample?.format === "json" ? NO_VALUES : NOT_JSON} />
         {sample != null && (
           <pre className={CSS.BE("http-add-data", "payload")}>{sample.payload}</pre>
         )}
@@ -218,8 +222,10 @@ const AddData = ({ device, sources, initial, close }: AddDataProps) => {
   const active = sources.find(({ key }) => key === selected) ?? sources.at(0);
   const activeSample = active == null ? undefined : reads.get(active.key);
 
-  const send = async (source: Source, scanTask: Device.ScanTask) => {
-    reads.set(source.key, { variant: "loading" });
+  // The scan task runs one command at a time, so each request waits for the one before
+  // it. The deadline of its reply then starts when the Driver can send it.
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const sendNow = async (source: Source, scanTask: Device.ScanTask) => {
     try {
       const data = await follow(
         async () => await Device.sample(scanTask, device, source),
@@ -234,6 +240,12 @@ const AddData = ({ device, sources, initial, close }: AddDataProps) => {
         }),
       });
     }
+  };
+  const send = async (source: Source, scanTask: Device.ScanTask) => {
+    reads.set(source.key, { variant: "loading" });
+    const sent = queue.current.then(async () => await sendNow(source, scanTask));
+    queue.current = sent;
+    await sent;
   };
   useEffect(() => {
     if (active != null && listing != null && activeSample == null)

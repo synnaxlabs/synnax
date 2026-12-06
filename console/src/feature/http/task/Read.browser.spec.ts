@@ -27,7 +27,6 @@ import { createRunningRack } from "@/platform/device/testutil";
 import {
   pickMessageFormat,
   pickNewMessage,
-  retrieveStoredStates,
   searchMessageFormats,
 } from "@/platform/icd/testutil";
 import {
@@ -1288,7 +1287,7 @@ describe("Read", () => {
   });
 });
 
-/** A response with a timestamp, a number, and a string that repeats two labels. */
+/** A response with a timestamp, a number, and a string. */
 const RESPONSE: icd.ShapesResponse = {
   samples: [
     {
@@ -1326,7 +1325,29 @@ const RESPONSE: icd.ShapesResponse = {
           type: "string",
           kind: "string",
           sample: '"ON"',
-          enumLabels: ["OFF", "ON"],
+          enumLabels: [],
+          optional: false,
+        },
+      ],
+    },
+  ],
+};
+
+/** A response with one number, for a second request. */
+const RATE_RESPONSE: icd.ShapesResponse = {
+  samples: [{ format: "json", payload: '{"rate": 10}', truncated: false }],
+  shapes: [
+    {
+      sources: [],
+      containers: [],
+      count: 1,
+      fields: [
+        {
+          pointer: "/rate",
+          type: "number",
+          kind: "float",
+          sample: "10",
+          enumLabels: [],
           optional: false,
         },
       ],
@@ -1366,6 +1387,25 @@ const openAddData = async (
   fireEvent.click(await findDetailsButton("Add data"));
   const dialog = within(await screen.findByRole("dialog"));
   return { dialog, command: await answered };
+};
+
+/**
+ * Selects the endpoint at path in the Add data dialog, and answers its sample as a
+ * Driver does, with data.
+ * @returns the sample command.
+ */
+const selectSource = async (
+  dialog: ReturnType<typeof within>,
+  scan: task.Task,
+  path: string,
+  data: icd.ShapesResponse = RESPONSE,
+): Promise<task.Command> => {
+  const { answered } = await answerNextCommand(client, scan, {
+    data,
+    type: HTTP.Device.SAMPLE_COMMAND_TYPE,
+  });
+  fireEvent.click(dialog.getByRole("treeitem", { name: new RegExp(path) }));
+  return await answered;
 };
 
 /** @returns the item of a value of the response in the Add data dialog. */
@@ -1433,11 +1473,10 @@ describe("Add data", () => {
     });
   });
 
-  it("should add a string of labels as an integer that links a new enumeration of them", async () => {
+  it("should add a string value as a string field", async () => {
     const ep = await createEndpoint({ key: "ep1", path: "/status" });
     const icdKey = ep.icd;
     assertDefined(icdKey, "the endpoint reads no ICD");
-    const { name } = await client.icds.retrieve(icdKey);
     const { scan } = await renderScanned([ep]);
     const { dialog } = await openAddData(scan, "/status");
     fireEvent.click(await dialog.findByRole("checkbox", { name: "Record /state" }));
@@ -1445,16 +1484,9 @@ describe("Add data", () => {
     await waitFor(async () =>
       expect(await retrieveFields(icdKey)).toMatchObject([
         { pointer: "/time" },
-        { pointer: "/state", type: "integer" },
+        { pointer: "/state", type: "string" },
       ]),
     );
-    expect(await retrieveStoredStates(icdKey, "/state")).toEqual({
-      name: `${name}: state`,
-      entries: [
-        { name: "OFF", value: 0, words: ["OFF"] },
-        { name: "ON", value: 1, words: ["ON"] },
-      ],
-    });
   });
 
   it("should lock a value that the endpoint reads and add no index to it", async () => {
@@ -1516,6 +1548,85 @@ describe("Add data", () => {
       "The response is not JSON, so it has no values to pick. Add fields by hand.",
     );
     dialog.getByText("service up");
+  });
+
+  it("should say that a JSON response with no values has none to pick", async () => {
+    const { scan } = await renderScanned([
+      await createEndpoint({ key: "ep1", path: "/status" }),
+    ]);
+    const { dialog } = await openAddData(scan, "/status", {
+      data: {
+        samples: [{ format: "json", payload: "[1, 2]", truncated: false }],
+        shapes: [{ sources: [], containers: [], count: 1, fields: [] }],
+      },
+    });
+    await dialog.findByText("The response has no values to pick. Add fields by hand.");
+    dialog.getByText("[1, 2]");
+  });
+
+  it("should send the request of another endpoint when the user selects it", async () => {
+    const { scan } = await renderScanned([
+      await createEndpoint({ key: "ep1", path: "/status" }),
+      await createEndpoint({ key: "ep2", path: "/config" }),
+    ]);
+    const { dialog } = await openAddData(scan, "/status");
+    await findValue(dialog, "/temp");
+    const command = await selectSource(dialog, scan, "/config", RATE_RESPONSE);
+    expect(command.args).toMatchObject({ endpoint: { path: "/config" } });
+    await findValue(dialog, "/rate");
+  });
+
+  it("should pick every free value of an endpoint from its box in the tree", async () => {
+    const ep = await createEndpoint({ key: "ep1", path: "/status" });
+    const icdKey = ep.icd;
+    assertDefined(icdKey, "the endpoint reads no ICD");
+    const { scan } = await renderScanned([ep]);
+    const { dialog } = await openAddData(scan, "/status");
+    await findValue(dialog, "/temp");
+    fireEvent.click(dialog.getByRole("checkbox", { name: "Pick GET /status" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+    await waitFor(async () =>
+      expect((await retrieveFields(icdKey)).map(({ pointer }) => pointer)).toEqual([
+        "/time",
+        "/temp",
+        "/state",
+      ]),
+    );
+  });
+
+  it("should send the request of the endpoint again", async () => {
+    const { scan } = await renderScanned([
+      await createEndpoint({ key: "ep1", path: "/status" }),
+    ]);
+    const { dialog } = await openAddData(scan, "/status");
+    await findValue(dialog, "/temp");
+    const { answered } = await answerNextCommand(client, scan, {
+      data: RATE_RESPONSE,
+      type: HTTP.Device.SAMPLE_COMMAND_TYPE,
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Send the request again" }));
+    await answered;
+    await findValue(dialog, "/rate");
+  });
+
+  it("should append a value that two endpoints pick from one message once", async () => {
+    const status = await createEndpoint({ key: "ep1", path: "/status" });
+    const icdKey = status.icd;
+    assertDefined(icdKey, "the endpoint reads no ICD");
+    const mirror: HTTP.Task.ReadEndpoint = { ...status, key: "ep2", path: "/mirror" };
+    const { scan, draft } = await renderScanned([status, mirror]);
+    const { dialog } = await openAddData(scan, "/status");
+    fireEvent.click(await dialog.findByRole("checkbox", { name: "Record /temp" }));
+    await selectSource(dialog, scan, "/mirror");
+    fireEvent.click(await dialog.findByRole("checkbox", { name: "Record /temp" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+    await waitFor(async () => {
+      const fields = await retrieveFields(icdKey);
+      expect(fields.map(({ pointer }) => pointer)).toEqual(["/time", "/temp"]);
+      const keys = fields.map(({ key }) => key);
+      for (const { messages } of await retrieveEndpoints(draft.key))
+        expect(messages[0].bindings.map(({ field }) => field)).toEqual(keys);
+    });
   });
 
   it("should show why the request failed", async () => {

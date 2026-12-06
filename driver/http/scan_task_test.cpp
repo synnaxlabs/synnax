@@ -10,6 +10,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -1375,6 +1376,33 @@ TEST(HTTPScanTask, SampleResponseLargerThanDeviceMax) {
     EXPECT_EQ(status.message, "Response too large to sample");
     EXPECT_EQ(status.description, "The response body is larger than 1024 bytes.");
     server.stop();
+}
+
+/// @brief it should refuse to sample an endpoint that a read task refuses.
+TEST(HTTPScanTask, SampleInvalidEndpoint) {
+    auto args = sample_args("http://127.0.0.1:1", "/data");
+    args["endpoint"]["headers"] = {{{"name", "X-Key"}, {"value", ""}}};
+    const auto status = sample_once(std::make_shared<task::MockContext>(nullptr), args);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to parse sample command");
+    EXPECT_NE(status.description.find("headers"), std::string::npos);
+}
+
+/// @brief it should send a sample with the timeout of the device, or with
+/// SAMPLE_MAX_TIMEOUT when the timeout of the device is longer.
+TEST(HTTPScanTask, SampleRequestCapsTimeout) {
+    auto args = sample_args("http://127.0.0.1:1", "/data");
+    x::json::Parser short_parser(args);
+    EXPECT_EQ(
+        sample_request(SampleCommandArgs(short_parser)).timeout,
+        x::telem::SECOND
+    );
+    args["connection"]["timeout_ms"] = 60000;
+    x::json::Parser long_parser(args);
+    EXPECT_EQ(
+        sample_request(SampleCommandArgs(long_parser)).timeout,
+        SAMPLE_MAX_TIMEOUT
+    );
 }
 
 /// @brief it should answer a sample command whose arguments do not parse with an
