@@ -116,8 +116,8 @@ const icdPath = (key: string) => root.config.endpoints[key] as deep.Path<ICDEndp
 
 /**
  * Keys and names the command channels of fields of an endpoint, as deploying does. The
- * key holds the method and path, so each endpoint on the device that sends there shares
- * the channel.
+ * address holds the method and path, so each endpoint on the device that sends there
+ * shares the channel.
  */
 const namingOf = (
   device: string,
@@ -125,7 +125,7 @@ const namingOf = (
 ): ICD.Write.ChannelNaming => {
   const prefix = channel.escapeInvalidName(device) + channel.escapeInvalidName(path);
   return {
-    key: (field) => `${method} ${path}#${field.key}`,
+    address: `${method} ${path}`,
     name: (field) => ICD.Write.commandName(prefix, field),
   };
 };
@@ -305,7 +305,9 @@ const Endpoints = ({
   const commandChannelsOf = ICD.Write.useCommandChannels();
   const specs = sending
     .filter(({ disabled }) => !disabled)
-    .flatMap((ep) => commandChannelsOf(ep, namingOf(device.name, ep)));
+    .flatMap((ep) =>
+      commandChannelsOf(ep, namingOf(device.name, ep), device.properties.write),
+    );
   const plans = Task.useCommandChannelPlans(device.properties.write, specs);
   const messageOf = (ep: WriteEndpoint): ICD.Write.TargetMessage | null => {
     if (!sendsICD(ep)) return null;

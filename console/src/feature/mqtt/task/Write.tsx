@@ -72,7 +72,7 @@ const plainNaming = (
 ): ICD.Write.ChannelNaming => {
   const prefix = namePrefix(devName, topic);
   return {
-    key: (field) => `${topic}#${field.key}`,
+    address: topic,
     name: (field) => ICD.Write.commandName(prefix, field),
   };
 };
@@ -362,7 +362,7 @@ const Targets = ({
     .filter(({ disabled }) => !disabled)
     .flatMap((t) =>
       t.type === "plain"
-        ? commandChannelsOf(t, plainNaming(device.name, t))
+        ? commandChannelsOf(t, plainNaming(device.name, t), device.properties.write)
         : [sparkplugCommand(device.name, t)],
     );
   const plans = Task.useCommandChannelPlans(device.properties.write, specs);

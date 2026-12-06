@@ -25,7 +25,7 @@ export const targetNaming = (
 ): Write.ChannelNaming => {
   const prefix = sourcePrefix(device, targets, key);
   return {
-    key: (field) => `${key}#${field.key}`,
+    address: key,
     name: (field) => Write.commandName(prefix, field),
   };
 };

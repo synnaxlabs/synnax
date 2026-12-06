@@ -373,3 +373,61 @@ describe("ICD.Write.unbind", () => {
     });
   });
 });
+
+describe("ICD.Write.configureChannels", () => {
+  const client = createTestClient();
+
+  /**
+   * Creates an ICD with a message of a float field x and a float field y, and a channel
+   * with the name that a new command channel of x takes at the address PUT /a.
+   */
+  const createWrite = async () => {
+    const x = createField("x", "float");
+    const y = createField("y", "float");
+    const message = createJSONMessage([x, y]);
+    const ic = await client.icds.create({
+      name: uniqueName("valve"),
+      messages: [message],
+    });
+    onTestFinished(async () => await client.icds.delete(ic.key));
+    const prefix = uniqueName("pump");
+    const naming = (address: string): ICD.Write.ChannelNaming => ({
+      address,
+      name: (field) => ICD.Write.commandName(prefix, field),
+    });
+    const former = await client.channels.create({
+      name: ICD.Write.commandName(prefix, x),
+      dataType: "float64",
+      virtual: true,
+    });
+    const write = {
+      icd: ic.key,
+      message: { message: message.key, bindings: [onChannel(x)] },
+    };
+    return { x, y, naming, former: former.key, write };
+  };
+
+  it("should give a field the channel of a removed field of its name at its address", async () => {
+    const { x, naming, former, write } = await createWrite();
+    const record = { [`PUT /a#${uuid.create()}`]: former };
+    await ICD.Write.configureChannels(client, record, write, naming("PUT /a"));
+    expect(write.message.bindings).toEqual([onChannel(x, former)]);
+    expect(record[`PUT /a#${x.key}`]).toBe(former);
+  });
+
+  it.each([
+    ["a field that the message has", (y: icd.JSONField) => `PUT /a#${y.key}`],
+    ["another address", () => `POST /a#${uuid.create()}`],
+  ])(
+    "should create a channel for a field, not take one that the record holds for %s",
+    async (_, keyOf) => {
+      const { x, y, naming, former, write } = await createWrite();
+      const record = { [keyOf(y)]: former };
+      await ICD.Write.configureChannels(client, record, write, naming("PUT /a"));
+      const [binding] = write.message.bindings;
+      if (binding.type !== "channel") throw new Error("expected a channel binding");
+      expect(binding.channel).not.toBe(former);
+      expect(record[`PUT /a#${x.key}`]).toBe(binding.channel);
+    },
+  );
+});

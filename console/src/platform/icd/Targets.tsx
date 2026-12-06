@@ -258,7 +258,13 @@ const Panes = ({
   const commandChannelsOf = Write.useCommandChannels();
   const specs = targets
     .filter(({ disabled }) => !disabled)
-    .flatMap((t) => commandChannelsOf(t, targetNaming(prefix, targets, t.key)));
+    .flatMap((t) =>
+      commandChannelsOf(
+        t,
+        targetNaming(prefix, targets, t.key),
+        device.properties.write,
+      ),
+    );
   const plans = Task.useCommandChannelPlans(device.properties.write, specs);
   const messageOf = (target: bus.WriteTarget): Write.TargetMessage => ({
     icd: target.icd,

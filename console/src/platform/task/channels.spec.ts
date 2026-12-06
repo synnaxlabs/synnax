@@ -623,6 +623,58 @@ describe("channels", () => {
       expect((await client.channels.retrieve(ch.index)).name).toBe(`${name}_2_time`);
     });
 
+    it("should keep the former channel that has the name of a new one and suits", async () => {
+      const name = uniqueName("cmd");
+      const former = await Task.configureCommandChannel(
+        client,
+        {},
+        { propertiesKey: "/old", channel: 0, name, dataType: "float64" },
+      );
+      const spec = {
+        propertiesKey: "/new",
+        channel: 0,
+        name,
+        dataType: "float64",
+        dataTypes: ["float64"],
+        former: [former],
+      };
+      expect(
+        await Task.planChannels(client, (planner) =>
+          Task.planCommandChannels(planner, {}, [spec]),
+        ),
+      ).toEqual(new Map([["/new", { keeps: former }]]));
+      const write: Record<string, number> = {};
+      expect(await Task.configureCommandChannel(client, write, spec)).toBe(former);
+      expect(write).toEqual({ "/new": former });
+    });
+
+    it("should create a channel when no former channel has its name and suits", async () => {
+      const name = uniqueName("cmd");
+      const former = await Promise.all(
+        [
+          { propertiesKey: "/a", name: uniqueName("cmd"), dataType: "float64" },
+          { propertiesKey: "/b", name, dataType: "string" },
+        ].map(
+          async (spec) =>
+            await Task.configureCommandChannel(client, {}, { ...spec, channel: 0 }),
+        ),
+      );
+      const key = await Task.configureCommandChannel(
+        client,
+        {},
+        {
+          propertiesKey: "/new",
+          channel: 0,
+          name,
+          dataType: "float64",
+          dataTypes: ["float64"],
+          former,
+        },
+      );
+      expect(former).not.toContain(key);
+      expect((await client.channels.retrieve(key)).name).toBe(`${name}_2`);
+    });
+
     it("should replace a channel that does not suit the target, and move it", async () => {
       const name = uniqueName("cmd");
       const write: Record<string, number> = {};

@@ -7,14 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  channel,
-  type device,
-  icd,
-  mqtt,
-  type Synnax,
-  type task,
-} from "@synnaxlabs/client";
+import { channel, type device, icd, mqtt, type Synnax, task } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
@@ -380,6 +373,48 @@ describe("MQTT Write form", () => {
       [`plant/valve/set#${setpoint.key}`]: stored,
       [`plant/valve/speed#${setpoint.key}`]: next,
     });
+  });
+
+  it("should give a field that is removed and added again the command channel it had", async () => {
+    const setpoint = createField("setpoint", "float");
+    const { ic, message, target } = await createFormatTarget([setpoint]);
+    const first = await renderWrite([target]);
+    const deployed = await deployAndAwaitTask(
+      client,
+      first.container,
+      first.draft.key,
+      MQTT.Task.WRITE_SCHEMAS,
+    );
+    const [stored] = boundChannels(deployed.config.targets[0]);
+    expect(stored).not.toBe(0);
+    first.unmount();
+    const again = createField("setpoint", "float");
+    const readded = icd.messageZ.parse({
+      ...message,
+      payload: { ...message.payload, fields: [again] },
+    });
+    await client.icds.dispatch(
+      ic.key,
+      icd.set({ path: ["messages", message.key, "payload"], value: readded.payload }),
+    );
+    await client.tasks.dispatch(
+      deployed.key,
+      task.set({
+        path: ["config", "targets", target.key, "message"],
+        value: { message: message.key, bindings: ICD.Write.suit([], readded) },
+      }),
+    );
+    const { container } = await renderTaskFormTab(
+      MQTT.Task.FORMS[MQTT.Task.WRITE_TYPE],
+      { client, taskKey: first.draft.key },
+    );
+    const redeployed = await deployAndAwaitTask(
+      client,
+      container,
+      first.draft.key,
+      MQTT.Task.WRITE_SCHEMAS,
+    );
+    expect(boundChannels(redeployed.config.targets[0])).toEqual([stored]);
   });
 
   it("should bind a tag to the command channel the broker stores, and leave a plain target as it is", async () => {

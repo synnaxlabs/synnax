@@ -457,6 +457,11 @@ export interface CommandChannelSpec {
    * channel can.
    */
   dataTypes?: string[];
+  /**
+   * The channels that the device stores for entries that the target no longer has.
+   * With no channel that suits, the target keeps the one that has name and suits.
+   */
+  former?: channel.Key[];
 }
 
 /**
@@ -470,16 +475,19 @@ export type CommandChannelPlan =
 const planCommandChannel = (
   planner: Planner,
   write: Record<string, channel.Key>,
-  { propertiesKey, channel: current, name, dataTypes }: CommandChannelSpec,
+  { propertiesKey, channel: current, name, dataTypes, former = [] }: CommandChannelSpec,
 ): CommandChannelPlan => {
   if (dataTypes == null && primitive.isNonZero(current)) return { keeps: current };
   const suits = (ch: channel.Channel) =>
     dataTypes == null || dataTypes.includes(ch.dataType.toString());
   const ch = planner.retrieve(current);
   const stored = planner.retrieve(write[propertiesKey]);
+  const formers = former.map((key) => planner.retrieve(key));
   planner.readNames([name]);
   if (ch != null && suits(ch)) return { keeps: current };
   if (stored != null && suits(stored)) return { keeps: stored.key };
+  const kept = formers.find((c) => c?.name === name && suits(c));
+  if (kept != null) return { keeps: kept.key };
   const holder = [ch, stored].find((c) => c?.name === name);
   const moves =
     holder == null ? undefined : { channel: holder, name: planner.move(holder) };
@@ -514,9 +522,9 @@ export const planCommandChannels = (
 
 /**
  * Gives a write target a command channel: the one it has, the one the device stores for
- * its key, or a new one. A replaced channel that holds the name of the new one moves to
- * a numbered name first. Another channel that holds it gives the new one the first free
- * number, such as `_2`.
+ * its key, the former channel that has the name of a new one, or a new one. A replaced
+ * channel that holds the name of the new one moves to a numbered name first. Another
+ * channel that holds it gives the new one the first free number, such as `_2`.
  *
  * @param write - The write properties of the device. Updated in place.
  * @returns the command channel.
