@@ -32,6 +32,8 @@
 #include "client/cpp/errors/errors.h"
 #include "x/cpp/args/args.h"
 #include "x/cpp/log/log.h"
+#include "x/cpp/telem/size.h"
+#include "x/cpp/telem/telem.h"
 #include "x/cpp/thread/rt/rt.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -376,30 +378,36 @@ struct Config {
     template<typename Parser>
     void override_outage(Parser &p) {
         const auto span = [&p](const std::string &name, const x::telem::TimeSpan &def) {
-            // The most seconds a TimeSpan of int64 nanoseconds holds.
-            constexpr double max_s = 9.2e9;
-            const auto s = p.field(name, def.seconds());
-            if (!std::isfinite(s) || s <= 0 || s > max_s) {
-                p.field_err(name, "must be greater than 0 and at most 9200000000");
-                return def;
-            }
-            return x::telem::TimeSpan(static_cast<int64_t>(s * 1e9));
+            const auto s = x::telem::span_field(p, name, def, x::telem::SECOND);
+            if (s > x::telem::TimeSpan::ZERO()) return s;
+            p.field_err(name, "must be greater than 0");
+            return def;
+        };
+        const auto size = [&p](const std::string &name, const std::uint64_t def) {
+            const auto s = x::telem::size_field(
+                p,
+                name,
+                x::telem::Size(static_cast<std::int64_t>(def))
+            );
+            if (s.bytes() > 0) return static_cast<std::uint64_t>(s.bytes());
+            p.field_err(name, "must be greater than 0");
+            return def;
         };
         const auto count = [&p](const std::string &name, const std::size_t def) {
             const auto n = p.field(name, static_cast<int64_t>(def));
             if (n <= 0) p.field_err(name, "must be greater than 0");
             return static_cast<std::size_t>(n);
         };
-        this->outbox.max_bytes = count("outbox_size", this->outbox.max_bytes);
+        this->outbox.max_bytes = size("outbox_size", this->outbox.max_bytes);
         this->outbox.max_calls = count("outbox_max_calls", this->outbox.max_calls);
-        const auto max_payload = count("outbox_max_payload", this->outbox.max_payload);
+        const auto max_payload = size("outbox_max_payload", this->outbox.max_payload);
         if (max_payload > journal::MAX_PAYLOAD)
             p.field_err(
                 "outbox_max_payload",
                 "must be at most " + std::to_string(journal::MAX_PAYLOAD)
             );
         this->outbox.max_payload = static_cast<std::uint32_t>(
-            std::min<std::size_t>(max_payload, journal::MAX_PAYLOAD)
+            std::min<std::uint64_t>(max_payload, journal::MAX_PAYLOAD)
         );
         const auto share = p.field("outbox_compact_share", this->outbox.compact_share);
         // Double literals, so clang-tidy does not read the bounds as integer bounds.
