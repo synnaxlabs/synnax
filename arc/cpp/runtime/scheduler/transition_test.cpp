@@ -21,6 +21,41 @@
 namespace arc::runtime::scheduler {
 using namespace testutil;
 
+namespace {
+/// @returns a program whose root runs trigger, latch, and the sequential scope main.
+/// trigger activates main, which runs worker_a in step a, then moves to step b, which
+/// runs worker_b, when the output of latch fires.
+ir::IR latched_steps_program() {
+    auto a = parallel_scope("a", {stratum_of({ir::node_member("worker_a")})});
+    auto b = parallel_scope("b", {stratum_of({ir::node_member("worker_b")})});
+    ir::Transition t_ab;
+    t_ab.on = ir::Handle{"latch", "output"};
+    t_ab.target = step_key_target("b");
+    auto main = sequential_scope(
+        "main",
+        {ir::scope_member(std::move(a)), ir::scope_member(std::move(b))},
+        {t_ab}
+    );
+    main.activations = {
+        {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
+    };
+
+    auto program = program_of(
+        {ir_node("trigger", {"output"}),
+         ir_node("latch", {"output"}),
+         ir_node("worker_a"),
+         ir_node("worker_b")},
+        {},
+        root_scope(
+            {ir::node_member("trigger"),
+             ir::node_member("latch"),
+             ir::scope_member(std::move(main))}
+        )
+    );
+    return program;
+}
+}
+
 TEST_F(SchedulerTest, AdvancesOnTransitionFire) {
     mock("trigger", {true});
     auto &first = mock("first_node");
@@ -505,33 +540,7 @@ TEST_F(
     auto &worker_b = mock("worker_b");
     worker_b.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
 
-    auto a = parallel_scope("a", {stratum_of({ir::node_member("worker_a")})});
-    auto b = parallel_scope("b", {stratum_of({ir::node_member("worker_b")})});
-    ir::Transition t_ab;
-    t_ab.on = ir::Handle{"latch", "output"};
-    t_ab.target = step_key_target("b");
-    auto main = sequential_scope(
-        "main",
-        {ir::scope_member(std::move(a)), ir::scope_member(std::move(b))},
-        {t_ab}
-    );
-    main.activations = {
-        {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
-    };
-
-    auto program = program_of(
-        {ir_node("trigger", {"output"}),
-         ir_node("latch", {"output"}),
-         ir_node("worker_a"),
-         ir_node("worker_b")},
-        {},
-        root_scope(
-            {ir::node_member("trigger"),
-             ir::node_member("latch"),
-             ir::scope_member(std::move(main))}
-        )
-    );
-    const auto s = build(std::move(program));
+    const auto s = build(latched_steps_program());
 
     s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
     EXPECT_EQ(mocks["worker_a"]->next_called, 1);
@@ -566,33 +575,7 @@ TEST_F(SchedulerTest, FiresTransitionAgainWhenSourceFreshlyMarksChangedOnLaterCy
     mock("worker_a");
     mock("worker_b");
 
-    auto a = parallel_scope("a", {stratum_of({ir::node_member("worker_a")})});
-    auto b = parallel_scope("b", {stratum_of({ir::node_member("worker_b")})});
-    ir::Transition t_ab;
-    t_ab.on = ir::Handle{"latch", "output"};
-    t_ab.target = step_key_target("b");
-    auto main = sequential_scope(
-        "main",
-        {ir::scope_member(std::move(a)), ir::scope_member(std::move(b))},
-        {t_ab}
-    );
-    main.activations = {
-        {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
-    };
-
-    auto program = program_of(
-        {ir_node("trigger", {"output"}),
-         ir_node("latch", {"output"}),
-         ir_node("worker_a"),
-         ir_node("worker_b")},
-        {},
-        root_scope(
-            {ir::node_member("trigger"),
-             ir::node_member("latch"),
-             ir::scope_member(std::move(main))}
-        )
-    );
-    const auto s = build(std::move(program));
+    const auto s = build(latched_steps_program());
     s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
     EXPECT_EQ(mocks["worker_b"]->next_called, 0);
     s->next(
