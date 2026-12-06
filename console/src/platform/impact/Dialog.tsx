@@ -163,8 +163,8 @@ const DENIED: Record<Step, string> = {
     "Your role cannot see a record that this delete touches. Ask an admin for " +
     "access, then try again.",
   apply:
-    "Your role cannot change a record that this delete changes. Ask an admin for " +
-    "access or to delete it for you, or cancel.",
+    "Your role cannot see or change a record that this delete touches. Ask an admin " +
+    "for access or to delete it for you, or cancel.",
 };
 
 const UNREACHABLE: Record<Step, string> = {

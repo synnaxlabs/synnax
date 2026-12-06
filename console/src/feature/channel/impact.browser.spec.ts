@@ -469,10 +469,30 @@ describe("impact dialog", () => {
       fireEvent.click(findLastButton("Delete"));
       await screen.findByText(`Cannot delete channel ${ch.name}`);
       screen.getByText(
-        "Your role cannot change a record that this delete changes. Ask an admin for " +
-          "access or to delete it for you, or cancel.",
+        "Your role cannot see or change a record that this delete touches. Ask an " +
+          "admin for access or to delete it for you, or cancel.",
       );
       expect(screen.queryByText(/access denied/)).toBeNull();
+      expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
+    });
+
+    it("names the role's limit when a record it cannot see starts to hold the channel", async () => {
+      const ch = await createVirtualChannel(client);
+      const userClient = await createTestClientWithPolicy(client, {
+        name: uniqueName("impact"),
+        objects: [channel.resourceID(ch.key)],
+        actions: ["retrieve", "delete"],
+      });
+      await openDelete(userClient, [ch]);
+      await waitForDelete();
+      const task = await createReadTask(client, [ch.key]);
+      fireEvent.click(findLastButton("Delete"));
+      await screen.findByText(`Cannot delete channel ${ch.name}`);
+      screen.getByText(
+        "Your role cannot see or change a record that this delete touches. Ask an " +
+          "admin for access or to delete it for you, or cancel.",
+      );
+      expect(screen.getByRole("dialog").textContent).not.toContain(task.key);
       expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
     });
   });
