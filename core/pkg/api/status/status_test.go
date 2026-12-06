@@ -110,6 +110,7 @@ var _ = Describe("Service.Set", func() {
 		Entry("task field type", taskOwner, map[string]any{"running": "yes"}),
 		Entry("task data array", taskOwner, map[string]any{"data": []any{1, 2}}),
 		Entry("channel string", channelOwner, "not an object"),
+		Entry("unknown owner type", resource.ID{Type: "nope", Key: "1"}, nil),
 	)
 
 	DescribeTable(
