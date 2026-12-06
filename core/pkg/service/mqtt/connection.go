@@ -25,9 +25,8 @@ import (
 	paho "github.com/eclipse/paho.mqtt.golang"
 	"github.com/eclipse/paho.mqtt.golang/packets"
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/errors"
@@ -85,7 +84,7 @@ type subscription struct {
 	qos     byte
 }
 
-// connection is the one MQTT client that the tasks of a broker device share. It
+// connection is the one MQTT client that the tasks of a broker share. It
 // connects again after a loss, subscribes again after each connect, and gives each
 // attachment its own bounded queue. Safe for concurrent use.
 type connection struct {
@@ -124,8 +123,8 @@ type connection struct {
 		subs        map[string]*subscription
 		attachments set.Set[*attachment]
 		cfg         clientConfig
-		// configErr is the error of the last read of the properties of the broker
-		// device. Nil when the connection took them.
+		// configErr is the error of the last read of the settings of the broker. Nil
+		// when the connection took them.
 		configErr error
 		sync.Mutex
 	}
@@ -942,12 +941,11 @@ func wait(ctx context.Context, token paho.Token) error {
 	}
 }
 
-// pool holds the shared connection of each broker device. Safe for concurrent use.
+// pool holds the shared connection of each broker. Safe for concurrent use.
 type pool struct {
 	ins     alamos.Instrumentation
-	db      *gorp.DB
-	devices *device.Service
-	conns   map[device.Key]*connection
+	brokers brokers
+	conns   map[broker.Key]*connection
 	// rebirthInterval is the shortest time between two Sparkplug B rebirth requests to
 	// one edge node.
 	rebirthInterval time.Duration
@@ -957,27 +955,25 @@ type pool struct {
 
 func newPool(
 	ins alamos.Instrumentation,
-	db *gorp.DB,
-	devices *device.Service,
+	brokers brokers,
 	rebirthInterval time.Duration,
 	newClient clientFactory,
 ) *pool {
 	return &pool{
 		ins:             ins,
-		db:              db,
-		devices:         devices,
-		conns:           make(map[device.Key]*connection),
+		brokers:         brokers,
+		conns:           make(map[broker.Key]*connection),
 		rebirthInterval: rebirthInterval,
 		newClient:       newClient,
 	}
 }
 
-// attach returns an attachment to the connection of the broker device key. It opens the
+// attach returns an attachment to the connection of the broker key. It opens the
 // connection for the first attachment, and points an open connection at the current
-// properties of the device.
+// settings of the broker.
 func (p *pool) attach(
 	ctx context.Context,
-	key device.Key,
+	key broker.Key,
 	queueSize int,
 ) (*attachment, error) {
 	for {
@@ -1001,23 +997,23 @@ func (p *pool) attach(
 	}
 }
 
-// connection returns the connection of the broker device key, and opens one when
+// connection returns the connection of the broker key, and opens one when
 // the pool holds none.
-func (p *pool) connection(key device.Key) *connection {
+func (p *pool) connection(key broker.Key) *connection {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	conn, ok := p.conns[key]
 	if !ok {
-		conn = newConnection(p.ins.Child(key), p.rebirthInterval, p.newClient)
+		conn = newConnection(p.ins.Child(key.String()), p.rebirthInterval, p.newClient)
 		p.conns[key] = conn
 	}
 	return conn
 }
 
-// state reports whether the broker device key has an open connection and whether it is
-// connected. err is the error of the last time the connection read the properties of
-// the device.
-func (p *pool) state(key device.Key) (open, connected bool, err error) {
+// state reports whether the broker key has an open connection and whether it is
+// connected. err is the error of the last time the connection read the settings of the
+// broker.
+func (p *pool) state(key broker.Key) (open, connected bool, err error) {
 	p.mu.Lock()
 	conn, ok := p.conns[key]
 	p.mu.Unlock()
@@ -1029,28 +1025,21 @@ func (p *pool) state(key device.Key) (open, connected bool, err error) {
 	return conn.mu.stop != nil, conn.mu.client != nil, conn.mu.configErr
 }
 
-// running returns the settings of the open connection of the broker device key, and
-// whether that connection is connected. ok is false when the device has no open
-// connection.
-func (p *pool) running(key device.Key) (cfg clientConfig, connected, ok bool) {
+// keys returns the keys of the brokers that have an open connection.
+func (p *pool) keys() []broker.Key {
 	p.mu.Lock()
-	conn, found := p.conns[key]
-	p.mu.Unlock()
-	if !found {
-		return clientConfig{}, false, false
+	defer p.mu.Unlock()
+	keys := make([]broker.Key, 0, len(p.conns))
+	for k := range p.conns {
+		keys = append(keys, k)
 	}
-	conn.mu.Lock()
-	defer conn.mu.Unlock()
-	if conn.mu.stop == nil {
-		return clientConfig{}, false, false
-	}
-	return conn.mu.cfg, conn.mu.client != nil, true
+	return keys
 }
 
-// reconfigure points the open connection of the broker device key at the current
-// properties of the device. It does nothing for a device with no open connection. On an
-// error the connection keeps its configuration, and state reports the error.
-func (p *pool) reconfigure(ctx context.Context, key device.Key) {
+// reconfigure points the open connection of the broker key at the current settings of
+// the broker. It does nothing for a broker with no open connection. On an error the
+// connection keeps its configuration, and state reports the error.
+func (p *pool) reconfigure(ctx context.Context, key broker.Key) {
 	p.mu.Lock()
 	conn, ok := p.conns[key]
 	p.mu.Unlock()
@@ -1064,43 +1053,26 @@ func (p *pool) reconfigure(ctx context.Context, key device.Key) {
 	}
 	if err := p.refresh(ctx, conn, key); err != nil && ctx.Err() == nil {
 		conn.ins.L.Warn(
-			"the connection cannot take the properties of the broker device",
+			"the connection cannot take the settings of the broker",
 			zap.Error(err),
 		)
 	}
 }
 
-// refresh points conn at the current properties of the broker device key, and reads the
-// TLS files of the device only when those properties changed. The caller holds
-// conn.lifecycle, so a refresh that starts later reads a later version of the device.
+// refresh points conn at the current settings of the broker key. The caller holds
+// conn.lifecycle, so a refresh that starts later reads a later version of the broker.
 func (p *pool) refresh(
 	ctx context.Context,
 	conn *connection,
-	key device.Key,
+	key broker.Key,
 ) (err error) {
 	defer func() {
 		conn.mu.Lock()
 		conn.mu.configErr = err
 		conn.mu.Unlock()
 	}()
-	var dev device.Device
-	if err = p.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return p.devices.NewRetrieve().
-			Where(device.MatchKeys(key)).
-			Entry(&dev).
-			Exec(ctx, snap)
-	}); err != nil {
-		return err
-	}
-	props, err := parseProperties(dev)
-	if err != nil {
-		return err
-	}
-	cfg, err := newClientSettings(dev, props)
+	cfg, err := p.brokers.config(ctx, key)
 	if err != nil || conn.current(cfg) {
-		return err
-	}
-	if cfg.tls, err = loadTLS(props); err != nil {
 		return err
 	}
 	conn.configure(cfg)
@@ -1108,7 +1080,7 @@ func (p *pool) refresh(
 }
 
 // release closes a, and closes its connection when a was the last attachment.
-func (p *pool) release(key device.Key, a *attachment) {
+func (p *pool) release(key broker.Key, a *attachment) {
 	conn := a.conn
 	conn.lifecycle.Lock()
 	defer conn.lifecycle.Unlock()
@@ -1119,7 +1091,7 @@ func (p *pool) release(key device.Key, a *attachment) {
 
 // discard closes conn, which has no attachments, and removes it from the pool. The
 // caller holds conn.lifecycle.
-func (p *pool) discard(key device.Key, conn *connection) {
+func (p *pool) discard(key broker.Key, conn *connection) {
 	conn.close()
 	conn.lifecycle.closed = true
 	p.mu.Lock()

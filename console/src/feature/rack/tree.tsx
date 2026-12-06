@@ -222,15 +222,11 @@ const TreeItem = Tree.createItem({
       { where: { rack: { eq: Number(id.key) } } },
       Tree.toResource("opcua_server"),
     ),
-    ...(FLAGS.typedMQTTBrokers
-      ? [
-          Tree.createSource(
-            client.mqtt.brokers,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("mqtt_broker"),
-          ),
-        ]
-      : []),
+    Tree.createSource(
+      client.mqtt.brokers,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("mqtt_broker"),
+    ),
     Tree.createSource(
       client.kafka.clusters,
       { where: { rack: { eq: Number(id.key) } } },

@@ -28,8 +28,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
+	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -45,10 +45,12 @@ import (
 func newFactory(queueSize int) driver.Factory {
 	GinkgoHelper()
 	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
-		Device:  deviceSvc,
-		Channel: channelSvc,
-		Framer:  framerSvc,
-		DB:      db, Status: statusSvc, ICD: icdSvc,
+		Brokers:     mqttSvc.Brokers,
+		Secret:      secretSvc,
+		Certificate: certSvc,
+		Channel:     channelSvc,
+		Framer:      framerSvc,
+		DB:          db, Status: statusSvc, ICD: icdSvc,
 		QueueSize: queueSize,
 	}))
 }
@@ -112,10 +114,12 @@ func newPublishStall(blocks bool) *publishStall {
 func (s *publishStall) factory() driver.Factory {
 	GinkgoHelper()
 	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
-		Device:  deviceSvc,
-		Channel: channelSvc,
-		Framer:  framerSvc,
-		DB:      db, Status: statusSvc, ICD: icdSvc,
+		Brokers:     mqttSvc.Brokers,
+		Secret:      secretSvc,
+		Certificate: certSvc,
+		Channel:     channelSvc,
+		Framer:      framerSvc,
+		DB:          db, Status: statusSvc, ICD: icdSvc,
 		QueueSize: 64,
 		NewClient: func(opts *paho.ClientOptions) paho.Client {
 			return &stallingClient{Client: paho.NewClient(opts), stall: s}
@@ -144,54 +148,60 @@ func (c *stallingClient) Publish(
 	return stalledToken{}
 }
 
-// createRack creates a rack for the devices and tasks of one spec.
+// createRack creates a rack that runs the MQTT integration, for the brokers and tasks
+// of one spec.
 func createRack(ctx context.Context) rack.Key {
 	GinkgoHelper()
-	r := rack.Rack{Name: "mqtt-rack"}
+	r := rack.Rack{Name: "mqtt-rack", Integrations: []string{mqttbroker.Integration}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return rackSvc.NewWriter(tx).Create(ctx, &r)
 	})).To(Succeed())
 	return r.Key
 }
 
-// createBrokerDevice creates a broker device that points at port on the local host.
-// The properties of the device name no port when port is zero.
-func createBrokerDevice(
+// createBroker creates a broker that points at port on the local host, after each edit.
+// The broker names no port when port is zero.
+func createBroker(
 	ctx context.Context,
 	rackKey rack.Key,
 	port int,
-	properties msgpack.EncodedJSON,
-) device.Device {
+	edits ...func(*mqttbroker.Broker),
+) mqttbroker.Broker {
 	GinkgoHelper()
-	if properties == nil {
-		properties = msgpack.EncodedJSON{}
-	}
+	b := mqttbroker.Broker{Rack: rackKey, Name: "Test Broker"}
+	b.SetDefaults()
+	b.Address.Host = "127.0.0.1"
 	if port != 0 {
-		properties["port"] = port
+		b.Address.Port = new(uint16(port))
 	}
-	dev := device.Device{
-		Key:        uuid.New().String(),
-		Rack:       rackKey,
-		Location:   "127.0.0.1",
-		Name:       "Test Broker",
-		Make:       mqtt.Make,
-		Model:      "broker",
-		Properties: properties,
+	for _, edit := range edits {
+		edit(&b)
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return deviceSvc.NewWriter(tx).Create(ctx, &dev)
+		return mqttSvc.Brokers.NewWriter(tx).Create(ctx, &b)
 	})).To(Succeed())
-	return dev
+	return b
 }
 
-// editDevice replaces the properties of dev.
-func editDevice(ctx context.Context, dev device.Device, props msgpack.EncodedJSON) {
+// withClientID sets the client ID of a broker.
+func withClientID(id string) func(*mqttbroker.Broker) {
+	return func(b *mqttbroker.Broker) { b.ClientID = new(id) }
+}
+
+// editBroker sets the field at path of the stored broker b to value.
+func editBroker(ctx context.Context, b mqttbroker.Broker, path string, value any) {
 	GinkgoHelper()
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return deviceSvc.NewWriter(tx).Apply(ctx, dev.Key, device.NewSetAction(
-			device.SetPayload{Path: []string{"properties"}, Value: props},
+		return mqttSvc.Brokers.NewWriter(tx).Apply(ctx, b.Key, mqttbroker.NewSetAction(
+			mqttbroker.SetPayload{Path: []string{path}, Value: value},
 		))
 	})).To(Succeed())
+}
+
+// movePort points the stored broker b at port on the local host.
+func movePort(ctx context.Context, b mqttbroker.Broker, port int) {
+	GinkgoHelper()
+	editBroker(ctx, b, "address", map[string]any{"host": "127.0.0.1", "port": port})
 }
 
 // createIndexed creates an index channel and one data channel of each data type.
@@ -407,13 +417,13 @@ func (s testStreamer) receive() framer.Frame {
 	}
 }
 
-// deviceStatus returns the status of dev, or the zero status when it has none.
-func deviceStatus(ctx context.Context, dev device.Device) device.Status {
+// brokerStatus returns the status of b, or the zero status when it has none.
+func brokerStatus(ctx context.Context, b mqttbroker.Broker) mqttbroker.Status {
 	GinkgoHelper()
-	var stat device.Status
+	var stat mqttbroker.Status
 	Expect(errors.Skip(
-		statusSvc.NewRetrieve[device.StatusDetails]().
-			Where(status.MatchOwners[device.StatusDetails](dev.ResourceID())).
+		statusSvc.NewRetrieve[mqttbroker.StatusDetails]().
+			Where(status.MatchOwners[mqttbroker.StatusDetails](b.ResourceID())).
 			Entry(&stat).
 			Exec(ctx, db),
 		query.ErrNotFound,

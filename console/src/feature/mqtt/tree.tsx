@@ -9,7 +9,7 @@
 
 import "@/platform/device/Row.css";
 
-import { mqtt, status } from "@synnaxlabs/client";
+import { mqtt, status, task } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
@@ -18,22 +18,42 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { Access, Location, Status } from "@synnaxlabs/pluto";
 
-import { useDelete, useRename, useRetrieve } from "@/feature/mqtt/broker/queries";
+import { Broker } from "@/feature/mqtt/broker";
+import { Task } from "@/feature/mqtt/task";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
+import { Device } from "@/platform/device";
 import { Tree } from "@/platform/tree";
 
 const useDeleteBroker = Tree.createUseDelete({
   type: "MQTT broker",
-  useUpdate: useDelete,
+  useUpdate: Broker.useDelete,
   convertKey: String,
 });
 
 const useRenameBroker = Tree.createUseRename({
-  useUpdate: useRename,
+  useUpdate: Broker.useRename,
   resourceID: mqtt.broker.resourceID,
   convertKey: String,
 });
+
+const TASK_ITEMS = [
+  Device.createTaskContextMenuItem({
+    itemKey: "mqtt.readTask",
+    label: "Create read task",
+    useCreate: Task.useCreateRead,
+  }),
+  Device.createTaskContextMenuItem({
+    itemKey: "mqtt.writeTask",
+    label: "Create write task",
+    useCreate: Task.useCreateWrite,
+  }),
+  Device.createTaskContextMenuItem({
+    itemKey: "mqtt.sparkplugEdgeTask",
+    label: "Create Sparkplug edge node",
+    useCreate: Task.useCreateEdge,
+  }),
+];
 
 const TreeContextMenu: Tree.ContextMenu = (props) => {
   const {
@@ -42,12 +62,23 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const resourceIDs = ids.map((id) => mqtt.broker.resourceID(id.key));
   const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
+  const hasCreateTaskPermission = Access.useCreateGranted(task.TYPE_RESOURCE_ID);
   const handleDelete = useDeleteBroker(props);
   const resources = Tree.useResources(props.state, ids);
   const rename = useRenameBroker();
+  const connect = Broker.useConnectModal();
   if (ids.length === 0) return null;
   return (
     <ContextMenu.Menu>
+      {hasUpdatePermission && ids.length === 1 && (
+        <Menu.Item
+          itemKey="editConnection"
+          onClick={() => void connect({ deviceKey: ids[0].key })}
+        >
+          <Icon.Edit />
+          Edit connection
+        </Menu.Item>
+      )}
       {hasUpdatePermission && ids.length === 1 && (
         <ContextMenu.RenameItem
           onClick={() => rename(resources[0])}
@@ -55,6 +86,18 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
         />
       )}
       <Menu.Divider />
+      {ids.length === 1 && hasCreateTaskPermission && (
+        <>
+          {TASK_ITEMS.map((Item) => (
+            <Item
+              key={Item.itemKey}
+              deviceKeys={[ids[0].key]}
+              beforeCreate={() => {}}
+            />
+          ))}
+          <Menu.Divider />
+        </>
+      )}
       <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />
       {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
@@ -72,7 +115,7 @@ const LOCATION_FORMAT: Location.Format = {
 
 const Content = ({ resource, className, icon: _icon, ...rest }: Tree.ContentProps) => {
   const { itemKey } = rest;
-  const { data: broker } = useRetrieve({ key: resource.id.key });
+  const { data: broker } = Broker.useRetrieve({ key: resource.id.key });
   const highlight = Tree.useHighlight();
   const address = broker?.address;
   const location =

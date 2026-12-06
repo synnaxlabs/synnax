@@ -24,6 +24,7 @@ from tests.driver.task import (
     create_json_read,
     create_json_write,
 )
+from x import net
 from x.telem import SampleValue, to_float
 
 WRITE_TIMEOUT = 20 * sy.TimeSpan.SECOND
@@ -76,7 +77,7 @@ def create_plain_target(
 def run_reader(
     client: sy.Synnax,
     *,
-    device: str,
+    device: mqtt.broker.Key,
     name: str,
     channel: str,
     data_type: sy.DataType,
@@ -85,7 +86,7 @@ def run_reader(
     """Run a read task of one entry that writes to a new virtual channel. On exit,
     delete the task and the channel.
 
-    :param device: The key of the broker device to read from.
+    :param device: The key of the broker to read from.
     :param name: The name of the read task.
     :param channel: The name of the virtual channel.
     :param data_type: The data type of the virtual channel.
@@ -142,11 +143,60 @@ def write_until(
     )
 
 
-class MQTTReadTaskCase(SimulatorCase, ReadTaskCase[mqtt.ReadTask]):
-    """Base class for MQTT read task tests."""
+class MQTTBrokerCase(SimulatorCase):
+    """Runs the mock MQTT plant and connects its broker on the rack of the Driver
+    inside the Core."""
 
     sim_classes = [MQTTSim]
     rack_name = CORE_RACK_NAME
+
+    broker: mqtt.broker.Broker | None = None
+
+    def setup(self) -> None:
+        self.broker = self._connect_broker()
+        super().setup()
+
+    def _connect_broker(self) -> mqtt.broker.Broker:
+        """Get or create the broker of the simulator on the device rack."""
+        rack = self.device_rack().key
+        try:
+            existing = self.client.mqtt.brokers.retrieve(name=MQTTSim.device_name)
+        except sy.NotFoundError:
+            return self.client.mqtt.brokers.create(
+                mqtt.broker.Broker(
+                    rack=rack,
+                    name=MQTTSim.device_name,
+                    address=net.Address(host=MQTTSim.host, port=MQTTSim.port),
+                )
+            )
+        # A sim broker only exists for its sim, so one found here is a leftover from a
+        # killed teardown; adopt it so this run's teardown reclaims it.
+        if existing.rack != rack:
+            self.client.mqtt.brokers.dispatch(
+                existing.key,
+                mqtt.broker.set(mqtt.broker.SetPayload(path=["rack"], value=rack)),
+            )
+        return existing
+
+    def broker_key(self) -> mqtt.broker.Key:
+        """Return the key of the broker of the simulator."""
+        assert self.broker is not None
+        return self.broker.key
+
+    def teardown(self) -> None:
+        """Run the remaining teardown, which deletes the tasks, then delete the
+        broker."""
+        try:
+            super().teardown()
+        finally:
+            if self.broker is not None:
+                with self._try_to("delete the MQTT broker"):
+                    self.client.mqtt.brokers.delete(self.broker.key)
+
+
+class MQTTReadTaskCase(MQTTBrokerCase, ReadTaskCase[mqtt.ReadTask]):
+    """Base class for MQTT read task tests."""
+
     EVENT_DRIVEN = True
     # The rate at which the simulator publishes each topic.
     SAMPLE_RATE = 10 * sy.Rate.HZ
@@ -168,7 +218,7 @@ class MQTTReadTaskCase(SimulatorCase, ReadTaskCase[mqtt.ReadTask]):
     ) -> mqtt.ReadTask:
         return mqtt.ReadTask(
             name=task_name,
-            device=device.key,
+            device=self.broker_key(),
             entries=self.create_channels(self.client),
         )
 
@@ -184,11 +234,8 @@ class MQTTReadTaskCase(SimulatorCase, ReadTaskCase[mqtt.ReadTask]):
         return keys
 
 
-class MQTTWriteTaskCase(SimulatorCase, WriteTaskCase[mqtt.WriteTask]):
+class MQTTWriteTaskCase(MQTTBrokerCase, WriteTaskCase[mqtt.WriteTask]):
     """Base class for MQTT write task tests."""
-
-    sim_classes = [MQTTSim]
-    rack_name = CORE_RACK_NAME
 
     @staticmethod
     @abstractmethod
@@ -206,7 +253,7 @@ class MQTTWriteTaskCase(SimulatorCase, WriteTaskCase[mqtt.WriteTask]):
     ) -> mqtt.WriteTask:
         return mqtt.WriteTask(
             name=task_name,
-            device=device.key,
+            device=self.broker_key(),
             targets=self.create_channels(self.client),
         )
 

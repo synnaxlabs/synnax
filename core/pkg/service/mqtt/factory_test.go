@@ -21,20 +21,24 @@ import (
 
 var _ = Describe("Factory", func() {
 	Describe("OpenFactory", func() {
-		It("Should reject a configuration with no device service", func() {
+		It("Should reject a configuration with no broker service", func() {
 			Expect(mqtt.OpenFactory(mqtt.FactoryConfig{
-				Channel: channelSvc,
-				Framer:  framerSvc,
-				DB:      db, Status: statusSvc, ICD: icdSvc,
-			})).Error().To(MatchError("device: must be non-nil"))
+				Secret:      secretSvc,
+				Certificate: certSvc,
+				Channel:     channelSvc,
+				Framer:      framerSvc,
+				DB:          db, Status: statusSvc, ICD: icdSvc,
+			})).Error().To(MatchError("brokers: must be non-nil"))
 		})
 
 		It("Should reject a configuration with no ICD service", func() {
 			Expect(mqtt.OpenFactory(mqtt.FactoryConfig{
-				Device:  deviceSvc,
-				Channel: channelSvc,
-				Framer:  framerSvc,
-				DB:      db, Status: statusSvc,
+				Brokers:     mqttSvc.Brokers,
+				Secret:      secretSvc,
+				Certificate: certSvc,
+				Channel:     channelSvc,
+				Framer:      framerSvc,
+				DB:          db, Status: statusSvc,
 			})).Error().To(MatchError("icd: must be non-nil"))
 		})
 
@@ -54,12 +58,14 @@ var _ = Describe("Factory", func() {
 	})
 
 	Describe("Close", func() {
-		It("Should stop following the edits of broker devices", func() {
+		It("Should stop following the edits of brokers", func() {
 			f := MustSucceed(mqtt.OpenFactory(mqtt.FactoryConfig{
-				Device:  deviceSvc,
-				Channel: channelSvc,
-				Framer:  framerSvc,
-				DB:      db, Status: statusSvc, ICD: icdSvc,
+				Brokers:     mqttSvc.Brokers,
+				Secret:      secretSvc,
+				Certificate: certSvc,
+				Channel:     channelSvc,
+				Framer:      framerSvc,
+				DB:          db, Status: statusSvc, ICD: icdSvc,
 			}))
 			Expect(f.Close()).To(Succeed())
 		})
