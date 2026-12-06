@@ -601,9 +601,9 @@ func (r *registry) walk(ctx context.Context, snap Snapshot, w *planWalk) error {
 
 // planned returns the plan that effects describe, for a delete of the entries with the
 // text keys keys from the table named table that PlanDelete planned in tx and that is
-// still current. It fails with the
-// RestrictError of a holder in effects.Restricts that tx has not deleted since, and on
-// a detach through a reference that its holder's table does not have.
+// still current. It fails with the RestrictError of a holder in effects.Restricts that
+// tx has not deleted since, and on a detach through a reference that its holder's table
+// does not have.
 func (r *registry) planned(
 	tx Tx,
 	table string,
