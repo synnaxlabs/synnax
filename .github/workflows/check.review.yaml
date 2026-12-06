@@ -40,17 +40,20 @@ permissions:
 # A run that will skip gets its own group, so it never displaces a pending real one.
 concurrency:
   group:
-    ${{ github.workflow }}-${{ (github.event_name == 'status' && github.event.context !=
-    'license/cla') && github.run_id || inputs.pr || github.event.sha }}
+    ${{ github.workflow }}-${{ (github.event_name == 'status' && (github.event.context
+    != 'license/cla' || github.event.branches[0])) && github.run_id || inputs.pr ||
+    github.event.sha }}
   cancel-in-progress: false
 
 jobs:
   gate:
     # The ruleset matches check runs by name too, so a skipped job named Review gate
-    # would block the merge.
+    # would block the merge. CLA Assistant reports on every pull request, but only the
+    # gate of a fork reads it, and a fork's commit is on no branch of the repository.
     name: Report review gate
     if:
-      github.event_name == 'workflow_dispatch' || github.event.context == 'license/cla'
+      github.event_name == 'workflow_dispatch' || (github.event.context == 'license/cla'
+      && !github.event.branches[0])
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
