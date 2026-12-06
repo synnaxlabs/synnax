@@ -351,12 +351,13 @@ x::json::json create_coil_read_config(
     const uint16_t port,
     const synnax::channel::Key channel
 ) {
-    const auto [server, err] = testutil::create_server(
-        *client,
-        rack,
-        device::ConnectionConfig{"127.0.0.1", port}
+    const auto server = ASSERT_NIL_P(
+        testutil::create_server(
+            *client,
+            rack,
+            device::ConnectionConfig{"127.0.0.1", port}
+        )
     );
-    EXPECT_NIL(err);
     return {
         {"data_saving_disabled", true},
         {"sample_rate", 25},
