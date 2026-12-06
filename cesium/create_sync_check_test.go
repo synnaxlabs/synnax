@@ -78,7 +78,7 @@ var _ = Describe("Create durability", func() {
 		m.take("return of CreateChannel")
 		for i := range 3 {
 			first := telem.TimeStamp(10*i + 1)
-			Expect(db.Write(ctx, first*telem.SecondTS, telem.MultiFrame(
+			Expect(commitFrame(ctx, db, first*telem.SecondTS, telem.MultiFrame(
 				keys,
 				[]telem.Series{
 					telem.NewSeriesSecondsTSV(first, first+1),

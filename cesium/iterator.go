@@ -296,10 +296,7 @@ func (i *Iterator) readInChunks(
 		end := last
 		clear(probed)
 		for j, u := range i.internal {
-			idx := u.Channel.Index
-			if u.Channel.IsIndex {
-				idx = u.Channel.Key
-			}
+			idx := u.Channel.Clock()
 			if u.View().End >= ends[j] || probed.Contains(idx) {
 				continue
 			}

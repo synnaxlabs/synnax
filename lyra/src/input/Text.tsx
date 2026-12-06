@@ -108,8 +108,6 @@ export const Text = ({
   tabIndex,
   command,
   shortcut,
-  trigger,
-  triggerIndicator,
   textColor,
   textVariant,
   preventClick,
@@ -291,8 +289,6 @@ export const Text = ({
       tabIndex={tabIndex}
       command={command}
       shortcut={shortcut}
-      trigger={trigger}
-      triggerIndicator={triggerIndicator}
       textColor={textColor}
       textVariant={textVariant}
       preventClick={preventClick}

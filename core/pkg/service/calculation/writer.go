@@ -96,9 +96,9 @@ func (w Writer) create(ctx context.Context, c *Calculation) error {
 // attach attaches acts on c as one batch, with the check of who may receive the batch,
 // from c as the batch leaves it.
 func (w Writer) attach(c Calculation, acts ...Action) {
-	seq := w.dispatcher.Attach(w.tx, c.Key, acts...)
+	id := w.dispatcher.Attach(w.tx, c.Key, acts...)
 	w.svc.checks.Add(w.tx, batchCheck[Key]{
-		id:    batchID[Key]{key: c.Key, seq: seq},
+		id:    batchID[Key]{key: c.Key, id: id},
 		check: w.svc.Readable(c),
 	})
 }

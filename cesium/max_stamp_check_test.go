@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -33,6 +34,7 @@ var _ = Describe("Check: a sample at the largest stamp", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(log.MinFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
 		stop := StartRun(db.Run)
@@ -47,6 +49,7 @@ var _ = Describe("Check: a sample at the largest stamp", func() {
 		)).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Clock:    idx,
 			Start:    telem.TimeStampMax,
 		}))
 		_, _, werr := w.Write(ctx, telem.MultiFrame(keys, []telem.Series{

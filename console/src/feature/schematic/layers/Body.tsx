@@ -8,15 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import { Component } from "@synnaxlabs/lyra/component";
+import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree } from "@synnaxlabs/lyra/tree";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Diagram, Schematic } from "@synnaxlabs/pluto";
 import { deep, state, unique } from "@synnaxlabs/x";
 import {
@@ -40,9 +41,6 @@ import { CSS } from "@/platform/css";
 import { Session } from "@/session";
 
 type Branch = Schematic.Layers.Branch;
-
-// Shift, and Cmd or Ctrl, add to the selection of the tree or take from it.
-const ADDITIVE_TRIGGERS: Triggers.Trigger[] = [["Shift"], ["Control"]];
 
 const item = Component.renderProp(Item);
 
@@ -105,7 +103,8 @@ export const Body = ({ term }: BodyProps): ReactElement => {
   const openMenu = Schematic.Menu.useOpen();
   const move = Schematic.useMoveLayers();
   const { startDrag, onDragEnd } = Haul.useDrag({ type: HAUL_TYPE });
-  const additive = Triggers.useHeldRef({ triggers: ADDITIVE_TRIGGERS, loose: true });
+  // Shift, and Cmd or Ctrl, add to the selection of the tree or take from it.
+  const modifiers = Cursor.useModifiersRef();
   const store = List.useMapData<string, Schematic.Layers.Item>({ initialData: items });
   useLayoutEffect(() => {
     const changed = items.filter((i) => !deep.equal(store.getItem(i.key), i));
@@ -175,7 +174,7 @@ export const Body = ({ term }: BodyProps): ReactElement => {
   // that the tree does not show, such as the lines of a closed Lines item, and drops
   // all that an item taken out holds, even when a selected holder still holds it.
   const handleSelectedChange = (next: string[]) => {
-    if (!additive.current.held) {
+    if (!Select.hasModifier(modifiers.current)) {
       pick(next.flatMap(heldBy));
       return;
     }
@@ -200,7 +199,7 @@ export const Body = ({ term }: BodyProps): ReactElement => {
   const handleSelect: Tree.UseReturn<string>["onSelect"] = (keys, extra) => {
     treeProps.onSelect(keys, extra);
     const { clicked } = extra;
-    if (clicked == null || additive.current.held) return;
+    if (clicked == null || Select.hasModifier(modifiers.current)) return;
     if (branch.get(clicked)?.children != null) treeProps.toggle(clicked);
   };
 

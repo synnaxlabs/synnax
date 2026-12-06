@@ -40,6 +40,7 @@ var _ = Describe("Recovery", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		)
 	}
@@ -173,6 +174,7 @@ var _ = Describe("Recovery", func() {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{1},
 				Start:    telem.SecondTS,
+				Clock:    1,
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(
 				[]cesium.ChannelKey{1},
@@ -204,6 +206,14 @@ var _ = Describe("Recovery", func() {
 		Entry("in the entries", int64(log.FrameHeaderSize)),
 	)
 
+	It("Should read a log whose size grows while recovery reads it", func(
+		ctx SpecContext,
+	) {
+		cycle(ctx)
+		fs = growingFS{FS: fs}
+		cycle(ctx)
+	})
+
 	It("Should make each new log file the size of the log file size option", func(
 		ctx SpecContext,
 	) {
@@ -222,6 +232,7 @@ var _ = Describe("Recovery", func() {
 		})).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{1},
+			Clock:    1,
 			Start:    telem.SecondTS,
 		}))
 		// Each commit syncs a frame of one block, so 1,000 commits pass three quarters
@@ -281,6 +292,7 @@ var _ = Describe("Recovery", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
 			cesium.WithFileSizeCap(1<<30+1),
 		)).Error().To(MatchError(validate.ErrValidation))
 		Expect(fs.List("")).To(BeEmpty())
@@ -289,6 +301,7 @@ var _ = Describe("Recovery", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
 			cesium.WithFileSizeCap(1<<30),
 		))
 		Expect(db.Close()).To(Succeed())
@@ -495,4 +508,41 @@ func (f damageFile) ReadAt(p []byte, off int64) (int, error) {
 		p[f.fs.at-off] ^= 0xFF
 	}
 	return n, err
+}
+
+// growingFS gives the log of generation 1 a size that grows by 1 MiB at each call, as
+// the live file of a writer on another database of the same files does.
+type growingFS struct{ xfs.FS }
+
+func (f growingFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil || name != "" {
+		return sub, err
+	}
+	return growingFS{FS: sub}, nil
+}
+
+func (f growingFS) Open(name string, flag int) (xfs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil || name != log.Name(1) {
+		return file, err
+	}
+	return growingFile{File: file}, nil
+}
+
+type growingFile struct{ xfs.File }
+
+func (f growingFile) Stat() (os.FileInfo, error) {
+	info, err := f.File.Stat()
+	return &growingInfo{FileInfo: info}, err
+}
+
+type growingInfo struct {
+	os.FileInfo
+	calls int64
+}
+
+func (i *growingInfo) Size() int64 {
+	i.calls++
+	return i.FileInfo.Size() + (i.calls-1)<<20
 }

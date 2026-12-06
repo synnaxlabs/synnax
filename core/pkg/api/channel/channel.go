@@ -245,7 +245,13 @@ func (s *Service) Create(
 	if err != nil {
 		return CreateResponse{}, err
 	}
-	if err = EnforceData(ctx, tx, s.access, inputs); err != nil {
+	if err = EnforceData(
+		ctx,
+		tx,
+		s.access,
+		auth.GetSubject(ctx),
+		inputs,
+	); err != nil {
 		return CreateResponse{}, err
 	}
 	stored, err := s.createChannels(
@@ -336,7 +342,10 @@ func (s *Service) Retrieve(
 			return RetrieveResponse{}, err
 		}
 	}
-	res := RetrieveResponse{Channels: s.translateForward(resChannels, calcs, shown)}
+	res := RetrieveResponse{
+		Channels: s.translateForward(resChannels, calcs, shown),
+		Seq:      snap.Seq(),
+	}
 	if req.IncludeStatus {
 		// A hidden calculation shows no status: its status names what it reads.
 		owners := statusOwners(resChannels, shown)
@@ -1003,17 +1012,20 @@ func LookUpToAct(
 	}, paths)
 }
 
-// EnforceData returns an error that wraps access.ErrDenied when the subject of ctx
-// cannot retrieve the data of a channel among keys, by the policies in tx. The error
-// names the data of a channel only when the subject can retrieve the channel.
+// EnforceData returns an error wrapping access.ErrDenied when subject cannot retrieve
+// the data of a channel among keys, by the policies in snap. The error names the data
+// of a channel only when subject can retrieve the channel. It returns nil for no keys.
 func EnforceData(
 	ctx context.Context,
-	tx gorp.Tx,
+	snap gorp.Snapshot,
 	rbacSvc *rbac.Service,
+	subject resource.ID,
 	keys channel.Keys,
 ) error {
-	subject := auth.GetSubject(ctx)
-	enforcer := rbacSvc.NewEnforcer(tx)
+	if len(keys) == 0 {
+		return nil
+	}
+	enforcer := rbacSvc.NewEnforcer(snap)
 	err := enforcer.Enforce(ctx, access.Request{
 		Subject: subject,
 		Action:  access.ActionRetrieve,
@@ -1080,7 +1092,13 @@ func (s *Service) Dispatch(
 	if err != nil {
 		return DispatchResponse{}, err
 	}
-	if err = EnforceData(ctx, tx, s.access, inputs); err != nil {
+	if err = EnforceData(
+		ctx,
+		tx,
+		s.access,
+		auth.GetSubject(ctx),
+		inputs,
+	); err != nil {
 		return DispatchResponse{}, err
 	}
 	return DispatchResponse{Actions: computed}, nil

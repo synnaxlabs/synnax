@@ -105,7 +105,7 @@ export interface StreamerCallbacks {
 /** Receives a missed marker. See {@link StreamerCallbacks.onMissed}. */
 export type MissedHandler = (ranges?: Map<channel.Key, TimeRange>) => void;
 
-/** Config for a streamer. Pass it to `client.telem.openStreamer`. */
+/** Config for a streamer. Pass it to `client.openStreamer`. */
 export type StreamerConfig =
   | (z.input<typeof intermediateStreamerConfigZ> & StreamerCallbacks)
   | z.input<typeof channel.paramsZ>;

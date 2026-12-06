@@ -49,12 +49,12 @@ type ActionConfig[K gorp.Key, A any] struct {
 	// [OPTIONAL] - Defaults to no table.
 	Table string
 	// BatchChecks returns the lookup of the check of each batch that the transaction of
-	// c attached, by the key of its entry and its number. It runs once for each commit
-	// with batches. A streamer sends a batch only to a subject that passes its check,
-	// in place of a check of Resource. A nil check leaves the batch to Resource.
+	// c attached, by the key of its entry and its ID. It runs once for each commit with
+	// batches. A streamer sends a batch only to a subject that passes its check, in
+	// place of a check of Resource. A nil check leaves the batch to Resource.
 	//
 	// [OPTIONAL] - Defaults to a check of Resource.
-	BatchChecks func(c gorp.Commit) func(key K, seq uint64) (check, bool)
+	BatchChecks func(c gorp.Commit) func(key K, id uint64) (check, bool)
 }
 
 // Validate checks that the required fields of c are set.
@@ -119,12 +119,12 @@ func (f *actionFeed[K, A]) append(c gorp.Commit, fr framer.Frame) framer.Frame {
 			continue
 		}
 		if checks != nil {
-			check, ok := lookup(batch.Key, batch.Seq)
+			check, ok := lookup(batch.Key, batch.ID)
 			if !ok {
 				f.L.DPanic(
 					"an action batch has no check",
 					zap.String("channel", f.ch.Name),
-					zap.Uint64("seq", batch.Seq),
+					zap.Uint64("batch", batch.ID),
 				)
 				continue
 			}

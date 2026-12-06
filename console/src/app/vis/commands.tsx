@@ -13,6 +13,7 @@ import { Panel } from "@synnaxlabs/pluto";
 import { useSelectorVisible } from "@/app/vis/useSelectorVisible";
 import { Command } from "@/platform/command";
 import { Selector } from "@/platform/selector";
+import { Vis } from "@/platform/vis";
 
 const CreateCommand = Command.create({
   key: Panel.CREATE_TAB_COMMAND,
@@ -23,4 +24,4 @@ const CreateCommand = Command.create({
   keys: ["Mod+T"],
 });
 
-export const COMMANDS = [CreateCommand];
+export const COMMANDS = [CreateCommand, ...Vis.DIAGRAM_COMMANDS];

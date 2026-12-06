@@ -166,12 +166,6 @@
       "receiver": "Service",
       "name": "Denied",
       "caller": "sy-6389-calculation-api-and-python-client"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/api/channel",
-      "name": "EnforceData",
-      "caller": "sy-6389-calculation-api-and-python-client"
     }
   ]
 }

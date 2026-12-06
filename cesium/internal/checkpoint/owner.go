@@ -44,10 +44,11 @@ type Config struct {
 	//
 	// [REQUIRED]
 	OnPrepared func(next uint64, err error)
-	// OnFailed gets the generation and error of each head that fails, on the step of
-	// the owner or as Run returns, and must return at once. It also gets a failed
-	// clean, where the head of generation stands and the next switch tries the removals
-	// again.
+	// OnFailed gets the generation of each head that fails, and an error that names the
+	// failed step: the write of the head, or the removal of the heads and logs that the
+	// switch no longer needs. After a failed removal the head stands, and the next
+	// switch tries the removal again. It runs on the step of the owner or as Run
+	// returns, and must return at once.
 	//
 	// [REQUIRED]
 	OnFailed func(generation uint64, err error)
@@ -165,7 +166,7 @@ func (o *Owner) drop(err error) {
 		o.cfg.OnPrepared(next, err)
 	}
 	for _, h := range heads {
-		o.cfg.OnFailed(h.generation, err)
+		o.cfg.OnFailed(h.generation, errors.Wrapf(err, writeFailed, h.generation))
 	}
 }
 
@@ -186,12 +187,21 @@ func (o *Owner) run() {
 	o.stepped <- closed
 }
 
-// write writes the head h, then cleans the root.
+const writeFailed = "failed to write the head of log %d"
+
+// write writes the head h, then cleans the root. Its error names the step that failed.
 func (o *Owner) write(h head) error {
 	if err := Write(o.cfg.FS, o.cfg.DB, h.generation, h.snapshot); err != nil {
-		return err
+		return errors.Wrapf(err, writeFailed, h.generation)
 	}
-	return Clean(o.cfg.FS, h.generation)
+	if err := Clean(o.cfg.FS, h.generation); err != nil {
+		return errors.Wrapf(
+			err,
+			"failed to remove the heads and logs that log %d no longer needs",
+			h.generation,
+		)
+	}
+	return nil
 }
 
 // prepare makes the file of the log of generation next, unless the root holds maxLogs

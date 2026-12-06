@@ -173,14 +173,16 @@ inline x::json::json RetrieveRequest::to_json() const {
 
 inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
     return RetrieveResponse{
-        .arcs = [&] {
-            std::vector<Arc> result;
-            if (parser.has("arcs"))
-                parser.iter("arcs", [&result](x::json::Parser &p) {
-                    result.push_back(parse_arc(p));
-                });
-            return result;
-        }(),
+        .arcs =
+            [&] {
+                std::vector<Arc> result;
+                if (parser.has("arcs"))
+                    parser.iter("arcs", [&result](x::json::Parser &p) {
+                        result.push_back(parse_arc(p));
+                    });
+                return result;
+            }(),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
@@ -192,6 +194,7 @@ inline x::json::json RetrieveResponse::to_json() const {
             arr.push_back(::synnax::arc::to_json(item));
         j["arcs"] = arr;
     }
+    j["seq"] = this->seq;
     return j;
 }
 

@@ -84,10 +84,7 @@ func (db *DB) openLogIterator(
 	if !ok {
 		return nil, channel.Wrap(key, channel.ErrNotFound)
 	}
-	clock := ch.Index
-	if ch.IsIndex {
-		clock = ch.Key
-	}
+	clock := ch.Clock()
 	idx := db.mu.channels[clock].idx
 	if idx == nil {
 		// Open skipped the channel file of the clock, which keeps its segments.

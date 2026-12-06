@@ -177,6 +177,11 @@ export const retrieveResponseZ = z.object({
   statuses: statusZ({ details: z.unknown() })
     .array()
     .default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
