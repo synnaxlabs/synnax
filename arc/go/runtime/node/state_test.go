@@ -1606,21 +1606,23 @@ var _ = Describe("ProgramState", func() {
 		const outputParam = "output"
 
 		Describe("isSeriesTruthy helper", func() {
-			It("Should return false for empty series", func(ctx SpecContext) {
+			newOutputNode := func(ctx SpecContext, t types.Type) *node.State {
+				GinkgoHelper()
 				g := graph.Graph{
 					Nodes:  []graph.Node{{Key: "test"}},
 					Inputs: map[string]msgpack.EncodedJSON{"test": {"type": "test"}},
 					Functions: []ir.Function{{
-						Key: "test",
-						Outputs: types.Params{
-							{Name: outputParam, Type: types.F32()},
-						},
+						Key:     "test",
+						Outputs: types.Params{{Name: outputParam, Type: t}},
 					}},
 				}
 				prog, diagnostics := graph.Analyze(ctx, g, nil)
 				Expect(diagnostics.Ok()).To(BeTrue())
-				s := MustSucceed(node.New(prog))
-				n := s.Node("test")
+				return MustSucceed(node.New(prog)).Node("test")
+			}
+
+			It("Should return false for empty series", func(ctx SpecContext) {
+				n := newOutputNode(ctx, types.F32())
 				// Output is initialized but empty
 				*n.Output(0) = telem.Series{DataType: telem.Float32T}
 				Expect(n.IsOutputTruthy(0)).To(BeFalse())
@@ -1629,22 +1631,7 @@ var _ = Describe("ProgramState", func() {
 			It(
 				"Should return false for series with last element 0 (float64)",
 				func(ctx SpecContext) {
-					g := graph.Graph{
-						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
-							"test": {"type": "test"},
-						},
-						Functions: []ir.Function{{
-							Key: "test",
-							Outputs: types.Params{
-								{Name: outputParam, Type: types.F64()},
-							},
-						}},
-					}
-					prog, diagnostics := graph.Analyze(ctx, g, nil)
-					Expect(diagnostics.Ok()).To(BeTrue())
-					s := MustSucceed(node.New(prog))
-					n := s.Node("test")
+					n := newOutputNode(ctx, types.F64())
 					*n.Output(0) = telem.NewSeriesV(1.0, 2.0, 0.0)
 					Expect(n.IsOutputTruthy(0)).To(BeFalse())
 				},
@@ -1653,22 +1640,7 @@ var _ = Describe("ProgramState", func() {
 			It(
 				"Should return true for series with last element non-zero (float64)",
 				func(ctx SpecContext) {
-					g := graph.Graph{
-						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
-							"test": {"type": "test"},
-						},
-						Functions: []ir.Function{{
-							Key: "test",
-							Outputs: types.Params{
-								{Name: outputParam, Type: types.F64()},
-							},
-						}},
-					}
-					prog, diagnostics := graph.Analyze(ctx, g, nil)
-					Expect(diagnostics.Ok()).To(BeTrue())
-					s := MustSucceed(node.New(prog))
-					n := s.Node("test")
+					n := newOutputNode(ctx, types.F64())
 					*n.Output(0) = telem.NewSeriesV(0.0, 0.0, 3.14)
 					Expect(n.IsOutputTruthy(0)).To(BeTrue())
 				},
@@ -1677,22 +1649,7 @@ var _ = Describe("ProgramState", func() {
 			It(
 				"Should return false for series with last element 0 (uint8)",
 				func(ctx SpecContext) {
-					g := graph.Graph{
-						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
-							"test": {"type": "test"},
-						},
-						Functions: []ir.Function{{
-							Key: "test",
-							Outputs: types.Params{
-								{Name: outputParam, Type: types.U8()},
-							},
-						}},
-					}
-					prog, diagnostics := graph.Analyze(ctx, g, nil)
-					Expect(diagnostics.Ok()).To(BeTrue())
-					s := MustSucceed(node.New(prog))
-					n := s.Node("test")
+					n := newOutputNode(ctx, types.U8())
 					*n.Output(0) = telem.NewSeriesV[uint8](1, 1, 0)
 					Expect(n.IsOutputTruthy(0)).To(BeFalse())
 				},
@@ -1701,22 +1658,7 @@ var _ = Describe("ProgramState", func() {
 			It(
 				"Should return true for series with last element non-zero (uint8)",
 				func(ctx SpecContext) {
-					g := graph.Graph{
-						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
-							"test": {"type": "test"},
-						},
-						Functions: []ir.Function{{
-							Key: "test",
-							Outputs: types.Params{
-								{Name: outputParam, Type: types.U8()},
-							},
-						}},
-					}
-					prog, diagnostics := graph.Analyze(ctx, g, nil)
-					Expect(diagnostics.Ok()).To(BeTrue())
-					s := MustSucceed(node.New(prog))
-					n := s.Node("test")
+					n := newOutputNode(ctx, types.U8())
 					*n.Output(0) = telem.NewSeriesV[uint8](0, 0, 1)
 					Expect(n.IsOutputTruthy(0)).To(BeTrue())
 				},
@@ -1724,22 +1666,7 @@ var _ = Describe("ProgramState", func() {
 
 			DescribeTable("bool series truthiness follows the last element",
 				func(ctx SpecContext, last bool) {
-					g := graph.Graph{
-						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
-							"test": {"type": "test"},
-						},
-						Functions: []ir.Function{{
-							Key: "test",
-							Outputs: types.Params{
-								{Name: outputParam, Type: types.Bool()},
-							},
-						}},
-					}
-					prog, diagnostics := graph.Analyze(ctx, g, nil)
-					Expect(diagnostics.Ok()).To(BeTrue())
-					s := MustSucceed(node.New(prog))
-					n := s.Node("test")
+					n := newOutputNode(ctx, types.Bool())
 					*n.Output(0) = telem.NewSeriesV(!last, last)
 					Expect(n.IsOutputTruthy(0)).To(Equal(last))
 				},
@@ -1750,22 +1677,7 @@ var _ = Describe("ProgramState", func() {
 			It(
 				"Should return false for series with last element 0 (int32)",
 				func(ctx SpecContext) {
-					g := graph.Graph{
-						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
-							"test": {"type": "test"},
-						},
-						Functions: []ir.Function{{
-							Key: "test",
-							Outputs: types.Params{
-								{Name: outputParam, Type: types.I32()},
-							},
-						}},
-					}
-					prog, diagnostics := graph.Analyze(ctx, g, nil)
-					Expect(diagnostics.Ok()).To(BeTrue())
-					s := MustSucceed(node.New(prog))
-					n := s.Node("test")
+					n := newOutputNode(ctx, types.I32())
 					*n.Output(0) = telem.NewSeriesV[int32](42, -10, 0)
 					Expect(n.IsOutputTruthy(0)).To(BeFalse())
 				},
@@ -1774,22 +1686,7 @@ var _ = Describe("ProgramState", func() {
 			It(
 				"Should return true for series with last element non-zero (int32)",
 				func(ctx SpecContext) {
-					g := graph.Graph{
-						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
-							"test": {"type": "test"},
-						},
-						Functions: []ir.Function{{
-							Key: "test",
-							Outputs: types.Params{
-								{Name: outputParam, Type: types.I32()},
-							},
-						}},
-					}
-					prog, diagnostics := graph.Analyze(ctx, g, nil)
-					Expect(diagnostics.Ok()).To(BeTrue())
-					s := MustSucceed(node.New(prog))
-					n := s.Node("test")
+					n := newOutputNode(ctx, types.I32())
 					*n.Output(0) = telem.NewSeriesV[int32](0, 0, -42)
 					Expect(n.IsOutputTruthy(0)).To(BeTrue())
 				},
@@ -1798,22 +1695,7 @@ var _ = Describe("ProgramState", func() {
 			It(
 				"Should return false for out-of-range output ordinal",
 				func(ctx SpecContext) {
-					g := graph.Graph{
-						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
-							"test": {"type": "test"},
-						},
-						Functions: []ir.Function{{
-							Key: "test",
-							Outputs: types.Params{
-								{Name: outputParam, Type: types.F32()},
-							},
-						}},
-					}
-					prog, diagnostics := graph.Analyze(ctx, g, nil)
-					Expect(diagnostics.Ok()).To(BeTrue())
-					s := MustSucceed(node.New(prog))
-					n := s.Node("test")
+					n := newOutputNode(ctx, types.F32())
 					*n.Output(0) = telem.NewSeriesV[float32](1.0)
 					Expect(n.IsOutputTruthy(-1)).To(BeFalse())
 					Expect(n.IsOutputTruthy(7)).To(BeFalse())
@@ -1821,20 +1703,7 @@ var _ = Describe("ProgramState", func() {
 			)
 
 			It("Should check the last element only", func(ctx SpecContext) {
-				g := graph.Graph{
-					Nodes:  []graph.Node{{Key: "test"}},
-					Inputs: map[string]msgpack.EncodedJSON{"test": {"type": "test"}},
-					Functions: []ir.Function{{
-						Key: "test",
-						Outputs: types.Params{
-							{Name: outputParam, Type: types.I64()},
-						},
-					}},
-				}
-				prog, diagnostics := graph.Analyze(ctx, g, nil)
-				Expect(diagnostics.Ok()).To(BeTrue())
-				s := MustSucceed(node.New(prog))
-				n := s.Node("test")
+				n := newOutputNode(ctx, types.I64())
 				// Many truthy values followed by falsy
 				*n.Output(0) = telem.NewSeriesV[int64](100, 200, 300, 0)
 				Expect(n.IsOutputTruthy(0)).To(BeFalse())
@@ -1844,20 +1713,7 @@ var _ = Describe("ProgramState", func() {
 			})
 
 			It("Should handle timestamp type", func(ctx SpecContext) {
-				g := graph.Graph{
-					Nodes:  []graph.Node{{Key: "test"}},
-					Inputs: map[string]msgpack.EncodedJSON{"test": {"type": "test"}},
-					Functions: []ir.Function{{
-						Key: "test",
-						Outputs: types.Params{
-							{Name: outputParam, Type: types.TimeStamp()},
-						},
-					}},
-				}
-				prog, diagnostics := graph.Analyze(ctx, g, nil)
-				Expect(diagnostics.Ok()).To(BeTrue())
-				s := MustSucceed(node.New(prog))
-				n := s.Node("test")
+				n := newOutputNode(ctx, types.TimeStamp())
 				*n.Output(0) = telem.NewSeriesV[telem.TimeStamp](0)
 				Expect(n.IsOutputTruthy(0)).To(BeFalse())
 				*n.Output(0) = telem.NewSeriesV(telem.Now())
@@ -1867,22 +1723,7 @@ var _ = Describe("ProgramState", func() {
 			It(
 				"Should treat a non-empty string as truthy and an empty string as falsy",
 				func(ctx SpecContext) {
-					g := graph.Graph{
-						Nodes: []graph.Node{{Key: "test"}},
-						Inputs: map[string]msgpack.EncodedJSON{
-							"test": {"type": "test"},
-						},
-						Functions: []ir.Function{{
-							Key: "test",
-							Outputs: types.Params{
-								{Name: outputParam, Type: types.String()},
-							},
-						}},
-					}
-					prog, diagnostics := graph.Analyze(ctx, g, nil)
-					Expect(diagnostics.Ok()).To(BeTrue())
-					s := MustSucceed(node.New(prog))
-					n := s.Node("test")
+					n := newOutputNode(ctx, types.String())
 					*n.Output(0) = telem.NewSeriesV("")
 					Expect(n.IsOutputTruthy(0)).To(BeFalse())
 					*n.Output(0) = telem.NewSeriesV("ox_alarm")
