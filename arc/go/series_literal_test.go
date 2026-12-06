@@ -88,6 +88,16 @@ var _ = Describe("Typed series literals", func() {
 			float32(3.5),
 		),
 		Entry(
+			"iterated",
+			"s := 0.0\nfor e := [1.5, 2.5] { s += e }\nreturn f32(s)",
+			float32(4),
+		),
+		Entry(
+			"iterated with an index",
+			"s := 0.0\nfor i, e := [1.5, 2.5] { s += e * f64(i) }\nreturn f32(s)",
+			float32(2.5),
+		),
+		Entry(
 			"right operand",
 			"y series f32 := [1.5]\ny = y + [1]\nreturn y[0]",
 			float32(2.5),
