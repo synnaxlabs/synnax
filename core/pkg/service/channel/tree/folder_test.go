@@ -175,7 +175,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 					Picks: map[resource.ID]impact.Effect{
 						g.ResourceID(): impact.EffectKeep,
 					},
-					Hidden: new(impact.EffectUpdateText),
+					Hidden: new(impact.EffectKeep),
 				}),
 			)
 			Expect(picked).To(Equal(byDefault))

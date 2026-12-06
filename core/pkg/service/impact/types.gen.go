@@ -19,8 +19,9 @@ import (
 )
 
 // Effect is what a change does to a record that it touches, and what a pick asks it to
-// do. Restrict, cascade, detach, and rename are only effects. Cancel, which stops the
-// whole change, is only a pick. Delete, drop, retarget, keep, and update_text are both.
+// do. Restrict, cascade, detach, rename, and update_text are only effects. Cancel,
+// which stops the whole change, is only a pick. Delete, drop, retarget, and keep are
+// both.
 type Effect string
 
 const (

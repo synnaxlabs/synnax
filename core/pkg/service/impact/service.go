@@ -202,10 +202,9 @@ func NewPicks(opts PlanOptions) (Picks, error) {
 // isChoice reports whether e is a word that a pick may take.
 func isChoice(e Effect) bool {
 	switch e {
-	case EffectCancel, EffectDelete, EffectDrop, EffectRetarget, EffectKeep,
-		EffectUpdateText:
+	case EffectCancel, EffectDelete, EffectDrop, EffectRetarget, EffectKeep:
 		return true
-	case EffectRestrict, EffectCascade, EffectDetach, EffectRename:
+	case EffectRestrict, EffectCascade, EffectDetach, EffectRename, EffectUpdateText:
 		return false
 	}
 	return false
