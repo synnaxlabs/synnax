@@ -246,17 +246,23 @@ and **Scaled units** (`scaled_units`).
 
 <Problem.List>
 
-<Problem.Item symptom={"The outputs stop changing after a command."}>
+<Problem.Item symptom={"An output does not change after a command."}>
 <Problem.Cause>
 
-A command was outside the **Range** of its channel. NI-DAQmx rejects it with no message,
-and because each command writes every output, all later commands fail too. The state
-channels still show the commands that were not written.
+The command was outside the **Range** of its channel. NI-DAQmx rejects it with no
+message, and the task also drops each command sent with it in the same write. The
+outputs and their state channels keep the last values that were written. Later commands
+still write.
+
+When the channels of the task are on more than one device, the task writes to each
+device in turn. The outputs of a device written before the rejected one change, but
+their state channels keep the old values. The next command can then set those outputs
+back to the old values.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Send a value inside the range to that channel. The task then writes again.
+Send a value inside the range.
 
 </Problem.Fix>
 </Problem.Item>
