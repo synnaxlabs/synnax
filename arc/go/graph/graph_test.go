@@ -11,6 +11,7 @@ package graph_test
 
 import (
 	"maps"
+	"testing"
 
 	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
@@ -56,6 +57,39 @@ func buildNodes(specs ...nodeSpec) (graph.Nodes, map[string]msgpack.EncodedJSON)
 const boolHint = "note: hint: compare the value to get a bool, such as value != 0"
 
 var _ = Describe("Graph", func() {
+	Describe("ChannelKey", func() {
+		DescribeTable("Should read a number as a channel key",
+			func(v any, want uint32) {
+				k, ok := graph.ChannelKey(v)
+				Expect(ok).To(BeTrue())
+				Expect(k).To(Equal(want))
+			},
+			Entry("a decoded JSON number", float64(12), uint32(12)),
+			Entry("an integer", int64(5), uint32(5)),
+			Entry("the zero key", float64(0), uint32(0)),
+		)
+
+		DescribeTable("Should read no channel key from a value that is no key",
+			func(v any) {
+				_, ok := graph.ChannelKey(v)
+				Expect(ok).To(BeFalse())
+			},
+			Entry("a digit string", "12"),
+			Entry("a negative number", float64(-3)),
+			Entry("a fraction", 1.5),
+			Entry("a number past uint32", float64(4294967296)),
+			Entry("a bool", true),
+		)
+
+		It("Should allocate only the parse destination to read a decoded JSON number",
+			func() {
+				v := any(float64(12))
+				Expect(testing.AllocsPerRun(100, func() { graph.ChannelKey(v) })).
+					To(Equal(1.0))
+			},
+		)
+	})
+
 	Describe("Parse", func() {
 		It("Should correctly parse a single stage", func() {
 			g := graph.Graph{

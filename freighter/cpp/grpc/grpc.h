@@ -286,7 +286,7 @@ class Stream final
     bool closed = false;
     /// @brief the error that the stream closed with.
     x::errors::Error close_err = x::errors::NIL;
-    /// @brief set to true when writes_done is called.
+    /// @brief set to true on the first call to close_send.
     bool writes_done_called = false;
 
 public:

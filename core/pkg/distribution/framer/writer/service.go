@@ -343,10 +343,6 @@ const (
 // control the lifetime of goroutines spawned by the writer. If the given context is
 // cancelled, the writer will immediately abort all pending writes and return an error.
 func (s *Service) Open(ctx context.Context, cfgs ...Config) (*Writer, error) {
-	sCtx, cancel := signal.WithCancel(
-		ctx,
-		signal.WithInstrumentation(s.cfg.Instrumentation),
-	)
 	cfg, err := config.New(DefaultConfig(), cfgs...)
 	if err != nil {
 		return nil, err
@@ -355,6 +351,10 @@ func (s *Service) Open(ctx context.Context, cfgs ...Config) (*Writer, error) {
 	if err != nil {
 		return nil, err
 	}
+	sCtx, cancel := signal.WithCancel(
+		ctx,
+		signal.WithInstrumentation(s.cfg.Instrumentation),
+	)
 	req := confluence.NewStream[Request]()
 	res := confluence.NewStream[Response]()
 	seg.InFrom(req)

@@ -356,10 +356,11 @@ var _ = Describe("Write and reference tags", func() {
 		var owning *bind.Service
 		BeforeEach(func() {
 			owning = MustSucceed(bind.NewService(bind.ServiceConfig{
-				DB:    db,
-				RBAC:  svc.RBAC,
-				Held:  apiauth.HeldTables(),
-				Owned: []string{string(resource.TypeFramer)},
+				Holders: svc.TaskHolders,
+				DB:      db,
+				RBAC:    svc.RBAC,
+				Held:    apiauth.HeldTables(),
+				Owned:   []string{string(resource.TypeFramer)},
 			}))
 		})
 		writeOwned := func(ctx context.Context, u user.User, f apply) error {

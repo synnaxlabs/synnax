@@ -18,6 +18,7 @@ import (
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
@@ -40,6 +41,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: node.DB,
 	}))
+	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        node.DB,
+		NameRules: NameRules(),
+	}))
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
@@ -47,6 +52,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	creator = calctestutil.Creator{DB: db, Channel: channelSvc}
 })
@@ -166,6 +172,27 @@ var _ = Describe("Compile", func() {
 		Expect(mod.Dependencies.Reads.Slice()).To(ContainElements(
 			channels[1].Key(), channels[2].Key(),
 		))
+		Expect(mod.Dependencies.Writes.Slice()).To(ContainElement(calc.Key()))
+	})
+
+	It("Should compile when a channel it reads has the key of a node", func(
+		ctx SpecContext,
+	) {
+		base := channel.Channel{Name: "op_0", DataType: telem.Int64T, Virtual: true}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &base)
+		})).To(Succeed())
+		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       UniqueChannelName(),
+			DataType:   telem.Int64T,
+			Expression: "return op_0 * 2",
+			Operations: []channel.Operation{{Type: "avg", Duration: 5 * telem.Second}},
+		}))
+		mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
+			ChannelService: channelSvc,
+			Channel:        calc,
+		}))
+		Expect(mod.Dependencies.Reads.Slice()).To(ContainElement(base.Key()))
 		Expect(mod.Dependencies.Writes.Slice()).To(ContainElement(calc.Key()))
 	})
 

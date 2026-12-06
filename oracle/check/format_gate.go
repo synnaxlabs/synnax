@@ -19,7 +19,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// FormatGate fails when any schema's on-disk source bytes differ from its canonical
+// formatGate fails when any schema's on-disk source bytes differ from its canonical
 // formatter output. Live schemas compare against the pipeline's FormattedSources;
 // version files, which the pipeline never loads as schemas, are read from disk and
 // formatted here.
