@@ -276,22 +276,19 @@ describe("color.Client", () => {
 
   describe("resource search", () => {
     it("should keep a subscribed search of named colors current", async () => {
-      const list = client.resources.watch({
-        searchTerm: "",
-        types: ["color"],
-        limit: 1000,
-      });
+      const name = `color${id.create()}`;
+      const list = client.resources.watch({ searchTerm: name, types: ["color"] });
       onTestFinished(list.onChange(() => {}));
       await list.retrieve();
-      const named = await createNamed();
+      const named = await client.colors.create({ name, light: "#00ff00" });
       const key = resource.idToString(color.resourceID(named.key));
       const nameOf = () => list.getCached()?.records.find((r) => r.key === key)?.name;
-      await expect.poll(nameOf).toBe(named.name);
+      await expect.poll(nameOf).toBe(name);
       await client.colors.dispatch(
         named.key,
-        color.set({ path: ["name"], value: "Re" }),
+        color.set({ path: ["name"], value: `${name} renamed` }),
       );
-      await expect.poll(nameOf).toBe("Re");
+      await expect.poll(nameOf).toBe(`${name} renamed`);
       await client.colors.delete(named.key);
       await expect.poll(nameOf).toBeUndefined();
     });

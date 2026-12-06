@@ -150,6 +150,18 @@ export const baseZ = z.object({
   source: sourceZ.prefault({ mode: "text" }),
   /** directory is the key of the directory that holds the Arc. */
   directory: z.uuid().optional(),
+  /**
+   * reads are the channels that the Arc reads, as the last compile of its source that
+   * succeeded found them. A graph holds only the channels its functions read, since
+   * each node config holds its own.
+   */
+  reads: channel.keyZ.array().default(() => []),
+  /**
+   * writes are the channels that the Arc writes, as the last compile of its source that
+   * succeeded found them. A graph holds only the channels its functions write, since
+   * each node config holds its own.
+   */
+  writes: channel.keyZ.array().default(() => []),
 });
 export interface Base extends z.infer<typeof baseZ> {}
 
@@ -216,6 +228,11 @@ export type New = z.input<typeof arcZ>;
 export const retrieveResponseZ = z.object({
   /** arcs are the arcs the request selects. */
   arcs: arcZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

@@ -37,7 +37,6 @@ func (g *skipGuard) enter() uint64 {
 	return id
 }
 
-// leave unmarks the goroutine with id.
 func (g *skipGuard) leave(id uint64) {
 	g.mu.Lock()
 	defer g.mu.Unlock()

@@ -296,8 +296,8 @@ class Frame:
         )
 
     def to_payload(self) -> FramePayload:
-        """Converts the frame to its payload representation for transport over the
-        network. This method should typically only be used internally.
+        """Converts the frame to its payload for transport over the network, for
+        internal use.
         :raises: ValidationError if the frame is keyed by channel name instead of key.
         """
         if not all(isinstance(k, channel.Key) for k in self.channels):

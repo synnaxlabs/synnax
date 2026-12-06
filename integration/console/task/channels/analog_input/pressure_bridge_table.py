@@ -28,6 +28,8 @@ class PressureBridgeTable(Analog):
         electrical_units (str): "mVoltsPerVolt", "VoltsPerVolt"
     """
 
+    chan_type = "Pressure bridge table"
+
     def __init__(
         self,
         layout: LayoutClient,
@@ -43,13 +45,7 @@ class PressureBridgeTable(Analog):
         electrical_units: sy.ni.ElectricalUnits | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Pressure bridge table",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Pressure units", pressure_units)
         self._configure_dropdown("Bridge configuration", bridge_configuration)

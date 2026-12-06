@@ -96,8 +96,6 @@ Message parse_message(const nlohmann::json &m) {
         .name = m["name"].get<std::string>(),
         .payload = decltype(Message::payload)::parse(parser),
     };
-    // A fixture may hold a bit length, name, or delimiter that the schema refuses, to
-    // test the codec's own check of it.
     for (const auto &err:
          parser.error_json().value("errors", nlohmann::json::array())) {
         const auto path = err["path"].get<std::string>();

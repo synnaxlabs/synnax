@@ -122,6 +122,55 @@ def create_states(client: sy.Synnax, name: str, words: list[str]) -> sy.icd.Stat
     )
 
 
+def create_json_read(
+    client: sy.Synnax,
+    name: str,
+    bindings: list[tuple[sy.icd.JSONField, int]],
+    index: sy.icd.JSONField | None = None,
+) -> tuple[sy.icd.Key, sy.icd.ReadMessage]:
+    """Create an ICD named name with one JSON message that holds the fields of
+    bindings. Return its key and a read message that writes each field to its channels.
+
+    :param bindings: Each field of the message, with the channel it writes to. A field
+        can write to several channels.
+    :param index: The field of bindings whose channel indexes the others. None stamps
+        each sample with the time it arrives.
+    """
+    fields = list({f.key: f for f, _ in bindings}.values())
+    message = sy.icd.Message(name=name, payload=sy.icd.JSONPayload(fields=fields))
+    ic = client.icds.create(name=name, messages=[message])
+    return ic.key, sy.icd.ReadMessage(
+        message=message.key,
+        index=None if index is None else index.key,
+        bindings=[sy.icd.ReadBinding(field=f.key, channel=ch) for f, ch in bindings],
+    )
+
+
+def create_json_write(
+    client: sy.Synnax,
+    name: str,
+    bindings: list[tuple[sy.icd.JSONField, int]],
+    fields: list[sy.icd.JSONField] | None = None,
+) -> tuple[sy.icd.Key, sy.icd.WriteMessage]:
+    """Create an ICD named name with one JSON message that holds the fields of
+    bindings and fields. Return its key and a write message that fills each field of
+    bindings from its channel.
+
+    :param fields: The other fields of the message. Each sends its default.
+    """
+    message = sy.icd.Message(
+        name=name,
+        payload=sy.icd.JSONPayload(fields=[f for f, _ in bindings] + (fields or [])),
+    )
+    ic = client.icds.create(name=name, messages=[message])
+    return ic.key, sy.icd.WriteMessage(
+        message=message.key,
+        bindings=[
+            sy.icd.ChannelWriteBinding(field=f.key, channel=ch) for f, ch in bindings
+        ],
+    )
+
+
 # ── Helpers (module-level for use by any test case) ──────────────
 
 

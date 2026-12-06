@@ -9,7 +9,6 @@
 
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 
-import { Schematic } from "@/feature/schematic";
 import { Session } from "@/session";
 
 const PREVENT_DEFAULT_ON: Triggers.Trigger[] = [
@@ -20,8 +19,6 @@ const PREVENT_DEFAULT_ON: Triggers.Trigger[] = [
   // Browsers bind Ctrl+G to find next and Ctrl+Shift+G to find previous.
   Triggers.GROUP,
   Triggers.UNGROUP,
-  // Chrome binds Cmd+Option+C to inspect elements.
-  ...Object.values(Schematic.PROPERTIES_TRIGGERS),
 ];
 
 // Browsers act on these before the page sees them, so no hint may advertise them.

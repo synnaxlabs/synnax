@@ -11,6 +11,7 @@ import { schematic } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Schematic as PSchematic } from "@synnaxlabs/pluto";
 
+import { Symbol } from "@/feature/schematic/symbol";
 import { Command } from "@/platform/command";
 import { Schematic } from "@/platform/schematic";
 
@@ -126,4 +127,29 @@ export const ARRANGE_COMMANDS = {
   }),
 };
 
-export const COMMANDS = [CreateCommand, ...Object.values(ARRANGE_COMMANDS)];
+/**
+ * The commands that copy the properties of the one selected element and paste them onto
+ * the selection. A schematic in edit mode provides them, their keys act only while the
+ * canvas has the focus, and the context menu shows their keys.
+ */
+export const PROPERTIES_COMMANDS = {
+  copy: Command.create({
+    key: "schematic_copy_properties",
+    name: "Copy properties",
+    icon: <Icon.Copy />,
+    keys: ["Mod+Alt+C"],
+  }),
+  paste: Command.create({
+    key: "schematic_paste_properties",
+    name: "Paste properties",
+    icon: <Icon.Paste />,
+    keys: ["Mod+Alt+V"],
+  }),
+};
+
+export const COMMANDS = [
+  CreateCommand,
+  ...Object.values(ARRANGE_COMMANDS),
+  ...Object.values(PROPERTIES_COMMANDS),
+  ...Symbol.Edit.COMMANDS,
+];

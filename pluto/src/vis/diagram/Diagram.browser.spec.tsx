@@ -11,6 +11,7 @@ import "@/vis/diagram/Diagram.css";
 import "@xyflow/react/dist/base.css";
 
 import { Component } from "@synnaxlabs/lyra/component";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
@@ -26,6 +27,7 @@ import { render } from "@/testutil";
 import { Viewport } from "@/viewport";
 import { Diagram } from "@/vis/diagram";
 import { diagram } from "@/vis/diagram/aether";
+import { BINDINGS } from "@/vis/diagram/testutil";
 
 // The nodrag child stands in for a connection handle: React Flow's drag filter rejects
 // it, so its mousedown reaches the window like a click on the canvas would.
@@ -94,36 +96,38 @@ const Harness = ({
   return (
     <Theming.Provider theme={{ key: themeKey }} applyCSSVars={false}>
       <Triggers.Provider>
-        <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
-          <div style={SIZE}>
-            <Base
-              nodes={NODES}
-              edges={[]}
-              onNodesChange={onNodesChange}
-              onEdgesChange={noop}
-              selected={selected}
-              onSelectionChange={handleSelectionChange}
-              editable={editable}
-              onEditableChange={noop}
-              onPaste={onPaste}
-              onCopy={onCopy}
-              onCut={onCut}
-              onDelete={onDelete}
-              viewport={VIEWPORT}
-              onViewportChange={onViewportChange}
-              fitViewOnResize={false}
-              setFitViewOnResize={noop}
-              viewportMode={viewportMode}
-              onViewportModeChange={noop}
-              triggers={Viewport.DEFAULT_TRIGGERS[viewportMode]}
-              snap={snap}
-              onSnapChange={handleSnapChange}
-              visible
-            >
-              {children}
-            </Base>
-          </div>
-        </Tooltip.Config>
+        <Shortcut.Provider bindings={BINDINGS} os="macOS">
+          <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
+            <div style={SIZE}>
+              <Base
+                nodes={NODES}
+                edges={[]}
+                onNodesChange={onNodesChange}
+                onEdgesChange={noop}
+                selected={selected}
+                onSelectionChange={handleSelectionChange}
+                editable={editable}
+                onEditableChange={noop}
+                onPaste={onPaste}
+                onCopy={onCopy}
+                onCut={onCut}
+                onDelete={onDelete}
+                viewport={VIEWPORT}
+                onViewportChange={onViewportChange}
+                fitViewOnResize={false}
+                setFitViewOnResize={noop}
+                viewportMode={viewportMode}
+                onViewportModeChange={noop}
+                triggers={Viewport.DEFAULT_TRIGGERS[viewportMode]}
+                snap={snap}
+                onSnapChange={handleSnapChange}
+                visible
+              >
+                {children}
+              </Base>
+            </div>
+          </Tooltip.Config>
+        </Shortcut.Provider>
       </Triggers.Provider>
     </Theming.Provider>
   );
@@ -338,15 +342,41 @@ describe("Diagram", () => {
   });
 
   describe("delete", () => {
-    it("reports a delete as one change and drops it from the selection", async () => {
+    it.each(["Delete", "Backspace"])(
+      "reports a %s as one change and drops it from the selection",
+      async (key) => {
+        const onDelete = vi.fn<(keys: Diagram.SelectionKeys) => void>();
+        const { onSelectionChange } = await renderDiagram(undefined, { onDelete });
+        fireEvent.click(node("a"));
+        container().focus();
+        fireEvent.keyDown(container(), { key, code: key });
+        await waitFor(() =>
+          expect(onDelete).toHaveBeenCalledWith({ nodes: ["a"], edges: [] }),
+        );
+        expect(onSelectionChange).toHaveBeenLastCalledWith([]);
+      },
+    );
+
+    it("leaves the selection alone while the focus is outside the diagram", async () => {
       const onDelete = vi.fn<(keys: Diagram.SelectionKeys) => void>();
-      const { onSelectionChange } = await renderDiagram(undefined, { onDelete });
+      await renderDiagram(undefined, { onDelete });
       fireEvent.click(node("a"));
-      fireEvent.keyDown(document.body, { key: "Delete", code: "Delete" });
-      await waitFor(() =>
-        expect(onDelete).toHaveBeenCalledWith({ nodes: ["a"], edges: [] }),
-      );
-      expect(onSelectionChange).toHaveBeenLastCalledWith([]);
+      (document.activeElement as HTMLElement | null)?.blur();
+      expect(
+        fireEvent.keyDown(document.body, { key: "Backspace", code: "Backspace" }),
+      ).toBe(true);
+      await act(async () => {});
+      expect(onDelete).not.toHaveBeenCalled();
+    });
+
+    it("deletes nothing in view mode", async () => {
+      const onDelete = vi.fn<(keys: Diagram.SelectionKeys) => void>();
+      await renderDiagram(undefined, { onDelete, editable: false });
+      fireEvent.click(node("a"));
+      container().focus();
+      fireEvent.keyDown(container(), { key: "Delete", code: "Delete" });
+      await act(async () => {});
+      expect(onDelete).not.toHaveBeenCalled();
     });
   });
 
@@ -391,18 +421,18 @@ describe("Diagram", () => {
       return onViewportChange;
     };
 
-    const pressControl = (code: string, shift = false): void => {
-      fireEvent.keyDown(container(), { code: "ControlLeft", ctrlKey: true });
-      if (shift)
-        fireEvent.keyDown(container(), {
-          code: "ShiftLeft",
-          ctrlKey: true,
-          shiftKey: true,
-        });
-      pressKeys(code, { ctrlKey: true, shiftKey: shift });
-      if (shift) fireEvent.keyUp(container(), { code: "ShiftLeft", ctrlKey: true });
-      fireEvent.keyUp(container(), { code: "ControlLeft" });
+    // The key each code types, without Shift and with it, on a US keyboard.
+    const TYPED: Record<string, [string, string]> = {
+      Equal: ["=", "+"],
+      Minus: ["-", "_"],
     };
+
+    const pressCommand = (code: string, shift = false): void =>
+      pressKeys(code, {
+        key: TYPED[code][shift ? 1 : 0],
+        metaKey: true,
+        shiftKey: shift,
+      });
 
     it.each([
       { from: undefined, shift: false, code: "Equal", to: 1.1 },
@@ -413,7 +443,7 @@ describe("Diagram", () => {
       { from: "Zoom between stops", shift: false, code: "Minus", to: 1 },
       { from: "Pan", shift: false, code: "Minus", to: 0.33 },
     ] as const)(
-      "should step from $from to the zoom stop $to on Control+$code (Shift: $shift)",
+      "should step from $from to the zoom stop $to on Command+$code (Shift: $shift)",
       async ({ from, shift, code, to }) => {
         const onViewportChange = await renderFocused();
         expect(zoomOf(onViewportChange)).toBe(1);
@@ -422,7 +452,7 @@ describe("Diagram", () => {
           await waitFor(() => expect(zoomOf(onViewportChange)).toBe(ZOOMS[from]));
           container().focus();
         }
-        pressControl(code, shift);
+        pressCommand(code, shift);
         await waitFor(() => expect(zoomOf(onViewportChange)).toBeCloseTo(to));
       },
     );
@@ -433,42 +463,40 @@ describe("Diagram", () => {
       { from: "Zoom in far", first: "Equal", next: "Minus", to: 3 },
       { from: "Zoom out far", first: "Minus", next: "Equal", to: 0.33 },
     ] as const)(
-      "should hold the zoom at $from on Control+$first",
+      "should hold the zoom at $from on Command+$first",
       async ({ from, first, next, to }) => {
         const onViewportChange = await renderFocused();
         fireEvent.click(screen.getByRole("button", { name: from }));
         await waitFor(() => expect(zoomOf(onViewportChange)).toBe(ZOOMS[from]));
         container().focus();
-        pressControl(first);
-        pressControl(next);
+        pressCommand(first);
+        pressCommand(next);
         await waitFor(() => expect(zoomOf(onViewportChange)).toBeCloseTo(to));
       },
     );
 
     it("should step once for each press while a step animates", async () => {
       const onViewportChange = await renderFocused();
-      pressControl("Equal");
-      pressControl("Equal");
+      pressCommand("Equal");
+      pressCommand("Equal");
       await waitFor(() => expect(zoomOf(onViewportChange)).toBeCloseTo(1.25));
     });
 
     // macOS sends no key up for = while Cmd is held.
     it("should step once for each press when the key up is lost", async () => {
       const onViewportChange = await renderFocused();
-      fireEvent.keyDown(container(), { code: "ControlLeft", ctrlKey: true });
-      fireEvent.keyDown(container(), { code: "Equal", ctrlKey: true });
-      fireEvent.keyDown(container(), { code: "Equal", ctrlKey: true });
-      fireEvent.keyUp(container(), { code: "ControlLeft" });
+      fireEvent.keyDown(container(), { key: "=", code: "Equal", metaKey: true });
+      fireEvent.keyDown(container(), { key: "=", code: "Equal", metaKey: true });
       await waitFor(() => expect(zoomOf(onViewportChange)).toBeCloseTo(1.25));
     });
 
     it("should step from the current zoom once another change stops a step", async () => {
       const onViewportChange = await renderFocused();
-      pressControl("Equal");
+      pressCommand("Equal");
       fireEvent.click(screen.getByRole("button", { name: "Pan" }));
       await waitFor(() => expect(zoomOf(onViewportChange)).toBe(0.5));
       container().focus();
-      pressControl("Equal");
+      pressCommand("Equal");
       await waitFor(() => expect(zoomOf(onViewportChange)).toBeCloseTo(0.67));
     });
 
@@ -478,7 +506,7 @@ describe("Diagram", () => {
       fireEvent.click(await screen.findByText("Zoom in"));
       // The focus leaving the menu closes it.
       act(() => container().focus());
-      pressControl("Equal");
+      pressCommand("Equal");
       await waitFor(() => expect(zoomOf(onViewportChange)).toBeCloseTo(1.25));
     });
 
@@ -487,9 +515,7 @@ describe("Diagram", () => {
       fireEvent.click(screen.getByRole("button", { name: "Zoom in far" }));
       await waitFor(() => expect(zoomOf(onViewportChange)).toBe(4));
       container().focus();
-      fireEvent.keyDown(container(), { code: "ShiftLeft", shiftKey: true });
-      pressKeys("Digit1", { shiftKey: true });
-      fireEvent.keyUp(container(), { code: "ShiftLeft" });
+      pressKeys("Digit1", { key: "!", shiftKey: true });
       await waitFor(() => expect(zoomOf(onViewportChange)).toBe(1));
     });
 
@@ -499,9 +525,7 @@ describe("Diagram", () => {
       fireEvent.click(screen.getByRole("button", { name: "Pan" }));
       await waitFor(() => expect(zoomOf(onViewportChange)).toBe(0.5));
       container().focus();
-      fireEvent.keyDown(container(), { code: "ShiftLeft", shiftKey: true });
-      pressKeys("Digit2", { shiftKey: true });
-      fireEvent.keyUp(container(), { code: "ShiftLeft" });
+      pressKeys("Digit2", { key: "@", shiftKey: true });
       await waitFor(() => expect(zoomOf(onViewportChange)).toBe(2));
     });
 
@@ -510,9 +534,7 @@ describe("Diagram", () => {
       fireEvent.click(screen.getByRole("button", { name: "Pan" }));
       await waitFor(() => expect(zoomOf(onViewportChange)).toBe(0.5));
       container().focus();
-      fireEvent.keyDown(container(), { code: "ShiftLeft", shiftKey: true });
-      pressKeys("Digit2", { shiftKey: true });
-      fireEvent.keyUp(container(), { code: "ShiftLeft" });
+      pressKeys("Digit2", { key: "@", shiftKey: true });
       await waitFor(() => expect(zoomOf(onViewportChange)).toBe(1));
     });
 
@@ -521,9 +543,7 @@ describe("Diagram", () => {
       fireEvent.click(screen.getByRole("button", { name: "Zoom in far" }));
       await waitFor(() => expect(zoomOf(onViewportChange)).toBe(4));
       container().focus();
-      fireEvent.keyDown(container(), { code: "ShiftLeft", shiftKey: true });
-      pressKeys("Digit0", { shiftKey: true });
-      fireEvent.keyUp(container(), { code: "ShiftLeft" });
+      pressKeys("Digit0", { key: ")", shiftKey: true });
       await waitFor(() => expect(zoomOf(onViewportChange)).toBe(1));
     });
 
@@ -608,6 +628,24 @@ describe("Diagram", () => {
         .flat(2)
         .filter((c) => c.type === "position");
       expect(moves.at(-1)).toMatchObject({ key: "a", position: { x: -20, y: 7 } });
+    });
+
+    const SNAP: Diagram.snap.State = { disabled: false, mode: "partner" };
+    const pressToggleSnap = (): void => pressKeys("Quote", { key: "'", metaKey: true });
+
+    it("should turn snapping off on Command+'", async () => {
+      const onSnapChange = vi.fn<(state: Diagram.snap.State) => void>();
+      await renderDiagram(undefined, { snap: SNAP, onSnapChange });
+      pressToggleSnap();
+      expect(onSnapChange).toHaveBeenCalledExactlyOnceWith({ ...SNAP, disabled: true });
+    });
+
+    it("should leave snapping alone in view mode", async () => {
+      const onSnapChange = vi.fn<(state: Diagram.snap.State) => void>();
+      await renderDiagram(undefined, { snap: SNAP, onSnapChange, editable: false });
+      pressToggleSnap();
+      await act(async () => {});
+      expect(onSnapChange).not.toHaveBeenCalled();
     });
   });
 

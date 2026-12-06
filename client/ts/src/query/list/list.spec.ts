@@ -99,6 +99,24 @@ describe("Lists", () => {
       expect(fetch).toHaveBeenCalledWith({ order: byName, limit: 2 }, undefined);
     });
 
+    it("should hold the seq that the fetch answers", async () => {
+      const table = new query.Table<string, Rec>({ onError: () => {} });
+      const lists = new list.Lists<Q, Rec, string, Rec, Cursor, Order>(
+        {
+          name: "thing",
+          table,
+          fetch: async () => ({ records: [rec("1", "a"), rec("2", "b")], seq: 4 }),
+          compose: (r) => r,
+          matches,
+          cursor,
+          compare: compareCursors,
+        },
+        { teardownGrace: TimeSpan.ZERO },
+      );
+      await lists.list({ order: byName }).retrieve();
+      expect([table.seqOf("1"), table.seqOf("2")]).toEqual([4, 4]);
+    });
+
     it("should end at null when the page holds every match", async () => {
       const { lists } = setup([rec("1", "c"), rec("2", "a")]);
       const window = await lists.list({ order: byName, limit: 5 }).retrieve();
@@ -460,6 +478,30 @@ describe("Lists", () => {
       });
       table.set([rec("1", "e"), rec("3", "a"), rec("2", "c")]);
       expect(names(list.getCached())).toEqual(["a", "c", "e"]);
+    });
+
+    it("should deliver the stream writes of one batch once", async () => {
+      const records = [rec("1", "b"), rec("2", "d")];
+      const { table, list, handler } = await maintained(records, { order: byName });
+      handler.mockClear();
+      table.batch(() => {
+        table.mirrorSet("1", rec("1", "e"));
+        table.mirrorSet("3", rec("3", "a"));
+      });
+      expect(handler).toHaveBeenCalledOnce();
+      expect(names(list.getCached())).toEqual(["a", "d", "e"]);
+    });
+
+    it("should place a member that a batch moves after it deletes another", async () => {
+      const records = [rec("1", "a"), rec("2", "b")];
+      const { table, list, handler } = await maintained(records, { order: byName });
+      handler.mockClear();
+      table.batch(() => {
+        table.mirrorDelete(["1"]);
+        table.mirrorSet("2", rec("2", "c"));
+      });
+      expect(handler).toHaveBeenCalledOnce();
+      expect(names(list.getCached())).toEqual(["c"]);
     });
 
     it("should order a descending list from its largest value", async () => {

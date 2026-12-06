@@ -116,17 +116,6 @@ const resolveShortcut = (
   return undefined;
 };
 
-interface CommandProps {
-  command: string;
-  onRun: () => void;
-}
-
-// Provides the command only while it is mounted, so a disabled button gives up its key.
-const Command = ({ command, onRun }: CommandProps): null => {
-  Shortcut.useCommand(command, onRun);
-  return null;
-};
-
 /**
  * The standard clickable. Renders as a `button` unless `el` names another
  * {@link ElementType}, carries an optional command and tooltip, and lays its icons and
@@ -329,7 +318,7 @@ export const Button = <E extends ElementType = "button">(
         />
       )}
       {command != null && !isDisabled && preview !== true && (
-        <Command command={command} onRun={() => elRef.current?.click()} />
+        <Shortcut.Handler command={command} onRun={() => elRef.current?.click()} />
       )}
     </Text.Text>
   );

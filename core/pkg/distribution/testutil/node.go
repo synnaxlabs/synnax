@@ -35,8 +35,7 @@ type Node struct {
 	// ownedStorage is Storage when the Node opened it, and nil otherwise.
 	ownedStorage io.Closer
 	close        func() error
-	// records resolves the channels that the Node creates.
-	records *records
+	records      *records
 }
 
 // Close stops the run of the distribution layer and closes it, then closes the storage

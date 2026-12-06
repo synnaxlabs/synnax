@@ -588,6 +588,64 @@ describe("Editor", () => {
     });
   });
 
+  describe("commands", () => {
+    let context: Shortcut.ContextValue | undefined;
+    const Bench = () => {
+      context = Shortcut.useContext();
+      return <Code.Editor language="arc" />;
+    };
+    const renderWithShortcuts = () =>
+      render(
+        <Shortcut.Provider>
+          <Bench />
+        </Shortcut.Provider>,
+      );
+
+    // Accepts a rename only at the start of the line.
+    const RENAME_AT_START = {
+      resolveRenameLocation: (_: unknown, position: { column: number }) =>
+        position.column === 1
+          ? { range: {}, text: "a" }
+          : { rejectReason: "not a symbol" },
+    };
+
+    it("should format the code when the format command runs", () => {
+      renderWithShortcuts();
+      expect(context?.run(Code.FORMAT_COMMAND)).toBe(true);
+      expect(monaco.editorInstance.trigger).toHaveBeenCalledWith(
+        "contextMenu",
+        "editor.action.formatDocument",
+        null,
+      );
+    });
+
+    it("should rename the symbol under the cursor when the rename command runs", async () => {
+      setRenameProviders([RENAME_AT_START]);
+      renderWithShortcuts();
+      await waitFor(() => expect(context?.available(Code.RENAME_COMMAND)).toBe(true));
+      expect(context?.run(Code.RENAME_COMMAND)).toBe(true);
+      expect(monaco.editorInstance.trigger).toHaveBeenCalledWith(
+        "contextMenu",
+        "editor.action.rename",
+        null,
+      );
+    });
+
+    it("should not provide rename while the cursor is not on a renameable symbol", async () => {
+      setRenameProviders([RENAME_AT_START]);
+      renderWithShortcuts();
+      await waitFor(() => expect(context?.available(Code.RENAME_COMMAND)).toBe(true));
+      const editor = monaco.editorInstance;
+      act(() => {
+        editor.setPosition({ lineNumber: 1, column: 3 });
+        editor.emitCursor({});
+      });
+      await waitFor(() => expect(context?.available(Code.RENAME_COMMAND)).toBe(false));
+      expect(context?.run(Code.RENAME_COMMAND)).toBe(false);
+      expect(editor.trigger).not.toHaveBeenCalled();
+    });
+  });
+
   describe("escape", () => {
     // Stands for a dialog around the editor, which Escape closes.
     const renderInDialog = (onCancel: Mock) => {

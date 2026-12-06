@@ -28,7 +28,7 @@ import (
 // size = 24 + 24 + 1 + 16 + (7 buffer) = 72 bytes.
 type Frame[K types.SizedNumeric] struct {
 	// keys are the keys of the frame record. the keys slice is guaranteed to have the
-	// same length as the series slice. Note that keys are not guaranteed to be unique.
+	// same length as the series slice. Keys are not guaranteed to be unique.
 	// 24 bytes
 	keys []K
 	// series is the series of the frame record. the series slice is guaranteed to have
@@ -452,7 +452,7 @@ func (f Frame[K]) KeepTimed(keys, untimed set.Set[K]) Frame[K] {
 	return Frame[K]{keys: fKeys, series: fSeries}
 }
 
-// notContain is defined statically so that it doesn't accidentally escape to the heap,
+// notContains is defined statically so that it doesn't accidentally escape to the heap,
 // applying more pressure on GC.
 func notContains[T comparable](s []T, e T) bool { return !lo.Contains(s, e) }
 

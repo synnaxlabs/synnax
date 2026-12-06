@@ -23,7 +23,6 @@ func LevenshteinDistance(a, b string) int {
 	prev := make([]int, len(b)+1)
 	curr := make([]int, len(b)+1)
 
-	// Initialize the first row
 	for j := range prev {
 		prev[j] = j
 	}
