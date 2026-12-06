@@ -133,9 +133,8 @@ var _ = Describe(
 			return g
 		}
 		// deleteShown creates a channel named name in folder g, shows it in a
-		// schematic,
-		// and deletes it, so a tombstone keeps its path. It returns the channel and the
-		// schematic.
+		// schematic, and deletes it, so a tombstone keeps its path. It returns the
+		// channel and the schematic.
 		deleteShown := func(
 			ctx SpecContext,
 			name string,
@@ -192,8 +191,7 @@ var _ = Describe(
 			access.ActionDelete,
 		}
 		// refused matches the denial of a record that the subject cannot retrieve,
-		// which
-		// holds none of hidden.
+		// which holds none of hidden.
 		refused := func(hidden ...string) types.GomegaMatcher {
 			matchers := []types.GomegaMatcher{
 				MatchError(access.ErrDenied),
@@ -271,8 +269,7 @@ var _ = Describe(
 			"retrieve", func() {
 			// setUp makes a folder top, a folder in it, and a channel at the top level
 			// named name, and a user that may retrieve, update, and delete all but top.
-			// It
-			// returns the folders, the channel, and the user.
+			// It returns the folders, the channel, and the user.
 			setUp := func(
 				ctx SpecContext,
 				name string,
@@ -285,8 +282,7 @@ var _ = Describe(
 				return top, g, live, u
 			}
 			// deleteShownAs deletes a channel named name in g that a schematic shows,
-			// and
-			// grants u all on the channel and the schematic.
+			// and grants u all on the channel and the schematic.
 			deleteShownAs := func(
 				ctx SpecContext,
 				u user.User,
@@ -314,8 +310,7 @@ var _ = Describe(
 				}}
 			}
 			// expectKept checks that live is still at the top level and that the
-			// tombstone
-			// of dead still holds its path.
+			// tombstone of dead still holds its path.
 			expectKept := func(ctx SpecContext, live, dead channel.Channel) {
 				GinkgoHelper()
 				var ch channel.Channel
@@ -369,10 +364,19 @@ var _ = Describe(
 				name := UniqueChannelName()
 				top, g, live, u := setUp(ctx, name)
 				dead, _ := deleteShownAs(ctx, u, name, g)
-				Expect(apply(
-					AuthedCtx(ctx, u),
-					apiimpact.ApplyRequest{Change: moveTo(g, live)},
-				)).Error().To(refused(top.Key.String(), top.Name))
+				// An apply with no token returns no entries to check. A token names no
+				// subject, so the service's plan gives one.
+				planned := MustSucceed(layer.Tree.PlanMove(
+					ctx,
+					db,
+					[]channel.Key{live.Key()},
+					&g.Key,
+					impact.PlanOptions{},
+				))
+				Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+					Change: moveTo(g, live),
+					Token:  planned.Token,
+				})).Error().To(refused(top.Key.String(), top.Name))
 				expectKept(ctx, live, dead)
 			})
 

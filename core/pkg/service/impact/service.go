@@ -115,8 +115,8 @@ func (PlanChangedError) Error() string {
 
 // PlanOptions are the inputs of the caller to Plan.
 type PlanOptions struct {
-	// Picks maps the record of an entry to the pick for it. An entry with no pick
-	// takes its default.
+	// Picks maps the record of an entry to the pick for it. An entry with no pick takes
+	// its default.
 	Picks map[resource.ID]Effect
 }
 
@@ -211,10 +211,9 @@ func (p Picks) Of(e Entry) (Effect, error) {
 // picks in tx, as Plan does, and fails with a PlanChangedError before any write when
 // opts.Token names another plan; an empty token skips the check. With no picks and no
 // token, it returns a plan with no entries. Otherwise it returns the entries that it
-// applied. A restrict
-// entry that takes cancel fails Apply with the gorp.RestrictError of its record. Each
-// type's records go through its Deleter, each holder before what it holds. Picks fail
-// as they fail Plan.
+// applied. A restrict entry that takes cancel fails Apply with the gorp.RestrictError
+// of its record. Each type's records go through its Deleter, each holder before what it
+// holds. Picks fail as they fail Plan.
 func (s *Service) Apply(
 	ctx context.Context,
 	tx gorp.Tx,

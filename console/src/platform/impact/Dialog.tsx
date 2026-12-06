@@ -160,8 +160,8 @@ type Step = "plan" | "apply";
 
 const DENIED: Record<Step, string> = {
   plan:
-    "Your role cannot see a record that this delete names. Ask an admin for access, " +
-    "then try again.",
+    "Your role cannot see a record that this delete touches. Ask an admin for " +
+    "access, then try again.",
   apply:
     "Your role cannot change a record that this delete changes. Ask an admin for " +
     "access or to delete it for you, or cancel.",

@@ -538,8 +538,8 @@ describe("impact dialog", () => {
       await openDelete(userClient, [ch]);
       await screen.findByText("Failed to list the records that this delete touches");
       screen.getByText(
-        "Your role cannot see a record that this delete names. Ask an admin for access, " +
-          "then try again.",
+        "Your role cannot see a record that this delete touches. Ask an admin for " +
+          "access, then try again.",
       );
       expect(screen.getByRole("dialog").textContent).not.toContain(task.key);
       expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
