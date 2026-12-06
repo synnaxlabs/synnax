@@ -23,7 +23,7 @@ import (
 func compileIfStatement(
 	ctx context.Context[parser.IIfStatementContext],
 ) (diverged bool, err error) {
-	if _, err = expression.Compile(ctx.Child(ctx.AST.Expression())); err != nil {
+	if err = compileCondition(ctx.Child(ctx.AST.Expression())); err != nil {
 		return false, errors.Wrap(err, "failed to compile if condition")
 	}
 
@@ -149,7 +149,7 @@ func compileElseIfClauses(
 	elseIfCtx := innerCtx
 	for i, elseIfClause := range ctx.AST.AllElseIfClause() {
 		ctx.Writer.WriteElse()
-		_, err := expression.Compile(elseIfCtx.Child(elseIfClause.Expression()))
+		err := compileCondition(elseIfCtx.Child(elseIfClause.Expression()))
 		if err != nil {
 			return context.Context[parser.IIfStatementContext]{}, false, errors.Wrapf(
 				err,
@@ -170,4 +170,26 @@ func compileElseIfClauses(
 		allDiverge = allDiverge && elseIfDiverged
 	}
 	return elseIfCtx, allDiverge, nil
+}
+
+// compileCondition compiles a condition and leaves an i32 that is nonzero when the
+// condition is true. A number is true when it is not 0.
+func compileCondition(ctx context.Context[parser.IExpressionContext]) error {
+	t, err := expression.Compile(ctx)
+	if err != nil {
+		return err
+	}
+	switch wasm.ConvertType(t) {
+	case wasm.I64:
+		ctx.Writer.WriteI64Const(0)
+		ctx.Writer.WriteOpcode(wasm.OpI64Ne)
+	case wasm.F32:
+		ctx.Writer.WriteF32Const(0)
+		ctx.Writer.WriteOpcode(wasm.OpF32Ne)
+	case wasm.F64:
+		ctx.Writer.WriteF64Const(0)
+		ctx.Writer.WriteOpcode(wasm.OpF64Ne)
+	case wasm.I32:
+	}
+	return nil
 }

@@ -10,7 +10,6 @@
 #pragma once
 
 #include <algorithm>
-#include <cstddef>
 #include <functional>
 #include <memory>
 #include <string>
@@ -120,12 +119,8 @@ class Factory final : public task::Factory {
         const auto cfg = ReadConfig::parse(parser);
         if (cfg.device.empty()) parser.field_err("device", "this field is required");
         std::vector<synnax::bus::ReadEntry> entries;
-        std::vector<std::size_t> positions;
-        for (std::size_t i = 0; i < cfg.entries.size(); i++) {
-            if (cfg.entries[i].disabled) continue;
-            entries.push_back(cfg.entries[i]);
-            positions.push_back(i);
-        }
+        for (const auto &e: cfg.entries)
+            if (!e.disabled) entries.push_back(e);
         if (entries.empty())
             parser.field_err("entries", "at least one entry must be enabled");
         if (!parser.ok()) return {common::ConfigureResult{}, parser.error()};
@@ -141,7 +136,6 @@ class Factory final : public task::Factory {
             task,
             cfg,
             entries,
-            positions,
             dev.key,
             this->acquire(ctx, dev),
             this->cfg.datagram,
@@ -157,12 +151,8 @@ class Factory final : public task::Factory {
         const auto cfg = WriteConfig::parse(parser);
         if (cfg.device.empty()) parser.field_err("device", "this field is required");
         std::vector<synnax::bus::WriteTarget> targets;
-        std::vector<std::size_t> positions;
-        for (std::size_t i = 0; i < cfg.targets.size(); i++) {
-            if (cfg.targets[i].disabled) continue;
-            targets.push_back(cfg.targets[i]);
-            positions.push_back(i);
-        }
+        for (const auto &t: cfg.targets)
+            if (!t.disabled) targets.push_back(t);
         if (targets.empty())
             parser.field_err("targets", "at least one target must be enabled");
         if (!parser.ok()) return {common::ConfigureResult{}, parser.error()};
@@ -175,7 +165,6 @@ class Factory final : public task::Factory {
             task,
             cfg,
             targets,
-            positions,
             this->acquire(ctx, dev),
             this->cfg.datagram
         );

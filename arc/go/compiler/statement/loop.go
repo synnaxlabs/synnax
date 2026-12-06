@@ -436,7 +436,7 @@ func compileForCondition(
 		ContinueDepth: continueDepth,
 	})
 
-	if _, err = expression.Compile(bodyCtx.Child(expr)); err != nil {
+	if err = compileCondition(bodyCtx.Child(expr)); err != nil {
 		return err
 	}
 	ctx.Writer.WriteI32Eqz()

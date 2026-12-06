@@ -79,6 +79,29 @@ class TestParse:
         )
         assert opts.agent == "claude"
 
+    def test_should_give_claude_the_strongest_model_by_default(self) -> None:
+        opts = parse(["--prompt", "x", "--agent", "claude"], env={})
+        assert opts.model == "claude-opus-5-5"
+
+    def test_should_take_the_claude_model_from_the_environment(self) -> None:
+        opts = parse(
+            ["--prompt", "x", "--agent", "claude"], env={"AGENT_MODEL": "sonnet"}
+        )
+        assert opts.model == "sonnet"
+
+    def test_should_prefer_the_model_flag_to_the_environment(self) -> None:
+        opts = parse(
+            ["--prompt", "x", "--agent", "claude", "--model", "haiku"],
+            env={"AGENT_MODEL": "sonnet"},
+        )
+        assert opts.model == "haiku"
+
+    def test_should_leave_the_codex_model_to_its_login(self) -> None:
+        opts = parse(
+            ["--prompt", "x", "--agent", "codex"], env={"AGENT_MODEL": "sonnet"}
+        )
+        assert opts.model is None
+
     def test_should_reject_a_missing_agent(self) -> None:
         with pytest.raises(SystemExit):
             parse(["--prompt", "x"], env={})
@@ -193,6 +216,11 @@ class TestAgentCommand:
         assert "--add-dir" not in cmd
         settings = json.loads(cmd[cmd.index("--settings") + 1])
         assert settings == {"attribution": {"commit": "", "pr": ""}}
+
+    def test_should_pass_the_default_model_to_claude(self, tmp_path: Path) -> None:
+        opts = parse(["--prompt", "p", "--agent", "claude"], env={})
+        cmd = agent_command(opts, prompt="p", out=tmp_path)
+        assert cmd[cmd.index("--model") + 1] == "claude-opus-5-5"
 
     def test_should_confine_a_sandboxed_claude(self, tmp_path: Path) -> None:
         opts = Options(prompt="p", agent="claude", output="report", sandbox=True)

@@ -85,7 +85,7 @@ func benchSource(b *testing.B, n int, stamped bool) (*read.Source, []byte) {
 	if err = c.Read(rd); err != nil {
 		b.Fatal(err)
 	}
-	s, err := c.Bind(rd)
+	s, err := c.Bind(rd, `topic "plant/status"`)
 	if err != nil {
 		b.Fatal(err)
 	}

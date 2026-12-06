@@ -284,6 +284,8 @@ class GroupsLocksOrder(ConsoleCase):
         expect(layers.item(group)).to_contain_text(group_name)
 
         members = {n.key for n in before.nodes if n.parent == group}
+        # The view fits the symbols on open, so the panel can cover the leftmost one.
+        layers.hide()
         member.click()
         schematic.wait_for_selection(members | {group})
 

@@ -24,6 +24,8 @@ class Resistance(Analog):
         current_excitation_value (float): Current excitation value
     """
 
+    chan_type = "Resistance"
+
     def __init__(
         self,
         layout: LayoutClient,
@@ -35,13 +37,7 @@ class Resistance(Analog):
         current_excitation_value: float | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Resistance",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Resistance configuration", resistance_configuration)
         self._configure_dropdown("Current excitation source", current_excitation_source)

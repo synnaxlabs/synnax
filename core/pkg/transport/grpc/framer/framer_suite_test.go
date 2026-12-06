@@ -50,6 +50,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	svc := MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	channelSvc = svc.Channel
 	apiChannelSvc = MustSucceed(channel.NewService(channel.ServiceConfig{
+		Holders: svc.TaskHolders,
 		DB:      db,
 		RBAC:    svc.RBAC,
 		Channel: svc.Channel,

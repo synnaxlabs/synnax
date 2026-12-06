@@ -26,6 +26,8 @@ class ForceIEPE(Analog):
         current_excitation_value (float): Current excitation value
     """
 
+    chan_type = "Force IEPE"
+
     def __init__(
         self,
         layout: LayoutClient,
@@ -39,13 +41,7 @@ class ForceIEPE(Analog):
         current_excitation_value: float | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Force IEPE",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Force units", force_units)
         self._configure_input("Sensitivity", sensitivity)

@@ -131,41 +131,30 @@ describe("ICD inferred formats", () => {
     });
   });
 
-  describe("createReadFields", () => {
-    it("should name each read field after its pointer and return its enumerations", () => {
-      const { fields, enumerations } = ICD.createReadFields([
-        { pointer: "/plant/state", kind: "string", enumLabels: ["OFF", "ON"] },
-        { pointer: "/speed", kind: "float", enumLabels: [] },
-      ]);
-      expect(fields).toMatchObject([
-        { name: "plant_state", pointer: "/plant/state", type: "integer" },
-        { name: "speed", pointer: "/speed", type: "float" },
-      ]);
-      expect(enumerations).toHaveLength(1);
-      expect(fields[0]).toMatchObject({ states: { enumeration: enumerations[0].key } });
-    });
-  });
-
   describe("nameEnumerations", () => {
-    it("should name the new enumeration of each field after the ICD and the field", () => {
-      const { fields, enumerations } = ICD.createReadFields([
+    const state = () =>
+      ICD.createReadField(
         { pointer: "/state", kind: "string", enumLabels: ["OFF", "ON"] },
+        "state",
+      );
+
+    it("should name the new enumeration of each field after the ICD and the field", () => {
+      const { field, enumeration: created } = state();
+      if (created == null) throw new Error("state links no new enumeration");
+      const speed = ICD.createReadField(
         { pointer: "/speed", kind: "float", enumLabels: [] },
-      ]);
-      const [created] = enumerations;
+        "speed",
+      );
       const named = ICD.nameEnumerations(
         "Oven",
-        fields,
+        [field, speed.field],
         new Map([[created.key, created]]),
       );
       expect(named).toEqual([{ ...created, name: "Oven: state" }]);
     });
 
     it("should name no enumeration that the add did not create", () => {
-      const { fields } = ICD.createReadFields([
-        { pointer: "/state", kind: "string", enumLabels: ["OFF", "ON"] },
-      ]);
-      expect(ICD.nameEnumerations("Oven", fields, new Map())).toEqual([]);
+      expect(ICD.nameEnumerations("Oven", [state().field], new Map())).toEqual([]);
     });
   });
 

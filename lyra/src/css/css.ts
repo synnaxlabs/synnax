@@ -50,7 +50,7 @@ type ClassValue =
   | Record<string, unknown>;
 
 const appendClasses = (out: string[], value: ClassValue): void => {
-  if (value == null || typeof value === "boolean" || !value) return;
+  if (!value || value === true) return;
   if (Array.isArray(value)) value.forEach((v) => appendClasses(out, v));
   else if (typeof value === "object")
     Object.entries(value).forEach(([name, on]) => {
