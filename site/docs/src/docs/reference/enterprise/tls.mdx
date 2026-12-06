@@ -183,7 +183,7 @@ ML-DSA is a post-quantum signature algorithm, defined in FIPS 204. By default,
 `--auto-cert` makes RSA-2048 keys. To make ML-DSA keys, set `--key-algorithm`:
 
 ```bash
-synnax start --listen=synnax.example.com:9090 --auto-cert --no-driver \
+synnax start --listen=synnax.example.com:9090 --auto-cert \
   --key-algorithm=ml-dsa-65
 ```
 
@@ -208,7 +208,7 @@ folder, then start the Core. The Core makes a new CA, so
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
 | Python client                        | Yes, when Python uses OpenSSL 3.5 or later. On macOS, also set [`ca_cert`](/reference/client/connect#connect-with-tls). |
 | TypeScript client in Node.js         | Yes, with Node.js 22.20 or later.                                                                                       |
-| The Driver and the C++ client        | No. The Core does not start with an ML-DSA certificate unless you set `--no-driver`.                                    |
+| The Driver and the C++ client        | Yes.                                                                                                                    |
 | Console and Safari on macOS          | No.                                                                                                                     |
 | Console on Windows, Chrome, and Edge | Not confirmed.                                                                                                          |
 | Console on Linux                     | Only when the system has GnuTLS 3.8.10 or later, built with ML-DSA support.                                             |
