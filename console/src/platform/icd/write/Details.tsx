@@ -188,7 +188,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
     binding?.type === "channel" && primitive.isNonZero(binding.channel)
       ? binding.channel
       : stored;
-  // The Core refuses a message that binds no channels.
+  // The Core refuses a message that puts no field on a channel.
   const only =
     binding?.type === "channel" &&
     bindings.filter(({ type }) => type === "channel").length === 1;

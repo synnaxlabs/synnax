@@ -68,11 +68,10 @@ type Iterator struct {
 // Next reads all data occupying the next span of time, returning true if any channel
 // read data. A channel whose read fails reads nothing more until a seek or SetBounds,
 // and the iterator logs its error once. A failed index lookup stops the iterator until
-// a seek or SetBounds, and Error and Close return its error. Note: If the internal
-// iterators have different views, then they will each read the next span of time,
-// ending at different times. For example, if the iterator on channel 1 has view [00:01,
-// 00:02) while the iterator on channel 2 has view [00:03, 00:04), then they will read
-// [00:02, 00:07) and [00:04, 00:09), respectively, after a call to Next(5).
+// a seek or SetBounds, and Error and Close return its error. When the internal
+// iterators have different views, each reads the next span of time from its own view.
+// For example, if the iterator on channel 1 has view [00:01, 00:02) and the iterator on
+// channel 2 has view [00:03, 00:04), Next(5) reads [00:02, 00:07) and [00:04, 00:09).
 func (i *Iterator) Next(span telem.TimeSpan) bool { return i.move(span, false) }
 
 // Prev reads all data occupying the previous span of time, as Next does forward.
@@ -297,10 +296,7 @@ func (i *Iterator) readInChunks(
 		end := last
 		clear(probed)
 		for j, u := range i.internal {
-			idx := u.Channel.Index
-			if u.Channel.IsIndex {
-				idx = u.Channel.Key
-			}
+			idx := u.Channel.Clock()
 			if u.View().End >= ends[j] || probed.Contains(idx) {
 				continue
 			}

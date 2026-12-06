@@ -10,6 +10,7 @@
 package fault_test
 
 import (
+	"bytes"
 	"io"
 	"os"
 	"strconv"
@@ -147,6 +148,16 @@ var _ = Describe("FS", func() {
 				n, err := f.ReadAt(buf, 0)
 				Expect(err).To(MatchError(io.EOF))
 				Expect(string(buf[:n])).To(Equal("tacocat"))
+			},
+		)
+
+		It("Should read zeros into a used buffer from a gap that no write filled",
+			func() {
+				f := MustOpen(fs.Open("f.txt", os.O_CREATE|os.O_RDWR))
+				Expect(f.WriteAt([]byte("tacocat"), 2*4096)).To(Equal(7))
+				buf := bytes.Repeat([]byte{0xFF}, 4096)
+				Expect(f.ReadAt(buf, 4090)).To(Equal(4096))
+				Expect(buf).To(Equal(make([]byte, 4096)))
 			},
 		)
 

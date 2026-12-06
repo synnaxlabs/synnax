@@ -64,7 +64,8 @@ var _ = Describe("State owner check", func() {
 		}
 		MustSucceed(s.Snapshot())
 		Expect(s.Err()).To(Succeed())
-		Expect(MustSucceed(s.TakeDead())).To(ContainElement(id))
+		Expect(MustSucceed(s.TakeDead())).
+			To(ContainElement(state.Dead{Segment: id, Key: 5}))
 	})
 
 	It("Should seal every open segment of a key after a takeover and a close", func() {

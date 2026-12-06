@@ -82,14 +82,14 @@ describe("Resource Queries", () => {
     });
 
     it("should add a resource created while the list is mounted", async () => {
-      // The Core holds groups from other specs, so the list takes the most it can.
+      const token = randomToken();
       const { result } = renderHook(
-        () => Resource.useList({ query: { types: ["group"] }, pageSize: 1000 }),
+        () => Resource.useList({ query: { types: ["group"] }, searchDebounce: 0 }),
         { wrapper },
       );
-      act(() => result.current.more());
+      act(() => result.current.search(token));
       await waitFor(() => expect(result.current.answered).toBe(true));
-      const g = await createGroup(randomToken());
+      const g = await createGroup(token);
       await waitFor(() =>
         expect(result.current.data).toContain(resource.idToString(g)),
       );

@@ -15,7 +15,6 @@ import { Dialog } from "@/dialog";
 import { Portal } from "@/portal";
 import { Shortcut } from "@/shortcut";
 import { renderThemed } from "@/styletest";
-import { Triggers } from "@/triggers";
 
 const Counter = (): ReactElement => {
   const [count, setCount] = useState(0);
@@ -37,12 +36,10 @@ const renderAbove = async (modal: ReactElement): Promise<HTMLElement> => {
   document.body.appendChild(host);
   await renderThemed(
     <Shortcut.Provider>
-      <Triggers.Provider>
-        <Portal.Above element={host}>
-          <Counter />
-        </Portal.Above>
-        {modal}
-      </Triggers.Provider>
+      <Portal.Above element={host}>
+        <Counter />
+      </Portal.Above>
+      {modal}
     </Shortcut.Provider>,
   );
   return host;

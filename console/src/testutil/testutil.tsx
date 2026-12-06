@@ -22,7 +22,6 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Access, Code, Synnax } from "@synnaxlabs/pluto";
 import { type aether, eraser } from "@synnaxlabs/pluto/ether";
 import { deep, id, type runtime, TimeSpan, uuid } from "@synnaxlabs/x";
@@ -244,6 +243,7 @@ const composeConsole = (
   store: EnhancedStore,
   portal: Portal.Client = createTestPortal().client,
   bindings: Record<string, string[]> = NO_BINDINGS,
+  os: runtime.OS = SHORTCUT_OS,
 ): FC<PropsWithChildren> => {
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <SynnaxWrapper>
@@ -253,15 +253,13 @@ const composeConsole = (
               when a spec unmounts its editor before the first tokens arrive. */}
           <Code.Provider>
             <FileBrowser.Provider>
-              <Triggers.Provider>
-                <Shortcut.Provider bindings={bindings} os={SHORTCUT_OS}>
-                  <Provider store={store}>
-                    <Session.Modals.Context>
-                      <div style={WINDOW_STYLE}>{children}</div>
-                    </Session.Modals.Context>
-                  </Provider>
-                </Shortcut.Provider>
-              </Triggers.Provider>
+              <Shortcut.Provider bindings={bindings} os={os}>
+                <Provider store={store}>
+                  <Session.Modals.Context>
+                    <div style={WINDOW_STYLE}>{children}</div>
+                  </Session.Modals.Context>
+                </Provider>
+              </Shortcut.Provider>
             </FileBrowser.Provider>
           </Code.Provider>
         </Theming.Provider>
@@ -371,6 +369,8 @@ export interface CreateConsoleWrapperParams {
   skipPermissionLoad?: boolean;
   /** The keys of each command. Defaults to none. */
   bindings?: Record<string, string[]>;
+  /** The platform of the Shortcut.Provider. Defaults to {@link SHORTCUT_OS}. */
+  os?: runtime.OS;
 }
 
 export const createConsoleWrapper = async ({
@@ -381,6 +381,7 @@ export const createConsoleWrapper = async ({
   portal,
   skipPermissionLoad = false,
   bindings,
+  os,
 }: CreateConsoleWrapperParams): Promise<{
   wrapper: FC<PropsWithChildren>;
   store: TestStore;
@@ -397,7 +398,7 @@ export const createConsoleWrapper = async ({
     additionalRegistry: { ...ADDITIONAL_REGISTRY, ...additionalRegistry },
   });
   return {
-    wrapper: composeConsole(SynnaxWrapper, resolvedStore, portal, bindings),
+    wrapper: composeConsole(SynnaxWrapper, resolvedStore, portal, bindings, os),
     store: resolvedStore,
   };
 };

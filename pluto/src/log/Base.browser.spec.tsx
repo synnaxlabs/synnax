@@ -9,7 +9,6 @@
 
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import type { FC, PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
@@ -18,33 +17,16 @@ import { Log } from "@/log";
 import { createAetherSetup } from "@/log/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 
-// Partial Aether mock: only intercepts type "log" for controlling worker-computed
-// state (empty, scrolling, selectionStart, etc.). All other Aether consumers
-// (Status, Flux, etc.) get the real implementation via the test providers.
-// Type assertions below follow existing vi.mock patterns (vitest doesn't expose
-// module types from importOriginal without import() annotations, which lint forbids).
+// Controls the worker-computed log state, such as empty, scrolling, and selectionStart.
 const mockAetherUse = vi.hoisted(() => vi.fn());
 vi.mock("@/aether", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
-  const realAether = actual.Aether as Record<string, unknown>;
-  return {
-    ...actual,
-    Aether: {
-      ...realAether,
-      use: (...args: unknown[]) => {
-        const opts = args[0] as { type?: string } | undefined;
-        if (opts?.type === "log") return mockAetherUse(...args);
-        return (realAether.use as (...a: unknown[]) => unknown)(...args);
-      },
-    },
-  };
+  const { mockLogAether } = await import("@/log/testutil");
+  return await mockLogAether(importOriginal, mockAetherUse);
 });
 
 const SynnaxWrapper = createSynnaxWrapper({ client: null });
 const Wrapper: FC<PropsWithChildren> = ({ children }) => (
-  <SynnaxWrapper>
-    <Triggers.Provider>{children}</Triggers.Provider>
-  </SynnaxWrapper>
+  <SynnaxWrapper>{children}</SynnaxWrapper>
 );
 
 const setupAether = createAetherSetup(mockAetherUse);

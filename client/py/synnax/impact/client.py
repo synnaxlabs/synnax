@@ -23,8 +23,14 @@ from synnax.impact.types_gen import (
     Effect,
     MoveChannelsChange,
     MoveChannelsResponse,
+    MoveGroupsChange,
+    MoveGroupsResponse,
     Plan,
     PlanRequest,
+    RenameChannelChange,
+    RenameChannelResponse,
+    RenameGroupChange,
+    RenameGroupResponse,
     UngroupGroupsChange,
     UngroupGroupsResponse,
 )
@@ -80,6 +86,27 @@ def move_channels(
     return MoveChannelsChange(channels=keys, group=to)
 
 
+def rename_channel(key: channel.Key, name: str) -> RenameChannelChange:
+    """Returns the change that renames the channel with key to name, and heals the
+    tombstone at its new path.
+    """
+    return RenameChannelChange(channel=key, name=name)
+
+
+def rename_group(key: group.Key, name: str) -> RenameGroupChange:
+    """Returns the change that renames the channel folder with key to name."""
+    return RenameGroupChange(group=key, name=name)
+
+
+def move_groups(
+    keys: list[group.Key], parent: group.Key | None = None
+) -> MoveGroupsChange:
+    """Returns the change that moves the channel folders with keys into the channel
+    folder parent, or to the top for None.
+    """
+    return MoveGroupsChange(groups=keys, parent=parent)
+
+
 def _response_type(
     change: Change,
 ) -> (
@@ -87,6 +114,9 @@ def _response_type(
     | type[DeleteGroupsResponse]
     | type[UngroupGroupsResponse]
     | type[MoveChannelsResponse]
+    | type[RenameChannelResponse]
+    | type[RenameGroupResponse]
+    | type[MoveGroupsResponse]
 ):
     """Returns the type of the response to change."""
     if isinstance(change, DeleteGroupsChange):
@@ -95,6 +125,12 @@ def _response_type(
         return UngroupGroupsResponse
     if isinstance(change, MoveChannelsChange):
         return MoveChannelsResponse
+    if isinstance(change, RenameChannelChange):
+        return RenameChannelResponse
+    if isinstance(change, RenameGroupChange):
+        return RenameGroupResponse
+    if isinstance(change, MoveGroupsChange):
+        return MoveGroupsResponse
     return DeleteResponse
 
 

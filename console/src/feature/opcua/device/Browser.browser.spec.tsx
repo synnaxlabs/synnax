@@ -29,7 +29,6 @@ import {
   getIconButton,
   getIconButtons,
   HaulProvider,
-  withControlHeld,
 } from "@/testutil";
 
 const NODE: OPCUA.Device.ScannedNode = {
@@ -322,7 +321,7 @@ describe("Browser drag preview", () => {
   it("should count every selected node that the drag carries", async () => {
     await renderBrowser();
     fireEvent.click(screen.getByText("TankPressure"));
-    withControlHeld(() => fireEvent.click(screen.getByText("PumpSpeed")));
+    fireEvent.click(screen.getByText("PumpSpeed"), { ctrlKey: true });
     fireEvent.dragStart(screen.getByRole("treeitem", { name: /PumpSpeed/ }), {
       dataTransfer: new DataTransfer(),
     });

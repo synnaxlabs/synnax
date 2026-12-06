@@ -387,6 +387,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_certificates() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -398,6 +399,7 @@ RetrieveResponse::from_proto(const ::api::certificate::pb::RetrieveResponse &pb)
         if (err) return {{}, err};
         cpp.certificates.push_back(v);
     }
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 

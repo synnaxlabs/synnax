@@ -72,12 +72,11 @@ inline std::ostream &operator<<(std::ostream &os, const Command &cmd) {
     return os << cmd.type << " (task=" << cmd.task << ",key=" << cmd.key << ")";
 }
 
-/// @brief Client for managing tasks on a specific rack.
+/// @brief Client for managing tasks. scope_to_rack gives a client for one rack.
 class Client {
 public:
     Client() = default;
-    /// @brief Constructs a new task client for the given rack.
-    /// @param rack The rack key that this client operates on.
+    /// @brief Constructs a new task client.
     /// @param task_create_client Client for creating tasks.
     /// @param task_retrieve_client Client for retrieving tasks.
     /// @param task_delete_client Client for deleting tasks.
@@ -93,7 +92,8 @@ public:
         task_delete_client(std::move(task_delete_client)),
         task_dispatch_client(std::move(task_dispatch_client)) {}
 
-    /// @brief Creates a task on the rack.
+    /// @brief Creates a task on its rack, or on the rack of the client when the task
+    /// has none.
     /// @param task The task to create. Will be updated with the assigned key.
     /// @returns An error if the creation failed.
     [[nodiscard]]

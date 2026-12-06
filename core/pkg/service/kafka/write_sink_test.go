@@ -11,6 +11,7 @@ package kafka_test
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 	"uuid"
@@ -168,7 +169,7 @@ var _ = Describe("Write task with targets", func() {
 			Expect(f.ConfigureTask(ctx, t, "cmd-1")).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(
-					"targets: the task has no enabled targets: validation error",
+					"targets: the task has no enabled targets",
 				),
 			))
 		},
@@ -196,7 +197,12 @@ var _ = Describe("Write task with targets", func() {
 		}),
 	)
 
-	const nameRule = "must be 1 to 249 letters, digits, periods, underscores, or hyphens"
+	// named returns the text of the error for topic, a topic name that Kafka does not
+	// accept.
+	named := func(topic string) string {
+		return "topic " + strconv.Quote(topic) +
+			" must be 1 to 249 letters, digits, periods, underscores, or hyphens"
+	}
 
 	DescribeTable(
 		"Should refuse an enabled target whose topic Kafka does not accept",
@@ -215,13 +221,17 @@ var _ = Describe("Write task with targets", func() {
 				MatchError("targets.1.topic: "+problem),
 			))
 		},
-		Entry("no topic", "", "required"),
-		Entry("a space", "plant pumps", nameRule),
-		Entry("a character that Kafka forbids", "plant/pumps", nameRule),
-		Entry("a letter that is not ASCII", "plänt", nameRule),
-		Entry("250 characters", strings.Repeat("a", 250), nameRule),
-		Entry("one period", ".", `cannot be "." or ".."`),
-		Entry("two periods", "..", `cannot be "." or ".."`),
+		Entry("no topic", "", "the topic is empty"),
+		Entry("a space", "plant pumps", named("plant pumps")),
+		Entry("a character that Kafka forbids", "plant/pumps", named("plant/pumps")),
+		Entry("a letter that is not ASCII", "plänt", named("plänt")),
+		Entry(
+			"250 characters",
+			strings.Repeat("a", 250),
+			named(strings.Repeat("a", 250)),
+		),
+		Entry("one period", ".", `the topic cannot be "." or ".."`),
+		Entry("two periods", "..", `the topic cannot be "." or ".."`),
 	)
 
 	It(

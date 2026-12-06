@@ -286,13 +286,13 @@ export class Client extends query.Retriever<
     return await this.store.track(
       async (since) =>
         await statuses.track(async (statusSince) => {
-          const { clusters } = await this.cfg.unary.send(
+          const { clusters, seq } = await this.cfg.unary.send(
             "/kafka/cluster/retrieve",
             req,
             retrieveParamsZ,
             retrieveResponseZ,
           );
-          this.store.ingest(clusters.map(stripStatus), { since });
+          this.store.ingest(clusters.map(stripStatus), { since, seq });
           clusters.forEach(({ status: st }) => {
             if (st != null) statuses.ingest(st, { since: statusSince });
           });

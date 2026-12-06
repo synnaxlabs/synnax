@@ -49,7 +49,10 @@ interface CreateFormParams<
     client: Synnax,
     config: z.infer<C>,
     dev: device.Device<P, Make, Model>,
+    task: task.Key,
   ) => Promise<void>;
+  /** Returns the tooltip of Redeploy. Runs under the form. */
+  useRedeployTooltip: () => string | undefined;
 }
 
 /**
@@ -66,6 +69,7 @@ export const createForm = <
   schemas,
   Content,
   configure,
+  useRedeployTooltip,
 }: CreateFormParams<P, Make, Model, C>) => {
   const Form = Device.wrapTaskForm({
     use,
@@ -73,12 +77,12 @@ export const createForm = <
     useNoneSelected,
     Content,
   });
-  const onConfigure: Task.OnConfigure<C> = async (client, config) => {
+  const onConfigure: Task.OnConfigure<C> = async (client, config, _, key) => {
     const dev = await client.devices.retrieve({ key: config.device, schemas: SCHEMAS });
     // A deploy that fails partway keeps the channels it made for the next one.
     const before = deep.copy(dev.properties);
     try {
-      await configure(client, config, dev);
+      await configure(client, config, dev, key);
     } finally {
       await Device.setProperties(client, dev, before, SCHEMAS);
     }
@@ -91,5 +95,6 @@ export const createForm = <
     deployConfigZ: schemas.config.extend({ device: Task.deviceKeyZ }),
     type: schemas.type.value,
     onConfigure,
+    useRedeployTooltip,
   });
 };

@@ -347,7 +347,7 @@ Channel struct {
 - **`uses`**: `APIChannel.uses Use[]?` with `@include`, after the secret precedent
   (`schemas/synnax/secret.oracle:44-52`). A `Use` is the holder's resource ID and the
   direction. One shared fill maps a task config to its task
-  (`core/pkg/service/task/config/config.go:319`) and drops tombstones and holders that
+  (`core/pkg/service/task/config/config.go:361`) and drops tombstones and holders that
   the caller cannot retrieve. Clients fetch `uses` again on one Core signal for every
   record type, `sy_reference_change`: one frame per commit that changes a link, naming
   each target whose holders changed by resource type and key, and no holder. A subject
@@ -360,26 +360,26 @@ Channel struct {
   the direction alone; the wiring site gives `channel/tree` the list of holders that
   `keep` instead (§4.11).
 
-| Holder                       | Field                                                             | Kind              | On delete                                                | Direction       | On heal                                                                                                                     |
-| ---------------------------- | ----------------------------------------------------------------- | ----------------- | -------------------------------------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Task configs                 | channel fields                                                    | `use`             | `restrict`, as today                                     | per field       | `keep`                                                                                                                      |
-| Line plot, log               | channel lists                                                     | `use`             | `weak` from Phase 33: "deleted channel"; `detach` before | `read`          | `retarget`                                                                                                                  |
-| Schematic symbol, table cell | channel fields                                                    | `use`             | `weak`: "deleted channel"                                | per field       | `retarget`; command fields `keep`                                                                                           |
-| Arc                          | `reads`, `writes`, and the channel inputs of graph node configs   | `use`             | `weak`                                                   | `read`, `write` | Text pass (§4.5); graph inputs `retarget`, through the Arc's `Retarget`, which rewrites node configs and the lists together |
-| Arc task                     | `reads`, `writes` of the deployed compile, in its drift record    | `use`             | `weak`                                                   | `read`, `write` | Never; a note until the next deploy                                                                                         |
-| Calculation                  | `output`                                                          | `place`, `unique` | `cascade`                                                | `write`         | Never                                                                                                                       |
-| Calculation                  | `reads`, `operations[].reset`, `primary` (from RFC 0120 Phase 21) | `use`             | `weak`                                                   | `read`          | Text pass; `reset`, `primary` `retarget`                                                                                    |
-| Channel                      | `group`                                                           | `place`           | `detach`                                                 | none            | Never                                                                                                                       |
-| Channel                      | `index` (until RFC 0120 Phase 50)                                 | `use`             | `restrict`                                               | `read`          | Never                                                                                                                       |
-| Tombstone                    | `group`                                                           | `place`           | `restrict`                                               | none            | Never                                                                                                                       |
-| Status                       | `owner`                                                           | `place`, `unique` | `cascade`                                                | none            | Never                                                                                                                       |
+| Holder                       | Field                                                             | Kind              | On delete                                                | Direction       | On heal                                                                                                                                                                                                                                        |
+| ---------------------------- | ----------------------------------------------------------------- | ----------------- | -------------------------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Task configs                 | channel fields                                                    | `use`             | `restrict`, as today                                     | per field       | `keep`                                                                                                                                                                                                                                         |
+| Line plot, log               | channel lists                                                     | `use`             | `weak` from Phase 33: "deleted channel"; `detach` before | `read`          | `retarget`                                                                                                                                                                                                                                     |
+| Schematic symbol, table cell | channel fields                                                    | `use`             | `weak`: "deleted channel"                                | per field       | `retarget`; command fields `keep`                                                                                                                                                                                                              |
+| Arc                          | `reads`, `writes`, and the channel inputs of graph node configs   | `use`             | `weak`                                                   | `read`, `write` | Text pass (§4.5); an Arc's `reads` and `writes` lists follow the path; graph read inputs `retarget`, through the Arc's `Retarget`, which rewrites node configs and the list together; graph inputs that can write `keep`, as command fields do |
+| Arc task                     | `reads`, `writes` of the deployed compile, in its drift record    | `use`             | `weak`                                                   | `read`, `write` | Never; a note until the next deploy                                                                                                                                                                                                            |
+| Calculation                  | `output`                                                          | `place`, `unique` | `cascade`                                                | `write`         | Never                                                                                                                                                                                                                                          |
+| Calculation                  | `reads`, `operations[].reset`, `primary` (from RFC 0120 Phase 21) | `use`             | `weak`                                                   | `read`          | Text pass; `reset`, `primary` `retarget`                                                                                                                                                                                                       |
+| Channel                      | `group`                                                           | `place`           | `detach`                                                 | none            | Never                                                                                                                                                                                                                                          |
+| Channel                      | `index` (until RFC 0120 Phase 50)                                 | `use`             | `restrict`                                               | `read`          | Never                                                                                                                                                                                                                                          |
+| Tombstone                    | `group`                                                           | `place`           | `restrict`                                               | none            | Never                                                                                                                                                                                                                                          |
+| Status                       | `owner`                                                           | `place`, `unique` | `cascade`                                                | none            | Never                                                                                                                                                                                                                                          |
 
 Nothing cascades to a channel (RFC 0100 §4.5). A delete runs through its plan (§4.11). A
 heal moves a schematic's display fields to the channel that takes the path, but its
 command fields (the command channel of a button, input, select, or setpoint, and the
 commands and state command sources of an equipment symbol) keep the dead key, so no heal
 rebinds an operator control (§4.12). With no picks a task holder defaults to `cancel`,
-so a delete with no picks fails with the restrict error (`core/pkg/api/restrict.go:53`).
+so a delete with no picks fails with the restrict error (`core/pkg/api/restrict.go:55`).
 
 ### 4.4 The calculation record
 
@@ -754,12 +754,12 @@ or without the flag.
   exactly one policy: `retarget`, `keep`, or a text holder. The wiring site gives
   `channel/tree` the map and injects the two text holders, Arc and calculation. The
   channel config takes `Retargets`, which the wiring site fills from the same map, so
-  the heal at each create keeps what a plan keeps. Every table that `config.TaskOf`
-  names (`core/pkg/service/task/config/config.go:319`) and the channel references of
-  every typed device (`ni_device`, `opcua_server`, and any that `main` adds) map to
-  `keep`, so a heal never rewrites a hardware binding. After the last table opens,
-  construction fails on an unmapped pair. `channel/tree` imports only `service/channel`,
-  `service/group`, `service/resource`, `gorp`, and `impact`.
+  the heal at each create keeps what a plan keeps. Every table that
+  `config.Holders.TaskOf` names (`core/pkg/service/task/config/config.go:361`) and the
+  channel references of every typed device (`ni_device`, `opcua_server`, and any that
+  `main` adds) map to `keep`, so a heal never rewrites a hardware binding. After the
+  last table opens, construction fails on an unmapped pair. `channel/tree` imports only
+  `service/channel`, `service/group`, `service/resource`, `gorp`, and `impact`.
 - **Writers**: How every write applies its effects, and any gate that sends each path
   write through a plan, belong to the link framework of SY-6990. That framework later
   replaces the link mechanism of this RFC and migrates the link data that a stable
@@ -789,15 +789,18 @@ or without the flag.
 - **Access**: The plan and apply routes refuse a request that names a record the caller
   cannot retrieve, before any plan, so an apply never acts on effects that the caller
   could not see. The refusal names the key that the caller sent. The API layer checks
-  every entry of every plan that it returns, the plan in an `impact.PlanChangedError`
-  included. A plan that holds an entry for a record that the caller cannot retrieve, or
-  a tombstone entry whose path passes a folder that the caller cannot retrieve, as for a
-  channel's `path` (§4.2), fails the request with an access error that names no record
-  (`core/pkg/api/bind/write.go:188`), so no plan shows a record that the caller cannot
-  see. The `kept` count names no record and is not checked. Applying an entry needs
-  update access on its record, or delete access for a delete. An entry that the caller
-  may not apply fails the apply with an access error, which names the record only when
-  the caller can retrieve it.
+  every entry of every plan that it returns. An apply with a token or picks first plans
+  in its transaction and checks that plan, before it checks the token or the picks,
+  cancels, stops a task, or writes, so no other outcome depends on a record that the
+  caller cannot retrieve. A pick on a record that the caller cannot retrieve fails with
+  the denial that names no record. A plan that holds an entry for a record that the
+  caller cannot retrieve, or a tombstone entry whose path passes a folder that the
+  caller cannot retrieve, as for a channel's `path` (§4.2), fails the request with an
+  access error that names no record (`core/pkg/api/bind/write.go:188`), so no plan shows
+  a record that the caller cannot see. The `kept` count names no record and is not
+  checked. Applying an entry needs update access on its record, or delete access for a
+  delete. An entry that the caller may not apply fails the apply with an access error,
+  which names the record only when the caller can retrieve it.
 - **Running tasks**: A delete stops each running task that it removes before its record
   goes, as `/task/delete` does. The task's `impact.Deleter` holds an optional stop hook.
   The apply route's prepare phase finds the tasks to stop, checks delete access on each,
@@ -837,7 +840,7 @@ or without the flag.
   line plot or log keeps it too from Phase 33 (it detaches before). A rename or a move:
   the text pass (§4.5). A create, rename, or move onto a tombstone's path: the heal
   (§4.12). A rename onto a taken path fails, and so does a request whose renames chain
-  or swap names, as on `main` (`core/pkg/service/channel/writer.go:1312`).
+  or swap names, as on `main` (`core/pkg/service/channel/writer.go:1317`).
 
 ### 4.12 Tombstones and heals
 
@@ -874,10 +877,17 @@ Tombstone struct {
   dialog, and the symbol shows "deleted channel" until a person picks a channel; in a
   dialog the schematic's entry moves only its display fields, and a schematic whose only
   link is a command field counts as kept. Text holders need no entry: the path binds at
-  the next compile. A graph-mode Arc that holds the dead key in a node config is a key
-  holder and gets an entry. `uses` leaves out tombstone holders, which have no resource
-  type. A script that makes channels again on each run heals every display on each run,
-  and a remake for another purpose heals by default too; only the dialog shows it.
+  the next compile. A graph-mode Arc that holds the dead key in a read input is a key
+  holder and gets an entry, which moves its read inputs and `reads`. Its write inputs
+  keep the dead key in every heal, as command fields do, so no heal sends Arc output to
+  a channel that no person picked, and an Arc whose only link is a write input counts as
+  kept. A write input is the input of any param that can write: a write param, or one
+  with no direction or both. A key that a write input holds keeps in the read inputs
+  too. An Arc's `reads` and `writes` only cache the channels that its text or the
+  functions of its graph name at each compile, so both lists follow the path. `uses`
+  leaves out tombstone holders, which have no resource type. A script that makes
+  channels again on each run heals every display on each run, and a remake for another
+  purpose heals by default too; only the dialog shows it.
 
 ## 5 Implementation phases
 
@@ -988,7 +998,7 @@ RFC 0121 moves the storage half of create, rename, and delete out of the commit 
 | 37    | Drop history change signals from the RFC                    | `docs/tech/rfc/0119-channel-names-references-and-records.md`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | -             |
 | 38    | Drop measured reads in clients from the RFC                 | `docs/tech/rfc/0119-channel-names-references-and-records.md`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | -             |
 | 39    | Document the new model                                      | `site/docs`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 3, 31         |
-| 40    | Move channel folder edits and heal policies to channel/tree | `core/pkg/service/channel/tree`, `core/pkg/service/impact`, `schemas/synnax/impact_api.oracle`, `core/pkg/api/impact`, `client/ts/src/impact`, `client/py/synnax/impact`                                                                                                                                                                                                                                                                                                                                                                                                  | 15, 16, 18    |
+| 40    | Move channel folder edits and heal policies to channel/tree | `core/pkg/service/channel/tree`, `core/pkg/service/impact`, `schemas/synnax/impact_api.oracle`, `core/pkg/api/impact`, `core/pkg/api/group`, `client/ts/src/impact`, `client/py/synnax/impact`                                                                                                                                                                                                                                                                                                                                                                            | 15, 16, 18    |
 | 41    | Drop the routing of every path write from the RFC           | `docs/tech/rfc/0119-channel-names-references-and-records.md`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | -             |
 | 42    | Read a digit-only string as a path in every lookup          | `core/pkg/service/channel`, `client/ts/src/channel`, `client/ts/src/framer`, `client/py/synnax/channel`, `client/cpp/channel`, `console/src/feature/labjack/task`, `console/src/feature/modbus/task`, `console/src/feature/ni/task`                                                                                                                                                                                                                                                                                                                                       | 12            |
 | 43    | Remove rewires from channels and tombstones                 | `schemas/synnax/channel.oracle`, `schemas/synnax/versions/channel/v2.oracle`, `core/pkg/service/channel`, `core/pkg/service/channel/tree`, `core/pkg/service`                                                                                                                                                                                                                                                                                                                                                                                                             | 17, 40        |
