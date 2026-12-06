@@ -212,7 +212,7 @@ var _ = Describe("Reporter", func() {
 			"storage_fault/clean",
 			"Failed to clean unused storage files",
 			SatisfyAll(
-				ContainSubstring("clean the files, and the ends of files, that"),
+				ContainSubstring("clean the files, or the ends of files, that"),
 				ContainSubstring("or for old logs a later log switch"),
 				ContainSubstring("clears at the next start that does not report"),
 				ContainSubstring("disk failed a removal"),

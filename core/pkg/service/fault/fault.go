@@ -210,10 +210,10 @@ func build(err error) status.Status[any] {
 	case errors.Is(err, cesium.ErrCleanFailed):
 		st.Key, st.Message = cleanKey, "Failed to clean unused storage files"
 		st.Description = fmt.Sprintf(
-			"Storage failed to clean the files, and the ends of files, that hold no "+
-				"data. They take disk space until a later start, or for old logs a "+
-				"later log switch, cleans them. This status clears at the next start "+
-				"that does not report the fault. %s",
+			"Storage failed to clean the files, or the ends of files, that hold no "+
+				"data. They can take disk space until a later start, or for old logs "+
+				"a later log switch, cleans them. This status clears at the next "+
+				"start that does not report the fault. %s",
 			err.Error(),
 		)
 	case errors.Is(err, cesium.ErrDeletesDamaged):
