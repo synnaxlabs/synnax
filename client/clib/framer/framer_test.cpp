@@ -451,6 +451,29 @@ TEST(ClibWriter, testWritesFixedWidthRoundTrip) {
     synnax_client_close(client);
 }
 
+/// @brief it should reject a fixed-width write with an unknown data type.
+TEST(ClibWriter, testRejectsUnknownDataType) {
+    expect_fixed_write_rejected(
+        {1.0f},
+        sizeof(float),
+        1,
+        "not_a_real_type",
+        "unknown data type"
+    );
+}
+
+/// @brief it should reject a fixed-width write whose data buffer size disagrees with
+/// channel_count * sample_count * density.
+TEST(ClibWriter, testRejectsDataBufferSizeMismatch) {
+    expect_fixed_write_rejected(
+        {1.0f, 2.0f, 3.0f},
+        sizeof(float),
+        3,
+        "float32",
+        "data buffer size"
+    );
+}
+
 /// @brief it should reject a fixed-width write whose data buffer is larger than the
 /// declared samples require.
 TEST(ClibWriter, testRejectsDataBufferWithTrailingBytes) {
@@ -619,6 +642,14 @@ TEST(ClibWriter, testWritesMultiChannelFixedWidthRoundTrip) {
     ASSERT_EQ(synnax_writer_close(writer, &err), OK) << err.message;
     ASSERT_NIL(streamer.close());
     synnax_client_close(client);
+}
+
+/// @brief it should write an 8-byte-wide (int64) channel that reads back unchanged.
+TEST(ClibWriter, testWritesInt64RoundTrip) {
+    expect_fixed_round_trip<int64_t>(
+        x::telem::INT64_T,
+        {-9000000000LL, 0, 9000000000LL}
+    );
 }
 
 /// @brief it should write a 1-byte-wide (uint8) channel that reads back unchanged.
