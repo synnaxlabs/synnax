@@ -25,6 +25,17 @@ describe("describeDay", () => {
       "Jul 19, 2025",
     );
   });
+
+  it("should name the day in UTC", () => {
+    const utc = (...args: [number, number, number, number]): TimeStamp =>
+      new TimeStamp(new Date(Date.UTC(...args)));
+    const now = utc(2026, 7, 23, 20);
+    const name = (ts: TimeStamp): string => Telem.Text.describeDay(ts, now, "UTC");
+    expect(name(utc(2026, 7, 23, 2))).toBe("Today");
+    expect(name(utc(2026, 7, 20, 2))).toBe("Thursday");
+    expect(name(utc(2026, 6, 24, 2))).toBe("Jul 24");
+    expect(name(utc(2026, 0, 1, 2))).toBe("Jan 1");
+  });
 });
 
 describe("nextMidnight", () => {
@@ -65,5 +76,10 @@ describe("formatTime", () => {
     expect(Telem.Text.formatTime(ts, TimeSpan.MINUTE)).toBe("14:05");
     expect(Telem.Text.formatTime(ts, TimeSpan.SECOND)).toBe("14:05:32");
     expect(Telem.Text.formatTime(ts)).toBe("14:05:32.250");
+  });
+
+  it("should show the time of day in UTC", () => {
+    const ts = new TimeStamp(new Date(Date.UTC(2026, 7, 23, 14, 5, 32)));
+    expect(Telem.Text.formatTime(ts, undefined, "UTC")).toBe("14:05:32");
   });
 });

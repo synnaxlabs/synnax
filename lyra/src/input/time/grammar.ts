@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, TimeStamp, type TimeZone } from "@synnaxlabs/x";
 
 import { Text as TelemText } from "@/telem/text";
 
@@ -81,28 +81,32 @@ const parseEpoch = (digits: string): ParsedTimeStamp => {
 
 /**
  * How an expression was read. An anchor's `offset` is signed, and zero for the bare
- * word. `clock` is a time of day alone, placed on today; `local` is a local date with
- * or without a time of day.
+ * word. `clock` is a time of day alone, placed on today; `date` is a date with or
+ * without a time of day.
  */
 export type Reading =
   | { kind: "anchor"; anchor: keyof Anchors; offset: TimeSpan }
   | { kind: "epoch"; unit: EpochUnit }
   | { kind: "iso" }
   | { kind: "clock" }
-  | { kind: "local" };
+  | { kind: "date" };
 
 type ParsedTimeStamp = { value: TimeStamp } & Reading;
 
-const parseAbsolute = (text: string, now: TimeStamp): ParsedTimeStamp | null => {
+const parseAbsolute = (
+  text: string,
+  now: TimeStamp,
+  timeZone: TimeZone,
+): ParsedTimeStamp | null => {
   if (EPOCH_RE.test(text)) return parseEpoch(text);
   if (TIME_OF_DAY_RE.test(text)) {
-    const today = now.toPreciseString("local").slice(0, 10);
-    const value = TimeStamp.parse(`${today} ${text}`, "local");
+    const today = now.toPreciseString(timeZone).slice(0, 10);
+    const value = TimeStamp.parse(`${today} ${text}`, timeZone);
     return value == null ? null : { value, kind: "clock" };
   }
-  const value = TimeStamp.parse(text, "local");
+  const value = TimeStamp.parse(text, timeZone);
   if (value == null) return null;
-  return { value, kind: ZONE_RE.test(text) ? "iso" : "local" };
+  return { value, kind: ZONE_RE.test(text) ? "iso" : "date" };
 };
 
 /** Why a typed expression did not resolve. */
@@ -113,11 +117,16 @@ export type ParseResult =
 
 /**
  * Parses an instant: an anchor word (`now`, `start`, `end`, `T`) with an optional
- * signed duration, an absolute local date-time (`2026-08-23 14:05:00.250`), a time of
- * day meaning today (`14:05`, `2:05 pm`), an ISO string with a zone, or an epoch in
+ * signed duration, an absolute date-time (`2026-08-23 14:05:00.250`), a time of day
+ * meaning today (`14:05`, `2:05 pm`), an ISO string with a zone, or an epoch in
  * seconds, milliseconds, or nanoseconds.
+ * @param timeZone - the zone of a date or time of day that names none.
  */
-export const parseTimeStamp = (text: string, anchors: Anchors): ParseResult => {
+export const parseTimeStamp = (
+  text: string,
+  anchors: Anchors,
+  timeZone: TimeZone = "local",
+): ParseResult => {
   const trimmed = text.trim();
   if (trimmed.length === 0) return { ok: false, reason: "invalid" };
   const anchored = ANCHOR_RE.exec(trimmed);
@@ -136,7 +145,7 @@ export const parseTimeStamp = (text: string, anchors: Anchors): ParseResult => {
     }
     return { ok: true, value: base.add(offset), kind: "anchor", anchor, offset };
   }
-  const absolute = parseAbsolute(trimmed, anchors.now);
+  const absolute = parseAbsolute(trimmed, anchors.now, timeZone);
   if (absolute == null) return { ok: false, reason: "invalid" };
   return { ok: true, ...absolute };
 };
@@ -215,19 +224,31 @@ const UNIT_SPANS: Partial<Record<Unit, TimeSpan>> = {
 };
 
 /**
- * Moves an instant by `steps` of `unit`. Months and years move on the local calendar;
- * every other unit is a fixed span.
+ * Moves an instant by `steps` of `unit`. Months and years move on the calendar of
+ * `timeZone`; every other unit is a fixed span.
  */
-export const nudge = (ts: TimeStamp, unit: Unit, steps: number): TimeStamp => {
+export const nudge = (
+  ts: TimeStamp,
+  unit: Unit,
+  steps: number,
+  timeZone: TimeZone = "local",
+): TimeStamp => {
   const span = UNIT_SPANS[unit];
   if (span != null) return ts.add(span.mult(steps));
+  if (timeZone === "UTC") {
+    if (unit === "year") return ts.setYear(ts.year + steps);
+    return ts.setMonth(ts.month + steps);
+  }
   if (unit === "year") return ts.setLocalYear(ts.localYear + steps);
   return ts.setLocalMonth(ts.localMonth + steps);
 };
 
-/** The local zone's short name for an instant, e.g. "PDT". */
-export const zoneName = (ts: TimeStamp): string => {
-  const part = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" })
+/** The short name of `timeZone` at an instant, e.g. "PDT" or "UTC". */
+export const zoneName = (ts: TimeStamp, timeZone: TimeZone = "local"): string => {
+  const part = new Intl.DateTimeFormat(undefined, {
+    timeZoneName: "short",
+    timeZone: timeZone === "UTC" ? "UTC" : undefined,
+  })
     .formatToParts(ts.date())
     .find((p) => p.type === "timeZoneName");
   return part?.value ?? "";
