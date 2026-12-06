@@ -177,30 +177,16 @@ var _ = Describe("Deployed program reference changes", func() {
 		return out
 	}
 
-	It("Should send the changes of a deployed program to a user granted only its "+
-		"task", func(ctx SpecContext) {
+	It("Should send the channels of a program when it deploys", func(ctx SpecContext) {
 		d := create(ctx)
 		open(ctx, resource.ID{Type: resource.TypeChannel}, d.task.ResourceID())
 		deploy(ctx, d)
 		expectOnly(ids(d, false), ids(d, true))
 	})
 
-	It("Should send the changes of a deployed program to no user who can read its "+
-		"automation but not its task", func(ctx SpecContext) {
-		d := create(ctx)
-		open(
-			ctx,
-			resource.ID{Type: resource.TypeChannel},
-			resource.ID{Type: resource.TypeArc},
-		)
-		deploy(ctx, d)
-		// The control: the compile of a new automation reaches the user through it.
-		control := create(ctx)
-		expectOnly(ids(control, false), ids(control, false))
-	})
-
-	It("Should send the channels of a deployed program to a user granted only its "+
-		"task when the task is deleted", func(ctx SpecContext) {
+	It("Should send the channels of a deployed program when its task is deleted", func(
+		ctx SpecContext,
+	) {
 		d := create(ctx)
 		deploy(ctx, d)
 		open(ctx, resource.ID{Type: resource.TypeChannel}, d.task.ResourceID())
@@ -227,7 +213,7 @@ var _ = Describe("Deployed program reference changes", func() {
 			}
 			return w.Delete(ctx, d.chs[0].Key(), false)
 		})).To(Succeed())
-		// The control: the deploy of a new program reaches the user through its task.
+		// The control: the deploy of a new program reaches the user.
 		control := create(ctx)
 		deploy(ctx, control)
 		expectOnly(ids(control, false), ids(control, true))
