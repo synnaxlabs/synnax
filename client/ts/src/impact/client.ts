@@ -11,11 +11,7 @@ import type { UnaryClient } from "@synnaxlabs/freighter";
 import { caseconv } from "@synnaxlabs/x";
 
 import { channel } from "@/channel";
-import {
-  type AccessDeniedError,
-  type PlanChangedError,
-  ValidationError,
-} from "@/errors";
+import { type PlanChangedError, ValidationError } from "@/errors";
 import type { group } from "@/group";
 import {
   applyRequestZ,
@@ -80,9 +76,8 @@ export class Client {
    * Returns the plan of every record that change touches with the picks of options: an
    * entry for each record, and the token that {@link Client.apply} checks. A delete
    * pick on a channel adds the records that hold it. Writes nothing. Throws a
-   * {@link ValidationError} when two picks name one record, and an
-   * {@link AccessDeniedError} that names no record when the plan holds a record that
-   * the caller cannot retrieve.
+   * {@link ValidationError} when two picks name one record, and an `AccessDeniedError`
+   * that names no record when the plan holds a record that the caller cannot retrieve.
    */
   async plan(change: Change, { picks }: PlanOptions = {}): Promise<Plan> {
     const res = await this.unary.send(
@@ -99,9 +94,9 @@ export class Client {
    * that it applied. With a token, it throws a {@link PlanChangedError} before any
    * write when the plan is no longer the one that the token names. It makes one
    * attempt, so a caller waits for at most one request. Throws a
-   * {@link ValidationError} when two picks name one record, and an
-   * {@link AccessDeniedError} that names no record, and writes nothing, when the plan
-   * holds a record that the caller cannot retrieve.
+   * {@link ValidationError} when two picks name one record, and an `AccessDeniedError`
+   * that names no record, and writes nothing, when the plan holds a record that the
+   * caller cannot retrieve.
    */
   async apply(change: Change, { token, picks }: ApplyOptions = {}): Promise<Plan> {
     const res = await this.unaryNoRetry.send(

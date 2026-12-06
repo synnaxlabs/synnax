@@ -11,7 +11,7 @@ import {
   channel as channelClient,
   DataType,
   lineplot,
-  resource,
+  type resource,
   task as taskClient,
 } from "@synnaxlabs/client";
 import {
