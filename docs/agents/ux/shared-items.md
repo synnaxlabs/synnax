@@ -33,7 +33,7 @@
 - A format change of an ICD message asks first when the message has fields, because it
   removes them all, or when tasks use the ICD. A remove of a message asks first when
   tasks use the ICD. Each also asks while the uses load or after their read fails, and
-  says that a task that uses the message shows a warning until someone changes it.
+  says that a task that uses the message shows an error until someone changes it.
   Otherwise the change happens at once. The confirm lists the tasks that use the ICD
   under "Tasks that use <ICD>", because the Core lists users only per ICD. The Core
   never refuses the save, so the confirm stays enabled when the task lookup fails, and
