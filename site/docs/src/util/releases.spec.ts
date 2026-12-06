@@ -167,15 +167,37 @@ describe("releases", () => {
       expect(fetch.mock.calls[0]?.[1]?.headers).not.toHaveProperty("Authorization");
     });
 
+    const retry = { maxRetries: 2, sleepFn: async (): Promise<void> => {} };
+
+    it("should retry a page that fails with a server error", async () => {
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(respond(null, 502))
+        .mockResolvedValueOnce(respond(null, 503))
+        .mockResolvedValueOnce(respond(RELEASES));
+      expect(await new Releases({ fetch, retry }).latest("core")).toEqual("0.58.2");
+      expect(fetch).toHaveBeenCalledTimes(3);
+    });
+
+    it("should not retry a page that fails with a client error", async () => {
+      const fetch = vi.fn(async () => respond(null, 403));
+      await expect(new Releases({ fetch, retry }).latest("core")).rejects.toThrow(
+        "403",
+      );
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
     it("should throw on an API error and retry on the next lookup", async () => {
       const fetch = vi
         .fn()
         .mockResolvedValueOnce(respond(null, 503))
+        .mockResolvedValueOnce(respond(null, 503))
+        .mockResolvedValueOnce(respond(null, 503))
         .mockResolvedValueOnce(respond(RELEASES));
-      const releases = new Releases({ fetch });
+      const releases = new Releases({ fetch, retry });
       await expect(releases.latest("core")).rejects.toThrow("503");
       expect(await releases.latest("core")).toEqual("0.58.2");
-      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(fetch).toHaveBeenCalledTimes(4);
     });
 
     it("should follow pagination while pages list product releases", async () => {
