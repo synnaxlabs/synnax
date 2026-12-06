@@ -305,6 +305,106 @@ var _ = Describe("StatusHandler", func() {
 		})
 	})
 
+	Describe("SetBackground", func() {
+		blocked := driver.Warning{
+			Message:     "Writes blocked",
+			Description: "Schematic 1 controls valve.",
+		}
+		nodeFailed := driver.Warning{Message: "Node failed", Description: "div by zero"}
+
+		BeforeEach(func(ctx SpecContext) {
+			Expect(handler.Send(
+				ctx, "cmd-1", status.VariantSuccess, true, "Started task", "",
+			)).To(Succeed())
+		})
+
+		It(
+			"Should show over a running status until it is cleared",
+			func(ctx SpecContext) {
+				Expect(handler.SetBackground(ctx, blocked)).To(Succeed())
+				stat := retrieve(ctx)
+				Expect(stat.Variant).To(Equal(status.VariantWarning))
+				Expect(stat.Message).To(Equal("Writes blocked"))
+				Expect(stat.Details.Running).To(BeTrue())
+				Expect(stat.Details.Cmd).To(Equal(driver.NoCommand))
+				Expect(handler.SetBackground(ctx, driver.Warning{})).To(Succeed())
+				stat = retrieve(ctx)
+				Expect(stat.Variant).To(Equal(status.VariantSuccess))
+				Expect(stat.Message).To(Equal("Started task"))
+			},
+		)
+
+		It("Should keep the text of a running status for when it clears",
+			func(ctx SpecContext) {
+				Expect(handler.SetBackground(ctx, blocked)).To(Succeed())
+				Expect(handler.SendRunning(ctx, "Idle", "", nil)).To(Succeed())
+				Expect(retrieve(ctx).Message).To(Equal("Writes blocked"))
+				Expect(handler.SetBackground(ctx, driver.Warning{})).To(Succeed())
+				Expect(retrieve(ctx).Message).To(Equal("Idle"))
+			},
+		)
+
+		It("Should not replace an error", func(ctx SpecContext) {
+			Expect(handler.Send(
+				ctx,
+				driver.NoCommand,
+				status.VariantError,
+				false,
+				"Program ran too long",
+				"",
+			)).To(Succeed())
+			Expect(handler.SetBackground(ctx, blocked)).To(Succeed())
+			stat := retrieve(ctx)
+			Expect(stat.Variant).To(Equal(status.VariantError))
+			Expect(stat.Message).To(Equal("Program ran too long"))
+		})
+
+		It("Should keep a warning of the task through a set and a clear",
+			func(ctx SpecContext) {
+				Expect(handler.Warn(ctx, nodeFailed)).To(Succeed())
+				Expect(handler.SetBackground(ctx, blocked)).To(Succeed())
+				Expect(retrieve(ctx).Message).To(Equal("Node failed"))
+				Expect(handler.SetBackground(ctx, driver.Warning{})).To(Succeed())
+				stat := retrieve(ctx)
+				Expect(stat.Variant).To(Equal(status.VariantWarning))
+				Expect(stat.Message).To(Equal("Node failed"))
+			},
+		)
+
+		It("Should hide under a warning of the task", func(ctx SpecContext) {
+			Expect(handler.SetBackground(ctx, blocked)).To(Succeed())
+			Expect(handler.Warn(ctx, nodeFailed)).To(Succeed())
+			stat := retrieve(ctx)
+			Expect(stat.Variant).To(Equal(status.VariantWarning))
+			Expect(stat.Message).To(Equal("Node failed"))
+		})
+
+		It("Should clear when the task stops", func(ctx SpecContext) {
+			Expect(handler.SetBackground(ctx, blocked)).To(Succeed())
+			Expect(handler.Send(
+				ctx, "cmd-2", status.VariantSuccess, false, "Stopped task", "",
+			)).To(Succeed())
+			Expect(handler.Send(
+				ctx, "cmd-3", status.VariantSuccess, true, "Started task", "",
+			)).To(Succeed())
+			stat := retrieve(ctx)
+			Expect(stat.Variant).To(Equal(status.VariantSuccess))
+			Expect(stat.Message).To(Equal("Started task"))
+		})
+
+		It(
+			"Should write the warning again after its write failed",
+			func(ctx SpecContext) {
+				setUnreadable(ctx)
+				Expect(handler.SetBackground(ctx, blocked)).
+					To(MatchError(ContainSubstring("failed to decode")))
+				deleteStored(ctx)
+				Expect(handler.SetBackground(ctx, blocked)).To(Succeed())
+				Expect(retrieve(ctx).Message).To(Equal("Writes blocked"))
+			},
+		)
+	})
+
 	Describe("SendRunning", func() {
 		data := msgpack.EncodedJSON{"scopes": []any{}}
 
