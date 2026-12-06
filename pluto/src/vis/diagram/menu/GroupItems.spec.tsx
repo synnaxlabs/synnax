@@ -51,7 +51,7 @@ describe("Diagram.Menu.GroupItems", () => {
 
   it("should show the keys bound to the group and ungroup commands", () => {
     const { getAllByLabelText } = renderItems();
-    const [groupHint, ungroupHint] = getAllByLabelText("trigger-indicator");
+    const [groupHint, ungroupHint] = getAllByLabelText("shortcut");
     const caps = (el: HTMLElement): number =>
       el.querySelectorAll(".lyra-text--keyboard").length;
     const keyCount = (command: string): number =>

@@ -17,7 +17,6 @@ import { Menu } from "@/menu";
 import { Portal } from "@/portal";
 import { Select } from "@/select";
 import { Shortcut } from "@/shortcut";
-import { Triggers } from "@/triggers";
 
 const TestMenu = (): ReactElement => {
   const ctx = Menu.useContextMenu();
@@ -186,7 +185,7 @@ const ListMenu = ({ onChange }: { onChange: (key: string) => void }): ReactEleme
         data={["alpha", "bravo"]}
         onChange={onChange}
         initialHover={0}
-        enableTriggers
+        keysActive
       >
         <List.Scroll>
           <Select.Items<string>>
@@ -257,13 +256,11 @@ describe("ContextMenu", () => {
   it("should show the menu over the modal it opens in", () => {
     render(
       <Shortcut.Provider>
-        <Triggers.Provider>
-          <Dialog.Frame variant="modal" visible>
-            <Dialog.Dialog>
-              <TestMenu />
-            </Dialog.Dialog>
-          </Dialog.Frame>
-        </Triggers.Provider>
+        <Dialog.Frame variant="modal" visible>
+          <Dialog.Dialog>
+            <TestMenu />
+          </Dialog.Dialog>
+        </Dialog.Frame>
       </Shortcut.Provider>,
     );
     fireEvent.contextMenu(screen.getByText("Right click me"));
@@ -330,9 +327,7 @@ describe("ContextMenu", () => {
     const open = (): HTMLElement => {
       render(
         <Shortcut.Provider>
-          <Triggers.Provider>
-            <FocusMenu />
-          </Triggers.Provider>
+          <FocusMenu />
         </Shortcut.Provider>,
       );
       const opener = screen.getByText("Opener");
@@ -350,9 +345,7 @@ describe("ContextMenu", () => {
       const onChange = vi.fn();
       render(
         <Shortcut.Provider>
-          <Triggers.Provider>
-            <ListMenu onChange={onChange} />
-          </Triggers.Provider>
+          <ListMenu onChange={onChange} />
         </Shortcut.Provider>,
       );
       fireEvent.contextMenu(screen.getByText("bravo"));
@@ -419,9 +412,7 @@ describe("ContextMenu", () => {
     const open = (onChoose: (focused: Element | null) => void): HTMLElement => {
       render(
         <Shortcut.Provider>
-          <Triggers.Provider>
-            <ChooseMenu onChoose={onChoose} />
-          </Triggers.Provider>
+          <ChooseMenu onChoose={onChoose} />
         </Shortcut.Provider>,
       );
       const opener = screen.getByText("Opener");
@@ -488,9 +479,7 @@ describe("ContextMenu", () => {
     it("should remove the stamp when Escape closes the menu", () => {
       render(
         <Shortcut.Provider>
-          <Triggers.Provider>
-            <StampMenu />
-          </Triggers.Provider>
+          <StampMenu />
         </Shortcut.Provider>,
       );
       fireEvent.contextMenu(screen.getByText("Row 3"));

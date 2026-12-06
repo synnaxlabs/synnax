@@ -9,7 +9,6 @@
 
 import type { connection, Synnax as Client } from "@synnaxlabs/client";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import type { aether } from "@synnaxlabs/pluto/ether";
 import { deep } from "@synnaxlabs/x";
 import {
@@ -51,13 +50,25 @@ const store = createMinimalStore({
   preloadedState: deep.freeze(deep.copy(Session.ZERO_STATE)),
 });
 
-const createWrapper = (connectionStatus?: connection.Status): FC<PropsWithChildren> => {
+export interface ModalWrapperOptions {
+  /** Connection status the Synnax context reports; defaults to disconnected. */
+  connectionStatus?: connection.Status;
+  /** Keys for commands a spec provides, beside the modal keys. */
+  bindings?: Record<string, string[]>;
+}
+
+/** Builds the provider stack of {@link Wrapper} with the given options. */
+export const createModalWrapper = ({
+  connectionStatus,
+  bindings,
+}: ModalWrapperOptions = {}): FC<PropsWithChildren> => {
   const Base = createSynnaxWrapper({ client: null, connectionStatus });
+  const keys = { ...BINDINGS, ...bindings };
   const InnerWrapper: FC<PropsWithChildren> = ({ children }): ReactElement => (
     <Base>
       <Portal.Provider client={PORTAL}>
         <Provider store={store}>
-          <Shortcut.Provider bindings={BINDINGS} os={SHORTCUT_OS}>
+          <Shortcut.Provider bindings={keys} os={SHORTCUT_OS}>
             <Session.Modals.Context>{children}</Session.Modals.Context>
           </Shortcut.Provider>
         </Provider>
@@ -74,7 +85,7 @@ const createWrapper = (connectionStatus?: connection.Status): FC<PropsWithChildr
  * be reached, a Redux Provider backing the error Boundary, the modal keys, and the
  * per-window modal store Provider.
  */
-export const Wrapper = createWrapper();
+const Wrapper = createModalWrapper();
 
 export interface RenderWithModalsOptions {
   /** Connection status the Synnax context reports; defaults to disconnected. */
@@ -92,7 +103,8 @@ export const renderWithModals = (
   { connectionStatus }: RenderWithModalsOptions = {},
 ): RenderResult =>
   render(<Modals.Stack>{ui}</Modals.Stack>, {
-    wrapper: connectionStatus == null ? Wrapper : createWrapper(connectionStatus),
+    wrapper:
+      connectionStatus == null ? Wrapper : createModalWrapper({ connectionStatus }),
   });
 
 /** The value a modal hook yields, paired with the live store backing it. */
@@ -196,11 +208,9 @@ export const renderModalOpener = async <Args extends unknown[], R>(
   const wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Console>
       <Analytics.Provider sink={analytics}>
-        <Triggers.Provider>
-          {HookProvider == null ? children : <HookProvider>{children}</HookProvider>}
-          <Modals.Stack />
-          {extra}
-        </Triggers.Provider>
+        {HookProvider == null ? children : <HookProvider>{children}</HookProvider>}
+        <Modals.Stack />
+        {extra}
       </Analytics.Provider>
     </Console>
   );

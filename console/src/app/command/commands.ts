@@ -29,6 +29,7 @@ import { Persist } from "@/feature/persist";
 import { Project } from "@/feature/project";
 import { Range } from "@/feature/range";
 import { Schematic } from "@/feature/schematic";
+import { Search } from "@/feature/search";
 import { Status } from "@/feature/status";
 import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
@@ -58,6 +59,7 @@ export const COMMANDS: Command.Command[] = [
   ...Persist.COMMANDS,
   ...Range.COMMANDS,
   ...Schematic.COMMANDS,
+  ...Search.COMMANDS,
   ...Table.COMMANDS,
   ...Task.COMMANDS,
   ...(DESKTOP ? [] : User.COMMANDS),
@@ -94,3 +96,10 @@ export const BINDINGS = Command.createBindings(
   COMMANDS,
   Session.Runtime.ENGINE === "tauri" ? [] : BROWSER_RESERVED,
 );
+
+/**
+ * Keys whose browser default the Console never wants, even under a modal where no
+ * command runs them: print, and find next and previous. A Windows webview acts on
+ * them too.
+ */
+export const PREVENT_DEFAULT_ON = ["Mod+P", "Mod+Shift+P", "Mod+G", "Mod+Shift+G"];

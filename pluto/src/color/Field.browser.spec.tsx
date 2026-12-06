@@ -17,7 +17,6 @@ import {
 import { Form } from "@synnaxlabs/lyra/form";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { color as xcolor, deep, id } from "@synnaxlabs/x";
 import {
   act,
@@ -79,11 +78,9 @@ describe("Color.Field", () => {
       }, []);
       return (
         <Shortcut.Provider>
-          <Triggers.Provider>
-            <Form.Form<typeof schema> {...methods}>
-              <Color.Field path={path.fill} label="Fill" fallback="#000000" />
-            </Form.Form>
-          </Triggers.Provider>
+          <Form.Form<typeof schema> {...methods}>
+            <Color.Field path={path.fill} label="Fill" fallback="#000000" />
+          </Form.Form>
         </Shortcut.Provider>
       );
     };

@@ -74,7 +74,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
       {hasUpdatePermission && singleResource && first != null && (
         <ContextMenu.RenameItem
           onClick={() => rename(first)}
-          triggerIndicator={ContextMenu.RENAME_TRIGGER}
+          shortcut={ContextMenu.RENAME_COMMAND}
         />
       )}
       {hasUpdatePermission && <Group.CreateFromSelectionItem {...props} />}
