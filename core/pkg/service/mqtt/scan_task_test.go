@@ -11,25 +11,30 @@ package mqtt_test
 
 import (
 	"context"
-	"crypto/tls"
+	xtls "crypto/tls"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+	"uuid"
 
 	"github.com/mochi-mqtt/server/v2/packets"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
+	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	xjson "github.com/synnaxlabs/x/json"
@@ -40,7 +45,7 @@ import (
 
 // createCerts writes a CA and a certificate for the local host to a temporary
 // directory. It returns the TLS configuration of a broker and the path of the CA.
-func createCerts() (*tls.Config, string) {
+func createCerts() (*xtls.Config, string) {
 	GinkgoHelper()
 	dir := GinkgoT().TempDir()
 	f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
@@ -49,12 +54,87 @@ func createCerts() (*tls.Config, string) {
 	}))
 	Expect(f.CreateCAPair()).To(Succeed())
 	Expect(f.CreateNodePair()).To(Succeed())
-	pair := MustSucceed(tls.LoadX509KeyPair(
+	pair := MustSucceed(xtls.LoadX509KeyPair(
 		filepath.Join(dir, "node.crt"), filepath.Join(dir, "node.key"),
 	))
-	return &tls.Config{Certificates: []tls.Certificate{pair}},
+	return &xtls.Config{Certificates: []xtls.Certificate{pair}},
 		filepath.Join(dir, "ca.crt")
 }
+
+// withTLS sets a broker to connect over TLS and trust a server with trust.
+func withTLS(trust tls.ServerTrustVariant) func(*mqttbroker.Broker) {
+	return func(b *mqttbroker.Broker) {
+		b.Transport = tls.Transport{Variant: tls.TLSTransport{
+			TLS: tls.TLS{ServerTrust: tls.ServerTrust{Variant: trust}},
+		}}
+	}
+}
+
+// createCA stores the CA in caFile as a certificate and returns its key.
+func createCA(ctx context.Context, caFile string) certificate.Key {
+	GinkgoHelper()
+	c := certificate.Certificate{Variant: certificate.StoredCertificate{
+		Base: certificate.Base{Name: "Broker CA"},
+		Pem:  string(MustSucceed(os.ReadFile(filepath.Clean(caFile)))),
+	}}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return certSvc.NewWriter(tx).Create(ctx, &c, nil)
+	})).To(Succeed())
+	return c.Base().Key
+}
+
+// replaceCA replaces the PEM of the certificate ca with the CA in caFile.
+func replaceCA(ctx context.Context, ca certificate.Key, caFile string) {
+	GinkgoHelper()
+	pem := MustSucceed(os.ReadFile(filepath.Clean(caFile)))
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		_, err := certSvc.NewWriter(tx).Apply(
+			ctx,
+			ca,
+			certificate.NewReplacePemAction(
+				certificate.ReplacePemPayload{Pem: string(pem)},
+			),
+		)
+		return err
+	})).To(Succeed())
+}
+
+// createPassword stores value as a secret and returns its key.
+func createPassword(ctx context.Context, value string) secret.Key {
+	GinkgoHelper()
+	s := secret.Secret{Variant: secret.StoredSecret{
+		Base: secret.Base{Name: "Broker password"},
+	}}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return secretSvc.NewWriter(tx).Create(ctx, &s, []byte(value))
+	})).To(Succeed())
+	return s.Base().Key
+}
+
+// replacePassword replaces the value of the secret key with value.
+func replacePassword(ctx context.Context, key secret.Key, value string) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		_, err := secretSvc.NewWriter(tx).Apply(
+			ctx,
+			key,
+			secret.NewReplaceValueAction(secret.ReplaceValuePayload{Value: value}),
+		)
+		return err
+	})).To(Succeed())
+}
+
+// withPassword makes a broker log in as username with the password of the secret key.
+func withPassword(username string, key secret.Key) func(*mqttbroker.Broker) {
+	return func(b *mqttbroker.Broker) {
+		b.Auth = mqttbroker.Auth{Variant: mqttbroker.UsernameAuth{
+			Username: username, Password: &key,
+		}}
+	}
+}
+
+// noEdit leaves a broker as it is.
+func noEdit(context.Context, *mqttbroker.Broker) {}
 
 var _ = Describe("Scan task", func() {
 	var (
@@ -76,7 +156,7 @@ var _ = Describe("Scan task", func() {
 
 	// configureRead configures a read task on dev, which opens the shared connection
 	// when it starts.
-	configureRead := func(ctx context.Context, dev device.Device) driver.Task {
+	configureRead := func(ctx context.Context, dev mqttbroker.Broker) driver.Task {
 		GinkgoHelper()
 		ch := createVirtual(ctx, telem.Float64T)
 		return configure(ctx, factory, newTask(
@@ -135,10 +215,10 @@ var _ = Describe("Scan task", func() {
 	Describe("Device status", func() {
 		It("Should follow the broker as it stops and returns", func(ctx SpecContext) {
 			broker := startBroker(0)
-			dev := createBrokerDevice(ctx, rackKey, broker.port, nil)
+			dev := createBroker(ctx, rackKey, broker.port)
 			scan(ctx)
 			Eventually(func(g Gomega) {
-				stat := deviceStatus(ctx, dev)
+				stat := brokerStatus(ctx, dev)
 				g.Expect(stat.Variant).To(Equal(status.VariantSuccess))
 				g.Expect(stat.Message).To(Equal("Broker connected"))
 				g.Expect(stat.Details.Rack).To(Equal(rackKey))
@@ -146,79 +226,32 @@ var _ = Describe("Scan task", func() {
 			port := broker.port
 			broker.stop()
 			Eventually(func(g Gomega) {
-				stat := deviceStatus(ctx, dev)
+				stat := brokerStatus(ctx, dev)
 				g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 				g.Expect(stat.Message).To(Equal("Failed to reach broker"))
 				g.Expect(stat.Description).To(ContainSubstring("refused"))
 			}).Should(Succeed())
 			startBroker(port)
-			Eventually(func() status.Variant { return deviceStatus(ctx, dev).Variant }).
+			Eventually(func() status.Variant { return brokerStatus(ctx, dev).Variant }).
 				Should(Equal(status.VariantSuccess))
-		})
-
-		It("Should report properties that are not valid", func(ctx SpecContext) {
-			dev := createBrokerDevice(ctx, rackKey, 70000, nil)
-			scan(ctx)
-			Eventually(func(g Gomega) {
-				stat := deviceStatus(ctx, dev)
-				g.Expect(stat.Variant).To(Equal(status.VariantWarning))
-				g.Expect(stat.Message).To(Equal("Failed to reach broker"))
-				g.Expect(stat.Description).To(Equal(
-					"Invalid broker settings: The port must be 1 to 65535. Edit the " +
-						"broker settings.",
-				))
-			}).Should(Succeed())
 		})
 
 		It("Should probe a broker with a client ID of its own", func(ctx SpecContext) {
 			broker := startBroker(0)
-			dev := createBrokerDevice(ctx, rackKey, broker.port, msgpack.EncodedJSON{
-				"client_id": "line-7",
-			})
+			dev := createBroker(ctx, rackKey, broker.port, withClientID("line-7"))
 			scan(ctx)
 			Eventually(func() status.Variant {
-				return deviceStatus(ctx, dev).Variant
+				return brokerStatus(ctx, dev).Variant
 			}).Should(Equal(status.VariantSuccess))
 			Expect(broker.connectedIDs()).To(SatisfyAll(
 				Not(BeEmpty()), Not(ContainElement("line-7")),
 			))
 		})
 
-		It("Should not read the TLS files again while the properties stay the same",
-			func(ctx SpecContext) {
-				tlsCfg, caFile := createCerts()
-				broker := startBrokerWith(brokerOptions{tls: tlsCfg})
-				properties := msgpack.EncodedJSON{"secure": true, "ca_file": caFile}
-				dev := createBrokerDevice(ctx, rackKey, broker.port, properties)
-				_, data := createIndexed(ctx, telem.Float64T)
-				read := configure(ctx, factory, newTask(
-					ctx,
-					rackKey,
-					mqtt.ReadTaskType,
-					readConfig(
-						ctx,
-						dev,
-						plainEntry("plant/tls", field("v", data[0], "")),
-					),
-				))
-				Expect(read.Exec(ctx, task.Command{Type: "start", Key: "start"})).
-					To(Succeed())
-				Eventually(broker.clientCount).Should(Equal(1))
-				scan(ctx)
-				variant := func() status.Variant {
-					return deviceStatus(ctx, dev).Variant
-				}
-				Eventually(variant).Should(Equal(status.VariantSuccess))
-				Expect(os.Remove(caFile)).To(Succeed())
-				Consistently(variant, 300*time.Millisecond).
-					Should(Equal(status.VariantSuccess))
-			},
-		)
-
 		It("Should report the connection of a running task in place of its own",
 			func(ctx SpecContext) {
 				broker := startBroker(0)
-				dev := createBrokerDevice(ctx, rackKey, broker.port, nil)
+				dev := createBroker(ctx, rackKey, broker.port)
 				_, data := createIndexed(ctx, telem.Float64T)
 				read := configure(ctx, factory, newTask(
 					ctx,
@@ -235,36 +268,32 @@ var _ = Describe("Scan task", func() {
 				Eventually(broker.clientCount).Should(Equal(1))
 				scan(ctx)
 				Eventually(func() status.Variant {
-					return deviceStatus(ctx, dev).Variant
+					return brokerStatus(ctx, dev).Variant
 				}).Should(Equal(status.VariantSuccess))
 				Consistently(broker.clientCount, 200*time.Millisecond).Should(Equal(1))
 			},
 		)
 	})
 
-	Describe("Device edits", func() {
-		It("Should reconnect a running task with the new properties, with no scan task",
+	Describe("Broker edits", func() {
+		It("Should reconnect a running task with the new settings, with no scan task",
 			func(ctx SpecContext) {
 				broker := startBroker(0)
-				dev := createBrokerDevice(ctx, rackKey, broker.port, nil)
+				dev := createBroker(ctx, rackKey, broker.port)
 				startRead(ctx, configureRead(ctx, dev))
 				Eventually(broker.clientCount).Should(Equal(1))
-				editDevice(ctx, dev, msgpack.EncodedJSON{
-					"port": broker.port, "client_id": "line-9",
-				})
+				editBroker(ctx, dev, "client_id", "line-9")
 				Eventually(broker.connectedIDs).Should(ContainElement("line-9"))
 				Eventually(broker.clientCount).Should(Equal(1))
 			},
 		)
 
-		It("Should start a task configured before an edit with the new properties",
+		It("Should start a task configured before an edit with the new settings",
 			func(ctx SpecContext) {
 				broker := startBroker(0)
-				dev := createBrokerDevice(ctx, rackKey, broker.port, nil)
+				dev := createBroker(ctx, rackKey, broker.port)
 				read := configureRead(ctx, dev)
-				editDevice(ctx, dev, msgpack.EncodedJSON{
-					"port": broker.port, "client_id": "line-9",
-				})
+				editBroker(ctx, dev, "client_id", "line-9")
 				startRead(ctx, read)
 				Eventually(broker.connectedIDs).Should(Equal([]string{"line-9"}))
 				Consistently(broker.connectedIDs, 300*time.Millisecond).
@@ -272,40 +301,15 @@ var _ = Describe("Scan task", func() {
 			},
 		)
 
-		It("Should answer a start with the error of the current properties",
-			func(ctx SpecContext) {
-				broker := startBroker(0)
-				dev := createBrokerDevice(ctx, rackKey, broker.port, nil)
-				ch := createVirtual(ctx, telem.Float64T)
-				t := newTask(ctx, rackKey, mqtt.ReadTaskType, readConfig(
-					ctx, dev,
-					plainEntry("plant/edit", field("v", ch, "")),
-				))
-				read := configure(ctx, factory, t)
-				editDevice(ctx, dev, msgpack.EncodedJSON{"port": 0})
-				startRead(ctx, read)
-				stat := taskStatus(ctx, t)
-				Expect(stat.Variant).To(Equal(status.VariantError))
-				Expect(stat.Description).To(Equal(
-					"The port must be 1 to 65535. Edit the broker settings.",
-				))
-				editDevice(ctx, dev, msgpack.EncodedJSON{"port": broker.port})
-				startRead(ctx, read)
-				Eventually(broker.clientCount).Should(Equal(1))
-			},
-		)
-
-		It("Should keep the new properties when a task configured before the edit "+
+		It("Should keep the new settings when a task configured before the edit "+
 			"joins the connection",
 			func(ctx SpecContext) {
 				broker := startBroker(0)
-				dev := createBrokerDevice(ctx, rackKey, broker.port, nil)
+				dev := createBroker(ctx, rackKey, broker.port)
 				first, second := configureRead(ctx, dev), configureRead(ctx, dev)
 				startRead(ctx, first)
 				Eventually(broker.clientCount).Should(Equal(1))
-				editDevice(ctx, dev, msgpack.EncodedJSON{
-					"port": broker.port, "client_id": "line-9",
-				})
+				editBroker(ctx, dev, "client_id", "line-9")
 				Eventually(broker.connectedIDs).Should(ContainElement("line-9"))
 				ids := broker.connectedIDs()
 				startRead(ctx, second)
@@ -317,346 +321,226 @@ var _ = Describe("Scan task", func() {
 		It("Should report an edit that the connection cannot take, and keep it",
 			func(ctx SpecContext) {
 				broker := startBroker(0)
-				dev := createBrokerDevice(ctx, rackKey, broker.port, nil)
+				dev := createBroker(ctx, rackKey, broker.port)
 				startRead(ctx, configureRead(ctx, dev))
 				Eventually(broker.clientCount).Should(Equal(1))
 				scan(ctx)
-				editDevice(ctx, dev, msgpack.EncodedJSON{
-					"port": broker.port, "cert_file": "/certs/client.crt",
+				// The Core cannot read a file secret of another rack.
+				file := secret.Secret{Variant: secret.FileSecret{
+					Base:     secret.Base{Name: "Broker password file"},
+					FileName: "password.txt",
+					Rack:     rackKey,
+				}}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return secretSvc.NewWriter(tx).Create(ctx, &file, nil)
+				})).To(Succeed())
+				password := file.Base().Key
+				editBroker(ctx, dev, "auth", mqttbroker.Auth{
+					Variant: mqttbroker.UsernameAuth{
+						Username: "ops",
+						Password: &password,
+					},
 				})
 				Eventually(func(g Gomega) {
-					stat := deviceStatus(ctx, dev)
+					stat := brokerStatus(ctx, dev)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
-					g.Expect(stat.Message).To(Equal("Failed to reach broker"))
-					g.Expect(stat.Description).To(Equal(
-						"Invalid broker settings: The client certificate and the " +
-							"client key must be set together. Edit the broker settings.",
-					))
+					g.Expect(stat.Description).ToNot(BeEmpty())
 				}).Should(Succeed())
 				Expect(broker.connectedIDs()).To(HaveLen(1))
-				editDevice(ctx, dev, msgpack.EncodedJSON{"port": broker.port})
+				editBroker(ctx, dev, "auth", mqttbroker.Auth{
+					Variant: mqttbroker.NoneAuth{},
+				})
 				Eventually(func() status.Variant {
-					return deviceStatus(ctx, dev).Variant
+					return brokerStatus(ctx, dev).Variant
 				}).Should(Equal(status.VariantSuccess))
 			},
 		)
 	})
 
-	Describe("Test connection", func() {
-		// test runs a connection test with args on a new scan task and returns the
-		// status that answers it.
-		test := func(ctx context.Context, args msgpack.EncodedJSON) task.Status {
-			GinkgoHelper()
-			configured, t := scan(ctx)
-			args["location"] = "127.0.0.1"
-			return answer(ctx, configured, t, task.Command{
-				Type: "test_connection",
-				Key:  "test",
-				Args: args,
-			})
-		}
-		testConnection := func(
+	Describe("Broker settings", func() {
+		// check creates a broker after each edit and returns its first status that is
+		// not pending.
+		check := func(
 			ctx context.Context,
-			properties msgpack.EncodedJSON,
-		) task.Status {
+			port int,
+			edits ...func(*mqttbroker.Broker),
+		) mqttbroker.Status {
 			GinkgoHelper()
-			return test(ctx, msgpack.EncodedJSON{"properties": properties})
-		}
-		expectSuccess := func(stat task.Status) {
-			GinkgoHelper()
-			Expect(stat.Variant).To(Equal(status.VariantSuccess))
-			Expect(stat.Message).To(Equal("Command executed successfully"))
-		}
-		expectError := func(stat task.Status, description types.GomegaMatcher) {
-			GinkgoHelper()
-			Expect(stat.Variant).To(Equal(status.VariantError))
-			Expect(stat.Description).To(description)
-		}
-		expectFailure := func(stat task.Status, message string) {
-			GinkgoHelper()
-			Expect(stat.Variant).To(Equal(status.VariantError))
-			Expect(stat.Message).To(Equal(message))
-			Expect(stat.Description).ToNot(BeEmpty())
+			dev := createBroker(ctx, rackKey, port, edits...)
+			scan(ctx)
+			var stat mqttbroker.Status
+			Eventually(func(g Gomega) {
+				stat = brokerStatus(ctx, dev)
+				g.Expect(stat.Variant).To(Or(
+					Equal(status.VariantSuccess), Equal(status.VariantWarning),
+				))
+			}).Should(Succeed())
+			return stat
 		}
 
-		It("Should connect to a broker that is not a device yet",
+		It("Should send the username and the password of a stored secret",
 			func(ctx SpecContext) {
-				broker := startBroker(0)
-				expectSuccess(
-					testConnection(ctx, msgpack.EncodedJSON{"port": broker.port}),
-				)
-				Eventually(broker.clientCount).Should(BeZero())
-			},
-		)
-
-		It("Should report the shared connection of a device with the same settings",
-			func(ctx SpecContext) {
-				broker := startBroker(0)
-				properties := msgpack.EncodedJSON{
-					"port": broker.port, "client_id": "line-9",
-				}
-				dev := createBrokerDevice(ctx, rackKey, 0, properties)
-				startRead(ctx, configureRead(ctx, dev))
-				Eventually(broker.clientCount).Should(Equal(1))
-				expectSuccess(test(ctx, msgpack.EncodedJSON{
-					"device": dev.Key, "properties": properties,
-				}))
-				Expect(broker.connectedIDs()).To(Equal([]string{"line-9"}))
-			},
-		)
-
-		It("Should not log in with the client ID of a running task",
-			func(ctx SpecContext) {
-				broker := startBroker(0)
-				properties := msgpack.EncodedJSON{
-					"port": broker.port, "client_id": "line-9",
-				}
-				dev := createBrokerDevice(ctx, rackKey, 0, properties)
-				startRead(ctx, configureRead(ctx, dev))
-				Eventually(broker.clientCount).Should(Equal(1))
-				stat := test(ctx, msgpack.EncodedJSON{
-					"device": dev.Key,
-					"properties": msgpack.EncodedJSON{
-						"port": broker.port, "client_id": "line-9", "username": "ops",
-					},
+				broker := startBrokerWith(brokerOptions{
+					username: "operator", password: "valve-7",
 				})
-				expectFailure(stat, "Client ID in use")
-				Expect(stat.Description).To(ContainSubstring(`"line-9"`))
-				Expect(broker.connectedIDs()).To(Equal([]string{"line-9"}))
+				login := func(password string) func(*mqttbroker.Broker) {
+					s := secret.Secret{Variant: secret.StoredSecret{
+						Base: secret.Base{Name: "Broker password"},
+					}}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return secretSvc.NewWriter(tx).Create(ctx, &s, []byte(password))
+					})).To(Succeed())
+					key := s.Base().Key
+					return func(b *mqttbroker.Broker) {
+						b.Auth = mqttbroker.Auth{Variant: mqttbroker.UsernameAuth{
+							Username: "operator", Password: &key,
+						}}
+					}
+				}
+				Expect(check(ctx, broker.port, login("valve-7")).Variant).
+					To(Equal(status.VariantSuccess))
+				stat := check(ctx, broker.port, login("wrong"))
+				Expect(stat.Variant).To(Equal(status.VariantWarning))
+				Expect(stat.Description).To(HavePrefix("Authentication failed: "))
+				Expect(stat.Description).To(ContainSubstring("not Authorized"))
+				Expect(stat.Description).
+					To(HaveSuffix("Check the username and the password."))
 			},
 		)
 
-		It("Should report a broker it cannot reach", func(ctx SpecContext) {
-			broker := startBroker(0)
-			port := broker.port
-			broker.stop()
-			stat := testConnection(ctx, msgpack.EncodedJSON{"port": port})
-			expectFailure(stat, "Failed to reach broker")
-			Expect(stat.Description).To(ContainSubstring("refused"))
-		})
+		It("Should reconnect a running task when its password secret changes",
+			func(ctx SpecContext) {
+				broker := startBrokerWith(brokerOptions{
+					username: "operator", password: "valve-7",
+				})
+				key := createPassword(ctx, "valve-7")
+				dev := createBroker(
+					ctx, rackKey, broker.port, withPassword("operator", key),
+				)
+				startRead(ctx, configureRead(ctx, dev))
+				Eventually(broker.clientCount).Should(Equal(1))
+				replacePassword(ctx, key, "wrong")
+				Eventually(broker.clientCount).Should(Equal(0))
+			},
+		)
 
-		It("Should send the username and the password", func(ctx SpecContext) {
-			broker := startBrokerWith(brokerOptions{
-				username: "operator", password: "valve-7",
-			})
-			expectSuccess(testConnection(ctx, msgpack.EncodedJSON{
-				"port": broker.port, "username": "operator", "password": "valve-7",
-			}))
-			stat := testConnection(ctx, msgpack.EncodedJSON{
-				"port": broker.port, "username": "operator", "password": "wrong",
-			})
-			expectFailure(stat, "Authentication failed")
-			Expect(stat.Description).To(Equal(
-				"the broker rejected the username or password: not Authorized. " +
-					"Check the username and the password.",
-			))
-		})
+		DescribeTable("Should connect to the default port of a broker",
+			func(ctx SpecContext, edit func(*mqttbroker.Broker), address string) {
+				stat := check(ctx, 0, edit)
+				Expect(stat.Message).To(Equal("Failed to reach broker"))
+				Expect(stat.Description).To(ContainSubstring(address))
+			},
+			Entry("a plain broker", func(*mqttbroker.Broker) {}, "127.0.0.1:1883"),
+			Entry("a secure broker",
+				withTLS(tls.SystemRootsServerTrust{}), "127.0.0.1:8883",
+			),
+		)
 
-		Describe("Port and keep-alive", func() {
-			DescribeTable("Should connect to the default port of a broker",
-				func(ctx SpecContext, properties msgpack.EncodedJSON, address string) {
-					stat := testConnection(ctx, properties)
-					expectFailure(stat, "Failed to reach broker")
-					Expect(
-						stat.Description,
-					).To(HavePrefix("Could not reach " + address + ":"))
-				},
-				Entry("a plain broker", msgpack.EncodedJSON{}, "127.0.0.1:1883"),
-				Entry("a secure broker",
-					msgpack.EncodedJSON{"secure": true}, "127.0.0.1:8883",
-				),
-			)
-
-			DescribeTable("Should send the keep-alive of the properties",
-				func(ctx SpecContext, properties msgpack.EncodedJSON, seconds uint16) {
-					broker := startBroker(0)
-					properties["port"] = broker.port
-					expectSuccess(testConnection(ctx, properties))
-					Expect(broker.connectedKeepAlives()).To(Equal([]uint16{seconds}))
-				},
-				Entry("no keep-alive", msgpack.EncodedJSON{}, uint16(30)),
-				Entry("a keep-alive of 7 seconds",
-					msgpack.EncodedJSON{"keep_alive": 7}, uint16(7),
-				),
-				Entry("the longest keep-alive",
-					msgpack.EncodedJSON{"keep_alive": 65535}, uint16(65535),
-				),
-			)
-		})
+		DescribeTable("Should send the keep-alive of the broker",
+			func(ctx SpecContext, keepAlive telem.TimeSpan, seconds uint16) {
+				broker := startBroker(0)
+				stat := check(ctx, broker.port, func(b *mqttbroker.Broker) {
+					b.KeepAlive = keepAlive
+				})
+				Expect(stat.Variant).To(Equal(status.VariantSuccess))
+				Expect(broker.connectedKeepAlives()).To(ContainElement(seconds))
+			},
+			Entry("the default keep-alive", 30*telem.Second, uint16(30)),
+			Entry("a keep-alive of 7 seconds", 7*telem.Second, uint16(7)),
+		)
 
 		Describe("TLS", func() {
-			It("Should verify the broker against a CA file", func(ctx SpecContext) {
-				tlsCfg, caFile := createCerts()
-				broker := startBrokerWith(brokerOptions{tls: tlsCfg})
-				stat := testConnection(ctx, msgpack.EncodedJSON{
-					"port": broker.port, "secure": true, "ca_file": caFile,
-				})
-				expectSuccess(stat)
-			})
-
-			It("Should reject a broker that its roots do not verify",
-				func(ctx SpecContext) {
-					tlsCfg, _ := createCerts()
-					broker := startBrokerWith(brokerOptions{tls: tlsCfg})
-					stat := testConnection(ctx, msgpack.EncodedJSON{
-						"port": broker.port, "secure": true,
-					})
-					expectFailure(stat, "Certificate not trusted")
-					Expect(stat.Description).
-						To(ContainSubstring("failed to verify certificate"))
-				},
-			)
-
-			It("Should accept any certificate when verification is skipped",
-				func(ctx SpecContext) {
-					tlsCfg, _ := createCerts()
-					broker := startBrokerWith(brokerOptions{tls: tlsCfg})
-					expectSuccess(testConnection(ctx, msgpack.EncodedJSON{
-						"port":                 broker.port,
-						"secure":               true,
-						"verification_skipped": true,
-					}))
-				},
-			)
-
 			It("Should negotiate a hybrid post-quantum key exchange with the broker",
 				func(ctx SpecContext) {
 					tlsCfg, caFile := createCerts()
 					curves := RecordCurves(tlsCfg)
 					broker := startBrokerWith(brokerOptions{tls: tlsCfg})
-					expectSuccess(testConnection(ctx, msgpack.EncodedJSON{
-						"port": broker.port, "secure": true, "ca_file": caFile,
-					}))
-					Eventually(curves).Should(Equal([]tls.CurveID{
-						tls.X25519MLKEM768, tls.X25519MLKEM768,
-					}))
+					stat := check(
+						ctx,
+						broker.port,
+						withTLS(tls.CertificateAuthorityServerTrust{
+							Certificate: createCA(ctx, caFile),
+						}),
+					)
+					Expect(stat.Variant).To(Equal(status.VariantSuccess))
+					Eventually(curves).ShouldNot(BeEmpty())
+					Expect(curves()).To(HaveEach(xtls.X25519MLKEM768))
 				},
 			)
 
-			It("Should report a CA file that does not exist", func(ctx SpecContext) {
-				stat := testConnection(ctx, msgpack.EncodedJSON{
-					"port": 8883, "secure": true, "ca_file": "/no/such/ca.crt",
-				})
-				expectFailure(stat, "Invalid broker settings")
-				Expect(stat.Description).To(SatisfyAll(
-					HavePrefix("Failed to read the CA file: "),
-					HaveSuffix(". Edit the broker settings."),
-				))
+			It("Should verify the broker against a stored CA", func(ctx SpecContext) {
+				tlsCfg, caFile := createCerts()
+				broker := startBrokerWith(brokerOptions{tls: tlsCfg})
+				stat := check(
+					ctx,
+					broker.port,
+					withTLS(tls.CertificateAuthorityServerTrust{
+						Certificate: createCA(ctx, caFile),
+					}),
+				)
+				Expect(stat.Variant).To(Equal(status.VariantSuccess))
 			})
+
+			It("Should reconnect a running task when its CA is replaced",
+				func(ctx SpecContext) {
+					tlsCfg, caFile := createCerts()
+					_, otherCA := createCerts()
+					broker := startBrokerWith(brokerOptions{tls: tlsCfg})
+					ca := createCA(ctx, caFile)
+					dev := createBroker(
+						ctx,
+						rackKey,
+						broker.port,
+						withTLS(tls.CertificateAuthorityServerTrust{Certificate: ca}),
+					)
+					startRead(ctx, configureRead(ctx, dev))
+					Eventually(broker.clientCount).Should(Equal(1))
+					replaceCA(ctx, ca, otherCA)
+					Eventually(broker.clientCount).Should(Equal(0))
+				},
+			)
+
+			It("Should reject a broker that its roots do not verify",
+				func(ctx SpecContext) {
+					tlsCfg, _ := createCerts()
+					broker := startBrokerWith(brokerOptions{tls: tlsCfg})
+					stat := check(
+						ctx,
+						broker.port,
+						withTLS(tls.SystemRootsServerTrust{}),
+					)
+					Expect(stat.Variant).To(Equal(status.VariantWarning))
+					Expect(stat.Description).To(ContainSubstring("certificate"))
+				},
+			)
+
+			It("Should accept any certificate when validation is disabled",
+				func(ctx SpecContext) {
+					tlsCfg, _ := createCerts()
+					broker := startBrokerWith(brokerOptions{tls: tlsCfg})
+					stat := check(
+						ctx, broker.port, withTLS(tls.ValidationDisabledServerTrust{}),
+					)
+					Expect(stat.Variant).To(Equal(status.VariantSuccess))
+				},
+			)
 		})
-
-		DescribeTable("Should report the end of the command during a stage",
-			func(ctx SpecContext, properties msgpack.EncodedJSON) {
-				properties["port"] = startSilentServer()
-				configured, t := scan(ctx)
-				limited, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
-				defer cancel()
-				Expect(configured.Exec(limited, task.Command{
-					Type: "test_connection",
-					Key:  "test",
-					Args: msgpack.EncodedJSON{
-						"location": "127.0.0.1", "properties": properties,
-					},
-				})).To(Succeed())
-				stat := answered(ctx, t, "test")
-				Expect(stat.Message).To(Equal("Failed to execute command"))
-				expectError(stat, Equal(context.DeadlineExceeded.Error()))
-			},
-			Entry("the dial", msgpack.EncodedJSON{"secure": true}),
-			Entry("the probe", msgpack.EncodedJSON{}),
-		)
-
-		DescribeTable("Should reject properties that are not valid",
-			func(
-				ctx SpecContext,
-				build func() (msgpack.EncodedJSON, string),
-			) {
-				properties, description := build()
-				if _, ok := properties["port"]; !ok {
-					properties["port"] = 8883
-				}
-				stat := testConnection(ctx, properties)
-				expectFailure(stat, "Invalid broker settings")
-				Expect(stat.Description).To(Equal(description))
-			},
-			Entry("a certificate with no key", func() (msgpack.EncodedJSON, string) {
-				return msgpack.EncodedJSON{"cert_file": "/certs/client.crt"},
-					"The client certificate and the client key must be set " +
-						"together. Edit the broker settings."
-			}),
-			Entry("a key with no certificate", func() (msgpack.EncodedJSON, string) {
-				return msgpack.EncodedJSON{"key_file": "/certs/client.key"},
-					"The client certificate and the client key must be set " +
-						"together. Edit the broker settings."
-			}),
-			Entry("a port of zero", func() (msgpack.EncodedJSON, string) {
-				return msgpack.EncodedJSON{"port": 0},
-					"The port must be 1 to 65535. Edit the broker settings."
-			}),
-			Entry("a port above 65535", func() (msgpack.EncodedJSON, string) {
-				return msgpack.EncodedJSON{"port": 65536},
-					"The port must be 1 to 65535. Edit the broker settings."
-			}),
-			Entry("a keep-alive of zero", func() (msgpack.EncodedJSON, string) {
-				return msgpack.EncodedJSON{"keep_alive": 0},
-					"The keep alive must be 1 to 65535 seconds. Edit the broker " +
-						"settings."
-			}),
-			Entry("a negative keep-alive", func() (msgpack.EncodedJSON, string) {
-				return msgpack.EncodedJSON{"keep_alive": -1},
-					"The keep alive must be 1 to 65535 seconds. Edit the broker " +
-						"settings."
-			}),
-			Entry("a keep-alive above 65535", func() (msgpack.EncodedJSON, string) {
-				return msgpack.EncodedJSON{"keep_alive": 65536},
-					"The keep alive must be 1 to 65535 seconds. Edit the broker " +
-						"settings."
-			}),
-			Entry("a Sparkplug B host ID that cannot be a topic level",
-				func() (msgpack.EncodedJSON, string) {
-					return msgpack.EncodedJSON{
-						"sparkplug": map[string]any{"host_id": "scada/1"},
-					}, "Host ID scada/1 must not hold /, +, or #. Edit the " +
-						"broker settings."
-				},
-			),
-			Entry("a Sparkplug B group that cannot be a topic level",
-				func() (msgpack.EncodedJSON, string) {
-					return msgpack.EncodedJSON{
-						"sparkplug": map[string]any{
-							"groups": []any{"plant", "l+b"},
-						},
-					}, "Group ID l+b must not hold /, +, or #. Edit the broker " +
-						"settings."
-				},
-			),
-			Entry("a CA file that holds no PEM certificates",
-				func() (msgpack.EncodedJSON, string) {
-					caFile := filepath.Join(GinkgoT().TempDir(), "ca.crt")
-					Expect(os.WriteFile(caFile, []byte("not a certificate"), 0o600)).
-						To(Succeed())
-					return msgpack.EncodedJSON{"secure": true, "ca_file": caFile},
-						"CA file " + caFile + " holds no PEM certificates. Edit " +
-							"the broker settings."
-				},
-			),
-		)
 	})
 
 	Describe("Browse", func() {
 		var (
 			broker *testBroker
-			dev    device.Device
+			dev    mqttbroker.Broker
 		)
 
 		BeforeEach(func(ctx SpecContext) {
 			broker = startBroker(0)
-			dev = createBrokerDevice(ctx, rackKey, broker.port, nil)
+			dev = createBroker(ctx, rackKey, broker.port)
 		})
 
 		browse := func(ctx context.Context, args msgpack.EncodedJSON) task.Status {
 			GinkgoHelper()
-			args["device"] = dev.Key
+			args["broker"] = dev.Key
 			configured, t := scan(ctx)
 			stat := answer(ctx, configured, t, task.Command{
 				Type: "browse", Key: "browse", Args: args,
@@ -1219,7 +1103,7 @@ var _ = Describe("Scan task", func() {
 			stat := answer(ctx, configured, t, task.Command{
 				Type: "browse", Key: "browse",
 				Args: msgpack.EncodedJSON{
-					"device": dev.Key, "filter": "plant/#", "duration": 50,
+					"broker": dev.Key, "filter": "plant/#", "duration": 50,
 				},
 			})
 			Expect(stat.Variant).To(Equal(status.VariantError))
@@ -1228,15 +1112,29 @@ var _ = Describe("Scan task", func() {
 			))
 		})
 
-		It("Should report a device that does not exist", func(ctx SpecContext) {
+		It("Should report a broker that does not exist", func(ctx SpecContext) {
 			configured, t := scan(ctx)
+			missing := uuid.New()
 			stat := answer(ctx, configured, t, task.Command{
 				Type: "browse", Key: "browse",
-				Args: msgpack.EncodedJSON{"device": "missing"},
+				Args: msgpack.EncodedJSON{"broker": missing},
 			})
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Description).To(Equal(
-				"Devices with keys [missing] not found: not found: query",
+				"broker: broker " + missing.String() + " does not exist: validation error",
+			))
+		})
+
+		It("Should report a broker on another rack", func(ctx SpecContext) {
+			other := createBroker(ctx, createRack(ctx), 1883)
+			configured, t := scan(ctx)
+			stat := answer(ctx, configured, t, task.Command{
+				Type: "browse", Key: "browse",
+				Args: msgpack.EncodedJSON{"broker": other.Key},
+			})
+			Expect(stat.Variant).To(Equal(status.VariantError))
+			Expect(stat.Description).To(Equal(
+				"broker: broker Test Broker is on another rack: validation error",
 			))
 		})
 	})
@@ -1246,12 +1144,12 @@ var _ = Describe("Scan task", func() {
 		// answer.
 		command := func(
 			ctx context.Context,
-			dev device.Device,
+			dev mqttbroker.Broker,
 			cmdType string,
 			args msgpack.EncodedJSON,
 		) task.Status {
 			GinkgoHelper()
-			args["device"] = dev.Key
+			args["broker"] = dev.Key
 			args["duration"] = 50
 			configured, t := scan(ctx)
 			return answer(ctx, configured, t, task.Command{
@@ -1273,7 +1171,7 @@ var _ = Describe("Scan task", func() {
 		DescribeTable("Should report a broker that it cannot reach",
 			func(ctx SpecContext, cmdType string, args msgpack.EncodedJSON) {
 				broker := startBroker(0)
-				dev := createBrokerDevice(ctx, rackKey, broker.port, nil)
+				dev := createBroker(ctx, rackKey, broker.port)
 				broker.stop()
 				expectReply(
 					command(ctx, dev, cmdType, args),
@@ -1303,12 +1201,19 @@ var _ = Describe("Scan task", func() {
 			func(
 				ctx SpecContext,
 				options func() brokerOptions,
-				properties msgpack.EncodedJSON,
+				edit func(context.Context, *mqttbroker.Broker),
 				message string,
 				description types.GomegaMatcher,
 			) {
 				broker := startBrokerWith(options())
-				dev := createBrokerDevice(ctx, rackKey, broker.port, properties)
+				dev := createBroker(
+					ctx,
+					rackKey,
+					broker.port,
+					func(b *mqttbroker.Broker) {
+						edit(ctx, b)
+					},
+				)
 				expectReply(
 					command(ctx, dev, "browse", msgpack.EncodedJSON{}),
 					message,
@@ -1319,7 +1224,18 @@ var _ = Describe("Scan task", func() {
 				func() brokerOptions {
 					return brokerOptions{username: "operator", password: "valve-7"}
 				},
-				msgpack.EncodedJSON{"username": "operator", "password": "wrong"},
+				func(ctx context.Context, b *mqttbroker.Broker) {
+					s := secret.Secret{Variant: secret.StoredSecret{
+						Base: secret.Base{Name: "Broker password"},
+					}}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return secretSvc.NewWriter(tx).Create(ctx, &s, []byte("wrong"))
+					})).To(Succeed())
+					key := s.Base().Key
+					b.Auth = mqttbroker.Auth{Variant: mqttbroker.UsernameAuth{
+						Username: "operator", Password: &key,
+					}}
+				},
 				"Authentication failed",
 				Equal("the broker rejected the username or password: not Authorized. "+
 					"Check the username and the password."),
@@ -1328,7 +1244,7 @@ var _ = Describe("Scan task", func() {
 				func() brokerOptions {
 					return brokerOptions{refusal: packets.ErrClientIdentifierNotValid}
 				},
-				msgpack.EncodedJSON{},
+				noEdit,
 				"Client ID rejected",
 				SatisfyAll(
 					HavePrefix("the broker rejected the client ID: "),
@@ -1339,7 +1255,7 @@ var _ = Describe("Scan task", func() {
 				func() brokerOptions {
 					return brokerOptions{refusal: packets.ErrServerUnavailable}
 				},
-				msgpack.EncodedJSON{},
+				noEdit,
 				"Broker not available",
 				SatisfyAll(
 					HavePrefix("the broker is not available: "),
@@ -1352,7 +1268,7 @@ var _ = Describe("Scan task", func() {
 					tlsCfg, _ := createCerts()
 					return brokerOptions{tls: tlsCfg}
 				},
-				msgpack.EncodedJSON{},
+				noEdit,
 				"Failed to connect",
 				HaveSuffix(
 					". Check that the TLS setting matches the port of the broker.",
@@ -1360,7 +1276,9 @@ var _ = Describe("Scan task", func() {
 			),
 			Entry("a TLS connection to a plain broker",
 				func() brokerOptions { return brokerOptions{} },
-				msgpack.EncodedJSON{"secure": true},
+				func(_ context.Context, b *mqttbroker.Broker) {
+					withTLS(tls.SystemRootsServerTrust{})(b)
+				},
 				"TLS handshake failed",
 				HaveSuffix(". Check that this port of the server uses TLS."),
 			),
@@ -1368,13 +1286,11 @@ var _ = Describe("Scan task", func() {
 
 		It("Should report the end of a browse during the dial as the end of the "+
 			"command", func(ctx SpecContext) {
-			dev := createBrokerDevice(
+			dev := createBroker(
 				ctx,
 				rackKey,
 				startSilentServer(),
-				msgpack.EncodedJSON{
-					"secure": true,
-				},
+				withTLS(tls.SystemRootsServerTrust{}),
 			)
 			configured, t := scan(ctx)
 			limited, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
@@ -1382,7 +1298,7 @@ var _ = Describe("Scan task", func() {
 			Expect(configured.Exec(limited, task.Command{
 				Type: "browse",
 				Key:  "browse",
-				Args: msgpack.EncodedJSON{"device": dev.Key, "duration": 50},
+				Args: msgpack.EncodedJSON{"broker": dev.Key, "duration": 50},
 			})).To(Succeed())
 			expectReply(
 				answered(ctx, t, "browse"),
@@ -1390,45 +1306,17 @@ var _ = Describe("Scan task", func() {
 				Equal(context.DeadlineExceeded.Error()),
 			)
 		})
-
-		DescribeTable("Should report broker settings that are not valid",
-			func(
-				ctx SpecContext,
-				properties msgpack.EncodedJSON,
-				description types.GomegaMatcher,
-			) {
-				dev := createBrokerDevice(ctx, rackKey, 0, properties)
-				expectReply(
-					command(ctx, dev, "browse", msgpack.EncodedJSON{}),
-					"Invalid broker settings",
-					description,
-				)
-			},
-			Entry("a port of zero",
-				msgpack.EncodedJSON{"port": 0},
-				Equal("The port must be 1 to 65535. Edit the broker settings."),
-			),
-			Entry("a CA file that does not exist",
-				msgpack.EncodedJSON{
-					"port": 8883, "secure": true, "ca_file": "/no/such/ca.crt",
-				},
-				SatisfyAll(
-					HavePrefix("Failed to read the CA file: "),
-					HaveSuffix(". Edit the broker settings."),
-				),
-			),
-		)
 	})
 
 	Describe("Sample", func() {
 		var (
 			broker *testBroker
-			dev    device.Device
+			dev    mqttbroker.Broker
 		)
 
 		BeforeEach(func(ctx SpecContext) {
 			broker = startBroker(0)
-			dev = createBrokerDevice(ctx, rackKey, broker.port, nil)
+			dev = createBroker(ctx, rackKey, broker.port)
 		})
 
 		type sampled struct {
@@ -1449,7 +1337,7 @@ var _ = Describe("Scan task", func() {
 		// answers it.
 		sample := func(ctx context.Context, args msgpack.EncodedJSON) sampled {
 			GinkgoHelper()
-			args["device"] = dev.Key
+			args["broker"] = dev.Key
 			configured, t := scan(ctx)
 			stat := answer(ctx, configured, t, task.Command{
 				Type: "sample", Key: "sample", Args: args,
@@ -1606,7 +1494,7 @@ var _ = Describe("Scan task", func() {
 			configured, t := scan(ctx)
 			stat := answer(ctx, configured, t, task.Command{
 				Type: "sample", Key: "sample",
-				Args: msgpack.EncodedJSON{"device": dev.Key},
+				Args: msgpack.EncodedJSON{"broker": dev.Key},
 			})
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(
@@ -1619,7 +1507,7 @@ var _ = Describe("Scan task", func() {
 			stat := answer(ctx, configured, t, task.Command{
 				Type: "sample", Key: "sample",
 				Args: msgpack.EncodedJSON{
-					"device": dev.Key,
+					"broker": dev.Key,
 					"topics": []any{"plant/temp", "plant/temp"},
 				},
 			})

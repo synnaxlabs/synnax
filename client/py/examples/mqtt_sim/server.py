@@ -38,12 +38,12 @@ import json
 import math
 import time
 from typing import override
+from uuid import uuid4
 
 import synnax as sy
 from examples.mqtt_sim import sparkplug, sparkplug_b_pb2 as pb
 from examples.mqtt_sim.broker import Broker
 from examples.simulators.device_sim import DeviceSim
-from synnax import mqtt
 
 COMMAND_PREFIX = "plant/"
 COMMAND_SUFFIX = "/set"
@@ -128,12 +128,15 @@ class MQTTSim(DeviceSim):
 
     @override
     @staticmethod
-    def create_device(client: sy.Synnax, rack_key: int) -> mqtt.Device:
-        return mqtt.Device(
-            host=MQTTSim.host,
-            port=MQTTSim.port,
-            name=MQTTSim.device_name,
+    def create_device(client: sy.Synnax, rack_key: int) -> sy.Device:
+        return sy.Device(
+            key=str(uuid4()),
             rack=rack_key,
+            location=f"{MQTTSim.host}:{MQTTSim.port}",
+            make="mqtt",
+            model="broker",
+            name=MQTTSim.device_name,
+            configured=True,
         )
 
 

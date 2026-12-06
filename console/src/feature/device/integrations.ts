@@ -59,7 +59,7 @@ export const NETWORK: Network[] = [
   { ...Modbus.Server.NETWORK, ContextMenuItems: Modbus.ContextMenuItems },
   { ...HTTP.Server.NETWORK, ContextMenuItems: HTTP.ContextMenuItems },
   { ...Kafka.Cluster.NETWORK, ContextMenuItems: Kafka.ContextMenuItems },
-  { ...MQTT.Device.NETWORK, ContextMenuItems: MQTT.ContextMenuItems },
+  { ...MQTT.Broker.NETWORK, ContextMenuItems: MQTT.ContextMenuItems },
   { ...Sift.Device.NETWORK, ContextMenuItems: Sift.ContextMenuItems },
   { ...Serial.Device.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
   { ...TCP.Device.NETWORK, ContextMenuItems: TCP.ContextMenuItems },

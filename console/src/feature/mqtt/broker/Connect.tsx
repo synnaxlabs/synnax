@@ -25,6 +25,7 @@ import {
   useForm,
   ZERO_FORM_VALUES,
 } from "@/feature/mqtt/broker/queries";
+import { SCAN_TYPE } from "@/feature/mqtt/broker/scan";
 import { Address } from "@/platform/address";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
@@ -32,7 +33,10 @@ import { Rack } from "@/platform/rack";
 import { Secret } from "@/platform/secret";
 import { TLS } from "@/platform/tls";
 
-const INTEGRATION = "mqtt";
+/** The name a rack lists in its integrations when its Driver runs MQTT. */
+const INTEGRATION_KEY = "mqtt";
+
+const MAKE = "mqtt";
 
 const DEFAULT_NAME = "MQTT";
 
@@ -197,7 +201,7 @@ const Connect = ({
   });
   const rack = Form.useFieldValue(path.rack, { ctx: form });
   const reason = Rack.useBlockedReason({
-    integration: INTEGRATION,
+    integration: INTEGRATION_KEY,
     name: "MQTT",
     rack,
   });
@@ -214,7 +218,7 @@ const Connect = ({
           <Form.Sections>
             <Form.Section title="Connection">
               <AddressField />
-              <PlatformDevice.RackField integration={INTEGRATION} />
+              <PlatformDevice.RackField integration={INTEGRATION_KEY} />
             </Form.Section>
             <Form.Section title="Security">
               <TransportFields />
@@ -238,7 +242,22 @@ const Connect = ({
   );
 };
 
-export const useConnectModal = PlatformDevice.createConnectModal(Connect, INTEGRATION);
+export const useConnectModal = PlatformDevice.createConnectModal(
+  Connect,
+  INTEGRATION_KEY,
+);
+
+export const NETWORK: PlatformDevice.Network = {
+  key: INTEGRATION_KEY,
+  name: "MQTT",
+  title: "MQTT broker",
+  description: "Subscribe and publish to topics on an MQTT broker, with Sparkplug B.",
+  icon: <Icon.Logo.MQTT />,
+  make: MAKE,
+  scanType: SCAN_TYPE,
+  location: { shape: "address", hiddenSchemes: ["mqtt://", "mqtts://"] },
+  Connect,
+};
 
 const HEADER = ["MQTT broker", "Connect"];
 

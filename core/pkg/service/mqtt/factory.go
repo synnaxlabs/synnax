@@ -20,15 +20,16 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
@@ -36,7 +37,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -49,10 +49,18 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Device retrieves and observes broker devices.
+	// Brokers retrieves and observes the brokers that tasks connect to.
 	//
 	// [REQUIRED]
-	Device *device.Service
+	Brokers *broker.Service
+	// Secret reveals the passwords of brokers.
+	//
+	// [REQUIRED]
+	Secret *secret.Service
+	// Certificate reveals the TLS certificates of brokers.
+	//
+	// [REQUIRED]
+	Certificate *certificate.Service
 	// Channel retrieves the channels that tasks read and write.
 	//
 	// [REQUIRED]
@@ -61,7 +69,7 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	Framer *framer.Service
-	// Status writes task and device statuses.
+	// Status writes task and broker statuses.
 	//
 	// [REQUIRED]
 	Status *status.Service
@@ -118,7 +126,9 @@ var (
 func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
-	c.Device = override.Nil(c.Device, other.Device)
+	c.Brokers = override.Nil(c.Brokers, other.Brokers)
+	c.Secret = override.Nil(c.Secret, other.Secret)
+	c.Certificate = override.Nil(c.Certificate, other.Certificate)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.Status = override.Nil(c.Status, other.Status)
@@ -136,7 +146,9 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 func (c FactoryConfig) Validate() error {
 	v := validate.New("mqtt.factory")
 	v.NotNil("db", c.DB)
-	v.NotNil("device", c.Device)
+	v.NotNil("brokers", c.Brokers)
+	v.NotNil("secret", c.Secret)
+	v.NotNil("certificate", c.Certificate)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("framer", c.Framer)
 	v.NotNil("status", c.Status)
@@ -153,18 +165,18 @@ func (c FactoryConfig) Validate() error {
 }
 
 // Factory configures the MQTT task types. Its tasks share one connection for each
-// broker device, and an edit of the properties of a broker device reaches that
-// connection, whether or not a scan task runs. Safe for concurrent use.
+// broker, and an edit of a broker reaches that connection, whether or not a scan task
+// runs. Safe for concurrent use.
 type Factory struct {
 	pool     *pool
+	brokers  brokers
 	reporter driver.ConfigReporter
 	cfg      FactoryConfig
 	reads    read.Resolver
 	writes   write.Resolver
-	// edited holds the keys of the broker devices that changed since the last
-	// reconfigure.
+	// edited holds the keys of the brokers that changed since the last reconfigure.
 	edited struct {
-		keys set.Set[device.Key]
+		keys set.Set[broker.Key]
 		sync.Mutex
 	}
 	// wake signals that edited holds a key.
@@ -183,14 +195,20 @@ func OpenFactory(cfgs ...FactoryConfig) (*Factory, error) {
 		return nil, err
 	}
 	channels := icd.ReadChannels(cfg.Channel)
+	b := brokers{
+		db:      cfg.DB,
+		brokers: cfg.Brokers,
+		secrets: cfg.Secret,
+		certs:   cfg.Certificate,
+	}
 	f := &Factory{
-		cfg:    cfg,
-		reads:  read.NewResolver(cfg.ICD, channels),
-		writes: write.NewResolver(cfg.ICD, channels),
+		cfg:     cfg,
+		brokers: b,
+		reads:   read.NewResolver(cfg.ICD, channels),
+		writes:  write.NewResolver(cfg.ICD, channels),
 		pool: newPool(
 			cfg.Instrumentation,
-			cfg.DB,
-			cfg.Device,
+			b,
 			cfg.RebirthInterval,
 			cfg.NewClient,
 		),
@@ -201,28 +219,33 @@ func OpenFactory(cfgs ...FactoryConfig) (*Factory, error) {
 		},
 		wake: make(chan struct{}, 1),
 	}
-	f.edited.keys = make(set.Set[device.Key])
+	f.edited.keys = make(set.Set[broker.Key])
 	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(cfg.Instrumentation))
 	sCtx.Go(f.reconfigureEdited, signal.RecoverWithErrOnPanic())
 	f.shutdown = signal.NewHardShutdown(sCtx, cancel)
-	f.disconnect = cfg.Device.Observe().OnChange(f.onDeviceChange)
+	stopBrokers := cfg.Brokers.Observe().OnChange(f.onBrokerChange)
+	stopCredentials := b.observeCredentials(f.onCredentialChange)
+	f.disconnect = func() {
+		stopBrokers()
+		stopCredentials()
+	}
 	return f, nil
 }
 
-// Close stops following the edits of broker devices.
+// Close stops following the edits of brokers.
 func (f *Factory) Close() error {
 	f.disconnect()
 	return f.shutdown.Close()
 }
 
-// onDeviceChange runs in the commit of a device change, so it hands the edited brokers
+// onBrokerChange runs in the commit of a broker change, so it hands the edited brokers
 // to reconfigureEdited and never waits.
-func (f *Factory) onDeviceChange(
+func (f *Factory) onBrokerChange(
 	_ context.Context,
-	r gorp.TxReader[device.Key, device.Device],
+	r gorp.TxReader[broker.Key, broker.Broker],
 ) {
 	for ch := range r {
-		if ch.Kind == gorp.ChangeDelete || ch.Value.Make != Make {
+		if ch.Kind == gorp.ChangeDelete {
 			continue
 		}
 		f.edited.Lock()
@@ -235,7 +258,26 @@ func (f *Factory) onDeviceChange(
 	}
 }
 
-// reconfigureEdited points the connection of each edited broker at its new properties
+// onCredentialChange runs in the commit of a certificate or secret change. It marks
+// every open connection edited, as any of them may use the changed credential, and
+// reconfigureEdited reconnects only those whose settings changed.
+func (f *Factory) onCredentialChange() {
+	keys := f.pool.keys()
+	if len(keys) == 0 {
+		return
+	}
+	f.edited.Lock()
+	for _, k := range keys {
+		f.edited.keys.Add(k)
+	}
+	f.edited.Unlock()
+	select {
+	case f.wake <- struct{}{}:
+	default:
+	}
+}
+
+// reconfigureEdited points the connection of each edited broker at its new settings
 // until ctx is cancelled.
 func (f *Factory) reconfigureEdited(ctx context.Context) error {
 	for {
@@ -246,7 +288,7 @@ func (f *Factory) reconfigureEdited(ctx context.Context) error {
 		}
 		f.edited.Lock()
 		keys := f.edited.keys
-		f.edited.keys = make(set.Set[device.Key])
+		f.edited.keys = make(set.Set[broker.Key])
 		f.edited.Unlock()
 		for key := range keys {
 			f.pool.reconfigure(ctx, key)
@@ -305,42 +347,6 @@ func (f *Factory) ConfigureTask(
 	return configured, nil
 }
 
-func (f *Factory) retrieveDevice(
-	ctx context.Context,
-	key device.Key,
-) (device.Device, error) {
-	var dev device.Device
-	if key == "" {
-		return device.Device{}, validate.PathedError(
-			validate.Errorf("a broker is required"), "device",
-		)
-	}
-	err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return f.cfg.Device.NewRetrieve().
-			Where(device.MatchKeys(key)).
-			Entry(&dev).
-			Exec(ctx, snap)
-	})
-	if errors.Is(err, query.ErrNotFound) {
-		return device.Device{}, validate.PathedError(
-			validate.Errorf("broker %s does not exist", key), "device",
-		)
-	}
-	if err != nil {
-		return device.Device{}, err
-	}
-	if dev.Make != Make {
-		return device.Device{}, validate.PathedError(
-			validate.Errorf("%s is not an MQTT broker", dev.Name), "device",
-		)
-	}
-	// Bad properties fail the configure, not the first start.
-	if _, err = newClientConfig(dev); err != nil {
-		return device.Device{}, err
-	}
-	return dev, nil
-}
-
 func (f *Factory) retrieveChannels(
 	ctx context.Context,
 	keys channel.Keys,
@@ -372,13 +378,13 @@ func (f *Factory) configureRead(
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, false, err
 	}
-	dev, err := f.retrieveDevice(ctx, cfg.Device)
+	b, err := f.brokers.onRack(ctx, "device", cfg.Device, t.Rack)
 	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
 	src := &readSource{
 		pool:       f.pool,
-		broker:     dev.Key,
+		broker:     b.Key,
 		queueSize:  f.cfg.QueueSize,
 		birthGrace: f.cfg.BirthGrace,
 		skipHold:   f.cfg.SkipHold,
@@ -533,7 +539,7 @@ func (f *Factory) configureWrite(
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, false, err
 	}
-	dev, err := f.retrieveDevice(ctx, cfg.Device)
+	b, err := f.brokers.onRack(ctx, "device", cfg.Device, t.Rack)
 	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
@@ -550,7 +556,7 @@ func (f *Factory) configureWrite(
 	)
 	sink := &writeSink{
 		pool:      f.pool,
-		broker:    dev.Key,
+		broker:    b.Key,
 		byChannel: make(map[channel.Key][]int),
 	}
 	if err = f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
@@ -656,7 +662,7 @@ func (f *Factory) configureEdge(
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, false, err
 	}
-	dev, err := f.retrieveDevice(ctx, cfg.Device)
+	b, err := f.brokers.onRack(ctx, "device", cfg.Device, t.Rack)
 	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
@@ -674,9 +680,8 @@ func (f *Factory) configureEdge(
 	}
 	edge := &edgeNode{
 		ins:       f.cfg.Child(t.Key.String()),
-		broker:    dev.Key,
-		db:        f.cfg.DB,
-		devices:   f.cfg.Device,
+		broker:    b.Key,
+		brokers:   f.brokers,
 		newClient: f.cfg.NewClient,
 		command:   sparkplug.CommandTopic(node, "").String(),
 		tags:      make(map[channel.Key][]publishedTag),
@@ -781,18 +786,18 @@ func (f *Factory) configureScan(t task.Task) (autoStarter, bool, error) {
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, true, err
 	}
-	scanCfg := driver.DeviceScanTaskConfig{
+	scanCfg := driver.ScanTaskConfig[broker.Key, broker.Broker, broker.StatusDetails]{
 		Instrumentation: f.cfg.Child("scan"),
 		Scanner: &scanner{
-			ins:    f.cfg.Instrumentation,
-			pool:   f.pool,
-			db:     f.cfg.DB,
-			device: f.cfg.Device,
+			ins:     f.cfg.Instrumentation,
+			pool:    f.pool,
+			brokers: f.brokers,
+			rack:    t.Rack,
 		},
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,
 		Channel:            f.cfg.Channel,
-		Resources:          driver.DeviceResources(f.cfg.Device, Make, t.Rack),
+		Resources:          brokerResources(f.cfg.Brokers, t.Rack),
 		ReachableMessage:   "Broker connected",
 		UnreachableMessage: "Failed to reach broker",
 		Task:               t,
