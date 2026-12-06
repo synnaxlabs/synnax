@@ -1358,9 +1358,11 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Impact, err = apiimpact.NewService(apiimpact.ServiceConfig{
-		RBAC:   cfg.Service.RBAC,
-		Impact: cfg.Service.Impact,
-		Tree:   cfg.Service.Tree,
+		RBAC:    cfg.Service.RBAC,
+		Impact:  cfg.Service.Impact,
+		Tree:    cfg.Service.Tree,
+		Channel: cfg.Service.Channel,
+		DB:      cfg.Distribution.DB,
 	}); err != nil {
 		return nil, err
 	}

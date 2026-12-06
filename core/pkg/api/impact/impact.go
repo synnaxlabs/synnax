@@ -16,7 +16,9 @@ import (
 
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
@@ -26,6 +28,7 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -44,6 +47,15 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Tree *tree.Service
+	// Channel reads the tombstones of the entries of a plan.
+	//
+	// [REQUIRED]
+	Channel *channel.Service
+	// DB is the database whose committed state the apply route reads under the write
+	// lock: the state that the plan saw, with the tombstones that the write removes.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -53,6 +65,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.Impact = override.Nil(c.Impact, other.Impact)
 	c.Tree = override.Nil(c.Tree, other.Tree)
+	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.DB = override.Nil(c.DB, other.DB)
 	return c
 }
 
@@ -62,6 +76,8 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("impact", c.Impact)
 	v.NotNil("tree", c.Tree)
+	v.NotNil("channel", c.Channel)
+	v.NotNil("db", c.DB)
 	return v.Error()
 }
 
@@ -104,8 +120,8 @@ func named(c Change) []resource.ID {
 
 // noPicks fails with a validation error when the request of a folder delete or ungroup
 // holds a pick, since their entries offer none.
-func noPicks(picks map[string]impact.Effect, hidden *impact.Effect) error {
-	if len(picks) > 0 || hidden != nil {
+func noPicks(picks map[string]impact.Effect) error {
+	if len(picks) > 0 {
 		return errors.Wrap(
 			validate.ErrValidation,
 			"a folder delete or ungroup takes no picks",
@@ -163,71 +179,124 @@ func deleted(c Change) ([]resource.ID, error) {
 	return d.Records, nil
 }
 
-// Plan returns every record that the change touches with the subject's picks, with an
-// entry for each that the subject can retrieve and a count of the others, under the
-// type of the change.
+// refuse returns a denial that names no record when p holds an entry whose record the
+// subject of ctx cannot retrieve by allowed, or a tombstone entry whose path passes a
+// folder that it cannot retrieve, or nil. It reads the tombstones and folders from
+// snap.
+func (s *Service) refuse(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	p impact.Plan,
+	allowed bind.Retrievable,
+) error {
+	var dead []resource.ID
+	for _, e := range p.Entries {
+		if !allowed(e.Record) {
+			return deny(ctx, e.Record, allowed)
+		}
+		if e.Path != nil {
+			dead = append(dead, e.Record)
+		}
+	}
+	if len(dead) == 0 {
+		return nil
+	}
+	keys, err := channel.KeysFromResourceIDs(dead)
+	if err != nil {
+		return err
+	}
+	tombstones, err := s.cfg.Channel.TombstonesOf(ctx, snap, keys...)
+	if err != nil {
+		return err
+	}
+	groups := make(set.Set[group.Key], len(tombstones))
+	for _, t := range tombstones {
+		if t.Group != nil {
+			groups.Add(*t.Group)
+		}
+	}
+	if len(groups) == 0 {
+		return nil
+	}
+	paths, err := group.Paths(ctx, snap, groups.Slice()...)
+	if err != nil {
+		return err
+	}
+	for _, path := range paths {
+		for _, folder := range path {
+			if id := folder.ResourceID(); !allowed(id) {
+				return deny(ctx, id, allowed)
+			}
+		}
+	}
+	return nil
+}
+
+// deny returns the denial of a retrieve of id by the subject of ctx, which names no
+// record when allowed hides id.
+func deny(ctx context.Context, id resource.ID, allowed bind.Retrievable) error {
+	denied := access.Denied(auth.GetSubject(ctx), access.ActionRetrieve, id)
+	return bind.Redact(denied, allowed)
+}
+
+// Plan returns every record that the change touches with the subject's picks, under the
+// type of the change. A plan with an entry whose record the subject cannot retrieve, or
+// with a tombstone entry whose path passes a folder that it cannot retrieve, fails with
+// a denial that names no record.
 func (s *Service) Plan(
 	ctx context.Context,
 	snap bind.Snapshot,
 	req PlanRequest,
 ) (Response, error) {
+	plan, err := s.planOf(ctx, snap, req)
+	if err != nil {
+		return Response{}, err
+	}
+	if err = s.refuse(ctx, snap, plan, snap.Allowed); err != nil {
+		return Response{}, err
+	}
+	return respond(req.Change, plan), nil
+}
+
+// planOf returns the plan of req as snap sees it, with no access check on its entries.
+func (s *Service) planOf(
+	ctx context.Context,
+	snap bind.Snapshot,
+	req PlanRequest,
+) (impact.Plan, error) {
 	switch v := req.Change.Variant.(type) {
 	case DeleteGroupsChange:
-		if err := noPicks(req.Picks, req.Hidden); err != nil {
-			return Response{}, err
+		if err := noPicks(req.Picks); err != nil {
+			return impact.Plan{}, err
 		}
-		plan, err := s.cfg.Tree.PlanDelete(ctx, snap, v.Groups, snap.Allowed)
-		if err != nil {
-			return Response{}, err
-		}
-		return respond(req.Change, plan), nil
+		return s.cfg.Tree.PlanDelete(ctx, snap, v.Groups)
 	case UngroupGroupsChange:
-		if err := noPicks(req.Picks, req.Hidden); err != nil {
-			return Response{}, err
+		if err := noPicks(req.Picks); err != nil {
+			return impact.Plan{}, err
 		}
-		plan, err := s.cfg.Tree.PlanUngroup(ctx, snap, v.Groups, snap.Allowed)
-		if err != nil {
-			return Response{}, err
-		}
-		return respond(req.Change, plan), nil
+		return s.cfg.Tree.PlanUngroup(ctx, snap, v.Groups)
 	case MoveChannelsChange:
 		picks, err := parsePicks(req.Picks)
 		if err != nil {
-			return Response{}, err
+			return impact.Plan{}, err
 		}
-		plan, err := s.cfg.Tree.PlanMove(
+		return s.cfg.Tree.PlanMove(
 			ctx,
 			snap,
 			v.Channels,
 			v.Group,
-			impact.PlanOptions{
-				Picks:   picks,
-				Hidden:  req.Hidden,
-				Visible: snap.Allowed,
-			},
+			impact.PlanOptions{Picks: picks},
 		)
-		if err != nil {
-			return Response{}, err
-		}
-		return respond(req.Change, plan), nil
 	}
 	records, err := deleted(req.Change)
 	if err != nil {
-		return Response{}, err
+		return impact.Plan{}, err
 	}
 	picks, err := parsePicks(req.Picks)
 	if err != nil {
-		return Response{}, err
+		return impact.Plan{}, err
 	}
-	plan, err := s.cfg.Impact.Plan(ctx, snap, records, impact.PlanOptions{
-		Picks:   picks,
-		Hidden:  req.Hidden,
-		Visible: snap.Allowed,
-	})
-	if err != nil {
-		return Response{}, err
-	}
-	return Response{Variant: DeleteResponse{Plan: plan}}, nil
+	return s.cfg.Impact.Plan(ctx, snap, records, impact.PlanOptions{Picks: picks})
 }
 
 // ApplyHandler returns the apply route on binder. It plans and applies the change and
@@ -235,8 +304,10 @@ func (s *Service) Plan(
 // type of the change. When the delete must stop records first, such as running tasks,
 // it runs the write once and rolls it back, then stops them outside any transaction, so
 // a write that its checks refuse stops nothing. As the plan route does, it refuses a
-// change that names a record the subject cannot retrieve, before it plans. A denial on
-// a record that the subject cannot retrieve and did not name names no record.
+// change that names a record the subject cannot retrieve, before it plans, and a plan
+// that the plan route refuses, in the response or in an impact.PlanChangedError, before
+// it commits. A denial on a record that the subject cannot retrieve and did not name
+// names no record.
 func (s *Service) ApplyHandler(
 	binder *bind.Service,
 ) freighter.UnaryHandler[ApplyRequest, Response] {
@@ -249,55 +320,20 @@ func (s *Service) ApplyHandler(
 			req ApplyRequest,
 		) (impact.Plan, error) {
 			visible = retrievable
-			switch v := req.Change.Variant.(type) {
-			case DeleteGroupsChange:
-				if err := noPicks(req.Picks, req.Hidden); err != nil {
-					return impact.Plan{}, err
+			plan, err := s.applyOf(ctx, tx, req)
+			if changed, ok := errors.AsType[impact.PlanChangedError](err); ok {
+				denied := s.refuse(ctx, s.cfg.DB, changed.Plan, retrievable)
+				if denied != nil {
+					return impact.Plan{}, denied
 				}
-				return s.cfg.Tree.ApplyDelete(ctx, tx, v.Groups, req.Token, retrievable)
-			case UngroupGroupsChange:
-				if err := noPicks(req.Picks, req.Hidden); err != nil {
-					return impact.Plan{}, err
-				}
-				return s.cfg.Tree.ApplyUngroup(
-					ctx,
-					tx,
-					v.Groups,
-					req.Token,
-					retrievable,
-				)
-			case MoveChannelsChange:
-				picks, err := parsePicks(req.Picks)
-				if err != nil {
-					return impact.Plan{}, err
-				}
-				return s.cfg.Tree.ApplyMove(
-					ctx,
-					tx,
-					v.Channels,
-					v.Group,
-					impact.ApplyOptions{
-						Token:   req.Token,
-						Picks:   picks,
-						Hidden:  req.Hidden,
-						Visible: retrievable,
-					},
-				)
 			}
-			records, err := deleted(req.Change)
 			if err != nil {
 				return impact.Plan{}, err
 			}
-			picks, err := parsePicks(req.Picks)
-			if err != nil {
+			if err = s.refuse(ctx, s.cfg.DB, plan, retrievable); err != nil {
 				return impact.Plan{}, err
 			}
-			return s.cfg.Impact.Apply(ctx, tx, records, impact.ApplyOptions{
-				Token:   req.Token,
-				Picks:   picks,
-				Hidden:  req.Hidden,
-				Visible: retrievable,
-			})
+			return plan, nil
 		}
 		ids, err := bind.Read(binder, s.stopping)(ctx, req)
 		if err != nil {
@@ -321,6 +357,50 @@ func (s *Service) ApplyHandler(
 	}
 }
 
+// applyOf applies req in tx and returns its plan, with no access check on its entries.
+func (s *Service) applyOf(
+	ctx context.Context,
+	tx gorp.Tx,
+	req ApplyRequest,
+) (impact.Plan, error) {
+	switch v := req.Change.Variant.(type) {
+	case DeleteGroupsChange:
+		if err := noPicks(req.Picks); err != nil {
+			return impact.Plan{}, err
+		}
+		return s.cfg.Tree.ApplyDelete(ctx, tx, v.Groups, req.Token)
+	case UngroupGroupsChange:
+		if err := noPicks(req.Picks); err != nil {
+			return impact.Plan{}, err
+		}
+		return s.cfg.Tree.ApplyUngroup(ctx, tx, v.Groups, req.Token)
+	case MoveChannelsChange:
+		picks, err := parsePicks(req.Picks)
+		if err != nil {
+			return impact.Plan{}, err
+		}
+		return s.cfg.Tree.ApplyMove(
+			ctx,
+			tx,
+			v.Channels,
+			v.Group,
+			impact.ApplyOptions{Token: req.Token, Picks: picks},
+		)
+	}
+	records, err := deleted(req.Change)
+	if err != nil {
+		return impact.Plan{}, err
+	}
+	picks, err := parsePicks(req.Picks)
+	if err != nil {
+		return impact.Plan{}, err
+	}
+	return s.cfg.Impact.Apply(ctx, tx, records, impact.ApplyOptions{
+		Token: req.Token,
+		Picks: picks,
+	})
+}
+
 // stopping returns the records that the delete of req must stop before it deletes, as
 // impact.Service.Stopping does.
 func (s *Service) stopping(
@@ -341,9 +421,7 @@ func (s *Service) stopping(
 		return nil, err
 	}
 	return s.cfg.Impact.Stopping(ctx, snap, records, impact.ApplyOptions{
-		Token:   req.Token,
-		Picks:   picks,
-		Hidden:  req.Hidden,
-		Visible: snap.Allowed,
+		Token: req.Token,
+		Picks: picks,
 	})
 }

@@ -28,9 +28,8 @@ import (
 // entry with the effect retarget, or keep when picked, and the choices retarget and
 // keep. The tombstone is an entry with the effect delete and its path, and offers no
 // choice. A record that holds the deleted channel only through links that a heal leaves
-// counts in Plan.Kept. An entry whose record or path opts.Visible hides counts in
-// Plan.Hidden. A pick that its entry does not offer, or a folder that is not a channel
-// folder, fails with a validation error.
+// counts in Plan.Kept. A pick that its entry does not offer, or a folder that is not a
+// channel folder, fails with a validation error.
 func (s *Service) PlanMove(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -42,7 +41,7 @@ func (s *Service) PlanMove(
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	p, _, err := s.planMove(ctx, snap, keys, to, chosen, opts.Visible)
+	p, _, err := s.planMove(ctx, snap, keys, to, chosen)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -63,15 +62,11 @@ func (s *Service) ApplyMove(
 	to *group.Key,
 	opts impact.ApplyOptions,
 ) (impact.Plan, error) {
-	chosen, err := impact.NewPicks(impact.PlanOptions{
-		Picks:   opts.Picks,
-		Hidden:  opts.Hidden,
-		Visible: opts.Visible,
-	})
+	chosen, err := impact.NewPicks(impact.PlanOptions{Picks: opts.Picks})
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	p, h, err := s.planMove(ctx, tx, keys, to, chosen, opts.Visible)
+	p, h, err := s.planMove(ctx, tx, keys, to, chosen)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -197,7 +192,6 @@ func (s *Service) planMove(
 	keys []channel.Key,
 	to *group.Key,
 	chosen impact.Picks,
-	visible func(resource.ID) bool,
 ) (impact.Plan, healing, error) {
 	records := channel.ResourceIDsFromKeys(keys)
 	if to != nil {
@@ -211,13 +205,11 @@ func (s *Service) planMove(
 	for _, k := range keys {
 		moves[k] = to
 	}
-	h, err := s.planHeals(ctx, snap, moves, &chosen, visible)
+	h, err := s.planHeals(ctx, snap, moves, &chosen)
 	if err != nil {
 		return impact.Plan{}, healing{}, err
 	}
-	p := impact.Seen(impact.Plan{Entries: h.entries, Kept: h.kept}, records, visible)
-	p.Hidden.Delete += h.hidden
-	return p, h, nil
+	return impact.Plan{Records: records, Entries: h.entries, Kept: h.kept}, h, nil
 }
 
 // healing is the plan of the heals of a move, and what applying it leaves.
@@ -225,11 +217,8 @@ type healing struct {
 	// heals are the heals that the move makes.
 	heals []channel.Heal
 	// entries are the entries of the records that hold a healed tombstone's deleted
-	// channel, and of the healed tombstones that the caller sees, sorted by record.
+	// channel, and of the healed tombstones, sorted by record.
 	entries []impact.Entry
-	// hidden is the number of healed tombstones whose paths hold a folder that the
-	// caller cannot see.
-	hidden uint32
 	// kept is the number of records that hold a deleted channel only through links that
 	// a heal leaves.
 	kept uint32
@@ -245,7 +234,6 @@ func (s *Service) planHeals(
 	snap gorp.Snapshot,
 	moves map[channel.Key]*group.Key,
 	chosen *impact.Picks,
-	visible func(resource.ID) bool,
 ) (healing, error) {
 	heals, err := s.cfg.Channel.Heals(ctx, snap, moves)
 	if err != nil || len(heals) == 0 {
@@ -288,12 +276,11 @@ func (s *Service) planHeals(
 		}
 	}
 	h.kept = uint32(len(kept))
-	shown, hidden, err := s.entries(ctx, snap, tombstones, impact.EffectDelete, visible)
+	deleted, err := s.entries(ctx, snap, tombstones, impact.EffectDelete)
 	if err != nil {
 		return healing{}, err
 	}
-	h.entries = append(h.entries, shown...)
-	h.hidden = uint32(len(hidden))
+	h.entries = append(h.entries, deleted...)
 	slices.SortFunc(h.entries, impact.CompareEntries)
 	return h, nil
 }

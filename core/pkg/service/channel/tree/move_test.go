@@ -385,46 +385,6 @@ var _ = Describe("Move", func() {
 			}))
 		})
 
-		It(
-			"Should count a holder that the caller cannot see, with the hidden pick",
-			func(
-				ctx SpecContext,
-			) {
-				g := createFolder(ctx, nil)
-				dead, p, _ := deletedAt(ctx, &g)
-				live := create(ctx, dead.Name, nil)
-				keys := []channel.Key{live.Key()}
-				visible := func(id resource.ID) bool { return id != panelID(p) }
-				planned := plan(ctx, keys, &g, impact.PlanOptions{Visible: visible})
-				Expect(planned.Entries).To(Equal([]impact.Entry{
-					deleteOf(dead, g.Name+"."+dead.Name),
-				}))
-				Expect(planned.Hidden.Retarget).To(BeEquivalentTo(1))
-				kept := plan(ctx, keys, &g, impact.PlanOptions{
-					Visible: visible,
-					Hidden:  new(impact.EffectKeep),
-				})
-				Expect(kept.Hidden.Keep).To(BeEquivalentTo(1))
-				Expect(kept.Hidden.Retarget).To(BeZero())
-			},
-		)
-
-		It("Should count a healed tombstone behind a folder the caller cannot see",
-			func(ctx SpecContext) {
-				outer := createFolder(ctx, nil)
-				g := createFolder(ctx, &outer)
-				dead, p, _ := deletedAt(ctx, &g)
-				live := create(ctx, dead.Name, nil)
-				planned := plan(ctx, []channel.Key{live.Key()}, &g, impact.PlanOptions{
-					Visible: func(id resource.ID) bool { return id != outer.ResourceID() },
-				})
-				Expect(planned.Entries).To(Equal([]impact.Entry{
-					retargetOf(p, impact.EffectRetarget),
-				}))
-				Expect(planned.Hidden.Delete).To(BeEquivalentTo(1))
-			},
-		)
-
 		It("Should refuse a group that is not a channel folder", func(
 			ctx SpecContext,
 		) {
@@ -643,20 +603,14 @@ var _ = Describe("Move", func() {
 			f := createFolder(ctx, &parent)
 			dead, p, _ := deletedAt(ctx, &parent)
 			live := create(ctx, dead.Name, &f)
-			planned := MustSucceed(svc.PlanUngroup(ctx, db, []group.Key{f.Key}, nil))
+			planned := MustSucceed(svc.PlanUngroup(ctx, db, []group.Key{f.Key}))
 			Expect(planned.Entries).To(Equal([]impact.Entry{
 				deleteOf(dead, parent.Name+"."+dead.Name),
 				{Record: panelID(p), Effect: impact.EffectRetarget},
 			}))
 			Expect(planned.Kept).To(BeEquivalentTo(1))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.ApplyUngroup(
-					ctx,
-					tx,
-					[]group.Key{f.Key},
-					planned.Token,
-					nil,
-				)
+				_, err := svc.ApplyUngroup(ctx, tx, []group.Key{f.Key}, planned.Token)
 				return err
 			})).To(Succeed())
 			Expect(groupOf(ctx, live.Key())).To(Equal(&parent.Key))
