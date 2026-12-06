@@ -163,7 +163,7 @@ describe("secret/validity", () => {
         name: "Token",
         source: "file",
         updated: NOT_BEFORE,
-        fileName: "token",
+        filename: "token",
         rack: 1,
       };
       expect(Validity.describeSecret(s)).toBe("Read from token");

@@ -169,7 +169,7 @@ func (in Input) secret() (Secret, error) {
 	case secret.SourceFile:
 		return Secret{Variant: secret.FileSecret{
 			Base:     base,
-			FileName: filename,
+			Filename: filename,
 			Rack:     in.Rack,
 		}}, nil
 	}
