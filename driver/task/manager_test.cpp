@@ -862,8 +862,8 @@ protected:
         if (manager) {
             manager->stop();
             if (thread.joinable()) thread.join();
-            // A run that returned an error leaves its workers running, and stop does
-            // not stop them, so the manager closes as Rack::run does.
+            // Only close stops the workers that a failed run left running, as in
+            // Rack::run.
             manager->close();
         }
         if (setup_succeeded) { ASSERT_NIL(streamer.close()); }
