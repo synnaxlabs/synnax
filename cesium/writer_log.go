@@ -113,20 +113,24 @@ type keyRange struct {
 	closed bool
 }
 
-// openLogWriter opens a writer of cfg on the pointer log layout. The writer writes one
-// clock and the channels it times, the clock included. It holds db.mu only while it
-// reads the channels of cfg, since the open of the state writer can wait.
+// openLogWriter opens a writer of cfg on the pointer log layout. The writer writes its
+// clock and the channels that the clock times. It holds db.mu only while it reads the
+// channels of cfg, since the open of the state writer can wait.
 func (db *DB) openLogWriter(ctx context.Context, cfg WriterConfig) (*logWriter, error) {
 	w := &logWriter{
 		e:          db.engine,
+		clock:      cfg.Clock,
 		history:    db.historyChanges.Notify,
 		byKey:      make(map[ChannelKey]*logKey, len(cfg.Channels)),
-		unstored:   cfg.Mode == WriterModeStreamOnly,
+		unstored:   cfg.Unstored,
 		lastCommit: cfg.Start,
 	}
 	stateCfg, err := db.readLogChannels(w, cfg)
 	if err != nil {
 		return nil, err
+	}
+	if w.unstored {
+		return w, nil
 	}
 	if err = w.openState(ctx, db, cfg, stateCfg); err != nil {
 		return nil, err
@@ -146,23 +150,26 @@ func (db *DB) readLogChannels(
 	if db.closed.Load() {
 		return state.WriterConfig{}, ErrDBClosed
 	}
+	if clock, ok := db.channelOf(cfg.Clock); !ok {
+		return state.WriterConfig{}, channel.Wrap(cfg.Clock, channel.ErrNotFound)
+	} else if !clock.IsIndex {
+		return state.WriterConfig{}, channel.Wrap(cfg.Clock, errors.Wrap(
+			validate.ErrValidation,
+			"writer clock is not an index",
+		))
+	}
 	keys := make([]state.WriterKey, 0, len(cfg.Channels))
-	for i, key := range cfg.Channels {
+	for _, key := range cfg.Channels {
 		ch, ok := db.channelOf(key)
 		if !ok {
 			return state.WriterConfig{}, channel.Wrap(key, channel.ErrNotFound)
 		}
-		clock := ch.Index
-		if ch.IsIndex {
-			clock = ch.Key
-		}
-		if i == 0 {
-			w.clock = clock
-		} else if clock != w.clock {
-			return state.WriterConfig{}, errors.Wrap(
-				errors.ErrUnsupported,
-				"a writer of the pointer log writes one clock",
-			)
+		if ch.Clock() != cfg.Clock {
+			return state.WriterConfig{}, channel.Wrap(key, errors.Wrapf(
+				validate.ErrValidation,
+				"channel is not timed by the writer clock <%d>",
+				cfg.Clock,
+			))
 		}
 		lk := &logKey{ch: ch, code: telem.CodeOf(ch.DataType)}
 		w.byKey[key] = lk
@@ -198,7 +205,7 @@ func (w *logWriter) openState(
 	if stateCfg.Start.IsZero() {
 		stateCfg.Start = telem.NewTimeStamp(db.clock.Now())
 	}
-	stateCfg.Bounded = cfg.Mode == WriterModePersistOnly
+	stateCfg.Bounded = cfg.Bounded
 	st, err := db.engine.state.OpenWriter(ctx, stateCfg)
 	if err != nil {
 		return err
@@ -332,9 +339,8 @@ func (w *logWriter) validate(fr Frame) (telem.Series, int64, error) {
 		}
 		s := fr.RawSeriesAt(i)
 		// The clock takes int64 stamps too, as the index writer of the old layout does.
-		if s.DataType != lk.ch.DataType &&
-			(k != w.clock || s.DataType != telem.Int64T) {
-			return clock, 0, invalidDataTypeError(lk.ch, s.DataType)
+		if err := lk.ch.ValidateSeries(s); err != nil {
+			return clock, 0, channel.Wrap(k, err)
 		}
 		if lk.frame == w.frames {
 			return clock, 0, oneSeriesPerChannelError(lk.ch)
@@ -375,19 +381,20 @@ func (w *logWriter) missingError() error {
 	return nil
 }
 
-// checkOrder returns the first and last stamps of the clock series s, which must rise
-// strictly, from after the last stamp of the stretch.
+// checkOrder returns the first and last stamps of the clock series s. For a writer that
+// stores samples, they must rise strictly, from after the last stamp of the stretch.
 func (w *logWriter) checkOrder(
 	s telem.Series,
 ) (first, last telem.TimeStamp, err error) {
 	prev := w.last
 	for i := range int(s.Len()) {
 		stamp := s.ValueAt[telem.TimeStamp](i)
-		if (i > 0 || w.number != 0) && stamp <= prev {
+		if !w.unstored && (i > 0 || w.number != 0) && stamp <= prev {
 			return 0, 0, channel.Wrap(w.clock, errors.Wrapf(
 				validate.ErrValidation,
-				"stamp %v must be after %v",
+				"index out of order: timestamp %v at sample %d must be after %v",
 				stamp,
+				i,
 				prev,
 			))
 		}
@@ -496,18 +503,19 @@ func (w *logWriter) putBack() {
 	w.samples, w.number = 0, 0
 }
 
-// commit makes uncommitted samples visible, and returns the end of the samples of the
-// clock. When skip holds the clock with samples, it commits nothing. Otherwise it
-// commits the samples of each key that skip does not hold, and keeps the samples of a
-// held key for a later commit. It returns true when skip holds a key with samples. It
-// reports to history each key whose committed samples lie before data that readers see.
+// commit makes uncommitted samples visible, and returns the end of the last commit of
+// the clock's samples. When skip holds the clock with samples, it commits nothing.
+// Otherwise it commits the samples of each key that skip does not hold, and keeps the
+// samples of a held key for a later commit. It returns true when skip holds a key with
+// samples. It reports to history each key whose committed samples lie before data that
+// readers see.
 func (w *logWriter) commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
 	clock := w.keys[0]
 	if skip != nil && len(clock.ranges) > 0 && skip(w.clock) {
-		return 0, true, nil
+		return w.lastCommit, true, nil
 	}
 	held := false
 	w.batch = w.batch[:0]
@@ -523,10 +531,7 @@ func (w *logWriter) commit(
 		w.batch = append(w.batch, lk)
 	}
 	if len(w.batch) == 0 {
-		if held {
-			return 0, true, nil
-		}
-		return w.lastCommit, false, nil
+		return w.lastCommit, held, nil
 	}
 	if !w.unstored {
 		if err := w.commitRanges(ctx); err != nil {
@@ -549,10 +554,7 @@ func (w *logWriter) commit(
 	if err == nil && len(w.entry.Bytes()) > entryLimit {
 		err = w.sync(ctx)
 	}
-	if held {
-		return 0, true, err
-	}
-	return w.lastCommit, false, err
+	return w.lastCommit, held, err
 }
 
 // commitRanges commits the ranges of the keys of batch, with one record for each range
@@ -789,12 +791,16 @@ func (w *logWriter) flush() error {
 	return err
 }
 
-// close syncs, releases the claims of w, and closes its segment files. After the engine
-// closes, it only closes the files, and returns ErrDBClosed. A failed unlink of a dead
-// segment goes to the error handler, since no write of w depends on it.
+// close syncs, releases the claims of w, and closes its segment files. An unstored
+// writer holds none of them. After the engine closes, close only closes the files, and
+// returns ErrDBClosed. A failed unlink of a dead segment goes to the error handler,
+// since no write of w depends on it.
 func (w *logWriter) close() error {
 	if w.e.closed.Load() {
 		return errors.Join(ErrDBClosed, w.closeFiles())
+	}
+	if w.unstored {
+		return nil
 	}
 	err := w.sync(context.Background())
 	err = errors.Join(err, w.st.Close(), w.closeFiles())
