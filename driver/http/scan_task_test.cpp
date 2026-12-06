@@ -1266,4 +1266,127 @@ TEST(HTTPScanTask, TestConnectionInvalidArgs) {
     EXPECT_NE(ctx->statuses.back().description.find("health_check"), std::string::npos);
 }
 
+namespace {
+/// @brief runs a sample command with args on a new scanner, and returns its status.
+synnax::task::Status
+sample_once(const std::shared_ptr<task::MockContext> &ctx, const x::json::json &args) {
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    task.rack = 1;
+    task.name = "HTTP Scanner";
+    Scanner scanner(ctx, task, std::make_shared<Processor>());
+    synnax::task::Command cmd;
+    cmd.type = SAMPLE_CMD_TYPE;
+    cmd.key = "cmd-1";
+    cmd.args = args;
+    EXPECT_TRUE(scanner.exec(cmd, task, ctx));
+    EXPECT_EQ(ctx->statuses.size(), 1);
+    return ctx->statuses.back();
+}
+
+/// @brief returns the arguments of a sample of a GET of path on base_url.
+x::json::json sample_args(const std::string &base_url, const std::string &path) {
+    return {
+        {"connection",
+         {{"base_url", base_url}, {"timeout_ms", 1000}, {"verify_ssl", false}}},
+        {"endpoint", {{"method", "GET"}, {"path", path}}},
+    };
+}
+}
+
+/// @brief it should answer a sample of a server it cannot reach with an error.
+TEST(HTTPScanTask, SampleUnreachable) {
+    const auto status = sample_once(
+        std::make_shared<task::MockContext>(nullptr),
+        sample_args("http://127.0.0.1:1", "/data")
+    );
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to connect to server");
+    EXPECT_EQ(status.details.cmd, "cmd-1");
+    EXPECT_FALSE(status.details.data.has_value());
+}
+
+/// @brief it should answer a sample that the server rejects with its status code and
+/// the start of its body.
+TEST(HTTPScanTask, SampleNon2xxStatus) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::GET,
+                .path = "/data",
+                .status_code = 503,
+                .response_body = "Service Unavailable",
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+    const auto status = sample_once(
+        std::make_shared<task::MockContext>(nullptr),
+        sample_args(server.base_url(), "/data")
+    );
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Server rejected the request");
+    EXPECT_EQ(
+        status.description,
+        "The server responded with HTTP 503: Service Unavailable"
+    );
+    server.stop();
+}
+
+/// @brief it should refuse to sample a response body larger than
+/// SAMPLE_MAX_RESPONSE_SIZE.
+TEST(HTTPScanTask, SampleResponseTooLarge) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::GET,
+                .path = "/data",
+                .response_body = std::string(SAMPLE_MAX_RESPONSE_SIZE + 1, 'a'),
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+    const auto status = sample_once(
+        std::make_shared<task::MockContext>(nullptr),
+        sample_args(server.base_url(), "/data")
+    );
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Response too large to sample");
+    EXPECT_EQ(status.description, "The response body is larger than 1048576 bytes.");
+    server.stop();
+}
+
+/// @brief it should refuse to sample with the max_response_size of the device when it
+/// is smaller than SAMPLE_MAX_RESPONSE_SIZE.
+TEST(HTTPScanTask, SampleResponseLargerThanDeviceMax) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::GET,
+                .path = "/data",
+                .response_body = std::string(2048, 'a'),
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+    auto args = sample_args(server.base_url(), "/data");
+    args["connection"]["max_response_size"] = 1024;
+    const auto status = sample_once(std::make_shared<task::MockContext>(nullptr), args);
+    EXPECT_EQ(status.message, "Response too large to sample");
+    EXPECT_EQ(status.description, "The response body is larger than 1024 bytes.");
+    server.stop();
+}
+
+/// @brief it should answer a sample command whose arguments do not parse with an
+/// error that names the bad fields.
+TEST(HTTPScanTask, SampleInvalidArgs) {
+    const auto status = sample_once(
+        std::make_shared<task::MockContext>(nullptr),
+        x::json::json::object()
+    );
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to parse sample command");
+    EXPECT_NE(status.description.find("connection"), std::string::npos);
+}
+
 }

@@ -9,12 +9,14 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "client/cpp/http/types.gen.h"
 #include "x/cpp/json/json.h"
 
 #include "driver/common/scan_task.h"
@@ -28,6 +30,9 @@ namespace driver::http {
 const std::string SCAN_TASK_TYPE = INTEGRATION_NAME + "_scan";
 const std::string SCAN_LOG_PREFIX = "[" + INTEGRATION_NAME + ".scan_task]";
 const std::string TEST_CONNECTION_CMD_TYPE = "test_connection";
+const std::string SAMPLE_CMD_TYPE = "sample";
+/// @brief the most bytes of a response body that a sample reads.
+constexpr std::int64_t SAMPLE_MAX_RESPONSE_SIZE = std::int64_t{1} << 20;
 
 /// @brief configuration for the HTTP scanner.
 struct ScanTaskConfig : common::ScanTaskConfig {
@@ -102,6 +107,18 @@ struct ScanCommandArgs {
         health_check(HealthCheckConfig(parser.child("health_check"))) {}
 };
 
+/// @brief arguments for the sample command.
+struct SampleCommandArgs {
+    /// @brief connection configuration of the device to sample.
+    device::ConnectionConfig connection;
+    /// @brief the read endpoint whose request the sample sends once.
+    ::synnax::http::ReadEndpoint endpoint;
+
+    [[nodiscard]] explicit SampleCommandArgs(const x::json::Parser &parser):
+        connection(device::ConnectionConfig(parser.child("connection"))),
+        endpoint(::synnax::http::ReadEndpoint::parse(parser.child("endpoint"))) {}
+};
+
 /// @brief HTTP scanner implementing the common::Scanner interface. Handles device
 /// health monitoring by pinging each HTTP device.
 class Scanner final : public common::Scanner {
@@ -119,7 +136,7 @@ public:
     [[nodiscard]] std::pair<std::vector<synnax::device::Device>, x::errors::Error>
     scan(const common::ScannerContext &scan_ctx) override;
 
-    /// @brief handle HTTP-specific commands (test connection).
+    /// @brief handle HTTP-specific commands (test connection, sample).
     [[nodiscard]] bool exec(
         synnax::task::Command &cmd,
         const synnax::task::Task &task,
@@ -131,8 +148,17 @@ private:
     synnax::task::Task task;
     std::shared_ptr<Processor> processor;
 
+    /// @brief returns an error status that answers cmd.
+    [[nodiscard]] synnax::task::Status
+    command_status(const synnax::task::Command &cmd) const;
+
     /// @brief test connection to an HTTP server.
     void test_connection(const synnax::task::Command &cmd) const;
+
+    /// @brief sends the request of a read endpoint once, and answers with each
+    /// document as a person reads it and the shapes of its JSON documents in the
+    /// details of the status.
+    void sample(const synnax::task::Command &cmd) const;
 
     /// @brief holds a successfully built health check request along with the
     /// information needed to validate the response and update the device status.
