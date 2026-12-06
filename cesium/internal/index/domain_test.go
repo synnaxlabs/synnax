@@ -301,6 +301,12 @@ var _ = Describe("Domain", func() {
 							index.Between[int64](10, 12),
 							nil,
 						),
+						Entry(
+							"Exact, start in domain, end at the end of a later domain",
+							(15*telem.SecondTS).Range(30*telem.SecondTS+1),
+							index.Between[int64](6, 7),
+							nil,
+						),
 					)
 				})
 
