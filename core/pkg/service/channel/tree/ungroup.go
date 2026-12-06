@@ -148,7 +148,7 @@ func (s *Service) planUngroup(
 	for _, c := range members {
 		moves[c.Key()] = u.moves[*c.Group]
 	}
-	if u.heals, err = s.planHeals(ctx, snap, moves, nil); err != nil {
+	if u.heals, err = s.planHeals(ctx, snap, moves, nil, nil); err != nil {
 		return ungrouping{}, err
 	}
 	entries := slices.Concat(drops, u.heals.entries)

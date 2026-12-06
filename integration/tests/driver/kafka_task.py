@@ -22,7 +22,12 @@ from examples.kafka_sim import KafkaSim
 import synnax as sy
 from synnax import kafka
 from tests.driver.simulator_case import CORE_RACK_NAME, SimulatorCase
-from tests.driver.task import ReadTaskCase, WriteTaskCase
+from tests.driver.task import (
+    ReadTaskCase,
+    WriteTaskCase,
+    create_json_read,
+    create_json_write,
+)
 
 BROKER = f"{KafkaSim.host}:{KafkaSim.port}"
 WRITE_TIMEOUT = 20 * sy.TimeSpan.SECOND
@@ -49,27 +54,10 @@ def create_topic(
         each sample with the timestamp of its record.
     :param record_key: The Kafka key of the records. Empty reads every record.
     """
-    fields = list({f.key: f for f, _ in bindings}.values())
-    message = sy.icd.Message(name=topic, payload=sy.icd.JSONPayload(fields=fields))
-    ic = client.icds.create(name=topic, messages=[message])
+    icd, message = create_json_read(client, topic, bindings, index)
     return kafka.ReadTopic(
         name=topic,
-        records=[
-            kafka.ReadRecord(
-                record_key=record_key,
-                icd=ic.key,
-                messages=[
-                    sy.icd.ReadMessage(
-                        message=message.key,
-                        index=None if index is None else index.key,
-                        bindings=[
-                            sy.icd.ReadBinding(field=f.key, channel=ch)
-                            for f, ch in bindings
-                        ],
-                    )
-                ],
-            )
-        ],
+        records=[kafka.ReadRecord(record_key=record_key, icd=icd, messages=[message])],
     )
 
 
@@ -90,22 +78,9 @@ def create_target(
     :param record_key: The Kafka key of the records. Empty sends records with no key.
     """
     name = f"{topic} {record_key}".strip()
-    message = sy.icd.Message(
-        name=name,
-        payload=sy.icd.JSONPayload(fields=[f for f, _ in bindings] + (fields or [])),
-    )
-    ic = client.icds.create(name=name, messages=[message])
+    icd, message = create_json_write(client, name, bindings, fields)
     return kafka.WriteTarget(
-        topic=topic,
-        record_key=record_key,
-        icd=ic.key,
-        message=sy.icd.WriteMessage(
-            message=message.key,
-            bindings=[
-                sy.icd.ChannelWriteBinding(field=f.key, channel=ch)
-                for f, ch in bindings
-            ],
-        ),
+        topic=topic, record_key=record_key, icd=icd, message=message
     )
 
 

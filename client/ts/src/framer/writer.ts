@@ -125,7 +125,7 @@ export const writerConfigZ = intermediateWriterConfigZ.or(
   ),
 );
 
-/** Config for a writer. Pass it to `client.telem.openWriter`. */
+/** Config for a writer. Pass it to `client.openWriter`. */
 export type WriterConfig = z.input<typeof writerConfigZ>;
 
 const reqZ = z.object({

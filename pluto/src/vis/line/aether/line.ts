@@ -467,7 +467,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
   }
 
   /**
-   * @param xWindow - the visible x range. Bounds cover only samples whose x value
+   * @param axisWindow - the visible x range. Bounds cover only samples whose x value
    * falls inside it; when the window is non-finite or clips out every sample, the
    * source's full bounds are used instead.
    * @returns the y bounds of this line's samples inside the window.

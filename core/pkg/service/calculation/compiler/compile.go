@@ -209,10 +209,11 @@ func addReads(
 			g.Functions[0].Inputs,
 			types.Param{Name: sym.Name, Type: *sym.Type.Elem},
 		)
-		addNode(g, sym.Name, "on", xmsgpack.EncodedJSON{"channel": k})
+		key := fmt.Sprintf("read_%d", k)
+		addNode(g, key, "on", xmsgpack.EncodedJSON{"channel": k})
 		addEdge(
 			g,
-			ir.Handle{Node: sym.Name, Param: ir.DefaultOutputParam},
+			ir.Handle{Node: key, Param: ir.DefaultOutputParam},
 			ir.Handle{Node: calculationKey, Param: sym.Name},
 		)
 	}

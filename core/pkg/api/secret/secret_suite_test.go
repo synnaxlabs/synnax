@@ -63,6 +63,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = node.DB
 	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	apiSvc := MustSucceed(apisecret.NewService(apisecret.ServiceConfig{
+		Holders:     svc.TaskHolders,
 		Secret:      svc.Secret,
 		RBAC:        svc.RBAC,
 		Task:        svc.Task,
@@ -71,9 +72,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:          node.DB,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   node.DB,
-		RBAC: svc.RBAC,
-		Held: apiauth.HeldTables(),
+		Holders: svc.TaskHolders,
+		DB:      node.DB,
+		RBAC:    svc.RBAC,
+		Held:    apiauth.HeldTables(),
 	}))
 	create = bind.Write(binder, apiSvc.Create)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)

@@ -189,7 +189,6 @@ func (s span) EndWith(err error, exclude ...error) error {
 	return err
 }
 
-// nopSpan is a span that does nothing.
 type nopSpan struct{}
 
 func (s nopSpan) Key() string { return "" }

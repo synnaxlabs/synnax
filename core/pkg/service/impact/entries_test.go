@@ -127,5 +127,23 @@ var _ = Describe("Entries", func() {
 			Expect(impact.Token("delete_groups", records, impact.Plan{})).
 				ToNot(Equal(impact.Token("ungroup_groups", records, impact.Plan{})))
 		})
+
+		It("Should give one value of a change one token", func() {
+			Expect(impact.Token("rename_group", records, impact.Plan{}, "a")).
+				To(Equal(impact.Token("rename_group", records, impact.Plan{}, "a")))
+		})
+
+		DescribeTable(
+			"Should give two values of a change two tokens",
+			func(a, b []string) {
+				Expect(impact.Token("rename_group", records, impact.Plan{}, a...)).
+					ToNot(Equal(
+						impact.Token("rename_group", records, impact.Plan{}, b...),
+					))
+			},
+			Entry("two names", []string{"a"}, []string{"b"}),
+			Entry("one text split two ways", []string{"ab", ""}, []string{"a", "b"}),
+			Entry("two values in two orders", []string{"a", "b"}, []string{"b", "a"}),
+		)
 	})
 })

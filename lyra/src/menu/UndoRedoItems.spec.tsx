@@ -48,7 +48,7 @@ describe("UndoRedoItems", () => {
 
   it("should show the keys of the undo and redo commands", () => {
     const { c } = renderItems();
-    const [undoHint, redoHint] = c.getAllByLabelText("trigger-indicator");
+    const [undoHint, redoHint] = c.getAllByLabelText("shortcut");
     expect(undoHint.textContent).toBe("CtrlZ");
     expect(redoHint.textContent).toBe("CtrlShiftZ");
   });

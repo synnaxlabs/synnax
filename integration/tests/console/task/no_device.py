@@ -88,7 +88,6 @@ class NoDevice(HardwareCase, ConsoleCase):
         self, ni_ai: AnalogRead, *, rack_name: str, dev_name: str
     ) -> None:
         """Nominal configuration of task"""
-        # Add channel
         ni_ai.add_channel(
             name="new_channel",
             chan_type=analog_input.Voltage,

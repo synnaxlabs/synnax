@@ -46,19 +46,9 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_scan(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task
 ) {
-    common::ConfigureResult result;
-    x::json::Parser parser(task.config);
-    ScanTaskConfig cfg(parser);
-    if (parser.error()) return {std::move(result), parser.error()};
-    result.task = std::make_unique<common::ScanTask>(
-        std::make_unique<Scanner>(ctx, task, devs),
-        ctx,
-        task,
-        x::breaker::default_config(task.name),
-        cfg
-    );
-    result.auto_start = true;
-    return {std::move(result), x::errors::NIL};
+    return common::configure_scan<ScanTaskConfig>(ctx, task, [&](const auto &) {
+        return std::make_unique<Scanner>(ctx, task, devs);
+    });
 }
 
 std::pair<common::ConfigureResult, x::errors::Error> configure_write(

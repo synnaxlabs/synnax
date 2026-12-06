@@ -44,7 +44,7 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	DB *gorp.DB
 	// Signals is the cluster signals provider. When set, every successful
-	// Writer.Apply broadcasts a ScopedAction onto the sy_lineplot_set channel, and
+	// Writer.Apply broadcasts an actions.Scoped onto the sy_lineplot_set channel, and
 	// deletes flow through sy_lineplot_delete.
 	//
 	// [OPTIONAL] - Defaults to nil, which disables signal broadcasting.

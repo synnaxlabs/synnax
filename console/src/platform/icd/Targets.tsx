@@ -55,7 +55,11 @@ import {
 } from "@/platform/icd/payload";
 import type { Messages } from "@/platform/icd/read";
 import { addHomeMessages, createNumbered, removeMade } from "@/platform/icd/sources";
-import { targetNaming } from "@/platform/icd/targetChannels";
+import {
+  commandTargets,
+  othersParams,
+  targetNaming,
+} from "@/platform/icd/targetChannels";
 import { Write } from "@/platform/icd/write";
 import { Task } from "@/platform/task";
 
@@ -95,12 +99,7 @@ const TargetItem = (props: Tree.ItemRenderProps<string>) => {
       label={<TargetLabel icdKey={icdKey} message={message} />}
       off={disabled}
     >
-      <MessageMark
-        icdKey={icdKey}
-        messages={[message]}
-        missingDescription={() => Write.MISSING_DESCRIPTION}
-        written
-      />
+      <MessageMark icdKey={icdKey} messages={[message]} written />
       <Task.EnabledCheckbox path={path.disabled} />
     </Task.Views.TreeGroupItem>
   );
@@ -179,11 +178,7 @@ const TargetDetails = ({ target: key, onAddField, made }: TargetDetailsProps) =>
             formats={payload.FORMATS}
             preview={isPreview}
           />
-          <MessageWarning
-            message={message}
-            missingDescription={Write.MISSING_DESCRIPTION}
-            written
-          />
+          <MessageWarning message={message} written />
           <CycleField
             path={path.period}
             label="Period"
@@ -222,7 +217,7 @@ const duplicate = (target: bus.WriteTarget): bus.WriteTarget => ({
 });
 
 export interface TargetsProps {
-  device: Pick<device.Device, "name"> & {
+  device: Pick<device.Device, "key" | "name"> & {
     properties: { write: Record<string, channel.Key> };
   };
 }
@@ -256,9 +251,12 @@ const Panes = ({
   const targets = PForm.useFieldValue(TARGETS);
   const addDisabledReason = useAddDisabledReason(targets);
   const commandChannelsOf = Write.useCommandChannels();
-  const specs = targets
-    .filter(({ disabled }) => !disabled)
-    .flatMap((t) => commandChannelsOf(t, targetNaming(prefix, targets, t.key)));
+  const others = Write.useOthers(device.key, othersParams(prefix));
+  const specs = commandChannelsOf(
+    commandTargets(prefix, targets),
+    device.properties.write,
+    others,
+  );
   const plans = Task.useCommandChannelPlans(device.properties.write, specs);
   const messageOf = (target: bus.WriteTarget): Write.TargetMessage => ({
     icd: target.icd,

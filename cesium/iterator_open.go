@@ -39,16 +39,25 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		}
 	}()
 	for _, key := range cfg.Channels {
-		uDB, ok := db.mu.dbs.unary[key]
-		if !ok {
-			return nil, channel.Wrap(key, channel.ErrNotFound)
-		}
-		u, err := uDB.OpenIterator(unary.IteratorConfig{
+		ucfg := unary.IteratorConfig{
 			Bounds:        cfg.Bounds,
 			AutoChunkSize: cfg.AutoChunkSize,
 			Reduction:     cfg.Reduction,
 			Cache:         cache,
-		})
+		}
+		if db.engine != nil {
+			iter, iterErr := db.openLogIterator(key, ucfg)
+			if iterErr != nil {
+				return nil, iterErr
+			}
+			internal = append(internal, iter)
+			continue
+		}
+		uDB, ok := db.mu.dbs.unary[key]
+		if !ok {
+			return nil, channel.Wrap(key, channel.ErrNotFound)
+		}
+		u, err := uDB.OpenIterator(ucfg)
 		if err != nil {
 			return nil, err
 		}
@@ -63,4 +72,52 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		ins:       db.Instrumentation,
 		guard:     &db.guard,
 	}, nil
+}
+
+// openLogIterator opens the iterator of key on the pointer log layout, which takes the
+// stamps of a data channel from its clock. The caller holds db.mu.
+func (db *DB) openLogIterator(
+	key ChannelKey,
+	cfg unary.IteratorConfig,
+) (*unary.Iterator, error) {
+	ch, ok := db.mu.channels[key]
+	if !ok {
+		return nil, channel.Wrap(key, channel.ErrNotFound)
+	}
+	clock := ch.Clock()
+	idx := db.mu.channels[clock].idx
+	if idx == nil {
+		// Open skipped the channel file of the clock, which keeps its segments.
+		idx = &index.Domain{
+			Instrumentation: db.Instrumentation,
+			DB:              &logSource{e: db.engine, key: clock},
+		}
+	}
+	return ch.reads.OpenIterator(idx, cfg)
+}
+
+// logChannel is a channel of the pointer log layout, with the reads of its key, which
+// live as long as the channel.
+type logChannel struct {
+	Channel
+	reads *unary.Reads
+	// idx reads the stamps of an index channel, and is nil for a data channel.
+	idx *index.Domain
+}
+
+// newLogChannel returns the logChannel of ch.
+func (db *DB) newLogChannel(ch Channel) logChannel {
+	src := &logSource{e: db.engine, key: ch.Key}
+	lc := logChannel{
+		Channel: ch,
+		reads:   unary.NewReads(db.Instrumentation, ch, src),
+	}
+	if ch.IsIndex {
+		lc.idx = &index.Domain{
+			Instrumentation: db.Instrumentation,
+			DB:              src,
+			Channel:         ch,
+		}
+	}
+	return lc
 }
