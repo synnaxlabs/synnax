@@ -4593,6 +4593,8 @@ protected:
     synnax::rack::Rack rack;
     std::unique_ptr<Manager> manager;
     std::thread thread;
+    /// @brief frees the work that the factory of a spec blocks.
+    std::function<void()> release;
 
     void SetUp() override {
         client = std::make_shared<synnax::Synnax>(new_test_client());
@@ -4600,10 +4602,16 @@ protected:
     }
 
     void TearDown() override {
+        if (release) release();
         if (!manager) return;
         manager->stop();
         if (thread.joinable()) thread.join();
         manager->close();
+        // A detached worker still uses the manager, so it lives until the binary exits,
+        // as in Rack::~Rack.
+        if (manager->worker_detached()) {
+            [[maybe_unused]] const auto *const leaked = manager.release();
+        }
     }
 };
 
@@ -4611,6 +4619,7 @@ protected:
 TEST_F(ShutdownTest, DuringConfiguration) {
     auto factory = std::make_unique<BlockingTaskFactory>();
     auto *f = factory.get();
+    release = [f] { f->release(); };
     manager = std::make_unique<Manager>(
         rack,
         client,
@@ -4645,6 +4654,7 @@ TEST_F(ShutdownTest, DuringConfiguration) {
 TEST_F(ShutdownTest, WithPendingOps) {
     auto factory = std::make_unique<BlockingTaskFactory>();
     auto *f = factory.get();
+    release = [f] { f->release(); };
     manager = std::make_unique<Manager>(
         rack,
         client,
@@ -4735,6 +4745,7 @@ public:
 TEST_F(ShutdownTest, TimeoutDetachesStuckWorkers) {
     auto factory = std::make_unique<BlockingStopFactory>();
     auto *f = factory.get();
+    release = [f] { f->release_all(); };
     // Very short shutdown timeout (500ms) for fast test
     manager = std::make_unique<Manager>(
         rack,
@@ -4770,10 +4781,6 @@ TEST_F(ShutdownTest, TimeoutDetachesStuckWorkers) {
         std::future_status::ready
     );
     EXPECT_TRUE(manager->worker_detached());
-
-    // Release the blocking stop so the detached thread can exit cleanly
-    f->release_all();
-    std::this_thread::sleep_for((100 * x::telem::MILLISECOND).chrono());
 }
 
 /// @brief Task that takes a fixed time to stop - used to test parallel stopping.
@@ -4896,6 +4903,7 @@ public:
 TEST_F(ShutdownTest, StuckWorkerDetach) {
     auto factory = std::make_unique<StuckWorkerFactory>();
     auto *f = factory.get();
+    release = [f] { f->release_all(); };
     manager = std::make_unique<Manager>(
         rack,
         client,
@@ -4932,9 +4940,6 @@ TEST_F(ShutdownTest, StuckWorkerDetach) {
 
     // Should shut down within ~1s (500ms timeout + overhead), not hang forever
     ASSERT_LT(elapsed.milliseconds(), 2000);
-
-    f->release_all();
-    std::this_thread::sleep_for((100 * x::telem::MILLISECOND).chrono());
 }
 
 class ContextCaptureFactory final : public Factory {
