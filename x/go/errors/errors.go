@@ -52,8 +52,8 @@ func Is(err, ref error) bool { return errors.Is(err, ref) }
 // IsAny determines whether any causes the given error or any of its causes is
 // equivalent to one of the reference errors.
 //
-// Note that IsAny returns true if err matches errors.Is for ANY of the reference
-// errors, i.e., this is an OR operation, not an AND operation.
+// IsAny returns true if err matches errors.Is for any of the reference errors, not all
+// of them.
 //
 // As in the Go standard library, an error is considered to match a reference error if
 // it is equal to that target or if it implements a method Is(error) bool such that
@@ -294,7 +294,7 @@ func AsType[E error](err error) (E, bool) {
 // tree.
 //
 // Use this in error encode functions where the reference is always a sentinel. If
-// CheapIs returns a false negative the error simply falls through to roach encoding, so
+// CheapIs returns a false negative the error falls through to roach encoding, so
 // correctness is preserved.
 func CheapIs(err, ref error) bool { return stderrors.Is(err, ref) }
 

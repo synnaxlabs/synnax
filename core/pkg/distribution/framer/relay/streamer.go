@@ -222,8 +222,8 @@ func (s *streamer) awaitOpenAck(ctx context.Context, ack chan struct{}) error {
 // forward applies key updates from the inlet and sends matching frames from responses
 // until the context is canceled or the inlet closes. After a value on missed, it sends
 // a missed marker once it has sent every frame buffered before the drop. The next
-// response after a request that lists keys counts it in Applied. It returns errDropped
-// when responses closes.
+// response after each request counts it in Applied. It returns errDropped when
+// responses closes.
 func (s *streamer) forward(
 	ctx context.Context,
 	sub *subscriber,
@@ -239,8 +239,7 @@ func (s *streamer) forward(
 	// received counts the frames taken from responses. At the top of the loop, the
 	// streamer has forwarded all of them.
 	var received uint64
-	// applied counts the requests that list keys since the last send, which the next
-	// response carries.
+	// applied counts the requests since the last send, which the next response carries.
 	applied := 0
 	send := func(res Response) error {
 		res.Applied, applied = applied, 0
@@ -277,9 +276,7 @@ func (s *streamer) forward(
 			// The keys must change before the demand, so the delta accepts frames for
 			// an added channel as soon as the relay taps it.
 			s.setKeys(req.Keys, req.UntimedKeys)
-			if len(req.Keys) > 0 {
-				applied++
-			}
+			applied++
 			d := demand{addr: s.addr, keys: req.Keys, state: state}
 			if req.AckRequested {
 				d.ack = make(chan struct{})

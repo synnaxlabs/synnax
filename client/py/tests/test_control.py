@@ -477,7 +477,7 @@ class TestController:
             assert "control_set_by_attribute" not in vars(auto)
 
     def test_acquire_raises_when_streamer_fails_to_open(
-        self, client: sy.Synnax, login_info: tuple[str, int, str, str]
+        self, client: sy.Synnax, fresh_client: sy.Synnax
     ) -> None:
         """Should raise the streamer's open error instead of hanging."""
         ch = client.channels.create(
@@ -485,10 +485,7 @@ class TestController:
             data_type=sy.DataType.FLOAT64,
             virtual=True,
         )
-        host, port, username, password = login_info
-        subject = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
-        )
+        subject = fresh_client
 
         async def delete_before_open(
             ctx: freighter.Context, next: freighter.AsyncNext

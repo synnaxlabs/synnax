@@ -125,16 +125,13 @@ func (w WriterConfig) Override(other WriterConfig) WriterConfig {
 type Writer struct {
 	// internal writes telemetry to FS.
 	internal *controlledWriter
-	// onClose is called when the writer is closed.
-	onClose func()
+	onClose  func()
 	// idx is the underlying index for the database that stores locations of domains in
 	// FS.
 	idx *index
-	// fc is the file controller for the writer's FS.
-	fc *fileController
+	fc  *fileController
 	alamos.Instrumentation
 	WriterConfig
-	// fileSize is the writer's file's size
 	fileSize telem.Size
 	// prevCommit is the timestamp for the previous Commit call made to the database.
 	prevCommit telem.TimeStamp

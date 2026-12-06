@@ -6,10 +6,11 @@
   next to the start button. Each shows its icon and "On" or "Off", and its tooltip names
   the setting. They stay, read-only, when the footer hides the start button.
 - A deploy that fails before its start command goes out shows in the task footer, not
-  only in a toast, until the next deploy or a new task status. On a running task the
-  message is "Failed to deploy changes", and the footer description starts with "The
-  task still runs its last deployed config." Rejected: "Failed to start task" there,
-  which reads as if the task stopped.
+  only in a toast, until the next deploy, a new task status, or a change to the config
+  that the deploy tried. A rename keeps it. On a running task the message is "Failed to
+  deploy changes", and the footer description starts with "The task still runs its last
+  deployed config." Rejected: "Failed to start task" there, which reads as if the task
+  stopped.
 - A failed deploy, a reply to a task command, or a problem on the task status toasts
   only if no focused window shows the task's tab when the toast would show. Where the
   tab shows, the footer shows it, and a toast would cover it. A warning waits 5 s, so

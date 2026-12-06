@@ -215,6 +215,16 @@ protected:
         EXPECT_NIL(err);
         return times;
     }
+
+    /// @brief opens a reader of one 16-bit input at 100 Hz that starts the engine.
+    std::pair<std::unique_ptr<Engine::Reader>, x::errors::Error> open_i16_reader() {
+        return this->engine->open_reader(
+            {IN_I16},
+            x::telem::Rate(100),
+            1,
+            this->engine->begin_start(this->cancel)
+        );
+    }
 };
 
 /// @brief runs the engine on a simulated clock, so the bus cycles as fast as the host
@@ -370,12 +380,7 @@ TEST_F(EngineLockTest, LocksTheCycleToTheDistributedClock) {
     this->master->set_dc_sync({sync});
     this->master->set_host_dc(1.005);
     this->master->record_dc(FRAMES);
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     EXPECT_GT(this->share_in_phase(x::telem::MILLISECOND * 5), 0.8);
 }
 
@@ -387,12 +392,7 @@ TEST_F(EngineLockTest, LocksTheCycleOnlyToSYNC0EventsThatMarkData) {
     );
     this->master->set_host_dc(1.005);
     this->master->record_dc(FRAMES);
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     EXPECT_GT(this->share_in_phase(), 0.8);
 }
 
@@ -400,12 +400,7 @@ TEST_F(EngineLockTest, LocksTheCycleOnlyToSYNC0EventsThatMarkData) {
 TEST_F(EngineLockTest, LeavesTheCycleUnlockedWithoutSYNC0) {
     this->master->set_host_dc(1.005);
     this->master->record_dc(FRAMES);
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     EXPECT_LT(this->share_in_phase(), 0.8);
 }
 
@@ -418,14 +413,7 @@ TEST_F(EngineLockTest, LocksTheCycleWhileTheSlavesMoveToOP) {
     this->master->set_start_frames(400);
     this->master->record_dc(FRAMES);
     std::pair<std::unique_ptr<Engine::Reader>, x::errors::Error> res;
-    std::thread start([&] {
-        res = this->engine->open_reader(
-            {IN_I16},
-            x::telem::Rate(100),
-            1,
-            this->engine->begin_start(this->cancel)
-        );
-    });
+    std::thread start([&] { res = this->open_i16_reader(); });
     EXPECT_GT(this->share_in_phase(), 0.8);
     start.join();
     ASSERT_NIL(res.second);
@@ -436,12 +424,7 @@ TEST_F(EngineLockTest, LocksTheCycleWhileTheSlavesMoveToOP) {
 TEST_F(EngineLockTest, ShortFramesAfterTheStartDoNotMoveTheCycle) {
     this->master->set_dc_sync({SYNC0_AT_10MS});
     this->master->set_host_dc(1.005);
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     this->master->inject_receive_error(
         x::errors::Error(errors::WORKING_COUNTER_ERROR, "expected 3, got 1")
     );
@@ -456,12 +439,7 @@ TEST_F(EngineLockTest, LocksTheCycleWhileAnotherSlaveIsOut) {
     this->master->set_dc_sync({SYNC0_AT_10MS});
     this->master->set_host_dc(1.005);
     this->master->set_reference_clock(0);
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     this->master->set_slave_lost(1, true);
     ASSERT_EVENTUALLY_TRUE(
         this->engine->health().size() == 2 && this->engine->health()[1].lost
@@ -478,12 +456,7 @@ TEST_F(EngineLockTest, ShortFramesWhileTheReferenceClockIsOutDoNotMoveTheCycle) 
     this->master->set_dc_sync({SYNC0_AT_10MS});
     this->master->set_host_dc(1.005);
     this->master->set_reference_clock(1);
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     this->master->set_slave_lost(1, true);
     ASSERT_EVENTUALLY_TRUE(
         this->engine->health().size() == 2 && this->engine->health()[1].lost
@@ -495,12 +468,7 @@ TEST_F(EngineLockTest, ShortFramesWhileTheReferenceClockIsOutDoNotMoveTheCycle) 
 
 /// @brief it should return no samples and no error when the breaker stops.
 TEST_F(EngineTest, ReadReturnsNilWhenBreakerStopped) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     this->brk.stop();
     auto frame = frame_of({x::telem::INT16_T}, 1);
     x::telem::Series times(x::telem::TIMESTAMP_T, 1);
@@ -613,12 +581,7 @@ TEST_F(EngineTest, ClosingAWriterKeepsTheLatestCommandOnASharedOutput) {
 
     third.reset();
     // The second sample comes from a cycle after the first one wrote its outputs.
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     for (int i = 0; i < 2; ++i) {
         auto frame = frame_of({x::telem::INT16_T}, 1);
         x::telem::Series times(x::telem::TIMESTAMP_T, 1);
@@ -1088,12 +1051,7 @@ TEST_F(EngineTest, OpeningATaskKeepsTheBusRunning) {
     ));
     ASSERT_NIL(writer->open_tx().write(0, static_cast<int16_t>(0x1234)));
     ASSERT_EVENTUALLY_EQ(this->master->get_output<int16_t>(I16_BYTE), 0x1234);
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     EXPECT_EQ(this->master->call_count("activate"), 1);
     EXPECT_EQ(this->master->call_count("deactivate"), 0);
     EXPECT_EQ(this->master->get_output<int16_t>(I16_BYTE), 0x1234);
@@ -1103,12 +1061,7 @@ TEST_F(EngineTest, OpeningATaskKeepsTheBusRunning) {
 /// @brief it should close a task without a restart of the bus or a gap in the samples
 /// of other tasks.
 TEST_F(EngineTest, ClosingATaskKeepsTheBusRunning) {
-    const auto kept = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto kept = ASSERT_NIL_P(this->open_i16_reader());
     auto closed = ASSERT_NIL_P(this->engine->open_reader(
         {IN_I32},
         x::telem::Rate(100),
@@ -1124,12 +1077,7 @@ TEST_F(EngineTest, ClosingATaskKeepsTheBusRunning) {
 
 /// @brief it should stop the bus and deactivate the master when the last task closes.
 TEST_F(EngineTest, BusStopsWhenTheLastTaskCloses) {
-    auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    auto reader = ASSERT_NIL_P(this->open_i16_reader());
     reader.reset();
     EXPECT_FALSE(this->engine->running());
     EXPECT_EQ(this->engine->cycle_rate(), x::telem::Rate(0));
@@ -1221,12 +1169,7 @@ TEST_F(EngineTest, EntryOffTheRunningImageAsksForARestartOfTheTasks) {
         return std::pair{configs, x::errors::NIL};
     };
     this->engine = std::make_shared<Engine>(NPF_INTERFACE, this->master, cfg);
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     disabled->store(false);
     const auto [late, err] = this->engine->open_reader(
         {on_slave(IN_I16, 1)},
@@ -1286,12 +1229,7 @@ TEST_F(EngineTest, SlaveSettingsErrorFailsTheStart) {
         };
     };
     this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
-    const auto res = this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    );
+    const auto res = this->open_i16_reader();
     ASSERT_OCCURRED_AS(res.second, errors::SLAVE_CONFIG_ERROR);
     EXPECT_EQ(res.second.data(), "invalid settings");
     EXPECT_EQ(this->master->call_count("scan"), 0);
@@ -1798,12 +1736,7 @@ TEST_F(EngineTest, WritesReaderSettingsAsStartupParametersOnStart) {
 
 /// @brief it should write a reader's settings to a bus that another task already runs.
 TEST_F(EngineTest, WritesReaderSettingsToARunningBus) {
-    const auto first = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto first = ASSERT_NIL_P(this->open_i16_reader());
     const auto settings = measurement(0, 6);
     const auto second = ASSERT_NIL_P(this->engine->open_reader(
         {IN_I16},
@@ -1885,12 +1818,7 @@ TEST_F(EngineTest, WritesNoSettingsToASharedSlaveOnARunningBus) {
         };
     };
     this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
-    const auto first = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto first = ASSERT_NIL_P(this->open_i16_reader());
     const auto second = ASSERT_NIL_P(this->engine->open_reader(
         {on_slave(IN_I16, 1)},
         x::telem::Rate(100),
@@ -1957,12 +1885,7 @@ TEST_F(EngineTest, SharedSlaveSettingsDoNotConflict) {
 
 /// @brief it should not write the settings of a reader that the running bus cannot map.
 TEST_F(EngineTest, UnmappedReaderLeavesARunningBusSettingsAlone) {
-    const auto first = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto first = ASSERT_NIL_P(this->open_i16_reader());
     ASSERT_OCCURRED_AS_P(
         this->engine->open_reader(
             {pdo::Entry(0, 0x9999, 1, 16, true, x::telem::INT16_T)},
@@ -2048,12 +1971,7 @@ TEST_F(EngineTest, RefusesAConflictingReaderThatOpenedDuringItsSettingsRead) {
 /// @brief it should let a reader set an object that a closed reader set to another
 /// value.
 TEST_F(EngineTest, ReleasesTheSettingsOfAClosedReader) {
-    auto keep = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    auto keep = ASSERT_NIL_P(this->open_i16_reader());
     auto first = ASSERT_NIL_P(this->engine->open_reader(
         {IN_I16},
         x::telem::Rate(100),
@@ -2075,12 +1993,7 @@ TEST_F(EngineTest, ReleasesTheSettingsOfAClosedReader) {
 /// @brief it should fail to open a reader whose setting a slave on the running bus
 /// rejects.
 TEST_F(EngineTest, FailsAReaderWhoseSettingTheSlaveRejects) {
-    const auto first = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto first = ASSERT_NIL_P(this->open_i16_reader());
     this->master->inject_write_error(
         x::errors::Error(errors::STARTUP_PARAMETER_ERROR, "rejected 0x8040:01")
     );
@@ -2103,12 +2016,7 @@ TEST_F(EngineTest, InitializeErrorPropagates) {
     this->master->inject_scan_error(
         x::errors::Error(errors::MASTER_INIT_ERROR, "init failed")
     );
-    const auto res = this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    );
+    const auto res = this->open_i16_reader();
     ASSERT_OCCURRED_AS(res.second, errors::MASTER_INIT_ERROR);
     EXPECT_EQ(res.second.data(), "Init failed.");
     EXPECT_EQ(this->master->call_count("scan"), 3);
@@ -2139,24 +2047,14 @@ TEST_F(EngineTest, ActivationErrorPropagates) {
 TEST_F(EngineTest, RediscoverOnlyWhileStopped) {
     ASSERT_NIL_P(this->engine->rediscover());
     EXPECT_EQ(this->master->call_count("deactivate"), 1);
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     ASSERT_NIL_P(this->engine->rediscover());
     EXPECT_EQ(this->master->call_count("deactivate"), 1);
 }
 
 /// @brief it should activate the master with the period of the bus rate.
 TEST_F(EngineTest, ActivatesTheMasterWithTheBusPeriod) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     EXPECT_EQ(this->master->plan().period, x::telem::MILLISECOND * 10);
 }
 
@@ -2167,15 +2065,7 @@ TEST_F(EngineTest, SlaveConfigErrorSkipsRetries) {
     this->master->inject_activate_error(
         x::errors::Error(errors::SLAVE_CONFIG_ERROR, "SYNC1 cycle is over the limit")
     );
-    ASSERT_OCCURRED_AS_P(
-        this->engine->open_reader(
-            {IN_I16},
-            x::telem::Rate(100),
-            1,
-            this->engine->begin_start(this->cancel)
-        ),
-        errors::SLAVE_CONFIG_ERROR
-    );
+    ASSERT_OCCURRED_AS_P(this->open_i16_reader(), errors::SLAVE_CONFIG_ERROR);
     EXPECT_EQ(this->master->call_count("activate"), 1);
     EXPECT_FALSE(this->engine->running());
 }
@@ -2186,15 +2076,7 @@ TEST_F(EngineTest, RejectedSettingSkipsRetries) {
     this->master->inject_activate_error(
         x::errors::Error(errors::STARTUP_PARAMETER_REJECTED, "rejected 0x8040:1C")
     );
-    ASSERT_OCCURRED_AS_P(
-        this->engine->open_reader(
-            {IN_I16},
-            x::telem::Rate(100),
-            1,
-            this->engine->begin_start(this->cancel)
-        ),
-        errors::STARTUP_PARAMETER_REJECTED
-    );
+    ASSERT_OCCURRED_AS_P(this->open_i16_reader(), errors::STARTUP_PARAMETER_REJECTED);
     EXPECT_EQ(this->master->call_count("activate"), 1);
     EXPECT_FALSE(this->engine->running());
 }
@@ -2206,15 +2088,7 @@ TEST_F(EngineTest, SettingWithNoResponseIsRetried) {
     this->master->inject_activate_error(
         x::errors::Error(errors::STARTUP_PARAMETER_ERROR, "0x8040:1C: no response")
     );
-    ASSERT_OCCURRED_AS_P(
-        this->engine->open_reader(
-            {IN_I16},
-            x::telem::Rate(100),
-            1,
-            this->engine->begin_start(this->cancel)
-        ),
-        errors::STARTUP_PARAMETER_ERROR
-    );
+    ASSERT_OCCURRED_AS_P(this->open_i16_reader(), errors::STARTUP_PARAMETER_ERROR);
     EXPECT_EQ(this->master->call_count("activate"), 3);
 }
 
@@ -2225,12 +2099,7 @@ TEST_F(EngineTest, StateChangeRefusalSkipsRetries) {
     this->master->inject_activate_error(
         x::errors::Error(errors::STATE_CHANGE_REFUSED, "inconsistent settings")
     );
-    const auto res = this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    );
+    const auto res = this->open_i16_reader();
     ASSERT_OCCURRED_AS(res.second, errors::STATE_CHANGE_REFUSED);
     EXPECT_EQ(res.second.data(), "Inconsistent settings.");
     EXPECT_EQ(this->master->call_count("activate"), 1);
@@ -2242,12 +2111,7 @@ TEST_F(EngineTest, StateChangeRefusalSkipsRetries) {
 TEST_F(EngineTest, StartsWithoutASlaveThatRefusesAState) {
     this->master->add_slave(io_slave(1));
     this->master->refuse(1, REFUSAL);
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     EXPECT_EQ(this->master->call_count("activate"), 2);
     EXPECT_EQ(this->read_times(*reader, 1).size(), 1);
 }
@@ -2257,12 +2121,7 @@ TEST_F(EngineTest, StartsWithoutASlaveThatRefusesAState) {
 TEST_F(EngineTest, StartFailsWhenOnlyASlaveWithoutProcessDataIsLeft) {
     this->master->add_slave({.position = 1, .name = "Coupler"});
     this->master->refuse(0, REFUSAL);
-    auto res = this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    );
+    auto res = this->open_i16_reader();
     EXPECT_EQ(
         res.second.data(),
         "Failed to reach SAFE-OP: refused SAFE-OP: Inconsistent settings."
@@ -2437,12 +2296,7 @@ TEST_F(EngineTest, FailedStartGivesTheLeftOutSlaves) {
     this->master->inject_state_change_error(
         x::errors::Error(errors::STATE_CHANGE_ERROR, "failed to reach OP")
     );
-    auto res = this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    );
+    auto res = this->open_i16_reader();
     EXPECT_EQ(
         res.second.data(),
         "Failed to reach OP. The Driver left out module 1 because it refused SAFE-OP: "
@@ -2461,12 +2315,7 @@ TEST_F(EngineTest, FailedStartGivesTheDCSyncAdviceOfALeftOutSlave) {
     this->master->inject_state_change_error(
         x::errors::Error(errors::STATE_CHANGE_ERROR, "failed to reach OP")
     );
-    auto res = this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    );
+    auto res = this->open_i16_reader();
     EXPECT_EQ(
         res.second.data(),
         "Failed to reach OP. The Driver left out module 1 because it refused SAFE-OP: "
@@ -2487,12 +2336,7 @@ TEST_F(EngineTest, FailedStartGivesTheDCSyncAdviceOnce) {
     this->master->inject_state_change_error(
         x::errors::Error(errors::STATE_CHANGE_ERROR, "failed to reach OP")
     );
-    auto res = this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    );
+    auto res = this->open_i16_reader();
     EXPECT_EQ(
         res.second.data(),
         "Failed to reach OP. The Driver left out module 1 because it refused SAFE-OP: "
@@ -2520,12 +2364,7 @@ TEST_F(EngineTest, FailedStartGivesEachDistinctAdvice) {
     this->master->inject_state_change_error(
         x::errors::Error(errors::STATE_CHANGE_ERROR, "failed to reach OP")
     );
-    auto res = this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    );
+    auto res = this->open_i16_reader();
     EXPECT_EQ(
         res.second.data(),
         "Failed to reach OP. The Driver left out module 1 because it refused SAFE-OP: "
@@ -2542,12 +2381,7 @@ TEST_F(EngineTest, FailedStartGivesEachDistinctAdvice) {
 /// slave refuses SAFE-OP with "Invalid DC SYNC configuration".
 TEST_F(EngineTest, StartFailsWithTheDCSyncAdviceWhenEverySlaveRefuses) {
     this->master->refuse(0, DC_SYNC_REFUSAL);
-    auto res = this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    );
+    auto res = this->open_i16_reader();
     EXPECT_EQ(
         res.second.data(),
         "Failed to reach SAFE-OP: refused SAFE-OP: Invalid DC SYNC configuration. " +
@@ -2560,12 +2394,7 @@ TEST_F(EngineTest, StartFailsWithTheDCSyncAdviceWhenEverySlaveRefuses) {
 TEST_F(EngineTest, TriesALeftOutSlaveAgainAtTheNextStart) {
     this->master->add_slave(io_slave(1));
     this->master->refuse(1, REFUSAL);
-    auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    auto reader = ASSERT_NIL_P(this->open_i16_reader());
     reader.reset();
     this->master->clear_injected_errors();
     const auto other = ASSERT_NIL_P(this->engine->open_reader(
@@ -2597,12 +2426,7 @@ TEST_F(EngineTest, StartsAgainWithASlaveThatRefusedAStaleLayout) {
 /// layout once.
 TEST_F(EngineTest, StartsAgainWithTheOnlySlaveWhenItRefusesAStaleLayout) {
     this->master->refuse(0, STALE_LAYOUT_REFUSAL, 1);
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     EXPECT_EQ(this->master->call_count("activate"), 2);
     EXPECT_EQ(this->read_times(*reader, 1).size(), 1);
 }
@@ -2611,12 +2435,7 @@ TEST_F(EngineTest, StartsAgainWithTheOnlySlaveWhenItRefusesAStaleLayout) {
 TEST_F(EngineTest, LeavesOutASlaveThatRefusesAStaleLayoutTwice) {
     this->master->add_slave(io_slave(1));
     this->master->refuse(1, STALE_LAYOUT_REFUSAL);
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     EXPECT_EQ(this->master->call_count("activate"), 3);
     EXPECT_FALSE(this->master->plan().slaves[1].enabled);
     auto res = this->engine->open_reader(
@@ -2656,12 +2475,7 @@ TEST_F(EngineTest, LeavesOutAnotherRefusalWhileItResetsAStaleLayout) {
 
 /// @brief it should cycle the bus while the slaves move to OP.
 TEST_F(EngineTest, StartCyclesTheBusBeforeTheSlavesReachOP) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     const auto log = this->master->call_log();
     const auto op = std::ranges::find(log, "op");
     ASSERT_NE(op, log.end());
@@ -2675,15 +2489,7 @@ TEST_F(EngineTest, RefusedStartStopsTheCycleBeforeDeactivating) {
     this->master->inject_state_change_error(
         x::errors::Error(errors::STATE_CHANGE_REFUSED, "invalid DC SYNC configuration")
     );
-    ASSERT_OCCURRED_AS_P(
-        this->engine->open_reader(
-            {IN_I16},
-            x::telem::Rate(100),
-            1,
-            this->engine->begin_start(this->cancel)
-        ),
-        errors::STATE_CHANGE_REFUSED
-    );
+    ASSERT_OCCURRED_AS_P(this->open_i16_reader(), errors::STATE_CHANGE_REFUSED);
     const auto log = this->master->call_log();
     EXPECT_GE(std::ranges::count(log, "send"), 1);
     EXPECT_EQ(std::ranges::count(log, "check"), 0);
@@ -2699,15 +2505,7 @@ TEST_F(EngineTest, StartRetriesAfterTheSlavesMissOP) {
     this->master->inject_state_change_error(
         x::errors::Error(errors::STATE_CHANGE_ERROR, "failed to reach OP")
     );
-    ASSERT_OCCURRED_AS_P(
-        this->engine->open_reader(
-            {IN_I16},
-            x::telem::Rate(100),
-            1,
-            this->engine->begin_start(this->cancel)
-        ),
-        errors::STATE_CHANGE_ERROR
-    );
+    ASSERT_OCCURRED_AS_P(this->open_i16_reader(), errors::STATE_CHANGE_ERROR);
     EXPECT_EQ(this->master->call_count("activate"), 3);
     EXPECT_EQ(this->master->call_count("deactivate"), 3);
     EXPECT_EQ(this->master->call_log().back(), "deactivate");
@@ -2729,12 +2527,7 @@ TEST_F(EngineTest, StartStopsRetryingBeforeTheStartTimeout) {
     cfg.host_clock = clock;
     cfg.start_timeout = x::telem::MINUTE;
     this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
-    const auto res = this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    );
+    const auto res = this->open_i16_reader();
     ASSERT_OCCURRED_AS(res.second, errors::ACTIVATION_ERROR);
     EXPECT_EQ(res.second.data(), "Activate failed.");
     // The second try ends at 50 s, so a third would end at 75 s.
@@ -2764,12 +2557,7 @@ TEST_F(EngineTest, StartLeavesOutNoSlaveAfterTheStartTimeout) {
     );
     cfg.start_timeout = x::telem::MINUTE;
     this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
-    const auto res = this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    );
+    const auto res = this->open_i16_reader();
     ASSERT_OCCURRED_AS(res.second, errors::STATE_CHANGE_REFUSED);
     EXPECT_EQ(
         res.second.data(),
@@ -2801,12 +2589,7 @@ TEST_F(EngineTest, StartGetsTheRestOfTheStartTimeout) {
         return std::pair{std::vector<SavedSlave>{}, x::errors::NIL};
     };
     this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
-    const auto res = this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    );
+    const auto res = this->open_i16_reader();
     ASSERT_OCCURRED_AS(res.second, errors::ACTIVATION_ERROR);
     EXPECT_EQ(res.second.data(), "Activate failed.");
     // The first try ends at 50 s, so a second would end at 75 s.
@@ -2883,25 +2666,13 @@ TEST_F(EngineTest, OpenBehindAStartWaitsWhileTheSlavesReachOP) {
     this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
     this->master->hold_activate();
     std::pair<std::unique_ptr<Engine::Reader>, x::errors::Error> first;
-    std::thread opener([this, &first] {
-        first = this->engine->open_reader(
-            {IN_I16},
-            x::telem::Rate(100),
-            1,
-            this->engine->begin_start(this->cancel)
-        );
-    });
+    std::thread opener([this, &first] { first = this->open_i16_reader(); });
     this->master->wait_until_activating();
     std::thread releaser([this] {
         std::this_thread::sleep_for(std::chrono::milliseconds(300));
         this->master->release_activate();
     });
-    auto second = this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    );
+    auto second = this->open_i16_reader();
     releaser.join();
     opener.join();
     ASSERT_NIL(first.second);
@@ -2912,14 +2683,7 @@ TEST_F(EngineTest, OpenBehindAStartWaitsWhileTheSlavesReachOP) {
 /// cancel stops.
 TEST_F(EngineTest, OpenBehindAStartEndsWhenCanceled) {
     this->master->hold_activate();
-    std::thread opener([this] {
-        auto [reader, err] = this->engine->open_reader(
-            {IN_I16},
-            x::telem::Rate(100),
-            1,
-            this->engine->begin_start(this->cancel)
-        );
-    });
+    std::thread opener([this] { auto [reader, err] = this->open_i16_reader(); });
     this->master->wait_until_activating();
     x::breaker::Breaker canceled;
     const auto res = this->engine->open_reader(
@@ -3040,12 +2804,7 @@ TEST_F(EngineTest, OpenAfterItsSettingsReadWaitsWhileTheSlavesReachOP) {
     std::array<std::pair<std::unique_ptr<Engine::Reader>, x::errors::Error>, 2> opens;
     const auto open =
         [&](std::pair<std::unique_ptr<Engine::Reader>, x::errors::Error> &res) {
-            res = this->engine->open_reader(
-                {IN_I16},
-                x::telem::Rate(100),
-                1,
-                this->engine->begin_start(this->cancel)
-            );
+            res = this->open_i16_reader();
             finished++;
         };
     std::thread first(open, std::ref(opens[0]));
@@ -3074,12 +2833,7 @@ TEST_F(EngineTest, StartWithNoTimeLeftFailsBeforeItsFirstTry) {
         return std::pair{std::vector<SavedSlave>{}, x::errors::NIL};
     };
     this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
-    const auto res = this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    );
+    const auto res = this->open_i16_reader();
     ASSERT_OCCURRED_AS(res.second, errors::ACTIVATION_ERROR);
     EXPECT_EQ(res.second.data(), "The start on eth0 ran out of time.");
     EXPECT_EQ(this->master->call_count("activate"), 0);
@@ -3104,25 +2858,13 @@ TEST_F(EngineTest, LateStartBehindAnotherStartNamesTheOtherStart) {
         x::errors::Error(errors::ACTIVATION_ERROR, "activate failed")
     );
     this->master->hold_activate();
-    std::thread first([this] {
-        auto [reader, err] = this->engine->open_reader(
-            {IN_I16},
-            x::telem::Rate(100),
-            1,
-            this->engine->begin_start(this->cancel)
-        );
-    });
+    std::thread first([this] { auto [reader, err] = this->open_i16_reader(); });
     this->master->wait_until_activating();
     std::thread releaser([this] {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
         this->master->release_activate();
     });
-    const auto res = this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    );
+    const auto res = this->open_i16_reader();
     releaser.join();
     first.join();
     ASSERT_OCCURRED_AS(res.second, errors::ACTIVATION_ERROR);
@@ -3176,12 +2918,7 @@ TEST_F(EngineTest, StartRetriesUntilActivationSucceeds) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         this->master->clear_injected_errors();
     });
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     recover.join();
     EXPECT_GE(this->master->call_count("activate"), 2);
     EXPECT_TRUE(this->engine->running());
@@ -3220,12 +2957,7 @@ TEST_F(EngineTest, StartStepCountsOneSlave) {
 
 /// @brief it should report no steps for a start that joins a running bus.
 TEST_F(EngineTest, StartOnARunningBusReportsNoSteps) {
-    const auto first = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto first = ASSERT_NIL_P(this->open_i16_reader());
     StepLog log;
     const auto start = this->engine->begin_start(this->cancel, log.report());
     ASSERT_NIL_P(this->engine->discover(start));
@@ -3337,12 +3069,7 @@ TEST_F(EngineTest, StartBehindAnotherStartReportsTheWait) {
     this->master->hold_activate();
     std::unique_ptr<Engine::Reader> first;
     std::thread opener([this, &first] {
-        first = ASSERT_NIL_P(this->engine->open_reader(
-            {IN_I16},
-            x::telem::Rate(100),
-            1,
-            this->engine->begin_start(this->cancel)
-        ));
+        first = ASSERT_NIL_P(this->open_i16_reader());
     });
     this->master->wait_until_activating();
     StepLog log;
@@ -3364,12 +3091,7 @@ TEST_F(EngineTest, StartBehindAnotherStartReportsTheWait) {
 /// @brief it should return a temporary error while bus cycles fail, and return samples
 /// again when the cycles recover.
 TEST_F(EngineTest, FailedCyclesReturnATemporaryError) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     auto frame = frame_of({x::telem::INT16_T}, 1);
     x::telem::Series times(x::telem::TIMESTAMP_T, 1);
     this->master->inject_receive_error(
@@ -3390,12 +3112,7 @@ TEST_F(EngineTest, FailedCyclesReturnATemporaryError) {
 /// duration of a read, and return samples again once the bus resumes.
 TEST_F(EngineTest, ReadTimesOutWhenTheBusStalls) {
     this->master->stall();
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     auto frame = frame_of({x::telem::INT16_T}, 1);
     x::telem::Series times(x::telem::TIMESTAMP_T, 1);
     const auto err = reader->read(this->brk, frame, times);
@@ -3407,12 +3124,7 @@ TEST_F(EngineTest, ReadTimesOutWhenTheBusStalls) {
 
 /// @brief it should report the samples that failed cycles dropped as a warning.
 TEST_F(EngineTest, DroppedSamplesFromFailedCyclesAreAWarning) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     const auto receives = this->master->call_count("receive");
     this->master->inject_receive_error(
         x::errors::Error(errors::WORKING_COUNTER_ERROR, "expected 3, got 1")
@@ -3428,12 +3140,7 @@ TEST_F(EngineTest, DroppedSamplesFromFailedCyclesAreAWarning) {
 TEST_F(EngineTest, WorkingCounterWarningNamesTheSlavesOutOfOP) {
     this->master->add_slave(io_slave(1));
     this->master->add_slave(io_slave(2));
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     this->master->set_slave_lost(1, true);
     this->master->set_slave_transition_failure(2, slave::State::OP);
     this->master->fault_slave(2, slave::State::SAFE_OP, "Sync manager watchdog");
@@ -3464,12 +3171,7 @@ TEST_F(EngineTest, WorkingCounterWarningNamesTheSlavesOutOfOP) {
 /// returns.
 TEST_F(EngineTest, ShortCycleDropsOnlyTheSamplesOfALostSlave) {
     this->master->add_slave(io_slave(1));
-    const auto kept = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto kept = ASSERT_NIL_P(this->open_i16_reader());
     const auto lost = ASSERT_NIL_P(this->engine->open_reader(
         {on_slave(IN_I16, 1)},
         x::telem::Rate(100),
@@ -3497,12 +3199,7 @@ TEST_F(EngineTest, ShortCycleDropsOnlyTheSamplesOfALostSlave) {
 /// recovery brought to SAFE-OP gives its inputs before the supervisor sees it there.
 TEST_F(EngineTest, ShortCycleOfARecoveredSlaveKeepsTheOtherReaders) {
     this->master->add_slave(io_slave(1));
-    const auto kept = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto kept = ASSERT_NIL_P(this->open_i16_reader());
     this->master->set_slave_lost(1, true);
     ASSERT_EVENTUALLY_TRUE(
         this->engine->health().size() == 2 && this->engine->health()[1].lost
@@ -3519,12 +3216,7 @@ TEST_F(EngineTest, ShortCycleOfARecoveredSlaveKeepsTheOtherReaders) {
 /// recovers, so the other readers keep their samples while it recovers.
 TEST_F(EngineTest, OtherReadersKeepTheirSamplesWhileASlaveRecovers) {
     this->master->add_slave(io_slave(1));
-    const auto kept = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto kept = ASSERT_NIL_P(this->open_i16_reader());
     this->master->hold_recover();
     x::defer::defer release([this] { this->master->release_recover(); });
     this->master->set_slave_state(1, slave::State::INIT);
@@ -3541,12 +3233,7 @@ TEST_F(EngineTest, OtherReadersKeepTheirSamplesWhileASlaveRecovers) {
 /// the outage, since those drop no sample of the slaves in OP.
 TEST_F(EngineTest, FailedCycleWarningKeepsItsReasonThroughAnOutage) {
     this->master->add_slave(io_slave(1));
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     const auto receives = this->master->call_count("receive");
     this->master->inject_receive_error(
         x::errors::Error(errors::CYCLIC_ERROR, "process data receive failed")
@@ -3632,12 +3319,7 @@ TEST_F(EngineTest, WriterNamesAResponsiveSlaveOutOfOP) {
 /// @brief it should warn a writer that opens while its slave is out of OP.
 TEST_F(EngineTest, WriterOpenedWhileItsSlaveIsOutOfOPWarns) {
     this->master->add_slave(io_slave(1));
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     this->master->set_slave_lost(1, true);
     ASSERT_EVENTUALLY_TRUE(
         this->engine->health().size() == 2 && this->engine->health()[1].lost
@@ -3680,12 +3362,7 @@ TEST_F(EngineTest, FullCycleDropsTheSamplesOfASlaveOutOfOP) {
         1,
         this->engine->begin_start(this->cancel)
     ));
-    const auto kept = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto kept = ASSERT_NIL_P(this->open_i16_reader());
     this->master->set_slave_transition_failure(1, slave::State::OP);
     this->master->set_slave_state(1, slave::State::INIT);
     ASSERT_EVENTUALLY_TRUE(
@@ -3727,12 +3404,7 @@ TEST_F(EngineTest, FullCycleDropsASlaveBelowSafeOpBeforeTheSupervisorSeesIt) {
 TEST_F(EngineTest, ShortCycleDropsASlaveBelowSafeOpBeforeTheSupervisorSeesIt) {
     this->master->add_slave(io_slave(1));
     this->master->add_slave(io_slave(2));
-    const auto kept = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto kept = ASSERT_NIL_P(this->open_i16_reader());
     const auto reader = ASSERT_NIL_P(this->engine->open_reader(
         {on_slave(IN_I16, 2)},
         x::telem::Rate(100),
@@ -3762,12 +3434,7 @@ TEST_F(EngineTest, ShortCycleDropsASlaveBelowSafeOpBeforeTheSupervisorSeesIt) {
 TEST_F(EngineTest, ShortCycleDropsALostSlaveBeforeTheSupervisorSeesIt) {
     this->master->add_slave(io_slave(1));
     this->master->add_slave(io_slave(2));
-    const auto kept = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto kept = ASSERT_NIL_P(this->open_i16_reader());
     const auto reader = ASSERT_NIL_P(this->engine->open_reader(
         {on_slave(IN_I16, 2)},
         x::telem::Rate(100),
@@ -3826,12 +3493,7 @@ TEST_F(EngineTest, OtherReadersKeepTheirSamplesWhileAFailedClockRestoreRetries) 
         1,
         this->engine->begin_start(this->cancel)
     ));
-    const auto kept = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto kept = ASSERT_NIL_P(this->open_i16_reader());
     this->master->set_slave_transition_failure(1, slave::State::OP);
     this->master->set_slave_state(1, slave::State::SAFE_OP);
     this->master->fail_dc_restore(1, "clock did not settle");
@@ -3854,12 +3516,7 @@ TEST_F(EngineTest, OtherReadersKeepTheirSamplesWhileAFailedClockRestoreRetries) 
 /// further short than the slaves out of OP explain.
 TEST_F(EngineTest, ShortCycleBeyondTheLostSlavesFailsEveryReader) {
     this->master->add_slave(io_slave(1));
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     this->master->set_slave_lost(1, true);
     ASSERT_EVENTUALLY_TRUE(
         this->engine->health().size() == 2 && this->engine->health()[1].lost
@@ -3883,12 +3540,7 @@ TEST_F(EngineTest, ShortCycleBeyondTheLostSlavesFailsEveryReader) {
 /// short by less than the slaves out of OP miss.
 TEST_F(EngineTest, ShortCycleBelowTheLostSlavesFailsEveryReader) {
     this->master->add_slave(io_slave(1));
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     this->master->set_slave_lost(1, true);
     ASSERT_EVENTUALLY_TRUE(
         this->engine->health().size() == 2 && this->engine->health()[1].lost
@@ -3932,12 +3584,7 @@ TEST_F(EngineTest, ShortCycleBeyondASafeOpSlaveFailsEveryReader) {
 /// @brief it should drop the samples of every reader when the working counter falls
 /// short while every slave is in OP.
 TEST_F(EngineTest, ShortCycleWithEverySlaveInOPFailsEveryReader) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     this->master->set_shortfall(1);
     auto frame = frame_of({x::telem::INT16_T}, 1);
     x::telem::Series times(x::telem::TIMESTAMP_T, 1);
@@ -3953,12 +3600,7 @@ TEST_F(EngineTest, ShortCycleWithEverySlaveInOPFailsEveryReader) {
 /// reason.
 TEST_F(EngineTest, OtherCycleWarningNamesNoSlave) {
     this->master->add_slave(io_slave(1));
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     this->master->set_slave_lost(1, true);
     ASSERT_EVENTUALLY_TRUE(
         this->engine->health().size() == 2 && this->engine->health()[1].lost
@@ -3982,12 +3624,7 @@ TEST_F(EngineTest, FailedCycleWarningHoldsForTenSeconds) {
     Config cfg;
     cfg.host_clock = clock;
     this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     ASSERT_EQ(this->read_times(*reader, 1).size(), 1);
     this->master->stall();
     this->master->wait_until_stalled();
@@ -4055,12 +3692,7 @@ TEST_F(EngineTest, LostSlaveWarningHoldsForTenSeconds) {
 /// @brief it should give the latest reason of a run of failed cycles in the warning, as
 /// the reason can change before a cycle succeeds.
 TEST_F(EngineTest, FailedCycleWarningGivesTheLatestReason) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     auto receives = this->master->call_count("receive");
     this->master->inject_receive_error(x::errors::Error(errors::CYCLIC_ERROR, "first"));
     ASSERT_EVENTUALLY_GE(this->master->call_count("receive"), receives + 3);
@@ -4077,12 +3709,7 @@ TEST_F(EngineTest, FailedCycleWarningGivesTheLatestReason) {
 /// @brief it should report the samples a reader dropped because it fell behind the bus
 /// as a warning.
 TEST_F(EngineTest, ReaderThatFallsBehindGetsAWarning) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     std::string warning;
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
         !(warning = reader->warning()).empty(),
@@ -4140,12 +3767,7 @@ TEST_F(EngineTest, BusRateIsTheCommonMultipleOfReadRates) {
 /// @brief it should run the bus at the smallest multiple of the read rates that is at
 /// least the rate of the fastest writer.
 TEST_F(EngineTest, BusRateCoversTheFastestWriter) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     const auto writer = ASSERT_NIL_P(this->engine->open_writer(
         {{OUT_I16, 0}},
         x::telem::Rate(250),
@@ -4223,12 +3845,7 @@ TEST_F(EngineTest, BusSlowsDownWhenAFasterTaskCloses) {
 /// sync, until every task on the port stops.
 TEST_F(EngineTest, RefusesANewRateWhileASlaveRunsDCSync) {
     this->master->set_dc_sync({SYNC0_AT_10MS});
-    auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    auto reader = ASSERT_NIL_P(this->open_i16_reader());
     const auto res = this->engine->open_writer(
         {{OUT_I16, 0}},
         x::telem::Rate(250),
@@ -4255,12 +3872,7 @@ TEST_F(EngineTest, RefusesANewRateWhileASlaveRunsDCSync) {
 /// while a slave runs DC sync.
 TEST_F(EngineTest, RefusesAReaderAtANewRateWhileASlaveRunsDCSync) {
     this->master->set_dc_sync({SYNC0_AT_10MS});
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     const auto res = this->engine->open_reader(
         {IN_I32},
         x::telem::Rate(300),
@@ -4286,12 +3898,7 @@ TEST_F(EngineTest, KeepsTheRateWhileASlaveRunsDCSync) {
         x::telem::Rate(1000),
         this->engine->begin_start(this->cancel)
     ));
-    const auto slow = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto slow = ASSERT_NIL_P(this->open_i16_reader());
     ASSERT_EQ(this->engine->cycle_rate(), x::telem::Rate(1000));
     writer.reset();
     EXPECT_EQ(this->engine->cycle_rate(), x::telem::Rate(1000));
@@ -4310,12 +3917,7 @@ TEST_F(EngineTest, KeepsTheRateWhileASlaveRunsAFastSYNC0) {
     this->master->set_dc_sync(
         {{.assign_activate = 0x0700, .sync0_cycle = 1'000, .sync1_cycle = 9'999'000}}
     );
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     ASSERT_OCCURRED_AS_P(
         this->engine->open_writer(
             {{OUT_I16, 0}},
@@ -4336,12 +3938,7 @@ TEST_F(EngineTest, HealthReportsEachEnabledSlave) {
         this->master,
         disabling(io_slave(1))
     );
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     ASSERT_EVENTUALLY_EQ(this->engine->health().size(), 1);
     EXPECT_EQ(
         this->engine->health()[0],
@@ -4354,12 +3951,7 @@ TEST_F(EngineTest, HealthReportsEachEnabledSlave) {
 TEST_F(EngineTest, HealthReportsALeftOutSlave) {
     this->master->add_slave(io_slave(1));
     this->master->refuse(1, REFUSAL);
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     ASSERT_EVENTUALLY_EQ(this->engine->health().size(), 2);
     EXPECT_EQ(
         this->engine->health()[1],
@@ -4370,12 +3962,7 @@ TEST_F(EngineTest, HealthReportsALeftOutSlave) {
 /// @brief it should report a faulted slave in its health, then return the slave to OP
 /// while the bus keeps running.
 TEST_F(EngineTest, FaultedSlaveReturnsToOpWhileTheBusRuns) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     this->master->set_slave_transition_failure(0, slave::State::OP);
     this->master->fault_slave(0, slave::State::SAFE_OP, "Sync manager watchdog");
     const slave::Health faulted{
@@ -4398,12 +3985,7 @@ TEST_F(EngineTest, FaultedSlaveReturnsToOpWhileTheBusRuns) {
 
 /// @brief it should report no health when the bus stops.
 TEST_F(EngineTest, HealthIsEmptyWhenTheBusStops) {
-    auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    auto reader = ASSERT_NIL_P(this->open_i16_reader());
     ASSERT_EVENTUALLY_EQ(this->engine->health().size(), 1);
     reader.reset();
     EXPECT_TRUE(this->engine->health().empty());
@@ -4611,12 +4193,7 @@ TEST_F(EngineTest, StartStampsASlaveThatRestartedSinceTheLastScan) {
     clock.sleep(x::telem::SECOND);
     this->master->restart_slave(1);
     this->master->clear_call_log();
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     const auto calls = this->master->call_log();
     ASSERT_GE(calls.size(), 3);
     EXPECT_EQ(
@@ -4633,12 +4210,7 @@ TEST_F(EngineTest, StartStampsASlaveThatRestartedSinceTheLastScan) {
 /// runs as restarted, as a slave does after a power restart.
 TEST_F(EngineTest, RunningBusCountsASlaveBackInInitOrBootAsRestarted) {
     this->master->add_slave(io_slave(1));
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     const auto restart = [this](const slave::State state) {
         this->master->set_slave_lost(1, true);
         ASSERT_EVENTUALLY_TRUE(
@@ -4669,12 +4241,7 @@ TEST_F(EngineTest, RunningBusCountsASlaveBackInInitOrBootAsRestarted) {
 TEST_F(EngineTest, RunningBusReadsAStartingSlaveAgain) {
     this->master->add_slave(io_slave(1));
     this->master->set_starting(1, true);
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     EXPECT_TRUE(ASSERT_NIL_P(this->engine->discover())[1].status.starting);
     this->master->set_starting(1, false);
     EXPECT_FALSE(ASSERT_NIL_P(this->engine->rediscover())[1].status.starting);
@@ -4688,12 +4255,7 @@ TEST_F(EngineTest, RunningBusReadsAStartingSlaveAgain) {
 TEST_F(EngineTest, RunningBusCountsARestartOfASlaveThatItReadAgain) {
     this->master->add_slave(io_slave(1));
     this->master->set_starting(1, true);
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     this->master->set_slave_serial(1, 7);
     this->master->set_starting(1, false);
     auto slaves = ASSERT_NIL_P(this->engine->discover());
@@ -4718,12 +4280,7 @@ TEST_F(EngineTest, StopCountsALeftOutSlaveThatRestartedAsRestarted) {
     this->master->add_slave(io_slave(1));
     ASSERT_NIL_P(this->engine->discover());
     this->master->refuse(1, REFUSAL);
-    auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    auto reader = ASSERT_NIL_P(this->open_i16_reader());
     ASSERT_EVENTUALLY_TRUE(
         this->engine->health().size() == 2 && this->engine->health()[1].refusal
     );
@@ -4746,12 +4303,7 @@ TEST_F(EngineTest, StopCountsADisabledSlaveThatRestartedAsRestarted) {
         this->master,
         disabling(io_slave(1))
     );
-    auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    auto reader = ASSERT_NIL_P(this->open_i16_reader());
     const auto back = x::telem::TimeStamp::now();
     this->master->restart_slave(1);
     reader.reset();
@@ -4766,12 +4318,7 @@ TEST_F(EngineTest, StopCountsADisabledSlaveThatRestartedAsRestarted) {
 /// time when a later scan finds it, as it restarts when its power returns.
 TEST_F(EngineTest, StopGivesASlaveOffTheBusANewRestartTimeWhenItReturns) {
     this->master->add_slave(io_slave(1));
-    auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    auto reader = ASSERT_NIL_P(this->open_i16_reader());
     const auto off = x::telem::TimeStamp::now();
     this->master->remove_slave(1);
     reader.reset();
@@ -4788,12 +4335,7 @@ TEST_F(EngineTest, StopGivesASlaveOffTheBusANewRestartTimeWhenItReturns) {
 /// whole bus was off at a stop.
 TEST_F(EngineTest, StopWithTheWholeBusOffGivesEachSlaveANewRestartTime) {
     this->master->add_slave(io_slave(1));
-    auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    auto reader = ASSERT_NIL_P(this->open_i16_reader());
     this->master->remove_slave(1);
     this->master->inject_scan_error(
         x::errors::Error(errors::NO_SLAVES_FOUND, "No EtherCAT modules found on eth0.")
@@ -4846,12 +4388,7 @@ TEST_F(EngineTest, BlockedRepliesKeepTheRestartTimes) {
 /// @brief it should not scan the bus at a stop when the same slaves still answer.
 TEST_F(EngineTest, StopScansOnlyWhenTheSlaveCountChanged) {
     this->master->add_slave(io_slave(1));
-    auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    auto reader = ASSERT_NIL_P(this->open_i16_reader());
     this->master->clear_call_log();
     reader.reset();
     ASSERT_EVENTUALLY_FALSE(this->engine->running());
@@ -4862,12 +4399,7 @@ TEST_F(EngineTest, StopScansOnlyWhenTheSlaveCountChanged) {
 /// as restarted, as SOEM reports a slave stuck in INIT that still answers.
 TEST_F(EngineTest, StopCountsAStuckSlaveOnTheRunningBusAsNotRestarted) {
     this->master->add_slave(io_slave(1));
-    auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    auto reader = ASSERT_NIL_P(this->open_i16_reader());
     const auto back = x::telem::TimeStamp::now();
     this->master->set_slave_transition_failure(1, slave::State::OP);
     this->master->set_slave_state(1, slave::State::INIT);
@@ -4887,12 +4419,7 @@ TEST_F(EngineTest, StopCountsAStuckSlaveOnTheRunningBusAsNotRestarted) {
 /// runs as restarted, as a slave does after a cable pull.
 TEST_F(EngineTest, RunningBusCountsASlaveBackInSafeOpAsNotRestarted) {
     this->master->add_slave(io_slave(1));
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     this->master->set_slave_lost(1, true);
     ASSERT_EVENTUALLY_TRUE(
         this->engine->health().size() == 2 && this->engine->health()[1].lost
@@ -4913,12 +4440,7 @@ TEST_F(EngineTest, RunningBusCountsASlaveBackInSafeOpAsNotRestarted) {
 /// restarted.
 TEST_F(EngineTest, RunningBusCountsASlaveInInitThatStillAnswersAsNotRestarted) {
     this->master->add_slave(io_slave(1));
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     const auto back = x::telem::TimeStamp::now();
     this->master->set_slave_transition_failure(1, slave::State::OP);
     this->master->set_slave_state(1, slave::State::INIT);
@@ -4953,12 +4475,7 @@ TEST_F(EngineTest, StartAndStopKeepTheRestartTimes) {
     const auto first = ASSERT_NIL_P(this->engine->discover())[0].restarted_at;
     ASSERT_TRUE(first.has_value());
     {
-        const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-            {IN_I16},
-            x::telem::Rate(100),
-            1,
-            this->engine->begin_start(this->cancel)
-        ));
+        const auto reader = ASSERT_NIL_P(this->open_i16_reader());
         EXPECT_EQ(ASSERT_NIL_P(this->engine->discover())[0].restarted_at, first);
     }
     EXPECT_EQ(ASSERT_NIL_P(this->engine->rediscover())[0].restarted_at, first);
@@ -4973,12 +4490,7 @@ TEST_F(EngineTest, DiscoverGivesNoRestartTimeWhenTheMasterSeesNone) {
 
 /// @brief it should not check the bus or discover slaves while the bus runs.
 TEST_F(EngineTest, DiscoverDoesNotRediscoverWhileTheBusRuns) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     this->master->restart_slave(0);
     this->master->clear_call_log();
     ASSERT_NIL_P(this->engine->discover());
@@ -5095,12 +4607,7 @@ TEST_F(EngineTest, ConfigureRefusesASlaveThatIsNotOnTheBus) {
 
 /// @brief it should refuse to write to a slave while a task runs the bus.
 TEST_F(EngineTest, ConfigureRefusesWhileTheBusRuns) {
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     this->master->clear_call_log();
     const auto err = this->engine->configure(io_slave(0), standalone);
     ASSERT_OCCURRED_AS(err, errors::SLAVE_CONFIG_ERROR);
@@ -5112,14 +4619,7 @@ TEST_F(EngineTest, ConfigureRefusesWhileTheBusRuns) {
 /// waiting for the start to end.
 TEST_F(EngineTest, ConfigureRefusesAtOnceWhileATaskStartsTheBus) {
     this->master->hold_activate();
-    std::thread opener([this] {
-        auto [reader, err] = this->engine->open_reader(
-            {IN_I16},
-            x::telem::Rate(100),
-            1,
-            this->engine->begin_start(this->cancel)
-        );
-    });
+    std::thread opener([this] { auto [reader, err] = this->open_i16_reader(); });
     this->master->wait_until_activating();
     const auto err = this->engine->configure(io_slave(0), standalone);
     this->master->release_activate();
@@ -5149,12 +4649,7 @@ TEST_F(EngineTest, MessagesUseTheNameOfTheMaster) {
     this->master->set_name("Ethernet 2");
     this->engine = std::make_shared<Engine>(NPF_INTERFACE, this->master);
     EXPECT_EQ(this->engine->name(), "Ethernet 2");
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     const auto err = this->engine->configure(io_slave(0), standalone);
     ASSERT_OCCURRED_AS(err, errors::SLAVE_CONFIG_ERROR);
     EXPECT_EQ(err.data(), "A task uses Ethernet 2. Stop the tasks that use it first.");
@@ -5174,12 +4669,7 @@ TEST_F(EngineTest, ConfigureReturnsTheErrorOfTheWrite) {
 /// @brief it should read an object of a slave while a task runs the bus.
 TEST_F(EngineTest, ReadsAnObjectWhileTheBusRuns) {
     this->master->set_object(0, 0x8040, 0x1c, 0x40a00000);
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        1,
-        this->engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_i16_reader());
     this->read_times(*reader, 1);
     EXPECT_EQ(ASSERT_NIL_P(this->engine->read(0, 0x8040, 0x1c)), 0x40a00000);
 }

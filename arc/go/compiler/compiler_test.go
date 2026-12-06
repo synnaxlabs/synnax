@@ -1032,6 +1032,38 @@ var _ = Describe("Compiler", func() {
 			Expect(outValue).To(Equal(uint64(13))) // Should be 10 + 3
 		})
 
+		It("Should reject a named output that holds a series", func(ctx SpecContext) {
+			prog := MustSucceed(text.Parse(text.Text{
+				Raw: "func f() (out series i64) {\n\tout = [1, 2]\n}",
+			}))
+			inter, diag := text.Analyze(ctx, prog, NewRoot(nil))
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(compiler.Compile(ctx, inter)).Error().To(MatchError(ContainSubstring(
+				`function f has output "out" of type series i64, which a named output ` +
+					"cannot hold",
+			)))
+		})
+
+		It("Should route a compound assignment to a named output", func(
+			ctx SpecContext,
+		) {
+			output := MustSucceed(compile(ctx, `
+			func sum() {x i64, y i64} (out i64) {
+				out = x
+				out += y
+			}
+			`))
+			mod := MustSucceed(r.Instantiate(ctx, output.WASM))
+			MustSucceed(mod.ExportedFunction("sum").Call(ctx, 10, 3))
+			mem := mod.Memory()
+			dirtyFlags, ok := mem.ReadUint64Le(0x1000)
+			Expect(ok).To(BeTrue())
+			Expect(dirtyFlags).To(Equal(uint64(1)))
+			outValue, ok := mem.ReadUint64Le(0x1008)
+			Expect(ok).To(BeTrue())
+			Expect(outValue).To(Equal(uint64(13)))
+		})
+
 		It("Should compile a basic multi-output function", func(ctx SpecContext) {
 			output := MustSucceed(compile(ctx, `
 			func classifier() {value i64} (high i64, low i64) {
@@ -1768,6 +1800,47 @@ var _ = Describe("Compiler", func() {
 			},
 			Entry("true and", "true and (i32(1) / zero) > i32(0)"),
 			Entry("false or", "false or (i32(1) / zero) > i32(0)"),
+		)
+	})
+
+	Describe("Non-boolean conditions", func() {
+		encode := map[string]func(float64) uint64{
+			"i64": func(v float64) uint64 { return uint64(int64(v)) },
+			"u64": func(v float64) uint64 { return uint64(v) },
+			"f32": func(v float64) uint64 { return api.EncodeF32(float32(v)) },
+			"f64": api.EncodeF64,
+		}
+		bodies := map[string]string{
+			"if":      "if x { return 1 }\nreturn 0",
+			"else if": "if false { return 2 } else if x { return 1 }\nreturn 0",
+			"for":     "for x { return 1 }\nreturn 0",
+		}
+		var (
+			typeNames = []string{"i64", "u64", "f32", "f64"}
+			stmts     = []string{"if", "else if", "for"}
+		)
+		entries := make([]TableEntry, 0, len(typeNames)*len(stmts))
+		for _, typ := range typeNames {
+			for _, stmt := range stmts {
+				entries = append(entries, Entry(stmt+" on "+typ, typ, stmt))
+			}
+		}
+		DescribeTable(
+			"should be true when the value is not 0",
+			func(ctx SpecContext, typ, stmt string) {
+				output := MustSucceed(compile(ctx, fmt.Sprintf(
+					"func f() {x %s} i32 {\n%s\n}", typ, bodies[stmt],
+				)))
+				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
+				f := mod.ExportedFunction("f")
+				// The bits above an i32 result are undefined.
+				call := func(x float64) uint32 {
+					return uint32(MustSucceed(f.Call(ctx, encode[typ](x)))[0])
+				}
+				Expect(call(0)).To(Equal(uint32(0)))
+				Expect(call(3)).To(Equal(uint32(1)))
+			},
+			entries,
 		)
 	})
 

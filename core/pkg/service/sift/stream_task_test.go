@@ -950,17 +950,30 @@ var _ = Describe("Stream task", func() {
 		Expect(dt.Stop()).To(Succeed())
 	})
 
-	DescribeTable("Should reject an invalid config",
-		func(ctx SpecContext, field, msg string) {
+	DescribeTable(
+		"Should reject an invalid config with a status that names the problem",
+		func(ctx SpecContext, field, msg, description string) {
 			cfg := streamConfig()
 			delete(cfg, field)
 			t.Config = toJSON(cfg)
 			Expect(f.ConfigureTask(ctx, t, driver.NoCommand)).Error().
 				To(MatchError(ContainSubstring(msg)))
+			Expect(taskStatus(ctx, t)).To(HaveField(
+				"Description",
+				description+" Change the config, then deploy the task.",
+			))
 		},
-		Entry("no device", "device", "device: required"),
-		Entry("no asset", "asset", "asset: required"),
-		Entry("no channels", "channels", "channels"),
+		Entry("no device",
+			"device", "device: the task has no device", "The task has no device.",
+		),
+		Entry("no asset",
+			"asset", "asset: the task has no asset", "The task has no asset.",
+		),
+		Entry("no channels",
+			"channels",
+			"channels: the task sends no channels",
+			"The task sends no channels.",
+		),
 	)
 })
 

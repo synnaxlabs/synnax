@@ -16,12 +16,9 @@
 // release turns on a flag whose expression is true when `DESKTOP` is. Each entry names
 // its owner, its Linear umbrella issue, and the release that removes it.
 //
-// Keep each flag its own `export const`: the bundler folds `FLAGS.typedNIDevices` to a
-// literal, but not a property of an object.
+// Keep each flag its own `export const`: the bundler folds `FLAGS.typedOPCUAServers`
+// to a literal, but not a property of an object.
 
-// Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads NI devices from
-// their typed tables. Turns on when the Driver writes them.
-export const typedNIDevices = false;
 // Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads and writes OPC UA
 // servers in their typed table. Turns on when the Driver reads them and the device tree
 // lists them, since an edit from the tree opens the typed form.

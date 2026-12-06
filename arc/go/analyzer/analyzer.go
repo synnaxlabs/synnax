@@ -304,7 +304,7 @@ func findCycleInSCC(
 }
 
 // blockAlwaysCalls returns true if every execution path through the block reaches at
-// least one of the given call sites. Mirrors blockAlwaysReturns in function.go.
+// least one of the given call sites. Mirrors function.BlockAlwaysReturns.
 // O(S * K * D) where S = statements, K = call sites, D = AST depth.
 func blockAlwaysCalls(
 	block parser.IBlockContext,
@@ -337,7 +337,7 @@ func blockAlwaysCalls(
 }
 
 // ifAlwaysCalls returns true if all branches of the if-statement always reach a call
-// site. Mirrors ifStmtAlwaysReturns in function.go.
+// site. Mirrors function.IfStmtAlwaysReturns.
 func ifAlwaysCalls(
 	ifStmt parser.IIfStatementContext,
 	sites []antlr.ParserRuleContext,
