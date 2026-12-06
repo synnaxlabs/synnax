@@ -27,6 +27,7 @@ import { createMessage } from "@/platform/icd/inferred";
 import {
   type Field,
   jsonFields,
+  type Messages,
   retrieveMessages,
   writeFields,
 } from "@/platform/icd/read";
@@ -332,109 +333,140 @@ export const propertiesKey = (
   { key }: Pick<Field, "key">,
 ): string => `${address}#${key}`;
 
+/** A write of a task, with how it keys and names the command channels of its fields. */
+export interface CommandTarget {
+  icd: icd.Key;
+  message: icd.WriteMessage;
+  naming: ChannelNaming;
+  /** A disabled target holds its channels, but gets none. */
+  disabled?: boolean;
+}
+
+const boundChannels = ({ bindings }: icd.WriteMessage): channel.Key[] =>
+  bindings.flatMap((b) => (b.type === "channel" ? [b.channel] : []));
+
 /**
- * @returns the channels that record holds at the address of naming for fields that
- * write no longer has, except those that a field of fields or a binding of write holds.
+ * @returns a function that gives the channels that record holds at an address for
+ * fields that no target has. A channel that a field or a binding of a target holds is
+ * never one.
  */
 const formerChannels = (
   record: Record<string, channel.Key>,
-  naming: ChannelNaming,
-  fields: Field[],
-  write: icd.WriteMessage,
-): channel.Key[] => {
-  const prefix = `${naming.address}#`;
-  // A field key holds no #, so a key of another address never passes.
-  const atAddress = Object.entries(record).filter(
-    ([key]) => key.startsWith(prefix) && !key.slice(prefix.length).includes("#"),
+  targets: { target: CommandTarget; fields: Field[] }[],
+): ((address: string) => channel.Key[]) => {
+  const live = new Set(
+    targets.flatMap(({ target, fields }) =>
+      fields.map((field) => propertiesKey(target.naming, field)),
+    ),
   );
-  const live = new Set(fields.map((field) => propertiesKey(naming, field)));
   const held = new Set([
-    ...atAddress.filter(([key]) => live.has(key)).map(([, ch]) => ch),
-    ...write.bindings.flatMap((b) => (b.type === "channel" ? [b.channel] : [])),
+    ...Object.entries(record)
+      .filter(([key]) => live.has(key))
+      .map(([, ch]) => ch),
+    ...targets.flatMap(({ target }) => boundChannels(target.message)),
   ]);
-  return atAddress
-    .filter(([key, ch]) => !live.has(key) && !held.has(ch))
-    .map(([, ch]) => ch);
+  return (address) => {
+    const prefix = `${address}#`;
+    // A field key holds no #, so a key of another address never passes.
+    return Object.entries(record)
+      .filter(
+        ([key, ch]) =>
+          key.startsWith(prefix) &&
+          !key.slice(prefix.length).includes("#") &&
+          !live.has(key) &&
+          !held.has(ch),
+      )
+      .map(([, ch]) => ch);
+  };
 };
 
+const fieldsOf = (messages: Messages, { icd: key, message }: CommandTarget): Field[] =>
+  writeFields(messages.get(key)?.find((m) => m.key === message.message));
+
 /**
- * @returns each channel binding of write whose field is in fields, with what its
- * command channel needs. A new channel takes the data type of the binding, or the
- * default of its field when the binding names none or one that the field no longer
- * takes. A field that is removed and added again keeps the channel that record holds
- * for it, when that channel has the name of a new one.
+ * @returns each channel binding of each enabled target whose field is in its message,
+ * with what its command channel needs, in the order of targets. A new channel takes the
+ * data type of the binding, or the default of its field when the binding names none or
+ * one that the field no longer takes. A field that is removed and added again keeps the
+ * channel that record holds for it, when that channel has the name of a new one.
  */
 const commandChannels = (
-  fields: Field[],
-  write: icd.WriteMessage,
-  naming: ChannelNaming,
+  targets: CommandTarget[],
+  messages: Messages,
   record: Record<string, channel.Key>,
 ): [icd.ChannelWriteBinding, Task.CommandChannelSpec][] => {
-  const former = formerChannels(record, naming, fields, write);
-  return write.bindings.flatMap(
-    (binding): [icd.ChannelWriteBinding, Task.CommandChannelSpec][] => {
-      if (binding.type !== "channel") return [];
-      const field = fields.find(({ key }) => key === binding.field);
-      // The Core rejects a binding to a field that the message lacks.
-      if (field == null) return [];
-      const { dataType = "" } = binding;
-      const suited = dataType !== "" && encodes(field, dataType);
-      return [
-        [
-          binding,
-          {
-            propertiesKey: propertiesKey(naming, field),
-            channel: binding.channel,
-            name: naming.name(field),
-            dataType: bindingDataType(suited ? binding : {}, field),
-            dataTypes: DataType.ALL.map((dt) => dt.toString()).filter((dt) =>
-              encodes(field, dt),
-            ),
-            former,
-          },
-        ],
-      ];
-    },
-  );
+  const withFields = targets.map((target) => ({
+    target,
+    fields: fieldsOf(messages, target),
+  }));
+  const formerAt = formerChannels(record, withFields);
+  return withFields.flatMap(({ target, fields }) => {
+    if (target.disabled === true) return [];
+    const { naming, message } = target;
+    const former = formerAt(naming.address);
+    return message.bindings.flatMap(
+      (binding): [icd.ChannelWriteBinding, Task.CommandChannelSpec][] => {
+        if (binding.type !== "channel") return [];
+        const field = fields.find(({ key }) => key === binding.field);
+        // The Core rejects a binding to a field that the message lacks.
+        if (field == null) return [];
+        const { dataType = "" } = binding;
+        const suited = dataType !== "" && encodes(field, dataType);
+        return [
+          [
+            binding,
+            {
+              propertiesKey: propertiesKey(naming, field),
+              channel: binding.channel,
+              name: naming.name(field),
+              dataType: bindingDataType(suited ? binding : {}, field),
+              dataTypes: DataType.ALL.map((dt) => dt.toString()).filter((dt) =>
+                encodes(field, dt),
+              ),
+              former,
+            },
+          ],
+        ];
+      },
+    );
+  });
 };
 
 /**
- * @returns a function that gives what the command channel of each channel binding of a
- * write needs, from the fields of the open ICDs, current with each edit, and the write
- * record of the device.
+ * @returns a function that gives what the command channel of each channel binding of
+ * the enabled targets of a task needs, in order, from the fields of the open ICDs,
+ * current with each edit, and the write record of the device.
  */
 export const useCommandChannels = (): ((
-  write: { icd: icd.Key; message: icd.WriteMessage },
-  naming: ChannelNaming,
+  targets: CommandTarget[],
   record: Record<string, channel.Key>,
 ) => Task.CommandChannelSpec[]) => {
   const messages = useMessages();
-  return ({ icd: key, message }, naming, record) =>
-    commandChannels(
-      writeFields(messages.get(key)?.find((m) => m.key === message.message)),
-      message,
-      naming,
-      record,
-    ).map(([, spec]) => spec);
+  return (targets, record) =>
+    commandChannels(targets, messages, record).map(([, spec]) => spec);
 };
 
 /**
- * Gives each channel binding of write a command channel that its field takes: the one
- * it has, the one that record holds at its key, the one that record holds for a field
- * of its name that is gone, or a new one. Changes the bindings of write and the
- * channels of record in place.
+ * Gives each channel binding of each enabled target a command channel that its field
+ * takes, in order: the one it has, the one that record holds at its key, the one that
+ * record holds at its address for a field of its name that no target has, or a new
+ * one. Changes the bindings of targets and the channels of record in place.
  */
 export const configureChannels = async (
   client: Synnax,
   record: Record<string, channel.Key>,
-  write: { icd: icd.Key; message: icd.WriteMessage },
-  naming: ChannelNaming,
+  targets: CommandTarget[],
 ): Promise<void> => {
-  if (!write.message.bindings.some(({ type }) => type === "channel")) return;
-  const messages = await retrieveMessages(client, [write.icd]);
-  const fields = writeFields(
-    messages.get(write.icd)?.find(({ key }) => key === write.message.message),
+  if (!targets.some(({ message }) => boundChannels(message).length > 0)) return;
+  const messages = await retrieveMessages(
+    client,
+    targets.map(({ icd }) => icd),
   );
-  for (const [binding, spec] of commandChannels(fields, write.message, naming, record))
-    binding.channel = await Task.configureCommandChannel(client, record, spec);
+  const channels = commandChannels(targets, messages, record);
+  const keys = await Task.configureCommandChannels(
+    client,
+    record,
+    channels.map(([, spec]) => spec),
+  );
+  channels.forEach(([binding], i) => (binding.channel = keys[i]));
 };

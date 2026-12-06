@@ -303,11 +303,10 @@ const Endpoints = ({
   const sending = endpoints.filter(sendsICD);
   const addDisabledReason = ICD.useAddDisabledReason(sending);
   const commandChannelsOf = ICD.Write.useCommandChannels();
-  const specs = sending
-    .filter(({ disabled }) => !disabled)
-    .flatMap((ep) =>
-      commandChannelsOf(ep, namingOf(device.name, ep), device.properties.write),
-    );
+  const specs = commandChannelsOf(
+    sending.map((ep) => ({ ...ep, naming: namingOf(device.name, ep) })),
+    device.properties.write,
+  );
   const plans = Task.useCommandChannelPlans(device.properties.write, specs);
   const messageOf = (ep: WriteEndpoint): ICD.Write.TargetMessage | null => {
     if (!sendsICD(ep)) return null;
@@ -447,15 +446,13 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   });
   const before = deep.copy(dev.properties);
   try {
-    for (const ep of config.endpoints.filter(sendsICD)) {
-      if (ep.disabled) continue;
-      await ICD.Write.configureChannels(
-        client,
-        dev.properties.write,
-        ep,
-        namingOf(dev.name, ep),
-      );
-    }
+    await ICD.Write.configureChannels(
+      client,
+      dev.properties.write,
+      config.endpoints
+        .filter(sendsICD)
+        .map((ep) => ({ ...ep, naming: namingOf(dev.name, ep) })),
+    );
   } finally {
     await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
   }

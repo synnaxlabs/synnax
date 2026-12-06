@@ -675,6 +675,33 @@ describe("channels", () => {
       expect((await client.channels.retrieve(key)).name).toBe(`${name}_2`);
     });
 
+    it("should give a former channel to the first of two targets that take it", async () => {
+      const name = uniqueName("cmd");
+      const former = await Task.configureCommandChannel(
+        client,
+        {},
+        { propertiesKey: "/old", channel: 0, name, dataType: "float64" },
+      );
+      const specs = ["/a", "/b"].map((propertiesKey) => ({
+        propertiesKey,
+        channel: 0,
+        name,
+        dataType: "float64",
+        dataTypes: ["float64"],
+        former: [former],
+      }));
+      const plans = await Task.planChannels(client, (planner) =>
+        Task.planCommandChannels(planner, {}, specs),
+      );
+      expect(plans.get("/a")).toEqual({ keeps: former });
+      expect(plans.get("/b")).toEqual({ creates: `${name}_2` });
+      const write: Record<string, number> = {};
+      const [a, b] = await Task.configureCommandChannels(client, write, specs);
+      expect(a).toBe(former);
+      expect((await client.channels.retrieve(b)).name).toBe(`${name}_2`);
+      expect(write).toEqual({ "/a": former, "/b": b });
+    });
+
     it("should replace a channel that does not suit the target, and move it", async () => {
       const name = uniqueName("cmd");
       const write: Record<string, number> = {};

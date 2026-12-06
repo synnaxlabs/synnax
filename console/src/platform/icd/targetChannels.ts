@@ -43,12 +43,9 @@ export const configureTargets = async (
   stored: Record<string, channel.Key>,
 ): Promise<void> => {
   const device = channel.escapeInvalidName(dev.name);
-  for (const target of targets)
-    if (!target.disabled)
-      await Write.configureChannels(
-        client,
-        stored,
-        target,
-        targetNaming(device, targets, target.key),
-      );
+  await Write.configureChannels(
+    client,
+    stored,
+    targets.map((t) => ({ ...t, naming: targetNaming(device, targets, t.key) })),
+  );
 };

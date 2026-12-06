@@ -256,15 +256,10 @@ const Panes = ({
   const targets = PForm.useFieldValue(TARGETS);
   const addDisabledReason = useAddDisabledReason(targets);
   const commandChannelsOf = Write.useCommandChannels();
-  const specs = targets
-    .filter(({ disabled }) => !disabled)
-    .flatMap((t) =>
-      commandChannelsOf(
-        t,
-        targetNaming(prefix, targets, t.key),
-        device.properties.write,
-      ),
-    );
+  const specs = commandChannelsOf(
+    targets.map((t) => ({ ...t, naming: targetNaming(prefix, targets, t.key) })),
+    device.properties.write,
+  );
   const plans = Task.useCommandChannelPlans(device.properties.write, specs);
   const messageOf = (target: bus.WriteTarget): Write.TargetMessage => ({
     icd: target.icd,

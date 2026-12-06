@@ -358,13 +358,16 @@ const Targets = ({
   const newMessageDisabledReason = ICD.useAddDisabledReason(plain);
   const discover = useDiscoverModal();
   const commandChannelsOf = ICD.Write.useCommandChannels();
-  const specs = targets
-    .filter(({ disabled }) => !disabled)
-    .flatMap((t) =>
-      t.type === "plain"
-        ? commandChannelsOf(t, plainNaming(device.name, t), device.properties.write)
-        : [sparkplugCommand(device.name, t)],
-    );
+  // Deploying gives plain targets their channels before Sparkplug B targets.
+  const specs = [
+    ...commandChannelsOf(
+      plain.map((t) => ({ ...t, naming: plainNaming(device.name, t) })),
+      device.properties.write,
+    ),
+    ...targets.flatMap((t) =>
+      t.type === "sparkplug" && !t.disabled ? [sparkplugCommand(device.name, t)] : [],
+    ),
+  ];
   const plans = Task.useCommandChannelPlans(device.properties.write, specs);
   const messageOf = (target: WriteTarget): ICD.Write.TargetMessage | null => {
     if (target.type !== "plain") return null;
@@ -536,17 +539,15 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   });
   const before = deep.copy(dev.properties);
   try {
+    await ICD.Write.configureChannels(
+      client,
+      dev.properties.write,
+      config.targets.flatMap((t) =>
+        t.type === "plain" ? [{ ...t, naming: plainNaming(dev.name, t) }] : [],
+      ),
+    );
     for (const target of config.targets) {
-      if (target.disabled) continue;
-      if (target.type === "plain") {
-        await ICD.Write.configureChannels(
-          client,
-          dev.properties.write,
-          target,
-          plainNaming(dev.name, target),
-        );
-        continue;
-      }
+      if (target.disabled || target.type !== "sparkplug") continue;
       target.channel = await Task.configureCommandChannel(
         client,
         dev.properties.write,

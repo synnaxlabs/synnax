@@ -78,15 +78,11 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   });
   const before = deep.copy(dev.properties);
   try {
-    for (const target of config.targets) {
-      if (target.disabled) continue;
-      await ICD.Write.configureChannels(
-        client,
-        dev.properties.write,
-        target,
-        namingOf(dev.name, target),
-      );
-    }
+    await ICD.Write.configureChannels(
+      client,
+      dev.properties.write,
+      config.targets.map((t) => ({ ...t, naming: namingOf(dev.name, t) })),
+    );
   } finally {
     await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
   }
@@ -245,11 +241,10 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
   const addDisabledReason = ICD.useAddDisabledReason(all);
   const addTargets = useAddTargetsModal();
   const commandChannelsOf = ICD.Write.useCommandChannels();
-  const specs = all
-    .filter(({ disabled }) => !disabled)
-    .flatMap((t) =>
-      commandChannelsOf(t, namingOf(device.name, t), device.properties.write),
-    );
+  const specs = commandChannelsOf(
+    all.map((t) => ({ ...t, naming: namingOf(device.name, t) })),
+    device.properties.write,
+  );
   const plans = Task.useCommandChannelPlans(device.properties.write, specs);
   const messageOf = (target: WriteTarget): ICD.Write.TargetMessage => {
     const naming = namingOf(device.name, target);
