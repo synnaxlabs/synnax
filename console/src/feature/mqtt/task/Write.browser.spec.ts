@@ -35,6 +35,7 @@ import {
   createICDReaderClient,
   focusedIn,
   isDimmed,
+  pickMessage,
   pickMessageFormat,
   removeField,
   retype,
@@ -2238,10 +2239,10 @@ describe("MQTT Write form", () => {
     });
 
     it("should add the inferred format to the ICD of the most targets, numbered when its name is taken", async () => {
-      const setpoint = createField("setpoint", "float");
+      // The held message holds no field of the topic, so it does not fit the topic.
       const held = icd.messageZ.parse({
         name: TOPIC.topic,
-        payload: { format: "json", fields: [setpoint] },
+        payload: { format: "json", fields: [createField("level", "float")] },
       });
       const ic = await client.icds.create({
         name: uniqueName("valve"),
@@ -2400,6 +2401,220 @@ describe("MQTT Write form", () => {
       const { dialog } = await openOnTags({ message });
       await dialog.findByText(message);
       expect(dialog.getByText("line1")).toBeTruthy();
+    });
+
+    describe("sending a held message", () => {
+      // The task holds plant/valve/set, so the dialog lists another topic.
+      const PUMP = { ...TOPIC, topic: "plant/pump/set" };
+      const MESSAGE_SELECT = { name: /^Message of / };
+      const findMessageSelect = async () =>
+        await screen.findByRole("button", MESSAGE_SELECT);
+      const addOf = (dialog: ReturnType<typeof within>) =>
+        dialog.getByRole("button", { name: "Add 1 target" });
+
+      it("should send the held message that fits a topic, with a channel on each field", async () => {
+        const setpoint = createField("setpoint", "float");
+        const mode = createField("mode", "string");
+        const { ic, message, target } = await createFormatTarget([setpoint, mode]);
+        const { dialog, draft } = await openOnPickedTopic([target], PUMP);
+        expect((await findMessageSelect()).textContent).toBe(
+          `${message.name} of ${ic.name}`,
+        );
+        fireEvent.click(addOf(dialog));
+        const added = await retrievePlainTarget(draft.key, PUMP.topic);
+        expect(added).toMatchObject({ icd: ic.key, message: { message: message.key } });
+        expect(added.message.bindings).toEqual([
+          { type: "channel", field: setpoint.key, channel: 0 },
+          { type: "channel", field: mode.key, channel: 0 },
+        ]);
+        const [saved] = await client.icds.retrieve([ic.key]);
+        expect(saved.messages).toHaveLength(1);
+      });
+
+      it("should append the fields that a held message lacks, with the zero of each type as its default", async () => {
+        const setpoint = createField("setpoint", "float");
+        const { ic, message, target } = await createFormatTarget([setpoint]);
+        const { dialog, draft } = await openOnPickedTopic([target], PUMP);
+        await dialog.findByText(`Adds to ${message.name}`);
+        fireEvent.click(addOf(dialog));
+        const added = await retrievePlainTarget(draft.key, PUMP.topic);
+        const saved = await waitFor(async () => {
+          const [next] = await client.icds.retrieve([ic.key]);
+          expect(ICD.jsonFields(next.messages[0])).toHaveLength(2);
+          return next;
+        });
+        const fields = ICD.jsonFields(saved.messages[0]);
+        expect(fields).toMatchObject([
+          { key: setpoint.key },
+          { pointer: "/mode", type: "string", default: "" },
+        ]);
+        expect(added.message.message).toBe(message.key);
+        expect(added.message.bindings).toEqual([
+          { type: "channel", field: setpoint.key, channel: 0 },
+          { type: "channel", field: fields[1].key, channel: 0 },
+        ]);
+        const [first] = await retrieveTargets(draft.key);
+        expect(first).toMatchObject({ message: { bindings: target.message.bindings } });
+      });
+
+      it("should append no field inside a held JSON field", async () => {
+        const setpoint = createField("setpoint", "float");
+        const status = createField("status", "json");
+        const { ic, message, target } = await createFormatTarget([setpoint, status]);
+        const [shape] = PUMP.shapes;
+        const code = { ...shape.fields[0], pointer: "/status/code" };
+        const { dialog, draft } = await openOnPickedTopic([target], {
+          ...PUMP,
+          shapes: [{ ...shape, fields: [shape.fields[0], code] }],
+        });
+        await findMessageSelect();
+        fireEvent.click(addOf(dialog));
+        const added = await retrievePlainTarget(draft.key, PUMP.topic);
+        expect(added.message.message).toBe(message.key);
+        const [saved] = await client.icds.retrieve([ic.key]);
+        expect(ICD.jsonFields(saved.messages[0]).map(({ key }) => key)).toEqual([
+          setpoint.key,
+          status.key,
+        ]);
+      });
+
+      it("should send the write time from a held timestamp field with no default", async () => {
+        const setpoint = createField("setpoint", "float");
+        const time = createField("time", "timestamp", { timeFormat: "unix_ms" });
+        const { ic, message, target } = await createFormatTarget([setpoint, time]);
+        const inferred = {
+          pointer: "/time",
+          type: "number",
+          sample: "1700000000000",
+          kind: "timestamp",
+          timeFormat: "unix_ms",
+          enumLabels: [],
+          optional: false,
+        };
+        const [shape] = PUMP.shapes;
+        const { dialog, draft } = await openOnPickedTopic([target], {
+          ...PUMP,
+          shapes: [{ ...shape, fields: [shape.fields[0], inferred] }],
+        });
+        await dialog.findByText("Sends the write time");
+        fireEvent.click(addOf(dialog));
+        const added = await retrievePlainTarget(draft.key, PUMP.topic);
+        expect(added.message).toMatchObject({
+          message: message.key,
+          bindings: [{ type: "channel", field: setpoint.key, channel: 0 }],
+        });
+        await waitFor(async () => {
+          const [saved] = await client.icds.retrieve([ic.key]);
+          expect(ICD.jsonFields(saved.messages[0])[1]).toMatchObject({
+            key: time.key,
+            default: { type: "now" },
+          });
+        });
+      });
+
+      it("should offer no held message that lacks a field to a user who cannot update its ICD", async () => {
+        const { ic, target } = await createFormatTarget([
+          createField("setpoint", "float"),
+        ]);
+        const { dialog } = await openOnPickedTopic([target], PUMP, {
+          as: await createICDReaderClient(client),
+        });
+        // The add waits on the access of the ICD, so its reason settles the pane.
+        fireEvent.pointerOver(addOf(dialog), { pointerType: "mouse" });
+        expect((await screen.findByRole("tooltip")).textContent).toBe(
+          `New messages go to ${ic.name}, which you cannot edit`,
+        );
+        expect(screen.queryByRole("button", MESSAGE_SELECT)).toBeNull();
+        expect(dialog.queryByText(/^Adds to /)).toBeNull();
+      });
+
+      it("should keep the add on for a held message that fits, and turn it off for New message, when the user cannot update its ICD", async () => {
+        const { ic, target } = await createFormatTarget([
+          createField("setpoint", "float"),
+          createField("mode", "string"),
+        ]);
+        const { dialog } = await openOnPickedTopic([target], PUMP, {
+          as: await createICDReaderClient(client),
+        });
+        await findMessageSelect();
+        expect(addOf(dialog).getAttribute("aria-disabled")).toBeNull();
+        await pickMessage(MESSAGE_SELECT.name, "New message");
+        await waitFor(() =>
+          expect(addOf(dialog).getAttribute("aria-disabled")).toBe("true"),
+        );
+        fireEvent.pointerOver(addOf(dialog), { pointerType: "mouse" });
+        expect((await screen.findByRole("tooltip")).textContent).toBe(
+          `New messages go to ${ic.name}, which you cannot edit`,
+        );
+      });
+
+      it("should make a new message for a topic when the user picks New message", async () => {
+        const { ic, message, target } = await createFormatTarget([
+          createField("setpoint", "float"),
+          createField("mode", "string"),
+        ]);
+        const { dialog, draft } = await openOnPickedTopic([target], PUMP);
+        await pickMessage(MESSAGE_SELECT.name, "New message");
+        await waitFor(() =>
+          expect(screen.getByRole("button", MESSAGE_SELECT).textContent).toBe(
+            "New message",
+          ),
+        );
+        fireEvent.click(addOf(dialog));
+        const added = await retrievePlainTarget(draft.key, PUMP.topic);
+        expect(added.icd).toBe(ic.key);
+        expect(added.message.message).not.toBe(message.key);
+        await waitFor(async () => {
+          const [saved] = await client.icds.retrieve([ic.key]);
+          expect(saved.messages.map(({ name }) => name)).toEqual([
+            message.name,
+            PUMP.topic,
+          ]);
+        });
+      });
+
+      it("should make a new message for a topic that two held messages fit equally", async () => {
+        const { ic, message, target } = await createFormatTarget([
+          createField("setpoint", "float"),
+          createField("mode", "string"),
+        ]);
+        const twin = icd.messageZ.parse({
+          name: uniqueName("twin"),
+          payload: {
+            format: "json",
+            fields: [createField("setpoint", "float"), createField("mode", "string")],
+          },
+        });
+        await client.icds.dispatch(
+          ic.key,
+          icd.insert({ path: ["messages"], value: twin, after: message.key }),
+        );
+        const { dialog, draft } = await openOnPickedTopic([target], PUMP);
+        await dialog.findByText("Fits 2 messages");
+        expect(screen.getByRole("button", MESSAGE_SELECT).textContent).toBe(
+          "New message",
+        );
+        fireEvent.click(addOf(dialog));
+        const added = await retrievePlainTarget(draft.key, PUMP.topic);
+        expect([message.key, twin.key]).not.toContain(added.message.message);
+      });
+
+      it("should send the picked message format over a held message that fits", async () => {
+        const { target } = await createFormatTarget([
+          createField("setpoint", "float"),
+          createField("mode", "string"),
+        ]);
+        const { ic, message } = await createFormat([createField("setpoint", "float")]);
+        const { dialog, draft } = await openOnPickedTopic([target], PUMP);
+        await findMessageSelect();
+        await pickMessageFormat("Select message format", message.name, ic.name);
+        await waitFor(() =>
+          expect(screen.queryByRole("button", MESSAGE_SELECT)).toBeNull(),
+        );
+        fireEvent.click(addOf(dialog));
+        const added = await retrievePlainTarget(draft.key, PUMP.topic);
+        expect(added).toMatchObject({ icd: ic.key, message: { message: message.key } });
+      });
     });
   });
 

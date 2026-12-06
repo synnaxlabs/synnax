@@ -59,10 +59,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/api/secret"
+	serialport "github.com/synnaxlabs/synnax/pkg/api/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/api/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/api/status"
 	"github.com/synnaxlabs/synnax/pkg/api/table"
 	"github.com/synnaxlabs/synnax/pkg/api/task"
+	tcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
+	udpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
@@ -802,6 +805,60 @@ func Bind(layer *api.Layer, router *http.Router) {
 		SiftEnvironmentDelete: unary[environment.DeleteRequest, struct{}](
 			router,
 			"/api/v1/sift/environment/delete",
+		),
+
+		// TCP SERVER
+		TCPServerCreate: unary[tcpserver.CreateRequest, tcpserver.CreateResponse](
+			router,
+			"/api/v1/tcp/server/create",
+		),
+		TCPServerRetrieve: unary[
+			tcpserver.RetrieveRequest,
+			tcpserver.RetrieveResponse,
+		](router, "/api/v1/tcp/server/retrieve"),
+		TCPServerDispatch: unary[tcpserver.DispatchRequest, struct{}](
+			router,
+			"/api/v1/tcp/server/dispatch",
+		),
+		TCPServerDelete: unary[tcpserver.DeleteRequest, struct{}](
+			router,
+			"/api/v1/tcp/server/delete",
+		),
+
+		// UDP SOCKET
+		UDPSocketCreate: unary[udpsocket.CreateRequest, udpsocket.CreateResponse](
+			router,
+			"/api/v1/udp/socket/create",
+		),
+		UDPSocketRetrieve: unary[
+			udpsocket.RetrieveRequest,
+			udpsocket.RetrieveResponse,
+		](router, "/api/v1/udp/socket/retrieve"),
+		UDPSocketDispatch: unary[udpsocket.DispatchRequest, struct{}](
+			router,
+			"/api/v1/udp/socket/dispatch",
+		),
+		UDPSocketDelete: unary[udpsocket.DeleteRequest, struct{}](
+			router,
+			"/api/v1/udp/socket/delete",
+		),
+
+		// SERIAL PORT
+		SerialPortCreate: unary[serialport.CreateRequest, serialport.CreateResponse](
+			router,
+			"/api/v1/serial/port/create",
+		),
+		SerialPortRetrieve: unary[
+			serialport.RetrieveRequest,
+			serialport.RetrieveResponse,
+		](router, "/api/v1/serial/port/retrieve"),
+		SerialPortDispatch: unary[serialport.DispatchRequest, struct{}](
+			router,
+			"/api/v1/serial/port/dispatch",
+		),
+		SerialPortDelete: unary[serialport.DeleteRequest, struct{}](
+			router,
+			"/api/v1/serial/port/delete",
 		),
 
 		// ACCESS

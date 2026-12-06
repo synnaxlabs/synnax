@@ -219,6 +219,7 @@ var _ = Describe("Delete by key and by name", func() {
 				Channel:     limited.Channel,
 				Status:      limited.Status,
 				Calculation: limited.Calculation,
+				Holders:     limited.TaskHolders,
 				Impact:      limited.Impact,
 				Tree:        limited.Tree,
 			}))

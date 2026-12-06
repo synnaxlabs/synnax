@@ -270,6 +270,66 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/labjack/device/delete",
 			),
 			Entry(
+				"unary TCP server create",
+				http.MethodPost,
+				"/api/v1/tcp/server/create",
+			),
+			Entry(
+				"unary TCP server retrieve",
+				http.MethodPost,
+				"/api/v1/tcp/server/retrieve",
+			),
+			Entry(
+				"unary TCP server dispatch",
+				http.MethodPost,
+				"/api/v1/tcp/server/dispatch",
+			),
+			Entry(
+				"unary TCP server delete",
+				http.MethodPost,
+				"/api/v1/tcp/server/delete",
+			),
+			Entry(
+				"unary UDP socket create",
+				http.MethodPost,
+				"/api/v1/udp/socket/create",
+			),
+			Entry(
+				"unary UDP socket retrieve",
+				http.MethodPost,
+				"/api/v1/udp/socket/retrieve",
+			),
+			Entry(
+				"unary UDP socket dispatch",
+				http.MethodPost,
+				"/api/v1/udp/socket/dispatch",
+			),
+			Entry(
+				"unary UDP socket delete",
+				http.MethodPost,
+				"/api/v1/udp/socket/delete",
+			),
+			Entry(
+				"unary serial port create",
+				http.MethodPost,
+				"/api/v1/serial/port/create",
+			),
+			Entry(
+				"unary serial port retrieve",
+				http.MethodPost,
+				"/api/v1/serial/port/retrieve",
+			),
+			Entry(
+				"unary serial port dispatch",
+				http.MethodPost,
+				"/api/v1/serial/port/dispatch",
+			),
+			Entry(
+				"unary serial port delete",
+				http.MethodPost,
+				"/api/v1/serial/port/delete",
+			),
+			Entry(
 				"unary MQTT broker dispatch",
 				http.MethodPost,
 				"/api/v1/mqtt/broker/dispatch",

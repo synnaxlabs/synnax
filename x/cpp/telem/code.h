@@ -14,7 +14,7 @@
 #include <cstdint>
 #include <optional>
 
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/types.gen.h"
 
 namespace x::telem {

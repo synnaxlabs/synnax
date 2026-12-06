@@ -11,6 +11,7 @@ package op_test
 
 import (
 	"testing"
+	"unsafe"
 
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/telem/op"
@@ -18,232 +19,71 @@ import (
 
 var sizes = []int{100, 1000, 10000, 100000, 1000000}
 
-func BenchmarkGreaterThanF32(b *testing.B) {
+// benchBinary benchmarks f on an lhs of start, start+1, ... and an rhs one larger at
+// each index, writing to an output of O, at each of sizes.
+func benchBinary[T, O telem.NumericSample](
+	b *testing.B,
+	start T,
+	f func(lhs, rhs telem.Series, output *telem.Series),
+) {
+	b.Helper()
 	for _, size := range sizes {
 		b.Run(string(rune(size)), func(b *testing.B) {
-			a := make([]float32, size)
-			bData := make([]float32, size)
-			output := make([]uint8, size)
+			a := make([]T, size)
+			bData := make([]T, size)
 			for i := range a {
-				a[i] = float32(i)
-				bData[i] = float32(i + 1)
+				a[i] = T(i) + start
+				bData[i] = T(i) + start + 1
 			}
 			aSeries := telem.NewSeriesV(a...)
 			bSeries := telem.NewSeriesV(bData...)
-			outSeries := telem.NewSeriesV(output...)
+			outSeries := telem.NewSeriesV(make([]O, size)...)
 			b.ReportAllocs()
 			b.ResetTimer()
-			b.SetBytes(int64(size * 4))
+			b.SetBytes(int64(size) * int64(unsafe.Sizeof(start)))
 			for range b.N {
-				op.GreaterThanF32(aSeries, bSeries, &outSeries)
+				f(aSeries, bSeries, &outSeries)
 			}
 		})
 	}
+}
+
+func BenchmarkGreaterThanF32(b *testing.B) {
+	benchBinary[float32, uint8](b, 0, op.GreaterThanF32)
 }
 
 func BenchmarkGreaterThanF64(b *testing.B) {
-	for _, size := range sizes {
-		b.Run(string(rune(size)), func(b *testing.B) {
-			a := make([]float64, size)
-			bData := make([]float64, size)
-			output := make([]uint8, size)
-			for i := range a {
-				a[i] = float64(i)
-				bData[i] = float64(i + 1)
-			}
-			aSeries := telem.NewSeriesV(a...)
-			bSeries := telem.NewSeriesV(bData...)
-			outSeries := telem.NewSeriesV(output...)
-			b.ReportAllocs()
-			b.ResetTimer()
-			b.SetBytes(int64(size * 8))
-			for range b.N {
-				op.GreaterThanF64(aSeries, bSeries, &outSeries)
-			}
-		})
-	}
+	benchBinary[float64, uint8](b, 0, op.GreaterThanF64)
 }
 
 func BenchmarkGreaterThanI32(b *testing.B) {
-	for _, size := range sizes {
-		b.Run(string(rune(size)), func(b *testing.B) {
-			a := make([]int32, size)
-			bData := make([]int32, size)
-			output := make([]uint8, size)
-			for i := range a {
-				a[i] = int32(i)
-				bData[i] = int32(i + 1)
-			}
-			aSeries := telem.NewSeriesV(a...)
-			bSeries := telem.NewSeriesV(bData...)
-			outSeries := telem.NewSeriesV(output...)
-			b.ReportAllocs()
-			b.ResetTimer()
-			b.SetBytes(int64(size * 4))
-			for range b.N {
-				op.GreaterThanI32(aSeries, bSeries, &outSeries)
-			}
-		})
-	}
+	benchBinary[int32, uint8](b, 0, op.GreaterThanI32)
 }
 
 func BenchmarkGreaterThanI64(b *testing.B) {
-	for _, size := range sizes {
-		b.Run(string(rune(size)), func(b *testing.B) {
-			a := make([]int64, size)
-			bData := make([]int64, size)
-			output := make([]uint8, size)
-			for i := range a {
-				a[i] = int64(i)
-				bData[i] = int64(i + 1)
-			}
-			aSeries := telem.NewSeriesV(a...)
-			bSeries := telem.NewSeriesV(bData...)
-			outSeries := telem.NewSeriesV(output...)
-			b.ReportAllocs()
-			b.ResetTimer()
-			b.SetBytes(int64(size * 8))
-			for range b.N {
-				op.GreaterThanI64(aSeries, bSeries, &outSeries)
-			}
-		})
-	}
+	benchBinary[int64, uint8](b, 0, op.GreaterThanI64)
 }
 
-func BenchmarkAddF32(b *testing.B) {
-	for _, size := range sizes {
-		b.Run(string(rune(size)), func(b *testing.B) {
-			a := make([]float32, size)
-			bData := make([]float32, size)
-			output := make([]float32, size)
-			for i := range a {
-				a[i] = float32(i)
-				bData[i] = float32(i + 1)
-			}
-			aSeries := telem.NewSeriesV(a...)
-			bSeries := telem.NewSeriesV(bData...)
-			outSeries := telem.NewSeriesV(output...)
-			b.ReportAllocs()
-			b.ResetTimer()
-			b.SetBytes(int64(size * 4))
-			for range b.N {
-				op.AddF32(aSeries, bSeries, &outSeries)
-			}
-		})
-	}
-}
+func BenchmarkAddF32(b *testing.B) { benchBinary[float32, float32](b, 0, op.AddF32) }
 
-func BenchmarkAddF64(b *testing.B) {
-	for _, size := range sizes {
-		b.Run(string(rune(size)), func(b *testing.B) {
-			a := make([]float64, size)
-			bData := make([]float64, size)
-			output := make([]float64, size)
-			for i := range a {
-				a[i] = float64(i)
-				bData[i] = float64(i + 1)
-			}
-			aSeries := telem.NewSeriesV(a...)
-			bSeries := telem.NewSeriesV(bData...)
-			outSeries := telem.NewSeriesV(output...)
-			b.ReportAllocs()
-			b.ResetTimer()
-			b.SetBytes(int64(size * 8))
-			for range b.N {
-				op.AddF64(aSeries, bSeries, &outSeries)
-			}
-		})
-	}
-}
+func BenchmarkAddF64(b *testing.B) { benchBinary[float64, float64](b, 0, op.AddF64) }
 
 func BenchmarkMultiplyF32(b *testing.B) {
-	for _, size := range sizes {
-		b.Run(string(rune(size)), func(b *testing.B) {
-			a := make([]float32, size)
-			bData := make([]float32, size)
-			output := make([]float32, size)
-			for i := range a {
-				a[i] = float32(i)
-				bData[i] = float32(i + 1)
-			}
-			aSeries := telem.NewSeriesV(a...)
-			bSeries := telem.NewSeriesV(bData...)
-			outSeries := telem.NewSeriesV(output...)
-			b.ReportAllocs()
-			b.ResetTimer()
-			b.SetBytes(int64(size * 4))
-			for range b.N {
-				op.MultiplyF32(aSeries, bSeries, &outSeries)
-			}
-		})
-	}
+	benchBinary[float32, float32](b, 0, op.MultiplyF32)
 }
 
 func BenchmarkMultiplyF64(b *testing.B) {
-	for _, size := range sizes {
-		b.Run(string(rune(size)), func(b *testing.B) {
-			a := make([]float64, size)
-			bData := make([]float64, size)
-			output := make([]float64, size)
-			for i := range a {
-				a[i] = float64(i)
-				bData[i] = float64(i + 1)
-			}
-			aSeries := telem.NewSeriesV(a...)
-			bSeries := telem.NewSeriesV(bData...)
-			outSeries := telem.NewSeriesV(output...)
-			b.ReportAllocs()
-			b.ResetTimer()
-			b.SetBytes(int64(size * 8))
-			for range b.N {
-				op.MultiplyF64(aSeries, bSeries, &outSeries)
-			}
-		})
-	}
+	benchBinary[float64, float64](b, 0, op.MultiplyF64)
 }
 
-func BenchmarkDivideF32(b *testing.B) {
-	for _, size := range sizes {
-		b.Run(string(rune(size)), func(b *testing.B) {
-			a := make([]float32, size)
-			bData := make([]float32, size)
-			output := make([]float32, size)
-			for i := range a {
-				a[i] = float32(i + 1)
-				bData[i] = float32(i + 2)
-			}
-			aSeries := telem.NewSeriesV(a...)
-			bSeries := telem.NewSeriesV(bData...)
-			outSeries := telem.NewSeriesV(output...)
-			b.ReportAllocs()
-			b.ResetTimer()
-			b.SetBytes(int64(size * 4))
-			for range b.N {
-				op.DivideF32(aSeries, bSeries, &outSeries)
-			}
-		})
-	}
+func BenchmarkDivideF32(
+	b *testing.B,
+) {
+	benchBinary[float32, float32](b, 1, op.DivideF32)
 }
 
-func BenchmarkDivideF64(b *testing.B) {
-	for _, size := range sizes {
-		b.Run(string(rune(size)), func(b *testing.B) {
-			a := make([]float64, size)
-			bData := make([]float64, size)
-			output := make([]float64, size)
-			for i := range a {
-				a[i] = float64(i + 1)
-				bData[i] = float64(i + 2)
-			}
-			aSeries := telem.NewSeriesV(a...)
-			bSeries := telem.NewSeriesV(bData...)
-			outSeries := telem.NewSeriesV(output...)
-			b.ReportAllocs()
-			b.ResetTimer()
-			b.SetBytes(int64(size * 8))
-			for range b.N {
-				op.DivideF64(aSeries, bSeries, &outSeries)
-			}
-		})
-	}
+func BenchmarkDivideF64(
+	b *testing.B,
+) {
+	benchBinary[float64, float64](b, 1, op.DivideF64)
 }

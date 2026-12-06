@@ -844,34 +844,6 @@
       "receiver": "Writer",
       "name": "Delete",
       "caller": "https://linear.app/synnax/issue/SY-5127"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/calculation",
-      "receiver": "Service",
-      "name": "Denied",
-      "caller": "sy-6389-calculation-api-and-python-client"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/calculation",
-      "receiver": "Writer",
-      "name": "Apply",
-      "caller": "sy-6389-calculation-api-and-python-client"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/calculation",
-      "receiver": "Writer",
-      "name": "Create",
-      "caller": "sy-6389-calculation-api-and-python-client"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/calculation",
-      "receiver": "Writer",
-      "name": "Delete",
-      "caller": "sy-6389-calculation-api-and-python-client"
     }
   ]
 }

@@ -24,6 +24,12 @@ on:
         description: "claude or codex. Empty uses the AGENT_DEFAULT variable."
         type: string
         default: ""
+      model:
+        description:
+          "Model for the agent. Empty uses claude-opus-5-5 for Claude Code, and the
+          login's default for Codex."
+        type: string
+        default: ""
       output:
         description: "pr, comment, or report"
         type: string
@@ -78,7 +84,9 @@ on:
       progress:
         description:
           "Artifact name. When set, the agent gets a file path as AGENT_PROGRESS, and
-          the job uploads the file it writes there as this artifact."
+          the job uploads the file it writes there, merged into the newest artifact of
+          the name, as this artifact. AGENT_PROGRESS_LAST names that newest artifact's
+          file."
         type: string
         default: ""
       posthog:
@@ -298,6 +306,10 @@ jobs:
           AGENT_PROGRESS:
             ${{ inputs.progress != '' && format('{0}/progress.json', runner.temp) || ''
             }}
+          AGENT_PROGRESS_LAST:
+            ${{ inputs.progress != '' && format('{0}/progress-last/progress.json',
+            runner.temp) || '' }}
+          MODEL: ${{ inputs.model }}
           OUTPUT: ${{ inputs.output }}
           PR: ${{ inputs.pr }}
           TITLE: ${{ inputs.title }}
@@ -319,6 +331,7 @@ jobs:
           minutes=$((left > 20 ? left - 10 : left / 2))
           args+=(--timeout-minutes "$minutes")
           export AGENT_DEADLINE=$(($(date +%s) + minutes * 60))
+          if [ -n "$MODEL" ]; then args+=(--model "$MODEL"); fi
           if [ -n "$PR" ] && [ "$PR" != "0" ]; then args+=(--pr "$PR"); fi
           if [ -n "$TITLE" ]; then args+=(--title "$TITLE"); fi
           if [ -n "$LABELS" ]; then args+=(--labels "$LABELS"); fi
@@ -345,7 +358,7 @@ jobs:
         run: |
           python3 -I "$RUNNER_TEMP/agent_progress.py" merge \
             --previous "$RUNNER_TEMP/progress-last/progress.json" \
-            --current "$RUNNER_TEMP/progress.json" \
+            --current "$RUNNER_TEMP/progress.json" --run "$GITHUB_RUN_ID" \
             --out "$RUNNER_TEMP/progress-save/progress.json"
 
       - name: Upload the progress

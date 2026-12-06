@@ -31,7 +31,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -463,7 +462,7 @@ var _ = Describe("NewLSP", func() {
 	})
 })
 
-var _ = Describe("NewRoot", func() {
+var _ = Describe("Channel names", func() {
 	var ch channel.Channel
 	BeforeEach(func(ctx SpecContext) {
 		ch = channel.Channel{
@@ -481,29 +480,37 @@ var _ = Describe("NewRoot", func() {
 				To(Succeed())
 		})
 	})
-
-	It("Should resolve a channel by the name it first had", func(ctx SpecContext) {
-		root := svc.NewRoot(db, &resolver.Lookups{})
-		Expect(root.Resolve(ctx, "new_root_ch")).To(HaveField("ID", int(ch.Key())))
+	compileRead := func(ctx SpecContext, arcName, name string) error {
+		GinkgoHelper()
+		a := newAutomation(arc.Base{
+			Name: arcName,
+			Source: arc.Source{Variant: arc.TextSource{
+				Text: text.Text{Raw: "func f() {\n\tx := " + name + "\n}"},
+			}},
+		})
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).
-				Rename(ctx, ch.Key(), "new_root_ch_2", false)
-		})).
-			To(Succeed())
-		Expect(root.Resolve(ctx, "new_root_ch")).To(HaveField("ID", int(ch.Key())))
-	})
+			return svc.NewWriter(tx).Create(ctx, &a)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Delete(ctx, a.Base().Key)
+			})).To(Succeed())
+		})
+		_, err := svc.CompileProgram(ctx, a.Base().Key)
+		return err
+	}
 
-	It("Should resolve a renamed channel by its new name", func(ctx SpecContext) {
+	It("Should compile a renamed channel by its new name and refuse its old name", func(
+		ctx SpecContext,
+	) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).
 				Rename(ctx, ch.Key(), "new_root_ch_3", false)
 		})).
 			To(Succeed())
-		root := svc.NewRoot(db, &resolver.Lookups{})
-		Expect(root.Resolve(ctx, "new_root_ch_3")).To(HaveField("ID", int(ch.Key())))
-		_, err := root.Resolve(ctx, "new_root_ch")
-		Expect(MustBeOk(errors.AsType[*symbol.UndefinedSymbolError](err)).Name).
-			To(Equal("new_root_ch"))
+		Expect(compileRead(ctx, "names_new", "new_root_ch_3")).To(Succeed())
+		Expect(compileRead(ctx, "names_old", "new_root_ch")).
+			To(MatchError(ContainSubstring("undefined symbol: new_root_ch\n")))
 	})
 })
 
@@ -599,7 +606,7 @@ var _ = Describe("Build", func() {
 		var tsk *task.Task
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			tsk, err = s.NewWriter(tx).UpdateTask(
-				ctx,
+				context.WithValue(ctx, deployMarker{}, true),
 				a.Base().Key,
 				arc.TaskUpdate{Rack: new(testRack.Key), Build: b},
 			)
@@ -625,7 +632,8 @@ var _ = Describe("Build", func() {
 			return tsk.ConfigHash
 		}
 	}
-	// counting compiles as compileText does and counts each compile in compiles.
+	// counting compiles as compileText does and counts in compiles each compile that a
+	// deploy makes. A resync compiles on a context of its own, so it is not counted.
 	counting := func(compiles *atomic.Int32) compileFunc {
 		return func(
 			ctx context.Context,
@@ -633,7 +641,9 @@ var _ = Describe("Build", func() {
 			root *symbol.Symbol,
 			opts ...arclang.Option,
 		) (arclang.Program, error) {
-			compiles.Add(1)
+			if ctx.Value(deployMarker{}) != nil {
+				compiles.Add(1)
+			}
 			return compileText(ctx, a, root, opts...)
 		}
 	}
@@ -699,7 +709,7 @@ var _ = Describe("Build", func() {
 		a := createAutomation(ctx, s)
 		b := MustSucceed(s.Build(ctx, a.Base().Key))
 		tsk := deploy(ctx, s, a, b)
-		Expect(compiles.Load()).To(BeEquivalentTo(1))
+		Expect(compiles.Load()).To(BeZero())
 		Expect(tsk.Config).To(HaveKeyWithValue("hash", programHash(ctx, a)))
 	})
 
@@ -711,16 +721,8 @@ var _ = Describe("Build", func() {
 		a := createAutomation(ctx, s)
 		b := MustSucceed(s.Build(ctx, a.Base().Key))
 		Expect(dispatch(ctx, a.Base().Key, "", insert("func f() {}"))).To(Succeed())
-		var tsk *task.Task
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			tsk, err = s.NewWriter(tx).UpdateTask(
-				ctx,
-				a.Base().Key,
-				arc.TaskUpdate{Rack: new(testRack.Key), Build: b},
-			)
-			Expect(compiles.Load()).To(BeEquivalentTo(1))
-			return err
-		})).To(Succeed())
+		tsk := deploy(ctx, s, a, b)
+		Expect(compiles.Load()).To(BeZero())
 		Eventually(programOf(ctx, tsk.Key)).Should(Equal(programHash(ctx, a)))
 	})
 
@@ -742,8 +744,8 @@ var _ = Describe("Build", func() {
 		})
 		createTempChannel(ctx, "build_out")
 		a := createAutomation(ctx, s)
-		// Only s must edit the Arc: the Service of the suite resyncs the Arcs that it
-		// edits, with a compile that this spec does not count.
+		// Every Service on the table resyncs an Arc that any of them edits, so s
+		// compiles at the resync of this edit as well as at the deploy.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return s.NewWriter(tx).
 				Apply(ctx, a.Base().Key, insert("build_in -> build_out")...)
@@ -804,7 +806,7 @@ var _ = Describe("Build", func() {
 			To(Succeed())
 		b := MustSucceed(s.Build(ctx, a.Base().Key))
 		deploy(ctx, s, a, b)
-		Expect(compiles.Load()).To(BeEquivalentTo(1))
+		Expect(compiles.Load()).To(BeZero())
 	})
 
 	It("Should hold no lock of the DB while a resync compiles", func(ctx SpecContext) {

@@ -19,7 +19,11 @@ import {
   type Synnax as Client,
   task,
 } from "@synnaxlabs/client";
-import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createPanelProject,
+  createTestClient,
+  waitForStreamLive,
+} from "@synnaxlabs/client/testutil";
 import { Drift } from "@synnaxlabs/drift";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -47,6 +51,8 @@ import type { z } from "zod";
 
 import { Analytics } from "@/platform/analytics";
 import { Modals } from "@/platform/modals";
+import type { Notifications } from "@/platform/notifications";
+import { Forward } from "@/platform/notifications/testutil";
 import type { Forms, FormTabProps } from "@/platform/task/Form";
 import type { Integration } from "@/platform/task/integration";
 import type { PlotChannels } from "@/platform/task/plot";
@@ -455,6 +461,11 @@ export interface RenderTaskFormTabOptions extends Pick<RenderOptions, "onCaughtE
    * callback receives the notification list on every change.
    */
   onStatuses?: (statuses: Status.NotificationSpec[]) => void;
+  /**
+   * When provided, the Console notifies the status writes of the Core by these rules,
+   * as the main window does.
+   */
+  forward?: Notifications.Rules;
   /** Receives every event the form reports; discards them by default. */
   analytics?: Analytics.Sink;
 }
@@ -524,12 +535,14 @@ const renderTaskFormTabSteps = async (
   Form: FC<FormTabProps>,
   options: RenderTaskFormTabOptions,
 ): Promise<RenderTaskFormTabResult> => {
-  const { onStatuses, onCaughtError, analytics = Analytics.NOOP } = options;
+  const { onStatuses, forward, onCaughtError, analytics = Analytics.NOOP } = options;
   const client = options.client ?? defaultClient;
   const as = options.as ?? client;
   const taskKey =
     options.taskKey ??
     (options.task == null ? "" : (await client.tasks.create(options.task)).key);
+  // The forwarder misses a status that the Core writes before its stream is live.
+  if (forward != null) await waitForStreamLive(as.connection);
   const store = await createTestStore();
   const { wrapper } = await createConsoleWrapper({ client: as, store });
   const tab: panel.Tab = {
@@ -554,6 +567,7 @@ const renderTaskFormTabSteps = async (
               <Form taskKey={taskKey} />
               {onStatuses != null && <CaptureStatuses onStatuses={onStatuses} />}
             </PanelScopes>
+            {forward != null && <Forward rules={forward} />}
           </Tree.Provider>
         </HaulProvider>
       </RegistryProvider>

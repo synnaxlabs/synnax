@@ -88,6 +88,7 @@ func benchRetrieve(
 		Channel:     layer.Channel,
 		Status:      layer.Status,
 		Calculation: layer.Calculation,
+		Holders:     layer.TaskHolders,
 		Impact:      layer.Impact,
 		Tree:        layer.Tree,
 	})
@@ -95,9 +96,10 @@ func benchRetrieve(
 		b.Fatalf("failed to open the API service: %v", err)
 	}
 	binder, err := bind.NewService(bind.ServiceConfig{
-		DB:   db,
-		RBAC: layer.RBAC,
-		Held: apiauth.HeldTables(),
+		Holders: layer.TaskHolders,
+		DB:      db,
+		RBAC:    layer.RBAC,
+		Held:    apiauth.HeldTables(),
 	})
 	if err != nil {
 		b.Fatalf("failed to open the binder: %v", err)

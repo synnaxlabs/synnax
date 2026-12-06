@@ -15,7 +15,7 @@
 #include "gtest/gtest.h"
 
 #include "x/cpp/telem/code.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
 
 namespace x::telem {
 /// @brief it should map each data type to its type code and back.

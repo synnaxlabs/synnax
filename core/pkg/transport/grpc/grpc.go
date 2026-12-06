@@ -49,9 +49,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
+	apiserialport "github.com/synnaxlabs/synnax/pkg/api/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/api/sift/environment"
 	apistatus "github.com/synnaxlabs/synnax/pkg/api/status"
 	"github.com/synnaxlabs/synnax/pkg/api/table"
+	apitcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
+	apiudpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
@@ -69,6 +72,7 @@ import (
 	grpchttpserver "github.com/synnaxlabs/synnax/pkg/transport/grpc/http/server"
 	grpcicd "github.com/synnaxlabs/synnax/pkg/transport/grpc/icd"
 	labjackdevice "github.com/synnaxlabs/synnax/pkg/transport/grpc/labjack/device"
+	grpcmodbusserver "github.com/synnaxlabs/synnax/pkg/transport/grpc/modbus/server"
 	nichassis "github.com/synnaxlabs/synnax/pkg/transport/grpc/ni/chassis"
 	nidevice "github.com/synnaxlabs/synnax/pkg/transport/grpc/ni/device"
 	opcuaserver "github.com/synnaxlabs/synnax/pkg/transport/grpc/opcua/server"
@@ -109,6 +113,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		slave.New(&t, errs),
 		opcuaserver.New(&t, errs),
 		grpchttpserver.New(&t, errs),
+		grpcmodbusserver.New(&t, errs),
 		secret.New(&t, errs),
 		certificate.New(&t, errs),
 		grpcicd.New(&t, errs),
@@ -218,14 +223,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.KafkaClusterDelete = noop.UnaryServer[kafkacluster.DeleteRequest, struct{}]{}
 
 	// MODBUS SERVER
-	t.ModbusServerCreate = noop.UnaryServer[
-		modbusserver.CreateRequest,
-		modbusserver.CreateResponse,
-	]{}
-	t.ModbusServerRetrieve = noop.UnaryServer[
-		modbusserver.RetrieveRequest,
-		modbusserver.RetrieveResponse,
-	]{}
 	t.ModbusServerDispatch = noop.UnaryServer[modbusserver.DispatchRequest, struct{}]{}
 	t.ModbusServerDelete = noop.UnaryServer[modbusserver.DeleteRequest, struct{}]{}
 
@@ -240,6 +237,42 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	]{}
 	t.MQTTBrokerDispatch = noop.UnaryServer[mqttbroker.DispatchRequest, struct{}]{}
 	t.MQTTBrokerDelete = noop.UnaryServer[mqttbroker.DeleteRequest, struct{}]{}
+
+	// TCP SERVER
+	t.TCPServerCreate = noop.UnaryServer[
+		apitcpserver.CreateRequest,
+		apitcpserver.CreateResponse,
+	]{}
+	t.TCPServerRetrieve = noop.UnaryServer[
+		apitcpserver.RetrieveRequest,
+		apitcpserver.RetrieveResponse,
+	]{}
+	t.TCPServerDispatch = noop.UnaryServer[apitcpserver.DispatchRequest, struct{}]{}
+	t.TCPServerDelete = noop.UnaryServer[apitcpserver.DeleteRequest, struct{}]{}
+
+	// UDP SOCKET
+	t.UDPSocketCreate = noop.UnaryServer[
+		apiudpsocket.CreateRequest,
+		apiudpsocket.CreateResponse,
+	]{}
+	t.UDPSocketRetrieve = noop.UnaryServer[
+		apiudpsocket.RetrieveRequest,
+		apiudpsocket.RetrieveResponse,
+	]{}
+	t.UDPSocketDispatch = noop.UnaryServer[apiudpsocket.DispatchRequest, struct{}]{}
+	t.UDPSocketDelete = noop.UnaryServer[apiudpsocket.DeleteRequest, struct{}]{}
+
+	// SERIAL PORT
+	t.SerialPortCreate = noop.UnaryServer[
+		apiserialport.CreateRequest,
+		apiserialport.CreateResponse,
+	]{}
+	t.SerialPortRetrieve = noop.UnaryServer[
+		apiserialport.RetrieveRequest,
+		apiserialport.RetrieveResponse,
+	]{}
+	t.SerialPortDispatch = noop.UnaryServer[apiserialport.DispatchRequest, struct{}]{}
+	t.SerialPortDelete = noop.UnaryServer[apiserialport.DeleteRequest, struct{}]{}
 
 	// STATUS
 	t.StatusDispatch = noop.UnaryServer[

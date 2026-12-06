@@ -129,7 +129,7 @@ var _ = Describe("ImEx", func() {
 					ctx,
 					"versions/testdata/import_v0_state.json",
 					imex.ImportOptions{
-						FileName: "Legacy Table.json",
+						Filename: "Legacy Table.json",
 						Parent:   proj.ResourceID(),
 					},
 				)

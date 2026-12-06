@@ -44,6 +44,9 @@ type Provider struct {
 	// frames that a stream buffers after the relay, plus the frames of a feed's request
 	// pipe as a margin. A stream that lags within its buffers finds each check.
 	checkCommits int
+	// references is the reference change channel and its changes, zero until
+	// PublishReferenceChanges runs.
+	references ReferenceChanges
 	// started is true once Run starts.
 	started atomic.Bool
 	// ready closes when Run has opened its writer, or has returned.

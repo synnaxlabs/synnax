@@ -12,13 +12,12 @@ from examples.tcp_sim import TCPSim
 import synnax as sy
 from synnax import tcp
 from tests.console.task.task_case import ConsoleTaskCase
-from tests.driver.bus_task import BusCase
 
 
-class TCPCase(BusCase, ConsoleTaskCase):
-    """ConsoleTaskCase against the TCP simulator, on a standalone Driver that runs the
-    bus integrations. Teardown also deletes each ICD named after the device, which the
-    form makes. The simulator lock keeps that name to one test at a time."""
+class TCPCase(ConsoleTaskCase):
+    """ConsoleTaskCase against the TCP simulator. Teardown also deletes each ICD named
+    after the device, which the form makes. The simulator lock keeps that name to one
+    test at a time."""
 
     sim_classes = [TCPSim]
     # The rate at which the simulator sends its reading line.

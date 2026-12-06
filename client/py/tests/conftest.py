@@ -30,6 +30,7 @@ CORE_FIXTURES = frozenset(
     (
         "client",
         "login_info",
+        "fresh_client",
         "counted_client",
         "proxy",
         "stalled_proxy",
@@ -51,6 +52,17 @@ def client() -> sy.Synnax:
         password=PASSWORD,
         secure=False,
     )
+
+
+@pytest.fixture
+def fresh_client() -> Iterator[sy.Synnax]:
+    """A client of the test's own, closed after the test, for a test that changes the
+    state of a client, such as its middleware or signal handlers."""
+    c = sy.Synnax(
+        host=HOST, port=PORT, username=USERNAME, password=PASSWORD, secure=False
+    )
+    yield c
+    c.close()
 
 
 @pytest.fixture(scope="session")

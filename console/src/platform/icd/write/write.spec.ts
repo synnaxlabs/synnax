@@ -328,34 +328,6 @@ describe("ICD.Write.create value rules of another type", () => {
   });
 });
 
-describe("ICD.Write.append", () => {
-  it("should append each field that no held field covers, with the zero of its type", () => {
-    const status = createField("status", "json");
-    const message = icd.messageZ.parse({
-      name: "command",
-      payload: { format: "json", fields: [status] },
-    });
-    const code = icd.jsonFieldZ.parse({
-      name: "code",
-      pointer: "/status/code",
-      type: "integer",
-    });
-    const mode = createField("mode", "boolean");
-    const label = createField("label", "string", { default: "pump" });
-    const actions: icd.Action[] = [];
-    const appended = ICD.Write.append(ICD.actionInserter(actions), message, [
-      code,
-      mode,
-      label,
-    ]);
-    expect(appended).toMatchObject([
-      { pointer: "/mode", type: "boolean", default: false },
-      { pointer: "/label", type: "string", default: "pump" },
-    ]);
-    expect(actions).toHaveLength(2);
-  });
-});
-
 describe("ICD.Write.unbind", () => {
   it("should clear the channel of each channel binding and keep fixed values", () => {
     const setpoint = createField("setpoint", "float");

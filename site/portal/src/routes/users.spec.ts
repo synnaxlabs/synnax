@@ -18,7 +18,6 @@ import { type Memory, openMemory } from "@/server/db/testutil";
 import { ADMIN_ROLE, type Team } from "@/server/directory";
 import { HASH_A, HASH_B, NOW } from "@/server/license/testutil";
 import {
-  body,
   type ContextArgs,
   createActivation,
   createAPIContext,
@@ -27,6 +26,7 @@ import {
   createLicense,
   createOrganization,
   createReferral,
+  expectError,
   type Harness,
   STAFF_ORG_ID,
 } from "@/testutil";
@@ -69,15 +69,6 @@ describe("user routes", () => {
 
   const call = async (route: APIRoute, args: ContextArgs = {}): Promise<Response> =>
     await route(createAPIContext(h.portal, args));
-
-  const expectError = async (
-    res: Response,
-    status: number,
-    error: string,
-  ): Promise<void> => {
-    expect(res.status).toBe(status);
-    expect(await body(res)).toEqual({ error });
-  };
 
   /** createDesktop gives a user a personal organization linked to one machine. */
   const createDesktop = async (userID: string): Promise<schema.Organization> => {

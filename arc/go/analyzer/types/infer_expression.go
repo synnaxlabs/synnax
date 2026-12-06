@@ -349,7 +349,6 @@ func inferPrimaryType(
 	return types.Type{}
 }
 
-// inferNameType infers the type of a primary expression that is the name n.
 func inferNameType(
 	ctx context.Context[parser.IPrimaryExpressionContext],
 	n parser.Name,
