@@ -199,16 +199,23 @@ func (c *checker) checkBinaryPayload(path []string, p BinaryPayload) {
 }
 
 // claims holds the match rules of the messages checked so far, as the codecs that read
-// them do: the Core codecs for field identifiers, text prefixes, and JSON values, and
-// the Driver for CAN identifiers. A message with no rule, a JSON rule at another
-// pointer, and a present rule claim nothing, since a task reads such messages from
-// different sources.
+// them do: the Core codecs for field identifiers, text prefixes, and JSON rules, and
+// the Driver for CAN identifiers. A message with no rule claims nothing.
 type claims struct {
 	identifiers map[identifierClaim]int
 	cans        []canClaim
 	prefixes    map[string]int
 	// values holds the JSON value rules at each pointer.
 	values map[string]*JSONClaims
+	// pointers holds the pointer of each JSON rule.
+	pointers []pointerClaim
+}
+
+// pointerClaim is the pointer of the JSON rule of a message.
+type pointerClaim struct {
+	pointer xjson.Pointer
+	present bool
+	message int
 }
 
 type identifierClaim struct {
@@ -333,21 +340,61 @@ func (cl *claims) addMatch(match *JSONMatch, i int) (clash, bool) {
 	if err != nil {
 		return clash{}, false
 	}
-	values, ok := cl.values[pointer.String()]
-	if !ok {
-		values = NewJSONClaims()
-		cl.values[pointer.String()] = values
-	}
-	taken, value, typed := values.Claim(*match, i)
-	if !typed || taken < 0 {
+	_, present := match.Variant.(PresentJSONMatch)
+	if present && len(pointer) == 0 {
 		return clash{}, false
 	}
-	return clash{
-		taken:  taken,
-		at:     []string{"match", "value"},
-		format: "matches the same value %s",
-		args:   []any{value},
-	}, true
+	if !present {
+		values, ok := cl.values[pointer.String()]
+		if !ok {
+			values = NewJSONClaims()
+			cl.values[pointer.String()] = values
+		}
+		taken, value, typed := values.Claim(*match, i)
+		if !typed {
+			return clash{}, false
+		}
+		if taken >= 0 {
+			return clash{
+				taken:  taken,
+				at:     []string{"match", "value"},
+				format: "matches the same value %s",
+				args:   []any{value},
+			}, true
+		}
+	}
+	return cl.addPointer(pointerClaim{pointer: pointer, present: present, message: i})
+}
+
+// addPointer adds the pointer of a JSON rule, and returns the clash with the earliest
+// message whose rule meets a payload that p meets, because one of the two is a present
+// rule at or above the pointer of the other.
+func (cl *claims) addPointer(p pointerClaim) (clash, bool) {
+	held := cl.pointers
+	cl.pointers = append(cl.pointers, p)
+	for _, h := range held {
+		if at, ok := overlap(h, p); ok {
+			return clash{
+				taken:  h.message,
+				at:     []string{"match", "pointer"},
+				format: "also matches payloads with a value at %q",
+				args:   []any{at.String()},
+			}, true
+		}
+	}
+	return clash{}, false
+}
+
+// overlap returns the deeper pointer of a and b when one of them is a present rule at
+// or above the pointer of the other, so both meet a payload with a value there.
+func overlap(a, b pointerClaim) (xjson.Pointer, bool) {
+	switch {
+	case a.present && b.pointer.HasPrefix(a.pointer):
+		return b.pointer, true
+	case b.present && a.pointer.HasPrefix(b.pointer):
+		return a.pointer, true
+	}
+	return nil, false
 }
 
 // claimCAN adds the CAN identifier of message i. It returns the earliest message whose

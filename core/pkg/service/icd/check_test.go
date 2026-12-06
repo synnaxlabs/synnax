@@ -179,11 +179,12 @@ func hasGoCodec(f checkFixture) bool {
 }
 
 // sameMatch reads the error of a codec that refuses two messages for one match: the
-// names of the messages, then the value as one of the last three groups.
+// names of the messages, then the value as one of the last four groups.
 var sameMatch = regexp.MustCompile(`^messages (\S+) and (\S+) (?:` +
 	`match the same (?:identifier value|value) (.+)|` +
 	`both match (?:extended )?CAN identifier (\S+)|` +
-	`have the same prefix (.+)): validation error$`)
+	`have the same prefix (.+)|` +
+	`both match a value at (.+)): validation error$`)
 
 // decodeFixtureEntries returns an entry for each fixture in testdata/decode with more
 // than one message.
@@ -830,19 +831,59 @@ var _ = Describe("Check", func() {
 				))
 			})
 
-		It("Should not pair JSON rules at different pointers", func() {
-			match := func(pointer string) icd.Message {
-				return icd.Message{Key: uuid.New(), Name: pointer, Payload: icd.Payload{
-					Variant: icd.JSONPayload{Match: &icd.JSONMatch{
-						Variant: icd.StringJSONMatch{
-							JSONBaseMatch: icd.JSONBaseMatch{Pointer: pointer},
-							Value:         "x",
-						},
-					}},
+		Describe("JSON rules", func() {
+			matching := func(name string, rule icd.JSONMatch) icd.Message {
+				return icd.Message{Key: uuid.New(), Name: name, Payload: icd.Payload{
+					Variant: icd.JSONPayload{Match: &rule},
 				}}
 			}
-			ic := icd.ICD{Name: "L", Messages: []icd.Message{match("/a"), match("/b")}}
-			Expect(sameMatchProblems(ic)).To(BeEmpty())
+			present := func(pointer string) icd.JSONMatch {
+				return icd.JSONMatch{Variant: icd.PresentJSONMatch{
+					JSONBaseMatch: icd.JSONBaseMatch{Pointer: pointer},
+				}}
+			}
+			text := func(pointer string) icd.JSONMatch {
+				return icd.JSONMatch{Variant: icd.StringJSONMatch{
+					JSONBaseMatch: icd.JSONBaseMatch{Pointer: pointer},
+					Value:         "x",
+				}}
+			}
+
+			It("Should name the other message and the pointer of a present rule that "+
+				"a copy shares", func() {
+				ic := icd.ICD{Name: "L", Messages: []icd.Message{
+					matching("Reading", present("/pressure")),
+					matching("Reading copy", present("/pressure")),
+				}}
+				Expect(problemsOf(ic)).To(ConsistOf(
+					problem{
+						Path: "messages.0.payload.match.pointer",
+						Message: `message "Reading copy" also matches payloads with a ` +
+							`value at "/pressure"` + why,
+					},
+					problem{
+						Path: "messages.1.payload.match.pointer",
+						Message: `message "Reading" also matches payloads with a ` +
+							`value at "/pressure"` + why,
+					},
+				))
+			})
+
+			DescribeTable("Should not pair JSON rules that meet different payloads",
+				func(a, b icd.JSONMatch) {
+					ic := icd.ICD{Name: "L", Messages: []icd.Message{
+						matching("A", a), matching("B", b),
+					}}
+					Expect(sameMatchProblems(ic)).To(BeEmpty())
+				},
+				Entry("value rules at different pointers", text("/a"), text("/b")),
+				Entry("present rules at sibling pointers",
+					present("/a/b"), present("/a/c")),
+				Entry("a present rule below the pointer of a value rule",
+					text("/status"), present("/status/code")),
+				Entry("a present rule and a value rule at sibling pointers",
+					present("/a"), text("/b")),
+			)
 		})
 	})
 

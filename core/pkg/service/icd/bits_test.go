@@ -150,9 +150,13 @@ var _ = Describe("IdentifierBits", func() {
 		},
 	)
 
+	only := func(update func(*icd.BinaryBaseField)) icd.BinaryPayload {
+		return icd.BinaryPayload{Fields: []icd.BinaryField{updateBase(signed, update)}}
+	}
+
 	DescribeTable("Should refuse an identifier that reads no integer field",
-		func(id icd.FieldIdentifier, message string) {
-			Expect(icd.IdentifierBits(id, body)).Error().To(SatisfyAll(
+		func(id icd.FieldIdentifier, p icd.BinaryPayload, message string) {
+			Expect(icd.IdentifierBits(id, p)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(message)),
 			))
@@ -163,11 +167,31 @@ var _ = Describe("IdentifierBits", func() {
 				Field: uuid.New(),
 				Value: signedValue(1),
 			},
+			body,
 			"does not exist",
 		),
-		Entry("a float field", identify(level, signedValue(1)),
+		Entry("a float field", identify(level, signedValue(1)), body,
 			"field level is a float field"),
-		Entry("a value the field cannot hold", identify(signed, signedValue(200)),
+		Entry("a field with a bit length past 64",
+			identify(signed, signedValue(1)),
+			only(func(b *icd.BinaryBaseField) { b.BitLength = 65 }),
+			"field kind: bit length must be from 1 to 64, got 65"),
+		Entry("a field with an unknown byte order",
+			identify(signed, signedValue(1)),
+			only(func(b *icd.BinaryBaseField) { b.ByteOrder = "middle" }),
+			"field kind: unknown byte order middle"),
+		Entry("a field that ends past the payload length",
+			identify(signed, signedValue(1)),
+			icd.BinaryPayload{
+				Length: new(uint16(1)),
+				Fields: []icd.BinaryField{
+					updateBase(signed, func(b *icd.BinaryBaseField) {
+						b.StartBit = 8
+					}),
+				},
+			},
+			"field kind: the field ends past the 1-byte payload"),
+		Entry("a value the field cannot hold", identify(signed, signedValue(200)), body,
 			"200 is out of range for field kind"),
 	)
 })
