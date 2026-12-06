@@ -208,7 +208,7 @@ func (c current) replaceService(w io.Writer, staged, to, replaced string) error 
 	return service.Start()
 }
 
-// restore puts the old binary back after the Core undid the update, and starts the
+// restore puts the old binary back after Core to undid the update, and starts the
 // Core service again. It returns an error that says the update failed.
 func (c current) restore(w io.Writer, to string) error {
 	if err := printLines(w, fmt.Sprintf(
