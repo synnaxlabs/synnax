@@ -3405,7 +3405,7 @@ var _ = Describe("Text", func() {
 			)
 			Expect(diagnostics.Ok()).To(BeFalse(), diagnostics.String())
 			Expect(diagnostics.String()).To(ContainSubstring(
-				"compound and indexed assignment to a variable are not yet supported",
+				"compound and indexed assignment to a variable are not supported",
 			))
 		})
 

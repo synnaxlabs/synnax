@@ -39,12 +39,42 @@ func RejectReactiveAssignment(ctx context.Context[parser.IAssignmentContext]) {
 		name,
 		name,
 	)
+	ctx.Diagnostics.Add(withFlowWrite(ctx, diag))
+}
+
+// withFlowWrite gives diag the fix that changes the assignment of ctx to a flow.
+func withFlowWrite(
+	ctx context.Context[parser.IAssignmentContext],
+	diag diagnostics.Diagnostic,
+) diagnostics.Diagnostic {
+	assign := ctx.AST
 	// A module cannot have a top-level flow, so it gets no fix.
-	if !ctx.Module && assign.CompoundOp() == nil && assign.IndexOrSlice() == nil {
-		write := parser.GetExpressionText(assign.Expression()) + " -> " + name
-		diag = diag.WithEdits("Change to `"+write+"`", formatter.Replace(assign, write))
+	if ctx.Module || assign.IndexOrSlice() != nil {
+		return diag
 	}
-	ctx.Diagnostics.Add(diag)
+	name := parser.AssignmentName(assign).String()
+	value := parser.GetExpressionText(assign.Expression())
+	if op := assign.CompoundOp(); op != nil {
+		if !isOperand(assign.Expression()) {
+			value = "(" + value + ")"
+		}
+		value = name + " " + strings.TrimSuffix(op.GetText(), "=") + " " + value
+	}
+	write := value + " -> " + name
+	return diag.WithEdits("Change to `"+write+"`", formatter.Replace(assign, write))
+}
+
+// isOperand reports whether node is one operand with no operator outside it.
+func isOperand(node antlr.Tree) bool {
+	for {
+		if _, ok := node.(parser.IPostfixExpressionContext); ok {
+			return true
+		}
+		if node.GetChildCount() != 1 {
+			return false
+		}
+		node = node.GetChild(0)
+	}
 }
 
 // analyzeReactiveAssignment type-checks an '=' reassignment by the target's kind.
@@ -58,8 +88,12 @@ func analyzeReactiveAssignment[T antlr.ParserRuleContext](
 		return
 	}
 	if assign.CompoundOp() != nil || assign.IndexOrSlice() != nil {
-		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(assign,
-			"compound and indexed assignment to a variable are not yet supported"))
+		diag := codes.AssignmentTarget.Atf(assign,
+			"compound and indexed assignment to a variable are not supported")
+		if sym.Kind == symbol.KindChannel || sym.IsChannelReadWrite() {
+			diag = withFlowWrite(ctx.Child(assign), diag)
+		}
+		ctx.Diagnostics.Add(diag)
 		return
 	}
 	switch {
