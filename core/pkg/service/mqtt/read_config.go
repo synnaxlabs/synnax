@@ -188,11 +188,13 @@ func check(
 		var key string
 		switch entry := e.Variant.(type) {
 		case PlainReadEntry:
-			if key = entry.Key; !entry.Disabled {
+			key = entry.Key
+			if !entry.Disabled {
 				err = c.Read(readOf(i, entry))
 			}
 		case SparkplugReadEntry:
-			if key = entry.Key; !entry.Disabled && entry.Channel != 0 {
+			key = entry.Key
+			if !entry.Disabled && entry.Channel != 0 {
 				path := []string{"entries", strconv.Itoa(i), "channel"}
 				err = c.Tag(entry.Channel, path, takesTags)
 			}

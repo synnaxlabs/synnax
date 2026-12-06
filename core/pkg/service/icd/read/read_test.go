@@ -285,6 +285,43 @@ var _ = Describe("Read", func() {
 			)
 		})
 
+		Describe("Framed reads that share one stream", func() {
+			// cobs is plant under another key, framed with COBS.
+			cobs := plant
+			cobs.Key = uuid.New()
+			cobs.Name = "Cobs"
+			cobs.Framing = &icd.Framing{Variant: icd.CobsFraming{}}
+			both := map[icd.Key]icd.ICD{plant.Key: plant, cobs.Key: cobs}
+			first := framed(readAt(0, plant.Key, readOf(status, bind(temp, valueKey))))
+
+			DescribeTable("Should refuse a problem of the stream unless keep goes on "+
+				"past the read",
+				func(ctx SpecContext, key icd.Key, expected string) {
+					second := framed(
+						readAt(1, key, readOf(status, bind(temp, pressureKey))),
+					)
+					second.Key = "second"
+					reads := []read.Read{first, second}
+					Expect(
+						resolver.Check(ctx, db, reads, both, nil, nil),
+					).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(expected),
+					))
+					Expect(resolver.Check(ctx, db, reads, both, nil, func(
+						key string,
+						_ error,
+					) bool {
+						return key == "second"
+					})).To(Succeed())
+				},
+				Entry("an ICD that frames it differently", cobs.Key,
+					"reads.1.icd: ICDs Plant and Cobs frame the stream differently"),
+				Entry("a message that another read reads", plant.Key,
+					"reads.1.messages.0.message: message Status is read twice"),
+			)
+		})
+
 		It("Should reject two reads that write one index channel", func(
 			ctx SpecContext,
 		) {

@@ -120,8 +120,8 @@ func (r Resolver) NewChecker(
 // write whose ICD does not exist, which the reference check of the write reports. It
 // also skips a write with no bindings of a message with no fields, because only
 // deploying refuses it. It returns the validation error of the first write that does
-// not build, at the path of its message, unless keep, when not nil, goes on past it
-// for the key of the write.
+// not build, at the path of its message, unless keep, when not nil, goes on past it for
+// the key of the write.
 func (r Resolver) Check(
 	ctx context.Context,
 	snap gorp.Snapshot,

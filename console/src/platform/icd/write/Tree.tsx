@@ -202,7 +202,8 @@ const FieldItem = ({
         // The Core refuses a channel on a field that the task never sends.
         <Text.Text
           level="small"
-          {...(source === "channel" ? { status: "error" } : { color: 8 })}
+          color={8}
+          status={source === "channel" ? "error" : undefined}
         >
           {unsent ? "Not sent" : source === "value" ? "Value" : "Default"}
         </Text.Text>

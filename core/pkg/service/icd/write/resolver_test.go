@@ -272,6 +272,23 @@ var _ = Describe("Resolver", func() {
 			)).To(MatchError("targets.1.message: message Tagged binds no channels"))
 		})
 
+		It("Should go on past a write that does not build when keep goes on past it",
+			func(ctx SpecContext) {
+				kept := writeAt(0, given.Key, writeOf(tagged))
+				kept.Key = "kept"
+				refused := writeAt(1, given.Key, writeOf(tagged))
+				refused.Key = "refused"
+				Expect(resolver.Check(
+					ctx,
+					db,
+					[]write.Write{kept, refused},
+					map[icd.Key]icd.ICD{given.Key: given},
+					nil,
+					func(key string, _ error) bool { return key == "kept" },
+				)).To(MatchError("targets.1.message: message Tagged binds no channels"))
+			},
+		)
+
 		Describe("A field with a zero scale", func() {
 			flat := withScale(
 				jsonField("flat", icd.FloatJSONField{Default: new(payload.Float(3))}),

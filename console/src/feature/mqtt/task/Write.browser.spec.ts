@@ -1261,6 +1261,34 @@ describe("MQTT Write form", () => {
         });
       });
 
+      it("should keep Default unsaved, with an error, when the default of the multiplexor selects no field on a channel", async () => {
+        const { mode, low, fields } = createMultiplexed({ default: "2" });
+        const defaulted = fields.map((f) =>
+          f.key === mode.key || f.key === low.key
+            ? f
+            : icd.binaryFieldZ.parse({ ...f, default: "0" }),
+        );
+        const bindings: icd.WriteBinding[] = [
+          { type: "value", field: mode.key, value: { type: "unsigned", value: "1" } },
+          { type: "channel", field: low.key, channel: 0 },
+        ];
+        const { draft } = await renderBound(defaulted, bindings);
+        const group = await fieldGroup(mode.name);
+        fireEvent.click(await group.findByRole("button", { name: "Default" }));
+        const refused =
+          "The default of this field selects no field on a channel. A message needs at least one field on a channel.";
+        expect((await group.findByText(refused)).classList).toContain(
+          "lyra--status-error",
+        );
+        expect(group.getByRole("button", { name: "Default" }).classList).toContain(
+          "lyra--selected",
+        );
+        const [saved] = await retrieveTargets(draft.key);
+        expect(saved.type === "plain" ? saved.message.bindings : []).toEqual(bindings);
+        fireEvent.click(group.getByRole("button", { name: "Value" }));
+        await waitFor(() => expect(group.queryByText(refused)).toBeNull());
+      });
+
       it("should let the user reset a fixed value of a field that the task does not send", async () => {
         const { high, fields } = createMultiplexed({ default: "1" });
         const message = icd.messageZ.parse({
