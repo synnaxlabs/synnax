@@ -65,6 +65,7 @@ func newBenchEnv(b *testing.B) *benchEnv {
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	calcSvc := MustSucceed(calculation.OpenService(
 		b.Context(),

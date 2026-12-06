@@ -269,6 +269,7 @@ var _ = Describe("New", func() {
 				DB:      db,
 				HostKey: node.Identity.HostKey,
 				Status:  statusSvc,
+				Group:   groupSvc,
 			}))
 			folder = MustSucceed(
 				groupSvc.CreateOrRetrieve(ctx, "Stand A", resource.TypeChannel),

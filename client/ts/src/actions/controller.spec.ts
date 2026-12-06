@@ -1215,6 +1215,16 @@ describe("actions.Controller", () => {
       expect(controller.hasUndo("k")).toBe(false);
     });
 
+    it("holds nothing pending after an add of no actions and a commit", async () => {
+      const { docs, controller, send } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const tx = controller.transaction("k");
+      tx.add([]);
+      expect(await tx.commit()).toBe(false);
+      expect(send).not.toHaveBeenCalled();
+      expect(controller.hasPending("k")).toBe(false);
+    });
+
     it("throws when the doc is not cached", () => {
       const { controller } = setupStore();
       expect(() => controller.transaction("missing")).toThrow(NotCachedError);

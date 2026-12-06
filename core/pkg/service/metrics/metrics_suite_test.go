@@ -65,6 +65,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:      dist.DB,
 		HostKey: dist.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	calcSvc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      dist.DB,

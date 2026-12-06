@@ -56,6 +56,7 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 			DB:      pdb,
 			HostKey: node.Identity.HostKey,
 			Status:  pstatus,
+			Group:   pgroups,
 		}))
 		pcalcs = calctestutil.Creator{
 			DB:      pdb,

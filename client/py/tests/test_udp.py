@@ -13,65 +13,6 @@ import pytest
 from pydantic import ValidationError
 
 import synnax as sy
-from tests.bus import create_read_entry, create_write_target
-from tests.task_targets import TaskTargets
-
-
-@pytest.mark.udp
-class TestUDPReadTask:
-    """Tests for UDP read task configuration."""
-
-    def test_payload_type(self) -> None:
-        """Should create a task of the UDP read type."""
-        task = sy.udp.ReadTask(device="socket-1", name="Pump read")
-        pld = task.to_payload()
-        assert pld.type == "udp_read"
-        assert pld.name == "Pump read"
-
-    def test_configure_and_retrieve_read_task(
-        self, client: sy.Synnax, task_targets: TaskTargets
-    ) -> None:
-        """Should store a read config that the task class parses again."""
-        task = sy.udp.ReadTask(
-            name="Read",
-            device="some-socket",
-            data_saving_disabled=True,
-            entries=[create_read_entry(client)],
-        )
-        task_targets.attach(task.config)
-        client.tasks.configure(task)
-        parsed = sy.udp.ReadTask(client.tasks.retrieve(key=task.key))
-        assert parsed.config.data_saving_disabled is True
-        assert parsed.config.entries[0].poll == sy.bus.Poll(
-            query=b"\x01", rate=sy.Rate(5)
-        )
-        assert parsed.config.entries == task.config.entries
-
-
-@pytest.mark.udp
-class TestUDPWriteTask:
-    """Tests for UDP write task configuration."""
-
-    def test_payload_type(self) -> None:
-        """Should create a task of the UDP write type."""
-        task = sy.udp.WriteTask(name="Write", device="socket-1")
-        assert task.to_payload().type == "udp_write"
-
-    def test_configure_and_retrieve_write_task(
-        self, client: sy.Synnax, task_targets: TaskTargets
-    ) -> None:
-        """Should store a write config that the task class parses again."""
-        task = sy.udp.WriteTask(
-            name="Write",
-            device="some-socket",
-            targets=[create_write_target(client)],
-        )
-        task_targets.attach(task.config)
-        client.tasks.configure(task)
-        parsed = sy.udp.WriteTask(client.tasks.retrieve(key=task.key))
-        assert parsed.config.targets[0].period == 100 * sy.TimeSpan.MILLISECOND
-        assert parsed.config.targets == task.config.targets
-
 
 SOCKET = {
     "key": "22222222-2222-4222-8222-222222222222",

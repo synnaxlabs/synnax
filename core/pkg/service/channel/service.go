@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
@@ -74,6 +75,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
+	// Group is the service of the channel folders. Declare renames a folder that holds
+	// the name of a built-in channel through it.
+	//
+	// [REQUIRED]
+	Group *group.Service
 	// ValidateNames sets whether to validate channel names during creation and
 	// renaming. A Core that does not still refuses a name that holds a '.' or invalid
 	// UTF-8.
@@ -111,6 +117,7 @@ func (c ServiceConfig) Validate() error {
 	v.NonZero("host_key", c.HostKey)
 	v.NotNil("limit", c.Limit)
 	v.NotNil("status", c.Status)
+	v.NotNil("group", c.Group)
 	v.NotNil("validate_names", c.ValidateNames)
 	return v.Error()
 }
@@ -125,6 +132,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.HostKey = override.Numeric(c.HostKey, other.HostKey)
 	c.Limit = override.Nil(c.Limit, other.Limit)
 	c.Status = override.Nil(c.Status, other.Status)
+	c.Group = override.Nil(c.Group, other.Group)
 	c.ValidateNames = override.Nil(c.ValidateNames, other.ValidateNames)
 	c.AnnounceLinked = override.Nil(c.AnnounceLinked, other.AnnounceLinked)
 	c.Computes = override.Nil(c.Computes, other.Computes)

@@ -216,11 +216,11 @@ func (s *scanner) browseConfig(
 	}
 	props, err := parseProperties(dev)
 	if err != nil {
-		return properties{}, clientConfig{}, settingsFailure(err)
+		return properties{}, clientConfig{}, err
 	}
 	cfg, err := newClientConfigOf(dev, props)
 	if err != nil {
-		return properties{}, clientConfig{}, settingsFailure(err)
+		return properties{}, clientConfig{}, err
 	}
 	// A broker drops the older of two sessions with one client ID, so each browse and
 	// sample derives an ID of its own.

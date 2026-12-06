@@ -73,6 +73,7 @@ var _ = Describe("Signals", Ordered, func() {
 			DB:      node.DB,
 			HostKey: node.Identity.HostKey,
 			Status:  stat,
+			Group:   groups,
 		}))
 		calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      node.DB,

@@ -19,15 +19,21 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// openChannels opens a channel service and its status service over node.
+// openChannels opens a channel service and its status and group services over node.
 func openChannels(ctx context.Context, node testutil.Node) *channel.Service {
 	GinkgoHelper()
 	statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
+	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        node.DB,
+		NameRules: channeltestutil.NameRules(),
+	}))
 	return MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
@@ -35,6 +41,7 @@ func openChannels(ctx context.Context, node testutil.Node) *channel.Service {
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statuses,
+		Group:   groups,
 	}))
 }
 

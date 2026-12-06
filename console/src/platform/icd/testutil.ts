@@ -327,6 +327,13 @@ export const retrieveStoredStates = async (
   }
 };
 
+/** @returns the name of the ICD of each key, in the order of keys. */
+export const retrieveNames = async (
+  client: Synnax,
+  keys: icd.Key[],
+): Promise<string[]> =>
+  await Promise.all(keys.map(async (key) => (await client.icds.retrieve(key)).name));
+
 /**
  * Holds each batch that client sends until release, as a slow link would.
  * @returns release, and the spy that holds the batches.

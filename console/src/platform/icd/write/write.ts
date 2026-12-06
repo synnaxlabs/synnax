@@ -45,10 +45,6 @@ const channelBinding = (field: icd.FieldKey): icd.ChannelWriteBinding => ({
 export const commandName = (prefix: string, { name }: Pick<Field, "name">): string =>
   `${prefix}_${channel.escapeInvalidName(name)}_cmd`;
 
-/** Tells the user what to do when the ICD no longer has the message of a write. */
-export const MISSING_DESCRIPTION =
-  "The ICD no longer has this message. Pick another message format.";
-
 /**
  * @returns message with no command channels, so deploying gives each field the channel
  * that the device stores for its address, or a new one.

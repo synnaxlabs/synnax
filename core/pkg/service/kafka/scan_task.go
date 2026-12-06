@@ -83,7 +83,7 @@ func (s scanner) Exec(
 			return nil, err
 		}
 		if err := validateProperties(args.Connection); err != nil {
-			return nil, settingsFailure(err)
+			return nil, err
 		}
 		conn, err := connectionOf(args.Connection)
 		if err != nil {
@@ -163,8 +163,8 @@ func validateScanConfig(cfg *ScanConfig) error {
 		return err
 	}
 	if cfg.Rate.Period() <= 0 {
-		return errors.Wrapf(
-			validate.ErrValidation, "rate: %v is too high", cfg.Rate,
+		return validate.PathedError(
+			validate.Errorf("the scan rate %v is too high", cfg.Rate), "rate",
 		)
 	}
 	return nil

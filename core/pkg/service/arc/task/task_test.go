@@ -192,6 +192,7 @@ var _ = Describe("Task", Ordered, func() {
 			DB:      node.DB,
 			HostKey: node.Identity.HostKey,
 			Status:  statusSvc,
+			Group:   groupSvc,
 		}))
 		calcSvc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      node.DB,
