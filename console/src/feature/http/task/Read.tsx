@@ -608,7 +608,10 @@ const Endpoints: FC<EndpointsProps> = ({
     const picks = [...additions].flatMap(([key, { read, fields: inferred, index }]) => {
       const ep = all.find((e) => e.key === key);
       if (ep == null || !readsICD(ep)) return [];
-      const { fields, enumerations } = ICD.createReadFields(inferred);
+      const names = ICD.fieldNames(inferred.map(({ pointer }) => pointer));
+      const created = inferred.map((f, i) => ICD.createReadField(f, names[i]));
+      const fields = created.map(({ field }) => field);
+      const enumerations = created.flatMap(({ enumeration }) => enumeration ?? []);
       const { message } = ep.messages[read];
       return [{ key, read, index, icd: ep.icd, message, fields, enumerations }];
     });
