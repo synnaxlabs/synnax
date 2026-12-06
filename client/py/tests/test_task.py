@@ -192,6 +192,14 @@ class TestTaskClient:
         assert tasks[0].name == "test1"
         assert tasks[1].name == "test2"
 
+    def test_create_internal(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should keep the internal flag of a passed task."""
+        task = client.tasks.create(
+            sy.Task(name="test", type="pagerduty_alert", rack=rack.key, internal=True)
+        )
+        assert task.internal
+        assert client.tasks.retrieve(key=task.key).internal
+
     def test_rename(
         self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
     ) -> None:
