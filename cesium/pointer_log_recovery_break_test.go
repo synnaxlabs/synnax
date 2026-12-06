@@ -35,6 +35,17 @@ func brkLogEnd(
 	generation uint64,
 ) (db uint64, end int64, seq uint64, prev uint32) {
 	GinkgoHelper()
+	return brkLogWalk(b, generation, func(int64, log.Frame) {})
+}
+
+// brkLogWalk does what brkLogEnd does, and also calls each with each valid frame and
+// its offset, in log order.
+func brkLogWalk(
+	b []byte,
+	generation uint64,
+	each func(off int64, f log.Frame),
+) (db uint64, end int64, seq uint64, prev uint32) {
+	GinkgoHelper()
 	db = binary.LittleEndian.Uint64(b[16:])
 	h := MustSucceed(log.DecodeHeader(b, db, generation, 0))
 	seq, prev, end = h.Sequence, binary.LittleEndian.Uint32(b[60:64]), log.FramesStart
@@ -43,6 +54,7 @@ func brkLogEnd(
 		for _, off := range []int64{end, (end + log.BlockSize - 1) &^ (log.BlockSize - 1)} {
 			f, err := log.DecodeFrame(b[off:], db, generation, uint64(off))
 			if err == nil && f.Sequence == seq && f.PrevCRC == prev {
+				each(off, f)
 				end, seq, prev, found = off+int64(f.Size()), f.Sequence+uint64(f.Count),
 					f.CRC, true
 				break
@@ -257,6 +269,7 @@ var _ = Describe("Pointer log recovery breaker", func() {
 				)).To(Succeed())
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys,
+					Clock:    idx,
 					Start:    1 * telem.SecondTS,
 				}))
 				for i := range syncs {

@@ -9,7 +9,7 @@
 
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -17,7 +17,9 @@ import { Viewport as BaseViewport } from "@/viewport";
 import { useContext } from "@/vis/diagram/Context";
 import { View } from "@/vis/diagram/view";
 
-const FIT_VIEW_TRIGGER = BaseViewport.ZOOM_DEFAULT_TRIGGERS.modes.zoomReset[0];
+const FIT_VIEW_BINDING = BaseViewport.bindingOf(
+  BaseViewport.ZOOM_GESTURES.zoomReset[0],
+);
 
 export interface FitViewProps extends Omit<
   Button.ToggleProps,
@@ -47,7 +49,7 @@ export const FitView = ({ onClick, ...rest }: FitViewProps): ReactElement => {
 };
 
 const tooltip = (
-  <Triggers.Text trigger={FIT_VIEW_TRIGGER} level="small">
+  <Shortcut.Text binding={FIT_VIEW_BINDING} level="small">
     Fit view to contents
-  </Triggers.Text>
+  </Shortcut.Text>
 );

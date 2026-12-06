@@ -194,6 +194,7 @@ var _ = Describe("Delete crashes", func() {
 		keys := []cesium.ChannelKey{index, data}
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Clock:    index,
 			Start:    telem.SecondTS,
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{

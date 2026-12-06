@@ -98,6 +98,9 @@ type Writer struct {
 	claims map[uint32]*claim
 	held   map[uint32]*segEntry
 	types  map[uint32]uint8
+	// stretch is the alignment number of the writer's last commit, or zero before its
+	// first.
+	stretch uint32
 }
 
 // call queues r for the owner and waits for its error.
@@ -587,7 +590,15 @@ func (s *State) commitVisible(w *Writer, commits []*log.Commit) error {
 		first = min(first, telem.TimeStamp(c.First))
 		last = max(last, telem.TimeStamp(c.Last))
 	}
+	// The first commit of a new stretch frees the time before it for another writer, as
+	// a new domain of the old layout does. The records of one commit share a stretch.
+	number := telem.Alignment(commits[len(commits)-1].Alignment).DomainIndex()
+	moved := w.stretch != 0 && number != w.stretch
+	w.stretch = number
 	for _, cl := range w.claims {
+		if moved && !cl.pinned {
+			cl.start = first
+		}
 		cl.start = min(cl.start, first)
 		if cl.bounded || cl.pinned {
 			cl.end = max(cl.end, last)

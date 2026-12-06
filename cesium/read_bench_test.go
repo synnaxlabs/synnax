@@ -47,7 +47,7 @@ func benchmarkReadDomains(b *testing.B, count int, open bool) {
 	}
 	for i := range count {
 		start, fr := frame(i)
-		if err := db.Write(ctx, start, fr); err != nil {
+		if err := write(ctx, db, start, fr); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -56,6 +56,7 @@ func benchmarkReadDomains(b *testing.B, count int, open bool) {
 		count++
 		w, err := db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Clock:    keys[0],
 			Start:    start,
 		})
 		if err != nil {
@@ -116,8 +117,8 @@ func writeBenchStamps(
 	for i := range stamps {
 		stamps[i] = telem.TimeStamp(i+1) * telem.MillisecondTS
 	}
-	if err := db.WriteSeries(
-		b.Context(),
+	if err := writeSeries(
+		b.Context(), db,
 		key,
 		stamps[0],
 		telem.NewSeriesV(stamps...),
@@ -138,8 +139,8 @@ func BenchmarkReadSamples(b *testing.B) {
 			keys := []cesium.ChannelKey{1, 2}
 			createBenchChannels(b, db, keys)
 			stamps := writeBenchStamps(b, db, keys[0], n)
-			if err := db.WriteSeries(
-				b.Context(),
+			if err := writeSeries(
+				b.Context(), db,
 				keys[1],
 				stamps[late],
 				telem.NewSeriesV(make([]float32, n-late)...),
@@ -178,8 +179,9 @@ func BenchmarkReadOneClock(b *testing.B) {
 				for range count {
 					series = append(series, telem.NewSeriesV(make([]float32, n)...))
 				}
-				if err := db.Write(
+				if err := write(
 					b.Context(),
+					db,
 					stamps[0],
 					telem.MultiFrame(keys, series),
 				); err != nil {
@@ -201,7 +203,6 @@ func BenchmarkReadOneClock(b *testing.B) {
 	}
 }
 
-// BenchmarkStreamFixedSpan reads an index and its data channels with one fixed-span
 // createIndexedChannels creates the given number of index channels, each with perIndex
 // float32 data channels that it indexes. It returns their keys, each index followed by
 // its data channels.
