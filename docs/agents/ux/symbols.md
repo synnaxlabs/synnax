@@ -37,9 +37,9 @@
 
 - The canvas menu shows the items for its target: one symbol, several symbols, a group,
   one line, several lines, or the empty canvas. A selection of symbols and lines gets
-  the menu of several symbols, and Arrange moves only its symbols. Paste shows on every
-  target but a locked one. Undo and Redo show grayed when there is nothing to undo or
-  redo. Other items hide when they do not apply.
+  the menu of several symbols, and Align and Arrange move only its symbols. Paste shows
+  on every target but a locked one. Undo and Redo show grayed when there is nothing to
+  undo or redo. Other items hide when they do not apply.
 - A right click outside the selection selects the item and its group. A right click in
   the selection keeps it, and one on the empty canvas clears it. The target stays the
   same while the menu is open.
