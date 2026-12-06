@@ -74,8 +74,10 @@ import { Context } from "@/vis/diagram/Context";
 import type { snap } from "@/vis/diagram/snap";
 import { Guides, useSnap } from "@/vis/diagram/useSnap";
 import {
+  BOX_SELECTOR,
   calculateCursorPosition,
   internalNodeBox,
+  ITEM_SELECTOR,
   itemUnder,
   partitionNodeChanges,
 } from "@/vis/diagram/util";
@@ -531,8 +533,14 @@ export const create = ({
     const handlePointerDownCapture = (e: ReactPointerEvent<HTMLDivElement>): void => {
       if (BaseViewport.modeOf(gestures, e.button, e) !== "zoomReset") return;
       // A modified click on a node or edge belongs to the selection, so only a click on
-      // the empty canvas resets the zoom, in the box around a selection too.
-      if (itemUnder({ x: e.clientX, y: e.clientY }) != null) return;
+      // the empty canvas resets the zoom. In the box around a selection, the click acts
+      // on what lies under the box.
+      const target = e.target instanceof Element ? e.target : null;
+      const item =
+        target?.closest(BOX_SELECTOR) != null
+          ? itemUnder({ x: e.clientX, y: e.clientY })
+          : target?.closest(ITEM_SELECTOR);
+      if (item != null) return;
       fitView(fitViewOptions);
     };
 
