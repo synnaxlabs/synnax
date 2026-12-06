@@ -40,13 +40,20 @@ const createStalledClient = async () => {
   return { client: proxied, stall };
 };
 
-const REFRESH = "workspace/semanticTokens/refresh";
-
 type LSPStream = Awaited<ReturnType<typeof client.arcs.openLSP>>;
+
+const receiveMethod = async (stream: LSPStream, method: string): Promise<void> => {
+  let received: string | undefined;
+  while (received !== method)
+    ({ method: received } = JSON.parse((await stream.receive()).content) as {
+      method?: string;
+    });
+};
 
 /**
  * Opens an Arc LSP stream that tells the Core it takes semantic token refreshes, and
- * opens a document on it, so the Core refreshes it after each channel change.
+ * opens a document on it, so the Core refreshes it after each channel change. It
+ * returns once the Core has opened the document.
  */
 const openRefreshableLSP = async (): Promise<LSPStream> => {
   const stream = await client.arcs.openLSP();
@@ -77,13 +84,8 @@ const openRefreshableLSP = async (): Promise<LSPStream> => {
       },
     }),
   });
+  await receiveMethod(stream, "textDocument/publishDiagnostics");
   return stream;
-};
-
-const receiveRefresh = async (stream: LSPStream): Promise<void> => {
-  let method: string | undefined;
-  while (method !== REFRESH)
-    ({ method } = JSON.parse((await stream.receive()).content) as { method?: string });
 };
 
 describe("stream keep-alive", () => {
@@ -137,7 +139,7 @@ describe("stream keep-alive", () => {
       // A second change gives the stream time to receive a refresh from the first.
       for (let i = 0; i < 2; i++) {
         await newVirtualChannel(client);
-        await receiveRefresh(refreshable);
+        await receiveMethod(refreshable, "workspace/semanticTokens/refresh");
       }
       stall();
       await expect(stream.receive()).rejects.toSatisfy(STALLED);
