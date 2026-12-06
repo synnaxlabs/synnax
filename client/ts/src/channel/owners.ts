@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { scheduler } from "@synnaxlabs/x";
+import { scheduler, TimeSpan } from "@synnaxlabs/x";
 
 import type { Channel } from "@/channel/client";
 import type { Key, Payload } from "@/channel/types.gen";
@@ -16,7 +16,7 @@ import type { resource } from "@/resource";
 import type { status } from "@/status";
 
 /** Reads in one request the channels that the calls of one window name. */
-const READ_WINDOW = 10;
+const READ_WINDOW = TimeSpan.milliseconds(10);
 
 const CALCULATION: resource.Type = "calculation";
 
@@ -65,8 +65,7 @@ export class Owners {
     });
     cfg.channels.subscribe((event) => {
       const { key } = event;
-      if (event.variant === "delete") this.forget(key);
-      else if (!event.value.isCalculated) this.entered.delete(key);
+      if (event.variant === "delete" || !event.value.isCalculated) this.forget(key);
       else if (!this.byChannel.has(key) && !this.entered.has(key))
         this.entered.set(key, ++this.entries);
     });
