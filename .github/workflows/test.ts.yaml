@@ -190,7 +190,8 @@ jobs:
           ]
         shard: [1, 2, 3, 4, 5]
         # An empty node is the one in devEngines. The test tooling (jsdom 31 and
-        # Stylelint 18) needs 22.22.2, so it stands in for the 22.12 floor.
+        # Stylelint 18) needs 22.22.2, so it stands in for the 22.20 floor. The smoke
+        # test runs the client on the floor of each line, 22.20 and 24.5.
         node: ${{ fromJSON(inputs.node_lts && '["", "22.22.2", "24"]' || '[""]') }}
         exclude:
           - os: ${{ !inputs.macos && 'macos-latest' }}
