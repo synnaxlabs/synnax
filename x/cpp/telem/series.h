@@ -92,7 +92,7 @@ class Series {
     /// @brief cached_byte_size is an optimization for variable rate channels that
     /// caches the byte size of the series so it doesn't need to be re-calculated.
     size_t cached_byte_size = 0;
-    /// @brief cached_bye_cap is an optimization for variable rate channels that caches
+    /// @brief cached_byte_cap is an optimization for variable rate channels that caches
     /// the byte capacity of the series so it doesn't need to be re-calculated.
     size_t cached_byte_cap = 0;
     /// @brief the size of the series in number of samples.
