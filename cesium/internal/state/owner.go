@@ -49,6 +49,10 @@ type Config struct {
 	//
 	// [REQUIRED]
 	OnHead func(generation uint64, s *Snapshot)
+	// OnDead runs on a step of the owner when an applied entry takes a segment out of
+	// the state, so that the caller takes the dead segments. It must return at once. A
+	// nil OnDead gets nothing.
+	OnDead func()
 }
 
 // validate returns an error that wraps validate.ErrValidation when a field of c is not
@@ -88,7 +92,11 @@ type State struct {
 	}
 	step    func()
 	stepped chan bool
+	// replayed is true once replay mode ends.
+	replayed bool
 	// The fields below belong to the owner.
+	// spare is the queue that the next step gives to enqueue.
+	spare             []request
 	nextID, nextAlign uint64
 	blocks            blocks
 	// refusedBlocks holds blocks from before the Reserve in flight, which a refusal of
@@ -97,6 +105,8 @@ type State struct {
 	entry         log.Entry
 	// parked holds the requests that wait for a durable Reserve.
 	parked []request
+	// grown holds the views that the records of the commit in check leave.
+	grown []grown
 }
 
 // Open returns the state of the durable state head, in replay mode. Readers see the
@@ -128,14 +138,27 @@ func (s *State) Replay(sequence uint64, records []log.Record) error {
 	return s.core.apply(sequence, records)
 }
 
-// Run ends replay mode, publishes the visible state of every key, and runs one step of
-// the owner on the executor each time requests are queued, until Close, until ctx is
-// done, or until a step fails the state. It returns the error of ctx, the error that
-// failed the state, or nil at Close. A request that Run leaves queued gets the error.
-func (s *State) Run(ctx context.Context) error {
-	defer close(s.exit)
+// EndReplay ends replay mode and publishes the visible state of every key, so readers
+// see the replayed state before Run. It returns the durable state that replay built.
+// Replay must not follow it.
+func (s *State) EndReplay() *Snapshot {
 	s.core.endReplay()
 	s.storeKeys()
+	s.replayed = true
+	return s.core.snapshot()
+}
+
+// Run ends replay mode unless EndReplay did, publishes the visible state of every key,
+// and runs one step of the owner on the executor each time requests are queued, until
+// Close, until ctx is done, or until a step fails the state. It returns the error of
+// ctx, the error that failed the state, or nil at Close. A request that Run leaves
+// queued gets the error.
+func (s *State) Run(ctx context.Context) error {
+	defer close(s.exit)
+	if !s.replayed {
+		s.core.endReplay()
+		s.storeKeys()
+	}
 	s.nextID = max(s.core.limits.Segments, 1)
 	s.nextAlign = max(s.core.limits.Alignments, 1)
 	for {
@@ -176,7 +199,7 @@ func (s *State) drain() {
 func (s *State) run() {
 	s.mu.Lock()
 	queue, closed := s.mu.queue, s.mu.closed
-	s.mu.queue = nil
+	s.mu.queue = s.spare
 	s.mu.Unlock()
 	for _, r := range queue {
 		if err := s.Err(); err != nil {
@@ -185,6 +208,8 @@ func (s *State) run() {
 		}
 		r.run(s)
 	}
+	clear(queue)
+	s.spare = queue[:0]
 	if err := s.Err(); err != nil {
 		s.failParked(err)
 	} else if closed {
@@ -278,9 +303,13 @@ type durableRequest struct {
 func (*durableRequest) fail(error) {}
 
 func (r *durableRequest) run(s *State) {
+	dead := len(s.core.dead)
 	if err := s.core.apply(r.sequence, r.records); err != nil {
 		s.fail(err)
 		return
+	}
+	if len(s.core.dead) > dead && s.cfg.OnDead != nil {
+		s.cfg.OnDead()
 	}
 	if invariants.Enabled {
 		s.checkCommits(r.records)
@@ -291,6 +320,9 @@ func (r *durableRequest) run(s *State) {
 	s.storeKeysIfChanged()
 }
 
+// Drops returns the count of the Drop records that the state applied.
+func (s *State) Drops() uint64 { return s.core.drops.Load() }
+
 // Durable queues the records of the durable entry of sequence, which the log owner
 // hands over in log order after the entry's frame is synced. The owner applies them to
 // the durable view with the rules of Replay. A refusal is a defect of the database: it
@@ -300,8 +332,19 @@ func (s *State) Durable(sequence uint64, records []log.Record) error {
 	return s.enqueue(&durableRequest{sequence: sequence, records: records})
 }
 
+// Dead is a segment that left the state, whose file the database unlinks.
+type Dead struct {
+	// Segment is the identity of the segment.
+	Segment uint64
+	// Key is the key whose samples the segment held.
+	Key uint32
+	// Sequence is the entry whose record took the segment out of the state, or 0 when
+	// no durable record named the segment.
+	Sequence uint64
+}
+
 type deadRequest struct {
-	dead []uint64
+	dead []Dead
 	done chan error
 }
 
@@ -309,12 +352,18 @@ func (r *deadRequest) fail(err error) { r.done <- err }
 
 func (r *deadRequest) run(s *State) {
 	r.dead, s.core.dead = s.core.dead, nil
+	s.core.hasDead.Store(false)
 	r.done <- nil
 }
 
-// TakeDead returns the segments that left the state since the last call, whose files
-// the database unlinks once no reader pins them.
-func (s *State) TakeDead() ([]uint64, error) {
+// HasDead reports whether TakeDead has segments to return. It is safe to call from any
+// goroutine.
+func (s *State) HasDead() bool { return s.core.hasDead.Load() }
+
+// TakeDead returns the segments that left the state since the last call, by a Seal or a
+// Restart that left them sealed with no durable pointer, or with no durable byte. The
+// database unlinks their files.
+func (s *State) TakeDead() ([]Dead, error) {
 	r := &deadRequest{done: make(chan error, 1)}
 	if err := s.enqueue(r); err != nil {
 		return nil, err

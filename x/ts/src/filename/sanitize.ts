@@ -60,7 +60,7 @@ const fit = (name: string, maxBytes: number): string => {
  * to none.
  * @returns a single underscore for a name that sanitizes to nothing, such as one
  * holding dots and spaces alone.
- * @throws {Error} if extension fills a filename by itself, which no name can rescue.
+ * @throws {Error} if extension fills a filename by itself.
  */
 export const sanitize = (name: string, extension: string = ""): string => {
   const budget = MAX_FILENAME_LENGTH - utf8Length(extension);

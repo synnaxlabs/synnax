@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 )
 
 var _ = Describe("AuthedCtx", func() {
@@ -102,4 +103,32 @@ var _ = Describe("CreateUser and Grant", func() {
 		Expect(svc.RBAC.NewEnforcer(node.DB).Enforce(ctx, req)).
 			To(MatchError(access.ErrDenied))
 	})
+})
+
+var _ = Describe("Denied", func() {
+	u := user.User{Key: uuid.New(), Name: "denied"}
+	object := rack.NewKey(1, 2).ResourceID()
+	It("Should match the error that denies the user the action", func() {
+		Expect(access.Denied(u.ResourceID(), access.ActionUpdate, object)).
+			To(Denied(u, access.ActionUpdate, object))
+	})
+	DescribeTable(
+		"Should not match another error",
+		func(err error) {
+			Expect(err).ToNot(Denied(u, access.ActionUpdate, object))
+		},
+		Entry("a denial of another action", access.Denied(
+			u.ResourceID(),
+			access.ActionDelete,
+			object,
+		)),
+		Entry("a denial of another object", access.Denied(
+			u.ResourceID(),
+			access.ActionUpdate,
+			rack.NewKey(1, 3).ResourceID(),
+		)),
+		Entry("an error that is not a denial", errors.New(
+			u.ResourceID().String()+" cannot update "+object.String(),
+		)),
+	)
 })

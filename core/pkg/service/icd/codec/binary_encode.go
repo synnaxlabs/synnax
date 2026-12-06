@@ -40,7 +40,7 @@ type BinaryEncoder struct {
 
 type binaryEncodeField struct {
 	base     icd.BaseField
-	bits     bitRange
+	bits     icd.BitRange
 	encoding encoding
 	// scaled is true when the field's scale or offset changes its value.
 	scaled bool
@@ -95,7 +95,7 @@ func newBinaryEncoder(m BinaryMessage) (*BinaryEncoder, error) {
 		}
 	}
 	if id != nil {
-		if _, _, err = identifierBits(*id, m.Payload); err != nil {
+		if _, _, err = icd.IdentifierBits(*id, m.Payload); err != nil {
 			return nil, errors.Wrap(err, "identifier")
 		}
 		if _, ok := bound[id.Field]; ok {
@@ -149,7 +149,7 @@ func (e *BinaryEncoder) addField(
 	}
 	field, err := newBinaryEncodeField(f, binding, dt)
 	if err == nil {
-		err = checkLength(field.bits, m.Payload)
+		err = field.bits.CheckLength(m.Payload)
 	}
 	if err != nil {
 		return err
@@ -159,7 +159,7 @@ func (e *BinaryEncoder) addField(
 	} else if field.condition, err = e.muxes.resolve(f.Base(), byKey); err != nil {
 		return err
 	}
-	e.length = max(e.length, field.bits.end)
+	e.length = max(e.length, field.bits.End())
 	e.fields[i] = field
 	return nil
 }
@@ -219,7 +219,7 @@ func newBinaryEncodeField(
 	dt telem.DataType,
 ) (binaryEncodeField, error) {
 	b := f.Base()
-	bits, err := newBitRange(b)
+	bits, err := icd.NewBitRange(b)
 	if err != nil {
 		return binaryEncodeField{}, err
 	}
@@ -287,7 +287,7 @@ func (e *BinaryEncoder) Encode(dst []byte, samples [][]byte) ([]byte, error) {
 		if err != nil {
 			return nil, e.wrap(err, f)
 		}
-		f.bits.write(p, raw)
+		f.bits.Write(p, raw)
 	}
 	return dst, nil
 }
@@ -387,7 +387,7 @@ func integerRaw[T int64 | uint64](f *binaryEncodeField, v T) (uint64, error) {
 		return math.Float64bits(float64(v)), nil
 	case encodingUnsigned, encodingSigned:
 	}
-	n := f.bits.width
+	n := f.bits.Width()
 	negative, magnitude := v < 0, uint64(v)
 	if negative {
 		magnitude = -magnitude
@@ -426,7 +426,7 @@ func (f *binaryEncodeField) floatRaw(v float64) (uint64, error) {
 		return uint64(math.Float32bits(float32(unscaled))), nil
 	case encodingUnsigned, encodingSigned:
 	}
-	n := f.bits.width
+	n := f.bits.Width()
 	r := math.Round(unscaled)
 	lo, hi := 0.0, math.Ldexp(1, n)
 	if f.encoding == encodingSigned {

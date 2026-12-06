@@ -30,6 +30,15 @@ var _ = Describe("ServiceConfig", func() {
 			))
 		},
 	)
+	It("Should fail to open a service with no folder service", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		cfg, _ := serviceConfig(ctx, node, node.DB)
+		cfg.Group = nil
+		Expect(channel.OpenService(ctx, cfg)).Error().To(And(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("group: must be non-nil")),
+		))
+	})
 	It("Should fail to open a service with no framer", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
 		cfg, _ := serviceConfig(ctx, node, node.DB)
