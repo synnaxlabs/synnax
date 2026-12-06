@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xerrors "github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -1458,6 +1459,7 @@ var _ = Describe("Delete on the pointer log, with a removal that fails after its
 			cesium.WithFS(syncRefuseFS{FS: mem, target: dir, removed: &atomic.Bool{}}),
 			cesium.WithPointerLog(),
 			cesium.WithErrorHandler(func(err error) { failed <- err }),
+			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
 		))
 		stop := GoRun(ctx, db.Run)
 		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
