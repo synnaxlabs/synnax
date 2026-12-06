@@ -14,7 +14,6 @@ from console.task.channels.labels import label as console_label
 from console.task.channels.utils import (
     FormMixin,
     get_port,
-    is_numeric_string,
     set_port,
 )
 
@@ -97,27 +96,6 @@ class Counter(FormMixin):
             ).input_value()
 
         self.form_values = values
-
-    def assert_form(self) -> None:
-        """Assert that form values match expected values."""
-        for key, expected_value in self.form_values.items():
-            actual_value: str | bool
-            if isinstance(expected_value, bool):
-                actual_value = self.layout.get_toggle(key)
-            elif key == "Port":
-                actual_value = get_port(self.layout)
-            elif is_numeric_string(expected_value):
-                # Match by accessible name: range inputs have no visible label.
-                actual_value = self.layout.page.get_by_label(
-                    key, exact=True
-                ).input_value()
-            else:
-                actual_value = self.layout.get_dropdown_value(key)
-
-            assert actual_value == expected_value, (
-                f"Channel {self.name} Form value '{key}' - Expected: {expected_value} "
-                f"- Actual: {actual_value}"
-            )
 
     def has_min_max(self) -> bool:
         """Check if this channel type has min/max value fields."""

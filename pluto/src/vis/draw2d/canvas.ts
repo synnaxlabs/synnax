@@ -679,7 +679,7 @@ export class SugaredOffscreenCanvasRenderingContext2D implements OffscreenCanvas
   }
 
   restore(): void {
-    // Clear all caches on restore since we don't know what state we're restoring to
+    // The restored state is unknown, so clear every cache.
     this.cachedFillStyle = null;
     this.cachedStrokeStyle = null;
     this.cachedLineWidth = null;

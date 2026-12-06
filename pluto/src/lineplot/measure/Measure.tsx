@@ -60,8 +60,7 @@ export const Measure = ({
       const moveToTwo = isOne && !hasSecondRef.current;
       const moveToOne = isTwo && !hasFirstRef.current;
       if (moveToTwo || moveToOne)
-        // Add a small delay to allow the Aether state to propagate. This ensures
-        // that we don't accidentally clear the new point state we just set.
+        // Wait for the Aether state to propagate, or the change clears the new point.
         setTimeout(() => onModeChange?.(moveToTwo ? "two" : "one"), 10);
     }
   };

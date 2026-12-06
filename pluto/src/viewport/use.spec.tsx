@@ -18,8 +18,8 @@ import { Viewport } from "@/viewport";
 const Wrapper = ({ children }: PropsWithChildren): ReactElement => <>{children}</>;
 
 const CANVAS = box.construct(0, 0, 100, 100);
-// Mirrors the hook's default `initial`. Note that it is top-left rooted, unlike the
-// bottom-left rooted box.DECIMAL that a zoom reset installs.
+// Mirrors the hook's default `initial`. It is top-left rooted, unlike the bottom-left
+// rooted box.DECIMAL that a zoom reset installs.
 const DEFAULT_VIEWPORT = box.construct(0, 0, 1, 1, location.TOP_LEFT);
 
 // Each pointer event names the keys held during it.

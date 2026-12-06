@@ -522,14 +522,23 @@ interface AxisChildrenProps {
 interface RuleProps {
   pKey: lineplot.Key;
   ruleKey: string;
+  editable: boolean;
   onSelectRule?: (key: string) => void;
 }
 
-const Rule = ({ pKey, ruleKey, onSelectRule }: RuleProps): ReactElement | null => {
-  const { dispatch } = useDispatch();
-  const { key, ...rule } = useRule({ key: pKey, ruleKey });
+const Rule = ({
+  pKey,
+  ruleKey,
+  editable,
+  onSelectRule,
+}: RuleProps): ReactElement | null => {
+  const { label, position, color, lineWidth, lineDash, units } = useRule({
+    key: pKey,
+    ruleKey,
+  });
+  const edit = useEdit(pKey, editable);
   const apply = (action: lineplot.Action): void => {
-    dispatch({ key: pKey, actions: [action] });
+    edit([action]);
   };
   const handleLabelChange = (label: string) =>
     apply(lineplot.setRuleLabel({ key: ruleKey, label }));
@@ -540,12 +549,16 @@ const Rule = ({ pKey, ruleKey, onSelectRule }: RuleProps): ReactElement | null =
   const handleClick = () => onSelectRule?.(ruleKey);
   return (
     <BaseRule.Rule
-      key={key}
-      aetherKey={key}
-      {...rule}
-      onLabelChange={handleLabelChange}
-      onPositionChange={handlePositionChange}
-      onUnitsChange={handleUnitsChange}
+      aetherKey={ruleKey}
+      label={label}
+      position={position}
+      color={color}
+      lineWidth={lineWidth}
+      lineDash={lineDash}
+      units={units}
+      onLabelChange={editable ? handleLabelChange : undefined}
+      onPositionChange={editable ? handlePositionChange : undefined}
+      onUnitsChange={editable ? handleUnitsChange : undefined}
       onClick={handleClick}
     />
   );
@@ -554,15 +567,22 @@ const Rule = ({ pKey, ruleKey, onSelectRule }: RuleProps): ReactElement | null =
 interface RulesProps {
   pKey: lineplot.Key;
   axisKey: lineplot.AxisKey;
+  editable: boolean;
   onSelectRule?: (key: string) => void;
 }
 
-const Rules = ({ pKey, axisKey, onSelectRule }: RulesProps): ReactElement => {
+const Rules = ({ pKey, axisKey, editable, onSelectRule }: RulesProps): ReactElement => {
   const ruleKeys = useAxisRuleKeys({ key: pKey, axisKey });
   return (
     <>
       {ruleKeys.map((ruleKey) => (
-        <Rule key={ruleKey} pKey={pKey} ruleKey={ruleKey} onSelectRule={onSelectRule} />
+        <Rule
+          key={ruleKey}
+          pKey={pKey}
+          ruleKey={ruleKey}
+          editable={editable}
+          onSelectRule={onSelectRule}
+        />
       ))}
     </>
   );
@@ -582,7 +602,6 @@ const YAxis = ({
   hiddenLines,
   onSelectRule,
 }: YAxisProps): ReactElement => {
-  const { dispatch } = useDispatch();
   const { axis, lineKeys, channels: existing } = useYAxis({ key, axisKey });
   const edit = useEdit(key, editable);
   const { filter, canDrop } = useChannelDrop();
@@ -596,11 +615,7 @@ const YAxis = ({
     },
   });
   const handleLabelChange = (label: string) =>
-    editable &&
-    dispatch({
-      key,
-      actions: [lineplot.setAxisLabel({ key: axisKey, label })],
-    });
+    edit([lineplot.setAxisLabel({ key: axisKey, label })]);
   const { key: _axisKey, ...axisConfig } = axis;
   return (
     <BaseYAxis
@@ -610,7 +625,7 @@ const YAxis = ({
       axisKey={axisKey}
       showGrid={axisKey === "y1"}
       {...highlight}
-      onLabelChange={handleLabelChange}
+      onLabelChange={editable ? handleLabelChange : undefined}
     >
       {lineKeys.map((lineKey) => (
         <Line
@@ -622,7 +637,12 @@ const YAxis = ({
           visible={hiddenLines == null || !hiddenLines.has(lineKey)}
         />
       ))}
-      <Rules pKey={key} axisKey={axisKey} onSelectRule={onSelectRule} />
+      <Rules
+        pKey={key}
+        axisKey={axisKey}
+        editable={editable}
+        onSelectRule={onSelectRule}
+      />
     </BaseYAxis>
   );
 };
@@ -641,7 +661,6 @@ const XAxis = ({
   onSelectRule,
   rangeProviderProps,
 }: XAxisProps): ReactElement => {
-  const { dispatch } = useDispatch();
   const edit = useEdit(key, editable);
   const channelDrop = useChannelDrop();
   const canDrop = orRange(channelDrop.canDrop);
@@ -667,10 +686,7 @@ const XAxis = ({
   const relative = isRelative(axis);
   const yAxes = useYAxisKeys({ key });
   const handleLabelChange = (label: string) =>
-    dispatch({
-      key,
-      actions: [lineplot.setAxisLabel({ key: axisKey, label })],
-    });
+    edit([lineplot.setAxisLabel({ key: axisKey, label })]);
   return (
     <BaseXAxis
       {...axisConfig}
@@ -680,7 +696,7 @@ const XAxis = ({
       axisKey={axisKey}
       {...highlight}
       showGrid={axisKey === "x1"}
-      onLabelChange={handleLabelChange}
+      onLabelChange={editable ? handleLabelChange : undefined}
     >
       {yAxes.map((yAxisKey) => (
         <YAxis
@@ -694,7 +710,12 @@ const XAxis = ({
           onSelectRule={onSelectRule}
         />
       ))}
-      <Rules pKey={key} axisKey={axisKey} onSelectRule={onSelectRule} />
+      <Rules
+        pKey={key}
+        axisKey={axisKey}
+        editable={editable}
+        onSelectRule={onSelectRule}
+      />
       {!relative && (
         <Range.Provider {...rangeProviderProps} breaksDisabled={axisKey !== "x1"} />
       )}

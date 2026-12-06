@@ -16,6 +16,18 @@ from tests.user import create_user
 from x import filter
 
 
+def _create_policy(name: str, role: sy.Role) -> sy.Policy:
+    return sy.Policy(
+        name=name,
+        objects=[
+            sy.resource.ID(type="channel", key=str(uuid.uuid4())),
+            sy.resource.ID(type="label", key=str(uuid.uuid4())),
+        ],
+        actions=["create"],
+        role=role.key,
+    )
+
+
 @pytest.mark.access
 class TestAccessClient:
     @pytest.fixture(scope="class")
@@ -28,24 +40,8 @@ class TestAccessClient:
     def two_policies(cls, client: sy.Synnax, role: sy.Role) -> list[sy.Policy]:
         return client.access.policies.create(
             [
-                sy.Policy(
-                    name="Test Policy 1",
-                    objects=[
-                        sy.resource.ID(type="channel", key=str(uuid.uuid4())),
-                        sy.resource.ID(type="label", key=str(uuid.uuid4())),
-                    ],
-                    actions=["create"],
-                    role=role.key,
-                ),
-                sy.Policy(
-                    name="Test Policy 2",
-                    objects=[
-                        sy.resource.ID(type="channel", key=str(uuid.uuid4())),
-                        sy.resource.ID(type="label", key=str(uuid.uuid4())),
-                    ],
-                    actions=["create"],
-                    role=role.key,
-                ),
+                _create_policy("Test Policy 1", role),
+                _create_policy("Test Policy 2", role),
             ]
         )
 
@@ -57,15 +53,7 @@ class TestAccessClient:
             assert policy.name is not None
 
     def test_create_single(self, client: sy.Synnax, role: sy.Role) -> None:
-        p = sy.Policy(
-            name="Single Test Policy",
-            objects=[
-                sy.resource.ID(type="channel", key=str(uuid.uuid4())),
-                sy.resource.ID(type="label", key=str(uuid.uuid4())),
-            ],
-            actions=["create"],
-            role=role.key,
-        )
+        p = _create_policy("Single Test Policy", role)
         policy = client.access.policies.create(p)
         assert policy.key != ""
         assert policy.actions == ["create"]
