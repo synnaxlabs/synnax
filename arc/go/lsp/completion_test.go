@@ -10,10 +10,13 @@
 package lsp_test
 
 import (
+	"fmt"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/lsp"
 	. "github.com/synnaxlabs/arc/lsp/testutil"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
@@ -56,6 +59,25 @@ var _ = Describe("Completion", func() {
 	})
 
 	Describe("Context-Aware Completion", func() {
+		It(
+			"should offer only types that parse in a type annotation",
+			func(ctx SpecContext) {
+				OpenArcDocument(server, ctx, docURI, "func foo(x ")
+				completions := Completion(server, ctx, docURI, 0, 11)
+				Expect(
+					HasCompletion(completions.Items, "str"),
+				).To(BeTrue(), "should offer str")
+				for _, item := range completions.Items {
+					typ := item.Label
+					if typ == "chan" || typ == "series" {
+						typ += " f64"
+					}
+					_, diag := parser.Parse(fmt.Sprintf("func foo(x %s) {}", typ))
+					Expect(diag).ToNot(HaveOccurred(), "%q does not parse", item.Label)
+				}
+			},
+		)
+
 		It(
 			"should return empty completions in single-line comment",
 			func(ctx SpecContext) {
