@@ -408,6 +408,7 @@ APIChannel struct {
             is the key of the calculation that writes the channel. It is set only when
             the caller can retrieve the calculation.
         """
+        @py omit
     }
 
     @cpp name      "Channel"

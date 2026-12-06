@@ -272,22 +272,19 @@ class TestChannel:
         assert client.channels.retrieve(plain.key).calculated is False
         assert calculated.to_payload().calculated is True
 
-    def test_retrieve_calculation_key(self, client: sy.Synnax) -> None:
-        """Should read the key of the calculation that writes a channel, and no key for
-        a plain virtual channel."""
-        calculated = client.channels.create(
+    def test_retrieve_calculated_without_calculation_key(
+        self, client: sy.Synnax
+    ) -> None:
+        """Should retrieve a calculated channel whose response holds the key of its
+        calculation, and keep the key off the channel."""
+        created = client.channels.create(
             name=channel_name(),
             data_type=sy.DataType.FLOAT32,
             expression="return 1 + 1",
         )
-        plain = client.channels.create(
-            name=channel_name(), data_type=sy.DataType.FLOAT32, virtual=True
-        )
-        key = client.channels.retrieve(calculated.key).calculation
-        assert key is not None
-        assert calculated.calculation == key
-        assert calculated.to_payload().calculation == key
-        assert client.channels.retrieve(plain.key).calculation is None
+        channel = client.channels.retrieve(created.key)
+        assert channel.calculated is True
+        assert not hasattr(channel, "calculation")
 
     def test_create_calculation_without_data_type(self, client: sy.Synnax) -> None:
         """Should derive the data type of a calculated channel created without one."""

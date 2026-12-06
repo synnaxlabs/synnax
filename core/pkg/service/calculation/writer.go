@@ -146,7 +146,10 @@ func (w Writer) CreateOutput(
 		return nil, withoutPosition(err)
 	}
 	c.Output = created[0].Key()
-	return created, w.create(ctx, c)
+	if err = w.create(ctx, c); err != nil {
+		return nil, err
+	}
+	return created, nil
 }
 
 // withoutPosition returns err, an error of a channel create of one output, without the
