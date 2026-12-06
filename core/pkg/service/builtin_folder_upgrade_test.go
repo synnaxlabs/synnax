@@ -15,12 +15,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Built-in name held by a folder", func() {
+var _ = Describe("Folder built-in name upgrade", func() {
 	It("Should start on a v0.62 store with a top-level folder named as a built-in "+
 		"channel that v0.62 did not have", func(ctx SpecContext) {
 		const builtIn = "sy_reference_change"
@@ -40,12 +39,7 @@ var _ = Describe("Built-in name held by a folder", func() {
 			Entry(&ch).
 			Exec(ctx, n.DB)).To(Succeed())
 		Expect(l.Channel.IsBuiltIn(ch.Key())).To(BeTrue())
-		var g group.Group
-		Expect(l.Group.NewRetrieve().
-			Where(group.MatchKeys(held.Key)).
-			Entry(&g).
-			Exec(ctx, n.DB)).To(Succeed())
-		Expect(g.Name).To(Equal(builtIn + "_2"))
+		Expect(folderName(ctx, n, held.Key)).To(Equal(builtIn + "_2"))
 		var pressure channel.Channel
 		Expect(l.Channel.NewRetrieve().
 			Where(channel.MatchKeys(stored[0].Key())).
