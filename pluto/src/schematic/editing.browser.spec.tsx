@@ -11,6 +11,7 @@ import { type channel, DataType, schematic, type Synnax } from "@synnaxlabs/clie
 import { createTestClient, requestsTo, spyOnSend } from "@synnaxlabs/client/testutil";
 import type { Middleware } from "@synnaxlabs/freighter";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import {
   box,
@@ -44,6 +45,7 @@ import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { Diagram } from "@/vis/diagram";
 import { diagram } from "@/vis/diagram/aether";
+import { BINDINGS } from "@/vis/diagram/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 import { stringValue } from "@/vis/stringValue/aether";
 import { symbolNode } from "@/vis/symbolNode/aether";
@@ -443,37 +445,39 @@ const renderSchematic = async (
     };
     return (
       <Triggers.Provider>
-        <Errors.SuspenseBoundary loading={null}>
-          <Schematic.Suspended schematicKey={key}>
-            <Undo />
-            <Add />
-            <button
-              type="button"
-              onClick={() => setEdit((e) => !e)}
-              style={{ position: "fixed", bottom: 0, left: 80 }}
-            >
-              Edit
-            </button>
-            <Schematic.Schematic
-              editable={edit}
-              visible
-              viewport={viewport}
-              onViewportChange={setViewport}
-              onEditableChange={() => {}}
-              fitViewOnResize={false}
-              setFitViewOnResize={() => {}}
-              viewportMode="zoom"
-              onViewportModeChange={() => {}}
-              selected={keys}
-              onSelectionChange={handleSelectionChange}
-              snap={snapState}
-              onSnapChange={setSnapState}
-              menu={<PartsMenu />}
-            >
-              <ArrangeCapture keys={keys} />
-            </Schematic.Schematic>
-          </Schematic.Suspended>
-        </Errors.SuspenseBoundary>
+        <Shortcut.Provider bindings={BINDINGS} os="Windows">
+          <Errors.SuspenseBoundary loading={null}>
+            <Schematic.Suspended schematicKey={key}>
+              <Undo />
+              <Add />
+              <button
+                type="button"
+                onClick={() => setEdit((e) => !e)}
+                style={{ position: "fixed", bottom: 0, left: 80 }}
+              >
+                Edit
+              </button>
+              <Schematic.Schematic
+                editable={edit}
+                visible
+                viewport={viewport}
+                onViewportChange={setViewport}
+                onEditableChange={() => {}}
+                fitViewOnResize={false}
+                setFitViewOnResize={() => {}}
+                viewportMode="zoom"
+                onViewportModeChange={() => {}}
+                selected={keys}
+                onSelectionChange={handleSelectionChange}
+                snap={snapState}
+                onSnapChange={setSnapState}
+                menu={<PartsMenu />}
+              >
+                <ArrangeCapture keys={keys} />
+              </Schematic.Schematic>
+            </Schematic.Suspended>
+          </Errors.SuspenseBoundary>
+        </Shortcut.Provider>
       </Triggers.Provider>
     );
   };
@@ -2575,8 +2579,8 @@ describe("Schematic editing", () => {
       fireEvent.dblClick(query('.react-flow__node[data-id="a"]'));
       await waitFor(() => expect(focused("g")).toBe(true));
       await act(async () => {
-        fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
-        fireEvent.keyUp(window, { key: "Escape", code: "Escape" });
+        fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
+        fireEvent.keyUp(document.body, { key: "Escape", code: "Escape" });
       });
       await waitFor(() => expect(selectedKeys()).toEqual(["a", "b", "g", "p"]));
       expect(focused("g")).toBe(false);

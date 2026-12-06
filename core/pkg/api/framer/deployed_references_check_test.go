@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/text"
-	"github.com/synnaxlabs/freighter"
 	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
@@ -42,10 +41,6 @@ var _ = Describe("Deployed program reference changes", func() {
 	}
 	var (
 		references channel.Channel
-		client     freighter.ClientStream[
-			apiframer.StreamerRequest,
-			apiframer.StreamerResponse,
-		]
 		// mu guards got, the targets of each response since open.
 		mu  sync.Mutex
 		got []string
@@ -116,8 +111,7 @@ var _ = Describe("Deployed program reference changes", func() {
 			svcframer.ResourceIDs(channel.Keys{references.Key()}),
 			granted...,
 		)...)
-		var server apiframer.StreamerStream
-		client, server = freightertestutil.NewStreams[
+		client, server := freightertestutil.NewStreams[
 			apiframer.StreamerRequest,
 			apiframer.StreamerResponse,
 		](ctx)
@@ -134,15 +128,18 @@ var _ = Describe("Deployed program reference changes", func() {
 		mu.Lock()
 		got = nil
 		mu.Unlock()
+		key := references.Key()
+		stopped := make(chan struct{})
 		go func() {
 			defer GinkgoRecover()
+			defer close(stopped)
 			for {
 				res, err := client.Receive()
 				if err != nil {
 					return
 				}
 				mu.Lock()
-				for _, series := range res.Frame.Get(references.Key()).Series {
+				for _, series := range res.Frame.Get(key).Series {
 					for sample := range series.Samples() {
 						got = append(got, string(sample))
 					}
@@ -150,6 +147,11 @@ var _ = Describe("Deployed program reference changes", func() {
 				mu.Unlock()
 			}
 		}()
+		// A late append would put the targets of this spec in the got of the next spec.
+		// Receive returns when Ginkgo cancels ctx at the end of the It.
+		DeferCleanup(func() {
+			Eventually(stopped).WithTimeout(5 * time.Second).Should(BeClosed())
+		})
 	}
 	// received returns the targets of each response since open.
 	received := func() []string {

@@ -286,13 +286,13 @@ export class Client extends query.Retriever<
     return await this.store.track(
       async (since) =>
         await statuses.track(async (statusSince) => {
-          const { brokers } = await this.cfg.unary.send(
+          const { brokers, seq } = await this.cfg.unary.send(
             "/mqtt/broker/retrieve",
             req,
             retrieveParamsZ,
             retrieveResponseZ,
           );
-          this.store.ingest(brokers.map(stripStatus), { since });
+          this.store.ingest(brokers.map(stripStatus), { since, seq });
           brokers.forEach(({ status: st }) => {
             if (st != null) statuses.ingest(st, { since: statusSince });
           });

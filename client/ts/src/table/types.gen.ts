@@ -248,6 +248,11 @@ export interface New extends z.input<typeof tableZ> {}
 export const retrieveResponseZ = z.object({
   /** tables are the tables the request selects. */
   tables: tableZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

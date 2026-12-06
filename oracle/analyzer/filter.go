@@ -949,15 +949,42 @@ func retrieveResponse(
 	domains = atRequestOutput(layDomains(domains, where.Domains, "omit"), where)
 	return resolution.Type{
 		Name: "RetrieveResponse",
-		Form: resolution.StructForm{Fields: []resolution.Field{requiredField(
-			plural,
-			arrayOf(elem),
-			fmt.Sprintf("are the %s the request selects.", words),
-		)}},
+		Form: resolution.StructForm{Fields: []resolution.Field{
+			requiredField(
+				plural,
+				arrayOf(elem),
+				fmt.Sprintf("are the %s the request selects.", words),
+			),
+			seqField(),
+		}},
 		Domains: withDoc(domains, fmt.Sprintf(
 			"holds the %s a RetrieveRequest selects.", words,
 		)),
 	}, withVariantFields(target, fields, c.table), true
+}
+
+// seqField returns the field of a retrieve response that holds the number of the last
+// commit that the retrieve reads. TypeScript reads it as a number, which holds every
+// commit number that a Core reaches. A response with no seq holds none.
+func seqField() resolution.Field {
+	f := defaultField(
+		"seq",
+		resolution.TypeRef{Name: "uint64"},
+		"is the number of the last commit that the retrieve reads. The response "+
+			"holds each action batch with a seq at or below it.",
+		resolution.ExpressionValue{Kind: resolution.ValueKindInt},
+	)
+	f.Domains["ts"] = resolution.Domain{
+		Name: "ts",
+		Expressions: resolution.Expressions{{
+			Name: "type",
+			Values: []resolution.ExpressionValue{{
+				Kind:        resolution.ValueKindString,
+				StringValue: "number",
+			}},
+		}},
+	}
+	return f
 }
 
 // recordRef returns a reference to the records of target. A generic target's table

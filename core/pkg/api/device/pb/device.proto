@@ -59,4 +59,7 @@ message RetrieveRequest {
 message RetrieveResponse {
   // devices are the devices the request selects.
   repeated .service.device.pb.Device devices = 1;
+  // seq is the number of the last commit that the retrieve reads. The response holds
+  // each action batch with a seq at or below it.
+  uint64 seq = 2;
 }

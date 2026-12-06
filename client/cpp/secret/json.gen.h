@@ -121,14 +121,16 @@ inline x::json::json RetrieveRequest::to_json() const {
 
 inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
     return RetrieveResponse{
-        .secrets = [&] {
-            std::vector<Secret> result;
-            if (parser.has("secrets"))
-                parser.iter("secrets", [&result](x::json::Parser &p) {
-                    result.push_back(parse_secret(p));
-                });
-            return result;
-        }(),
+        .secrets =
+            [&] {
+                std::vector<Secret> result;
+                if (parser.has("secrets"))
+                    parser.iter("secrets", [&result](x::json::Parser &p) {
+                        result.push_back(parse_secret(p));
+                    });
+                return result;
+            }(),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
@@ -140,6 +142,7 @@ inline x::json::json RetrieveResponse::to_json() const {
             arr.push_back(::synnax::secret::to_json(item));
         j["secrets"] = arr;
     }
+    j["seq"] = this->seq;
     return j;
 }
 
