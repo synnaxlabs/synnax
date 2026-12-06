@@ -460,14 +460,14 @@ describe("Diagram", () => {
       { from: "Zoom in far", first: "Equal", next: "Minus", to: 3 },
       { from: "Zoom out far", first: "Minus", next: "Equal", to: 0.33 },
     ] as const)(
-      "should hold the zoom at $from on Control+$first",
+      "should hold the zoom at $from on Command+$first",
       async ({ from, first, next, to }) => {
         const onViewportChange = await renderFocused();
         fireEvent.click(screen.getByRole("button", { name: from }));
         await waitFor(() => expect(zoomOf(onViewportChange)).toBe(ZOOMS[from]));
         container().focus();
-        pressControl(first);
-        pressControl(next);
+        pressCommand(first);
+        pressCommand(next);
         await waitFor(() => expect(zoomOf(onViewportChange)).toBeCloseTo(to));
       },
     );
