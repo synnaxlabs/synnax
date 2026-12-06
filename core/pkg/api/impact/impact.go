@@ -144,8 +144,13 @@ func respond(c Change, plan impact.Plan) Response {
 }
 
 // parsePicks returns the picks of a request keyed by record. A key that is not a record
-// fails with a validation error for the smallest such key.
-func parsePicks(picks map[string]impact.Effect) (map[resource.ID]impact.Effect, error) {
+// fails with a validation error for the smallest such key, and a pick on a record that
+// allowed hides fails with a denial that names no record.
+func parsePicks(
+	ctx context.Context,
+	picks map[string]impact.Effect,
+	allowed bind.Retrievable,
+) (map[resource.ID]impact.Effect, error) {
 	if len(picks) == 0 {
 		return nil, nil
 	}
@@ -165,6 +170,11 @@ func parsePicks(picks map[string]impact.Effect) (map[resource.ID]impact.Effect, 
 			"%s is not a record",
 			slices.Min(unparsed),
 		)
+	}
+	for id := range parsed {
+		if !allowed(id) {
+			return nil, deny(ctx, id, allowed)
+		}
 	}
 	return parsed, nil
 }
@@ -240,15 +250,16 @@ func deny(ctx context.Context, id resource.ID, allowed bind.Retrievable) error {
 }
 
 // Plan returns every record that the change touches with the subject's picks, under the
-// type of the change. A plan with an entry whose record the subject cannot retrieve, or
-// with a tombstone entry whose path passes a folder that it cannot retrieve, fails with
-// a denial that names no record.
+// type of the change. A pick on a record that the subject cannot retrieve, a plan with
+// an entry whose record it cannot retrieve, and a plan with a tombstone entry whose
+// path
+// passes a folder that it cannot retrieve fail with a denial that names no record.
 func (s *Service) Plan(
 	ctx context.Context,
 	snap bind.Snapshot,
 	req PlanRequest,
 ) (Response, error) {
-	plan, err := s.planOf(ctx, snap, req)
+	plan, err := s.planOf(ctx, snap, snap.Allowed, req)
 	if err != nil {
 		return Response{}, err
 	}
@@ -259,9 +270,11 @@ func (s *Service) Plan(
 }
 
 // planOf returns the plan of req as snap sees it, with no access check on its entries.
+// Picks fail as parsePicks fails them by allowed.
 func (s *Service) planOf(
 	ctx context.Context,
-	snap bind.Snapshot,
+	snap gorp.Snapshot,
+	allowed bind.Retrievable,
 	req PlanRequest,
 ) (impact.Plan, error) {
 	switch v := req.Change.Variant.(type) {
@@ -276,7 +289,7 @@ func (s *Service) planOf(
 		}
 		return s.cfg.Tree.PlanUngroup(ctx, snap, v.Groups)
 	case MoveChannelsChange:
-		picks, err := parsePicks(req.Picks)
+		picks, err := parsePicks(ctx, req.Picks, allowed)
 		if err != nil {
 			return impact.Plan{}, err
 		}
@@ -292,7 +305,7 @@ func (s *Service) planOf(
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	picks, err := parsePicks(req.Picks)
+	picks, err := parsePicks(ctx, req.Picks, allowed)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -304,10 +317,11 @@ func (s *Service) planOf(
 // type of the change. When the delete must stop records first, such as running tasks,
 // it runs the write once and rolls it back, then stops them outside any transaction, so
 // a write that its checks refuse stops nothing. As the plan route does, it refuses a
-// change that names a record the subject cannot retrieve, before it plans, and a plan
-// that the plan route refuses, in the response or in an impact.PlanChangedError, before
-// it commits. A denial on a record that the subject cannot retrieve and did not name
-// names no record.
+// change that names a record the subject cannot retrieve, before it plans. When the
+// request holds a token or picks, it refuses as the plan route does before it checks
+// the token, stops, or writes, so no other outcome depends on a record that the subject
+// cannot retrieve. A denial on a record that the subject cannot retrieve and did not
+// name names no record.
 func (s *Service) ApplyHandler(
 	binder *bind.Service,
 ) freighter.UnaryHandler[ApplyRequest, Response] {
@@ -320,20 +334,10 @@ func (s *Service) ApplyHandler(
 			req ApplyRequest,
 		) (impact.Plan, error) {
 			visible = retrievable
-			plan, err := s.applyOf(ctx, tx, req)
-			if changed, ok := errors.AsType[impact.PlanChangedError](err); ok {
-				denied := s.refuse(ctx, s.cfg.DB, changed.Plan, retrievable)
-				if denied != nil {
-					return impact.Plan{}, denied
-				}
-			}
-			if err != nil {
+			if err := s.refuseApply(ctx, tx, retrievable, req); err != nil {
 				return impact.Plan{}, err
 			}
-			if err = s.refuse(ctx, s.cfg.DB, plan, retrievable); err != nil {
-				return impact.Plan{}, err
-			}
-			return plan, nil
+			return s.applyOf(ctx, tx, retrievable, req)
 		}
 		ids, err := bind.Read(binder, s.stopping)(ctx, req)
 		if err != nil {
@@ -357,10 +361,36 @@ func (s *Service) ApplyHandler(
 	}
 }
 
+// refuseApply plans req in snap and returns the denial that the plan route gives that
+// plan, or nil. An apply with no token and no picks returns no entries, so it refuses
+// nothing.
+func (s *Service) refuseApply(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	allowed bind.Retrievable,
+	req ApplyRequest,
+) error {
+	if req.Token == "" && len(req.Picks) == 0 {
+		return nil
+	}
+	plan, err := s.planOf(
+		ctx,
+		snap,
+		allowed,
+		PlanRequest{Change: req.Change, Picks: req.Picks},
+	)
+	if err != nil {
+		return err
+	}
+	return s.refuse(ctx, snap, plan, allowed)
+}
+
 // applyOf applies req in tx and returns its plan, with no access check on its entries.
+// Picks fail as parsePicks fails them by allowed.
 func (s *Service) applyOf(
 	ctx context.Context,
 	tx gorp.Tx,
+	allowed bind.Retrievable,
 	req ApplyRequest,
 ) (impact.Plan, error) {
 	switch v := req.Change.Variant.(type) {
@@ -375,7 +405,7 @@ func (s *Service) applyOf(
 		}
 		return s.cfg.Tree.ApplyUngroup(ctx, tx, v.Groups, req.Token)
 	case MoveChannelsChange:
-		picks, err := parsePicks(req.Picks)
+		picks, err := parsePicks(ctx, req.Picks, allowed)
 		if err != nil {
 			return impact.Plan{}, err
 		}
@@ -391,7 +421,7 @@ func (s *Service) applyOf(
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	picks, err := parsePicks(req.Picks)
+	picks, err := parsePicks(ctx, req.Picks, allowed)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -402,7 +432,7 @@ func (s *Service) applyOf(
 }
 
 // stopping returns the records that the delete of req must stop before it deletes, as
-// impact.Service.Stopping does.
+// impact.Service.Stopping does. It first refuses as the apply route does.
 func (s *Service) stopping(
 	ctx context.Context,
 	snap bind.Snapshot,
@@ -412,11 +442,14 @@ func (s *Service) stopping(
 	case DeleteGroupsChange, UngroupGroupsChange, MoveChannelsChange:
 		return nil, nil
 	}
+	if err := s.refuseApply(ctx, snap, snap.Allowed, req); err != nil {
+		return nil, err
+	}
 	records, err := deleted(req.Change)
 	if err != nil {
 		return nil, err
 	}
-	picks, err := parsePicks(req.Picks)
+	picks, err := parsePicks(ctx, req.Picks, snap.Allowed)
 	if err != nil {
 		return nil, err
 	}

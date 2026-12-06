@@ -53,8 +53,9 @@ func (s *Service) PlanMove(
 // folder for nil, and heals each tombstone at a new path with the picks of opts, as
 // PlanMove plans. It plans the move in tx, as PlanMove does, and fails with an
 // impact.PlanChangedError before any write when opts.Token names another plan. An empty
-// token skips the check, and the plan it returns then holds no entries. A channel whose
-// new path holds a channel fails the move, as channel.Writer.SetGroup does.
+// token skips the check. With no picks and no token, the plan it returns holds no
+// entries; otherwise it holds the entries that it applied. A channel whose new path
+// holds a channel fails the move, as channel.Writer.SetGroup does.
 func (s *Service) ApplyMove(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -84,7 +85,7 @@ func (s *Service) ApplyMove(
 	if err = h.apply(ctx, w, s.cfg.RecordOf); err != nil {
 		return impact.Plan{}, err
 	}
-	if opts.Token == "" {
+	if len(opts.Picks) == 0 && opts.Token == "" {
 		return impact.Plan{Records: p.Records}, nil
 	}
 	return p, nil
