@@ -172,9 +172,7 @@ export class Series<T extends TelemValue = TelemValue> {
   readonly alignmentMultiple: bigint = 1n;
   /** The key of the clock that timed the samples. Zero means no clock. */
   readonly clock: number = 0;
-  /** A cached minimum value. */
   private cachedMin?: numeric.Value;
-  /** A cached maximum value. */
   private cachedMax?: numeric.Value;
   /** Cached per-block minimums for boundsFor. Blocks are append-only. */
   private blockMins?: number[];
@@ -425,9 +423,7 @@ export class Series<T extends TelemValue = TelemValue> {
   }
 
   /**
-   * Acquires a reference to this series, optionally buffering its data into the
-   * specified buffer controller. This method is useful for managing the life span of
-   * series buffered to the GPU.
+   * Acquires a reference to this series, and buffers its data into gl when given.
    */
   acquire(gl?: GLBufferController): void {
     this._refCount++;
@@ -636,9 +632,8 @@ export class Series<T extends TelemValue = TelemValue> {
   /**
    * Creates a new array with a different data type.
    * @param sampleOffset - an offset to apply to each sample. This can help with
-   * precision issues when converting between data types. WARNING: This method is
-   * expensive and copies the entire underlying array. There also may be untimely
-   * precision issues when converting between data types.
+   * precision issues when converting between data types. The conversion copies the
+   * whole underlying array.
    */
   convert(target: DataType, sampleOffset: numeric.Value = 0): Series {
     if (this.dataType.equals(target)) return this;
@@ -1000,8 +995,7 @@ export class Series<T extends TelemValue = TelemValue> {
       this.gl.buffer = gl.createBuffer();
       this.gl.generation = control.generation;
     }
-    // If the current write position is the same as the previous buffer, we're already
-    // up date.
+    // A write position equal to the previous buffer is up to date.
     if (this.writePos === prevBuffer) return;
 
     gl.bindBuffer(gl.ARRAY_BUFFER, this.gl.buffer);

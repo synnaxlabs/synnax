@@ -311,7 +311,6 @@ interface Pending<Action> {
   echo?: Action[];
   /** Fires when the echo is late. */
   deadline?: ReturnType<typeof setTimeout>;
-  /** Whether the entry is a create. */
   create?: boolean;
 }
 
@@ -1295,6 +1294,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
           throw this.notCached(key);
         }
         const arr = this.encodeOn(current, array.toArray(actions));
+        if (arr.length === 0) return;
         const { next } = this.params.reduce(current, arr);
         entry.actions.push(...arr);
         this.track(key, current, entry, next);

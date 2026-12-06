@@ -404,9 +404,10 @@ var _ = Describe("Service", func() {
 				)).Error().ToNot(HaveOccurred())
 				withoutMirrors := bind.Write(
 					MustSucceed(bind.NewService(bind.ServiceConfig{
-						DB:   db,
-						RBAC: rbacSvc,
-						Held: apiauth.HeldTables(),
+						Holders: layer.TaskHolders,
+						DB:      db,
+						RBAC:    rbacSvc,
+						Held:    apiauth.HeldTables(),
 					})),
 					apiSvc.Delete,
 				)

@@ -148,10 +148,7 @@ func newSource(
 		}
 		s.format = msg.Payload.Format()
 		if len(rm.Bindings) == 0 {
-			return nil, validate.PathedError(
-				validate.Errorf("message %s binds no fields", msg.Name),
-				path...,
-			)
+			return nil, validate.PathedError(unbound(msg), path...)
 		}
 		bindings, err := s.add(r, rm, msg, channels)
 		if err != nil {

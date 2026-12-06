@@ -373,7 +373,6 @@ func (s *Service) newCalculationTransform(
 	return transform, sizer, nil
 }
 
-// retrieveChannels returns the channels with keys.
 func (s *Service) retrieveChannels(
 	ctx context.Context,
 	keys []channel.Key,

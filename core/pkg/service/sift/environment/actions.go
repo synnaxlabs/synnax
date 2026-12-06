@@ -22,31 +22,20 @@ func (CreatePayload) Handle(Environment) (Environment, error) {
 
 // Handle applies the set to the environment.
 func (p SetPayload) Handle(e Environment) (Environment, error) {
-	return apply(e, patch.Set(p))
+	return patch.Apply(e, patch.Set(p))
 }
 
 // Handle applies the remove to the environment.
 func (p RemovePayload) Handle(e Environment) (Environment, error) {
-	return apply(e, patch.Remove(p))
+	return patch.Apply(e, patch.Remove(p))
 }
 
 // Handle applies the insert to the environment.
 func (p InsertPayload) Handle(e Environment) (Environment, error) {
-	return apply(e, patch.Insert(p))
+	return patch.Apply(e, patch.Insert(p))
 }
 
 // Handle applies the move to the environment.
 func (p MovePayload) Handle(e Environment) (Environment, error) {
-	return apply(e, patch.Move(p))
-}
-
-func apply[A patch.Action](e Environment, a A) (Environment, error) {
-	c, err := patch.Begin(a)
-	if err == nil {
-		err = e.Patch(c)
-	}
-	if err != nil {
-		return Environment{}, err
-	}
-	return e, nil
+	return patch.Apply(e, patch.Move(p))
 }

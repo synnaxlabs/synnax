@@ -16,6 +16,7 @@ import { fromHtml } from "hast-util-from-html";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { Channel } from "@/components/channel";
+import { elements, text, withClass } from "@/testutil/hast";
 
 interface TypeProps {
   name?: string;
@@ -26,23 +27,6 @@ interface TypeProps {
 const VOLTAGE: TypeProps = { name: "Voltage", type: "ai_voltage" };
 const CURRENT: TypeProps = { name: "Current", type: "ai_current" };
 const STRAIN: TypeProps = { name: "Strain", type: "ai_strain" };
-
-const elements = (node: Root | Element): Element[] =>
-  node.children.flatMap((child) =>
-    child.type === "element" ? [child, ...elements(child)] : [],
-  );
-
-const text = (node: Element): string =>
-  node.children
-    .map((child) =>
-      child.type === "text" ? child.value : child.type === "element" ? text(child) : "",
-    )
-    .join("");
-
-const withClass = (node: Root | Element, name: string): Element[] =>
-  elements(node).filter(({ properties: { className } }) =>
-    Array.isArray(className) ? className.includes(name) : false,
-  );
 
 const withRole = (node: Element, role: string): Element[] =>
   elements(node).filter((child) => child.properties.role === role);

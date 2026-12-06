@@ -40,6 +40,7 @@ describe("MQTT.Device browse", () => {
               sample: "21.5",
               enumLabels: [],
               optional: false,
+              constant: true,
             },
           ],
           containers: [],

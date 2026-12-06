@@ -42,11 +42,9 @@ const NUMERIC_FAMILY = "Inter Tabular, sans-serif";
 
 const matchThreshold = (weight: text.Weight): FontThreshold | undefined =>
   thresholds.find((t, i) => {
-    const isLast = i === thresholds.length - 1;
-    if (isLast) return true;
-    if (typeof weight === "number")
-      return weight >= t.weight && weight < thresholds[i + 1].weight;
-    return t.style === weight;
+    if (typeof weight !== "number") return t.style === weight;
+    const next = thresholds[i + 1];
+    return weight >= t.weight && (next == null || weight < next.weight);
   });
 
 export const fontString = (
@@ -61,9 +59,9 @@ export const fontString = (
   if (variant === "code") fmly = typography.codeFamily;
   else if (variant === "numeric") fmly = NUMERIC_FAMILY;
   else if (weight != null) {
+    // A weight that no pinned face covers keeps the theme's family.
     const threshold = matchThreshold(weight);
     if (threshold != null) fmly = threshold.value;
-    else fmly = "Inter Light, sans-serif";
   }
   const size =
     typography[Component.isSize(level) ? Component.SIZE_TEXT_LEVELS[level] : level]

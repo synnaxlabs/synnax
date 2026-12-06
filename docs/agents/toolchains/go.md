@@ -140,9 +140,9 @@ Identified by `Code generated ... DO NOT EDIT.` headers and `.gen.` / `_gen` suf
 Edit the source `.oracle` schema in `/schemas/` instead, then run `oracle sync` — always
 installing first via `./oracle/install.sh`, the only blessed install method (see
 `oracle/AGENTS.md` Sync Workflow). If the schema language can't express the change,
-investigate the generator in `/oracle/` (`analyzer/`, `formatter/`, `resolution/`,
-`exec/`), describe the gap and blast radius, and wait for user approval before touching
-it.
+investigate the generator in `/oracle/` (`analyzer/`, `resolution/`, `pipeline/`,
+`codegen/`, `plugin/`), describe the gap and blast radius, and wait for user approval
+before touching it.
 
 ### Rule 7: `any`, never `interface{}`
 

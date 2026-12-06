@@ -16,6 +16,7 @@ import (
 	"io"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -187,7 +188,7 @@ func (f *factory) buildReadRecords(
 					rec.topic, rec.RecordKey,
 				)
 			}
-			source, err := c.Bind(rec.read)
+			source, err := c.Bind(rec.read, rec.name())
 			if err != nil {
 				return err
 			}
@@ -209,6 +210,14 @@ type topicRecord struct {
 	read read.Read
 }
 
+// name names r in an error, by its topic and its record key.
+func (r topicRecord) name() string {
+	if r.RecordKey == "" {
+		return fmt.Sprintf("topic %q", r.topic)
+	}
+	return fmt.Sprintf("topic %q: record key %q", r.topic, r.RecordKey)
+}
+
 // enabledRecords returns the enabled records of cfg. It returns a validation error when
 // a topic has no name, when two topics have one name, or when no record is enabled.
 func enabledRecords(cfg ReadConfig) ([]topicRecord, error) {
@@ -216,8 +225,9 @@ func enabledRecords(cfg ReadConfig) ([]topicRecord, error) {
 	var enabled []topicRecord
 	for t, topic := range cfg.Topics {
 		if topic.Name == "" {
-			return nil, errors.Wrapf(
-				validate.ErrValidation, "topics.%d.name: must not be empty", t,
+			return nil, validate.PathedError(
+				validate.Errorf("a topic has no name"),
+				"topics", strconv.Itoa(t), "name",
 			)
 		}
 		if names.Contains(topic.Name) {
@@ -237,8 +247,8 @@ func enabledRecords(cfg ReadConfig) ([]topicRecord, error) {
 		}
 	}
 	if len(enabled) == 0 {
-		return nil, errors.Wrap(
-			validate.ErrValidation, "topics: at least one record must be enabled",
+		return nil, validate.PathedError(
+			validate.Errorf("at least one record must be enabled"), "topics",
 		)
 	}
 	return enabled, nil

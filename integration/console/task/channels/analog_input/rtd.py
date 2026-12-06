@@ -27,6 +27,8 @@ class RTD(Analog):
         r0_resistance (float): R0 resistance value
     """
 
+    chan_type = "RTD"
+
     def __init__(
         self,
         layout: LayoutClient,
@@ -41,13 +43,7 @@ class RTD(Analog):
         r0_resistance: float | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="RTD",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Temperature units", temperature_units)
         self._configure_dropdown("RTD type", rtd_type)
