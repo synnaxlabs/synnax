@@ -263,6 +263,18 @@ func resolveNodeFunction(
 	return nodeType, fnSym, true
 }
 
+var channelKeySchema = zyn.Uint32().Coerce()
+
+// ChannelKey returns the channel key that v, the value of a node's channel param,
+// holds. Only a number in the range of a uint32 is a key, as a node config decodes it.
+func ChannelKey(v any) (uint32, bool) {
+	var k uint32
+	if err := channelKeySchema.Parse(v, &k); err != nil {
+		return 0, false
+	}
+	return k, true
+}
+
 // bindChannelParam checks the channel that value names against param and binds it
 // into the channels of node. A key that resolves to no channel binds nothing. It
 // reports false after it adds an error to the diagnostics.
@@ -273,14 +285,14 @@ func bindChannelParam(
 	param types.Param,
 	value any,
 ) bool {
-	var k uint32
-	if err := zyn.Uint32().Coerce().Parse(value, &k); err != nil {
-		aCtx.Diagnostics.Add(diagnostics.Error(errors.Wrapf(
-			err,
+	k, ok := ChannelKey(value)
+	if !ok {
+		aCtx.Diagnostics.Add(diagnostics.Errorf(
+			nil,
 			"node '%s' parameter '%s' is not a channel key",
 			node.Key,
 			param.Name,
-		), nil))
+		))
 		return false
 	}
 	channelSym, err := aCtx.Scope.ResolveChannelKey(aCtx, k)

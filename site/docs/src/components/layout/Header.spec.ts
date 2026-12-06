@@ -9,26 +9,14 @@
 
 // @vitest-environment node
 
-import type { Element, Root } from "hast";
+import type { Element } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { describe, expect, it } from "vitest";
 
 import Header from "@/components/layout/Header.astro";
 import { createContainer } from "@/testutil/container";
+import { elements, text } from "@/testutil/hast";
 import { resolve, ROOT, type Version } from "@/util/version";
-
-const elements = (node: Root | Element): Element[] =>
-  node.children.flatMap((child) =>
-    child.type === "element" ? [child, ...elements(child)] : [],
-  );
-
-const text = (node: Element): string =>
-  node.children
-    .map((child) =>
-      child.type === "text" ? child.value : child.type === "element" ? text(child) : "",
-    )
-    .join("")
-    .trim();
 
 const render = async (version: Version | null = null): Promise<Element[]> => {
   const container = await createContainer();

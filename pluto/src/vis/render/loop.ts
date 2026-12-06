@@ -136,7 +136,6 @@ export class Loop {
     add(this.requests, req);
   }
 
-  /** Execute the render. */
   private render(): void {
     const { requests, held } = this;
     if (this.glLost)
@@ -179,7 +178,6 @@ export class Loop {
   }
 
   private renderSync() {
-    /** Render components. */
     const { requests } = this;
     requests.forEach((req) => {
       try {
@@ -195,7 +193,6 @@ export class Loop {
     });
   }
 
-  /** Starts the rendering loop. */
   private start(): void {
     const render = () => {
       try {

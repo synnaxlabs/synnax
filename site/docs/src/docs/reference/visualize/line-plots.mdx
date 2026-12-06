@@ -312,7 +312,7 @@ A rule is a horizontal line at a fixed value, such as a pressure limit. The **Ru
 tab calls rules "annotations".
 
 1. Open the component toolbar and select the **Rules** tab.
-2. Click **Add annotation**.
+2. Click **Create annotation**. When the tab shows a rule, click <Icon.Add /> instead.
 3. Set the label, the value, the axis, and the color.
 
 To move a rule, drag it on the plot.
@@ -411,15 +411,15 @@ is a different channel draws the first sample of each group.
 
 ### Rules
 
-| Field      | Default   | Description                              |
-| ---------- | --------- | ---------------------------------------- |
-| Label      | None      | The text beside the rule.                |
-| Units      | None      | The units after the value.               |
-| Position   | None      | The value where the rule sits.           |
-| Axis       | Y1        | The axis of the rule, **Y1** or **Y2**.  |
-| Color      | Automatic | The color of the rule.                   |
-| Line width | 1         | The thickness of the rule, from 1 to 10. |
-| Line dash  | 0         | The length of the dashes, from 0 to 50.  |
+| Field      | Default                                            | Description                              |
+| ---------- | -------------------------------------------------- | ---------------------------------------- |
+| Label      | Rule N, where N is the number of rules plus one    | The text beside the rule.                |
+| Units      | None                                               | The units after the value.               |
+| Position   | The middle of the Y1 bounds, or 0 with auto bounds | The value where the rule sits.           |
+| Axis       | Y1                                                 | The axis of the rule, **Y1** or **Y2**.  |
+| Color      | Automatic                                          | The color of the rule.                   |
+| Line width | 1                                                  | The thickness of the rule, from 1 to 10. |
+| Line dash  | 0                                                  | The length of the dashes, from 0 to 50.  |
 
 <Divider.Divider x />
 
@@ -486,8 +486,8 @@ overlap the visible time, the plot draws no bars.
 </Problem.Cause>
 <Problem.Fix>
 
-- **The range has no color** -> set its color from Python or TypeScript. The Console
-  cannot set it. See [edit ranges](/reference/ranges/edit).
+- **The range has no color** -> set its color with the swatch on the range overview, or
+  from Python or TypeScript. See [edit ranges](/reference/ranges/edit).
 - **Too many ranges are in view** -> zoom in until 100 ranges or fewer are in view.
 - **The bars are hidden** -> click <Icon.Range /> (**Show range annotations**) in the
   top right of the plot.

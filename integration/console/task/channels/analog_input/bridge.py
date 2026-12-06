@@ -26,6 +26,8 @@ class Bridge(Analog):
         excitation_value (float): Voltage excitation value
     """
 
+    chan_type = "Bridge"
+
     def __init__(
         self,
         layout: LayoutClient,
@@ -39,13 +41,7 @@ class Bridge(Analog):
         excitation_value: float | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Bridge",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Electrical units", units)
         self._configure_dropdown("Bridge configuration", configuration)
