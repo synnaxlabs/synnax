@@ -85,7 +85,6 @@ class SimDAQ:
         self.time_offset = sy.TimeStamp.now()
         self.noise = random.Random()
 
-        # Index channels
         self.indices: dict[str, sy.Channel] = {}
 
         # Channel mapping: config_key -> {name, synnax_key}
@@ -146,7 +145,6 @@ class SimDAQ:
         print(f"  Analog outputs:  {len(self.ao_pairs)}")
         print(f"{'=' * 70}\n")
 
-        # Save channel mapping
         self._save_channel_mapping()
 
     def _create_digital_outputs(
@@ -298,15 +296,12 @@ class SimDAQ:
 
         name_lower = name.lower()
 
-        # Pressure sensors
         if "press" in name_lower or "psi" in name_lower:
             return 50 + base * 30 + noise * 5
 
-        # Temperature sensors
         if "temp" in name_lower or ch_type in ["ai_thermocouple", "ai_rtd"]:
             return 70 + base * 10 + noise * 2
 
-        # Voltage sensors
         if "voltage" in name_lower:
             if "24" in name_lower:
                 return 12 + base * 6 + noise
@@ -314,23 +309,18 @@ class SimDAQ:
                 return 2.5 + base * 1.5 + noise * 0.5
             return 0.015 + base * 0.01 + noise * 0.001
 
-        # Current sensors
         if "current" in name_lower or ch_type == "ai_current":
             return 0.012 + base * 0.004 + noise * 0.0005
 
-        # Load cells
         if "load" in name_lower or "lb" in name_lower or ch_type == "ai_bridge":
             return base * 500 + noise * 50
 
-        # Flow
         if "flow" in name_lower:
             return 50 + base * 30 + noise * 5
 
-        # Percentage
         if "pct" in name_lower or "%" in name_lower:
             return 50 + base * 30 + noise * 5
 
-        # Default
         return base * 10 + noise
 
     def run(self) -> None:
@@ -338,14 +328,12 @@ class SimDAQ:
         print("STARTING SIMULATED DAQ")
         print("=" * 70)
 
-        # Setup signal handler
         def stop(s: int, f: FrameType | None) -> None:
             self.running = False
 
         signal.signal(signal.SIGINT, stop)
         signal.signal(signal.SIGTERM, stop)
 
-        # Build channel lists
         sensor_names = [name for name, _ in self.sensor_channels]
         cmd_channels = [cmd for cmd, _ in self.valve_pairs] + [
             cmd for cmd, _ in self.ao_pairs
@@ -359,7 +347,6 @@ class SimDAQ:
         print(f"  Writing {len(write_channels)} channels at 100 Hz")
         print(f"  Listening to {len(cmd_channels)} command channels")
 
-        # Open streamer for commands
         streamer = None
         if cmd_channels:
             try:
@@ -368,7 +355,6 @@ class SimDAQ:
             except Exception as e:
                 print(f"  ⚠ Warning: {e}")
 
-        # Open writer for data
         writer = self.client.open_writer(
             start=sy.TimeStamp.now(),
             channels=write_channels,
@@ -389,12 +375,10 @@ class SimDAQ:
             while self.running and loop.wait():
                 timestamp = sy.TimeStamp.now()
 
-                # Read commands
                 if streamer:
                     try:
                         frame = streamer.read(timeout=0)
                         if frame is not None:
-                            # Process valve commands
                             for cmd_name, state_name in self.valve_pairs:
                                 value = _latest(frame, cmd_name)
                                 if value is not None:
@@ -402,7 +386,6 @@ class SimDAQ:
                                     if value != 0:
                                         print(f"  [{timestamp}] {cmd_name} = {value}")
 
-                            # Process analog output commands
                             for cmd_name, state_name in self.ao_pairs:
                                 target = _latest(frame, cmd_name)
                                 if target is not None:
@@ -418,28 +401,22 @@ class SimDAQ:
                         if iteration % 1000 == 0:
                             print(f"  ⚠ Error: {e}")
 
-                # Build frame
                 frame_data: dict[str, sy.TimeStamp | float] = {"daq_time": timestamp}
 
-                # Add sensor data
                 for name, ch_type in self.sensor_channels:
                     frame_data[name] = self.generate_sensor_value(
                         name, ch_type=ch_type, timestamp=timestamp
                     )
 
-                # Add valve states
                 for _, state_name in self.valve_pairs:
                     frame_data[state_name] = self.valve_states.get(state_name, 0.0)
 
-                # Add analog output states
                 for _, state_name in self.ao_pairs:
                     frame_data[state_name] = self.ao_states.get(state_name, 0.0)
 
-                # Write
                 writer.write(frame_data)
                 iteration += 1
 
-                # Status update every 10 seconds
                 if (timestamp - last_status) > sy.TimeSpan.SECOND * 10:
                     print(
                         f"  [{timestamp}] {iteration} frames, {len(frame_data)} "
@@ -497,7 +474,6 @@ The script will:
     args = parser.parse_args()
     config_dir = Path(args.config_dir)
 
-    # Validate directory
     if not config_dir.exists():
         print(f"✗ ERROR: Directory does not exist: {config_dir}\n")
         sys.exit(1)
@@ -506,7 +482,6 @@ The script will:
         print(f"✗ ERROR: Not a directory: {config_dir}\n")
         sys.exit(1)
 
-    # Check for JSON files
     json_files = list(config_dir.glob("*.json"))
     if not json_files:
         print(f"✗ ERROR: No JSON files found in: {config_dir}\n")

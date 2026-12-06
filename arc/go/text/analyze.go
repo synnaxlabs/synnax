@@ -1509,7 +1509,7 @@ func wireVarEdges[T antlr.ParserRuleContext](
 // Returns a partially complete IR even on errors for LSP support.
 //
 // The root parameter is the pre-built program root. Callers construct it
-// (typically via stl.NewRoot) so the text package never needs to know
+// (typically via symbol.NewRoot) so the text package never needs to know
 // which built-ins are loaded or where external symbols come from.
 func Analyze(
 	ctx context.Context,

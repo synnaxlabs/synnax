@@ -36,7 +36,7 @@ var _ = Describe("Policies", Ordered, func() {
 		node := testutil.NewNode(ctx)
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 			DB:        db,
 			NameRules: channeltestutil.NameRules(),
 		}))
@@ -48,6 +48,7 @@ var _ = Describe("Policies", Ordered, func() {
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
+			Group:   groups,
 		}))
 		all = make(map[gorp.ReferenceID]tree.Policy)
 		for _, r := range db.References("channel") {

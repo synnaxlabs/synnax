@@ -176,9 +176,8 @@ func (txn *tx) Commit(_ context.Context, opts ...any) error {
 }
 
 func (txn *tx) Close() error {
-	// In our codebase, Close should be called regardless of whether the transaction was
-	// committed or not. Pebble does not follow the same semantics, so we need to make
-	// sure that we don't close the underlying batch if it was already committed.
+	// Callers close every transaction, committed or not, but Pebble must not close a
+	// committed batch.
 	if !txn.committed {
 		return txn.Batch.Close()
 	}

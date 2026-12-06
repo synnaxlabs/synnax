@@ -765,6 +765,8 @@ var _ = Describe("Build", func() {
 			changes atomic.Int32
 			late    channel.Channel
 		)
+		// Registered first so it runs after s closes and no resync writes late.
+		DeferCleanup(func(ctx SpecContext) { deleteChannel(ctx, late) })
 		s := openService(ctx, func(
 			ctx context.Context,
 			a arc.AutomationArc,
@@ -782,7 +784,6 @@ var _ = Describe("Build", func() {
 			return prog, err
 		})
 		createTempChannel(ctx, "build_out")
-		DeferCleanup(func(ctx SpecContext) { deleteChannel(ctx, late) })
 		a := createAutomation(ctx, s)
 		tsk := deploy(ctx, s, a, MustSucceed(s.Build(ctx, a.Base().Key)))
 		changes.Store(5)

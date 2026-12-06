@@ -215,17 +215,25 @@ class CorePipe {
 #endif
     }
 
+    /// @brief shuts down every connection. The caller holds mu.
+    void cut_locked() const {
+        for (const auto s: this->sockets)
+            shutdown(s, SHUT_BOTH);
+    }
+
     void accept_loop() {
         while (this->open) {
             if (!this->readable()) continue;
             const Socket client = accept(this->listener, nullptr, nullptr);
             if (client == INVALID) continue;
+            // A pause or hold cuts under the same lock, so it never misses a
+            // connection that this loop has let through.
+            std::lock_guard lock{this->mu};
             if (this->paused) {
                 close_socket(client);
                 continue;
             }
             if (this->holding) {
-                std::lock_guard lock{this->mu};
                 this->sockets.push_back(client);
                 this->held_count++;
                 continue;
@@ -237,7 +245,6 @@ class CorePipe {
                 close_socket(upstream);
                 continue;
             }
-            std::lock_guard lock{this->mu};
             this->sockets.insert(this->sockets.end(), {client, upstream});
             auto conn = std::make_shared<Connection>(client);
             this->connections.push_back(conn);
@@ -266,8 +273,7 @@ public:
 
     void cut() {
         std::lock_guard lock{this->mu};
-        for (const auto s: this->sockets)
-            shutdown(s, SHUT_BOTH);
+        this->cut_locked();
     }
 
     /// @brief resets every gRPC stream that the Core has answered and not yet ended.
@@ -279,9 +285,10 @@ public:
 
     /// @brief cuts every connection and refuses new ones until resume.
     void pause() {
+        std::lock_guard lock{this->mu};
         this->paused = true;
         this->holding = false;
-        this->cut();
+        this->cut_locked();
     }
 
     void resume() { this->paused = false; }
@@ -289,9 +296,10 @@ public:
     /// @brief cuts every connection and holds new ones open with no answer until
     /// pause.
     void hold() {
+        std::lock_guard lock{this->mu};
         this->held_count = 0;
         this->holding = true;
-        this->cut();
+        this->cut_locked();
     }
 
     /// @returns the number of connections held since hold.

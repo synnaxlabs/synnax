@@ -24,9 +24,8 @@ import (
 // durable log record covers. Visible data that is not durable is always a suffix of
 // vis.
 type segEntry struct {
-	key uint32
-	vis Segment
-	// visSpan is the span of vis.Pointers.
+	key     uint32
+	vis     Segment
 	visSpan span
 	dur     durable
 	// holder is the writer that holds the open segment, or nil.
@@ -42,8 +41,7 @@ type durable struct {
 	// pointers belong to the owner, which changes the last one in place. A sealed
 	// segment whose visible data is all durable shares vis.Pointers.
 	pointers []Pointer
-	// span is the span of pointers.
-	span span
+	span     span
 }
 
 // span is the time range from the least First to the greatest Last of a set of
@@ -84,6 +82,9 @@ type keyEntry struct {
 	// seal appends to it, and every other change makes a new array.
 	open   []*segEntry
 	sealed []Segment
+	// order names each visible pointer in time order. Published Channels share it: only
+	// an append writes into its array, and every other change makes a new array.
+	order  []ref
 	claims []*claim
 	pub    atomic.Pointer[Channel]
 	// visSpan and durSpan join the spans of every segment in each view.
@@ -118,17 +119,54 @@ func (c *keyEntry) seal(s *segEntry) {
 	c.sealed = slices.Concat(c.sealed[:i], []Segment{s.vis}, c.sealed[i:])
 }
 
-// remove takes s, which is open, out of c.
+// place adds the visible pointers of s from index from to the time order of c.
+func (c *keyEntry) place(s *segEntry, from int) {
+	for i := from; i < len(s.vis.Pointers); i++ {
+		r := ref{first: s.vis.Pointers[i].First, seg: s.vis.ID, ptr: uint32(i)}
+		n := len(c.order)
+		if n == 0 || c.order[n-1].first < r.first {
+			c.order = append(c.order, r)
+			continue
+		}
+		j, _ := slices.BinarySearchFunc(c.order, r.first, byFirst)
+		c.order = slices.Concat(c.order[:j], []ref{r}, c.order[j:])
+	}
+}
+
+// cut takes the visible pointers of s from index from out of the time order of c, in a
+// new array.
+func (c *keyEntry) cut(s *segEntry, from int) {
+	gone := func(r ref) bool { return r.seg == s.vis.ID && int(r.ptr) >= from }
+	if !slices.ContainsFunc(c.order, gone) {
+		return
+	}
+	c.order = slices.DeleteFunc(slices.Clone(c.order), gone)
+	if len(c.order) == 0 {
+		c.order = nil
+	}
+}
+
+// remove takes s out of c. A sealed s leaves the sealed views in a new array, as
+// published Channels share the old one.
 func (c *keyEntry) remove(s *segEntry) {
 	c.segs = slices.DeleteFunc(c.segs, func(o *segEntry) bool { return o == s })
-	c.open = slices.DeleteFunc(c.open, func(o *segEntry) bool { return o == s })
+	c.cut(s, 0)
+	if s.vis.Sealed {
+		c.sealed = slices.DeleteFunc(
+			slices.Clone(c.sealed),
+			func(o Segment) bool { return o.ID == s.vis.ID },
+		)
+	} else {
+		c.open = slices.DeleteFunc(c.open, func(o *segEntry) bool { return o == s })
+	}
 	c.respan()
 }
 
-// split sets the open segments and the sealed views of c from its segments, in new
-// arrays.
+// split sets the open segments, the sealed views, and the time order of c from its
+// segments, in new arrays.
 func (c *keyEntry) split() {
 	c.open, c.sealed = nil, nil
+	c.order = c.orderOf()
 	for _, s := range c.segs {
 		if s.vis.Sealed {
 			c.sealed = append(c.sealed, s.vis)
@@ -136,6 +174,16 @@ func (c *keyEntry) split() {
 			c.open = append(c.open, s)
 		}
 	}
+}
+
+// orderOf returns the visible pointers of c in time order, or nil when there is none.
+func (c *keyEntry) orderOf() []ref {
+	var order []ref
+	for _, s := range c.segs {
+		order = appendRefs(order, &s.vis, 0)
+	}
+	sortRefs(order)
+	return order
 }
 
 // respan sets the spans of c from the spans of its segments.
@@ -192,6 +240,9 @@ func (c *keyEntry) checkViews() {
 		!slices.EqualFunc(c.sealed, sealed, sameSegment) {
 		panic(errors.Newf("state: open or sealed segments of key %d are stale", c.key))
 	}
+	if !slices.Equal(c.order, c.orderOf()) {
+		panic(errors.Newf("state: time order of key %d is stale", c.key))
+	}
 	for _, segs := range [][]Segment{vis, dur} {
 		if err := checkApart(NewChannel(c.key, segs...)); err != nil {
 			panic(err)
@@ -229,7 +280,7 @@ func (c *keyEntry) publish() {
 		c.pub.Store(nil)
 		return
 	}
-	ch := &Channel{Key: c.key, sealed: c.sealed}
+	ch := &Channel{Key: c.key, sealed: c.sealed, order: c.order, last: c.visSpan.last}
 	ch.open = make([]Segment, 0, len(c.open))
 	for _, s := range c.open {
 		ch.open = append(ch.open, s.vis)
@@ -256,13 +307,22 @@ func (c *keyEntry) overlaps(
 		if durableView {
 			ptrs, sp = s.dur.pointers, s.dur.span
 		}
-		if !sp.overlaps(first, last) {
-			continue
+		if p, ok := overlapping(ptrs, sp, first, last); ok {
+			return p, true
 		}
-		for _, p := range ptrs {
-			if p.First <= last && first <= p.Last {
-				return p, true
-			}
+	}
+	return Pointer{}, false
+}
+
+// overlapping returns the first pointer of ptrs, whose span is sp, that shares a stamp
+// with [first, last], and false when there is none.
+func overlapping(ptrs []Pointer, sp span, first, last telem.TimeStamp) (Pointer, bool) {
+	if !sp.overlaps(first, last) {
+		return Pointer{}, false
+	}
+	for _, p := range ptrs {
+		if p.First <= last && first <= p.Last {
+			return p, true
 		}
 	}
 	return Pointer{}, false
@@ -307,26 +367,35 @@ func checkOrder(c *log.Commit, i int) error {
 
 // checkGrow checks slot of c against one view of its segment of key, whose pointers
 // ptrs end at length: the slot grows the length, the stamps of c go on after the
-// stretch that it extends, and the pointer that it leaves last passes checkShape.
+// stretch that it extends, and the pointer that it leaves last passes checkShape. It
+// returns the first stamp that the slot adds to the view: the stamp after the stretch
+// that it extends, or else the first stamp of c.
 func checkGrow(
 	c *log.Commit,
 	slot log.Slot,
 	key uint32,
 	ptrs []Pointer,
 	length uint32,
-) error {
+) (telem.TimeStamp, error) {
 	if slot.Length <= length {
-		return refuse("commit gives segment %d length %d, not above %d",
+		return 0, refuse("commit gives segment %d length %d, not above %d",
 			slot.Segment, slot.Length, length)
 	}
 	first := telem.TimeStamp(c.First)
 	p, extended := grow(ptrs, telem.Alignment(c.Alignment), first,
 		telem.TimeStamp(c.Last), length, slot.Length, c.Samples)
-	if extended && first <= ptrs[len(ptrs)-1].Last {
-		return refuse("commit of key %d at %d goes back inside its stretch, which "+
-			"reaches %d", key, first, ptrs[len(ptrs)-1].Last)
+	if extended {
+		reach := ptrs[len(ptrs)-1].Last
+		if first <= reach {
+			return 0, refuse("commit of key %d at %d goes back inside its stretch, "+
+				"which reaches %d", key, first, reach)
+		}
+		first = reach + 1
 	}
-	return checkShape(slot.Segment, key, p)
+	if err := checkShape(slot.Segment, key, p); err != nil {
+		return 0, err
+	}
+	return first, nil
 }
 
 // growView returns the pointers ptrs and span sp of one view of a segment, which ends
