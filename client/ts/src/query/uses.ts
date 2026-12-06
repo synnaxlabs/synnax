@@ -26,8 +26,8 @@ type Single<K extends record.Key> = Request & { key: K };
 /** A record whose retrieve can fill the resources that use it. */
 type Used<K extends record.Key> = Keyed<K> & object & { uses?: unknown[] };
 
-/** Joins a burst of reference changes, such as the moves of a drag. */
-const REFETCH_DEBOUNCE = TimeSpan.milliseconds(100);
+/** Limits refetches of uses to one per interval while changes keep coming. */
+const REFETCH_INTERVAL = TimeSpan.milliseconds(100);
 
 /** The channel on which the Core names the records whose holders changed. */
 export const REFERENCE_CHANGE_CHANNEL_NAME = "sy_reference_change";
@@ -144,9 +144,10 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
     this.store = store;
     // A reference change names the records whose uses changed. Refetches run outside
     // the change stream and one at a time, so an older reply cannot overwrite a newer
-    // one. A change that arrives while a refetch waits joins it.
+    // one. A change that arrives while a refetch waits joins it. The refetch is
+    // throttled, so a steady stream of changes cannot hold it off.
     const mu = sync.createMutex({ waiting: false });
-    this.refetch = scheduler.debounce(() => {
+    this.refetch = scheduler.throttle(() => {
       if (mu.waiting) return;
       mu.waiting = true;
       mu.runExclusive(async () => {
@@ -157,7 +158,7 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
         if (isOffline(exc)) return;
         cache.onError(new Error(`failed to refetch ${name} uses`, { cause: exc }));
       });
-    }, REFETCH_DEBOUNCE);
+    }, REFETCH_INTERVAL);
     const onChange = (keys: Set<string> | "all"): void => {
       this.changes.count++;
       if (keys === "all") this.named = "all";
