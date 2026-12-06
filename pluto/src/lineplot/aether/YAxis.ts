@@ -73,7 +73,7 @@ export class YAxis extends BaseAxis<typeof baseAxisStateZ, Children> {
   render(props: YAxisProps, raised: Array<() => void>): void {
     if (this.deleted) return;
     const [dataToDecimalScale, error] = this.dataToDecimalScale(props);
-    // We need to invert scale because the y-axis is inverted in decimal space.
+    // The y-axis is inverted in decimal space.
     const decimalToDataScale = dataToDecimalScale.invert().reverse();
     this.renderAxis(props, decimalToDataScale);
     this.renderLines(props, dataToDecimalScale, raised);
