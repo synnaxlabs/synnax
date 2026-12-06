@@ -29,15 +29,21 @@ const (
 	breakData cesium.ChannelKey = 2
 )
 
-func breakOpen(ctx context.Context, fs xfs.FS) (*cesium.DB, func()) {
+func breakOpen(
+	ctx context.Context,
+	fs xfs.FS,
+	opts ...cesium.Option,
+) (*cesium.DB, func()) {
 	GinkgoHelper()
 	db := MustSucceed(cesium.Open(
 		ctx,
 		"",
-		cesium.WithFS(fs),
-		cesium.WithPointerLog(),
-		cesium.WithLogFileSize(log.MinFileSize),
-		cesium.WithRandom(rand.NewPCG(1, 2)),
+		append([]cesium.Option{
+			cesium.WithFS(fs),
+			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(log.MinFileSize),
+			cesium.WithRandom(rand.NewPCG(1, 2)),
+		}, opts...)...,
 	))
 	stop := StartRun(db.Run)
 	return db, func() {
