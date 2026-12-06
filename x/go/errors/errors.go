@@ -135,6 +135,8 @@ func (e *joinError) SafeFormatError(p errors.Printer) error {
 // panic in a member. It hides its members from the formatter, so it visits each once.
 type joinText []error
 
+var _ errors.SafeFormatter = joinText(nil)
+
 func (t joinText) Error() string { return fmt.Sprint(t) }
 
 func (t joinText) Format(s fmt.State, verb rune) { errors.FormatError(t, s, verb) }

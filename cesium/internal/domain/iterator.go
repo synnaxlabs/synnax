@@ -11,6 +11,7 @@ package domain
 
 import (
 	"context"
+	"io"
 
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/x/telem"
@@ -60,6 +61,8 @@ type Iterator struct {
 	// closed stores whether the iterator is still open
 	closed bool
 }
+
+var _ io.Closer = (*Iterator)(nil)
 
 // OpenIterator opens a new invalidated Iterator using the given configuration. A
 // seeking call is required before it can be used.
