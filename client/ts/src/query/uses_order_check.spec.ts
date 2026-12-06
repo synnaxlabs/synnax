@@ -23,7 +23,7 @@ interface Rec {
 type Request = { keys: string[]; includeUses?: boolean };
 
 describe("Uses", () => {
-  it("should keep the reply of a newer refetch when an older one lands later", async () => {
+  it("should keep the uses of the last change when an earlier refetch replies late", async () => {
     // The stream polls on a timer, so it reads frames only as fake time passes.
     vi.useFakeTimers();
     onTestFinished(() => {
