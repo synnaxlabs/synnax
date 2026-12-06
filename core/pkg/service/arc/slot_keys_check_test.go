@@ -156,8 +156,7 @@ sequence main {
 						Expression: "total $= 0.0\ntotal = total + sk_low\n" +
 							"return total",
 					},
-					"sk_calc",
-					nil,
+					channel.Channel{Name: "sk_calc"},
 				)
 				if err != nil {
 					return err

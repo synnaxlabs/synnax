@@ -81,7 +81,7 @@ var _ = Describe("Calculation heal breaker", Ordered, func() {
 		err := db.WithTx(ctx, func(tx gorp.Tx) error {
 			var err error
 			created, err = layer.Calculation.NewWriter(tx).
-				CreateOutput(ctx, c, name, &g.Key)
+				CreateOutput(ctx, c, channel.Channel{Name: name, Group: &g.Key})
 			return err
 		})
 		if err != nil {

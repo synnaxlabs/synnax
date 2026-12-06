@@ -57,7 +57,7 @@ var _ = Describe("Calculation batch breaker", func() {
 			var output channel.Channel
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				created, err := svc.Calculation.NewWriter(tx).
-					CreateOutput(ctx, &c, UniqueChannelName(), nil)
+					CreateOutput(ctx, &c, channel.Channel{Name: UniqueChannelName()})
 				if err == nil {
 					output = created[0]
 				}
