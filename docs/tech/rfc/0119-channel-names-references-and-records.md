@@ -365,8 +365,8 @@ Rewire struct {
   the caller cannot retrieve. Clients fetch `uses` again on one Core signal for every
   record type, `sy_reference_change`: one frame per commit that changes a link, naming
   each target whose holders changed by resource type and key, and no holder. A subject
-  gets a target's sample only when it can retrieve the target and one holder whose link
-  to it changed, so a change that only hidden records make shows nothing.
+  gets a target's sample only when it can retrieve the target, as for every record
+  channel. The holder that changed does not count.
 - **Retarget**: Oracle generates `Retarget func(e *E, to map[T]T)` for every key
   reference. The retargets of one action apply as one map, so a swap swaps the lines of
   a plot and keeps their styles. `Table.Retarget(from, to)` of `main`
