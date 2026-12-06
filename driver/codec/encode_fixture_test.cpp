@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <limits>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -133,16 +134,22 @@ void check_case(
 }
 
 /// @brief checks that an Encoder for the message of doc encodes the samples of its
-/// cases, or fails to create with its error.
+/// cases, or fails to create with its error. The Driver refuses a message that does not
+/// parse before it creates an Encoder, so the Core must refuse it too.
 template<typename Encoder, typename Message>
 void check_codec(const std::string &doc) {
+    const auto expected = string_at(doc, "/error");
     auto message = testutil::parse_message<Message>(
         nlohmann::json::parse(required_at(doc, "/message"))
     );
+    if (!message.has_value()) {
+        ASSERT_FALSE(expected.empty()) << "the message does not parse";
+        return;
+    }
     if constexpr (std::is_same_v<Message, JSONMessage>)
-        message.enumerations = testutil::enumerations_of(doc);
-    auto [enc, err] = Encoder::create(message);
-    if (const auto expected = string_at(doc, "/error"); !expected.empty()) {
+        message->enumerations = testutil::enumerations_of(doc);
+    auto [enc, err] = Encoder::create(*message);
+    if (!expected.empty()) {
         ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
         ASSERT_EQ(err.data(), error_data(expected));
         return;
@@ -153,7 +160,7 @@ void check_codec(const std::string &doc) {
     std::vector<std::uint8_t> payload;
     for (std::size_t i = 0; raw_at(doc, "/cases/" + std::to_string(i)); i++) {
         SCOPED_TRACE("case " + std::to_string(i));
-        check_case(enc, message, doc, "/cases/" + std::to_string(i), payload);
+        check_case(enc, *message, doc, "/cases/" + std::to_string(i), payload);
     }
 }
 

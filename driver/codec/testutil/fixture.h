@@ -51,11 +51,11 @@ T integer_of(const std::string &raw) {
 /// @brief returns the error text of a Go validation error without its suffix.
 std::string error_data(const std::string &go);
 
-/// @brief returns the message m, in the form that the fixtures write it. Message is
-/// JSONMessage, TextMessage, or BinaryMessage. It keeps a bit length that the schema
-/// rules refuse, so that a fixture can test the codec's own check of it.
+/// @brief returns the message m, in the form that the fixtures write it, or nothing
+/// when its payload does not parse. Message is JSONMessage, TextMessage, or
+/// BinaryMessage.
 template<typename Message>
-Message parse_message(const nlohmann::json &m);
+std::optional<Message> parse_message(const nlohmann::json &m);
 
 /// @brief returns the enumerations of the list at /enumerations in doc, which each JSON
 /// message of the fixture holds, or none when doc has no list.

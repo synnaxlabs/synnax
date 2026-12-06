@@ -8,7 +8,9 @@
 // included in the file licenses/APL.txt.
 
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -47,9 +49,10 @@ x::telem::DataType data_type_of(const std::string &kind) {
 }
 
 /// @brief returns m with each field bound as the Go check test binds it: to the data
-/// type of its kind, or to float64 when it scales or is text.
+/// type of its kind, or to float64 when it scales or is text. It returns nothing when
+/// the payload of m does not parse.
 template<typename Message>
-Message bind(nlohmann::json m) {
+std::optional<Message> bind(nlohmann::json m) {
     const auto &payload = m["payload"];
     auto bindings = nlohmann::json::array();
     for (const auto &f: payload["fields"]) {
@@ -63,12 +66,17 @@ Message bind(nlohmann::json m) {
     return testutil::parse_message<Message>(m);
 }
 
-/// @brief reports whether the Decoder of the messages of format rejects them.
+/// @brief returns true when the Driver refuses the messages of format: when one does
+/// not parse, or the decoder of all of them does not build.
 template<typename Decoder, typename Message>
 bool rejects(const nlohmann::json &messages, const std::string &format) {
     std::vector<Message> bound;
-    for (const auto &m: messages)
-        if (m["payload"]["format"] == format) bound.push_back(bind<Message>(m));
+    for (const auto &m: messages) {
+        if (m["payload"]["format"] != format) continue;
+        auto message = bind<Message>(m);
+        if (!message.has_value()) return true;
+        bound.push_back(std::move(*message));
+    }
     if (bound.empty()) return false;
     return static_cast<bool>(Decoder::create(bound).second);
 }

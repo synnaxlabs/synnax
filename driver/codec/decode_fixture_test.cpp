@@ -50,11 +50,14 @@ const std::filesystem::path FIXTURES = "core/pkg/service/icd/testdata/decode";
 /// does not copy that text, so a case checks only the error text before it.
 constexpr std::string_view SYNTAX_PREFIX = "jsontext: ";
 
+/// @brief returns the messages of doc, or nothing when one does not parse.
 template<typename Message>
-std::vector<Message> parse_messages(const std::string &doc) {
+std::optional<std::vector<Message>> parse_messages(const std::string &doc) {
     std::vector<Message> out;
     for (const auto &m: nlohmann::json::parse(required_at(doc, "/messages"))) {
-        out.push_back(testutil::parse_message<Message>(m));
+        auto message = testutil::parse_message<Message>(m);
+        if (!message.has_value()) return std::nullopt;
+        out.push_back(std::move(*message));
         if constexpr (std::is_same_v<Message, JSONMessage>)
             out.back().enumerations = testutil::enumerations_of(doc);
     }
@@ -180,12 +183,18 @@ void check_case(
 }
 
 /// @brief checks that a Decoder for the messages of doc decodes its cases, or fails to
-/// create with its error.
+/// create with its error. The Driver refuses a message that does not parse before it
+/// creates a Decoder, so the Core must refuse it too.
 template<typename Decoder, typename Message>
 void check_codec(const std::string &doc) {
+    const auto expected = string_at(doc, "/error");
     const auto messages = parse_messages<Message>(doc);
-    auto [dec, err] = Decoder::create(messages);
-    if (const auto expected = string_at(doc, "/error"); !expected.empty()) {
+    if (!messages.has_value()) {
+        ASSERT_FALSE(expected.empty()) << "a message does not parse";
+        return;
+    }
+    auto [dec, err] = Decoder::create(*messages);
+    if (!expected.empty()) {
         ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
         ASSERT_EQ(err.data(), error_data(expected));
         return;
@@ -194,7 +203,7 @@ void check_codec(const std::string &doc) {
     ASSERT_TRUE(raw_at(doc, "/cases/0").has_value());
     for (std::size_t i = 0; raw_at(doc, "/cases/" + std::to_string(i)); i++) {
         SCOPED_TRACE("case " + std::to_string(i));
-        check_case(dec, messages, doc, "/cases/" + std::to_string(i));
+        check_case(dec, *messages, doc, "/cases/" + std::to_string(i));
     }
 }
 
@@ -216,7 +225,7 @@ void check_fixture(const std::filesystem::path &path) {
 }
 
 /// @brief it should decode the documents, lines, or frames of every decode fixture of
-/// the Core, or reject its messages with the same error.
+/// the Core, or reject its messages: in the parse, or with the same error.
 TEST(DecodeFixtures, MatchTheCore) {
     const auto paths = testutil::fixture_paths(FIXTURES);
     ASSERT_FALSE(paths.empty());
