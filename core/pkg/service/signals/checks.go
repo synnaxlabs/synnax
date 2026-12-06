@@ -12,13 +12,7 @@ package signals
 import (
 	"slices"
 	"sync"
-
-	"github.com/synnaxlabs/x/errors"
 )
-
-// errCheckGone is the error of a stream whose sample has no check, which fails the
-// stream rather than send or drop the sample.
-var errCheckGone = errors.New("[signals] - the check of a change is gone")
 
 // commitChecks holds the checks that a change channel made at publish for the samples
 // of its recent commits, by the bytes of each sample, so that each streamer reads a
@@ -45,14 +39,15 @@ func (c *commitChecks) add(checks map[string]check) {
 	c.commits = append(c.commits, checks)
 }
 
-// get returns the check of sample, or errCheckGone. It does not copy sample.
-func (c *commitChecks) get(sample []byte) (check, error) {
+// get returns the check of sample, and false when the check is gone because the stream
+// of sample lags more commits than c holds. It does not copy sample.
+func (c *commitChecks) get(sample []byte) (check, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, checks := range slices.Backward(c.commits) {
 		if check, ok := checks[string(sample)]; ok {
-			return check, nil
+			return check, true
 		}
 	}
-	return nil, errCheckGone
+	return nil, false
 }

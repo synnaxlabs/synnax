@@ -77,7 +77,7 @@ func (s *Service) createChannels(
 			return nil, validate.PathedError(err, strconv.Itoa(i))
 		}
 		c := calculation.Calculation{Expression: u.Expression, Operations: u.Operations}
-		created, err := w.CreateOutput(ctx, &c, u.Output.Name, u.Output.Group)
+		created, err := w.CreateOutput(ctx, &c, u.Output)
 		if err != nil {
 			return nil, validate.PathedError(err, strconv.Itoa(i))
 		}

@@ -349,11 +349,6 @@ func (s *Service) Retrieve(
 			return RetrieveResponse{}, err
 		}
 		for i, st := range statuses {
-			// A v0.62 client knows no calculation owner, so the old API names the
-			// channel.
-			if st != nil {
-				st.Owner = new(channel.ResourceID(resChannels[i].Key()))
-			}
 			res.Channels[i].Status = st
 		}
 	}

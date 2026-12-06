@@ -147,7 +147,7 @@ var _ = Describe("Old API edits that let a subject read a calculation", func() {
 		var created []channel.Channel
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			created, err = svc.Calculation.NewWriter(tx).
-				CreateOutput(ctx, &c, UniqueChannelName(), nil)
+				CreateOutput(ctx, &c, channel.Channel{Name: UniqueChannelName()})
 			return err
 		})).To(Succeed())
 		return created[0]

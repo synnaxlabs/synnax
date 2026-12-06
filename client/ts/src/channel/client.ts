@@ -34,6 +34,7 @@ import {
   rename,
   scopedActionZ,
 } from "@/channel/actions";
+import { Owners } from "@/channel/owners";
 import { Paths } from "@/channel/paths";
 import {
   isCalculated,
@@ -380,6 +381,7 @@ export class Client extends query.Retriever<
   readonly setGroupRequest: group.MoveRequest<Key>;
   private readonly uses: query.Uses<Key, Channel, RetrieveRequest>;
   private readonly paths: Paths;
+  private readonly owners: Owners;
   /** Reads the paths of the single queries of one window in one request. */
   private readonly pathReads = new scheduler.Batcher<Key>({
     interval: PATH_READ_WINDOW,
@@ -394,8 +396,6 @@ export class Client extends query.Retriever<
   constructor(cfg: ClientConfig) {
     const { writer, statuses, cache } = cfg;
     const statusStore = statuses.store;
-    const affectedChannelKeys = (event: query.TableEvent<status.Key, status.Status>) =>
-      statuses.ownerKeys(event, "channel")?.map(Number) ?? null;
     const sugar = (payload: Payload): Channel => this.sugar(payload);
     const store = cache.createTable<Key, Channel>({
       name: "channels",
@@ -406,6 +406,20 @@ export class Client extends query.Retriever<
         ),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });
+    const owners = new Owners({
+      channels: store,
+      statuses,
+      read: async (keys) => {
+        await this.execRetrieve({ where: { key: { in: keys } }, includeStatus: true });
+      },
+      onError: cache.onError,
+    });
+    const affectedChannelKeys = (
+      event: query.TableEvent<status.Key, status.Status>,
+    ) => {
+      const calculations = statuses.ownerKeys(event, "calculation");
+      return calculations == null ? null : owners.channelsOf(calculations);
+    };
     // Every write to a channel reaches the client as actions.
     const dispatcher = new actions.Controller<Key, Channel, Action>({
       store,
@@ -439,7 +453,7 @@ export class Client extends query.Retriever<
         query.deriveTrigger(statusStore, (event) => affectedChannelKeys(event)),
       ],
     });
-    statuses.holdOwned(store, resourceID);
+    statuses.holdOwned(store, (key) => owners.of(key));
     // The channel table never holds uses. A retrieve that asks for them reads these.
     const uses = new query.Uses<Key, Channel, RetrieveRequest>({
       name: "channel",
@@ -529,6 +543,7 @@ export class Client extends query.Retriever<
     );
     this.uses = uses;
     this.paths = paths;
+    this.owners = owners;
   }
 
   /**
@@ -854,10 +869,9 @@ export class Client extends query.Retriever<
     { status, uses }: { status: boolean; uses: boolean },
   ): Channel {
     const next: Payload = { ...payload, status: undefined, uses: undefined };
-    if (status && isCalculated(payload)) {
-      const parsed = statusZ.safeParse(
-        this.cfg.statuses.ownedBy(resourceID(payload.key)),
-      );
+    const owner = this.owners.of(payload.key);
+    if (status && isCalculated(payload) && owner != null) {
+      const parsed = statusZ.safeParse(this.cfg.statuses.ownedBy(owner));
       if (parsed.success) next.status = parsed.data;
     }
     if (uses) next.uses = this.uses.usesOf(payload.key);
@@ -898,6 +912,7 @@ export class Client extends query.Retriever<
         retrieveRequestZ,
         retrieveResZ,
       );
+      this.owners.learn(res.channels);
       res.channels.forEach(({ status }) => {
         if (status != null) store.ingest(status, { since });
       });
@@ -924,8 +939,12 @@ export class Client extends query.Retriever<
     }
     // A cached calculated channel without a cached status is ambiguous: the
     // status may not exist, or may simply never have been fetched.
-    if (ch.isCalculated && this.cfg.statuses.ownedBy(resourceID(key)) == null)
-      await this.cfg.statuses.retrieveOwned([resourceID(key)]);
+    if (ch.isCalculated) {
+      const owner = this.owners.of(key);
+      if (owner == null) await this.owners.read(key);
+      else if (this.cfg.statuses.ownedBy(owner) == null)
+        await this.cfg.statuses.retrieveOwned([owner]);
+    }
     if (includePath === true && !this.paths.known(ch))
       await this.pathReads.enqueue(key);
     return ch;

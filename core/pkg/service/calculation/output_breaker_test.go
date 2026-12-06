@@ -66,7 +66,8 @@ var _ = Describe("CreateOutput breaker", func() {
 		var created []channel.Channel
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			c := calculation.Calculation{Expression: "return wide * 2"}
-			created, err = svc.NewWriter(tx).CreateOutput(ctx, &c, name, nil)
+			created, err = svc.NewWriter(tx).
+				CreateOutput(ctx, &c, channel.Channel{Name: name})
 			return err
 		})).To(Succeed())
 		return created
@@ -98,7 +99,11 @@ var _ = Describe("CreateOutput breaker", func() {
 					}},
 				}},
 			}
-			_, err := svc.NewWriter(tx).CreateOutput(ctx, &c, "doubled", nil)
+			_, err := svc.NewWriter(tx).CreateOutput(
+				ctx,
+				&c,
+				channel.Channel{Name: "doubled"},
+			)
 			return err
 		})).To(MatchError(ContainSubstring("reset")))
 		Expect(exists(ctx, channel.MatchNames("doubled", "doubled_time"))).
@@ -112,7 +117,11 @@ var _ = Describe("CreateOutput breaker", func() {
 		createInput(ctx, "taken", telem.Int64T)
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			c := calculation.Calculation{Expression: "return wide * 2"}
-			_, err := svc.NewWriter(tx).CreateOutput(ctx, &c, "taken", nil)
+			_, err := svc.NewWriter(tx).CreateOutput(
+				ctx,
+				&c,
+				channel.Channel{Name: "taken"},
+			)
 			return err
 		})).To(MatchError(validate.ErrValidation))
 		Expect(exists(ctx, channel.MatchNames("taken_time"))).To(BeFalse())

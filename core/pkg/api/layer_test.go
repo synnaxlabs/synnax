@@ -957,7 +957,7 @@ var _ = Describe("BindTo", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			c := calculation.Calculation{Expression: "return " + source.Name + " * 2"}
 			created, err := svc.Calculation.NewWriter(tx).
-				CreateOutput(ctx, &c, UniqueChannelName(), nil)
+				CreateOutput(ctx, &c, channel.Channel{Name: UniqueChannelName()})
 			if err == nil {
 				calc = created[0]
 			}

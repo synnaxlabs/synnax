@@ -169,14 +169,15 @@ var _ = Describe("Table", func() {
 			sample := receiveSamples(sets)[0]
 			record := sigs.Records()[set.Key()]
 			admit := func(id resource.ID) bool { return id == marker }
-			Expect(MustSucceed(record.Check(sample))(admit)).To(BeTrue())
-			Expect(MustSucceed(record.Check(sample))(
+			Expect(MustBeOk(record.Check(sample))(admit)).To(BeTrue())
+			Expect(MustBeOk(record.Check(sample))(
 				func(resource.ID) bool { return false },
 			)).To(BeFalse())
 			Expect(checks).To(Equal(1))
 			unpublished := []byte(`{"key":"` + uuid.New().String() + `"}`)
-			Expect(record.Check(unpublished)).Error().
-				To(MatchError("[signals] - the check of a change is gone"))
+			check, found := record.Check(unpublished)
+			Expect(found).To(BeFalse())
+			Expect(check).To(BeNil())
 		})
 
 		It("Should write a numeric key as its raw bytes", func(ctx SpecContext) {

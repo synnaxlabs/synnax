@@ -383,13 +383,6 @@ APIChannel struct {
         @include
         @pb omit
     }
-    calculated  bool = false {
-        @cpp omit
-        @doc value """
-            is true if a calculation writes the channel, whether or not the caller can
-            retrieve the calculation.
-        """
-    }
     path        string?             {
         @doc value """
             is the names of the channel's folders from the top, then its name, joined by
@@ -401,6 +394,13 @@ APIChannel struct {
     description string = "" {
         @doc value           "is free text that says what the channel holds."
         @validate max_length 1024
+    }
+    calculated  bool = false {
+        @cpp omit
+        @doc value """
+            is true if a calculation writes the channel, whether or not the caller can
+            retrieve the calculation.
+        """
     }
 
     @cpp name      "Channel"

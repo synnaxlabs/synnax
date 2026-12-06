@@ -67,7 +67,11 @@ func (c Creator) CreateMany(
 				Expression: calc.Expression,
 				Operations: calc.Operations,
 			}
-			created, err := w.CreateOutput(ctx, &record, calc.Name, nil)
+			created, err := w.CreateOutput(
+				ctx,
+				&record,
+				channel.Channel{Name: calc.Name},
+			)
 			if err != nil {
 				return err
 			}
