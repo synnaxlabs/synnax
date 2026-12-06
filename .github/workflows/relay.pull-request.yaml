@@ -28,6 +28,7 @@ on:
       - converted_to_draft
       - labeled
       - unlabeled
+      - review_requested
 
 permissions: {}
 
@@ -39,9 +40,10 @@ jobs:
     # base starts nothing.
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository && github.actor
-      != 'dependabot[bot]' && (!contains(fromJSON('["labeled", "unlabeled", "edited"]'),
-      github.event.action) || startsWith(github.event.label.name, 'review/') ||
-      github.event.label.name == 'agent/needs-human' || github.event.changes.base)
+      != 'dependabot[bot]' && (!contains(fromJSON('["labeled", "unlabeled", "edited",
+      "review_requested"]'), github.event.action) || startsWith(github.event.label.name,
+      'review/') || github.event.label.name == 'agent/needs-human' ||
+      github.event.changes.base)
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -153,3 +155,36 @@ jobs:
           done
           echo "Could not dispatch the review after 4 attempts" >&2
           exit 1
+
+  dismiss:
+    name: Relay new review request
+    # Only the author's request for a new review dismisses the change requests of a
+    # reviewer, so a team request or another writer's request starts nothing.
+    if: >-
+      github.event.action == 'review_requested' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.requested_reviewer.login != '' && github.event.sender.login ==
+      github.event.pull_request.user.login
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      REF: ${{ github.event.repository.default_branch }}
+      REVIEWER: ${{ github.event.requested_reviewer.login }}
+    steps:
+      - name: Checkout the default branch scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Start Dismiss - Review
+        run: |
+          .github/scripts/gh_api.sh \
+            "repos/$GH_REPO/actions/workflows/dismiss.review.yaml/dispatches" \
+            -X POST -f ref="$REF" -f "inputs[pr]=$PR" -f "inputs[reviewer]=$REVIEWER"
