@@ -94,15 +94,17 @@ variable "ttl_days" {
   default     = 2
 }
 
-# The defaults fit a t3.large (2 vCPUs, 8 GiB). Twenty-five previews may take 6400 MiB,
-# which leaves about 1.4 GiB for Caddy, Docker, and the SSM agent. An idle Core uses
-# about 65 MiB and 1% of a vCPU, so the CPU limit is a ceiling for a starting Core. The
-# sample simulator stores about 16 MiB a day in memory. GOMEMLIMIT makes the Go GC hold
+# The defaults fit a t3.large (2 vCPUs, 8 GiB). Twenty previews may take 6400 MiB, and
+# the shared simulators 256 MiB, which leaves about 1.4 GiB for Caddy, Docker, and the
+# SSM agent. An idle Core uses about 65 MiB and 1% of a vCPU, so the CPU limit is a
+# ceiling for a starting Core. The embedded Driver adds about 50 MiB, and the Core
+# about 30 MiB more for the seeded tasks. The sample simulator stores about 16 MiB a
+# day in memory, and the seeded tasks store nothing. GOMEMLIMIT makes the Go GC hold
 # the heap under the container limit, so a Core keeps about 8 days of it.
 variable "max_previews" {
   description = "Previews the host runs at once. At the cap, a new one evicts one."
   type        = number
-  default     = 25
+  default     = 20
 }
 
 variable "preview_cpus" {
@@ -112,7 +114,22 @@ variable "preview_cpus" {
 }
 
 variable "preview_memory" {
-  description = "Memory each preview Core may use, as docker run --memory takes it."
+  description = <<-EOT
+    Memory each preview Core and its embedded Driver may use, as docker run --memory
+    takes it.
+  EOT
+  type        = string
+  default     = "320m"
+}
+
+variable "sim_cpus" {
+  description = "CPUs the shared device simulators may use."
+  type        = string
+  default     = "0.25"
+}
+
+variable "sim_memory" {
+  description = "Memory the shared device simulators may use."
   type        = string
   default     = "256m"
 }
@@ -326,6 +343,8 @@ locals {
     PREVIEW_CPUS=${var.preview_cpus}
     PREVIEW_MEMORY=${var.preview_memory}
     PREVIEW_GO_MEMORY=${var.preview_go_memory}
+    PREVIEW_SIM_CPUS=${var.sim_cpus}
+    PREVIEW_SIM_MEMORY=${var.sim_memory}
     PREVIEW_LOGS=/var/log/caddy
   EOT
 }

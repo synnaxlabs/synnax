@@ -11,12 +11,15 @@
 
 # Manages the preview Cores on this host.
 #
-#   preview up <pr> <image> <sample image> [human|none <time>]
+#   preview up <pr> <image> <sample image> [human|none <time> [<devices image>]]
 #                             Starts or replaces the Core for a pull request, runs
 #                             the sample image against it, and marks it as mark does.
 #                             At the cap, it first removes a preview: ones not marked
 #                             human before ones marked human, and within each, the
-#                             one deployed or viewed longest ago.
+#                             one deployed or viewed longest ago. With a devices
+#                             image, the Core runs its embedded Driver, the shared
+#                             simulators run from the image, and the image seeds
+#                             devices and tasks on them.
 #   preview mark <pr> human|none <time>
 #                             Sets whether a pull request waits on a human review, as
 #                             its labels showed at <time> (Unix seconds). A mark older
@@ -44,13 +47,17 @@ source "${PREVIEW_ENV:-/etc/synnax-preview.env}"
 : "${PREVIEW_GITHUB_ORG:?}"
 : "${PREVIEW_LICENSE_PARAMETER:?}" "${PREVIEW_REGION:?}"
 : "${PREVIEW_MAX:?}" "${PREVIEW_CPUS:?}" "${PREVIEW_MEMORY:?}" "${PREVIEW_LOGS:?}"
-: "${PREVIEW_GO_MEMORY:?}"
+: "${PREVIEW_GO_MEMORY:?}" "${PREVIEW_SIM_CPUS:?}" "${PREVIEW_SIM_MEMORY:?}"
 
 # One command at a time, so a sweep never removes a preview that up just replaced.
 exec 9> "$PREVIEW_SITES/.lock"
 flock 9
 
 container() { echo "synnax-pr-$1"; }
+
+# The seed points the devices of every preview at this name.
+SIM="preview-sim"
+SIM_LABEL=synnax.preview.sim
 
 # Each deploy pulls a new image, so the replaced one must go or the disk fills.
 prune_images() { docker image prune --all --force > /dev/null; }
@@ -198,8 +205,24 @@ pr-$1.$PREVIEW_DOMAIN {
 SITE
 }
 
+# Starts the shared simulators from devices image $1, or replaces them when the image
+# has other simulator sources. A replacement drops the connections of every preview,
+# and their Drivers reconnect.
+start_sim() {
+    local want have
+    want=$(docker image inspect -f "{{index .Config.Labels \"$SIM_LABEL\"}}" "$1")
+    have=$(docker inspect -f "{{.State.Running}} {{index .Config.Labels \"$SIM_LABEL\"}}" \
+        "$SIM" 2> /dev/null || true)
+    if [[ $have == "true $want" ]]; then return; fi
+    docker rm --force "$SIM" > /dev/null 2>&1 || true
+    docker run --detach --name "$SIM" --network preview --restart unless-stopped \
+        --memory "$PREVIEW_SIM_MEMORY" --memory-swap "$PREVIEW_SIM_MEMORY" \
+        --cpus "$PREVIEW_SIM_CPUS" --log-opt max-size=10m \
+        "$1" devices/simulate.py > /dev/null
+}
+
 up() {
-    local pr=$1 image=$2 sample=$3 name
+    local pr=$1 image=$2 sample=$3 devices=${6:-} name driver=(--no-driver)
     check_pr "$pr"
     mark "$pr" "${4:-none}" "${5:-0}"
     name=$(container "$pr")
@@ -220,6 +243,7 @@ up() {
         # No prune here: it would delete the image pulled above.
         remove "${others[i]}"
     done
+    if [[ -n $devices ]]; then driver=(); fi
     docker rm --force "$name" > /dev/null
     # In-memory storage: each deploy starts from an empty Core.
     docker run --detach --name "$name" --network preview --restart unless-stopped \
@@ -227,8 +251,13 @@ up() {
         --cpus "$PREVIEW_CPUS" --env SYNNAX_LICENSE_KEY \
         --env GOMEMLIMIT="$PREVIEW_GO_MEMORY" \
         --label synnax.preview="$pr" --label synnax.preview.deployed="$(date +%s)" \
-        "$image" --listen 0.0.0.0:9090 --insecure --mem --no-driver > /dev/null
+        "$image" --listen 0.0.0.0:9090 --insecure --mem "${driver[@]}" > /dev/null
     prune_images
+    # Pulled after the prune, which would delete it.
+    if [[ -n $devices ]]; then
+        docker pull --quiet "$devices" > /dev/null
+        start_sim "$devices"
+    fi
     for _ in $(seq 60); do
         if docker exec "$name" curl -fsS -o /dev/null -X POST \
             -H "Content-Type: application/json" -d '{}' \
@@ -239,6 +268,11 @@ up() {
             # while the sample still needs it.
             docker run --rm --network preview --memory "$PREVIEW_MEMORY" \
                 --cpus "$PREVIEW_CPUS" "$sample" "http://$name:9090"
+            if [[ -n $devices ]]; then
+                docker run --rm --network preview --memory "$PREVIEW_SIM_MEMORY" \
+                    --cpus "$PREVIEW_CPUS" "$devices" devices/seed.py \
+                    "http://$name:9090"
+            fi
             return
         fi
         sleep 2
@@ -326,7 +360,7 @@ ack() {
 }
 
 case "${1:-}" in
-    up) up "$2" "$3" "${4:-}" "${5:-}" "${6:-}" ;;
+    up) up "$2" "$3" "${4:-}" "${5:-}" "${6:-}" "${7:-}" ;;
     mark) mark "$2" "${3:-}" "${4:-}" ;;
     upgrade) upgrade ;;
     down) down "$2" ;;
@@ -334,7 +368,8 @@ case "${1:-}" in
     notices) notices ;;
     ack) ack "${@:2}" ;;
     *)
-        echo "usage: preview up <pr> <image> <sample image> [human|none <time>]" \
+        echo "usage: preview up <pr> <image> <sample image>" \
+            "[human|none <time> [<devices image>]]" \
             "| mark <pr> human|none <time> | upgrade | down <pr> | sweep" \
             "| notices | ack [<pr> <UTC time>]..." >&2
         exit 2
