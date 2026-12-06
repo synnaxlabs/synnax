@@ -10,9 +10,7 @@
 package schematic_test
 
 import (
-	"fmt"
-	"sync"
-	"sync/atomic"
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -23,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -288,175 +287,43 @@ var _ = Describe("Apply of a move", func() {
 })
 
 var _ = Describe("Writer in concurrent transactions", func() {
-	It(
-		"Should keep the group that a move writes during concurrent applies",
-		func(ctx SpecContext) {
-			groups := make([]group.Group, 50)
-			for i := range groups {
-				groups[i] = group.Group{
-					Name:   fmt.Sprintf("Concurrent %d", i),
-					Parent: new(project.ResourceID(proj.Key)),
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return groupSvc.NewWriter(tx).Create(ctx, &groups[i])
-				})).To(Succeed())
-			}
-			DeferCleanup(func(ctx SpecContext) {
-				for _, g := range groups {
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return groupSvc.NewWriter(tx).Delete(ctx, g.Key)
-					})).To(Succeed())
-				}
-			})
-			created := schematic.Schematic{Name: "concurrent", Project: &proj.Key}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &created)
-			})).To(Succeed())
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Delete(ctx, created.Key)
-				})).To(Succeed())
-			})
-			retrieveGroup := func() *group.Key {
-				GinkgoHelper()
-				var res schematic.Schematic
-				Expect(svc.NewRetrieve().
-					Where(schematic.MatchKeys(created.Key)).
-					Entry(&res).
-					Exec(ctx, db)).To(Succeed())
-				return res.Group
-			}
-			var (
-				wg    sync.WaitGroup
-				moved atomic.Bool
-			)
-			for range 4 {
-				wg.Go(func() {
-					defer GinkgoRecover()
-					for !moved.Load() {
-						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-							_, err := svc.NewWriter(tx).Apply(
-								ctx,
-								created.Key,
-								schematic.NewSetAction(schematic.SetPayload{
-									Path:  []string{"name"},
-									Value: "renamed",
-								}),
-							)
-							return err
-						})).
-							To(Succeed())
-					}
-				})
-			}
-			wg.Go(func() {
-				defer GinkgoRecover()
-				defer moved.Store(true)
-				for _, g := range groups {
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						_, err := svc.NewWriter(tx).
-							Apply(ctx, created.Key, setGroup(g.Key))
-						return err
-					})).
-						To(Succeed())
-					Expect(retrieveGroup()).To(Equal(&g.Key))
-				}
-			})
-			wg.Wait()
-			Expect(retrieveGroup()).To(Equal(&groups[len(groups)-1].Key))
-		},
-	)
-
-	It(
-		"Should keep a schematic in the project of its group during concurrent moves",
-		func(ctx SpecContext) {
-			dest := project.Project{Name: "destination"}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return projectSvc.NewWriter(tx).Create(ctx, &dest)
-			})).To(Succeed())
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return projectSvc.NewWriter(tx).Delete(ctx, dest.Key)
-				})).To(Succeed())
-			})
-			projects := []project.Key{proj.Key, dest.Key}
-			groups := make([]group.Group, len(projects))
-			for i, p := range projects {
-				groups[i] = group.Group{
-					Name:   "moving",
-					Parent: new(project.ResourceID(p)),
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return groupSvc.NewWriter(tx).Create(ctx, &groups[i])
-				})).To(Succeed())
-			}
-			DeferCleanup(func(ctx SpecContext) {
-				for _, g := range groups {
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return groupSvc.NewWriter(tx).Delete(ctx, g.Key)
-					})).To(Succeed())
-				}
-			})
-			moving := schematic.Schematic{Name: "moving", Project: &proj.Key}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &moving)
-			})).To(Succeed())
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Delete(ctx, moving.Key)
-				})).To(Succeed())
-			})
-			groupProject := map[group.Key]project.Key{
-				groups[0].Key: proj.Key,
-				groups[1].Key: dest.Key,
-			}
-			var (
-				wg   sync.WaitGroup
-				done atomic.Bool
-			)
-			wg.Go(func() {
-				defer GinkgoRecover()
-				for i := 0; !done.Load(); i++ {
-					g := groups[i%len(groups)].Key
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						_, err := svc.NewWriter(tx).Apply(ctx, moving.Key, setGroup(g))
-						return err
-					})).
-						To(Succeed())
-				}
-			})
-			wg.Go(func() {
-				defer GinkgoRecover()
-				for i := 0; !done.Load(); i++ {
-					p := projects[i%len(projects)]
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						_, err := svc.NewWriter(tx).
-							Apply(ctx, moving.Key, setProject(p))
-						return err
-					})).
-						To(Succeed())
-				}
-			})
-			wg.Go(func() {
-				defer GinkgoRecover()
-				defer done.Store(true)
-				for range 200 {
-					var res schematic.Schematic
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewRetrieve().
-							Where(schematic.MatchKeys(moving.Key)).
-							Entry(&res).
-							Exec(ctx, tx)
-					})).To(Succeed())
-					if res.Group != nil {
-						Expect(res.Project).To(Equal(new(groupProject[*res.Group])))
-					}
-				}
-			})
-			wg.Wait()
-		},
-	)
+	svctestutil.ItKeepsConcurrentMoves("schematic", moves)
 })
+
+// moves returns the parts of svc that the shared move specs use.
+func moves() svctestutil.Moves[schematic.Key, schematic.Schematic, schematic.Action, schematic.Writer] {
+	return svctestutil.Moves[schematic.Key, schematic.Schematic, schematic.Action, schematic.Writer]{
+		DB:        db,
+		Groups:    groupSvc,
+		Projects:  projectSvc,
+		Project:   proj.Key,
+		NewWriter: svc.NewWriter,
+		New: func(name string, p project.Key) schematic.Schematic {
+			return schematic.Schematic{Name: name, Project: &p}
+		},
+		Retrieve: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			key schematic.Key,
+		) (e schematic.Schematic, err error) {
+			err = svc.NewRetrieve().
+				Where(schematic.MatchKeys(key)).
+				Entry(&e).
+				Exec(ctx, snap)
+			return e, err
+		},
+		Location: func(e schematic.Schematic) (*group.Key, *project.Key) {
+			return e.Group, e.Project
+		},
+		SetGroup:   setGroup,
+		SetProject: setProject,
+		SetName: func(name string) schematic.Action {
+			return schematic.NewSetAction(
+				schematic.SetPayload{Path: []string{"name"}, Value: name},
+			)
+		},
+	}
+}
 
 // setGroup returns the action that moves a schematic into the group with key g.
 func setGroup(g group.Key) schematic.Action {

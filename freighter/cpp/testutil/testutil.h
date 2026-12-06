@@ -51,7 +51,7 @@ public:
 
     std::pair<RS, x::errors::Error>
     send(const std::string &target, RQ &request) override {
-        return this->exec(target, request, std::nullopt);
+        return this->exec(target, request, std::nullopt, nullptr);
     }
 
     std::pair<RS, x::errors::Error> send_until(
@@ -59,10 +59,23 @@ public:
         RQ &request,
         const std::chrono::system_clock::time_point deadline
     ) override {
-        return this->exec(target, request, deadline);
+        return this->exec(target, request, deadline, nullptr);
+    }
+
+    /// @brief runs the middleware, then fails the request with x::errors::CANCELLED
+    /// if canceler cancelled, as a transport does.
+    std::pair<RS, x::errors::Error> send_cancellable(
+        const std::string &target,
+        RQ &request,
+        const std::shared_ptr<Canceler> &canceler
+    ) override {
+        return this->exec(target, request, std::nullopt, canceler);
     }
 
     FinalizerReturn<RS> operator()(Context outboundContext, RQ &req) override {
+        if (outboundContext.canceler != nullptr &&
+            outboundContext.canceler->is_cancelled())
+            return {outboundContext, x::errors::CANCELLED, RS()};
         auto response_error = response_errors.front();
         response_errors.erase(response_errors.begin());
         auto res = responses.front();
@@ -77,7 +90,8 @@ private:
     std::pair<RS, x::errors::Error> exec(
         const std::string &target,
         RQ &request,
-        const std::optional<std::chrono::system_clock::time_point> deadline
+        const std::optional<std::chrono::system_clock::time_point> deadline,
+        const std::shared_ptr<Canceler> &canceler
     ) {
         {
             std::lock_guard lock(this->requests_mu);
@@ -88,6 +102,7 @@ private:
             throw std::runtime_error("mock unary client has no responses left!");
         auto ctx = Context("mock", x::url::URL(target), TransportVariant::STREAM);
         ctx.deadline = deadline;
+        ctx.canceler = canceler;
         return mw.exec(ctx, this, request);
     }
 };

@@ -31,8 +31,16 @@ def _device(rack: sy.rack.Key) -> sy.Device:
     )
 
 
+def _ni_device(client: sy.Synnax, rack: sy.rack.Key) -> sy.ni.device.Device:
+    return client.ni.devices.create(
+        sy.ni.device.Device(
+            rack=rack, name="NI 9205", resource_name=str(uuid4()), model="9205"
+        )
+    )
+
+
 def _ai_channel(
-    client: sy.Synnax, port: int, *, device: str = ""
+    client: sy.Synnax, port: int, *, device: sy.ni.device.Key
 ) -> sy.ni.AIVoltageChannel:
     idx = client.channels.create(
         name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
@@ -817,11 +825,13 @@ class TestTaskClient:
     ) -> None:
         """Should configure a task whose channels name its devices onto their rack."""
         rack = client.racks.create(name=str(uuid4()))
-        dev = client.devices.create(_device(rack.key))
+        dev = _ni_device(client, rack.key)
         tsk = sy.ni.AnalogReadTask(
             name="test",
-            device=dev.key,
-            channels=[_ai_channel(client, 0), _ai_channel(client, 1)],
+            channels=[
+                _ai_channel(client, 0, device=dev.key),
+                _ai_channel(client, 1, device=dev.key),
+            ],
         )
         client.tasks.configure(tsk)
         assert client.tasks.retrieve(key=tsk.key).rack == rack.key
@@ -831,11 +841,11 @@ class TestTaskClient:
     ) -> None:
         """Should move a configured task to the rack of the devices that its channels
         name after a change."""
-        a = client.devices.create(_device(client.racks.create(name="a").key))
+        a = _ni_device(client, client.racks.create(name="a").key)
         rack = client.racks.create(name=str(uuid4()))
-        b = client.devices.create(_device(rack.key))
+        b = _ni_device(client, rack.key)
         tsk = sy.ni.AnalogReadTask(
-            name="test", device=a.key, channels=[_ai_channel(client, 0)]
+            name="test", channels=[_ai_channel(client, 0, device=a.key)]
         )
         client.tasks.configure(tsk)
         tsk.config.channels[0].device = b.key
@@ -848,7 +858,7 @@ class TestTaskClient:
         """Should move a task configured with no channels to the rack of the device
         that its first channel names."""
         rack = client.racks.create(name=str(uuid4()))
-        dev = client.devices.create(_device(rack.key))
+        dev = _ni_device(client, rack.key)
         tsk = sy.ni.AnalogReadTask(
             client.tasks.create(
                 name="test",
@@ -866,8 +876,8 @@ class TestTaskClient:
     ) -> None:
         """Should raise when the channels of a task name devices on different
         racks."""
-        a = client.devices.create(_device(client.racks.create(name="a").key))
-        b = client.devices.create(_device(client.racks.create(name="b").key))
+        a = _ni_device(client, client.racks.create(name="a").key)
+        b = _ni_device(client, client.racks.create(name="b").key)
         tsk = sy.ni.AnalogReadTask(
             name="test",
             channels=[

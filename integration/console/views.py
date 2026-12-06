@@ -68,7 +68,6 @@ class ViewsClient(ResourceClient):
         return self.page.get_by_role("tablist", name="Views").first
 
     def _search_input(self) -> Locator:
-        """Return the explorer search input locator."""
         return self.page.get_by_placeholder(self.search_placeholder)
 
     # ── Explorer Tab ──────────────────────────────────────────────────────

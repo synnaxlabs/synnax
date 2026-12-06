@@ -19,6 +19,12 @@ from x.strings import random_name
 from x.telem import seconds_linspace
 
 
+def _write_ten(idx_ch: sy.Channel, data_ch: sy.Channel) -> None:
+    """Writes the values 1 to 10 to data_ch at seconds 1 to 10."""
+    idx_ch.write(sy.TimeSpan.SECOND * 1, seconds_linspace(1, count=10))
+    data_ch.write(sy.TimeSpan.SECOND * 1, np.arange(1, 11))
+
+
 @pytest.mark.framer
 @pytest.mark.iterator
 class TestIterator:
@@ -153,10 +159,7 @@ class TestIterator:
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
     ) -> None:
         idx_ch, data_ch = indexed_pair
-        time_data = seconds_linspace(1, count=10)
-        data = np.arange(1, 11)
-        idx_ch.write(sy.TimeSpan.SECOND * 1, time_data)
-        data_ch.write(sy.TimeSpan.SECOND * 1, data)
+        _write_ten(idx_ch, data_ch)
         latest = client.read_latest(data_ch.key, n=3)
         assert np.array_equal(latest, np.array([8, 9, 10]))
 
@@ -165,8 +168,7 @@ class TestIterator:
     ) -> None:
         """Should return a MultiSeries for a single name"""
         idx_ch, data_ch = indexed_pair
-        idx_ch.write(sy.TimeSpan.SECOND * 1, seconds_linspace(1, count=10))
-        data_ch.write(sy.TimeSpan.SECOND * 1, np.arange(1, 11))
+        _write_ten(idx_ch, data_ch)
         latest = client.read_latest(data_ch.name, n=3)
         assert isinstance(latest, sy.MultiSeries)
         assert np.array_equal(latest, np.array([8, 9, 10]))
@@ -176,8 +178,7 @@ class TestIterator:
     ) -> None:
         """Should return a Frame for a list with one key"""
         idx_ch, data_ch = indexed_pair
-        idx_ch.write(sy.TimeSpan.SECOND * 1, seconds_linspace(1, count=10))
-        data_ch.write(sy.TimeSpan.SECOND * 1, np.arange(1, 11))
+        _write_ten(idx_ch, data_ch)
         frame = client.read_latest([data_ch.key], n=3)
         assert isinstance(frame, sy.Frame)
         assert frame.channels == [data_ch.key]
@@ -188,8 +189,7 @@ class TestIterator:
     ) -> None:
         """Should return a Frame for a list with one name"""
         idx_ch, data_ch = indexed_pair
-        idx_ch.write(sy.TimeSpan.SECOND * 1, seconds_linspace(1, count=10))
-        data_ch.write(sy.TimeSpan.SECOND * 1, np.arange(1, 11))
+        _write_ten(idx_ch, data_ch)
         frame = client.read_latest([data_ch.name], n=3)
         assert isinstance(frame, sy.Frame)
         assert np.array_equal(frame[data_ch.name], np.array([8, 9, 10]))
@@ -199,8 +199,7 @@ class TestIterator:
     ) -> None:
         """Should return a Frame for a list that mixes keys and names"""
         idx_ch, data_ch = indexed_pair
-        idx_ch.write(sy.TimeSpan.SECOND * 1, seconds_linspace(1, count=10))
-        data_ch.write(sy.TimeSpan.SECOND * 1, np.arange(1, 11))
+        _write_ten(idx_ch, data_ch)
         frame = client.read_latest([idx_ch.key, data_ch.name], n=3)
         assert isinstance(frame, sy.Frame)
         assert frame.channels == [idx_ch.key, data_ch.name]
@@ -210,10 +209,7 @@ class TestIterator:
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
     ) -> None:
         idx_ch, data_ch = indexed_pair
-        time_data = seconds_linspace(1, count=10)
-        data = np.arange(1, 11)
-        idx_ch.write(sy.TimeSpan.SECOND * 1, time_data)
-        data_ch.write(sy.TimeSpan.SECOND * 1, data)
+        _write_ten(idx_ch, data_ch)
         frame = client.read_latest([idx_ch.key, data_ch.key], n=3)
         assert np.array_equal(frame[data_ch.key], np.array([8, 9, 10]))
         assert np.array_equal(
@@ -269,10 +265,7 @@ class TestIterator:
     ) -> None:
         """Test reading latest with n=0."""
         idx_ch, data_ch = indexed_pair
-        time_data = seconds_linspace(1, count=10)
-        data = np.arange(1, 11)
-        idx_ch.write(sy.TimeSpan.SECOND * 1, time_data)
-        data_ch.write(sy.TimeSpan.SECOND * 1, data)
+        _write_ten(idx_ch, data_ch)
 
         # n=0 should return empty result
         result = client.read_latest(data_ch.key, n=0)
@@ -285,10 +278,7 @@ class TestIterator:
     ) -> None:
         """Test reading latest with negative n (should handle gracefully)."""
         idx_ch, data_ch = indexed_pair
-        time_data = seconds_linspace(1, count=10)
-        data = np.arange(1, 11)
-        idx_ch.write(sy.TimeSpan.SECOND * 1, time_data)
-        data_ch.write(sy.TimeSpan.SECOND * 1, data)
+        _write_ten(idx_ch, data_ch)
 
         # Negative n might be treated as 0 or raise an error
         try:
@@ -389,10 +379,7 @@ class TestIterator:
     ) -> None:
         """Test reading latest with default n=1."""
         idx_ch, data_ch = indexed_pair
-        time_data = seconds_linspace(1, count=10)
-        data = np.arange(1, 11)
-        idx_ch.write(sy.TimeSpan.SECOND * 1, time_data)
-        data_ch.write(sy.TimeSpan.SECOND * 1, data)
+        _write_ten(idx_ch, data_ch)
 
         # Call without specifying n (should default to 1)
         result = client.read_latest(data_ch.key)

@@ -864,7 +864,7 @@ class Node(BaseModel):
     """Is a diagram node representing a symbol in the schematic.
 
     Attributes:
-        key: Is the unique node identifier within the schematic.
+        key: Is the key of the node, unique among the nodes and edges of the schematic.
         position: Is the top-left position of the node.
         z_index: Is the level the node draws at. Nodes at 0 and above draw over the
             edges, group boxes draw at -1, and nodes at -2 and below draw under the
@@ -888,7 +888,7 @@ class Edge(BaseModel):
     """Is a connection between two nodes in the schematic.
 
     Attributes:
-        key: Is the unique edge identifier within the schematic.
+        key: Is the key of the edge, unique among the nodes and edges of the schematic.
         source: Is the source endpoint of the edge.
         target: Is the target endpoint of the edge.
         z_index: Is the stacking rank of the edge among the other edges. Where two edges

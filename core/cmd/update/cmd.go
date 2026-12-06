@@ -109,10 +109,12 @@ func newUndoCmd() *cobra.Command {
 		Short: "Undo the last update, or go back to an older backup",
 		Long: "Puts back the metadata of the newest backup, or of the named one, " +
 			"and prints the Core version to run on the data. Stop the Core first. " +
-			"Telemetry stays, but the telemetry of channels created after the " +
-			"backup moves to an orphaned directory in the backups directory. When " +
-			"the binary that synnax update replaced is the Core version to run, the " +
-			"command puts it back.",
+			"When an earlier undo stopped before it finished, an undo with no name " +
+			"finishes that undo instead, so it can put back an older backup and " +
+			"print an older Core version. Telemetry stays, but the telemetry of " +
+			"channels created after the backup moves to an orphaned directory in " +
+			"the backups directory. When the binary that synnax update replaced is " +
+			"the Core version to run, the command puts it back.",
 		Example: "synnax update undo --data /mnt/ssd1\n" +
 			"synnax update undo 1793000000-0.60.1 --data /mnt/ssd1",
 		Args:    cobra.MaximumNArgs(1),

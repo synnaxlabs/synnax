@@ -42,6 +42,21 @@ var _ = Describe("CopyFile", func() {
 	})
 })
 
+var _ = Describe("CopyDir", func() {
+	It("Should sync the copy, so the whole tree stays after a power loss", func() {
+		src, dst := xfs.NewMem(), MustSucceed(fault.New(fault.Config{}))
+		MustSucceed(src.Sub("dir/child/empty"))
+		Expect(xfs.WriteFile(src, "dir/a.txt", []byte("a"))).To(Succeed())
+		Expect(xfs.WriteFile(src, "dir/child/b.txt", []byte("b"))).To(Succeed())
+		Expect(xfs.CopyDir(src, dst, "dir")).To(Succeed())
+		Expect(dst.SyncDir("")).To(Succeed())
+		image := MustSucceed(dst.Crash(fault.CrashConfig{}))
+		Expect(xfs.ReadFile(image, "dir/a.txt")).To(Equal([]byte("a")))
+		Expect(xfs.ReadFile(image, "dir/child/b.txt")).To(Equal([]byte("b")))
+		Expect(image.Exists("dir/child/empty")).To(BeTrue())
+	})
+})
+
 var _ = Describe("TempName", func() {
 	It("Should name the file that WriteFile writes before it renames it", func() {
 		disk := &openRecorder{FS: xfs.NewMem()}
@@ -62,15 +77,14 @@ func (r *openRecorder) Open(name string, flag int) (xfs.File, error) {
 	return r.FS.Open(name, flag)
 }
 
-var _ = Describe("WriteFileSynced", func() {
+var _ = Describe("WriteFile", func() {
 	DescribeTable(
 		"Should keep the whole file after a power loss",
 		func(crash fault.CrashConfig) {
 			disk := MustSucceed(fault.New(fault.Config{}))
 			MustSucceed(disk.Sub("dir"))
 			Expect(disk.SyncDir("")).To(Succeed())
-			Expect(xfs.WriteFileSynced(disk, "dir/f.txt", []byte("tacocat"))).
-				To(Succeed())
+			Expect(xfs.WriteFile(disk, "dir/f.txt", []byte("tacocat"))).To(Succeed())
 			image := MustSucceed(disk.Crash(crash))
 			Expect(xfs.ReadFile(image, "dir/f.txt")).To(Equal([]byte("tacocat")))
 		},
@@ -83,9 +97,10 @@ var _ = Describe("WriteFileSynced", func() {
 	It(
 		"Should keep the old file and leave no temporary file when the sync fails",
 		func() {
-			disk := MustSucceed(fault.New(fault.Config{SyncErrorAt: 1}))
+			disk := MustSucceed(fault.New(fault.Config{}))
 			Expect(xfs.WriteFile(disk, "f.txt", []byte("old"))).To(Succeed())
-			Expect(xfs.WriteFileSynced(disk, "f.txt", []byte("new"))).
+			Expect(disk.Arm(fault.Config{SyncErrorAt: 1})).To(Succeed())
+			Expect(xfs.WriteFile(disk, "f.txt", []byte("new"))).
 				To(MatchError(syscall.EIO))
 			Expect(xfs.ReadFile(disk, "f.txt")).To(Equal([]byte("old")))
 			Expect(disk.Exists("f.txt.tmp")).To(BeFalse())

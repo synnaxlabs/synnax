@@ -96,7 +96,9 @@ type StatusDetails struct {
 	// rack is the key of the rack the slave belongs to.
 	Rack uint32 `protobuf:"varint,1,opt,name=rack,proto3" json:"rack,omitempty"`
 	// slave is the key of the slave.
-	Slave         string `protobuf:"bytes,2,opt,name=slave,proto3" json:"slave,omitempty"`
+	Slave string `protobuf:"bytes,2,opt,name=slave,proto3" json:"slave,omitempty"`
+	// connected is true when the Driver found the slave on the bus in its last scan.
+	Connected     bool `protobuf:"varint,3,opt,name=connected,proto3" json:"connected,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -143,6 +145,13 @@ func (x *StatusDetails) GetSlave() string {
 		return x.Slave
 	}
 	return ""
+}
+
+func (x *StatusDetails) GetConnected() bool {
+	if x != nil {
+		return x.Connected
+	}
+	return false
 }
 
 // OpMode is a synchronization mode that a slave lists in its SII.
@@ -2399,10 +2408,11 @@ var File_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto protoreflect.Fi
 
 const file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDesc = "" +
 	"\n" +
-	"7core/pkg/service/ethercat/slave/pb/ethercat_slave.proto\x12\x19service.ethercat_slave.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\"9\n" +
+	"7core/pkg/service/ethercat/slave/pb/ethercat_slave.proto\x12\x19service.ethercat_slave.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\"W\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x14\n" +
-	"\x05slave\x18\x02 \x01(\tR\x05slave\"\x91\x02\n" +
+	"\x05slave\x18\x02 \x01(\tR\x05slave\x12\x1c\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\x91\x02\n" +
 	"\x06OpMode\x12\x17\n" +
 	"\x04name\x18\x01 \x01(\tH\x00R\x04name\x88\x01\x01\x12'\n" +
 	"\x0fassign_activate\x18\x02 \x01(\rR\x0eassignActivate\x12$\n" +

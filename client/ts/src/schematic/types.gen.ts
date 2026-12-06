@@ -1065,7 +1065,7 @@ export const EDGE_CONFIG_SCHEMAS: {
 
 /** Node is a diagram node representing a symbol in the schematic. */
 export const nodeZ = z.object({
-  /** key is the unique node identifier within the schematic. */
+  /** key is the key of the node, unique among the nodes and edges of the schematic. */
   key: z.string(),
   /** position is the top-left position of the node. */
   position: spatial.xyZ,
@@ -1092,7 +1092,7 @@ export interface Node extends z.infer<typeof nodeZ> {}
 
 /** Edge is a connection between two nodes in the schematic. */
 export const edgeZ = z.object({
-  /** key is the unique edge identifier within the schematic. */
+  /** key is the key of the edge, unique among the nodes and edges of the schematic. */
   key: z.string(),
   /** source is the source endpoint of the edge. */
   source: handleZ,
