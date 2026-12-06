@@ -80,10 +80,10 @@ type batchCheck[K comparable] struct {
 	check func(allowed func(resource.ID) bool) bool
 }
 
-// batchID names one action batch by the key of its entry and its number.
+// batchID names one action batch by the key of its entry and its ID.
 type batchID[K comparable] struct {
 	key K
-	seq uint64
+	id  uint64
 }
 
 // checksOf returns the check of each batch in attached, by its ID.
@@ -253,15 +253,15 @@ func refused(
 }
 
 // BatchChecks returns the lookup of the check of each action batch that the transaction
-// of c attached, by the key of its calculation and its number. Each check is Readable
-// of the calculation as its batch left it, so a later batch in the commit does not
-// change who receives an earlier one.
+// of c attached, by the key of its calculation and its ID. Each check is Readable of
+// the calculation as its batch left it, so a later batch in the commit does not change
+// who receives an earlier one.
 func (s *Service) BatchChecks(
 	c gorp.Commit,
-) func(key Key, seq uint64) (func(allowed func(resource.ID) bool) bool, bool) {
+) func(key Key, id uint64) (func(allowed func(resource.ID) bool) bool, bool) {
 	byBatch := checksOf(s.checks.Of(c))
-	return func(key Key, seq uint64) (func(func(resource.ID) bool) bool, bool) {
-		check, ok := byBatch[batchID[Key]{key: key, seq: seq}]
+	return func(key Key, id uint64) (func(func(resource.ID) bool) bool, bool) {
+		check, ok := byBatch[batchID[Key]{key: key, id: id}]
 		return check, ok
 	}
 }

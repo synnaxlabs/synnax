@@ -9,7 +9,6 @@
 
 import { type group, resource, type Synnax } from "@synnaxlabs/client";
 import type { Icon } from "@synnaxlabs/lyra/icon";
-import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import { type Flux, Mosaic } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 import type { ComponentType, ReactNode } from "react";
@@ -24,7 +23,8 @@ import { Tree } from "@/platform/tree";
 export interface TreeMenuProps<D extends record.KeyedNamed<string>> {
   keys: string[];
   onRename: (record: D) => void;
-  renameTrigger: Triggers.Trigger;
+  /** The command whose keys Rename shows. */
+  renameShortcut: string;
   editMenuItems: ReactNode;
 }
 
@@ -63,7 +63,7 @@ export const createPanelTree = <D extends record.KeyedNamed<string>>({
       <ContextMenu
         keys={props.selection.ids.map(({ key }) => key)}
         onRename={(record) => rename(toResource(record))}
-        renameTrigger={PlatformContextMenu.RENAME_TRIGGER}
+        renameShortcut={PlatformContextMenu.RENAME_COMMAND}
         editMenuItems={<CreateFromSelectionItem {...props} />}
       />
     );

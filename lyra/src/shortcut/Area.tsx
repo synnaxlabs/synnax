@@ -160,6 +160,17 @@ export const Area = ({
 };
 
 /**
+ * @returns a getter for whether keys reach the caller: the enclosing area and every
+ * area around it are active and take keys. Outside a provider, no area holds them
+ * back. It suits a part that reads keys itself, such as a list cursor that listens on
+ * the window.
+ */
+export const useKeysActive = (): (() => boolean) => {
+  const { node } = useAreaContext();
+  return () => node === INERT.node || isActive(node, true);
+};
+
+/**
  * Runs handler when a key bound to the command is pressed, or when the command runs
  * from {@link useContext}, while the enclosing area is the one that wins it.
  */

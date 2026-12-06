@@ -77,6 +77,17 @@ var _ = Describe("Calculation", func() {
 		Expect(got.Calculations).To(Equal(res.Calculations))
 	})
 
+	It("Should answer the seq of the commit that the retrieve reads", func(
+		ctx SpecContext,
+	) {
+		u := createUser(ctx)
+		grant(ctx, access.AllActions, u.ResourceID(), anyCalculation, anyChannel)
+		c := createCalculation(ctx, createVirtual(ctx))
+		res := MustSucceed(retrieve(AuthedCtx(ctx, u), byKey(c)))
+		Expect(res.Calculations).To(HaveLen(1))
+		Expect(res.Seq).To(BeNumerically(">", uint64(0)))
+	})
+
 	It("Should stamp the dispatch key onto the create broadcast", func(
 		ctx SpecContext,
 	) {

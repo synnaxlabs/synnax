@@ -17,6 +17,7 @@ import (
 	"strconv"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
@@ -198,7 +199,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Calculations))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -302,7 +303,7 @@ func (s *Service) enforceInputs(
 	if err != nil {
 		return err
 	}
-	return apichannel.EnforceData(ctx, tx, s.access, inputs)
+	return apichannel.EnforceData(ctx, tx, s.access, auth.GetSubject(ctx), inputs)
 }
 
 // DeleteRequest selects the calculations to delete.

@@ -3534,11 +3534,11 @@ describe("MQTT read form", () => {
       await addMessage(entry, "status", [createField("mode", "string")], KIND_MATCH);
       await renderRead({ entries: [entry] });
       fireEvent.click(await screen.findByRole("treeitem", { name: TOPIC }));
-      fireEvent.keyDown(window, { code: "Shift" });
+      fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
       fireEvent.click(screen.getByRole("treeitem", { name: "status" }), {
         shiftKey: true,
       });
-      fireEvent.keyUp(window, { code: "Shift" });
+      fireEvent.keyUp(window, { key: "Shift" });
       fireEvent.contextMenu(screen.getByRole("treeitem", { name: "status" }));
       await screen.findByText("Reload Console");
       expect(screen.queryByText("Remove")).toBeNull();
@@ -3641,9 +3641,9 @@ describe("MQTT read form", () => {
         return found;
       });
       fireEvent.click(first);
-      fireEvent.keyDown(window, { code: "Control" });
-      fireEvent.click(second);
-      fireEvent.keyUp(window, { code: "Control" });
+      fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
+      fireEvent.click(second, { ctrlKey: true });
+      fireEvent.keyUp(window, { key: "Control" });
       fireEvent.contextMenu(second);
       fireEvent.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
       const copy = await waitFor(async () => {

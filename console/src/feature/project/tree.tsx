@@ -38,7 +38,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
     <ContextMenu
       keys={props.selection.ids.map(({ key }) => key)}
       onRename={(record) => rename(toResource(record))}
-      renameTrigger={PlatformContextMenu.RENAME_TRIGGER}
+      renameShortcut={PlatformContextMenu.RENAME_COMMAND}
       editMenuItems={<Group.CreateFromSelectionItem {...props} />}
     />
   );

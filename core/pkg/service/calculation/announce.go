@@ -62,9 +62,9 @@ func (s *Service) announceFields(
 	c Calculation,
 	writes bool,
 ) {
-	seq := cw.Announce(c.Output, fieldsOf(c, writes)...)
+	id := cw.Announce(c.Output, fieldsOf(c, writes)...)
 	s.outputChecks.Add(tx, batchCheck[channel.Key]{
-		id:    batchID[channel.Key]{key: c.Output, seq: seq},
+		id:    batchID[channel.Key]{key: c.Output, id: id},
 		check: s.Readable(c),
 	})
 }
@@ -88,12 +88,12 @@ func (s *Service) AnnounceOutputs(
 }
 
 // ChannelBatchChecks returns the lookup of the check of each channel action batch that
-// c holds, by the key of its channel and its number. A batch that announces the
-// expression, operations, and calculation of an output goes only to a subject who reads
-// the calculation, and any other batch has no check of its own.
+// c holds, by the key of its channel and its ID. A batch that announces the expression,
+// operations, and calculation of an output goes only to a subject who reads the
+// calculation, and any other batch has no check of its own.
 func (s *Service) ChannelBatchChecks(
 	c gorp.Commit,
-) func(key channel.Key, seq uint64) (func(allowed func(resource.ID) bool) bool, bool) {
+) func(key channel.Key, id uint64) (func(allowed func(resource.ID) bool) bool, bool) {
 	attached := s.outputChecks.Of(c)
 	if len(attached) == 0 {
 		return noChannelCheck
@@ -101,9 +101,9 @@ func (s *Service) ChannelBatchChecks(
 	byBatch := checksOf(attached)
 	return func(
 		key channel.Key,
-		seq uint64,
+		id uint64,
 	) (func(allowed func(resource.ID) bool) bool, bool) {
-		return byBatch[batchID[channel.Key]{key: key, seq: seq}], true
+		return byBatch[batchID[channel.Key]{key: key, id: id}], true
 	}
 }
 

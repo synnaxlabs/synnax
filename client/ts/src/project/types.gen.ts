@@ -92,6 +92,11 @@ export interface New extends z.input<typeof projectZ> {}
 export const retrieveResponseZ = z.object({
   /** projects are the projects the request selects. */
   projects: projectZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

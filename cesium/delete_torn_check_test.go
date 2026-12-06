@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -76,6 +77,7 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 				failed: new(atomic.Bool),
 			}),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(log.MinFileSize),
 			cesium.WithErrorHandler(func(err error) { failed <- err }),
 		))
 		stop := StartRun(db.Run)
@@ -100,7 +102,13 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 		stop()
 		Expect(db.Close()).To(Succeed())
 		db = MustSucceed(
-			cesium.Open(ctx, "", cesium.WithFS(mem), cesium.WithPointerLog()),
+			cesium.Open(
+				ctx,
+				"",
+				cesium.WithFS(mem),
+				cesium.WithPointerLog(),
+				cesium.WithLogFileSize(log.MinFileSize),
+			),
 		)
 		Expect(db.RetrieveChannel(ctx, key)).To(Equal(created))
 	})

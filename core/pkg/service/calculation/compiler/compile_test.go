@@ -158,6 +158,30 @@ var _ = Describe("Compile", func() {
 		Expect(mod.Dependencies.Reads.Slice()).To(ContainElement(base.Key()))
 	})
 
+	It("Should compile when a channel it reads has the key of a node", func(
+		ctx SpecContext,
+	) {
+		base := channel.Channel{Name: "op_0", DataType: telem.Int64T, Virtual: true}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &base)
+		})).To(Succeed())
+		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       UniqueChannelName(),
+			DataType:   telem.Int64T,
+			Expression: "return op_0 * 2",
+			Operations: []calculation.Operation{{Variant: calculation.AvgOperation{
+				Window: calculation.Window{Duration: 5 * telem.Second},
+			}}},
+		}))
+		mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
+			ChannelService: channelSvc,
+			Channel:        calc,
+			Calculation:    MustSucceed(creator.CalculationOf(ctx, calc.Key())),
+		}))
+		Expect(mod.Dependencies.Reads.Slice()).To(ContainElement(base.Key()))
+		Expect(mod.Dependencies.Writes.Slice()).To(ContainElement(calc.Key()))
+	})
+
 	It("Should fail with invalid expression", func(ctx SpecContext) {
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 			Name:       "calc4",

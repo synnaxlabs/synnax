@@ -92,6 +92,7 @@ var _ = Describe("Pointer log determinism check", func() {
 				"",
 				cesium.WithFS(fs),
 				cesium.WithPointerLog(),
+				cesium.WithLogFileSize(log.MinFileSize),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 			))
 			stop := GoRun(ctx, db.Run)
@@ -116,6 +117,7 @@ var _ = Describe("Pointer log determinism check", func() {
 			)).To(Succeed())
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{idx, data},
+				Clock:    idx,
 				Start:    telem.SecondTS,
 			}))
 			for i := range telem.TimeStamp(3) {

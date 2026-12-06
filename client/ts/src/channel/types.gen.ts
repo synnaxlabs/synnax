@@ -292,6 +292,11 @@ export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 export const retrieveResponseZ = z.object({
   /** channels are the channels the request selects. */
   channels: payloadZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

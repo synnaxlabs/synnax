@@ -777,6 +777,30 @@ describe("cached reads", () => {
         .toBe(renamed);
     });
 
+    it.each([
+      ["without uses", false],
+      ["with uses", true],
+    ])(
+      "holds the seq of the read for the channels that a where query returns %s",
+      async (_, includeUses) => {
+        const created = [await createVirtual(), await createVirtual()];
+        const reader = createTestClient();
+        // A read that starts before the stream opens holds no seq.
+        await reader.connect();
+        await waitForCacheCurrent(reader);
+        const found = await reader.channels.retrieve({
+          where: { name: { in: created.map(({ name }) => name) } },
+          includeUses,
+        });
+        expect(found.map(({ key }) => key).sort()).toEqual(
+          created.map(({ key }) => key).sort(),
+        );
+        created.forEach(({ key }) =>
+          expect(reader.channels.store.seqOf(key)).toBeGreaterThan(0),
+        );
+      },
+    );
+
     it("preserves key order across cached and fetched entries", async () => {
       const a = await createVirtual();
       const b = await createVirtual();

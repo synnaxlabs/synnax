@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { log } from "@synnaxlabs/client";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Log } from "@synnaxlabs/pluto";
 
 import { Command } from "@/platform/command";
@@ -21,4 +22,31 @@ const CreateCommand = Command.create({
   useVisible: () => Access.useCreateGranted(log.TYPE_RESOURCE_ID),
 });
 
-export const COMMANDS = [CreateCommand];
+// A log provides each of these while it applies, so the palette lists it only then.
+const SelectAllCommand = Command.create({
+  key: Log.SELECT_ALL_COMMAND,
+  name: "Select all log lines",
+  icon: <Icon.Selection />,
+  keys: ["Mod+A"],
+});
+
+const ClearSelectionCommand = Command.create({
+  key: Log.CLEAR_SELECTION_COMMAND,
+  name: "Clear log selection",
+  icon: <Icon.Close />,
+  keys: ["Escape"],
+});
+
+const PauseCommand = Command.create({
+  key: Log.PAUSE_COMMAND,
+  name: "Pause or resume log scrolling",
+  icon: <Icon.Pause />,
+  keys: ["H"],
+});
+
+export const COMMANDS = [
+  CreateCommand,
+  SelectAllCommand,
+  ClearSelectionCommand,
+  PauseCommand,
+];
