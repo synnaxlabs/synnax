@@ -40,8 +40,8 @@ func (s *Symbol) suggestSimilar(
 	maxSuggestions int,
 	keep func(*Symbol) bool,
 ) []*Symbol {
-	results, err := s.search(ctx, name, keep)
-	if err != nil || len(results) == 0 {
+	results := s.search(ctx, name, keep)
+	if len(results) == 0 {
 		return nil
 	}
 

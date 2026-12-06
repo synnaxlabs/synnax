@@ -53,7 +53,7 @@ type Reporter struct {
 
 // NewReporter instantiates a new Reporter using the given configurations. If no
 // configurations are provided, the function will return an error. To use a no-op
-// reporter, simply pass a nil-pointer.
+// reporter, pass a nil pointer.
 func NewReporter(configs ...ReporterConfig) (*Reporter, error) {
 	if _, err := config.New(ReporterConfig{}, configs...); err != nil {
 		return nil, err

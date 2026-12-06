@@ -27,6 +27,8 @@ class VelocityIEPE(Analog):
         current_excitation_value (float): Current excitation value
     """
 
+    chan_type = "Velocity IEPE"
+
     def __init__(
         self,
         layout: LayoutClient,
@@ -40,13 +42,7 @@ class VelocityIEPE(Analog):
         current_excitation_value: float | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Velocity IEPE",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Velocity units", velocity_units)
         self._configure_input("Sensitivity", sensitivity)

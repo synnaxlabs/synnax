@@ -157,7 +157,6 @@ func (cs *controls) heldIndexed(index channel.Key, written set.Set[channel.Key])
 	return false
 }
 
-// notify notifies handlers of the transfers that occurred.
 func (cs *controls) notify(transfers []transfer) {
 	transfers = slices.DeleteFunc(
 		transfers,

@@ -793,7 +793,8 @@ func (w *logWriter) flush() error {
 
 // close syncs, releases the claims of w, and closes its segment files. An unstored
 // writer holds none of them. After the engine closes, close only closes the files, and
-// returns ErrDBClosed.
+// returns ErrDBClosed. A failed unlink of a dead segment goes to the error handler,
+// since no write of w depends on it.
 func (w *logWriter) close() error {
 	if w.e.closed.Load() {
 		return errors.Join(ErrDBClosed, w.closeFiles())
@@ -805,7 +806,10 @@ func (w *logWriter) close() error {
 	err = errors.Join(err, w.st.Close(), w.closeFiles())
 	// A Delete of a key that w claims waits for this close.
 	w.e.askDelete()
-	return errors.Join(err, w.e.reap())
+	if reapErr := w.e.reap(); reapErr != nil {
+		w.e.errorHandler(reapErr)
+	}
+	return err
 }
 
 // closeFiles closes the segment files of w.

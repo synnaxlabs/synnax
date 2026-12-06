@@ -105,8 +105,7 @@ type indexWrite struct {
 	alignment telem.Alignment
 	timeRange telem.TimeRange
 	written   bool
-	// skipped is true when the write skips the index.
-	skipped bool
+	skipped   bool
 }
 
 func (w *idxWriter) write(

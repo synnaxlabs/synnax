@@ -17,14 +17,11 @@ import {
   createExtensions,
   type Enumerations,
   type Extension,
-  type FieldDefaults,
-  type Inputs,
   type KindMessage,
   type MessagesOf,
   type Picks,
   readsOf,
   type Target,
-  uniqueName,
 } from "@/feature/kafka/task/additions";
 import type { ReadRecord } from "@/feature/kafka/task/types";
 import { ICD } from "@/platform/icd";
@@ -35,7 +32,7 @@ export interface TopicPick {
   shapes: json.Shape[];
   picks: Picks;
   /** The text of each Default input. Absent, none has text. */
-  defaults?: FieldDefaults;
+  defaults?: ICD.Reuse.FieldDefaults;
   /**
    * The target of each free shape, by position. Absent, every free shape gets a new
    * message in the ICD that the most records read.
@@ -48,7 +45,7 @@ export interface TopicPick {
   kinds?: Map<string, Target[]>;
 }
 
-const NO_DEFAULTS: FieldDefaults = new Map();
+const NO_DEFAULTS: ICD.Reuse.FieldDefaults = new Map();
 
 const NO_KINDS = new Map<string, Target[]>();
 
@@ -59,20 +56,11 @@ export interface Plan {
   /** The additions of each topic, by topic name. */
   additions: Map<string, Addition[]>;
   /** The Default inputs of the fields that the add creates, by topic name. */
-  inputs: Map<string, Inputs>;
+  inputs: Map<string, ICD.Reuse.Inputs>;
   /** The keys of the shapes whose records read a held message, by topic name. */
   reused: Map<string, Set<string>>;
   /** The new enumerations that the fields of the add link, named for their ICDs. */
   enumerations: enumeration.New[];
-}
-
-/** A Default input whose text spells no default of its field. */
-export interface Problem {
-  topic: string;
-  shape: string;
-  pointer: string;
-  /** Says why the text spells no default. */
-  message: string;
 }
 
 /**
@@ -97,15 +85,6 @@ export const editsOf = (
   return edits;
 };
 
-/** @returns the first Default input of plan whose text spells no default, if any. */
-export const findProblem = ({ inputs }: Plan): Problem | undefined => {
-  for (const [topic, shapes] of inputs)
-    for (const [shape, pointers] of shapes)
-      for (const [pointer, message] of pointers)
-        if (message != null) return { topic, shape, pointer, message };
-  return undefined;
-};
-
 export interface PlanParams {
   topics: TopicPick[];
   /** The topic that gets a record of any key with no fields, or null for none. */
@@ -125,20 +104,6 @@ const createMessage = (name: string): icd.Message => ({
   name,
   payload: { format: "json", fields: [] },
 });
-
-/** @returns message with fields after its own fields. */
-export const withFields = (
-  message: icd.Message,
-  fields: icd.JSONField[],
-): icd.Message => {
-  const { payload } = message;
-  if (payload.format !== "json")
-    throw new Error(`Message ${message.key} is not a JSON message`);
-  return {
-    ...message,
-    payload: { ...payload, fields: [...payload.fields, ...fields] },
-  };
-};
 
 /**
  * @returns what an add of the picks of topics puts in the ICDs and the records of a
@@ -174,7 +139,7 @@ export const planAdd = ({
     enumerations: [],
   };
   const created: Enumerations = new Map();
-  const inputsOf = (topic: string): Inputs =>
+  const inputsOf = (topic: string): ICD.Reuse.Inputs =>
     map.getOrInsert(plan.inputs, topic, () => new Map());
   const held = topics.map(({ topic }) => readsOf(recordsOf(topic), messagesOf));
   const nameIn = (topic: string) => (recordKey: string) => nameOf(topic, recordKey);
@@ -195,7 +160,7 @@ export const planAdd = ({
     for (const { icd: icdKey, message, fields } of extensions)
       drafts.set(
         icdKey,
-        draftOf(icdKey).map((m) => (m.key === message ? withFields(m, fields) : m)),
+        draftOf(icdKey).map((m) => (m.key === message ? ICD.withFields(m, fields) : m)),
       );
     for (const { icd: icdKey, message } of kinds)
       drafts.set(icdKey, [...draftOf(icdKey), message]);
@@ -229,7 +194,7 @@ export const planAdd = ({
     const added = plan.additions.get(record) ?? [];
     // The empty record joins the ICD of the first addition of its topic.
     const icdKey = added.at(0)?.icd;
-    const name = uniqueName(nameOf(record, ""), takenIn(icdKey ?? home));
+    const name = ICD.availableName(nameOf(record, ""), takenIn(icdKey ?? home));
     const empty: Addition = {
       ...(icdKey == null ? {} : { icd: icdKey }),
       message: createMessage(name),

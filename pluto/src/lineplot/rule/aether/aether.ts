@@ -95,8 +95,8 @@ export class Rule extends aether.Leaf<typeof ruleStateZ, InternalState> {
     const { upper2d: canvas } = renderCtx;
     const draw = this.internal.draw;
 
-    // The pixel position we calculate for the main thread is relative to the plot box,
-    // so we need to offset it to match the pixel positions of the canvas.
+    // The position for the main thread is relative to the plot box, so offset it to the
+    // canvas.
     const pos = this.updatePositions(props) + box.top(props.plot);
 
     draw.rule({
