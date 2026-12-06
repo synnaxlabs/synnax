@@ -373,12 +373,13 @@ var _ = Describe("Read config", func() {
 					Path: []string{"messages", f.m.Key.String(), "payload", "fields"},
 					Key:  fieldKey(f.m, 1).String(),
 				})
-			}, "endpoints.0.messages.0: binds no fields"),
+			}, `The task reads no fields of message "Status". Change the config, `+
+				"then deploy the task."),
 			Entry("removing the message that it reads", func() icd.Action {
 				return icd.NewRemoveAction(icd.RemovePayload{
 					Path: []string{"messages"}, Key: f.m.Key.String(),
 				})
-			}, "endpoints.0.messages.0.message: message "),
+			}, " does not exist in ICD Plant. Change the config, then deploy the task."),
 		)
 
 		It("Should not change when the name of the ICD changes", func(ctx SpecContext) {

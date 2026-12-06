@@ -146,6 +146,7 @@ func openFolder(ctx context.Context) metrics.ServiceConfig {
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statuses,
+		Group:   groups,
 		Framer:  node.Framer,
 	}))
 	graph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{

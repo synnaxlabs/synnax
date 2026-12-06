@@ -21,14 +21,9 @@ class Current(Analog):
     Supported kwargs (in addition to Analog base kwargs):
         shunt_resistor (str): "Default", "Internal", "External"
         resistance (float): Shunt resistance value
-
-    Base kwargs from Analog:
-        port (int): Physical port number
-        terminal_config (str): "Default", "Differential", etc.
-        min_val (float): Minimum value
-        max_val (float): Maximum value
-        custom_scale (str): "none", "Linear", "Map", "Table"
     """
+
+    chan_type = "Current"
 
     def __init__(
         self,
@@ -40,13 +35,7 @@ class Current(Analog):
         resistance: float | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Current",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Shunt resistor location", shunt_resistor)
         self._configure_input("Shunt resistance", resistance)

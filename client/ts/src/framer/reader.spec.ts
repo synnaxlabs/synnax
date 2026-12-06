@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
 import { NotFoundError } from "@/index";
-import { createTestClient, secondsLinspace } from "@/testutil";
+import { createTestClient, newIndexedPair, secondsLinspace } from "@/testutil";
 
 const client = createTestClient();
 
@@ -86,16 +86,7 @@ describe("Reader", () => {
       ]);
     });
     it("should export only the newest and oldest rows", async () => {
-      const index = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [index, data] = await newIndexedPair(client);
       const writer = await client.openWriter({
         start: TimeStamp.seconds(1),
         channels: [index.key, data.key],
@@ -123,16 +114,7 @@ describe("Reader", () => {
       ]);
     });
     it("should export one header and the rows of several time ranges", async () => {
-      const index = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [index, data] = await newIndexedPair(client);
       await client.write(TimeStamp.seconds(1), {
         [index.key]: secondsLinspace(1, 8),
         [data.key]: [1, 2, 3, 4, 5, 6, 7, 8],
@@ -163,16 +145,7 @@ describe("Reader", () => {
         dataType: DataType.FLOAT64,
         index: index1.key,
       });
-      const index2 = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data2 = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: index2.key,
-      });
+      const [index2, data2] = await newIndexedPair(client);
       const writer1 = await client.openWriter({
         start: TimeStamp.seconds(1),
         channels: [index1.key, data1.key],
@@ -219,16 +192,7 @@ describe("Reader", () => {
       ]);
     });
     it("should allow downsampling", async () => {
-      const index = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [index, data] = await newIndexedPair(client);
       const writer = await client.openWriter({
         start: TimeStamp.seconds(1),
         channels: [index.key, data.key],
@@ -269,16 +233,7 @@ describe("Reader", () => {
         dataType: DataType.FLOAT64,
         index: indexFast.key,
       });
-      const indexSlow = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const dataSlow = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: indexSlow.key,
-      });
+      const [indexSlow, dataSlow] = await newIndexedPair(client);
       const baseTime = TimeStamp.nanoseconds(0);
       const writerFast = await client.openWriter({
         start: baseTime,
@@ -418,16 +373,7 @@ describe("Reader", () => {
     });
 
     it("should handle empty data gracefully", async () => {
-      const index = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [index, data] = await newIndexedPair(client);
       const stream = await client.readCSV(
         { start: TimeStamp.seconds(0), end: TimeStamp.seconds(10) },
         [data.key],
@@ -471,16 +417,7 @@ describe("Reader", () => {
       ]);
     });
     it("should handle channels across domains with gaps in them", async () => {
-      const index = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [index, data] = await newIndexedPair(client);
       let writer = await client.openWriter({
         start: TimeStamp.nanoseconds(101),
         channels: [index.key, data.key],
@@ -866,16 +803,7 @@ describe("Reader", () => {
   });
   describe("TDMS", () => {
     it("should export the channels and their index as a TDMS file", async () => {
-      const index = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [index, data] = await newIndexedPair(client);
       const writer = await client.openWriter({
         start: TimeStamp.seconds(1),
         channels: [index.key, data.key],

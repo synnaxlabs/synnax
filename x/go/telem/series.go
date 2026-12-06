@@ -493,8 +493,8 @@ func (m MultiSeries) dataType() DataType {
 }
 
 // Data returns a byte slice containing the aggregated data of all series in the
-// MultiSeries. Note that this function allocates an entirely new byte slice, and is
-// computationally expensive. It panics when the series hold different data types.
+// MultiSeries. It allocates a new byte slice, and is computationally expensive. It
+// panics when the series hold different data types.
 func (m MultiSeries) Data() []byte {
 	if len(m.Series) == 0 {
 		return nil

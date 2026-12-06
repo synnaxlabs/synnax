@@ -85,9 +85,8 @@ export const Container = ({
 
   const handleCursorDragStart = Cursor.useDrag({
     onStart: () => {
-      // When we start dragging, we need to re-calculate the sticky position of the
-      // element based on the new dimensions of the parent. This removes strange
-      // 'jumping' behavior when starting to drag.
+      // Recompute the sticky position from the new size of the parent, or the element
+      // jumps when the drag starts.
       if (ref.current == null || ref.current.parentElement == null) return;
       positionRef.current = {
         ...sticky.toDecimal({

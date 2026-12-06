@@ -22,7 +22,10 @@ import {
  * @returns the first idea that gives no taken channel name prefix. A taken idea takes
  * the lowest free number first, such as `iol_2`.
  */
-const firstFree = (ideas: string[], taken: ReadonlySet<string>): string | undefined => {
+export const firstFreeIdentifier = (
+  ideas: string[],
+  taken: ReadonlySet<string>,
+): string | undefined => {
   for (const idea of ideas)
     for (let n = 1; ; n++) {
       const candidate = n === 1 ? idea : `${idea}_${n}`;
@@ -36,7 +39,6 @@ export interface ConfigureManyParams {
   keys: device.Key[];
   /** The properties that each device starts with. */
   zeroProperties: record.Unknown;
-  /** The schemas of the device, of which only the properties are read. */
   schemas: Pick<device.DeviceSchemas, "properties">;
   /** @returns the identifiers to try for the device, the best first. */
   suggestIdentifiers: (device: device.Device) => string[];
@@ -63,7 +65,7 @@ const { useUpdate } = Flux.createUpdate<UpdateParams>({
           .map(channelPrefix)
           .filter((prefix) => prefix != null),
       );
-      const identifier = firstFree(suggestIdentifiers(prev), taken);
+      const identifier = firstFreeIdentifier(suggestIdentifiers(prev), taken);
       if (identifier == null)
         throw new Error(
           `Synnax cannot suggest a free identifier for ${prev.name}. Configure the ` +

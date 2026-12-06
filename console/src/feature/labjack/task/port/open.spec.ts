@@ -20,7 +20,6 @@ describe("Port.getOpen", () => {
     const type = LabJack.Device.AI_PORT_TYPE;
     const port = Port.getOpen(channels, model, [type]);
 
-    // The expected port is the first port in the list for the given type.
     const expectedPort = LabJack.Device.PORTS[model][type][0];
     expect(port).toEqual(expectedPort);
   });
@@ -28,7 +27,6 @@ describe("Port.getOpen", () => {
   it("skips ports that are already in use", () => {
     const type = LabJack.Device.AI_PORT_TYPE;
     const aiPorts = LabJack.Device.PORTS[model][type];
-    // Mark the first port as in use.
     const channels: LabJack.Task.Channel[] = [
       { ...LabJack.Task.createReadChannel("analog"), port: aiPorts[0].key },
     ];
@@ -41,7 +39,6 @@ describe("Port.getOpen", () => {
   it("returns null if all ports for the given type are in use", () => {
     const type = LabJack.Device.AI_PORT_TYPE;
     const aiPorts = LabJack.Device.PORTS[model][type];
-    // Mark every port for this type as in use.
     const channels: LabJack.Task.Channel[] = aiPorts.map(({ key }) => ({
       ...LabJack.Task.createReadChannel("analog"),
       port: key,
@@ -51,7 +48,6 @@ describe("Port.getOpen", () => {
   });
 
   it("returns the first available port from the first type that has an available port when multiple types are provided", () => {
-    // For this test, we supply two port types.
     // Mark all DI ports as in use and leave AO ports free.
     const type1 = LabJack.Device.DI_PORT_TYPE;
     const type2 = LabJack.Device.AO_PORT_TYPE;
@@ -62,7 +58,6 @@ describe("Port.getOpen", () => {
     }));
 
     const port = Port.getOpen(channels, model, [type1, type2]);
-    // Since all DI ports are taken, we expect the first AO port.
     const expectedPort = LabJack.Device.PORTS[model][type2][0];
     expect(port).toEqual(expectedPort);
   });
@@ -73,7 +68,6 @@ describe("Port.getOpen", () => {
     const aiPorts = LabJack.Device.PORTS[model][type1];
     const aoPorts = LabJack.Device.PORTS[model][type2];
 
-    // Mark all ports for both AI and AO as in use.
     const channels: LabJack.Task.Channel[] = [
       ...aiPorts.map(({ key }) => ({
         ...LabJack.Task.createReadChannel("analog"),

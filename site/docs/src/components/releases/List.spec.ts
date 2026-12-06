@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 
 import { Releases as Components } from "@/components/releases";
 import { createContainer } from "@/testutil/container";
+import { elements, text } from "@/testutil/hast";
 
 interface Entry {
   slug: string;
@@ -27,21 +28,8 @@ const render = async (releases: Entry[]): Promise<string> => {
   return await container.renderToString(Components.List, { props: { releases } });
 };
 
-const elements = (node: Root | Element): Element[] =>
-  node.children.flatMap((child) =>
-    child.type === "element" ? [child, ...elements(child)] : [],
-  );
-
 const named = (node: Root | Element, tag: string): Element[] =>
   elements(node).filter(({ tagName }) => tagName === tag);
-
-const text = (node: Element): string =>
-  node.children
-    .map((child) =>
-      child.type === "text" ? child.value : child.type === "element" ? text(child) : "",
-    )
-    .join("")
-    .trim();
 
 const groups = (html: string): Element[] =>
   named(fromHtml(html, { fragment: true }), "details");
