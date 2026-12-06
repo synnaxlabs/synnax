@@ -509,6 +509,38 @@ describe("ICD editor", () => {
     expect(held.name).toBe("");
   });
 
+  it("should show a problem on a message and its copy until their CAN IDs differ", async () => {
+    const ic = await createICD([
+      {
+        ...createMessage([], "A"),
+        payload: {
+          format: "binary",
+          fields: [createBinaryField("Rpm", 0)],
+          identifier: {
+            type: "can",
+            id: 0x100,
+            extended: false,
+            fd: false,
+            bitrateSwitched: false,
+          },
+        },
+      },
+    ]);
+    await renderEditor(ic);
+    await chooseFromContextMenu(await findMessageItem("A"), "Duplicate");
+    await screen.findByDisplayValue("A copy");
+    const problem = (other: string): string =>
+      `message "${other}" matches the same CAN ID 0x100, so a task cannot read both ` +
+      "from one source";
+    await expectRefused(await screen.findByLabelText(/^ID/), "0x100", problem("A"));
+    await userEvent.click(await findMessageItem("A"));
+    await screen.findByDisplayValue("A");
+    const id = await screen.findByLabelText<HTMLInputElement>(/^ID/);
+    await expectRefused(id, "0x100", problem("A copy"));
+    await typeText(/^ID/, "0x101");
+    await waitFor(() => expect(id.getAttribute("aria-invalid")).toBeNull());
+  });
+
   it("should number the copy of a message when its copy name is taken", async () => {
     const ic = await createICD([createMessage([], "A"), createMessage([], "A copy")]);
     await renderEditor(ic);

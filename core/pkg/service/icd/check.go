@@ -39,7 +39,9 @@ const (
 // names, references between fields, the limits of each bus, and the entry values that a
 // field cannot hold. enumerations holds the enumerations that the fields link. Each
 // error wraps validate.ErrValidation. Problems do not stop a save. Messages and fields
-// with no key do not count as duplicates, as a save assigns their keys.
+// with no key do not count as duplicates, as a save assigns their keys. Two messages
+// that match the same payloads each get a problem, as a task cannot read both from one
+// source.
 func Check(
 	ic ICD,
 	enumerations map[enumeration.Key]enumeration.Enumeration,
@@ -52,6 +54,7 @@ func Check(
 		c.checkUnique(path, messages, m.Key, m.Name)
 		c.checkMessage(path, m, ic.Framing)
 	}
+	c.checkClaims(ic.Messages)
 	if ic.Framing != nil {
 		c.checkSync(*ic.Framing)
 	}
@@ -193,6 +196,195 @@ func (c *checker) checkBinaryPayload(path []string, p BinaryPayload) {
 	}
 	c.checkOverlaps(pathOf(path, "fields"), p.Fields)
 	c.checkIdentifier(path, p, binary)
+}
+
+// claims holds the match rules of the messages checked so far, as the codecs that read
+// them do: the Core codecs for field identifiers, text prefixes, and JSON values, and
+// the Driver for CAN identifiers. A message with no rule, a JSON rule at another
+// pointer, and a present rule claim nothing, since a task reads such messages from
+// different sources.
+type claims struct {
+	identifiers map[identifierClaim]int
+	cans        []canClaim
+	prefixes    map[string]int
+	// values holds the JSON value rules at each pointer.
+	values map[string]*JSONClaims
+}
+
+type identifierClaim struct {
+	bits BitRange
+	raw  uint64
+}
+
+// canClaim is a CAN identifier under its mask, as the Driver matches it.
+type canClaim struct {
+	id, mask uint32
+	extended bool
+	message  int
+}
+
+// clash is a rule of one message that meets the payloads of an earlier message.
+type clash struct {
+	// taken is the index of the earlier message.
+	taken int
+	// at is the path of the rule in the payload.
+	at []string
+	// format and args say what both messages match.
+	format string
+	args   []any
+}
+
+// checkClaims adds a problem to each of two messages that match the same payloads.
+// Rules that other checks report as invalid claim nothing.
+func (c *checker) checkClaims(messages []Message) {
+	cl := claims{
+		identifiers: make(map[identifierClaim]int),
+		prefixes:    make(map[string]int),
+		values:      make(map[string]*JSONClaims),
+	}
+	for i, m := range messages {
+		found, ok := cl.add(m.Payload, i)
+		if !ok {
+			continue
+		}
+		for _, pair := range [2][2]int{{i, found.taken}, {found.taken, i}} {
+			c.addf(
+				pathOf(
+					[]string{"messages", strconv.Itoa(pair[0]), "payload"},
+					found.at...,
+				),
+				"message %q "+found.format+", so a task cannot read both from one source",
+				append([]any{messages[pair[1]].Name}, found.args...)...,
+			)
+		}
+	}
+}
+
+// add adds the match rule of message i, and returns the clash when an earlier message
+// matches the same payloads.
+func (cl *claims) add(p Payload, i int) (clash, bool) {
+	switch p := p.Variant.(type) {
+	case BinaryPayload:
+		return cl.addIdentifier(p, i)
+	case TextPayload:
+		return cl.addPrefix(p.Prefix, i)
+	case JSONPayload:
+		return cl.addMatch(p.Match, i)
+	}
+	return clash{}, false
+}
+
+func (cl *claims) addIdentifier(p BinaryPayload, i int) (clash, bool) {
+	if p.Identifier == nil {
+		return clash{}, false
+	}
+	switch id := p.Identifier.Variant.(type) {
+	case CANIdentifier:
+		taken, shared, ok := cl.claimCAN(id, i)
+		if !ok {
+			return clash{}, false
+		}
+		return clash{
+			taken:  taken,
+			at:     []string{"identifier", "id"},
+			format: "matches the same %sCAN ID 0x%X",
+			args:   []any{extendedLabel(id), shared},
+		}, true
+	case FieldIdentifier:
+		bits, raw, err := IdentifierBits(id, p)
+		if err != nil {
+			return clash{}, false
+		}
+		taken := claim(cl.identifiers, identifierClaim{bits: bits, raw: raw}, i)
+		if taken < 0 {
+			return clash{}, false
+		}
+		return clash{
+			taken:  taken,
+			at:     []string{"identifier", "value"},
+			format: "matches the same identifier value %s",
+			args:   []any{id.Value},
+		}, true
+	}
+	return clash{}, false
+}
+
+func (cl *claims) addPrefix(prefix string, i int) (clash, bool) {
+	if prefix == "" {
+		return clash{}, false
+	}
+	taken := claim(cl.prefixes, prefix, i)
+	if taken < 0 {
+		return clash{}, false
+	}
+	return clash{
+		taken:  taken,
+		at:     []string{"prefix"},
+		format: "has the same prefix %q",
+		args:   []any{prefix},
+	}, true
+}
+
+func (cl *claims) addMatch(match *JSONMatch, i int) (clash, bool) {
+	if match == nil {
+		return clash{}, false
+	}
+	pointer, err := xjson.ParsePointer(match.Base().Pointer)
+	if err != nil {
+		return clash{}, false
+	}
+	values, ok := cl.values[pointer.String()]
+	if !ok {
+		values = NewJSONClaims()
+		cl.values[pointer.String()] = values
+	}
+	taken, value, typed := values.Claim(*match, i)
+	if !typed || taken < 0 {
+		return clash{}, false
+	}
+	return clash{
+		taken:  taken,
+		at:     []string{"match", "value"},
+		format: "matches the same value %s",
+		args:   []any{value},
+	}, true
+}
+
+// claimCAN adds the CAN identifier of message i. It returns the earliest message whose
+// identifier meets a frame that id meets, and the identifier of such a frame. ok is
+// false when there is none, or id exceeds the maximum of its kind.
+func (cl *claims) claimCAN(
+	id CANIdentifier,
+	i int,
+) (taken int, shared uint32, ok bool) {
+	limit := uint32(maxStandardCANID)
+	if id.Extended {
+		limit = maxExtendedCANID
+	}
+	if id.ID > limit {
+		return 0, 0, false
+	}
+	mask := limit
+	if id.Mask != nil {
+		mask = *id.Mask & limit
+	}
+	rule := canClaim{id: id.ID & mask, mask: mask, extended: id.Extended, message: i}
+	for _, other := range cl.cans {
+		if other.extended == rule.extended &&
+			(other.id^rule.id)&other.mask&rule.mask == 0 {
+			taken, shared, ok = other.message, other.id&other.mask|rule.id&rule.mask, true
+			break
+		}
+	}
+	cl.cans = append(cl.cans, rule)
+	return taken, shared, ok
+}
+
+func extendedLabel(id CANIdentifier) string {
+	if id.Extended {
+		return "extended "
+	}
+	return ""
 }
 
 // checkFrameLength checks a binary payload length against the frame that holds it.
