@@ -46,9 +46,8 @@ const Target = (): ReactElement => (
 );
 
 interface RenderProps {
-  /** name is the name of the builtin symbol. */
   name: string;
-  /** handle is the key of the handle that the edge leaves from. */
+  /** The key of the handle that the edge leaves from. */
   handle: string;
   orientation: location.Outer;
   scale: number;
