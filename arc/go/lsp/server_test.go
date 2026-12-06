@@ -809,3 +809,72 @@ var _ = Describe("Server Lifecycle", func() {
 		})
 	})
 })
+
+var _ = Describe("Republish Races", func() {
+	var (
+		server   *lsp.Server
+		docURI   uri.URI
+		client   *MockClient
+		observer observe.Observer[struct{}]
+		gated    atomic.Bool
+		entered  chan struct{}
+		release  chan struct{}
+	)
+
+	BeforeEach(func() {
+		gated.Store(false)
+		entered, release = make(chan struct{}), make(chan struct{})
+		observer = observe.New[struct{}]()
+		server, docURI, client = SetupTestServerWithClient(lsp.Config{
+			NewRoot: func() *symbol.Symbol {
+				// The first analysis after the gate opens waits for release.
+				if gated.CompareAndSwap(true, false) {
+					close(entered)
+					<-release
+				}
+				return NewRoot(StaticResolver{})
+			},
+			OnExternalChange: observer,
+			DebounceDelay:    time.Millisecond,
+		})
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(server.Shutdown(ctx)).To(Succeed())
+		})
+	})
+
+	startRepublish := func(ctx context.Context) {
+		gated.Store(true)
+		observer.Notify(ctx, struct{}{})
+		Eventually(entered).Should(BeClosed())
+	}
+
+	It(
+		"Should not publish diagnostics of content that changed during a republish",
+		func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := my_channel\n}")
+			Expect(client.Diagnostics()).To(HaveLen(1))
+			startRepublish(ctx)
+			baseline := client.PublishCount()
+			ChangeDocument(server, ctx, docURI, "func test() {}", 2)
+			Eventually(client.PublishCount).Should(BeNumerically(">", baseline))
+			Expect(client.Diagnostics()).To(BeEmpty())
+			close(release)
+			Consistently(client.Diagnostics, 200*time.Millisecond).Should(BeEmpty())
+		},
+	)
+
+	It(
+		"Should not publish diagnostics of a document closed during a republish",
+		func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := my_channel\n}")
+			Expect(client.Diagnostics()).To(HaveLen(1))
+			startRepublish(ctx)
+			Expect(server.DidClose(ctx, &protocol.DidCloseTextDocumentParams{
+				TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
+			})).To(Succeed())
+			Expect(client.Diagnostics()).To(BeEmpty())
+			close(release)
+			Consistently(client.Diagnostics, 200*time.Millisecond).Should(BeEmpty())
+		},
+	)
+})
