@@ -475,9 +475,9 @@ class TestSummary:
         text = summary(saved, self.DONE, [], [], "https://run")
         assert "1 more slice waits for the next run." in self.head(text)
 
-    def test_should_say_the_run_saved_no_plan(self) -> None:
+    def test_should_say_the_plan_could_not_be_read(self) -> None:
         text = summary(None, {}, [], [], "https://run")
-        assert "The run saved no plan." in self.head(text)
+        assert "The plan and progress of the run could not be read." in self.head(text)
         assert "Every slice finished." not in text
 
     def test_should_list_one_line_per_pr_by_tier(self) -> None:

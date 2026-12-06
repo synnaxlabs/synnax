@@ -145,7 +145,7 @@ jobs:
       pull-requests: read
     env:
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         if: env.SLACK_WEBHOOK_URL != ''
@@ -156,7 +156,7 @@ jobs:
       # The agents open their own PRs, so the run finds them by the run ID each PR body
       # ends with. Every attempt of the run lists them all. The plan and progress of
       # the run show the units left for the next run, apart from the jobs that failed.
-      # With no plan to download, the post says the run saved none.
+      # When the plan or progress cannot be downloaded, the post says so.
       - name: Post the PRs the run opened
         if: env.SLACK_WEBHOOK_URL != ''
         env:
@@ -165,15 +165,18 @@ jobs:
             ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
             github.run_id }}
         run: |
+          set -euo pipefail
           gh pr list --repo "$GITHUB_REPOSITORY" --state all --limit 500 \
             --search "\"Bug hunt run $GITHUB_RUN_ID\" in:body" \
             --json number,title,url,labels > "$RUNNER_TEMP/prs.json"
           jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs"
           gh api --paginate "$jobs?filter=latest&per_page=100" --jq '.jobs[]' |
             jq --slurp . > "$RUNNER_TEMP/jobs.json"
-          timeout 600 gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
-            --dir "$RUNNER_TEMP/run" --pattern bug-hunt-plan \
-            --pattern 'progress-bug-hunt-*' || true
+          if ! timeout 300 gh run download "$GITHUB_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/run" \
+            --pattern bug-hunt-plan --pattern 'progress-bug-hunt-*'; then
+            rm -rf "${RUNNER_TEMP:?}/run"
+          fi
           python3 -I .github/scripts/agent_progress.py summary --dir "$RUNNER_TEMP/run" \
             --prs "$RUNNER_TEMP/prs.json" --jobs "$RUNNER_TEMP/jobs.json" \
             --run-url "$RUN_URL" |

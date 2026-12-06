@@ -515,7 +515,11 @@ def summary(
 ) -> str:
     """Returns the Slack text of a bug hunt run: what it left for the next run, the
     jobs that failed, and one line per PR it opened, by review tier."""
-    notes = [] if saved is not None else ["The run saved no plan."]
+    notes = (
+        []
+        if saved is not None
+        else ["The plan and progress of the run could not be read."]
+    )
     left = unfinished(saved, progress)
     if left:
         units = sum(len(s["units"]) for s in left)
