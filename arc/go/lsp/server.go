@@ -18,6 +18,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/synnaxlabs/alamos"
@@ -166,6 +167,9 @@ type Server struct {
 	cancelRepublish          context.CancelFunc
 	externalChangeDisconnect observe.Disconnect
 	republishWG              sync.WaitGroup
+	// semanticTokensRefreshable is whether the client declared in initialize that it
+	// takes a semantic tokens refresh request.
+	semanticTokensRefreshable atomic.Bool
 }
 
 var _ protocol.Server = (*Server)(nil)
@@ -293,6 +297,11 @@ func (s *Server) Initialize(
 	params *protocol.InitializeParams,
 ) (*protocol.InitializeResult, error) {
 	s.cfg.L.Debug("initializing Arc LSP", zap.String("client", params.ClientInfo.Name))
+	ws := params.Capabilities.Workspace
+	s.semanticTokensRefreshable.Store(
+		ws != nil && ws.SemanticTokens != nil &&
+			ws.SemanticTokens.RefreshSupport != nil && *ws.SemanticTokens.RefreshSupport,
+	)
 	return &protocol.InitializeResult{
 		Capabilities: s.capabilities,
 		ServerInfo: protocol.ServerInfo{
@@ -537,7 +546,7 @@ func (s *Server) sendDiagnostics(
 }
 
 func (s *Server) refreshSemanticTokens(ctx context.Context, docURI uri.URI) {
-	if s.client == nil {
+	if s.client == nil || !s.semanticTokensRefreshable.Load() {
 		return
 	}
 	if err := s.client.SemanticTokensRefresh(ctx); err != nil &&

@@ -40,6 +40,35 @@ const createStalledClient = async () => {
   return { client: proxied, stall };
 };
 
+const REFRESH = "workspace/semanticTokens/refresh";
+
+type LSPStream = Awaited<ReturnType<typeof client.arcs.openLSP>>;
+
+/** Opens an Arc LSP stream that tells the Core it takes semantic token refreshes. */
+const openRefreshedLSP = async (): Promise<LSPStream> => {
+  const stream = await client.arcs.openLSP();
+  const capabilities = { workspace: { semanticTokens: { refreshSupport: true } } };
+  await stream.send({
+    content: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { processId: null, rootUri: null, capabilities },
+    }),
+  });
+  await stream.receive();
+  await stream.send({
+    content: JSON.stringify({ jsonrpc: "2.0", method: "initialized", params: {} }),
+  });
+  return stream;
+};
+
+const receiveRefresh = async (stream: LSPStream): Promise<void> => {
+  let method: string | undefined;
+  while (method !== REFRESH)
+    ({ method } = JSON.parse((await stream.receive()).content) as { method?: string });
+};
+
 describe("stream keep-alive", () => {
   it(
     "should fail a commit on a stalled writer",
@@ -83,12 +112,19 @@ describe("stream keep-alive", () => {
   );
 
   it(
-    "should fail a receive on a stalled Arc LSP stream",
+    "should fail a receive on a stalled Arc LSP stream after a channel change",
     async () => {
       const { client: proxied, stall } = await createStalledClient();
       const stream = await proxied.arcs.openLSP();
+      const refreshed = await openRefreshedLSP();
+      // A second change gives the stream time to receive a refresh from the first.
+      for (let i = 0; i < 2; i++) {
+        await newVirtualChannel(client);
+        await receiveRefresh(refreshed);
+      }
       stall();
       await expect(stream.receive()).rejects.toSatisfy(STALLED);
+      refreshed.closeSend();
     },
     SPEC_TIMEOUT,
   );

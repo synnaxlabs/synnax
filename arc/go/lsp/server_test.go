@@ -29,6 +29,21 @@ import (
 	"go.lsp.dev/uri"
 )
 
+// initializeRefreshable initializes the server for a client that takes semantic tokens
+// refresh requests.
+func initializeRefreshable(ctx context.Context, server *lsp.Server) {
+	GinkgoHelper()
+	MustSucceed(server.Initialize(ctx, &protocol.InitializeParams{
+		Capabilities: protocol.ClientCapabilities{
+			Workspace: &protocol.WorkspaceClientCapabilities{
+				SemanticTokens: &protocol.SemanticTokensWorkspaceClientCapabilities{
+					RefreshSupport: new(true),
+				},
+			},
+		},
+	}))
+}
+
 var _ = Describe("Server Diagnostics", func() {
 	var (
 		server *lsp.Server
@@ -339,6 +354,7 @@ var _ = Describe("Debounced Diagnostics", func() {
 	It(
 		"Should refresh semantic tokens after debounced analysis",
 		func(ctx SpecContext) {
+			initializeRefreshable(ctx, server)
 			OpenArcDocument(server, ctx, docURI, "func test() {}")
 			baseline := client.SemanticRefreshCount()
 
@@ -551,6 +567,7 @@ var _ = Describe("External Change Notifications", func() {
 	It(
 		"Should refresh semantic tokens when external state changes",
 		func(ctx SpecContext) {
+			initializeRefreshable(ctx, server)
 			OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := my_channel\n}")
 			baseline := client.SemanticRefreshCount()
 
@@ -564,6 +581,17 @@ var _ = Describe("External Change Notifications", func() {
 			Eventually(
 				func() int { return client.SemanticRefreshCount() },
 			).Should(BeNumerically(">", baseline))
+		},
+	)
+
+	It(
+		"Should not refresh semantic tokens for a client that does not take them",
+		func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := my_channel\n}")
+			published := client.PublishCount()
+			observer.Notify(ctx, struct{}{})
+			Eventually(client.PublishCount).Should(BeNumerically(">", published))
+			Consistently(client.SemanticRefreshCount).Should(BeZero())
 		},
 	)
 
