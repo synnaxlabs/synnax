@@ -64,7 +64,7 @@ func (s *Service) announceFields(
 ) {
 	id := cw.Announce(c.Output, fieldsOf(c, writes)...)
 	s.outputChecks.Add(tx, batchCheck[channel.Key]{
-		id:    batchID[channel.Key]{key: c.Output, id: id},
+		batch: batchID[channel.Key]{key: c.Output, id: id},
 		check: s.Readable(c),
 	})
 }

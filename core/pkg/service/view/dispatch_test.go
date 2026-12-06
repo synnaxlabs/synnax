@@ -186,6 +186,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         created.GorpKey(),
 				DispatchKey: "dk",
 				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
 				Actions: []view.Action{
 					view.NewCreateAction(view.CreatePayload{View: created}),
 				},
@@ -194,6 +195,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         v.GorpKey(),
 				DispatchKey: "dk",
 				Seq:         frames[1].Seq,
+				ID:          frames[1].ID,
 				Actions:     []view.Action{set("name", "After")},
 			},
 		}))

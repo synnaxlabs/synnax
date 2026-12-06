@@ -508,19 +508,21 @@ type Heal struct {
 }
 
 // Heals returns the heals that Writer.Heal makes after each channel in moves moves to
-// the folder that it maps to, or out of any folder for nil, as snap sees them, sorted
-// by tombstone key. An index that a moved channel takes along, as Writer.Apply moves
-// it, counts as moved to the same folder. A channel that keeps its path heals nothing.
-// Until Service.Heal runs, Heals returns none.
+// the folder that it maps to, or out of any folder for nil, and each channel in renames
+// takes the name that it maps to, as snap sees them, sorted by tombstone key. An index
+// that a moved channel takes along, as Writer.Apply moves it, counts as moved to the
+// same folder. A channel that keeps its path heals nothing. Until Service.Heal runs,
+// Heals returns none.
 func (s *Service) Heals(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	moves map[Key]*group.Key,
+	renames map[Key]string,
 ) ([]Heal, error) {
-	if !s.healing.Load() || len(moves) == 0 {
+	if !s.healing.Load() || len(moves)+len(renames) == 0 {
 		return nil, nil
 	}
-	arrivals, err := s.arrivals(ctx, snap, moves)
+	arrivals, err := s.arrivals(ctx, snap, moves, renames)
 	if err != nil || len(arrivals) == 0 {
 		return nil, err
 	}
@@ -646,16 +648,24 @@ func (s *Service) displaced(
 	return gone, nil
 }
 
-// arrivals maps the new path of each channel that moves takes off its path, and of
-// each index that such a channel takes along, to the key of that channel or index.
+// arrivals maps the new path of each channel that moves or renames takes off its path,
+// and of each index that a moved channel takes along, to the key of that channel or
+// index.
 func (s *Service) arrivals(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	moves map[Key]*group.Key,
+	renames map[Key]string,
 ) (map[path]Key, error) {
+	keys := slices.Collect(maps.Keys(moves))
+	for k := range renames {
+		if _, ok := moves[k]; !ok {
+			keys = append(keys, k)
+		}
+	}
 	var moving []Channel
 	if err := s.NewRetrieve().
-		Where(MatchKeys(slices.Collect(maps.Keys(moves))...)).
+		Where(MatchKeys(keys...)).
 		Entries(&moving).
 		Exec(ctx, snap); err != nil {
 		return nil, err
@@ -663,8 +673,12 @@ func (s *Service) arrivals(
 	to := maps.Clone(moves)
 	var taken Keys
 	for _, c := range moving {
+		g, moved := moves[c.Key()]
+		if !moved {
+			continue
+		}
 		from := c.Group
-		c.Group = moves[c.Key()]
+		c.Group = g
 		takes, err := s.takesIndex(ctx, snap, c.Key(), from, c)
 		if err != nil {
 			return nil, err
@@ -689,8 +703,16 @@ func (s *Service) arrivals(
 	}
 	arrivals := make(map[path]Key, len(moving))
 	for _, c := range moving {
-		if g := to[c.Key()]; !sameGroup(c.Group, g) {
-			arrivals[pathOf(c.Name, g)] = c.Key()
+		g, moved := to[c.Key()]
+		if !moved {
+			g = c.Group
+		}
+		name := c.Name
+		if n, ok := renames[c.Key()]; ok {
+			name = normalizeName(n)
+		}
+		if name != c.Name || !sameGroup(c.Group, g) {
+			arrivals[pathOf(name, g)] = c.Key()
 		}
 	}
 	return arrivals, nil

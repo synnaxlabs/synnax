@@ -89,7 +89,8 @@ type actionFeed[K gorp.Key, A any] struct {
 	cfg ActionConfig[K, A]
 	L   *alamos.Logger
 	ch  channel.Channel
-	// checks holds the check of each batch, by the bytes of its sample.
+	// checks holds the check of each batch, by the bytes of its sample. Identical
+	// batches of one commit share one check.
 	checks *commitChecks
 }
 

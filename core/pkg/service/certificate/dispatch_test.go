@@ -224,6 +224,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         c.Base().Key,
 				DispatchKey: "dk",
 				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
 				Actions:     []certificate.Action{set("name", "After")},
 			}}))
 		},
