@@ -145,42 +145,41 @@ jobs:
       pull-requests: read
     env:
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
+      - name: Checkout repository
+        if: env.SLACK_WEBHOOK_URL != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
       # The agents open their own PRs, so the run finds them by the run ID each PR body
-      # ends with. Every attempt of the run lists them all.
+      # ends with. Every attempt of the run lists them all. The plan and progress of
+      # the run show the units left for the next run, apart from the jobs that failed.
+      # When the plan or progress cannot be downloaded, the post says so.
       - name: Post the PRs the run opened
         if: env.SLACK_WEBHOOK_URL != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          RESULT: ${{ needs.agent.result }}
           RUN_URL:
             ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
             github.run_id }}
         run: |
+          set -euo pipefail
           gh pr list --repo "$GITHUB_REPOSITORY" --state all --limit 500 \
             --search "\"Bug hunt run $GITHUB_RUN_ID\" in:body" \
-            --json number,title,url,labels > prs.json
-          jq -r --arg result "$RESULT" --arg run "$RUN_URL" '
-            def esc: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
-            def line: "• <\(.url)|#\(.number)> \(.title | esc)";
-            def tier($t): map(select(any(.labels[]; .name == $t)));
-            (tier("review/human")) as $human
-            | (tier("review/bot")) as $bot
-            | (map(select(all(.labels[]; .name | startswith("review/") | not))))
-              as $none
-            | (if $result == "success" then "Every slice finished."
-               else "Some slices did not finish (\($result))." end) as $slices
-            | ["*Bug hunt*: \(length) PRs opened. \($slices) <\($run)|Run>",
-               "Label - Classify can still raise a tier and request a review."]
-            + (if ($human | length) > 0
-               then ["", "*Needs your review*"] + ($human | map(line)) else [] end)
-            + (if ($none | length) > 0
-               then ["", "*No tier label*"] + ($none | map(line)) else [] end)
-            + (if ($bot | length) > 0
-               then ["", "*review/bot, merging on their own*"] + ($bot | map(line))
-               else [] end)
-            | join("\n")' prs.json |
+            --json number,title,url,labels > "$RUNNER_TEMP/prs.json"
+          jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs"
+          gh api --paginate "$jobs?filter=latest&per_page=100" --jq '.jobs[]' |
+            jq --slurp . > "$RUNNER_TEMP/jobs.json"
+          if ! timeout 300 gh run download "$GITHUB_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/run" \
+            --pattern bug-hunt-plan --pattern 'progress-bug-hunt-*'; then
+            rm -rf "${RUNNER_TEMP:?}/run"
+          fi
+          python3 -I .github/scripts/agent_progress.py summary --dir "$RUNNER_TEMP/run" \
+            --prs "$RUNNER_TEMP/prs.json" --jobs "$RUNNER_TEMP/jobs.json" \
+            --run-url "$RUN_URL" |
             jq --raw-input --slurp '{text: .}' |
             curl --fail --silent --show-error \
               --header "Content-Type: application/json" \
