@@ -201,26 +201,15 @@ var _ = Describe("Text pass", Ordered, func() {
 	}
 
 	Describe("Channel rename", func() {
-		rename := func(
-			ctx SpecContext,
-			k channel.Key,
-			name string,
-			picks map[resource.ID]impact.Effect,
-		) impact.Plan {
+		rename := func(ctx SpecContext, k channel.Key, name string) impact.Plan {
 			GinkgoHelper()
 			pass := MustSucceed(svc.PrepareRename(ctx, k, name))
-			planned := MustSucceed(svc.PlanRename(
-				ctx,
-				db,
-				k,
-				name,
-				pass,
-				impact.PlanOptions{Picks: picks},
-			))
+			planned := MustSucceed(
+				svc.PlanRename(ctx, db, k, name, pass, impact.PlanOptions{}),
+			)
 			Expect(inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
 				return svc.ApplyRename(ctx, tx, k, name, pass, impact.ApplyOptions{
 					Token: planned.Token,
-					Picks: picks,
 				})
 			})).To(Succeed())
 			return planned
@@ -318,7 +307,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			broken := "func a() f64 {\n    return " + f.Name + "." + ch.Name + " +\n"
 			a := createArc(ctx, broken)
 			name := UniqueChannelName()
-			planned := rename(ctx, ch.Key(), name, nil)
+			planned := rename(ctx, ch.Key(), name)
 			Expect(planned.Entries).To(ConsistOf(updateText(a, impact.NoteUnparsed)))
 			Expect(arcText(ctx, a)).
 				To(Equal("func a() f64 {\n    return " + f.Name + "." + name + " +\n"))
@@ -330,7 +319,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			ch := createIn(ctx, &f)
 			a := createArc(ctx, fn(ch.Name))
 			name := UniqueChannelName()
-			planned := rename(ctx, ch.Key(), name, nil)
+			planned := rename(ctx, ch.Key(), name)
 			Expect(planned.Entries).To(ConsistOf(updateText(a, impact.NoteBareRebind)))
 			Expect(arcText(ctx, a)).To(Equal(fn(name)))
 		})
@@ -392,6 +381,27 @@ var _ = Describe("Text pass", Ordered, func() {
 			planned := move(ctx, []channel.Key{ch.Key()}, &g)
 			Expect(planned.Entries).To(ConsistOf(noted(a, impact.NoteBareRebind)))
 			Expect(arcText(ctx, a)).To(Equal(fn(ch.Name)))
+		})
+
+		It("Should refuse a pick on a holder whose text it only notes", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx, spaced(), nil)
+			ch := createIn(ctx, nil)
+			a := createArc(ctx, fn(ch.Name))
+			Expect(svc.PlanMove(
+				ctx,
+				db,
+				[]channel.Key{ch.Key()},
+				&g.Key,
+				nil,
+				impact.PlanOptions{
+					Picks: map[resource.ID]impact.Effect{a: impact.EffectKeep},
+				},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("entry "+a.String()+" cannot take keep")),
+			))
 		})
 
 		DescribeTable("Should note a bare name on a move only where Arc binds it to "+

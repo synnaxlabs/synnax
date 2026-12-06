@@ -265,8 +265,8 @@ func (s *Service) dispatchPaths(
 
 // planEdit returns the plan of e as snap sees it with the picks of opts, its token, and
 // its text part, checked against pass. Its records are the folders of e and the parent
-// of a move. A pick that is not a choice, or a group or parent that is not a channel
-// folder, fails with a validation error.
+// of a move. A pick that names an entry or that is not a choice, or a group or parent
+// that is not a channel folder, fails with a validation error.
 func (s *Service) planEdit(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -309,7 +309,7 @@ func (s *Service) planEdit(
 
 // checkEdit plans e in tx with the picks of opts, as planEdit does, and returns the
 // plan that applying e returns and its text part. It fails before any write: a pick
-// that is not a choice with a validation error, and a token that names another plan
+// that planEdit refuses with a validation error, and a token that names another plan
 // with an impact.PlanChangedError.
 func (s *Service) checkEdit(
 	ctx context.Context,
