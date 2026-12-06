@@ -23,7 +23,6 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -34,6 +33,9 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// displayLimit is the most bytes of a document that a sample shows.
+const displayLimit = 16 << 10
 
 var icdType = resource.ID{Type: resource.TypeICD}
 
@@ -351,10 +353,10 @@ var _ = Describe("ICD", func() {
 			),
 			Entry(
 				"the start of a document over the limit",
-				bytes.Repeat([]byte("a"), driver.DisplayLimit+1),
+				bytes.Repeat([]byte("a"), displayLimit+1),
 				apiicd.Sample{
 					Format:    payload.FormatText,
-					Payload:   strings.Repeat("a", driver.DisplayLimit),
+					Payload:   strings.Repeat("a", displayLimit),
 					Truncated: true,
 				},
 			),

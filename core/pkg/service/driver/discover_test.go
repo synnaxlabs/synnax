@@ -10,6 +10,7 @@
 package driver_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -35,6 +36,9 @@ import (
 	"github.com/synnaxlabs/x/payload"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// displayLimit is the most bytes of a document that a sample shows.
+const displayLimit = 16 << 10
 
 var _ = Describe("Discover", func() {
 	Describe("Handshake", func() {
@@ -195,69 +199,6 @@ var _ = Describe("Discover", func() {
 		),
 	)
 
-	DescribeTable(
-		"Display",
-		func(
-			data []byte,
-			format payload.Format,
-			limit int,
-			shown string,
-			truncated bool,
-		) {
-			s, t := driver.Display(data, format, limit)
-			Expect(s).To(Equal(shown))
-			Expect(t).To(Equal(truncated))
-		},
-		Entry(
-			"JSON as text",
-			[]byte(`{"v":1}`),
-			payload.FormatJSON,
-			16,
-			`{"v":1}`,
-			false,
-		),
-		Entry(
-			"text at the limit",
-			[]byte("abcd"),
-			payload.FormatText,
-			4,
-			"abcd",
-			false,
-		),
-		Entry(
-			"the start of text",
-			[]byte("abcdef"),
-			payload.FormatText,
-			4,
-			"abcd",
-			true,
-		),
-		Entry(
-			"text cut at a rune boundary",
-			[]byte("ééé"),
-			payload.FormatText,
-			5,
-			"éé",
-			true,
-		),
-		Entry(
-			"binary as hex",
-			[]byte{0xff, 0xfe, 0x01},
-			payload.FormatBinary,
-			16,
-			"fffe01",
-			false,
-		),
-		Entry(
-			"the start of binary",
-			[]byte{0xff, 0xfe, 0x01},
-			payload.FormatBinary,
-			2,
-			"fffe",
-			true,
-		),
-	)
-
 	DescribeTable("CutText",
 		func(text string, limit int, cut string) {
 			Expect(driver.CutText([]byte(text), limit)).To(Equal(cut))
@@ -294,12 +235,44 @@ var _ = Describe("Discover", func() {
 			}))
 		})
 
-		It("Should cut a document that is longer than the display limit", func() {
-			data := []byte(strings.Repeat("a", driver.DisplayLimit+1))
-			_, samples := driver.Infer([]json.Document{{Data: data}}, driver.FormatOf)
-			Expect(samples).To(HaveLen(1))
-			Expect(samples[0].Truncated).To(BeTrue())
-			Expect(samples[0].Payload).To(HaveLen(driver.DisplayLimit))
+		DescribeTable(
+			"Should show the start of a document longer than 16 KiB",
+			func(data []byte, shown string) {
+				_, samples := driver.Infer(
+					[]json.Document{{Data: data}},
+					driver.FormatOf,
+				)
+				Expect(samples).To(Equal([]driver.Sample{{
+					Format:    driver.FormatOf(data),
+					Payload:   shown,
+					Truncated: true,
+				}}))
+			},
+			Entry(
+				"text",
+				[]byte(strings.Repeat("a", displayLimit+1)),
+				strings.Repeat("a", displayLimit),
+			),
+			Entry(
+				"text, cut at a rune boundary",
+				[]byte(strings.Repeat("a", displayLimit-1)+"é"),
+				strings.Repeat("a", displayLimit-1),
+			),
+			Entry(
+				"bytes that are not text, as hex digits",
+				bytes.Repeat([]byte{0xff}, displayLimit+1),
+				strings.Repeat("ff", displayLimit),
+			),
+		)
+
+		It("Should show bytes that are not text as hex digits", func() {
+			_, samples := driver.Infer(
+				[]json.Document{{Data: []byte{0xff, 0xfe, 0x01}}},
+				driver.FormatOf,
+			)
+			Expect(samples).To(Equal([]driver.Sample{
+				{Format: payload.FormatBinary, Payload: "fffe01"},
+			}))
 		})
 	})
 })
