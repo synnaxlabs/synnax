@@ -517,7 +517,7 @@ var _ = Describe("Collaborative text", func() {
 			Expect(seen[1].Actions).To(HaveExactElements(
 				HaveField("Type", arc.ActionTypeForgetChars),
 			))
-			Expect(seen[1].Seq).To(Equal(seen[0].Seq + 1))
+			Expect(seen[1].Seq).To(Equal(seen[0].Seq))
 		},
 	)
 

@@ -73,6 +73,7 @@ func openMoveBench(b *testing.B) moveBench {
 		DB:        db,
 		HostKey:   node.Identity.HostKey,
 		Status:    statuses,
+		Group:     m.groups,
 		Retargets: func(gorp.ReferenceID) bool { return true },
 	}); err != nil {
 		b.Fatalf("failed to open the channels: %v", err)

@@ -62,6 +62,10 @@ type Snapshot struct {
 // Allowed reports whether the subject of the request can retrieve the record with id.
 func (s Snapshot) Allowed(id resource.ID) bool { return s.allowed(id) }
 
+// Seq returns the number of the last commit that the snapshot reads. Each action batch
+// with a Seq at or below it is in what the snapshot reads, and no later one is.
+func (s Snapshot) Seq() uint64 { return gorp.SeqOf(s.Snapshot) }
+
 // Visible returns the records of ids that the subject of the request can retrieve. A
 // config record of a task appears as its task.
 func (s Snapshot) Visible(ids []resource.ID) []resource.ID {

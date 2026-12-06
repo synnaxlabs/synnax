@@ -13,7 +13,7 @@ engine, exposed over Freighter transports.
 
 ## Layered architecture (`core/pkg/`)
 
-Five strictly-ordered layers, each with a `layer.go` composition root. Dependencies flow
+Four strictly-ordered layers, each with a `layer.go` composition root. Dependencies flow
 downward only — a layer never imports one above it:
 
 1. **`storage/`** (lowest) — engine management: Cesium for telemetry frames + Pebble KV.
