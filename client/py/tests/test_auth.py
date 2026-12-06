@@ -77,13 +77,11 @@ class TestAuthRetry:
             responses=[res, res], response_errors=[None, None]
         )
 
-        # Create auth client
         auth = sy.auth.Client(
             transport=mock_login_client,
             proof=sy.auth.PasswordProof(username="synnax", password="seldon"),
         )
 
-        # Create base mock client
         mock_client = MockUnaryClient(responses=[Empty(), Empty()])
         mock_client.use(auth.middleware())
 
