@@ -559,7 +559,7 @@ func isNumericConstraint(kind types.Kind) bool {
 // numericConstraintsCompatible checks if two constraint kinds are compatible for series
 // elements. IntegerConstraint and FloatConstraint are NOT compatible - you cannot mix
 // inferred int and float variables in a series literal, consistent with how explicit
-// i32 and f64 are rejected. NumericConstant and ExactIntegerFloatConstant are
+// i32 and f64 are rejected. KindNumericConstant and KindExactIntegerFloatConstant are
 // compatible with both since they can adapt.
 func numericConstraintsCompatible(k1, k2 types.Kind) bool {
 	// Same constraint kind is always compatible

@@ -28,7 +28,7 @@
 // Example usage:
 //
 //	// Create root context
-//	rootCtx := context.CreateRoot(stdContext, program, resolver)
+//	rootCtx := context.NewRoot(stdContext, program, root)
 //
 //	// Create child context with different AST node
 //	funcCtx := rootCtx.Child(functionDecl)
