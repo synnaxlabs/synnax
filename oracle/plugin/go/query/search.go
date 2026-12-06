@@ -19,7 +19,6 @@ import (
 	plugindomain "github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/matcher"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
-	"github.com/synnaxlabs/oracle/plugin/resolver"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -59,8 +58,8 @@ func (w *searchWalker) walk(typ resolution.Type) ([]searchSite, error) {
 	w.onPath.Add(typ.QualifiedName)
 	fields, _ := resolution.RecordFields(typ, w.table)
 	for _, f := range fields {
-		elem, ok := w.below(f)
-		if !ok || !w.holdsSearch(elem, make(set.Set[string])) {
+		elem, ok := heldType(f, w.table)
+		if !ok || !holds(elem, w.table, declaresSearch) {
 			continue
 		}
 		access, ok := matcher.Access(typ, f, w.table)
@@ -79,18 +78,8 @@ func (w *searchWalker) walk(typ resolution.Type) ([]searchSite, error) {
 	return w.sites, nil
 }
 
-// below returns the type whose fields f holds: the type of f, of its elements, or of
-// its values.
-func (w *searchWalker) below(f resolution.Field) (resolution.Type, bool) {
-	elem := f.Type
-	switch {
-	case elem.Name == "Array" && len(elem.TypeArgs) == 1:
-		elem = elem.TypeArgs[0]
-	case isMapType(elem):
-		elem = elem.TypeArgs[1]
-	}
-	typ, _, ok := resolution.Dealias(elem, w.table)
-	return typ, ok
+func declaresSearch(f resolution.Field) bool {
+	return plugindomain.HasDomainFromField(f, "search")
 }
 
 // walkBelow walks the fields of the struct that f holds, which the Go field goField
@@ -105,7 +94,7 @@ func (w *searchWalker) walkBelow(
 	if plugindomain.GetStringFromField(f, "go", "marshal") == "omit" {
 		return nil
 	}
-	typ, ok := w.below(f)
+	typ, ok := heldType(f, w.table)
 	if !ok {
 		return nil
 	}
@@ -113,7 +102,7 @@ func (w *searchWalker) walkBelow(
 	at := strings.Join(path, ".")
 	form, isStruct := typ.Form.(resolution.StructForm)
 	if isMapType(f.Type) || !isStruct {
-		if w.holdsSearch(typ, make(set.Set[string])) {
+		if holds(typ, w.table, declaresSearch) {
 			return errors.Newf(
 				"%s: search cannot read the @search fields below %s, which holds "+
 					"a map or a union",
@@ -145,7 +134,7 @@ func (w *searchWalker) walkStruct(
 	path []string,
 ) error {
 	if w.onPath.Contains(typ.QualifiedName) {
-		if w.holdsSearch(typ, make(set.Set[string])) {
+		if holds(typ, w.table, declaresSearch) {
 			return errors.Newf(
 				"%s: @search fields inside the recursive type %s are not supported",
 				w.root.QualifiedName,
@@ -157,7 +146,7 @@ func (w *searchWalker) walkStruct(
 	w.onPath.Add(typ.QualifiedName)
 	defer w.onPath.Remove(typ.QualifiedName)
 	for _, f := range resolution.UnifiedFields(typ, w.table) {
-		if !plugindomain.HasDomainFromField(f, "search") {
+		if !declaresSearch(f) {
 			if err := w.walkBelow(f, naming.GetFieldName(f), steps, path); err != nil {
 				return err
 			}
@@ -180,32 +169,6 @@ func (w *searchWalker) walkStruct(
 		})
 	}
 	return nil
-}
-
-// holdsSearch reports whether typ holds a @search field anywhere in its fields.
-func (w *searchWalker) holdsSearch(typ resolution.Type, seen set.Set[string]) bool {
-	if seen.Contains(typ.QualifiedName) {
-		return false
-	}
-	seen.Add(typ.QualifiedName)
-	var fields []resolution.Field
-	switch form := typ.Form.(type) {
-	case resolution.StructForm:
-		fields = resolution.UnifiedFields(typ, w.table)
-	case resolution.UnionForm:
-		for _, v := range form.Variants {
-			for _, of := range resolver.VariantFields(form, v, "go", w.table) {
-				fields = append(fields, of.Field)
-			}
-		}
-	}
-	return lo.SomeBy(fields, func(f resolution.Field) bool {
-		if plugindomain.HasDomainFromField(f, "search") {
-			return true
-		}
-		t, ok := w.below(f)
-		return ok && w.holdsSearch(t, seen)
-	})
 }
 
 // checkSearch returns an error when the @search field f, which path names in the

@@ -817,7 +817,7 @@ func (c *fieldCollector) collect(
 	}
 	if len(c.search) == 0 {
 		if len(c.nestedSearch) > 0 {
-			// The search term of a retrieve request reads the top-level fields.
+			// Only a top-level @search field gives a retrieve request a search term.
 			return errors.Newf(
 				"%s: a @search field below the top-level fields needs a top-level "+
 					"@search field",

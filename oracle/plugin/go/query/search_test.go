@@ -95,6 +95,13 @@ var _ = Describe("Nested search", func() {
 			"for _, v1 := range e.Messages {",
 			"texts = append(texts, v1.Name)",
 		}),
+		Entry("a struct", `
+			Detail struct {
+				note string @search
+			}
+		`, "detail Detail", []string{
+			"texts = append(texts, e.Detail.Note)",
+		}),
 		Entry("an optional struct with a field of a distinct string type", `
 			Detail struct {
 				label Label @search
