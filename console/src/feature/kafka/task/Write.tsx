@@ -9,13 +9,7 @@
 
 import "@/feature/kafka/task/Task.css";
 
-import {
-  channel,
-  DisconnectedError,
-  type icd,
-  kafka,
-  type Synnax,
-} from "@synnaxlabs/client";
+import { channel, DisconnectedError, type icd, kafka } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
@@ -26,7 +20,7 @@ import { deep, id, type json, payload, unique } from "@synnaxlabs/x";
 import { type Dispatch, type SetStateAction, useState } from "react";
 
 import { Device } from "@/feature/kafka/device";
-import { createDiscoverModal, type HeldFit } from "@/feature/kafka/task/Discover";
+import { createDiscoverModal } from "@/feature/kafka/task/Discover";
 import { RecordLabel, TopicLabel } from "@/feature/kafka/task/Labels";
 import {
   deployWriteConfigZ,
@@ -296,42 +290,6 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
       onExpand,
     });
 
-  /**
-   * @returns the write of the held message of fit, for a topic picked whole to send
-   * shape. The message gains each field of shape that it lacks. Each field of shape
-   * takes a channel, but a timestamp sends the time of each write.
-   */
-  const reuse = async (
-    client: Synnax,
-    fit: HeldFit,
-    shape: json.Shape | null,
-  ): Promise<Sent> => {
-    const form = ICD.formatOf(formats, fit.icd);
-    const messageOf = (): icd.Message => {
-      const message = form.value().messages.find(({ key }) => key === fit.message.key);
-      if (message == null) throw new Error(`The ICD no longer has ${fit.message.name}`);
-      return message;
-    };
-    const sampled = ICD.createFields(shape?.fields ?? []);
-    ICD.Write.append(form, messageOf(), sampled);
-    const message = messageOf();
-    const bound = ICD.jsonFields(message)
-      .filter(
-        (f) =>
-          f.type !== "timestamp" &&
-          sampled.some(({ pointer }) => ICD.Reuse.covers(f, pointer)),
-      )
-      .map(({ key }) => key);
-    const sent = await ICD.Write.send({
-      client,
-      formats,
-      icd: fit.icd,
-      message,
-      bound,
-    });
-    return { icd: fit.icd, message: sent };
-  };
-
   const add = async () => {
     if (client == null) throw new DisconnectedError();
     const held = targets.value();
@@ -372,7 +330,9 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
       // One at a time, so each reuse of a message sees the edits of the last.
       for (const { topic, shape, fit } of whole) {
         if (fit != null) {
-          sent.push(await reuse(client, fit, shape));
+          const fields = ICD.createFields(shape?.fields ?? []);
+          const message = await ICD.Write.reuse({ client, formats, fit, fields });
+          sent.push({ icd: fit.icd, message });
           continue;
         }
         const write = created.get(topic);
