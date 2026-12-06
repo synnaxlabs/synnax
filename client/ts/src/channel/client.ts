@@ -142,8 +142,11 @@ export class Channel {
    * Whether a calculation writes the channel, even one the caller cannot retrieve.
    */
   readonly calculated: boolean;
-  // The key of the calculation that writes the channel, if the caller can see it. A
-  // field named calculation would keep a channel from passing as a New or a Payload.
+  /**
+   * The key of the calculation that writes the channel, if the caller can retrieve it.
+   * A private field named calculation would keep a channel from passing as a New or a
+   * Payload.
+   */
   private readonly calculationKey?: string;
   readonly concurrency: control.Concurrency;
   /** The status of the channel. */
