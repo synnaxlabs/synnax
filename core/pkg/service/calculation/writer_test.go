@@ -571,13 +571,12 @@ var _ = Describe("Writer", func() {
 			first := calculation.Calculation{Expression: "return wide * 2"}
 			Expect(createOutput(ctx, &first, "doubled")).To(Succeed())
 			c := calculation.Calculation{Key: first.Key, Expression: "return wide * 3"}
-			var created []channel.Channel
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				created, err = svc.NewWriter(tx).
-					CreateOutput(ctx, &c, channel.Channel{Name: "tripled"})
-				return err
-			})).To(MatchError(ContainSubstring("already exists")))
-			Expect(created).To(BeNil())
+			tx := DeferClose(node.DB.OpenTx())
+			Expect(svc.NewWriter(tx).CreateOutput(
+				ctx,
+				&c,
+				channel.Channel{Name: "tripled"},
+			)).Error().To(MatchError(ContainSubstring("already exists")))
 		})
 
 		It("Should keep the diagnostics of a made output that does not compile", func(
