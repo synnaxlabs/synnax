@@ -52,8 +52,11 @@ type syncRefuseFS struct {
 
 func (f syncRefuseFS) Sub(name string) (xfs.FS, error) {
 	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
 	f.FS, f.dir = sub, path.Join(f.dir, name)
-	return f, err
+	return f, nil
 }
 
 func (f syncRefuseFS) Remove(name string) error {
