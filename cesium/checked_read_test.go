@@ -196,6 +196,7 @@ var _ = Describe("Reads on the pointer log of a segment whose file is missing", 
 				cesium.WithFS(fs),
 				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
+				cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
 			))
 			StartRun(db.Run)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
