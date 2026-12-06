@@ -1525,7 +1525,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 }
 
 // movedDevices are the resource types that legacy devices move into when their
-// services open, before the Composition migrations run.
+// services open, before the Composition migrations run. The policy migration runs once
+// per store, so the list must be complete before a stable release ships it.
 var movedDevices = []resource.Type{resource.TypeNIChassis, resource.TypeNIDevice}
 
 // typedDevices are the resource types of the devices whose tables hold their own

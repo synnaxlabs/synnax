@@ -124,6 +124,7 @@ var _ = Describe("NI cut", func() {
 		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
 
 		objects := func(key policy.Key) []resource.ID {
+			GinkgoHelper()
 			var p policy.Policy
 			Expect(layer.RBAC.Policy.NewRetrieve().
 				Where(policy.MatchKeys(key)).
