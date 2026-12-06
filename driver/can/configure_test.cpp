@@ -75,7 +75,8 @@ protected:
 
     /// @returns the task of a commanded configure of a task of type with cfg, or
     /// nullptr when the configure fails.
-    std::unique_ptr<task::Task> configure(const std::string &type, x::json::json cfg) {
+    std::unique_ptr<task::Task>
+    configure(const std::string &type, const x::json::json &cfg) {
         this->cancel.start();
         auto [tsk, handled] = this->factory->configure_task(
             this->ctx,
@@ -83,7 +84,7 @@ protected:
                 .key = x::uuid::create(),
                 .name = "can task",
                 .type = type,
-                .config = std::move(cfg),
+                .config = cfg,
             },
             "start-cmd",
             this->cancel

@@ -26,7 +26,7 @@
 namespace driver::can {
 using Device = bus::Device<synnax::can::Properties>;
 
-std::unique_ptr<task::Factory> create_factory(Open open) {
+std::unique_ptr<task::Factory> create_factory(const Open &open) {
     return std::make_unique<bus::Factory<
         synnax::can::ReadConfig,
         synnax::can::WriteConfig,

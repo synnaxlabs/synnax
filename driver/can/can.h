@@ -48,5 +48,5 @@ using Open = std::function<
 /// @brief creates the factory of the tasks that read and send ICD messages on CAN
 /// buses. Each task opens a socket of its own with open, so the tasks on one bus do not
 /// take turns.
-std::unique_ptr<task::Factory> create_factory(Open open);
+std::unique_ptr<task::Factory> create_factory(const Open &open);
 }
