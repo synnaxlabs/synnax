@@ -43,9 +43,13 @@ func (r readResolver) resolve(
 	name string,
 	stored, cfg *ReadConfig,
 ) (func(context.Context, gorp.Tx) error, error) {
-	keep, err := config.Ratchet(stored, func(c *ReadConfig, keep config.Keep) error {
-		return r.reads.Check(ctx, snap, readsOf(c), nil, nil, keep)
-	})
+	keep, err := config.Ratchet(
+		stored,
+		cfg,
+		func(c *ReadConfig, keep config.Keep) error {
+			return r.reads.Check(ctx, snap, readsOf(c), nil, nil, keep)
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +134,6 @@ func readsOf(cfg *ReadConfig) []read.Read {
 	for i, ep := range cfg.Endpoints {
 		if !ep.Disabled && ep.ICD != nil {
 			reads = append(reads, read.Read{
-				Key:      ep.Key,
 				Path:     []string{"endpoints", strconv.Itoa(i)},
 				ICD:      *ep.ICD,
 				Messages: ep.Messages,

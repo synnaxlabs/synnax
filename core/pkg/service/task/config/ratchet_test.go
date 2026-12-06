@@ -10,6 +10,8 @@
 package config_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -18,31 +20,62 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// part is a part of an entry, and the error that a check of it returns.
-type part struct {
-	key string
-	err error
+type binding struct {
+	Field   string `json:"field"`
+	Channel int    `json:"channel"`
 }
 
-// checkParts returns the error of the first part of e that keep does not go on past.
-func checkParts(e *[]part, keep config.Keep) error {
-	for _, p := range *e {
-		if p.err != nil && (keep == nil || !keep(p.key, p.err)) {
-			return p.err
+type part struct {
+	Key      string    `json:"key"`
+	Value    int       `json:"value"`
+	Bindings []binding `json:"bindings"`
+}
+
+type entry struct {
+	Targets []part `json:"targets"`
+}
+
+var broken = errors.Wrap(validate.ErrValidation, "value is broken")
+
+// at returns a validation error at path, given as dot-separated segments.
+func at(path string) error {
+	return validate.PathError{Err: broken, Path: strings.Split(path, ".")}
+}
+
+// report returns a check that reports each of errs, and returns the first one that keep
+// does not go on past.
+func report(errs ...error) func(*entry, config.Keep) error {
+	return func(_ *entry, keep config.Keep) error {
+		for _, err := range errs {
+			if keep == nil || !keep(err) {
+				return err
+			}
 		}
+		return nil
 	}
-	return nil
+}
+
+func createStored() entry {
+	return entry{Targets: []part{
+		{Key: "t1", Value: -1, Bindings: []binding{{Field: "a"}}},
+		{Value: -1},
+	}}
+}
+
+// storedErrors are the errors of the entry that createStored returns. Field b of t1 has
+// no binding.
+var storedErrors = []error{
+	at("targets.0.value"),
+	at("targets.0.bindings.0.channel"),
+	at("targets.0.bindings.b"),
+	at("targets.1.value"),
 }
 
 var _ = Describe("Ratchet", func() {
-	var (
-		broken = errors.Wrap(validate.ErrValidation, "part is broken")
-		failed = errors.New("retrieve failed")
-	)
-
 	It("Should return no Keep and run no check for a new entry", func() {
 		ran := false
-		keep := MustSucceed(config.Ratchet(nil, func(*[]part, config.Keep) error {
+		e := createStored()
+		keep := MustSucceed(config.Ratchet(nil, &e, func(*entry, config.Keep) error {
 			ran = true
 			return nil
 		}))
@@ -50,46 +83,90 @@ var _ = Describe("Ratchet", func() {
 		Expect(ran).To(BeFalse())
 	})
 
-	DescribeTable("Should go on past an error only for a part that the stored entry "+
-		"broke",
-		func(key string, err error, kept bool) {
-			stored := []part{
-				{key: "a", err: broken},
-				{key: "b"},
-				{err: broken},
-				{key: "c", err: broken},
-			}
-			keep := MustSucceed(config.Ratchet(&stored, checkParts))
-			Expect(keep(key, err)).To(Equal(kept))
+	DescribeTable("Should go on past an error only at a path that the stored entry "+
+		"broke, with the same value",
+		func(edit func(e *entry), err error, kept bool) {
+			stored := createStored()
+			e := createStored()
+			edit(&e)
+			keep := MustSucceed(config.Ratchet(&stored, &e, report(storedErrors...)))
+			Expect(keep(err)).To(Equal(kept))
 		},
-		Entry("a validation error of a broken part", "a", broken, true),
-		Entry("a validation error of a later broken part", "c", broken, true),
-		Entry("a validation error of a part that passed", "b", broken, false),
-		Entry("a validation error of a new part", "d", broken, false),
-		Entry("a validation error of a part with no key", "", broken, false),
-		Entry("an error of a broken part that is not a validation error", "a", failed,
+		Entry("an unchanged value", func(*entry) {}, at("targets.0.value"), true),
+		Entry("a changed value",
+			func(e *entry) { e.Targets[0].Value = -2 }, at("targets.0.value"), false),
+		Entry("a path that passed", func(*entry) {}, at("targets.0.key"), false),
+		Entry("an unchanged value of an element that moved",
+			func(e *entry) { e.Targets = append([]part{{Key: "t0"}}, e.Targets...) },
+			at("targets.1.value"), true),
+		Entry("an unchanged binding that moved",
+			func(e *entry) {
+				e.Targets[0].Bindings = append(
+					[]binding{{Field: "c", Channel: 1}},
+					e.Targets[0].Bindings...,
+				)
+			},
+			at("targets.0.bindings.1.channel"), true),
+		Entry("a field that is still unbound",
+			func(*entry) {}, at("targets.0.bindings.b"), true),
+		Entry("a field that is now bound",
+			func(e *entry) {
+				e.Targets[0].Bindings = append(
+					e.Targets[0].Bindings,
+					binding{Field: "b"},
+				)
+			},
+			at("targets.0.bindings.1"), false),
+		Entry("a value in a new place of a field that is now bound",
+			func(e *entry) {
+				e.Targets[0].Bindings = append(
+					e.Targets[0].Bindings,
+					binding{Field: "b"},
+				)
+			},
+			at("targets.0.bindings.1.channel"), false),
+		Entry("an unchanged value of an element with no key at its index",
+			func(*entry) {}, at("targets.1.value"), true),
+		Entry("an unchanged value of an element with no key at a new index",
+			func(e *entry) { e.Targets = append([]part{{Key: "t0"}}, e.Targets...) },
+			at("targets.2.value"), false),
+		Entry("members that the stored entry all broke",
+			func(*entry) {},
+			errors.Join(at("targets.0.value"), at("targets.1.value")), true),
+		Entry("members of which one is new",
+			func(*entry) {},
+			errors.Join(at("targets.0.value"), at("targets.0.key")), false),
+		Entry("an error with no path", func(*entry) {}, broken, false),
+		Entry("an error that is not a validation error",
+			func(*entry) {},
+			validate.PathError{
+				Err:  errors.New("retrieve failed"),
+				Path: []string{"targets", "0", "value"},
+			},
 			false),
 	)
 
 	It("Should return an error of the stored check that is not a validation error",
 		func() {
-			stored := []part{{key: "a", err: failed}}
-			Expect(config.Ratchet(&stored, checkParts)).Error().To(MatchError(failed))
+			stored := createStored()
+			failed := errors.New("retrieve failed")
+			Expect(config.Ratchet(&stored, &stored, report(failed))).
+				Error().To(MatchError(failed))
 		},
 	)
 
-	It("Should keep the parts noted before a validation error that the check returns",
+	It("Should keep the paths noted before a validation error that the check returns",
 		func() {
-			stored := []part{{key: "a", err: broken}}
-			keep := MustSucceed(config.Ratchet(&stored, func(
-				e *[]part,
+			stored := createStored()
+			keep := MustSucceed(config.Ratchet(&stored, &stored, func(
+				e *entry,
 				keep config.Keep,
 			) error {
-				Expect(checkParts(e, keep)).To(Succeed())
+				Expect(report(at("targets.0.value"))(e, keep)).To(Succeed())
 				return broken
 			}))
-			Expect(keep("a", broken)).To(BeTrue())
-			Expect(keep("b", broken)).To(BeFalse())
+			Expect(keep(at("targets.0.value"))).To(BeTrue())
+			Expect(keep(at("targets.1.value"))).To(BeFalse())
 		},
 	)
 })

@@ -43,9 +43,13 @@ func (r writeResolver) resolve(
 	name string,
 	stored, cfg *WriteConfig,
 ) (func(context.Context, gorp.Tx) error, error) {
-	keep, err := config.Ratchet(stored, func(c *WriteConfig, keep config.Keep) error {
-		return r.writes.Check(ctx, snap, writesOf(c), nil, nil, keep)
-	})
+	keep, err := config.Ratchet(
+		stored,
+		cfg,
+		func(c *WriteConfig, keep config.Keep) error {
+			return r.writes.Check(ctx, snap, writesOf(c), nil, nil, keep)
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +132,6 @@ func writesOf(cfg *WriteConfig) []write.Write {
 	for i, tg := range cfg.Targets {
 		if t, ok := tg.Variant.(PlainWriteTarget); ok && !t.Disabled {
 			writes = append(writes, write.Write{
-				Key:     t.Key,
 				Path:    []string{"targets", strconv.Itoa(i)},
 				ICD:     t.ICD,
 				Message: t.Message,

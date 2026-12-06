@@ -1022,8 +1022,8 @@ var _ = Describe("Service", func() {
 					"plant", ic, setpoint,
 					command(setpoint, 0, value), command(setpoint, 1, value),
 				)}}
-			}, "targets.0.message: message Setpoint: field mode: cannot write float64 "+
-				"channels to string fields"),
+			}, "targets.0.message.bindings.1: message Setpoint: field mode: cannot "+
+				"write float64 channels to string fields"),
 		)
 
 		Describe("Import", func() {
@@ -1154,7 +1154,7 @@ var _ = Describe("Service", func() {
 					),
 				))).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("targets.1.message: message "+
+					MatchError(ContainSubstring("targets.1.message.message: message "+
 						setpoint.Key.String()+" does not exist in ICD Plant")),
 				))
 			})
@@ -1204,6 +1204,7 @@ var _ = Describe("Service", func() {
 				func(ctx SpecContext) {
 					p, ok := setpoint.Payload.Variant.(icd.JSONPayload)
 					Expect(ok).To(BeTrue())
+					unit := jsonField("unit", "/unit", icd.StringJSONField{})
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return icds.NewWriter(tx).
 							Apply(ctx, ic.Key, icd.NewSetAction(icd.SetPayload{
@@ -1213,17 +1214,14 @@ var _ = Describe("Service", func() {
 									"payload",
 									"fields",
 								},
-								Value: append(
-									slices.Clone(p.Fields),
-									jsonField("unit", "/unit", icd.StringJSONField{}),
-								),
+								Value: append(slices.Clone(p.Fields), unit),
 							}))
 					})).To(Succeed())
 					st := taskStatus(ctx, key)
 					Expect(st.Variant).To(Equal(status.VariantError))
 					Expect(st.Description).To(ContainSubstring(
-						"targets.0.message: message Setpoint: field unit: needs a channel or a " +
-							"default",
+						"targets.0.message.bindings." + unit.Base().Key.String() +
+							": message Setpoint: field unit: needs a channel or a default",
 					))
 				},
 			)
@@ -1282,7 +1280,8 @@ var _ = Describe("Service", func() {
 					st := taskStatus(ctx, key)
 					Expect(st.Variant).To(Equal(status.VariantError))
 					Expect(st.Description).To(ContainSubstring(
-						"targets.0.message: message " + setpoint.Key.String() + " does not exist in ICD",
+						"targets.0.message.message: message " + setpoint.Key.String() +
+							" does not exist in ICD",
 					))
 				},
 			)

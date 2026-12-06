@@ -43,10 +43,14 @@ func (r readResolver) resolve(
 	name string,
 	stored, cfg *ReadConfig,
 ) (func(context.Context, gorp.Tx) error, error) {
-	keep, err := config.Ratchet(stored, func(c *ReadConfig, keep config.Keep) error {
-		_, err := check(ctx, snap, r.reads, c, nil, nil, keep)
-		return err
-	})
+	keep, err := config.Ratchet(
+		stored,
+		cfg,
+		func(c *ReadConfig, keep config.Keep) error {
+			_, err := check(ctx, snap, r.reads, c, nil, nil, keep)
+			return err
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -131,9 +135,9 @@ func (r readResolver) detachReferences(
 
 // check checks each enabled record of cfg against its ICD, from icds or else read
 // through snap, and its channels. enumerations holds the enumerations that a write has
-// yet to create. It goes on past an error of a record that keep, when not nil, keeps.
-// It returns the Checker that holds the claims of cfg. A task save and a task configure
-// both run it.
+// yet to create. It goes on past each error that keep, when not nil, keeps. It returns
+// the Checker that holds the claims of cfg. A task save and a task configure both run
+// it.
 func check(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -149,7 +153,7 @@ func check(
 		return read.Checker{}, err
 	}
 	for _, rd := range reads {
-		if err = c.Read(rd); err != nil && (keep == nil || !keep(rd.Key, err)) {
+		if err = c.Read(rd, keep); err != nil {
 			return read.Checker{}, err
 		}
 	}
@@ -173,7 +177,6 @@ func readsOf(cfg *ReadConfig) []read.Read {
 // readOf returns the read of rec, record i of topic t.
 func readOf(t, i int, rec ReadRecord) read.Read {
 	return read.Read{
-		Key:      rec.Key,
 		Path:     []string{"topics", strconv.Itoa(t), "records", strconv.Itoa(i)},
 		ICD:      rec.ICD,
 		Messages: rec.Messages,

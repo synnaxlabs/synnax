@@ -391,6 +391,30 @@ var _ = Describe("Service", func() {
 					),
 				))
 			})
+
+			It("Should refuse a new entry that writes the channel of the entry that "+
+				"the edit broke", func(ctx SpecContext) {
+				added := map[string]any{
+					"key": "tank",
+					"icd": ic.Key,
+					"messages": []any{map[string]any{
+						"message": command.Key,
+						"bindings": []any{map[string]any{
+							"field": valveField.Base().Key, "channel": level,
+						}},
+					}},
+				}
+				Expect(svc.Read.Edit(
+					ctx, db, key, "", setList("entries", stored, added),
+				)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(fmt.Sprintf(
+						"entries.1.messages.0.bindings.0.channel: channel %d is also "+
+							"written by entries.0.messages.0.bindings.0.channel",
+						level,
+					)),
+				))
+			})
 		})
 
 		It("Should decode an entry that a save refuses", func(ctx SpecContext) {
@@ -654,7 +678,7 @@ var _ = Describe("Service", func() {
 			st := taskStatus(ctx, key)
 			Expect(st.Variant).To(Equal(status.VariantError))
 			Expect(st.Description).To(ContainSubstring(
-				"targets.0.message: message " + command.Key.String() +
+				"targets.0.message.message: message " + command.Key.String() +
 					" does not exist in ICD",
 			))
 		})
@@ -664,6 +688,7 @@ var _ = Describe("Service", func() {
 			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
 				"targets": []any{target(nil)},
 			}))
+			mode := binaryField("mode", 2, nil)
 			Expect(apply(ctx, icd.NewSetAction(icd.SetPayload{
 				Path: []string{
 					"messages",
@@ -671,16 +696,14 @@ var _ = Describe("Service", func() {
 					"payload",
 					"fields",
 				},
-				Value: []icd.BinaryField{
-					valveField, unitField, binaryField("mode", 2, nil),
-				},
+				Value: []icd.BinaryField{valveField, unitField, mode},
 			}))).To(Succeed())
 			st := taskStatus(ctx, key)
 			Expect(st.Variant).To(Equal(status.VariantError))
 			Expect(st.Message).To(Equal("Task cannot start"))
 			Expect(st.Description).To(ContainSubstring(
-				"targets.0.message: message Command: field mode: needs a channel " +
-					"or a default",
+				"targets.0.message.bindings." + mode.Base().Key.String() +
+					": message Command: field mode: needs a channel or a default",
 			))
 		})
 
@@ -688,6 +711,7 @@ var _ = Describe("Service", func() {
 			var (
 				key    task.Key
 				stored map[string]any
+				mode   icd.BinaryField
 			)
 			BeforeEach(func(ctx SpecContext) {
 				stored = target(nil)
@@ -695,11 +719,10 @@ var _ = Describe("Service", func() {
 				key = MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
 					"targets": []any{stored},
 				}))
+				mode = binaryField("mode", 2, nil)
 				set(ctx, []string{
 					"messages", command.Key.String(), "payload", "fields",
-				}, []icd.BinaryField{
-					valveField, unitField, binaryField("mode", 2, nil),
-				})
+				}, []icd.BinaryField{valveField, unitField, mode})
 			})
 
 			It("Should accept the target that the edit broke", func(ctx SpecContext) {
@@ -716,8 +739,9 @@ var _ = Describe("Service", func() {
 					ctx, db, key, "", setList("targets", stored, added),
 				)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("targets.1.message: message Command: "+
-						"field mode: needs a channel or a default")),
+					MatchError(ContainSubstring("targets.1.message.bindings."+
+						mode.Base().Key.String()+": message Command: field mode: "+
+						"needs a channel or a default")),
 				))
 			})
 		})
@@ -737,7 +761,7 @@ var _ = Describe("Service", func() {
 					},
 				)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError("targets.1.message: message "+gone.String()+
+					MatchError("targets.1.message.message: message "+gone.String()+
 						" does not exist in ICD Pump"),
 				))
 			},
@@ -767,8 +791,8 @@ var _ = Describe("Service", func() {
 						"channel": valve,
 					})
 				},
-				"targets.0.message: message Command: field valve has more than one "+
-					"binding: validation error",
+				"targets.0.message.bindings.1: message Command: field valve has more "+
+					"than one binding: validation error",
 			),
 		)
 	})

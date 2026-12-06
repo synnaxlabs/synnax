@@ -28,9 +28,6 @@ import (
 
 // Write is a write of one ICD message, at a path of a task config.
 type Write struct {
-	// Key is the key of the part of its config that holds the write, unique in the
-	// config.
-	Key string
 	// Path is the path of the write in its config.
 	Path []string
 	// ICD is the key of the ICD that holds the message.
@@ -114,21 +111,23 @@ func (r Resolver) NewChecker(
 	return c, nil
 }
 
-// Check builds the encoder of each of writes from its ICD, from icds or else retrieved
-// through snap, and the data types of the channels that the lookup finds. enumerations
-// holds the enumerations that a write has yet to create, as in NewChecker. It skips a
-// write whose ICD does not exist, which the reference check of the write reports. It
-// also skips a write with no bindings of a message with no fields, because only
-// deploying refuses it. It returns the validation error of the first write that does
-// not build, at the path of its message, unless keep, when not nil, goes on past it for
-// the key of the write.
+// Check checks the encoder of each of writes, built from its ICD, from icds or else
+// retrieved through snap, and the data types of the channels that the lookup finds.
+// enumerations holds the enumerations that a write has yet to create, as in NewChecker.
+// It skips a write whose ICD does not exist, which the reference check of the write
+// reports. It also skips a write with no bindings of a message with no fields, because
+// only deploying refuses it. It checks each write fully, and returns the first
+// validation error that keep, when not nil, does not go on past. Each error is at the
+// path of the value that the user changes to fix it: the binding of a field, the key of
+// a field under the bindings when no binding names it, or the message key for an error
+// of the ICD alone.
 func (r Resolver) Check(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	writes []Write,
 	icds map[icd.Key]icd.ICD,
 	enumerations []enumeration.Enumeration,
-	keep func(key string, err error) bool,
+	keep func(err error) bool,
 ) error {
 	c, err := r.NewChecker(ctx, snap, writes, nil, icds, enumerations)
 	if err != nil {
@@ -143,12 +142,8 @@ func (r Resolver) Check(
 		if !ok || unfilled(ic, w.Message) {
 			continue
 		}
-		if _, err = newEncoder(w.Message, ic, dataTypes, c.enumerations); err != nil {
-			path := slices.Concat(w.Path, []string{"message"})
-			err = validate.PathedError(err, path...)
-			if keep == nil || !keep(w.Key, err) {
-				return err
-			}
+		if err = check(w, ic, dataTypes, c.enumerations, keep); err != nil {
+			return err
 		}
 	}
 	return nil

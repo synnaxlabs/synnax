@@ -30,7 +30,6 @@ func framedReads(entries []ReadEntry) []read.Read {
 			continue
 		}
 		reads = append(reads, read.Read{
-			Key:      e.Key,
 			Path:     []string{"entries", strconv.Itoa(i)},
 			ICD:      e.ICD,
 			Messages: e.Messages,

@@ -1170,16 +1170,15 @@ var _ = Describe("Service", func() {
 
 		It("Should reject a target with the path of a field it cannot send",
 			func(ctx SpecContext) {
-				_, _, target := createSetpoint(
-					ctx, jsonField("unit", "/unit", icd.StringJSONField{}),
-				)
+				unit := jsonField("unit", "/unit", icd.StringJSONField{})
+				_, _, target := createSetpoint(ctx, unit)
 				Expect(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
 					"targets": []any{target},
 				})).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
-						"targets.0.message: message Setpoint: field unit: needs a "+
-							"channel or a default",
+						"targets.0.message.bindings."+unit.Base().Key.String()+
+							": message Setpoint: field unit: needs a channel or a default",
 					)),
 				))
 			},
@@ -1266,6 +1265,7 @@ var _ = Describe("Service", func() {
 				key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
 					"targets": []any{target},
 				}))
+				unit := jsonField("unit", "/unit", icd.StringJSONField{})
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return icds.NewWriter(tx).
 						Apply(ctx, ic.Key, icd.NewSetAction(icd.SetPayload{
@@ -1275,25 +1275,30 @@ var _ = Describe("Service", func() {
 								"payload",
 								"fields",
 							},
-							Value: append(
-								jsonFields(m),
-								jsonField("unit", "/unit", icd.StringJSONField{}),
-							),
+							Value: append(jsonFields(m), unit),
 						}))
 				})).To(Succeed())
 				st := taskStatus(ctx, key)
 				Expect(st.Variant).To(Equal(status.VariantError))
 				Expect(st.Description).To(ContainSubstring(
-					"targets.0.message: message Setpoint: field unit: needs a channel or a default",
+					"targets.0.message.bindings." + unit.Base().Key.String() +
+						": message Setpoint: field unit: needs a channel or a default",
 				))
 			},
 		)
 
-		It("Should store a save that fixes one of two breaks that an ICD edit made",
-			func(ctx SpecContext) {
-				ic, m, _ := createSetpoint(ctx)
-				cmd := createCommand(ctx, telem.Float64T)
-				key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+		Describe("A save after an ICD edit adds two fields with no default", func() {
+			var (
+				key    task.Key
+				cmd    channel.Channel
+				ic     icd.ICD
+				edited icd.Message
+			)
+			BeforeEach(func(ctx SpecContext) {
+				var m icd.Message
+				ic, m, _ = createSetpoint(ctx)
+				cmd = createCommand(ctx, telem.Float64T)
+				key = MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
 					"targets": []any{
 						messageTarget("plant/x", ic, m, channelBinding(m, 0, cmd)),
 					},
@@ -1314,24 +1319,106 @@ var _ = Describe("Service", func() {
 							),
 						}))
 				})).To(Succeed())
-				edited := retrieveICD(ctx, ic.Key).Messages[0]
-				save := MustSucceed(patch.Begin(patch.Set{
+				edited = retrieveICD(ctx, ic.Key).Messages[0]
+			})
+
+			// save returns the cursors of a save that sends psi as the unit, with the
+			// bindings of mode.
+			save := func(mode ...map[string]any) []patch.Cursor {
+				GinkgoHelper()
+				return []patch.Cursor{MustSucceed(patch.Begin(patch.Set{
 					Path: []string{"config", "targets"},
 					Value: []any{messageTarget(
 						"plant/x",
 						ic,
 						edited,
-						channelBinding(edited, 0, cmd),
-						valueBinding(
-							edited,
-							1,
-							map[string]any{"type": "string", "value": "psi"},
-						),
+						append([]map[string]any{
+							channelBinding(edited, 0, cmd),
+							valueBinding(
+								edited,
+								1,
+								map[string]any{"type": "string", "value": "psi"},
+							),
+						}, mode...)...,
 					)},
-				})).Next()
-				MustSucceed2(svc.Write.Edit(ctx, db, key, "", []patch.Cursor{save}))
-			},
-		)
+				})).Next()}
+			}
+
+			It("Should store a save that fixes one of the two breaks",
+				func(ctx SpecContext) {
+					MustSucceed2(svc.Write.Edit(ctx, db, key, "", save()))
+				},
+			)
+
+			It("Should refuse a save that binds the other field to a channel that "+
+				"cannot write it", func(ctx SpecContext) {
+				Expect(svc.Write.Edit(
+					ctx, db, key, "", save(channelBinding(edited, 2, cmd)),
+				)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("targets.0.message.bindings.2: "+
+						"message Setpoint: field mode: cannot write float64 channels "+
+						"to string fields")),
+				))
+			})
+		})
+
+		It("Should refuse a save that adds a break to a target whose fixed value an "+
+			"ICD edit made stale", func(ctx SpecContext) {
+			ic, m, _ := createSetpoint(
+				ctx,
+				jsonField("unit", "/unit", icd.StringJSONField{}),
+				jsonField("mode", "/mode", icd.StringJSONField{}),
+			)
+			cmd := createCommand(ctx, telem.Float64T)
+			target := func(mode map[string]any) map[string]any {
+				return messageTarget(
+					"plant/x",
+					ic,
+					m,
+					channelBinding(m, 0, cmd),
+					valueBinding(
+						m,
+						1,
+						map[string]any{"type": "string", "value": "psi"},
+					),
+					mode,
+				)
+			}
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"targets": []any{target(valueBinding(
+					m, 2, map[string]any{"type": "string", "value": "auto"},
+				))},
+			}))
+			fields := jsonFields(m)
+			unit := icd.JSONField{Variant: icd.FloatJSONField{}}
+			unit.SetBase(fields[1].Base())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icds.NewWriter(tx).
+					Apply(ctx, ic.Key, icd.NewSetAction(icd.SetPayload{
+						Path: []string{
+							"messages",
+							m.Key.String(),
+							"payload",
+							"fields",
+						},
+						Value: []icd.JSONField{fields[0], unit, fields[2]},
+					}))
+			})).To(Succeed())
+			Expect(taskStatus(ctx, key).Description).
+				To(ContainSubstring("targets.0.message.bindings.1.value: "))
+			save := MustSucceed(patch.Begin(patch.Set{
+				Path:  []string{"config", "targets"},
+				Value: []any{target(channelBinding(m, 2, cmd))},
+			})).Next()
+			Expect(svc.Write.Edit(ctx, db, key, "", []patch.Cursor{save})).
+				Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("targets.0.message.bindings.2: message "+
+					"Setpoint: field mode: cannot write float64 channels to string "+
+					"fields")),
+			))
+		})
 
 		It("Should refuse a save that breaks a target that an ICD edit left whole",
 			func(ctx SpecContext) {
@@ -1459,8 +1546,10 @@ var _ = Describe("Service", func() {
 					)},
 				})).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("targets.0.message: message Setpoint: "+
-						"field "+misspelled.String()+" does not exist")),
+					MatchError(
+						ContainSubstring("targets.0.message.bindings.1: message "+
+							"Setpoint: field "+misspelled.String()+" does not exist"),
+					),
 				))
 			},
 		)
@@ -1480,7 +1569,8 @@ var _ = Describe("Service", func() {
 			st := taskStatus(ctx, key)
 			Expect(st.Variant).To(Equal(status.VariantError))
 			Expect(st.Description).To(ContainSubstring(
-				"targets.0.message: message " + m.Key.String() + " does not exist in ICD",
+				"targets.0.message.message: message " + m.Key.String() +
+					" does not exist in ICD",
 			))
 		})
 	})

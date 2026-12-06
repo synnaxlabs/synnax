@@ -61,9 +61,13 @@ func (r writeResolver) resolve(
 			return r.icds.NewWriter(tx).Create(ctx, &ic)
 		}, nil
 	}
-	keep, err := config.Ratchet(stored, func(c *WriteConfig, keep config.Keep) error {
-		return r.check(ctx, snap, c, keep)
-	})
+	keep, err := config.Ratchet(
+		stored,
+		cfg,
+		func(c *WriteConfig, keep config.Keep) error {
+			return r.check(ctx, snap, c, keep)
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +100,7 @@ func (r writeResolver) checkReferences(
 }
 
 // check checks each enabled endpoint of cfg against its ICD and its channels, read
-// through snap, and goes on past an error of an endpoint that keep keeps.
+// through snap, and goes on past each error that keep keeps.
 func (r writeResolver) check(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -166,7 +170,6 @@ func writesOf(cfg *WriteConfig) ([]write.Write, error) {
 			)
 		case ep.ICD != nil && !ep.Disabled:
 			writes = append(writes, write.Write{
-				Key:     ep.Key,
 				Path:    path,
 				ICD:     *ep.ICD,
 				Message: *ep.Message,

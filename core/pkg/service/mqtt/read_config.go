@@ -80,10 +80,14 @@ func (r readResolver) resolve(
 	name string,
 	stored, cfg *ReadConfig,
 ) (func(context.Context, gorp.Tx) error, error) {
-	keep, err := config.Ratchet(stored, func(c *ReadConfig, keep config.Keep) error {
-		_, err := check(ctx, snap, r.reads, c, nil, nil, keep)
-		return err
-	})
+	keep, err := config.Ratchet(
+		stored,
+		cfg,
+		func(c *ReadConfig, keep config.Keep) error {
+			_, err := check(ctx, snap, r.reads, c, nil, nil, keep)
+			return err
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -166,9 +170,9 @@ func (r readResolver) detachReferences(
 
 // check checks each enabled entry of cfg, in order, against its ICD, from icds or else
 // read through snap, and its channels. enumerations holds the enumerations that a write
-// has yet to create. It goes on past an error of an entry that keep, when not nil,
-// keeps. It returns the Checker that holds the claims of cfg. A task save and a task
-// configure both run it.
+// has yet to create. It goes on past each error that keep, when not nil, keeps. It
+// returns the Checker that holds the claims of cfg. A task save and a task configure
+// both run it.
 func check(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -185,24 +189,27 @@ func check(
 		return read.Checker{}, err
 	}
 	for i, e := range cfg.Entries {
-		var key string
 		switch entry := e.Variant.(type) {
 		case PlainReadEntry:
-			key = entry.Key
 			if !entry.Disabled {
-				err = c.Read(readOf(i, entry))
+				err = c.Read(readOf(i, entry), keep)
 			}
 		case SparkplugReadEntry:
-			key = entry.Key
 			if !entry.Disabled && entry.Channel != 0 {
 				path := []string{"entries", strconv.Itoa(i), "channel"}
-				err = c.Tag(entry.Channel, path, takesTags)
+				if err = c.Tag(
+					entry.Channel,
+					path,
+					takesTags,
+				); keep != nil &&
+					keep(err) {
+					err = nil
+				}
 			}
 		}
-		if err != nil && (keep == nil || !keep(key, err)) {
+		if err != nil {
 			return read.Checker{}, err
 		}
-		err = nil
 	}
 	return c, nil
 }
@@ -233,7 +240,6 @@ func tagsOf(cfg *ReadConfig) []channel.Key {
 // readOf returns the read of e, the plain entry at i of a config.
 func readOf(i int, e PlainReadEntry) read.Read {
 	return read.Read{
-		Key:      e.Key,
 		Path:     []string{"entries", strconv.Itoa(i)},
 		ICD:      e.ICD,
 		Messages: e.Messages,

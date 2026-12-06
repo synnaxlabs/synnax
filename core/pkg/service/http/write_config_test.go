@@ -140,7 +140,7 @@ var _ = Describe("Write config", func() {
 			Expect(svc.Write.Edit(ctx, db, key, "", setEndpoints(stored, added))).
 				Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("endpoints.1.message: message "+
+				MatchError(ContainSubstring("endpoints.1.message.message: message "+
 					m.Key.String()+" does not exist in ICD Plant")),
 			))
 		})
@@ -182,7 +182,7 @@ var _ = Describe("Write config", func() {
 			writeConfigOf(writeEndpoint(ic, lacked, cmd)),
 		)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError("endpoints.0.message: message "+lacked.Key.String()+
+			MatchError("endpoints.0.message.message: message "+lacked.Key.String()+
 				" does not exist in ICD Plant"),
 		))
 	})
@@ -231,7 +231,7 @@ var _ = Describe("Write config", func() {
 					"type": "channel", "field": lacked.String(), "channel": ch.Key(),
 				}
 			},
-			"endpoints.0.message: message Pair: field "+lacked.String()+
+			"endpoints.0.message.bindings.1: message Pair: field "+lacked.String()+
 				" does not exist: validation error",
 		),
 		Entry(
@@ -272,8 +272,8 @@ var _ = Describe("Write config", func() {
 		Expect(svc.Write.Prepare(ctx, db, key, "Valves", stored)).
 			Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(`endpoints.0.message: message PUT /setpoint: field value "" `+
-				`and field unit "/unit" overlap: validation error`),
+			MatchError(`endpoints.0.message.message: message PUT /setpoint: field `+
+				`value "" and field unit "/unit" overlap: validation error`),
 		))
 	})
 
@@ -335,6 +335,7 @@ var _ = Describe("Write config", func() {
 				))
 				p, ok := m.Payload.Variant.(icd.JSONPayload)
 				Expect(ok).To(BeTrue())
+				unit := jsonField("unit", "/unit", icd.StringJSONField{})
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return icdSvc.NewWriter(tx).
 						Apply(ctx, ic.Key, icd.NewSetAction(icd.SetPayload{
@@ -344,17 +345,14 @@ var _ = Describe("Write config", func() {
 								"payload",
 								"fields",
 							},
-							Value: append(
-								slices.Clone(p.Fields),
-								jsonField("unit", "/unit", icd.StringJSONField{}),
-							),
+							Value: append(slices.Clone(p.Fields), unit),
 						}))
 				})).To(Succeed())
 				st := taskStatus(ctx, key)
 				Expect(st.Variant).To(Equal(status.VariantError))
 				Expect(st.Description).To(ContainSubstring(
-					"endpoints.0.message: message Setpoint: field unit: needs a channel or a " +
-						"default",
+					"endpoints.0.message.bindings." + unit.Base().Key.String() +
+						": message Setpoint: field unit: needs a channel or a default",
 				))
 			},
 		)
@@ -415,7 +413,8 @@ var _ = Describe("Write config", func() {
 				st := taskStatus(ctx, key)
 				Expect(st.Variant).To(Equal(status.VariantError))
 				Expect(st.Description).To(ContainSubstring(
-					"endpoints.0.message: message " + m.Key.String() + " does not exist in ICD",
+					"endpoints.0.message.message: message " + m.Key.String() +
+						" does not exist in ICD",
 				))
 			},
 		)
