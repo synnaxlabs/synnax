@@ -1012,6 +1012,61 @@ class TestTranscript:
         ).stdout
         assert json.loads(plain)["result"] == "Lost."
 
+    def test_should_keep_the_output_of_a_run_that_times_out(
+        self, tmp_path: Path
+    ) -> None:
+        fake = tmp_path / "slow-agent"
+        event = json.dumps({"type": "system", "subtype": "init"})
+        fake.write_text(f"#!/bin/sh\necho '{event}'\nsleep 30\n")
+        fake.chmod(0o755)
+        opts = Options(
+            prompt="p", agent="claude", output="report", timeout_minutes=0.02
+        )
+        streams: list[str] = []
+        with pytest.raises(subprocess.TimeoutExpired):
+            run_cli(opts, [str(fake)], env={"PATH": "/usr/bin:/bin"}, streams=streams)
+        assert streams == [event + "\n"]
+
+    def test_should_stop_before_the_agent_with_a_bad_key(
+        self, repo: Path, tmp_path: Path
+    ) -> None:
+        started = tmp_path / "started"
+        fake = tmp_path / "agent"
+        fake.write_text(f"#!/bin/sh\ntouch {started}\n{RESULT} 'Done.'\n")
+        fake.chmod(0o755)
+        key = tmp_path / "key.asc"
+        key.write_text("not a key\n")
+        args = ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
+        args += ["--output", "report"]
+        args += ["--transcript", str(tmp_path / "t.asc"), "--transcript-key", str(key)]
+        with pytest.raises(SystemExit, match="cannot encrypt"):
+            main(args)
+        assert not started.exists()
+
+    def test_should_deliver_the_report_when_the_transcript_fails(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capfd: pytest.CaptureFixture[str],
+        gpg_key: tuple[list[str], Path],
+    ) -> None:
+        _, key = gpg_key
+        output = tmp_path / "github_output"
+        monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+        fake = tmp_path / "agent"
+        fake.write_text(f"#!/bin/sh\nrm {key}\n{RESULT} 'Done.'\n")
+        fake.chmod(0o755)
+        transcript = tmp_path / "transcript.asc"
+        args = ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
+        args += ["--output", "report"]
+        args += ["--transcript", str(transcript), "--transcript-key", str(key)]
+        assert main(args) == 0
+        lines = output.read_text().splitlines()
+        assert lines[1:] == ["Done.", lines[0].removeprefix("report<<")]
+        assert "The transcript was not written" in capfd.readouterr().err
+        assert not transcript.exists()
+
 
 @pytest.mark.skipif(shutil.which("gpg") is None, reason="needs gpg")
 @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")

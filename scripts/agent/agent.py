@@ -46,8 +46,9 @@ agent that ends its turn early then goes on with its task.
 
 --transcript writes the CLI output of each run of the session, encrypted to the GPG
 public key file KEY, to PATH. For Claude Code, that is the stream of every message and
-tool result. The file is written even when the run fails or times out. It takes no
---recipient, whose agent keeps nothing but its report.
+tool result. The file is written even when the run fails or times out. A key that
+cannot encrypt fails the wrapper before the agent starts. It takes no --recipient, whose
+agent keeps nothing but its report.
 
 The last stdout line is the PR URL for pr and comment, and is also written as `pr-url`
 to $GITHUB_OUTPUT when it is set. --dry-run runs the agent but pushes, comments, and
@@ -1034,6 +1035,11 @@ def deliver(argv: Sequence[str]) -> int:
     os.chdir(root)
     if pushes and subprocess.check_output(["git", "status", "--porcelain"], text=True):
         sys.exit("The checkout has uncommitted changes, which would ship with the PR")
+    if opts.transcript_key is not None:
+        try:
+            encrypt("", recipient=opts.transcript_key)
+        except RuntimeError as e:
+            sys.exit(f"--transcript-key cannot encrypt: {e}")
     # The runner deletes RUNNER_TEMP after each job, even a cancelled one.
     out = Path(tempfile.mkdtemp(prefix="agent-", dir=env.get("RUNNER_TEMP")))
     (out / "images").mkdir()
@@ -1115,9 +1121,14 @@ def deliver(argv: Sequence[str]) -> int:
         if stop_refresh is not None:
             stop_refresh()
         if opts.transcript is not None and opts.transcript_key is not None:
-            opts.transcript.write_text(
-                encrypt("".join(streams), recipient=opts.transcript_key)
-            )
+            # The key worked at start, and a lost transcript must not change how the
+            # run ends.
+            try:
+                opts.transcript.write_text(
+                    encrypt("".join(streams), recipient=opts.transcript_key)
+                )
+            except (RuntimeError, OSError) as e:
+                print(f"The transcript was not written: {e}", file=sys.stderr)
     message = read(out / "report.md") or read(out / "last-message.md") or stdout.strip()
 
     images = find_images(opts, out=out)
