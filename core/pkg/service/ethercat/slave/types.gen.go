@@ -151,7 +151,7 @@ type Where struct {
 	// Name selects by name.
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Serial selects by serial.
-	Serial *filter.Ordered[uint32] `json:"serial,omitzero" msgpack:"serial,omitempty"`
+	Serial *filter.Ordered[uint64] `json:"serial,omitzero" msgpack:"serial,omitempty"`
 	// VendorID selects by vendor_id.
 	VendorID *filter.Ordered[uint32] `json:"vendor_id,omitzero" msgpack:"vendor_id,omitempty"`
 	// ProductCode selects by product_code.
@@ -167,7 +167,7 @@ type Identity struct {
 	// Rack is the key of the rack the slave is connected to.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Serial is the serial number of the slave. 0 when the slave reports none.
-	Serial uint32 `json:"serial" msgpack:"serial"`
+	Serial uint64 `json:"serial" msgpack:"serial"`
 	// VendorID is the EtherCAT vendor ID of the slave.
 	VendorID uint32 `json:"vendor_id" msgpack:"vendor_id"`
 	// ProductCode is the product code of the slave.

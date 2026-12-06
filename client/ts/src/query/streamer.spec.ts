@@ -173,6 +173,30 @@ describe("openStreamer", () => {
       await closeStreamer();
     });
 
+    it("resolves applied once each frame received so far has applied", async () => {
+      const gate = Promise.withResolvers<void>();
+      const onChange = vi.fn(async () => await gate.promise);
+      const cache = createCache(
+        createCacheArgs({
+          listeners: createListeners("test", z.number(), onChange),
+          openStreamer: createFrameStreamer([
+            new framer.Frame({ test: new Series([1]) }),
+          ]),
+        }),
+      );
+      await cache.ensureStreaming();
+      await expect.poll(() => onChange.mock.calls.length).toBe(1);
+      let done = false;
+      const applied = cache.applied().then(() => {
+        done = true;
+      });
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(done).toBe(false);
+      gate.resolve();
+      await applied;
+      await cache.close();
+    });
+
     it("delivers a channel's records from one frame as a single batch", async () => {
       const onChange = vi.fn();
       const schema = z.object({ name: z.string() });

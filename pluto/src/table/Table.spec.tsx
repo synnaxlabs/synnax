@@ -354,12 +354,12 @@ describe("Table", () => {
       );
     });
 
-    it("should undo an edit while the focus sits outside the table", async () => {
+    const renderEdited = async (editable: boolean) => {
       const textKey = await createTextTable();
       const c = render(
         <Shortcut.Provider bindings={BINDINGS} os="Linux">
           <Table.Suspended tableKey={textKey}>
-            <Table.Table editable visible />
+            <Table.Table editable={editable} visible />
           </Table.Suspended>
         </Shortcut.Provider>,
         { wrapper },
@@ -377,33 +377,17 @@ describe("Table", () => {
         });
       });
       await waitFor(() => expect(c.getByText("after")).toBeTruthy());
+      return c;
+    };
+
+    it("should undo an edit while the focus sits outside the table", async () => {
+      const c = await renderEdited(true);
       act(pressUndo);
       await waitFor(() => expect(c.getByText("before")).toBeTruthy());
     });
 
     it("should withhold undo from a table that is not editable", async () => {
-      const textKey = await createTextTable();
-      const c = render(
-        <Shortcut.Provider bindings={BINDINGS} os="Linux">
-          <Table.Suspended tableKey={textKey}>
-            <Table.Table visible />
-          </Table.Suspended>
-        </Shortcut.Provider>,
-        { wrapper },
-      );
-      const { result } = renderHook(() => Table.useDispatch(), { wrapper });
-      await waitFor(() => expect(c.getByText("before")).toBeTruthy());
-      await act(async () => {
-        await result.current.dispatchAsync({
-          key: textKey,
-          actions: [
-            table.setCell({
-              cell: { key: "a", config: { variant: "text", value: "after" } },
-            }),
-          ],
-        });
-      });
-      await waitFor(() => expect(c.getByText("after")).toBeTruthy());
+      const c = await renderEdited(false);
       act(pressUndo);
       await act(async () => {});
       expect(c.getByText("after")).toBeTruthy();
