@@ -46,5 +46,5 @@ fi
 if [ -d /home/runner/runners ]; then
     find /home/runner/runners -ignore_readdir_race -path '*/_work' -prune \
         -o -path '*/_diag/*' -type f -mtime +7 \
-        \( -name 'Worker_*.log' -o -path '*/_diag/pages/*' \) -delete
+        \( -name 'Worker_*.log' -o -path '*/_diag/pages/*' \) -exec rm -f {} +
 fi
