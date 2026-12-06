@@ -194,6 +194,16 @@ Config frame() {
     return e;
 }
 
+/// @brief returns a config that reads a binary message named frame with the CAN
+/// identifier id, whose first byte v writes to channel 2.
+Config can_frame(const std::uint32_t id) {
+    auto e = frame();
+    synnax::icd::CANIdentifier can;
+    can.id = id;
+    std::get<synnax::icd::BinaryPayload>(e.ic.messages[0].payload).identifier = can;
+    return e;
+}
+
 /// @brief returns a config that reads a binary message named frame with a multiplexor
 /// in its first byte, and returns the key of the multiplexor.
 std::pair<Config, synnax::icd::FieldKey> multiplexed() {
@@ -214,6 +224,40 @@ TEST(Reader, ReadsBinaryMessage) {
     ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{1, 2}));
     ASSERT_EQ(fr.at<std::int64_t>(1, 0), RECEIVED.nanoseconds());
     ASSERT_EQ(fr.at<double>(2, 0), 7.0);
+}
+
+/// @brief it should read a CAN frame into the channels of the message of its
+/// identifier.
+TEST(Reader, ReadsCANFrameOfItsIdentifier) {
+    auto r = ASSERT_NIL_P(can_frame(0x123).create());
+    x::telem::Frame fr(2);
+    const std::vector<std::uint8_t> payload{7};
+    ASSERT_EQ(ASSERT_NIL_P(r.read(0x123, false, payload, RECEIVED, fr)), 0U);
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{1, 2}));
+    ASSERT_EQ(fr.at<std::int64_t>(1, 0), RECEIVED.nanoseconds());
+    ASSERT_EQ(fr.at<double>(2, 0), 7.0);
+}
+
+/// @brief it should add nothing for a CAN frame whose identifier matches no message.
+TEST(Reader, ReturnsNothingForCANFrameOfOtherIdentifier) {
+    auto r = ASSERT_NIL_P(can_frame(0x123).create());
+    x::telem::Frame fr(2);
+    const std::vector<std::uint8_t> payload{7};
+    ASSERT_FALSE(ASSERT_NIL_P(r.read(0x124, false, payload, RECEIVED, fr)).has_value());
+    ASSERT_FALSE(ASSERT_NIL_P(r.read(0x123, true, payload, RECEIVED, fr)).has_value());
+    ASSERT_TRUE(fr.empty());
+}
+
+/// @brief it should reject a CAN frame when its messages are not binary.
+TEST(Reader, RejectsCANFrameForMessagesThatAreNotBinary) {
+    auto r = ASSERT_NIL_P(reading().create());
+    x::telem::Frame fr(2);
+    const std::vector<std::uint8_t> payload{7};
+    ASSERT_OCCURRED_AS_P(
+        r.read(0x123, false, payload, RECEIVED, fr),
+        x::errors::VALIDATION
+    );
+    ASSERT_TRUE(fr.empty());
 }
 
 /// @brief it should read a text line into the channels of its message.

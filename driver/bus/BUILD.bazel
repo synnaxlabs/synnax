@@ -29,6 +29,7 @@ cc_library(
     deps = [
         ":device",
         ":holders",
+        ":sender",
         ":tasks",
         "//client/cpp/bus",
         "//client/cpp/device",

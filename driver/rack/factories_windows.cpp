@@ -20,4 +20,6 @@ void configure_ni(const Config &config, FactoryList &factories) {
         return ni::Factory::create(config.timing);
     });
 }
+
+void configure_can(const Config &, FactoryList &) {}
 }

@@ -98,6 +98,12 @@ cc_library(
     }) + select({
         "@platforms//os:macos": [],
         "//conditions:default": ["//driver/ni"],
+    }) + select({
+        "@platforms//os:linux": [
+            "//driver/can:socketcan",
+            "//driver/can:tasks",
+        ],
+        "//conditions:default": [],
     }),
 )
 
