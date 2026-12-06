@@ -111,9 +111,11 @@ export const createRack = async (client: Synnax): Promise<rack.Rack> =>
 export const createTypedBroker = async (
   client: Synnax,
   rack: rack.Key,
+  overrides: Partial<mqtt.broker.New> = {},
 ): Promise<mqtt.broker.Broker> =>
   await client.mqtt.brokers.create({
     rack,
     name: uniqueName("mqtt_broker"),
     address: { host: "mqtt.example.com" },
+    ...overrides,
   });
