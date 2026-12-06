@@ -159,10 +159,10 @@ protected:
 public:
     ~Base() override;
 
-    /// @brief implements HardwareInterface to start the NI-DAQmx task.
+    /// @brief implements Hardware to start the NI-DAQmx task.
     x::errors::Error start() override;
 
-    /// @brief implements the HardwareInterface to stop the NI-DAQmx task.
+    /// @brief implements Hardware to stop the NI-DAQmx task.
     x::errors::Error stop() override;
 
     /// @brief aborts the NI-DAQmx task. A blocked read returns at once.

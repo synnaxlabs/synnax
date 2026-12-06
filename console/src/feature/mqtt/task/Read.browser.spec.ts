@@ -40,6 +40,7 @@ import {
   pickMessageFormat,
   pickNewMessage,
   removeField,
+  retrieveNames,
   retrieveStoredStates,
   retype,
   searchMessageFormats,
@@ -51,11 +52,13 @@ import {
   clickFailedDeploy,
   countFailedSaves,
   deployAndAwaitTask,
+  expectRedeployTooltip,
   findDetailsButton,
   findDetailsPane,
   findListButton,
   preloadForms,
   renderTaskFormTab,
+  reportTaskRunning,
   reportTaskStopped,
   START_FAILURE,
   toggleRefused,
@@ -378,6 +381,9 @@ const insertMessage = async (
 const selectOf = (title: string) => new RegExp(`^Message of ${title} `);
 
 const KIND_MATCH: icd.JSONMatch = { type: "string", pointer: "/kind", value: "status" };
+
+const MISSING_TEXT =
+  "The ICD no longer has this message. Pick another message format, or remove it from the task.";
 
 const createTimeChannel = async () =>
   await client.channels.create({
@@ -3372,9 +3378,7 @@ describe("MQTT read form", () => {
       fireEvent.click(
         await screen.findByRole("treeitem", { name: /^Message not found/ }),
       );
-      await screen.findByText(
-        "The ICD has no message for this topic. Add data to make one.",
-      );
+      await screen.findByText(MISSING_TEXT);
       expect(screen.queryByRole("button", { name: "Open in editor" })).toBeNull();
     });
 
@@ -3382,7 +3386,7 @@ describe("MQTT read form", () => {
       { item: "topic", name: /JSON.*plant\/oven/ },
       { item: "message", name: /^Message not found/ },
     ])(
-      "should tell the user to remove a later message that is gone from the $item",
+      "should tell the user how to recover a later message that is gone from the $item",
       async ({ name }) => {
         const entry = await createEntry({
           fields: [createField("temperature", "float")],
@@ -3401,16 +3405,16 @@ describe("MQTT read form", () => {
               icd.remove({ path: ["messages"], key: status.key }),
             ),
         });
-        const removeIt =
-          "The ICD no longer has this message. Remove it from the topic.";
         fireEvent.click(
           await screen.findByRole("treeitem", { name: /^Message not found/ }),
         );
-        await screen.findByText(removeIt);
+        await screen.findByText(MISSING_TEXT);
         const item = screen.getByRole("treeitem", { name });
         const mark = within(item).getByRole("img", { name: "Message not found" });
         fireEvent.pointerOver(mark, { pointerType: "mouse" });
-        expect((await screen.findByRole("tooltip")).textContent).toContain(removeIt);
+        expect((await screen.findByRole("tooltip")).textContent).toContain(
+          MISSING_TEXT,
+        );
       },
     );
 
@@ -5736,6 +5740,50 @@ describe("MQTT read form", () => {
   });
 
   describe("deploying against a live Core", () => {
+    it("should name the ICD of each plain entry in the redeploy tooltip", async () => {
+      const temperature = await createEntry({
+        fields: [createField("temperature", "float")],
+      });
+      const pressure = await createEntry({
+        fields: [createField("pressure", "float")],
+        topic: "plant/press",
+      });
+      const { draft } = await renderRead({
+        entries: [temperature, createTagEntry("level"), pressure],
+      });
+      const [a, b] = await retrieveNames(client, [temperature.icd, pressure.icd]);
+      await reportTaskRunning(client, draft, "stale");
+      await expectRedeployTooltip(
+        `This task or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
+      );
+    });
+
+    it("should keep a failed deploy once the Core rehashes the task for an ICD edit that the deploy saved", async () => {
+      const { container, draft } = await renderRead({
+        fields: [createField("temperature", "float")],
+        bound: {},
+      });
+      await selectField("temperature");
+      const name = await screen.findByDisplayValue("temperature");
+      fireEvent.change(name, { target: { value: "heat" } });
+      fireEvent.blur(name);
+      await clickFailedDeploy(container);
+      // A new client reads the Core, not the cache of the form's client.
+      const core = createTestClient();
+      onTestFinished(async () => await core.close());
+      const stored = await core.tasks.retrieve({ key: draft.key });
+      expect(stored.configHash).not.toBe(draft.configHash);
+      await waitFor(async () =>
+        expect((await client.tasks.retrieve({ key: draft.key })).configHash).toBe(
+          stored.configHash,
+        ),
+      );
+      await act(async () => {});
+      expect(
+        within(container).getByText(`The task reads no fields of ${TOPIC}`),
+      ).toBeTruthy();
+    });
+
     it("should not deploy while the message format holds an invalid edit", async () => {
       const { container, dev } = await renderRead({
         fields: [createField("temperature", "float")],

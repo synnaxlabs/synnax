@@ -20,6 +20,8 @@ import (
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
@@ -38,6 +40,10 @@ var _ = Describe("Access", func() {
 			status.OpenService(ctx, status.ServiceConfig{DB: node.DB}),
 		)
 		DeferCleanup(func() { Expect(statuses.Close()).To(Succeed()) })
+		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        node.DB,
+			NameRules: channeltestutil.NameRules(),
+		}))
 		channels = MustSucceed(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
@@ -45,6 +51,7 @@ var _ = Describe("Access", func() {
 			DB:      node.DB,
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
+			Group:   groups,
 			AnnounceLinked: func(
 				ctx context.Context,
 				tx gorp.Tx,

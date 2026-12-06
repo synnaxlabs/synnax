@@ -231,15 +231,9 @@ TEST_F(SchedulerTest, ReFiresAnEntryNodeWhenItsScopeReActivates) {
     t.on = ir::Handle{"A", "output"};
     t.target = exit_target();
     auto main = sequential_scope("main", {ir::scope_member(std::move(first))}, {t});
-    main.activations = {
-        {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
-    };
-    auto program = program_of(
-        {ir_node("trigger", {"output"}), ir_node("A", {"output"})},
-        {},
-        root_scope({ir::node_member("trigger"), ir::scope_member(std::move(main))})
+    const auto s = build(
+        triggered_program({ir_node("A", {"output"})}, std::move(main))
     );
-    const auto s = build(std::move(program));
     s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
     EXPECT_EQ(entry_node.next_called, 1);
     s->next(
@@ -293,15 +287,7 @@ TEST_F(SchedulerTest, RunsAnEntrySequentialFlowStepOnceWhileTheStepStaysActive) 
     mock("trigger", {true});
     auto &step = mock("step");
     auto main = sequential_scope("main", {ir::node_member("step")});
-    main.activations = {
-        {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
-    };
-    auto program = program_of(
-        {ir_node("trigger", {"output"}), ir_node("step")},
-        {},
-        root_scope({ir::node_member("trigger"), ir::scope_member(std::move(main))})
-    );
-    const auto s = build(std::move(program));
+    const auto s = build(triggered_program({ir_node("step")}, std::move(main)));
     s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
     s->next(
         {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
@@ -329,15 +315,9 @@ TEST_F(SchedulerTest, CompletesAStepWithoutOutputsOncePerActivation) {
         {ir::scope_member(std::move(only_scope))},
         {done_transition("only_node", exit_target())}
     );
-    main.activations = {
-        {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
-    };
-    auto program = program_of(
-        {ir_node("trigger", {"output"}), reader_node("only_node")},
-        {},
-        root_scope({ir::node_member("trigger"), ir::scope_member(std::move(main))})
+    const auto s = build(
+        triggered_program({reader_node("only_node")}, std::move(main))
     );
-    const auto s = build(std::move(program));
     s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
     EXPECT_EQ(only.next_called, 1);
     s->next(

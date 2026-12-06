@@ -51,6 +51,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: dist.DB,
 	}))
+	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        dist.DB,
+		NameRules: channeltestutil.NameRules(),
+	}))
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: dist.Channel,
 		TS:      dist.Storage.TS,
@@ -58,10 +62,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:      dist.DB,
 		HostKey: dist.Identity.HostKey,
 		Status:  statusSvc,
-	}))
-	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        dist.DB,
-		NameRules: channeltestutil.NameRules(),
+		Group:   groups,
 	}))
 	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      dist.DB,

@@ -52,6 +52,7 @@ func openService(ctx context.Context, node testutil.Node) (
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groups,
 	})), groups
 }
 

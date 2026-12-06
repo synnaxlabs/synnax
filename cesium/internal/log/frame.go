@@ -12,6 +12,7 @@ package log
 import (
 	"bytes"
 	"encoding/binary"
+	"io"
 
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
@@ -33,7 +34,8 @@ const (
 	FrameHeaderSize = 32
 	// MaxFrame is the largest frame, its header included.
 	MaxFrame = 16 << 20
-	// DeleteReserve is the space at the end of a log file that only deletes may use.
+	// DeleteReserve is the space at the end of a log file that only deletes and
+	// Restarts may use.
 	DeleteReserve = 1 << 20
 
 	headerVersion uint16 = 1
@@ -70,6 +72,31 @@ func (h Header) Encode(offset uint64) []byte {
 	crc := place.Log(h.DB, h.Generation, offset, headerVersion).Sum(b[:60])
 	binary.LittleEndian.PutUint32(b[60:], crc)
 	return b
+}
+
+// CRC returns the crc field of the copy of h at offset 0, which the first frame of the
+// log links to.
+func (h Header) CRC() uint32 {
+	return binary.LittleEndian.Uint32(h.Encode(0)[HeaderSize-4:])
+}
+
+// WriteHeader writes both copies of h to the start of the log file f. It does not sync
+// f.
+func WriteHeader(f io.WriterAt, h Header) error {
+	if _, err := f.WriteAt(h.Encode(0), 0); err != nil {
+		return err
+	}
+	_, err := f.WriteAt(h.Encode(HeaderCopy), HeaderCopy)
+	return err
+}
+
+// HeaderDB returns the database identity that the header at the start of b names, with
+// no check of the header, and false when b is shorter than a header.
+func HeaderDB(b []byte) (uint64, bool) {
+	if len(b) < HeaderSize {
+		return 0, false
+	}
+	return binary.LittleEndian.Uint64(b[16:]), true
 }
 
 // DecodeHeader decodes the copy of the header at offset from the start of b, for the
@@ -155,6 +182,19 @@ func (f *Frame) Append(dst []byte, db, generation, offset uint64) []byte {
 	f.CRC = place.Log(db, generation, offset, headerVersion).Sum(dst[start+8:])
 	binary.LittleEndian.PutUint32(dst[start+4:], f.CRC)
 	return dst
+}
+
+// FrameSize returns the size of the frame whose header starts b, and true, when b holds
+// a frame magic and a length within MaxFrame. It checks no checksum.
+func FrameSize(b []byte) (int, bool) {
+	if len(b) < FrameHeaderSize || binary.LittleEndian.Uint32(b) != frameMagic {
+		return 0, false
+	}
+	size := uint64(binary.LittleEndian.Uint32(b[8:]))
+	if size > MaxFrame-FrameHeaderSize {
+		return 0, false
+	}
+	return FrameHeaderSize + int(size), true
 }
 
 // DecodeFrame decodes the frame at offset of the log of generation in database db from

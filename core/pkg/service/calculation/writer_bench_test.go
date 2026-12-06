@@ -19,6 +19,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/telem"
@@ -34,6 +36,13 @@ func benchServices(b *testing.B) (*calculation.Service, *gorp.DB) {
 	if err != nil {
 		b.Fatalf("failed to open status service: %v", err)
 	}
+	groups, err := group.OpenService(b.Context(), group.ServiceConfig{
+		DB:        node.DB,
+		NameRules: channeltestutil.NameRules(),
+	})
+	if err != nil {
+		b.Fatalf("failed to open group service: %v", err)
+	}
 	channels, err := channel.OpenService(b.Context(), channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
@@ -41,6 +50,7 @@ func benchServices(b *testing.B) (*calculation.Service, *gorp.DB) {
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statuses,
+		Group:   groups,
 	})
 	if err != nil {
 		b.Fatalf("failed to open channel service: %v", err)
@@ -53,7 +63,7 @@ func benchServices(b *testing.B) (*calculation.Service, *gorp.DB) {
 		b.Fatalf("failed to open calculation service: %v", err)
 	}
 	b.Cleanup(func() {
-		if err := (io.MultiCloser{node, svc, channels, statuses}).Close(); err != nil {
+		if err := (io.MultiCloser{node, svc, channels, groups, statuses}).Close(); err != nil {
 			b.Errorf("failed to close: %v", err)
 		}
 	})

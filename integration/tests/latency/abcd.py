@@ -56,7 +56,6 @@ class Abcd(Latency):
         self.log("WARNING (⚠️): This test does not have any reporting.")
         self.configure(loop_rate=0.01, manual_timeout=15)
 
-        # Get mode from matrix parameters
         self.mode = param(self.params, "mode", "")
         if not self.mode:
             raise ValueError("Missing required parameter 'mode' from matrix")

@@ -324,6 +324,25 @@ class TestRangeClient:
         assert rng.name == two_ranges[0].name
         assert rng.key == two_ranges[0].key
 
+    def test_create_range_retrieve_if_name_exists_time_range_match(
+        self, client: sy.Synnax
+    ) -> None:
+        """Should retrieve the range of a passed range whose name and time range
+        match, when several ranges have the name"""
+        name = random_name()
+        now = sy.TimeStamp.now()
+        tr = now.span_range(sy.TimeSpan.SECOND)
+        created = client.ranges.create(
+            [
+                sy.Range(name=name, time_range=tr),
+                sy.Range(name=name, time_range=now.span_range(2 * sy.TimeSpan.SECOND)),
+            ]
+        )
+        rng = client.ranges.create(
+            sy.Range(name=name, time_range=tr), retrieve_if_name_exists=True
+        )
+        assert rng.key == created[0].key
+
     def test_create_retrieve_if_name_exists_no_time_range_match(
         self, client: sy.Synnax
     ) -> None:

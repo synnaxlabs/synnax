@@ -26,7 +26,9 @@ import (
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/graph"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/diagnostics"
@@ -55,6 +57,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: node.DB,
 	}))
+	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        node.DB,
+		NameRules: channeltestutil.NameRules(),
+	}))
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
@@ -62,6 +68,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	creator = calctestutil.Creator{
 		DB:      db,
@@ -73,7 +80,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}
 })
 
-// rename gives the channel with key the name name.
 // add adds ch to g with the calculation that writes it.
 func add(ctx context.Context, g *graph.Graph, ch channel.Channel) error {
 	GinkgoHelper()
@@ -86,6 +92,7 @@ func update(ctx context.Context, g *graph.Graph, ch channel.Channel) error {
 	return g.Update(ctx, ch, MustSucceed(creator.CalculationOf(ctx, ch.Key())))
 }
 
+// rename gives the channel with key the name name.
 func rename(ctx context.Context, key channel.Key, name string) {
 	GinkgoHelper()
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

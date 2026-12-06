@@ -54,6 +54,7 @@ var _ = Describe("Folder", func() {
 			DB:      node.DB,
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
+			Group:   groups,
 			Framer:  node.Framer,
 		}))
 		calcs := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{

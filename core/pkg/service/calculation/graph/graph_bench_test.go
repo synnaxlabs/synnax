@@ -47,6 +47,10 @@ func openBenchEnv(b *testing.B) benchEnv {
 	node := testutil.OpenNode(ctx)
 	labels := lo.Must(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
 	statuses := lo.Must(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
+	groups := lo.Must(group.OpenService(ctx, group.ServiceConfig{
+		DB:        node.DB,
+		NameRules: channeltestutil.NameRules(),
+	}))
 	channels := lo.Must(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
@@ -54,19 +58,16 @@ func openBenchEnv(b *testing.B) benchEnv {
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statuses,
+		Group:   groups,
 	}))
 	calcs := lo.Must(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      node.DB,
 		Channel: channels,
 	}))
-	groups := lo.Must(group.OpenService(ctx, group.ServiceConfig{
-		DB:        node.DB,
-		NameRules: channeltestutil.NameRules(),
-	}))
 	b.Cleanup(func() {
-		lo.Must0(groups.Close())
 		lo.Must0(calcs.Close())
 		lo.Must0(channels.Close())
+		lo.Must0(groups.Close())
 		lo.Must0(statuses.Close())
 		lo.Must0(labels.Close())
 		lo.Must0(node.Close())

@@ -28,7 +28,7 @@
 // Example usage:
 //
 //	// Create root context
-//	rootCtx := context.CreateRoot(stdContext, program, resolver)
+//	rootCtx := context.NewRoot(stdContext, program, root)
 //
 //	// Create child context with different AST node
 //	funcCtx := rootCtx.Child(functionDecl)
@@ -371,7 +371,7 @@ func (c Context[AST]) ScopedKey(prefix string, node antlr.ParserRuleContext) str
 //
 // The root parameter is the pre-built program root. Callers in the consumer
 // layer (LSP, compiler, graph mode, services) build it via symbol.NewRoot
-// with any external (DynamicResolver / channel) resolution before passing
+// with any external (symbol.Resolver / channel) resolution before passing
 // it in. The analyzer does not know about STL or external services; it
 // only walks the scope tree it is given.
 //

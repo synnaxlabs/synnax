@@ -38,6 +38,7 @@ import {
   pickMessage,
   pickMessageFormat,
   removeField,
+  retrieveNames,
   retype,
   selectedIn,
   setField,
@@ -47,12 +48,14 @@ import {
   clickDeploy,
   countFailedSaves,
   deployAndAwaitTask,
+  expectRedeployTooltip,
   findDetailsButton,
   findDetailsPane,
   findListButton,
   preloadForms,
   renderTaskFormTab,
   type RenderTaskFormTabOptions,
+  reportTaskRunning,
   selectFromDropdown,
   toggleRefused,
 } from "@/platform/task/testutil";
@@ -550,6 +553,21 @@ describe("MQTT Write form", () => {
       );
       expect(await messageNameOf(draft.key)).toBe(message.name);
     });
+  });
+
+  it("should name the ICD of each plain target in the redeploy tooltip", async () => {
+    const first = await createPlainTarget("p1", "plant/a/set");
+    const second = await createPlainTarget("p2", "plant/b/set");
+    const { draft } = await renderWrite([
+      first,
+      createTagTarget("s1", "setpoint"),
+      second,
+    ]);
+    const [a, b] = await retrieveNames(client, [first.icd, second.icd]);
+    await reportTaskRunning(client, draft, "stale");
+    await expectRedeployTooltip(
+      `This task or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
+    );
   });
 
   describe("Sparkplug B targets", () => {

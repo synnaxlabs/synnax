@@ -182,7 +182,8 @@ type ServiceConfig[E gorp.Entry[uuid.UUID]] struct {
 	HashedTables []string
 	// CheckReferences returns an error wrapping validate.ErrValidation when e no longer
 	// fits the records of HashedTables that it references, read through snap. It
-	// writes nothing.
+	// writes nothing. The task status shows the error without its path, so the error
+	// names what it is about.
 	//
 	// [OPTIONAL] - nil when e fits any record that it references.
 	CheckReferences func(ctx context.Context, snap gorp.Snapshot, e *E) error

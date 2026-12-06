@@ -57,7 +57,7 @@ type Iterator struct {
 	rewrites uint64
 	// valid stores whether the iterator is currently valid.
 	valid bool
-	// closed stores whether the iterator is still open
+	// closed is true once the iterator is closed.
 	closed bool
 }
 
@@ -84,15 +84,6 @@ func (i *Iterator) SeekFirst(ctx context.Context) bool {
 		return false
 	}
 	return i.SeekGE(ctx, i.Bounds.Start)
-}
-
-// SeekLast seeks to the last domain in the iterator's bounds. If no such domain exists,
-// SeekLast returns false.
-func (i *Iterator) SeekLast(ctx context.Context) bool {
-	if i.closed {
-		return false
-	}
-	return i.SeekLE(ctx, i.Bounds.End-1)
 }
 
 // SeekLE seeks to the domain whose TimeRange contain the provided timestamp. If no such
@@ -137,8 +128,6 @@ func (i *Iterator) Prev() bool {
 // not accumulated an error. Returns false otherwise.
 func (i *Iterator) Valid() bool { return i.valid }
 
-func (i *Iterator) Position() uint32 { return uint32(i.position) }
-
 // TimeRange returns the time interval occupied by current domain.
 func (i *Iterator) TimeRange() telem.TimeRange { return i.currPtr.TimeRange }
 
@@ -146,11 +135,15 @@ func (i *Iterator) TimeRange() telem.TimeRange { return i.currPtr.TimeRange }
 // domain. The returned Reader is not safe for concurrent use, but it is safe to have
 // multiple Readers open over the same domain. Note that the caller is responsible for
 // closing the reader.
-func (i *Iterator) OpenReader(ctx context.Context) (*Reader, error) {
+func (i *Iterator) OpenReader(ctx context.Context) (RangeReader, error) {
 	if i.closed {
 		return nil, ErrIteratorClosed
 	}
-	return i.db.newReader(ctx, i.currPtr, i.rewrites)
+	r, err := i.db.newReader(ctx, i.currPtr, i.rewrites)
+	if err != nil {
+		return nil, err
+	}
+	return r, nil
 }
 
 // Size returns the number of bytes occupied by the telemetry in the current domain.

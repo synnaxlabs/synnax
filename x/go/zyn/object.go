@@ -200,7 +200,6 @@ func (o ObjectZ) Parse(data, dest any) error {
 	if err := o.validateDestination(destVal); err != nil {
 		return err
 	}
-	// Handle nil data for optional fields
 	if data == nil {
 		if o.optional {
 			return nil
@@ -242,9 +241,8 @@ func (o ObjectZ) Validate(data any) error {
 	return err
 }
 
-// Object creates a new object schema with the given fields. This is the entry point for
-// creating object validation schemas. The fields parameter maps field names to their
-// validation schemas.
+// Object creates a new object schema with the given fields. The fields parameter maps
+// field names to their validation schemas.
 func Object(fields map[string]Schema) ObjectZ {
 	o := ObjectZ{
 		dataType:     ObjectT,

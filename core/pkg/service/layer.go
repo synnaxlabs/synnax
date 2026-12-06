@@ -546,6 +546,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		ValidateNames:   cfg.ValidateChannelNames,
 		Retargets:       policies.Retargets,
 		Status:          l.Status,
+		Group:           l.Group,
 		// The calculation service opens after this one, so an announce reads it as it
 		// runs.
 		AnnounceLinked: func(
