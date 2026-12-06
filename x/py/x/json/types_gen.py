@@ -30,15 +30,33 @@ class InferredField(BaseModel):
             at it.
         sample: Is the start of the JSON text of the last value of the field: at most 64
             bytes, cut at a rune boundary.
+        constant: Is true when every document of the shape holds one value at the field,
+            not null, whose whole JSON text is sample. Numbers that are equal are one
+            value.
     """
 
-    pointer: str
+    pointer: payload.Pointer
     kind: payload.Kind
     type: payload.JSONType
     time_format: payload.TimeFormat | None = None
     enum_labels: list[str] = Field(default_factory=list)
     optional: bool
     sample: str
+    constant: bool = False
+
+
+class InferredContainer(BaseModel):
+    """Is an array, or an object that holds no field or container, that inference found
+    in a set of JSON documents.
+
+    Attributes:
+        pointer: Is the JSON Pointer of the container.
+        optional: Is true when some documents of the shape lack the container or hold
+            null at it.
+    """
+
+    pointer: payload.Pointer
+    optional: bool
 
 
 class Shape(BaseModel):
@@ -48,9 +66,9 @@ class Shape(BaseModel):
         sources: Are the sources of the documents, such as record keys, in the order
             first seen.
         fields: Are the fields of the documents, in the order first seen.
-        containers: Are the pointers of the arrays of the documents, and of the objects
-            that hold no field or container, in the order first seen. Inference reads no
-            field inside a container.
+        containers: Are the arrays of the documents, and the objects that hold no field
+            or container, in the order first seen. Inference reads no field inside a
+            container.
         index: Is the pointer of the timestamp field that indexes the documents. Absent
             when no field can.
         present: Is the pointer of the field, or else of the container, that only the
@@ -61,7 +79,7 @@ class Shape(BaseModel):
 
     sources: list[str] = Field(default_factory=list)
     fields: list[InferredField] = Field(default_factory=list)
-    containers: list[str] = Field(default_factory=list)
-    index: str | None = None
-    present: str | None = None
+    containers: list[InferredContainer] = Field(default_factory=list)
+    index: payload.Pointer | None = None
+    present: payload.Pointer | None = None
     count: int = Field(ge=0, le=4294967295)

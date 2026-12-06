@@ -65,10 +65,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Certificate: svc.Certificate,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:    node.DB,
-		RBAC:  svc.RBAC,
-		Held:  apiauth.HeldTables(),
-		Owned: apicertificate.OwnedTables(),
+		Holders: svc.TaskHolders,
+		DB:      node.DB,
+		RBAC:    svc.RBAC,
+		Held:    apiauth.HeldTables(),
+		Owned:   apicertificate.OwnedTables(),
 	}))
 	create = bind.Write(binder, apiSvc.Create)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)

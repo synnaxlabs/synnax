@@ -12,6 +12,7 @@
 package pb
 
 import (
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/json"
 	payloadpb "github.com/synnaxlabs/x/payload/pb"
 )
@@ -31,6 +32,7 @@ func InferredFieldToPB(r json.InferredField) (*InferredField, error) {
 		EnumLabels: r.EnumLabels,
 		Optional:   r.Optional,
 		Sample:     r.Sample,
+		Constant:   r.Constant,
 		Kind:       kindVal,
 		Type:       typeVal,
 	}
@@ -45,11 +47,15 @@ func InferredFieldToPB(r json.InferredField) (*InferredField, error) {
 }
 
 // InferredFieldFromPB converts InferredField to InferredField.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func InferredFieldFromPB(pb *InferredField) (json.InferredField, error) {
 	var r json.InferredField
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
 	r.Kind, err = payloadpb.KindFromPB(pb.Kind)
 	if err != nil {
@@ -63,6 +69,7 @@ func InferredFieldFromPB(pb *InferredField) (json.InferredField, error) {
 	r.EnumLabels = pb.EnumLabels
 	r.Optional = pb.Optional
 	r.Sample = pb.Sample
+	r.Constant = pb.Constant
 	if pb.TimeFormat != nil {
 		val, err := payloadpb.TimeFormatFromPB(*pb.TimeFormat)
 		if err != nil {
@@ -70,6 +77,7 @@ func InferredFieldFromPB(pb *InferredField) (json.InferredField, error) {
 		}
 		r.TimeFormat = &val
 	}
+	defaults.FillGroups(&r)
 	return r, nil
 }
 
@@ -99,17 +107,67 @@ func InferredFieldsFromPB(pbs []*InferredField) ([]json.InferredField, error) {
 	return result, nil
 }
 
+// InferredContainerToPB converts InferredContainer to InferredContainer.
+func InferredContainerToPB(r json.InferredContainer) (*InferredContainer, error) {
+	pb := &InferredContainer{
+		Pointer:  r.Pointer,
+		Optional: r.Optional,
+	}
+	return pb, nil
+}
+
+// InferredContainerFromPB converts InferredContainer to InferredContainer.
+func InferredContainerFromPB(pb *InferredContainer) (json.InferredContainer, error) {
+	var r json.InferredContainer
+	if pb == nil {
+		return r, nil
+	}
+	r.Pointer = pb.Pointer
+	r.Optional = pb.Optional
+	return r, nil
+}
+
+// InferredContainersToPB converts a slice of InferredContainer to InferredContainer.
+func InferredContainersToPB(rs []json.InferredContainer) ([]*InferredContainer, error) {
+	result := make([]*InferredContainer, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = InferredContainerToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// InferredContainersFromPB converts a slice of InferredContainer to InferredContainer.
+func InferredContainersFromPB(pbs []*InferredContainer) ([]json.InferredContainer, error) {
+	result := make([]json.InferredContainer, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = InferredContainerFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
 // ShapeToPB converts Shape to Shape.
 func ShapeToPB(r json.Shape) (*Shape, error) {
 	fieldsVal, err := InferredFieldsToPB(r.Fields)
 	if err != nil {
 		return nil, err
 	}
+	containersVal, err := InferredContainersToPB(r.Containers)
+	if err != nil {
+		return nil, err
+	}
 	pb := &Shape{
 		Sources:    r.Sources,
-		Containers: r.Containers,
 		Count:      r.Count,
 		Fields:     fieldsVal,
+		Containers: containersVal,
 	}
 	if r.Index != nil {
 		pb.Index = r.Index
@@ -131,8 +189,11 @@ func ShapeFromPB(pb *Shape) (json.Shape, error) {
 	if err != nil {
 		return json.Shape{}, err
 	}
+	r.Containers, err = InferredContainersFromPB(pb.Containers)
+	if err != nil {
+		return json.Shape{}, err
+	}
 	r.Sources = pb.Sources
-	r.Containers = pb.Containers
 	r.Count = pb.Count
 	if pb.Index != nil {
 		r.Index = pb.Index

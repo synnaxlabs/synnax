@@ -47,6 +47,7 @@ InferredField::to_proto() const {
         pb.add_enum_labels(item);
     pb.set_optional(this->optional);
     pb.set_sample(this->sample);
+    pb.set_constant(this->constant);
     return {pb, x::errors::NIL};
 }
 
@@ -73,6 +74,23 @@ InferredField::from_proto(const ::x::json::pb::InferredField &pb) {
         cpp.enum_labels.push_back(item);
     cpp.optional = pb.optional();
     cpp.sample = pb.sample();
+    cpp.constant = pb.constant();
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::x::json::pb::InferredContainer, x::errors::Error>
+InferredContainer::to_proto() const {
+    ::x::json::pb::InferredContainer pb;
+    pb.set_pointer(this->pointer);
+    pb.set_optional(this->optional);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<InferredContainer, x::errors::Error>
+InferredContainer::from_proto(const ::x::json::pb::InferredContainer &pb) {
+    InferredContainer cpp;
+    cpp.pointer = pb.pointer();
+    cpp.optional = pb.optional();
     return {cpp, x::errors::NIL};
 }
 
@@ -85,8 +103,11 @@ inline std::pair<::x::json::pb::Shape, x::errors::Error> Shape::to_proto() const
         if (err) return {{}, err};
         *pb.add_fields() = v;
     }
-    for (const auto &item: this->containers)
-        pb.add_containers(item);
+    for (const auto &item: this->containers) {
+        auto [v, err] = item.to_proto();
+        if (err) return {{}, err};
+        *pb.add_containers() = v;
+    }
     if (this->index.has_value()) pb.set_index(*this->index);
     if (this->present.has_value()) pb.set_present(*this->present);
     pb.set_count(this->count);
@@ -100,8 +121,11 @@ Shape::from_proto(const ::x::json::pb::Shape &pb) {
         cpp.sources.push_back(item);
     if (auto err = x::pb::from_proto_repeated<InferredField>(cpp.fields, pb.fields()))
         return {{}, err};
-    for (const auto &item: pb.containers())
-        cpp.containers.push_back(item);
+    if (auto err = x::pb::from_proto_repeated<InferredContainer>(
+            cpp.containers,
+            pb.containers()
+        ))
+        return {{}, err};
     if (pb.has_index()) cpp.index = pb.index();
     if (pb.has_present()) cpp.present = pb.present();
     cpp.count = pb.count();

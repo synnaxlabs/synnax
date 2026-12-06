@@ -52,7 +52,10 @@ type InferredField struct {
 	Optional bool `protobuf:"varint,6,opt,name=optional,proto3" json:"optional,omitempty"`
 	// sample is the start of the JSON text of the last value of the field: at most 64
 	// bytes, cut at a rune boundary.
-	Sample        string `protobuf:"bytes,7,opt,name=sample,proto3" json:"sample,omitempty"`
+	Sample string `protobuf:"bytes,7,opt,name=sample,proto3" json:"sample,omitempty"`
+	// constant is true when every document of the shape holds one value at the field, not
+	// null, whose whole JSON text is sample. Numbers that are equal are one value.
+	Constant      bool `protobuf:"varint,8,opt,name=constant,proto3" json:"constant,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -136,6 +139,70 @@ func (x *InferredField) GetSample() string {
 	return ""
 }
 
+func (x *InferredField) GetConstant() bool {
+	if x != nil {
+		return x.Constant
+	}
+	return false
+}
+
+// InferredContainer is an array, or an object that holds no field or container, that
+// inference found in a set of JSON documents.
+type InferredContainer struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// pointer is the JSON Pointer of the container.
+	Pointer string `protobuf:"bytes,1,opt,name=pointer,proto3" json:"pointer,omitempty"`
+	// optional is true when some documents of the shape lack the container or hold null
+	// at it.
+	Optional      bool `protobuf:"varint,2,opt,name=optional,proto3" json:"optional,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InferredContainer) Reset() {
+	*x = InferredContainer{}
+	mi := &file_x_go_json_pb_json_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InferredContainer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InferredContainer) ProtoMessage() {}
+
+func (x *InferredContainer) ProtoReflect() protoreflect.Message {
+	mi := &file_x_go_json_pb_json_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InferredContainer.ProtoReflect.Descriptor instead.
+func (*InferredContainer) Descriptor() ([]byte, []int) {
+	return file_x_go_json_pb_json_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *InferredContainer) GetPointer() string {
+	if x != nil {
+		return x.Pointer
+	}
+	return ""
+}
+
+func (x *InferredContainer) GetOptional() bool {
+	if x != nil {
+		return x.Optional
+	}
+	return false
+}
+
 // Shape is the layout of one cluster of JSON documents, from one or more sources.
 type Shape struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -144,10 +211,9 @@ type Shape struct {
 	Sources []string `protobuf:"bytes,1,rep,name=sources,proto3" json:"sources,omitempty"`
 	// fields are the fields of the documents, in the order first seen.
 	Fields []*InferredField `protobuf:"bytes,2,rep,name=fields,proto3" json:"fields,omitempty"`
-	// containers are the pointers of the arrays of the documents, and of the objects that
-	// hold no field or container, in the order first seen. Inference reads no field
-	// inside a container.
-	Containers []string `protobuf:"bytes,3,rep,name=containers,proto3" json:"containers,omitempty"`
+	// containers are the arrays of the documents, and the objects that hold no field or
+	// container, in the order first seen. Inference reads no field inside a container.
+	Containers []*InferredContainer `protobuf:"bytes,3,rep,name=containers,proto3" json:"containers,omitempty"`
 	// index is the pointer of the timestamp field that indexes the documents. Absent when
 	// no field can.
 	Index *string `protobuf:"bytes,4,opt,name=index,proto3,oneof" json:"index,omitempty"`
@@ -163,7 +229,7 @@ type Shape struct {
 
 func (x *Shape) Reset() {
 	*x = Shape{}
-	mi := &file_x_go_json_pb_json_proto_msgTypes[1]
+	mi := &file_x_go_json_pb_json_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -175,7 +241,7 @@ func (x *Shape) String() string {
 func (*Shape) ProtoMessage() {}
 
 func (x *Shape) ProtoReflect() protoreflect.Message {
-	mi := &file_x_go_json_pb_json_proto_msgTypes[1]
+	mi := &file_x_go_json_pb_json_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -188,7 +254,7 @@ func (x *Shape) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Shape.ProtoReflect.Descriptor instead.
 func (*Shape) Descriptor() ([]byte, []int) {
-	return file_x_go_json_pb_json_proto_rawDescGZIP(), []int{1}
+	return file_x_go_json_pb_json_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *Shape) GetSources() []string {
@@ -205,7 +271,7 @@ func (x *Shape) GetFields() []*InferredField {
 	return nil
 }
 
-func (x *Shape) GetContainers() []string {
+func (x *Shape) GetContainers() []*InferredContainer {
 	if x != nil {
 		return x.Containers
 	}
@@ -237,7 +303,7 @@ var File_x_go_json_pb_json_proto protoreflect.FileDescriptor
 
 const file_x_go_json_pb_json_proto_rawDesc = "" +
 	"\n" +
-	"\x17x/go/json/pb/json.proto\x12\tx.json.pb\x1a\x1dx/go/payload/pb/payload.proto\"\xa2\x02\n" +
+	"\x17x/go/json/pb/json.proto\x12\tx.json.pb\x1a\x1dx/go/payload/pb/payload.proto\"\xbe\x02\n" +
 	"\rInferredField\x12\x18\n" +
 	"\apointer\x18\x01 \x01(\tR\apointer\x12&\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x12.x.payload.pb.KindR\x04kind\x12*\n" +
@@ -247,13 +313,17 @@ const file_x_go_json_pb_json_proto_rawDesc = "" +
 	"\venum_labels\x18\x05 \x03(\tR\n" +
 	"enumLabels\x12\x1a\n" +
 	"\boptional\x18\x06 \x01(\bR\boptional\x12\x16\n" +
-	"\x06sample\x18\a \x01(\tR\x06sampleB\x0e\n" +
-	"\f_time_format\"\xd9\x01\n" +
+	"\x06sample\x18\a \x01(\tR\x06sample\x12\x1a\n" +
+	"\bconstant\x18\b \x01(\bR\bconstantB\x0e\n" +
+	"\f_time_format\"I\n" +
+	"\x11InferredContainer\x12\x18\n" +
+	"\apointer\x18\x01 \x01(\tR\apointer\x12\x1a\n" +
+	"\boptional\x18\x02 \x01(\bR\boptional\"\xf7\x01\n" +
 	"\x05Shape\x12\x18\n" +
 	"\asources\x18\x01 \x03(\tR\asources\x120\n" +
-	"\x06fields\x18\x02 \x03(\v2\x18.x.json.pb.InferredFieldR\x06fields\x12\x1e\n" +
+	"\x06fields\x18\x02 \x03(\v2\x18.x.json.pb.InferredFieldR\x06fields\x12<\n" +
 	"\n" +
-	"containers\x18\x03 \x03(\tR\n" +
+	"containers\x18\x03 \x03(\v2\x1c.x.json.pb.InferredContainerR\n" +
 	"containers\x12\x19\n" +
 	"\x05index\x18\x04 \x01(\tH\x00R\x05index\x88\x01\x01\x12\x1d\n" +
 	"\apresent\x18\x05 \x01(\tH\x01R\apresent\x88\x01\x01\x12\x14\n" +
@@ -275,24 +345,26 @@ func file_x_go_json_pb_json_proto_rawDescGZIP() []byte {
 	return file_x_go_json_pb_json_proto_rawDescData
 }
 
-var file_x_go_json_pb_json_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_x_go_json_pb_json_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
 var file_x_go_json_pb_json_proto_goTypes = []any{
-	(*InferredField)(nil), // 0: x.json.pb.InferredField
-	(*Shape)(nil),         // 1: x.json.pb.Shape
-	(pb.Kind)(0),          // 2: x.payload.pb.Kind
-	(pb.JSONType)(0),      // 3: x.payload.pb.JSONType
-	(pb.TimeFormat)(0),    // 4: x.payload.pb.TimeFormat
+	(*InferredField)(nil),     // 0: x.json.pb.InferredField
+	(*InferredContainer)(nil), // 1: x.json.pb.InferredContainer
+	(*Shape)(nil),             // 2: x.json.pb.Shape
+	(pb.Kind)(0),              // 3: x.payload.pb.Kind
+	(pb.JSONType)(0),          // 4: x.payload.pb.JSONType
+	(pb.TimeFormat)(0),        // 5: x.payload.pb.TimeFormat
 }
 var file_x_go_json_pb_json_proto_depIdxs = []int32{
-	2, // 0: x.json.pb.InferredField.kind:type_name -> x.payload.pb.Kind
-	3, // 1: x.json.pb.InferredField.type:type_name -> x.payload.pb.JSONType
-	4, // 2: x.json.pb.InferredField.time_format:type_name -> x.payload.pb.TimeFormat
+	3, // 0: x.json.pb.InferredField.kind:type_name -> x.payload.pb.Kind
+	4, // 1: x.json.pb.InferredField.type:type_name -> x.payload.pb.JSONType
+	5, // 2: x.json.pb.InferredField.time_format:type_name -> x.payload.pb.TimeFormat
 	0, // 3: x.json.pb.Shape.fields:type_name -> x.json.pb.InferredField
-	4, // [4:4] is the sub-list for method output_type
-	4, // [4:4] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	1, // 4: x.json.pb.Shape.containers:type_name -> x.json.pb.InferredContainer
+	5, // [5:5] is the sub-list for method output_type
+	5, // [5:5] is the sub-list for method input_type
+	5, // [5:5] is the sub-list for extension type_name
+	5, // [5:5] is the sub-list for extension extendee
+	0, // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_x_go_json_pb_json_proto_init() }
@@ -301,14 +373,14 @@ func file_x_go_json_pb_json_proto_init() {
 		return
 	}
 	file_x_go_json_pb_json_proto_msgTypes[0].OneofWrappers = []any{}
-	file_x_go_json_pb_json_proto_msgTypes[1].OneofWrappers = []any{}
+	file_x_go_json_pb_json_proto_msgTypes[2].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_x_go_json_pb_json_proto_rawDesc), len(file_x_go_json_pb_json_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   3,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
