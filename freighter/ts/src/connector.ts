@@ -115,13 +115,14 @@ const withDefaultCAs = async (ca: string): Promise<string[]> => {
 
 const loadUndici = async (ca?: string) => {
   const { EnvHttpProxyAgent, fetch, WebSocket } = await import("undici");
-  // The agent uses connect for a direct connection and requestTls through a proxy.
   const tls = ca == null ? undefined : { ca: await withDefaultCAs(ca) };
-  // Undici's WebSocket over HTTP/2 is experimental, so connections stay on HTTP/1.1.
   const dispatcher = new EnvHttpProxyAgent({
     connect: tls,
-    requestTls: tls,
+    // Undici's WebSocket over HTTP/2 is experimental.
     allowH2: false,
+    // A proxy forwards a plain HTTP request without a tunnel, and many proxies do
+    // not forward a WebSocket upgrade.
+    proxyTunnel: true,
   });
   return { fetch, WebSocket, dispatcher };
 };
