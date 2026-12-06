@@ -86,12 +86,13 @@ func startCore(flags ...string) (*gexec.Session, io.WriteCloser, string) {
 		lastAt = time.Now()
 	)
 	Eventually(func(g Gomega) {
+		code := session.ExitCode()
 		out := session.Out.Contents()
 		if len(out) != size {
 			size, lastAt = len(out), time.Now()
 		}
 		started := running.Match(out)
-		if code := session.ExitCode(); !started && code != -1 {
+		if !started && code != -1 {
 			StopTrying(
 				fmt.Sprintf("the Core exited with code %d before it started", code),
 			).Now()
