@@ -34,7 +34,7 @@ export const useImport = (): ((groupKey: group.Key) => void) => {
         importItem: async (file) => {
           await client.imex.import(await file.read(), {
             ...imex.JSON_OPTIONS,
-            fileName: file.name,
+            filename: file.name,
             group: groupKey,
           });
         },
