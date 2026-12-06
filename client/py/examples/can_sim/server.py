@@ -184,5 +184,7 @@ class CANSim(DeviceSim):
             model="can",
             name=CANSim.device_name,
             configured=True,
-            properties=can.Properties(port=CANSim.interface).model_dump(mode="json"),
+            properties=can.Properties(port=CANSim.interface).model_dump(
+                mode="json", exclude_none=True
+            ),
         )
