@@ -250,16 +250,16 @@ var _ = Describe("Built-in channels", func() {
 				return groupSvc.NewWriter(tx).Create(ctx, g)
 			})).To(Succeed())
 		}
+		held := command()
+		held.DataType = telem.Float32T
+		create(ctx, &held)
+		createFolder(&group.Group{Name: held.Name + "_2", Scope: resource.TypeChannel})
+		// A folder in another folder holds no name at the top level.
 		parent := group.Group{Name: "folder", Scope: resource.TypeChannel}
 		createFolder(&parent)
-		held := command()
-		held.Group = &parent.Key
-		create(ctx, &held)
-		beside := group.Group{Name: held.Name + "_2", Scope: resource.TypeChannel}
-		beside.Parent = new(group.ResourceID(parent.Key))
-		createFolder(&beside)
-		// A folder at the top holds no name in parent.
-		createFolder(&group.Group{Name: held.Name + "_3", Scope: resource.TypeChannel})
+		nested := group.Group{Name: held.Name + "_3", Scope: resource.TypeChannel}
+		nested.Parent = new(group.ResourceID(parent.Key))
+		createFolder(&nested)
 		ch := command()
 		ch.Name = held.Name
 		Expect(declare(ctx, &ch)).To(Succeed())
