@@ -29,7 +29,7 @@ export const useLogOut = (): (() => void) => {
     // a newer one
     if (core != null)
       handleError(async () => await deleteToken(core), "Failed to forget the session");
-    handleError(async () => await client?.auth.logout(), "Failed to log out");
+    handleError(async () => await client?.auth.logOut(), "Failed to log out");
     clearSession();
     if (core != null) dispatch(Session.Core.set({ ...core, password: "" }));
   };
