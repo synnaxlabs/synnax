@@ -41,6 +41,7 @@ export interface OnConfigure<Config extends z.ZodType = z.ZodType> {
     client: Synnax,
     config: z.infer<Config>,
     name: string,
+    key: task.Key,
   ): Promise<[z.infer<Config>, rack.Key]>;
 }
 
@@ -240,6 +241,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
           client,
           copyConfig(config),
           name,
+          taskKey,
         );
         // Another client can edit the task while onConfigure runs, so only the
         // values onConfigure changed are written.
