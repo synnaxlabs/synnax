@@ -488,7 +488,6 @@ describe("Secret", () => {
           source: "stored",
           value: "abc",
         });
-      // A stream that opens after the writes delivers no late change to the list.
       const client = createTestClient();
       await waitForStreamLive(client.connection);
       const send = spyOnSend(client);
@@ -502,8 +501,13 @@ describe("Secret", () => {
         await list.retrieve();
         const window = await list.more(1);
         expect(window.records.map(({ uses }) => uses)).toEqual([[], []]);
+        // A uses refetch of a page record retrieves by key, with no limit.
         const afters = send.mock.calls
-          .filter(([target]) => target === "/secret/retrieve")
+          .filter(
+            ([target, req]) =>
+              target === "/secret/retrieve" &&
+              (req as { limit?: number }).limit != null,
+          )
           .map(([, req]) => (req as { after?: unknown }).after);
         expect(afters).toEqual([undefined, expect.anything()]);
       } finally {

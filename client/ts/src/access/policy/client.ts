@@ -171,13 +171,13 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Po
     drop();
   }
 
-  private async execRetrieve(params: RetrieveRequest): Promise<Policy[]> {
+  private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<Policy>> {
     const res = await this.cfg.unary.send(
       "/access/policy/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.policies;
+    return { records: res.policies, seq: res.seq };
   }
 }
