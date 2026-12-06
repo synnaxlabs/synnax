@@ -113,12 +113,14 @@ func (b *blocked) seed(states []control.State) {
 }
 
 // start checks the channels now and on each change of control. Call it once the writer
-// opens and the task runs.
+// opens and the task runs. It always signals once, so the first write of the run
+// replaces a warning that an earlier run left.
 func (b *blocked) start() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.running = true
 	b.refresh()
+	b.signal()
 }
 
 // set records that s controls key, or that no writer does when s is nil. Requires mu.
@@ -175,6 +177,10 @@ func (b *blocked) refresh() {
 		return
 	}
 	b.channels = next
+	b.signal()
+}
+
+func (b *blocked) signal() {
 	select {
 	case b.changed <- struct{}{}:
 	default:

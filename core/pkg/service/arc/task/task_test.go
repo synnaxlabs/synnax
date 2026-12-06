@@ -2715,6 +2715,48 @@ var _ = Describe("Task", Ordered, func() {
 				))).Should(Succeed())
 			},
 		)
+
+		It(
+			"Should clear a warning that a run left after it failed with no status, "+
+				"on a start that is not blocked",
+			func(ctx SpecContext) {
+				idx, data := createIndexed(ctx, "blocked_cmd")
+				trig := createVirtualCh(ctx, "blocked_trig", telem.Uint8T)
+				holder := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{idx.Key(), data.Key()},
+					Start:          telem.Now(),
+					Authorities:    []control.Authority{100},
+					ControlSubject: named("Schematic 1"),
+				}))
+				defer func() { Expect(holder.Close()).To(Succeed()) }()
+				var panics atomic.Bool
+				key, t := startProgram(
+					ctx,
+					fmt.Sprintf("authority 200\n%s -> %s\n", trig.Name, data.Name),
+					arctask.FactoryConfig{Now: func() telem.TimeStamp {
+						if panics.Load() {
+							panic("clock failed")
+						}
+						return telem.Now()
+					}},
+				)
+				Eventually(matchClear(ctx, key)).Should(Succeed())
+				panics.Store(true)
+				w := openHolder(ctx, trig, named("Trigger"), 255)
+				Expect(w.Write(frame.NewUnary(trig.Key(), telem.NewSeriesV[uint8](1)))).
+					To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
+					"Schematic 1 controls %s[100], %s[100]. %s",
+					idx.Name, data.Name, advice,
+				))).Should(Succeed())
+				panics.Store(false)
+				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				Eventually(matchClear(ctx, key)).Should(Succeed())
+				Expect(MustSucceed(retrieveStatus(ctx, key)).Message).
+					To(Equal("Started task"))
+			},
+		)
 	})
 
 	Describe("Entry node one-shot", func() {
