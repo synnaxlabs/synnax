@@ -25,9 +25,9 @@ import (
 // logView holds the Channels of a clock and of the keys it times, for one read. It
 // loads them from one request of the state's owner, at the first seek of each step of
 // the read in which the state published. A key that a load drops keeps its last Channel
-// for the rest of the read, and so does every key once a load drops the clock, since
-// the keys take their stamps from it. The cover of the engine keeps the segments of a
-// kept Channel until the read closes.
+// for the rest of the read, and so does every key once a load drops the clock or cuts
+// its stamps, since the keys take their stamps from it. The cover of the engine keeps
+// the segments of a kept Channel until the read closes.
 type logView struct {
 	e *engine
 	// keys holds the clock and then each key of the read on it, and chs their Channels.
@@ -132,10 +132,11 @@ func (v *logView) load() {
 }
 
 // freeze freezes each live key that the load in next drops, and every live key when the
-// load drops the clock. Cover holds the segments of a frozen key in place of its use of
-// the last load.
+// load drops the clock or cuts its stamps. Cover holds the segments of a frozen key in
+// place of its use of the last load.
 func (v *logView) freeze() {
-	all := v.chs[0].ch != nil && v.next[0] == nil
+	last, next := v.chs[0].ch, v.next[0]
+	all := last != nil && (next == nil || next.Cuts != last.Cuts)
 	n := 0
 	for i, k := range v.chs {
 		if !k.frozen && (all || (k.ch != nil && v.next[i] == nil)) {
@@ -380,19 +381,11 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	if !ok {
 		lr = &logReader{}
 	}
-	var rd *segment.Reader
-	if e.readsChecked {
-		rd = e.segmentReader()
-	}
+	rd := e.segmentReader()
 	*lr = logReader{
-		e:  e,
-		rd: rd,
-		seg: segment.Committed{
-			Config:  e.segmentConfig(*r.Segment),
-			Key:     key,
-			Length:  int64(r.Segment.Length),
-			TailCRC: r.Segment.TailCRC,
-		},
+		e:      e,
+		rd:     rd,
+		seg:    e.committed(key, *r.Segment),
 		hs:     hs,
 		h:      h,
 		file:   file,
@@ -474,9 +467,7 @@ func (r *logReader) Size() telem.Size {
 // used after it.
 func (r *logReader) Close() error {
 	r.live()
-	if r.rd != nil {
-		r.e.segmentReaders.Put(r.rd)
-	}
+	r.e.giveSegmentReader(r.rd)
 	r.h.Release()
 	r.hs.give(r.h)
 	e := r.e

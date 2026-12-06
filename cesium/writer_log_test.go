@@ -464,6 +464,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			conflict := SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("reaches the claim of another writer")),
+				matchHeld(idx, (12*telem.SecondTS).SpanRange(1)),
 			)
 			Expect(w.Commit(ctx, nil)).Error().To(conflict)
 			Expect(read(ctx, data).Len()).To(BeZero())
@@ -690,13 +691,6 @@ var _ = Describe("Writer on the pointer log", func() {
 				Should(BeFalse())
 			reopen(ctx)
 			Expect(db.Keys()).To(ConsistOf(HaveField("Key", idx)))
-		})
-		It("Should refuse a delete of a time range", func(ctx SpecContext) {
-			Expect(db.DeleteTimeRange(
-				ctx,
-				[]cesium.ChannelKey{data},
-				telem.TimeRangeMax,
-			)).To(MatchError(xerrors.ErrUnsupported))
 		})
 	})
 
@@ -1256,7 +1250,11 @@ var _ = Describe("Close on the pointer log", func() {
 			Expect(w.Close()).To(Succeed())
 		}
 		fs.arm()
-		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
+		Expect(db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{data},
+			telem.TimeStamp(0).Range(15*telem.SecondTS),
+		)).To(Succeed())
 		Eventually(fs.c.entered).Should(BeClosed())
 		cancel()
 		closed := make(chan error, 1)

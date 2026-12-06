@@ -148,6 +148,14 @@ var _ = Describe("Check: a record whose frame fault 5d cuts before the log cover
 			h.armed.Store(true)
 		})
 
+		// durable reads a crash image of disk that keeps the held frame.
+		durable := func(ctx context.Context) ([]int64, error) {
+			GinkgoHelper()
+			re, closeRe := breakOpen(ctx, MustSucceed(disk.Crash(fault.CrashConfig{})))
+			defer closeRe()
+			return breakRead(ctx, re)
+		}
+
 		// cutImages runs check on the reopen of each crash image of disk with the held
 		// frame cut, and expects no failure in any image.
 		cutImages := func(
@@ -227,4 +235,27 @@ var _ = Describe("Check: a record whose frame fault 5d cuts before the log cover
 			Entry("of the key alone", breakData),
 			Entry("of the key and its index", breakData, breakIdx),
 		)
+
+		It("Should keep the file of a segment that a burying Tombstone empties", func(
+			ctx SpecContext,
+		) {
+			deleted := make(chan error, 1)
+			go func() {
+				deleted <- db.DeleteTimeRange(
+					ctx,
+					[]cesium.ChannelKey{breakData},
+					(0 * telem.SecondTS).Range(15*telem.SecondTS),
+				)
+			}()
+			Eventually(h.held).WithTimeout(time.Minute).Should(BeClosed())
+			Eventually(deleted).Should(
+				Receive(Succeed()),
+				"a DeleteTimeRange once its frame is durable",
+			)
+			Expect(durable(ctx)).To(Equal([]int64{20, 21, 22}))
+			cutImages(ctx, func(g Gomega, _ xfs.FS, re *cesium.DB) {
+				g.Expect(breakRead(ctx, re)).To(Equal([]int64{10, 11, 20, 21, 22}))
+			})
+			h.let()
+		})
 	})
