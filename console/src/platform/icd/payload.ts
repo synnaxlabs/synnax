@@ -7,22 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { icd } from "@synnaxlabs/client";
+import { icd } from "@synnaxlabs/client";
 import type { payload } from "@synnaxlabs/x";
 
 import { createMatch } from "@/platform/icd/Match";
 
 /** @returns an empty payload of the format, with no fields. */
-export const createPayload = (format: payload.Format): icd.Payload => {
-  switch (format) {
-    case "binary":
-      return { format, fields: [] };
-    case "text":
-      return { format, delimiter: ",", prefix: "", fields: [] };
-    case "json":
-      return { format, fields: [] };
-  }
-};
+export const createPayload = (format: payload.Format): icd.Payload =>
+  icd.payloadZ.parse({ format });
 
 /**
  * @returns an empty payload for a new message that reads the same stream as siblings.
