@@ -19,7 +19,8 @@ export const createPayload = (format: payload.Format): icd.Payload =>
 /**
  * @returns an empty payload for a new message that reads the same stream as siblings.
  * It takes the format and delimiter of the first sibling and the match rule of the
- * first JSON sibling that has one, else it is an empty payload of format.
+ * first JSON sibling that has one, else it is an empty payload of format. A sibling
+ * whose delimiter is empty, as while a user edits it, gives the default delimiter.
  */
 export const createSiblingPayload = (
   siblings: icd.Payload[],
@@ -27,7 +28,10 @@ export const createSiblingPayload = (
 ): icd.Payload => {
   const [first] = siblings;
   if (first?.format === "text")
-    return icd.payloadZ.parse({ format: "text", delimiter: first.delimiter });
+    return icd.payloadZ.parse({
+      format: "text",
+      delimiter: first.delimiter === "" ? undefined : first.delimiter,
+    });
   if ((first?.format ?? format) !== "json")
     return createPayload(first?.format ?? format);
   const rule = siblings.find((p) => p.format === "json" && p.match != null);
