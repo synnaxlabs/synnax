@@ -121,7 +121,7 @@ export const ArrangeItems = (): ReactElement | null => {
       {arrangeable && (
         <Menu.Sub itemKey="arrange" textValue="Arrange">
           <Menu.SubTrigger>
-            <Icon.Align.Left />
+            <Icon.Arrange />
             Arrange
           </Menu.SubTrigger>
           <Menu.Dialog aria-label="Arrange">
