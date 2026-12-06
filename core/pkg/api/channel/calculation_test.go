@@ -176,6 +176,62 @@ var _ = Describe("Calculation records", func() {
 		Expect(res[0].Status).To(HaveField("Owner", HaveValue(Equal(owner))))
 	})
 
+	It("Should name the calculation of a calculated channel only to a subject who "+
+		"can retrieve the calculation", func(ctx SpecContext) {
+		ch := create(ctx, apichannel.CreateRequest{
+			Channels: []apichannel.Channel{
+				calculated(createChannel(ctx, telem.Float32T)),
+			},
+		})
+		key := recordsOf(ctx, ch.Key)[0].Key
+		Expect(ch.Calculation).To(HaveValue(Equal(key)))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return statusSvc.NewWriter(tx).Set(ctx, &apichannel.Status{
+				Owner:   new(calculation.ResourceID(key)),
+				Name:    ch.Name,
+				Variant: status.VariantError,
+				Message: "Failed to compile calculation",
+				Time:    telem.Now(),
+			})
+		})).To(Succeed())
+		retrieve := func(subject user.User) apichannel.Channel {
+			GinkgoHelper()
+			return MustSucceed(retrieveChannels(
+				AuthedCtx(ctx, subject),
+				apichannel.RetrieveRequest{
+					Where: &channel.Where{
+						Key: &filter.Set[channel.Key]{In: channel.Keys{ch.Key}},
+					},
+					IncludeStatus: true,
+				},
+			)).Channels[0]
+		}
+		Expect(retrieve(u)).To(SatisfyAll(
+			HaveField("Calculated", BeTrue()),
+			HaveField("Calculation", HaveValue(Equal(key))),
+			HaveField("Status", Not(BeNil())),
+		))
+		outsider := MustSucceed(rbactestutil.CreateUser(
+			ctx,
+			db,
+			rbacSvc,
+			userSvc,
+			user.User{Name: "outsider-" + uuid.New().String()},
+		))
+		grantOn(
+			ctx,
+			outsider.ResourceID(),
+			[]access.Action{access.ActionRetrieve},
+			channel.ResourceID(ch.Key),
+		)
+		Expect(retrieve(outsider)).To(SatisfyAll(
+			HaveField("Calculated", BeTrue()),
+			HaveField("Calculation", BeNil()),
+			HaveField("Expression", BeEmpty()),
+			HaveField("Status", BeNil()),
+		))
+	})
+
 	It("Should keep the description of a calculated channel", func(ctx SpecContext) {
 		req := calculated(createChannel(ctx, telem.Float32T))
 		req.Description = "twice the inlet pressure"

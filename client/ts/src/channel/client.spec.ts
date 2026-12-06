@@ -15,6 +15,7 @@ import {
   record,
   Series,
   TimeSpan,
+  TimeStamp,
   url,
 } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -364,6 +365,46 @@ describe("channel.Client", () => {
       const next = client.channels.store.get(RENAMED.key);
       expect(next?.expression).toEqual("return 1");
       expect(next != null && channel.isCalculated(next)).toBe(true);
+    });
+
+    it("should show the status of a calculation until a removal clears its key", async () => {
+      const client = await createStreamedClient();
+      const calculation = "9d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f60";
+      client.stream.push(
+        new framer.Frame({
+          [status.SET_CHANNEL_NAME]: new Series([
+            {
+              key: "calculation-status",
+              name: RENAMED.name,
+              variant: "error",
+              message: "Failed to compile calculation",
+              time: TimeStamp.now(),
+              labels: [],
+              owner: { type: "calculation", key: calculation },
+              details: {},
+            },
+          ]),
+        }),
+      );
+      await pushActions(
+        client,
+        RENAMED.key,
+        setOf("calculated", true),
+        setOf("calculation", calculation),
+      );
+      const messageOf = async () =>
+        (await client.channels.retrieve(RENAMED.key)).status?.message;
+      expect(await messageOf()).toEqual("Failed to compile calculation");
+      await pushActions(
+        client,
+        RENAMED.key,
+        setOf("calculated", false),
+        setOf("calculation", null),
+      );
+      expect(
+        client.channels.store.get(RENAMED.key)?.payload.calculation,
+      ).toBeUndefined();
+      expect(await messageOf()).toBeUndefined();
     });
   });
 

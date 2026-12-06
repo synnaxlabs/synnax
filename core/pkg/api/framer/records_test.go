@@ -52,6 +52,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	httpframer "github.com/synnaxlabs/synnax/pkg/transport/http/framer"
@@ -1384,6 +1385,23 @@ var _ = Describe("Change channels", func() {
 			Entry("a calculation set", "sy_calculation_set"),
 			Entry("a calculation action", "sy_calculation_action_set"),
 		)
+
+		// A status is its own resource. A client that cannot retrieve the calculation
+		// gets its status, but no channel names the calculation to attach it to.
+		It("Should send the status of a calculation to a subject who can retrieve "+
+			"statuses but not the calculation", func(ctx SpecContext) {
+			c := calculate(ctx, times(virtual(ctx), 2))
+			stream(ctx, "sy_status_set", resource.ID{Type: resource.TypeStatus})
+			st := calculation.StatusFromError(
+				c.Key,
+				"failed",
+				errors.New("bad expression"),
+			)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Status.NewWriter(tx).Set(ctx, st)
+			})).To(Succeed())
+			Expect(received()).To(Equal([]resource.ID{status.ResourceID(st.Key)}))
+		})
 
 		It("Should send a missed marker to a stream that lags past the checks of its "+
 			"changes, and keep the stream open", func(ctx SpecContext) {

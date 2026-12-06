@@ -65,6 +65,10 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 	if r.Path != nil {
 		pb.Path = r.Path
 	}
+	if r.Calculation != nil {
+		v := r.Calculation.String()
+		pb.Calculation = &v
+	}
 	return pb, nil
 }
 
@@ -114,6 +118,13 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	}
 	if pb.Path != nil {
 		r.Path = pb.Path
+	}
+	if pb.Calculation != nil {
+		v, err := uuid.Parse(*pb.Calculation)
+		if err != nil {
+			return channel.Channel{}, err
+		}
+		r.Calculation = &v
 	}
 	defaults.FillGroups(&r)
 	return r, nil
