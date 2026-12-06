@@ -72,6 +72,11 @@ var _ = Describe("Typed series literals", func() {
 			float32(2.5),
 		),
 		Entry("stateful", "y series f32 $= [1.5]\nreturn y[0]", float32(1.5)),
+		Entry(
+			"stateful with a unit",
+			"y series f32 m $= [1.5]\nreturn f32(y[0])",
+			float32(1.5),
+		),
 		Entry("second element", "y series f32 := [1, 2.5]\nreturn y[1]", float32(2.5)),
 		Entry(
 			"left operand",
