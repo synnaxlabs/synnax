@@ -604,8 +604,7 @@ func (t *impl) connectWriter(
 	if len(writes) == 0 {
 		return nil
 	}
-	// Critical: ToSlice is extracted from a map, so we need to convert it to a slice
-	// ONCE in order go guarantee stable order.
+	// writes is a map, so convert it to a slice once to keep one stable order.
 	writeKeys := writes.Slice()
 	writerCfg := framer.WriterConfig{
 		ControlSubject: control.Subject{

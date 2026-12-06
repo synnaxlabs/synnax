@@ -1212,14 +1212,12 @@ func (g *groupInfo) MarshalLogObject(enc zapcore.ObjectEncoder) error {
 	enc.AddInt("member_count", len(g.members))
 	enc.AddInt("base_dep_count", len(g.baseDeps))
 
-	// Add member keys
 	memberKeys := make([]string, 0, len(g.members))
 	for key := range g.members {
 		memberKeys = append(memberKeys, key.String())
 	}
 	enc.AddString("members", strings.Join(memberKeys, ", "))
 
-	// Add base dependency keys
 	baseDepKeys := make([]string, 0, len(g.baseDeps))
 	for key := range g.baseDeps {
 		baseDepKeys = append(baseDepKeys, key.String())

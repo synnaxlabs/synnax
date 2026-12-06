@@ -160,8 +160,7 @@ func (s *streamer) Flow(ctx signal.Context, opts ...confluence.Option) {
 		}); err != nil {
 			return err
 		}
-		// NOTE: BEYOND THIS POINT THERE IS AN INHERENT RISK OF DEADLOCKING THE RELAY.
-		// BE CAREFUL WHEN MAKING CHANGES TO THIS SECTION.
+		// A change below this point can deadlock the relay.
 		sub, disconnect, err := s.relay.connectToDelta(
 			ctx,
 			s.accepts,
@@ -172,8 +171,9 @@ func (s *streamer) Flow(ctx signal.Context, opts ...confluence.Option) {
 			return err
 		}
 		defer func() {
-			// Disconnect from the relay and drain the response channel. Important that
-			// we do this before updating our demands, otherwise we may deadlock.
+			// Disconnect and drain the responses before the demands change, or the
+			// relay
+			// can deadlock.
 			disconnect()
 			s.relay.removeDemand(s.addr, state)
 		}()

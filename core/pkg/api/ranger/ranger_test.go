@@ -956,7 +956,6 @@ var _ = Describe("Retrieve", func() {
 	})
 })
 
-// labelColor is the color of the labels that the specs create.
 var labelColor = servicecolor.Ref{Variant: servicecolor.FixedRef{}}
 
 func insertLabel(l label.Key) ranger.Action {
