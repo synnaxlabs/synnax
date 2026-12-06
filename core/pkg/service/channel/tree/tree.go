@@ -65,12 +65,13 @@ func (c ServiceConfig) Validate() error {
 // Service makes the edits of the channel tree.
 type Service struct{ cfg ServiceConfig }
 
-// deleteChange, ungroupChange, and moveChange name the changes of the tree in their
-// tokens, as their API arms do.
+// These name the changes of the tree in their tokens, as their API arms do.
 const (
-	deleteChange  = "delete_groups"
-	ungroupChange = "ungroup_groups"
-	moveChange    = "move_channels"
+	deleteChange      = "delete_groups"
+	ungroupChange     = "ungroup_groups"
+	moveChange        = "move_channels"
+	renameGroupChange = "rename_group"
+	moveGroupsChange  = "move_groups"
 )
 
 // OpenService opens a Service with the provided configurations.
