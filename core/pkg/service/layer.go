@@ -542,6 +542,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		ValidateNames:   cfg.ValidateChannelNames,
 		Retargets:       policies.Retargets,
 		Status:          l.Status,
+		Group:           l.Group,
 	}); !ok(err, l.Channel) {
 		return nil, err
 	}

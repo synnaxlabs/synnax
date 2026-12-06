@@ -356,7 +356,7 @@ TEST(RetrieveRequest, RoundTripsEmptyProto) {
 
 /// @brief it should round trip a retrieve response through protobuf.
 TEST(RetrieveResponse, RoundTripsProto) {
-    expect_request_round_trips<RetrieveResponse>({{"icds", {FULL_ICD}}});
+    expect_request_round_trips<RetrieveResponse>({{"icds", {FULL_ICD}}, {"seq", 7}});
 }
 
 /// @brief it should reject a cursor key that is not a UUID.

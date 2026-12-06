@@ -123,9 +123,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         directories: Are the directories the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     directories: list[Directory] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 class RetrieveRequest(BaseModel):

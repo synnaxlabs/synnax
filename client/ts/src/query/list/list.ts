@@ -20,7 +20,14 @@ import {
 import { ValidationError } from "@/errors";
 import { hash, type Trigger } from "@/query/query";
 import { space } from "@/query/space";
-import { isChange, type Keyed, type Table, type TableEvent } from "@/query/table";
+import {
+  type Answer,
+  answerOf,
+  isChange,
+  type Keyed,
+  type Table,
+  type TableEvent,
+} from "@/query/table";
 import type { Data, FetchOptions, Params } from "@/query/types";
 
 /** The most records a search returns. */
@@ -112,7 +119,7 @@ export interface Config<
    * Fetches the records that match the query from the Core: in its order, past its
    * cursor, and up to its limit.
    */
-  fetch: (query: Q, options?: FetchOptions) => Promise<V[]>;
+  fetch: (query: Q, options?: FetchOptions) => Promise<V[] | Answer<V>>;
   /** Assembles a record of the window at read time. */
   compose: (record: V, query: Q) => D;
   /**
@@ -227,7 +234,7 @@ export class Lists<
     this.release = config.table.hold({
       held: () => this.held(),
       drop: (keys) => this.drop(keys),
-      written: (key) => this.written(key),
+      written: (keys) => this.written(keys),
     });
     const refetchAll = (): void =>
       this.entries.forEach((entry) => {
@@ -336,13 +343,13 @@ export class Lists<
   }
 
   /**
-   * Places a written key in each maintained window again. A fetch that the Core answers
-   * before it commits the write misses the key, and the commit can leave the record as
-   * it was, so no change reaches the window.
+   * Places the written keys in each maintained window again. A fetch that the Core
+   * answers before it commits a write misses the key, and the commit can leave the
+   * record as it was, so no change reaches the window.
    */
-  private written(key: K): void {
+  private written(keys: readonly K[]): void {
     this.entries.forEach((entry) => {
-      if (entry.teardown != null) this.changed(entry, [key]);
+      if (entry.teardown != null) this.changed(entry, keys);
     });
   }
 
@@ -508,8 +515,9 @@ export class Lists<
     const before = this.seen();
     return await table.track(async (since) => {
       let records: V[];
+      let seq: number | undefined;
       try {
-        records = await fetch(query, options);
+        ({ records, seq } = answerOf(await fetch(query, options)));
       } finally {
         if (entry.rechecks === rechecks) entry.rechecks = undefined;
       }
@@ -517,7 +525,7 @@ export class Lists<
       const missed = !unchanged(before, this.seen());
       entry.ingesting = true;
       try {
-        table.ingest(records, { since });
+        table.ingest(records, { since, seq });
       } finally {
         entry.ingesting = false;
       }
@@ -621,7 +629,7 @@ export class Lists<
       );
   }
 
-  private changed(entry: Entry<Q, K, D, V, C>, keys: K[]): void {
+  private changed(entry: Entry<Q, K, D, V, C>, keys: readonly K[]): void {
     if (entry.rechecks != null) keys.forEach((key) => entry.rechecks?.add(key));
     if (!entry.fetched) return;
     if (!entry.ranked) {

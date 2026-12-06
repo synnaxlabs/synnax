@@ -206,7 +206,7 @@ func seekEnd(
 			}
 			return traversed, false, nil
 		}
-		if iter.TimeRange().ContainsStamp(tr.End) {
+		if iter.TimeRange().ContainsStamp(tr.End) || iter.TimeRange().End == tr.End {
 			return traversed, true, nil
 		}
 		size := sampleCount(iter.Size())

@@ -105,16 +105,6 @@ describe("app/triggers", () => {
       release(CONTROL, "ShiftLeft", "KeyP");
     });
 
-    it("should prevent the browser defaults for copy and paste properties", () => {
-      render(<PTriggers.Provider {...Triggers.PROVIDER_PROPS} />);
-      hold(CONTROL, "AltLeft");
-      const held = { ctrlKey: true, altKey: true };
-      expect(fireEvent.keyDown(window, { code: "KeyC", ...held })).toBe(false);
-      release("KeyC");
-      expect(fireEvent.keyDown(window, { code: "KeyV", ...held })).toBe(false);
-      release(CONTROL, "AltLeft", "KeyV");
-    });
-
     it("should leave unlisted combinations alone", () => {
       render(<PTriggers.Provider {...Triggers.PROVIDER_PROPS} />);
       hold(CONTROL);

@@ -93,6 +93,11 @@ export interface Cursor extends z.infer<typeof cursorZ> {}
 export const retrieveResponseZ = z.object({
   /** directories are the directories the request selects. */
   directories: directoryZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
