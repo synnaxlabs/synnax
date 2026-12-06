@@ -115,7 +115,7 @@ func (w Writer) DeleteTombstones(ctx context.Context, groups ...group.Key) error
 }
 
 // write writes a tombstone of c, which a delete removes and a link holds. It replaces
-// the tombstone that waits at the path of c.
+// any tombstone that waits at the path of c.
 func (t *tombstones) write(
 	ctx context.Context,
 	tx gorp.Tx,

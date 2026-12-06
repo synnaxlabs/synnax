@@ -1526,10 +1526,10 @@ var typedDevices = []resource.Type{
 // channelPolicies returns what a heal does with each reference to the channel table:
 // the display fields of schematics and tables move onto the channel that takes the
 // path, while schematic command fields, task configs, typed devices, Kafka clusters,
-// the index, statuses, and path histories keep the deleted key. A command field keeps
-// it because a heal with no dialog, such as a create, must never rebind an operator
-// control to a new channel. Line plots and logs keep their links, since a delete
-// detaches them before any heal.
+// the index, and statuses keep the deleted key. A command field keeps it because a heal
+// with no dialog, such as a create, must never rebind an operator control to a new
+// channel. Line plots and logs keep their links, since a delete detaches them before
+// any heal.
 func channelPolicies() tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
