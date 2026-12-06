@@ -84,14 +84,18 @@ type DB struct {
 	// waits for, since they write files with no lock held.
 	creates sync.WaitGroup
 	*options
-	// intents makes each delete durable until the files of its channels are gone.
+	// intents makes each delete durable until the files of its channels are gone. It is
+	// nil on the pointer log layout, whose log keeps the intents.
 	intents        *intents
 	historyChanges observe.Observer[HistoryChange]
 	closed         *atomic.Bool
 	// guard catches a skip predicate of a writer that calls into the DB.
 	guard skipGuard
-	// run orders the start of Run against Close.
-	run lifetime.Guard
+	// engine is the pointer log layout of the DB, and nil on the old layout.
+	engine *engine
+	// run orders the start of Run against Close, and started is true once Run began.
+	run     lifetime.Guard
+	started atomic.Bool
 	// drops holds the dropped channels whose files have not gone yet. Its lock orders
 	// the start of a removal against Close.
 	drops struct {
@@ -105,6 +109,16 @@ type DB struct {
 	}
 	mu struct {
 		dbs channelDBs
+		// channels is the channel list of the pointer log layout.
+		channels map[ChannelKey]logChannel
+		// torn holds the keys of the pointer log layout whose directory holds no
+		// segment and no channel file that passes its check: a create or a removal that
+		// a crash cut short, or a removal that failed or stopped after its Drop. A
+		// create of the key writes over its files, and a Delete removes them.
+		torn set.Set[ChannelKey]
+		// deleting holds the keys of the pointer log layout whose delete Run has not
+		// finished.
+		deleting set.Set[ChannelKey]
 		// indexRetains holds the release of the retain that each open data channel
 		// takes on its index, so that the files of an index go only after the files of
 		// each channel that names it.
@@ -194,6 +208,12 @@ func (db *DB) Metrics() Metrics {
 	db.mu.RLock()
 	defer db.mu.RUnlock()
 	var size telem.Size
+	if db.engine != nil {
+		for key := range db.mu.channels {
+			size += storedSize(db.engine.state.Channel(key))
+		}
+		return Metrics{DiskSize: size}
+	}
 	for _, u := range db.mu.dbs.unary {
 		size += u.Size()
 	}
@@ -212,11 +232,15 @@ func (db *DB) Run(ctx context.Context) error {
 		return err
 	}
 	defer db.run.End()
+	db.started.Store(true)
 	sCtx, cancel := signal.WithCancel(
 		ctx,
 		signal.WithInstrumentation(db.Instrumentation),
 	)
 	defer cancel()
+	if db.engine != nil {
+		return db.engine.run(ctx, db.removeDeleted)
+	}
 	db.startGC(sCtx, db.options)
 	return errors.Skip(sCtx.Wait(), context.Canceled)
 }
@@ -227,13 +251,16 @@ func (db *DB) Run(ctx context.Context) error {
 // ErrDBClosed and creates nothing. Close is not safe to call concurrently with any
 // other DB method.
 //
-// Close marks the database closed, so that it refuses new operations, and closes each
-// channel with no open writer, iterator, or delete. While a channel, open or deleted,
-// refuses, Close returns an error wrapping ErrOpen. Call it again after closing what
-// holds the channel: it closes the channels still open, and returns nil once all are
-// closed. Close waits for the removals of deleted channels. It starts none, except the
-// removal of an index that a removal it waits for frees, so the next Open removes the
-// files of a deleted channel that is open when Close starts.
+// Close marks the database closed, so that it refuses new operations. On the old
+// layout, it closes each channel with no open writer, iterator, or delete. While a
+// channel, open or deleted, refuses, Close returns an error wrapping ErrOpen. Call it
+// again after closing what holds the channel: it closes the channels still open, and
+// returns nil once all are closed. Close waits for the removals of deleted channels. It
+// starts none, except the removal of an index that a removal it waits for frees, so the
+// next Open removes the files of a deleted channel that is open when Close starts. On
+// the pointer log layout, neither Run's return nor Close waits for open writers and
+// iterators. After Run returns, make no call on them but Close: the Close of a writer
+// then returns ErrDBClosed at once, and only closes its own files.
 func (db *DB) Close() error {
 	db.guard.check()
 	first, err := db.run.Close()
@@ -244,6 +271,19 @@ func (db *DB) Close() error {
 	db.closed.Store(true)
 	db.mu.Unlock()
 	db.creates.Wait()
+	if db.engine != nil {
+		if !first {
+			return nil
+		}
+		if db.started.Load() {
+			return db.engine.close()
+		}
+		// The owners close only while they run, so a DB that never ran runs them with a
+		// done context, which closes them in order.
+		done, cancel := context.WithCancel(context.Background())
+		cancel()
+		return db.engine.run(done, db.removeDeleted)
+	}
 	db.mu.Lock()
 	defer db.mu.Unlock()
 	// A running removal can free its index and start that index's removal, which this
