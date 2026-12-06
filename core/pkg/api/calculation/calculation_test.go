@@ -10,19 +10,22 @@
 package calculation_test
 
 import (
-	"github.com/google/uuid"
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	apicalculation "github.com/synnaxlabs/synnax/pkg/api/calculation"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -72,6 +75,64 @@ var _ = Describe("Calculation", func() {
 		got := MustSucceed(retrieve(AuthedCtx(ctx, u), byKey(res.Calculations[0])))
 		Expect(got.Calculations).To(Equal(res.Calculations))
 	})
+
+	It("Should stamp the dispatch key onto the create broadcast", func(
+		ctx SpecContext,
+	) {
+		u := createUser(ctx)
+		grant(ctx, access.AllActions, u.ResourceID(), anyCalculation, anyChannel)
+		rec := &Recorder[calculation.Key, calculation.Action]{}
+		DeferCleanup(svc.Calculation.Actions().OnChange(rec.Record))
+		res := MustSucceed(create(AuthedCtx(ctx, u), apicalculation.CreateRequest{
+			Calculations: []apicalculation.Input{
+				{
+					Calculation: calculation.Calculation{
+						Output:     createVirtual(ctx).Key(),
+						Expression: "return 2",
+					},
+				},
+			},
+			DispatchKey: "dk-create",
+		}))
+		Expect(rec.Snapshot()).To(ConsistOf(SatisfyAll(
+			HaveField("Key", res.Calculations[0].Key),
+			HaveField("DispatchKey", "dk-create"),
+		)))
+	})
+
+	It("Should retrieve the status of each calculation when the request includes it",
+		func(ctx SpecContext) {
+			u := createUser(ctx)
+			grant(ctx, access.AllActions, u.ResourceID(), anyCalculation, anyChannel)
+			failed := createCalculation(ctx, createVirtual(ctx))
+			healthy := createCalculation(ctx, createVirtual(ctx))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Status.NewWriter(tx).Set(ctx, calculation.StatusFromError(
+					failed.Key,
+					"failed",
+					errors.New("bad expression"),
+				))
+			})).To(Succeed())
+			res := MustSucceed(retrieve(
+				AuthedCtx(ctx, u),
+				apicalculation.RetrieveRequest{
+					Where: &calculation.Where{Key: &filter.Set[calculation.Key]{
+						In: []calculation.Key{failed.Key, healthy.Key},
+					}},
+					IncludeStatus: true,
+				},
+			))
+			Expect(res.Calculations).To(ConsistOf(
+				SatisfyAll(
+					HaveField("Key", failed.Key),
+					HaveField("Status.Description", "bad expression"),
+				),
+				SatisfyAll(HaveField("Key", healthy.Key), HaveField("Status", BeNil())),
+			))
+			bare := MustSucceed(retrieve(AuthedCtx(ctx, u), byKey(failed)))
+			Expect(bare.Calculations[0].Status).To(BeNil())
+		},
+	)
 
 	Describe("Made output", func() {
 		var u user.User

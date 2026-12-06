@@ -13,7 +13,7 @@ import pytest
 
 import synnax as sy
 from synnax import calculation
-from x.testutil import untyped
+from x.testutil import assert_eventually, untyped
 
 
 def _virtual(client: sy.Synnax) -> sy.Channel:
@@ -32,6 +32,41 @@ class TestCalculationClient:
         created = client.calculations.create(output=out.key, expression="return 2")
         assert created.output == out.key
         assert client.calculations.retrieve(key=created.key) == created
+
+    def test_create_from_record(self, client: sy.Synnax) -> None:
+        """Should create a calculation from one record."""
+        out = _virtual(client)
+        created = client.calculations.create(
+            calculation.Calculation(output=out.key, expression="return 2")
+        )
+        assert created.output == out.key
+        assert client.calculations.retrieve(key=created.key) == created
+
+    def test_create_from_list(self, client: sy.Synnax) -> None:
+        """Should create a calculation from each record of a list, in order."""
+        outs = [_virtual(client), _virtual(client)]
+        created = client.calculations.create(
+            [calculation.Calculation(output=o.key, expression="return 2") for o in outs]
+        )
+        assert [c.output for c in created] == [o.key for o in outs]
+
+    def test_retrieve_with_status(self, client: sy.Synnax) -> None:
+        """Should include the status of a calculation only when the retrieve asks."""
+        source = _virtual(client)
+        created = client.calculations.create(
+            output=_virtual(client).key, expression=f"return {source.name} * 2"
+        )
+        # The Core writes an error status to the calculation once its input is gone.
+        client.channels.delete(source.key)
+
+        def check() -> None:
+            got = client.calculations.retrieve(key=created.key, include_status=True)
+            assert got.status is not None
+            assert got.status.variant == "error"
+            assert got.status.message == "Failed to compile calculation"
+
+        assert_eventually(check)
+        assert client.calculations.retrieve(key=created.key).status is None
 
     def test_create_requires_output(self, client: sy.Synnax) -> None:
         """Should reject a keyword create that names neither an output nor a name."""
