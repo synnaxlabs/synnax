@@ -88,8 +88,8 @@ export const Form = <
       value,
     }: Flux.FormBeforeSaveParams<PView.FormQuery, typeof PView.formSchema>) => {
       const { key, where } = value();
-      // useSetSynchronizer saves every view but a static one, as it also applies
-      // remote updates.
+      // A saved view applies its where in useSetSynchronizer, which also applies
+      // remote updates. A static view is not saved, so apply it here.
       if (key == null || !staticViews.includes(key)) return true;
       changeWhere(where);
       return false;
