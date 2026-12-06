@@ -617,6 +617,21 @@ const tee = (nodes: schematic.Node[], edges: schematic.Edge[]): string[] => {
     .sort();
 };
 
+/** GROUPED holds a pipe from a to b that lies over the box of their group g. */
+const GROUPED: NewNode[] = [
+  { key: "g", position: { x: 80, y: 60 }, config: { variant: "group_box" } },
+  { ...valve("a", { x: 100, y: 100 }), parent: "g" },
+  { ...valve("b", { x: 300, y: 100 }), parent: "g" },
+  valve("d", { x: 300, y: 300 }),
+];
+
+/** FRAME is a frame symbol around a and b, whose middle takes no press. */
+const FRAME: NewNode = {
+  key: "f",
+  position: { x: 60, y: 40 },
+  config: { variant: "box", dimensions: { width: 700, height: 180 } },
+};
+
 describe("Schematic editing", () => {
   // Canvas.useRegion measures against the lower2d canvas and bails without it.
   const canvas = document.createElement("div");
@@ -841,13 +856,7 @@ describe("Schematic editing", () => {
 
       it("should branch a pipe that lies over a group box on an ⌥-drag", async () => {
         const s = await renderSchematic(
-          [
-            { key: "g", position: { x: 80, y: 60 }, config: { variant: "group_box" } },
-            { ...valve("a", { x: 100, y: 100 }), parent: "g" },
-            { ...valve("b", { x: 300, y: 100 }), parent: "g" },
-            valve("d", { x: 300, y: 300 }),
-            valve("c", { x: 600, y: 300 }, "top"),
-          ],
+          [...GROUPED, valve("c", { x: 600, y: 300 }, "top")],
           [E],
         );
         await boxSelect("a", "d", ["a", "b", "d", "e", "g"]);
@@ -864,17 +873,7 @@ describe("Schematic editing", () => {
       });
 
       it("should branch a pipe that lies inside a frame on an ⌥-drag", async () => {
-        const s = await renderSchematic(
-          [
-            {
-              key: "f",
-              position: { x: 60, y: 40 },
-              config: { variant: "box", dimensions: { width: 700, height: 180 } },
-            },
-            ...NODES,
-          ],
-          [E],
-        );
+        const s = await renderSchematic([FRAME, ...NODES], [E]);
         await boxSelect("a", "b", ["a", "b", "e", "f"]);
         const from = midpoint("e");
         const bend = xy.translate(from, { x: 0, y: 80 });
@@ -2791,6 +2790,27 @@ describe("Schematic editing", () => {
       await renderSchematic(NODES);
       await boxSelect("a", "b");
       await tap(xy.scale(xy.translate(body("a"), body("b")), 0.5));
+      expect(selectedKeys()).toEqual([]);
+    });
+
+    it("should keep only a pipe that lies over a group box, as outside the box", async () => {
+      await renderSchematic(GROUPED, [pipe("e", ["a", "2"], ["b", "1"])]);
+      await tap(midpoint("e"));
+      expect(selectedKeys()).toEqual(["e"]);
+      await boxSelect("a", "d", ["a", "b", "d", "e", "g"]);
+      await tap(midpoint("e"));
+      expect(selectedKeys()).toEqual(["e"]);
+    });
+
+    it("should clear the selection on a click in the empty middle of a frame", async () => {
+      await renderSchematic([FRAME, ...NODES], [pipe("e", ["a", "2"], ["b", "1"])]);
+      await boxSelect("a", "b", ["a", "b", "e", "f"]);
+      const at = xy.translate(midpoint("e"), { x: 0, y: 60 });
+      const box = document
+        .elementFromPoint(at.x, at.y)
+        ?.closest(".react-flow__nodesselection");
+      expect(box).not.toBeNull();
+      await tap(at);
       expect(selectedKeys()).toEqual([]);
     });
 
