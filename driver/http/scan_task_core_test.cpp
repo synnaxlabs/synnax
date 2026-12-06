@@ -20,14 +20,15 @@
 
 namespace driver::http {
 /// @brief it should send the request of a read endpoint once, and answer with the
-/// response as a person reads it and the shapes of its JSON documents.
+/// response as a person reads it and the shapes of its JSON documents, with the
+/// constant flag of each field and the containers that the Core infers.
 TEST(HTTPScanTaskCore, SampleReturnsShapes) {
     testutil::Server server(
         testutil::ServerConfig{
             .routes = {{
                 .method = Method::GET,
                 .path = "/data",
-                .response_body = R"({"pressure":1.5})",
+                .response_body = R"({"pressure":1.5,"tags":[]})",
             }},
         }
     );
@@ -63,13 +64,18 @@ TEST(HTTPScanTaskCore, SampleReturnsShapes) {
         data["samples"],
         x::json::json::array({{
             {"format", "json"},
-            {"payload", R"({"pressure":1.5})"},
+            {"payload", R"({"pressure":1.5,"tags":[]})"},
             {"truncated", false},
         }})
     );
     ASSERT_EQ(data["shapes"].size(), 1);
     ASSERT_EQ(data["shapes"][0]["fields"].size(), 1);
     EXPECT_EQ(data["shapes"][0]["fields"][0]["pointer"], "/pressure");
+    EXPECT_EQ(data["shapes"][0]["fields"][0]["constant"], true);
+    EXPECT_EQ(
+        data["shapes"][0]["containers"],
+        x::json::json::array({{{"pointer", "/tags"}, {"optional", false}}})
+    );
     server.stop();
 }
 }

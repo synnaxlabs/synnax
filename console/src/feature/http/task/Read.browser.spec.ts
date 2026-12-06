@@ -1331,6 +1331,7 @@ const RESPONSE: icd.ShapesResponse = {
           sample: "1700000000000000000",
           enumLabels: [],
           optional: false,
+          constant: true,
         },
         {
           pointer: "/temp",
@@ -1339,6 +1340,7 @@ const RESPONSE: icd.ShapesResponse = {
           sample: "21.5",
           enumLabels: [],
           optional: false,
+          constant: true,
         },
         {
           pointer: "/state",
@@ -1347,6 +1349,7 @@ const RESPONSE: icd.ShapesResponse = {
           sample: '"ON"',
           enumLabels: [],
           optional: false,
+          constant: true,
         },
       ],
     },
@@ -1369,6 +1372,7 @@ const RATE_RESPONSE: icd.ShapesResponse = {
           sample: "10",
           enumLabels: [],
           optional: false,
+          constant: true,
         },
       ],
     },
