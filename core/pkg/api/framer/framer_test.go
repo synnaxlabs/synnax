@@ -646,8 +646,31 @@ var _ = Describe("Framer", func() {
 						TimeRanges:         []telem.TimeRange{telem.TimeRangeMax},
 						TimestampsIncluded: true,
 					},
-				)).Error().To(MatchError(access.ErrDenied))
+				)).Error().To(hidden(u.ResourceID()))
 			})
+
+			It(
+				"Should name a pulled-in index's data when the subject can retrieve it",
+				func(ctx SpecContext) {
+					u := createUserGranted(
+						ctx,
+						svcframer.ResourceIDs(channel.Keys{data.Key()})[0],
+						channel.ResourceID(index.Key()),
+					)
+					Expect(apiSvc.Read(
+						subjectCtx(ctx, u.ResourceID()),
+						apiframer.ReadRequest{
+							Keys:               channel.Keys{data.Key()},
+							TimeRanges:         []telem.TimeRange{telem.TimeRangeMax},
+							TimestampsIncluded: true,
+						},
+					)).Error().To(MatchError(access.Denied(
+						u.ResourceID(),
+						access.ActionRetrieve,
+						svcframer.ResourceIDs(channel.Keys{index.Key()})[0],
+					)))
+				},
+			)
 
 			It(
 				"Should allow a subject granted only the channel when indexes are left out",
@@ -701,7 +724,7 @@ var _ = Describe("Framer", func() {
 			)
 
 			It(
-				"Should name the data of an input whose channel the subject can retrieve",
+				"Should name an input's data when the subject can retrieve its channel",
 				func(ctx SpecContext) {
 					calc := createCalculated(ctx, data)
 					u := createUserGranted(

@@ -82,6 +82,17 @@ func retrieveChannel(ctx SpecContext, key channel.Key) channel.Channel {
 }
 
 var _ = Describe("Service", func() {
+	// hidden matches a denial that names no record to subject.
+	hidden := func(subject resource.ID) types.GomegaMatcher {
+		return SatisfyAll(
+			MatchError(access.ErrDenied),
+			MatchError(fmt.Sprintf(
+				"%s cannot retrieve a record that it cannot retrieve: %s",
+				subject,
+				access.ErrDenied,
+			)),
+		)
+	}
 	Describe("Create", func() {
 		var (
 			u              user.User
@@ -102,17 +113,6 @@ var _ = Describe("Service", func() {
 			return createChannels(
 				AuthedCtx(ctx, u),
 				apichannel.CreateRequest{Channels: channels},
-			)
-		}
-		// hidden matches a denial that names no record to u.
-		hidden := func() types.GomegaMatcher {
-			return SatisfyAll(
-				MatchError(access.ErrDenied),
-				MatchError(fmt.Sprintf(
-					"%s cannot retrieve a record that it cannot retrieve: %s",
-					u.ResourceID(),
-					access.ErrDenied,
-				)),
 			)
 		}
 		BeforeEach(func(ctx SpecContext) {
@@ -141,7 +141,8 @@ var _ = Describe("Service", func() {
 		It(
 			"Should refuse a calculation that reads a channel the subject cannot read",
 			func(ctx SpecContext) {
-				Expect(create(ctx, calculate(secret.Name))).Error().To(hidden())
+				Expect(create(ctx, calculate(secret.Name))).
+					Error().To(hidden(u.ResourceID()))
 			},
 		)
 		It(
@@ -197,7 +198,7 @@ var _ = Describe("Service", func() {
 					Virtual:     true,
 				}
 				calc.Expression = fmt.Sprintf("return %s * 2", stored.Name)
-				Expect(create(ctx, plain, calc)).Error().To(hidden())
+				Expect(create(ctx, plain, calc)).Error().To(hidden(u.ResourceID()))
 				Expect(retrieveChannel(ctx, calc.Key).Expression).
 					To(Equal(fmt.Sprintf("return %s * 2", public.Name)))
 			},
@@ -886,14 +887,7 @@ var _ = Describe("Service", func() {
 		It("Should name no record when the subject cannot retrieve the channel", func(
 			ctx SpecContext,
 		) {
-			Expect(enforce(ctx, ch.Key())).To(SatisfyAll(
-				MatchError(access.ErrDenied),
-				MatchError(fmt.Sprintf(
-					"%s cannot retrieve a record that it cannot retrieve: %s",
-					subject.ResourceID(),
-					access.ErrDenied,
-				)),
-			))
+			Expect(enforce(ctx, ch.Key())).To(hidden(subject.ResourceID()))
 		})
 	})
 
