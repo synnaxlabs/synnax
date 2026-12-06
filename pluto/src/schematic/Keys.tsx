@@ -7,13 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { box, type xy } from "@synnaxlabs/x";
 import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
+import { type ReactElement, useEffect } from "react";
 
 import { Edge } from "@/schematic/edge";
 import { Diagram } from "@/vis/diagram";
 
-export interface KeysProps extends Omit<Diagram.UseTriggersProps, "onMenuKey"> {
+export interface KeysProps extends Diagram.CommandsProps {
   /** The keys of the items that the menu key opens the menu on. */
   menuKeys: string[];
   /**
@@ -31,10 +34,12 @@ const overlaps = (a: box.Box, b: box.Box): boolean =>
   box.top(b) <= box.bottom(a);
 
 /**
- * Binds the keys of a schematic. Shift+F10 and the Menu key work in edit and view mode,
- * and only while the diagram has the focus. Render it inside the diagram.
+ * Provides the commands of a schematic, and binds the menu key. Shift+F10 and the Menu
+ * key work in edit and view mode, and only while the diagram has the focus. Render it
+ * inside the diagram.
  */
-export const Keys = ({ menuKeys, onOpenMenu, ...rest }: KeysProps): null => {
+export const Keys = ({ menuKeys, onOpenMenu, ...rest }: KeysProps): ReactElement => {
+  const { hasFocus } = Diagram.useContext();
   const flow = useReactFlow();
   const store = useReactFlowStoreApi();
   const lines = Edge.Lines.useStore("Schematic.Keys");
@@ -68,9 +73,25 @@ export const Keys = ({ menuKeys, onOpenMenu, ...rest }: KeysProps): null => {
         : canvas;
     onOpenMenu(menuKeys, box.center(at));
   };
-  Diagram.useTriggers({
-    ...rest,
-    onMenuKey: onOpenMenu == null ? undefined : openMenu,
-  });
-  return null;
+  const openMenuRef = useSyncedRef(openMenu);
+  const canOpen = onOpenMenu != null;
+
+  // The keys lose their default, so the webview does not open its own menu too.
+  useEffect(() => {
+    if (!canOpen) return;
+    const open = (): void => openMenuRef.current();
+    const handleKeyDown = (e: KeyboardEvent): void => {
+      if (hasFocus()) Menu.menuKeyDown(e, open);
+    };
+    const handleKeyUp = (e: KeyboardEvent): void => {
+      if (hasFocus()) Menu.menuKeyUp(e, open);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keyup", handleKeyUp);
+    };
+  }, [canOpen, hasFocus, openMenuRef]);
+  return <Diagram.Commands {...rest} />;
 };
