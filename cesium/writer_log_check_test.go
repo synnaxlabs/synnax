@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -75,6 +76,7 @@ var _ = Describe("Pointer log writer check", func() {
 		db = MustOpen(cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
+			cesium.WithLogFileSize(log.MinFileSize),
 		}, opts...)...))
 		stop = StartRun(db.Run)
 	}
