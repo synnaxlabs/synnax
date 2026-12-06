@@ -309,13 +309,13 @@ export class Client extends query.Retriever<
     return await this.store.track(
       async (since) =>
         await statuses.track(async (statusSince) => {
-          const { chassis } = await this.cfg.unary.send(
+          const { chassis, seq } = await this.cfg.unary.send(
             "/ni/chassis/retrieve",
             req,
             retrieveParamsZ,
             retrieveResponseZ,
           );
-          this.store.ingest(chassis.map(stripStatus), { since });
+          this.store.ingest(chassis.map(stripStatus), { since, seq });
           chassis.forEach(({ status: st }) => {
             if (st != null) statuses.ingest(st, { since: statusSince });
           });

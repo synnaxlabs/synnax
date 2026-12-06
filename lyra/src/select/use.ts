@@ -348,7 +348,7 @@ export const useMultiple = <K extends record.Key>({
 
 /**
  * Stops Enter from clicking a focused trigger while its options are open, as
- * {@link useHover} gives that Enter to the hovered option.
+ * {@link useCursor} gives that Enter to the hovered option.
  */
 export const preventEnterWhileOpen = (e: KeyboardEvent, visible: boolean): void => {
   if (visible && e.key === "Enter") e.preventDefault();

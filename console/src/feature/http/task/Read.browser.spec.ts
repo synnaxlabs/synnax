@@ -27,6 +27,7 @@ import { createRunningRack } from "@/platform/device/testutil";
 import {
   pickMessageFormat,
   pickNewMessage,
+  retrieveNames,
   searchMessageFormats,
 } from "@/platform/icd/testutil";
 import {
@@ -35,6 +36,7 @@ import {
   awaitTare,
   clickDeploy,
   deployAndAwaitTask,
+  expectRedeployTooltip,
   findDetailsButton,
   findDetailsPane,
   findListButton,
@@ -198,6 +200,24 @@ describe("Read", () => {
     await renderRead();
     await screen.findByText("No device selected");
     expect(screen.queryByText("No endpoints")).toBeNull();
+  });
+
+  it("should name the ICD of each endpoint that reads one in the redeploy tooltip", async () => {
+    const first = await createEndpoint({ path: "/a" });
+    const second = await createEndpoint({ path: "/b" });
+    const raw = http.readEndpointZ.parse({ path: "/c" });
+    const { draft } = await renderWithDevice([first, raw, second]);
+    const [a, b] = await retrieveNames(
+      client,
+      [first, second].map(({ icd: key }) => {
+        assertDefined(key);
+        return key;
+      }),
+    );
+    await reportTaskRunning(client, draft, "stale");
+    await expectRedeployTooltip(
+      `This task or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
+    );
   });
 
   it("should show the empty state and add + select an endpoint", async () => {

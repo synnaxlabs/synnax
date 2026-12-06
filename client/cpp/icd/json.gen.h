@@ -429,12 +429,14 @@ inline x::json::json RetrieveRequest::to_json() const {
 inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
     return RetrieveResponse{
         .icds = parser.field<std::vector<ICD>>("icds", std::vector<ICD>{}),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["icds"] = x::json::to_array(this->icds);
+    j["seq"] = this->seq;
     return j;
 }
 

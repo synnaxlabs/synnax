@@ -14,7 +14,7 @@ from playwright.sync_api import Locator
 from console.layout import LayoutClient
 
 
-def is_numeric_string(value: str | bool) -> bool:
+def _is_numeric_string(value: str | bool) -> bool:
     """Check if a string represents a numeric value."""
     if not isinstance(value, str):
         return False
@@ -59,10 +59,32 @@ def get_port(layout: LayoutClient) -> str:
 
 
 class FormMixin:
-    """Sets and records the input and toggle fields of a channel form."""
+    """Sets, records, and checks the fields of a channel form."""
 
+    name: str
     layout: LayoutClient
     form_values: dict[str, str | bool]
+
+    def assert_form(self) -> None:
+        """Assert that form values match expected values."""
+        for key, expected_value in self.form_values.items():
+            actual_value: str | bool
+            if isinstance(expected_value, bool):
+                actual_value = self.layout.get_toggle(key)
+            elif key == "Port":
+                actual_value = get_port(self.layout)
+            elif _is_numeric_string(expected_value):
+                # Match by accessible name: range inputs have no visible label.
+                actual_value = self.layout.page.get_by_label(
+                    key, exact=True
+                ).input_value()
+            else:
+                actual_value = self.layout.get_dropdown_value(key)
+
+            assert actual_value == expected_value, (
+                f"Channel {self.name} Form value '{key}' - Expected: {expected_value} "
+                f"- Actual: {actual_value}"
+            )
 
     def _configure_input(
         self,
@@ -71,12 +93,8 @@ class FormMixin:
         *,
         track: bool = True,
     ) -> None:
-        """Configure an input field.
-
-        :param label: The UI label for the input field
-        :param value: The value to set, or None to read current value
-        :param track: Whether to track the value in form_values
-        """
+        """Fill the input field, or read it when value is None. Record it in
+        form_values when track is set."""
         if value is not None:
             self.layout.fill_input_field(label, str(value))
             # Blur the input to trigger UI normalization (e.g., "4.0" -> "4")
@@ -93,12 +111,8 @@ class FormMixin:
         *,
         track: bool = True,
     ) -> None:
-        """Configure a toggle/checkbox field.
-
-        :param label: The UI label for the toggle
-        :param value: The desired state, or None to read current value
-        :param track: Whether to track the value in form_values
-        """
+        """Set the toggle, or read it when value is None. Record it in form_values
+        when track is set."""
         if value is not None:
             current = self.layout.get_toggle(label)
             if current != value:

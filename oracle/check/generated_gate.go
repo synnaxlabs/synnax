@@ -21,7 +21,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// GeneratedGate is the load-bearing gate of `oracle check`: it asserts that what the
+// generatedGate is the load-bearing gate of `oracle check`: it asserts that what the
 // pipeline would write to disk on the next `oracle sync` already matches what is on
 // disk today.
 //

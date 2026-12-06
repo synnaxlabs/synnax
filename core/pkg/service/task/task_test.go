@@ -213,14 +213,20 @@ func (w watchedRefs) check(
 	c *kafka.WriteConfig,
 ) error {
 	if c.Device == "" {
-		return validate.PathedError(validate.Errorf("names no status"), "device")
+		return validate.PathedError(
+			validate.Errorf("the device names no status"),
+			"device",
+		)
 	}
 	st, err := w.status(ctx, snap, c)
 	if err != nil {
 		return err
 	}
 	if st.Message == brokenMessage {
-		return validate.PathedError(validate.Errorf("status is broken"), "device")
+		return validate.PathedError(
+			validate.Errorf("the status of the device is broken"),
+			"device",
+		)
 	}
 	return nil
 }
@@ -729,6 +735,40 @@ var _ = Describe("Task", Ordered, func() {
 					WithTransform(errorPath, BeNil()),
 				))
 			},
+		)
+		DescribeTable(
+			"Should refuse an action whose payload does not match its type",
+			func(ctx SpecContext, act task.Action, msg string) {
+				t := &task.Task{
+					Type:   testType,
+					Rack:   testRack.Key,
+					Name:   "Edited Task",
+					Config: msgpack.EncodedJSON{"routing_key": routingKey1},
+				}
+				Expect(w.Create(ctx, t)).To(Succeed())
+				Expect(w.Apply(ctx, t.Key, act)).Error().
+					To(MatchError(ContainSubstring(msg)))
+				var stored task.Task
+				Expect(svc.NewRetrieve().
+					Where(task.MatchKeys(t.Key)).
+					Entry(&stored).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(stored.Config).To(HaveKeyWithValue("routing_key", routingKey1))
+			},
+			Entry("a create that carries a set", task.Action{
+				Type: task.ActionTypeCreate,
+				Set: &task.SetPayload{
+					Path:  []string{"config", "routing_key"},
+					Value: routingKey2,
+				},
+			}, `variant "create"`),
+			Entry("a set that carries a remove", task.Action{
+				Type: task.ActionTypeSet,
+				Remove: &task.RemovePayload{
+					Path: []string{"config"},
+					Key:  "routing_key",
+				},
+			}, `variant "set"`),
 		)
 		It(
 			"Should store the config as a record under the task's key",
@@ -1350,8 +1390,8 @@ var _ = Describe("Task", Ordered, func() {
 					return stat.NewWriter(tx).Set(ctx, &st)
 				})).To(Succeed())
 			}
-			const unfitDescription = "The config does not fit: device: status is " +
-				"broken. Change the config, then deploy the task."
+			const unfitDescription = "The status of the device is broken. Change " +
+				"the config, then deploy the task."
 
 			It("Should report a record write that the config no longer fits on the "+
 				"task status", func(ctx SpecContext) {
@@ -1449,10 +1489,10 @@ var _ = Describe("Task", Ordered, func() {
 					status.VariantSuccess, "Task running", ""),
 				Entry("running an older config", true, "c",
 					status.VariantSuccess, "Task running",
-					"The config fits again. The task still runs its last deployed "+
-						"config. Deploy the task to run the new one."),
+					"The task still runs its last deployed config. Deploy the task "+
+						"to run the new one."),
 				Entry("stopped", false, "c", status.VariantInfo, "Task can start",
-					"The config fits again. Deploy the task to run it."),
+					"Deploy the task to run the new config."),
 			)
 
 			It("Should report a record delete that the config no longer fits, in "+
@@ -1465,8 +1505,8 @@ var _ = Describe("Task", Ordered, func() {
 					To(BeEmpty())
 				st := taskStatus(ctx)
 				Expect(st.Variant).To(Equal(status.VariantError))
-				Expect(st.Description).To(Equal("The config does not fit: device: " +
-					"names no status. Change the config, then deploy the task."))
+				Expect(st.Description).To(Equal("The device names no status. Change " +
+					"the config, then deploy the task."))
 			})
 
 			It("Should store, return, and broadcast the error status of a created "+

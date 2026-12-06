@@ -441,14 +441,12 @@ class Controller:
         self._receiver.add_processor(processor)
         try:
             timeout_seconds = TimeSpan.from_seconds(duration).seconds
-            # If the event is set, this means the target percentage was >= 1 and the
-            # callback returned False, so we just exit immediately.
+            # The event sets when the target percentage is at least 1 and the callback
+            # returned False.
             ok = not processor.event.wait(timeout=timeout_seconds)
         finally:
             self._receiver.remove_processor(processor)
         self._receiver.raise_error()
-        # If we executed the callback for the entire duration and the actual percentage
-        # is still less than the target percentage, we return False.
         if ok:
             if processor.count == 0:
                 return False

@@ -163,7 +163,7 @@ const determineIndexChannel = async ({
     return key;
   }
 
-  // if one of the channels already exists, just use that channels index channel.
+  // A channel that already exists gives its index.
   for (const ch of config.channels) {
     const existingChannelKey = Device.readChannel(target.bindings, ch);
     if (existingChannelKey)
@@ -177,7 +177,6 @@ const determineIndexChannel = async ({
       }
   }
 
-  // there is not an index channel in the task config, so just create a new channel
   const idxCh = await client.channels.create({
     name: `${channel.escapeInvalidName(target.name)}_time_for_${channel.escapeInvalidName(taskName)}`,
     dataType: "timestamp",

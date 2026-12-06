@@ -58,7 +58,7 @@ struct SetByKeyOrNameResult {
     bool multiple_matches = false;
 };
 
-/// @brief StatusClient for creating, retrieving, and deleting statuses in a Synnax
+/// @brief Client for creating, retrieving, and deleting statuses in a Synnax
 /// cluster.
 class Client {
 public:

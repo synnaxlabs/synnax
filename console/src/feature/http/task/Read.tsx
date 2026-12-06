@@ -264,9 +264,6 @@ const icdName = (name: string): string =>
 const usePrefix = (deviceName: string, path: deep.Path<ICDEndpoint>): string =>
   endpointPrefix(deviceName, PForm.useFieldValue(path.path));
 
-const MISSING_DESCRIPTION =
-  "The ICD no longer has this message. Add a message to the endpoint, then remove this one.";
-
 const MessageMark = ({ itemKey }: { itemKey: string }) => {
   const path = icdPath(itemKey);
   const icdKey = PForm.useFieldValue(path.icd, { optional: true });
@@ -276,7 +273,6 @@ const MessageMark = ({ itemKey }: { itemKey: string }) => {
     <ICD.MessageMark
       icdKey={icdKey}
       messages={messages.map(({ message }) => message)}
-      missingDescription={() => MISSING_DESCRIPTION}
     />
   );
 };
@@ -302,7 +298,6 @@ const useMessageProps = (
     // A new index field keeps the channel of the old one.
     indexChannel: bindings.find(({ field }) => field === index)?.channel ?? 0,
     sourceLabel: "Poll time",
-    missingDescription: MISSING_DESCRIPTION,
   };
 };
 
@@ -512,7 +507,6 @@ const Endpoints: FC<EndpointsProps> = ({
     sourceOf: (ep) => (readsICD(ep) ? ep : null),
     pathOf: icdPath,
     SourceItem,
-    missingDescription: () => MISSING_DESCRIPTION,
     tareable: true,
     bindDisabled,
     bindingOf: (key, read, field) => bindingsOf(key, read, [field])[0],
@@ -921,6 +915,11 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   return [config, dev.rack];
 };
 
+const useRedeployTooltip = () => {
+  const endpoints = PForm.useFieldValue(root.config.endpoints);
+  return ICD.useRedeployTooltip(endpoints.filter(readsICD).map(({ icd }) => icd));
+};
+
 export const Read = Task.wrapForm({
   Properties,
   Form,
@@ -928,4 +927,5 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "http_read",
   onConfigure,
+  useRedeployTooltip,
 });
