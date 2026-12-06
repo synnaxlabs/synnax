@@ -286,6 +286,29 @@ const near = (a: xy.XY, b: xy.XY): boolean => xy.distance(a, b) < 1;
 /** viewOf returns the transform of the view, which a fit changes. */
 const viewOf = (): string => getComputedStyle(query(".react-flow__viewport")).transform;
 
+/**
+ * zoomOut zooms the view out around a point, as a pinch does. The view opens fitted, so
+ * a fit after it moves the view.
+ * @returns the transform of the view after the zoom.
+ */
+const zoomOut = async (at: xy.XY): Promise<string> => {
+  const before = viewOf();
+  await act(async () => {
+    (document.elementFromPoint(at.x, at.y) ?? document.body).dispatchEvent(
+      new WheelEvent("wheel", {
+        bubbles: true,
+        cancelable: true,
+        clientX: at.x,
+        clientY: at.y,
+        deltaY: 100,
+        ctrlKey: true,
+      }),
+    );
+  });
+  await waitFor(() => expect(viewOf()).not.toEqual(before));
+  return viewOf();
+};
+
 /** selectedKeys returns the keys of the selected symbols and lines, sorted. */
 const selectedKeys = (): string[] =>
   [
@@ -2705,18 +2728,19 @@ describe("Schematic editing", () => {
 
     it("should fit the view on a Control-click of empty canvas", async () => {
       await renderSchematic(NODES);
-      const before = viewOf();
-      await controlClick({ x: 700, y: 450 });
-      await waitFor(() => expect(viewOf()).not.toEqual(before));
+      const empty = { x: 700, y: 450 };
+      const zoomed = await zoomOut(empty);
+      await controlClick(empty);
+      await waitFor(() => expect(viewOf()).not.toEqual(zoomed));
     });
 
     it("should keep the view on a Control-click of a symbol in the box", async () => {
       await renderSchematic(NODES);
+      const zoomed = await zoomOut({ x: 700, y: 450 });
       await boxSelect("a", "b");
-      const before = viewOf();
       await controlClick(body("a"));
       await act(async () => await frame());
-      expect(viewOf()).toEqual(before);
+      expect(viewOf()).toEqual(zoomed);
     });
 
     it("should keep only the clicked item of a selection with no box", async () => {
