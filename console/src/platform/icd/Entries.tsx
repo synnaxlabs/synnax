@@ -169,6 +169,8 @@ const messageProps = (
 interface EntryDetailsProps {
   /** The key of the entry. */
   entry: string;
+  /** Hides the poll, for a device that sends on its own. */
+  pollUnsupported?: boolean;
   /** The open form of the ICD of the entry. */
   format?: FormatForm;
   /** The props of the message of an entry that reads one. */
@@ -190,6 +192,7 @@ interface EntryDetailsProps {
  */
 const EntryDetails = ({
   entry,
+  pollUnsupported = false,
   format,
   message,
   onAddField,
@@ -234,7 +237,7 @@ const EntryDetails = ({
               preview={isPreview}
             />
           )}
-          <PollFields path={path} />
+          {!pollUnsupported && <PollFields path={path} />}
         </PForm.Section>
         {format != null && message != null && (
           <MessageSections {...message} format={format} />
@@ -260,11 +263,14 @@ export interface EntriesProps {
   device: Pick<device.Device, "name"> & {
     properties: { read: Task.StoredChannels["read"] };
   };
+  /** Hides the poll of each entry, for a device that sends on its own. */
+  pollUnsupported?: boolean;
 }
 
 /** The entries as a tree, beside the details of the selected item. */
 const Panes = ({
   device,
+  pollUnsupported,
   prefix,
   selected,
   onSelect,
@@ -382,6 +388,7 @@ const Panes = ({
       <EntryDetails
         key={entry.key}
         entry={entry.key}
+        pollUnsupported={pollUnsupported}
         format={format}
         message={
           entry.messages.length === 1
@@ -471,11 +478,11 @@ const EntryPlans = ({ prefix, stored, children }: EntryPlansProps): ReactElement
 /**
  * The entries of a task that reads ICD messages from a port or a socket, at
  * `config.entries` of its form. Each entry reads messages of one ICD, and can poll the
- * device with a query. A new entry with no ICD to join reads a new ICD named after the
- * device. The channels that deploying creates start with the name of the device and the
- * position of the entry, such as `port_2_pressure`.
+ * device with a query unless pollUnsupported is set. A new entry with no ICD to join
+ * reads a new ICD named after the device. The channels that deploying creates start
+ * with the name of the device and the position of the entry, such as `port_2_pressure`.
  */
-export const Entries = ({ device }: EntriesProps): ReactElement => {
+export const Entries = ({ device, pollUnsupported }: EntriesProps): ReactElement => {
   const entries = PForm.useFieldValue(ENTRIES);
   // A new ICD mounts the children of WithFormats again, so their state lives here.
   const [selected, setSelected] = useState<string[]>([]);
@@ -487,6 +494,7 @@ export const Entries = ({ device }: EntriesProps): ReactElement => {
       <EntryPlans prefix={prefix} stored={device.properties.read}>
         <Panes
           device={device}
+          pollUnsupported={pollUnsupported}
           prefix={prefix}
           selected={selected}
           onSelect={setSelected}

@@ -14,6 +14,7 @@ import type { z } from "zod";
 
 import type { DeviceModule, Properties } from "@/platform/bus/device";
 import { type ConfigZ, createForm, type createSchemas } from "@/platform/bus/form";
+import type { Device } from "@/platform/device";
 import { ICD } from "@/platform/icd";
 
 /** The config of a task that reads the ICD entries of one device. */
@@ -41,6 +42,8 @@ export interface CreateReadParams<
 > {
   device: DeviceModule<P, Make, Model>;
   schemas: ReadSchemas<Config>;
+  /** Hides the poll of each entry, for a device that sends on its own. */
+  pollUnsupported?: boolean;
 }
 
 /**
@@ -55,12 +58,17 @@ export const createRead = <
 >({
   device,
   schemas,
-}: CreateReadParams<P, Make, Model, Config>) =>
-  createForm({
+  pollUnsupported = false,
+}: CreateReadParams<P, Make, Model, Config>) => {
+  const Content = (
+    props: Device.TaskFormContentProps<device.Device<P, Make, Model>>,
+  ) => <ICD.Entries {...props} pollUnsupported={pollUnsupported} />;
+  return createForm({
     device,
     schemas,
-    Content: ICD.Entries,
+    Content,
     configure: async (client, { entries }, dev) =>
       await ICD.configureEntries(client, entries, dev, dev.properties.read),
     useRedeployTooltip,
   });
+};
