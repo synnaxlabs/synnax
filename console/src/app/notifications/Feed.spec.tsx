@@ -145,7 +145,7 @@ describe("Notifications.useForward", () => {
   // Each dialog that sends a command to these scanners shows the reply in place.
   it.each([
     ["HTTP", HTTP.Device.MAKE, HTTP.Device.SCAN_TYPE],
-    ["Kafka", Kafka.Device.MAKE, Kafka.Device.SCAN_TYPE],
+    ["Kafka", Kafka.Cluster.MAKE, Kafka.Cluster.SCAN_TYPE],
     ["MQTT", MQTT.Device.MAKE, MQTT.Device.SCAN_TYPE],
   ])("should not notify a reply of the %s scanner", async (_, make, scanType) => {
     const r = await client.racks.create({ name: uniqueName("rack") });

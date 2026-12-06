@@ -68,7 +68,7 @@ The task reads a field into a channel only when the record binds the field to on
    becomes the index of the message.
 4. Click <Icon.Play /> (**Deploy and start**).
 
-The first message creates an ICD named after the device. For a topic with no records
+The first message creates an ICD named after the cluster. For a topic with no records
 yet, click **Add an empty record** in the dialog, then click **Add field** to set the
 **Name**, **Pointer**, and **Type** of each field.
 
@@ -99,7 +99,7 @@ ICD that holds the message.
 import synnax as sy
 from synnax import icd, kafka
 
-cluster = client.devices.retrieve(name="Plant cluster")
+cluster = client.kafka.clusters.retrieve(name="Plant cluster")
 time = client.channels.create(
     name="oven_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -149,7 +149,7 @@ and an ICD that holds the message.
 ```typescript
 import { icd, kafka } from "@synnaxlabs/client";
 
-const [cluster] = await client.devices.retrieve({
+const [cluster] = await client.kafka.clusters.retrieve({
   where: { name: { eq: "Plant cluster" } },
 });
 const time = await client.channels.create({

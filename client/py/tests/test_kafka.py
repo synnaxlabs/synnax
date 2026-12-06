@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from collections.abc import Iterator
 from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
@@ -14,61 +15,63 @@ import pytest
 from pydantic import ValidationError
 
 import synnax as sy
-from tests.json_value import obj
 from tests.task_targets import TaskTargets
+from x import net
 from x.strings import random_name
 
 
-def _create_pump_target(
-    client: sy.Synnax,
-    channel: int = 0,
-    *,
-    record_key: str = "pump-1",
-    disabled: bool = False,
-) -> tuple[sy.icd.FloatJSONField, sy.kafka.WriteTarget]:
-    """Creates an ICD with a speed and a unit field, and returns the speed field and a
-    target that fills speed from channel and sends a fixed unit."""
-    speed = sy.icd.FloatJSONField(name="speed", pointer="/speed")
-    unit = sy.icd.StringJSONField(name="unit", pointer="/unit")
-    message = sy.icd.Message(
-        name="plant.pumps", payload=sy.icd.JSONPayload(fields=[speed, unit])
-    )
-    ic = client.icds.create(name=random_name(), messages=[message])
-    return speed, sy.kafka.WriteTarget(
-        topic="plant.pumps",
-        record_key=record_key,
-        disabled=disabled,
-        icd=ic.key,
-        message=sy.icd.WriteMessage(
-            message=message.key,
-            bindings=[
-                sy.icd.ChannelWriteBinding(field=speed.key, channel=channel),
-                sy.icd.ValueWriteBinding(
-                    field=unit.key, value=sy.icd.StringWriteValue(value="rpm")
-                ),
-            ],
-        ),
-    )
-
-
-def _create_cluster(
-    client: sy.Synnax, name: str, write: dict[str, int] | None = None
-) -> sy.Device:
-    """Creates a Kafka cluster device on the embedded rack."""
-    properties: dict[str, Any] = {"brokers": ["localhost:9092"]}
-    if write is not None:
-        properties["write"] = write
-    return client.devices.create(
-        sy.Device(
-            key=random_name(),
-            name=name,
-            rack=client.racks.retrieve_embedded_rack().key,
-            location="localhost:9092",
-            make="kafka",
-            model="cluster",
-            properties=properties,
+@pytest.fixture
+def kafka_cluster(client: sy.Synnax) -> Iterator[sy.kafka.cluster.Cluster]:
+    """Creates a Kafka cluster on the embedded rack that runs Kafka."""
+    rack = client.racks.retrieve(embedded=True, integrations="kafka", one=True)
+    cluster = client.kafka.clusters.create(
+        sy.kafka.cluster.Cluster(
+            rack=rack.key,
+            name=random_name(),
+            brokers=[net.Address(host="127.0.0.1", port=9092)],
         )
     )
+    yield cluster
+    client.kafka.clusters.delete(cluster.key)
+
+
+@pytest.mark.kafka
+class TestKafkaClusterClient:
+    """Tests for the Kafka cluster client."""
+
+    def test_create_and_retrieve(
+        self, client: sy.Synnax, kafka_cluster: sy.kafka.cluster.Cluster
+    ) -> None:
+        """Should retrieve a created cluster by its key."""
+        got = client.kafka.clusters.retrieve(kafka_cluster.key)
+        assert got.name == kafka_cluster.name
+        assert got.brokers == kafka_cluster.brokers
+
+    def test_rename(
+        self, client: sy.Synnax, kafka_cluster: sy.kafka.cluster.Cluster
+    ) -> None:
+        """Should rename a cluster with a set action."""
+        client.kafka.clusters.dispatch(
+            kafka_cluster.key,
+            sy.kafka.cluster.set(
+                sy.kafka.cluster.SetPayload(path=["name"], value="Renamed")
+            ),
+        )
+        assert client.kafka.clusters.retrieve(kafka_cluster.key).name == "Renamed"
+
+    def test_delete(self, client: sy.Synnax) -> None:
+        """Should delete a cluster."""
+        rack = client.racks.retrieve(embedded=True, integrations="kafka", one=True)
+        cluster = client.kafka.clusters.create(
+            sy.kafka.cluster.Cluster(
+                rack=rack.key,
+                name=random_name(),
+                brokers=[net.Address(host="127.0.0.1")],
+            )
+        )
+        client.kafka.clusters.delete(cluster.key)
+        with pytest.raises(sy.NotFoundError):
+            client.kafka.clusters.retrieve(cluster.key)
 
 
 @pytest.mark.kafka
@@ -89,9 +92,18 @@ class TestKafkaReadRecord:
 class TestKafkaReadTask:
     """Tests for Kafka read task configuration."""
 
+    def test_rejects_a_legacy_device_key(self) -> None:
+        """Should reject a device key that is not a Kafka cluster key."""
+        with pytest.raises(ValidationError):
+            sy.kafka.ReadConfig.model_validate({"device": "cluster-1"})
+
+    def test_no_cluster_by_default(self) -> None:
+        """Should leave the cluster absent when none is given."""
+        assert sy.kafka.ReadTask().config.device is None
+
     def test_payload_type(self) -> None:
         """Should create a task of the Kafka read type."""
-        task = sy.kafka.ReadTask(device="cluster-1", name="Oven read")
+        task = sy.kafka.ReadTask(device=uuid4(), name="Oven read")
         pld = task.to_payload()
         assert pld.type == "kafka_read"
         assert pld.name == "Oven read"
@@ -106,7 +118,6 @@ class TestKafkaReadTask:
         )
         ic = client.icds.create(name=random_name(), messages=[message])
         task = sy.kafka.ReadTask(
-            device="some-cluster",
             data_saving_disabled=True,
             start_offset="earliest",
             topics=[
@@ -149,15 +160,38 @@ class TestKafkaWriteTask:
 
     def test_payload_type(self) -> None:
         """Should create a task of the Kafka write type."""
-        task = sy.kafka.WriteTask(name="Write", device="cluster-1")
+        task = sy.kafka.WriteTask(name="Write", device=uuid4())
         assert task.to_payload().type == "kafka_write"
 
     def test_create_and_retrieve_write_task(
         self, client: sy.Synnax, task_targets: TaskTargets
     ) -> None:
         """Should store a write config that the task class parses again."""
-        _, target = _create_pump_target(client, 4321)
-        task = sy.kafka.WriteTask(device="some-cluster", targets=[target])
+        speed = sy.icd.FloatJSONField(name="speed", pointer="/speed")
+        unit = sy.icd.StringJSONField(name="unit", pointer="/unit")
+        message = sy.icd.Message(
+            name="plant.pumps", payload=sy.icd.JSONPayload(fields=[speed, unit])
+        )
+        ic = client.icds.create(name=random_name(), messages=[message])
+        task = sy.kafka.WriteTask(
+            targets=[
+                sy.kafka.WriteTarget(
+                    topic="plant.pumps",
+                    record_key="pump-1",
+                    icd=ic.key,
+                    message=sy.icd.WriteMessage(
+                        message=message.key,
+                        bindings=[
+                            sy.icd.ChannelWriteBinding(field=speed.key, channel=4321),
+                            sy.icd.ValueWriteBinding(
+                                field=unit.key,
+                                value=sy.icd.StringWriteValue(value="rpm"),
+                            ),
+                        ],
+                    ),
+                )
+            ],
+        )
         task_targets.attach(task.config)
         created = client.tasks.create(
             name="test-kafka-write-task",
@@ -165,54 +199,6 @@ class TestKafkaWriteTask:
             config=task.config.model_dump(exclude_none=True),
         )
         assert sy.kafka.WriteTask(created).config.targets == task.config.targets
-
-    def test_write_task_updates_device_properties(self, client: sy.Synnax) -> None:
-        """Should record the command channel of each field of each enabled target in
-        device properties."""
-        dev = _create_cluster(client, "Test Kafka Write Cluster")
-        suffix = random_name()
-        cmd_time = client.channels.create(
-            name=f"kafka_cmd_time_{suffix}",
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        cmd_ch = client.channels.create(
-            name=f"kafka_cmd_{suffix}",
-            data_type=sy.DataType.FLOAT64,
-            index=cmd_time.key,
-        )
-        speed, enabled = _create_pump_target(client, cmd_ch.key)
-        _, disabled = _create_pump_target(
-            client, cmd_ch.key, record_key="pump-2", disabled=True
-        )
-        task = sy.kafka.WriteTask(
-            name="Test Kafka Write", device=dev.key, targets=[enabled, disabled]
-        )
-        task.update_device_properties(client.devices)
-
-        props = client.devices.retrieve(key=dev.key).properties
-        assert obj(props, "write") == {f"plant.pumps#pump-1#{speed.key}": cmd_ch.key}
-
-    def test_write_task_keeps_stored_channel_of_unset_binding(
-        self, client: sy.Synnax
-    ) -> None:
-        """Should keep the stored command channel of a field whose binding has no
-        channel yet."""
-        speed, target = _create_pump_target(client)
-        stored = client.channels.create(
-            name=f"kafka_cmd_{random_name()}",
-            virtual=True,
-            data_type=sy.DataType.FLOAT64,
-        )
-        key = f"plant.pumps#pump-1#{speed.key}"
-        dev = _create_cluster(client, "Test Kafka Stored Cluster", {key: stored.key})
-        task = sy.kafka.WriteTask(
-            name="Test Kafka Unset Binding", device=dev.key, targets=[target]
-        )
-        task.update_device_properties(client.devices)
-
-        props = client.devices.retrieve(key=dev.key).properties
-        assert obj(props, "write") == {key: stored.key}
 
 
 @pytest.mark.kafka

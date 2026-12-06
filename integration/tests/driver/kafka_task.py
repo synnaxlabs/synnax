@@ -28,6 +28,7 @@ from tests.driver.task import (
     create_json_read,
     create_json_write,
 )
+from x import net
 
 BROKER = f"{KafkaSim.host}:{KafkaSim.port}"
 WRITE_TIMEOUT = 20 * sy.TimeSpan.SECOND
@@ -194,10 +195,50 @@ class KafkaCase(SimulatorCase):
     sim_classes = [KafkaSim]
     rack_name = CORE_RACK_NAME
 
+    cluster: kafka.cluster.Cluster | None = None
+
     def setup(self) -> None:
         if sys.platform == "win32":
             self.skip("The Kafka broker of the simulator runs only on POSIX hosts")
         super().setup()
+        self.cluster = self._connect_cluster()
+
+    def _connect_cluster(self) -> kafka.cluster.Cluster:
+        """Get or create the Kafka cluster of the simulator on the device rack."""
+        rack = self.device_rack().key
+        try:
+            existing = self.client.kafka.clusters.retrieve(name=KafkaSim.device_name)
+        except sy.NotFoundError:
+            return self.client.kafka.clusters.create(
+                kafka.cluster.Cluster(
+                    rack=rack,
+                    name=KafkaSim.device_name,
+                    brokers=[net.Address(host=KafkaSim.host, port=KafkaSim.port)],
+                )
+            )
+        # A sim cluster only exists for its sim, so one found here is a leftover from a
+        # killed teardown; adopt it so this run's teardown reclaims it.
+        if existing.rack != rack:
+            self.client.kafka.clusters.dispatch(
+                existing.key,
+                kafka.cluster.set(kafka.cluster.SetPayload(path=["rack"], value=rack)),
+            )
+        return existing
+
+    def cluster_key(self) -> kafka.cluster.Key:
+        """Return the key of the cluster of the simulator."""
+        assert self.cluster is not None
+        return self.cluster.key
+
+    def teardown(self) -> None:
+        """Run the remaining teardown, which deletes the tasks, then delete the
+        cluster."""
+        try:
+            super().teardown()
+        finally:
+            if self.cluster is not None:
+                with self._try_to("delete the Kafka cluster"):
+                    self.client.kafka.clusters.delete(self.cluster.key)
 
 
 class KafkaReadTaskCase(KafkaCase, ReadTaskCase[kafka.ReadTask]):
@@ -224,7 +265,7 @@ class KafkaReadTaskCase(KafkaCase, ReadTaskCase[kafka.ReadTask]):
     ) -> kafka.ReadTask:
         return kafka.ReadTask(
             name=task_name,
-            device=device.key,
+            device=self.cluster_key(),
             topics=self.create_channels(self.client),
         )
 
@@ -279,7 +320,7 @@ class KafkaWriteTaskCase(KafkaCase, WriteTaskCase[kafka.WriteTask]):
     ) -> kafka.WriteTask:
         return kafka.WriteTask(
             name=task_name,
-            device=device.key,
+            device=self.cluster_key(),
             targets=self.create_channels(self.client),
         )
 

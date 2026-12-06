@@ -1,0 +1,162 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { kafka } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { DataType, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { describe, expect, it } from "vitest";
+
+import { Kafka } from "@/feature/kafka";
+import { createKafkaCluster } from "@/feature/kafka/testutil";
+
+const client = createTestClient();
+
+const MESSAGE = uuid.create();
+
+const read = (overrides: Partial<kafka.cluster.Read> = {}): kafka.cluster.Read => ({
+  topic: "plant",
+  message: MESSAGE,
+  pointer: "/v",
+  index: 1,
+  channel: 2,
+  ...overrides,
+});
+
+/** Creates an index channel and a float channel on it. */
+const createIndexed = async () => {
+  const index = await client.channels.create({
+    name: uniqueName("time"),
+    dataType: DataType.TIMESTAMP,
+    isIndex: true,
+  });
+  const data = await client.channels.create({
+    name: uniqueName("value"),
+    dataType: DataType.FLOAT64,
+    index: index.key,
+  });
+  return { index, data };
+};
+
+describe("Kafka.Task.storedOf", () => {
+  it("should hold the reads of a message by its record and pointer", () => {
+    const stored = Kafka.Task.storedOf({
+      reads: [
+        read(),
+        read({ pointer: "/w", channel: 3 }),
+        read({ recordKey: "pump-1", channel: 4 }),
+      ],
+    });
+    expect(stored).toEqual({
+      [`plant##${MESSAGE}`]: { index: 1, channels: { "/v": 2, "/w": 3 } },
+      [`plant#pump-1#${MESSAGE}`]: { index: 1, channels: { "/v": 4 } },
+    });
+  });
+
+  it("should keep the reads on the index of the first read of a message", () => {
+    const stored = Kafka.Task.storedOf({
+      reads: [read(), read({ pointer: "/w", index: 5, channel: 6 })],
+    });
+    expect(stored[`plant##${MESSAGE}`]).toEqual({ index: 1, channels: { "/v": 2 } });
+  });
+
+  it("should keep the first read of a pointer", () => {
+    const stored = Kafka.Task.storedOf({ reads: [read(), read({ channel: 7 })] });
+    expect(stored[`plant##${MESSAGE}`].channels).toEqual({ "/v": 2 });
+  });
+});
+
+describe("Kafka.Task.bind", () => {
+  const binding = (
+    channel: number,
+    overrides: Partial<Kafka.Task.ReadBinding> = {},
+  ): Kafka.Task.ReadBinding => ({
+    topic: "plant",
+    recordKey: "",
+    message: MESSAGE,
+    pointer: "/v",
+    channel,
+    ...overrides,
+  });
+
+  it("should store a read on the index of its channel", async () => {
+    const cluster = await createKafkaCluster(client);
+    const { index, data } = await createIndexed();
+    await Kafka.Task.bind(client, cluster, [binding(data.key)]);
+    const { reads } = await client.kafka.clusters.retrieve({ key: cluster.key });
+    expect(reads).toEqual([
+      {
+        topic: "plant",
+        message: MESSAGE,
+        pointer: "/v",
+        index: index.key,
+        channel: data.key,
+      },
+    ]);
+  });
+
+  it("should store the record key of a keyed read", async () => {
+    const cluster = await createKafkaCluster(client);
+    const { data } = await createIndexed();
+    await Kafka.Task.bind(client, cluster, [
+      binding(data.key, { recordKey: "pump-1" }),
+    ]);
+    const { reads } = await client.kafka.clusters.retrieve({ key: cluster.key });
+    expect(reads[0].recordKey).toBe("pump-1");
+  });
+
+  it("should replace the stored read of a pointer", async () => {
+    const { data: old } = await createIndexed();
+    const { data } = await createIndexed();
+    const cluster = await createKafkaCluster(client, {
+      reads: [read({ index: old.index, channel: old.key })],
+    });
+    await Kafka.Task.bind(client, cluster, [binding(data.key)]);
+    const { reads } = await client.kafka.clusters.retrieve({ key: cluster.key });
+    expect(reads.map(({ channel }) => channel)).toEqual([data.key]);
+  });
+
+  it("should keep the stored reads of other pointers", async () => {
+    const { data: other } = await createIndexed();
+    const { data } = await createIndexed();
+    const cluster = await createKafkaCluster(client, {
+      reads: [read({ pointer: "/w", index: other.index, channel: other.key })],
+    });
+    await Kafka.Task.bind(client, cluster, [binding(data.key)]);
+    const { reads } = await client.kafka.clusters.retrieve({ key: cluster.key });
+    expect(reads.map(({ channel }) => channel)).toEqual([other.key, data.key]);
+  });
+
+  it("should skip a channel with no index and a second read of a channel", async () => {
+    const cluster = await createKafkaCluster(client);
+    const virtual = await client.channels.create({
+      name: uniqueName("virtual"),
+      dataType: DataType.FLOAT64,
+      virtual: true,
+    });
+    const { data } = await createIndexed();
+    await Kafka.Task.bind(client, cluster, [
+      binding(virtual.key),
+      binding(data.key, { pointer: "/w" }),
+      binding(data.key, { pointer: "/x" }),
+    ]);
+    const { reads } = await client.kafka.clusters.retrieve({ key: cluster.key });
+    expect(reads.map(({ pointer }) => pointer)).toEqual(["/w"]);
+  });
+
+  it("should keep a read that another deploy stored after the form loaded", async () => {
+    const cluster = await createKafkaCluster(client);
+    const { data: other } = await createIndexed();
+    await Kafka.Task.bind(client, cluster, [binding(other.key, { pointer: "/w" })]);
+    const { data } = await createIndexed();
+    await Kafka.Task.bind(client, cluster, [binding(data.key)]);
+    const { reads } = await client.kafka.clusters.retrieve({ key: cluster.key });
+    expect(reads.map(({ channel }) => channel)).toEqual([other.key, data.key]);
+  });
+});

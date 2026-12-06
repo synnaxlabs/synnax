@@ -11,9 +11,13 @@ import type { task } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
 import { z } from "zod";
 
-export const SCAN_TYPE = "kafka_scan";
+/** The key that a rack lists in its integrations when its Driver runs Kafka. */
+export const INTEGRATION_KEY = "kafka";
 
-export const TEST_CONNECTION_COMMAND_TYPE = "test_connection";
+/** The make of the legacy Kafka devices, which the device tree still names. */
+export const MAKE = "kafka";
+
+export const SCAN_TYPE = "kafka_scan";
 
 export const SCAN_SCHEMAS = {
   type: z.literal(SCAN_TYPE),
