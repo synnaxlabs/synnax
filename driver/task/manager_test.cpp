@@ -1412,6 +1412,43 @@ TEST_F(TaskManagerTest, BootAfterAFailedTaskReadSaysTheDriverRestarted) {
     );
 }
 
+/// @brief it should end the run unserved when the task read fails and the stream close
+/// also fails.
+TEST_F(TaskManagerTest, EndsARunWhoseStreamAndTaskReadFail) {
+    // The task read goes through its own pipe, so it waits while the stream breaks.
+    CorePipe tasks_pipe(test_client_config().port);
+    auto conn = test_client_config();
+    conn.host = "127.0.0.1";
+    conn.port = tasks_pipe.port;
+    const auto held = std::make_shared<synnax::Synnax>(conn);
+    auto piped_rack = rack;
+    piped_rack.tasks = ASSERT_NIL_P(held->racks.retrieve(rack.key)).tasks;
+    tasks_pipe.hold();
+    pipe = std::make_unique<CorePipe>(test_client_config().port);
+    conn.port = pipe->port;
+    const auto piped = std::make_shared<synnax::Synnax>(conn);
+    manager = std::make_unique<Manager>(
+        piped_rack,
+        piped,
+        std::make_unique<QuietEchoTaskFactory>(),
+        std::pair{::driver::outbox::testutil::open(piped->statuses), x::errors::NIL}
+    );
+    bool served = false;
+    auto run = std::async(std::launch::async, [&] {
+        return manager->run([&] { served = true; });
+    });
+    EVENTUALLY(
+        [&] { return tasks_pipe.held() > 0; },
+        [] { return "the task read never started"; }
+    );
+    pipe->cut();
+    tasks_pipe.pause();
+    const auto err = run.get();
+    manager->close();
+    ASSERT_OCCURRED_AS(err, freighter::UNREACHABLE);
+    EXPECT_FALSE(served);
+}
+
 /// @brief sends a start for a task from the boot of the factories, after the task
 /// manager read the tasks.
 class StartAtBootFactory final : public Factory {
@@ -2730,6 +2767,9 @@ TEST_F(TaskManagerTest, CommandForUnconfigured) {
 class FailingConfigureFactory final : public Factory {
 public:
     synnax::task::Task initial;
+    /// @brief while true, the configure for a command holds its worker after the
+    /// configure error answers the command.
+    std::atomic<bool> held{false};
 
     std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>>
     configure_initial_tasks(
@@ -2768,6 +2808,8 @@ public:
             .owner = synnax::task::resource_id(task.key),
         };
         ctx->set_status(status);
+        while (this->held && cmd_key != NO_COMMAND)
+            std::this_thread::sleep_for((10 * x::telem::MILLISECOND).chrono());
         return {nullptr, true};
     }
 };
@@ -2814,6 +2856,14 @@ TEST_F(TaskManagerTest, CommandAfterRefusedPinnedStartAnswersNotRunning) {
          .config_hash = "stale",
          .pinned = true}
     );
+    // A stop removes a pinned start that is still in the queue, so the stop goes after
+    // the refusal.
+    const auto refused = WAIT_FOR_TASK_STATUS(
+        streamer,
+        task,
+        [](const synnax::task::Status &s) { return s.details.cmd == "pinned-cmd"; }
+    );
+    EXPECT_EQ(refused.message, "Config changed");
     send_cmd(client, {.task = task.key, .type = "stop", .key = "stop-cmd"});
     auto s = WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
         return s.details.cmd == "stop-cmd";
@@ -2826,6 +2876,50 @@ TEST_F(TaskManagerTest, CommandAfterRefusedPinnedStartAnswersNotRunning) {
         "The task did not start on this Driver. Deploy the task again, then retry."
     );
     EXPECT_FALSE(s.details.running);
+}
+
+/// @brief it should answer a stop after every queued start that it removed, when the
+/// worker frees before the last of those answers is written.
+TEST_F(TaskManagerTest, StopAnswersAfterEveryQueuedStartItRemoved) {
+    constexpr int QUEUED = 100;
+    auto factory = std::make_unique<FailingConfigureFactory>();
+    auto *f = factory.get();
+    f->held = true;
+    x::defer::defer release([f] { f->held = false; });
+    start_manager(std::move(factory));
+    auto task = synnax::task::Task{
+        .rack = rack.key,
+        .name = "t",
+        .type = SYNTHETIC_TASK_TYPE,
+    };
+    ASSERT_NIL(rack.tasks.create(task));
+    send_start(client, task);
+    WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
+        return s.details.cmd == "start-cmd" &&
+               s.variant == synnax::status::VARIANT_ERROR;
+    });
+    for (int i = 0; i < QUEUED; i++)
+        send_start(client, task, "queued-" + std::to_string(i));
+    send_cmd(client, {.task = task.key, .type = "stop", .key = "stop-cmd"});
+    std::set<std::string> answered;
+    const auto removed = [&answered](const synnax::task::Status &s) {
+        if (!s.details.cmd.starts_with("queued-")) return false;
+        answered.insert(s.details.cmd);
+        return true;
+    };
+    WAIT_FOR_TASK_STATUS(streamer, task, removed);
+    // The worker frees while the stop still writes the other answers.
+    f->held = false;
+    const auto s = WAIT_FOR_TASK_STATUS(
+        streamer,
+        task,
+        [&removed](const synnax::task::Status &s) {
+            removed(s);
+            return s.details.cmd == "stop-cmd";
+        }
+    );
+    EXPECT_EQ(answered.size(), QUEUED);
+    EXPECT_EQ(s.message, "Task is not running");
 }
 
 /// @brief it should answer a command for a task that a factory created at boot and
@@ -4126,9 +4220,9 @@ TEST_F(TaskManagerTest, JoinedStartRunsAloneWhenItsStartGivesNoAnswer) {
     };
     ASSERT_NIL(rack.tasks.create(task));
     send_start(client, task);
-    WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.message == "Starting task" && s.details.cmd == "start-cmd";
-    });
+    // The configure runs after "Starting task", and the task counts a start only when
+    // the start runs.
+    ASSERT_EVENTUALLY_EQ(f->starts.load(), 1);
     send_start(client, task, "start-2");
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
         return s.details.cmd == "start-2";
