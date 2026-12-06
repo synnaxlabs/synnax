@@ -11,7 +11,13 @@ package sift_test
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -385,6 +391,30 @@ var _ = Describe("Factory", func() {
 					Expect(
 						stat.Description,
 					).To(ContainSubstring("has ended or does not exist"))
+				})
+
+			It("Should offer a hybrid post-quantum key exchange to a remote URI",
+				func(ctx SpecContext) {
+					tlsServer := httptest.NewUnstartedServer(http.NotFoundHandler())
+					tlsServer.Config.ErrorLog = log.New(io.Discard, "", 0)
+					tlsServer.TLS = &tls.Config{NextProtos: []string{"h2"}}
+					curves := RecordCurves(tlsServer.TLS)
+					tlsServer.StartTLS()
+					DeferCleanup(tlsServer.Close)
+					_, port := MustSucceed2(
+						net.SplitHostPort(tlsServer.Listener.Addr().String()),
+					)
+					// The trailing dot skips the plaintext shortcut for a local host.
+					stat := testConnection(ctx, sift.Properties{
+						URI:    net.JoinHostPort("localhost.", port),
+						APIKey: createAPIKey(ctx, fakeKey),
+					})
+					Expect(stat.Variant).To(Equal(status.VariantError))
+					Expect(stat.Description).To(ContainSubstring("certificate"))
+					Eventually(curves).Should(SatisfyAll(
+						Not(BeEmpty()),
+						HaveEach(tls.X25519MLKEM768),
+					))
 				})
 
 			It("Should fail for a connection with no address", func(ctx SpecContext) {

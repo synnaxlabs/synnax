@@ -72,6 +72,9 @@ export const enumEntryZ = z.object({
 });
 export interface EnumEntry extends z.infer<typeof enumEntryZ> {}
 
+export const pointerZ = z.string();
+export type Pointer = z.infer<typeof pointerZ>;
+
 /** NumberScalar is a JSON number. */
 export const numberScalarZ = z.object({
   type: z.literal("number"),

@@ -408,7 +408,7 @@ var _ = Describe("Service", func() {
 				Time:    telem.Now(),
 				Variant: status.VariantSuccess,
 				Message: "Running",
-				Details: slave.StatusDetails{Slave: s.Key},
+				Details: slave.StatusDetails{Slave: s.Key, Connected: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Status.NewWriter(tx).Set(ctx, &st)
@@ -426,6 +426,7 @@ var _ = Describe("Service", func() {
 			Expect(res.Slaves).To(HaveLen(1))
 			Expect(res.Slaves[0].Key).To(Equal(s.Key))
 			Expect(res.Slaves[0].Status.Message).To(Equal("Running"))
+			Expect(res.Slaves[0].Status.Details.Connected).To(BeTrue())
 		})
 
 		It("Should leave out the slaves the subject cannot retrieve", func(

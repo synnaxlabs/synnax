@@ -612,6 +612,27 @@ describe("lineplot/toolbar/Data", () => {
     expect(within(item).getByText("Auto")).toBeDefined();
   });
 
+  it("leaves the bytes channels out of the Y axis channel list", async () => {
+    const prefix = uniqueName("plottable");
+    const index = await client.channels.create({
+      name: `${prefix}_time`,
+      dataType: DataType.TIMESTAMP,
+      isIndex: true,
+    });
+    const [numeric, bytes] = await client.channels.create([
+      { name: `${prefix}_numeric`, dataType: DataType.FLOAT32, index: index.key },
+      { name: `${prefix}_bytes`, dataType: DataType.BYTES, index: index.key },
+    ]);
+    await renderData();
+    fireEvent.click(within(getInputItem("Y1")).getByRole("button"));
+    fireEvent.change(await screen.findByPlaceholderText("Search channels..."), {
+      target: { value: prefix },
+    });
+    // The Core sends both channels in one result, so the list is complete here.
+    expect(await screen.findByText(numeric.name)).toBeDefined();
+    expect(screen.queryByText(bytes.name)).toBeNull();
+  });
+
   it("returns the X channel to time with the pinned time option", async () => {
     const index = await client.channels.create({
       name: uniqueName("x_index"),

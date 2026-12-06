@@ -13,7 +13,11 @@ import {
   SessionEndedError,
   ValidationError,
 } from "@synnaxlabs/client";
-import { createTestClient, testClientParams } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  rejectRequests,
+  testClientParams,
+} from "@synnaxlabs/client/testutil";
 import { StreamClosed } from "@synnaxlabs/freighter";
 import { color, DataType, id, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
@@ -376,6 +380,82 @@ describe("control/aether/Controller", SUITE, () => {
     await expect.poll(() => controller.state.needsControlOf.length, POLL).toEqual(2);
     sink.cleanup();
     await expect.poll(() => controller.state.needsControlOf, POLL).toEqual([]);
+  });
+
+  describe("when the channel lookup fails", () => {
+    const LOOKUP_FAILED: StatusText = {
+      name: CONTROLLER_NAME,
+      message: "Failed to retrieve the channels to control",
+      description: "Core unreachable",
+    };
+
+    const lookupFailures = (h: Parameters<typeof statusesOf>[0]): number =>
+      statusesOf(h).filter((s) => s.message === LOOKUP_FAILED.message).length;
+
+    /**
+     * Mounts a controller whose client fails every channel lookup. `lookups` counts the
+     * lookups that reached the Core.
+     */
+    const setupUnreachable = async () => {
+      const s = await setup([]);
+      const { client: mounted } = s.controller;
+      assert(mounted != null);
+      const isLookup = (target: string): boolean => target === "/channel/retrieve";
+      const send = rejectRequests(
+        mounted,
+        isLookup,
+        new Error(LOOKUP_FAILED.description),
+      );
+      const lookups = (): number =>
+        send.mock.calls.filter(([target]) => isLookup(target)).length;
+      return { ...s, lookups };
+    };
+
+    it("should report the error when a sink is added", async () => {
+      const ch = await createIndexed();
+      const { controller, handle } = await setupUnreachable();
+      controller.create(control.setChannelValue({ channel: ch.key }));
+      await expect.poll(() => statusesOf(handle), POLL).toContainEqual(LOOKUP_FAILED);
+      expect(controller.state.needsControlOf).toEqual([]);
+    });
+
+    /** Adds a sink for each channel, one lookup at a time, and returns the last. */
+    const addSinks = async (
+      { controller, lookups }: Awaited<ReturnType<typeof setupUnreachable>>,
+      channels: channel.Key[],
+    ): Promise<control.SetChannelValue> => {
+      let sink: control.SetChannelValue | null = null;
+      for (const [i, ch] of channels.entries()) {
+        sink = controller.create<control.SetChannelValue>(
+          control.setChannelValue({ channel: ch }),
+        );
+        await expect.poll(lookups, POLL).toEqual(i + 1);
+      }
+      assert(sink != null);
+      return sink;
+    };
+
+    it("should keep one status when the lookups fail again", async () => {
+      const [a, b] = await Promise.all([createIndexed(), createIndexed()]);
+      const s = await setupUnreachable();
+      const sink = await addSinks(s, [a.key, b.key]);
+      sink.cleanup();
+      await expect.poll(s.lookups, POLL).toEqual(3);
+      await expect.poll(() => lookupFailures(s.handle), POLL).toEqual(1);
+    });
+
+    it("should not report a lookup that fails after the controller is deleted", async () => {
+      const [a, b] = await Promise.all([createIndexed(), createIndexed()]);
+      const s = await setupUnreachable();
+      const sink = await addSinks(s, [a.key, b.key]);
+      // The operator dismisses the status, then closes the schematic, which removes its
+      // symbols before the controller.
+      s.handle.providers.status?.setState((p) => ({ ...p, statuses: [] }));
+      sink.cleanup();
+      s.handle.deleteChild(CONTROLLER_KEY);
+      await expect.poll(s.lookups, POLL).toEqual(3);
+      await expect.poll(() => lookupFailures(s.handle), POLL).toEqual(0);
+    });
   });
 
   it("should control the other channels when a sink's channel was deleted", async () => {

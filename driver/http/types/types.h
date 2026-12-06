@@ -118,6 +118,19 @@ constexpr std::size_t DEFAULT_MAX_CONCURRENT_REQUESTS = 6;
 /// @brief default cap on the size of a response body in bytes.
 constexpr std::int64_t DEFAULT_MAX_RESPONSE_SIZE = std::int64_t{16} * 1024 * 1024;
 
+/// @brief the TLS settings of a request.
+struct TLSConfig {
+    /// @brief accepts any server certificate and host name.
+    bool verification_disabled = false;
+    /// @brief the PEM certificates that the server certificate must chain to, in place
+    /// of the system roots. Empty trusts the system roots.
+    std::string certificate_authority;
+    /// @brief the PEM certificate chain that the Driver presents. Empty presents none.
+    std::string certificate;
+    /// @brief the PEM private key of certificate. Empty reads the key from certificate.
+    std::string private_key;
+};
+
 /// @brief a fully resolved HTTP request.
 struct Request {
     /// @brief fully resolved URL (base + path + query params).
@@ -132,8 +145,8 @@ struct Request {
     Method method = Method::GET;
     /// @brief request timeout.
     x::telem::TimeSpan timeout;
-    /// @brief whether to verify SSL certificates.
-    bool verify_ssl;
+    /// @brief the TLS settings of an HTTPS request.
+    TLSConfig tls;
     /// @brief pre-formatted headers ("Key: Value"), merged from connection-level,
     /// per-request, and auth sources at build time.
     std::vector<std::string> headers;

@@ -161,11 +161,9 @@ it puts the backup back and stops with a message such as:
 
 <Releases.Code
   lang="text"
-  code={({
-    current,
-    previous,
-  }) => `Update to Core ${current.version} failed: no space left on device. The data is back at Core ${previous.version}.
-Run Core ${previous.version}, or fix the cause and run \`synnax update retry\`.`}
+  code={({ current, previous }) =>
+    `Update to Core ${current.version} failed: no space left on device. The data is back at Core ${previous.version}. Run Core ${previous.version}, or fix the cause and run \`synnax update retry\`.`
+  }
 />
 
 The update also fails when the license covered the old version but does not cover the

@@ -158,7 +158,6 @@ const isAt =
   (b: Device.Settings.Address): boolean =>
     b.index === index && b.subIndex === subIndex;
 
-/** @returns whether the read channel scales its samples. */
 const isScaled = (ch: EntryReadChannel): boolean => ch.scale.type !== "none";
 
 /**

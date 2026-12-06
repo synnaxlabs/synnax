@@ -17,6 +17,7 @@
 #include "driver/modbus/modbus.h"
 #include "driver/modbus/testutil/slave.h"
 #include "driver/modbus/write_task.h"
+#include "driver/outbox/testutil/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
 
 namespace driver::modbus {
@@ -37,7 +38,10 @@ protected:
     void setup_task_config() {
         this->client = std::make_shared<synnax::Synnax>(new_test_client());
         this->devs = std::make_shared<device::Manager>();
-        this->ctx = std::make_shared<task::MockContext>(client);
+        this->ctx = std::make_shared<task::MockContext>(
+            client,
+            ::driver::outbox::testutil::open(client->statuses)
+        );
         if (this->coil_ch.name.empty())
             this->coil_ch.name = make_unique_channel_name("coil");
         if (this->coil_ch.data_type.name().empty())
@@ -75,6 +79,19 @@ protected:
             .name = "modbus_write_test",
             .type = "modbus_write",
         };
+    }
+
+    /// @brief creates a write task of the parsed config that streams its commands from
+    /// the mock streamer factory.
+    std::unique_ptr<common::WriteTask> create_write_task() {
+        return std::make_unique<common::WriteTask>(
+            this->task,
+            this->ctx,
+            x::breaker::default_config(this->task.name),
+            std::make_unique<WriteTaskSink>(this->devs, std::move(*this->cfg)),
+            nullptr,
+            this->mock_streamer_factory
+        );
     }
 };
 
@@ -150,14 +167,7 @@ TEST_F(ModbusWriteTest, testBasicWrite) {
         reads
     );
 
-    auto wt = std::make_unique<common::WriteTask>(
-        task,
-        ctx,
-        x::breaker::default_config(task.name),
-        std::make_unique<WriteTaskSink>(devs, std::move(*cfg)),
-        nullptr,
-        mock_streamer_factory
-    );
+    auto wt = this->create_write_task();
 
     wt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
@@ -256,14 +266,7 @@ TEST_F(ModbusWriteTest, testMultipleDataTypes) {
         reads
     );
 
-    auto wt = std::make_unique<common::WriteTask>(
-        task,
-        ctx,
-        x::breaker::default_config(task.name),
-        std::make_unique<WriteTaskSink>(devs, std::move(*cfg)),
-        nullptr,
-        mock_streamer_factory
-    );
+    auto wt = this->create_write_task();
 
     wt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
@@ -414,14 +417,7 @@ TEST_F(ModbusWriteTest, testConcurrentWrites) {
         reads
     );
 
-    auto wt = std::make_unique<common::WriteTask>(
-        task,
-        ctx,
-        x::breaker::default_config(task.name),
-        std::make_unique<WriteTaskSink>(devs, std::move(*cfg)),
-        nullptr,
-        mock_streamer_factory
-    );
+    auto wt = this->create_write_task();
 
     wt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
@@ -480,14 +476,7 @@ TEST_F(ModbusWriteTest, testWriteVerification) {
         reads
     );
 
-    auto wt = std::make_unique<common::WriteTask>(
-        task,
-        ctx,
-        x::breaker::default_config(task.name),
-        std::make_unique<WriteTaskSink>(devs, std::move(*cfg)),
-        nullptr,
-        mock_streamer_factory
-    );
+    auto wt = this->create_write_task();
 
     ASSERT_EQ(slave.get_coil(0), 0);
     ASSERT_EQ(slave.get_holding_register(1), 0);
@@ -560,14 +549,7 @@ TEST_F(ModbusWriteTest, testLastWriteWins) {
         reads
     );
 
-    auto wt = std::make_unique<common::WriteTask>(
-        task,
-        ctx,
-        x::breaker::default_config(task.name),
-        std::make_unique<WriteTaskSink>(devs, std::move(*cfg)),
-        nullptr,
-        mock_streamer_factory
-    );
+    auto wt = this->create_write_task();
 
     wt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
@@ -649,14 +631,7 @@ TEST_F(ModbusWriteTest, testMultipleUint8HoldingRegisters) {
         reads
     );
 
-    auto wt = std::make_unique<common::WriteTask>(
-        task,
-        ctx,
-        x::breaker::default_config(task.name),
-        std::make_unique<WriteTaskSink>(devs, std::move(*cfg)),
-        nullptr,
-        mock_streamer_factory
-    );
+    auto wt = this->create_write_task();
 
     wt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { wt->stop("stop_cmd", true); });

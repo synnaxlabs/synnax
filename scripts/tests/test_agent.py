@@ -315,6 +315,14 @@ class TestRenderBody:
         )
 
 
+@pytest.fixture(autouse=True)
+def no_job_log(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keeps the wrapper from reading the deadline of a job that runs the tests, and
+    from writing to its step summary."""
+    monkeypatch.delenv("AGENT_DEADLINE", raising=False)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+
+
 @pytest.fixture
 def blob() -> Iterator[FakeBlob]:
     blob = FakeBlob()
@@ -517,11 +525,55 @@ class TestMain:
         assert captured.err == "Could not summarize how Claude Code ended: TypeError.\n"
 
     @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_write_the_model_cost_and_budget_left_to_the_step_summary(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Should log the model, the stop reason, the cost, and the minutes left before
+        the deadline, then the report below them in the step summary."""
+        events: list[dict[str, Any]] = [
+            {
+                "type": "system",
+                "subtype": "init",
+                "tools": ["Read"],
+                "model": "claude-opus-5-5",
+            },
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "num_turns": 2,
+                "duration_ms": 60000,
+                "stop_reason": "end_turn",
+                "total_cost_usd": 1.234,
+                "result": "Done.",
+            },
+        ]
+        summary = tmp_path / "summary"
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+        monkeypatch.setenv("AGENT_DEADLINE", str(int(time.time()) + 170 * 60 + 30))
+        assert main([*stream_agent(tmp_path, events), "--output", "report"]) == 0
+        line = (
+            "Claude Code (claude-opus-5-5) ended with success (stop reason end_turn)"
+            " after 2 turns and 60 s. Tools: none. Denied: none. API errors: none."
+            " Cost: $1.23. Final message: 5 characters. Budget left: 170 min."
+        )
+        assert capsys.readouterr().err == f"{line}\n"
+        assert summary.read_text() == f"{line}\n\nDone.\n"
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
     def test_should_log_how_a_run_ended_at_its_time_limit(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
         """Should print the summary of the events before the kill, without the line
-        the kill cut."""
+        the kill cut, and no budget below zero when the kill comes after the
+        deadline."""
+        monkeypatch.setenv("AGENT_DEADLINE", str(int(time.time()) - 5))
         events: list[dict[str, Any]] = [
             {"type": "system", "subtype": "init", "tools": ["Read"]},
             {
@@ -544,7 +596,7 @@ class TestMain:
             run_cli(opts, [str(fake)], env={"PATH": "/usr/bin:/bin"})
         assert capsys.readouterr().err == (
             "Claude Code ended with no result. Tools: Read 1. Denied: none. API errors:"
-            " none.\n"
+            " none. Budget left: 0 min.\n"
         )
 
     @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
@@ -652,6 +704,44 @@ class TestMain:
         fake.chmod(0o755)
         args = ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
         assert main([*args, "--output", "report", "--resume-minutes", "30"]) == 0
+        lines = output.read_text().splitlines()
+        assert lines[1:] == ["Opened #1.", lines[0].removeprefix("report<<")]
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_deliver_the_report_file_over_the_final_message(
+        self, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        output = tmp_path / "github_output"
+        monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+        fake = tmp_path / "report-agent"
+        fake.write_text(
+            "#!/bin/sh\n"
+            'printf "Opened #1." > "$AGENT_OUT_DIR/report.md"\n'
+            f"{RESULT} 'The log fetch timed out.'\n"
+        )
+        fake.chmod(0o755)
+        args = ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
+        assert main([*args, "--output", "report"]) == 0
+        lines = output.read_text().splitlines()
+        assert lines[1:] == ["Opened #1.", lines[0].removeprefix("report<<")]
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_deliver_the_report_file_of_a_failed_run(
+        self, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        output = tmp_path / "github_output"
+        monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+        fake = tmp_path / "failing-agent"
+        fake.write_text(
+            "#!/bin/sh\n"
+            'printf "Opened #1." > "$AGENT_OUT_DIR/report.md"\n'
+            """printf '{"type": "result", "is_error": true, "result": "x"}\\n'\n"""
+            "exit 1\n"
+        )
+        fake.chmod(0o755)
+        args = ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
+        with pytest.raises(subprocess.CalledProcessError):
+            main([*args, "--output", "report"])
         lines = output.read_text().splitlines()
         assert lines[1:] == ["Opened #1.", lines[0].removeprefix("report<<")]
 
@@ -866,7 +956,9 @@ class TestPrivateReport:
         state = Path((tmp_path / "state").read_text().strip())
         assert state.is_relative_to(runner_temp)
         assert not state.exists()
-        assert not (tmp_path / "summary").exists()
+        summary = (tmp_path / "summary").read_text()
+        assert summary.startswith("Claude Code ended with no subtype after 0 turns")
+        assert "secret" not in summary
         assert (login / ".credentials.json").read_text() == "refreshed\n"
 
     def test_should_link_the_codex_login_to_the_seat(self, tmp_path: Path) -> None:
