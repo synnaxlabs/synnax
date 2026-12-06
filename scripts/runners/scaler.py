@@ -166,7 +166,9 @@ class Scaler:
                 pool, queued=n, covered=covered, spare=len(spare), starting=starting
             )
             commands.update(dict.fromkeys(starting, True))
-        for pool in [p for p in self.announced if p not in queued]:
+        # A closed gate hides the queue, which still waits.
+        ended = [p for p in self.announced if p not in queued and self.gate.enabled]
+        for pool in ended:
             del self.announced[pool]
             self.log(f"{POOLS[pool].title}: 0 jobs queued")
         runners_ready = self.gate.commander.ready(known, now=now)
@@ -242,8 +244,10 @@ class Scaler:
         several polls does not repeat itself."""
         if starting:
             action = f"starting {', '.join(starting)}"
+        elif queued <= covered:
+            action = "none needed"
         else:
-            action = "none needed" if spare else "none to start"
+            action = "none ready to start" if spare else "none to start"
         title = POOLS[pool].title
         line = (
             f"{title}: {queued} jobs queued, {covered} runners idle or booting, "

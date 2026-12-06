@@ -610,3 +610,49 @@ class TestScalerLog:
             )
         online = [f for f in client.written("log") if "online" in str(f)]
         assert online == [[f"{A} online 30s after its start"]]
+
+    def test_should_log_none_needed_when_runners_cover_the_queue(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        s.step(
+            known={A, B},
+            status={A: IDLE, B: OFFLINE},
+            labels={A: LABELS, B: LABELS},
+            queued={POOL: 1},
+            found={"i-0aaa": instance("running"), "i-0bbb": instance("stopped")},
+            running=set(),
+        )
+        assert client.written("log")[-1] == [
+            "Ubuntu Build: 1 jobs queued, 1 runners idle or booting, "
+            "1 instances offline, none needed"
+        ]
+
+    def test_should_log_none_ready_to_start_while_a_stop_settles(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        s.commander.commanded[A] = (sy.TimeStamp.now(), False)
+        s.step(
+            known={A},
+            status={A: OFFLINE},
+            labels={A: LABELS},
+            queued={POOL: 1},
+            found={"i-0aaa": instance("stopped")},
+            running=set(),
+        )
+        assert started(client) == []
+        assert client.written("log")[-1] == [
+            "Ubuntu Build: 1 jobs queued, 0 runners idle or booting, "
+            "1 instances offline, none ready to start"
+        ]
+
+    def test_should_not_end_the_queue_while_the_gate_is_closed(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        found = {"i-0aaa": instance("stopped"), "i-0bbb": instance("stopped")}
+        offline_pair_step(s, found)
+        s.gate.enabled = False
+        offline_pair_step(s, found, queued={})
+        assert all("0 jobs queued" not in str(f) for f in client.written("log"))
