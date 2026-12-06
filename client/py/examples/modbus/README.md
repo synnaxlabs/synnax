@@ -185,16 +185,16 @@ Modbus supports different byte orderings. Configure them on the server connectio
 sy.modbus.server.TCPConnection(
     address=net.Address(host=HOST, port=PORT),
     bytes_swapped=False,  # Swap bytes within 16-bit registers
-    words_swapped=False,  # Put the low word last in 32-bit values
+    words_swapped=True,  # Put the low word last in 32-bit values
 )
 ```
 
 Common configurations:
 
-- **Big-endian**: `bytes_swapped=False, words_swapped=False`
-- **Little-endian**: `bytes_swapped=True, words_swapped=True`
-- **Mid-big-endian**: `bytes_swapped=False, words_swapped=True`
-- **Mid-little-endian**: `bytes_swapped=True, words_swapped=False`
+- **Big-endian (ABCD)**: `bytes_swapped=False, words_swapped=True`
+- **Byte swap (BADC)**: `bytes_swapped=True, words_swapped=True`
+- **Word swap (CDAB)**: `bytes_swapped=False, words_swapped=False`
+- **Little-endian (DCBA)**: `bytes_swapped=True, words_swapped=False`
 
 ## Sample rates
 
