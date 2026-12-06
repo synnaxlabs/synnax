@@ -83,6 +83,6 @@ var invisibleTables = []*unicode.RangeTable{
 	unicode.Variation_Selector,
 }
 
-// NormalizeName returns s in Unicode Normalization Form C, the one form in which names
+// normalizeName returns s in Unicode Normalization Form C, the one form in which names
 // are stored and compared.
-func NormalizeName(s string) string { return norm.NFC.String(s) }
+func normalizeName(s string) string { return norm.NFC.String(s) }

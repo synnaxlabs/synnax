@@ -584,7 +584,7 @@ func checkCreatedNames(
 		if stored.Contains(i) {
 			continue
 		}
-		channels[i].Name = NormalizeName(channels[i].Name)
+		channels[i].Name = normalizeName(channels[i].Name)
 		if err := checkNameRule(channels[i].Name, identifiers); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i), "name")
 		}
@@ -657,7 +657,7 @@ func (w Writer) resetStored(
 	var reset set.Set[int]
 	places := siblings(channels)
 	for i := range places {
-		places[i].Name = NormalizeName(places[i].Name)
+		places[i].Name = normalizeName(places[i].Name)
 	}
 	keyed := lo.Filter(keys, func(k Key, _ int) bool { return k.LocalKey() != 0 })
 	if len(keyed) > 0 {
@@ -1284,7 +1284,7 @@ func (w Writer) checkRename(c Channel, next string, allowBuiltIn bool) error {
 	if v.NotEmptyString("name", next) {
 		return v.Error()
 	}
-	if next == NormalizeName(c.Name) {
+	if next == normalizeName(c.Name) {
 		return nil
 	}
 	return validate.PathedError(checkNameRule(next, *w.svc.cfg.ValidateNames), "name")

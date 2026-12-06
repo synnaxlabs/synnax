@@ -54,7 +54,7 @@ func MatchPaths(paths ...string) Filter {
 				s, found, err := r.siblingAt(
 					ctx,
 					ctx.Snapshot,
-					NormalizeName(p),
+					normalizeName(p),
 				)
 				if err != nil {
 					return nil, err
@@ -83,7 +83,7 @@ func MatchPaths(paths ...string) Filter {
 func MatchSiblings(places ...group.Sibling) Filter {
 	normal := make([]group.Sibling, len(places))
 	for i, p := range places {
-		normal[i] = group.Sibling{Parent: p.Parent, Name: NormalizeName(p.Name)}
+		normal[i] = group.Sibling{Parent: p.Parent, Name: normalizeName(p.Name)}
 	}
 	return func(r Retrieve) gorp.Filter[Key, Channel] {
 		return r.indexes.sibling.Filter(normal...)
@@ -284,7 +284,7 @@ func (s *Service) notFound(
 	name := path[strings.LastIndexByte(path, PathSeparator)+1:]
 	var named []Channel
 	if err := s.NewRetrieve().
-		Where(MatchNames(NormalizeName(name))).
+		Where(MatchNames(normalizeName(name))).
 		Entries(&named).
 		Exec(ctx, snap); err != nil {
 		return err
