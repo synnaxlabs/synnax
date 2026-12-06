@@ -233,15 +233,11 @@ const TreeItem = Tree.createItem({
           ),
         ]
       : []),
-    ...(FLAGS.typedKafkaClusters
-      ? [
-          Tree.createSource(
-            client.kafka.clusters,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("kafka_cluster"),
-          ),
-        ]
-      : []),
+    Tree.createSource(
+      client.kafka.clusters,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("kafka_cluster"),
+    ),
     ...(FLAGS.typedSiftEnvironments
       ? [
           Tree.createSource(

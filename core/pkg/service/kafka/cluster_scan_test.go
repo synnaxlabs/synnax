@@ -36,7 +36,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
-var _ = Describe("Typed cluster scan", func() {
+var _ = Describe("Cluster scan", func() {
 	var (
 		f        driver.Factory
 		rackKey  rack.Key
@@ -52,7 +52,7 @@ var _ = Describe("Typed cluster scan", func() {
 		return r.Key
 	}
 	BeforeEach(func(ctx SpecContext) {
-		f = newFactory(kafka.FactoryConfig{Typed: true})
+		f = newFactory()
 		rackKey = createRack(ctx)
 		scanTask = task.Task{
 			Key:    uuid.New(),
@@ -246,6 +246,32 @@ var _ = Describe("Typed cluster scan", func() {
 			start(ctx)
 			eventualStatus(ctx, c, status.VariantSuccess, true)
 		})
+
+		It("Should negotiate a hybrid post-quantum key exchange with each broker",
+			func(ctx SpecContext) {
+				_, pair := createCertificate(ctx)
+				serverCfg := &xtls.Config{Certificates: []xtls.Certificate{pair}}
+				curves := RecordCurves(serverCfg)
+				fake := MustSucceed(kfake.NewCluster(
+					kfake.NumBrokers(1),
+					kfake.TLS(serverCfg),
+				))
+				DeferCleanup(fake.Close)
+				c := newCluster(brokers(fake))
+				c.Transport = kcluster.Transport{Variant: kcluster.TLSTransport{
+					TLS: tls.TLS{ServerTrust: tls.ServerTrust{
+						Variant: tls.ValidationDisabledServerTrust{},
+					}},
+				}}
+				c = create(ctx, c)
+				start(ctx)
+				eventualStatus(ctx, c, status.VariantSuccess, true)
+				Eventually(curves).Should(SatisfyAll(
+					Not(BeEmpty()),
+					HaveEach(xtls.X25519MLKEM768),
+				))
+			},
+		)
 
 		It("Should refuse a broker that another authority signs", func(
 			ctx SpecContext,

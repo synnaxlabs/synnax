@@ -110,7 +110,7 @@ func (rc *ReadConfig) Patch(c patch.Cursor) error {
 	case "data_saving_disabled":
 		return patch.Value(&rc.PersistConfig.DataSavingDisabled, c.Next())
 	case "device":
-		return patch.Value(&rc.Device, c.Next())
+		return patch.OptionalValue(&rc.Device, c.Next())
 	case "group":
 		return patch.Value(&rc.Group, c.Next())
 	case "start_offset":
@@ -138,7 +138,12 @@ func (rc *ReadConfig) Patch(c patch.Cursor) error {
 func (rc *ReadConfig) HashContent(h *content.Hash) {
 	h.Bool(rc.PersistConfig.StartConfig.AutoStart)
 	h.Bool(rc.PersistConfig.DataSavingDisabled)
-	h.String(rc.Device)
+	if rc.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*rc.Device)[:])
+	}
 	h.String(rc.Group)
 	h.String(string(rc.StartOffset))
 	h.Len(len(rc.Topics))
@@ -219,7 +224,7 @@ func (wc *WriteConfig) Patch(c patch.Cursor) error {
 	case "auto_start":
 		return patch.Value(&wc.StartConfig.AutoStart, c.Next())
 	case "device":
-		return patch.Value(&wc.Device, c.Next())
+		return patch.OptionalValue(&wc.Device, c.Next())
 	case "targets":
 		return patch.List(&wc.Targets, c.Next())
 	case "inline":
@@ -240,7 +245,12 @@ func (wc *WriteConfig) Patch(c patch.Cursor) error {
 // HashContent writes the content of the value to h, without its keys.
 func (wc *WriteConfig) HashContent(h *content.Hash) {
 	h.Bool(wc.StartConfig.AutoStart)
-	h.String(wc.Device)
+	if wc.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*wc.Device)[:])
+	}
 	h.Len(len(wc.Targets))
 	for i0 := range wc.Targets {
 		wc.Targets[i0].HashContent(h)
