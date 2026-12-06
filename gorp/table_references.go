@@ -305,13 +305,13 @@ func (t *Table[K, E]) applyOnDelete(
 		err  error
 	)
 	weak := held != nil
+	formatted := make([]string, len(keys))
+	for i, k := range keys {
+		formatted[i] = FormatKey(k)
+	}
 	if planned != nil && current(*planned, tx, t.db.registry, t.name, keys) {
-		plan, err = t.db.registry.planned(tx, t.name, *planned, weak)
+		plan, err = t.db.registry.planned(tx, t.name, formatted, *planned, weak)
 	} else {
-		formatted := make([]string, len(keys))
-		for i, k := range keys {
-			formatted[i] = FormatKey(k)
-		}
 		plan, err = t.db.registry.plan(
 			ctx,
 			tx,
