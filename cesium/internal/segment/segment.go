@@ -78,6 +78,16 @@ func (c Config) trailer() int64 {
 // FileOffset returns the file offset of stream offset x of the segment.
 func (c Config) FileOffset(x int64) int64 { return x + c.trailer()*(x/BlockSize) }
 
+// BlockOffset returns the file offset of the n stream bytes at stream offset off, and
+// true, when they lie in one block, so that one read of the file holds them. It
+// inlines, so that read skips the call and the block loop of ReadAt.
+func (c Config) BlockOffset(off int64, n int) (int64, bool) {
+	if off%BlockSize+int64(n) > BlockSize {
+		return 0, false
+	}
+	return c.FileOffset(off), true
+}
+
 // ReadAt reads len(p) stream bytes from stream offset off of the segment in r, with no
 // check, and leaves out the trailers.
 func (c Config) ReadAt(r io.ReaderAt, p []byte, off int64) error {
@@ -241,11 +251,17 @@ func wholeSamples(p []byte) error {
 	return nil
 }
 
-// Commit marks the written bytes as committed, and returns the committed length and the
-// running checksum of the unfinished last block there.
+// Pending returns the stream length of the written bytes and the running checksum of
+// the unfinished last block there, which Commit commits. A caller logs them, and calls
+// Commit once the commit is accepted, or PutBack when it is refused.
+func (w *Writer) Pending() (length, tailCRC uint32) {
+	return uint32(w.at.length), w.at.crc
+}
+
+// Commit marks the written bytes as committed, and returns what Pending returns.
 func (w *Writer) Commit() (length, tailCRC uint32) {
 	w.committed = w.at
-	return uint32(w.at.length), w.at.crc
+	return w.Pending()
 }
 
 // PutBack puts the writer back to its last commit. Later writes overwrite the bytes

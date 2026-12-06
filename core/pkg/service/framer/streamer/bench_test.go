@@ -78,6 +78,7 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	})
 	channelSvc = mustOpen(b, "channel service", channelSvc, err)
 	writerSvc, err := writer.NewService(writer.ServiceConfig{

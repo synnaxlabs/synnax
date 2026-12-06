@@ -531,7 +531,6 @@ class TestLabJackDevicePropertyUpdates:
         """Test that configuring a ReadTask updates device properties with channel
         mappings.
         """
-        # Create channels
         suffix = random_name()
         time_ch = client.channels.create(
             name=f"labjack_time_{suffix}",
@@ -557,7 +556,6 @@ class TestLabJackDevicePropertyUpdates:
             index=time_ch.key,
         )
 
-        # Create task with multiple channel types
         task = sy.labjack.ReadTask(
             name="Test Read Task",
             device=device.key,
@@ -587,7 +585,6 @@ class TestLabJackDevicePropertyUpdates:
         # Trigger device property update
         task.update_device_properties(client.devices)
 
-        # Retrieve device and check properties
         updated_device = client.devices.retrieve(key=device.key)
         props = updated_device.properties
 
@@ -602,7 +599,6 @@ class TestLabJackDevicePropertyUpdates:
         """
         suffix = random_name()
 
-        # Create command and state channels
         cmd_time = client.channels.create(
             name=f"cmd_time_{suffix}",
             data_type=sy.DataType.TIMESTAMP,
@@ -639,7 +635,6 @@ class TestLabJackDevicePropertyUpdates:
             index=state_time.key,
         )
 
-        # Create write task
         task = sy.labjack.WriteTask(
             name="Test Write Task",
             device=device.key,
@@ -663,7 +658,6 @@ class TestLabJackDevicePropertyUpdates:
         # Trigger device property update
         task.update_device_properties(client.devices)
 
-        # Retrieve device and check properties
         updated_device = client.devices.retrieve(key=device.key)
         props = updated_device.properties
 

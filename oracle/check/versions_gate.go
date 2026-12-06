@@ -31,7 +31,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// VersionsGate verifies the explicitly managed version chains: the live file's
+// versionsGate verifies the explicitly managed version chains: the live file's
 // version-owned content matches chain resolution (the merged projection), every
 // redeclaration differs structurally from its resolved predecessor, and no version file
 // changes a stored shape that Env.Shipped shipped.
