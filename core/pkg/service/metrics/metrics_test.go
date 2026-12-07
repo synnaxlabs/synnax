@@ -112,6 +112,16 @@ var _ = Describe("Metrics", func() {
 			)
 			names = getNames(dist.Identity.HostKey)
 		})
+		indexKey := func(ctx SpecContext) channel.Key {
+			GinkgoHelper()
+			var idx channel.Channel
+			Expect(channelSvc.NewRetrieve().
+				Where(channel.MatchNames(names[0])).
+				Entry(&idx).
+				Exec(ctx, dist.DB),
+			).To(Succeed())
+			return idx.Key()
+		}
 		It("Should create index channel with correct naming", func(ctx SpecContext) {
 			expectedName := names[0]
 			var ch channel.Channel
@@ -134,7 +144,7 @@ var _ = Describe("Metrics", func() {
 			).To(Succeed())
 			Expect(ch.Name).To(Equal(expectedName))
 			Expect(ch.DataType).To(Equal(telem.Float32T))
-			Expect(ch.LocalIndex).ToNot(BeZero())
+			Expect(ch.Index()).To(Equal(indexKey(ctx)))
 		})
 		It("Should create memory metric channel", func(ctx SpecContext) {
 			expectedName := names[2]
@@ -146,7 +156,7 @@ var _ = Describe("Metrics", func() {
 			).To(Succeed())
 			Expect(ch.Name).To(Equal(expectedName))
 			Expect(ch.DataType).To(Equal(telem.Float32T))
-			Expect(ch.LocalIndex).ToNot(BeZero())
+			Expect(ch.Index()).To(Equal(indexKey(ctx)))
 		})
 		It(
 			"Should create total disk size metric channel as calculated",
@@ -173,7 +183,7 @@ var _ = Describe("Metrics", func() {
 			).To(Succeed())
 			Expect(ch.Name).To(Equal(expectedName))
 			Expect(ch.DataType).To(Equal(telem.Float32T))
-			Expect(ch.LocalIndex).ToNot(BeZero())
+			Expect(ch.Index()).To(Equal(indexKey(ctx)))
 		})
 		It("Should create kv (pebble) size metric channel", func(ctx SpecContext) {
 			expectedName := names[5]
@@ -185,7 +195,7 @@ var _ = Describe("Metrics", func() {
 			).To(Succeed())
 			Expect(ch.Name).To(Equal(expectedName))
 			Expect(ch.DataType).To(Equal(telem.Float32T))
-			Expect(ch.LocalIndex).ToNot(BeZero())
+			Expect(ch.Index()).To(Equal(indexKey(ctx)))
 		})
 		It("Should reuse existing channels", func(ctx SpecContext) {
 			svc2 := MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
