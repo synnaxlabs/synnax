@@ -335,7 +335,7 @@ func buildOracleBinary() string {
 	// fails ("error obtaining VCS status: exit status 128").
 	proc := exec.Command("go", "build", "-buildvcs=false", "-o", bin, ".")
 	proc.Dir = MustSucceed(findOracleModuleRoot())
-	Expect(proc.CombinedOutput()).ToNot(BeNil())
+	MustSucceed(proc.CombinedOutput())
 	oracleBinaryPath = bin
 	DeferCleanup(func() {
 		Expect(os.RemoveAll(dir)).To(Succeed())
