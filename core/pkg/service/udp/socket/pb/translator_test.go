@@ -50,6 +50,7 @@ var _ = Describe("Translator", func() {
 	})
 
 	It("Should refuse a socket with a key that is not a UUID", func() {
-		Expect(pb.SocketFromPB(&pb.Socket{Key: "bad"})).Error().To(HaveOccurred())
+		Expect(pb.SocketFromPB(&pb.Socket{Key: "bad"})).Error().
+			To(MatchError(ContainSubstring("invalid uuid")))
 	})
 })
