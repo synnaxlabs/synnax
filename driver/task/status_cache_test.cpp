@@ -759,7 +759,7 @@ TEST_F(TypedStatusCacheTest, FlushWritesEachTypeThroughItsLookup) {
     ASSERT_NIL(this->cache->flush());
     std::vector<std::string> owners;
     for (const auto &status: this->transport->sent())
-        owners.push_back(status.owner->type);
+        owners.push_back(status.owner.value().type);
     std::ranges::sort(owners);
     EXPECT_EQ(owners, (std::vector<std::string>{"device", "tcp_server"}));
 }
@@ -781,11 +781,11 @@ TEST_F(TypedStatusCacheTest, LookupFailureOfOneTypeLeavesTheOthers) {
     ASSERT_OCCURRED_AS(this->cache->flush(), freighter::UNREACHABLE);
     auto sent = this->transport->sent();
     ASSERT_EQ(sent.size(), 1);
-    EXPECT_EQ(sent[0].owner->type, "device");
+    EXPECT_EQ(sent[0].owner.value().type, "device");
     ASSERT_NIL(this->cache->flush());
     sent = this->transport->sent();
     ASSERT_EQ(sent.size(), 2);
-    EXPECT_EQ(sent[1].owner->type, "tcp_server");
+    EXPECT_EQ(sent[1].owner.value().type, "tcp_server");
     EXPECT_EQ(sent[1].name, "Telemetry feed");
 }
 

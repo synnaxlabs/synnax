@@ -328,7 +328,7 @@ public:
     }
 
     void set_device_status(synnax::device::Status status) override {
-        this->device_statuses->set(std::move(status));
+        this->device_statuses->set(status);
     }
 
     void set_device_status(synnax::status::Status<x::json::json> status) override {

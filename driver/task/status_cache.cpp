@@ -197,8 +197,8 @@ x::errors::Error DeviceStatusCache::flush() {
     for (auto &[type, pending]: by_type) {
         std::vector<std::string> keys;
         keys.reserve(pending.size());
-        for (const auto &[owner, _, __]: pending)
-            keys.push_back(owner.key);
+        for (const auto &entry: pending)
+            keys.push_back(std::get<0>(entry).key);
         auto [found, retrieve_err] = this->owners.at(type)(keys);
         if (retrieve_err) {
             if (!first_err) first_err = retrieve_err;

@@ -5240,6 +5240,65 @@ TEST_F(SynnaxContextTest, ResendsDeviceStatuses) {
     }
 }
 
+/// @brief it should write a status that a task reports as a typed status, with the
+/// name and rack of its device.
+TEST_F(SynnaxContextTest, WritesATypedDeviceStatus) {
+    const auto ctx = std::make_shared<SynnaxContext>(
+        client,
+        std::make_shared<StatusCache>(client->statuses),
+        std::make_shared<DeviceStatusCache>(client, rack.key),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL},
+        nullptr,
+        nullptr,
+        rack.key
+    );
+    synnax::device::Device dev{
+        .key = x::uuid::create().to_string(),
+        .rack = rack.key,
+        .location = "typed",
+        .make = "test_make",
+        .model = "test_model",
+        .name = "typed",
+    };
+    ASSERT_NIL(client->devices.create(dev));
+    ctx->set_device_status(
+        synnax::status::Status<x::json::json>{
+            .variant = synnax::status::VARIANT_SUCCESS,
+            .message = "Device connected",
+            .time = x::telem::TimeStamp::now(),
+            .details = {{"connected", true}},
+            .owner = synnax::device::resource_id(dev.key),
+        }
+    );
+    ASSERT_NIL(ctx->flush_device_statuses());
+    const auto stored = ASSERT_NIL_P(client->devices.retrieve(
+        dev.key,
+        synnax::device::RetrieveOptions{.include_status = true}
+    ));
+    ASSERT_TRUE(stored.status.has_value());
+    EXPECT_EQ(stored.status.value().message, "Device connected");
+    EXPECT_EQ(stored.status.value().name, "typed");
+    EXPECT_EQ(stored.status.value().details.rack, rack.key);
+}
+
+/// @brief it should keep each typed status that a task reports, apart from the statuses
+/// of legacy devices.
+TEST(MockContextTest, KeepsTypedDeviceStatuses) {
+    MockContext ctx(nullptr);
+    ctx.set_device_status(
+        synnax::status::Status<x::json::json>{
+            .message = "Server connected",
+            .owner = synnax::resource::ID{.type = "tcp_server", .key = "feed"},
+        }
+    );
+    const auto statuses = ctx.resource_snapshot();
+    ASSERT_EQ(statuses.size(), 1);
+    EXPECT_EQ(statuses[0].message, "Server connected");
+    EXPECT_TRUE(ctx.device_snapshot().empty());
+    ctx.clear();
+    EXPECT_TRUE(ctx.resource_snapshot().empty());
+}
+
 /// @brief it should forget the status of a device that the Core no longer holds, so a
 /// device created again with its key does not get the old status.
 TEST_F(SynnaxContextTest, ForgetsStatusOfDeletedDevice) {
