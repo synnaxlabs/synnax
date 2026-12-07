@@ -12,6 +12,8 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <future>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <vector>
@@ -24,6 +26,9 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/testutil/pipe.h"
+#include "client/cpp/testutil/testutil.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/sync/list.h"
 #include "x/cpp/testutil/testutil.h"
@@ -1521,5 +1526,117 @@ TEST(AcquisitionPipeline, SubjectWaitStartsAtBaseInterval) {
     ASSERT_TRUE(pipeline.stop());
     ASSERT_LT(factory->first_refusal_wait(), subject_wait.chrono());
     ASSERT_EQ(source->stops.load(), 0);
+}
+
+namespace {
+/// @brief opens writers through a frame client, as SynnaxWriterFactory does.
+class ClientWriterFactory final : public WriterFactory {
+    synnax::framer::Client client;
+
+public:
+    explicit ClientWriterFactory(synnax::framer::Client client):
+        client(std::move(client)) {}
+
+    std::pair<std::unique_ptr<Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        auto [writer, err] = this->client.open_writer(config, canceler);
+        if (err) return {nullptr, err};
+        return {std::make_unique<SynnaxWriter>(std::move(writer)), x::errors::NIL};
+    }
+};
+
+/// @brief opens mock writers and keeps the canceler of the last open.
+class CancelerWriterFactory final : public WriterFactory {
+    std::mutex mu;
+    std::shared_ptr<freighter::Canceler> last;
+
+public:
+    testutil::WriterFactory mock;
+
+    explicit CancelerWriterFactory(std::vector<x::errors::Error> close_errors = {}):
+        mock(
+            std::make_shared<x::sync::List<x::telem::Frame>>(),
+            {},
+            std::move(close_errors)
+        ) {}
+
+    std::pair<std::unique_ptr<Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        {
+            std::lock_guard lock(this->mu);
+            this->last = canceler;
+        }
+        return this->mock.open_writer(config, canceler);
+    }
+
+    std::shared_ptr<freighter::Canceler> canceler() {
+        std::lock_guard lock(this->mu);
+        return this->last;
+    }
+};
+}
+
+/// @brief it should stop with no error while its writer open waits on a Core that does
+/// not answer.
+TEST(AcquisitionPipeline, StopsDuringOpenToSilentCore) {
+    CorePipe pipe(test_client_config().port);
+    pipe.hold();
+    const auto source = std::make_shared<MockSource>(x::telem::TimeStamp::now());
+    auto pipeline = Acquisition(
+        std::make_shared<ClientWriterFactory>(unauthenticated_framer_client(pipe.port)),
+        synnax::framer::WriterConfig(),
+        source,
+        fast_breaker(1)
+    );
+    ASSERT_TRUE(pipeline.start());
+    ASSERT_EVENTUALLY_TRUE(pipe.held() > 0);
+    pipeline.stop();
+    ASSERT_NIL(source->stopped_err);
+    ASSERT_EQ(source->writer_opens.load(), 0);
+}
+
+/// @brief it should not cancel a writer that is open when the pipeline stops.
+TEST(AcquisitionPipeline, KeepsOpenWriterOnStop) {
+    const auto factory = std::make_shared<CancelerWriterFactory>();
+    const auto source = std::make_shared<MockSource>(x::telem::TimeStamp::now());
+    auto pipeline = Acquisition(
+        factory,
+        synnax::framer::WriterConfig(),
+        source,
+        fast_breaker(1)
+    );
+    ASSERT_TRUE(pipeline.start());
+    ASSERT_EVENTUALLY_GE(source->writer_opens.load(), 1);
+    pipeline.stop();
+    ASSERT_NIL(source->stopped_err);
+    ASSERT_FALSE(factory->canceler()->is_cancelled());
+}
+
+/// @brief it should stop with no error when the stop comes as the writer opens, which
+/// also cancels the writer.
+TEST(AcquisitionPipeline, StopsWhenStopComesAsWriterOpens) {
+    std::promise<void> release;
+    const auto factory = std::make_shared<CancelerWriterFactory>(
+        std::vector{x::errors::CANCELLED}
+    );
+    factory->mock.open_gate = release.get_future().share();
+    const auto source = std::make_shared<MockSource>(x::telem::TimeStamp::now());
+    auto pipeline = Acquisition(
+        factory,
+        synnax::framer::WriterConfig(),
+        source,
+        fast_breaker(1)
+    );
+    ASSERT_TRUE(pipeline.start());
+    ASSERT_EVENTUALLY_TRUE(factory->canceler() != nullptr);
+    auto stopped = std::async(std::launch::async, [&pipeline] { pipeline.stop(); });
+    ASSERT_EVENTUALLY_TRUE(factory->canceler()->is_cancelled());
+    release.set_value();
+    stopped.get();
+    ASSERT_NIL(source->stopped_err);
 }
 }

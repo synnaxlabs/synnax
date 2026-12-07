@@ -125,7 +125,12 @@ bool Acquisition::wait_to_reopen(Run &run, const x::errors::Error &err) {
 bool Acquisition::run_once(Run &run) {
     auto &fr = run.fr;
     auto &authorities = run.authorities;
-    auto [writer, writer_err] = this->factory->open_writer(run.config, nullptr);
+    auto [writer, writer_err] = this->factory->open_writer(
+        run.config,
+        this->start_open()
+    );
+    const bool cancelled = this->end_open();
+    if (cancelled && writer_err.matches(x::errors::CANCELLED)) return false;
     if (writer_err) {
         if (this->wait_to_reopen(run, writer_err)) return true;
         LOG(ERROR) << "[acquisition] failed to open writer: " << writer_err.message();
@@ -190,6 +195,9 @@ bool Acquisition::run_once(Run &run) {
         this->breaker.reset();
     }
     writer_err = writer->close();
+    // A stop that came as the writer opened cancels the writer as well.
+    if (cancelled && writer_err.matches(x::errors::CANCELLED))
+        writer_err = x::errors::NIL;
     if (this->wait_for_core(writer_err)) return true;
     if (source_err && !source_err.matches(errors::NOMINAL_SHUTDOWN_ERROR))
         this->source->stopped_with_err(source_err);

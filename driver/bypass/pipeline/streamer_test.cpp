@@ -7,11 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
 #include <future>
+#include <memory>
+#include <stdexcept>
 
 #include "gtest/gtest.h"
 
 #include "client/cpp/errors/errors.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
@@ -535,5 +539,37 @@ TEST(StreamerTest, PropagatesNonOutageCoreErrorThroughClose) {
     auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}, nullptr));
     ASSERT_OCCURRED_AS_P(streamer->read(), x::errors::VALIDATION);
     ASSERT_OCCURRED_AS(streamer->close(), x::errors::VALIDATION);
+}
+
+namespace {
+/// @brief fails the first open as unreachable, then waits in each later open until its
+/// canceler cancels.
+class SilentCoreFactory final : public ::driver::pipeline::StreamerFactory {
+public:
+    std::atomic<size_t> opens{0};
+
+    std::pair<std::unique_ptr<::driver::pipeline::Streamer>, x::errors::Error>
+    open_streamer(
+        synnax::framer::StreamerConfig,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        if (this->opens.fetch_add(1) == 0) return {nullptr, freighter::UNREACHABLE};
+        if (canceler == nullptr) throw std::runtime_error("reopen has no canceler");
+        std::promise<void> cancelled;
+        auto held = canceler->hold([&cancelled] { cancelled.set_value(); });
+        if (held.has_value()) cancelled.get_future().wait();
+        return {nullptr, x::errors::CANCELLED};
+    }
+};
+}
+
+/// @brief it should end a reopen of the Core half that waits on a silent Core when the
+/// streamer closes.
+TEST(StreamerTest, CloseEndsReopenToSilentCore) {
+    const auto core = std::make_shared<SilentCoreFactory>();
+    StreamerFactory factory(core, std::make_shared<Bus>(), TEST_SUBJECT, TEST_BREAKER);
+    auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}, nullptr));
+    ASSERT_EVENTUALLY_GE(core->opens.load(), 2);
+    ASSERT_NIL(streamer->close());
 }
 }
