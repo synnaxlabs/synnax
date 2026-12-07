@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -224,5 +225,57 @@ var _ = Describe("Service", func() {
 				Key:  "not-a-uuid",
 			}})).Error().To(MatchError(validate.ErrValidation))
 		})
+	})
+
+	Describe("OrderBy", func() {
+		var breaker server.Server
+		BeforeEach(func(ctx SpecContext) {
+			// A sorted walk reads committed entries, so the servers commit. The spec's
+			// transaction holds the write lock, so it closes first.
+			Expect(tx.Close()).To(Succeed())
+			Expect(env.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				for _, name := range []string{"Valve", "amber", "Breaker"} {
+					s := newServer()
+					s.Name = name
+					if err := svc.NewWriter(tx).Create(ctx, &s); err != nil {
+						return err
+					}
+					breaker = s
+				}
+				return nil
+			})).To(Succeed())
+		})
+		names := func(ctx context.Context, o server.Order) []string {
+			GinkgoHelper()
+			var res []server.Server
+			Expect(svc.NewRetrieve().OrderBy(o).Entries(&res).Exec(ctx, env.DB)).
+				To(Succeed())
+			return lo.Map(res, func(s server.Server, _ int) string { return s.Name })
+		}
+		DescribeTable(
+			"Should walk the servers by name, ignoring case",
+			func(ctx SpecContext, dir gorp.Direction, expected []string) {
+				Expect(names(ctx, server.OrderByName(dir))).To(Equal(expected))
+			},
+			Entry(
+				"ascending",
+				gorp.DirectionAsc,
+				[]string{"amber", "Breaker", "Valve"},
+			),
+			Entry(
+				"descending",
+				gorp.DirectionDesc,
+				[]string{"Valve", "Breaker", "amber"},
+			),
+		)
+		DescribeTable(
+			"Should start strictly past the name and key",
+			func(ctx SpecContext, dir gorp.Direction, expected []string) {
+				o := server.OrderByNameAfter(dir, breaker.Name, breaker.Key)
+				Expect(names(ctx, o)).To(Equal(expected))
+			},
+			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
+			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
+		)
 	})
 })
