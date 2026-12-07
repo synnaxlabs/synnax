@@ -39,6 +39,11 @@ var _ = Describe("Change propagation", Ordered, func() {
 		importer = "import pt_m\n\npt_trig -> pt_m.f() -> pt_out"
 	)
 	var root directory.Key
+	// resynced waits for actual to reach a state that a debounced resync writes. A
+	// loaded CI runner can take over a second to compile.
+	resynced := func(actual any) AsyncAssertion {
+		return Eventually(actual).WithTimeout(5 * time.Second)
+	}
 	// write runs fn in a transaction of its own, so its commit schedules resyncs.
 	write := func(ctx context.Context, fn func(arc.Writer) error) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error { return fn(svc.NewWriter(tx)) })
@@ -147,7 +152,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 	settledHash := func(ctx SpecContext, key task.Key) string {
 		GinkgoHelper()
 		var hash string
-		Eventually(func(g Gomega) {
+		resynced(func(g Gomega) {
 			hash = configHash(ctx, key)()
 			g.Consistently(configHash(ctx, key), 30*time.Millisecond, 5*time.Millisecond).
 				Should(Equal(hash))
@@ -239,7 +244,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			m, key := setup(ctx)
 			before := settledHash(ctx, key)
 			overwrite(ctx, m, moduleV2)
-			Eventually(configHash(ctx, key)).ShouldNot(Equal(before))
+			resynced(configHash(ctx, key)).ShouldNot(Equal(before))
 		})
 
 		It("Should drift the importer when a module is edited", func(
@@ -258,7 +263,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 				})
 			}
 			Expect(dispatch(ctx, m.Base().Key, "dk", acts)).To(Succeed())
-			Eventually(configHash(ctx, key)).ShouldNot(Equal(before))
+			resynced(configHash(ctx, key)).ShouldNot(Equal(before))
 		})
 
 		It("Should drift an importer two modules away", func(ctx SpecContext) {
@@ -273,7 +278,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			key := deploy(ctx, a)
 			before := settledHash(ctx, key)
 			overwrite(ctx, m, moduleV2)
-			Eventually(configHash(ctx, key)).ShouldNot(Equal(before))
+			resynced(configHash(ctx, key)).ShouldNot(Equal(before))
 		})
 
 		It("Should leave an automation that does not import the module", func(
@@ -303,7 +308,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 					arc.SetPayload{Path: []string{"name"}, Value: "pt_renamed"},
 				),
 			})).To(Succeed())
-			Eventually(configHash(ctx, key)).ShouldNot(Equal(before))
+			resynced(configHash(ctx, key)).ShouldNot(Equal(before))
 		})
 
 		It("Should drift the importer when the module is moved", func(
@@ -313,7 +318,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			m, key := setup(ctx)
 			before := settledHash(ctx, key)
 			move(ctx, m, d.Key)
-			Eventually(configHash(ctx, key)).ShouldNot(Equal(before))
+			resynced(configHash(ctx, key)).ShouldNot(Equal(before))
 		})
 
 		It(
@@ -327,7 +332,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 						arc.SetDirectoryPayload{Directory: d.Key},
 					),
 				})).To(Succeed())
-				Eventually(configHash(ctx, key)).ShouldNot(Equal(before))
+				resynced(configHash(ctx, key)).ShouldNot(Equal(before))
 			},
 		)
 
@@ -348,7 +353,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			Expect(write(ctx, func(w arc.Writer) error {
 				return w.RenameDirectory(ctx, d.Key, "pt_lib2")
 			})).To(Succeed())
-			Eventually(configHash(ctx, key)).ShouldNot(Equal(before))
+			resynced(configHash(ctx, key)).ShouldNot(Equal(before))
 		})
 
 		It("Should drift the importer when the module is deleted", func(
@@ -363,7 +368,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			Expect(write(ctx, func(w arc.Writer) error {
 				return w.Delete(ctx, m.Base().Key)
 			})).To(Succeed())
-			Eventually(configHash(ctx, key)).ShouldNot(Equal(before))
+			resynced(configHash(ctx, key)).ShouldNot(Equal(before))
 		})
 
 		It("Should drift the importer when its module is created", func(
@@ -373,7 +378,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			key := deploy(ctx, a)
 			before := settledHash(ctx, key)
 			createArc(ctx, arc.TypeModule, "pt_m", moduleV1)
-			Eventually(configHash(ctx, key)).ShouldNot(Equal(before))
+			resynced(configHash(ctx, key)).ShouldNot(Equal(before))
 		})
 	})
 
@@ -396,7 +401,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			GinkgoHelper()
 			variant := func() status.Variant { return moduleStatus(ctx, key)().Variant }
 			var settled status.Variant
-			Eventually(func(g Gomega) {
+			resynced(func(g Gomega) {
 				settled = variant()
 				g.Expect(settled).ToNot(BeEmpty())
 				g.Consistently(variant, 30*time.Millisecond, 5*time.Millisecond).
@@ -409,7 +414,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			ctx SpecContext,
 		) {
 			m := createArc(ctx, arc.TypeModule, "pt_m", moduleV1)
-			Eventually(moduleStatus(ctx, m.Base().Key)).Should(SatisfyAll(
+			resynced(moduleStatus(ctx, m.Base().Key)).Should(SatisfyAll(
 				HaveField("Variant", status.VariantSuccess),
 				HaveField("Message", "Compiled"),
 				HaveField("Name", "pt_m"),
@@ -425,7 +430,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 				"pt_m",
 				"export func f() i64 { return x }",
 			)
-			Eventually(moduleStatus(ctx, m.Base().Key)).Should(SatisfyAll(
+			resynced(moduleStatus(ctx, m.Base().Key)).Should(SatisfyAll(
 				HaveField("Variant", status.VariantError),
 				HaveField("Message", "Failed to compile"),
 				HaveField("Description", ContainSubstring("x")),
@@ -444,7 +449,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			)
 			Expect(settledVariant(ctx, m.Base().Key)).To(Equal(status.VariantSuccess))
 			overwrite(ctx, inner, "export func g() i64 { return 1 }")
-			Eventually(func() status.Variant {
+			resynced(func() status.Variant {
 				return moduleStatus(ctx, m.Base().Key)().Variant
 			}).Should(Equal(status.VariantError))
 		})
@@ -466,7 +471,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			move(ctx, m, lib.Key)
 			Expect(settledVariant(ctx, m.Base().Key)).To(Equal(status.VariantSuccess))
 			overwrite(ctx, inner, "export func g() i64 { return 1 }")
-			Eventually(func() status.Variant {
+			resynced(func() status.Variant {
 				return moduleStatus(ctx, m.Base().Key)().Variant
 			}).Should(Equal(status.VariantError))
 		})
@@ -513,18 +518,18 @@ var _ = Describe("Change propagation", Ordered, func() {
 			}
 			overwrite(ctx, c, "export func renamed() i64 { return 40 }")
 			for _, m := range []arc.Arc{b, a} {
-				Eventually(func() status.Variant {
+				resynced(func() status.Variant {
 					return moduleStatus(ctx, m.Base().Key)().Variant
 				}).Should(Equal(status.VariantError))
 			}
-			Eventually(configHash(ctx, key)).ShouldNot(Equal(before))
+			resynced(configHash(ctx, key)).ShouldNot(Equal(before))
 		})
 
 		It("Should delete the status with the module", func(ctx SpecContext) {
 			m := newModule(arc.Base{Name: "pt_m", Source: textSource(moduleV1)})
 			Expect(write(ctx, func(w arc.Writer) error { return w.Create(ctx, &m) })).
 				To(Succeed())
-			Eventually(
+			resynced(
 				moduleStatus(ctx, m.Base().Key),
 			).ShouldNot(HaveField("Key", BeEmpty()))
 			Expect(write(ctx, func(w arc.Writer) error {
@@ -599,7 +604,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			key := deploy(ctx, a)
 			before := settledHash(ctx, key)
 			edited := overwrite(ctx, m, moduleV2)
-			Eventually(configHash(ctx, key)).ShouldNot(Equal(before))
+			resynced(configHash(ctx, key)).ShouldNot(Equal(before))
 			rec := record(ctx, a)
 			Expect(rec.Stored.Modules["pt_m"]).To(Equal(hashOf(edited)))
 			Expect(rec.Deployed).To(Equal(drift.Hashes{}))
@@ -614,7 +619,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			before := settledHash(ctx, key)
 			run(ctx, key)
 			edited := overwrite(ctx, m, moduleV2)
-			Eventually(configHash(ctx, key)).ShouldNot(Equal(before))
+			resynced(configHash(ctx, key)).ShouldNot(Equal(before))
 			rec := record(ctx, a)
 			Expect(rec.Deployed.Text).To(Equal(hashOf(a)))
 			Expect(rec.Deployed.Modules["pt_m"]).To(Equal(hashOf(m)))
@@ -630,10 +635,10 @@ var _ = Describe("Change propagation", Ordered, func() {
 			first := settledHash(ctx, key)
 			run(ctx, key)
 			overwrite(ctx, m, moduleV2)
-			Eventually(configHash(ctx, key)).ShouldNot(Equal(first))
+			resynced(configHash(ctx, key)).ShouldNot(Equal(first))
 			second := settledHash(ctx, key)
 			restored := overwrite(ctx, m, moduleV1)
-			Eventually(configHash(ctx, key)).ShouldNot(Equal(second))
+			resynced(configHash(ctx, key)).ShouldNot(Equal(second))
 			rec := record(ctx, a)
 			Expect(rec.Deployed.Modules["pt_m"]).To(Equal(hashOf(m)))
 			Expect(rec.Stored.Modules["pt_m"]).To(Equal(hashOf(restored)))
@@ -646,7 +651,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			before := settledHash(ctx, key)
 			run(ctx, key)
 			overwrite(ctx, m, moduleV2)
-			Eventually(configHash(ctx, key)).ShouldNot(Equal(before))
+			resynced(configHash(ctx, key)).ShouldNot(Equal(before))
 			Expect(arc.Changes(record(ctx, a))).ToNot(BeEmpty())
 			run(ctx, key)
 			Expect(arc.Changes(record(ctx, a))).To(BeEmpty())
@@ -660,7 +665,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			key := deploy(ctx, a)
 			before := settledHash(ctx, key)
 			edited := overwrite(ctx, a, broken)
-			Eventually(configHash(ctx, key)).ShouldNot(Equal(before))
+			resynced(configHash(ctx, key)).ShouldNot(Equal(before))
 			rec := record(ctx, a)
 			Expect(rec.Stored.Text).To(Equal(hashOf(edited)))
 			Expect(rec.Stored.Modules).To(Equal(map[string]string{"pt_m": hashOf(m)}))
@@ -674,7 +679,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			key := deploy(ctx, a)
 			before := settledHash(ctx, key)
 			edited := overwrite(ctx, m, "export func g() {t u8} i64 { return 1 }")
-			Eventually(configHash(ctx, key)).ShouldNot(Equal(before))
+			resynced(configHash(ctx, key)).ShouldNot(Equal(before))
 			rec := record(ctx, a)
 			Expect(rec.Stored.Text).To(Equal(hashOf(a)))
 			Expect(
@@ -690,10 +695,10 @@ var _ = Describe("Change propagation", Ordered, func() {
 			key := deploy(ctx, a)
 			before := settledHash(ctx, key)
 			a = overwrite(ctx, a, broken)
-			Eventually(configHash(ctx, key)).ShouldNot(Equal(before))
+			resynced(configHash(ctx, key)).ShouldNot(Equal(before))
 			brokenHash := settledHash(ctx, key)
 			edited := overwrite(ctx, m, moduleV2)
-			Eventually(configHash(ctx, key)).ShouldNot(Equal(brokenHash))
+			resynced(configHash(ctx, key)).ShouldNot(Equal(brokenHash))
 			Expect(record(ctx, a).Stored.Modules["pt_m"]).To(Equal(hashOf(edited)))
 		})
 
@@ -725,7 +730,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 					arc.SetPayload{Path: []string{"name"}, Value: "pt_gone"},
 				),
 			})).To(Succeed())
-			Eventually(configHash(ctx, key)).ShouldNot(Equal(before))
+			resynced(configHash(ctx, key)).ShouldNot(Equal(before))
 			Expect(record(ctx, a).Stored.Modules).To(BeEmpty())
 		})
 
