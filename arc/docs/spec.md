@@ -513,7 +513,7 @@ func threshold() {value f64} (above f64, below f64) {
 ### Stateful variables
 
 Functions can declare **stateful variables** using `$=` that persist across invocations.
-They reset when a stage that calls the function starts:
+They reset each time the stage, sequence, or step that calls the function starts:
 
 ```arc
 func counter() i64 {
@@ -795,8 +795,9 @@ taking only `(...)` inputs.
 When entering a stage or a sequence:
 
 1. Local variables (`:=`) reset to their initial values. Stateful variables (`$=`) of
-   the stage or sequence keep their state, and the `$=` of each function that the stage
-   calls resets.
+   the stage or sequence keep their state, and the `$=` of each function that the scope
+   calls resets. The `$=` of a function that a step calls also resets each time that
+   step starts.
 2. Reactive flows start fresh; a sequence restarts at its first step
 
 Aside from the stateful variables (`$=`) of stages and sequences, a scope keeps no

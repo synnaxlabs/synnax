@@ -55,9 +55,9 @@ step).
 - **Variable kinds.** _literal_ (`:=` / `$=`, a stateful value cell), _channel read_
   (read-only stream over channels), and _channel read/write_ (aliases a channel it reads
   and writes). A `:=` literal re-seeds to its declared value on every scope entry. A
-  `$=` in a stage or sequence persists, and the `$=` of a function resets when a stage
-  that calls it starts. Top-level variables are immutable; declare mutable variables in
-  a sequence or stage.
+  `$=` in a stage or sequence persists. The `$=` of a function resets each time the
+  stage, sequence, or step that calls it starts. Top-level variables are immutable;
+  declare mutable variables in a sequence or stage.
 
 ## No timing hacks
 
