@@ -254,4 +254,56 @@ TEST_F(KeepaliveTest, KeepsResponseOfCallCompletedBeforeCancel) {
         x::errors::CANCELLED
     );
 }
+
+/// @brief it should end a stream open to a server that does not answer once its
+/// canceler cancels.
+TEST_F(KeepaliveTest, CancelsStreamOpenToSilentServer) {
+    this->serve({.time = 60s, .timeout = 60s});
+    StreamClient<test::Message, test::Message, test::StreamMessageService> client(
+        this->pool,
+        this->target
+    );
+    ASSERT_NIL_P(client.stream(""));
+    this->hole->drop();
+    const auto canceler = std::make_shared<Canceler>();
+    auto opened = std::async(std::launch::async, [&client, &canceler] {
+        return client.stream_cancellable("", canceler);
+    });
+    EXPECT_EQ(opened.wait_for(200ms), std::future_status::timeout);
+    canceler->cancel();
+    EXPECT_EQ(opened.wait_for(5s), std::future_status::ready);
+    ASSERT_OCCURRED_AS_P(opened.get(), x::errors::CANCELLED);
+}
+
+/// @brief it should fail the receive of an open stream with CANCELLED once its
+/// canceler cancels.
+TEST_F(KeepaliveTest, CancelsReceiveOfOpenStream) {
+    this->serve({.time = 60s, .timeout = 60s});
+    StreamClient<test::Message, test::Message, test::StreamMessageService> client(
+        this->pool,
+        this->target
+    );
+    const auto canceler = std::make_shared<Canceler>();
+    auto stream = ASSERT_NIL_P(client.stream_cancellable("", canceler));
+    auto received = std::async(std::launch::async, [&stream] {
+        return stream->receive();
+    });
+    EXPECT_EQ(received.wait_for(200ms), std::future_status::timeout);
+    canceler->cancel();
+    EXPECT_EQ(received.wait_for(5s), std::future_status::ready);
+    ASSERT_OCCURRED_AS_P(received.get(), x::errors::CANCELLED);
+}
+
+/// @brief it should fail a stream open at once when its canceler already cancelled.
+TEST_F(KeepaliveTest, FailsStreamOpenWithCancelledCanceler) {
+    this->serve({.time = 60s, .timeout = 60s});
+    StreamClient<test::Message, test::Message, test::StreamMessageService> client(
+        this->pool,
+        this->target
+    );
+    const auto canceler = std::make_shared<Canceler>();
+    canceler->cancel();
+    ASSERT_OCCURRED_AS_P(client.stream_cancellable("", canceler), x::errors::CANCELLED);
+    ASSERT_NIL_P(client.stream(""));
+}
 }
