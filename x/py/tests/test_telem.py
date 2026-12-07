@@ -70,7 +70,25 @@ class TestRenamedTimestamp:
         assert ts == sy.Timestamp(5)
         assert isinstance(ts, sy.Timestamp)
         assert isinstance(sy.Timestamp(5), old)
-        assert isinstance(old.now(), sy.Timestamp)
+
+    def test_subclass(self) -> None:
+        old = getattr(sy, self.OLD)
+        assert issubclass(sy.Timestamp, old)
+        assert issubclass(old, sy.Timestamp)
+        assert not issubclass(sy.TimeSpan, old)
+
+    def test_class_attributes_warn(self) -> None:
+        old = getattr(sy, self.OLD)
+        with pytest.warns(DeprecationWarning, match="x.telem.TimeStamp is deprecated"):
+            assert isinstance(old.now(), sy.Timestamp)
+        with pytest.warns(DeprecationWarning, match="x.telem.TimeStamp is deprecated"):
+            assert old.MAX == sy.Timestamp.MAX
+
+    def test_series_as(self) -> None:
+        old = getattr(sy, self.OLD)
+        series = sy.Series([sy.Timestamp(1)], data_type=sy.DataType.TIMESTAMP)
+        assert series.as_(old) is series
+        assert sy.MultiSeries([series]).as_(old).series[0] is series
 
     def test_crude_time_stamp(self) -> None:
         assert sy.CrudeTimeStamp.__value__ is sy.CrudeTimestamp

@@ -13,6 +13,7 @@ from __future__ import annotations
 __lazy_modules__ = ["pandas"]
 
 import sys
+import warnings
 from datetime import UTC, datetime, timedelta, tzinfo
 from fractions import Fraction
 from time import time_ns
@@ -352,9 +353,22 @@ type CrudeTimeStamp = CrudeTimestamp
 class Renamed(type):
     """Metaclass of a deprecated class that keeps an old name for its base class.
 
-    isinstance accepts any instance of the base, so old isinstance checks still pass.
+    The class stands for its base in isinstance and issubclass checks. Reading a public
+    attribute of the class, such as a classmethod or a constant, warns with the
+    __deprecated__ message that warnings.deprecated sets.
     """
+
+    @override
+    def __getattribute__(cls, name: str) -> Any:
+        if not name.startswith("_"):
+            message = type.__getattribute__(cls, "__deprecated__")
+            warnings.warn(message, DeprecationWarning, stacklevel=2)
+        return super().__getattribute__(name)
 
     @override
     def __instancecheck__(cls, instance: object) -> bool:
         return isinstance(instance, cls.__mro__[1])
+
+    @override
+    def __subclasscheck__(cls, subclass: type) -> bool:
+        return issubclass(subclass, cls.__mro__[1])
