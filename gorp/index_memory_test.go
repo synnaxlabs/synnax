@@ -85,7 +85,9 @@ var _ = Describe(
 					Name:       "txitem",
 					References: []gorp.Reference[int32, txItem]{labels},
 				}))
-				const n = 50_000
+				// Four times the room that an index keeps for staged changes between
+				// transactions.
+				const n = 4096
 				entries := make([]txItem, n)
 				keys := make([]int32, n)
 				for i := range n {
