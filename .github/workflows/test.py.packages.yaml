@@ -68,8 +68,12 @@ jobs:
           fi
 
   alpine:
-    name: Check the client on Alpine Linux
-    runs-on: ubuntu-latest
+    name: Check the client on Alpine Linux (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - *checkout
