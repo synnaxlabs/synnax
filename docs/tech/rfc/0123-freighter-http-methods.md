@@ -266,16 +266,18 @@ the browser uses 5 s (Fetch §4.8). The web Console that the Core serves is same
   Frame writes use streams, with their own 256 MiB limit (`router.go:49`). Only imports
   need more: the largest schematic in the fixtures is 222 kB
   (`schematic/versions/v7/testdata/v5_operator.json`), and a project holds many. The
-  Core sets `StreamRequestBody`, so a larger body reaches the handler as a stream. Fiber
-  v3.7.0 `BodyRaw`, which the unary server uses, still reads a stream through a limit
-  reader at the app limit (`req.go:1865`, `internal/bodystream/bodystream.go:21`), so a
-  chunked body with no `Content-Length` is cut off while it is read. On that failure,
-  `BodyRaw` returns the error text as the body (`req.go:1868`), so the unary server
-  checks for it and answers `content_too_large`. Each import route reads the stream
-  after auth, up to `--http-import-body-limit` (default 64 MiB). The phase measures a
-  large real project export before it fixes that default. A larger body gets `413` (RFC
-  9110 §15.5.14) with a problem body. A spec sends a body over 4 MiB, with and without
-  `Content-Length`, to the login route and to another route that is not an import.
+  Core sets `StreamRequestBody`, so a larger body reaches the handler as a stream. The
+  unary server does not read such a body with `BodyRaw`, which returns error text as the
+  body when it passes the limit (Fiber v3.7.0 `req.go:1868`). When
+  `Request.IsBodyStream()` is true, it reads `BodyStream()` through an `io.LimitReader`
+  at `App().Config().BodyLimit` plus one byte, and a longer read answers
+  `content_too_large`. So a chunked body with no `Content-Length` is cut off while it is
+  read, and the check uses the length, not error text. Each import route reads the
+  stream after auth, up to `--http-import-body-limit` (default 64 MiB). The phase
+  measures a large real project export before it fixes that default. A larger body gets
+  `413` (RFC 9110 §15.5.14) with a problem body. A spec sends a body over 4 MiB, with
+  and without `Content-Length`, to the login route and to another route that is not an
+  import.
 - **ETag and If-Match**: A `GET`, `PUT`, or `PATCH` response sends a strong `ETag` (RFC
   9110 §8.8.3), a hash of the stored encoding of the record, since Gorp keeps no record
   version. A `PUT`, `PATCH`, or `DELETE` with `If-Match` compares it in the write
