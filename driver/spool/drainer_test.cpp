@@ -15,6 +15,7 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/testutil/pipe.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -183,6 +184,45 @@ TEST_F(DrainerTest, SetsAsideABadSegment) {
     ASSERT_EVENTUALLY_EQ(reported->load(), 1);
     ASSERT_EQ(this->spool->bad_segments().size(), 1);
     ASSERT_TRUE(this->spool->segments().empty());
+}
+
+/// @brief it should resume a drain that a Core outage cuts, and store every frame of
+/// the segment once.
+TEST_F(DrainerTest, ResumesADrainAfterAnOutage) {
+    CorePipe pipe(test_client_config().port);
+    auto cfg = test_client_config();
+    cfg.port = pipe.port;
+    const auto start = x::telem::TimeStamp::now() - x::telem::HOUR;
+    std::vector<x::telem::TimeStamp> times;
+    times.reserve(50);
+    for (int i = 0; i < 50; i++)
+        times.push_back(start + i * x::telem::MILLISECOND);
+    this->write_segment(times);
+    Drainer drainer({
+        .spool = this->spool,
+        .client = std::make_shared<synnax::Synnax>(cfg),
+        .cluster = this->cluster,
+        .commit_bytes = 1,
+        .poll_interval = x::telem::MILLISECOND * 5,
+        .retry = {.base_interval = x::telem::MILLISECOND * 5},
+    });
+    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "0.offset"));
+    pipe.cut();
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        this->spool->segments().empty(),
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(5)
+    );
+    const auto lost = drainer.lost().frames;
+    ASSERT_LE(lost, 1);
+    // Each frame the Core stored drops as an overlap when it comes again.
+    this->write_segment(times);
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        this->spool->segments().empty(),
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(5)
+    );
+    ASSERT_EQ(drainer.lost().frames - lost, times.size());
 }
 
 /// @brief it should find the first timestamp of a frame in its index channels, or in
