@@ -10,8 +10,10 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <ostream>
 #include <string>
 
@@ -23,7 +25,8 @@ namespace driver::bypass {
 /// unreachable.
 struct OutageConfig {
     /// @brief the bytes that frames waiting for the Core may hold, for all tasks of the
-    /// Driver together.
+    /// Driver together. When it is full, a write waits while the Core is reachable, and
+    /// drops its frame while the Core is not.
     size_t queue_size = size_t{256} * 1024 * 1024;
     /// @brief the longest time that a stopping task sends the frames that wait for the
     /// Core. It drops the rest.
@@ -95,10 +98,13 @@ struct OutageConfig {
 };
 
 /// @brief a count of bytes that many queues share, up to a fixed size. Safe for
-/// concurrent use, and lock free.
+/// concurrent use. Only wait and wake take a lock.
 class Budget {
     const size_t cap;
     std::atomic<size_t> held = 0;
+    std::atomic<size_t> waiters = 0;
+    std::mutex mu;
+    std::condition_variable cv;
 
 public:
     explicit Budget(const size_t size): cap(size) {}
@@ -114,20 +120,34 @@ public:
             this->held.fetch_add(bytes, std::memory_order_relaxed);
             return true;
         }
-        auto current = this->held.load(std::memory_order_relaxed);
+        auto current = this->held.load();
         do {
             if (current + bytes > this->cap) return false;
-        } while (!this->held.compare_exchange_weak(
-            current,
-            current + bytes,
-            std::memory_order_relaxed
-        ));
+        } while (!this->held.compare_exchange_weak(current, current + bytes));
         return true;
     }
 
-    /// @brief gives back bytes that reserve took.
+    /// @brief gives back bytes that reserve took, and wakes the callers of wait.
     void release(const size_t bytes) {
-        this->held.fetch_sub(bytes, std::memory_order_relaxed);
+        this->held.fetch_sub(bytes);
+        if (this->waiters.load() > 0) this->wake();
+    }
+
+    /// @brief blocks until done returns true. It checks done again after each release
+    /// and each wake.
+    template<typename Done>
+    void wait(Done done) {
+        std::unique_lock lock(this->mu);
+        this->waiters.fetch_add(1);
+        this->cv.wait(lock, done);
+        this->waiters.fetch_sub(1);
+    }
+
+    /// @brief makes the callers of wait check done again. Call it after a change that
+    /// done reads, other than a release.
+    void wake() {
+        { std::lock_guard lock(this->mu); }
+        this->cv.notify_all();
     }
 
     /// @returns the bytes that all reservations hold.

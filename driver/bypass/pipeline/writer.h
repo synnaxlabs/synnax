@@ -72,6 +72,8 @@ public:
         return this->forwarder->write(copy);
     }
 
+    void interrupt() override { this->forwarder->interrupt(); }
+
     [[nodiscard]] x::errors::Error
     set_authority(const ::driver::pipeline::Authorities &authorities) override {
         if (auto err = authorities.validate()) return err;

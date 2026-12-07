@@ -1670,4 +1670,67 @@ TEST(AcquisitionPipeline, ReportsEachWaitForTheCore) {
     for (const auto &err: source->waits)
         ASSERT_MATCHES(err, freighter::UNREACHABLE);
 }
+
+namespace {
+/// @brief opens writers whose writes wait until interrupted, as a write to a full
+/// local queue does.
+class WaitingWriterFactory final : public WriterFactory {
+    class Writer final : public pipeline::Writer {
+        WaitingWriterFactory &factory;
+
+    public:
+        explicit Writer(WaitingWriterFactory &factory): factory(factory) {}
+
+        x::errors::Error write(const x::telem::Frame &) override {
+            std::unique_lock lock(this->factory.mu);
+            this->factory.waiting = true;
+            this->factory.cv.wait(lock, [this] { return this->factory.interrupted; });
+            this->factory.written++;
+            return x::errors::NIL;
+        }
+
+        void interrupt() override {
+            {
+                std::lock_guard lock(this->factory.mu);
+                this->factory.interrupted = true;
+            }
+            this->factory.cv.notify_all();
+        }
+
+        x::errors::Error close() override { return x::errors::NIL; }
+    };
+
+public:
+    std::mutex mu;
+    std::condition_variable cv;
+    std::atomic<bool> waiting = false;
+    bool interrupted = false;
+    size_t written = 0;
+
+    std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        return {std::make_unique<Writer>(*this), x::errors::NIL};
+    }
+};
+}
+
+/// @brief it should interrupt a write that waits when it stops, and keep its frame.
+TEST(AcquisitionPipeline, StopInterruptsAWaitingWrite) {
+    const auto factory = std::make_shared<WaitingWriterFactory>();
+    const auto source = std::make_shared<MockSource>(x::telem::TimeStamp::now());
+    auto pipeline = Acquisition(
+        factory,
+        synnax::framer::WriterConfig(),
+        source,
+        fast_breaker(1)
+    );
+    ASSERT_TRUE(pipeline.start());
+    ASSERT_EVENTUALLY_TRUE(factory->waiting.load());
+    ASSERT_TRUE(pipeline.stop());
+    std::lock_guard lock(factory->mu);
+    ASSERT_EQ(factory->written, 1);
+    ASSERT_NIL(source->stopped_err);
+}
 }

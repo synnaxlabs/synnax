@@ -141,6 +141,7 @@ bool Acquisition::run_once(Run &run) {
     run.refusals.record(x::errors::NIL);
     this->breaker.reset_unlimited();
     this->source->writer_opened();
+    this->set_writer(writer.get());
     x::errors::Error source_err;
     // A running breaker means the pipeline user has not called stop.
     while (this->breaker.running()) {
@@ -195,6 +196,7 @@ bool Acquisition::run_once(Run &run) {
         }
         this->breaker.reset();
     }
+    this->set_writer(nullptr);
     writer_err = writer->close();
     // A stop that came as the writer opened cancels the writer as well.
     if (cancelled && writer_err.matches(x::errors::CANCELLED))

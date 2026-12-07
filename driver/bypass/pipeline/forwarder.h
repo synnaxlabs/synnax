@@ -69,7 +69,8 @@ using Warn = std::function<
 
 /// @brief counts the frames that a Forwarder dropped, by cause.
 struct Drops {
-    /// @brief frames dropped because the queue budget was full.
+    /// @brief frames dropped because the queue budget was full while the Core was
+    /// unreachable.
     size_t full = 0;
     /// @brief frames still queued when the task stopped.
     size_t stopped = 0;
@@ -85,8 +86,9 @@ struct Drops {
 /// @brief configures a Forwarder.
 struct ForwarderConfig {
     /// @brief the bytes that queued frames and authority changes hold, overhead
-    /// included. Forwarders that share it share one cap. A write past it drops its
-    /// frame, the newest one, and counts it.
+    /// included. Forwarders that share it share one cap. A write past it waits for
+    /// space while the Core writer is open. Otherwise it drops its frame, the newest
+    /// one, and counts it.
     std::shared_ptr<Budget> budget = std::make_shared<Budget>(
         OutageConfig{}.queue_size
     );
@@ -120,11 +122,12 @@ struct ForwarderConfig {
 };
 
 /// @brief delivers a task's frames and authority changes to the Core in order, on its
-/// own thread, so a task never waits on the Core. It opens and reopens the Core writer
-/// after a transient Core error, and for up to ForwarderConfig::subject_wait while the
-/// Core refuses it for its control subject. Any other Core error stops it, drops and
-/// counts what it holds, and its next write returns that error. All methods are safe
-/// to call from one task thread.
+/// own thread. A task waits on the Core only while the queue is full and the Core
+/// writer is open, as it would on a direct Core writer. It opens and reopens the Core
+/// writer after a transient Core error, and for up to ForwarderConfig::subject_wait
+/// while the Core refuses it for its control subject. Any other Core error stops it,
+/// drops and counts what it holds, and its next write returns that error. All methods
+/// are safe to call from one task thread.
 class Forwarder {
     using Op = std::variant<x::telem::Frame, ::driver::pipeline::Authorities>;
 
@@ -181,9 +184,10 @@ class Forwarder {
     /// @brief true once the forwarder thread ends.
     bool done = false;
     std::condition_variable done_cv;
-    /// @brief true from a drop until the forwarder thread reports it while it waits
-    /// for the queue.
-    bool unreported = false;
+    /// @brief true while a Core writer is open, so a write to a full queue waits.
+    std::atomic<bool> reachable = false;
+    /// @brief true once interrupt() ends the writes that wait for space.
+    std::atomic<bool> interrupted = false;
     Drops drops;
     /// @brief drops.total(), which report() reads without mu.
     std::atomic<size_t> dropped_total = 0;
@@ -310,9 +314,8 @@ class Forwarder {
 
     /// @brief waits for ops and moves all of them into batch, so the forwarder thread
     /// sends them without the lock. It waits up to forward_interval for more ops, but
-    /// takes an authority change, forward_size bytes, or a closing queue at once. While
-    /// it waits, it reports new drops at most once per drop report interval. Returns
-    /// false once closing leaves none, or once the drain timeout passes.
+    /// takes an authority change, forward_size bytes, or a closing queue at once.
+    /// Returns false once closing leaves none, or once the drain timeout passes.
     bool take() {
         std::unique_lock lock(this->mu);
         const auto ready = [this] {
@@ -338,26 +341,9 @@ class Forwarder {
                 continue;
             }
             lingered = false;
-            const auto any = [&] { return ready() || !this->queue.empty(); };
             this->idle = true;
-            if (this->unreported)
-                this->cv.wait_until(
-                    lock,
-                    this->drops_shown_at + this->drop_report_interval,
-                    any
-                );
-            else
-                this->cv.wait(lock, [&] { return any() || this->unreported; });
+            this->cv.wait(lock, [&] { return ready() || !this->queue.empty(); });
             this->idle = false;
-            if (any()) continue;
-            if (!this->unreported ||
-                std::chrono::steady_clock::now() <
-                    this->drops_shown_at + this->drop_report_interval)
-                continue;
-            this->unreported = false;
-            lock.unlock();
-            this->report();
-            lock.lock();
         }
         this->linger_until = std::chrono::steady_clock::now() + this->forward_interval;
         if (this->queue.empty() || this->expired()) return false;
@@ -496,6 +482,7 @@ class Forwarder {
                 std::lock_guard lock(this->mu);
                 this->current = writer.get();
             }
+            this->reachable = true;
             this->settle();
             this->failures = 0;
             this->refusals.record(x::errors::NIL);
@@ -504,6 +491,8 @@ class Forwarder {
                 op_err = this->send(*writer);
                 this->unsent();
             }
+            this->reachable = false;
+            this->budget->wake();
             const auto close_err = writer->close();
             {
                 std::lock_guard lock(this->mu);
@@ -535,7 +524,7 @@ public:
         warn(cfg.warn),
         lag_description(
             "More than " + format_size(this->budget->size() / 2) +
-            " of frames from this Driver wait for the Core. Frames drop when they "
+            " of frames from this Driver wait for the Core. Tasks wait when they "
             "fill the " +
             format_size(this->budget->size()) + " queue that all tasks share."
         ),
@@ -560,30 +549,43 @@ public:
         return this->err;
     }
 
-    /// @brief queues fr for the Core, and takes its series when it keeps it. Drops and
-    /// counts it when the budget is full, and never waits on the Core. A frame larger
-    /// than the whole budget goes through when the queue of this forwarder is empty.
+    /// @brief queues fr for the Core, and takes its series when it keeps it. When the
+    /// budget is full, it waits for space while a Core writer is open, and drops and
+    /// counts fr while none is. interrupt() ends the wait, and fr then goes into the
+    /// queue past the budget. A frame larger than the whole
+    /// budget goes through when the queue of this forwarder is empty.
     /// @returns the Core error that stopped the forwarder, if any. fr is unchanged
     /// then.
     x::errors::Error write(x::telem::Frame &fr) {
         const auto bytes = frame_bytes(fr);
+        const auto fits = [&] {
+            const bool alone = bytes > this->budget->size() &&
+                               this->queue_bytes.load(std::memory_order_relaxed) == 0;
+            return this->budget->reserve(bytes, alone);
+        };
+        bool reserved = fits();
+        if (!reserved && this->reachable) {
+            this->budget->wait([&] {
+                reserved = fits();
+                return reserved || !this->reachable || this->interrupted;
+            });
+            if (!reserved && this->interrupted && this->reachable)
+                reserved = this->budget->reserve(bytes, true);
+        }
         bool wake = false;
         size_t logged_drops = 0;
         {
             std::lock_guard lock(this->mu);
-            if (this->err) return this->err;
-            const bool alone = bytes > this->budget->size() &&
-                               this->queue_bytes.load(std::memory_order_relaxed) == 0;
-            if (this->budget->reserve(bytes, alone))
+            if (this->err) {
+                if (reserved) this->budget->release(bytes);
+                return this->err;
+            }
+            if (reserved)
                 wake = this->push_locked({.op = std::move(fr), .bytes = bytes});
             else {
                 this->drops.full++;
                 this->dropped_total = this->drops.total();
                 if (++this->cap_drops % 1000 == 1) logged_drops = this->cap_drops;
-                if (this->warn && !this->unreported) {
-                    this->unreported = true;
-                    wake = this->idle;
-                }
             }
         }
         if (wake) this->cv.notify_one();
@@ -592,6 +594,13 @@ public:
                          << " dropped " << logged_drops
                          << " frames: the Driver's queue for the Core is full";
         return x::errors::NIL;
+    }
+
+    /// @brief ends a write that waits for space, and keeps later writes from waiting.
+    /// Safe to call from any thread.
+    void interrupt() {
+        this->interrupted = true;
+        this->budget->wake();
     }
 
     /// @brief queues fr for the Core, as write(x::telem::Frame &) does.
