@@ -147,116 +147,16 @@ describe("ICD.Stored", () => {
         message,
         bindings: bound.map((channel) => ({ field: uuid.create(), channel })),
       });
-    const source = (
-      messages: icd.ReadMessage[],
-      legacy?: string,
-      disabled = false,
-    ): ICD.Stored.Source => ({ key: "t", legacy, messages, disabled });
-
-    describe("split", () => {
-      const t1 = ICD.Stored.key("t", m1);
-      const t2 = ICD.Stored.key("t", m2);
-
-      it("should give each other message the channels that it binds", () => {
-        const stored = { t: props(1, { "/a": 2, "/b": 3 }) };
-        expect(
-          ICD.Stored.split(stored, [
-            source([read(m1, [2])], "t"),
-            source([read(m2, [3])], "t"),
-          ]),
-        ).toEqual({
-          [t1]: props(1, { "/a": 2, "/b": 3 }),
-          [t2]: props(0, { "/b": 3 }),
-        });
-        expect(stored).toEqual({ t: props(1, { "/a": 2, "/b": 3 }) });
-      });
-
-      it("should give the legacy channels to the first message that binds one", () => {
-        expect(
-          ICD.Stored.split({ t: props(1, { "/a": 2, "/b": 3 }) }, [
-            source([read(m1), read(m2, [3])], "t"),
-          ]),
-        ).toEqual({
-          [t1]: props(0, { "/a": 2, "/b": 3 }),
-          [t2]: props(1, { "/a": 2, "/b": 3 }),
-        });
-      });
-
-      it("should give each message that binds none every legacy channel, with no index", () => {
-        expect(
-          ICD.Stored.split({ t: props(1, { "/a": 2 }) }, [
-            source([read(m1), read(m2)], "t"),
-          ]),
-        ).toEqual({ [t1]: props(1, { "/a": 2 }), [t2]: props(0, { "/a": 2 }) });
-      });
-
-      it("should give the legacy index to an enabled message before a disabled one", () => {
-        expect(
-          ICD.Stored.split({ t: props(1, { "/a": 2, "/b": 3 }) }, [
-            source([read(m1, [2])], "t", true),
-            source([read(m2, [3])], "t"),
-          ]),
-        ).toEqual({
-          [t1]: props(0, { "/a": 2 }),
-          [t2]: props(1, { "/a": 2, "/b": 3 }),
-        });
-      });
-
-      it("should give the legacy index to a disabled message that binds one", () => {
-        expect(
-          ICD.Stored.split({ t: props(1, { "/a": 2, "/b": 3 }) }, [
-            source([read(m1)], "t"),
-            source([read(m2, [2])], "t", true),
-          ]),
-        ).toEqual({
-          [t1]: props(0, { "/a": 2, "/b": 3 }),
-          [t2]: props(1, { "/a": 2, "/b": 3 }),
-        });
-      });
-
-      it("should give the legacy index to the first enabled message when none binds one", () => {
-        expect(
-          ICD.Stored.split({ t: props(1, { "/a": 2 }) }, [
-            source([read(m1)], "t", true),
-            source([read(m2)], "t"),
-          ]),
-        ).toEqual({ [t1]: props(0, { "/a": 2 }), [t2]: props(1, { "/a": 2 }) });
-      });
-
-      it("should keep the channels under the key of a message", () => {
-        const own = props(4, { "/b": 5 });
-        expect(
-          ICD.Stored.split({ t: props(1, { "/a": 2 }), [t1]: own }, [
-            source([read(m1)], "t"),
-          ]),
-        ).toEqual({ [t1]: own });
-      });
-
-      it("should keep the legacy key while a source that reads it has no messages", () => {
-        expect(
-          ICD.Stored.split({ t: props(1, { "/a": 2 }) }, [
-            source([read(m1)], "t"),
-            source([], "t"),
-          ]),
-        ).toEqual({ t: props(1, { "/a": 2 }), [t1]: props(1, { "/a": 2 }) });
-      });
-
-      it("should split no channels for a source with no legacy key", () => {
-        expect(
-          ICD.Stored.split({ t: props(1, { "/a": 2 }) }, [source([read(m1)])]),
-        ).toEqual({ t: props(1, { "/a": 2 }) });
-      });
+    const source = (messages: icd.ReadMessage[]): ICD.Stored.Source => ({
+      key: "t",
+      messages,
     });
 
     describe("of", () => {
       it("should return the channels stored under the key of the message", () => {
         const own = props(1, { "/a": 2 });
         expect(
-          ICD.Stored.of(
-            { [ICD.Stored.key("t", m1)]: own },
-            source([read(m1, [2])], "t"),
-            0,
-          ),
+          ICD.Stored.of({ [ICD.Stored.key("t", m1)]: own }, source([read(m1, [2])]), 0),
         ).toBe(own);
       });
     });
@@ -270,7 +170,7 @@ describe("ICD.Stored", () => {
               [ICD.Stored.key("t", m1)]: props(1, { "/c": 6 }),
               [ICD.Stored.key("u", m1)]: props(1, { "/d": 7 }),
             },
-            source([read(m1)], "t"),
+            source([read(m1)]),
             m1,
           ),
         ).toEqual({ "/b": 4, "/c": 6 });
@@ -291,11 +191,7 @@ describe("ICD.Stored", () => {
 
       it("should merge no channels under the legacy key", () => {
         expect(
-          ICD.Stored.channels(
-            { t: props(1, { "/a": 2 }) },
-            source([read(m1)], "t"),
-            m1,
-          ),
+          ICD.Stored.channels({ t: props(1, { "/a": 2 }) }, source([read(m1)]), m1),
         ).toEqual({});
       });
 
@@ -307,7 +203,7 @@ describe("ICD.Stored", () => {
               "a/#": props(1, { "/b": 3 }),
               [ICD.Stored.key("a/#", m2)]: props(1, { "/c": 4 }),
             },
-            { key: "a/", legacy: "a/", messages: [read(m1)] },
+            { key: "a/", messages: [read(m1)] },
             m1,
           ),
         ).toEqual({ "/a": 2 });
