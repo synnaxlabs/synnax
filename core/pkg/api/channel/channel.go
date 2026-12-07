@@ -209,8 +209,8 @@ func (r CreateResponse) Returned() []resource.ID {
 
 // Create creates the channels of the request in tx. A create at the path of a deleted
 // channel moves the links of displays to the new channel, so it needs update on each
-// display. The error of a calculated channel names no channel that the subject cannot
-// retrieve, by allowed, which the request does not name.
+// display. An error names a channel that allowed refuses only when the request names
+// that channel.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -1078,9 +1078,8 @@ func (s *Service) editedInputs(
 
 // Dispatch applies the action sequence to the target channel atomically, and heals the
 // tombstone at each new path that it gives with the defaults. Subscribers to the
-// channel action channel receive the sequence after the transaction commits. The error
-// of an edit of a calculation names no channel that the subject cannot retrieve, by
-// allowed, which the request does not name.
+// channel action channel receive the sequence after the transaction commits. An error
+// names a channel that allowed refuses only when the request names that channel.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
