@@ -1022,9 +1022,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			opcua.CertificateReference(l.Certificate),
 		},
 		Properties: map[string]func(msgpack.EncodedJSON) error{
-			serial.Make: device.CheckProperties[serial.Properties](),
-			tcp.Make:    device.CheckProperties[tcp.Properties](),
-			udp.Make:    device.CheckProperties(udp.Properties.CheckLocal),
+			tcp.Make: device.CheckProperties[tcp.Properties](),
+			udp.Make: device.CheckProperties(udp.Properties.CheckLocal),
 		},
 	}); !ok(err, l.Device) {
 		return nil, err
@@ -1529,6 +1528,7 @@ var movedDevices = []resource.Type{
 	resource.TypeNIDevice,
 	resource.TypeEtherCATMaster,
 	resource.TypeEtherCATSlave,
+	resource.TypeSerialPort,
 }
 
 // typedDevices are the resource types of the devices whose tables hold their own
