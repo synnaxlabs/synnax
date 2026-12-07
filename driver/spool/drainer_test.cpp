@@ -62,7 +62,9 @@ protected:
         const std::vector<x::telem::TimeStamp> &times,
         const x::uuid::UUID &cluster
     ) const {
-        const auto writer = ASSERT_NIL_P(this->spool->open_writer(this->header(cluster)));
+        const auto writer = ASSERT_NIL_P(
+            this->spool->open_writer(this->header(cluster))
+        );
         for (const auto &t: times) {
             x::telem::Frame fr;
             fr.emplace(this->index.key, x::telem::Series(t));
@@ -91,7 +93,11 @@ protected:
 /// later reach stored data and drop as overlaps.
 TEST_F(DrainerTest, DrainsASegmentToTheCore) {
     const auto start = x::telem::TimeStamp::now() - x::telem::HOUR;
-    const std::vector times{start, start + x::telem::SECOND, start + 2 * x::telem::SECOND};
+    const std::vector times{
+        start,
+        start + x::telem::SECOND,
+        start + 2 * x::telem::SECOND
+    };
     this->write_segment(times);
     const auto drainer = this->drainer();
     ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
@@ -139,10 +145,12 @@ TEST_F(DrainerTest, CountsFramesTheCoreRejects) {
     // Two samples of the index and one of its data channel, which the Core rejects.
     fr.emplace(
         this->index.key,
-        x::telem::Series(std::vector{
-            x::telem::TimeStamp::now() - x::telem::HOUR,
-            x::telem::TimeStamp::now() - x::telem::HOUR + x::telem::SECOND,
-        })
+        x::telem::Series(
+            std::vector{
+                x::telem::TimeStamp::now() - x::telem::HOUR,
+                x::telem::TimeStamp::now() - x::telem::HOUR + x::telem::SECOND,
+            }
+        )
     );
     fr.emplace(this->data.key, x::telem::Series(1.5f));
     ASSERT_NIL(writer->write(fr));

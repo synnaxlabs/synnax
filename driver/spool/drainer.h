@@ -69,7 +69,6 @@ struct DrainerConfig {
         [](const Losses &, const std::vector<BadSegment> &) {};
 };
 
-
 /// @brief sends the closed segments of a spool to the Core on its own thread, oldest
 /// first, whenever the Core is reachable. It writes each segment through a PersistOnly
 /// writer that starts at the first timestamp of the segment, with auto commit off, and
@@ -84,8 +83,8 @@ struct DrainerConfig {
 /// checks.
 class Drainer {
     DrainerConfig cfg;
-    const std::shared_ptr<freighter::Canceler> canceler =
-        std::make_shared<freighter::Canceler>();
+    const std::shared_ptr<freighter::Canceler>
+        canceler = std::make_shared<freighter::Canceler>();
     std::mutex mu;
     std::condition_variable cv;
     bool stopped = false;
@@ -107,8 +106,9 @@ class Drainer {
     );
     /// @brief sends each frame through its own writer, and drops and counts the ones
     /// that the Core refuses.
-    x::errors::Error flush_each(const Header &header, std::vector<x::telem::Frame> &frames);
-    std::pair<synnax::framer::Writer, x::errors::Error>
+    x::errors::Error
+    flush_each(const Header &header, std::vector<x::telem::Frame> &frames);
+    [[nodiscard]] std::pair<synnax::framer::Writer, x::errors::Error>
     open(const Header &header, x::telem::TimeStamp start) const;
     void count(std::uint64_t Losses::*cause, std::uint64_t n);
 
