@@ -396,10 +396,10 @@ export interface ParseErrorParams {
  * system can render a richer failure message than a raw `ZodError`. Extends the typed
  * error system in `@/errors` so callers can match against it with
  * `ParseError.matches(err)` rather than `instanceof`, which is robust across worker
- * boundaries and network hops. `err.issues.length` and the `(N issues)` count
- * shown in `err.message` can differ: the message counts "leaves" after union/element
- * flattening and unrecognized-keys expansion, while `err.issues` exposes the original
- * zod array unchanged for programmatic consumers.
+ * boundaries and network hops. `err.issues.length` and the `(N issues)` count shown in
+ * `err.message` can differ: the message counts "leaves" after union/element flattening
+ * and unrecognized-keys expansion, while `err.issues` exposes the original zod array
+ * unchanged for programmatic consumers.
  */
 export class ParseError extends errors.createTyped(PARSE_ERROR_TYPE) {
   readonly issues: ReadonlyArray<z.core.$ZodIssue>;
