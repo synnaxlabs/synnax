@@ -618,10 +618,10 @@ export class Store {
     }
   }
 
-  // Returns the stamps in the whole tile of each clock that times the block from another
-  // channel's stamp block, or null when one does not cover the tile. A channel that
-  // paused at the block's end holds fewer samples than its clock has stamps. Clock 0
-  // has no stamps.
+  // Returns the stamps in the whole tile of each clock that times the block from
+  // another channel's stamp block, or null when one does not cover the tile. A channel
+  // that paused at the block's end holds fewer samples than its clock has stamps. Clock
+  // 0 has no stamps.
   private stampCounts(block: cacheBlock.Raw): Map<number, number> | null {
     const counts = new Map<number, number>();
     for (const clock of block.clocks) {
