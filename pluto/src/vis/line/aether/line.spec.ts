@@ -1241,6 +1241,41 @@ describe("line", () => {
       await reloaded.close();
     });
 
+    it("should draw one line where a writer pauses across a raw block", async () => {
+      const keys = await createChannels();
+      const count = 100;
+      const step = TimeSpan.milliseconds(10);
+      const start = TimeStamp.now().sub(TimeSpan.seconds(150));
+      // The pause is longer than a raw block, so the samples after it start another.
+      const resumed = start.add(TimeSpan.seconds(70));
+      const live = createWindowed(keys.data, dynamicWindow(TimeSpan.seconds(300)));
+      await settle(live.x, live.y);
+      const writer = await synnax.openWriter({ start, channels: [keys.time, keys.data] });
+      for (const from of [start, resumed])
+        await writer.write({
+          [keys.time]: Array.from({ length: count }, (_, k) => from.add(step.mult(k))),
+          [keys.data]: new Float32Array(count).fill(1),
+        });
+      await writer.close();
+      await until([live.y], () => live.y.value().data[1].length === 2 * count);
+      expect(live.y.value().data[1].series.length).toBeGreaterThan(1);
+      expect(linesOf(live.x, live.y)).toBe(1);
+      live.x.cleanup();
+      live.y.cleanup();
+      const reloaded = synnax.openFeed();
+      const read = createPair(
+        keys.data,
+        new TimeRange(start, resumed.add(TimeSpan.seconds(1))),
+        { ...client, feed: reloaded },
+      );
+      await settle(read.x, read.y);
+      await until([read.y], () => read.y.value().data[1].length === 2 * count);
+      expect(linesOf(read.x, read.y)).toBe(1);
+      read.x.cleanup();
+      read.y.cleanup();
+      await reloaded.close();
+    });
+
     it("should draw one line while a writer's samples cross raw blocks", async () => {
       const keys = await createChannels();
       const count = 7_000;
