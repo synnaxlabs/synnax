@@ -37,17 +37,15 @@ var RangeAliasMigration = migrate.New(
 			Exec(ctx, tx); err != nil {
 			return err
 		}
-		w := gorp.WrapWriter[Key, stored](tx)
-		for _, s := range statuses {
-			if err := w.Delete(ctx, s.Key); err != nil {
-				return err
-			}
+		keys := make([]Key, len(statuses))
+		for i, s := range statuses {
+			keys[i] = s.Key
 			ins.L.Info(
-				"deleted a status that a range alias owns",
+				"deleting a status that a range alias owns",
 				zap.String("key", s.Key),
 				zap.Stringer("owner", s.Owner),
 			)
 		}
-		return nil
+		return gorp.WrapWriter[Key, stored](tx).Delete(ctx, keys...)
 	},
 )

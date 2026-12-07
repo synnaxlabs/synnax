@@ -12,8 +12,6 @@ package v6
 import (
 	"context"
 
-	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -25,25 +23,11 @@ const rangeAliasType resource.Type = "range-alias"
 
 // RangeAliasTabsMigration removes each tab that shows a range alias from the stored
 // panels.
-var RangeAliasTabsMigration = migrate.New(
+var RangeAliasTabsMigration = migrate.NewEntry(
 	"v63_strip_range_alias_tabs",
-	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
-		var panels []Panel
-		if err := gorp.NewRetrieve[Key, Panel]().
-			Entries(&panels).
-			Exec(ctx, tx); err != nil {
-			return err
-		}
-		w := gorp.WrapWriter[Key, Panel](tx)
-		for _, p := range panels {
-			if !v3.StripTabs(&p.Root, showsRangeAlias) {
-				continue
-			}
-			if err := w.Set(ctx, p); err != nil {
-				return err
-			}
-		}
-		return nil
+	func(_ context.Context, p Panel) (Panel, error) {
+		v3.StripTabs(&p.Root, showsRangeAlias)
+		return p, nil
 	},
 )
 

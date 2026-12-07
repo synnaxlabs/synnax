@@ -150,6 +150,11 @@ var _ = Describe("StripTabs", func() {
 		Expect(n).To(Equal(split(leaf(selector), split(emptied, leaf()))))
 	})
 
+	It("Should report no change for a node with no variant", func() {
+		var n v3.Node
+		Expect(v3.StripTabs(&n, isDocs)).To(BeFalse())
+	})
+
 	It("Should report no change when drop matches no tab", func() {
 		n := split(leaf(viewTab("selector")), leaf())
 		want := n
