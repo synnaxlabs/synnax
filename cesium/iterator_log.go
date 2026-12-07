@@ -51,6 +51,12 @@ type logCursor struct {
 	// cur is the range of the last valid move, which a failed Next or Prev keeps, as on
 	// the old layout. A seek loads again, so one that finds no range leaves none.
 	cur state.Range
+	// rd is the segment reader that c lends to one range reader at a time, so a read
+	// that goes on from the last read of an earlier range reads past the block cache.
+	// It is nil until the first checked OpenReader. lent is true while a range reader
+	// holds rd.
+	rd   *segment.Reader
+	lent bool
 }
 
 var _ domain.Ranges = (*logCursor)(nil)
@@ -177,13 +183,22 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	if !ok {
 		lr = &logReader{}
 	}
-	var rd *segment.Reader
-	if e.readsChecked {
+	var (
+		rd     *segment.Reader
+		lender *logCursor
+	)
+	if e.readsChecked && !c.lent {
+		if c.rd == nil {
+			c.rd = e.segmentReader()
+		}
+		rd, lender, c.lent = c.rd, c, true
+	} else if e.readsChecked {
 		rd = e.segmentReader()
 	}
 	*lr = logReader{
-		e:  e,
-		rd: rd,
+		e:      e,
+		rd:     rd,
+		lender: lender,
 		seg: segment.Committed{
 			Config:  e.segmentConfig(*r.Segment),
 			Key:     c.src.key,
@@ -203,7 +218,14 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 // after it.
 func (c *logCursor) Close() error {
 	c.live()
+	if invariants.Enabled && c.lent {
+		panic("cesium: close of a pointer log cursor with an open range reader")
+	}
 	e := c.src.e
+	if c.rd != nil {
+		c.rd.Reset()
+		e.segmentReaders.Put(c.rd)
+	}
 	*c = logCursor{}
 	e.cursors.Put(c)
 	return nil
@@ -213,8 +235,10 @@ func (c *logCursor) Close() error {
 // no other read holds, which it holds open until Close. With read checks on, it checks
 // each block that it reads.
 type logReader struct {
-	e      *engine
-	rd     *segment.Reader
+	e  *engine
+	rd *segment.Reader
+	// lender is the cursor that lent rd, or nil when r took rd from the pool.
+	lender *logCursor
 	seg    segment.Committed
 	hs     *segmentHandles
 	h      *segment.Handle
@@ -262,7 +286,9 @@ func (r *logReader) Size() telem.Size {
 // used after it.
 func (r *logReader) Close() error {
 	r.live()
-	if r.rd != nil {
+	if r.lender != nil {
+		r.lender.lent = false
+	} else if r.rd != nil {
 		r.rd.Reset()
 		r.e.segmentReaders.Put(r.rd)
 	}
