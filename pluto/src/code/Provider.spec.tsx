@@ -31,13 +31,18 @@ const { initialize, registerLinkOpener } = vi.hoisted(() => ({
 vi.mock("@codingame/monaco-vscode-api", () => ({
   initialize,
   LogLevel: { Warning: 4 },
+  IKeybindingService: {},
+  getService: async () => ({ getKeybindings: () => [] }),
 }));
 vi.mock("@codingame/monaco-vscode-api/extensions", () => ({
   ExtensionHostKind: { LocalProcess: 1 },
   registerExtension: () => ({ registerFileUrl: () => {}, whenReady: async () => {} }),
 }));
 vi.mock("@codingame/monaco-vscode-editor-api", () => ({
-  editor: { registerLinkOpener },
+  editor: {
+    registerLinkOpener,
+    addKeybindingRules: () => ({ dispose: () => {} }),
+  },
 }));
 vi.mock("@codingame/monaco-vscode-extension-api/localExtensionHost", () => ({}));
 vi.mock("@codingame/monaco-vscode-languages-service-override", () => ({

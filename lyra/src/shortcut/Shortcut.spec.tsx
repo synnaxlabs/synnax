@@ -1010,6 +1010,38 @@ describe("Shortcut", () => {
       expect(context.bindings("palette.close")).toEqual([]);
     });
 
+    it("should return the bindings of every command, the defaults included", () => {
+      const all = setup(true).context.allBindings();
+      expect(all.get("palette.open")?.map(Shortcut.format)).toEqual(["Mod+P", "F1"]);
+      expect(all.get(Shortcut.CANCEL_COMMAND)?.map(Shortcut.format)).toEqual([
+        "Escape",
+      ]);
+      expect(all.has("palette.close")).toBe(false);
+    });
+
+    it("should return the same bindings until they change", () => {
+      let context: Shortcut.ContextValue | undefined;
+      const Capture = (): null => {
+        context = Shortcut.useContext();
+        return null;
+      };
+      const withBindings = (bindings: Record<string, string[]>) => (
+        <Shortcut.Provider bindings={bindings} os="Windows">
+          <Capture />
+        </Shortcut.Provider>
+      );
+      const bindings = { "palette.open": ["Mod+P"] };
+      const { rerender } = render(withBindings(bindings));
+      const first = context?.allBindings();
+      rerender(withBindings(bindings));
+      expect(context?.allBindings()).toBe(first);
+      rerender(withBindings({ "palette.open": ["Mod+J"] }));
+      expect(context?.allBindings()).not.toBe(first);
+      expect(context?.allBindings().get("palette.open")?.map(Shortcut.format)).toEqual([
+        "Mod+J",
+      ]);
+    });
+
     it("should name the command that a binding runs now", () => {
       const { result } = renderHook(Shortcut.useContext, {
         wrapper: ({ children }) => (
@@ -1284,6 +1316,7 @@ describe("Shortcut", () => {
       });
       expect(result.current.run("close")).toBe(false);
       expect(result.current.bindings("close")).toEqual([]);
+      expect(result.current.allBindings().size).toBe(0);
       press({ key: "Escape", code: "Escape" });
       expect(handler).not.toHaveBeenCalled();
     });

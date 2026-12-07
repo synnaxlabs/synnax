@@ -131,6 +131,11 @@ export interface ContextValue {
   available: (command: string) => boolean;
   /** @returns the bindings of the command. */
   bindings: (command: string) => Binding[];
+  /**
+   * @returns each command that has bindings, with its bindings. The map stays the same
+   * object until the bindings change.
+   */
+  allBindings: () => ReadonlyMap<string, Binding[]>;
   /** @returns the command that the binding runs now, or undefined when none does. */
   commandOf: (binding: Binding) => string | undefined;
   /**
@@ -149,11 +154,14 @@ export interface ContextValue {
   os: runtime.OS | undefined;
 }
 
+const NO_COMMAND_BINDINGS: ReadonlyMap<string, Binding[]> = new Map();
+
 // Outside a provider, no command runs and none has keys.
 const INERT: ContextValue = {
   run: () => false,
   available: () => false,
   bindings: () => [],
+  allBindings: () => NO_COMMAND_BINDINGS,
   commandOf: () => undefined,
   areaOf: () => undefined,
   onChange: () => () => {},
@@ -256,6 +264,7 @@ export interface ProviderProps extends PropsWithChildren {
   os?: runtime.OS;
 }
 
+const NO_BINDINGS: Record<string, string[]> = {};
 const NO_CHORDS: string[] = [];
 
 /**
@@ -266,7 +275,7 @@ const NO_CHORDS: string[] = [];
  * caret and delete keys. Mount one near the root.
  */
 export const Provider = ({
-  bindings = {},
+  bindings = NO_BINDINGS,
   preventDefaultOn = NO_CHORDS,
   os = runtime.getOS(),
   children,
@@ -411,6 +420,7 @@ export const Provider = ({
     },
     available: (command) => winner([command], false) != null,
     bindings: (command) => parsed.byCommand.get(command) ?? [],
+    allBindings: () => parsed.byCommand,
     commandOf: (binding) =>
       winner(parsed.byBinding.get(format(binding)) ?? [], true)?.command,
     areaOf: (command) => {
