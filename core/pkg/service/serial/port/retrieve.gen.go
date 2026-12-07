@@ -179,7 +179,7 @@ func newIndexes() indexes {
 			Table:    "channel",
 			OnDelete: gorp.Detach,
 			Kind:     gorp.Use,
-			Tag:      2, // direction write
+			Tag:      1, // direction read
 			Targets: func(e *Port) []channel.Key {
 				var targets []channel.Key
 				for _, v1 := range e.Writes {

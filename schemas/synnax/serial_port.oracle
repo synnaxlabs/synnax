@@ -122,7 +122,7 @@ ReadChannels struct {
 WriteChannel struct {
     channel channel.Key = 0 {
         @doc value     "is the command channel of the bound field."
-        @ref direction write
+        @ref direction read
         @ref kind      use
         @ref on_delete detach
     }
