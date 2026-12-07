@@ -32,6 +32,7 @@ struct StatusDetails;
 struct Where;
 struct Cursor;
 struct Line;
+struct Order;
 struct RetrieveRequest;
 struct Port;
 struct RetrieveResponse;
@@ -49,6 +50,8 @@ constexpr const char *STOP_BITS_TWO = "2";
 constexpr const char *FLOW_CONTROL_NONE = "none";
 constexpr const char *FLOW_CONTROL_HARDWARE = "hardware";
 constexpr const char *FLOW_CONTROL_SOFTWARE = "software";
+
+constexpr const char *ORDER_FIELD_NAME = "name";
 
 using Key = x::uuid::UUID;
 
@@ -112,6 +115,8 @@ struct Where {
 struct Cursor {
     /// @brief key is the key of the port at the position.
     Key key;
+    /// @brief name is the name of the port at the position, when the order sorts by it.
+    std::optional<std::string> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -134,12 +139,26 @@ struct Line {
     [[nodiscard]] x::json::json to_json() const;
 };
 
+/// @brief Order is a sort of ports.
+struct Order {
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
+    std::string field;
+    /// @brief descending sorts from the greatest value to the least.
+    bool descending = false;
+
+    static Order parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
 using Status = ::synnax::status::Status<StatusDetails>;
 
 /// @brief RetrieveOptions holds every field of a RetrieveRequest except where.
 struct RetrieveOptions {
     /// @brief search_term keeps the ports that match the term, closest match first.
     std::string search_term = "";
+    /// @brief order sorts the ports. An absent order returns them in no set order.
+    std::optional<Order> order;
     /// @brief after starts the ports strictly past this position in their order.
     std::optional<Cursor> after;
     /// @brief limit is the most ports to return.
@@ -154,6 +173,8 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the ports that match the term, closest match first.
     std::string search_term = "";
+    /// @brief order sorts the ports. An absent order returns them in no set order.
+    std::optional<Order> order;
     /// @brief after starts the ports strictly past this position in their order.
     std::optional<Cursor> after;
     /// @brief limit is the most ports to return.
@@ -166,6 +187,7 @@ struct RetrieveRequest {
         return {
             .where = std::move(where),
             .search_term = options.search_term,
+            .order = options.order,
             .after = options.after,
             .limit = options.limit,
             .include_status = options.include_status,
@@ -199,6 +221,9 @@ struct Port {
 struct RetrieveResponse {
     /// @brief ports are the ports the request selects.
     std::vector<Port> ports;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

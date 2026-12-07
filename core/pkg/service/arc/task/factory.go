@@ -18,12 +18,15 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/arc/stl/wasm"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -37,8 +40,9 @@ import (
 // Type is the type identifier for Arc tasks.
 const Type = "arc"
 
-// GetProgramFunc retrieves an automation with its compiled Program by key.
-type GetProgramFunc func(context.Context, arc.Key) (arc.AutomationArc, error)
+// GetProgramFunc retrieves an automation with its compiled Program by key, for the
+// Driver of a rack that takes the program to run.
+type GetProgramFunc func(context.Context, arc.Key, rack.Key) (arc.AutomationArc, error)
 
 // FactoryConfig is the configuration for creating an Arc factory.
 type FactoryConfig struct {
@@ -54,13 +58,17 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	Framer *framer.Service
+	// Control observes who controls the channels that tasks write.
+	//
+	// [REQUIRED]
+	Control *control.Service
 	// Status is used by the Arc status module.
 	//
 	// [REQUIRED]
 	Status *status.Service
-	// GetProgram retrieves an automation with its compiled Program by key. A configure
-	// calls it again, as channel.RetryChanged does, when it returns
-	// channel.ErrLookupsChanged.
+	// GetProgram retrieves an automation with its compiled Program by key, for the
+	// Driver of the task's rack that takes it to run. It compiles again itself when
+	// writes change what it read.
 	//
 	// [REQUIRED]
 	GetProgram GetProgramFunc
@@ -77,6 +85,11 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to runtime.DefaultLoopBudget.
 	LoopBudget int64
+	// BatchCapacity is the guest memory in bytes that each node of a task's program can
+	// take for one call over a series. A longer series runs in slices that fit.
+	//
+	// [OPTIONAL] - Defaults to wasm.DefaultBatchCapacity.
+	BatchCapacity uint32
 	// StatusWindow is the least time between two statuses that show the active scopes
 	// of a task's program. Changes inside the window merge into the last one.
 	//
@@ -88,9 +101,10 @@ type FactoryConfig struct {
 var (
 	_                    config.Config[FactoryConfig] = FactoryConfig{}
 	DefaultFactoryConfig                              = FactoryConfig{
-		Now:          telem.Now,
-		LoopBudget:   runtime.DefaultLoopBudget,
-		StatusWindow: telem.Second,
+		Now:           telem.Now,
+		LoopBudget:    runtime.DefaultLoopBudget,
+		BatchCapacity: wasm.DefaultBatchCapacity,
+		StatusWindow:  telem.Second,
 	}
 )
 
@@ -99,11 +113,13 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Framer = override.Nil(c.Framer, other.Framer)
+	c.Control = override.Nil(c.Control, other.Control)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.GetProgram = override.Nil(c.GetProgram, other.GetProgram)
 	c.Ranger = override.Nil(c.Ranger, other.Ranger)
 	c.Now = override.Nil(c.Now, other.Now)
 	c.LoopBudget = override.Numeric(c.LoopBudget, other.LoopBudget)
+	c.BatchCapacity = override.Numeric(c.BatchCapacity, other.BatchCapacity)
 	c.StatusWindow = override.Numeric(c.StatusWindow, other.StatusWindow)
 	return c
 }
@@ -113,6 +129,7 @@ func (c FactoryConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("framer", c.Framer)
+	v.NotNil("control", c.Control)
 	v.NotNil("status", c.Status)
 	v.NotNil("get_program", c.GetProgram)
 	v.NotNil("ranger", c.Ranger)
@@ -157,9 +174,7 @@ func (f *factory) ConfigureTask(
 		f.reporter.Report(ctx, t, cmdKey, err)
 		return nil, err
 	}
-	prog, err := channel.RetryChanged(ctx, func() (arc.AutomationArc, error) {
-		return f.cfg.GetProgram(ctx, cfg.ArcKey)
-	})
+	prog, err := f.cfg.GetProgram(ctx, cfg.ArcKey, t.Rack)
 	if err != nil {
 		f.reporter.Report(ctx, t, cmdKey, err)
 		return nil, err

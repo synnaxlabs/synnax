@@ -37,6 +37,7 @@
 #include "modbus/modbus.h"
 
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/modbus/testutil/pseudo_terminal.h"
@@ -136,7 +137,6 @@ class Slave {
 #endif
     }
 
-    // Helper function to find the highest address in a map
     template<typename T>
     int get_max_address(const std::unordered_map<int, T> &map) {
         int max_addr = -1;

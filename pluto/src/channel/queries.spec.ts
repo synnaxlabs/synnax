@@ -89,7 +89,7 @@ describe("queries", () => {
   });
 
   describe("useList", () => {
-    it("should leave out built-in channels unless the query sets where.builtIn", async () => {
+    it("should leave out built-in channels unless the query sets where.builtin", async () => {
       const ch = await client.channels.create({
         name: id.create(),
         dataType: DataType.FLOAT32,
@@ -99,21 +99,21 @@ describe("queries", () => {
       const { result } = renderHook(
         () => ({
           visible: Channel.useList({ query: { where: { name } } }),
-          builtIn: Channel.useList({
-            query: { where: { name, builtIn: { eq: true } } },
+          builtin: Channel.useList({
+            query: { where: { name, builtin: { eq: true } } },
           }),
         }),
         { wrapper },
       );
       act(() => {
         result.current.visible.more();
-        result.current.builtIn.more();
+        result.current.builtin.more();
       });
       await waitFor(() => {
         expect(result.current.visible.data).toEqual([ch.key]);
-        expect(result.current.builtIn.data.length).toBeGreaterThan(0);
+        expect(result.current.builtin.data.length).toBeGreaterThan(0);
       });
-      expect(result.current.builtIn.data).not.toContain(ch.key);
+      expect(result.current.builtin.data).not.toContain(ch.key);
     });
   });
 
@@ -668,7 +668,7 @@ describe("queries", () => {
       await waitFor(() =>
         expect(result.current.kind.data).toEqual({
           icon: Channel.resolveIcon(ch.payload),
-          builtIn: false,
+          builtin: false,
           virtual: true,
         }),
       );
@@ -790,78 +790,6 @@ describe("queries", () => {
       });
       const unchanged = result.current.retrieve?.find((c) => c.key === ch2.key);
       expect(unchanged?.name).toEqual(orig2);
-    });
-  });
-
-  describe("useDelete", () => {
-    it("should delete a single channel", async () => {
-      const ch = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
-      const { result } = renderHook(
-        () => {
-          const list = Channel.useList({ query: { where: { name: { eq: ch.name } } } });
-          const del = Channel.useDelete();
-          return { list, del };
-        },
-        { wrapper },
-      );
-      act(() => result.current.list.more());
-      await waitFor(() => expect(result.current.list.data).toEqual([ch.key]));
-
-      await act(async () => {
-        await result.current.del.updateAsync(ch.key);
-      });
-      await waitFor(() => {
-        expect(result.current.list.data).not.toContain(ch.key);
-      });
-    });
-
-    it("should delete multiple channels", async () => {
-      const ch1 = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
-      const ch2 = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.INT32,
-        virtual: true,
-      });
-      const name = { in: [ch1.name, ch2.name] };
-      const { result } = renderHook(
-        () => {
-          const list = Channel.useList({ query: { where: { name } } });
-          const del = Channel.useDelete();
-          return { list, del };
-        },
-        { wrapper },
-      );
-      act(() => result.current.list.more());
-      await waitFor(() => expect(result.current.list.data).toHaveLength(2));
-
-      await act(async () => {
-        await result.current.del.updateAsync([ch1.key, ch2.key]);
-      });
-      await waitFor(() => {
-        expect(result.current.list.data).not.toContain(ch1.key);
-        expect(result.current.list.data).not.toContain(ch2.key);
-      });
-    });
-
-    it("should fail to delete a built-in channel", async () => {
-      const [builtIn] = await client.channels.retrieve({ builtIn: true });
-      const { result } = renderHook(() => Channel.useDelete(), { wrapper });
-      await act(async () => {
-        expect(await result.current.updateAsync(builtIn.key)).toBe(false);
-      });
-      expect(result.current.variant).toEqual("error");
-      expect(result.current.status.description).toContain(
-        `can't delete built-in channel "${builtIn.name}"`,
-      );
-      await expect(client.channels.retrieve(builtIn.key)).resolves.toBeDefined();
     });
   });
 

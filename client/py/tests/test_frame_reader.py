@@ -197,6 +197,26 @@ class TestReader:
         f = client.read(sy.TimeRange.MAX, [idx_ch.name, data_ch.name])
         assert np.array_equal(f[data_ch.name], np.arange(10, dtype=np.float64))
 
+    def test_read_keys_and_names(
+        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should read a list that mixes keys and names"""
+        idx_ch, data_ch = written_pair
+        f = client.read(sy.TimeRange.MAX, [idx_ch.key, data_ch.name])
+        assert isinstance(f, sy.Frame)
+        assert f.channels == [idx_ch.key, data_ch.name]
+        assert np.array_equal(f[idx_ch.key], seconds_linspace(1, count=10))
+        assert np.array_equal(f[data_ch.name], np.arange(10, dtype=np.float64))
+
+    def test_read_keys_and_names_tuple(
+        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should read a tuple that mixes keys and names"""
+        idx_ch, data_ch = written_pair
+        f = client.read(sy.TimeRange.MAX, (idx_ch.key, data_ch.name))
+        assert isinstance(f, sy.Frame)
+        assert f.channels == [idx_ch.key, data_ch.name]
+
     def test_read_single_key(
         self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
     ) -> None:
@@ -253,6 +273,15 @@ class TestReader:
         assert df.index.name == idx_ch.name
         stamps = np.array(seconds_linspace(1, count=10), dtype=np.int64)
         assert list(df.index) == list(pd.to_datetime(stamps, unit="ns", utc=True))
+
+    def test_read_time_by_channel(
+        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should give the time of a data channel that the read names alone"""
+        _, data_ch = written_pair
+        fr = client.read(sy.TimeRange.MAX, [data_ch.key])
+        assert list(fr.time(data_ch.key)) == list(seconds_linspace(1, count=10))
+        assert list(fr.time(data_ch.name)) == list(fr.time(data_ch.key))
 
     def test_read_partial_channel_to_df(self, client: sy.Synnax) -> None:
         """Should leave a cell blank where a channel has no sample at another's time."""

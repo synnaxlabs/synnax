@@ -36,6 +36,28 @@ var _ = Describe("Hover", func() {
 		server, uri = SetupTestServer()
 	})
 
+	It(
+		"Should hover a call of a built-in func that a channel shares a name with",
+		func(ctx SpecContext) {
+			server, uri = SetupTestServer(lsp.Config{
+				NewRoot: func() *symbol.Symbol {
+					return NewRoot(StaticResolver{{
+						Name: "len",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.I64()),
+						ID:   44,
+					}})
+				},
+			})
+			OpenArcDocument(server, ctx, uri, "func test() {s str} i64 {\n"+
+				"    return len(s)\n"+
+				"}")
+			hover := Hover(server, ctx, uri, 1, 11)
+			Expect(hover).ToNot(BeNil())
+			Expect(HoverContents(hover)).ToNot(ContainSubstring("chan"))
+		},
+	)
+
 	DescribeTable(
 		"keyword hover",
 		func(ctx SpecContext, content string, char uint32, expectedTitle, expectedSubstring string) {
@@ -130,6 +152,14 @@ var _ = Describe("Hover", func() {
 			"64-bit floating point",
 		),
 		Entry(
+			"str",
+			"s str := \"tank\"",
+			uint32(0),
+			uint32(2),
+			"str",
+			"UTF-8",
+		),
+		Entry(
 			"series",
 			"data series f64 := [1.0, 2.0, 3.0]",
 			uint32(0),
@@ -216,6 +246,22 @@ var _ = Describe("Hover", func() {
 			Expect(
 				HoverContents(hover),
 			).To(ContainSubstring("true if a float value is NaN"))
+		})
+
+		It("should provide hover for 'math.abs'", func(ctx SpecContext) {
+			content := "import math\n\nfunc f() {x f64} f64 {\n    return math.abs(x)\n}"
+			OpenArcDocument(server, ctx, uri, content)
+
+			hover := MustSucceed(server.Hover(ctx, &protocol.HoverParams{
+				TextDocument: protocol.TextDocumentIdentifier{URI: uri},
+				Position:     protocol.Position{Line: 3, Character: 18},
+			}))
+
+			Expect(hover).ToNot(BeNil())
+			Expect(HoverContents(hover)).To(ContainSubstring("#### math.abs"))
+			Expect(
+				HoverContents(hover),
+			).To(ContainSubstring("absolute value of a number"))
 		})
 
 		It("should provide hover for the 'math.inf' constant", func(ctx SpecContext) {

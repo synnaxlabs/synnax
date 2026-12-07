@@ -22,7 +22,7 @@
 #include "client/cpp/labjack/types.gen.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/rate.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::labjack {
@@ -200,7 +200,9 @@ inline AnalogReadChannel AnalogReadChannel::parse(x::json::Parser parser) {
     result.neg_chan = parser.field<std::optional<std::uint16_t>>("neg_chan");
     result.scale = parser.has("scale")
                      ? ::synnax::task::parse_scale(parser.child("scale"))
-                     : ::synnax::task::Scale{::synnax::task::NoneScale{}};
+                     : ::synnax::task::Scale{
+                           std::in_place_type<::synnax::task::NoneScale>
+                       };
     result.type = parser.field<std::string>("type");
     if (!parser.field_has_err("range") && result.range <= 0)
         parser.field_err("range", "must be greater than 0");
@@ -253,7 +255,9 @@ inline ThermocoupleReadChannel ThermocoupleReadChannel::parse(x::json::Parser pa
     result.units = parser.field<std::string>("units", "K");
     result.scale = parser.has("scale")
                      ? ::synnax::task::parse_scale(parser.child("scale"))
-                     : ::synnax::task::Scale{::synnax::task::NoneScale{}};
+                     : ::synnax::task::Scale{
+                           std::in_place_type<::synnax::task::NoneScale>
+                       };
     result.type = parser.field<std::string>("type");
     if (result.neg_chan.has_value() && !parser.field_has_err("neg_chan") &&
         *result.neg_chan > 127)

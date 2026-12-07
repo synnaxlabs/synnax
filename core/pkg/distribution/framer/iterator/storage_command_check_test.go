@@ -363,7 +363,6 @@ var _ = Describe("Storage stream check", func() {
 			})
 			Expect(ack.Error).ToNot(HaveOccurred())
 			Expect(ack.Ack).To(BeTrue())
-			// The index times the channel that reads, so its stamps come with it.
 			Expect(read).To(Equal(seconds(10, 19)))
 			// The failed channel reports its failure once, until a seek.
 			read, ack = stream.exec(iterator.Request{
@@ -372,30 +371,6 @@ var _ = Describe("Storage stream check", func() {
 			})
 			Expect(read).To(BeEmpty())
 			Expect(ack.Ack).To(BeFalse())
-			failedOnce(logs, keys[1])
-			_, ack = stream.exec(iterator.Request{Command: iterator.CommandError})
-			Expect(ack.Error).To(MatchError(ErrFault))
-			Expect(stream.close()).To(MatchError(ErrFault))
-		},
-		Entry("automatic span", iterator.AutoSpan),
-		Entry("fixed span", 20*telem.Second),
-	)
-
-	DescribeTable("Should read nothing when the read of the only channel that an "+
-		"index times fails",
-		func(ctx SpecContext, span telem.TimeSpan) {
-			dist, keys, fail, logs := faulty(ctx, 1)
-			stream := flow(ctx, dist, keys)
-			_, ack := stream.exec(iterator.Request{Command: iterator.CommandSeekFirst})
-			Expect(ack.Ack).To(BeTrue())
-			fail(keys[1])
-			read, ack := stream.exec(iterator.Request{
-				Command: iterator.CommandNext,
-				Span:    span,
-			})
-			Expect(ack.Error).ToNot(HaveOccurred())
-			Expect(ack.Ack).To(BeFalse())
-			Expect(read).To(BeEmpty())
 			failedOnce(logs, keys[1])
 			_, ack = stream.exec(iterator.Request{Command: iterator.CommandError})
 			Expect(ack.Error).To(MatchError(ErrFault))

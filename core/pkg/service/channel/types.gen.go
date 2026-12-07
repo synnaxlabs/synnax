@@ -55,10 +55,23 @@ const (
 // by a reset channel.
 type Operation = versions.Operation
 
+// Tombstone keeps the path of a deleted channel that a display still holds, so a
+// channel made at the path later can take its place.
+type Tombstone = versions.Tombstone
+
 // Channel is an internal representation of a channel containing all storage and
 // cluster-routing metadata. This type is used internally by the server; clients should
 // use APIChannel instead.
 type Channel = versions.Channel
+
+// CommandStatePair is the pair of channels that writes to one port.
+type CommandStatePair = versions.CommandStatePair
+
+// PendingDrop is a channel delete whose storage drop has not finished. The delete saves
+// it in the transaction that removes the records, and the drop clears it once the
+// storage is gone. Each start drops the storage of every pending drop left, then clears
+// it.
+type PendingDrop = versions.PendingDrop
 
 // Direction is how a record uses a channel.
 type Direction string
@@ -123,11 +136,14 @@ type Where struct {
 	DataType *filter.Set[telem.DataType] `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
 	// IsIndex selects by is_index.
 	IsIndex *filter.Bool `json:"is_index,omitzero" msgpack:"is_index,omitempty"`
-	// BuiltIn matches the built-in channels, or every other channel when false.
-	BuiltIn *filter.Bool `json:"built_in,omitzero" msgpack:"built_in,omitempty"`
+	// Builtin matches the built-in channels, or every other channel when false.
+	Builtin *filter.Bool `json:"builtin,omitzero" msgpack:"builtin,omitempty"`
 	// Virtual matches virtual channels that are not calculated, or every other channel
 	// when false.
 	Virtual *bool `json:"virtual,omitzero" msgpack:"virtual,omitempty"`
+	// Path matches the channels at full paths: the names of the folders from the top,
+	// then the channel's name, joined by '.'.
+	Path *filter.Set[string] `json:"path,omitzero" msgpack:"path,omitempty"`
 	// Groups matches the channels in any of the given groups.
 	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
 	// Grouped matches the channels in a group, or in no group when false.

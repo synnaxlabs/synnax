@@ -108,6 +108,7 @@ func configure(ctx context.Context, secretsDir string) browser {
 		instance: MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand)),
 	}
 	DeferCleanup(func() { Expect(b.instance.Stop()).To(Succeed()) })
+	StartRun(b.instance.Run)
 	return b
 }
 

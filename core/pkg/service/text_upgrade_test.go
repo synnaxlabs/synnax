@@ -23,7 +23,6 @@ import (
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -93,9 +92,9 @@ var _ = Describe("Text upgrade", func() {
 		storeV062(
 			ctx,
 			n,
-			[]string{groupv1.MetricsFolder},
+			[]string{channelv1.MetricsFolder},
 			func([]channelv1.Channel) {},
-			folder(groupv1.MetricsFolder),
+			folder(channelv1.MetricsFolder),
 		)
 	}
 
@@ -109,6 +108,19 @@ var _ = Describe("Text upgrade", func() {
 		})
 		MustOpenContext(svctestutil.OpenLayer(ctx, n))
 		Expect(keptStatuses(ctx, n)).To(HaveLen(2))
+	})
+
+	It("Should delete each staged text site once it reports them", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		storeMetrics(ctx, n)
+		storeGraph(ctx, n, ir.Functions{
+			{Key: "f", Body: ir.Body{Raw: "{ return Metrics * }"}},
+		})
+		MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		Expect(keptStatuses(ctx, n)).To(HaveLen(1))
+		Expect(channelv1.StagedTextSites(n.DB)).To(BeEmpty())
 	})
 
 	It("Should keep a graph body when a sibling function holds the new name, as "+

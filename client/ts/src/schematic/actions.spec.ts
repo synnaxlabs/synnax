@@ -27,7 +27,7 @@ const node = (
   x: number,
   y: number,
   config: schematic.NodeConfig = box(),
-): schematic.Node => ({ key, position: { x, y }, zIndex: 0, config });
+): schematic.Node => ({ key, position: { x, y }, zIndex: 0, locked: false, config });
 
 const edge = (
   key: string,
@@ -40,6 +40,7 @@ const edge = (
   key,
   source: { node: srcNode, param: srcParam },
   target: { node: tgtNode, param: tgtParam },
+  zIndex: 0,
   config,
 });
 
@@ -431,15 +432,40 @@ describe("schematic reducer", () => {
         set(["edges", "e1", "source"], { node: "b", param: "o" }),
       ],
       ["an edge's parent", "edges", set(["edges", "e1", "parent"], "n1")],
+      ["an edge's lock", "edges", set(["edges", "e1", "locked"], true)],
     ])("should throw for a path to %s", (_, field, action) => {
       const state = empty({
         nodes: [node("n1", 0, 0), node("b", 1, 1)],
         edges: [edge("e1", "n1", "o", "b", "i")],
       });
+      const own = field === "nodes" ? "parent, locked, zIndex" : "zIndex";
       expect(() => apply(state, action)).toThrow(
         `[Schematic] - a path into ${field} must go into the config of one entry or ` +
-          "name the parent of a node",
+          `name one of ${own}`,
       );
+    });
+
+    it("should lock a node and set its level", () => {
+      const state = empty({ nodes: [group("g1"), node("n1", 0, 0)] });
+      const out = apply(
+        state,
+        ...encoded(state, [
+          set(["nodes", "g1", "locked"], true),
+          set(["nodes", "n1", "zIndex"], -2),
+        ]),
+      );
+      expect(out.nodes[0].locked).toBe(true);
+      expect(out.nodes[1].zIndex).toBe(-2);
+      expect(out.nodes[1].locked).toBe(false);
+    });
+
+    it("should set the stacking rank of an edge", () => {
+      const state = empty({
+        nodes: [node("a", 0, 0), node("b", 1, 1)],
+        edges: [edge("e1", "a", "o", "b", "i")],
+      });
+      const actions = encoded(state, [set(["edges", "e1", "zIndex"], 3)]);
+      expect(apply(state, ...actions).edges[0].zIndex).toBe(3);
     });
 
     it("should set and remove the parent of a node", () => {

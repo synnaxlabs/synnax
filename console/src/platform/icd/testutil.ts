@@ -7,12 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { icd, type resource, type Synnax } from "@synnaxlabs/client";
-import { createTestClientWithPolicy } from "@synnaxlabs/client/testutil";
+import { type access, bus, icd, type resource, type Synnax } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+} from "@synnaxlabs/client/testutil";
 import { type payload, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { expect, onTestFinished } from "vitest";
+import { expect, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Session } from "@/session";
@@ -32,25 +35,26 @@ export const createSecondKey = (): icd.Key =>
   `${uuid.create().slice(0, 19)}8000-000000000001`;
 
 /**
- * Opens the message format field that shows current, searches for an ICD name, and
- * waits for the search to answer. Until then the list shows its first page, and the
- * answer replaces those rows, so a row found there can be detached by the next read.
+ * Opens the message format field that shows current, searches for term, such as the
+ * name of an ICD or of a message, and waits for the search to answer: every option
+ * shows term. Until then the list shows its first page, and the answer replaces those
+ * rows, so a row found there can be detached by the next read.
  * @returns the dialog.
  */
-export const searchMessageFormats = async (current: string, icdName: string) => {
+export const searchMessageFormats = async (current: string, term: string) => {
   fireEvent.click(await findDialogTriggerByText(current));
   const dialogs = await screen.findAllByRole("dialog");
   const dialog = within(dialogs[dialogs.length - 1]);
   fireEvent.change(await dialog.findByPlaceholderText("Search message formats..."), {
-    target: { value: icdName },
+    target: { value: term },
   });
   await waitFor(() => {
     const options = within(dialog.getByRole("listbox")).queryAllByRole("option");
     if (
       options.length === 0 ||
-      options.some((o) => o.textContent?.includes(icdName) !== true)
+      options.some((o) => o.textContent?.includes(term) !== true)
     )
-      throw new Error(`the search for ${icdName} has not answered`);
+      throw new Error(`the search for ${term} has not answered`);
   });
   return dialog;
 };
@@ -82,6 +86,25 @@ export const pickNewMessage = async (current: string, text: string): Promise<voi
   fireEvent.click(await dialog.findByRole("option", { name: text }));
 };
 
+/**
+ * Picks option, such as "New message", in the select of the held message that the
+ * fields of a shape read or send.
+ * @param name - The name of the select. It ends with the message that the select shows,
+ * so match its start, such as `/^Message of plant\/oven /`.
+ */
+export const pickMessage = async (name: string | RegExp, option: string) => {
+  fireEvent.click(await screen.findByRole("button", { name }));
+  fireEvent.click(await screen.findByRole("option", { name: option }));
+};
+
+/** Types text in the cycle field labeled label, then leaves the field. */
+export const typeCycle = async (label: string, text: string): Promise<void> => {
+  const input = await screen.findByLabelText(label);
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value: text } });
+  fireEvent.blur(input);
+};
+
 /** A message of an ICD. */
 interface MessageRef {
   icd: icd.Key;
@@ -95,7 +118,10 @@ const fieldsPath = (message: icd.MessageKey): string[] => [
   "fields",
 ];
 
-/** Gives a field a new kind, in the ICD. after names the field it then follows. */
+/**
+ * Gives a field a new kind, in the ICD, and drops each option that the kind does not
+ * have. after names the field it then follows.
+ */
 export const retype = async (
   client: Synnax,
   { icd: key, message }: MessageRef,
@@ -104,9 +130,10 @@ export const retype = async (
   after?: icd.FieldKey,
 ): Promise<void> => {
   const path = fieldsPath(message);
+  const value = icd.jsonFieldZ.parse({ ...field, type: kind });
   await client.icds.dispatch(key, [
     icd.remove({ path, key: field.key }),
-    icd.insert({ path, value: { ...field, type: kind }, after }),
+    icd.insert({ path, value, after }),
   ]);
 };
 
@@ -114,7 +141,7 @@ export const retype = async (
 export const setField = async (
   client: Synnax,
   { icd: key, message }: MessageRef,
-  field: icd.JSONField,
+  field: icd.JSONField | icd.BinaryField,
 ): Promise<void> => {
   await client.icds.dispatch(
     key,
@@ -126,7 +153,7 @@ export const setField = async (
 export const removeField = async (
   client: Synnax,
   { icd: key, message }: MessageRef,
-  field: icd.JSONField,
+  field: icd.JSONField | icd.BinaryField,
 ): Promise<void> => {
   await client.icds.dispatch(
     key,
@@ -187,15 +214,18 @@ export const expectRefused = async (
   await screen.findByText(error);
 };
 
-/** @returns a client with the policies of the Owner role, which reads ICDs only. */
-export const createICDReaderClient = async (client: Synnax): Promise<Synnax> => {
+/** @returns a client of the Owner role that can do only the given actions on ICDs. */
+export const createICDClient = async (
+  client: Synnax,
+  actions: access.Action[],
+): Promise<Synnax> => {
   const owner = (await client.access.roles.retrieve({})).find(
     ({ name }) => name === "Owner",
   );
   assertDefined(owner, "no built-in role named Owner");
   const policies = await client.access.policies.retrieve({ roles: [owner.key] });
   const isICD = ({ type }: resource.ID) => type === icd.TYPE_RESOURCE_ID.type;
-  const reader = await createTestClientWithPolicy(client, [
+  const limited = await createTestClientWithPolicy(client, [
     ...policies.map(({ objects, actions }) => ({
       name: uniqueName("policy"),
       objects: objects.filter((o) => !isICD(o)),
@@ -204,19 +234,23 @@ export const createICDReaderClient = async (client: Synnax): Promise<Synnax> => 
     {
       name: uniqueName("policy"),
       objects: [icd.TYPE_RESOURCE_ID],
-      actions: ["retrieve"],
+      actions,
     },
   ]);
-  onTestFinished(async () => await reader.close());
-  return reader;
+  onTestFinished(async () => await limited.close());
+  return limited;
 };
+
+/** @returns a client with the policies of the Owner role, which reads ICDs only. */
+export const createICDReaderClient = async (client: Synnax): Promise<Synnax> =>
+  await createICDClient(client, ["retrieve"]);
 
 /** @returns an entry that reads each field of a new message of payload in a new ICD. */
 export const createEntry = async (
   client: Synnax,
   payload: icd.Payload,
-  rest: Partial<icd.ReadEntry> = {},
-): Promise<icd.ReadEntry> => {
+  rest: Partial<bus.ReadEntry> = {},
+): Promise<bus.ReadEntry> => {
   const message: icd.Message = { key: uuid.create(), name: "Message 1", payload };
   const format = await client.icds.create({
     name: uniqueName("icd"),
@@ -225,9 +259,93 @@ export const createEntry = async (
   const bindings = payload.fields.map(({ key }) =>
     icd.readBindingZ.parse({ field: key }),
   );
-  return icd.readEntryZ.parse({
+  return bus.readEntryZ.parse({
     ...rest,
     icd: format.key,
     messages: [{ message: message.key, bindings }],
   });
+};
+
+/**
+ * @returns a target that sends a new message of payload in a new ICD, with each field
+ * on a channel.
+ */
+export const createTarget = async (
+  client: Synnax,
+  payload: icd.Payload,
+  rest: Partial<bus.WriteTarget> = {},
+): Promise<bus.WriteTarget> => {
+  const message: icd.Message = { key: uuid.create(), name: "Message 1", payload };
+  const format = await client.icds.create({
+    name: uniqueName("icd"),
+    messages: [message],
+  });
+  const bindings = payload.fields.map(({ key }) =>
+    icd.channelWriteBindingZ.parse({ type: "channel", field: key, channel: 0 }),
+  );
+  return bus.writeTargetZ.parse({
+    ...rest,
+    icd: format.key,
+    message: { message: message.key, bindings },
+  });
+};
+
+/** The enumeration that a field links: its name, and each entry with its words. */
+export interface StoredStates {
+  name: string;
+  entries: { name: string; value: number; words: string[] }[];
+}
+
+/**
+ * Reads the field at pointer in the message at index of the ICD, and the enumeration
+ * that it links, through a new client, so the result is what the Core stored.
+ * @throws if the message has no JSON field at pointer, or the field links none.
+ */
+export const retrieveStoredStates = async (
+  icdKey: icd.Key,
+  pointer: string,
+  index = 0,
+): Promise<StoredStates> => {
+  const core = createTestClient();
+  try {
+    const message = (await core.icds.retrieve({ key: icdKey })).messages[index];
+    const fields = message?.payload.format === "json" ? message.payload.fields : [];
+    const field = fields.find((f) => f.pointer === pointer);
+    if (field == null || !("states" in field) || field.states == null)
+      throw new Error(`No field at ${pointer} links an enumeration`);
+    const { enumeration, words } = field.states;
+    const { name, entries } = await core.enumerations.retrieve({ key: enumeration });
+    return {
+      name,
+      entries: entries.map(({ key, name: entry, value }) => ({
+        name: entry,
+        value,
+        words: words.filter((w) => w.entry === key).map(({ text }) => text),
+      })),
+    };
+  } finally {
+    await core.close();
+  }
+};
+
+/** @returns the name of the ICD of each key, in the order of keys. */
+export const retrieveNames = async (
+  client: Synnax,
+  keys: icd.Key[],
+): Promise<string[]> =>
+  await Promise.all(keys.map(async (key) => (await client.icds.retrieve(key)).name));
+
+/**
+ * Holds each batch that client sends until release, as a slow link would.
+ * @returns release, and the spy that holds the batches.
+ */
+export const holdBatches = (client: Synnax) => {
+  const { promise, resolve: release } = Promise.withResolvers<void>();
+  const send = client.batch.send.bind(client.batch);
+  const held = vi.spyOn(client.batch, "send").mockImplementation(async (...args) => {
+    await promise;
+    return await send(...args);
+  });
+  onTestFinished(() => held.mockRestore());
+  return { held, release };
 };

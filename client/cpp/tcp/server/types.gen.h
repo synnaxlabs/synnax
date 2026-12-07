@@ -20,6 +20,7 @@
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/status/types.gen.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
@@ -27,14 +28,20 @@
 #include "x/cpp/net/types.gen.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "core/pkg/api/tcp/server/pb/tcp_server.pb.h"
+#include "core/pkg/service/tcp/server/pb/tcp_server.pb.h"
+
 namespace synnax::tcp::server {
 
 struct StatusDetails;
 struct Where;
 struct Cursor;
+struct Order;
 struct RetrieveRequest;
 struct Server;
 struct RetrieveResponse;
+
+constexpr const char *ORDER_FIELD_NAME = "name";
 
 using Key = x::uuid::UUID;
 
@@ -44,9 +51,18 @@ struct StatusDetails {
     ::synnax::rack::Key rack = 0;
     /// @brief server is the key of the server.
     Key server;
+    /// @brief connected is true when a task on the server holds an open connection to
+    /// it.
+    bool connected = false;
 
     static StatusDetails parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::tcp_server::pb::StatusDetails;
+    [[nodiscard]] std::pair<::service::tcp_server::pb::StatusDetails, x::errors::Error>
+    to_proto() const;
+    static std::pair<StatusDetails, x::errors::Error>
+    from_proto(const ::service::tcp_server::pb::StatusDetails &pb);
 };
 
 /// @brief Where is a filter that selects TCP servers.
@@ -91,6 +107,12 @@ struct Where {
 
     static Where parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::tcp_server::pb::Where;
+    [[nodiscard]] std::pair<::service::tcp_server::pb::Where, x::errors::Error>
+    to_proto() const;
+    static std::pair<Where, x::errors::Error>
+    from_proto(const ::service::tcp_server::pb::Where &pb);
 };
 
 /// @brief Cursor is a position in an order of servers: the sort value and the key of a
@@ -98,9 +120,36 @@ struct Where {
 struct Cursor {
     /// @brief key is the key of the server at the position.
     Key key;
+    /// @brief name is the name of the server at the position, when the order sorts by
+    /// it.
+    std::optional<std::string> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::tcp_server::pb::Cursor;
+    [[nodiscard]] std::pair<::api::tcp_server::pb::Cursor, x::errors::Error>
+    to_proto() const;
+    static std::pair<Cursor, x::errors::Error>
+    from_proto(const ::api::tcp_server::pb::Cursor &pb);
+};
+
+/// @brief Order is a sort of servers.
+struct Order {
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
+    std::string field;
+    /// @brief descending sorts from the greatest value to the least.
+    bool descending = false;
+
+    static Order parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::tcp_server::pb::Order;
+    [[nodiscard]] std::pair<::api::tcp_server::pb::Order, x::errors::Error>
+    to_proto() const;
+    static std::pair<Order, x::errors::Error>
+    from_proto(const ::api::tcp_server::pb::Order &pb);
 };
 
 using Status = ::synnax::status::Status<StatusDetails>;
@@ -109,6 +158,8 @@ using Status = ::synnax::status::Status<StatusDetails>;
 struct RetrieveOptions {
     /// @brief search_term keeps the servers that match the term, closest match first.
     std::string search_term = "";
+    /// @brief order sorts the servers. An absent order returns them in no set order.
+    std::optional<Order> order;
     /// @brief after starts the servers strictly past this position in their order.
     std::optional<Cursor> after;
     /// @brief limit is the most servers to return.
@@ -124,6 +175,8 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the servers that match the term, closest match first.
     std::string search_term = "";
+    /// @brief order sorts the servers. An absent order returns them in no set order.
+    std::optional<Order> order;
     /// @brief after starts the servers strictly past this position in their order.
     std::optional<Cursor> after;
     /// @brief limit is the most servers to return.
@@ -136,6 +189,7 @@ struct RetrieveRequest {
         return {
             .where = std::move(where),
             .search_term = options.search_term,
+            .order = options.order,
             .after = options.after,
             .limit = options.limit,
             .include_status = options.include_status,
@@ -144,6 +198,12 @@ struct RetrieveRequest {
 
     static RetrieveRequest parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::tcp_server::pb::RetrieveRequest;
+    [[nodiscard]] std::pair<::api::tcp_server::pb::RetrieveRequest, x::errors::Error>
+    to_proto() const;
+    static std::pair<RetrieveRequest, x::errors::Error>
+    from_proto(const ::api::tcp_server::pb::RetrieveRequest &pb);
 };
 
 /// @brief Server is a TCP server that a rack's Driver connects to.
@@ -161,15 +221,30 @@ struct Server {
 
     static Server parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::tcp_server::pb::Server;
+    [[nodiscard]] std::pair<::service::tcp_server::pb::Server, x::errors::Error>
+    to_proto() const;
+    static std::pair<Server, x::errors::Error>
+    from_proto(const ::service::tcp_server::pb::Server &pb);
 };
 
 /// @brief RetrieveResponse holds the servers a RetrieveRequest selects.
 struct RetrieveResponse {
     /// @brief servers are the servers the request selects.
     std::vector<Server> servers;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::tcp_server::pb::RetrieveResponse;
+    [[nodiscard]] std::pair<::api::tcp_server::pb::RetrieveResponse, x::errors::Error>
+    to_proto() const;
+    static std::pair<RetrieveResponse, x::errors::Error>
+    from_proto(const ::api::tcp_server::pb::RetrieveResponse &pb);
 };
 
 const synnax::resource::ID TYPE_RESOURCE_ID("tcp_server", "");

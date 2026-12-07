@@ -58,6 +58,17 @@ func (s *Server) Hover(
 	}
 
 	displayContent := d.displayContent()
+	// A dotted name is a channel or a member of an imported module, which the word
+	// hovers. A segment alone names neither.
+	if p, ok := d.pathAt(params.Position); ok {
+		scope := s.hoverScope(d, params.Position)
+		if h := s.channelHover(ctx, scope, p.name); h != nil {
+			return h, nil
+		}
+		if !importsModule(ctx, scope, p.name.Head) {
+			return nil, nil
+		}
+	}
 
 	operator := s.getOperatorAtPosition(displayContent, params.Position)
 	if operator != "" {
@@ -101,7 +112,9 @@ func (s *Server) Hover(
 		} else {
 			scopeAtCursor = s.cfg.NewRoot()
 		}
-		contents = s.getUserSymbolHover(ctx, scopeAtCursor, qualifiedWord)
+		contents = s.getUserSymbolHover(
+			ctx, scopeAtCursor, qualifiedWord, d.calleeAt(params.Position),
+		)
 	}
 
 	if contents == "" {
@@ -274,9 +287,12 @@ var keywordDocs = map[string]string{
 	).Render(),
 	parser.LiteralNEXT: doc.New(
 		doc.TitleWithKind(parser.LiteralNEXT, "Keyword"),
-		doc.Paragraph("Transitions to a stage unconditionally."),
+		doc.Paragraph(
+			"Goes to the next stage in definition order, or completes the "+
+				"sequence from its last stage or step.",
+		),
 		doc.Divider(),
-		doc.Code("arc", "stage first {\n    next second\n}"),
+		doc.Code("arc", "stage first {\n    pressure > 500 => next\n}"),
 	).Render(),
 	parser.LiteralINLINE: doc.New(
 		doc.TitleWithKind(parser.LiteralINLINE, "Keyword"),
@@ -332,8 +348,8 @@ var keywordDocs = map[string]string{
 		doc.TitleWithKind(parser.LiteralF64, "Type"),
 		doc.Paragraph("64-bit floating point number (double precision)."),
 	).Render(),
-	"string": doc.New(
-		doc.TitleWithKind("string", "Type"),
+	parser.LiteralSTR: doc.New(
+		doc.TitleWithKind(parser.LiteralSTR, "Type"),
 		doc.Paragraph("Immutable UTF-8 encoded string."),
 	).Render(),
 	parser.LiteralBOOL: doc.New(
@@ -347,14 +363,6 @@ var keywordDocs = map[string]string{
 	parser.LiteralFALSE: doc.New(
 		doc.TitleWithKind(parser.LiteralFALSE, "Constant"),
 		doc.Paragraph("Boolean false"),
-	).Render(),
-	"timestamp": doc.New(
-		doc.TitleWithKind("timestamp", "Type"),
-		doc.Paragraph("Point in time represented as nanoseconds since Unix epoch."),
-	).Render(),
-	"timespan": doc.New(
-		doc.TitleWithKind("timespan", "Type"),
-		doc.Paragraph("Duration represented as nanoseconds."),
 	).Render(),
 	parser.LiteralSERIES: doc.New(
 		doc.TitleWithKind(parser.LiteralSERIES, "Type"),
@@ -534,15 +542,20 @@ func cleanDocComment(comments []string) string {
 	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
-// resolveDotted resolves a possibly-qualified name like "time.now". Resolution mirrors
-// user-code resolution (no IncludeInternal), so hovering a member of a module the
-// document has not imported returns nothing, matching the analyzer's diagnostic.
+// resolveDotted resolves a possibly-qualified name like "time.now", as a callee when
+// callee is true. Resolution mirrors user-code resolution (no IncludeInternal), so
+// hovering a member of a module the document has not imported returns nothing,
+// matching the analyzer's diagnostic.
 func resolveDotted(
 	ctx context.Context,
 	scope *symbol.Symbol,
 	name string,
+	callee bool,
 ) (*symbol.Symbol, error) {
 	head, tail, _ := strings.Cut(name, ".")
+	if callee {
+		return scope.ResolveCallee(ctx, head, tail, symbol.WithoutUsageTracking)
+	}
 	return scope.ResolveMember(ctx, head, tail, symbol.WithoutUsageTracking)
 }
 
@@ -558,16 +571,49 @@ func variableTypeDetail(sym *symbol.Symbol) string {
 	}
 }
 
+// hoverScope returns the scope at pos, or a new root for a document with no symbols.
+func (s *Server) hoverScope(d *document, pos protocol.Position) *symbol.Symbol {
+	if d.IR.Symbols != nil {
+		return d.findScopeAtPosition(pos)
+	}
+	return s.cfg.NewRoot()
+}
+
+// channelHover returns the hover of the channel that n names in scope, or nil when n
+// names no channel.
+func (s *Server) channelHover(
+	ctx context.Context,
+	scope *symbol.Symbol,
+	n parser.Name,
+) *protocol.Hover {
+	sym, err := scope.ResolveName(ctx, n, symbol.WithoutUsageTracking)
+	if err != nil || sym.Kind != symbol.KindChannel {
+		return nil
+	}
+	return &protocol.Hover{
+		Contents: &protocol.MarkupContent{
+			Kind:  protocol.MarkupKindMarkdown,
+			Value: s.symbolHover(sym, n.String()),
+		},
+	}
+}
+
 func (s *Server) getUserSymbolHover(
 	ctx context.Context,
 	scope *symbol.Symbol,
 	name string,
+	callee bool,
 ) string {
-	sym, err := resolveDotted(ctx, scope, name)
+	sym, err := resolveDotted(ctx, scope, name, callee)
 	if err != nil {
 		return ""
 	}
+	return s.symbolHover(sym, name)
+}
 
+// symbolHover returns the hover contents of sym, titled name or, when name is empty,
+// the name of sym.
+func (s *Server) symbolHover(sym *symbol.Symbol, name string) string {
 	docComment := s.extractDocComment(sym)
 
 	displayName := name
@@ -575,19 +621,38 @@ func (s *Server) getUserSymbolHover(
 		displayName = sym.Name
 	}
 
+	d := kindDoc(sym, displayName)
+	docSrc := sym
+	if sym.Kind == symbol.KindModuleAlias && sym.Target != nil {
+		docSrc = sym.Target
+	}
+	if docSrc.Deprecated != nil {
+		d = d.With(doc.Divider())
+		d = d.With(doc.Paragraph(fmt.Sprintf(
+			"**Deprecated.** Use `%s` instead.",
+			docSrc.Deprecated.QualifiedName(),
+		)))
+		if blocks := docSrc.Deprecated.Doc.Blocks(); len(blocks) > 0 {
+			d = d.With(doc.Divider())
+			d = d.With(blocks...)
+		}
+	} else if blocks := docSrc.Doc.Blocks(); len(blocks) > 0 {
+		d = d.With(doc.Divider())
+		d = d.With(blocks...)
+	}
+	if docComment != "" {
+		d = d.With(doc.Divider())
+		d = d.With(doc.Paragraph(docComment))
+	}
+	return d.Render()
+}
+
+// kindDoc returns the hover of sym for its kind, titled displayName.
+func kindDoc(sym *symbol.Symbol, displayName string) doc.Doc {
 	var d doc.Doc
 	switch sym.Kind {
 	case symbol.KindFunction:
-		kindDesc := formatFunctionKindDescription(sym)
-		if sym.Deprecated != nil {
-			kindDesc += " (deprecated)"
-		}
-		d = doc.New(doc.TitleWithKind(displayName, kindDesc))
-		d = d.With(doc.Divider())
-		d = d.With(doc.Code("arc", formatFunctionSignatureContent(sym)))
-		if sym.Trigger.Target != "" {
-			d = d.With(doc.Detail("Trigger", sym.Trigger.Target, true))
-		}
+		d = functionDoc(sym, displayName)
 	case symbol.KindModule, symbol.KindModuleAlias:
 		d = doc.New(doc.TitleWithKind(displayName, "Module"))
 		if members := formatModuleMembersList(sym); len(members) > 0 {
@@ -612,46 +677,49 @@ func (s *Server) getUserSymbolHover(
 	case symbol.KindChannel:
 		d = doc.New(doc.TitleWithKind(displayName, "Channel"))
 		d = d.With(doc.Detail("Type", sym.Type.String(), true))
-	case symbol.KindSequence:
-		d = doc.New(doc.TitleWithKind(displayName, "Sequence"))
-		if sym.IsParameterized() {
-			d = d.With(doc.Divider(), doc.Code("arc", formatParameterSignature(sym)))
-		}
-		if stages := formatSequenceStagesList(sym); len(stages) > 0 {
-			d = d.With(doc.Paragraph("Stages: " + strings.Join(stages, ", ")))
-		}
-	case symbol.KindStage:
-		d = doc.New(doc.TitleWithKind(displayName, "Stage"))
-		if sym.IsParameterized() {
-			d = d.With(doc.Divider(), doc.Code("arc", formatParameterSignature(sym)))
-		}
+	case symbol.KindSequence, symbol.KindStage:
+		d = bodyDoc(sym, displayName)
 	case symbol.KindBlock, symbol.KindLoop, symbol.KindLoopVariable, symbol.KindAmbient:
 		d = doc.New(doc.Title(displayName))
 		d = d.With(doc.Detail("Type", sym.Type.String(), true))
+	default:
+		panic("unknown symbol kind " + sym.Kind.String())
 	}
-	docSrc := sym
-	if sym.Kind == symbol.KindModuleAlias && sym.Target != nil {
-		docSrc = sym.Target
+	return d
+}
+
+// bodyDoc returns the hover of the stage or sequence sym, titled displayName.
+func bodyDoc(sym *symbol.Symbol, displayName string) doc.Doc {
+	kind := "Stage"
+	if sym.Kind == symbol.KindSequence {
+		kind = "Sequence"
 	}
-	if docSrc.Deprecated != nil {
-		d = d.With(doc.Divider())
-		d = d.With(doc.Paragraph(fmt.Sprintf(
-			"**Deprecated.** Use `%s` instead.",
-			docSrc.Deprecated.QualifiedName(),
-		)))
-		if blocks := docSrc.Deprecated.Doc.Blocks(); len(blocks) > 0 {
-			d = d.With(doc.Divider())
-			d = d.With(blocks...)
-		}
-	} else if blocks := docSrc.Doc.Blocks(); len(blocks) > 0 {
-		d = d.With(doc.Divider())
-		d = d.With(blocks...)
+	d := doc.New(doc.TitleWithKind(displayName, kind))
+	if sym.IsParameterized() {
+		d = d.With(doc.Divider(), doc.Code("arc", formatParameterSignature(sym)))
 	}
-	if docComment != "" {
-		d = d.With(doc.Divider())
-		d = d.With(doc.Paragraph(docComment))
+	if sym.Kind != symbol.KindSequence {
+		return d
 	}
-	return d.Render()
+	if stages := formatSequenceStagesList(sym); len(stages) > 0 {
+		d = d.With(doc.Paragraph("Stages: " + strings.Join(stages, ", ")))
+	}
+	return d
+}
+
+// functionDoc returns the hover of the function sym, titled displayName.
+func functionDoc(sym *symbol.Symbol, displayName string) doc.Doc {
+	kindDesc := formatFunctionKindDescription(sym)
+	if sym.Deprecated != nil {
+		kindDesc += " (deprecated)"
+	}
+	d := doc.New(doc.TitleWithKind(displayName, kindDesc))
+	d = d.With(doc.Divider())
+	d = d.With(doc.Code("arc", formatFunctionSignatureContent(sym)))
+	if sym.Trigger.Target != "" {
+		d = d.With(doc.Detail("Trigger", sym.Trigger.Target, true))
+	}
+	return d
 }
 
 // formatFunctionSignatureContent returns the function signature without code fences.

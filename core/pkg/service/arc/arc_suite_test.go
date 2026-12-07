@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -69,7 +70,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx)
 	clock = timetestutil.NewClock(time.Now())
 	db = node.DB
-	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+	groupSvc = MustOpen(
+		group.OpenService(
+			ctx,
+			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+		),
+	)
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: db,
 	}))
@@ -79,9 +85,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{
 		DB: db,
@@ -117,6 +125,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:                  db,
 		Table:               arcTable,
 		Channel:             channelSvc,
+		Group:               groupSvc,
 		Task:                taskSvc,
 		MatchTasks:          arcTaskSvc.MatchArcs,
 		Status:              statusSvc,

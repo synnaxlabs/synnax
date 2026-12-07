@@ -49,10 +49,13 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	channelSvc, framerSvc = svc.Channel, svc.Framer
 	creator = calctestutil.Creator{DB: db, Channel: channelSvc}
 	apiChannelSvc = MustSucceed(channel.NewService(channel.ServiceConfig{
+		Holders: svc.TaskHolders,
 		DB:      db,
 		RBAC:    svc.RBAC,
 		Channel: svc.Channel,
 		Status:  svc.Status,
+		Impact:  svc.Impact,
+		Tree:    svc.Tree,
 	}))
 })
 

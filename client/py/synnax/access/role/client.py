@@ -172,7 +172,7 @@ class Client:
         :param keys: Keeps roles with one of these keys.
         :param search_term: A fuzzy search term matched against role names.
         :param limit: The maximum number of roles to retrieve.
-        :param order: The order of the roles. Defaults to key order.
+        :param order: The order of the roles. Defaults to no set order.
         :param after: Retrieves the roles past this position in the order: the key of
             the last role of the page before, and its value of the order field.
         :param one: Returns one role for any filter.

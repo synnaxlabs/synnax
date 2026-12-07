@@ -509,7 +509,7 @@ export const testStand = async ({
     }),
   );
   const bundle = new Uint8Array(await new Response(zip.create(files)).arrayBuffer());
-  const imported = await client.projects.import(bundle, { fileName: "TPC.zip" });
+  const imported = await client.projects.import(bundle, { filename: "TPC.zip" });
   const daqHardware = await hardware(client, imported.key, daq, key);
 
   const task = await startArc(

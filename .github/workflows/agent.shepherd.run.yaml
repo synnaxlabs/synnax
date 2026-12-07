@@ -12,7 +12,10 @@
 # agent/needs-human and asks for a person. The agent's pushes and reviews wake Agent -
 # Shepherd again, so the cap bounds the loop. Attempt comments use GITHUB_TOKEN, which
 # starts no workflows. The agent token cannot rerun CI, so the agent asks for a rerun in
-# its report and a later job reruns the failed CI run the gate found.
+# its report and a later job reruns the failed CI run the gate found. A rerun cannot put
+# a pull request back in the merge queue, so after a queue removal the same request
+# starts Merge - Auto. It turns auto-merge on again only for a review/bot pull request,
+# and GitHub queues that pull request when the checks of its head pass.
 
 name: Agent - Shepherd run
 
@@ -48,6 +51,7 @@ jobs:
       run: ${{ steps.gate.outputs.run }}
       prompt: ${{ steps.gate.outputs.prompt }}
       ci: ${{ steps.gate.outputs.ci }}
+      queue: ${{ steps.gate.outputs.queue }}
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -91,6 +95,7 @@ jobs:
             echo "$EOF"
             echo run=true
             sed -n 's/^ci /ci=/p' <<< "$WORK"
+            sed -n '/^queue/{s/.*/queue=true/p;q;}' <<< "$WORK"
           } >> "$GITHUB_OUTPUT"
 
   agent:
@@ -99,8 +104,7 @@ jobs:
     if: needs.gate.outputs.run == 'true'
     permissions:
       contents: read
-    # The agent pushes and replies itself, as its GitHub App. The App token expires an
-    # hour after it is minted, so the job budget stays at an hour.
+    # The agent pushes and replies itself, as its GitHub App.
     uses: ./.github/workflows/agent.yaml
     with:
       prompt: ${{ needs.gate.outputs.prompt }}
@@ -131,3 +135,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ needs.gate.outputs.ci }}
         run: gh run rerun "$RUN" --failed --repo "$GITHUB_REPOSITORY"
+
+  requeue:
+    name: Requeue
+    needs:
+      - gate
+      - agent
+    if:
+      needs.gate.outputs.queue == 'true' && contains(needs.agent.outputs.report, '<!--
+      agent:rerun -->')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    timeout-minutes: 10
+    steps:
+      - name: Start Merge - Auto
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/merge.auto.yaml/dispatches" \
+            -X POST -f ref="$REF" -f "inputs[pr]=$PR"

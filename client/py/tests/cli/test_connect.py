@@ -58,7 +58,7 @@ class TestPromptedConnection:
     ) -> None:
         """Should connect to the host and port from the answers."""
         user = Scripted("127.0.0.1", closed_port, "admin", "secret", "n")
-        assert not connect.login(user.prompt, clusters)
+        assert not connect.log_in(user.prompt, clusters)
         assert not any("CA certificate" in q for q in user.questions)
         assert user.err.getvalue().splitlines()[-1] == (
             f"Cannot reach Core at 127.0.0.1:{closed_port}"
@@ -69,7 +69,7 @@ class TestPromptedConnection:
         """Should say that the server sent no response when it does not respond in
         time."""
         user = Scripted("127.0.0.1", silent_port, "admin", "secret", "n")
-        assert not connect.login(user.prompt, clusters)
+        assert not connect.log_in(user.prompt, clusters)
         assert user.err.getvalue().splitlines()[-1] == (
             f"No response from Core at 127.0.0.1:{silent_port}"
         )
@@ -78,7 +78,7 @@ class TestPromptedConnection:
     def test_defaults(self, clusters: Clusters) -> None:
         """Should use the default host, port, and username for empty answers."""
         user = Scripted("", "", "", "secret", "")
-        assert not connect.login(user.prompt, clusters)
+        assert not connect.log_in(user.prompt, clusters)
         assert user.questions == [
             "Host [localhost]: ",
             "Port [9090]: ",
@@ -92,7 +92,7 @@ class TestPromptedConnection:
     ) -> None:
         """Should ask for the port again until the answer is an integer."""
         user = Scripted("127.0.0.1", "abc", closed_port, "admin", "secret", "n")
-        assert not connect.login(user.prompt, clusters)
+        assert not connect.log_in(user.prompt, clusters)
         assert user.questions.count("Port [9090]: ") == 2
         assert "'abc' is not an integer." in user.err.getvalue()
 
@@ -101,7 +101,7 @@ class TestPromptedConnection:
     ) -> None:
         """Should ask the secure question again until the answer is yes or no."""
         user = Scripted("127.0.0.1", closed_port, "admin", "secret", "maybe", "n")
-        assert not connect.login(user.prompt, clusters)
+        assert not connect.log_in(user.prompt, clusters)
         assert user.questions.count("Secure connection? [y/N]: ") == 2
 
     @pytest.mark.parametrize("contents", [None, "not a certificate"])
@@ -120,6 +120,6 @@ class TestPromptedConnection:
             ca_cert.write_text(contents)
         monkeypatch.chdir(tmp_path)
         user = Scripted("127.0.0.1", closed_port, "admin", "secret", "y", "ca.crt")
-        assert not connect.login(user.prompt, clusters)
+        assert not connect.log_in(user.prompt, clusters)
         assert user.questions[-1] == "CA certificate path (empty for system roots): "
         assert str(ca_cert.resolve()) in user.err.getvalue().splitlines()[-1]

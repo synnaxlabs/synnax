@@ -7,6 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Transforms the module graph while the file loads, as a cold transform can take longer
+// than the test timeout. Each case then only evaluates it again.
+import "@/feature/mqtt";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const flags = vi.hoisted((): { typedMQTTBrokers: boolean } => ({

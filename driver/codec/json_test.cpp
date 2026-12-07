@@ -22,6 +22,7 @@
 #include "gtest/gtest.h"
 #include "nlohmann/json.hpp"
 
+#include "client/cpp/enumeration/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/bench/alloc.h"
 #include "x/cpp/errors/errors.h"
@@ -400,13 +401,40 @@ TEST(JSONEncoder, WritesGeneratedDefaultBesideMatch) {
     }
 }
 
-/// @brief it should reject a float default that is not finite.
-TEST(JSONEncoder, RejectsDefaultThatIsNotFinite) {
+/// @brief it should reject an infinite float default.
+TEST(JSONEncoder, RejectsInfiniteDefault) {
     auto v = field<icd::FloatJSONField>("v");
     v.default_ = std::numeric_limits<double>::infinity();
     const auto err = JSONEncoder::create(command({v})).second;
     ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
-    ASSERT_EQ(err.data(), "message command: field v: default: must be finite");
+    ASSERT_EQ(err.data(), "message command: field v: default: cannot be infinite");
+}
+
+/// @brief it should reject a NaN default of a field with no channel, and fail only the
+/// payload that sends the NaN default of a bound field.
+TEST(JSONEncoder, DefersNaNDefaultOfBoundField) {
+    auto v = field<icd::FloatJSONField>("v");
+    v.default_ = std::numeric_limits<double>::quiet_NaN();
+    const auto err = JSONEncoder::create(command({v})).second;
+    ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "message command: field v: default: NaN is not a JSON number"
+    );
+    auto enc = ASSERT_NIL_P(JSONEncoder::create(command({v}, {x::telem::FLOAT64_T})));
+    const auto empty = series_of(x::telem::Series(x::telem::FLOAT64_T, 0));
+    ASSERT_TRUE(enc.ready(empty));
+    std::vector<std::uint8_t> payload;
+    const auto encode_err = enc.encode(empty, payload);
+    ASSERT_OCCURRED_AS(encode_err, x::errors::VALIDATION);
+    ASSERT_EQ(
+        encode_err.data(),
+        "message command: field v: default: NaN is not a JSON number"
+    );
+    ASSERT_EQ(
+        encoded(enc, series_of(x::telem::Series(2.0))),
+        (nlohmann::json{{"v", 2}})
+    );
 }
 
 /// @brief it should reject a NaN sample for a float field, in encode and in check.
@@ -719,6 +747,124 @@ TEST(JSON, NamesMessageOfFailure) {
     ASSERT_EQ(
         dec.failures(1)[0].error.data(),
         "message status: field count: 1.5 is not an integer"
+    );
+}
+
+namespace {
+/// @brief returns an enumeration named Valve with the entries closed and open, whose
+/// values are 0 and 1.
+synnax::enumeration::Enumeration valve() {
+    return {
+        .key = x::uuid::create(),
+        .name = "Valve",
+        .entries = {
+            {.key = "closed", .value = 0, .name = "Closed"},
+            {.key = "open", .value = 1, .name = "Open"},
+        },
+    };
+}
+
+/// @brief returns en by its key.
+Enumerations held(const synnax::enumeration::Enumeration &en) {
+    return {{en.key, en}};
+}
+
+/// @brief returns an integer field named name at /name whose words link en.
+icd::IntegerJSONField
+worded(const synnax::enumeration::Enumeration &en, const std::string &name = "v") {
+    auto f = field<icd::IntegerJSONField>(name);
+    f.states = icd::States{
+        .enumeration = en.key,
+        .words = {
+            {.text = "SHUT", .entry = "closed"},
+            {.text = "OPEN", .entry = "open"},
+        },
+    };
+    return f;
+}
+
+/// @brief returns a message named reading with f bound to a channel of dt, that holds
+/// enumerations.
+JSONMessage reading_of(
+    const icd::JSONField &f,
+    const x::telem::DataType &dt,
+    const Enumerations &enumerations
+) {
+    return {
+        .name = "reading",
+        .payload = {.fields = {f}},
+        .bindings = {{.field = icd::base(f).key, .data_type = dt}},
+        .enumerations = enumerations,
+    };
+}
+}
+
+/// @brief it should decode no value as the default of an integer field with words, an
+/// entry value with no scale.
+TEST(JSON, DecodesIntegerDefaultOfWordsWithNoScale) {
+    const auto en = valve();
+    auto in = worded(en);
+    in.scale = 10;
+    in.offset = 5;
+    in.default_ = 1;
+    auto dec = ASSERT_NIL_P(
+        JSON::create({reading_of(in, x::telem::FLOAT64_T, held(en))})
+    );
+    ASSERT_EQ(ASSERT_NIL_P(dec.decode("{}")), std::size_t{0});
+    ASSERT_TRUE(dec.failures(0).empty());
+    ASSERT_EQ(dec.samples(0)[0].at<double>(0), 1);
+}
+
+/// @brief it should reject a word whose entry names no entry of the enumeration.
+TEST(JSON, RejectsWordWithUnknownEntry) {
+    const auto en = valve();
+    auto f = field<icd::IntegerJSONField>("v");
+    f.states = icd::States{
+        .enumeration = en.key,
+        .words = {{.text = "STUCK", .entry = "stuck"}},
+    };
+    const auto err = JSON::create({reading_of(f, x::telem::INT64_T, held(en))}).second;
+    ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        R"(message reading: field v: states: enumeration "Valve" has no entry "stuck")"
+    );
+}
+
+/// @brief it should fail only the payload that sends a bound field's default that no
+/// word has.
+TEST(JSONEncoder, FailsBoundDefaultWithNoWord) {
+    const auto en = valve();
+    auto mode = worded(en, "mode");
+    mode.default_ = 5;
+    auto bound = command({mode}, {x::telem::INT64_T});
+    bound.enumerations = held(en);
+    auto enc = ASSERT_NIL_P(JSONEncoder::create(bound));
+    const auto empty = series_of(x::telem::Series(x::telem::INT64_T, 0));
+    ASSERT_TRUE(enc.ready(empty));
+    std::vector<std::uint8_t> payload;
+    const auto encode_err = enc.encode(empty, payload);
+    ASSERT_OCCURRED_AS(encode_err, x::errors::VALIDATION);
+    ASSERT_EQ(
+        encode_err.data(),
+        "message command: field mode: default: no word has the value 5"
+    );
+    ASSERT_EQ(
+        encoded(enc, series_of(x::telem::Series(std::int64_t{1}))),
+        (nlohmann::json{{"mode", "OPEN"}})
+    );
+}
+
+/// @brief it should reject a field whose enumeration the message does not hold.
+TEST(JSONEncoder, RejectsMissingEnumeration) {
+    const auto en = valve();
+    const auto m = command({worded(en)}, {x::telem::INT64_T});
+    const auto err = JSONEncoder::create(m).second;
+    ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "message command: field v: states: enumeration " + en.key.to_string() +
+            " does not exist"
     );
 }
 }

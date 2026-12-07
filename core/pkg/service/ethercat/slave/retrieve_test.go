@@ -17,6 +17,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -37,7 +38,10 @@ var _ = Describe("Retrieve", func() {
 	BeforeEach(func(ctx SpecContext) {
 		retrieveDB = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(retrieveDB.Run)
-		MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: retrieveDB}))
+		MustOpen(group.OpenService(
+			ctx,
+			group.ServiceConfig{DB: retrieveDB, NameRules: channeltestutil.NameRules()},
+		))
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: retrieveDB}))
 		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: retrieveDB}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: retrieveDB}))
@@ -66,7 +70,7 @@ var _ = Describe("Retrieve", func() {
 		Expect(retrieveDB.WithTx(ctx, func(tx gorp.Tx) error {
 			return gorp.NewCreate[master.Key, master.Master]().Entry(&bus).Exec(ctx, tx)
 		})).To(Succeed())
-		var serial uint32
+		var serial uint64
 		created := lo.Map([]string{"Valve", "amber", "Breaker"}, func(
 			name string,
 			_ int,

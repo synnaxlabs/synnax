@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/freighter"
 	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
+	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/security"
@@ -137,7 +138,13 @@ func subjectContext(
 // read it.
 func BenchmarkStreamKeyChange(b *testing.B) {
 	layer, db := openServiceLayer(b)
+	namer := xtestutil.MustSucceed(apichannel.NewNamer(apichannel.NamerConfig{
+		DB:      db,
+		Channel: layer.Channel,
+		RBAC:    layer.RBAC,
+	}))
 	api := xtestutil.MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
+		Namer:    namer,
 		DB:       db,
 		Framer:   layer.Framer,
 		Channel:  layer.Channel,

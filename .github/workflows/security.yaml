@@ -121,8 +121,7 @@ jobs:
     name: Scan and report
     needs: [authn, api, tls, files, driver, console, ci]
     if: ${{ !cancelled() }}
-    # Ubuntu 26.04 ships libgcrypt 1.12.0, which can reject the imported report key with
-    # "Bad secret key" on its first use. libgcrypt 1.12.1 fixes this.
+    # Keep on 24.04 until the report key is not Curve25519 or libgcrypt fixes T8094.
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
@@ -141,10 +140,7 @@ jobs:
           cache: false
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       - name: Install the scanners
         run: |

@@ -11,7 +11,13 @@ package sift_test
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -133,6 +139,22 @@ var _ = Describe("Factory", func() {
 				To(MatchError(ContainSubstring("rate")))
 		})
 
+		It(
+			"Should reject a scan rate whose period rounds to zero",
+			func(ctx SpecContext) {
+				t := task.Task{
+					Key:    uuid.New(),
+					Rack:   rackSvc.EmbeddedKey,
+					Type:   sift.ScanTaskType,
+					Config: msgpack.EncodedJSON{"rate": 2e9},
+				}
+				Expect(f.ConfigureTask(ctx, t, driver.NoCommand)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("the rate 2e+09 is too high")),
+				))
+			},
+		)
+
 		It("Should release the rack when the scan task fails to start",
 			func(ctx SpecContext) {
 				cfg := factoryConfig()
@@ -154,6 +176,7 @@ var _ = Describe("Factory", func() {
 			first := newTask(ctx, sift.ScanTaskType, cfg)
 			second := newTask(ctx, sift.ScanTaskType, cfg)
 			dt := MustSucceed(f.ConfigureTask(ctx, first, driver.NoCommand))
+			StartRun(dt.Run)
 			Expect(f.ConfigureTask(ctx, second, driver.NoCommand)).Error().To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("the rack already has a Sift scan task")),
@@ -161,9 +184,11 @@ var _ = Describe("Factory", func() {
 			By("Reconfiguring the scan task that runs")
 			Expect(dt.Stop()).To(Succeed())
 			dt = MustSucceed(f.ConfigureTask(ctx, first, driver.NoCommand))
+			StartRun(dt.Run)
 			Expect(dt.Stop()).To(Succeed())
 			By("Running the other scan task once the first stops")
 			dt = MustSucceed(f.ConfigureTask(ctx, second, driver.NoCommand))
+			StartRun(dt.Run)
 			Expect(dt.Stop()).To(Succeed())
 		})
 
@@ -172,6 +197,7 @@ var _ = Describe("Factory", func() {
 				t := newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 50})
 				dt := MustSucceed(f.ConfigureTask(ctx, t, cmdKey))
 				DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+				StartRun(dt.Run)
 				stat, err := taskStatus(ctx, t)
 				Expect(errors.Skip(err, query.ErrNotFound)).To(Succeed())
 				Expect(stat.Details.Running).To(Equal(running))
@@ -186,13 +212,16 @@ var _ = Describe("Factory", func() {
 				first := newTask(ctx, sift.ScanTaskType, cfg)
 				second := newTask(ctx, sift.ScanTaskType, cfg)
 				old := MustSucceed(f.ConfigureTask(ctx, first, driver.NoCommand))
+				StartRun(old.Run)
 				built := MustSucceed(f.ConfigureTask(ctx, first, driver.NoCommand))
+				StartRun(built.Run)
 				Expect(old.Stop()).To(Succeed())
 				Expect(f.ConfigureTask(ctx, second, driver.NoCommand)).Error().
 					To(MatchError(ContainSubstring("the rack already has a Sift scan task")))
 				Expect(built.Stop()).To(Succeed())
 				By("Releasing the rack when the last instance stops")
 				dt := MustSucceed(f.ConfigureTask(ctx, second, driver.NoCommand))
+				StartRun(dt.Run)
 				Expect(dt.Stop()).To(Succeed())
 			})
 	})
@@ -212,6 +241,7 @@ var _ = Describe("Factory", func() {
 			t = newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 50})
 			dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
 			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+			StartRun(dt.Run)
 		})
 
 		exec := func(ctx context.Context, typ string, args any) task.Status {
@@ -377,6 +407,30 @@ var _ = Describe("Factory", func() {
 					Expect(
 						stat.Description,
 					).To(ContainSubstring("has ended or does not exist"))
+				})
+
+			It("Should offer a hybrid post-quantum key exchange to a remote URI",
+				func(ctx SpecContext) {
+					tlsServer := httptest.NewUnstartedServer(http.NotFoundHandler())
+					tlsServer.Config.ErrorLog = log.New(io.Discard, "", 0)
+					tlsServer.TLS = &tls.Config{NextProtos: []string{"h2"}}
+					curves := RecordCurves(tlsServer.TLS)
+					tlsServer.StartTLS()
+					DeferCleanup(tlsServer.Close)
+					_, port := MustSucceed2(
+						net.SplitHostPort(tlsServer.Listener.Addr().String()),
+					)
+					// The trailing dot skips the plaintext shortcut for a local host.
+					stat := testConnection(ctx, sift.Properties{
+						URI:    net.JoinHostPort("localhost.", port),
+						APIKey: createAPIKey(ctx, fakeKey),
+					})
+					Expect(stat.Variant).To(Equal(status.VariantError))
+					Expect(stat.Description).To(ContainSubstring("certificate"))
+					Eventually(curves).Should(SatisfyAll(
+						Not(BeEmpty()),
+						HaveEach(tls.X25519MLKEM768),
+					))
 				})
 
 			It("Should fail for a connection with no address", func(ctx SpecContext) {

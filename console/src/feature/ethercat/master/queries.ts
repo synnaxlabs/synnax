@@ -18,7 +18,7 @@ const BASE_QUERY = { includeStatus: true } as const;
 export type RetrieveQuery = ethercat.master.RetrieveSingleParams;
 
 /** The EtherCAT master with the key, with its status. */
-export const { useResult: useRetrieve } = Flux.createRetrieve<
+export const { use: useSuspended, useResult: useRetrieve } = Flux.createRetrieve<
   RetrieveQuery,
   ethercat.master.Master
 >({
@@ -28,6 +28,20 @@ export const { useResult: useRetrieve } = Flux.createRetrieve<
   onChange: ({ client, query }, handler) =>
     client.ethercat.masters.watch(query).onChange(handler),
   getCached: ({ client, query }) => client.ethercat.masters.watch(query).getCached(),
+});
+
+/** The EtherCAT masters that the request selects. */
+export const { useResult: useRetrieveMultiple } = Flux.createRetrieve<
+  ethercat.master.RetrieveRequest,
+  ethercat.master.Master[]
+>({
+  name: "EtherCAT masters",
+  retrieve: async ({ client, query }) =>
+    (await client.ethercat.masters.watch(query).retrieve()).records,
+  onChange: ({ client, query }, handler) =>
+    client.ethercat.masters.watch(query).onChange((w) => handler(w?.records)),
+  getCached: ({ client, query }) =>
+    client.ethercat.masters.watch(query).getCached()?.records,
 });
 
 export interface RenameParams extends Pick<ethercat.master.Master, "key" | "name"> {}

@@ -11,6 +11,7 @@ package lsp
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -118,7 +119,7 @@ var completions = []completionInfo{
 		Category: categoryType,
 	},
 	{
-		Label:    "string",
+		Label:    parser.LiteralSTR,
 		Detail:   "String type",
 		Doc:      "Immutable UTF-8 string",
 		Kind:     protocol.CompletionItemKindClass,
@@ -142,12 +143,6 @@ var completions = []completionInfo{
 		Detail:   "Boolean false",
 		Kind:     protocol.CompletionItemKindConstant,
 		Category: categoryValue,
-	},
-	{
-		Label:    "timestamp",
-		Detail:   "Timestamp type",
-		Kind:     protocol.CompletionItemKindClass,
-		Category: categoryType,
 	},
 	{
 		Label:    parser.LiteralSERIES,
@@ -287,11 +282,11 @@ var completions = []completionInfo{
 	},
 	{
 		Label:        parser.LiteralNEXT,
-		Detail:       "next statement",
-		Doc:          "Transitions to a stage unconditionally",
-		Insert:       "next ${1:stage}",
+		Detail:       "next transition target",
+		Doc:          "Goes to the next stage, or completes the sequence from its last step",
+		Insert:       "next",
 		Kind:         protocol.CompletionItemKindKeyword,
-		InsertFormat: protocol.InsertTextFormatSnippet,
+		InsertFormat: protocol.InsertTextFormatPlainText,
 		Category:     categoryStageKeyword,
 	},
 	{
@@ -575,6 +570,8 @@ func allowedCategories(
 		if statementStart {
 			allowed |= categoryStageKeyword
 		}
+	default:
+		panic(fmt.Sprintf("unknown nesting kind %d", nesting))
 	}
 	return allowed
 }
@@ -716,6 +713,8 @@ func getAllowedCategories(ctx CompletionContext) completionCategory {
 		return categoryValue | categoryFunction
 	case ContextUnknown, ContextComment, ContextInputParamName, ContextInputParamValue,
 		contextAuthorityEntry, contextImportPath, ContextNone:
+	default:
+		panic(fmt.Sprintf("unknown completion context %d", ctx))
 	}
 	return categoryFunction | categoryUnit | categoryValue
 }
@@ -1112,7 +1111,7 @@ func (s *Server) resolveFunctionType(
 		if scope == nil {
 			continue
 		}
-		sym, err := scope.Resolve(ctx, name, symbol.WithoutUsageTracking)
+		sym, err := scope.ResolveCallee(ctx, name, "", symbol.WithoutUsageTracking)
 		if err == nil &&
 			(sym.Type.Kind == types.KindFunction || sym.IsParameterized()) {
 			return sym.Type, true

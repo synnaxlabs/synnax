@@ -164,14 +164,9 @@ func (s MapTargetedSender[M]) Close() error {
 // receives a batch of values, resolves their target addresses through a
 // BatchSwitchFunc, and sends them on their merry way.
 type BatchSwitchSender[I, O freighter.Payload] struct {
-	Senders targetedSender[O]
+	Senders MapTargetedSender[O]
 	Switch  confluence.BatchSwitchFunc[I, O]
 	confluence.UnarySink[I]
-}
-
-type targetedSender[M freighter.Payload] interface {
-	Send(ctx context.Context, target address.Address, msg M) error
-	Close() error
 }
 
 func (bsw *BatchSwitchSender[I, O]) Flow(

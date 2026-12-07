@@ -11,12 +11,14 @@ package channel_test
 
 import (
 	"fmt"
+	"runtime"
 	"testing"
 
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -34,6 +36,9 @@ func BenchmarkWriterCreate(b *testing.B) {
 			db := env.db
 			chs := make([]channel.Channel, batch)
 			b.ReportAllocs()
+			// The setup leaves garbage, and its collection would otherwise run in the
+			// timed loop.
+			runtime.GC()
 			b.ResetTimer()
 			for i := range b.N {
 				for j := range chs {
@@ -66,6 +71,7 @@ func BenchmarkWriterRename(b *testing.B) {
 		b.Fatal(err)
 	}
 	b.ReportAllocs()
+	runtime.GC()
 	b.ResetTimer()
 	for i := range b.N {
 		name := fmt.Sprintf("rename_%d", i+1)
@@ -94,6 +100,7 @@ func BenchmarkWriterMove(b *testing.B) {
 	}
 	targets := []*group.Key{&g.Key, nil}
 	b.ReportAllocs()
+	runtime.GC()
 	b.ResetTimer()
 	for i := range b.N {
 		if err = env.db.WithTx(b.Context(), func(tx gorp.Tx) error {
@@ -110,7 +117,10 @@ func BenchmarkOpenService(b *testing.B) {
 	gomega.RegisterTestingT(b)
 	ctx := b.Context()
 	node := testutil.OpenNode(ctx)
-	groupSvc, err := group.OpenService(ctx, group.ServiceConfig{DB: node.DB})
+	groupSvc, err := group.OpenService(
+		ctx,
+		group.ServiceConfig{DB: node.DB, NameRules: channeltestutil.NameRules()},
+	)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -128,7 +138,9 @@ func BenchmarkOpenService(b *testing.B) {
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 	}
 	open := func() *channel.Service {
 		svc, err := channel.OpenService(ctx, cfg)
@@ -143,6 +155,7 @@ func BenchmarkOpenService(b *testing.B) {
 		b.Fatal(err)
 	}
 	b.ReportAllocs()
+	runtime.GC()
 	b.ResetTimer()
 	for i := range b.N {
 		svc = open()

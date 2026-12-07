@@ -33,12 +33,6 @@ var _ = Describe("Handler", func() {
 		) (device.CreateResponse, error) {
 			return device.CreateResponse{}, nil
 		})
-		transport.NIDeviceUpdate.BindHandler(func(
-			context.Context,
-			device.UpdateRequest,
-		) (device.UpdateResponse, error) {
-			return device.UpdateResponse{}, nil
-		})
 		transport.NIDeviceDelete.BindHandler(func(
 			context.Context,
 			device.DeleteRequest,
@@ -96,41 +90,6 @@ var _ = Describe("Handler", func() {
 		Expect(*received.Where.ResourceName.Eq).To(Equal("{GUID}"))
 		Expect(received.IncludeStatus).To(BeTrue())
 		Expect(res.Devices[0].Key).To(Equal(key.String()))
-	})
-
-	It("Should update the identity group of a device", func(ctx SpecContext) {
-		key := uuid.New()
-		var received device.UpdateRequest
-		transport.NIDeviceUpdate.BindHandler(func(
-			_ context.Context,
-			req device.UpdateRequest,
-		) (device.UpdateResponse, error) {
-			received = req
-			return device.UpdateResponse{Device: svcdevice.Device{
-				Key:          req.Key,
-				Rack:         rack.NewKey(1, 2),
-				Name:         "Stored",
-				ResourceName: "{GUID}",
-				Model:        "NI 9205",
-			}}, nil
-		})
-		update := svcdevice.Update{Variant: svcdevice.IdentityUpdate{
-			Identity: svcdevice.Identity{
-				Rack:         rack.NewKey(1, 2),
-				Serial:       new("01A"),
-				ResourceName: "{GUID}",
-				Model:        "NI 9205",
-			},
-		}}
-		pbUpdate := MustSucceed(devicepb.UpdateToPB(update))
-		res := MustSucceed(grpcdevice.NewNIDeviceUpdateServiceClient(conn).Exec(
-			ctx,
-			&grpcdevice.UpdateRequest{Key: key.String(), Update: pbUpdate},
-		))
-		Expect(received.Key).To(Equal(key))
-		Expect(received.Update).To(Equal(update))
-		Expect(res.Device.Key).To(Equal(key.String()))
-		Expect(res.Device.Name).To(Equal("Stored"))
 	})
 
 	It("Should dispatch actions to a device", func(ctx SpecContext) {
@@ -221,32 +180,6 @@ var _ = Describe("Handler", func() {
 				ctx,
 				&grpcdevice.CreateRequest{Devices: []*devicepb.Device{pbDev}},
 			)).Error().To(MatchError(ContainSubstring("unrecognized status.Variant")))
-		},
-	)
-
-	It("Should reject an update with an invalid device key", func(ctx SpecContext) {
-		Expect(grpcdevice.NewNIDeviceUpdateServiceClient(conn).Exec(
-			ctx,
-			&grpcdevice.UpdateRequest{Key: "not-a-uuid"},
-		)).Error().To(MatchError(ContainSubstring("invalid uuid")))
-	})
-
-	It(
-		"Should reject a configuration update with an out of range port",
-		func(ctx SpecContext) {
-			Expect(grpcdevice.NewNIDeviceUpdateServiceClient(conn).Exec(
-				ctx,
-				&grpcdevice.UpdateRequest{
-					Key: uuid.New().String(),
-					Update: &devicepb.Update{Variant: &devicepb.Update_Configuration{
-						Configuration: &devicepb.Configuration{
-							CounterInput: map[uint32]*devicepb.CounterInputChannels{
-								65536: {},
-							},
-						},
-					}},
-				},
-			)).Error().To(MatchError(ContainSubstring("out of range")))
 		},
 	)
 

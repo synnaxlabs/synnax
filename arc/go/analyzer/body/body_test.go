@@ -1444,14 +1444,14 @@ var _ = Describe("Parameters", func() {
 				stage vent {
 				}
 			}
-		`, "undefined symbol: main.vent"),
+		`, "main.vent does not exist"),
 		Entry("a parameter read by qualified name from outside", `
 			sequence main(limit f64) {
 				stage press {
 				}
 			}
 			main.limit -> valve_cmd
-		`, "undefined symbol: main.limit"),
+		`, "main.limit does not exist"),
 	)
 
 	It("Should give the sequence type its inputs", func(bCtx SpecContext) {

@@ -15,7 +15,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
@@ -27,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -95,7 +95,7 @@ var _ = Describe("Writer", func() {
 			series[i] = telem.NewSeriesSecondsTSV(1, 30)
 		}
 		live := MustSucceed(writerSvc.Open(ctx, writer.Config{
-			ControlSubject: testSubject,
+			ControlSubject: control.Subject{Key: "live", Name: "Live"},
 			Keys:           keys[:1],
 			Start:          10 * telem.SecondTS,
 			Sync:           new(true),
@@ -112,6 +112,7 @@ var _ = Describe("Writer", func() {
 		Expect(fill.Commit()).Error().To(And(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("cannot write to time range")),
+			MatchError(ContainSubstring("because writer [Live]<live> holds it")),
 		))
 		Expect(fill.Close()).To(MatchError(validate.ErrValidation))
 		Expect(live.Close()).To(Succeed())
@@ -306,7 +307,10 @@ var _ = Describe("Writer", func() {
 					},
 				))).Error().To(And(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("invalid key")),
+					MatchError(fmt.Sprintf(
+						"channel <%d>: not opened by the writer: validation error",
+						other.Key(),
+					)),
 				))
 				Expect(w.Close()).To(MatchError(validate.ErrValidation))
 			},
@@ -367,7 +371,7 @@ var _ = Describe("Writer", func() {
 				ControlSubject: testSubject,
 				Keys:           keys,
 				Start:          12 * telem.SecondTS,
-				Mode:           cesium.WriterModePersistOnly,
+				Mode:           writer.ModePersistOnly,
 				Sync:           new(true),
 			}))
 			Expect(fill.Write(frameAt(keys, 12, 13))).To(BeTrue())
@@ -394,7 +398,7 @@ var _ = Describe("Writer", func() {
 				ControlSubject:   testSubject,
 				Keys:             keys,
 				Start:            1 * telem.SecondTS,
-				Mode:             cesium.WriterModePersistOnly,
+				Mode:             writer.ModePersistOnly,
 				EnableAutoCommit: new(false),
 				Sync:             new(true),
 			}))
@@ -402,6 +406,7 @@ var _ = Describe("Writer", func() {
 			Expect(fill.EndDomain(channel.Keys{idx.Key()})).Error().To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("cannot write to time range")),
+				MatchError(ContainSubstring("because writer ")),
 			))
 			Expect(fill.Close()).To(MatchError(validate.ErrValidation))
 			Expect(live.Close()).To(Succeed())
@@ -411,14 +416,14 @@ var _ = Describe("Writer", func() {
 			func(
 				ctx SpecContext,
 				indexes func(data, other channel.Channel) channel.Keys,
-				message string,
+				message func(data, other channel.Channel) string,
 			) {
 				idx, data := createIndexed(ctx, telem.Int64T)
 				other, _ := createIndexed(ctx, telem.Int64T)
 				w := openWriter(ctx, channel.Keys{idx.Key(), data.Key()})
 				Expect(w.EndDomain(indexes(data, other))).Error().To(And(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(message)),
+					MatchError(ContainSubstring(message(data, other))),
 				))
 				Expect(w.Close()).To(MatchError(validate.ErrValidation))
 			},
@@ -427,24 +432,59 @@ var _ = Describe("Writer", func() {
 				func(data, _ channel.Channel) channel.Keys {
 					return channel.Keys{data.Key()}
 				},
-				"is not an index",
+				func(data, _ channel.Channel) string {
+					return fmt.Sprintf(
+						"channel <%d>: not an index: validation error",
+						data.Key(),
+					)
+				},
 			),
 			Entry(
 				"a key the writer was not opened with",
 				func(_, other channel.Channel) channel.Keys {
 					return channel.Keys{other.Key()}
 				},
-				"invalid key",
+				func(_, other channel.Channel) string {
+					return fmt.Sprintf(
+						"channel <%d>: not opened by the writer: validation error",
+						other.Key(),
+					)
+				},
 			),
 			Entry(
 				"no keys",
 				func(_, _ channel.Channel) channel.Keys { return nil },
-				"no indexes",
+				func(_, _ channel.Channel) string { return "no indexes" },
 			),
 		)
 	})
 
 	Describe("Series Validation", func() {
+		It("Should name the channel of a series with the wrong data type by its key",
+			func(ctx SpecContext) {
+				idxCh, dataCh := createIndexed(ctx, telem.Int64T)
+				w := MustSucceed(writerSvc.Open(ctx, writer.Config{
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{idxCh.Key(), dataCh.Key()},
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+				}))
+				Expect(w.Write(frame.NewMulti(
+					[]channel.Key{idxCh.Key(), dataCh.Key()},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(10),
+						telem.NewSeriesV(1.0),
+					},
+				))).Error().To(MatchError(fmt.Sprintf(
+					"channel <%d>: expected data type int64, got float64: "+
+						"validation error",
+					dataCh.Key(),
+				)))
+				Expect(MustBeOk(errors.AsType[distchannel.Error](w.Close())).Key).
+					To(Equal(dataCh.Key()))
+			},
+		)
+
 		DescribeTable("Should reject series that are invalid for their channel",
 			func(ctx SpecContext, dataType telem.DataType, series telem.Series) {
 				idxCh, dataCh := createIndexed(ctx, dataType)
@@ -539,11 +579,15 @@ var _ = Describe("Writer", func() {
 			telem.NewSeriesV[float32](1, 2),
 			telem.NewSeriesV[int64](3, 4),
 		}))).To(BeTrue())
+		// The session relays the stored channels and the leased virtual channel in one
+		// frame.
 		Eventually(out.Outlet()).Should(Receive(&res))
+		written := res.Frame
+		Expect(written.Count()).To(Equal(len(keys)))
 		clock := uint32(idxCh.Key())
-		Expect(res.Frame.Get(idxCh.Key()).Series[0].Clock).To(Equal(clock))
-		Expect(res.Frame.Get(dataCh.Key()).Series[0].Clock).To(Equal(clock))
-		Expect(res.Frame.Get(virtualCh.Key()).Series[0].Clock).To(BeZero())
+		Expect(written.Get(idxCh.Key()).Series[0].Clock).To(Equal(clock))
+		Expect(written.Get(dataCh.Key()).Series[0].Clock).To(Equal(clock))
+		Expect(written.Get(virtualCh.Key()).Series[0].Clock).To(BeZero())
 	})
 
 	It("Should replace a clock that a written series brings with its channel's index",

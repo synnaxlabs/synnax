@@ -37,6 +37,7 @@ import {
   createHarness,
   createLicense,
   createOrganization,
+  expectError,
   type Harness,
   readKey,
   STAFF_ORG_ID,
@@ -87,16 +88,6 @@ describe("license routes", () => {
 
   const collect = async (code: string): Promise<Response> =>
     await call(handoffRoute, { headers: { authorization: `Bearer ${code}` } });
-
-  const expectError = async (
-    res: Response,
-    status: number,
-    error: string,
-    code?: string,
-  ): Promise<void> => {
-    expect(res.status).toBe(status);
-    expect(await body(res)).toEqual(code == null ? { error } : { error, code });
-  };
 
   const licenses = async (): Promise<schema.License[]> =>
     await store.query.select().from(schema.license);
@@ -733,7 +724,7 @@ describe("license routes", () => {
       );
     });
 
-    it("should answer the license key, the activation, and the file name", async () => {
+    it("should answer the license key, the activation, and the filename", async () => {
       h.signIn(MEMBER);
       const res = await post(MACHINE);
       expect(res.status).toBe(200);

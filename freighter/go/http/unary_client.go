@@ -32,14 +32,14 @@ import (
 type UnaryClientConfig struct {
 	// Encoder encodes outgoing requests. Sets the Content-Type header.
 	//
-	// [REQUIRED]
+	// [OPTIONAL] - Defaults to json.Codec.
 	Encoder xhttp.Encoder
 	// Decoders are the codecs the client can decode responses from. Drives the Accept
 	// header for content negotiation; the response is decoded with whichever Decoder
 	// matches the response Content-Type. Servers write errors as JSON, so a client must
 	// include a JSON decoder to read them.
 	//
-	// [REQUIRED] - At least one decoder must be supplied.
+	// [OPTIONAL] - Defaults to [json.Codec].
 	Decoders []xhttp.Decoder
 	// Errors decodes the errors that the server returns.
 	//

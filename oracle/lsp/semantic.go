@@ -17,6 +17,7 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/oracle/parser"
 	"github.com/synnaxlabs/x/lsp"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
 	"go.lsp.dev/protocol"
 )
@@ -110,7 +111,7 @@ func extractSemanticTokens(content string) []uint32 {
 			continue
 		}
 		tokens = append(tokens, lsp.Token{
-			Line:      uint32(t.GetLine() - 1),
+			Line:      xmath.MustNarrow[uint32](t.GetLine() - 1),
 			StartChar: utf16Len(string([]rune(lines[t.GetLine()-1])[:t.GetColumn()])),
 			Length:    utf16Len(t.GetText()),
 			TokenType: *tokenType,
@@ -124,7 +125,7 @@ func utf16Len(s string) uint32 {
 	for _, r := range s {
 		n += utf16.RuneLen(r)
 	}
-	return uint32(n)
+	return xmath.MustNarrow[uint32](n)
 }
 
 // followedBy reports whether the token after tokens[i] has type typ.
@@ -147,7 +148,7 @@ func mapTokenType(antlrType int, text string, prevWasAt, nameStart bool) *uint32
 	case parser.OracleLexerSTRING_LIT:
 		tokenType = semanticTokenTypeString
 	case parser.OracleLexerINT_LIT, parser.OracleLexerFLOAT_LIT,
-		parser.OracleLexerDURATION_LIT:
+		parser.OracleLexerDURATION_LIT, parser.OracleLexerRATE_LIT:
 		tokenType = semanticTokenTypeNumber
 	case parser.OracleLexerBOOL_LIT:
 		tokenType = semanticTokenTypeKeyword

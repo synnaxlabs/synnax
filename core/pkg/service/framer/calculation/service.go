@@ -239,7 +239,7 @@ func (s *Service) rejectDefinition(
 		Name:        ch.Name,
 		Variant:     status.VariantError,
 		Message:     message,
-		Description: err.Error(),
+		Description: s.cfg.Channel.NameErrors(ctx, err, nil).Error(),
 		Time:        telem.Now(),
 	}
 	s.cfg.L.Warn(st.String())

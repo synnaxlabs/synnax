@@ -58,7 +58,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const flowSpeed = Math.max(1, flow.timeRange.span.seconds / FLOW_SHOWN.seconds);
 
     await pinClock(session);
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     await session.click(page.getByText("Oxidizer", { exact: true }).first());
     const plot = page.locator(".pluto-line-plot:visible").first();
     await session.waitFor(plot);

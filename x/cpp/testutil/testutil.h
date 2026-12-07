@@ -421,7 +421,7 @@ namespace x::testutil {
 /// @brief Helper function for ASSERT_NIL_P macro that works with MSVC
 /// @tparam Pair The pair type (automatically deduced)
 /// @param pair_result The pair to check
-/// @param file The source file name
+/// @param file The source filename
 /// @param line The source line number
 /// @return The first element of the pair (the result value) if successful
 template<typename Pair>
@@ -445,7 +445,7 @@ auto assert_nil_p(Pair &&pair_result, const char *file, const int line)
 /// @tparam Pair The pair type (automatically deduced)
 /// @param pair_result The pair to check
 /// @param expected The expected error
-/// @param file The source file name
+/// @param file The source filename
 /// @param line The source line number
 /// @return The first element of the pair (the result value) if error matches
 template<typename Pair>

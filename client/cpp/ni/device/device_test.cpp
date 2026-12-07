@@ -56,21 +56,6 @@ TEST(Client, RetrievesByResourceName) {
     ASSERT_EQ(got.key, dev.key);
 }
 
-/// @brief it should write the identity group and keep the name as stored.
-TEST(Client, UpdatesIdentityAndKeepsName) {
-    const auto client = new_test_client();
-    const auto [dev, r] = create_device(client, x::uuid::create().to_string());
-    IdentityUpdate identity;
-    identity.rack = r.key;
-    const auto serial = x::uuid::create().to_string();
-    identity.serial = serial;
-    identity.resource_name = dev.resource_name;
-    identity.model = "9205";
-    const auto got = ASSERT_NIL_P(client.ni.devices.update(dev.key, Update(identity)));
-    ASSERT_EQ(got.serial, serial);
-    ASSERT_EQ(got.name, "NI 9205");
-}
-
 /// @brief it should delete a device.
 TEST(Client, Deletes) {
     const auto client = new_test_client();
@@ -99,29 +84,6 @@ TEST(Client, CreatesListInOrder) {
         const auto got = ASSERT_NIL_P(client.ni.devices.retrieve(dev.key));
         ASSERT_EQ(got.name, dev.name);
     }
-}
-
-/// @brief it should write the configuration group and keep the identity as stored.
-TEST(Client, UpdatesConfigurationAndKeepsIdentity) {
-    const auto client = new_test_client();
-    const auto [dev, r] = create_device(client, x::uuid::create().to_string());
-    ConfigurationUpdate configuration;
-    configuration.name = "Thermocouples";
-    configuration.identifier = "tc";
-    const auto ch = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("ni_device_port"),
-        x::telem::FLOAT64_T,
-        true
-    ));
-    configuration.analog_input.channels[0] = ch.key;
-    const auto got = ASSERT_NIL_P(
-        client.ni.devices.update(dev.key, Update(configuration))
-    );
-    ASSERT_EQ(got.name, "Thermocouples");
-    ASSERT_EQ(got.identifier, "tc");
-    ASSERT_EQ(got.resource_name, dev.resource_name);
-    ASSERT_EQ(got.model, "9205");
-    ASSERT_EQ(got.analog_input.channels.at(0), ch.key);
 }
 
 /// @brief it should reject a retrieve of one device with a limit.

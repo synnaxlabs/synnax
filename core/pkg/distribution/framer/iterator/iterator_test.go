@@ -339,6 +339,62 @@ var _ = Describe("Time", func() {
 		})
 		Expect(fr.KeysSlice()).To(Equal([]channel.Key{data.Key()}))
 	})
+
+	It("Should send a requested index at the alignments of each series that it times "+
+		"in a read of a fixed span", func(ctx SpecContext) {
+		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
+			Keys:   channel.Keys{index.Key(), data.Key()},
+			Bounds: telem.TimeRangeMax,
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		var timed int
+		for iter.Next(2 * telem.Second) {
+			fr := iter.Value()
+			for _, s := range fr.Get(data.Key()).Series {
+				Expect(fr.Get(index.Key()).Series).To(ContainElement(WithTransform(
+					telem.Series.AlignmentBounds,
+					Equal(s.AlignmentBounds()),
+				)))
+				timed++
+			}
+		}
+		Expect(iter.Close()).To(Succeed())
+		Expect(timed).To(Equal(2))
+	})
+
+	It("Should send each sample of a requested index once beside a key it times", func(
+		ctx SpecContext,
+	) {
+		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
+			Keys:           channel.Keys{index.Key()},
+			Start:          5 * telem.SecondTS,
+			Sync:           new(true),
+			ControlSubject: testSubject,
+		}))
+		Expect(w.Write(frame.NewUnary(
+			index.Key(),
+			telem.NewSeriesSecondsTSV(5, 6, 7),
+		))).To(BeTrue())
+		MustCommit(w)
+		Expect(w.Close()).To(Succeed())
+		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
+			Keys:      channel.Keys{index.Key(), data.Key()},
+			Bounds:    telem.TimeRangeMax,
+			ChunkSize: 3,
+		}))
+		var fr frame.Frame
+		Expect(iter.SeekFirst()).To(BeTrue())
+		for iter.Next(iterator.AutoSpan) {
+			fr = fr.Extend(iter.Value())
+		}
+		Expect(iter.Close()).To(Succeed())
+		Expect(fr.Get(index.Key()).Data()).To(Equal(
+			telem.NewSeriesSecondsTSV(5, 6, 7, 10, 11, 12).Data,
+		))
+		Expect(fr.Get(data.Key()).Data()).To(Equal(
+			telem.NewSeriesV[float32](1, 2, 3).Data,
+		))
+	})
 })
 
 type scenario struct {

@@ -10,6 +10,7 @@
 package storage_test
 
 import (
+	"math/rand/v2"
 	"os"
 	"path"
 	"path/filepath"
@@ -25,6 +26,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/io/fs/testutil/pebblefs"
 	"github.com/synnaxlabs/x/query"
@@ -68,7 +70,7 @@ var _ = Describe("storage", func() {
 		}))
 		StartRun(l.Run)
 		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
-			Key: 1, Name: "time", IsIndex: true, DataType: telem.TimestampT,
+			Key: 1, IsIndex: true, DataType: telem.TimestampT,
 		})).To(Succeed())
 		Expect(kvFS.Stat(path.Join("data", "LOCK"))).Error().ToNot(HaveOccurred())
 		Expect(MustSucceed(kvFS.List(path.Join("data", "kv")))).ToNot(BeEmpty())
@@ -113,6 +115,32 @@ var _ = Describe("storage", func() {
 		),
 	)
 
+	It("Should give each error that the time-series engine survives to the error "+
+		"handler", func(ctx SpecContext) {
+		tsFS := WrapFaultyFS(xfs.NewMem())
+		errs := make(chan error, 1)
+		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname:      "data",
+			Version:      "0.0.0",
+			KVFS:         vfs.NewMem(),
+			TSFS:         tsFS,
+			ErrorHandler: func(err error) { errs <- err },
+		}))
+		StartRun(l.Run)
+		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
+			Key: 1, IsIndex: true, DataType: telem.TimestampT,
+		})).To(Succeed())
+		tsFS.SetOptions(WithFailRemove())
+		Expect(l.TS.Delete([]cesium.ChannelKey{1})).To(Succeed())
+		Eventually(errs).Should(Receive(SatisfyAll(
+			MatchError(ErrFault),
+			MatchError(ContainSubstring(
+				"failed to remove the files of a deleted channel",
+			)),
+		)))
+		tsFS.SetOptions()
+	})
+
 	It("Should open and log a warning when a sync of the storage directory fails", func(
 		ctx SpecContext,
 	) {
@@ -132,6 +160,56 @@ var _ = Describe("storage", func() {
 		fields := entries[0].ContextMap()
 		Expect(fields).To(HaveKeyWithValue("dir", "data"))
 		Expect(fields).To(HaveKeyWithValue("error", syscall.EIO.Error()))
+	})
+
+	It("Should open the time-series engine on the pointer log when it is enabled", func(
+		ctx SpecContext,
+	) {
+		tsFS := xfs.NewMem()
+		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname:           "data",
+			Version:           "0.0.0",
+			KVFS:              vfs.NewMem(),
+			TSFS:              tsFS,
+			Random:            rand.NewPCG(1, 2),
+			PointerLogEnabled: new(true),
+		}))
+		StartRun(l.Run)()
+		Expect(tsFS.Exists(
+			path.Join("data", "cesium", "0000000000000001.head"),
+		)).To(BeTrue())
+	})
+
+	It("Should make each log file of the pointer log the log file size of the config",
+		func(ctx SpecContext) {
+			tsFS := xfs.NewMem()
+			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+				Dirname:           "data",
+				Version:           "0.0.0",
+				KVFS:              vfs.NewMem(),
+				TSFS:              tsFS,
+				Random:            rand.NewPCG(1, 2),
+				PointerLogEnabled: new(true),
+				LogFileSize:       8 << 20,
+			}))
+			StartRun(l.Run)()
+			info := MustSucceed(tsFS.Stat(
+				path.Join("data", "cesium", "0000000000000001.log"),
+			))
+			Expect(info.Size()).To(Equal(int64(8 << 20)))
+		})
+
+	It("Should refuse a log file size below the minimum of the pointer log", func(
+		ctx SpecContext,
+	) {
+		Expect(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname:           "data",
+			Version:           "0.0.0",
+			KVFS:              vfs.NewMem(),
+			TSFS:              xfs.NewMem(),
+			PointerLogEnabled: new(true),
+			LogFileSize:       1 << 20,
+		})).Error().To(MatchError(ContainSubstring("log file size 1048576")))
 	})
 
 	Describe("Run", func() {
@@ -369,4 +447,14 @@ var _ = Describe("storage", func() {
 			),
 		)
 	})
+})
+
+var _ = Describe("Layout", func() {
+	It("Should name each file and directory that a layer writes in its directory",
+		func(ctx SpecContext) {
+			dir := GinkgoT().TempDir()
+			openAt(ctx, dir, "0.59.0")
+			Expect(entries(dir)).ToNot(BeEmpty())
+			Expect(storage.Layout()).To(ContainElements(entries(dir)))
+		})
 })

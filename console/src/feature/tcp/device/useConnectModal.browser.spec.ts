@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { TCP } from "@/feature/tcp";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { createRunningRack, createTestDevice } from "@/platform/device/testutil";
-import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
 
 const client = createTestClient();
@@ -51,7 +51,7 @@ describe("TCP.Device.useConnectModal", () => {
       target: { value: " fe80::1\n" },
     });
     commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("0"), "5030");
-    pressSaveTrigger();
+    pressSubmit();
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
     expect(await client.devices.retrieve({ key })).toMatchObject({
@@ -69,6 +69,35 @@ describe("TCP.Device.useConnectModal", () => {
     );
   });
 
+  it("should keep the channels that deploys stored when it saves an existing device", async () => {
+    const rack = await createRunningRack(client, TCP.Device.INTEGRATION_KEY);
+    const read = { "entry_1#message": { index: 7, channels: { "/flow_rate": 8 } } };
+    const write = { "target_1#field_1": 9 };
+    const dev = await createTestDevice(
+      client,
+      {
+        make: TCP.Device.MAKE,
+        model: TCP.Device.MAKE,
+        rack: rack.key,
+        properties: { host: "10.0.0.7", port: 5030, read, write },
+      },
+      TCP.Device.SCHEMAS,
+    );
+    const { result } = await renderModalOpener(
+      TCP.Device.useConnectModal,
+      [{ deviceKey: dev.key }],
+      { client },
+    );
+    commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("5030"), "5031");
+    pressSubmit();
+    await result();
+    const saved = await client.devices.retrieve({
+      key: dev.key,
+      schemas: TCP.Device.SCHEMAS,
+    });
+    expect(saved.properties).toMatchObject({ port: 5031, read, write });
+  });
+
   it("should show that a blank host is required at its input", async () => {
     const rack = await createRunningRack(client, TCP.Device.INTEGRATION_KEY);
     await renderModalOpener(TCP.Device.useConnectModal, [{ rack: rack.key }], {
@@ -80,7 +109,7 @@ describe("TCP.Device.useConnectModal", () => {
     fireEvent.change(screen.getByPlaceholderText("192.168.1.20"), {
       target: { value: "   " },
     });
-    pressSaveTrigger();
+    pressSubmit();
     expect(await screen.findByText("Host is required")).toBeTruthy();
   });
 

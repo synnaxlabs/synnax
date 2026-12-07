@@ -93,6 +93,103 @@ TYPED_TEST(NumericSeriesTest, testSampleValueConstruction) {
         this->validate_sample_value_ctor(TypeParam{42});
 }
 
+template<typename T>
+class FixedSeriesAccessTest : public ::testing::Test {};
+
+using FixedTypes = ::testing::Types<
+    uint8_t,
+    uint16_t,
+    uint32_t,
+    uint64_t,
+    int8_t,
+    int16_t,
+    int32_t,
+    int64_t,
+    float,
+    double,
+    bool>;
+
+TYPED_TEST_SUITE(FixedSeriesAccessTest, FixedTypes);
+
+/// @brief it should read back each sample written to a fixed-width series.
+TYPED_TEST(FixedSeriesAccessTest, testWriteAt) {
+    const std::array<TypeParam, 3> vals{
+        std::numeric_limits<TypeParam>::min(),
+        static_cast<TypeParam>(1),
+        std::numeric_limits<TypeParam>::max(),
+    };
+    Series s{DataType::infer<TypeParam>(), vals.size()};
+    for (const auto v: vals)
+        ASSERT_EQ(s.write(v), 1);
+    ASSERT_EQ(s.write(vals[0]), 0);
+    ASSERT_EQ(s.size(), vals.size());
+    for (size_t i = 0; i < vals.size(); i++)
+        ASSERT_EQ(s.at<TypeParam>(static_cast<int>(i)), vals[i]);
+    ASSERT_EQ(s.at<TypeParam>(-1), vals.back());
+    ASSERT_EQ(s.at<TypeParam>(-3), vals.front());
+}
+
+/// @brief it should reject a read before the first or after the last sample.
+TYPED_TEST(FixedSeriesAccessTest, testAtOutOfBounds) {
+    Series s{DataType::infer<TypeParam>(), 2};
+    ASSERT_THROW((void) s.at<TypeParam>(0), std::runtime_error);
+    s.write(static_cast<TypeParam>(1));
+    ASSERT_THROW((void) s.at<TypeParam>(1), std::runtime_error);
+    ASSERT_THROW((void) s.at<TypeParam>(-2), std::runtime_error);
+}
+
+/// @brief it should reject a read or write of a type wider or narrower than the
+/// series data type.
+TYPED_TEST(FixedSeriesAccessTest, testDensityMismatch) {
+    using Other = std::conditional_t<sizeof(TypeParam) == 1, int16_t, int8_t>;
+    Series s{DataType::infer<TypeParam>(), 2};
+    ASSERT_THROW(s.write(Other{1}), std::runtime_error);
+    ASSERT_EQ(s.size(), 0);
+    s.write(static_cast<TypeParam>(1));
+    ASSERT_THROW((void) s.at<Other>(0), std::runtime_error);
+}
+
+/// @brief it should write and read timestamps on a timestamp series.
+TEST(TestSeries, testWriteAtTimeStamp) {
+    Series s{TIMESTAMP_T, 3};
+    ASSERT_EQ(s.write(TimeStamp(10)), 1);
+    ASSERT_EQ(s.write<TimeStamp>(TimeStamp(20)), 1);
+    ASSERT_EQ(s.write(std::int64_t{30}), 1);
+    ASSERT_EQ(s.write(TimeStamp(40)), 0);
+    ASSERT_EQ(s.at<TimeStamp>(0), TimeStamp(10));
+    ASSERT_EQ(s.at<TimeStamp>(-2), TimeStamp(20));
+    ASSERT_EQ(s.at<std::int64_t>(2), 30);
+}
+
+/// @brief it should reject a timestamp read or write on a narrower series.
+TEST(TestSeries, testTimeStampDensityMismatch) {
+    Series s{INT32_T, 2};
+    ASSERT_THROW(s.write(TimeStamp(10)), std::runtime_error);
+    s.write(std::int32_t{1});
+    ASSERT_THROW((void) s.at<TimeStamp>(0), std::runtime_error);
+}
+
+/// @brief it should name both types in the error for a mismatched read.
+TEST(TestSeries, testDensityMismatchMessage) {
+    const Series s(std::vector<double>{1.5});
+    try {
+        (void) s.at<std::int32_t>(0);
+        FAIL() << "expected a density mismatch";
+    } catch (const std::runtime_error &e) {
+        ASSERT_EQ(
+            std::string(e.what()),
+            "cannot access a 4 byte sample on a series of type float64 (8 bytes)"
+        );
+    }
+}
+
+/// @brief it should reject a fixed-width read or write on a variable series.
+TEST(TestSeries, testFixedAccessOnVariable) {
+    Series s(std::vector<std::string>{"a"});
+    ASSERT_THROW((void) s.at<std::uint8_t>(0), std::runtime_error);
+    ASSERT_THROW(s.write(std::uint8_t{1}), std::runtime_error);
+}
+
 //// @brief it should correctly initialize and parse a string series.
 TEST(TestSeries, testStringVectorConstruction) {
     const std::vector<std::string> vals = {"hello", "world"};

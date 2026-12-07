@@ -50,8 +50,8 @@ message Channel {
   // virtual is true if this channel does not store data in the database but can still
   // be used for streaming purposes.
   bool virtual = 7;
-  // built_in is true for a channel that a Core service makes for its own work.
-  bool built_in = 8;
+  // builtin is true for a channel that a Core service makes for its own work.
+  bool builtin = 8;
   // expression is an Arc expression for calculated channels. If set, the channel is
   // automatically configured as virtual.
   string expression = 9;
@@ -65,6 +65,12 @@ message Channel {
   optional .service.status.pb.Status status = 12;
   // group is the group the channel sits in, if any.
   optional string group = 13;
+  // path is the names of the channel's folders from the top, then its name, joined by
+  // '.'. It is filled only when a retrieve request asks for it, and only when the
+  // caller can retrieve every folder on it.
+  optional string path = 15;
+  // description is free text that says what the channel holds.
+  string description = 16;
 }
 
 // Cursor is a position in an order of channels: the sort value and the key of a
@@ -78,7 +84,7 @@ message Cursor {
 
 // Order is a sort of channels.
 message Order {
-  // field is the field to sort by. Records with equal values sort by key.
+  // field is the field to sort by. Records with equal values sort in storage order.
   OrderField field = 1;
   // descending sorts from the greatest value to the least.
   bool descending = 2;
@@ -91,7 +97,7 @@ message RetrieveRequest {
   optional .service.channel.pb.Where where = 1;
   // search_term keeps the channels that match the term, closest match first.
   string search_term = 2;
-  // order sorts the channels. An absent order sorts them by key.
+  // order sorts the channels. An absent order returns them in no set order.
   optional Order order = 3;
   // after starts the channels strictly past this position in their order.
   optional Cursor after = 4;
@@ -99,10 +105,21 @@ message RetrieveRequest {
   optional uint32 limit = 5;
   // include_status includes the status of each record.
   bool include_status = 6;
+  // include_path includes the path of each record.
+  bool include_path = 8;
+  // strict looks up each key, name, and path of the where as the Core does: a name is
+  // the channel of that name at the top level, and a missing one fails as not found. A
+  // strict where holds only key, name, and path matches, at the top level or as the
+  // branches of one or. A strict retrieve takes no search term, order, cursor, or
+  // limit.
+  bool strict = 9;
 }
 
 // RetrieveResponse holds the channels a RetrieveRequest selects.
 message RetrieveResponse {
   // channels are the channels the request selects.
   repeated Channel channels = 1;
+  // seq is the number of the last commit that the retrieve reads. The response holds
+  // each action batch with a seq at or below it.
+  uint64 seq = 2;
 }

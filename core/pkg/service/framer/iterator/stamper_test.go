@@ -232,7 +232,7 @@ var _ = Describe("Read time", func() {
 		}
 		Expect(bounds).To(ContainElement(values[0].AlignmentBounds()))
 	})
-	It("Should read the time of the latest samples when the read requests the index",
+	It("Should read the latest samples of a requested index beside a key it times",
 		func(ctx SpecContext) {
 			iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
 				Keys:      channel.Keys{idx.Key(), d1.Key()},
@@ -245,10 +245,10 @@ var _ = Describe("Read time", func() {
 			Expect(iter.Close()).To(Succeed())
 			values := fr.Get(d1.Key()).Series
 			Expect(values).To(HaveLen(1))
+			Expect(values[0]).To(MatchSeriesDataV[float32](1, 2, 3))
 			stamps := fr.Get(idx.Key()).Series
 			Expect(stamps).To(HaveLen(1))
-			Expect(stamps[0].AlignmentBounds()).To(Equal(values[0].AlignmentBounds()))
-			Expect(stamps[0]).To(MatchSeriesData(telem.NewSeriesSecondsTSV(1, 2, 3)))
+			Expect(stamps[0]).To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)))
 		},
 	)
 

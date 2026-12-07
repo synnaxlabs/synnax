@@ -18,7 +18,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from synnax import channel as channel_, rack as rack_, secret, status as status_, tls
 from synnax.resource import ID
-from x import filter, http, net, telem, validate
+from x import filter, http, net, payload, telem, validate
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -35,7 +35,7 @@ class BaseResponse(BaseModel):
         pointer: Is the JSON Pointer to the value in the response body.
     """
 
-    pointer: str
+    pointer: payload.Pointer
 
 
 class Request(BaseModel):
@@ -48,7 +48,7 @@ class Request(BaseModel):
     """
 
     method: http.Method = "POST"
-    path: str = ""
+    path: http.Path = ""
     query: list[http.QueryParam] = Field(default_factory=list)
 
 
@@ -62,7 +62,7 @@ class ReadRequest(BaseModel):
     """
 
     method: http.Method = "GET"
-    path: str = ""
+    path: http.Path = ""
     query: list[http.QueryParam] = Field(default_factory=list)
 
 
@@ -70,7 +70,7 @@ class Order(BaseModel):
     """Is a sort of servers.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -247,7 +247,7 @@ class Read(BaseModel):
 
     key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
     request: ReadRequest
-    pointer: str = ""
+    pointer: payload.Pointer = ""
     index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
@@ -261,7 +261,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the servers to retrieve. An absent where selects all of them.
         search_term: Keeps the servers that match the term, closest match first.
-        order: Sorts the servers. An absent order sorts them by key.
+        order: Sorts the servers. An absent order returns them in no set order.
         after: Starts the servers strictly past this position in their order.
         limit: Is the most servers to return.
         include_status: Includes the status of each record.
@@ -291,7 +291,7 @@ class HealthCheck(BaseModel):
     """
 
     method: http.Method = "GET"
-    path: str = ""
+    path: http.Path = ""
     headers: list[http.Header] = Field(default_factory=list)
     query_params: list[http.QueryParam] = Field(default_factory=list)
     body: str = ""
@@ -355,9 +355,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         servers: Are the servers the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     servers: list[Server] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

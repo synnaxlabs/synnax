@@ -14,6 +14,7 @@ from playwright.sync_api import expect
 import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import Schematic, Symbol, Value, Valve
+from framework.utils import create_indexed_channel, create_time_index
 
 CHANNEL_NAME = "multi_edit_channel"
 INDEX_NAME = "multi_edit_index"
@@ -41,19 +42,19 @@ def expect_color(symbol: Symbol, rgb: tuple[int, int, int]) -> None:
 class MultiEdit(ConsoleCase):
     """Edit the colors and property groups of several selected symbols at once."""
 
+    def select_style(self, schematic: Schematic, symbols: list[Symbol]) -> None:
+        """Select the symbols and open the Style tab of their properties."""
+        schematic.select(symbols)
+        schematic.open_selection_tab("style")
+
     def setup(self) -> None:
         super().setup()
-        index_ch = self.client.channels.create(
-            name=INDEX_NAME,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
-        self.client.channels.create(
-            name=CHANNEL_NAME,
+        index_ch = create_time_index(self.client, INDEX_NAME)
+        create_indexed_channel(
+            self.client,
+            CHANNEL_NAME,
             data_type=sy.DataType.FLOAT64,
-            is_index=False,
-            index=index_ch.key,
-            retrieve_if_name_exists=True,
+            index_key=index_ch.key,
         )
 
     def run(self) -> None:
@@ -108,42 +109,42 @@ class MultiEdit(ConsoleCase):
         value_a: Symbol,
         value_b: Symbol,
     ) -> None:
-        """Test that a control or group shows only when a selected symbol has it."""
+        """Test that a control or group shows only when a selected symbol has it. The
+        stroke of a value is its main color, so it shows as Color."""
         self.log("Testing that groups follow the selection")
         colors = schematic.colors
 
-        schematic.select([valve_a, valve_b])
+        self.select_style(schematic, [valve_a, valve_b])
         expect(colors.field("Color")).to_be_visible()
         expect(colors.field("Stroke")).to_have_count(0)
         expect(colors.field("Fill")).to_have_count(0)
         expect(colors.field("Text")).to_have_count(0)
         expect(schematic.layout.form_section("Symbol size")).to_be_visible()
 
-        schematic.select([valve_a, value_a])
-        expect(colors.field("Stroke")).to_be_visible()
+        self.select_style(schematic, [valve_a, value_a])
+        expect(colors.field("Color")).to_be_visible()
+        expect(colors.field("Stroke")).to_have_count(0)
         expect(colors.field("Fill")).to_be_visible()
         expect(colors.field("Text")).to_be_visible()
 
-        schematic.select([value_a, value_b])
-        expect(colors.field("Stroke")).to_be_visible()
-        expect(colors.field("Color")).to_have_count(0)
+        self.select_style(schematic, [value_a, value_b])
+        expect(colors.field("Color")).to_be_visible()
+        expect(colors.field("Stroke")).to_have_count(0)
         expect(schematic.layout.form_section("Symbol size")).to_have_count(0)
 
     def test_color_applies_to_selection(
         self, schematic: Schematic, *, valves: list[Symbol], value: Symbol
     ) -> None:
-        """Test that a color and a stroke set on the selection recolor every selected
-        symbol and join the Selection control as one swatch."""
-        self.log("Testing a color and a stroke set on the selection")
+        """Test that one Color pick recolors the main color of every selected symbol
+        and joins the Selection control as one swatch."""
+        self.log("Testing one color set on the selection")
         colors = schematic.colors
 
-        schematic.select([*valves, value])
+        self.select_style(schematic, [*valves, value])
         expect(colors.field("Color")).to_have_attribute("placeholder", "Auto")
-        expect(colors.field("Stroke")).to_have_attribute("placeholder", "Auto")
         expect(colors.selection_swatches()).to_have_count(0)
 
         colors.set("Color", "ff0000")
-        colors.set("Stroke", "ff0000")
         for valve in valves:
             expect_color(valve, RED)
         expect_stroke(value, RED)
@@ -162,13 +163,12 @@ class MultiEdit(ConsoleCase):
         self.log("Testing Mixed and a Selection swatch recolor")
         colors = schematic.colors
 
-        schematic.select([valve_a, value_a])
+        self.select_style(schematic, [valve_a, value_a])
         colors.set("Color", "0000ff")
-        colors.set("Stroke", "0000ff")
         expect_color(valve_a, BLUE)
         expect_stroke(value_a, BLUE)
 
-        schematic.select([valve_a, valve_b, value_a])
+        self.select_style(schematic, [valve_a, valve_b, value_a])
         expect(colors.field("Color")).to_have_attribute("placeholder", "Mixed")
         expect(colors.selection_swatches()).to_have_count(2)
         red = colors.selection_colors().index("#ff0000")

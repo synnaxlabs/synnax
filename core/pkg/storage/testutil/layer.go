@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package testutil opens an in-memory storage layer for specs.
 package testutil
 
 import (
@@ -27,7 +28,10 @@ type Layer struct {
 // OpenLayer opens an in-memory storage layer and runs it until Close or until ctx ends.
 // ctx must outlive the Layer, and Close closes it under ctx. The caller closes it.
 func OpenLayer(ctx context.Context) Layer {
-	l := lo.Must(storage.OpenLayer(ctx, storage.LayerConfig{InMemory: new(true)}))
+	l := lo.Must(storage.OpenLayer(ctx, storage.LayerConfig{
+		InMemory:    new(true),
+		LogFileSize: 8 << 20,
+	}))
 	stop := testutil.GoRun(ctx, l.Run)
 	return Layer{
 		Layer: l,

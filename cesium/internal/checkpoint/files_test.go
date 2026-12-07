@@ -199,7 +199,7 @@ var _ = Describe("Files", func() {
 				)
 
 				It(
-					"Should refuse a head under the file name of another generation",
+					"Should refuse a head under the filename of another generation",
 					func() {
 						other := checkpoint.Name(generation + 1)
 						Expect(fs.Rename(name, other)).To(Succeed())

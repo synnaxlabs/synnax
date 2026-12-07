@@ -83,7 +83,7 @@ func (s scanner) Exec(
 			return nil, err
 		}
 		if err := validateProperties(args.Connection); err != nil {
-			return nil, settingsFailure(err)
+			return nil, err
 		}
 		conn, err := connectionOf(args.Connection)
 		if err != nil {
@@ -163,8 +163,8 @@ func validateScanConfig(cfg *ScanConfig) error {
 		return err
 	}
 	if cfg.Rate.Period() <= 0 {
-		return errors.Wrapf(
-			validate.ErrValidation, "rate: %v is too high", cfg.Rate,
+		return validate.PathedError(
+			validate.Errorf("the scan rate %v is too high", cfg.Rate), "rate",
 		)
 	}
 	return nil
@@ -189,6 +189,7 @@ func (f *factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 			Scanner:            clusterScanner{cfg: f.cfg, rack: t.Rack},
 			DB:                 f.cfg.DB,
 			Status:             f.cfg.Status,
+			Channel:            f.cfg.Channel,
 			Resources:          clusterResources(f.cfg.Clusters, t.Rack),
 			ReachableMessage:   "Cluster connected",
 			UnreachableMessage: "Failed to connect",
@@ -209,6 +210,7 @@ func (f *factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 		},
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,
+		Channel:            f.cfg.Channel,
 		Resources:          driver.DeviceResources(f.cfg.Device, Make, t.Rack),
 		ReachableMessage:   "Device connected",
 		UnreachableMessage: "Failed to connect",

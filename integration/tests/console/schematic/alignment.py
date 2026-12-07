@@ -20,8 +20,6 @@ from console.schematic import (
     Setpoint,
     Symbol,
     Valve,
-    ValveThreeWay,
-    ValveThreeWayBall,
 )
 from console.schematic.symbol import (
     box_bottom,
@@ -31,6 +29,7 @@ from console.schematic.symbol import (
     box_right,
     box_top,
 )
+from framework.utils import create_time_index
 from x.spatial import AngularDirection
 
 CHANNEL_NAME = "alignment_command_channel"
@@ -79,9 +78,10 @@ def assert_distribution(
     symbols: list[Symbol],
     distribution: DistributionType,
     *,
-    tolerance: float = 3.0,
+    tolerance: float = 7.0,
 ) -> None:
-    """Assert that symbols are evenly distributed along the specified axis."""
+    """Assert that symbols are evenly distributed along the specified axis. Space
+    evenly lands handles on the 6 px grid, so the gaps differ by up to one grid step."""
     if len(symbols) < 3:
         raise ValueError("At least 3 symbols are required for distribution assertion")
 
@@ -91,48 +91,24 @@ def assert_distribution(
     ]
 
     if distribution == "horizontal":
-        sorted_data = sorted(
-            zip(symbols, positions, strict=True), key=lambda x: box_left(x[1])
-        )
-        sorted_symbols = [item[0] for item in sorted_data]
-        sorted_positions = [item[1] for item in sorted_data]
-
-        gaps = []
-        for i in range(len(sorted_positions) - 1):
-            current_right = box_right(sorted_positions[i])
-            next_left = box_left(sorted_positions[i + 1])
-            gaps.append(next_left - current_right)
-
-        first_gap = gaps[0]
-        for i, gap in enumerate(gaps):
-            diff = abs(gap - first_gap)
-            assert diff <= tolerance, (
-                f"Horizontal gap {i} is not equal to first gap!\n"
-                f"Expected gap: {first_gap} (±{tolerance})\n"
-                f"Actual gap: {gap}\n"
-                f"Difference: {diff}\n"
-                f"Gap between '{sorted_symbols[i].label}' and "
-                f"'{sorted_symbols[i + 1].label}'"
-            )
-        return
-
+        start, end, axis = box_left, box_right, "Horizontal"
+    else:
+        start, end, axis = box_top, box_bottom, "Vertical"
     sorted_data = sorted(
-        zip(symbols, positions, strict=True), key=lambda x: box_top(x[1])
+        zip(symbols, positions, strict=True), key=lambda x: start(x[1])
     )
     sorted_symbols = [item[0] for item in sorted_data]
     sorted_positions = [item[1] for item in sorted_data]
-
-    gaps = []
-    for i in range(len(sorted_positions) - 1):
-        current_bottom = box_bottom(sorted_positions[i])
-        next_top = box_top(sorted_positions[i + 1])
-        gaps.append(next_top - current_bottom)
+    gaps = [
+        start(sorted_positions[i + 1]) - end(sorted_positions[i])
+        for i in range(len(sorted_positions) - 1)
+    ]
 
     first_gap = gaps[0]
     for i, gap in enumerate(gaps):
         diff = abs(gap - first_gap)
         assert diff <= tolerance, (
-            f"Vertical gap {i} is not equal to first gap!\n"
+            f"{axis} gap {i} is not equal to first gap!\n"
             f"Expected gap: {first_gap} (±{tolerance})\n"
             f"Actual gap: {gap}\n"
             f"Difference: {diff}\n"
@@ -284,7 +260,6 @@ def _assert_group_rotation_transform(
     Uses angular displacement to verify rotation. Each symbol should have
     rotated by approximately ±90 degrees around the group center.
     """
-    # Calculate initial center
     initial_center_x = sum(box_center_x(pos) for pos in initial_positions) / len(
         initial_positions
     )
@@ -292,7 +267,6 @@ def _assert_group_rotation_transform(
         initial_positions
     )
 
-    # Calculate current center
     current_center_x = sum(box_center_x(pos) for pos in current_positions) / len(
         current_positions
     )
@@ -345,11 +319,7 @@ class Alignment(ConsoleCase):
 
     def setup(self) -> None:
         super().setup()
-        index_ch = self.client.channels.create(
-            name=INDEX_NAME,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
+        index_ch = create_time_index(self.client, INDEX_NAME)
         self.client.channels.create(
             name=CHANNEL_NAME,
             data_type=sy.DataType.FLOAT64,
@@ -364,21 +334,22 @@ class Alignment(ConsoleCase):
         schematic = console.pages.create(Schematic, "set_output_schematic")
         self._cleanup_pages.append(schematic.page_name)
 
-        # Set up Symbols
         valve_threeway = schematic.create_symbol(
-            ValveThreeWay(
+            Valve(
                 label=CHANNEL_NAME,
                 state_channel=CHANNEL_NAME,
                 command_channel=CHANNEL_NAME,
+                symbol_type="Three way",
             )
         )
         valve_threeway.move(delta_x=-150, delta_y=0)
 
         valve_threeway_ball = schematic.create_symbol(
-            ValveThreeWayBall(
+            Valve(
                 label=CHANNEL_NAME,
                 state_channel=CHANNEL_NAME,
                 command_channel=CHANNEL_NAME,
+                symbol_type="Three-way ball",
             )
         )
         valve_threeway_ball.move(delta_x=150, delta_y=-20)

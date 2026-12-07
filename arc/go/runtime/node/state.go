@@ -10,6 +10,7 @@
 package node
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/samber/lo"
@@ -346,6 +347,8 @@ func (s *State) Reset(Context) {
 		case rearmOnReset:
 			s.accumulated[i].consumed = false
 			s.accumulated[i].lastRev = 0
+		default:
+			panic(fmt.Sprintf("unknown rearm rule %d", s.rearm[i]))
 		}
 	}
 }
@@ -711,6 +714,8 @@ func isSeriesTruthy(s telem.Series) bool {
 	case telem.StringT:
 		return len(s.At(-1)) > 0
 	case telem.UUIDT, telem.BytesT, telem.JSONT:
+	default:
+		panic("unknown data type " + string(dt))
 	}
 	return false
 }

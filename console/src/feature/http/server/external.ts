@@ -9,5 +9,6 @@
 
 export * from "@/feature/http/server/commands";
 export * from "@/feature/http/server/Connect";
+export * from "@/feature/http/server/link";
 export * from "@/feature/http/server/queries";
 export * from "@/feature/http/server/tree";

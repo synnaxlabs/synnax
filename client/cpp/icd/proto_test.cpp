@@ -110,6 +110,14 @@ x::json::json json_field(
     return f;
 }
 
+/// @brief returns states that link an enumeration with one word, text.
+x::json::json states(const std::string &text) {
+    return {
+        {"enumeration", "7f1b3a52-8c1d-4f0e-9d5a-1a2b3c4d5e10"},
+        {"words", {{{"text", text}, {"entry", "e"}}}},
+    };
+}
+
 const x::json::json JSON_MESSAGE = {
     {"key", "7f1b3a52-8c1d-4f0e-9d5a-1a2b3c4d5e07"},
     {"name", "Status"},
@@ -120,31 +128,24 @@ const x::json::json JSON_MESSAGE = {
        {json_field(
             "01",
             "float",
-            {{"enum_values", {{{"label", "HIGH"}, {"value", "Infinity"}}}},
-             {"default", 1.5}}
+            {{"states", states("HIGH")}, {"default", "Infinity"}}
         ),
         json_field(
             "02",
             "integer",
-            {{"enum_values", {{{"label", "MIN"}, {"value", "-9223372036854775808"}}}},
-             {"default", "-3"}}
+            {{"states", states("MIN")}, {"default", "-9223372036854775808"}}
         ),
         json_field(
             "03",
             "unsigned",
-            {{"enum_values", {{{"label", "MAX"}, {"value", "18446744073709551615"}}}},
-             {"default", "7"}}
+            {{"states", states("MAX")}, {"default", "18446744073709551615"}}
         ),
         json_field(
             "04",
             "string",
             {{"enum_values", {{{"label", "on"}, {"value", "ON"}}}}, {"default", "OFF"}}
         ),
-        json_field(
-            "05",
-            "boolean",
-            {{"enum_values", {{{"label", "yes"}, {"value", true}}}}, {"default", false}}
-        ),
+        json_field("05", "boolean", {{"states", states("yes")}, {"default", false}}),
         json_field(
             "06",
             "timestamp",
@@ -344,18 +345,22 @@ TEST(RetrieveRequest, RoundTripsProto) {
         {"search_term", "rig"},
         {"after", {{"key", KEY_B}}},
         {"limit", 10},
+        {"include_uses", true},
     });
 }
 
 /// @brief it should round trip a retrieve request that selects every ICD through
 /// protobuf.
 TEST(RetrieveRequest, RoundTripsEmptyProto) {
-    expect_request_round_trips<RetrieveRequest>({{"search_term", ""}});
+    expect_request_round_trips<RetrieveRequest>({
+        {"search_term", ""},
+        {"include_uses", false},
+    });
 }
 
 /// @brief it should round trip a retrieve response through protobuf.
 TEST(RetrieveResponse, RoundTripsProto) {
-    expect_request_round_trips<RetrieveResponse>({{"icds", {FULL_ICD}}});
+    expect_request_round_trips<RetrieveResponse>({{"icds", {FULL_ICD}}, {"seq", 7}});
 }
 
 /// @brief it should reject a cursor key that is not a UUID.

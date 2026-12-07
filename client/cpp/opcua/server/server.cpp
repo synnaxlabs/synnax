@@ -12,11 +12,28 @@
 
 namespace synnax::opcua::server {
 Client::Client(
+    std::unique_ptr<CreateClient> create_client,
     std::unique_ptr<RetrieveClient> retrieve_client,
     std::unique_ptr<DispatchClient> dispatch_client
 ):
+    create_client(std::move(create_client)),
     retrieve_client(std::move(retrieve_client)),
     dispatch_client(std::move(dispatch_client)) {}
+
+x::errors::Error Client::create(Server &server) const {
+    ::grpc::opcua_server::CreateRequest req;
+    auto [pb, pb_err] = server.to_proto();
+    if (pb_err) return pb_err;
+    *req.add_servers() = std::move(pb);
+    auto [res, err] = this->create_client->send("/opcua/server/create", req);
+    if (err) return err;
+    if (res.servers_size() != 1)
+        return errors::unexpected_missing_error("OPC UA server");
+    auto [key, key_err] = Key::parse(res.servers(0).key());
+    if (key_err) return key_err;
+    server.key = key;
+    return x::errors::NIL;
+}
 
 std::pair<std::vector<Action>, x::errors::Error>
 Client::dispatch(const Key &key, const std::vector<Action> &actions) const {

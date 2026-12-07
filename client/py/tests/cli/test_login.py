@@ -50,6 +50,6 @@ class TestLogin:
         )
         monkeypatch.setattr(builtins, "input", frontend_input)
         monkeypatch.setattr(getpass, "getpass", frontend_getpass)
-        assert not login.login()
+        assert not login.log_in()
         assert masked == ["Password: "]
         assert plain == []

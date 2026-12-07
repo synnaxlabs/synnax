@@ -23,6 +23,6 @@ class UDPRead(BusReadCase[udp.ReadTask]):
     channel_prefix = "udp_sim"
 
     def task(
-        self, *, name: str, device: sy.device.Key, entries: list[sy.icd.ReadEntry]
+        self, *, name: str, device: sy.device.Key, entries: list[sy.bus.ReadEntry]
     ) -> udp.ReadTask:
         return udp.ReadTask(name=name, device=device, entries=entries)

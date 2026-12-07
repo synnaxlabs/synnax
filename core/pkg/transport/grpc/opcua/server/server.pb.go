@@ -16,7 +16,8 @@
 package server
 
 import (
-	pb "github.com/synnaxlabs/synnax/pkg/api/opcua/server/pb"
+	pb1 "github.com/synnaxlabs/synnax/pkg/api/opcua/server/pb"
+	pb "github.com/synnaxlabs/synnax/pkg/service/opcua/server/pb"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -30,6 +31,94 @@ const (
 	// Verify that runtime/protoimpl is sufficiently up-to-date.
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
+
+type CreateRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Servers       []*pb.Server           `protobuf:"bytes,1,rep,name=servers,proto3" json:"servers,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateRequest) Reset() {
+	*x = CreateRequest{}
+	mi := &file_core_pkg_transport_grpc_opcua_server_server_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateRequest) ProtoMessage() {}
+
+func (x *CreateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_transport_grpc_opcua_server_server_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateRequest.ProtoReflect.Descriptor instead.
+func (*CreateRequest) Descriptor() ([]byte, []int) {
+	return file_core_pkg_transport_grpc_opcua_server_server_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *CreateRequest) GetServers() []*pb.Server {
+	if x != nil {
+		return x.Servers
+	}
+	return nil
+}
+
+type CreateResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Servers       []*pb.Server           `protobuf:"bytes,1,rep,name=servers,proto3" json:"servers,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateResponse) Reset() {
+	*x = CreateResponse{}
+	mi := &file_core_pkg_transport_grpc_opcua_server_server_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateResponse) ProtoMessage() {}
+
+func (x *CreateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_transport_grpc_opcua_server_server_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateResponse.ProtoReflect.Descriptor instead.
+func (*CreateResponse) Descriptor() ([]byte, []int) {
+	return file_core_pkg_transport_grpc_opcua_server_server_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *CreateResponse) GetServers() []*pb.Server {
+	if x != nil {
+		return x.Servers
+	}
+	return nil
+}
 
 // DispatchRequest applies actions to one server.
 type DispatchRequest struct {
@@ -45,7 +134,7 @@ type DispatchRequest struct {
 
 func (x *DispatchRequest) Reset() {
 	*x = DispatchRequest{}
-	mi := &file_core_pkg_transport_grpc_opcua_server_server_proto_msgTypes[0]
+	mi := &file_core_pkg_transport_grpc_opcua_server_server_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -57,7 +146,7 @@ func (x *DispatchRequest) String() string {
 func (*DispatchRequest) ProtoMessage() {}
 
 func (x *DispatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_opcua_server_server_proto_msgTypes[0]
+	mi := &file_core_pkg_transport_grpc_opcua_server_server_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -70,7 +159,7 @@ func (x *DispatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DispatchRequest.ProtoReflect.Descriptor instead.
 func (*DispatchRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_opcua_server_server_proto_rawDescGZIP(), []int{0}
+	return file_core_pkg_transport_grpc_opcua_server_server_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *DispatchRequest) GetKey() string {
@@ -105,7 +194,7 @@ type DispatchResponse struct {
 
 func (x *DispatchResponse) Reset() {
 	*x = DispatchResponse{}
-	mi := &file_core_pkg_transport_grpc_opcua_server_server_proto_msgTypes[1]
+	mi := &file_core_pkg_transport_grpc_opcua_server_server_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -117,7 +206,7 @@ func (x *DispatchResponse) String() string {
 func (*DispatchResponse) ProtoMessage() {}
 
 func (x *DispatchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_opcua_server_server_proto_msgTypes[1]
+	mi := &file_core_pkg_transport_grpc_opcua_server_server_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -130,7 +219,7 @@ func (x *DispatchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DispatchResponse.ProtoReflect.Descriptor instead.
 func (*DispatchResponse) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_opcua_server_server_proto_rawDescGZIP(), []int{1}
+	return file_core_pkg_transport_grpc_opcua_server_server_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *DispatchResponse) GetActions() [][]byte {
@@ -144,13 +233,19 @@ var File_core_pkg_transport_grpc_opcua_server_server_proto protoreflect.FileDesc
 
 const file_core_pkg_transport_grpc_opcua_server_server_proto_rawDesc = "" +
 	"\n" +
-	"1core/pkg/transport/grpc/opcua/server/server.proto\x12\x11grpc.opcua_server\x1a/core/pkg/api/opcua/server/pb/opcua_server.proto\"`\n" +
+	"1core/pkg/transport/grpc/opcua/server/server.proto\x12\x11grpc.opcua_server\x1a/core/pkg/api/opcua/server/pb/opcua_server.proto\x1a3core/pkg/service/opcua/server/pb/opcua_server.proto\"J\n" +
+	"\rCreateRequest\x129\n" +
+	"\aservers\x18\x01 \x03(\v2\x1f.service.opcua_server.pb.ServerR\aservers\"K\n" +
+	"\x0eCreateResponse\x129\n" +
+	"\aservers\x18\x01 \x03(\v2\x1f.service.opcua_server.pb.ServerR\aservers\"`\n" +
 	"\x0fDispatchRequest\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12!\n" +
 	"\fdispatch_key\x18\x02 \x01(\tR\vdispatchKey\x12\x18\n" +
 	"\aactions\x18\x03 \x03(\fR\aactions\",\n" +
 	"\x10DispatchResponse\x12\x18\n" +
-	"\aactions\x18\x01 \x03(\fR\aactions2q\n" +
+	"\aactions\x18\x01 \x03(\fR\aactions2g\n" +
+	"\x18OPCUAServerCreateService\x12K\n" +
+	"\x04Exec\x12 .grpc.opcua_server.CreateRequest\x1a!.grpc.opcua_server.CreateResponse2q\n" +
 	"\x1aOPCUAServerRetrieveService\x12S\n" +
 	"\x04Exec\x12$.api.opcua_server.pb.RetrieveRequest\x1a%.api.opcua_server.pb.RetrieveResponse2m\n" +
 	"\x1aOPCUAServerDispatchService\x12O\n" +
@@ -169,23 +264,30 @@ func file_core_pkg_transport_grpc_opcua_server_server_proto_rawDescGZIP() []byte
 	return file_core_pkg_transport_grpc_opcua_server_server_proto_rawDescData
 }
 
-var file_core_pkg_transport_grpc_opcua_server_server_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_core_pkg_transport_grpc_opcua_server_server_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_core_pkg_transport_grpc_opcua_server_server_proto_goTypes = []any{
-	(*DispatchRequest)(nil),     // 0: grpc.opcua_server.DispatchRequest
-	(*DispatchResponse)(nil),    // 1: grpc.opcua_server.DispatchResponse
-	(*pb.RetrieveRequest)(nil),  // 2: api.opcua_server.pb.RetrieveRequest
-	(*pb.RetrieveResponse)(nil), // 3: api.opcua_server.pb.RetrieveResponse
+	(*CreateRequest)(nil),        // 0: grpc.opcua_server.CreateRequest
+	(*CreateResponse)(nil),       // 1: grpc.opcua_server.CreateResponse
+	(*DispatchRequest)(nil),      // 2: grpc.opcua_server.DispatchRequest
+	(*DispatchResponse)(nil),     // 3: grpc.opcua_server.DispatchResponse
+	(*pb.Server)(nil),            // 4: service.opcua_server.pb.Server
+	(*pb1.RetrieveRequest)(nil),  // 5: api.opcua_server.pb.RetrieveRequest
+	(*pb1.RetrieveResponse)(nil), // 6: api.opcua_server.pb.RetrieveResponse
 }
 var file_core_pkg_transport_grpc_opcua_server_server_proto_depIdxs = []int32{
-	2, // 0: grpc.opcua_server.OPCUAServerRetrieveService.Exec:input_type -> api.opcua_server.pb.RetrieveRequest
-	0, // 1: grpc.opcua_server.OPCUAServerDispatchService.Exec:input_type -> grpc.opcua_server.DispatchRequest
-	3, // 2: grpc.opcua_server.OPCUAServerRetrieveService.Exec:output_type -> api.opcua_server.pb.RetrieveResponse
-	1, // 3: grpc.opcua_server.OPCUAServerDispatchService.Exec:output_type -> grpc.opcua_server.DispatchResponse
-	2, // [2:4] is the sub-list for method output_type
-	0, // [0:2] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	4, // 0: grpc.opcua_server.CreateRequest.servers:type_name -> service.opcua_server.pb.Server
+	4, // 1: grpc.opcua_server.CreateResponse.servers:type_name -> service.opcua_server.pb.Server
+	0, // 2: grpc.opcua_server.OPCUAServerCreateService.Exec:input_type -> grpc.opcua_server.CreateRequest
+	5, // 3: grpc.opcua_server.OPCUAServerRetrieveService.Exec:input_type -> api.opcua_server.pb.RetrieveRequest
+	2, // 4: grpc.opcua_server.OPCUAServerDispatchService.Exec:input_type -> grpc.opcua_server.DispatchRequest
+	1, // 5: grpc.opcua_server.OPCUAServerCreateService.Exec:output_type -> grpc.opcua_server.CreateResponse
+	6, // 6: grpc.opcua_server.OPCUAServerRetrieveService.Exec:output_type -> api.opcua_server.pb.RetrieveResponse
+	3, // 7: grpc.opcua_server.OPCUAServerDispatchService.Exec:output_type -> grpc.opcua_server.DispatchResponse
+	5, // [5:8] is the sub-list for method output_type
+	2, // [2:5] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_transport_grpc_opcua_server_server_proto_init() }
@@ -199,9 +301,9 @@ func file_core_pkg_transport_grpc_opcua_server_server_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_transport_grpc_opcua_server_server_proto_rawDesc), len(file_core_pkg_transport_grpc_opcua_server_server_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   4,
 			NumExtensions: 0,
-			NumServices:   2,
+			NumServices:   3,
 		},
 		GoTypes:           file_core_pkg_transport_grpc_opcua_server_server_proto_goTypes,
 		DependencyIndexes: file_core_pkg_transport_grpc_opcua_server_server_proto_depIdxs,

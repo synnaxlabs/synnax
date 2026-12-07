@@ -63,6 +63,7 @@ var _ = Describe("Typed environment scan", func() {
 		GinkgoHelper()
 		dt := MustSucceed(f.ConfigureTask(ctx, scanTask, driver.NoCommand))
 		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		StartRun(dt.Run)
 		return dt
 	}
 	// addressOf returns the address that hostPort names.

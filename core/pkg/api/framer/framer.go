@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/freighter/freightfluence"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
+	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	svcauth "github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -108,6 +109,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Rack *rack.Service
+	// Namer names the channels in the errors that streams send to clients.
+	//
+	// [REQUIRED]
+	Namer *apichannel.Namer
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -125,6 +130,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.APIKey = override.Nil(c.APIKey, other.APIKey)
 	c.Password = override.Nil(c.Password, other.Password)
 	c.Rack = override.Nil(c.Rack, other.Rack)
+	c.Namer = override.Nil(c.Namer, other.Namer)
 	return c
 }
 
@@ -140,6 +146,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("api_key", c.APIKey)
 	v.NotNil("password", c.Password)
 	v.NotNil("rack", c.Rack)
+	v.NotNil("namer", c.Namer)
 	return v.Error()
 }
 
@@ -154,6 +161,7 @@ type Service struct {
 	apiKey   *apikey.Service
 	password *password.Service
 	rack     *rack.Service
+	namer    *apichannel.Namer
 	alamos.Instrumentation
 }
 
@@ -174,6 +182,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		apiKey:          cfg.APIKey,
 		password:        cfg.Password,
 		rack:            cfg.Rack,
+		namer:           cfg.Namer,
 	}, nil
 }
 
@@ -188,27 +197,27 @@ func (s *Service) Delete(
 	tx gorp.Tx,
 	req DeleteRequest,
 ) (struct{}, error) {
-	var (
-		resChannels []channel.Channel
-		q           = s.channel.NewRetrieve().Entries(&resChannels)
-		hasKeys     = len(req.Keys) > 0
-		hasNames    = len(req.Names) > 0
+	named, err := apichannel.LookUpToAct(
+		ctx,
+		tx,
+		s.access,
+		s.channel,
+		access.ActionDelete,
+		resource.TypeFramer,
+		req.Names,
 	)
-	// Early return for safety if a caller passes nothing, that way there is no
-	// accidental deletion of all data.
-	if !hasKeys && !hasNames {
-		return struct{}{}, nil
-	}
-	if hasKeys {
-		q = q.Where(channel.MatchKeys(req.Keys...))
-	}
-	if hasNames {
-		q = q.Where(channel.MatchNames(channel.NormalizeNames(req.Names)...))
-	}
-	if err := q.Exec(ctx, tx); err != nil {
+	if err != nil {
 		return struct{}{}, err
 	}
-	keys := channel.KeysFromChannels(resChannels)
+	keys := slices.Concat(req.Keys, named)
+	var resChannels []channel.Channel
+	if err := s.channel.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		Entries(&resChannels).
+		Exec(ctx, tx); err != nil {
+		return struct{}{}, err
+	}
+	keys = channel.KeysFromChannels(resChannels)
 	if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
 		Subject: auth.GetSubject(ctx),
 		Action:  access.ActionDelete,
@@ -223,7 +232,9 @@ func (s *Service) Delete(
 type ReadRequest struct {
 	Keys channel.Keys `json:"keys"`
 	// UntimedKeys are the keys among Keys that the read needs with no time. A frame of
-	// the read holds the time series of each other key's clock beside its series.
+	// the read holds the time series of each other key's clock beside its series,
+	// unless Keys holds the clock. A requested clock sends each of its samples once,
+	// and they can come in another frame.
 	UntimedKeys channel.Keys `json:"untimed_keys"`
 	// TimeRanges are the time ranges to read, in any order. A read takes at least one.
 	// Ranges that overlap or touch read as one, and the samples of every range arrive
@@ -294,17 +305,22 @@ type ReadResponse struct {
 		bounds telem.TimeRange,
 		untimed channel.Keys,
 	) (*framer.Iterator, error)
+	// Name returns err with each channel error in it naming its channel for the
+	// caller of the read. An encoder runs after the middleware that names errors
+	// returns, so it passes each error of its iterators through Name.
+	Name func(ctx context.Context, err error) error
 }
 
 // Read checks that the caller may read the channels in req, along with their index
 // channels when req sets TimestampsIncluded, and returns the response an encoder
 // reads them through.
 func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, error) {
+	subject := auth.GetSubject(ctx)
 	ranges, err := validateRead(req)
 	if err != nil {
 		return ReadResponse{}, err
 	}
-	channels, indexes, readUntimed, err := s.retrieveReadChannels(ctx, req)
+	channels, indexes, readUntimed, err := s.retrieveReadChannels(ctx, subject, req)
 	if err != nil {
 		return ReadResponse{}, err
 	}
@@ -333,6 +349,9 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 				Reduction:   req.Reduction,
 				ChunkSize:   int64(max(req.Latest, req.Earliest)),
 			})
+		},
+		Name: func(ctx context.Context, err error) error {
+			return s.namer.Name(ctx, subject, err)
 		},
 	}, nil
 }
@@ -385,9 +404,9 @@ func validateRead(req ReadRequest) ([]telem.TimeRange, error) {
 // the keys that the read reads with no time.
 func (s *Service) retrieveReadChannels(
 	ctx context.Context,
+	subject resource.ID,
 	req ReadRequest,
 ) (channels, indexes []channel.Channel, untimed channel.Keys, err error) {
-	subject := auth.GetSubject(ctx)
 	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
 		if err = s.enforceRetrieve(ctx, snap, subject, req.Keys); err != nil {
 			return err
@@ -415,10 +434,20 @@ func (s *Service) retrieveReadChannels(
 		}
 		// An encoder writes every index it receives, so an index the caller never named
 		// still needs its own check.
-		if indexKeys := channel.KeysFromChannels(indexes); len(indexKeys) > 0 {
-			return s.enforceRetrieve(ctx, snap, subject, indexKeys)
+		indexKeys := channel.KeysFromChannels(indexes)
+		if len(indexKeys) == 0 {
+			return nil
 		}
-		return nil
+		if err = apichannel.EnforceData(
+			ctx,
+			snap,
+			s.access,
+			subject,
+			indexKeys,
+		); err != nil {
+			return err
+		}
+		return s.enforceInputs(ctx, snap, subject, indexKeys)
 	}); err != nil {
 		return nil, nil, nil, err
 	}
@@ -512,6 +541,25 @@ func (s *Service) enforceRetrieve(
 	subject resource.ID,
 	keys channel.Keys,
 ) error {
+	if err := s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
+		Subject: subject,
+		Action:  access.ActionRetrieve,
+		Objects: framer.ResourceIDs(keys),
+	}); err != nil {
+		return err
+	}
+	return s.enforceInputs(ctx, snap, subject, keys)
+}
+
+// enforceInputs reports whether subject may retrieve every channel that the calculated
+// channels among keys read. It reads through snap. A denial names a read channel only
+// when subject can retrieve the channel.
+func (s *Service) enforceInputs(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	subject resource.ID,
+	keys channel.Keys,
+) error {
 	var calculated []channel.Channel
 	if err := s.channel.NewRetrieve().
 		Where(channel.MatchKeys(keys...)).
@@ -524,11 +572,7 @@ func (s *Service) enforceRetrieve(
 	if err != nil {
 		return err
 	}
-	return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
-		Subject: subject,
-		Action:  access.ActionRetrieve,
-		Objects: framer.ResourceIDs(append(slices.Clone(keys), inputs...)),
-	})
+	return apichannel.EnforceData(ctx, snap, s.access, subject, inputs)
 }
 
 // retrieveMissingIndexes returns the records of every index channel the given channels
@@ -584,6 +628,8 @@ const (
 )
 
 func (s *Service) Iterate(ctx context.Context, stream IteratorStream) error {
+	// The pipeline runs on its own context, which holds no subject.
+	subject := auth.GetSubject(ctx)
 	iter, err := s.openIterator(ctx, stream)
 	if err != nil {
 		return err
@@ -608,7 +654,7 @@ func (s *Service) Iterate(ctx context.Context, stream IteratorStream) error {
 			ctx context.Context,
 			res IteratorResponse,
 		) (IteratorResponse, bool, error) {
-			res.Error = s.errs.Encode(res.Error, false)
+			res.Error = s.errs.Encode(s.namer.Name(ctx, subject, res.Error), false)
 			return res, true, nil
 		},
 	}
@@ -695,7 +741,7 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 	if err != nil {
 		return err
 	}
-	records, err := s.newRecordSender(sCtx, subject, stream)
+	records, err := s.newRecordSender(sCtx, subject, req.MissedRequested, stream)
 	if err != nil {
 		return err
 	}
@@ -892,7 +938,9 @@ func (s *Service) Write(ctx context.Context, stream WriterStream) error {
 	// already been freed and cancel does nothing).
 	defer cancel()
 
-	w, err := s.openWriter(sCtx, auth.GetSubject(ctx), auth.GetSession(ctx), stream)
+	// The pipeline runs on its own context, which holds no subject.
+	subject := auth.GetSubject(ctx)
+	w, err := s.openWriter(sCtx, subject, auth.GetSession(ctx), stream)
 	if err != nil {
 		return err
 	}
@@ -902,8 +950,13 @@ func (s *Service) Write(ctx context.Context, stream WriterStream) error {
 		Transform: translateWriterRequest,
 	}
 	sender := &freightfluence.TransformSender[framer.WriterResponse, WriterResponse]{
-		Sender:    freighter.SenderNopCloser[WriterResponse]{StreamSender: stream},
-		Transform: s.translateWriterResponse,
+		Sender: freighter.SenderNopCloser[WriterResponse]{StreamSender: stream},
+		Transform: func(
+			ctx context.Context,
+			res framer.WriterResponse,
+		) (WriterResponse, bool, error) {
+			return s.translateWriterResponse(ctx, subject, res)
+		},
 	}
 
 	pipe := plumber.New()
@@ -945,13 +998,14 @@ func translateWriterRequest(
 }
 
 func (s *Service) translateWriterResponse(
-	_ context.Context,
+	ctx context.Context,
+	subject resource.ID,
 	res framer.WriterResponse,
 ) (WriterResponse, bool, error) {
 	return WriterResponse{
 		Command:    res.Command,
 		Authorized: res.Authorized,
-		Err:        s.errs.Encode(res.Err, false),
+		Err:        s.errs.Encode(s.namer.Name(ctx, subject, res.Err), false),
 		End:        res.End,
 	}, true, nil
 }

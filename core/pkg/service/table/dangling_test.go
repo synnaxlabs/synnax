@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -42,7 +43,10 @@ var _ = Describe("DanglingMigration", func() {
 			Name:   "channel",
 			Issued: func(channel.Key) bool { return true },
 		}))
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: fresh}))
+		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        fresh,
+			NameRules: channeltestutil.NameRules(),
+		}))
 		MustOpen(color.OpenService(ctx, color.ServiceConfig{DB: fresh, Group: groups}))
 		MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: fresh}))
 		tables := MustOpen(table.OpenService(ctx, table.ServiceConfig{

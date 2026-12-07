@@ -267,6 +267,22 @@ describe("Read", () => {
     expect(deployed.config.sampleRate).toBe(500);
   });
 
+  it("should refuse a T7 task that maps a Mux80 port and an address line", async () => {
+    const dev = await createLabJackDevice(client, { model: LabJack.Device.T7_MODEL });
+    const draft = await createDraft(
+      client,
+      createConfig(dev.key, [
+        createAnalogReadChannel("AIN48"),
+        createDigitalReadChannel("DIO21"),
+      ]),
+    );
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    await clickDeploy(container);
+    expect(
+      await screen.findByText("DIO21 addresses the Mux80 that AIN48 uses"),
+    ).toBeTruthy();
+  });
+
   it("should show no extra detail fields for a DI channel", async () => {
     const dev = await createLabJackDevice(client);
     const draft = await createDraft(
@@ -412,6 +428,31 @@ describe("Read", () => {
     expect(secondTask.config.channels[0].channel).toBe(
       firstTask.config.channels[0].channel,
     );
+  });
+
+  it("should recreate a channel when the stored one no longer exists", async () => {
+    const dev = await createLabJackDevice(client, {
+      properties: { AI: { channels: { AIN0: 999999999 } } },
+    });
+    const draft = await createDraft(
+      client,
+      createConfig(dev.key, [createAnalogReadChannel("AIN0")]),
+    );
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    const task = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      LabJack.Task.READ_SCHEMAS,
+    );
+    const updated = await client.devices.retrieve({
+      key: dev.key,
+      schemas: LabJack.Device.SCHEMAS,
+    });
+    const key = updated.properties.AI.channels.AIN0;
+    expect(key).not.toBe(999999999);
+    expect(task.config.channels[0].channel).toBe(key);
+    expect((await client.channels.retrieve(key)).key).toBe(key);
   });
 
   it("should recreate the index when the stored one no longer exists", async () => {

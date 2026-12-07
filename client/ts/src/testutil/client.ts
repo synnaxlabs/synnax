@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { Middleware } from "@synnaxlabs/freighter";
-import { TimeSpan } from "@synnaxlabs/x";
-import { afterAll, onTestFinished, TestRunner, vi } from "vitest";
+import { sleep, TimeSpan } from "@synnaxlabs/x";
+import { afterAll, expect, onTestFinished, TestRunner, vi } from "vitest";
 
 import Synnax, { type SynnaxParams } from "@/client";
 import { testCoreAddress } from "@/testutil/address";
@@ -133,6 +133,27 @@ export const recordResponses = (
 };
 
 /**
+ * Holds back for the span each response to a request that matches, until the calling
+ * test finishes. Returns the spy on send, which records each request.
+ */
+export const delayResponses = (
+  client: Synnax,
+  matches: (target: string, req: unknown) => boolean,
+  span: TimeSpan,
+  field: "transport" = "transport",
+) => {
+  const { unary } = client[field];
+  const send = unary.send.bind(unary);
+  const spy = vi.spyOn(unary, "send").mockImplementation(async (...args) => {
+    const res = await send(...args);
+    if (matches(args[0], args[1])) await sleep.sleep(span);
+    return res;
+  });
+  onTestFinished(() => spy.mockRestore());
+  return spy;
+};
+
+/**
  * Holds each request to target, or each that target matches, until release is called,
  * so the Core does not get it. sent counts the held requests. Call it inside a test:
  * the hold ends when that test finishes.
@@ -159,6 +180,149 @@ export const holdRequests = (
     spy.mockRestore();
   });
   return { release: () => released.resolve(), sent: () => sent };
+};
+
+/**
+ * Holds each frame that a stream of client reads from engage until release, as a slow
+ * stream would, so the response to a request can arrive before the changes it made.
+ * held counts the held frames. Call it before the client opens a stream, inside a test:
+ * the hold ends when that test finishes.
+ */
+export const holdChanges = (client: Synnax) => {
+  const released = Promise.withResolvers<void>();
+  let engaged = false;
+  let held = 0;
+  const open = client.openStreamer.bind(client);
+  const spy = vi.spyOn(client, "openStreamer").mockImplementation(async (config) => {
+    const streamer = await open(config);
+    const read = streamer.read.bind(streamer);
+    vi.spyOn(streamer, "read").mockImplementation(async () => {
+      const frame = await read();
+      if (engaged) {
+        held++;
+        await released.promise;
+      }
+      return frame;
+    });
+    return streamer;
+  });
+  onTestFinished(() => {
+    released.resolve();
+    spy.mockRestore();
+  });
+  return {
+    engage: () => {
+      engaged = true;
+    },
+    release: () => released.resolve(),
+    held: () => held,
+  };
+};
+
+/**
+ * Tracks each request that client sends from now on. idle is true while no request
+ * waits for its response. Call it inside a test: the tracking ends when that test
+ * finishes.
+ */
+export const trackRequests = (client: Synnax, field: "transport" = "transport") => {
+  const { unary } = client[field];
+  const send = unary.send.bind(unary);
+  let waiting = 0;
+  const spy = vi.spyOn(unary, "send").mockImplementation(async (...args) => {
+    waiting++;
+    try {
+      return await send(...args);
+    } finally {
+      waiting--;
+    }
+  });
+  onTestFinished(() => spy.mockRestore());
+  return { idle: () => waiting === 0 };
+};
+
+/**
+ * Waits until the client's cache is current: its change stream is live and a reconcile
+ * succeeded after the stream last went live or missed changes, so a lookup that the
+ * cache can answer sends no request.
+ */
+export const waitForCacheCurrent = async (
+  client: Synnax,
+  field: "cache" = "cache",
+): Promise<void> => {
+  await expect.poll(() => client[field].current).toBe(true);
+};
+
+const RECONCILED =
+  "the cache reconciled during the request count, so the count is void";
+
+/** Thrown by a {@link RequestCount} when the client's cache reconciled during it. */
+export class CacheReconciledError extends Error {
+  constructor() {
+    super(RECONCILED);
+    this.name = CacheReconciledError.name;
+  }
+}
+
+/**
+ * Retries a test that threw a {@link CacheReconciledError}, and no other error, so the
+ * test counts its requests again. The condition is a pattern on the message: under
+ * Node, Vitest does not call a function condition, so it would retry every failure.
+ */
+export const RECONCILE_RETRY = { count: 2, condition: new RegExp(`^${RECONCILED}$`) };
+
+/** Longer than the 100 ms debounce of the refetch that a miss or a go-live starts. */
+const QUIET = TimeSpan.milliseconds(250);
+
+/** The requests that a client sent while its cache stayed current. */
+export interface RequestCount {
+  /**
+   * @returns the bodies of the requests to target since the count started.
+   * @throws {CacheReconciledError} if the change stream missed changes or dropped
+   * during the count.
+   */
+  to: (target: string) => unknown[];
+  /** Starts the count again, as {@link countRequests} starts it. */
+  clear: () => Promise<void>;
+}
+
+/**
+ * Counts the requests that the client sends until the test finishes. The count starts
+ * when the cache is current and no miss or drop came for longer than a refetch
+ * debounce, so a refetch that a miss or a reconnect started is not in it. A miss or a
+ * drop during the count starts a reconcile that fetches what the cache holds, so the
+ * count is then void.
+ */
+export const countRequests = async (
+  client: Synnax,
+  field: "cache" = "cache",
+): Promise<RequestCount> => {
+  const cache = client[field];
+  const send = spyOnSend(client);
+  let reconciled = false;
+  const reconcile = (): void => {
+    reconciled = true;
+  };
+  const stops = [cache.onMissed(reconcile), cache.onStreamDown(reconcile)];
+  onTestFinished(() => {
+    stops.forEach((stop) => stop());
+    send.mockRestore();
+  });
+  const clear = async (): Promise<void> => {
+    do {
+      await waitForCacheCurrent(client, field);
+      reconciled = false;
+      await sleep.sleep(QUIET);
+    } while (reconciled || !cache.current);
+    send.mockClear();
+  };
+  await clear();
+  return {
+    to: (target) => {
+      if (reconciled) throw new CacheReconciledError();
+      return requestsTo(send, target);
+    },
+    clear,
+  };
 };
 
 export interface RequestHold {

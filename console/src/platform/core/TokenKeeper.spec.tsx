@@ -202,7 +202,7 @@ describe("Core.TokenKeeper", () => {
     const core = createCore("Local");
     await renderKeeper(core);
     await waitFor(() => expect(sessionStorage).toHaveLength(1));
-    const { result } = await renderHookWithConsole(() => Core.useLogout(), {
+    const { result } = await renderHookWithConsole(() => Core.useLogOut(), {
       preloadedState: createCoreState([core], core.key),
     });
     act(() => result.current());

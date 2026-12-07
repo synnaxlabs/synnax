@@ -14,7 +14,6 @@ import (
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/parser"
-	"github.com/synnaxlabs/arc/text"
 )
 
 // AddInline puts inline in front of each anonymous stage or sequence in src.
@@ -52,26 +51,4 @@ func anonymousBody(tokens []antlr.Token, i int) bool {
 	prev := tokens[i-1].GetTokenType()
 	// An export with no name is an error that inline does not fix.
 	return prev != parser.ArcLexerINLINE && prev != parser.ArcLexerEXPORT
-}
-
-// InlineArc returns a with inline on each anonymous stage or sequence of its text.
-func InlineArc(a Arc, cfgs ...parser.Config) Arc {
-	b := a.Base()
-	src, ok := b.Source.Variant.(TextSource)
-	if !ok {
-		return a
-	}
-	if len(src.Text.Doc.Inserts) == 0 {
-		src.Text.Raw = AddInline(src.Text.Raw, cfgs...)
-	} else {
-		raw := src.Text.Materialize().Raw
-		rewritten := AddInline(raw, cfgs...)
-		if rewritten == raw {
-			return a
-		}
-		src.Text.Doc = text.Create(rewritten)
-	}
-	b.Source.Variant = src
-	a.SetBase(b)
-	return a
 }

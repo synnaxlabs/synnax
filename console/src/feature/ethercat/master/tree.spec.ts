@@ -11,15 +11,16 @@ import { ethercat } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
-import { createMaster } from "@/feature/ethercat/testutil";
+import { createMaster, createSlave } from "@/feature/ethercat/testutil";
 import { Tree } from "@/platform/tree";
 import {
   createHostItems,
   createResource,
+  expandTreeRow,
   findTreeRow,
   HOST_ID,
   renderLiveTree,
@@ -42,10 +43,19 @@ describe("EtherCAT master tree item", async () => {
           ),
         ]),
         ...EtherCAT.Master.TREE_ITEMS,
+        ...EtherCAT.Slave.TREE_ITEMS,
       },
     });
     await findTreeRow(master.name);
   };
+
+  it("should list the slaves on the bus of the master", async () => {
+    const master = await createMaster(client, rack.key);
+    const slave = await createSlave(client, master);
+    await renderMasterTree(master);
+    act(() => expandTreeRow(master.name));
+    expect(await findTreeRow(slave.name)).not.toBeNull();
+  });
 
   it("should list the master and show a rename from another client", async () => {
     const master = await createMaster(client, rack.key);
@@ -69,5 +79,19 @@ describe("EtherCAT master tree item", async () => {
     );
     expect(screen.getByText("Bus A")).toBeTruthy();
     expect(screen.getByText("EtherCAT master")).toBeTruthy();
+  });
+
+  it("should show a slave rename from another client", async () => {
+    const master = await createMaster(client, rack.key);
+    const slave = await createSlave(client, master);
+    await renderMasterTree(master);
+    act(() => expandTreeRow(master.name));
+    await findTreeRow(slave.name);
+    const renamed = uniqueName("renamed");
+    await createTestClient().ethercat.slaves.dispatch(
+      slave.key,
+      ethercat.slave.set({ path: ["name"], value: renamed }),
+    );
+    await waitFor(async () => expect(await findTreeRow(renamed)).not.toBeNull());
   });
 });

@@ -95,8 +95,11 @@ describe("opcua.server.reduceAll", () => {
           { kind: "read", key: "6", node: "ns=2;s=A", field: "", index: 1, channel: 6 },
         ],
       });
-    const resolve = (from: string): opcua.server.Action =>
-      opcua.server.resolve({ key: "6", from, node: "nsu=urn:plc;s=X" });
+    const resolve = (
+      from: string,
+      endpoint: string = "opc.tcp://plc:4840",
+    ): opcua.server.Action =>
+      opcua.server.resolve({ key: "6", from, node: "nsu=urn:plc;s=X", endpoint });
 
     it("should move the binding into the reads with the resolved node", () => {
       const { next } = opcua.server.reduceAll(parked(), [resolve("ns=2;s=A")]);
@@ -109,6 +112,12 @@ describe("opcua.server.reduceAll", () => {
     it("should keep a binding whose node changed", () => {
       const s = parked();
       expect(opcua.server.reduceAll(s, [resolve("ns=2;s=C")]).next).toEqual(s);
+    });
+
+    it("should keep a binding whose server endpoint changed", () => {
+      const s = parked();
+      const action = resolve("ns=2;s=A", "opc.tcp://moved:4840");
+      expect(opcua.server.reduceAll(s, [action]).next).toEqual(s);
     });
   });
 });

@@ -570,15 +570,6 @@ func (jsonf JSONField) EncodeOrc(w *orc.Writer) error {
 		if err := v.JSONBaseField.EncodeOrc(w); err != nil {
 			return err
 		}
-		w.Bool(v.EnumValues != nil)
-		if v.EnumValues != nil {
-			w.Uint32(uint32(len(v.EnumValues)))
-			for i := range v.EnumValues {
-				if err := v.EnumValues[i].EncodeOrc(w); err != nil {
-					return err
-				}
-			}
-		}
 		if v.States != nil {
 			w.Bool(true)
 			if err := v.States.EncodeOrc(w); err != nil {
@@ -598,15 +589,6 @@ func (jsonf JSONField) EncodeOrc(w *orc.Writer) error {
 		if err := v.JSONBaseField.EncodeOrc(w); err != nil {
 			return err
 		}
-		w.Bool(v.EnumValues != nil)
-		if v.EnumValues != nil {
-			w.Uint32(uint32(len(v.EnumValues)))
-			for i := range v.EnumValues {
-				if err := v.EnumValues[i].EncodeOrc(w); err != nil {
-					return err
-				}
-			}
-		}
 		if v.States != nil {
 			w.Bool(true)
 			if err := v.States.EncodeOrc(w); err != nil {
@@ -625,15 +607,6 @@ func (jsonf JSONField) EncodeOrc(w *orc.Writer) error {
 		w.String("unsigned")
 		if err := v.JSONBaseField.EncodeOrc(w); err != nil {
 			return err
-		}
-		w.Bool(v.EnumValues != nil)
-		if v.EnumValues != nil {
-			w.Uint32(uint32(len(v.EnumValues)))
-			for i := range v.EnumValues {
-				if err := v.EnumValues[i].EncodeOrc(w); err != nil {
-					return err
-				}
-			}
 		}
 		if v.States != nil {
 			w.Bool(true)
@@ -673,15 +646,6 @@ func (jsonf JSONField) EncodeOrc(w *orc.Writer) error {
 		w.String("boolean")
 		if err := v.JSONBaseField.EncodeOrc(w); err != nil {
 			return err
-		}
-		w.Bool(v.EnumValues != nil)
-		if v.EnumValues != nil {
-			w.Uint32(uint32(len(v.EnumValues)))
-			for i := range v.EnumValues {
-				if err := v.EnumValues[i].EncodeOrc(w); err != nil {
-					return err
-				}
-			}
 		}
 		if v.States != nil {
 			w.Bool(true)
@@ -770,24 +734,6 @@ func (jsonf *JSONField) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			if present {
-				n, err := r.CollectionLen()
-				if err != nil {
-					return err
-				}
-				v.EnumValues = make([]payload.FloatEntry, n)
-				for i := range v.EnumValues {
-					if err = v.EnumValues[i].DecodeOrc(r); err != nil {
-						return err
-					}
-				}
-			}
-		}
-		{
-			present, err := r.Bool()
-			if err != nil {
-				return err
-			}
-			if present {
 				var hv States
 				if err = hv.DecodeOrc(r); err != nil {
 					return err
@@ -824,24 +770,6 @@ func (jsonf *JSONField) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			if present {
-				n, err := r.CollectionLen()
-				if err != nil {
-					return err
-				}
-				v.EnumValues = make([]payload.IntegerEntry, n)
-				for i := range v.EnumValues {
-					if err = v.EnumValues[i].DecodeOrc(r); err != nil {
-						return err
-					}
-				}
-			}
-		}
-		{
-			present, err := r.Bool()
-			if err != nil {
-				return err
-			}
-			if present {
 				var hv States
 				if err = hv.DecodeOrc(r); err != nil {
 					return err
@@ -871,24 +799,6 @@ func (jsonf *JSONField) DecodeOrc(r *orc.Reader) error {
 		var v UnsignedJSONField
 		if err := v.JSONBaseField.DecodeOrc(r); err != nil {
 			return err
-		}
-		{
-			present, err := r.Bool()
-			if err != nil {
-				return err
-			}
-			if present {
-				n, err := r.CollectionLen()
-				if err != nil {
-					return err
-				}
-				v.EnumValues = make([]payload.UnsignedEntry, n)
-				for i := range v.EnumValues {
-					if err = v.EnumValues[i].DecodeOrc(r); err != nil {
-						return err
-					}
-				}
-			}
 		}
 		{
 			present, err := r.Bool()
@@ -962,24 +872,6 @@ func (jsonf *JSONField) DecodeOrc(r *orc.Reader) error {
 		var v BooleanJSONField
 		if err := v.JSONBaseField.DecodeOrc(r); err != nil {
 			return err
-		}
-		{
-			present, err := r.Bool()
-			if err != nil {
-				return err
-			}
-			if present {
-				n, err := r.CollectionLen()
-				if err != nil {
-					return err
-				}
-				v.EnumValues = make([]payload.BooleanEntry, n)
-				for i := range v.EnumValues {
-					if err = v.EnumValues[i].DecodeOrc(r); err != nil {
-						return err
-					}
-				}
-			}
 		}
 		{
 			present, err := r.Bool()
@@ -1453,40 +1345,6 @@ func (p *Payload) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
-func (p Poll) EncodeOrc(w *orc.Writer) error {
-	w.Bool(p.Query != nil)
-	if p.Query != nil {
-		w.WriteWithLen(p.Query)
-	}
-	w.Float64(float64(p.Rate))
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (p *Poll) DecodeOrc(r *orc.Reader) error {
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			p.Query, err = r.ReadWithLen()
-			if err != nil {
-				return err
-			}
-		}
-	}
-	{
-		rawV, err := r.Float64()
-		if err != nil {
-			return err
-		}
-		p.Rate = telem.Rate(rawV)
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
 func (rv RawValue) EncodeOrc(w *orc.Writer) error {
 	switch v := rv.Variant.(type) {
 	case IntegerRawValue:
@@ -1574,77 +1432,6 @@ func (rb *ReadBinding) DecodeOrc(r *orc.Reader) error {
 				hv = telem.DataType(rawV)
 			}
 			rb.DataType = &hv
-		}
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
-func (re ReadEntry) EncodeOrc(w *orc.Writer) error {
-	w.String(re.Key)
-	w.Bool(re.Disabled)
-	w.Write(re.ICD[:])
-	w.Bool(re.Messages != nil)
-	if re.Messages != nil {
-		w.Uint32(uint32(len(re.Messages)))
-		for i := range re.Messages {
-			if err := re.Messages[i].EncodeOrc(w); err != nil {
-				return err
-			}
-		}
-	}
-	if re.Poll != nil {
-		w.Bool(true)
-		if err := re.Poll.EncodeOrc(w); err != nil {
-			return err
-		}
-	} else {
-		w.Bool(false)
-	}
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (re *ReadEntry) DecodeOrc(r *orc.Reader) error {
-	var err error
-	if re.Key, err = r.String(); err != nil {
-		return err
-	}
-	if re.Disabled, err = r.Bool(); err != nil {
-		return err
-	}
-	if _, err := r.Read(re.ICD[:]); err != nil {
-		return err
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			n, err := r.CollectionLen()
-			if err != nil {
-				return err
-			}
-			re.Messages = make([]ReadMessage, n)
-			for i := range re.Messages {
-				if err = re.Messages[i].DecodeOrc(r); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv Poll
-			if err = hv.DecodeOrc(r); err != nil {
-				return err
-			}
-			re.Poll = &hv
 		}
 	}
 	return nil
@@ -2121,50 +1908,6 @@ func (wm *WriteMessage) DecodeOrc(r *orc.Reader) error {
 					return err
 				}
 			}
-		}
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
-func (wt WriteTarget) EncodeOrc(w *orc.Writer) error {
-	w.Write(wt.ICD[:])
-	if err := wt.Message.EncodeOrc(w); err != nil {
-		return err
-	}
-	if wt.Period != nil {
-		w.Bool(true)
-		w.Int64(int64(*wt.Period))
-	} else {
-		w.Bool(false)
-	}
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (wt *WriteTarget) DecodeOrc(r *orc.Reader) error {
-	var err error
-	if _, err := r.Read(wt.ICD[:]); err != nil {
-		return err
-	}
-	if err = wt.Message.DecodeOrc(r); err != nil {
-		return err
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv telem.TimeSpan
-			{
-				rawV, err := r.Int64()
-				if err != nil {
-					return err
-				}
-				hv = telem.TimeSpan(rawV)
-			}
-			wt.Period = &hv
 		}
 	}
 	return nil

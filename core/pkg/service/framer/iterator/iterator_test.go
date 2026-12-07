@@ -26,7 +26,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -53,12 +55,18 @@ func openServices(
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: node.DB,
 	}))
+	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        node.DB,
+		NameRules: channeltestutil.NameRules(),
+	}))
 	channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	iteratorSvc := MustSucceed(iterator.NewService(iterator.ServiceConfig{
 		DB:      node.DB,
@@ -1986,6 +1994,25 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					}
 				}
 
+				It("Should reject a read of a virtual channel", func(ctx SpecContext) {
+					virtual := &channel.Channel{
+						Name:     "virt_read",
+						DataType: telem.Float32T,
+						Virtual:  true,
+					}
+					create(ctx, virtual)
+					Expect(iteratorSvc.Open(ctx, iterator.Config{
+						Keys:   []channel.Key{virtual.Key()},
+						Bounds: telem.TimeRangeMax,
+					})).Error().To(SatisfyAll(
+						MatchError(query.ErrUnsupported),
+						MatchError(ContainSubstring(fmt.Sprintf(
+							"channel <%d>: cannot open iterator on virtual channel",
+							virtual.Key(),
+						))),
+					))
+				})
+
 				It("Should reject a calculation over a virtual channel alone", func(
 					ctx SpecContext,
 				) {
@@ -2250,7 +2277,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 		})
 		DescribeTable(
 			"Should keep the samples of a late data channel that its index keeps",
-			func(ctx SpecContext, suffix string, calculated bool, stamps telem.Series) {
+			func(ctx SpecContext, suffix string, calculated bool) {
 				indexCh := &channel.Channel{
 					Name:     "late_downsample_time_" + suffix,
 					DataType: telem.TimestampT,
@@ -2309,7 +2336,8 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				Expect(iter.SeekFirst()).To(BeTrue())
 				Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
 				v := iter.Value()
-				Expect(v.Get(indexCh.Key()).Series[0]).To(MatchSeriesData(stamps))
+				Expect(v.Get(indexCh.Key()).Series[0]).
+					To(MatchSeriesData(telem.NewSeriesSecondsTSV(1, 3, 5, 7)))
 				data := v.Get(dataCh.Key()).Series[0]
 				Expect(data).To(MatchSeriesDataV[float32](5, 7))
 				Expect(data.AlignmentMultiple).To(Equal(uint32(2)))
@@ -2322,19 +2350,8 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				}
 				Expect(iter.Close()).To(Succeed())
 			},
-			// A read takes a requested index as the time of the keys it times.
-			Entry(
-				"Without a calculation",
-				"plain",
-				false,
-				telem.NewSeriesSecondsTSV(5, 7),
-			),
-			Entry(
-				"With a calculation",
-				"calculated",
-				true,
-				telem.NewSeriesSecondsTSV(1, 3, 5, 7),
-			),
+			Entry("Without a calculation", "plain", false),
+			Entry("With a calculation", "calculated", true),
 		)
 		DescribeTable(
 			"Should not downsample when factor is 0 or 1",
@@ -3296,7 +3313,7 @@ var _ = Describe("Read failure", func() {
 		})).Error().To(MatchError(ContainSubstring(ErrFault.Error())))
 		faulty.SetOptions()
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).DeleteMany(ctx, keys, false)
+			return channeltestutil.Delete(ctx, channelSvc, tx, keys...)
 		})).To(Succeed())
 	})
 })

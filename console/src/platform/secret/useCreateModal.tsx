@@ -15,7 +15,7 @@ import type { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Triggers as PTriggers } from "@synnaxlabs/lyra/triggers";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Secret, Synnax } from "@synnaxlabs/pluto";
 import { deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -23,13 +23,12 @@ import { z } from "zod";
 
 import { FileBrowser } from "@/platform/file-browser";
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 
 // The form holds the fields of both sources, so a switch keeps what was entered.
 const fieldsZ = z.object({
   name: z.string().trim().min(1, "Name is required"),
   value: z.string(),
-  fileName: z.string(),
+  filename: z.string(),
 });
 
 const formZ = z.discriminatedUnion("source", [
@@ -39,7 +38,7 @@ const formZ = z.discriminatedUnion("source", [
   }),
   fieldsZ.extend({
     source: z.literal("file"),
-    fileName: z.string().min(1, "File is required"),
+    filename: z.string().min(1, "File is required"),
   }),
 ]);
 
@@ -105,7 +104,7 @@ const Footer = ({ label, variant, onCancel, onSave }: FooterProps): ReactElement
           variant="outlined"
           onClick={onCancel}
           disabled={busy}
-          triggerIndicator={PTriggers.ESCAPE}
+          shortcut={Shortcut.CANCEL_COMMAND}
         >
           Cancel
         </Button.Button>
@@ -114,8 +113,8 @@ const Footer = ({ label, variant, onCancel, onSave }: FooterProps): ReactElement
           status={status.keepVariants(variant, "loading")}
           disabled={client == null}
           onClick={onSave}
-          trigger={Triggers.SAVE}
-          triggerIndicator
+          command={Shortcut.SUBMIT_COMMAND}
+          shortcut
         >
           {label}
         </Button.Button>
@@ -135,7 +134,7 @@ interface CreateProps extends BodyProps {
 
 const Create = ({ close, name: initialName, rack }: CreateProps): ReactElement => {
   const form = Form.use({
-    values: { name: initialName, source: "stored", value: "", fileName: "" },
+    values: { name: initialName, source: "stored", value: "", filename: "" },
     schema: formZ,
   });
   const source = Form.useFieldValue<secret.Source>(path.source, { ctx: form });
@@ -144,9 +143,9 @@ const Create = ({ close, name: initialName, rack }: CreateProps): ReactElement =
   });
   const handleSave = () => {
     if (!form.validate()) return;
-    const { name, source, value, fileName } = form.value();
+    const { name, source, value, filename } = form.value();
     if (source === "stored") update({ name: name.trim(), source, value });
-    else update({ name: name.trim(), source, fileName, rack });
+    else update({ name: name.trim(), source, filename, rack });
   };
   // A given name moves focus to the value.
   const named = initialName.length > 0;
@@ -178,7 +177,7 @@ const Create = ({ close, name: initialName, rack }: CreateProps): ReactElement =
             </Form.Field>
           )}
           {source === "file" ? (
-            <Form.Field<string> path={path.fileName} label="File" emptiable>
+            <Form.Field<string> path={path.filename} label="File" emptiable>
               {({ value, onChange }) => (
                 <FileBrowser.SelectSecretFile
                   rack={rack}

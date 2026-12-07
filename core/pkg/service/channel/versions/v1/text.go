@@ -73,7 +73,7 @@ func NewCalculationTextMigration(cfg parser.Config) gorp.Migration {
 // held it before the upgrade (each staged rename put back), the one with the highest
 // key.
 func TextRename(r kv.Reader, channels map[Key]TextChannel) (*Renames, error) {
-	renames, err := resource.StagedRenames(r)
+	renames, err := StagedRenames(r)
 	if err != nil || len(renames) == 0 {
 		return nil, err
 	}

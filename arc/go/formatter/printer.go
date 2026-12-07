@@ -10,6 +10,7 @@
 package formatter
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -582,6 +583,8 @@ func (p *printer) inInlineParenList() bool {
 	case parenContextInputList, parenContextInputValues, parenContextMultiOutput:
 		return true
 	case parenContextDefault, parenContextAuthority, parenContextImport:
+	default:
+		panic(fmt.Sprintf("unknown paren context %d", p.parenContextStack[depth-1]))
 	}
 	return false
 }

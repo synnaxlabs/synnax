@@ -22,7 +22,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const world = await fixtures.testStand({ now: () => session.now() });
   try {
     const { page } = session;
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     await session.click(page.getByText("Automations", { exact: true }).first());
     const editor = page.locator(".pluto-mosaic__leaf:visible .monaco-editor").first();
     await session.waitFor(editor);

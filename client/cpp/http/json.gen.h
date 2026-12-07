@@ -21,7 +21,7 @@
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/http/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/rate.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::http {
@@ -31,7 +31,7 @@ inline ReadEndpoint ReadEndpoint::parse(x::json::Parser parser) {
         .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .disabled = parser.field<bool>("disabled", false),
         .method = parser.field<std::string>("method", "GET"),
-        .path = parser.field<std::string>("path", ""),
+        .path = parser.field<::x::http::Path>("path", ""),
         .headers = parser.field<std::vector<::x::http::Header>>(
             "headers",
             std::vector<::x::http::Header>{}
@@ -101,7 +101,7 @@ inline WriteEndpoint WriteEndpoint::parse(x::json::Parser parser) {
         .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .disabled = parser.field<bool>("disabled", false),
         .method = parser.field<std::string>("method", "POST"),
-        .path = parser.field<std::string>("path", ""),
+        .path = parser.field<::x::http::Path>("path", ""),
         .headers = parser.field<std::vector<::x::http::Header>>(
             "headers",
             std::vector<::x::http::Header>{}

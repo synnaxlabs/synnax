@@ -12,7 +12,9 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/serial/json.gen.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -81,8 +83,15 @@ TEST_F(PtyTest, SharesPortAcrossStoredChannels) {
     Ports ports;
     auto first = device("oven", this->path());
     const auto conn = ASSERT_NIL_P(ports.acquire(first));
+    auto stored = first.props.to_json();
+    stored["read"] = {
+        {"entry#message", {{"index", 7}, {"channels", {{"/flow", 8}}}}},
+    };
+    stored["write"] = {{"target#field", 9}};
+    x::json::Parser parser(stored);
     auto deployed = first;
-    deployed.props.read["entry#message"] = {.index = 7, .channels = {{"/flow", 8}}};
+    deployed.props = synnax::serial::Properties::parse(parser);
+    ASSERT_NIL(parser.error());
     const auto shared = ASSERT_NIL_P(ports.acquire(deployed));
     ASSERT_EQ(shared, conn);
     auto faster = first;

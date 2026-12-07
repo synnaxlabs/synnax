@@ -28,18 +28,20 @@ import (
 // adds that topic when cfg lacks it. It returns the ICD, which the caller must create,
 // and false when cfg holds no inline records. A field takes the kind of its channel,
 // read through snap with channels, and binds no channel when that channel does not
-// exist. A disabled field gets no binding, and a record with no binding is disabled.
-// note receives the path and each change of a field.
+// exist. A number or boolean field with enum values gets states through intern, as
+// icdv1.InternStates gives them. A disabled field gets no binding, and a record with no
+// binding is disabled. note receives the path and each change of a field.
 func ResolveReadConfig(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	channels icd.Channels,
 	name string,
 	cfg *ReadConfig,
+	intern icdv1.Intern,
 	note func(path, change string),
-) (icd.ICD, bool, error) {
+) (icdv1.ICD, bool, error) {
 	if cfg.Inline == nil {
-		return icd.ICD{}, false, nil
+		return icdv1.ICD{}, false, nil
 	}
 	staged := cfg.Inline.Records
 	found, err := channels.Of(
@@ -50,9 +52,9 @@ func ResolveReadConfig(
 		}),
 	)
 	if err != nil {
-		return icd.ICD{}, false, err
+		return icdv1.ICD{}, false, err
 	}
-	ic := icd.ICD{
+	old := icd.ICD{
 		Key:      uuid.New(),
 		Name:     name,
 		Messages: make([]icd.Message, len(staged)),
@@ -68,28 +70,39 @@ func ResolveReadConfig(
 			Records: []ReadRecord{},
 		})
 	}
-	names := make(set.Set[string])
+	var (
+		names = make(set.Set[string])
+		paths = make([]string, len(staged))
+	)
 	for i, r := range staged {
+		paths[i] = "records." + strconv.Itoa(i)
 		msg, read := icd.LiftMessage(
 			lo.Map(r.Fields, toInline),
 			r.Index,
 			found,
-			"records."+strconv.Itoa(i),
+			paths[i],
 			note,
 		)
 		msg.Name = icd.UniqueName(names, lo.CoalesceOrEmpty(r.RecordKey, "Any key"))
-		ic.Messages[i] = msg
+		old.Messages[i] = msg
 		lifted, err := icdv1.MigrateReadMessage(ctx, read)
 		if err != nil {
-			return icd.ICD{}, false, err
+			return icdv1.ICD{}, false, err
 		}
 		cfg.Topics[t].Records = append(cfg.Topics[t].Records, ReadRecord{
 			Key:       lo.CoalesceOrEmpty(r.Key, uuid.New().String()),
 			Disabled:  len(read.Bindings) == 0,
 			RecordKey: r.RecordKey,
-			ICD:       ic.Key,
+			ICD:       old.Key,
 			Messages:  []icdv1.ReadMessage{lifted},
 		})
+	}
+	ic, err := icdv1.MigrateICD(ctx, old)
+	if err != nil {
+		return icdv1.ICD{}, false, err
+	}
+	if err = icdv1.InternStates(ctx, &ic, old, paths, intern, note); err != nil {
+		return icdv1.ICD{}, false, err
 	}
 	cfg.Inline = nil
 	return ic, true, nil

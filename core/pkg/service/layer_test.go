@@ -51,6 +51,7 @@ import (
 	httpv5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	kafkav0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
@@ -256,6 +257,123 @@ var _ = Describe("Layer", func() {
 			MatchError(license.ErrTooMany),
 			MatchError(ContainSubstring("limit is 50 channels")),
 		))
+	})
+
+	Describe("Over the license's channel limit", func() {
+		var (
+			node    testutil.Node
+			layer   *service.Layer
+			created []channel.Channel
+			signer  svctestutil.Signer
+			limit   uint32
+		)
+		BeforeEach(func(ctx SpecContext) {
+			node = testutil.NewNode(ctx)
+			unlimited := MustSucceed(svctestutil.OpenLayer(ctx, node))
+			created = lo.Times(5, func(int) channel.Channel {
+				return channel.Channel{
+					Name:        UniqueChannelName(),
+					DataType:    telem.TimestampT,
+					IsIndex:     true,
+					Leaseholder: 1,
+				}
+			})
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return unlimited.Channel.NewWriter(tx).CreateMany(ctx, &created)
+			})).To(Succeed())
+			// The limit fits all but four of the created channels.
+			limit = unlimited.Channel.CountLimited() - 4
+			Expect(unlimited.Close(ctx)).To(Succeed())
+			signer = svctestutil.NewSigner()
+			lic := svctestutil.NewLicense()
+			lic.Channels = limit
+			layer = svctestutil.StartLayer(ctx, node, service.LayerConfig{
+				License: license.ServiceConfig{
+					Key:     signer.Sign(lic),
+					Anchors: signer.Anchors,
+				},
+			})
+		})
+
+		limitStatus := func(ctx context.Context) []status.Status[any] {
+			GinkgoHelper()
+			var found []status.Status[any]
+			Expect(layer.Status.NewRetrieve[any]().
+				Where(status.Match(func(
+					_ gorp.Context,
+					_ status.Retrieve[any],
+					s *status.Status[any],
+				) (bool, error) {
+					return s.Message == "Channels exceed the license limit", nil
+				})).
+				Entries(&found).
+				Exec(ctx, node.DB)).To(Succeed())
+			return found
+		}
+
+		It("Should raise a warning status at start", func(ctx SpecContext) {
+			Expect(limitStatus(ctx)).To(ConsistOf(SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", "Channels exceed the license limit"),
+				HaveField(
+					"Description",
+					ContainSubstring(fmt.Sprintf("limit is %d channels", limit)),
+				),
+			)))
+		})
+
+		It("Should delete the status when a license allows every channel",
+			func(ctx SpecContext) {
+				larger := svctestutil.NewLicense()
+				larger.Iat++
+				MustSucceed(layer.License.Activate(ctx, signer.Sign(larger)))
+				Expect(limitStatus(ctx)).To(BeEmpty())
+			})
+
+		It("Should start and read every stored channel", func(ctx SpecContext) {
+			var stored []channel.Channel
+			Expect(layer.Channel.NewRetrieve().
+				Where(channel.MatchKeys(channel.KeysFromChannels(created)...)).
+				Entries(&stored).
+				Exec(ctx, node.DB)).To(Succeed())
+			Expect(channel.KeysFromChannels(stored)).
+				To(ConsistOf(channel.KeysFromChannels(created)))
+		})
+
+		It("Should delete channels until the Core is under the limit",
+			func(ctx SpecContext) {
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := layer.Impact.Apply(
+						ctx,
+						tx,
+						channel.ResourceIDsFromKeys(channel.KeysFromChannels(created)),
+						impact.ApplyOptions{},
+					)
+					return err
+				})).To(Succeed())
+				Expect(limitStatus(ctx)).To(BeEmpty())
+				next := channel.Channel{
+					Name:        UniqueChannelName(),
+					DataType:    telem.TimestampT,
+					IsIndex:     true,
+					Leaseholder: 1,
+				}
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Channel.NewWriter(tx).Create(ctx, &next)
+				})).To(Succeed())
+			})
+
+		It("Should refuse a new channel", func(ctx SpecContext) {
+			next := channel.Channel{
+				Name:        UniqueChannelName(),
+				DataType:    telem.TimestampT,
+				IsIndex:     true,
+				Leaseholder: 1,
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Create(ctx, &next)
+			})).To(MatchError(license.ErrTooMany))
+		})
 	})
 
 	DescribeTable(
@@ -1110,8 +1228,8 @@ var _ = Describe("Layer", func() {
 					}},
 				)
 			},
-			`endpoints.0.message: message PUT /setpoint: field value "" and field unit `+
-				`"/unit" overlap: validation error`,
+			`endpoints.0.message.message: message PUT /setpoint: field value "" and `+
+				`field unit "/unit" overlap: validation error`,
 		),
 		Entry(
 			"from Core v0.56, which stored the config in the task, with a channel "+
@@ -1145,8 +1263,8 @@ var _ = Describe("Layer", func() {
 					},
 				)
 			},
-			`endpoints.0.message: message PUT /setpoint: field value "" and field unit `+
-				`"/unit" overlap: validation error`,
+			`endpoints.0.message.message: message PUT /setpoint: field value "" and `+
+				`field unit "/unit" overlap: validation error`,
 		),
 	)
 
@@ -1161,7 +1279,7 @@ var _ = Describe("Layer", func() {
 				}))
 			}
 			first := open("p1")
-			_, token := MustSucceed2(first.Auth.Login(ctx, auth.Proof{
+			_, token := MustSucceed2(first.Auth.LogIn(ctx, auth.Proof{
 				Variant: auth.PasswordProof{
 					Credentials: auth.Credentials{Username: "root", Password: "p1"},
 				},
@@ -1195,7 +1313,7 @@ var _ = Describe("Layer", func() {
 				authv0.SecureCredentials{Username: "alice", Password: hash},
 			)).To(Succeed())
 			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
-			session, _ := MustSucceed2(layer.Auth.Login(ctx, auth.Proof{
+			session, _ := MustSucceed2(layer.Auth.LogIn(ctx, auth.Proof{
 				Variant: auth.PasswordProof{
 					Credentials: auth.Credentials{Username: "alice", Password: "p"},
 				},
@@ -1484,10 +1602,13 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Role", resource.TypeRole),
 		Entry("Schematic", resource.TypeSchematic),
 		Entry("SchematicSymbol", resource.TypeSchematicSymbol),
+		Entry("SerialPort", resource.TypeSerialPort),
 		Entry("SiftEnvironment", resource.TypeSiftEnvironment),
 		Entry("Status", resource.TypeStatus),
 		Entry("Table", resource.TypeTable),
 		Entry("Task", resource.TypeTask),
+		Entry("TCPServer", resource.TypeTCPServer),
+		Entry("UDPSocket", resource.TypeUDPSocket),
 		Entry("User", resource.TypeUser),
 		Entry("View", resource.TypeView),
 	)
@@ -1824,7 +1945,7 @@ var _ = Describe("LayerConfig", func() {
 			Exec(ctx, node.DB)).To(Succeed())
 		s := secret.Secret{Variant: secret.FileSecret{
 			Base:     secret.Base{Name: "Token"},
-			FileName: "token",
+			Filename: "token",
 			Rack:     coreRack.Key,
 		}}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {

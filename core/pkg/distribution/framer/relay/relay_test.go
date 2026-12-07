@@ -50,11 +50,10 @@ var _ = Describe("Relay", func() {
 			freeScenario,
 		}
 		for i, sF := range scenarios {
-			_sF := sF
 			var s scenario
 			BeforeAll(func(ctx SpecContext) {
 				ShouldNotLeakGoroutines()
-				s = DeferClose(_sF(ctx))
+				s = DeferClose(sF(ctx))
 			})
 			Specify(fmt.Sprintf("Scenario: %v - Happy Path", i), func(ctx SpecContext) {
 				keys := channel.KeysFromChannels(s.channels)
@@ -1486,8 +1485,8 @@ var _ = Describe("Relay", func() {
 
 	Describe("Applied", func() {
 		It(
-			"Should count each request that lists keys on the next response, and no "+
-				"request with none",
+			"Should count each request since the open on every response, "+
+				"one with no keys too",
 			func(ctx SpecContext) {
 				svc := testutil.NewNode(ctx)
 				chs := MustSucceed(svc.CreateChannels(ctx, []channel.Channel{
@@ -1526,11 +1525,11 @@ var _ = Describe("Relay", func() {
 				Expect(w.Close()).To(Succeed())
 				Eventually(res.Outlet()).Should(Receive(&got))
 				Expect(got.Frame.Count()).To(Equal(1))
-				Expect(got.Applied).To(BeZero())
+				Expect(got.Applied).To(Equal(2))
 				req.Inlet() <- relay.Request{AckRequested: true}
 				Eventually(res.Outlet()).Should(Receive(&got))
 				Expect(got.Ack).To(BeTrue())
-				Expect(got.Applied).To(BeZero())
+				Expect(got.Applied).To(Equal(3))
 				req.Close()
 				confluence.Drain(res)
 			},

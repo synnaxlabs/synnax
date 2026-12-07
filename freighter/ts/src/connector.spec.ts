@@ -25,6 +25,7 @@ import {
 } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { TLSSocket } from "node:tls";
 
 import { binary, sleep, TimeSpan, url } from "@synnaxlabs/x";
 import {
@@ -80,6 +81,9 @@ const createCertificates = (dir: string): void => {
   );
 };
 
+const alpnProtocol = (req: IncomingMessage): string | false | null =>
+  req.socket instanceof TLSSocket ? req.socket.alpnProtocol : null;
+
 describe("trustCA", () => {
   let dir: string;
   let ca: string;
@@ -87,6 +91,7 @@ describe("trustCA", () => {
   let wss: WebSocketServer;
   let endpoint: url.URL;
   let upgrade: IncomingMessage | undefined;
+  let protocols: Array<string | false | null> = [];
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "freighter-ca-"));
@@ -96,8 +101,12 @@ describe("trustCA", () => {
       {
         key: readFileSync(join(dir, "server.key")),
         cert: readFileSync(join(dir, "server.crt")),
+        // The server picks HTTP/2 when the client offers it, as a proxy in front of
+        // the Core can. This server serves only HTTP/1.1.
+        ALPNProtocols: ["h2", "http/1.1"],
       },
       (req, res) => {
+        protocols.push(alpnProtocol(req));
         res.setHeader("Content-Type", "application/json");
         req.pipe(res);
       },
@@ -105,6 +114,7 @@ describe("trustCA", () => {
     wss = new WebSocketServer({ server });
     wss.on("connection", (ws, req) => {
       upgrade = req;
+      protocols.push(alpnProtocol(req));
       ws.send(Buffer.from(JSON.stringify({ type: "open" })));
       ws.send(
         Buffer.from(JSON.stringify({ type: "data", payload: { message: "hi" } })),
@@ -164,6 +174,21 @@ describe("trustCA", () => {
     stream.closeSend();
     expect(upgrade?.headers.authorization).toEqual("Bearer test-token");
     expect(upgrade?.url).not.toContain("test-token");
+  });
+
+  it("should connect over HTTP/1.1 when the server prefers HTTP/2", async () => {
+    protocols = [];
+    await httpClient().send("/", { message: "hi" }, messageZ, messageZ);
+    const client = new WebSocketClient({
+      endpoint,
+      codec: binary.JSON_CODEC,
+      secure: true,
+      connector: trustCA(ca),
+    });
+    const stream = await client.stream("/", messageZ, messageZ);
+    expect(await stream.receive()).toEqual({ message: "hi" });
+    stream.closeSend();
+    expect(protocols).toEqual(["http/1.1", "http/1.1"]);
   });
 
   it("should reject a request without the CA as an untrusted certificate", async () => {
@@ -247,6 +272,63 @@ describe("trustCA", () => {
       vi.stubEnv("NODE_EXTRA_CA_CERTS", join(dir, "missing.crt"));
       const res = await httpClient().send("/", { message: "hi" }, messageZ, messageZ);
       expect(res).toEqual({ message: "hi" });
+    });
+  });
+
+  describe("with a server that offers only X25519MLKEM768", () => {
+    let hybrid: Server;
+    let hybridWSS: WebSocketServer;
+    let hybridEndpoint: url.URL;
+
+    beforeAll(async () => {
+      hybrid = createServer(
+        {
+          key: readFileSync(join(dir, "server.key")),
+          cert: readFileSync(join(dir, "server.crt")),
+          ecdhCurve: "X25519MLKEM768",
+        },
+        (req, res) => {
+          res.setHeader("Content-Type", "application/json");
+          req.pipe(res);
+        },
+      );
+      hybridWSS = new WebSocketServer({ server: hybrid });
+      hybridWSS.on("connection", (ws) => {
+        ws.send(Buffer.from(JSON.stringify({ type: "open" })));
+      });
+      await new Promise<void>((resolve) => hybrid.listen(0, "127.0.0.1", resolve));
+      const address = hybrid.address();
+      if (address == null || typeof address === "string")
+        throw new Error("the server has no TCP address");
+      hybridEndpoint = new url.URL({ host: "127.0.0.1", port: address.port });
+    });
+
+    afterAll(async () => {
+      hybridWSS.clients.forEach((ws) => ws.terminate());
+      hybrid.closeAllConnections();
+      await new Promise((resolve) => hybrid.close(resolve));
+    });
+
+    it("should negotiate the hybrid group for a request", async () => {
+      const client = new HTTPClient({
+        endpoint: hybridEndpoint,
+        codec: binary.JSON_CODEC,
+        secure: true,
+        connector: trustCA(ca),
+      });
+      const res = await client.send("/", { message: "hi" }, messageZ, messageZ);
+      expect(res).toEqual({ message: "hi" });
+    });
+
+    it("should negotiate the hybrid group for a stream", async () => {
+      const client = new WebSocketClient({
+        endpoint: hybridEndpoint,
+        codec: binary.JSON_CODEC,
+        secure: true,
+        connector: trustCA(ca),
+      });
+      const stream = await client.stream("/", messageZ, messageZ);
+      stream.closeSend();
     });
   });
 

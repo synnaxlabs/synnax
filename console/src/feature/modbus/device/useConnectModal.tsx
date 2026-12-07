@@ -447,7 +447,7 @@ const ByteOrderField = (): ReactElement => {
   );
 };
 
-const SelectTransport = (props: Select.ButtonsProps<Transport>) => (
+export const SelectTransport = (props: Select.ButtonsProps<Transport>) => (
   <Select.Buttons<Transport> {...props}>
     <Select.Item<Transport> itemKey="tcp">
       <Icon.Network />
@@ -467,7 +467,7 @@ const numberItems = (values: readonly number[]): ReactElement[] =>
     </Select.Item>
   ));
 
-const BaudRateField = Form.buildSelectField<number>({
+export const BaudRateField = Form.buildSelectField<number>({
   fieldProps: { label: "Baud rate", padHelpText: false },
   inputProps: {
     resourceName: "baud rate",
@@ -482,7 +482,7 @@ const PARITY_NAMES: Record<Parity, string> = {
   odd: "Odd",
 };
 
-const ParityField = Form.buildSelectField<Parity>({
+export const ParityField = Form.buildSelectField<Parity>({
   fieldProps: { label: "Parity", padHelpText: false },
   inputProps: {
     resourceName: "parity",
@@ -495,7 +495,7 @@ const ParityField = Form.buildSelectField<Parity>({
   },
 });
 
-const StopBitsField = Form.buildSelectField<number>({
+export const StopBitsField = Form.buildSelectField<number>({
   fieldProps: { label: "Stop bits", padHelpText: false },
   inputProps: {
     resourceName: "stop bits",
@@ -504,7 +504,7 @@ const StopBitsField = Form.buildSelectField<number>({
   },
 });
 
-const SelectWriteCodes = (props: Select.ButtonsProps<WriteCodes>) => (
+export const SelectWriteCodes = (props: Select.ButtonsProps<WriteCodes>) => (
   <Select.Buttons<WriteCodes> {...props}>
     <Select.Item<WriteCodes>
       itemKey="multiple"

@@ -23,8 +23,10 @@ var _ = Describe("Narrow", func() {
 	})
 
 	It("Should reject a value above an unsigned maximum", func() {
-		Expect(pb.Narrow[uint8](uint32(256))).Error().
-			To(MatchError(validate.ErrValidation))
+		Expect(pb.Narrow[uint8](uint32(256))).Error().To(And(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("256 is out of range")),
+		))
 	})
 
 	It("Should reject a value above a signed maximum", func() {

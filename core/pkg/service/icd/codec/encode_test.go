@@ -17,12 +17,14 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	"github.com/synnaxlabs/x/payload"
@@ -52,6 +54,29 @@ func finite(m codec.JSONMessage, c decodeCase) bool {
 	return true
 }
 
+// worded reports whether each sample of c that a field with words takes is the value
+// of a word. The encoder refuses any other sample of such a field.
+func worded(m codec.JSONMessage, c decodeCase) bool {
+	GinkgoHelper()
+	for k, b := range m.Bindings {
+		i := slices.IndexFunc(m.Payload.Fields, func(f icd.JSONField) bool {
+			return f.Base().Key == b.Field
+		})
+		Expect(i).To(BeNumerically(">=", 0))
+		f := m.Payload.Fields[i]
+		if !icd.Worded(f) {
+			continue
+		}
+		values := MustSucceed(icd.WordValues(*icd.StatesOf(f), m.Enumerations))
+		var v float64
+		Expect(json.Unmarshal(c.Samples[k], &v)).To(Succeed())
+		if !slices.Contains(values, v) {
+			return false
+		}
+	}
+	return true
+}
+
 // documentEntries returns an entry for each decode fixture that holds documents.
 func documentEntries() []TableEntry {
 	GinkgoHelper()
@@ -66,12 +91,13 @@ func documentEntries() []TableEntry {
 
 // encodeFixture is one message from testdata/encode and the payloads it encodes. A
 // fixture with an error names the error that the encoder's constructor must return, and
-// has no cases.
+// has no cases. Enumerations are the enumerations that the message holds.
 type encodeFixture struct {
-	Description string         `json:"description"`
-	Message     fixtureMessage `json:"message"`
-	Error       string         `json:"error"`
-	Cases       []encodeCase   `json:"cases"`
+	Description  string                    `json:"description"`
+	Enumerations []enumeration.Enumeration `json:"enumerations"`
+	Message      fixtureMessage            `json:"message"`
+	Error        string                    `json:"error"`
+	Cases        []encodeCase              `json:"cases"`
 }
 
 // encodeCase holds one JSON value for each binding, or null for a missing sample. A
@@ -236,6 +262,13 @@ var _ = Describe("JSONEncoder", func() {
 						))
 						continue
 					}
+					if !worded(m, c) {
+						Expect(enc.Encode(nil, samples)).Error().To(SatisfyAll(
+							MatchError(validate.ErrValidation),
+							MatchError(ContainSubstring("no word has the value")),
+						))
+						continue
+					}
 					encoded := MustSucceed(enc.Encode(nil, samples))
 					again := newSamples(messages)
 					routed, ok := decode(dec, encoded, again)
@@ -251,6 +284,7 @@ var _ = Describe("JSONEncoder", func() {
 	DescribeTable("Should encode the cases of a fixture", func(path string) {
 		f := readEncodeFixture(path)
 		m := f.Message.jsonMessage()
+		m.Enumerations = byKey(f.Enumerations)
 		if f.Error != "" {
 			Expect(codec.NewJSONEncoder(m)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),

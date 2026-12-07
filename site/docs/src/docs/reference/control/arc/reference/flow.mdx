@@ -90,7 +90,9 @@ flow.
 - A stage or sequence with [parameters](#stage-and-sequence-parameters) starts with a
   call, such as `=> fill(tank_pt, press_vlv_cmd)`.
 - `next` outside a stage or sequence fails with
-  `invalid transition target: 'next' used outside of a stage or sequence`.
+  `invalid transition target: 'next' used outside of a stage or sequence`. In the last
+  step, `next` completes the sequence. Moving a step to the end of its sequence changes
+  what its `next` does.
 
 <Divider.Divider x />
 

@@ -12,11 +12,11 @@
 #pragma once
 
 #include <string>
-#include <type_traits>
 #include <unordered_map>
 #include <utility>
-#include <variant>
 
+#include "client/cpp/channel/json.gen.h"
+#include "client/cpp/channel/proto.gen.h"
 #include "client/cpp/ni/device/json.gen.h"
 #include "client/cpp/ni/device/types.gen.h"
 #include "client/cpp/status/json.gen.h"
@@ -629,22 +629,6 @@ Where::from_proto(const ::service::ni_device::pb::Where &pb) {
     return {cpp, x::errors::NIL};
 }
 
-inline std::pair<::service::ni_device::pb::CommandStatePair, x::errors::Error>
-CommandStatePair::to_proto() const {
-    ::service::ni_device::pb::CommandStatePair pb;
-    if (this->command.has_value()) pb.set_command(*this->command);
-    if (this->state.has_value()) pb.set_state(*this->state);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<CommandStatePair, x::errors::Error>
-CommandStatePair::from_proto(const ::service::ni_device::pb::CommandStatePair &pb) {
-    CommandStatePair cpp;
-    if (pb.has_command()) cpp.command = pb.command();
-    if (pb.has_state()) cpp.state = pb.state();
-    return {cpp, x::errors::NIL};
-}
-
 inline std::pair<::service::ni_device::pb::AnalogInputPorts, x::errors::Error>
 AnalogInputPorts::to_proto() const {
     ::service::ni_device::pb::AnalogInputPorts pb;
@@ -750,7 +734,7 @@ DigitalOutputChannels::from_proto(
     for (const auto &[k, v]: pb.lines()) {
         auto [key, key_err] = x::pb::narrow<std::uint8_t>(k);
         if (key_err) return {{}, key_err};
-        auto [cpp_v, err] = CommandStatePair::from_proto(v);
+        auto [cpp_v, err] = ::synnax::channel::CommandStatePair::from_proto(v);
         if (err) return {{}, err};
         cpp.lines[key] = cpp_v;
     }
@@ -1251,6 +1235,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_devices() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -1259,159 +1244,8 @@ RetrieveResponse::from_proto(const ::api::ni_device::pb::RetrieveResponse &pb) {
     RetrieveResponse cpp;
     if (auto err = x::pb::from_proto_repeated<Device>(cpp.devices, pb.devices()))
         return {{}, err};
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::ni_device::pb::Identity, x::errors::Error>
-IdentityUpdate::to_proto() const {
-    ::service::ni_device::pb::Identity pb;
-    pb.set_rack(this->rack);
-    if (this->serial.has_value()) pb.set_serial(*this->serial);
-    pb.set_resource_name(this->resource_name);
-    pb.set_alias(this->alias);
-    pb.set_model(this->model);
-    if (this->chassis.has_value()) pb.set_chassis(this->chassis->to_string());
-    if (this->hardware.has_value()) {
-        auto [v, err] = this->hardware->to_proto();
-        if (err) return {{}, err};
-        *pb.mutable_hardware() = v;
-    }
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<IdentityUpdate, x::errors::Error>
-IdentityUpdate::from_proto(const ::service::ni_device::pb::Identity &pb) {
-    IdentityUpdate cpp;
-    cpp.rack = pb.rack();
-    if (pb.has_serial()) cpp.serial = pb.serial();
-    cpp.resource_name = pb.resource_name();
-    cpp.alias = pb.alias();
-    cpp.model = pb.model();
-    if (pb.has_chassis()) {
-        auto [v, err] = x::uuid::UUID::parse(pb.chassis());
-        if (err) return {{}, err};
-        cpp.chassis = v;
-    }
-    if (pb.has_hardware()) {
-        auto [v, err] = Hardware::from_proto(pb.hardware());
-        if (err) return {{}, err};
-        cpp.hardware = v;
-    }
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::ni_device::pb::Configuration, x::errors::Error>
-ConfigurationUpdate::to_proto() const {
-    ::service::ni_device::pb::Configuration pb;
-    pb.set_name(this->name);
-    if (this->identifier.has_value()) pb.set_identifier(*this->identifier);
-    {
-        auto [v, err] = this->analog_input.to_proto();
-        if (err) return {{}, err};
-        *pb.mutable_analog_input() = v;
-    }
-    for (const auto &[k, v]: this->analog_output) {
-        auto [pb_v, err] = v.to_proto();
-        if (err) return {{}, err};
-        (*pb.mutable_analog_output())[k] = pb_v;
-    }
-    for (const auto &[k, v]: this->counter_input) {
-        auto [pb_v, err] = v.to_proto();
-        if (err) return {{}, err};
-        (*pb.mutable_counter_input())[k] = pb_v;
-    }
-    for (const auto &[k, v]: this->digital_input) {
-        auto [pb_v, err] = v.to_proto();
-        if (err) return {{}, err};
-        (*pb.mutable_digital_input())[k] = pb_v;
-    }
-    for (const auto &[k, v]: this->digital_output) {
-        auto [pb_v, err] = v.to_proto();
-        if (err) return {{}, err};
-        (*pb.mutable_digital_output())[k] = pb_v;
-    }
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<ConfigurationUpdate, x::errors::Error>
-ConfigurationUpdate::from_proto(const ::service::ni_device::pb::Configuration &pb) {
-    ConfigurationUpdate cpp;
-    cpp.name = pb.name();
-    if (pb.has_identifier()) cpp.identifier = pb.identifier();
-    {
-        auto [v, err] = AnalogInputPorts::from_proto(pb.analog_input());
-        if (err) return {{}, err};
-        cpp.analog_input = v;
-    }
-    for (const auto &[k, v]: pb.analog_output()) {
-        auto [key, key_err] = x::pb::narrow<std::uint16_t>(k);
-        if (key_err) return {{}, key_err};
-        auto [cpp_v, err] = AnalogOutputChannels::from_proto(v);
-        if (err) return {{}, err};
-        cpp.analog_output[key] = cpp_v;
-    }
-    for (const auto &[k, v]: pb.counter_input()) {
-        auto [key, key_err] = x::pb::narrow<std::uint16_t>(k);
-        if (key_err) return {{}, key_err};
-        auto [cpp_v, err] = CounterInputChannels::from_proto(v);
-        if (err) return {{}, err};
-        cpp.counter_input[key] = cpp_v;
-    }
-    for (const auto &[k, v]: pb.digital_input()) {
-        auto [key, key_err] = x::pb::narrow<std::uint16_t>(k);
-        if (key_err) return {{}, key_err};
-        auto [cpp_v, err] = DigitalInputChannels::from_proto(v);
-        if (err) return {{}, err};
-        cpp.digital_input[key] = cpp_v;
-    }
-    for (const auto &[k, v]: pb.digital_output()) {
-        auto [key, key_err] = x::pb::narrow<std::uint16_t>(k);
-        if (key_err) return {{}, key_err};
-        auto [cpp_v, err] = DigitalOutputChannels::from_proto(v);
-        if (err) return {{}, err};
-        cpp.digital_output[key] = cpp_v;
-    }
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::ni_device::pb::Update, x::errors::Error>
-to_proto(const Update &value) {
-    ::service::ni_device::pb::Update pb;
-    const auto visit_err = std::visit(
-        [&pb](const auto &v) -> x::errors::Error {
-            using V = std::decay_t<decltype(v)>;
-            auto [inner, err] = v.to_proto();
-            if (err) return err;
-            if constexpr (std::is_same_v<V, IdentityUpdate>)
-                *pb.mutable_identity() = inner;
-            else if constexpr (std::is_same_v<V, ConfigurationUpdate>)
-                *pb.mutable_configuration() = inner;
-            return x::errors::NIL;
-        },
-        value
-    );
-    return {pb, visit_err};
-}
-
-inline std::pair<Update, x::errors::Error>
-update_from_proto(const ::service::ni_device::pb::Update &pb) {
-    switch (pb.variant_case()) {
-        case ::service::ni_device::pb::Update::kIdentity: {
-            auto [v, err] = IdentityUpdate::from_proto(pb.identity());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        case ::service::ni_device::pb::Update::kConfiguration: {
-            auto [v, err] = ConfigurationUpdate::from_proto(pb.configuration());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        default:
-            return {
-                {},
-                x::errors::Error(x::errors::VALIDATION, "Update: no variant set")
-            };
-    }
 }
 
 }

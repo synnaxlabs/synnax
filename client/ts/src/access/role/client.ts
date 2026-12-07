@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, filter, zod } from "@synnaxlabs/x";
+import { filter, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { createOf, reduceAll } from "@/access/role/actions";
@@ -90,6 +90,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ro
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       reduce: reduceAll,
       createOf,
     });
@@ -132,10 +133,9 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ro
   }
 
   async delete(params: DeleteParams, opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(params);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys: params,
       onOptimistic: opts.onOptimistic,
       commit: async () =>
         await this.cfg.unary.send(
@@ -145,16 +145,15 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ro
           deleteResZ,
         ),
     });
-    drop();
   }
 
-  private async execRetrieve(params: RetrieveRequest): Promise<Role[]> {
+  private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<Role>> {
     const res = await this.cfg.unary.send(
       "/access/role/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.roles;
+    return { records: res.roles, seq: res.seq };
   }
 }

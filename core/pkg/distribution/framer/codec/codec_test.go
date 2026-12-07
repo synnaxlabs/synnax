@@ -392,9 +392,10 @@ var _ = Describe("Codec", func() {
 				s1 := telem.NewSeriesV[int32](1, 2, 3)
 				s1.TimeRange = telem.NewRangeSeconds(1, 12)
 				s1.Alignment = 7
+				rng := rand.New(rand.NewPCG(1, 2))
 				float32Data := make([]float32, 5000)
 				for i := range float32Data {
-					float32Data[i] = 1.234 + float32(i)*rand.Float32()
+					float32Data[i] = 1.234 + float32(i)*rng.Float32()
 				}
 				s2 := telem.NewSeries(float32Data)
 				s2.TimeRange = telem.NewRangeSeconds(3, 5)
@@ -660,8 +661,10 @@ var _ = Describe("Codec", func() {
 					[]telem.DataType{telem.TimestampT},
 				)
 				fr := frame.NewUnary(1, telem.NewSeriesV[int64](1778020940471336961))
-				encoded := MustSucceed(c.Encode(ctx, fr))
-				Expect(encoded).ToNot(BeEmpty())
+				decoded := MustSucceed(c.Decode(MustSucceed(c.Encode(ctx, fr))))
+				s := decoded.Get(1).Series[0]
+				Expect(s.DataType).To(Equal(telem.TimestampT))
+				Expect(s.Data).To(Equal(fr.Get(1).Series[0].Data))
 			},
 		)
 
@@ -673,8 +676,10 @@ var _ = Describe("Codec", func() {
 					[]telem.DataType{telem.Int64T},
 				)
 				fr := frame.NewUnary(1, telem.NewSeriesSecondsTSV(1, 2, 3))
-				encoded := MustSucceed(c.Encode(ctx, fr))
-				Expect(encoded).ToNot(BeEmpty())
+				decoded := MustSucceed(c.Decode(MustSucceed(c.Encode(ctx, fr))))
+				s := decoded.Get(1).Series[0]
+				Expect(s.DataType).To(Equal(telem.Int64T))
+				Expect(s.Data).To(Equal(fr.Get(1).Series[0].Data))
 			},
 		)
 	})

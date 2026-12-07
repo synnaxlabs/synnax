@@ -44,7 +44,7 @@ const createPagedChannels = async (): Promise<string> => {
 // select does.
 const pageToEnd = async (client: Synnax, prefix: string): Promise<number> => {
   const list = client.channels.watch({
-    where: { builtIn: { eq: false }, name: { startsWith: prefix } },
+    where: { builtin: { eq: false }, name: { startsWith: prefix } },
     limit: 50,
   });
   const off = list.onChange(() => {});
@@ -57,7 +57,7 @@ const pageToEnd = async (client: Synnax, prefix: string): Promise<number> => {
 describe("The built-in flag of a retrieved channel", () => {
   it("should read built-in on a channel that a Core service makes", async () => {
     const cmd = await remote.channels.retrieve("sy_task_cmd");
-    expect(cmd.builtIn).toBe(true);
+    expect(cmd.builtin).toBe(true);
   });
 
   it("should read not built-in on a channel that a user makes", async () => {
@@ -67,7 +67,7 @@ describe("The built-in flag of a retrieved channel", () => {
       virtual: true,
     });
     const retrieved = await remote.channels.retrieve(made.key);
-    expect(retrieved.builtIn).toBe(false);
+    expect(retrieved.builtin).toBe(false);
   });
 });
 
@@ -137,7 +137,7 @@ const reconnectWithList = async (after: AfterReconnect): Promise<void> => {
   const secondName = `builtin_${id.create()}`;
   // The built-in keys are known, so the client matches this query itself.
   const list = local.channels.watch({
-    where: { builtIn: { eq: false }, name: { in: [first.name, secondName] } },
+    where: { builtin: { eq: false }, name: { in: [first.name, secondName] } },
   });
   const off = list.onChange(() => {});
   try {
@@ -200,6 +200,6 @@ describe("Losing the session with the built-in key fetch in flight", () => {
   });
 
   it("should not report the fetch when it fails after a logout", async () => {
-    expect(await loseSession(async (client) => await client.auth.logout())).toEqual([]);
+    expect(await loseSession(async (client) => await client.auth.logOut())).toEqual([]);
   });
 });

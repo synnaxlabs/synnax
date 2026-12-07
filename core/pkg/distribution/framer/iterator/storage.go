@@ -55,7 +55,7 @@ func (s *Service) newStorage(
 	}
 	iter, err := s.cfg.TS.OpenIterator(cesium.IteratorConfig{
 		Bounds:        cfg.Bounds,
-		Channels:      lo.Without(cfg.Keys, clocks...).Uint32(),
+		Channels:      cfg.Keys.Uint32(),
 		AutoChunkSize: cfg.ChunkSize,
 		Reduction:     cfg.Reduction,
 	})
@@ -127,7 +127,7 @@ func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, erro
 		}
 		return signal.SendUnderContext(ctx, s.Out.Inlet(), Response{
 			Variant: ResponseVariantData,
-			// main's wire labels the data of a Prev as CommandNext too.
+			// The wire labels the data of a Prev as CommandNext too.
 			Command: CommandNext,
 			SeqNum:  seqNum,
 			Frame:   out,
@@ -177,7 +177,7 @@ func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, erro
 }
 
 // clocksOf returns the index of each key of cfg outside cfg.UntimedKeys that an index
-// other than itself times. It also maps each such key whose samples the read's limit
+// outside cfg.Keys times. It also maps each such key whose samples the read's limit
 // leaves unreduced to its index.
 func (s *Service) clocksOf(
 	ctx context.Context,
@@ -197,7 +197,7 @@ func (s *Service) clocksOf(
 			return nil, nil, err
 		}
 		index := channel.Key(ch.Index)
-		if index == 0 || index == key {
+		if index == 0 || cfg.Keys.Contains(index) {
 			continue
 		}
 		clocks = append(clocks, index)

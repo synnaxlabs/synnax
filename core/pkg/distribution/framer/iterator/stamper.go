@@ -22,10 +22,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// stamper adds to each data response the time of each timed series, which it reads
-// from the series' clock over the series' time range. Each storage iterator moves
-// through its own samples, so the read leaves the clocks out of its storage keys
-// instead of reading them beside their data.
+// stamper adds to each data response the time of each timed series whose clock the read
+// does not request, which it reads from the clock over the series' time range.
 type stamper struct {
 	// clocks holds the readers of each clock that a timed key names.
 	clocks []clockReader
@@ -141,7 +139,8 @@ func (st *stamper) close() error {
 }
 
 // time returns fr with the time of each of its timed series that fr does not already
-// hold under the series' clock.
+// hold under the series' clock. It fails with a channel.Error of the series' channel
+// that holds the error of its clock.
 func (st *stamper) time(ctx context.Context, fr frame.Frame) (frame.Frame, error) {
 	out := fr
 	for key, s := range fr.Entries() {
@@ -155,7 +154,7 @@ func (st *stamper) time(ctx context.Context, fr frame.Frame) (frame.Frame, error
 		}
 		stamps, err := st.stampsOf(ctx, key, r, s)
 		if err != nil {
-			return frame.Frame{}, err
+			return frame.Frame{}, channel.Error{Key: key, Err: err}
 		}
 		out = out.Append(clock, stamps)
 	}
@@ -173,8 +172,8 @@ func (st *stamper) readerOf(clock channel.Key) (clockReader, bool) {
 
 // stampsOf returns the stamps of r's clock at the alignments of s, a series of key,
 // reduced as the read reduces s. It reads the clock over the time range of s in as many
-// chunks as the range takes. It fails when the clock holds no stamps there, since
-// stored data always takes its time from its clock.
+// chunks as the range takes. It fails with an error of the clock when the clock holds
+// no stamps there, since stored data always takes its time from its clock.
 func (st *stamper) stampsOf(
 	ctx context.Context,
 	key channel.Key,
@@ -198,15 +197,22 @@ func (st *stamper) stampsOf(
 	if err := reader.Error(); err != nil {
 		return telem.Series{}, err
 	}
+	// An alignment's domain part is the position of its domain. A write of an earlier
+	// domain between the read of s and this read moves that position. Only the clock's
+	// domain of s holds stamps in the time range of s, so they take the domain of s.
+	for i, stamps := range st.held {
+		st.held[i].Alignment = telem.NewAlignment(
+			s.Alignment.DomainIndex(),
+			stamps.Alignment.SampleIndex(),
+		)
+	}
 	if stamps, ok := cut(st.held, s); ok {
 		return stamps, nil
 	}
-	return telem.Series{}, errors.Newf(
-		"channel %d holds samples in %s that its clock %d has no stamps for",
-		key,
-		s.TimeRange,
-		r.key,
-	)
+	return telem.Series{}, channel.Error{
+		Key: r.key,
+		Err: errors.Newf("has no stamps for the samples in %s", s.TimeRange),
+	}
 }
 
 // cut returns the stamps of held at the alignments of s. held holds the series of one

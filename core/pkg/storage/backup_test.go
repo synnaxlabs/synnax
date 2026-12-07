@@ -32,14 +32,12 @@ import (
 var (
 	indexCh = cesium.Channel{
 		Key:      1,
-		Name:     "time",
 		IsIndex:  true,
 		DataType: telem.TimestampT,
 	}
-	dataCh  = cesium.Channel{Key: 2, Name: "data", Index: 1, DataType: telem.Float64T}
+	dataCh  = cesium.Channel{Key: 2, Index: 1, DataType: telem.Float64T}
 	addedCh = cesium.Channel{
 		Key:      3,
-		Name:     "added",
 		Index:    1,
 		DataType: telem.Float64T,
 	}
@@ -87,11 +85,14 @@ func write(
 			series[i] = telem.NewSeriesV(1.0, 2.0, 3.0)
 		}
 	}
-	Expect(l.TS.Write(
-		ctx,
-		telem.TimeStamp(start)*telem.SecondTS,
-		telem.MultiFrame(keys, series),
-	)).To(Succeed())
+	w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
+		Channels: keys,
+		Clock:    indexCh.Key,
+		Start:    telem.TimeStamp(start) * telem.SecondTS,
+	}))
+	MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
+	MustSucceed2(w.Commit(ctx, nil))
+	Expect(w.Close()).To(Succeed())
 }
 
 func writeFile(path, data string) {

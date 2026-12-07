@@ -26,7 +26,7 @@ export type OrderField = z.infer<typeof orderFieldZ>;
 
 /** Order is a sort of ranges. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -199,6 +199,11 @@ export interface New extends z.input<typeof newZ> {}
 export const retrieveResponseZ = z.object({
   /** ranges are the ranges the request selects. */
   ranges: payloadZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
@@ -208,7 +213,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the ranges that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the ranges. An absent order sorts them by key. */
+  /** order sorts the ranges. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the ranges strictly past this position in their order. */
   after: cursorZ.optional(),

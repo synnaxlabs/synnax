@@ -547,6 +547,27 @@ var _ = Describe("Go Marshal Plugin", func() {
 			})
 		})
 
+		Context("array of a distinct array type", func() {
+			It("Should allocate and build slices of the distinct type", func() {
+				source := `
+					@go output "core/pkg/test"
+					@go marshal
+					@pb
+
+					Stratum string[]
+
+					Test struct {
+						strata Stratum[]
+					}
+				`
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				ExpectContent(resp, "codec.gen.go").
+					ToContain("t.Strata = make([]Stratum, n)")
+				ExpectContent(resp, "codec_gen_test.go").
+					ToContain(`Strata: []test.Stratum{[]string{"test_1"}}`)
+			})
+		})
+
 		Context("generic struct with concrete type arg via alias", func() {
 			It("Should inline the concrete type arg struct fields", func() {
 				source := `

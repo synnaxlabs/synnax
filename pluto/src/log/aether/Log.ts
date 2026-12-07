@@ -385,7 +385,6 @@ export class Log
     const configs: Record<string, log.ChannelEntry> = {};
     for (const entry of channelEntries) configs[entry.channel] = entry;
 
-    // Rebuild color caches only when the channel colors or base color changed.
     const colorChanged =
       !color.equals(this.state.color, this.prevState.color) ||
       this.state.channelColors !== this.prevState.channelColors;
@@ -404,13 +403,12 @@ export class Log
 
     i.telem = telem.useSource(ctx, this.state.telem, i.telem);
 
-    // Always call setChannels — the source short-circuits if unchanged. This handles
-    // both initial setup (where prevState === state) and subsequent changes.
+    // The source skips an unchanged set, so each update calls setChannels, the first
+    // included.
     i.telem.wrapped.setChannels?.(channelKeys);
     const { data } = i.telem.value();
     this.entries = data;
 
-    // Compute display names (alias takes priority over server name) and padding.
     const namesChanged =
       channelsChanged ||
       this.state.channelNames !== this.prevState.channelNames ||
@@ -428,7 +426,6 @@ export class Log
     const { scrolling, wheelPos } = this.state;
     const lh = i.lineHeight;
 
-    // Scrollback: snapshot the current position when the user first pauses scrolling.
     const justEnteredScrollback = this.state.scrolling && !this.prevState.scrolling;
     if (justEnteredScrollback) {
       this.seeking = null;
@@ -441,13 +438,12 @@ export class Log
         awayFromEnd: false,
       };
     } else if (scrolling) {
-      // Adjust viewport offset based on wheel delta from the snapshot reference.
       const { scrollState } = this;
       const dist = Math.ceil((wheelPos - scrollState.scrollRef) / lh);
       if (dist !== scrollState.moved) this.seeking = null;
       this.moveView(dist - scrollState.moved, lh);
       scrollState.moved = dist;
-      // Clamp: if scrolled to top, lock wheel position to prevent over-scroll.
+      // At the top, lock the wheel position to prevent over-scroll.
       if (this.atTop(this.calcTop(lh))) {
         const { wheelPos: locked } = this.prevState;
         scrollState.moved = Math.ceil((locked - scrollState.scrollRef) / lh);
@@ -939,10 +935,8 @@ export class Log
     });
   }
 
-  // channelNamesHidden is read from state (O(1)) rather than derived by scanning all
-  // entries (O(n)). The render loop below is already O(n) over visible entries — adding
-  // a second O(n) scan here just to answer a yes/no question would double the per-frame
-  // work at up to 60fps.
+  // channelNamesHidden comes from state, since a scan of every entry would double the
+  // work of each frame.
   private formatEntry(
     entry: LogEntry,
     dated = false,

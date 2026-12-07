@@ -21,7 +21,7 @@
 #include "client/cpp/device/key.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/rate.h"
 #include "x/cpp/thermocouple/types.gen.h"
 
 namespace synnax::labjack {
@@ -132,7 +132,9 @@ struct AnalogReadChannel : public BaseReadChannel {
     /// on T7 devices. When absent, the channel reads against ground.
     std::optional<std::uint16_t> neg_chan;
     /// @brief scale is the scale applied to raw samples after acquisition.
-    ::synnax::task::Scale scale = ::synnax::task::NoneScale{};
+    ::synnax::task::Scale scale = ::synnax::task::Scale{
+        std::in_place_type<::synnax::task::NoneScale>
+    };
 
     AnalogReadChannel() { this->port = "AIN0"; }
 
@@ -170,7 +172,9 @@ struct ThermocoupleReadChannel : public BaseReadChannel {
     /// @brief units are the units of the temperature measurement.
     std::string units = TEMPERATURE_UNITS_KELVIN;
     /// @brief scale is the scale applied to raw samples after acquisition.
-    ::synnax::task::Scale scale = ::synnax::task::NoneScale{};
+    ::synnax::task::Scale scale = ::synnax::task::Scale{
+        std::in_place_type<::synnax::task::NoneScale>
+    };
 
     ThermocoupleReadChannel() { this->port = "AIN0"; }
 

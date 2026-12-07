@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/stl/channels"
 	"github.com/synnaxlabs/arc/symbol"
+	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -400,6 +401,52 @@ inline stage {
 		Expect(node.Outputs[0].Type).To(Equal(types.I64()))
 		Expect(mod.WASM).ToNot(BeEmpty())
 	})
+
+	DescribeTable(
+		"Should call a built-in function when a channel has its name",
+		func(ctx SpecContext, source string) {
+			resolver := StaticResolver{
+				{
+					Name: "label",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.String()),
+					ID:   1,
+				},
+				{
+					Name: "count",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.I64()),
+					ID:   2,
+				},
+				{
+					Name: "cmd",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.U8()),
+					ID:   3,
+				},
+				{
+					Name: "len",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F32()),
+					ID:   4,
+				},
+				{
+					Name: "set_authority",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F32()),
+					ID:   5,
+				},
+			}
+			root := symbol.NewRoot(resolver, stl.NewSymbols())
+			MustSucceed(arc.CompileText(ctx, arc.Text{Raw: source}, root))
+		},
+		Entry("in a flow expression", `len(label) -> count`),
+		Entry(
+			"in a func body",
+			"func size() {s str} i64 { return len(s) }\nlabel -> size() -> count",
+		),
+		Entry("as a flow node", `cmd -> set_authority(value=200, channel=cmd)`),
+	)
 
 	It("Should compile a three stage sequence", func(ctx SpecContext) {
 		mod := compile(ctx, `

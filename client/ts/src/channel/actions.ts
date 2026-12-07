@@ -28,6 +28,7 @@ export const storedZ = z.object({
   operations: zod.nullToUndefined(operationZ.array()),
   expression: z.string(),
   group: zod.nullToUndefined(group.keyZ),
+  description: z.string().default(""),
 });
 
 export type Stored = z.infer<typeof storedZ>;
@@ -40,10 +41,7 @@ export const createPayloadZ = z.object({ channel: storedZ });
 
 export type CreatePayload = z.infer<typeof createPayloadZ>;
 
-/**
- * Rename renames the channel. The Core also renames the channel's storage when the
- * transaction commits.
- */
+/** Rename renames the channel. */
 export const renamePayloadZ = z.object({ name: nameZ });
 
 export type RenamePayload = z.infer<typeof renamePayloadZ>;

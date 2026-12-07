@@ -75,7 +75,7 @@ interface Stores {
 /** Creates the range and range KV tables on the given cache. */
 const createTables = (
   cache: query.Cache,
-  fetch: (keys: Key[]) => Promise<Range[]>,
+  fetch: (keys: Key[]) => Promise<query.Answer<Range>>,
 ): Stores => {
   const ranges = cache.createTable<Key, Range>({
     name: "ranges",
@@ -273,6 +273,7 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(cfg.unary, "/range/dispatch", dispatchReqZ, dispatchResZ),
       reduce: (range, acts) => {
         const { payload } = range;
@@ -472,28 +473,26 @@ export class Client extends query.Retriever<
     return await super.retrieve(params);
   }
 
-  private async execRetrieve(req: RetrieveMultipleParams): Promise<Range[]> {
-    const { ranges } = await this.cfg.unary.send(
+  private async execRetrieve(
+    req: RetrieveMultipleParams,
+  ): Promise<query.Answer<Range>> {
+    const { ranges, seq } = await this.cfg.unary.send(
       "/range/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return this.sugarMany(ranges);
+    return { records: this.sugarMany(ranges), seq };
   }
 
   /** Subscribes to every range set delivered to the cache. */
   onSet(handler: (range: Range) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
-    });
+    return util.onSet(this.store, (value) => handler(value));
   }
 
   /** Subscribes to every range delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   private createKVClient(key: Key): kv.Client {

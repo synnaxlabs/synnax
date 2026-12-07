@@ -219,7 +219,7 @@ class Client:
         :param keys: Keeps users with one of these keys.
         :param search_term: A fuzzy search term matched against user names.
         :param limit: The maximum number of users to retrieve.
-        :param order: The order of the users. Defaults to key order.
+        :param order: The order of the users. Defaults to no set order.
         :param after: Retrieves the users past this position in the order: the key of
             the last user of the page before, and its value of the order field.
         :param one: Returns one user for any filter.

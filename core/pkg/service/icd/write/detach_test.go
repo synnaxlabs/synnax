@@ -32,7 +32,6 @@ var _ = Describe("Detach", func() {
 			JSONBaseField: icd.JSONBaseField{Key: key, Name: key.String(), Scale: 1},
 		}}
 	}
-	// withFields sets the fields of the message of ic to fields.
 	withFields := func(fields ...icd.FieldKey) {
 		jf := make([]icd.JSONField, len(fields))
 		for i, f := range fields {
@@ -40,14 +39,12 @@ var _ = Describe("Detach", func() {
 		}
 		ic.Messages[0].Payload = icd.Payload{Variant: icd.JSONPayload{Fields: jf}}
 	}
-	// store creates ic in the suite's database.
 	store := func(ctx context.Context) {
 		GinkgoHelper()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return icdSvc.NewWriter(tx).Create(ctx, &ic)
 		})).To(Succeed())
 	}
-	target := func() icd.WriteTarget { return icd.WriteTarget{ICD: ic.Key, Message: wm} }
 	BeforeEach(func() {
 		value, unit = uuid.New(), uuid.New()
 		ic = icd.ICD{
@@ -69,42 +66,6 @@ var _ = Describe("Detach", func() {
 			},
 		}
 		resolver = write.NewResolver(icdSvc, nil)
-	})
-
-	Describe("DetachTargets", func() {
-		It("Should leave a target that fits its ICD", func(ctx SpecContext) {
-			store(ctx)
-			targets := []icd.WriteTarget{target()}
-			Expect(resolver.DetachTargets(ctx, db, targets)).To(BeFalse())
-			Expect(targets[0].Message.Bindings).To(HaveLen(2))
-		})
-
-		It("Should drop the binding of a field that the message lacks", func(
-			ctx SpecContext,
-		) {
-			withFields(value)
-			store(ctx)
-			targets := []icd.WriteTarget{target()}
-			Expect(resolver.DetachTargets(ctx, db, targets)).To(BeTrue())
-			Expect(targets[0].Message.Bindings).To(HaveExactElements(
-				HaveField("Variant", HaveField("Field", value)),
-			))
-		})
-
-		It("Should leave a target whose message the ICD lacks", func(ctx SpecContext) {
-			store(ctx)
-			wm.Message = uuid.New()
-			targets := []icd.WriteTarget{target()}
-			Expect(resolver.DetachTargets(ctx, db, targets)).To(BeFalse())
-			Expect(targets[0].Message.Bindings).To(HaveLen(2))
-		})
-
-		It("Should skip a target whose ICD does not exist", func(ctx SpecContext) {
-			withFields(value)
-			targets := []icd.WriteTarget{target()}
-			Expect(resolver.DetachTargets(ctx, db, targets)).To(BeFalse())
-			Expect(targets[0].Message.Bindings).To(HaveLen(2))
-		})
 	})
 
 	Describe("DetachEach", func() {
@@ -131,7 +92,9 @@ var _ = Describe("Detach", func() {
 			items := []item{{name: "a", wm: &wm}, {name: "b"}}
 			Expect(write.DetachEach(ctx, db, resolver, items, of, with)).To(BeTrue())
 			Expect(items[0].name).To(Equal("a"))
-			Expect(items[0].wm.Bindings).To(HaveLen(1))
+			Expect(items[0].wm.Bindings).To(HaveExactElements(
+				HaveField("Variant", HaveField("Field", value)),
+			))
 			Expect(items[1]).To(Equal(item{name: "b"}))
 		})
 
@@ -146,6 +109,47 @@ var _ = Describe("Detach", func() {
 			items := []item{{wm: &wm}}
 			Expect(write.DetachEach(ctx, db, resolver, items, of, with)).To(BeTrue())
 			Expect(wm.Bindings).To(HaveLen(2))
+		})
+
+		It("Should leave a message that fits its ICD", func(ctx SpecContext) {
+			store(ctx)
+			items := []item{{wm: &wm}}
+			Expect(write.DetachEach(ctx, db, resolver, items, of, with)).To(BeFalse())
+			Expect(items[0].wm.Bindings).To(HaveLen(2))
+		})
+
+		It("Should leave a message that the ICD lacks", func(ctx SpecContext) {
+			store(ctx)
+			wm.Message = uuid.New()
+			items := []item{{wm: &wm}}
+			Expect(write.DetachEach(ctx, db, resolver, items, of, with)).To(BeFalse())
+			Expect(items[0].wm.Bindings).To(HaveLen(2))
+		})
+
+		It("Should keep a binding that names no field, for the check to report", func(
+			ctx SpecContext,
+		) {
+			withFields(value)
+			store(ctx)
+			wm.Bindings = append(wm.Bindings, icd.WriteBinding{
+				Variant: icd.ChannelWriteBinding{
+					WriteBaseBinding: icd.WriteBaseBinding{Field: uuid.Nil()},
+					Channel:          2,
+				},
+			})
+			items := []item{{wm: &wm}}
+			Expect(write.DetachEach(ctx, db, resolver, items, of, with)).To(BeTrue())
+			Expect(items[0].wm.Bindings).To(HaveExactElements(
+				HaveField("Variant", HaveField("Field", value)),
+				HaveField("Variant", HaveField("Field", uuid.Nil())),
+			))
+		})
+
+		It("Should skip an item whose ICD does not exist", func(ctx SpecContext) {
+			withFields(value)
+			items := []item{{wm: &wm}}
+			Expect(write.DetachEach(ctx, db, resolver, items, of, with)).To(BeFalse())
+			Expect(items[0].wm.Bindings).To(HaveLen(2))
 		})
 	})
 })

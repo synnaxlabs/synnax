@@ -11,6 +11,8 @@ package channel_test
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -20,11 +22,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/versions"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
 )
@@ -33,6 +38,20 @@ var (
 	db  *gorp.DB
 	svc *channel.Service
 )
+
+// errRollback is the error that rolls back the transactions of bodyFails and
+// laterHookFails.
+var errRollback = errors.New("rollback")
+
+// bodyFails rolls back a transaction from its body.
+func bodyFails(gorp.Tx) error { return errRollback }
+
+// laterHookFails fails the commit of tx in a hook that runs after the hooks that the
+// transaction registered before it.
+func laterHookFails(tx gorp.Tx) error {
+	gorp.BeforeCommit(tx, func(context.Context) error { return errRollback })
+	return nil
+}
 
 func TestChannel(t *testing.T) {
 	RegisterFailHandler(Fail)
@@ -53,6 +72,9 @@ func serviceConfig(
 	GinkgoHelper()
 	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		DB: db,
+		NameRules: map[resource.Type]group.NameRule{
+			resource.TypeChannel: channel.CheckFolderName,
+		},
 	}))
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: db,
@@ -63,9 +85,11 @@ func serviceConfig(
 	return channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      db,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}, groupSvc
 }
 
@@ -96,6 +120,24 @@ func createStored(ctx context.Context, db *gorp.DB, channels ...channel.Channel)
 		Migrations: versions.NewMigrations(1, parser.Config{}),
 	})).To(Succeed())
 	Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, channels...)).
+		To(Succeed())
+}
+
+// createV062 stores channels as a v0.62 Core left them: in the v1 shape, after each
+// migration before the first one of v0.63, which run when a service opens db.
+func createV062(ctx context.Context, db *gorp.DB, channels ...v1.Channel) {
+	GinkgoHelper()
+	chain := versions.NewMigrations(1, parser.Config{})
+	upgrade := slices.IndexFunc(chain, func(m gorp.Migration) bool {
+		return strings.HasPrefix(m.Key(), "v63_")
+	})
+	Expect(upgrade).To(BeNumerically(">", 0))
+	Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+		DB:         db,
+		Namespace:  types.Name[channel.Channel](),
+		Migrations: chain[:upgrade],
+	})).To(Succeed())
+	Expect(gorp.WrapWriter[v1.Key, v1.Channel](db).Set(ctx, channels...)).
 		To(Succeed())
 }
 

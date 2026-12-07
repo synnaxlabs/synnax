@@ -78,14 +78,6 @@ func NewMigration(cfg parser.Config) gorp.Migration {
 	)
 }
 
-// NewInlineMigration returns the migration that runs InlineArc on every stored Arc.
-func NewInlineMigration(cfg parser.Config) gorp.Migration {
-	return migrate.NewEntry(
-		"v63_inline_bodies",
-		func(_ context.Context, a Arc) (Arc, error) { return InlineArc(a, cfg), nil },
-	)
-}
-
 // NewRootMigration returns the migration that puts every stored Arc in no directory
 // into the directory root.
 func NewRootMigration(root uuid.UUID) gorp.Migration {

@@ -92,9 +92,28 @@ abort stage, right after one of those steps.
 
 ### When a sequence stops
 
-A sequence stops when its last step finishes, if that step is a write, a wait, or a
-gate. Then the next new true value of its start condition starts it again, at the first
-step. A sequence that ends with a stage stops only when that stage ends with `=> next`.
+A sequence stops when its last step finishes: a write, a wait, a gate, or a stage that
+leaves through `=> next`. Then the next new true value of its start condition starts it
+again, at the first step. The automation keeps running and keeps its control authority.
+When a sequence that is a step of a parent sequence stops, that step finishes. A
+sequence declared inside a stage does not move the stage.
+
+```arc channels="press_vlv_cmd, tank_pt, start_cmd" bodies="fill, pressurize, hold"
+import time
+
+sequence fill {
+    stage pressurize {
+        1 -> press_vlv_cmd
+        tank_pt > 300 => next
+    }
+    stage hold {
+        0 -> press_vlv_cmd
+        time.wait(duration=10s) => next
+    }
+}
+
+start_cmd == 1 => fill
+```
 
 While a sequence runs, a new true value of its start condition starts it again. Several
 top-level sequences and flows can run at the same time.

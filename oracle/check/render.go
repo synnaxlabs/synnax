@@ -82,6 +82,8 @@ func renderText(w io.Writer, r *Report, verbose bool) error {
 		case StatusSkipped:
 			sym = checkSkip.Render(symGateSkip)
 			label = checkSkip.Render(g.Gate + " (skipped)")
+		default:
+			panic(fmt.Sprintf("unknown gate status %d", g.Status))
 		}
 		elapsed := checkDim.Render(" " + fmtDuration(g.Elapsed))
 		if _, err := fmt.Fprintf(w, "%s %s%s\n", sym, label, elapsed); err != nil {
@@ -121,6 +123,8 @@ func renderFinding(w io.Writer, f Finding) error {
 		severity = ansi.Yellow.Render(severity)
 	case SeverityInfo:
 		severity = checkDim.Render(severity)
+	default:
+		panic(fmt.Sprintf("unknown finding severity %d", f.Severity))
 	}
 	if loc != "" {
 		loc = checkPath.Render(loc) + " "

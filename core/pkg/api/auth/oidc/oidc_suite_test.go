@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -115,9 +116,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	apiSvc = newService(authSvc)
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   db,
-		RBAC: rbacSvc,
-		Held: apiauth.HeldTables(),
+		Holders: taskconfig.NewHolders(),
+		DB:      db,
+		RBAC:    rbacSvc,
+		Held:    apiauth.HeldTables(),
 	}))
 	linkOIDC = bind.WritePrepared(binder, apiSvc.PrepareLink, apiSvc.Link)
 	retrieveOIDCLinks = bind.Read(binder, func(
@@ -138,10 +140,9 @@ func newService(svc *auth.Service) *apioidc.Service {
 	}))
 }
 
-// login opens a session with proof and returns its token.
-func login(ctx context.Context, proof auth.Proof) string {
+func logIn(ctx context.Context, proof auth.Proof) string {
 	GinkgoHelper()
-	_, token := MustSucceed2(authSvc.Login(ctx, proof))
+	_, token := MustSucceed2(authSvc.LogIn(ctx, proof))
 	return token
 }
 

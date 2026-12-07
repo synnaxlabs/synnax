@@ -287,7 +287,6 @@ const createConverter = (
     });
   };
   const converter = <V>(obj: V, opt: Options = {}): V => {
-    if (typeof obj === "string") return f(obj) as V;
     if (Array.isArray(obj)) {
       const encode = encoderOf(opt.schema);
       if (encode != null) return encode(obj) as V;
@@ -378,13 +377,14 @@ const createConverter = (
 };
 
 /**
- * SnakeToCamel converts the given value from snake_case to camelCase. Note that this
- * function will ONLY convert snake_case, not any other case. For example, a value
- * like "foo-bar" will not be converted to "foo_bar". It will also not alter the
- * capitalization of the first character.
- *
+ * Converts the keys of the given value from snake_case to camelCase. Only snake_case
+ * converts: a key like "foo-bar" stays as it is. String values stay as they are; use
+ * {@link snakeToCamelKey} to convert a string.
  */
 export const snakeToCamel = createConverter(snakeToCamelStr);
+
+/** Converts a snake_case key to camelCase, the way {@link snakeToCamel} does. */
+export const snakeToCamelKey = snakeToCamelStr;
 
 const UPPER_A = "A".charCodeAt(0);
 const UPPER_Z = "Z".charCodeAt(0);
@@ -430,8 +430,14 @@ const camelToSnakeStr = (str: string): string => {
   return res;
 };
 
-/** Converts a camelCase string to snake_case. */
+/**
+ * Converts the keys of the given value from camelCase to snake_case. String values stay
+ * as they are; use {@link camelToSnakeKey} to convert a string.
+ */
 export const camelToSnake = createConverter(camelToSnakeStr, true);
+
+/** Converts a camelCase key to snake_case, the way {@link camelToSnake} does. */
+export const camelToSnakeKey = camelToSnakeStr;
 
 /** The value of a union's discriminator, at the path that ends at the discriminator. */
 export interface Discriminator {

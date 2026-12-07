@@ -44,8 +44,10 @@ The task reads a field into a channel only when the record binds the field to on
   channel must have the same multiplexor values. For a payload whose multiplexor does
   not select a field, the task writes the default of the field, or nothing when it has
   none.
-- **Strings** -> a string channel records the text. The **Enum mapping** of a field maps
-  text labels to channel values.
+- **Strings** -> a string channel records the text. The **Enum mapping** of a string
+  field maps text labels to channel values. A number or boolean field reads a
+  [word](/reference/hardware/icds/reference#words) as the value of an entry of its
+  enumeration.
 
 <Divider.Divider x />
 
@@ -64,7 +66,7 @@ The task reads a field into a channel only when the record binds the field to on
    click **Add** _N_ **fields**. Each group becomes a message in the ICD of the task,
    with a record for each key that has no record yet. A timestamp that the dialog finds
    becomes the index of the message.
-4. Click <Icon.Play /> (**Start**).
+4. Click <Icon.Play /> (**Deploy and start**).
 
 The first message creates an ICD named after the device. For a topic with no records
 yet, click **Add an empty record** in the dialog, then click **Add field** to set the
@@ -295,13 +297,14 @@ settings, and [text fields](/reference/hardware/icds/reference#text-field-proper
 and [binary fields](/reference/hardware/icds/reference#binary-field-properties) have
 their own:
 
-| Setting                                   | Default | Notes                                                                                             |
-| ----------------------------------------- | ------- | ------------------------------------------------------------------------------------------------- |
-| Pointer <small>`pointer`</small>          | Empty   | The JSON pointer to the value. Empty reads all of it.                                             |
-| Kind <small>`type`</small>                |         | Must convert to the data type of the channel.                                                     |
-| Time format <small>`time_format`</small>  |         | Required for a `timestamp` field.                                                                 |
-| Enum mapping <small>`enum_values`</small> | None    | Maps text labels in the record to channel values.                                                 |
-| Default <small>`default`</small>          | None    | Written when the record value has nothing at the pointer. A read ignores a now or random default. |
+| Setting                                   | Default | Notes                                                                                                     |
+| ----------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------- |
+| Pointer <small>`pointer`</small>          | Empty   | The JSON pointer to the value. Empty reads all of it.                                                     |
+| Kind <small>`type`</small>                |         | Must convert to the data type of the channel.                                                             |
+| Time format <small>`time_format`</small>  |         | Required for a `timestamp` field.                                                                         |
+| Enumeration <small>`states`</small>       | None    | Links a number or boolean field to an enumeration. See [words](/reference/hardware/icds/reference#words). |
+| Enum mapping <small>`enum_values`</small> | None    | Maps text labels in the record to the values of a string field.                                           |
+| Default <small>`default`</small>          | None    | Written when the record value has nothing at the pointer. A read ignores a now or random default.         |
 
 The bound channels of a message can be on more than one index channel. The timestamp
 field stamps only its own index channel, and the other index channels take the Kafka
@@ -367,7 +370,7 @@ that has read the topic.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"topic ...: record key ...: claimed by more than one record"}>
+<Problem.Item message={"Topic ...: record key ...: claimed by more than one record"}>
 <Problem.Cause>
 
 Two records of one topic have the same record key. Records of different topics can share
@@ -382,7 +385,7 @@ read all of the messages through one record.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"channel ... is also written by ..."}>
+<Problem.Item message={"Channel ... is also written by ..."}>
 <Problem.Cause>
 
 Two messages of the task write to the same channel or to channels on the same index
@@ -396,7 +399,7 @@ Give each message its own channels, on index channels that no other message uses
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"field ... of kind ... cannot read into channel ... of data type ..."}>
+<Problem.Item message={"Field ... of kind ... cannot read into channel ... of data type ..."}>
 <Problem.Cause>
 
 The kind of the field in the ICD does not convert to the data type of the channel.

@@ -65,8 +65,8 @@
     }
 }
 
-/* Below this width the rack name needs the room, so the performance select and redeploy
-   show only their icons. */
+/* Below this width the rack name needs the room, so the performance select, auto start,
+   and redeploy show only their icons. */
 @container (max-width: 450px) {
     .console-arc .console-arc-editor__controls .console-performance-select {
         width: var(--pluto-height-medium);
@@ -77,7 +77,8 @@
         padding-inline: 0;
     }
 
-    .console-arc .console-task-redeploy .lyra-btn {
+    .console-arc .console-task-redeploy .lyra-btn,
+    .console-arc .console-auto-start-toggle {
         width: var(--pluto-height-medium);
         justify-content: center;
         padding: 0;

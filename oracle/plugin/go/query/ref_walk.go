@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-// stepKind is the kind of one step from an entry to a @ref field it holds.
+// stepKind is the kind of one step from an entry to a @ref or @search field it holds.
 type stepKind uint8
 
 const (
@@ -37,12 +37,11 @@ const (
 	stepMap
 	// stepVariant switches a union to one of its variants.
 	stepVariant
-	// stepLeaf reads the @ref field itself, or the value it reaches when field is
-	// empty.
+	// stepLeaf reads the field itself, or the value it reaches when field is empty.
 	stepLeaf
 )
 
-// refStep is one step from an entry to a @ref field it holds.
+// refStep is one step from an entry to a @ref or @search field it holds.
 type refStep struct {
 	kind stepKind
 	// field is the Go name of the field a field or leaf step reads.
@@ -126,6 +125,8 @@ func (r *walkedRef) byVariant() []*walkedRef {
 			case stepVariant:
 				segs = append(segs, st.variant)
 			case stepArray, stepMap:
+			default:
+				panic(fmt.Sprintf("unknown step kind %d", st.kind))
 			}
 		}
 		path := strings.Join(segs, ".")
@@ -201,7 +202,7 @@ func (w *refWalker) walkStruct(
 	path []string,
 ) error {
 	if w.onPath.Contains(typ.QualifiedName) {
-		if w.holdsRef(typ, make(set.Set[string])) {
+		if holds(typ, w.table, refdomain.Declares) {
 			return errors.Newf(
 				"%s: @ref fields inside the recursive type %s are not supported",
 				typ.QualifiedName,
@@ -226,6 +227,10 @@ func (w *refWalker) walkField(
 	steps []refStep,
 	path []string,
 ) error {
+	// No stored entry holds a field that the codec omits.
+	if plugindomain.GetStringFromField(f, "go", "marshal") == "omit" {
+		return nil
+	}
 	path = append(slices.Clone(path), f.Name)
 	at := strings.Join(path, ".")
 	isSlice := f.Type.Name == "Array" && len(f.Type.TypeArgs) == 1
@@ -341,7 +346,7 @@ func (w *refWalker) walkUnion(
 	path []string,
 ) error {
 	if w.onPath.Contains(union.QualifiedName) {
-		if w.holdsRef(union, make(set.Set[string])) {
+		if holds(union, w.table, refdomain.Declares) {
 			return errors.Newf(
 				"%s: @ref fields inside the recursive type %s are not supported",
 				union.QualifiedName,
@@ -367,41 +372,56 @@ func (w *refWalker) walkUnion(
 	return nil
 }
 
-// holdsRef reports whether typ holds a @ref field anywhere in its fields.
-func (w *refWalker) holdsRef(typ resolution.Type, seen set.Set[string]) bool {
-	if seen.Contains(typ.QualifiedName) {
-		return false
-	}
-	seen.Add(typ.QualifiedName)
-	var fields []resolution.Field
-	switch form := typ.Form.(type) {
-	case resolution.StructForm:
-		fields = resolution.UnifiedFields(typ, w.table)
-	case resolution.UnionForm:
-		for _, v := range form.Variants {
-			for _, of := range resolver.VariantFields(form, v, "go", w.table) {
-				fields = append(fields, of.Field)
+// holds reports whether typ holds a field that declares reports true for, anywhere in
+// its fields and in the structs and unions below them.
+func holds(
+	typ resolution.Type,
+	table *resolution.Table,
+	declares func(resolution.Field) bool,
+) bool {
+	seen := make(set.Set[string])
+	var visit func(typ resolution.Type) bool
+	visit = func(typ resolution.Type) bool {
+		if seen.Contains(typ.QualifiedName) {
+			return false
+		}
+		seen.Add(typ.QualifiedName)
+		var fields []resolution.Field
+		switch form := typ.Form.(type) {
+		case resolution.StructForm:
+			fields = resolution.UnifiedFields(typ, table)
+		case resolution.UnionForm:
+			for _, v := range form.Variants {
+				for _, of := range resolver.VariantFields(form, v, "go", table) {
+					fields = append(fields, of.Field)
+				}
 			}
 		}
+		return slices.ContainsFunc(fields, func(f resolution.Field) bool {
+			if declares(f) {
+				return true
+			}
+			t, ok := heldType(f, table)
+			return ok && visit(t)
+		})
 	}
-	for _, f := range fields {
-		if refdomain.Declares(f) {
-			return true
-		}
-		elem := f.Type
-		if elem.Name == "Array" && len(elem.TypeArgs) == 1 {
-			elem = elem.TypeArgs[0]
-		} else if isMapType(elem) {
-			elem = elem.TypeArgs[1]
-		}
-		if t, _, ok := resolution.Dealias(elem, w.table); ok && w.holdsRef(t, seen) {
-			return true
-		}
-	}
-	return false
+	return visit(typ)
 }
 
-// siteCount returns the number of sites the walk has found.
+// heldType returns the type whose fields f holds: the type of f, of its elements, or of
+// its values.
+func heldType(f resolution.Field, table *resolution.Table) (resolution.Type, bool) {
+	elem := f.Type
+	switch {
+	case elem.Name == "Array" && len(elem.TypeArgs) == 1:
+		elem = elem.TypeArgs[0]
+	case isMapType(elem):
+		elem = elem.TypeArgs[1]
+	}
+	typ, _, ok := resolution.Dealias(elem, table)
+	return typ, ok
+}
+
 func (w *refWalker) siteCount() int {
 	n := 0
 	for _, r := range w.refs {
@@ -447,7 +467,6 @@ func declarer(typ resolution.Type, name string, table *resolution.Table) string 
 	return typ.QualifiedName
 }
 
-// isMapType reports whether ref is a map.
 func isMapType(ref resolution.TypeRef) bool {
 	return ref.Name == "Map" && len(ref.TypeArgs) == 2
 }
@@ -489,7 +508,8 @@ type nestedRef struct {
 	usesStrconv, usesFmt bool
 }
 
-// renderer writes the Go code that walks the sites of one reference.
+// renderer writes the Go code that walks the sites of one reference, or the sites of
+// the @search fields below the top-level fields of a type.
 type renderer struct {
 	r                    *resolver.Resolver
 	ctx                  *resolver.Context
@@ -514,7 +534,7 @@ func (rd *renderer) target(expr string) string {
 	return fmt.Sprintf("gorp.Target{Table: string(%s.Type), Key: %s.Key}", expr, expr)
 }
 
-// stepNode is a node of the tree that the sites of one reference form.
+// stepNode is a node of the tree that the steps of a set of sites form.
 type stepNode struct {
 	step     refStep
 	children []*stepNode
@@ -624,6 +644,8 @@ func (rd *renderer) walk(
 				v := rd.nextVar("v")
 				fmt.Fprintf(b, "for _, %s := range %s {\n", v, expr)
 				rd.walk(b, n.children, v, mode, nil, leaf)
+			default:
+				panic(fmt.Sprintf("unknown walk mode %d", mode))
 			}
 			b.WriteString("}\n")
 		case stepMap:
@@ -644,9 +666,13 @@ func (rd *renderer) walk(
 				fmt.Fprintf(b, "for _, %s := range %s {\n", v, expr)
 				rd.walk(b, n.children, v, mode, nil, leaf)
 				b.WriteString("}\n")
+			default:
+				panic(fmt.Sprintf("unknown walk mode %d", mode))
 			}
 		case stepVariant:
 			variants = append(variants, n)
+		default:
+			panic(fmt.Sprintf("unknown step kind %d", n.step.kind))
 		}
 	}
 	if len(variants) == 0 {
@@ -719,6 +745,8 @@ func (rd *renderer) targetsBody(ref *walkedRef) string {
 					grow,
 					rd.target(k),
 				)
+			default:
+				panic(fmt.Sprintf("unknown leaf mode %d", mode))
 			}
 		},
 	)
@@ -825,6 +853,8 @@ func (rd *renderer) locateLeaf(
 			rd.operand(v),
 			found(slices.Concat(path, []string{"fmt.Sprint(" + k + ")"})...),
 		)
+	default:
+		panic(fmt.Sprintf("unknown leaf mode %d", mode))
 	}
 }
 
@@ -900,6 +930,8 @@ func (rd *renderer) detachLeafBody(ref *walkedRef, mode leafMode) string {
 				)
 			case leafRequired:
 				panic("detach walk reached a required leaf")
+			default:
+				panic(fmt.Sprintf("unknown leaf mode %d", mode))
 			}
 		},
 	)
@@ -1041,6 +1073,8 @@ func (rd *renderer) retargetBody(nodes []*stepNode, mode leafMode) string {
 				rd.retargetSlice(b, expr)
 			case leafMap:
 				rd.retargetMap(b, expr)
+			default:
+				panic(fmt.Sprintf("unknown leaf mode %d", mode))
 			}
 		},
 	)

@@ -29,7 +29,6 @@ import {
   getIconButton,
   getIconButtons,
   HaulProvider,
-  withControlHeld,
 } from "@/testutil";
 
 const NODE: OPCUA.Device.ScannedNode = {
@@ -73,7 +72,9 @@ describe("Browser", () => {
     let statuses: Status.NotificationSpec[] = [];
     const { container } = render(
       <>
-        <OPCUA.Device.Browser device={dev} />
+        <OPCUA.Device.Browser
+          target={await OPCUA.Device.retrieveTarget(client, dev.key)}
+        />
         <CaptureStatuses onStatuses={(s) => (statuses = s)} />
       </>,
       { wrapper },
@@ -121,7 +122,12 @@ describe("Browser structures", () => {
       });
     const { wrapper } = await createConsoleWrapper({ client });
     const root = await browse([MOTOR]);
-    render(<OPCUA.Device.Browser device={dev} />, { wrapper });
+    render(
+      <OPCUA.Device.Browser
+        target={await OPCUA.Device.retrieveTarget(client, dev.key)}
+      />,
+      { wrapper },
+    );
     // The command stream decodes the args, so node_id reads as nodeId here.
     const rootArgs = (await root.answered).args;
     expect(rootArgs).toMatchObject({ device: dev.key, nodeId: "", field: "" });
@@ -185,7 +191,9 @@ const renderBrowser = async () => {
   const { wrapper } = await createConsoleWrapper({ client });
   const { container } = render(
     <HaulProvider>
-      <OPCUA.Device.Browser device={dev} />
+      <OPCUA.Device.Browser
+        target={await OPCUA.Device.retrieveTarget(client, dev.key)}
+      />
     </HaulProvider>,
     { wrapper },
   );
@@ -313,7 +321,7 @@ describe("Browser drag preview", () => {
   it("should count every selected node that the drag carries", async () => {
     await renderBrowser();
     fireEvent.click(screen.getByText("TankPressure"));
-    withControlHeld(() => fireEvent.click(screen.getByText("PumpSpeed")));
+    fireEvent.click(screen.getByText("PumpSpeed"), { ctrlKey: true });
     fireEvent.dragStart(screen.getByRole("treeitem", { name: /PumpSpeed/ }), {
       dataTransfer: new DataTransfer(),
     });
@@ -541,7 +549,9 @@ describe("Browser limits", () => {
     let statuses: Status.NotificationSpec[] = [];
     render(
       <>
-        <OPCUA.Device.Browser device={dev} />
+        <OPCUA.Device.Browser
+          target={await OPCUA.Device.retrieveTarget(client, dev.key)}
+        />
         <CaptureStatuses onStatuses={(s) => (statuses = s)} />
       </>,
       { wrapper },

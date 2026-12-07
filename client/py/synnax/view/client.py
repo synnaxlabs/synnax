@@ -197,7 +197,7 @@ class Client:
         :param types: Keeps views of one of these types.
         :param search_term: A fuzzy search term matched against view names.
         :param limit: The maximum number of views to retrieve.
-        :param order: The order of the views. Defaults to key order.
+        :param order: The order of the views. Defaults to no set order.
         :param after: Retrieves the views past this position in the order: the key of
             the last view of the page before, and its value of the order field.
         :param one: Returns one view for any filter.

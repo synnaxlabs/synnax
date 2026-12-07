@@ -10,10 +10,10 @@
 package cesium_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -24,29 +24,39 @@ func BenchmarkOpenWriter(b *testing.B) {
 	createBenchChannels(b, db, keys)
 	b.ReportAllocs()
 	for b.Loop() {
-		w := openBenchWriter(b, db, keys, control.AuthorityAbsolute)
+		w := openBenchWriter(b, db, keys)
 		if err := w.Close(); err != nil {
 			b.Fatal(err)
 		}
 	}
 }
 
-// BenchmarkCreateChannel creates a data channel on an existing index.
+// BenchmarkCreateChannel creates data channels on an existing index in one call, in
+// memory or on the OS file system.
 func BenchmarkCreateChannel(b *testing.B) {
-	db := openBenchDB(b, true)
-	createBenchChannels(b, db, []cesium.ChannelKey{1, 2})
-	b.ReportAllocs()
-	key := cesium.ChannelKey(3)
-	for b.Loop() {
-		if err := db.CreateChannel(b.Context(), cesium.Channel{
-			Key:      key,
-			Name:     "data",
-			Index:    1,
-			DataType: telem.Float32T,
-		}); err != nil {
-			b.Fatal(err)
+	for _, mem := range []bool{true, false} {
+		for _, n := range []int{1, 1_000} {
+			b.Run(fmt.Sprintf("mem=%v/channels=%d", mem, n), func(b *testing.B) {
+				db := openBenchDB(b, mem)
+				createBenchChannels(b, db, []cesium.ChannelKey{1, 2})
+				channels := make([]cesium.Channel, n)
+				key := cesium.ChannelKey(3)
+				b.ReportAllocs()
+				for b.Loop() {
+					for i := range channels {
+						channels[i] = cesium.Channel{
+							Key:      key,
+							Index:    1,
+							DataType: telem.Float32T,
+						}
+						key++
+					}
+					if err := db.CreateChannel(b.Context(), channels...); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
 		}
-		key++
 	}
 }
 
@@ -60,7 +70,7 @@ func BenchmarkDeleteTimeRange(b *testing.B) {
 	start := telem.SecondTS
 	for range b.N {
 		b.StopTimer()
-		if err := db.Write(b.Context(), start, benchFrame(keys, start)); err != nil {
+		if err := write(b.Context(), db, start, benchFrame(keys, start)); err != nil {
 			b.Fatal(err)
 		}
 		b.StartTimer()

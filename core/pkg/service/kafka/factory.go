@@ -11,6 +11,7 @@ package kafka
 
 import (
 	"context"
+	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -90,7 +91,8 @@ type FactoryConfig struct {
 	SkipHold telem.TimeSpan
 	alamos.Instrumentation
 	// Typed is true when the scan task checks the typed Kafka clusters of its rack in
-	// place of the cluster devices.
+	// place of the cluster devices, and read and write tasks take the key of a typed
+	// cluster in their device field.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Typed bool
@@ -221,6 +223,41 @@ func (f *factory) ConfigureTask(
 		}
 	}
 	return configured, nil
+}
+
+// taskConnection returns the connection of the cluster that a read or write task with
+// device key uses. When cfg.Typed, key is the key of a typed cluster, as the Kafka task
+// config migration rewrites it.
+func taskConnection(
+	ctx context.Context,
+	cfg FactoryConfig,
+	key device.Key,
+) (connection, error) {
+	if !cfg.Typed {
+		return resolveConnection(ctx, cfg.DB, cfg.Device, key)
+	}
+	clusterKey, err := uuid.Parse(key)
+	if err != nil {
+		return connection{}, validate.PathedError(
+			validate.Errorf("%q is not a cluster key", key), "device",
+		)
+	}
+	var conn connection
+	err = cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		var c cluster.Cluster
+		if err := cfg.Clusters.NewRetrieve().
+			Where(cluster.MatchKeys(clusterKey)).
+			Entry(&c).
+			Exec(ctx, snap); err != nil {
+			return errors.Wrapf(err, "retrieving cluster %s", clusterKey)
+		}
+		var err error
+		conn, err = clusterConnection(
+			ctx, snap, cfg.Certificate, revealed(ctx, snap, cfg.Secret), c,
+		)
+		return err
+	})
+	return conn, err
 }
 
 // resolveConnection retrieves the Kafka cluster device key and returns its connection.

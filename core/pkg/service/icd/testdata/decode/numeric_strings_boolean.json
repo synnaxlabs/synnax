@@ -1,5 +1,18 @@
 {
-  "description": "A boolean field takes no number in a string. It takes only true, false, or an enum label.",
+  "description": "A boolean field takes no number in a string. It takes only true, false, or a word.",
+  "enumerations": [
+    {
+      "key": "00000000-0000-4000-8000-000000000101",
+      "name": "V",
+      "entries": [
+        {
+          "key": "on",
+          "value": 1,
+          "name": "On"
+        }
+      ]
+    }
+  ],
   "messages": [
     {
       "name": "reading",
@@ -14,12 +27,15 @@
             "units": "",
             "pointer": "/v",
             "type": "boolean",
-            "enum_values": [
-              {
-                "label": "ON",
-                "value": true
-              }
-            ]
+            "states": {
+              "enumeration": "00000000-0000-4000-8000-000000000101",
+              "words": [
+                {
+                  "text": "ON",
+                  "entry": "on"
+                }
+              ]
+            }
           }
         ]
       },

@@ -23,11 +23,7 @@
 #include "driver/transport/errors.h"
 
 namespace driver::bus {
-Sink::Sink(
-    Acquire acquire,
-    icd::Sender sender,
-    std::vector<synnax::channel::Key> commands
-):
+Sink::Sink(Acquire acquire, Sender sender, std::vector<synnax::channel::Key> commands):
     common::Sink(std::move(commands)),
     acquire(std::move(acquire)),
     sender(std::move(sender)) {}
@@ -109,7 +105,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task,
     const synnax::task::StartConfig &cfg,
-    const std::vector<synnax::icd::WriteTarget> &targets,
+    const std::vector<synnax::bus::WriteTarget> &targets,
     Acquire acquire,
     const bool datagram
 ) {
@@ -124,10 +120,11 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
     }
     auto [resources, retrieve_err] = icd::retrieve(*ctx->client, icds, commands);
     if (retrieve_err) return {common::ConfigureResult{}, retrieve_err};
-    auto [sender, sender_err] = icd::Sender::create(
+    auto [sender, sender_err] = Sender::create(
         targets,
         resources.icds,
         resources.channels,
+        resources.enumerations,
         datagram
     );
     if (sender_err) return {common::ConfigureResult{}, sender_err};

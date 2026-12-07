@@ -17,68 +17,27 @@ from tests.driver.task import (
     collect_samples,
     create_channel,
     create_index,
+    create_scalar_and_timed,
+    create_sensor_bindings,
     is_running,
     status_text,
 )
-from x import payload
 from x.telem import to_int
 
 
 class KafkaReadJSON(KafkaReadTaskCase):
-    """Reads numbers and an enum label from the JSON value of each record, with the
-    timestamp of the record."""
+    """Reads numbers and a word from the JSON value of each record, with the timestamp
+    of the record."""
 
     task_name = "Kafka Read JSON"
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[kafka.ReadTopic]:
-        idx = create_index(client, "kafka_sensors_time")
-        temperature = create_channel(
-            client,
-            name="kafka_sensors_temperature",
-            data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-        )
-        count = create_channel(
-            client,
-            name="kafka_sensors_count",
-            data_type=sy.DataType.INT64,
-            index=idx.key,
-        )
-        running = create_channel(
-            client,
-            name="kafka_sensors_running",
-            data_type=sy.DataType.UINT8,
-            index=idx.key,
-        )
         return [
             create_topic(
                 client,
                 topic="plant.sensors",
-                bindings=[
-                    (
-                        sy.icd.FloatJSONField(
-                            name="temperature", pointer="/temperature"
-                        ),
-                        temperature,
-                    ),
-                    (sy.icd.IntegerJSONField(name="count", pointer="/count"), count),
-                    (
-                        sy.icd.UnsignedJSONField(
-                            name="state",
-                            pointer="/state",
-                            enum_values=[
-                                payload.UnsignedEntry(
-                                    label="idle", value=payload.Unsigned(0)
-                                ),
-                                payload.UnsignedEntry(
-                                    label="running", value=payload.Unsigned(1)
-                                ),
-                            ],
-                        ),
-                        running,
-                    ),
-                ],
+                bindings=create_sensor_bindings(client, "kafka", "Kafka Sensor State"),
             ),
         ]
 
@@ -91,37 +50,14 @@ class KafkaReadMultipleTopics(KafkaReadTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[kafka.ReadTopic]:
-        scalar_idx = create_index(client, "kafka_scalar_time")
-        scalar = create_channel(
-            client,
-            name="kafka_scalar_value",
-            data_type=sy.DataType.FLOAT32,
-            index=scalar_idx.key,
-        )
-        timed_idx = create_index(client, "kafka_timed_time")
-        timed = create_channel(
-            client,
-            name="kafka_timed_value",
-            data_type=sy.DataType.FLOAT64,
-            index=timed_idx.key,
-        )
-        stamp = sy.icd.TimestampJSONField(
-            name="timestamp", pointer="/timestamp", time_format="unix_ns"
-        )
+        created = create_scalar_and_timed(client, "kafka")
         return [
-            create_topic(
-                client,
-                topic="plant.scalar",
-                bindings=[(sy.icd.FloatJSONField(name="value", pointer=""), scalar)],
-            ),
+            create_topic(client, topic="plant.scalar", bindings=created.scalar),
             create_topic(
                 client,
                 topic="plant.timed",
-                index=stamp,
-                bindings=[
-                    (stamp, timed_idx.key),
-                    (sy.icd.FloatJSONField(name="value", pointer="/value"), timed),
-                ],
+                index=created.stamp,
+                bindings=created.timed,
             ),
         ]
 

@@ -48,7 +48,7 @@ var _ = Describe("Service", func() {
 		u user.User
 		n int
 	)
-	BeforeEach(func(ctx SpecContext) { u = createUser(ctx) })
+	BeforeEach(func(ctx SpecContext) { u = testutil.CreateUser(ctx, db, svc) })
 
 	newMaster := func(overrides ...func(*master.Master)) master.Master {
 		n++
@@ -66,8 +66,15 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any master, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		grant(ctx, u, allWrites, masterType, statusType)
-		grant(ctx, u, []access.Action{access.ActionUpdate}, r.ResourceID())
+		testutil.Grant(ctx, db, svc, u, allWrites, masterType, statusType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionUpdate},
+			r.ResourceID(),
+		)
 	}
 	retrieveMaster := func(ctx SpecContext, key master.Key) master.Master {
 		GinkgoHelper()
@@ -86,7 +93,14 @@ var _ = Describe("Service", func() {
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		grant(ctx, u, []access.Action{access.ActionRetrieve}, masterType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionRetrieve},
+			masterType,
+		)
 	}
 	createMaster := func(ctx SpecContext, overrides ...func(*master.Master)) master.Master {
 		GinkgoHelper()
@@ -162,7 +176,7 @@ var _ = Describe("Service", func() {
 				},
 			))
 			deleteMaster(ctx, res.Masters[0].Key)
-			Expect(next()).To(Equal("dk-create"))
+			Expect(next(res.Masters[0].Key)).To(Equal("dk-create"))
 		})
 
 		It("Should not echo a status the client sent", func(ctx SpecContext) {
@@ -190,7 +204,7 @@ var _ = Describe("Service", func() {
 		It("Should not create a master without update access on its rack", func(
 			ctx SpecContext,
 		) {
-			grant(ctx, u, allWrites, masterType, statusType)
+			testutil.Grant(ctx, db, svc, u, allWrites, masterType, statusType)
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
 				apimaster.CreateRequest{Masters: []master.Master{newMaster()}},
@@ -481,106 +495,6 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Update", func() {
-		It("Should write the configuration and keep the identity", func(
-			ctx SpecContext,
-		) {
-			m := newMaster()
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.EtherCAT.Masters.NewWriter(tx).Create(ctx, &m)
-			})).To(Succeed())
-			DeferCleanup(func(ctx SpecContext) { deleteMaster(ctx, m.Key) })
-			grantWrites(ctx, m.Rack)
-			Expect(update(testutil.AuthedCtx(ctx, u), apimaster.UpdateRequest{
-				Key: m.Key,
-				Update: master.Update{Variant: master.ConfigurationUpdate{
-					Configuration: master.Configuration{Name: "Renamed"},
-				}},
-			})).Error().ToNot(HaveOccurred())
-			got := retrieveMaster(ctx, m.Key)
-			Expect(got.Name).To(Equal("Renamed"))
-			Expect(got.Interface).To(Equal(m.Interface))
-		})
-
-		It("Should write the identity and keep the configuration", func(
-			ctx SpecContext,
-		) {
-			m := newMaster()
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.EtherCAT.Masters.NewWriter(tx).Create(ctx, &m)
-			})).To(Succeed())
-			DeferCleanup(func(ctx SpecContext) { deleteMaster(ctx, m.Key) })
-			grantWrites(ctx, m.Rack)
-			order := []uuid.UUID{uuid.New(), uuid.New()}
-			Expect(update(testutil.AuthedCtx(ctx, u), apimaster.UpdateRequest{
-				Key: m.Key,
-				Update: master.Update{Variant: master.IdentityUpdate{
-					Identity: master.Identity{
-						Rack:      m.Rack,
-						Interface: "igh:0",
-						Slaves:    order,
-					},
-				}},
-			})).Error().ToNot(HaveOccurred())
-			got := retrieveMaster(ctx, m.Key)
-			Expect(got.Interface).To(Equal("igh:0"))
-			Expect(got.Slaves).To(Equal(order))
-			Expect(got.Name).To(Equal(m.Name))
-		})
-
-		It("Should not move a master to a rack the subject cannot update", func(
-			ctx SpecContext,
-		) {
-			m := newMaster()
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.EtherCAT.Masters.NewWriter(tx).Create(ctx, &m)
-			})).To(Succeed())
-			DeferCleanup(func(ctx SpecContext) { deleteMaster(ctx, m.Key) })
-			other := rack.Rack{Name: "Other"}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Rack.NewWriter(tx).Create(ctx, &other)
-			})).To(Succeed())
-			grantWrites(ctx, m.Rack)
-			Expect(update(testutil.AuthedCtx(ctx, u), apimaster.UpdateRequest{
-				Key: m.Key,
-				Update: master.Update{Variant: master.IdentityUpdate{
-					Identity: master.Identity{Rack: other.Key, Interface: m.Interface},
-				}},
-			})).Error().To(MatchError(access.ErrDenied))
-			Expect(retrieveMaster(ctx, m.Key).Rack).To(Equal(m.Rack))
-			grant(ctx, u, []access.Action{access.ActionUpdate}, other.Key.ResourceID())
-			Expect(update(testutil.AuthedCtx(ctx, u), apimaster.UpdateRequest{
-				Key: m.Key,
-				Update: master.Update{Variant: master.IdentityUpdate{
-					Identity: master.Identity{Rack: other.Key, Interface: m.Interface},
-				}},
-			})).Error().ToNot(HaveOccurred())
-			Expect(retrieveMaster(ctx, m.Key).Rack).To(Equal(other.Key))
-		})
-
-		It("Should reject an update with no field group", func(ctx SpecContext) {
-			m := createMaster(ctx)
-			grantWrites(ctx, m.Rack)
-			Expect(update(
-				testutil.AuthedCtx(ctx, u),
-				apimaster.UpdateRequest{Key: m.Key},
-			)).Error().To(MatchError(validate.ErrValidation))
-		})
-
-		It("Should reject the request when update is not granted", func(
-			ctx SpecContext,
-		) {
-			m := createMaster(ctx)
-			Expect(update(testutil.AuthedCtx(ctx, u), apimaster.UpdateRequest{
-				Key: m.Key,
-				Update: master.Update{Variant: master.ConfigurationUpdate{
-					Configuration: master.Configuration{Name: "Renamed"},
-				}},
-			})).Error().To(MatchError(access.ErrDenied))
-			Expect(retrieveMaster(ctx, m.Key).Name).To(Equal(m.Name))
-		})
-	})
-
 	Describe("Dispatch", func() {
 		rename := func(key master.Key) apimaster.DispatchRequest {
 			return apimaster.DispatchRequest{
@@ -608,6 +522,37 @@ var _ = Describe("Service", func() {
 			Expect(dispatch(testutil.AuthedCtx(ctx, u), rename(m.Key))).
 				Error().To(MatchError(access.ErrDenied))
 			Expect(retrieveMaster(ctx, m.Key).Name).To(Equal(m.Name))
+		})
+
+		It("Should not move a master to a rack the subject cannot update", func(
+			ctx SpecContext,
+		) {
+			m := createMaster(ctx)
+			other := rack.Rack{Name: "Other"}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Rack.NewWriter(tx).Create(ctx, &other)
+			})).To(Succeed())
+			grantWrites(ctx, m.Rack)
+			move := apimaster.DispatchRequest{
+				Key: m.Key,
+				Actions: []master.Action{master.NewSetAction(master.SetPayload{
+					Path:  []string{"rack"},
+					Value: other.Key,
+				})},
+			}
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), move)).
+				Error().To(MatchError(access.ErrDenied))
+			Expect(retrieveMaster(ctx, m.Key).Rack).To(Equal(m.Rack))
+			testutil.Grant(
+				ctx,
+				db,
+				svc,
+				u,
+				[]access.Action{access.ActionUpdate},
+				other.Key.ResourceID(),
+			)
+			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), move))
+			Expect(retrieveMaster(ctx, m.Key).Rack).To(Equal(other.Key))
 		})
 	})
 
@@ -649,8 +594,10 @@ var _ = Describe("Service", func() {
 			Expect(del(testutil.AuthedCtx(ctx, u), req)).
 				Error().To(MatchError(access.ErrDenied))
 			Expect(retrieveMaster(ctx, m.Key).Key).To(Equal(m.Key))
-			grant(
+			testutil.Grant(
 				ctx,
+				db,
+				svc,
 				u,
 				[]access.Action{access.ActionDelete},
 				resource.ID{Type: resource.TypeEtherCATSlave},

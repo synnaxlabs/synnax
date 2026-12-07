@@ -205,7 +205,27 @@ public:
     /// @returns Should be of a generated proto message type.
     std::pair<RS, x::errors::Error>
     send(const std::string &target, RQ &request) override {
+        return this->send_cancellable(target, request, nullptr);
+    }
+
+    std::pair<RS, x::errors::Error> send_cancellable(
+        const std::string &target,
+        RQ &request,
+        const std::shared_ptr<Canceler> &canceler
+    ) override {
         Context ctx(priv::PROTOCOL, this->base_target.child(target), UNARY);
+        ctx.canceler = canceler;
+        return mw.exec(ctx, this, request);
+    }
+
+    /// @implements UnaryClient::send_until
+    std::pair<RS, x::errors::Error> send_until(
+        const std::string &target,
+        RQ &request,
+        const std::chrono::system_clock::time_point deadline
+    ) override {
+        Context ctx(priv::PROTOCOL, this->base_target.child(target), UNARY);
+        ctx.deadline = deadline;
         return mw.exec(ctx, this, request);
     }
 
@@ -225,13 +245,26 @@ public:
         if (ch_err) return {res_ctx, ch_err, res};
         auto stub = RPC::NewStub(channel);
 
+        const auto &canceler = req_ctx.canceler;
+        std::optional<Canceler::Hold> held;
+        if (canceler != nullptr) {
+            held = canceler->hold([&grpc_ctx] { grpc_ctx.TryCancel(); });
+            if (!held.has_value()) return {res_ctx, x::errors::CANCELLED, res};
+        }
         const auto stat = stub->Exec(&grpc_ctx, req, &res);
+        held.reset();
+        if (stat.error_code() == ::grpc::StatusCode::CANCELLED && canceler != nullptr &&
+            canceler->is_cancelled())
+            return {res_ctx, x::errors::CANCELLED, res};
         if (!stat.ok()) return {res_ctx, priv::err_from_status(stat), res};
 
         // Set inbound metadata.
         for (const auto &[k, v]: grpc_ctx.GetServerInitialMetadata())
-            res_ctx.set(k.data(), v.data());
-        return {res_ctx, x::errors::NIL, res};
+            res_ctx.set(
+                std::string(k.data(), k.size()),
+                std::string(v.data(), v.size())
+            );
+        return {res_ctx, x::errors::NIL, std::move(res)};
     }
 };
 
@@ -256,7 +289,7 @@ class Stream final
     bool closed = false;
     /// @brief the error that the stream closed with.
     x::errors::Error close_err = x::errors::NIL;
-    /// @brief set to true when writes_done is called.
+    /// @brief set to true on the first call to close_send.
     bool writes_done_called = false;
 
 public:
@@ -274,7 +307,10 @@ public:
         this->stream = this->stub->Exec(&this->grpc_ctx);
         this->stream->WaitForInitialMetadata();
         for (const auto &[k, v]: this->grpc_ctx.GetServerInitialMetadata())
-            res_ctx.set(k.data(), v.data());
+            res_ctx.set(
+                std::string(k.data(), k.size()),
+                std::string(v.data(), v.size())
+            );
     }
 
     /// @brief implements Stream::send.
@@ -286,11 +322,11 @@ public:
     /// @brief implements Stream::receive.
     std::pair<RS, x::errors::Error> receive() override {
         RS res;
-        if (this->stream->Read(&res)) return {res, x::errors::NIL};
+        if (this->stream->Read(&res)) return {std::move(res), x::errors::NIL};
         const auto ctx = Context(priv::PROTOCOL, x::url::URL(), STREAM);
         auto v = nullptr;
         const auto err = this->mw.exec(ctx, this, v).second;
-        return {res, err};
+        return {std::move(res), err};
     }
 
     /// @brief implements Stream::close_send.

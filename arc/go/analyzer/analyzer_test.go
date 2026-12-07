@@ -883,6 +883,201 @@ var _ = Describe("Analyzer Integration", func() {
 			},
 		)
 
+		It("Should allow self-recursion in a for loop body", func(bCtx SpecContext) {
+			analyzeAndExpectWithResolver(bCtx, `
+				func a(n i64) i64 {
+					total i64 := 0
+					for i := range(n) {
+						total = total + a(n - 1)
+					}
+					return total
+				}
+			`, chResolver)
+		})
+
+		It(
+			"Should allow self-recursion in the right operand of and",
+			func(bCtx SpecContext) {
+				analyzeAndExpectWithResolver(bCtx, `
+				func a(n i64) bool {
+					x := n > 0 and a(n - 1)
+					return x
+				}
+			`, chResolver)
+			},
+		)
+
+		It("Should error on self-recursion in an if condition", func(bCtx SpecContext) {
+			ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(n i64) i64 {
+					if a(n) > 0 {
+						return 1
+					}
+					return 0
+				}
+			`, chResolver)
+			Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+		})
+
+		It("Should error on self-recursion in a return value", func(bCtx SpecContext) {
+			ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(n i64) i64 {
+					return a(n - 1) + 1
+				}
+			`, chResolver)
+			Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+		})
+
+		It(
+			"Should error on self-recursion in the left operand of or",
+			func(bCtx SpecContext) {
+				ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(n i64) bool {
+					x := a(n) or n > 0
+					return x
+				}
+			`, chResolver)
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+			},
+		)
+
+		It(
+			"Should error on self-recursion in a for loop clause",
+			func(bCtx SpecContext) {
+				ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(n i64) i64 {
+					total i64 := 0
+					for i := range(a(n)) {
+						total = total + i
+					}
+					return total
+				}
+			`, chResolver)
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+			},
+		)
+
+		It(
+			"Should error on self-recursion at the start of a loop with no clause",
+			func(bCtx SpecContext) {
+				ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(n i64) {
+					for {
+						a(n)
+					}
+				}
+			`, chResolver)
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+			},
+		)
+
+		It(
+			"Should allow self-recursion after a break in a loop with no clause",
+			func(bCtx SpecContext) {
+				analyzeAndExpectWithResolver(bCtx, `
+				func a(n i64) {
+					for {
+						if n > 0 {
+							break
+						}
+						a(n)
+					}
+				}
+			`, chResolver)
+			},
+		)
+
+		It(
+			"Should allow self-recursion after a loop that can return",
+			func(bCtx SpecContext) {
+				analyzeAndExpectWithResolver(bCtx, `
+				func a(n i64) i64 {
+					for i := range(n) {
+						if i > 2 {
+							return i
+						}
+					}
+					return a(n + 1)
+				}
+			`, chResolver)
+			},
+		)
+
+		It(
+			"Should allow self-recursion after a nested if that can return",
+			func(bCtx SpecContext) {
+				analyzeAndExpectWithResolver(bCtx, `
+				func a(n i64) i64 {
+					if n > 0 {
+						if n > 1 {
+							return 0
+						}
+					}
+					return a(n - 1)
+				}
+			`, chResolver)
+			},
+		)
+
+		It(
+			"Should error on self-recursion in the right operand of a series and",
+			func(bCtx SpecContext) {
+				ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(s series f64) f64 {
+					x := s > 0 and a(s) > 0
+					return 1.0
+				}
+			`, chResolver)
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+			},
+		)
+
+		It(
+			"Should error on self-recursion in an else-if condition",
+			func(bCtx SpecContext) {
+				ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(n i64) i64 {
+					if n > 0 {
+						a(n)
+					} else if a(n) > 0 {
+						return 1
+					}
+					return 0
+				}
+			`, chResolver)
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+			},
+		)
+
+		It(
+			"Should error on self-recursion in the right operand of a series or",
+			func(bCtx SpecContext) {
+				ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(s series f64) f64 {
+					x := s > 0 or a(s) > 0
+					return 1.0
+				}
+			`, chResolver)
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+			},
+		)
+
+		It(
+			"Should allow self-recursion after a continue in a loop with no clause",
+			func(bCtx SpecContext) {
+				analyzeAndExpectWithResolver(bCtx, `
+				func a(n i64) {
+					for {
+						if n > 0 {
+							continue
+						}
+						a(n)
+					}
+				}
+			`, chResolver)
+			},
+		)
+
 		It("Should allow self-recursion in else-if block", func(bCtx SpecContext) {
 			analyzeAndExpectWithResolver(bCtx, `
 				func a() {

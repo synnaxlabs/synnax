@@ -142,7 +142,7 @@ func (p *Plugin) frozenCodecFiles(
 		return nil, errors.Wrapf(err, "frozen codec for %s", vkPath)
 	}
 	files := []plugin.File{{
-		Path:    fmt.Sprintf("%s/%s", vkPath, p.Options.FileNamePattern),
+		Path:    fmt.Sprintf("%s/%s", vkPath, p.Options.FilenamePattern),
 		Content: content,
 	}}
 	if p.Options.GenerateTests && len(entries) > 0 {
@@ -155,7 +155,7 @@ func (p *Plugin) frozenCodecFiles(
 		if testContent != nil {
 			files = append(files, plugin.File{
 				Path: fmt.Sprintf(
-					"%s/%s", vkPath, p.Options.TestFileNamePattern,
+					"%s/%s", vkPath, p.Options.TestFilenamePattern,
 				),
 				Content: testContent,
 			})

@@ -13,24 +13,21 @@ import pathlib
 import re
 
 from framework import resources
-from tests.hitl.remote_driver_case import RemoteDriverCase
+from tests.hitl.remote_driver import RemoteDriver, RemoteDriverCase
 
 _MAX_CLOCK_OFFSET_MS = 10
 
 
-class CRIOCase(RemoteDriverCase):
-    """Runs the Driver on the cRIO for the length of a test. The cRIO syncs its clock to
-    this machine over NTP, and dials the Core over the office network."""
+class CRIO(RemoteDriver):
+    """The NI Linux Real-Time Driver on the cRIO. The cRIO syncs its clock to this
+    machine over NTP, and dials the Core over the office network."""
 
     # On NI Linux Real-Time, admin is root.
     host = "admin@10.1.10.230"
     ssh_key = pathlib.Path("C:/hitl/keys/crio")
     binary = pathlib.Path.home() / "synnax-binaries" / "synnax-driver-nilinuxrt"
     rack_name = "synnax-crio-1"
-
-    @classmethod
-    def resources(cls) -> frozenset[str]:
-        return super().resources() | {resources.CRIO}
+    resource = resources.CRIO
 
     def check_clock(self) -> None:
         # ntpd can report a sync while its offset is far off.
@@ -43,4 +40,12 @@ class CRIOCase(RemoteDriverCase):
             or leap[1] != "00"
             or abs(float(offset[1])) > _MAX_CLOCK_OFFSET_MS
         ):
-            self.fail(f"The cRIO's clock is not in sync over NTP: {reply.strip()}")
+            raise RuntimeError(
+                f"The cRIO's clock is not in sync over NTP: {reply.strip()}"
+            )
+
+
+class CRIOCase(RemoteDriverCase[CRIO]):
+    """Runs the Driver of the cRIO for the length of a test."""
+
+    machine = CRIO

@@ -15,7 +15,6 @@ import { useCombinedStateAndRef, useSyncedRef } from "@/hooks";
 import { DragButton, type DragButtonExtraProps } from "@/input/DragButton";
 import { Text, type TextProps } from "@/input/Text";
 import type { Control } from "@/input/types";
-import { Triggers } from "@/triggers";
 
 const parseNumber = (raw: string): number | null => {
   const n = Number(raw);
@@ -66,6 +65,10 @@ export interface NumericProps
   selectOnFocus?: boolean;
   /** Whether to show the drag handle that scrubs the value. Defaults to true. */
   showDragHandle?: boolean;
+  /** Called when a press on the drag handle starts a drag. */
+  onDragStart?: () => void;
+  /** Called when a drag on the handle ends, after its last change. */
+  onDragEnd?: () => void;
   /** Clamps the committed value. */
   bounds?: bounds.Crude;
   /** Whether the input rounds a committed value to a whole number. */
@@ -102,6 +105,8 @@ export const Numeric = ({
   value,
   dragDirection,
   showDragHandle = true,
+  onDragStart,
+  onDragEnd,
   dragScale,
   selectOnFocus = true,
   bounds: propsBounds = bounds.INFINITE,
@@ -230,7 +235,7 @@ export const Numeric = ({
           evaluation.current++;
           return setIsValueValid(true);
         }
-        if (Triggers.eventKey(e) !== "Enter") return;
+        if (e.key !== "Enter") return;
         updateActualValue();
         onBlur?.();
       }}
@@ -246,6 +251,8 @@ export const Numeric = ({
           onChange={onDragChange}
           dragScale={dragScale}
           resetValue={resetValue}
+          onDragStart={onDragStart}
+          onDragEnd={() => onDragEnd?.()}
           onBlur={handleBlur}
           size={size}
           color={color}

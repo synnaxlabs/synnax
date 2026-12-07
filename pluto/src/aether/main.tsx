@@ -46,7 +46,7 @@ export interface ProviderProps extends PropsWithChildren {
    * no-op. */
   workerEnabled?: boolean;
   /** Pre-built comms (e.g. from {@link aether.createMockPair} in tests). Takes
-   * precedence over {@link workerURL} and {@link workerEnabled}. */
+   * precedence over {@link workerURL}. Ignored when {@link workerEnabled} is false. */
   worker?: aether.MainComms;
   /** Default timeout for async method invocations. Defaults to 5s. */
   invokeTimeout?: CrudeTimeSpan;

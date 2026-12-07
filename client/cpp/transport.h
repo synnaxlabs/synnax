@@ -21,8 +21,10 @@
 #include "client/cpp/ethercat/master/master.h"
 #include "client/cpp/ethercat/slave/slave.h"
 #include "client/cpp/framer/framer.h"
+#include "client/cpp/http/server/server.h"
 #include "client/cpp/icd/icd.h"
 #include "client/cpp/labjack/device/device.h"
+#include "client/cpp/modbus/server/server.h"
 #include "client/cpp/ni/chassis/chassis.h"
 #include "client/cpp/ni/device/device.h"
 #include "client/cpp/opcua/server/server.h"
@@ -30,6 +32,7 @@
 #include "client/cpp/ranger/ranger.h"
 #include "client/cpp/secret/secret.h"
 #include "client/cpp/status/status.h"
+#include "client/cpp/tcp/server/server.h"
 #include "freighter/cpp/grpc/grpc.h"
 
 namespace synnax::details {
@@ -72,12 +75,10 @@ struct Transport {
     std::unique_ptr<labjack::device::DeleteClient> labjack_device_delete;
     std::unique_ptr<ni::device::CreateClient> ni_device_create;
     std::unique_ptr<ni::device::RetrieveClient> ni_device_retrieve;
-    std::unique_ptr<ni::device::UpdateClient> ni_device_update;
     std::unique_ptr<ni::device::DispatchClient> ni_device_dispatch;
     std::unique_ptr<ni::device::DeleteClient> ni_device_delete;
     std::unique_ptr<ni::chassis::CreateClient> ni_chassis_create;
     std::unique_ptr<ni::chassis::RetrieveClient> ni_chassis_retrieve;
-    std::unique_ptr<ni::chassis::UpdateClient> ni_chassis_update;
     std::unique_ptr<ni::chassis::DispatchClient> ni_chassis_dispatch;
     std::unique_ptr<ni::chassis::DeleteClient> ni_chassis_delete;
     std::unique_ptr<ethercat::master::CreateClient> ethercat_master_create;
@@ -88,8 +89,15 @@ struct Transport {
     std::unique_ptr<ethercat::slave::RetrieveClient> ethercat_slave_retrieve;
     std::unique_ptr<ethercat::slave::DispatchClient> ethercat_slave_dispatch;
     std::unique_ptr<ethercat::slave::DeleteClient> ethercat_slave_delete;
+    std::unique_ptr<opcua::server::CreateClient> opcua_server_create;
+    std::unique_ptr<http::server::CreateClient> http_server_create;
+    std::unique_ptr<http::server::RetrieveClient> http_server_retrieve;
     std::unique_ptr<opcua::server::RetrieveClient> opcua_server_retrieve;
     std::unique_ptr<opcua::server::DispatchClient> opcua_server_dispatch;
+    std::unique_ptr<modbus::server::CreateClient> modbus_server_create;
+    std::unique_ptr<modbus::server::RetrieveClient> modbus_server_retrieve;
+    std::unique_ptr<tcp::server::CreateClient> tcp_server_create;
+    std::unique_ptr<tcp::server::RetrieveClient> tcp_server_retrieve;
     std::shared_ptr<status::RetrieveClient> status_retrieve;
     std::shared_ptr<status::SetClient> status_set;
     std::shared_ptr<status::DeleteClient> status_delete;
@@ -103,8 +111,10 @@ struct Transport {
     std::shared_ptr<certificate::DeleteClient> certificate_delete;
     std::shared_ptr<arc::CreateClient> arc_create;
     std::shared_ptr<arc::RetrieveClient> arc_retrieve;
+    std::shared_ptr<arc::CalculationsClient> arc_calculations;
     std::shared_ptr<icd::CreateClient> icd_create;
     std::shared_ptr<icd::RetrieveClient> icd_retrieve;
+    std::shared_ptr<icd::ShapesClient> icd_shapes;
     std::shared_ptr<enumeration::RetrieveClient> enumeration_retrieve;
     std::unique_ptr<connection::CheckClient> connectivity_check;
     std::shared_ptr<control::RetrieveClient> control_retrieve;

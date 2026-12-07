@@ -9,12 +9,13 @@
 
 import "@/enumeration/Edit.css";
 
-import { enumeration, schematic } from "@synnaxlabs/client";
+import { enumeration, icd, type resource, schematic } from "@synnaxlabs/client";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
+import { strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Access } from "@/access";
@@ -23,10 +24,19 @@ import { Entries } from "@/enumeration/Entries";
 import { useRename, useResult } from "@/enumeration/queries";
 import { Synnax } from "@/synnax";
 
-const note = (uses: number): string =>
-  uses < 2
-    ? "Changes every use of this enumeration."
-    : `Changes every use of this enumeration, in ${uses} schematics.`;
+const note = (uses: resource.ID[]): string => {
+  const schematics = uses.filter(
+    ({ type }) => type === schematic.TYPE_RESOURCE_ID.type,
+  );
+  const icds = uses.filter(({ type }) => type === icd.TYPE_RESOURCE_ID.type);
+  if (schematics.length + icds.length < 2)
+    return "Changes every use of this enumeration.";
+  const places = [
+    schematics.length > 0 ? strings.count(schematics.length, "schematic") : null,
+    icds.length > 0 ? strings.count(icds.length, "ICD") : null,
+  ].filter((place) => place != null);
+  return `Changes every use of this enumeration, in ${places.join(" and ")}.`;
+};
 
 interface EditViewProps {
   itemKey: enumeration.Key;
@@ -35,13 +45,10 @@ interface EditViewProps {
 const EditView = ({ itemKey }: EditViewProps): ReactElement => {
   const { data } = useResult({ key: itemKey, includeUses: true });
   const { update: rename } = useRename();
-  const uses = (data?.uses ?? []).filter(
-    ({ type }) => type === schematic.TYPE_RESOURCE_ID.type,
-  ).length;
   return (
     <>
       <Text.Text level="small" color={9} className={CSS.BE("enumeration-edit", "note")}>
-        {note(uses)}
+        {note(data?.uses ?? [])}
       </Text.Text>
       <Input.Text
         value={data?.name ?? ""}

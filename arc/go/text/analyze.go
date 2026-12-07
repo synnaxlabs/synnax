@@ -10,6 +10,7 @@
 package text
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -240,6 +241,12 @@ func (s *shellBuilder) channelKey(sym *symbol.Symbol) uint32 {
 	if arg, ok := s.args[sym]; ok {
 		return arg.channel
 	}
+	return declaredKey(sym)
+}
+
+// declaredKey returns the key of the channel that sym names or aliases, with no
+// argument bound.
+func declaredKey(sym *symbol.Symbol) uint32 {
 	if sym.SourceID != nil {
 		return uint32(*sym.SourceID)
 	}
@@ -285,8 +292,9 @@ func (s *shellBuilder) addTransitionTo(f *seqFrame, t ir.Transition) {
 	f.transitions = append(f.transitions, t)
 }
 
-// addCompletion wires a terminal step's completion with the given kind to the nearest
-// frame that can take it.
+// addCompletion wires the completion of the innermost frame's active member with the
+// given kind: it advances to the next member, or completes the sequence through the
+// nearest frame that can take it.
 func (s *shellBuilder) addCompletion(on ir.Handle, kind ir.EdgeKind) {
 	for i := len(s.stack) - 1; ; i-- {
 		f := s.stack[i]
@@ -1054,7 +1062,7 @@ func instantiate[T antlr.ParserRuleContext](
 }
 
 // checkDeclaration reports the errors of a named stage or sequence that only a use
-// lowers.
+// lowers, and records the channels of its body on its symbol.
 func checkDeclaration[T identifierAST](
 	ctx acontext.Context[T],
 	shell *shellBuilder,
@@ -1075,6 +1083,16 @@ func checkDeclaration[T identifierAST](
 	_, ok = scratch.topLevel(kg, 0, func() (ir.Scope, bool) {
 		return instantiate(ctx, body, args, body.QualifiedName(), false, kg, scratch)
 	})
+	// A body that no line uses lowers to nothing, so its symbol holds its channels.
+	body.Channels = types.NewChannels()
+	for _, n := range scratch.bodyNodes {
+		maps.Copy(body.Channels.Read, n.Channels.Read)
+		maps.Copy(body.Channels.Write, n.Channels.Write)
+	}
+	for _, n := range scratch.rootNodes {
+		maps.Copy(body.Channels.Read, n.Channels.Read)
+		maps.Copy(body.Channels.Write, n.Channels.Write)
+	}
 	return ok
 }
 
@@ -1218,8 +1236,9 @@ func analyzeIdentifierByRole(
 			bindReadToAlias(shell, e.register, &r.node, sym)
 		}
 		return flowNodeResult{node: r}, ok
+	default:
+		panic("unknown symbol kind " + sym.Kind.String())
 	}
-	panic("unknown symbol kind " + sym.Kind.String())
 }
 
 // bindReadToAlias feeds a read node's channel param from the alias's register
@@ -1531,17 +1550,13 @@ func lowerExprTriggers[T antlr.ParserRuleContext](
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) ([]ir.Node, []ir.Edge) {
-	names := make([]string, 0, len(exprSym.Channels.Read))
-	for _, name := range exprSym.Channels.Read {
-		names = append(names, name)
-	}
-	slices.Sort(names)
 	var (
 		nodes []ir.Node
 		edges []ir.Edge
 	)
-	for _, name := range names {
-		chanSym, err := ctx.Scope.Resolve(ctx, name)
+	for _, key := range sortedReads(exprSym.Channels.Read) {
+		name := exprSym.Channels.Read[key]
+		chanSym, err := resolveChannelRead(ctx, key, name)
 		if err != nil {
 			continue
 		}
@@ -1560,6 +1575,29 @@ func lowerExprTriggers[T antlr.ParserRuleContext](
 		})
 	}
 	return nodes, edges
+}
+
+// sortedReads returns the keys of reads, ordered by channel name.
+func sortedReads(reads map[uint32]string) []uint32 {
+	keys := slices.Collect(maps.Keys(reads))
+	slices.SortFunc(keys, func(a, b uint32) int {
+		return cmp.Or(strings.Compare(reads[a], reads[b]), cmp.Compare(a, b))
+	})
+	return keys
+}
+
+// resolveChannelRead returns the symbol of the channel that a read of key resolves
+// to. name is the name in the scope that reads it, such as a module's alias, which
+// can be undefined or name another symbol in ctx's scope.
+func resolveChannelRead[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	key uint32,
+	name string,
+) (*symbol.Symbol, error) {
+	if sym, err := ctx.Scope.Resolve(ctx, name); err == nil && declaredKey(sym) == key {
+		return sym, nil
+	}
+	return ctx.Scope.ResolveChannelKey(ctx, key)
 }
 
 // varReadRef references vn's held value. The empty node Key tells the flow
@@ -1753,14 +1791,10 @@ func buildDispatcherTriggers[T antlr.ParserRuleContext](
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) types.Params {
-	names := make([]string, 0, len(union.Read))
-	for _, name := range union.Read {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	params := make(types.Params, 0, len(names))
-	for ti, name := range names {
-		chanSym, err := ctx.Scope.Resolve(ctx, name)
+	params := make(types.Params, 0, len(union.Read))
+	for ti, key := range sortedReads(union.Read) {
+		name := union.Read[key]
+		chanSym, err := resolveChannelRead(ctx, key, name)
 		if err != nil {
 			continue
 		}
@@ -1961,7 +1995,7 @@ func analyzeFunctionNode(
 	if tail != "" {
 		name = head + "." + tail
 	}
-	sym, err := ctx.ResolveQualified(head, tail)
+	sym, err := ctx.ResolveCallee(head, tail)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 		return nodeResult{}, false
@@ -2155,7 +2189,7 @@ func bindParameterChannel(channels *types.Channels, param *symbol.Symbol, key ui
 // Returns a partially complete IR even on errors for LSP support.
 //
 // The root parameter is the pre-built program root. Callers construct it
-// (typically via stl.NewRoot) so the text package never needs to know
+// (typically via symbol.NewRoot) so the text package never needs to know
 // which built-ins are loaded or where external symbols come from.
 func Analyze(
 	ctx context.Context,
@@ -2576,8 +2610,10 @@ func implicitTriggers[T antlr.ParserRuleContext](
 	head antlr.ParserRuleContext,
 ) ([]nodeResult, bool) {
 	var triggers []nodeResult
-	for _, chName := range headChannelReads(ctx, shell, head) {
-		chanSym, err := ctx.Scope.Resolve(ctx, chName)
+	reads := headChannelReads(ctx, shell, head)
+	for _, key := range sortedReads(reads) {
+		chName := reads[key]
+		chanSym, err := resolveChannelRead(ctx, key, chName)
 		if err != nil {
 			continue
 		}
@@ -2660,7 +2696,7 @@ func calleeChannelReads[T antlr.ParserRuleContext](
 	fn parser.IFunctionContext,
 	args []symbol.Argument,
 ) map[uint32]string {
-	callee, err := ctx.ResolveQualified(parser.FunctionNameParts(fn))
+	callee, err := ctx.ResolveCallee(parser.FunctionNameParts(fn))
 	if err != nil {
 		return nil
 	}
@@ -2690,9 +2726,9 @@ func calleeChannelReads[T antlr.ParserRuleContext](
 		if !ok {
 			continue
 		}
-		argName := parser.GetExpressionText(expr)
-		if arg, err := ctx.Scope.Resolve(ctx, argName); err == nil {
-			reads[shell.channelKey(arg)] = argName
+		n := parser.ExpressionName(expr)
+		if arg, err := ctx.Scope.ResolveName(ctx, n); err == nil {
+			reads[shell.channelKey(arg)] = n.String()
 		}
 	}
 	return reads
@@ -3152,8 +3188,7 @@ func (p *inputParser) parseChannel(
 	paramType types.Type,
 	paramName string,
 ) (any, types.Type, bool) {
-	channelName := parser.GetExpressionText(expr)
-	sym, err := p.ctx.Scope.Resolve(p.ctx, channelName)
+	sym, err := p.ctx.Scope.ResolveName(p.ctx, parser.ExpressionName(expr))
 	if err != nil {
 		p.ctx.Diagnostics.Add(diagnostics.Error(err, expr))
 		return nil, paramType, false

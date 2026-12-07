@@ -20,7 +20,10 @@
 
         &::before,
         &::after {
-            scale: calc(1 / var(--pluto-diagram-zoom, 1));
+            scale: var(
+                --pluto-diagram-handle-scale,
+                calc(1 / var(--pluto-diagram-zoom, 1))
+            );
         }
     }
 
@@ -64,6 +67,14 @@
 /* A symbol drawing fills only the shapes that set a fill. */
 .pluto-symbol__drawing {
     fill: none;
+}
+
+/* A flipped drawing turns its text back, so the text stays readable. Each text sits in
+   a group of this class only while its drawing is flipped. */
+.pluto-symbol__text {
+    transform-box: fill-box;
+    transform-origin: center;
+    transform: scaleX(-1);
 }
 
 /* The band class on the root of a custom drawing only derives the display color. Each

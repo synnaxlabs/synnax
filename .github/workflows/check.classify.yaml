@@ -122,7 +122,8 @@ jobs:
           - surface: client-cpp
             paths: client/cpp scripts/surface_cpp.py
             uv: true
-    # The Core surfaces build the Core twice without a cache, in up to 21 minutes.
+    # The Windows Core surface builds the Core once without a cache, in about 20 minutes.
+    # The base build then reuses each package the pull request did not change.
     timeout-minutes: 45
     steps:
       - name: Checkout repository
@@ -146,6 +147,17 @@ jobs:
             echo "touched=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # Go keeps its caches and link scratch on the OS disk (C:), and two Core builds
+      # overflow its free space. RUNNER_TEMP sits on the larger workspace drive.
+      - name: Move the Go caches off the OS disk
+        if: steps.base.outputs.touched == 'true' && matrix.go && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\gotmp" | Out-Null
+          Add-Content $env:GITHUB_ENV "GOCACHE=$env:RUNNER_TEMP\gocache"
+          Add-Content $env:GITHUB_ENV "GOMODCACHE=$env:RUNNER_TEMP\gomod"
+          Add-Content $env:GITHUB_ENV "GOTMPDIR=$env:RUNNER_TEMP\gotmp"
+
       - name: Set up Go
         if: steps.base.outputs.touched == 'true' && matrix.go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -154,6 +166,35 @@ jobs:
           # A pull request's cache serves only that pull request, and a Core one holds
           # 1.5 GB, so saving it evicts the caches that main saves for every run.
           cache: false
+
+      # The cache paths are part of the cache version, so they match the save in
+      # build.docker.yaml.
+      - name: Key the Core build cache
+        id: go-key
+        if: steps.base.outputs.touched == 'true' && matrix.surface == 'core'
+        env:
+          SUM: ${{ hashFiles('core/go.sum') }}
+        run: |
+          {
+            echo "build=$(go env GOCACHE)"
+            echo "modules=$(go env GOMODCACHE)"
+            echo "sum=go-build-core-$SUM-"
+          } >> "$GITHUB_OUTPUT"
+
+      # Without a cache, the head and the base each build the whole Core, which takes up
+      # to 45 minutes when the pull request changes a package that all of the Core
+      # imports. Main saves this cache from the Core image build.
+      - name: Restore the Core build cache
+        if: steps.base.outputs.touched == 'true' && matrix.surface == 'core'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ steps.go-key.outputs.build }}
+            ${{ steps.go-key.outputs.modules }}
+          key: ${{ steps.go-key.outputs.sum }}${{ github.run_id }}
+          restore-keys: |
+            ${{ steps.go-key.outputs.sum }}
+            go-build-core-
 
       - name: Download the Go modules
         if: steps.base.outputs.touched == 'true' && matrix.go
@@ -164,7 +205,9 @@ jobs:
       - name: Set up pnpm and Node
         if: steps.base.outputs.touched == 'true' && matrix.node
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
 
+      # The head can predate .github/actions/setup-uv, so this calls setup-uv itself.
       - name: Set up uv
         if: steps.base.outputs.touched == 'true' && matrix.uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -177,6 +220,13 @@ jobs:
         if: steps.base.outputs.touched == 'true'
         env:
           BASE: ${{ steps.base.outputs.sha }}
+          # The cached Core build has no cgo, and cgo changes the cache key of each
+          # package that imports net. No surface reads a cgo file.
+          CGO_ENABLED: 0
+          # The head's surface.sh runs, and a head older than its -trimpath flag would
+          # build the Core twice without a cache, which takes more than 45 minutes on
+          # Windows. Go applies this flag only to the commands that take it.
+          GOFLAGS: -trimpath
           SURFACE: ${{ matrix.surface }}
         run: |
           # A branch older than the surface reports cannot be compared, so a human

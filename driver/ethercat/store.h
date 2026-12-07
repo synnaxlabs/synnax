@@ -42,7 +42,8 @@ merge_identity(MasterResource stored, const MasterResource &found) {
 }
 
 /// @brief returns stored with the identity group of found. It keeps the stored
-/// switched_at when found holds none, as only a switch sets it.
+/// switched_at when found holds none, as only a switch sets it, and the stored settings
+/// when found holds none, as a failed read gives none.
 inline SlaveResource merge_identity(SlaveResource stored, const SlaveResource &found) {
     stored.rack = found.rack;
     stored.serial = found.serial;
@@ -52,6 +53,7 @@ inline SlaveResource merge_identity(SlaveResource stored, const SlaveResource &f
     stored.master = found.master;
     stored.pdos = found.pdos;
     stored.op_modes = found.op_modes;
+    if (found.settings.has_value()) stored.settings = found.settings;
     if (found.switched_at.has_value()) stored.switched_at = found.switched_at;
     return stored;
 }
@@ -77,6 +79,7 @@ inline synnax::ethercat::slave::Identity identity(const SlaveResource &s) {
         .master = s.master,
         .pdos = s.pdos,
         .op_modes = s.op_modes,
+        .settings = s.settings,
         .switched_at = s.switched_at,
     };
 }
@@ -338,15 +341,14 @@ public:
 
     std::pair<std::optional<SlaveResource>, x::errors::Error>
     find(const SlaveResource &found) override {
-        synnax::ethercat::slave::Where where;
-        if (!found.key.is_nil())
-            where.key = found.key;
-        else {
-            where.serial = found.serial;
-            where.vendor_id = found.vendor_id;
-            where.product_code = found.product_code;
-            where.rack = found.rack;
-        }
+        using synnax::ethercat::slave::Where;
+        const auto where = !found.key.is_nil() ? Where{.key = found.key}
+                                               : Where{
+                                                     .serial = found.serial,
+                                                     .vendor_id = found.vendor_id,
+                                                     .product_code = found.product_code,
+                                                     .rack = found.rack,
+                                                 };
         auto [matches, err] = this->slaves().retrieve(where, {.include_status = true});
         if (err || matches.empty()) return {std::nullopt, err};
         return {pick(std::move(matches)), x::errors::NIL};
@@ -373,7 +375,8 @@ public:
         for (const auto &s: present) {
             auto &st = statuses.emplace_back(s.status.value());
             st.owner = synnax::ethercat::slave::resource_id(s.key);
-            st.details = {.rack = s.rack, .slave = s.key};
+            st.details.rack = s.rack;
+            st.details.slave = s.key;
         }
         return this->client->statuses.set(statuses);
     }

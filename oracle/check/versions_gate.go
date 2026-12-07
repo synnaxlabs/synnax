@@ -31,7 +31,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// VersionsGate verifies the explicitly managed version chains: the live file's
+// versionsGate verifies the explicitly managed version chains: the live file's
 // version-owned content matches chain resolution (the merged projection), every
 // redeclaration differs structurally from its resolved predecessor, and no version file
 // changes a stored shape that Env.Shipped shipped.
@@ -771,12 +771,11 @@ func localRefNames(ref resolution.TypeRef) []string {
 	return names
 }
 
-// membersOf lists the member names a file's declarations reference in the given foreign
-// namespace. pinAliasCurrent reports whether every referenced member of a lagging pin
-// resolves to the same defining version at both the pinned and current versions of the
-// dependency chain. When it does, the pinned and current shapes are one declaration and
-// the lag is nominal. It skips a member that the pinned version does not carry, since
-// another import of the namespace declares it.
+// pinAliasCurrent reports whether every referenced member of a lagging pin resolves to
+// the same defining version at both the pinned and current versions of the dependency
+// chain. When it does, the pinned and current shapes are one declaration and the lag is
+// nominal. It skips a member that the pinned version does not carry, since another
+// import of the namespace declares it.
 func pinAliasCurrent(
 	resolver *versions.Resolver,
 	depLive string,
@@ -1036,6 +1035,9 @@ func ruleDrift(live, frozen resolution.Type, goRules bool) []string {
 	if goRules && goRulesKey(live) != goRulesKey(frozen) {
 		drift = append(drift, "@go method rules on "+live.Name)
 	}
+	if goValidateKey(live.Domains) != goValidateKey(frozen.Domains) {
+		drift = append(drift, "@go validate on "+live.Name)
+	}
 	for _, d := range []string{"validate", "default"} {
 		if exprsKey(live.Domains[d].Expressions) !=
 			exprsKey(frozen.Domains[d].Expressions) {
@@ -1068,17 +1070,17 @@ func ruleDrift(live, frozen resolution.Type, goRules bool) []string {
 				drift = append(drift, "@"+d+" on "+live.Name+"."+f.Name)
 			}
 		}
-		if goValidateKey(f) != goValidateKey(fr) {
+		if goValidateKey(f.Domains) != goValidateKey(fr.Domains) {
 			drift = append(drift, "@go validate on "+live.Name+"."+f.Name)
 		}
 	}
 	return drift
 }
 
-// goValidateKey returns a comparable key of f's `@go validate` rules.
-func goValidateKey(f resolution.Field) string {
+// goValidateKey returns a comparable key of the `@go validate` rules in domains.
+func goValidateKey(domains map[string]resolution.Domain) string {
 	return exprsKey(lo.Filter(
-		f.Domains["go"].Expressions,
+		domains["go"].Expressions,
 		func(e resolution.Expression, _ int) bool { return e.Name == "validate" },
 	))
 }

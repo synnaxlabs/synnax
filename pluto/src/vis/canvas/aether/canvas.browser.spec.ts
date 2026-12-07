@@ -92,10 +92,17 @@ describe("Canvas", () => {
     const released = new Promise<void>((resolve) => {
       releaseFont = resolve;
     });
+    // The face is in the font set only once its file loads, which a busy runner can
+    // take more than a poll's timeout to do.
+    const loaded = Promise.withResolvers<void>();
     class LateFontFace extends FontFace {
       override async load(): Promise<FontFace> {
         await released;
-        return await super.load();
+        try {
+          return await super.load();
+        } finally {
+          loaded.resolve();
+        }
       }
     }
     vi.stubGlobal("FontFace", LateFontFace);
@@ -123,6 +130,7 @@ describe("Canvas", () => {
     const fallbackWidth = inkWidth(lower2dCanvas);
 
     releaseFont();
+    await loaded.promise;
     await expect
       .poll(() => Array.from(document.fonts).some((f) => f.family.includes(FAMILY)))
       .toBe(true);

@@ -15,6 +15,7 @@ proto_library(
     srcs = ["pb/ni_device.proto"],
     visibility = ["//visibility:public"],
     deps = [
+        "//core/pkg/service/channel:channel_proto",
         "//core/pkg/service/status:status_proto",
         "//x/go/filter:filter_proto",
         "//x/go/spatial:spatial_proto",
@@ -27,6 +28,7 @@ cpp_grpc_library(
     protos = [":device_proto"],
     visibility = ["//visibility:public"],
     deps = [
+        "//core/pkg/service/channel:channel_grpc",
         "//core/pkg/service/status:status_grpc",
         "//x/go/filter:filter_grpc",
         "//x/go/spatial:spatial_grpc",

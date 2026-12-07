@@ -9,5 +9,7 @@
 
 export * from "@/feature/tcp/device/commands";
 export * from "@/feature/tcp/device/network";
+export * from "@/feature/tcp/device/queries";
+export * from "@/feature/tcp/device/Select";
 export * from "@/feature/tcp/device/types";
 export * from "@/feature/tcp/device/useConnectModal";

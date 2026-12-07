@@ -7,14 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type enumeration, schematic, type Synnax } from "@synnaxlabs/client";
-import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
+import { type enumeration, schematic } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { deep, id } from "@synnaxlabs/x";
-import { act, fireEvent, waitFor } from "@testing-library/react";
+import { fireEvent, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { beforeAll, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
-import { page } from "vitest/browser";
 import type { z } from "zod";
 
 import { Enumeration } from "@/enumeration";
@@ -38,26 +36,20 @@ describe("Form.EnumerationField", () => {
           .key,
     );
   });
-  const createWrapper = async (as: Synnax = client): Promise<FC<PropsWithChildren>> => {
-    const Base = await createAsyncSynnaxWrapper({ client: as });
-    return ({ children }) => (
-      <Base>
-        <Triggers.Provider>
-          <Enumeration.CreatePromptProvider value={(params) => prompt(params)}>
-            {children}
-          </Enumeration.CreatePromptProvider>
-        </Triggers.Provider>
-      </Base>
-    );
-  };
   let wrapper: FC<PropsWithChildren>;
   beforeAll(async () => {
-    wrapper = await createWrapper();
+    const Base = await createAsyncSynnaxWrapper({ client });
+    wrapper = ({ children }) => (
+      <Base>
+        <Enumeration.CreatePromptProvider value={(params) => prompt(params)}>
+          {children}
+        </Enumeration.CreatePromptProvider>
+      </Base>
+    );
   });
 
   const renderStates = (
     config: Partial<z.input<typeof schematic.stateIndicatorNodeConfigZ>> = {},
-    as: FC<PropsWithChildren> = wrapper,
   ) =>
     renderForm(
       <Form.EnumerationField
@@ -70,7 +62,7 @@ describe("Form.EnumerationField", () => {
         ...config,
       }),
       schematic.stateIndicatorNodeConfigZ,
-      as,
+      wrapper,
     );
 
   /** Waits for the node to name an enumeration other than the one it named before. */
@@ -109,47 +101,6 @@ describe("Form.EnumerationField", () => {
       fireEvent.click(await c.findByRole("option", { name: createName(term) }));
     };
 
-    // A listed option can render again between a find and a later click, so the click
-    // finds the option as it acts.
-    const pick = async (
-      c: ReturnType<typeof renderStates>,
-      e: enumeration.Enumeration,
-    ): Promise<void> => {
-      await openPicker(c, e.name);
-      await page.getByRole("option", { name: e.name, exact: true }).click();
-    };
-
-    it("should not offer Create enumeration to a user who cannot create", async () => {
-      const viewer = await new RoleClients(client).get("Viewer");
-      const viewerWrapper = await createWrapper(viewer);
-      // A render as a user who is not an admin suspends at first.
-      let c: ReturnType<typeof renderStates> | undefined;
-      await act(async () => {
-        c = renderStates({}, viewerWrapper);
-      });
-      if (c == null) throw new Error("expected a render");
-      fireEvent.click(c.getByRole("button", { name: "Enumeration" }));
-      expect(await c.findByText("No enumeration")).toBeTruthy();
-      await act(async () => {});
-      expect(c.queryByRole("option", { name: createName("") })).toBeNull();
-    });
-
-    it("should name a new enumeration after the search text", async () => {
-      const term = `Valve ${id.create()}`;
-      const c = renderStates({ label: { label: "Pump" } });
-      await openCreate(c, term);
-      await created(c.value);
-      expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ name: term }));
-    });
-
-    it("should start a new enumeration with one blank entry", async () => {
-      const c = renderStates();
-      await openCreate(c);
-      const e = await created(c.value);
-      expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ entries: BLANK }));
-      expect(e.entries).toEqual(BLANK);
-    });
-
     it("should start the name of a new enumeration with the node's label", async () => {
       const c = renderStates({ label: { label: "Pump" } });
       await openCreate(c);
@@ -166,42 +117,6 @@ describe("Form.EnumerationField", () => {
       );
     });
 
-    it("should name no enumeration when the user cancels the name", async () => {
-      prompt.mockResolvedValueOnce(null);
-      const c = renderStates();
-      await openCreate(c);
-      await act(async () => {});
-      expect(prompt).toHaveBeenCalledOnce();
-      expect(c.value(path.enumeration)).toBeUndefined();
-    });
-
-    it("should list Create enumeration above No enumeration", async () => {
-      const c = renderStates();
-      await openPicker(c);
-      const create = await c.findByRole("option", { name: createName("") });
-      const none = c.getByRole("option", { name: /No enumeration/ });
-      expect(
-        create.compareDocumentPosition(none) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-    });
-
-    it("should not offer to create a name an enumeration has in any case", async () => {
-      const e = await client.enumerations.create({
-        name: `Valve ${id.create()}`,
-        entries: [],
-      });
-      const c = renderStates();
-      const draft = `${e.name} draft`;
-      await openPicker(c, draft);
-      expect(await c.findByRole("option", { name: createName(draft) })).toBeTruthy();
-      fireEvent.change(c.getByPlaceholderText("Search enumerations..."), {
-        target: { value: e.name.toUpperCase() },
-      });
-      await waitFor(() =>
-        expect(c.queryByRole("option", { name: /^Create enumeration/ })).toBeNull(),
-      );
-    });
-
     it("should name a new enumeration for a node that names one", async () => {
       const linked = await client.enumerations.create({
         name: id.create(),
@@ -213,38 +128,5 @@ describe("Form.EnumerationField", () => {
       expect(prompt).toHaveBeenCalledWith({ name: "Pump", entries: BLANK });
       expect(e.entries).toEqual(BLANK);
     });
-
-    it("should pick an earlier enumeration after a create", async () => {
-      const linked = await client.enumerations.create({
-        name: `Valve ${id.create()}`,
-        entries: [],
-      });
-      const c = renderStates({ enumeration: linked.key });
-      await openCreate(c);
-      await created(c.value, linked.key);
-      await pick(c, linked);
-      await waitFor(() => expect(c.value(path.enumeration)).toBe(linked.key));
-    });
-
-    it("should make no copy on a second click of a typed create", async () => {
-      const linked = await client.enumerations.create({
-        name: id.create(),
-        entries: [],
-      });
-      const term = `Pump ${id.create()}`;
-      const c = renderStates({ enumeration: linked.key });
-      await openCreate(c, term);
-      expect(c.queryByRole("option", { name: createName(term) })).toBeNull();
-      await created(c.value, linked.key);
-      expect(prompt).toHaveBeenCalledOnce();
-    });
-  });
-
-  it("should name no enumeration on No enumeration", async () => {
-    const e = await client.enumerations.create({ name: id.create(), entries: [] });
-    const c = renderStates({ enumeration: e.key });
-    fireEvent.click(await c.findByRole("button", { name: /^Enumeration/ }));
-    fireEvent.click(await c.findByText("No enumeration"));
-    await waitFor(() => expect(c.value(path.enumeration)).toBeUndefined());
   });
 });

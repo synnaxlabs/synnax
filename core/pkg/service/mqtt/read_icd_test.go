@@ -12,6 +12,7 @@ package mqtt_test
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -19,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
@@ -61,6 +63,33 @@ func createICD(ctx context.Context, messages ...icd.Message) icd.ICD {
 		return icdSvc.NewWriter(tx).Create(ctx, &ic)
 	})).To(Succeed())
 	return ic
+}
+
+// word is a word of a field and the value of its entry.
+type word struct {
+	text  string
+	value float64
+}
+
+// createStates creates an enumeration with an entry for each of words, and returns
+// states that link it with words in order.
+func createStates(ctx context.Context, words ...word) icd.States {
+	GinkgoHelper()
+	en := []enumeration.Enumeration{{Name: "States"}}
+	st := icd.States{Words: make([]icd.Word, len(words))}
+	for i, w := range words {
+		key := strconv.Itoa(i)
+		en[0].Entries = append(
+			en[0].Entries,
+			enumeration.Entry{Key: key, Value: w.value, Name: w.text},
+		)
+		st.Words[i] = icd.Word{Text: w.text, Entry: key}
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return enumerationSvc.NewWriter(tx).CreateMany(ctx, en)
+	})).To(Succeed())
+	st.Enumeration = en[0].Key
+	return st
 }
 
 // jsonFields returns the fields of m, which must have a JSON payload.
@@ -588,16 +617,16 @@ var _ = Describe("Read task ICD messages", func() {
 			}, "must not hold the wildcards + or #"),
 			Entry("a topic that reads no message", func(f format) []map[string]any {
 				return []map[string]any{icdEntry("plant/status", f.ic)}
-			}, "entries.0: reads no messages"),
+			}, `entries.0: topic "plant/status": reads no messages`),
 			Entry("a message that the ICD lacks", func(f format) []map[string]any {
 				other := jsonMessage(
 					"Other", nil, jsonField("v", "/v", icd.FloatJSONField{}),
 				)
 				return status(f, readMessage(other, binding(other, 0, f.data[0])))
-			}, "does not exist in ICD Plant"),
+			}, `topic "plant/status": the ICD Plant does not have the message`),
 			Entry("a message that binds no field", func(f format) []map[string]any {
 				return status(f, readMessage(f.m))
-			}, "entries.0.messages.0: message Status binds no fields"),
+			}, `entries.0.messages.0: the task reads no fields of message "Status"`),
 			Entry("a channel that does not exist", func(f format) []map[string]any {
 				missing := map[string]any{"field": fieldKey(f.m, 1), "channel": 1 << 30}
 				return status(f, readMessage(f.m, missing))

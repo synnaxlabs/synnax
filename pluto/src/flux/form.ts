@@ -84,6 +84,13 @@ export interface CreateFormParams<
    */
   getCached?: (params: Suspend.RetrieveParams<Query>) => z.infer<Schema> | undefined;
   update: (params: FormUpdateParams<Schema>) => Promise<void>;
+  /** Names the record in the status of a failed save, such as by its name field. */
+  statusName?: (values: z.infer<Schema>) => string;
+  /**
+   * Reports whether a save of the values creates their record, so a failed save says
+   * "create". Defaults to whether the form holds no stored record.
+   */
+  isNew?: (values: z.infer<Schema>) => boolean;
   mountListeners?: (
     params: FormMountListenersParams<Query, Schema>,
   ) => destructor.Destructor | destructor.Destructor[];
@@ -236,7 +243,10 @@ interface PersistParams<
 >
   extends
     Pick<UseFormParams<Query, Schema>, "beforeValidate" | "beforeSave" | "afterSave">,
-    Pick<CreateFormParams<Query, Schema>, "name" | "schema" | "update"> {
+    Pick<
+      CreateFormParams<Query, Schema>,
+      "name" | "schema" | "update" | "statusName" | "isNew"
+    > {
   params: FormBeforeSaveParams<Query, Schema>;
   stored: RefObject<z.infer<Schema> | undefined>;
   setResult: Dispatch<SetStateAction<Result<undefined>>>;
@@ -289,6 +299,8 @@ const persist = async <
   params,
   stored,
   update,
+  statusName,
+  isNew,
   beforeValidate,
   beforeSave,
   afterSave,
@@ -340,19 +352,55 @@ const persist = async <
       setResult(successResult(`updated ${name}`, undefined));
       return undefined;
     }
-    const res = errorResult(`update ${name}`, error);
+    const created = isNew?.(params.value()) ?? stored.current == null;
+    const verb = created ? "create" : "update";
+    const res = errorResult(
+      {
+        message: `Failed to ${verb} ${name}`,
+        name: statusName?.(params.value()) ?? "",
+      },
+      error,
+    );
     addStatus(res.status);
     setResult(res);
     return undefined;
   }
 };
 
-const readCached = <Query extends query.Params, Data>(
-  getCached: ((params: Suspend.RetrieveParams<Query>) => Data | undefined) | undefined,
-  params: Suspend.RetrieveParams<Query>,
-): Promise<Data> | undefined => {
-  const cached = getCached?.(params);
-  return cached === undefined ? undefined : Suspend.fulfilled(cached);
+interface Committed<Data> {
+  /** The answer the form committed for its client and query, if it committed one. */
+  answer: { data: Data } | null;
+  /** Keeps the answer of the render that commits. Call it in a layout effect. */
+  commit: (data: Data | undefined) => void;
+}
+
+/**
+ * Keeps the answer a form committed for its client and query.
+ * @returns a new object on each render, read from the last commit.
+ */
+const useCommitted = <Query, Data>(
+  client: Client | null,
+  q: Query | null,
+): Committed<Data> => {
+  // Render must read what the last commit wrote, which only a ref holds.
+  "use no memo";
+  const held = useRef<{
+    client: Client | null;
+    query: Query | null;
+    data: Data;
+  } | null>(null);
+  /* eslint-disable synnax/react-compiler */
+  const last = held.current;
+  return {
+    answer:
+      last != null && last.client === client && last.query === q
+        ? { data: last.data }
+        : null,
+    commit: (data) => {
+      held.current = data === undefined ? null : { client, query: q, data };
+    },
+  };
+  /* eslint-enable synnax/react-compiler */
 };
 
 export const createForm = <
@@ -365,6 +413,8 @@ export const createForm = <
   getCached,
   mountListeners,
   update,
+  statusName,
+  isNew,
   initialValues: baseInitialValues,
   normalizeQuery,
 }: CreateFormParams<Query, Schema>): UseForm<Query, Schema> => {
@@ -398,26 +448,41 @@ export const createForm = <
     const addStatus = Status.useAdder();
     const memoQuery = Suspend.useMemoQuery(query, normalizeQuery);
 
-    // One read per query. One call keeps the read and its promise in one memo block.
-    const cached =
-      memoQuery == null || client == null
-        ? undefined
-        : readCached(getCached, { client, query: memoQuery });
+    const committed = useCommitted<Query, z.infer<Schema>>(client, memoQuery);
+    const pending = Suspend.usePendingFetch<Query>(memoQuery);
+    let retrieved: z.infer<Schema> | undefined;
+    if (memoQuery != null && client != null) {
+      const params = { client, query: memoQuery };
+      // Once the form commits an answer, its state is built and its listeners carry
+      // later changes, so it reads the cache again only for another client or query.
+      const kept = committed.answer;
+      if (retrieve == null) retrieved = kept != null ? kept.data : getCached?.(params);
+      else {
+        const local = Suspend.localFor(locals, client);
+        const fetchParams = { name, retrieve, getCached, local };
+        // A change can land after a fetch ends and before React replays the form, so
+        // the data comes from the state after each `use`, never from the fetch.
+        let index = 0;
+        while (true) {
+          const cached = kept != null ? kept.data : getCached?.(params);
+          const settled = Suspend.settledFor(params, local);
+          const answered = cached !== undefined || settled != null;
+          use(Suspend.signalFor(params, fetchParams, pending, index, answered));
+          if (cached !== undefined) {
+            retrieved = cached;
+            break;
+          }
+          if (settled != null) {
+            if ("error" in settled) throw settled.error;
+            retrieved = settled.data;
+            break;
+          }
+          index++;
+        }
+      }
+    }
 
-    const pending = Suspend.usePendingFetch<Query, z.infer<Schema>>(memoQuery);
-    // A replay resumes through the promise the suspended attempt holds. Reading the
-    // answer from anywhere else would skip the `use` call React needs to find the
-    // end of the recorded hook list, corrupting every hook below.
-    let retrieved: z.infer<Schema> | undefined =
-      pending.promise == null && cached != null ? use(cached) : undefined;
-    if (retrieved == null && memoQuery != null && client != null && retrieve != null)
-      retrieved = use(
-        Suspend.promiseFor(
-          { client, query: memoQuery },
-          { name, retrieve, getCached, local: Suspend.localFor(locals, client) },
-          pending,
-        ),
-      );
+    useLayoutEffect(() => committed.commit(retrieved));
 
     const abandonedRef = useRef(false);
     const [initialAbort] = useState(() => new AbortController());
@@ -508,6 +573,8 @@ export const createForm = <
         },
         stored,
         update,
+        statusName,
+        isNew,
         beforeValidate,
         beforeSave,
         afterSave,

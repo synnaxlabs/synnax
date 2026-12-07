@@ -177,7 +177,7 @@ class Client:
         :param names: Keeps labels with one of these names.
         :param search_term: A fuzzy search term matched against label names.
         :param limit: The maximum number of labels to retrieve.
-        :param order: The order of the labels. Defaults to key order.
+        :param order: The order of the labels. Defaults to no set order.
         :param after: Retrieves the labels past this position in the order: the key of
             the last label of the page before, and its value of the order field.
         :param one: Returns one label for any filter.

@@ -64,6 +64,17 @@ func linkedFields(ic ICD) []linkedField {
 	return out
 }
 
+// linkedEnumerations returns the key of each enumeration that a field of ic links,
+// once, in field order.
+func linkedEnumerations(ic ICD) []enumeration.Key {
+	fields := linkedFields(ic)
+	keys := make([]enumeration.Key, 0, len(fields))
+	for _, f := range fields {
+		keys = append(keys, f.states.Enumeration)
+	}
+	return lo.Uniq(keys)
+}
+
 // StatesOf returns the states of f, or nil when f links no enumeration.
 func StatesOf(f JSONField) *States {
 	switch v := f.Variant.(type) {
@@ -171,57 +182,14 @@ func (s *Service) Enumerations(
 	}), nil
 }
 
-// hasEnumValues returns true when f maps text to values through enum_values.
-func hasEnumValues(f JSONField) bool {
-	switch v := f.Variant.(type) {
-	case FloatJSONField:
-		return len(v.EnumValues) > 0
-	case IntegerJSONField:
-		return len(v.EnumValues) > 0
-	case UnsignedJSONField:
-		return len(v.EnumValues) > 0
-	case BooleanJSONField:
-		return len(v.EnumValues) > 0
-	}
-	return false
-}
-
-// validateStates returns a path-scoped validation error for each JSON field of ic that
-// sets both enum_values and states, as a read could not tell which one maps its text.
-func validateStates(ic ICD) error {
-	v := validate.New("icd")
-	for i, m := range ic.Messages {
-		jp, ok := m.Payload.Variant.(JSONPayload)
-		if !ok {
-			continue
-		}
-		fields := "messages." + strconv.Itoa(i) + ".payload.fields."
-		for j, f := range jp.Fields {
-			v.Ternary(
-				fields+strconv.Itoa(j)+".states",
-				StatesOf(f) != nil && hasEnumValues(f),
-				"must not be set with enum_values",
-			)
-		}
-	}
-	return v.Error()
-}
-
 // newEnumerationReference returns the reference from each ICD to the enumerations that
 // its fields link. A word must name an entry of its field's enumeration.
 func newEnumerationReference(
 	enumerations *enumeration.Service,
 ) *gorp.KeyReference[Key, ICD, enumeration.Key] {
 	return enumeration.NewReference(enumerations, enumeration.ReferenceConfig[Key, ICD]{
-		Name: "enumeration",
-		Targets: func(ic *ICD) []enumeration.Key {
-			fields := linkedFields(*ic)
-			keys := make([]enumeration.Key, 0, len(fields))
-			for _, f := range fields {
-				keys = append(keys, f.states.Enumeration)
-			}
-			return lo.Uniq(keys)
-		},
+		Name:    "enumeration",
+		Targets: func(ic *ICD) []enumeration.Key { return linkedEnumerations(*ic) },
 		Entries: func(ic *ICD, target enumeration.Key) []enumeration.EntryRef {
 			var refs []enumeration.EntryRef
 			for _, f := range linkedFields(*ic) {
@@ -313,10 +281,7 @@ func remapWords(words []Word, from, to enumeration.Enumeration) []Word {
 	for _, e := range to.Entries {
 		byValue[e.Value] = e.Key
 	}
-	values := make(map[string]float64, len(from.Entries))
-	for _, e := range from.Entries {
-		values[e.Key] = e.Value
-	}
+	values := entryValues(from)
 	return lo.FilterMap(words, func(w Word, _ int) (Word, bool) {
 		value, ok := values[w.Entry]
 		if !ok {
@@ -325,6 +290,15 @@ func remapWords(words []Word, from, to enumeration.Enumeration) []Word {
 		key, ok := byValue[value]
 		return Word{Text: w.Text, Entry: key}, ok
 	})
+}
+
+// entryValues returns the value of each entry of en by key.
+func entryValues(en enumeration.Enumeration) map[string]float64 {
+	values := make(map[string]float64, len(en.Entries))
+	for _, e := range en.Entries {
+		values[e.Key] = e.Value
+	}
+	return values
 }
 
 // dropRemovedWords returns a hook that removes each word of ic whose entry its

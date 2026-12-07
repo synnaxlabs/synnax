@@ -34,9 +34,6 @@ class SetpointPressAuto(TestCase):
     def run(self) -> None:
         client: sy.Synnax = self.client
 
-        # Create Press Setpoint channel for console to write to:
-        # -------------------
-
         client.channels.create(
             name="press_setpoint_cmd",
             data_type=sy.DataType.FLOAT32,
@@ -47,7 +44,6 @@ class SetpointPressAuto(TestCase):
         ctrl_valves = ["press_vlv_cmd", "vent_vlv_cmd"]
         read_chans = ["press_pt", "press_setpoint_cmd", "test_flag_cmd", "end_test_cmd"]
 
-        # ------------- Test 1: Control Authority --------------
         # SY-3147: Pair this test with setpoint_press_user.py
         # to ensure that the schematic control authority is working.
         # Use read-only streaming for Test 1 to avoid opening any writer
@@ -72,7 +68,6 @@ class SetpointPressAuto(TestCase):
                 ):
                     break
 
-        # ------------- Test 2: Basic Control --------------
         # setpoint_press_user will control setpoint via the Console schematic.
         # Only open the writer after Test 1 completes to avoid timestamp conflicts.
         with client.control.acquire(
@@ -87,7 +82,6 @@ class SetpointPressAuto(TestCase):
 
             ctrl.wait_until(lambda c: c.get("test_flag_cmd", 0) == 1, timeout=3)
 
-            # Initialize valves to closed
             ctrl.set({"press_vlv_cmd": 0, "vent_vlv_cmd": 0})
             if not ctrl.wait_until_defined(
                 ["press_pt", "press_setpoint_cmd"], timeout=10
@@ -128,7 +122,6 @@ class SetpointPressAuto(TestCase):
                     mode = "hold"
                     ctrl["vent_vlv_cmd"] = 0
 
-                # Check for test end
                 if end_test_cmd == 1:
                     self.log("End signal received")
                     ctrl["press_vlv_cmd"] = 0

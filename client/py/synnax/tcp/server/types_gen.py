@@ -11,16 +11,58 @@
 
 from __future__ import annotations
 
-from typing import TypeAlias, TypedDict, override as _override
+from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from synnax import rack as rack_, status as status_
+from synnax import channel as channel_, rack as rack_, status as status_
 from synnax.resource import ID
 from x import filter, net
 
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
+
 Key: TypeAlias = UUID
+
+
+class ReadChannels(BaseModel):
+    """Holds the channels that a deploy made for one message.
+
+    Attributes:
+        index: Is the index channel of the message's fields.
+        channels: Maps the pointer of each JSON field, and the key of each other field,
+            to the channel that holds it.
+    """
+
+    index: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    channels: dict[str, Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=dict
+    )
+
+
+class WriteChannel(BaseModel):
+    """Holds the command channel that a deploy made for one bound field.
+
+    Attributes:
+        channel: Is the command channel of the bound field.
+    """
+
+    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+
+
+class Order(BaseModel):
+    """Is a sort of servers.
+
+    Attributes:
+        field: Is the field to sort by. Records with equal values sort in storage order.
+        descending: Sorts from the greatest value to the least.
+    """
+
+    field: OrderField
+    descending: bool = False
 
 
 class StatusDetails(BaseModel):
@@ -29,10 +71,12 @@ class StatusDetails(BaseModel):
     Attributes:
         rack: Is the key of the rack the server belongs to.
         server: Is the key of the server.
+        connected: Is true when a task on the server holds an open connection to it.
     """
 
     rack: rack_.Key = Field(ge=0, le=4294967295)
     server: Key
+    connected: bool = False
 
 
 class Where(BaseModel):
@@ -78,9 +122,11 @@ class Cursor(BaseModel):
 
     Attributes:
         key: Is the key of the server at the position.
+        name: Is the name of the server at the position, when the order sorts by it.
     """
 
     key: Key
+    name: str | None = None
 
 
 Status: TypeAlias = status_.Status[StatusDetails]
@@ -92,6 +138,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the servers to retrieve. An absent where selects all of them.
         search_term: Keeps the servers that match the term, closest match first.
+        order: Sorts the servers. An absent order returns them in no set order.
         after: Starts the servers strictly past this position in their order.
         limit: Is the most servers to return.
         include_status: Includes the status of each record.
@@ -101,6 +148,7 @@ class RetrieveRequest(BaseModel):
 
     where: Where | None = None
     search_term: str = ""
+    order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_status: bool = False
@@ -114,6 +162,12 @@ class Server(BaseModel):
         rack: Is the key of the rack whose Driver connects to the server.
         name: Is a human-readable name for the server.
         address: Is the host and port of the server.
+        reads: Holds the channels that deploying read tasks made for each message, keyed
+            by the key of the read entry and the key of the message joined as
+            <entry>#<message>. The next deploy reuses them.
+        writes: Holds the command channel that deploying write tasks made for each bound
+            field, keyed by the key of the write target and the key of the field joined
+            as <target>#<field>. The next deploy reuses them.
         status: Is the current connection status of the server.
     """
 
@@ -121,6 +175,8 @@ class Server(BaseModel):
     rack: rack_.Key = Field(gt=0, le=4294967295)
     name: str = Field(min_length=1)
     address: net.Endpoint
+    reads: dict[str, ReadChannels] = Field(default_factory=dict)
+    writes: dict[str, WriteChannel] = Field(default_factory=dict)
     status: Status | None = None
 
     @_override
@@ -133,9 +189,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         servers: Are the servers the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     servers: list[Server] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

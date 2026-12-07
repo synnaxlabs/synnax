@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package opfs gives specs a file system that records each file operation and can make
+// syncs fail or wait.
 package opfs
 
 import (
@@ -63,7 +65,7 @@ func (f *FS) add(kind, op string) {
 	}
 }
 
-// Ops returns the recorded operations in order, each as its kind and its file name, as
+// Ops returns the recorded operations in order, each as its kind and its filename, as
 // in "sync a.seg". A write also holds its offset and length: "write a.seg 0 512". A
 // sync or write that FailSync, FailSyncDir, or FailWrite fails records nothing.
 func (f *FS) Ops() []string {

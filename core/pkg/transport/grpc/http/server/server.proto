@@ -1,0 +1,33 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+syntax = "proto3";
+
+package grpc.http_server;
+
+import "core/pkg/api/http/server/pb/http_server.proto";
+import "core/pkg/service/http/server/pb/http_server.proto";
+
+option go_package = "github.com/synnaxlabs/synnax/pkg/transport/grpc/http/server";
+
+service HTTPServerCreateService {
+  rpc Exec(CreateRequest) returns (CreateResponse);
+}
+
+service HTTPServerRetrieveService {
+  rpc Exec(api.http_server.pb.RetrieveRequest) returns (api.http_server.pb.RetrieveResponse);
+}
+
+message CreateRequest {
+  repeated service.http_server.pb.Server servers = 1;
+}
+
+message CreateResponse {
+  repeated service.http_server.pb.Server servers = 1;
+}

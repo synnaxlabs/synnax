@@ -43,15 +43,19 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
   const handleDelete = useDeleteBroker(props);
-  const rename = useRenameBroker(props);
+  const resources = Tree.useResources(props.state, ids);
+  const rename = useRenameBroker();
   if (ids.length === 0) return null;
   return (
     <ContextMenu.Menu>
       {hasUpdatePermission && ids.length === 1 && (
-        <ContextMenu.RenameItem onClick={rename} />
+        <ContextMenu.RenameItem
+          onClick={() => rename(resources[0])}
+          shortcut={ContextMenu.RENAME_COMMAND}
+        />
       )}
       <Menu.Divider />
-      <Tree.CopyContextMenuItem {...props} />
+      <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />
       {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
       <Menu.Divider />
@@ -108,6 +112,7 @@ const Content = ({ resource, className, icon: _icon, ...rest }: Tree.ContentProp
 };
 
 const TreeItem = Tree.createItem({
+  useRename: useRenameBroker,
   icon: <Icon.Logo.MQTT />,
   typeName: "MQTT broker",
   Content,

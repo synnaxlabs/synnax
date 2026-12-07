@@ -433,6 +433,8 @@ func isZeroDefault(v *resolution.ExpressionValue) bool {
 		resolution.ValueKindIdent,
 		resolution.ValueKindArray,
 		resolution.ValueKindStruct:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", v.Kind))
 	}
 	return false
 }

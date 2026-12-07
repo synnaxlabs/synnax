@@ -20,12 +20,16 @@ from synnax.serial.port.actions_gen import (
     remove,
     set,
 )
+from synnax.serial.port.client import Client
 from synnax.serial.port.types_gen import (
+    ORDER_FIELD_NAME,
     TYPE_RESOURCE_ID,
     Cursor,
     FlowControl,
     Key,
     Line,
+    Order,
+    OrderField,
     Parity,
     Port,
     RetrieveRequest,
@@ -34,12 +38,15 @@ from synnax.serial.port.types_gen import (
     StatusDetails,
     StopBits,
     Where,
+    WhereInput,
     resource_id,
 )
 
 __all__ = [
+    "ORDER_FIELD_NAME",
     "TYPE_RESOURCE_ID",
     "Action",
+    "Client",
     "CreatePayload",
     "Cursor",
     "FlowControl",
@@ -47,6 +54,8 @@ __all__ = [
     "Key",
     "Line",
     "MovePayload",
+    "Order",
+    "OrderField",
     "Parity",
     "Port",
     "RemovePayload",
@@ -57,6 +66,7 @@ __all__ = [
     "StatusDetails",
     "StopBits",
     "Where",
+    "WhereInput",
     "create",
     "insert",
     "move",

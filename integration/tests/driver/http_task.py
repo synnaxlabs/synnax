@@ -20,6 +20,7 @@ from tests.driver.task import (
     WriteTaskCase,
     assert_sample_counts_in_range,
     collect_samples,
+    create_json_read,
 )
 from x import http
 
@@ -39,24 +40,8 @@ def create_read_endpoint(
     :param index: The field of bindings whose channel indexes the others. None stamps
         each sample with the time of the request.
     """
-    message = sy.icd.Message(
-        name=path, payload=sy.icd.JSONPayload(fields=[f for f, _ in bindings])
-    )
-    ic = client.icds.create(name=path, messages=[message])
-    return sy.http.ReadEndpoint(
-        path=path,
-        method=method,
-        icd=ic.key,
-        messages=[
-            sy.icd.ReadMessage(
-                message=message.key,
-                index=None if index is None else index.key,
-                bindings=[
-                    sy.icd.ReadBinding(field=f.key, channel=ch) for f, ch in bindings
-                ],
-            )
-        ],
-    )
+    icd, message = create_json_read(client, path, bindings, index)
+    return sy.http.ReadEndpoint(path=path, method=method, icd=icd, messages=[message])
 
 
 def read_channel_keys(task: sy.http.ReadTask) -> list[int]:

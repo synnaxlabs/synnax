@@ -12,12 +12,10 @@
 #pragma once
 
 #include <string>
-#include <unordered_map>
 #include <vector>
 
-#include "client/cpp/channel/json.gen.h"
+#include "client/cpp/bus/json.gen.h"
 #include "client/cpp/device/key.h"
-#include "client/cpp/icd/json.gen.h"
 #include "client/cpp/serial/port/json.gen.h"
 #include "client/cpp/serial/types.gen.h"
 #include "client/cpp/task/json.gen.h"
@@ -31,10 +29,6 @@ inline Properties Properties::parse(x::json::Parser parser) {
         result
     ) = ::synnax::serial::port::Line::parse(parser);
     result.port = parser.field<std::string>("port");
-    result.read = parser.field<std::unordered_map<std::string, ReadChannels>>(
-        "read",
-        std::unordered_map<std::string, ReadChannels>{}
-    );
     if (!parser.field_has_err("port") && result.port.empty())
         parser.field_err("port", "This field is required");
     return result;
@@ -45,31 +39,6 @@ inline x::json::json Properties::to_json() const {
     if (const auto parent = ::synnax::serial::port::Line::to_json(); parent.is_object())
         j.update(parent);
     j["port"] = this->port;
-    {
-        auto obj = x::json::json::object();
-        for (const auto &[key, item]: this->read)
-            obj[key] = item.to_json();
-        j["read"] = obj;
-    }
-    return j;
-}
-
-inline ReadChannels ReadChannels::parse(x::json::Parser parser) {
-    return ReadChannels{
-        .index = parser
-                     .field<::synnax::channel::Key>("index", ::synnax::channel::Key(0)),
-        .channels = parser
-                        .field<std::unordered_map<std::string, ::synnax::channel::Key>>(
-                            "channels",
-                            std::unordered_map<std::string, ::synnax::channel::Key>{}
-                        ),
-    };
-}
-
-inline x::json::json ReadChannels::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["index"] = this->index;
-    j["channels"] = this->channels;
     return j;
 }
 
@@ -79,9 +48,9 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
         result
     ) = ::synnax::task::PersistConfig::parse(parser);
     result.device = parser.field<::synnax::device::Key>("device", "");
-    result.entries = parser.field<std::vector<::synnax::icd::ReadEntry>>(
+    result.entries = parser.field<std::vector<::synnax::bus::ReadEntry>>(
         "entries",
-        std::vector<::synnax::icd::ReadEntry>{}
+        std::vector<::synnax::bus::ReadEntry>{}
     );
     return result;
 }
@@ -102,9 +71,9 @@ inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
         result
     ) = ::synnax::task::StartConfig::parse(parser);
     result.device = parser.field<::synnax::device::Key>("device", "");
-    result.targets = parser.field<std::vector<::synnax::icd::WriteTarget>>(
+    result.targets = parser.field<std::vector<::synnax::bus::WriteTarget>>(
         "targets",
-        std::vector<::synnax::icd::WriteTarget>{}
+        std::vector<::synnax::bus::WriteTarget>{}
     );
     return result;
 }

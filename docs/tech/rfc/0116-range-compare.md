@@ -68,8 +68,8 @@ The x axis gets a tick type for time from zero, with T- below zero and T+ above 
 In relative mode each range draws all its channels in one color. The plot picks the
 color once and saves it in the reference's `color`: the range's own color when it is
 clearly apart from every color on the plot, else the first unused series color
-(`docs/agents/ux-components.md`, "Series colors"). Clearly apart is an OKLab distance of
-0.05 or more in normal vision and in three simulations of color blindness, the check
+(`docs/agents/ux/foundations.md`, "Series colors"). Clearly apart is an OKLab distance
+of 0.05 or more in normal vision and in three simulations of color blindness, the check
 that enumerations use (`pluto/src/enumeration/check.ts:17`). The swatch on a range
 heading in the legend changes the plot's color for that range, never the range's own
 color. Absolute mode keeps the color by channel.
@@ -84,7 +84,7 @@ color. Absolute mode keeps the color by channel.
   the lines of the other ranges at 25 percent over the background until the pointer
   leaves. Hovering a range heading does the same for each channel of the range. A line
   on the plot does not dim the others; the tooltip names it. The range strip dims on
-  hover in the same way (`docs/agents/ux-components.md`, "Plot ranges").
+  hover in the same way (`docs/agents/ux/plots.md`, "Plot ranges").
 - **Tooltip**: The heading is the time from zero, such as "T+1.250 s". Entries group by
   channel. Inside a channel, each range shows its color, name, and value, sorted by
   value from high to low. The hovered line's entry is bold. The tooltip lists as many
@@ -97,7 +97,7 @@ color. Absolute mode keeps the color by channel.
   ranges when the channel is hidden in each range. When an item is hidden, the plot menu
   has Show all. Hidden state stays session state for each window, as hidden lines are
   today (`console/src/session/lineplot/slice.ts:77`), and is never saved with the plot.
-- **Scale**: Colors stay distinct for 8 ranges (`docs/agents/ux-components.md`, "Series
+- **Scale**: Colors stay distinct for 8 ranges (`docs/agents/ux/foundations.md`, "Series
   colors"). Past 8, colors repeat, and hover, the tooltip, and hide tell the ranges
   apart.
 
@@ -146,8 +146,8 @@ it.
 ## 3 Implementation phases
 
 Each Console phase ships behind a `compare` flag in `console/src/flags/flags.ts` and
-adds its rules to `docs/agents/ux-components.md`. The last phase turns the flag on in
-Synnax Desktop. A later PR removes the flag after a stable Desktop release.
+adds its rules to `docs/agents/ux/plots.md`. The last phase turns the flag on in Synnax
+Desktop. A later PR removes the flag after a stable Desktop release.
 
 | Phase | Scope                                              | Touches                                                                                     | Depends on |
 | ----- | -------------------------------------------------- | ------------------------------------------------------------------------------------------- | ---------- |

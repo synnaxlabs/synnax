@@ -28,6 +28,7 @@
 #include "driver/opcua/read_task.h"
 #include "driver/opcua/testutil/server.h"
 #include "driver/opcua/testutil/testutil.h"
+#include "driver/outbox/testutil/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
 #include "driver/secret/testutil/testutil.h"
 
@@ -143,15 +144,26 @@ protected:
         ));
         auto rack = ASSERT_NIL_P(client->racks.create("opc_read_task_test_rack"));
 
+        // Use the comprehensive default server configuration
+        auto server_cfg = testutil::ServerConfig::create_default();
+        server_cfg.motor = testutil::Motor{
+            .speed = 1500.0,
+            .running = true,
+            .position = {.x = 1.5F, .y = 2.5F},
+        };
+        server = std::make_unique<testutil::Server>(server_cfg);
+        server->start();
+        ASSERT_TRUE(server->wait_until_ready());
+
         connection::Config conn_cfg;
-        conn_cfg.endpoint = "opc.tcp://localhost:4840";
+        conn_cfg.endpoint = server->endpoint();
         conn_cfg.security_mode = "None";
         conn_cfg.security_policy = "None";
 
         this->dev = synnax::device::Device{
             .key = make_unique_channel_name("opc_read_task_test_server"),
             .rack = rack.key,
-            .location = "opc.tcp://localhost:4840",
+            .location = server->endpoint(),
             .make = "opc",
             .model = "OPC UA Server",
             .name = "OPC UA Read Task Test Server",
@@ -160,14 +172,6 @@ protected:
             ),
         };
         ASSERT_NIL(client->devices.create(this->dev));
-
-        // Use the comprehensive default server configuration
-        auto server_cfg = testutil::ServerConfig::create_default();
-        server_cfg.motor = testutil::Motor{
-            .speed = 1500.0,
-            .running = true,
-            .position = {.x = 1.5F, .y = 2.5F},
-        };
 
         x::json::json task_cfg{
             {"data_saving_disabled", false},
@@ -268,14 +272,30 @@ protected:
 
         task_cfg_json = task_cfg;
 
-        ctx = std::make_shared<task::MockContext>(client);
+        ctx = std::make_shared<task::MockContext>(
+            client,
+            ::driver::outbox::testutil::open(client->statuses)
+        );
         reader = std::make_shared<secret::Reader>(client, secret::Config{});
         mock_factory = std::make_shared<pipeline::testutil::WriterFactory>();
         conn_pool = std::make_shared<connection::Pool>(testutil::create_store());
+    }
 
-        server = std::make_unique<testutil::Server>(server_cfg);
-        server->start();
-        ASSERT_TRUE(server->wait_until_ready());
+    /// @returns a read task of cfg that reads through a source of type Source.
+    template<typename Source>
+    std::unique_ptr<common::ReadTask> create_task(ReadTaskConfig &&cfg) {
+        return std::make_unique<common::ReadTask>(
+            this->task,
+            this->ctx,
+            x::breaker::default_config(this->task.name),
+            std::make_unique<Source>(
+                this->ctx->client,
+                this->conn_pool,
+                this->reader,
+                std::move(cfg)
+            ),
+            this->mock_factory
+        );
     }
 
     /// @returns a unary source that reads cfg_json.
@@ -362,20 +382,7 @@ protected:
 
     std::unique_ptr<common::ReadTask> create_task() {
         auto p = x::json::Parser(task_cfg_json);
-        auto cfg = std::make_unique<ReadTaskConfig>(ctx->client, p);
-
-        return std::make_unique<common::ReadTask>(
-            task,
-            ctx,
-            x::breaker::default_config(task.name),
-            std::make_unique<UnaryReadTaskSource>(
-                ctx->client,
-                conn_pool,
-                reader,
-                std::move(*cfg)
-            ),
-            mock_factory
-        );
+        return this->create_task<UnaryReadTaskSource>(ReadTaskConfig(ctx->client, p));
     }
 };
 
@@ -630,6 +637,7 @@ testutil::TestNode shared_node(const std::int32_t ns, UA_Float value) {
 TEST_F(TestReadTask, testNamespaceReorderAcrossRestart) {
     server->stop();
     testutil::ServerConfig server_cfg;
+    server_cfg.port = server->port();
     server_cfg.namespaces = {"urn:a", "urn:b"};
     server_cfg.test_nodes = {shared_node(2, 1.0f), shared_node(3, 2.0f)};
     server = std::make_unique<testutil::Server>(server_cfg);
@@ -754,12 +762,11 @@ TEST_F(TestReadTask, testStartsWhileServerOff) {
 /// @brief it should retrieve the device before it connects again, so a corrected
 /// endpoint takes effect without a restart.
 TEST_F(TestReadTask, testReconnectUsesUpdatedDevice) {
-    const std::string endpoint = "opc.tcp://localhost:4863";
     auto moved_server_cfg = testutil::ServerConfig::create_default();
-    moved_server_cfg.port = 4863;
     testutil::Server moved_server(moved_server_cfg);
     moved_server.start();
     ASSERT_TRUE(moved_server.wait_until_ready());
+    const std::string endpoint = moved_server.endpoint();
     const auto source = this->create_source(task_cfg_json);
     ASSERT_NIL(source->start("start_cmd", this->cancel));
     connection::Config moved_cfg;
@@ -974,7 +981,7 @@ TEST_F(TestReadTask, testRapidStartStop) {
 
 /// @brief it should reuse connections from pool across task starts.
 TEST_F(TestReadTask, testConnectionPoolReuse) {
-    const std::string endpoint = "opc.tcp://localhost:4840";
+    const std::string endpoint = server->endpoint();
     EXPECT_EQ(conn_pool->size(), 0);
     EXPECT_EQ(conn_pool->available_count(endpoint), 0);
 
@@ -1006,12 +1013,11 @@ TEST_F(TestReadTask, testConnectionPoolReuse) {
 /// @brief it should retrieve the device on each start, so a changed endpoint takes
 /// effect without configuring the task again.
 TEST_F(TestReadTask, testStartUsesUpdatedDevice) {
-    const std::string endpoint = "opc.tcp://localhost:4859";
     auto moved_server_cfg = testutil::ServerConfig::create_default();
-    moved_server_cfg.port = 4859;
     testutil::Server moved_server(moved_server_cfg);
     moved_server.start();
     ASSERT_TRUE(moved_server.wait_until_ready());
+    const std::string endpoint = moved_server.endpoint();
     const auto rt = create_task();
     connection::Config moved_cfg;
     moved_cfg.endpoint = endpoint;
@@ -1027,7 +1033,7 @@ TEST_F(TestReadTask, testStartUsesUpdatedDevice) {
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
     rt->stop("stop", true);
     EXPECT_EQ(conn_pool->available_count(endpoint), 1);
-    EXPECT_EQ(conn_pool->available_count("opc.tcp://localhost:4840"), 0);
+    EXPECT_EQ(conn_pool->available_count(server->endpoint()), 0);
 }
 
 /// @brief it should keep reading after the Driver certificate changes and the server
@@ -1038,14 +1044,13 @@ TEST_F(TestReadTask, testReadConnectsAgainWithNewCertificate) {
     const auto old = ASSERT_NIL_P(store->current());
     const auto server_id = ASSERT_NIL_P(testutil::create_server_identity());
     auto secured_cfg = testutil::ServerConfig::create_default();
-    secured_cfg.port = 4861;
     secured_cfg.identity = server_id;
     secured_cfg.trusted_clients = {old.certificate};
     auto secured = std::make_unique<testutil::Server>(secured_cfg);
     secured->start();
     ASSERT_TRUE(secured->wait_until_ready());
     connection::Config conn_cfg;
-    conn_cfg.endpoint = "opc.tcp://localhost:4861";
+    conn_cfg.endpoint = secured->endpoint();
     conn_cfg.security_mode = "SignAndEncrypt";
     conn_cfg.security_policy = "Basic256Sha256";
     conn_cfg.server_certificate_item = secret::testutil::create_certificate(
@@ -1068,6 +1073,7 @@ TEST_F(TestReadTask, testReadConnectsAgainWithNewCertificate) {
     ASSERT_NIL(source.read(breaker, fr).error);
     const auto next = ASSERT_NIL_P(store->regenerate());
     secured->stop();
+    secured_cfg.port = secured->port();
     secured_cfg.trusted_clients = {next.certificate};
     secured = std::make_unique<testutil::Server>(secured_cfg);
     secured->start();
@@ -1080,14 +1086,13 @@ TEST_F(TestReadTask, testReadConnectsAgainWithNewCertificate) {
 TEST_F(TestReadTask, testReadLogsInWithPasswordSecret) {
     const auto server_id = ASSERT_NIL_P(testutil::create_server_identity());
     auto secured_cfg = testutil::ServerConfig::create_default();
-    secured_cfg.port = 4862;
     secured_cfg.identity = server_id;
     secured_cfg.users = {{"user", x::x509::testutil::KEY}};
     const auto secured = std::make_unique<testutil::Server>(secured_cfg);
     secured->start();
     ASSERT_TRUE(secured->wait_until_ready());
     connection::Config conn_cfg;
-    conn_cfg.endpoint = "opc.tcp://localhost:4862";
+    conn_cfg.endpoint = secured->endpoint();
     conn_cfg.security_mode = "SignAndEncrypt";
     conn_cfg.security_policy = "Basic256Sha256";
     conn_cfg.server_certificate_item = secret::testutil::create_certificate(
@@ -1121,7 +1126,7 @@ TEST_F(TestReadTask, testReadLogsInWithPasswordSecret) {
 
 /// @brief it should create separate connections for concurrent tasks.
 TEST_F(TestReadTask, testConnectionPoolConcurrentTasks) {
-    const std::string endpoint = "opc.tcp://localhost:4840";
+    const std::string endpoint = server->endpoint();
     EXPECT_EQ(conn_pool->size(), 0);
 
     const auto rt1 = create_task();
@@ -1171,18 +1176,7 @@ TEST_F(TestReadTask, testInvalidDataHandlingInArrayMode) {
     auto p = x::json::Parser(array_task_cfg);
     auto cfg = std::make_unique<ReadTaskConfig>(ctx->client, p);
 
-    auto rt = std::make_unique<common::ReadTask>(
-        task,
-        ctx,
-        x::breaker::default_config(task.name),
-        std::make_unique<ArrayReadTaskSource>(
-            ctx->client,
-            conn_pool,
-            reader,
-            std::move(*cfg)
-        ),
-        mock_factory
-    );
+    auto rt = this->create_task<ArrayReadTaskSource>(std::move(*cfg));
 
     rt->start("start_cmd", this->cancel);
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -1262,7 +1256,6 @@ TEST_F(TestReadTask, testBooleanChannelDataHandling) {
 
     rt->stop("stop_cmd", true);
 
-    // Check boolean channel data
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_TRUE(fr.contains(this->bool_channel.key));
     EXPECT_GT(fr.length(), 0);
@@ -1279,7 +1272,6 @@ TEST_F(TestReadTask, testFloatChannelDataHandling) {
 
     rt->stop("stop_cmd", true);
 
-    // Check float channel data
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_TRUE(fr.contains(this->float_channel.key));
     EXPECT_GT(fr.length(), 0);
@@ -1296,7 +1288,6 @@ TEST_F(TestReadTask, testDoubleChannelDataHandling) {
 
     rt->stop("stop_cmd", true);
 
-    // Check double channel data
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_TRUE(fr.contains(this->double_channel.key));
     EXPECT_GT(fr.length(), 0);
@@ -1378,18 +1369,7 @@ TEST_F(TestReadTask, testErrorAggregationInArrayMode) {
     auto p = x::json::Parser(multi_channel_array_cfg);
     auto cfg = std::make_unique<ReadTaskConfig>(ctx->client, p);
 
-    auto rt = std::make_unique<common::ReadTask>(
-        task,
-        ctx,
-        x::breaker::default_config(task.name),
-        std::make_unique<ArrayReadTaskSource>(
-            ctx->client,
-            conn_pool,
-            reader,
-            std::move(*cfg)
-        ),
-        mock_factory
-    );
+    auto rt = this->create_task<ArrayReadTaskSource>(std::move(*cfg));
 
     rt->start("start_cmd", this->cancel);
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -1406,7 +1386,6 @@ TEST_F(TestReadTask, testWarningMessagesContainChannelInfo) {
     const auto rt = create_task();
     rt->start("start_cmd", this->cancel);
 
-    // Let it run briefly
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     rt->stop("stop_cmd", true);
@@ -1422,7 +1401,6 @@ TEST_F(TestReadTask, testSkipSampleWithInvalidBooleanData) {
     // Test that UnaryReadTaskSource skips samples when boolean data is invalid
     // Uses a separate mock server on different port with invalid data
     auto invalid_server_cfg = testutil::ServerConfig::create_with_invalid_data();
-    invalid_server_cfg.port = 4841; // Different port from main server
     auto invalid_server = std::make_unique<testutil::Server>(invalid_server_cfg);
     invalid_server->start();
     ASSERT_TRUE(invalid_server->wait_until_ready());
@@ -1433,14 +1411,14 @@ TEST_F(TestReadTask, testSkipSampleWithInvalidBooleanData) {
     );
 
     connection::Config invalid_conn_cfg;
-    invalid_conn_cfg.endpoint = "opc.tcp://localhost:4841";
+    invalid_conn_cfg.endpoint = invalid_server->endpoint();
     invalid_conn_cfg.security_mode = "None";
     invalid_conn_cfg.security_policy = "None";
 
     synnax::device::Device invalid_dev{
         .key = make_unique_channel_name("opc_invalid_test_server"),
         .rack = invalid_rack.key,
-        .location = "opc.tcp://localhost:4841",
+        .location = invalid_server->endpoint(),
         .make = "opc",
         .model = "OPC UA Server",
         .name = "OPC UA Invalid Data Test Server",
@@ -1473,18 +1451,7 @@ TEST_F(TestReadTask, testSkipSampleWithInvalidBooleanData) {
     auto p = x::json::Parser(invalid_bool_cfg);
     auto cfg = std::make_unique<ReadTaskConfig>(ctx->client, p);
 
-    auto rt = std::make_unique<common::ReadTask>(
-        task,
-        ctx,
-        x::breaker::default_config(task.name),
-        std::make_unique<UnaryReadTaskSource>(
-            ctx->client,
-            conn_pool,
-            reader,
-            std::move(*cfg)
-        ),
-        mock_factory
-    );
+    auto rt = this->create_task<UnaryReadTaskSource>(std::move(*cfg));
 
     rt->start("start_cmd", this->cancel);
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -1509,7 +1476,6 @@ TEST_F(TestReadTask, testSkipSampleWithInvalidBooleanData) {
 TEST_F(TestReadTask, testSkipSampleWithInvalidFloatData) {
     // Test that UnaryReadTaskSource skips samples when float data has null pointer
     auto invalid_server_cfg = testutil::ServerConfig::create_with_invalid_data();
-    invalid_server_cfg.port = 4842; // Different port
     auto invalid_server = std::make_unique<testutil::Server>(invalid_server_cfg);
     invalid_server->start();
     ASSERT_TRUE(invalid_server->wait_until_ready());
@@ -1520,14 +1486,14 @@ TEST_F(TestReadTask, testSkipSampleWithInvalidFloatData) {
     );
 
     connection::Config invalid_conn_cfg;
-    invalid_conn_cfg.endpoint = "opc.tcp://localhost:4842";
+    invalid_conn_cfg.endpoint = invalid_server->endpoint();
     invalid_conn_cfg.security_mode = "None";
     invalid_conn_cfg.security_policy = "None";
 
     synnax::device::Device invalid_dev{
         .key = make_unique_channel_name("opc_invalid_float_server"),
         .rack = invalid_rack.key,
-        .location = "opc.tcp://localhost:4842",
+        .location = invalid_server->endpoint(),
         .make = "opc",
         .model = "OPC UA Server",
         .name = "OPC UA Invalid Float Server",
@@ -1559,24 +1525,12 @@ TEST_F(TestReadTask, testSkipSampleWithInvalidFloatData) {
     auto p = x::json::Parser(invalid_float_cfg);
     auto cfg = std::make_unique<ReadTaskConfig>(ctx->client, p);
 
-    auto rt = std::make_unique<common::ReadTask>(
-        task,
-        ctx,
-        x::breaker::default_config(task.name),
-        std::make_unique<UnaryReadTaskSource>(
-            ctx->client,
-            conn_pool,
-            reader,
-            std::move(*cfg)
-        ),
-        mock_factory
-    );
+    auto rt = this->create_task<UnaryReadTaskSource>(std::move(*cfg));
 
     rt->start("start_cmd", this->cancel);
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     rt->stop("stop_cmd", true);
 
-    // Verify frames were cleared
     bool has_empty_frames = false;
     if (!mock_factory->writes->empty()) {
         for (const auto &fr: mock_factory->writes->snapshot()) {
@@ -1595,7 +1549,6 @@ TEST_F(TestReadTask, testSkipSampleWithInvalidFloatData) {
 TEST_F(TestReadTask, testFrameClearWithInvalidDoubleArrayData) {
     // Test that ArrayReadTaskSource clears frames with zero-length arrays
     auto invalid_server_cfg = testutil::ServerConfig::create_with_invalid_data();
-    invalid_server_cfg.port = 4843;
     auto invalid_server = std::make_unique<testutil::Server>(invalid_server_cfg);
     invalid_server->start();
     ASSERT_TRUE(invalid_server->wait_until_ready());
@@ -1606,14 +1559,14 @@ TEST_F(TestReadTask, testFrameClearWithInvalidDoubleArrayData) {
     );
 
     connection::Config invalid_conn_cfg;
-    invalid_conn_cfg.endpoint = "opc.tcp://localhost:4843";
+    invalid_conn_cfg.endpoint = invalid_server->endpoint();
     invalid_conn_cfg.security_mode = "None";
     invalid_conn_cfg.security_policy = "None";
 
     synnax::device::Device invalid_dev{
         .key = make_unique_channel_name("opc_invalid_double_server"),
         .rack = invalid_rack.key,
-        .location = "opc.tcp://localhost:4843",
+        .location = invalid_server->endpoint(),
         .make = "opc",
         .model = "OPC UA Server",
         .name = "OPC UA Invalid Double Server",
@@ -1645,18 +1598,7 @@ TEST_F(TestReadTask, testFrameClearWithInvalidDoubleArrayData) {
     auto p = x::json::Parser(invalid_double_cfg);
     auto cfg = std::make_unique<ReadTaskConfig>(ctx->client, p);
 
-    auto rt = std::make_unique<common::ReadTask>(
-        task,
-        ctx,
-        x::breaker::default_config(task.name),
-        std::make_unique<ArrayReadTaskSource>(
-            ctx->client,
-            conn_pool,
-            reader,
-            std::move(*cfg)
-        ),
-        mock_factory
-    );
+    auto rt = this->create_task<ArrayReadTaskSource>(std::move(*cfg));
 
     rt->start("start_cmd", this->cancel);
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -1683,7 +1625,6 @@ TEST_F(TestReadTask, testFrameClearWithInvalidDoubleArrayData) {
 TEST(OPCReadTaskConfig, testOPCDriverSetsAutoCommitTrue) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    // Create rack and device
     auto rack = ASSERT_NIL_P(client->racks.create("opc_test_rack"));
 
     connection::Config conn_cfg;
@@ -1718,7 +1659,6 @@ TEST(OPCReadTaskConfig, testOPCDriverSetsAutoCommitTrue) {
         false
     ));
 
-    // Create task config
     x::json::json task_cfg{
         {"data_saving_disabled", false},
         {"device", dev.key},
@@ -1745,18 +1685,7 @@ TEST_F(TestReadTask, testArrayTimestampsTrailTheClock) {
     auto cfg = std::make_unique<ReadTaskConfig>(ctx->client, p);
     ASSERT_NIL(p.error());
 
-    const auto rt = std::make_unique<common::ReadTask>(
-        task,
-        ctx,
-        x::breaker::default_config(task.name),
-        std::make_unique<ArrayReadTaskSource>(
-            ctx->client,
-            conn_pool,
-            reader,
-            std::move(*cfg)
-        ),
-        mock_factory
-    );
+    const auto rt = this->create_task<ArrayReadTaskSource>(std::move(*cfg));
 
     rt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { rt->stop("stop_cmd", true); });

@@ -18,10 +18,11 @@ import { deep, payload, type record, uuid } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useRef, useState } from "react";
 
 import { CSS } from "@/platform/css";
-import { EnumValues } from "@/platform/icd/EnumValues";
 import { binaryOptionsOf, numberOptionsOf } from "@/platform/icd/number";
 import { Optional, Options } from "@/platform/icd/Options";
 import { within } from "@/platform/icd/pointer";
+import { Mapping } from "@/platform/icd/States";
+import { isLinkable } from "@/platform/icd/words";
 
 type Field = icd.BinaryField | icd.TextField | icd.JSONField;
 type Encoding = "binary" | icd.TextFieldType | "json";
@@ -229,12 +230,13 @@ const withBinaryKind = (field: icd.BinaryField, kind: NumberKind): icd.BinaryFie
 
 /**
  * Only a number field scales, so a field that stops being one drops its scaling. A
- * number field that becomes another number kind keeps each mapping and the default
- * that the new kind holds exactly.
+ * number field that becomes another number kind keeps the default that the new kind
+ * holds exactly. A number or boolean field keeps its enumeration.
  */
 const withJSONType = (field: icd.JSONField, type: JSONType): icd.JSONField => {
   const { key, name, pointer, units } = field;
   const base = { key, name, pointer, units, scale: 1, offset: 0 };
+  const states = isLinkable(field) ? field.states : undefined;
   if (isTimeFormat(type))
     return {
       ...base,
@@ -245,9 +247,18 @@ const withJSONType = (field: icd.JSONField, type: JSONType): icd.JSONField => {
     };
   if (isNumberKind(type)) {
     const { scale, offset, min, max } = field;
-    return { ...base, scale, offset, min, max, ...numberOptionsOf(field, type) };
+    return {
+      ...base,
+      scale,
+      offset,
+      min,
+      max,
+      ...numberOptionsOf(field, type),
+      states,
+    };
   }
-  if (type === "string" || type === "boolean") return { ...base, type, enumValues: [] };
+  if (type === "boolean") return { ...base, type, states };
+  if (type === "string") return { ...base, type, enumValues: [] };
   return { ...base, type };
 };
 
@@ -359,7 +370,6 @@ const createJSON = (name: string, pointer: string): icd.JSONField => ({
   units: "",
   type: "float",
   pointer,
-  enumValues: [],
 });
 
 const createBase = (name: string) => ({
@@ -801,7 +811,7 @@ export interface JSONFieldProps {
 
 /**
  * Edits one field of a JSON message: its name, pointer, type, and conversion, then its
- * default and enum mapping when its kind has them.
+ * default and its enum mapping or enumeration when its kind has them.
  */
 export const JSONField = ({
   path,
@@ -843,7 +853,7 @@ export const JSONField = ({
       </Input.Item>
       {isNumberKind(type) && <Conversion path={path} commanded={commanded} />}
       <Optional path={path} field={field} direction={written ? "write" : "read"} />
-      <EnumValues path={path} label="Enum mapping" />
+      <Mapping path={path} />
     </Form.Section>
   );
 };

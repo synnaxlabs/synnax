@@ -122,15 +122,16 @@ Error [ERR_REQUIRE_ESM]: require() of ES Module
 <Problem.Body>
 <Problem.Cause>
 
-The TypeScript client needs Node.js 22.12 or later. On Node.js 21 or earlier, `connect`
-does not return, and reads, writes, and streamers throw these errors. On Node.js 22.0 to
-22.11, `require()` of the client fails with `ERR_REQUIRE_ESM`.
+The TypeScript client needs Node.js 22.20 or later on line 22, or 24.5 or later on
+line 24. On Node.js 21 or earlier, `connect` does not return, and reads, writes, and
+streamers throw these errors. On Node.js 22.0 to 22.11, `require()` of the client fails
+with `ERR_REQUIRE_ESM`.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Update Node.js to version 22.12 or later from [nodejs.org](https://nodejs.org). To see
-your version, run `node --version`.
+Update Node.js to version 22.20, 24.5, or later from [nodejs.org](https://nodejs.org).
+To see your version, run `node --version`.
 
 </Problem.Fix>
 </Problem.Body>
@@ -634,11 +635,15 @@ session with no keychain, set `SYNNAX_HOST` and `SYNNAX_API_KEY` instead.
   <Fragment slot="python">
 
 ```
-NotFoundError: Found no channel where name = "tank_pressure"
+NotFoundError: tank_pressure does not exist
 ```
 
 ```
-NotFoundError: channels not found matching ["tank_pressure"]
+NotFoundError: channels not found matching [1234]
+```
+
+```
+NotFoundError: Found no channel where key = 1234
 ```
 
   </Fragment>
@@ -646,11 +651,11 @@ NotFoundError: channels not found matching ["tank_pressure"]
   <Fragment slot="typescript">
 
 ```
-Found no channel where name = "tank_pressure"
+tank_pressure does not exist
 ```
 
 ```
-channels not found matching ["tank_pressure"]
+channels not found matching [1234]
 ```
 
   </Fragment>
@@ -660,7 +665,9 @@ channels not found matching ["tank_pressure"]
 <Problem.Body>
 <Problem.Cause>
 
-No channel has this name or key. Channel names are case sensitive.
+No channel has this name or key. Channel names are case sensitive. When a channel of
+that name is in a folder, the error adds `Did you mean`, followed by the path of that
+channel. Use the path, such as `plant.tank_pressure`.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -731,7 +738,7 @@ Give the index channel and each of its data channels the same number of samples.
 ## Received no data for index channel
 
 ```
-received no data for index channel [time]<1> that must be provided when writing to related data channels [[temperature]<2>]
+channel "time": received no data for index channel, which must be provided when writing to its data channels: channel "temperature": needs the index
 ```
 
 <Problem.Body>

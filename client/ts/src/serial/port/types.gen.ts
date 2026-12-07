@@ -28,6 +28,10 @@ export const FLOW_CONTROLS = ["none", "hardware", "software"] as const;
 export const flowControlZ = z.enum(FLOW_CONTROLS);
 export type FlowControl = z.infer<typeof flowControlZ>;
 
+export const ORDER_FIELDS = ["name"] as const;
+export const orderFieldZ = z.enum(ORDER_FIELDS);
+export type OrderField = z.infer<typeof orderFieldZ>;
+
 /** Line is the framing and speed of the characters on a serial port. */
 export const lineZ = z.object({
   /** baudRate is the speed of the port, in bits per second. */
@@ -42,6 +46,15 @@ export const lineZ = z.object({
   flowControl: flowControlZ.default("none"),
 });
 export interface Line extends z.infer<typeof lineZ> {}
+
+/** Order is a sort of ports. */
+export const orderZ = z.object({
+  /** field is the field to sort by. Records with equal values sort in storage order. */
+  field: orderFieldZ,
+  /** descending sorts from the greatest value to the least. */
+  descending: z.boolean().default(false),
+});
+export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
@@ -89,6 +102,8 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
 export const cursorZ = z.object({
   /** key is the key of the port at the position. */
   key: keyZ,
+  /** name is the name of the port at the position, when the order sorts by it. */
+  name: z.string().optional(),
 });
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
@@ -101,6 +116,8 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the ports that match the term, closest match first. */
   searchTerm: z.string().optional(),
+  /** order sorts the ports. An absent order returns them in no set order. */
+  order: orderZ.optional(),
   /** after starts the ports strictly past this position in their order. */
   after: cursorZ.optional(),
   /** limit is the most ports to return. */
@@ -132,6 +149,11 @@ export interface New extends z.input<typeof portZ> {}
 export const retrieveResponseZ = z.object({
   /** ports are the ports the request selects. */
   ports: portZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

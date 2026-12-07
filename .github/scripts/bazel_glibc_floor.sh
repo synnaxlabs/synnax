@@ -28,14 +28,16 @@ mkdir -p "$root"
 # Each job logs in to its own config, so a job that ends never logs out another.
 DOCKER_CONFIG=$(mktemp -d)
 export DOCKER_CONFIG
-# A cancelled job signals this script, not the container, so the build runs in the
-# background where a trap can stop the container at once.
+# A cancelled job signals the step's shell, not the container, so the step must exec
+# this script. The build runs in the background where a trap can stop the container.
 name="bazel-glibc-floor-$$"
 cleanup() {
     docker kill "$name" > /dev/null 2>&1 || true
     rm -rf "$DOCKER_CONFIG"
 }
-trap cleanup INT TERM EXIT
+trap cleanup EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
 docker login ghcr.io --username "${GITHUB_ACTOR:?}" --password-stdin <<< "${GH_TOKEN:?}"
 docker pull --quiet "$image"
 # The image joins every action key, so the remote cache never serves a tool that a host

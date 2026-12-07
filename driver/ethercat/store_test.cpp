@@ -14,6 +14,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/status/types.gen.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -61,6 +62,22 @@ TEST(Store, SlaveMergeKeepsSwitchTime) {
     ASSERT_EQ(merged.switched_at, x::telem::TimeStamp(10));
     ASSERT_EQ(merged.revision, 4U);
     ASSERT_EQ(merged.name, "Thermocouples");
+}
+
+/// @brief it should keep the stored settings when a found slave holds none, and take
+/// the found settings when it holds some.
+TEST(Store, SlaveMergeKeepsSettings) {
+    SlaveResource stored{.serial = 7};
+    synnax::ethercat::slave::CatalogMode mode;
+    mode.value = 1;
+    stored.settings = synnax::ethercat::slave::Settings{.mode = mode};
+    SlaveResource found{.serial = 7};
+    ASSERT_EQ(
+        merge_identity(stored, found).settings.value().to_json(),
+        stored.settings.value().to_json()
+    );
+    found.settings = synnax::ethercat::slave::Settings{};
+    ASSERT_FALSE(merge_identity(stored, found).settings.value().mode.has_value());
 }
 
 /// @brief it should match a master by its rack and interface.

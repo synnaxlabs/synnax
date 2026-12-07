@@ -146,10 +146,10 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 		Exec(ctx, w.tx)
 }
 
-// ValidateFileName adds an error to v at field unless name is a file name, so a rack
+// ValidateFilename adds an error to v at field unless name is a filename, so a rack
 // that joins it to a folder stays in that folder. A colon starts a Windows drive, such
 // as C:key.pem.
-func ValidateFileName(v *validate.Validator, field, name string) {
+func ValidateFilename(v *validate.Validator, field, name string) {
 	if name == "" {
 		v.Ternary(field, true, "required")
 		return
@@ -157,7 +157,7 @@ func ValidateFileName(v *validate.Validator, field, name string) {
 	v.Ternary(
 		field,
 		name == "." || name == ".." || strings.ContainsAny(name, `/\:`),
-		"must be a file name, not a path",
+		"must be a filename, not a path",
 	)
 }
 
@@ -167,7 +167,7 @@ func validateSecret(s Secret, value []byte) error {
 	case StoredSecret:
 		v.Ternary("value", len(value) == 0, "required")
 	case FileSecret:
-		ValidateFileName(v, "file_name", variant.FileName)
+		ValidateFilename(v, "filename", variant.Filename)
 		v.Ternary("value", len(value) != 0, "must be empty for a file secret")
 	default:
 		v.Ternary("source", true, "required")

@@ -66,15 +66,15 @@ interface Group {
 }
 
 export interface Props {
-  /** Function used to read remote data from the server. */
+  /** Reads data from the Core. */
   readRemote: Remote;
   /** Looks up the index of each channel a fetch reads. */
   retrieveChannels: ChannelRetriever;
   /** Caches fetched blocks, and holds the blocks the stream writes into. */
   store: cacheStore.Store;
   /**
-   * Used to batch read requests to the server to minimize traffic. The window is not
-   * extended by later reads, so it is also the maximum wait before a batch fires.
+   * Batches read requests to the Core to cut traffic. Later reads do not extend the
+   * window, so it is also the longest wait before a batch fires.
    * @default TimeSpan.milliseconds(50)
    */
   batchDebounce?: TimeSpan;

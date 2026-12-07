@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Unreachable } from "@synnaxlabs/freighter";
-import { type record, sleep, TimeSpan } from "@synnaxlabs/x";
+import { type record, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -1575,7 +1575,7 @@ describe("Table", () => {
       const results = await table.retrieve(["a", "gone"], { refresh: true });
       expect(results).toEqual([item("a", "a-fresh")]);
       expect(table.get("gone")).toBeUndefined();
-      expect(table.getTombstone("gone")).toBeDefined();
+      expect(table.getTombstone("gone")?.corpse).toEqual(item("gone", "stale"));
     });
 
     it("should not clobber existing entries under if-absent hydration", async () => {
@@ -1973,23 +1973,6 @@ describe("delete rollback", () => {
       );
   });
 
-  it("should report a fetch that the Core denies", async () => {
-    const onError = vi.fn();
-    const table = newTable(async () => {
-      throw new AccessDeniedError("denied");
-    }, onError);
-    table.set("k1", doc("a"));
-    table.delete("k1")();
-    await expect
-      .poll(() => onError.mock.calls[0]?.[0])
-      .toEqual(
-        expect.objectContaining({
-          message: "failed to refetch entries",
-          cause: expect.objectContaining({ message: "denied" }),
-        }),
-      );
-  });
-
   it.each([
     ["cannot reach the Core", () => new Unreachable()],
     ["runs after a logout", () => new MissingCredentialsError()],
@@ -2009,6 +1992,107 @@ describe("delete rollback", () => {
     await sleep.sleep(TimeSpan.milliseconds(10));
     expect(onError).not.toHaveBeenCalled();
     expect(table.get("k1")).toEqual(doc("a"));
+  });
+});
+
+describe("seqOf", () => {
+  interface Doc extends record.Keyed<string> {
+    key: string;
+    name: string;
+  }
+  const doc = (name: string): Doc => ({ key: "k1", name });
+
+  it("should return zero for an entry that no read wrote", () => {
+    const table = new query.Table<string, Doc>({ onError: noopError });
+    table.set("k1", doc("a"));
+    expect(table.seqOf("k1")).toBe(0);
+  });
+
+  it("should return the seq of the read that wrote the entry", () => {
+    const table = new query.Table<string, Doc>({ onError: noopError });
+    table.ingest([doc("a")], { seq: 3 });
+    expect(table.seqOf("k1")).toBe(3);
+  });
+
+  it("should take the seq of a read that left the entry as it was", () => {
+    const table = new query.Table<string, Doc>({ onError: noopError });
+    table.ingest([doc("a")], { seq: 3 });
+    table.ingest([doc("a")], { seq: 5 });
+    expect(table.seqOf("k1")).toBe(5);
+  });
+
+  it("should keep the seq when an if-absent read skips the entry", () => {
+    const table = new query.Table<string, Doc>({ onError: noopError });
+    table.ingest([doc("a")], { seq: 3 });
+    table.ingest([doc("b")], { mode: "if-absent", seq: 5 });
+    expect(table.seqOf("k1")).toBe(3);
+  });
+
+  it("should keep the seq when the entry was written since the read began", async () => {
+    const table = new query.Table<string, Doc>({ onError: noopError });
+    table.ingest([doc("a")], { seq: 3 });
+    await table.track(async (since) => {
+      table.set("k1", doc("b"));
+      table.ingest([doc("c")], { since, seq: 5 });
+    });
+    expect(table.seqOf("k1")).toBe(3);
+  });
+
+  it("should forget the seq when the stream opens", async () => {
+    const table = new query.Table<string, Doc>({ onError: noopError });
+    table.ingest([doc("a")], { seq: 3 });
+    await table.track(async (since) => {
+      table.streamOpened();
+      table.ingest([doc("b")], { since, seq: 5 });
+    });
+    expect(table.seqOf("k1")).toBe(0);
+    table.ingest([doc("c")], { seq: 6 });
+    expect(table.seqOf("k1")).toBe(6);
+  });
+
+  it("should forget the seq of a deleted entry", () => {
+    const table = new query.Table<string, Doc>({ onError: noopError });
+    table.ingest([doc("a")], { seq: 3 });
+    table.delete("k1");
+    expect(table.seqOf("k1")).toBe(0);
+  });
+
+  it("should take the seq that a fetch answers", async () => {
+    const fetch = vi.fn(async () => ({ records: [doc("a")], seq: 7 }));
+    const table = new query.Table<string, Doc>({ onError: noopError, fetch });
+    await table.retrieve(["k1"]);
+    expect(table.seqOf("k1")).toBe(7);
+  });
+
+  describe("split fetch", () => {
+    const keyed = (key: string): Doc => ({ key, name: key });
+    const keys = ["k1", "k2", "k3", "gone"];
+
+    it("should take the oldest seq of the halves", async () => {
+      const fetch = vi.fn(async (batch: string[]) => {
+        if (batch.includes("gone")) throw new NotFoundError("gone");
+        return { records: batch.map(keyed), seq: batch.includes("k1") ? 9 : 4 };
+      });
+      const table = new query.Table<string, Doc>({ onError: noopError, fetch });
+      table.ingest(keys.map(keyed), { seq: 2 });
+      await table.reconcile();
+      expect(fetch).toHaveBeenCalledWith(["k1", "k2"]);
+      expect(fetch).toHaveBeenCalledWith(["k3"]);
+      expect(["k1", "k2", "k3"].map((k) => table.seqOf(k))).toEqual([4, 4, 4]);
+    });
+
+    it("should take no seq when one half reports none", async () => {
+      const fetch = vi.fn(async (batch: string[]) => {
+        if (batch.includes("gone")) throw new NotFoundError("gone");
+        if (batch.includes("k3")) return batch.map(keyed);
+        return { records: batch.map(keyed), seq: 9 };
+      });
+      const table = new query.Table<string, Doc>({ onError: noopError, fetch });
+      table.ingest(keys.map(keyed), { seq: 2 });
+      await table.reconcile();
+      expect(fetch).toHaveBeenCalledWith(["k3"]);
+      expect(["k1", "k2", "k3"].map((k) => table.seqOf(k))).toEqual([2, 2, 2]);
+    });
   });
 });
 
@@ -2049,6 +2133,30 @@ describe("refetch", () => {
     land([doc("b")]);
     await expect.poll(() => table.get("k1")).toEqual(doc("b"));
   });
+
+  it("should fetch the keys again when a reconcile runs during the fetch", async () => {
+    let name = "a";
+    const { promise: released, resolve: release } = Promise.withResolvers<void>();
+    const fetch = vi.fn(async (keys: string[]) => {
+      const fetched = keys.map((key) => ({ key, name }));
+      if (fetch.mock.calls.length === 1) await released;
+      return fetched;
+    });
+    const table = new query.Table<string, Doc>({ onError: noopError, fetch });
+    table.set("k1", doc("a"));
+    table.refetch(["k1", "k2"]);
+    await expect.poll(() => fetch.mock.calls.length).toBe(1);
+    name = "b";
+    await table.reconcile();
+    release();
+    await expect.poll(() => fetch.mock.calls.length).toBe(3);
+    await expect
+      .poll(() => table.get(["k1", "k2"]))
+      .toEqual([
+        { key: "k1", name: "b" },
+        { key: "k2", name: "b" },
+      ]);
+  });
 });
 
 describe("Tombstones", () => {
@@ -2074,12 +2182,15 @@ describe("Tombstones", () => {
   it("should corpse a deleted entry", () => {
     const table = newTable();
     table.set("k1", { key: "k1", name: "a" });
+    const before = TimeStamp.now();
     table.delete("k1");
+    const after = TimeStamp.now();
     expect(table.get("k1")).toBeUndefined();
     expect(table.status("k1")).toBe("tombstoned");
     const tombstone = table.getTombstone("k1");
     expect(tombstone?.corpse).toEqual({ key: "k1", name: "a" });
-    expect(tombstone?.deletedAt).toBeDefined();
+    expect(tombstone?.deletedAt.afterEq(before)).toBe(true);
+    expect(tombstone?.deletedAt.beforeEq(after)).toBe(true);
   });
 
   it("should not corpse a delete of an absent key", () => {
@@ -2468,7 +2579,7 @@ describe("mirror", () => {
 
   it("should apply a streamed set after the pending deletes clear", () => {
     const table = newDeleted();
-    table.clearPendingDeletes();
+    table.streamOpened();
     table.mirrorSet("k1", { key: "k1", name: "b" });
     expect(table.get("k1")).toEqual({ key: "k1", name: "b" });
   });
@@ -2489,6 +2600,21 @@ describe("mirror", () => {
       table.set("k1", { key: "k1", name: "a" });
       return table;
     };
+
+    it("should tombstone a vanished key and refresh the others on a refetch", async () => {
+      const table = new query.Table<string, Doc>({
+        onError: noopError,
+        fetch: async (keys) => {
+          if (keys.includes("k2")) throw new NotFoundError("gone");
+          return keys.map((key) => ({ key, name: "fresh" }));
+        },
+      });
+      table.set("k1", { key: "k1", name: "stale" });
+      table.set("k2", { key: "k2", name: "stale" });
+      table.refetch(["k1", "k2"]);
+      await expect.poll(() => table.status("k2")).toBe("tombstoned");
+      expect(table.get("k1")).toEqual({ key: "k1", name: "fresh" });
+    });
 
     it("should apply a streamed set to a key a refresh found missing", async () => {
       const table = newHeld();
@@ -2534,9 +2660,53 @@ describe("mirror", () => {
       const table = new query.Table<string, Doc>({ onError: noopError });
       table.set("k1", { key: "k1", name: "a" });
       table.delete("k1");
-      table.clearPendingDeletes();
+      table.streamOpened();
       table.mirrorSet("k1", { key: "k1", name: "b" });
       expect(table.get("k1")).toEqual({ key: "k1", name: "b" });
+    });
+  });
+
+  describe("keys the caller cannot retrieve", () => {
+    /** @returns a table whose fetch refuses a batch that holds a key in denied. */
+    const newDenying = (denied: Set<string>, onError = noopError) => {
+      const table = new query.Table<string, Doc>({
+        onError,
+        fetch: async (keys) => {
+          if (keys.some((key) => denied.has(key)))
+            throw new AccessDeniedError("denied");
+          return keys.map((key) => ({ key, name: "fresh" }));
+        },
+      });
+      ["k1", "k2", "k3"].forEach((key) => table.set(key, { key, name: "stale" }));
+      return table;
+    };
+
+    it("should refresh the other keys and evict a denied key on a reconcile", async () => {
+      const table = newDenying(new Set(["k2"]));
+      await table.reconcile();
+      expect(table.get(["k1", "k3"])).toEqual([
+        { key: "k1", name: "fresh" },
+        { key: "k3", name: "fresh" },
+      ]);
+      expect(table.status("k2")).toBe("unknown");
+    });
+
+    it("should refresh the other keys and evict a denied key on a refetch", async () => {
+      const onError = vi.fn();
+      const table = newDenying(new Set(["k2"]), onError);
+      table.refetch(["k1", "k2", "k3"]);
+      await expect.poll(() => table.get("k1")).toEqual({ key: "k1", name: "fresh" });
+      expect(table.get("k3")).toEqual({ key: "k3", name: "fresh" });
+      expect(table.status("k2")).toBe("unknown");
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("should hold a denied key again once the caller can retrieve it", async () => {
+      const denied = new Set(["k2"]);
+      const table = newDenying(denied);
+      await table.reconcile();
+      denied.clear();
+      expect(await table.retrieve(["k2"])).toEqual([{ key: "k2", name: "fresh" }]);
     });
   });
 });
@@ -2789,11 +2959,11 @@ describe("written", () => {
     return { table, written, release };
   };
 
-  it("should tell each holder of a set", () => {
+  it("should tell each holder of a set once, with every key it wrote", () => {
     const { table, written } = held();
     table.set("a", doc("a"));
     table.set([doc("b"), doc("c")]);
-    expect(written.mock.calls).toEqual([["a"], ["b"], ["c"]]);
+    expect(written.mock.calls).toEqual([[["a"]], [["b", "c"]]]);
   });
 
   it("should tell each holder of a set that leaves the record as it was", () => {
@@ -2804,7 +2974,7 @@ describe("written", () => {
     written.mockClear();
     table.set("a", doc("a"));
     expect(subscriber).not.toHaveBeenCalled();
-    expect(written).toHaveBeenCalledExactlyOnceWith("a");
+    expect(written).toHaveBeenCalledExactlyOnceWith(["a"]);
   });
 
   it("should tell each holder of a stamped write", () => {
@@ -2812,7 +2982,7 @@ describe("written", () => {
     table.set("a", doc("a"));
     written.mockClear();
     table.stampWrite("a");
-    expect(written).toHaveBeenCalledExactlyOnceWith("a");
+    expect(written).toHaveBeenCalledExactlyOnceWith(["a"]);
   });
 
   it("should tell each holder of a delete rollback that restores a record", () => {
@@ -2822,7 +2992,23 @@ describe("written", () => {
     written.mockClear();
     rollback();
     expect(table.get("a")).toEqual(doc("a"));
-    expect(written).toHaveBeenCalledExactlyOnceWith("a");
+    expect(written).toHaveBeenCalledExactlyOnceWith(["a"]);
+  });
+
+  it("should tell each holder of the writes of a batch once, after its events", () => {
+    const { table, written } = held();
+    table.set([doc("a"), doc("b")]);
+    written.mockClear();
+    const order: string[] = [];
+    table.subscribeBatch(() => order.push("events"));
+    written.mockImplementation(() => order.push("written"));
+    table.batch(() => {
+      table.mirrorSet("a", doc("a", "x"));
+      table.mirrorSet("b", doc("b", "y"));
+      table.stampWrite("a");
+    });
+    expect(written).toHaveBeenCalledExactlyOnceWith(["a", "b"]);
+    expect(order).toEqual(["events", "written"]);
   });
 
   it("should not tell the holders of a key the table does not hold", () => {

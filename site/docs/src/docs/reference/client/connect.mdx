@@ -58,7 +58,7 @@ you set come first.
 This works in Node.js, Bun, and Deno. In Deno, give these flags:
 
 ```bash
-deno run --allow-sys=homedir \
+deno run --allow-net --allow-sys=homedir \
   --allow-read="${XDG_CONFIG_HOME:-$HOME/.config}/synnax,$HOME/.synnax" \
   --allow-run --allow-env my_script.ts
 ```
@@ -67,7 +67,7 @@ On macOS, replace `${XDG_CONFIG_HOME:-$HOME/.config}/synnax` with
 `$HOME/Library/Application Support/Synnax`. On Windows, in PowerShell:
 
 ```powershell
-deno run --allow-sys=homedir --allow-read="$env:LOCALAPPDATA\Synnax,$HOME\.synnax" `
+deno run --allow-net --allow-sys=homedir --allow-read="$env:LOCALAPPDATA\Synnax,$HOME\.synnax" `
   --allow-run --allow-env my_script.ts
 ```
 
@@ -165,10 +165,10 @@ user that owns the key. To get a key:
 - **Synnax Desktop** -> the **Browser** code in the **TypeScript** tab of the **Connect
   from code** dialog holds a key. See
   [Connect to Synnax Desktop](#connect-to-synnax-desktop).
-- **A Core in Synnax Enterprise** -> in the Console, right-click a user in the users
-  toolbar and select **Manage sign-in**. Enter a key name, then click **Create key**.
-  Copy the key at once: the Core does not show it again. See
-  [Users](/reference/enterprise/users).
+- **A Core in Synnax Enterprise** -> in the Console, open the **Users** page of
+  Settings, right-click a user, and select **Manage sign-in**. Click **Create key**,
+  enter a key name, then click **Create**. Copy the key at once: the Core does not show
+  it again. See [Users](/reference/enterprise/users).
 - **`sy login`** -> the command makes a key for you and saves it. See
   [Log in once with sy login](#log-in-once-with-sy-login).
 
@@ -186,8 +186,14 @@ client = sy.Synnax(
 )
 ```
 
-An API key needs a host. With an API key and no host, the client raises
-`sy.ValidationError`.
+With an API key and no host, the client connects to the saved Core: the `sy login`
+login, else Synnax Desktop. The key replaces the saved key, but the client still reads
+the saved login, and for Synnax Desktop it still runs `synnax-desktop-key`. So it raises
+the same errors as with no key: `sy.ConfigurationError` when the keychain of a
+`sy login` login is not available (see
+[Connect without a keychain](#connect-without-a-keychain)) or when `synnax-desktop-key`
+fails, and `Unreachable` when `synnax-desktop-key` is gone. When no Core is saved, the
+client raises `sy.ValidationError`.
 
   </Fragment>
 
@@ -508,6 +514,41 @@ instead.
 
 </Client.Tabs>
 
+### Post-quantum key exchange
+
+The Core uses TLS 1.3 and offers X25519MLKEM768, a hybrid post-quantum key exchange.
+When the client also offers it, the connection uses it. This protects recorded traffic
+from decryption by a quantum computer in the future. A client that does not offer it
+uses X25519. That connection is encrypted, but it has no post-quantum protection.
+
+The runtime of the client sets the key exchange, not the Synnax client library. These
+runtimes offer X25519MLKEM768:
+
+| Client     | Runtime                   | X25519MLKEM768 from                                     |
+| ---------- | ------------------------- | ------------------------------------------------------- |
+| Python     | Installer from python.org | 3.13.16, 3.14.6, and all 3.15 releases                  |
+| Python     | Python that uv installs   | Builds from 18 September 2025. Run `uv python upgrade`. |
+| Python     | Other builds              | Builds that use OpenSSL 3.5 or later                    |
+| TypeScript | Node.js                   | 22.20.0 on 22, 24.5.0 on 24, and all 26 releases        |
+| TypeScript | Bun                       | 1.4.1                                                   |
+| TypeScript | Deno                      | 2.4.2                                                   |
+| Console    | macOS                     | macOS Tahoe 26                                          |
+| Console    | Windows                   | WebView2 Runtime 131, which updates automatically       |
+| Console    | Linux                     | The GnuTLS settings of the distribution. See below.     |
+
+To see the OpenSSL version of your runtime, run one of these commands:
+
+```bash
+python -c "import ssl; print(ssl.OPENSSL_VERSION)"
+node -p process.versions.openssl
+```
+
+A Python or Node.js package from a Linux distribution can use the OpenSSL of the
+distribution. It needs OpenSSL 3.5 or later.
+
+On Linux, the Console uses WebKitGTK, which uses GnuTLS. Fedora 45 offers
+X25519MLKEM768. Debian 13, Ubuntu 24.04, and Ubuntu 26.04 do not.
+
 <Divider.Divider x />
 
 ## Proxies
@@ -571,7 +612,8 @@ them in a public page.
 For a page on the same origin as the Core, such as a page behind a reverse proxy that
 also forwards the routes of the Core, set `sessionCookie` to `true`. The Core then keeps
 the session token in a cookie that page scripts cannot read. The cookie works only for
-pages on the origin of the Core.
+pages on the origin of the Core. The proxy must forward the `Host` header that the
+browser sent, for example with `proxy_set_header Host $http_host;` in nginx.
 
 <Divider.Divider x />
 

@@ -202,9 +202,10 @@ var _ = Describe("Unresolved", func() {
 		}
 		Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 		resolve := server.NewResolveAction(server.ResolvePayload{
-			Key:  "2",
-			From: "ns=2;s=Temp",
-			Node: "nsu=urn:plc;s=Temp",
+			Key:      "2",
+			From:     "ns=2;s=Temp",
+			Node:     "nsu=urn:plc;s=Temp",
+			Endpoint: s.Connection.Endpoint,
 		})
 		Expect(e.svc.NewWriter(tx).Apply(ctx, s.Key, resolve)).Error().
 			To(MatchError(ContainSubstring("duplicates the read")))

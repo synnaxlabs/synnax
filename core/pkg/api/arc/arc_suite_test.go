@@ -89,6 +89,10 @@ var (
 		apiarcdirectory.RetrieveRequest,
 		apiarcdirectory.RetrieveResponse,
 	]
+	calculations freighter.UnaryHandler[
+		apiarc.CalculationsRequest,
+		apiarc.CalculationsResponse,
+	]
 	author   user.User
 	rackSvc  *rack.Service
 	testRack *rack.Rack
@@ -110,15 +114,19 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	arcSvc = svc.Arc
 	statusSvc = svc.Status
 	apiChannelSvc := MustSucceed(apichannel.NewService(apichannel.ServiceConfig{
+		Holders: svc.TaskHolders,
 		DB:      db,
 		RBAC:    rbacSvc,
 		Channel: channelSvc,
 		Status:  svc.Status,
+		Impact:  svc.Impact,
+		Tree:    svc.Tree,
 	}))
 	binder = MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   db,
-		RBAC: rbacSvc,
-		Held: apiauth.HeldTables(),
+		Holders: svc.TaskHolders,
+		DB:      db,
+		RBAC:    rbacSvc,
+		Held:    apiauth.HeldTables(),
 	}))
 	apiSvc = MustSucceed(apiarc.NewService(apiarc.ServiceConfig{
 		DB:              db,
@@ -138,6 +146,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	deleteDirectory = bind.Write(binder, apiSvc.DeleteDirectory)
 	retrieve = apiSvc.Compiled(bind.Read(binder, apiSvc.Retrieve))
 	retrieveDirectories = bind.Read(binder, apiSvc.RetrieveDirectories)
+	calculations = apiSvc.Calculations(bind.Read(binder, apiSvc.CheckCalculations))
 	var r directory.Directory
 	Expect(arcSvc.NewDirectoryRetrieve().
 		Where(directory.MatchNested(false)).

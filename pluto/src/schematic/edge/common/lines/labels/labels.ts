@@ -11,6 +11,7 @@ import type { schematic } from "@synnaxlabs/client";
 import { bounds, type box, xy } from "@synnaxlabs/x";
 
 import { disjoint } from "@/schematic/edge/common/disjoint";
+import { Path } from "@/schematic/edge/common/path";
 import { rect } from "@/schematic/edge/common/rect";
 
 /** CHAR is the width of one label character per pixel of font size, letter spacing
@@ -72,50 +73,13 @@ export interface Placed {
   groups: Map<string, string>;
 }
 
-const lengthOf = (points: xy.XY[]): number => {
-  let total = 0;
-  for (let i = 1; i < points.length; i++)
-    total += xy.distance(points[i - 1], points[i]);
-  return total;
-};
-
-interface Nearest {
-  /** a and b are the ends of the part nearest the point. */
-  a: xy.XY;
-  b: xy.XY;
-  /** at is the length along the line to the point of the line nearest the point. */
-  at: number;
-}
-
-const nearestOf = (points: xy.XY[], p: xy.XY): Nearest | null => {
-  let nearest = Infinity;
-  let found: Nearest | null = null;
-  let walked = 0;
-  for (let i = 1; i < points.length; i++) {
-    const [a, b] = [points[i - 1], points[i]];
-    const len = xy.distance(a, b);
-    if (len === 0) continue;
-    const t = bounds.clamp(
-      bounds.DECIMAL,
-      xy.dot(xy.sub(p, a), xy.sub(b, a)) / len ** 2,
-    );
-    const d = xy.distance(p, xy.lerp(a, b, t));
-    if (d < nearest) {
-      nearest = d;
-      found = { a, b, at: walked + t * len };
-    }
-    walked += len;
-  }
-  return found;
-};
-
 /**
  * alongOf returns where the point of a line nearest p sits, from 0 at the first point
  * of the line to 1 at its last.
  */
 export const alongOf = (points: xy.XY[], p: xy.XY): number => {
-  const total = lengthOf(points);
-  const nearest = nearestOf(points, p);
+  const total = Path.lengthOf(points);
+  const nearest = Path.nearest(points, p);
   return nearest == null || total === 0 ? 0 : nearest.at / total;
 };
 
@@ -124,9 +88,9 @@ export const alongOf = (points: xy.XY[], p: xy.XY): number => {
  * below the part, or right of it. A label there sits below the line.
  */
 export const belowOf = (points: xy.XY[], p: xy.XY): boolean => {
-  const nearest = nearestOf(points, p);
+  const nearest = Path.nearest(points, p);
   if (nearest == null) return false;
-  const { a, b } = nearest;
+  const [a, b] = [points[nearest.part], points[nearest.part + 1]];
   const r = (angleOf(a, b) * Math.PI) / 180;
   return (p.x - a.x) * Math.sin(r) - (p.y - a.y) * Math.cos(r) < 0;
 };
@@ -263,7 +227,7 @@ const spotAt = (
 ): Spot | null => {
   const { points } = line;
   const type = typeOf(line);
-  const total = lengthOf(points);
+  const total = Path.lengthOf(points);
   if (total === 0) return null;
   const target = bounds.clamp(bounds.DECIMAL, along) * total;
   let walked = 0;
@@ -327,7 +291,7 @@ const best = (
   for (const line of members) {
     const type = typeOf(line);
     const { span } = type;
-    const total = lengthOf(line.points);
+    const total = Path.lengthOf(line.points);
     let walked = 0;
     for (let i = 1; i < line.points.length; i++) {
       const [a, b] = [line.points[i - 1], line.points[i]];

@@ -10,6 +10,7 @@
 package json_test
 
 import (
+	"fmt"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -29,7 +30,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 	BeforeEach(func() {
 		loader = NewMockFileLoader()
 		jsonPlugin = json.New(json.Options{
-			FileNamePattern: "json.gen.h",
+			FilenamePattern: "json.gen.h",
 		})
 	})
 
@@ -212,6 +213,117 @@ var _ = Describe("C++ JSON Plugin", func() {
 				`if (!parser.field_has_err("port") && result.port < 1)
         parser.field_err("port", "must be greater than or equal to 1");`,
 			)
+		})
+
+		It("Should check the alias rules on each item of a collection", func() {
+			loader.Add("schemas/telem", `
+				@cpp output "x/cpp/telem"
+
+				TimeSpan int64 {
+					@cpp hand
+				}
+
+				Rate float64 {
+					@cpp hand
+				}
+			`)
+			source := `
+				import "schemas/telem"
+
+				@cpp output "x/cpp/thing"
+
+				Port = int32 { @validate min 1 }
+				Tag = string { @validate pattern "^[a-z]+$" }
+				Ref = uuid { @validate required }
+				Code = uint32 { @validate required }
+				Word = string {
+					@validate required
+					@validate min_length 3
+				}
+
+				Name = string { @validate required }
+				Period = telem.TimeSpan { @validate multiple_of 1ms }
+				Speed = telem.Rate { @validate max 1000 }
+				Gain = float64 {
+					@validate max 10
+					@validate finite
+				}
+
+				Thing struct {
+					names Name[]
+					periods Period[]
+					speeds Speed[]
+					gains Gain[]
+					ports Port[]
+					pair Port[2]
+					named map<string, Port>
+					tags Tag[]?
+					refs Ref[]
+					codes Code[]
+					words Word[]
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			var content string
+			for _, f := range resp.Files {
+				if strings.HasSuffix(f.Path, "json.gen.h") {
+					content = string(f.Content)
+				}
+			}
+			call := func(field, value string) string {
+				return fmt.Sprintf(
+					`x::json::check_items(parser, "%s", %s, `+
+						`[](const auto &item) -> const char * { `,
+					field, value,
+				)
+			}
+			Expect(content).To(ContainSubstring(
+				`if (!parser.field_has_err("ports"))
+        ` + call("ports", "result.ports") +
+					`if (item < 1) return "must be greater than or equal to 1"; ` +
+					`return nullptr; });`,
+			))
+			Expect(content).To(ContainSubstring(call("pair", "result.pair")))
+			Expect(content).To(ContainSubstring(call("named", "result.named")))
+			Expect(content).To(ContainSubstring(
+				`static const std::regex tags_item_pattern(R"re(^[a-z]+$)re");
+    if (result.tags.has_value() && !parser.field_has_err("tags"))
+        ` + call("tags", "*result.tags") +
+					`if (!std::regex_search(item, tags_item_pattern)) ` +
+					`return "must match ^[a-z]+$"; return nullptr; });`,
+			))
+			Expect(content).To(ContainSubstring(
+				`if (item.is_nil()) return "must be non-zero";`,
+			))
+			Expect(content).To(ContainSubstring(
+				`if (item == 0) return "must be non-zero";`,
+			))
+			Expect(content).To(ContainSubstring(
+				call("words", "result.words") +
+					`if (x::json::code_points(item) < 3) ` +
+					`return "must be at least 3 characters long"; return nullptr; });`,
+			))
+			Expect(content).To(ContainSubstring(
+				call("names", "result.names") +
+					`if (item.empty()) return "This field is required"; ` +
+					`return nullptr; });`,
+			))
+			Expect(content).To(ContainSubstring(
+				call("periods", "result.periods") +
+					`if (item.nanoseconds() % 1000000 != 0) ` +
+					`return "must be a multiple of 1ms"; return nullptr; });`,
+			))
+			Expect(content).To(ContainSubstring(
+				call("speeds", "result.speeds") +
+					`if (item.hz() > 1000) ` +
+					`return "must be less than or equal to 1000"; return nullptr; });`,
+			))
+			Expect(content).To(ContainSubstring(
+				call("gains", "result.gains") +
+					`if (item > 10) return "must be less than or equal to 10"; ` +
+					`if (!std::isfinite(item)) return "must be finite"; ` +
+					`return nullptr; });`,
+			))
 		})
 
 		It("Should keep base rules on a restated flattened variant field", func() {
@@ -1711,6 +1823,22 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 
 			It(
+				"Should end a hex escape before a hex digit in a string default",
+				func() {
+					source := `
+					@cpp output "out"
+
+					Config struct {
+						sep string = "\u0001F"
+					}
+				`
+					resp := MustGenerate(source, "config", loader, jsonPlugin)
+					ExpectContent(resp, "out/json.gen.h").
+						ToContain(`parser.field<std::string>("sep", "\x01""F")`)
+				},
+			)
+
+			It(
 				"Should wrap distinct numeric defaults in their constructors",
 				func() {
 					loader.Add("schemas/telem", `
@@ -1919,8 +2047,8 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 		})
 
-		Context("schemas with the same file name", func() {
-			It("Should qualify the codecs of a schema with the same file name", func() {
+		Context("schemas with the same filename", func() {
+			It("Should qualify the codecs of a schema with the same filename", func() {
 				loader.Add("schemas/x/color", `
 					@cpp output "x/cpp/color"
 
@@ -2315,7 +2443,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 		Context("plugin interface", func() {
 			It("Should return default options with json.gen.h filename", func() {
 				opts := json.DefaultOptions()
-				Expect(opts.FileNamePattern).To(Equal("json.gen.h"))
+				Expect(opts.FilenamePattern).To(Equal("json.gen.h"))
 			})
 		})
 	})
@@ -2329,7 +2457,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 
 	BeforeEach(func() {
 		loader = NewMockFileLoader()
-		jsonPlugin = json.New(json.Options{FileNamePattern: "json.gen.h"})
+		jsonPlugin = json.New(json.Options{FilenamePattern: "json.gen.h"})
 	})
 
 	It(
@@ -2380,7 +2508,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 			resp := MustGenerate(source, "ni", loader, jsonPlugin)
 			ExpectContent(resp, "json.gen.h").ToContain(
 				`parser.has("scale") ? parse_scale(parser.child("scale")) ` +
-					`: Scale{NoneScale{}}`,
+					`: Scale{std::in_place_type<NoneScale>}`,
 			)
 		},
 	)
@@ -2652,7 +2780,7 @@ var _ = Describe("C++ JSON Union Array Fields", func() {
 
 	BeforeEach(func() {
 		loader = NewMockFileLoader()
-		jsonPlugin = json.New(json.Options{FileNamePattern: "json.gen.h"})
+		jsonPlugin = json.New(json.Options{FilenamePattern: "json.gen.h"})
 	})
 
 	It("Should dispatch an array of unions element-by-element", func() {

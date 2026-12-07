@@ -70,7 +70,9 @@ TEST(Device, RoundTrips) {
     d.model = MODEL_T_4;
     T4Ports ports;
     ports.analog_input = {{"AIN11", 3}};
-    ports.digital_output = {{"DIO4", CommandStatePair{.command = 4, .state = 5}}};
+    ports.digital_output = {
+        {"DIO4", channel::CommandStatePair{.command = 4, .state = 5}}
+    };
     d.ports = ports;
     x::json::Parser parser(d.to_json());
     const auto parsed = Device::parse(parser);
@@ -94,9 +96,11 @@ Device t7_with_ports() {
     T7Ports ports;
     ports.mux80_attached = true;
     ports.analog_input = {{"AIN48", 1}};
-    ports.analog_output = {{"DAC0", CommandStatePair{.command = 2, .state = 3}}};
+    ports.analog_output = {
+        {"DAC0", channel::CommandStatePair{.command = 2, .state = 3}}
+    };
     ports.digital_input = {{"DIO0", 4}};
-    ports.digital_output = {{"DIO1", CommandStatePair{.command = 5}}};
+    ports.digital_output = {{"DIO1", channel::CommandStatePair{.command = 5}}};
     return Device{
         .key = x::uuid::create(),
         .rack = 1,

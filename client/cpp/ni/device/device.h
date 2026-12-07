@@ -41,10 +41,6 @@ using RetrieveClient = freighter::UnaryClient<
     ::api::ni_device::pb::RetrieveRequest,
     ::api::ni_device::pb::RetrieveResponse>;
 
-/// @brief the transport that writes one field group to an NI device.
-using UpdateClient = freighter::
-    UnaryClient<grpc::ni_device::UpdateRequest, grpc::ni_device::UpdateResponse>;
-
 /// @brief the transport that applies actions to an NI device.
 using DispatchClient = freighter::
     UnaryClient<grpc::ni_device::DispatchRequest, google::protobuf::Empty>;
@@ -59,7 +55,6 @@ public:
     Client(
         std::unique_ptr<CreateClient> create_client,
         std::unique_ptr<RetrieveClient> retrieve_client,
-        std::unique_ptr<UpdateClient> update_client,
         std::unique_ptr<DispatchClient> dispatch_client,
         std::unique_ptr<DeleteClient> delete_client
     );
@@ -101,15 +96,6 @@ public:
         const RetrieveOptions &options = {}
     ) const;
 
-    /// @brief writes one field group to the device with the given key, and keeps the
-    /// other group as stored.
-    /// @param key the key of the device.
-    /// @param update the field group to write.
-    /// @returns the device as stored after the update, and an error that matches
-    /// NOT_FOUND when no device has the key.
-    [[nodiscard]] std::pair<Device, x::errors::Error>
-    update(const Key &key, const Update &update) const;
-
     /// @brief applies the actions to the device with the given key in one transaction.
     /// Each action edits only its path, so concurrent edits to different fields both
     /// survive.
@@ -128,7 +114,6 @@ public:
 private:
     std::unique_ptr<CreateClient> create_client;
     std::unique_ptr<RetrieveClient> retrieve_client;
-    std::unique_ptr<UpdateClient> update_client;
     std::unique_ptr<DispatchClient> dispatch_client;
     std::unique_ptr<DeleteClient> delete_client;
 };

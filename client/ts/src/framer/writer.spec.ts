@@ -24,13 +24,25 @@ import { framer } from "@/framer";
 import { NotFoundError, UnauthorizedError, ValidationError } from "@/index";
 import {
   createTestClient,
-  newIndexedBoolPair,
   newIndexedPair,
   randomSeries,
   secondsLinspace,
 } from "@/testutil";
 
 const client = createTestClient();
+
+/** Writes the frame in one writer that starts at one second, then commits it. */
+const writeAndCommit = async (
+  channels: channel.Channel[],
+  frame: Parameters<framer.Writer["write"]>[0],
+): Promise<void> => {
+  await using writer = await client.openWriter({
+    start: TimeStamp.seconds(1),
+    channels,
+  });
+  await writer.write(frame);
+  await writer.commit();
+};
 
 describe("Writer", () => {
   describe("dispose", () => {
@@ -92,22 +104,12 @@ describe("Writer", () => {
     });
 
     test("bool write and read round-trip", async () => {
-      const [index, boolCh] = await newIndexedBoolPair(client);
+      const [index, boolCh] = await newIndexedPair(client, DataType.BOOLEAN);
       const samples = [true, false, true, true, false, false, false, true, true];
-      const start = TimeStamp.seconds(1);
-      const writer = await client.openWriter({
-        start,
-        channels: [index, boolCh],
+      await writeAndCommit([index, boolCh], {
+        [index.key]: secondsLinspace(1, samples.length),
+        [boolCh.key]: new Series({ data: samples, dataType: DataType.BOOLEAN }),
       });
-      try {
-        await writer.write({
-          [index.key]: secondsLinspace(1, samples.length),
-          [boolCh.key]: new Series({ data: samples, dataType: DataType.BOOLEAN }),
-        });
-        await writer.commit();
-      } finally {
-        await writer.close();
-      }
       const fr = await client.read(TimeRange.MAX, boolCh.key);
       expect(fr.series[0].length).toEqual(samples.length);
       expect(Array.from(fr.series[0])).toEqual(samples);
@@ -121,9 +123,7 @@ describe("Writer", () => {
         randomSeries(10, DataType.FLOAT64),
       );
       await expect(write).rejects.toThrow(NotFoundError);
-      await expect(write).rejects.toThrow(
-        'Found no channel where name = "nonexistent_channel"',
-      );
+      await expect(write).rejects.toThrow("nonexistent_channel does not exist");
       await writer.close();
     });
 
@@ -470,130 +470,38 @@ describe("Writer", () => {
       });
     });
 
-    test("setAuthority", async () => {
+    test.each([
+      ["setAuthority", () => 100],
+      // Covering the index is the server's job: a data sample cannot be written
+      // without its timestamp.
+      ["setAuthority naming only the data channel", (_, d) => ({ [d.key]: 100 })],
+      [
+        "setAuthority naming only the data channel by name",
+        (_, d) => ({ [d.name]: 100 }),
+      ],
+      ["setAuthority with name keys", (i, d) => ({ [i.name]: 100, [d.name]: 100 })],
+    ] satisfies [
+      string,
+      (
+        index: channel.Channel,
+        data: channel.Channel,
+      ) => Parameters<framer.Writer["setAuthority"]>[0],
+    ][])("%s", async (_, authority) => {
       const channels = await newIndexedPair(client);
       const start = TimeStamp.seconds(5);
-      const w1 = await client.openWriter({
-        start,
-        channels,
-        authorities: 10,
-      });
-      const w2 = await client.openWriter({
-        start,
-        channels,
-        authorities: 20,
-      });
+      const w1 = await client.openWriter({ start, channels, authorities: 10 });
+      const w2 = await client.openWriter({ start, channels, authorities: 20 });
       const [index, data] = channels;
-      await w1.write({
-        [index.key]: secondsLinspace(5, 10),
-        [data.key]: randomSeries(10, data.dataType),
-      });
+      const write = async () =>
+        await w1.write({
+          [index.key]: secondsLinspace(5, 10),
+          [data.key]: randomSeries(10, data.dataType),
+        });
+      await write();
       let f = await index.read(TimeRange.MAX);
       expect(f.length).toEqual(0);
-
-      await w1.setAuthority(100);
-      await w1.write({
-        [index.key]: secondsLinspace(5, 10),
-        [data.key]: randomSeries(10, data.dataType),
-      });
-      await w1.close();
-      await w2.close();
-      f = await index.read(TimeRange.MAX);
-      expect(f.length).toEqual(10);
-    });
-
-    test("setAuthority naming only the data channel", async () => {
-      // Covering the index is the server's job: a data sample cannot be
-      // written without its timestamp.
-      const channels = await newIndexedPair(client);
-      const start = TimeStamp.seconds(5);
-      const w1 = await client.openWriter({
-        start,
-        channels,
-        authorities: 10,
-      });
-      const w2 = await client.openWriter({
-        start,
-        channels,
-        authorities: 20,
-      });
-      const [index, data] = channels;
-      await w1.write({
-        [index.key]: secondsLinspace(5, 10),
-        [data.key]: randomSeries(10, data.dataType),
-      });
-      let f = await index.read(TimeRange.MAX);
-      expect(f.length).toEqual(0);
-
-      await w1.setAuthority({ [data.key]: 100 });
-      await w1.write({
-        [index.key]: secondsLinspace(5, 10),
-        [data.key]: randomSeries(10, data.dataType),
-      });
-      await w1.close();
-      await w2.close();
-      f = await index.read(TimeRange.MAX);
-      expect(f.length).toEqual(10);
-    });
-
-    test("setAuthority naming only the data channel by name", async () => {
-      const channels = await newIndexedPair(client);
-      const start = TimeStamp.seconds(5);
-      const w1 = await client.openWriter({
-        start,
-        channels,
-        authorities: 10,
-      });
-      const w2 = await client.openWriter({
-        start,
-        channels,
-        authorities: 20,
-      });
-      const [index, data] = channels;
-      await w1.write({
-        [index.key]: secondsLinspace(5, 10),
-        [data.key]: randomSeries(10, data.dataType),
-      });
-      let f = await index.read(TimeRange.MAX);
-      expect(f.length).toEqual(0);
-
-      await w1.setAuthority({ [data.name]: 100 });
-      await w1.write({
-        [index.key]: secondsLinspace(5, 10),
-        [data.key]: randomSeries(10, data.dataType),
-      });
-      await w1.close();
-      await w2.close();
-      f = await index.read(TimeRange.MAX);
-      expect(f.length).toEqual(10);
-    });
-
-    test("setAuthority with name keys", async () => {
-      const channels = await newIndexedPair(client);
-      const start = TimeStamp.seconds(5);
-      const w1 = await client.openWriter({
-        start,
-        channels,
-        authorities: 10,
-      });
-      const w2 = await client.openWriter({
-        start,
-        channels,
-        authorities: 20,
-      });
-      const [index, data] = channels;
-      await w1.write({
-        [index.key]: secondsLinspace(5, 10),
-        [data.key]: randomSeries(10, data.dataType),
-      });
-      let f = await index.read(TimeRange.MAX);
-      expect(f.length).toEqual(0);
-
-      await w1.setAuthority({ [index.name]: 100, [data.name]: 100 });
-      await w1.write({
-        [index.key]: secondsLinspace(5, 10),
-        [data.key]: randomSeries(10, data.dataType),
-      });
+      await w1.setAuthority(authority(index, data));
+      await write();
       await w1.close();
       await w2.close();
       f = await index.read(TimeRange.MAX);
@@ -603,107 +511,47 @@ describe("Writer", () => {
 
   describe("Variable Channels", () => {
     test("write and read string data", async () => {
-      const index = await client.channels.create({
-        name: id.create(),
-        isIndex: true,
-        dataType: DataType.TIMESTAMP,
-        leaseholder: 1,
+      const [index, data] = await newIndexedPair(client, DataType.STRING);
+      await writeAndCommit([index, data], {
+        [index.key]: secondsLinspace(1, 3),
+        [data.key]: new Series({
+          data: ["hello", "world", "foo"],
+          dataType: DataType.STRING,
+        }),
       });
-      const data = await client.channels.create({
-        name: id.create(),
-        index: index.key,
-        dataType: DataType.STRING,
-        leaseholder: 1,
-      });
-      const writer = await client.openWriter({
-        start: TimeStamp.seconds(1),
-        channels: [index, data],
-      });
-      try {
-        await writer.write({
-          [index.key]: secondsLinspace(1, 3),
-          [data.key]: new Series({
-            data: ["hello", "world", "foo"],
-            dataType: DataType.STRING,
-          }),
-        });
-        await writer.commit();
-      } finally {
-        await writer.close();
-      }
       const f = await data.read(TimeRange.MAX);
       expect(f.toStrings()).toEqual(["hello", "world", "foo"]);
     });
 
     test("write and read JSON data", async () => {
-      const index = await client.channels.create({
-        name: id.create(),
-        isIndex: true,
-        dataType: DataType.TIMESTAMP,
-        leaseholder: 1,
+      const [index, data] = await newIndexedPair(client, DataType.JSON);
+      await writeAndCommit([index, data], {
+        [index.key]: secondsLinspace(1, 2),
+        [data.key]: new Series({
+          data: [{ key: "value" }, { num: 42 }],
+          dataType: DataType.JSON,
+        }),
       });
-      const data = await client.channels.create({
-        name: id.create(),
-        index: index.key,
-        dataType: DataType.JSON,
-        leaseholder: 1,
-      });
-      const writer = await client.openWriter({
-        start: TimeStamp.seconds(1),
-        channels: [index, data],
-      });
-      try {
-        await writer.write({
-          [index.key]: secondsLinspace(1, 2),
-          [data.key]: new Series({
-            data: [{ key: "value" }, { num: 42 }],
-            dataType: DataType.JSON,
-          }),
-        });
-        await writer.commit();
-      } finally {
-        await writer.close();
-      }
       const f = await data.read(TimeRange.MAX);
       expect(f.length).toEqual(2);
     });
 
     test("write mixed fixed and variable channels", async () => {
-      const index = await client.channels.create({
-        name: id.create(),
-        isIndex: true,
-        dataType: DataType.TIMESTAMP,
-        leaseholder: 1,
-      });
-      const floatCh = await client.channels.create({
-        name: id.create(),
-        index: index.key,
-        dataType: DataType.FLOAT64,
-        leaseholder: 1,
-      });
+      const [index, floatCh] = await newIndexedPair(client, DataType.FLOAT64);
       const strCh = await client.channels.create({
         name: id.create(),
         index: index.key,
         dataType: DataType.STRING,
         leaseholder: 1,
       });
-      const writer = await client.openWriter({
-        start: TimeStamp.seconds(1),
-        channels: [index, floatCh, strCh],
+      await writeAndCommit([index, floatCh, strCh], {
+        [index.key]: secondsLinspace(1, 3),
+        [floatCh.key]: new Float64Array([1.1, 2.2, 3.3]),
+        [strCh.key]: new Series({
+          data: ["a", "b", "c"],
+          dataType: DataType.STRING,
+        }),
       });
-      try {
-        await writer.write({
-          [index.key]: secondsLinspace(1, 3),
-          [floatCh.key]: new Float64Array([1.1, 2.2, 3.3]),
-          [strCh.key]: new Series({
-            data: ["a", "b", "c"],
-            dataType: DataType.STRING,
-          }),
-        });
-        await writer.commit();
-      } finally {
-        await writer.close();
-      }
       const floatData = await floatCh.read(TimeRange.MAX);
       expect(floatData.length).toEqual(3);
       const strData = await strCh.read(TimeRange.MAX);
@@ -711,34 +559,14 @@ describe("Writer", () => {
     });
 
     test("write strings with embedded newlines", async () => {
-      const index = await client.channels.create({
-        name: id.create(),
-        isIndex: true,
-        dataType: DataType.TIMESTAMP,
-        leaseholder: 1,
+      const [index, data] = await newIndexedPair(client, DataType.STRING);
+      await writeAndCommit([index, data], {
+        [index.key]: secondsLinspace(1, 2),
+        [data.key]: new Series({
+          data: ["line1\nline2", "no newline"],
+          dataType: DataType.STRING,
+        }),
       });
-      const data = await client.channels.create({
-        name: id.create(),
-        index: index.key,
-        dataType: DataType.STRING,
-        leaseholder: 1,
-      });
-      const writer = await client.openWriter({
-        start: TimeStamp.seconds(1),
-        channels: [index, data],
-      });
-      try {
-        await writer.write({
-          [index.key]: secondsLinspace(1, 2),
-          [data.key]: new Series({
-            data: ["line1\nline2", "no newline"],
-            dataType: DataType.STRING,
-          }),
-        });
-        await writer.commit();
-      } finally {
-        await writer.close();
-      }
       const f = await data.read(TimeRange.MAX);
       expect(f.toStrings()).toEqual(["line1\nline2", "no newline"]);
     });

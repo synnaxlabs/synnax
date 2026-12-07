@@ -35,6 +35,9 @@ You can also set each flag with its environment variable. A flag on the command 
 takes precedence over its environment variable. In an environment variable, separate
 list values with spaces, not commas.
 
+A `duration` takes amounts with units, such as `1h 30m`, `2d`, or `500ms`, or a clock,
+such as `1:30` for 1 hour and 30 minutes. Go durations such as `1h30m` also work.
+
 <Field.List>
 
 <Field.Item name="--listen" short="-l" type="address" default='"localhost:9090"' env="SYNNAX_LISTEN">
@@ -72,6 +75,14 @@ algorithm until an administrator sets them again.
 
 </Field.Item>
 
+<Field.Item name="--hybrid-key-exchange-required" env="SYNNAX_HYBRID_KEY_EXCHANGE_REQUIRED">
+
+Accepts only TLS clients that use the hybrid post-quantum key exchange X25519MLKEM768.
+Other clients fail the TLS handshake. Not valid with `--insecure`. See
+[Require hybrid key exchange](/reference/enterprise/tls#require-hybrid-key-exchange).
+
+</Field.Item>
+
 <Field.Item name="--mem" short="-m" env="SYNNAX_MEM">
 
 Keeps all data in memory. The Core writes nothing to disk, and loses all data when it
@@ -103,9 +114,17 @@ matches its issuer. See
 
 </Field.Item>
 
-<Field.Item name="--key-size" type="int" default="2048" env="SYNNAX_KEY_SIZE">
+<Field.Item name="--key-size" type="int" default="3072" env="SYNNAX_KEY_SIZE">
 
-The size in bits of the keys that `--auto-cert` creates.
+The size in bits of the RSA keys that `--auto-cert` creates.
+
+</Field.Item>
+
+<Field.Item name="--key-algorithm" type="string" default='"rsa"' env="SYNNAX_KEY_ALGORITHM">
+
+The algorithm of the keys that `--auto-cert` creates: `rsa`, `ml-dsa-44`, `ml-dsa-65`,
+or `ml-dsa-87`. See
+[Use ML-DSA certificates](/reference/enterprise/tls#use-ml-dsa-certificates).
 
 </Field.Item>
 
@@ -267,7 +286,7 @@ a service, because a service has no standard input.
 
 The integrations of the embedded Driver to disable. All integrations are enabled by
 default. The options are `arc`, `ethercat`, `file`, `http`, `labjack`, `modbus`, `ni`,
-and `opc`. You cannot use it with `--enable-integrations`.
+`opc`, `serial`, `tcp`, and `udp`. You cannot use it with `--enable-integrations`.
 
 </Field.Item>
 
@@ -275,8 +294,8 @@ and `opc`. You cannot use it with `--enable-integrations`.
 
 The only integrations of the embedded Driver to enable, when you want only some of them.
 All integrations are enabled by default. The options are `arc`, `ethercat`, `file`,
-`http`, `labjack`, `modbus`, `ni`, and `opc`. You cannot use it with
-`--disable-integrations`.
+`http`, `labjack`, `modbus`, `ni`, `opc`, `serial`, `tcp`, and `udp`. You cannot use it
+with `--disable-integrations`.
 
 </Field.Item>
 
@@ -587,9 +606,12 @@ Fields of a provider:
 | 0    | The Core stopped.                                                                                                 |
 | 1    | The Core failed. A later start can succeed, for example after another process frees the port.                     |
 | 65   | The Core refuses its data: a newer Core opened it, a restore did not finish, or an update to this version failed. |
+| 69   | The embedded Driver cannot load on this computer.                                                                 |
+| 75   | Another process holds the data folder. A start after that process exits works.                                    |
 | 78   | A flag, a config value, or a certificate is not valid.                                                            |
 
-After code 65 or 78, the Core fails the same way at each start until you fix the cause.
+After code 65, 69, or 78, the Core fails the same way at each start until you fix the
+cause.
 
 <Divider.Divider x />
 
@@ -597,7 +619,8 @@ After code 65 or 78, the Core fails the same way at each start until you fix the
 
 The `cert` commands create the files that `--auto-cert` creates, without starting the
 Core. They take `--certs-dir`, `--ca-cert`, `--ca-key`, `--node-cert`, `--node-key`,
-`--key-size`, and `--allow-key-reuse`, with the same defaults as `start`.
+`--key-size`, `--key-algorithm`, and `--allow-key-reuse`, with the same defaults as
+`start`.
 
 ### cert ca
 
@@ -665,10 +688,12 @@ synnax update undo 1793000000-${previous.version}`}
 />
 
 When the `.old` binary from `synnax update` is that version, the command also puts it
-back. Without a name, when the last update is already undone, the command only puts back
-the `.old` binary, and refuses when that binary is not the version before the update.
-For the Linux service, run it with `sudo`. The command gives the restored files to the
-owner of the data folder.
+back. Without a name, when an earlier undo stopped before it finished, the command
+finishes that undo instead, so it can put back an older backup and print an older Core
+version. Without a name, when the last update is already undone, the command only puts
+back the `.old` binary, and refuses when that binary is not the version before the
+update. For the Linux service, run it with `sudo`. The command gives the restored files
+to the owner of the data folder.
 
 ### update history
 
@@ -688,6 +713,38 @@ synnax update retry
 ```
 
 See [When an update fails](/reference/enterprise/upgrade#when-an-update-fails).
+
+<Divider.Divider x />
+
+## Purge
+
+The `purge` command lists the data that has no channel, and removes it. A Core can keep
+data for a channel that has no channel record, such as after you restore the records
+from an older backup. Stop the Core first. Without `--data`, the command uses the data
+folder of the [Core service](#service), or `synnax-data` when there is no service.
+
+Without arguments, the command lists each channel that has data but no channel record,
+with the bytes of its data. It skips a channel that has a delete in progress:
+
+```bash
+synnax purge
+```
+
+With channel keys, the command removes the data of those channels:
+
+```bash
+synnax purge 12 13
+```
+
+The command removes nothing when a key has a channel record or a delete in progress, or
+when a key is the index of a channel that keeps its data. Purge an index channel
+together with the channels that use it. A key with no data stays as it is, and the
+command names it.
+
+For the Linux service, run it with `sudo`. The command gives the files that it writes to
+the owner of the data folder.
+
+- `--data` -> the folder where the Core keeps its data.
 
 <Divider.Divider x />
 

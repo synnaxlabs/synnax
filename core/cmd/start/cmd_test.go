@@ -119,6 +119,24 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		})
 	})
 
+	Describe("Hybrid key exchange", func() {
+		It("Should reject the option with insecure", func() {
+			viper.Set(start.FlagInsecure, true)
+			viper.Set("hybrid-key-exchange-required", true)
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).To(MatchError(
+				ContainSubstring("cannot be used with insecure"),
+			))
+		})
+
+		It("Should leave the option off when the flag is unset", func() {
+			viper.Set(start.FlagInsecure, true)
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).
+				ToNot(MatchError(ContainSubstring("hybrid_key_exchange_required")))
+		})
+	})
+
 	Describe("Session idle timeout", func() {
 		It("Should fill the default when the flag is unset", func() {
 			viper.Set(start.FlagInsecure, true)
@@ -127,12 +145,22 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 				ToNot(MatchError(ContainSubstring("session_idle_timeout")))
 		})
 
+		It("Should read a timeout as text", func() {
+			viper.Set(start.FlagInsecure, true)
+			viper.Set(start.FlagSessionIdleTimeout, "1h 30m")
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).
+				ToNot(MatchError(ContainSubstring("session_idle_timeout")))
+		})
+
 		It("Should reject a negative timeout", func() {
 			viper.Set(start.FlagInsecure, true)
 			viper.Set(start.FlagSessionIdleTimeout, -time.Second)
-			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
-			Expect(cfg.Validate()).
-				To(MatchError(ContainSubstring("session_idle_timeout")))
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{})).Error().
+				To(And(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(start.FlagSessionIdleTimeout)),
+				))
 		})
 	})
 

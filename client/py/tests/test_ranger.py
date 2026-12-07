@@ -324,6 +324,25 @@ class TestRangeClient:
         assert rng.name == two_ranges[0].name
         assert rng.key == two_ranges[0].key
 
+    def test_create_range_retrieve_if_name_exists_time_range_match(
+        self, client: sy.Synnax
+    ) -> None:
+        """Should retrieve the range of a passed range whose name and time range
+        match, when several ranges have the name"""
+        name = random_name()
+        now = sy.TimeStamp.now()
+        tr = now.span_range(sy.TimeSpan.SECOND)
+        created = client.ranges.create(
+            [
+                sy.Range(name=name, time_range=tr),
+                sy.Range(name=name, time_range=now.span_range(2 * sy.TimeSpan.SECOND)),
+            ]
+        )
+        rng = client.ranges.create(
+            sy.Range(name=name, time_range=tr), retrieve_if_name_exists=True
+        )
+        assert rng.key == created[0].key
+
     def test_create_retrieve_if_name_exists_no_time_range_match(
         self, client: sy.Synnax
     ) -> None:
@@ -579,6 +598,22 @@ class TestRangeClient:
                 ]
             )
 
+        def test_time(
+            self,
+            client: sy.Synnax,
+            rng: sy.Range,
+            indexed_pair: tuple[sy.Channel, sy.Channel],
+        ) -> None:
+            """Should give the time of a channel's samples in the range"""
+            idx, data = indexed_pair
+            start = rng.time_range.start
+            stamps = [start, start + sy.TimeSpan.SECOND]
+            with client.open_writer(start, [idx.key, data.key]) as w:
+                w.write({idx.key: stamps, data.key: [1.0, 2.0]})
+                w.commit()
+            assert list(rng[data.key].time) == stamps
+            assert rng[data.key].to_numpy().tolist() == [1.0, 2.0]
+
         def test_access_by_key(
             self, rng: sy.Range, two_channels: list[sy.Channel]
         ) -> None:
@@ -617,7 +652,7 @@ class TestRangeClient:
             """Should read a pattern as an exact name and find no channel"""
             prefix = two_channels[0].name.removesuffix("_1")
             with pytest.raises(sy.NotFoundError, match=f"Channel matching {prefix}_"):
-                rng[f"{prefix}_.*"].to_numpy()
+                rng[f"{prefix}_[12]"].to_numpy()
 
     @pytest.mark.ranger
     class TestRangeKV:
@@ -1379,7 +1414,7 @@ class TestOnCreate:
 
     def latest_state(self, client: sy.Synnax, sample: sy.Series) -> Latest:
         ch = client.channels.retrieve("sy_range_set")
-        state = State([ch])
+        state = State({ch.name: ch.key})
         state.update(sy.Frame([ch.key], [sample]))
         return Latest(state)
 
