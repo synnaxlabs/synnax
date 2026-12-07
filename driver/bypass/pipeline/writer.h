@@ -17,16 +17,18 @@
 #include "absl/log/log.h"
 
 #include "driver/bypass/bypass.h"
+#include "driver/bypass/pipeline/forwarder.h"
 #include "driver/control/state.h"
 #include "driver/pipeline/acquisition.h"
 
 namespace driver::bypass::pipeline {
-/// @brief a pipeline Writer that publishes frames to the local bus before forwarding to
-/// the Core. When set_authority is called with an authority higher than the current
-/// holder, the increase is applied directly to the control::States before forwarding to
-/// the Core, eliminating the staleness window for authority increases.
+/// @brief a pipeline Writer that publishes frames to the local bus, then hands them to
+/// a Forwarder that delivers them to the Core in the background. When set_authority is
+/// called with an authority higher than the current holder, the increase is applied
+/// directly to the control::States before it goes to the Core, eliminating the
+/// staleness window for authority increases.
 class Writer final : public ::driver::pipeline::Writer {
-    std::unique_ptr<::driver::pipeline::Writer> server;
+    std::unique_ptr<Forwarder> forwarder;
     std::shared_ptr<Bus> bus;
     std::shared_ptr<control::States> states;
     synnax::framer::WriterConfig cfg;
@@ -36,25 +38,27 @@ class Writer final : public ::driver::pipeline::Writer {
 
 public:
     Writer(
-        std::unique_ptr<::driver::pipeline::Writer> server,
+        std::unique_ptr<Forwarder> forwarder,
         std::shared_ptr<Bus> bus,
         std::shared_ptr<control::States> states,
         synnax::framer::WriterConfig cfg
     ):
-        server(std::move(server)),
+        forwarder(std::move(forwarder)),
         bus(std::move(bus)),
         states(std::move(states)),
         cfg(std::move(cfg)),
         publish([bus = this->bus](const x::telem::Frame &f) { bus->publish(f); }) {}
 
+    /// @brief publishes fr to the bus and queues it for the Core.
+    /// @returns the Core error that stopped delivery, if any.
     [[nodiscard]] x::errors::Error write(const x::telem::Frame &fr) override {
         this->states->route(fr, this->cfg.subject, this->publish);
-        return this->server->write(fr);
+        return this->forwarder->write(fr);
     }
 
     /// @brief the bus already has the frame, so it goes to the Core only.
     [[nodiscard]] x::errors::Error rewrite(const x::telem::Frame &fr) override {
-        return this->server->write(fr);
+        return this->forwarder->write(fr);
     }
 
     [[nodiscard]] x::errors::Error
@@ -68,10 +72,10 @@ public:
                           : authorities.authorities[i];
             this->states->apply_increase(this->cfg.subject, keys[i], auth);
         }
-        return this->server->set_authority(authorities);
+        return this->forwarder->set_authority(authorities);
     }
 
-    [[nodiscard]] x::errors::Error close() override { return this->server->close(); }
+    [[nodiscard]] x::errors::Error close() override { return this->forwarder->close(); }
 };
 
 /// @brief returns the channels with the given keys. The canceler ends a retrieve that
@@ -82,17 +86,18 @@ using RetrieveChannels = std::function<
         const std::shared_ptr<freighter::Canceler> &
     )>;
 
-/// @brief a WriterFactory that wraps writers with bus publish capability. Injects the
-/// group identity into writer configs for Core-side deduplication and threads
-/// control::States into writers for short-circuit authority updates. It registers the
-/// clock of each channel it opens a writer on, so the bus stamps clocks as the Core
-/// does.
+/// @brief a WriterFactory that wraps writers with bus publish capability. It opens the
+/// Core writer in the background. Injects the group identity into writer configs for
+/// Core-side deduplication and threads control::States into writers for short-circuit
+/// authority updates. It registers the clock of each channel it opens a writer on, so
+/// the bus stamps clocks as the Core does.
 class WriterFactory final : public ::driver::pipeline::WriterFactory {
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
     std::shared_ptr<Bus> bus;
     std::shared_ptr<control::States> states;
     std::uint32_t group;
     RetrieveChannels retrieve_channels;
+    ForwarderConfig forwarder;
 
 public:
     WriterFactory(
@@ -100,13 +105,15 @@ public:
         const std::shared_ptr<Bus> &bus,
         const std::shared_ptr<control::States> &states,
         const std::uint32_t group,
-        RetrieveChannels retrieve_channels
+        RetrieveChannels retrieve_channels,
+        ForwarderConfig forwarder = {}
     ):
         server(std::move(server)),
         bus(bus),
         states(states),
         group(group),
-        retrieve_channels(std::move(retrieve_channels)) {}
+        retrieve_channels(std::move(retrieve_channels)),
+        forwarder(std::move(forwarder)) {}
 
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
     open_writer(
@@ -118,8 +125,6 @@ public:
         auto [channels, retrieve_err] = this->retrieve_channels(cfg.channels, canceler);
         if (retrieve_err) return {nullptr, retrieve_err};
         this->bus->register_channels(channels);
-        auto [writer, err] = this->server->open_writer(cfg, canceler);
-        if (err) return {nullptr, err};
         // The Core gives control at open, before its control update reaches the mirror.
         for (size_t i = 0; i < cfg.channels.size(); i++) {
             auto auth = x::control::AUTHORITY_ABSOLUTE;
@@ -130,7 +135,12 @@ public:
         VLOG(1) << "[bus.writer_factory] opened writer for " << cfg.channels.size()
                 << " channels, group=" << this->group;
         return {
-            std::make_unique<Writer>(std::move(writer), this->bus, this->states, cfg),
+            std::make_unique<Writer>(
+                std::make_unique<Forwarder>(this->server, cfg, this->forwarder),
+                this->bus,
+                this->states,
+                cfg
+            ),
             x::errors::NIL,
         };
     }
