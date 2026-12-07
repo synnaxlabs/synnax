@@ -428,7 +428,7 @@ TEST(StatesTest, SetAppliesUpdatesThatLandDuringTheRead) {
 }
 
 /// @brief it should call each listener after every change of the mirror, and not after
-/// a read that it ignores or an increase that changes nothing.
+/// a read that it ignores or an authority change that changes nothing.
 TEST(StatesTest, WatchCallsListenersOnEachChange) {
     States states;
     int calls = 0;
@@ -448,9 +448,9 @@ TEST(StatesTest, WatchCallsListenersOnEachChange) {
     ASSERT_EQ(calls, 1);
     states.set({{.subject = ARC, .resource = 1, .authority = 100}});
     ASSERT_EQ(calls, 2);
-    states.apply_increase(OPERATOR, 1, 200);
+    states.set_authority(OPERATOR, 1, 200);
     ASSERT_EQ(calls, 3);
-    states.apply_increase(ARC, 1, 200);
+    states.set_authority(ARC, 1, 200);
     ASSERT_EQ(calls, 3);
     const auto read = states.begin_read();
     states.outdate_reads();

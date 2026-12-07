@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <condition_variable>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -205,5 +206,47 @@ TEST(WriterStream, WaitEndsOnAnErrorResponse) {
     waiter.join();
     ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
     ASSERT_EQ(watched->opened->finishes, 0);
+}
+
+/// @brief it should open the writer stream with the canceler, so a cancelled canceler
+/// fails the open.
+TEST(WriterStream, OpensStreamWithCanceler) {
+    const auto client = ended_client(freighter::ERR_EOF);
+    const auto canceler = std::make_shared<freighter::Canceler>();
+    canceler->cancel();
+    ASSERT_OCCURRED_AS_P(
+        client.open_writer(WriterConfig{}, canceler),
+        x::errors::CANCELLED
+    );
+}
+
+/// @brief it should end a writer open that waits on the channel retrieve of a Core that
+/// does not answer once its canceler cancels.
+TEST(WriterStream, CancelsRetrieveToSilentCore) {
+    CorePipe pipe(test_client_config().port);
+    pipe.hold();
+    const auto client = unauthenticated_framer_client(pipe.port);
+    const auto canceler = std::make_shared<freighter::Canceler>();
+    auto opened = std::async(std::launch::async, [&] {
+        return client.open_writer(WriterConfig{.channels = {1}}, canceler);
+    });
+    ASSERT_EVENTUALLY_TRUE(pipe.held() > 0);
+    canceler->cancel();
+    ASSERT_OCCURRED_AS_P(opened.get(), x::errors::CANCELLED);
+}
+
+/// @brief it should end a writer open that waits on a Core that does not answer once
+/// its canceler cancels.
+TEST(WriterStream, CancelsOpenToSilentCore) {
+    CorePipe pipe(test_client_config().port);
+    pipe.hold();
+    const auto client = unauthenticated_framer_client(pipe.port);
+    const auto canceler = std::make_shared<freighter::Canceler>();
+    auto opened = std::async(std::launch::async, [&] {
+        return client.open_writer(WriterConfig{}, canceler);
+    });
+    ASSERT_EVENTUALLY_TRUE(pipe.held() > 0);
+    canceler->cancel();
+    ASSERT_OCCURRED_AS_P(opened.get(), x::errors::CANCELLED);
 }
 }

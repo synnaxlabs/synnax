@@ -367,16 +367,22 @@ TEST(WriterTest, SetAuthorityDecreaseHandsOffLocally) {
     const x::control::Subject op{"operator", "op-1"};
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory factory(mock_factory, bus, states, 0, unindexed);
-    auto op_writer = ASSERT_NIL_P(factory.open_writer({
-        .channels = {1},
-        .authorities = {150},
-        .subject = op,
-    }));
-    auto arc_writer = ASSERT_NIL_P(factory.open_writer({
-        .channels = {1},
-        .authorities = {200},
-        .subject = arc,
-    }));
+    auto op_writer = ASSERT_NIL_P(factory.open_writer(
+        {
+            .channels = {1},
+            .authorities = {150},
+            .subject = op,
+        },
+        nullptr
+    ));
+    auto arc_writer = ASSERT_NIL_P(factory.open_writer(
+        {
+            .channels = {1},
+            .authorities = {200},
+            .subject = arc,
+        },
+        nullptr
+    ));
     ASSERT_TRUE(states->is_authorized(1, arc));
     ASSERT_NIL(arc_writer->set_authority({.keys = {1}, .authorities = {100}}));
     ASSERT_TRUE(states->is_authorized(1, op));
@@ -406,16 +412,22 @@ TEST(WriterTest, CloseHandsOffLocallyWhileTheCoreIsUnreachable) {
         {.drain_timeout = 10 * x::telem::MILLISECOND,
          .breaker = {.base_interval = x::telem::MILLISECOND}}
     );
-    auto op_writer = ASSERT_NIL_P(factory.open_writer({
-        .channels = {1},
-        .authorities = {150},
-        .subject = op,
-    }));
-    auto arc_writer = ASSERT_NIL_P(factory.open_writer({
-        .channels = {1},
-        .authorities = {200},
-        .subject = arc,
-    }));
+    auto op_writer = ASSERT_NIL_P(factory.open_writer(
+        {
+            .channels = {1},
+            .authorities = {150},
+            .subject = op,
+        },
+        nullptr
+    ));
+    auto arc_writer = ASSERT_NIL_P(factory.open_writer(
+        {
+            .channels = {1},
+            .authorities = {200},
+            .subject = arc,
+        },
+        nullptr
+    ));
     auto sub = bus->subscribe({1});
     x::telem::Frame fr;
     fr.emplace(1, x::telem::Series(static_cast<float>(1.0)));
@@ -452,16 +464,22 @@ TEST(WriterTest, CloseHandsOffLocallyWhileChannelsCannotBeRetrieved) {
         {.drain_timeout = 10 * x::telem::MILLISECOND,
          .breaker = {.base_interval = x::telem::MILLISECOND}}
     );
-    auto op_writer = ASSERT_NIL_P(factory.open_writer({
-        .channels = {1},
-        .authorities = {150},
-        .subject = op,
-    }));
-    auto arc_writer = ASSERT_NIL_P(factory.open_writer({
-        .channels = {1},
-        .authorities = {200},
-        .subject = arc,
-    }));
+    auto op_writer = ASSERT_NIL_P(factory.open_writer(
+        {
+            .channels = {1},
+            .authorities = {150},
+            .subject = op,
+        },
+        nullptr
+    ));
+    auto arc_writer = ASSERT_NIL_P(factory.open_writer(
+        {
+            .channels = {1},
+            .authorities = {200},
+            .subject = arc,
+        },
+        nullptr
+    ));
     auto sub = bus->subscribe({1});
     x::telem::Frame fr;
     fr.emplace(1, x::telem::Series(static_cast<float>(1.0)));
@@ -498,16 +516,22 @@ TEST(WriterTest, DestroyHandsOffLocallyWhileTheCoreIsUnreachable) {
         {.drain_timeout = 10 * x::telem::MILLISECOND,
          .breaker = {.base_interval = x::telem::MILLISECOND}}
     );
-    auto op_writer = ASSERT_NIL_P(factory.open_writer({
-        .channels = {1},
-        .authorities = {150},
-        .subject = op,
-    }));
-    auto arc_writer = ASSERT_NIL_P(factory.open_writer({
-        .channels = {1},
-        .authorities = {200},
-        .subject = arc,
-    }));
+    auto op_writer = ASSERT_NIL_P(factory.open_writer(
+        {
+            .channels = {1},
+            .authorities = {150},
+            .subject = op,
+        },
+        nullptr
+    ));
+    auto arc_writer = ASSERT_NIL_P(factory.open_writer(
+        {
+            .channels = {1},
+            .authorities = {200},
+            .subject = arc,
+        },
+        nullptr
+    ));
     ASSERT_FALSE(states->is_authorized(1, op));
     arc_writer.reset();
     ASSERT_TRUE(states->is_authorized(1, op));
@@ -1057,12 +1081,14 @@ TEST(WriterTest, MarksAWriterOpenOnTheCore) {
     );
     const x::control::Subject arc{.key = "arc-1", .name = "arc"};
     const x::control::Subject op{.key = "op-1", .name = "operator"};
-    auto arc_writer = ASSERT_NIL_P(
-        factory.open_writer({.channels = {1}, .authorities = {200}, .subject = arc})
-    );
-    auto op_writer = ASSERT_NIL_P(
-        factory.open_writer({.channels = {1}, .authorities = {100}, .subject = op})
-    );
+    auto arc_writer = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {1}, .authorities = {200}, .subject = arc},
+        nullptr
+    ));
+    auto op_writer = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {1}, .authorities = {100}, .subject = op},
+        nullptr
+    ));
     ASSERT_NIL(arc_writer->set_authority({.keys = {1}, .authorities = {50}}));
     ASSERT_TRUE(states->is_authorized(1, arc));
     ASSERT_NIL(op_writer->close());
@@ -1093,16 +1119,22 @@ TEST(WriterTest, SetKeepsAWriterTheCoreStillLists) {
     auto op_core = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory arc_factory(arc_core, bus, states, 0, unindexed);
     WriterFactory op_factory(op_core, bus, states, 0, unindexed);
-    auto arc_writer = ASSERT_NIL_P(arc_factory.open_writer({
-        .channels = {1},
-        .authorities = {150},
-        .subject = arc,
-    }));
-    auto op_writer = ASSERT_NIL_P(op_factory.open_writer({
-        .channels = {1},
-        .authorities = {200},
-        .subject = op,
-    }));
+    auto arc_writer = ASSERT_NIL_P(arc_factory.open_writer(
+        {
+            .channels = {1},
+            .authorities = {150},
+            .subject = arc,
+        },
+        nullptr
+    ));
+    auto op_writer = ASSERT_NIL_P(op_factory.open_writer(
+        {
+            .channels = {1},
+            .authorities = {200},
+            .subject = op,
+        },
+        nullptr
+    ));
     states->disconnect();
     states->set({held(op, 200)});
     ASSERT_NIL(op_writer->write(frame(1)));
@@ -1127,16 +1159,22 @@ TEST(WriterTest, SetKeepsAWriterTheCoreDoesNotList) {
     auto op_core = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory arc_factory(arc_core, bus, states, 0, unindexed);
     WriterFactory op_factory(op_core, bus, states, 0, unindexed);
-    auto arc_writer = ASSERT_NIL_P(arc_factory.open_writer({
-        .channels = {1},
-        .authorities = {150},
-        .subject = arc,
-    }));
-    auto op_writer = ASSERT_NIL_P(op_factory.open_writer({
-        .channels = {1},
-        .authorities = {200},
-        .subject = op,
-    }));
+    auto arc_writer = ASSERT_NIL_P(arc_factory.open_writer(
+        {
+            .channels = {1},
+            .authorities = {150},
+            .subject = arc,
+        },
+        nullptr
+    ));
+    auto op_writer = ASSERT_NIL_P(op_factory.open_writer(
+        {
+            .channels = {1},
+            .authorities = {200},
+            .subject = op,
+        },
+        nullptr
+    ));
     states->disconnect();
     states->set({});
     ASSERT_NIL(op_writer->set_authority({.keys = {1}, .authorities = {100}}));
@@ -1176,16 +1214,22 @@ TEST(WriterTest, HandsOffLocallyForAWriterTheCoreForgot) {
     );
     WriterFactory op_factory(op_core, bus, states, 0, unindexed);
     states->set({held(remote, 200)});
-    auto arc_writer = ASSERT_NIL_P(arc_factory.open_writer({
-        .channels = {1},
-        .authorities = {150},
-        .subject = arc,
-    }));
-    auto op_writer = ASSERT_NIL_P(op_factory.open_writer({
-        .channels = {1},
-        .authorities = {100},
-        .subject = op,
-    }));
+    auto arc_writer = ASSERT_NIL_P(arc_factory.open_writer(
+        {
+            .channels = {1},
+            .authorities = {150},
+            .subject = arc,
+        },
+        nullptr
+    ));
+    auto op_writer = ASSERT_NIL_P(op_factory.open_writer(
+        {
+            .channels = {1},
+            .authorities = {100},
+            .subject = op,
+        },
+        nullptr
+    ));
     ASSERT_TRUE(states->is_authorized(1, remote));
     states->disconnect();
     arc_core->end_stream(freighter::UNREACHABLE);
@@ -1220,16 +1264,22 @@ TEST(WriterTest, KeepsAWriterThatReopenedBeforeTheDisconnect) {
         {.breaker = {.base_interval = x::telem::MILLISECOND}}
     );
     WriterFactory op_factory(op_core, bus, states, 0, unindexed);
-    auto arc_writer = ASSERT_NIL_P(arc_factory.open_writer({
-        .channels = {1},
-        .authorities = {200},
-        .subject = arc,
-    }));
-    auto op_writer = ASSERT_NIL_P(op_factory.open_writer({
-        .channels = {1},
-        .authorities = {150},
-        .subject = op,
-    }));
+    auto arc_writer = ASSERT_NIL_P(arc_factory.open_writer(
+        {
+            .channels = {1},
+            .authorities = {200},
+            .subject = arc,
+        },
+        nullptr
+    ));
+    auto op_writer = ASSERT_NIL_P(op_factory.open_writer(
+        {
+            .channels = {1},
+            .authorities = {150},
+            .subject = op,
+        },
+        nullptr
+    ));
     ASSERT_NIL(arc_writer->write(frame(0)));
     ASSERT_EVENTUALLY_EQ(arc_core->writes->size(), 1);
     ASSERT_EQ(arc_core->writer_opens.load(), 2);
@@ -1261,7 +1311,7 @@ TEST(WriterTest, ReopensAtOnceOnReconnect) {
         unindexed,
         {.breaker = {.base_interval = x::telem::HOUR}}
     );
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}));
+    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
     ASSERT_NIL(writer->write(frame(0)));
     states->disconnect();
     states->set({});
