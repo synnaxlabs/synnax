@@ -7,17 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device } from "@synnaxlabs/client";
+import { device, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Flux } from "@synnaxlabs/pluto";
 import { verbs } from "@synnaxlabs/x";
-import { assertDefined } from "@synnaxlabs/x/testutil";
+import { assertDefined, expectAlways } from "@synnaxlabs/x/testutil";
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Device } from "@/platform/device";
 import { createResource, renderTreeContextMenu } from "@/platform/tree/testutil";
+import { createTestClientWithGrants } from "@/testutil";
 
 const client = createTestClient();
 
@@ -64,5 +65,30 @@ describe("Device.createStatusTreeItem", () => {
     });
     await screen.findByText("Delete");
     expect(screen.queryByText(/Create spec task/)).toBeNull();
+  });
+
+  it("should offer the task items to a user who can create tasks", async () => {
+    assertDefined(ContextMenu);
+    await renderTreeContextMenu(ContextMenu, {
+      client: await createTestClientWithGrants(client, {
+        retrieve: [device.TYPE_RESOURCE_ID],
+        create: [task.TYPE_RESOURCE_ID],
+      }),
+      resources: [createResource(device.resourceID("one"), "One")],
+    });
+    expect(await screen.findByText("Create spec task on one")).toBeTruthy();
+  });
+
+  it("should not offer the task items to a user who cannot create tasks", async () => {
+    assertDefined(ContextMenu);
+    await renderTreeContextMenu(ContextMenu, {
+      client: await createTestClientWithGrants(client, {
+        retrieve: [device.TYPE_RESOURCE_ID],
+        delete: [device.TYPE_RESOURCE_ID],
+      }),
+      resources: [createResource(device.resourceID("one"), "One")],
+    });
+    await screen.findByText("Delete");
+    await expectAlways(() => expect(screen.queryByText(/Create spec task/)).toBeNull());
   });
 });
