@@ -34,24 +34,12 @@ func (s *Service) CopyOutages(types ...resource.Type) observe.Disconnect {
 		// The read and the write share one transaction, so no status written after the
 		// read is overwritten.
 		return s.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			placed, err := gorp.PlacedIn(ctx, tx, gorp.Target{
-				Table: tableName,
-				Key:   gorp.FormatKey(key),
-			})
+			ids, err := placedIn(ctx, tx, key, types)
 			if err != nil {
 				return errors.Wrap(
 					err,
 					"failed to retrieve the records on a suspect rack",
 				)
-			}
-			var ids []resource.ID
-			for _, t := range placed {
-				if slices.Contains(types, resource.Type(t.Table)) {
-					ids = append(
-						ids,
-						resource.ID{Type: resource.Type(t.Table), Key: t.Key},
-					)
-				}
 			}
 			prev, err := s.Status.Join[any](ctx, tx, ids)
 			if err != nil {
@@ -62,20 +50,9 @@ func (s *Service) CopyOutages(types ...resource.Type) observe.Disconnect {
 			}
 			var next []status.Status[any]
 			for _, p := range prev {
-				if p == nil || outage.Reported(p.Key, p.Time) {
-					continue
+				if p != nil && !outage.Reported(p.Key, p.Time) {
+					next = append(next, s.outageStatus(*p, outage))
 				}
-				st := *p
-				st.Variant = outage.Variant
-				st.Message = outage.Message
-				st.Description = outage.Description
-				st.Time = s.Now()
-				if details, ok := st.Details.(map[string]any); ok {
-					if _, ok = details["connected"]; ok {
-						details["connected"] = false
-					}
-				}
-				next = append(next, st)
 			}
 			if len(next) == 0 {
 				return nil
@@ -83,4 +60,44 @@ func (s *Service) CopyOutages(types ...resource.Type) observe.Disconnect {
 			return s.Status.NewWriter(tx).SetMany(ctx, &next)
 		})
 	})
+}
+
+// placedIn returns the IDs of the records of types that the rack with key holds.
+func placedIn(
+	ctx context.Context,
+	tx gorp.Tx,
+	key Key,
+	types []resource.Type,
+) ([]resource.ID, error) {
+	placed, err := gorp.PlacedIn(ctx, tx, gorp.Target{
+		Table: tableName,
+		Key:   gorp.FormatKey(key),
+	})
+	if err != nil {
+		return nil, err
+	}
+	var ids []resource.ID
+	for _, t := range placed {
+		if typ := resource.Type(t.Table); slices.Contains(types, typ) {
+			ids = append(ids, resource.ID{Type: typ, Key: t.Key})
+		}
+	}
+	return ids, nil
+}
+
+// outageStatus returns prev with the variant, message, and description of outage.
+func (s *Service) outageStatus(
+	prev status.Status[any],
+	outage Outage,
+) status.Status[any] {
+	prev.Variant = outage.Variant
+	prev.Message = outage.Message
+	prev.Description = outage.Description
+	prev.Time = s.Now()
+	if details, ok := prev.Details.(map[string]any); ok {
+		if _, ok = details["connected"]; ok {
+			details["connected"] = false
+		}
+	}
+	return prev
 }
