@@ -1256,7 +1256,6 @@ TEST_F(TestReadTask, testBooleanChannelDataHandling) {
 
     rt->stop("stop_cmd", true);
 
-    // Check boolean channel data
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_TRUE(fr.contains(this->bool_channel.key));
     EXPECT_GT(fr.length(), 0);
@@ -1273,7 +1272,6 @@ TEST_F(TestReadTask, testFloatChannelDataHandling) {
 
     rt->stop("stop_cmd", true);
 
-    // Check float channel data
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_TRUE(fr.contains(this->float_channel.key));
     EXPECT_GT(fr.length(), 0);
@@ -1290,7 +1288,6 @@ TEST_F(TestReadTask, testDoubleChannelDataHandling) {
 
     rt->stop("stop_cmd", true);
 
-    // Check double channel data
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_TRUE(fr.contains(this->double_channel.key));
     EXPECT_GT(fr.length(), 0);
@@ -1389,7 +1386,6 @@ TEST_F(TestReadTask, testWarningMessagesContainChannelInfo) {
     const auto rt = create_task();
     rt->start("start_cmd", this->cancel);
 
-    // Let it run briefly
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     rt->stop("stop_cmd", true);
@@ -1535,7 +1531,6 @@ TEST_F(TestReadTask, testSkipSampleWithInvalidFloatData) {
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     rt->stop("stop_cmd", true);
 
-    // Verify frames were cleared
     bool has_empty_frames = false;
     if (!mock_factory->writes->empty()) {
         for (const auto &fr: mock_factory->writes->snapshot()) {
@@ -1630,7 +1625,6 @@ TEST_F(TestReadTask, testFrameClearWithInvalidDoubleArrayData) {
 TEST(OPCReadTaskConfig, testOPCDriverSetsAutoCommitTrue) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    // Create rack and device
     auto rack = ASSERT_NIL_P(client->racks.create("opc_test_rack"));
 
     connection::Config conn_cfg;
@@ -1665,7 +1659,6 @@ TEST(OPCReadTaskConfig, testOPCDriverSetsAutoCommitTrue) {
         false
     ));
 
-    // Create task config
     x::json::json task_cfg{
         {"data_saving_disabled", false},
         {"device", dev.key},

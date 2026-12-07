@@ -323,7 +323,6 @@ TEST_P(HardwareTimedSampleClockPIDTest, ConvergenceTest) {
     EXPECT_LT(max_error.abs(), params.stream_rate.period() * 0.05);
 }
 
-// Define test parameters
 INSTANTIATE_TEST_SUITE_P(
     PIDTests,
     HardwareTimedSampleClockPIDTest,

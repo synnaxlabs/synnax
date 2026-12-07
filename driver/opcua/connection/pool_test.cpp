@@ -320,7 +320,6 @@ TEST_F(ConnectionPoolTest, ServerStopsDuringAcquire) {
 
     EXPECT_EQ(pool.available_count(conn_cfg.endpoint), 1);
 
-    // Stop server
     this->server->stop();
     this->server.reset();
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -335,7 +334,6 @@ TEST_F(ConnectionPoolTest, ServerStopsDuringAcquire) {
 TEST_F(ConnectionPoolTest, ServerRestartRecovery) {
     Pool pool(testutil::create_store());
 
-    // Create and hold connection
     auto conn1 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
 
     // Restart server while connection is held
@@ -384,7 +382,6 @@ TEST_F(ConnectionPoolTest, ErrorStatusPropagation) {
 TEST_F(ConnectionPoolTest, ConcurrentRecoveryAfterFailure) {
     Pool pool(testutil::create_store());
 
-    // Create initial connections
     {
         auto conn1 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
         auto conn2 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
@@ -970,7 +967,6 @@ TEST_F(SessionLimitPoolTest, ReconnectKeepsSessionCount) {
     // Both should work since we're within the limit
     EXPECT_EQ(pool.size(), 2);
 
-    // Release both
     conn1 = Pool::Connection(nullptr, nullptr, "");
     conn2 = Pool::Connection(nullptr, nullptr, "");
 
@@ -1185,7 +1181,6 @@ TEST_F(SessionLimitPoolTest, CircuitBreakerResetsOnSuccess) {
     for (int i = 0; i < 3; ++i)
         ASSERT_OCCURRED_AS_P(pool.acquire(conn_cfg, "[test] "), errors::UNREACHABLE);
 
-    // Verify breaker is tripped
     {
         auto [conn, err] = pool.acquire(conn_cfg, "[test] ");
         ASSERT_OCCURRED_AS(err, errors::NO_CONNECTION);
