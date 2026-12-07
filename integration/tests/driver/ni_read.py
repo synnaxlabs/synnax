@@ -408,7 +408,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
                 ),
                 units="DegC",
                 thermocouple_type="J",
-                cjc=sy.ni.BuiltInCJC(),
+                cjc=sy.ni.BuiltinCJC(),
                 range=spatial.ClosedBounds(lower=-50.0, upper=500.0),
             ),
             sy.ni.AIThermocoupleChannel(
@@ -422,7 +422,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
                 ),
                 units="DegF",
                 thermocouple_type="K",
-                cjc=sy.ni.BuiltInCJC(),
+                cjc=sy.ni.BuiltinCJC(),
                 range=spatial.ClosedBounds(lower=32.0, upper=932.0),
             ),
             sy.ni.AIThermocoupleChannel(
@@ -436,7 +436,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
                 ),
                 units="DegC",
                 thermocouple_type="T",
-                cjc=sy.ni.BuiltInCJC(),
+                cjc=sy.ni.BuiltinCJC(),
                 range=spatial.ClosedBounds(lower=-50.0, upper=300.0),
             ),
             sy.ni.AIThermocoupleChannel(
@@ -450,7 +450,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
                 ),
                 units="Kelvins",
                 thermocouple_type="E",
-                cjc=sy.ni.BuiltInCJC(),
+                cjc=sy.ni.BuiltinCJC(),
                 range=spatial.ClosedBounds(lower=223.0, upper=773.0),
             ),
             # --- E101Mod6 / NI 9211 (thermocouple) ---
@@ -465,7 +465,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
                 ),
                 units="DegC",
                 thermocouple_type="R",
-                cjc=sy.ni.BuiltInCJC(),
+                cjc=sy.ni.BuiltinCJC(),
                 range=spatial.ClosedBounds(lower=0.0, upper=1500.0),
             ),
             sy.ni.AIThermocoupleChannel(
@@ -479,7 +479,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
                 ),
                 units="DegF",
                 thermocouple_type="S",
-                cjc=sy.ni.BuiltInCJC(),
+                cjc=sy.ni.BuiltinCJC(),
                 range=spatial.ClosedBounds(lower=32.0, upper=2732.0),
             ),
             sy.ni.AIThermocoupleChannel(
@@ -493,7 +493,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
                 ),
                 units="DegC",
                 thermocouple_type="B",
-                cjc=sy.ni.BuiltInCJC(),
+                cjc=sy.ni.BuiltinCJC(),
                 range=spatial.ClosedBounds(lower=250.0, upper=1700.0),
             ),
             sy.ni.AIThermocoupleChannel(
@@ -507,7 +507,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
                 ),
                 units="DegR",
                 thermocouple_type="N",
-                cjc=sy.ni.BuiltInCJC(),
+                cjc=sy.ni.BuiltinCJC(),
                 range=spatial.ClosedBounds(lower=491.0, upper=1851.0),
             ),
             # --- E101Mod7 / NI 9219 (RTD) ---

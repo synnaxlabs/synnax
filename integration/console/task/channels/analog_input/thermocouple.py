@@ -21,7 +21,7 @@ class Thermocouple(Analog):
     Supported kwargs (in addition to Analog base kwargs):
         temperature_units (str): "DegC", "DegF", "Kelvins", "DegR"
         thermocouple_type (str): "B", "E", "J", "K", "N", "R", "S", "T"
-        cjc_source (str): "built_in", "const_val", "chan"
+        cjc_source (str): "builtin", "const_val", "chan"
         cjc_value (float): CJC value when using "const_val" source
         cjc_port (int): CJC port when using "chan" source
     """
@@ -36,7 +36,7 @@ class Thermocouple(Analog):
         *,
         temperature_units: sy.ni.TemperatureUnits | None = None,
         thermocouple_type: sy.ni.ThermocoupleType | None = None,
-        cjc_source: Literal["built_in", "const_val", "chan"] | None = None,
+        cjc_source: Literal["builtin", "const_val", "chan"] | None = None,
         cjc_value: float | None = None,
         cjc_port: int | None = None,
         **kwargs: Unpack[Options],

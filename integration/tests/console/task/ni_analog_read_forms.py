@@ -640,7 +640,7 @@ class NIAnalogReadForms(NIRackCase):
             device=device_name,
             temperature_units="DegC",
             thermocouple_type="J",
-            cjc_source="built_in",
+            cjc_source="builtin",
         )
         ni_ai.add_channel(
             name="Thermocouple_3",
