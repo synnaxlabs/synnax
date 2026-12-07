@@ -10,9 +10,9 @@
 # included in the file licenses/APL.txt.
 
 # Installs agent_boot.py at a commit on an Ubuntu runner and restarts the agent. Also
-# installs start-runner.sh and github-runner.service for the runner name prefix and
-# labels of the runner's pool. A running GitHub runner keeps running. With --no-runner
-# <name>, it installs the agent alone.
+# installs start-runner.sh, the job-started.sh hook, and github-runner.service for the
+# runner name prefix and labels of the runner's pool. A running GitHub runner keeps
+# running until its next start. With --no-runner <name>, it installs the agent alone.
 
 set -euo pipefail
 
@@ -37,7 +37,7 @@ flags="--host $host --secure"
 if [[ -n $name ]]; then
     flags+=" --runner-name $name --no-runner"
 else
-    files+=(start-runner.sh)
+    files+=(start-runner.sh job-started.sh)
     [[ -x $runner/config.sh ]] || {
         echo "no GitHub runner in $runner" >&2
         exit 1
@@ -61,9 +61,11 @@ for file in "${files[@]}"; do
 done
 if [[ -z $name ]]; then
     # A rename gives a new inode, so a running runner keeps reading the old script.
-    install -m 755 "$staging/start-runner.sh" "$runner/start-runner.sh.new"
-    mv "$runner/start-runner.sh.new" "$runner/start-runner.sh"
-    rm "$staging/start-runner.sh"
+    for script in start-runner.sh job-started.sh; do
+        install -m 755 "$staging/$script" "$runner/$script.new"
+        mv "$runner/$script.new" "$runner/$script"
+        rm "$staging/$script"
+    done
     cat > /etc/systemd/system/github-runner.service << EOF
 [Unit]
 Description=GitHub Actions Runner
@@ -81,6 +83,7 @@ User=ubuntu
 WorkingDirectory=$runner
 EnvironmentFile=/etc/github-runner.env
 Environment="RUNNER_PREFIX=$prefix" "RUNNER_LABELS=$labels"
+Environment="ACTIONS_RUNNER_HOOK_JOB_STARTED=$runner/job-started.sh"
 ExecStart=$runner/start-runner.sh
 Restart=always
 RestartSec=10
