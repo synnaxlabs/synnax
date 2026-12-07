@@ -12,8 +12,13 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { deep, type record } from "@synnaxlabs/x";
 import type { z } from "zod";
 
-import type { DeviceModule, Properties } from "@/platform/bus/device";
-import { type ConfigZ, createForm, type createSchemas } from "@/platform/bus/form";
+import type { DeviceModule } from "@/platform/bus/device";
+import {
+  type ConfigZ,
+  createForm,
+  type createSchemas,
+  type FormDevice,
+} from "@/platform/bus/form";
 import { ICD } from "@/platform/icd";
 
 /** The config of a task that reads the ICD entries of one device. */
@@ -34,12 +39,10 @@ const useRedeployTooltip = () => {
 };
 
 export interface CreateReadParams<
-  P extends z.ZodType<Properties>,
-  Make extends z.ZodType<string>,
-  Model extends z.ZodType<string>,
+  D extends FormDevice,
   Config extends ConfigZ<ReadConfig>,
 > {
-  device: DeviceModule<P, Make, Model>;
+  device: DeviceModule<D>;
   schemas: ReadSchemas<Config>;
 }
 
@@ -47,20 +50,17 @@ export interface CreateReadParams<
  * Returns the form of a read task. A deploy gives each field that an enabled entry
  * reads a channel.
  */
-export const createRead = <
-  P extends z.ZodType<Properties>,
-  Make extends z.ZodType<string>,
-  Model extends z.ZodType<string>,
-  Config extends ConfigZ<ReadConfig>,
->({
+export const createRead = <D extends FormDevice, Config extends ConfigZ<ReadConfig>>({
   device,
   schemas,
-}: CreateReadParams<P, Make, Model, Config>) =>
+}: CreateReadParams<D, Config>) =>
   createForm({
     device,
     schemas,
-    Content: ICD.Entries,
+    Content: ({ device: dev }) => (
+      <ICD.Entries device={{ name: dev.name, read: device.channels.of(dev).read }} />
+    ),
     configure: async (client, { entries }, dev) =>
-      await ICD.configureEntries(client, entries, dev, dev.properties.read),
+      await ICD.configureEntries(client, entries, dev, dev.read),
     useRedeployTooltip,
   });
