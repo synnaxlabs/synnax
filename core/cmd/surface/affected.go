@@ -48,12 +48,20 @@ func Affected(
 	if err != nil {
 		return "", err
 	}
-	defer func() { err = errors.Combine(err, baseRoot.Close()) }()
+	defer func() {
+		if err = errors.Combine(err, baseRoot.Close()); err != nil {
+			file = ""
+		}
+	}()
 	headRoot, err := os.OpenRoot(head)
 	if err != nil {
 		return "", err
 	}
-	defer func() { err = errors.Combine(err, headRoot.Close()) }()
+	defer func() {
+		if err = errors.Combine(err, headRoot.Close()); err != nil {
+			file = ""
+		}
+	}()
 	for _, p := range changed {
 		var ok bool
 		if ok, err = affects(baseRoot, headRoot, p, dirs, embeds); err != nil {
