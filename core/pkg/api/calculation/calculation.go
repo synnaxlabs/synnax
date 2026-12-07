@@ -123,7 +123,7 @@ type CreateResponse struct {
 var _ bind.Named = CreateRequest{}
 
 // Named implements bind.Named. It returns the outputs that the calculations name, so a
-// subject that cannot retrieve one gets a denial before any error that names it.
+// subject that cannot retrieve one gets a denial before any error that holds its name.
 func (r CreateRequest) Named() []resource.ID {
 	var ids []resource.ID
 	for _, in := range r.Calculations {

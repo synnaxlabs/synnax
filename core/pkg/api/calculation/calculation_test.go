@@ -311,8 +311,8 @@ var _ = Describe("Calculation", func() {
 		})).Error().To(MatchError(access.ErrDenied))
 	})
 
-	It("Should refuse a create whose output the subject cannot retrieve without its "+
-		"name", func(ctx SpecContext) {
+	It("Should refuse a create whose output the subject cannot retrieve with a "+
+		"denial that hides its name", func(ctx SpecContext) {
 		u := createUser(ctx)
 		grant(ctx, access.AllActions, u.ResourceID(), anyCalculation)
 		out := createVirtual(ctx)
