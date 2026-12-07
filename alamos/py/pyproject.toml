@@ -11,12 +11,33 @@
 name = "alamos"
 version = "0.0.0"
 readme = "README.md"
+description = "Instrumentation library for the Synnax Python client"
+keywords = ["synnax"]
 authors = [{ name = "Emiliano Bonilla", email = "ebonilla@synnaxlabs.com" }]
 requires-python = ">=3.13,<4"
+license = "BUSL-1.1"
+license-files = ["licenses/BSL.txt", "licenses/APL.txt"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Programming Language :: Python :: Free Threading :: 2 - Beta",
+    "Typing :: Typed",
+]
 dependencies = [
     "opentelemetry-api>=1.45.2,<2",
     "pydantic>=2.14.4,<3",
 ]
+
+[project.urls]
+Homepage = "https://synnaxlabs.com"
+Documentation = "https://docs.synnaxlabs.com"
+Repository = "https://github.com/synnaxlabs/synnax"
+Issues = "https://github.com/synnaxlabs/synnax/issues"
 
 [dependency-groups]
 dev = [
@@ -29,6 +50,9 @@ dev = [
 ]
 # Only the CI dependency check installs it: it has no free-threaded wheel.
 deptry = ["deptry>=0.25.1,<1"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["alamos"]
 
 [tool.ruff]
 extend = "../../pyproject.toml"

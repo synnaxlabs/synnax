@@ -12,9 +12,22 @@ name = "synnax-x"
 version = "0.0.0"
 readme = "README.md"
 description = "Shared Python utilities for Synnax"
-keywords = ["Synnax"]
+keywords = ["synnax"]
 authors = [{ name = "Emiliano Bonilla", email = "ebonilla@synnaxlabs.com" }]
 requires-python = ">=3.13,<4"
+license = "BUSL-1.1"
+license-files = ["licenses/BSL.txt", "licenses/APL.txt"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Programming Language :: Python :: Free Threading :: 2 - Beta",
+    "Typing :: Typed",
+]
 dependencies = [
     "numpy>=2.5.5,<3",
     "pandas>=3.1.1,<4",
@@ -23,7 +36,9 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://synnaxlabs.com"
+Documentation = "https://docs.synnaxlabs.com"
 Repository = "https://github.com/synnaxlabs/synnax"
+Issues = "https://github.com/synnaxlabs/synnax/issues"
 
 [dependency-groups]
 dev = [
@@ -40,6 +55,9 @@ deptry = ["deptry>=0.25.1,<1"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["x"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["x"]
 
 [tool.ruff]
 extend = "../../pyproject.toml"

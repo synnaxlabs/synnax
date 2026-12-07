@@ -343,6 +343,8 @@ py_packages:
   - .github/scripts/pin_internal_deps.sh
   - .github/workflows/test.py.packages.yaml
   - scripts/check_wheels_py.sh
+  - licenses/APL.txt
+  - licenses/BSL.txt
 
 lint_integration:
   - *client_py

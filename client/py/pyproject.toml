@@ -11,10 +11,23 @@
 name = "synnax"
 version = "0.0.0"
 readme = "README.md"
-description = "Synnax Client Library"
-keywords = ["Synnax", "Synnax Python Client"]
+description = "Python client and CLI for Synnax"
+keywords = ["synnax", "telemetry", "data acquisition", "hardware", "control"]
 authors = [{ name = "Emiliano Bonilla", email = "ebonilla@synnaxlabs.com" }]
 requires-python = ">=3.13,<4"
+license = "BUSL-1.1"
+license-files = ["licenses/BSL.txt", "licenses/APL.txt"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Programming Language :: Python :: Free Threading :: 2 - Beta",
+    "Typing :: Typed",
+]
 dependencies = [
     "alamos",
     "synnax-freighter",
@@ -32,7 +45,9 @@ sy = "synnax.cli.synnax:synnax"
 
 [project.urls]
 Homepage = "https://synnaxlabs.com"
+Documentation = "https://docs.synnaxlabs.com/reference/client"
 Repository = "https://github.com/synnaxlabs/synnax"
+Issues = "https://github.com/synnaxlabs/synnax/issues"
 
 [dependency-groups]
 # asyncua, confluent-kafka, and trustme have no Windows ARM wheel, nor does
@@ -65,7 +80,7 @@ deptry = ["deptry>=0.25.1,<1"]
 packages = ["synnax"]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["examples"]
+only-include = ["synnax"]
 
 [tool.hatch.build.hooks.version]
 path = "synnax/version.py"
