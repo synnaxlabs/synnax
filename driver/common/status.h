@@ -115,7 +115,8 @@ struct StatusHandler {
         this->stop_flusher();
     }
 
-    /// @brief resets the state handler to its initial state.
+    /// @brief resets the state handler to its initial state, with no background
+    /// warning.
     void reset() {
         std::lock_guard lock(this->mu);
         this->reset_locked();
@@ -328,6 +329,7 @@ private:
         this->status.variant = synnax::status::VARIANT_SUCCESS;
         this->accumulated_err = x::errors::NIL;
         this->accumulated_msg.clear();
+        this->background = {};
     }
 
     /// @brief implements error. Requires mu.

@@ -584,6 +584,24 @@ StatusHandler &start(StatusHandler &handler) {
 }
 }
 
+/// @brief it should clear the background warning on reset, so a task that stopped on
+/// its own starts its next run with no warning.
+TEST(TestBackgroundWarning, ResetClearsIt) {
+    const auto ctx = create_context();
+    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
+    const auto window = 10 * x::telem::MILLISECOND;
+    StatusHandler handler(ctx, task, window);
+    start(handler).set_background_warning(BACKGROUND);
+    handler.send_stopped(synnax::status::VARIANT_SUCCESS, "Task stopped", "");
+    handler.reset();
+    start(handler);
+    std::this_thread::sleep_for((3 * window).chrono());
+    const auto statuses = ctx->snapshot();
+    ASSERT_FALSE(statuses.empty());
+    EXPECT_EQ(statuses.back().message, "Started task");
+    EXPECT_EQ(statuses.back().variant, synnax::status::VARIANT_SUCCESS);
+}
+
 /// @brief it should show a background warning while the task runs.
 TEST(TestBackgroundWarning, ShowsWhileRunning) {
     const auto ctx = create_context();
@@ -645,8 +663,8 @@ TEST(TestBackgroundWarning, WarningSkipsABlockedWrite) {
     );
 }
 
-/// @brief it should answer commands at once while another status write blocks, send
-/// each answer in order when the write ends, and then show the warning again.
+/// @brief it should answer commands at once while another status write blocks, and send
+/// each answer in order when the write ends. The start clears the warning.
 TEST(TestBackgroundWarning, AnswersSkipABlockedWrite) {
     BlockingWrites writes;
     const auto ctx = writes.ctx;
@@ -663,15 +681,15 @@ TEST(TestBackgroundWarning, AnswersSkipABlockedWrite) {
     const auto status = answer.wait_for(std::chrono::seconds(1));
     writes.unblock();
     ASSERT_EQ(status, std::future_status::ready);
-    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 5);
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 4);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
     const auto statuses = ctx->snapshot();
+    ASSERT_EQ(statuses.size(), 4);
     EXPECT_EQ(statuses[1].message, BACKGROUND.message);
     EXPECT_EQ(statuses[2].details.cmd, "stop");
     EXPECT_FALSE(statuses[2].details.running);
     EXPECT_EQ(statuses[3].details.cmd, "start");
     EXPECT_TRUE(statuses[3].details.running);
-    EXPECT_EQ(statuses[4].message, BACKGROUND.message);
-    EXPECT_EQ(statuses[4].details.cmd, driver::task::NO_COMMAND);
 }
 
 /// @brief it should drop the answers that wait for a blocked write when the handler
