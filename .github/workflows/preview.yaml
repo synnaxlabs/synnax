@@ -39,7 +39,7 @@ env:
   URL: https://pr-${{ github.event.pull_request.number }}.${{ vars.PREVIEW_DOMAIN }}
 
 jobs:
-  deploy:
+  build:
     if:
       github.event.pull_request.head.repo.full_name == github.repository &&
       vars.PREVIEW_INSTANCE_ID != '' && github.event.action != 'closed' &&
@@ -54,10 +54,14 @@ jobs:
       actions: read
       contents: read
       id-token: write
-      pull-requests: write
     timeout-minutes: 30
     env:
       DEVICES: ${{ vars.PREVIEW_DEVICES == 'true' }}
+    outputs:
+      image: ${{ steps.tag.outputs.image }}
+      note: ${{ steps.copy.outputs.note }}
+      driver_found: ${{ steps.driver.outputs.found }}
+      driver_note: ${{ steps.driver.outputs.note }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -218,6 +222,29 @@ jobs:
             'client/py/examples/opcua/__init__.py', 'client/py/examples/opcua/sim.py',
             'client/py/examples/simulators/*.py') }}
 
+  # The bots have no AWS CLI, and the deploy needs no bot. A failed build still posts
+  # the notices of removed previews.
+  deploy:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    timeout-minutes: 15
+    env:
+      DEVICES: ${{ vars.PREVIEW_DEVICES == 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.PREVIEW_ROLE_ARN }}
+          aws-region: ${{ vars.PREVIEW_REGION }}
+
       - name: Read the review mark
         id: mark
         env:
@@ -230,9 +257,10 @@ jobs:
       # admits the command only as main.tf spells it, so a preview with no devices image
       # sends no trailing space.
       - name: Deploy the preview
+        if: success() && needs.build.result == 'success'
         env:
-          DRIVER_FOUND: ${{ steps.driver.outputs.found }}
-          IMAGE: ${{ steps.tag.outputs.image }}
+          DRIVER_FOUND: ${{ needs.build.outputs.driver_found }}
+          IMAGE: ${{ needs.build.outputs.image }}
           INSTANCE: ${{ vars.PREVIEW_INSTANCE_ID }}
           MARK: ${{ steps.mark.outputs.mark }}
         run: |
@@ -256,8 +284,8 @@ jobs:
       - name: Describe the hardware
         id: hardware
         env:
-          DRIVER_FOUND: ${{ steps.driver.outputs.found }}
-          DRIVER_NOTE: ${{ steps.driver.outputs.note }}
+          DRIVER_FOUND: ${{ needs.build.outputs.driver_found }}
+          DRIVER_NOTE: ${{ needs.build.outputs.driver_note }}
         run: |
           if [ "$DRIVER_FOUND" = true ]; then
             text="It runs the embedded Driver, connected to simulated OPC UA, Modbus
@@ -278,6 +306,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Comment the preview URL
+        if: success() && needs.build.result == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           HEADER: preview
@@ -306,7 +335,7 @@ jobs:
             | `viewer`   | Viewer   |
 
             Built from ${{ github.event.pull_request.head.sha }}.
-            ${{ steps.copy.outputs.note }}
+            ${{ needs.build.outputs.note }}
         run: .github/scripts/sticky_comment.sh
 
   # Eviction keeps previews waiting on a human review, so the host learns when the
