@@ -11,12 +11,12 @@ import { log } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Access, Log, Telem } from "@synnaxlabs/pluto";
-import { type bounds, type TimeZone } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import type { bounds, TimeZone } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 
-const TIMESTAMP_PRECISION_BOUNDS: bounds.Bounds = { lower: 0, upper: 3 };
+const TIMESTAMP_PRECISION_BOUNDS: bounds.Bounds = { lower: 0, upper: 9 };
 
 export const Properties = (): ReactElement => {
   const key = Log.useKey();
@@ -55,6 +55,7 @@ export const Properties = (): ReactElement => {
             onChange={handlePrecisionChange}
             resetValue={0}
             bounds={TIMESTAMP_PRECISION_BOUNDS}
+            integer
             disabled={!hasEditPermission || timestampsHidden}
           />
         </Flex.Box>

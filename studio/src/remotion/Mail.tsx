@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 import { AbsoluteFill, Img, staticFile } from "remotion";
 
 import { StudioVideo, type StudioVideoProps } from "@/remotion/StudioVideo";
@@ -62,7 +62,10 @@ export const Hero = ({ source }: HeroProps): ReactElement => (
   </AbsoluteFill>
 );
 
-/** Region is a box in pixels of the full-size directed frame. */
+/**
+ * Region is the box that a shot shows: in pixels of the full-size directed frame for a
+ * video, and in CSS pixels of the still for a still.
+ */
 export interface Region {
   x: number;
   y: number;

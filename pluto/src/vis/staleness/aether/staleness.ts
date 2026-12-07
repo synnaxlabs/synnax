@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type theme } from "@synnaxlabs/lyra/theme";
+import type { theme } from "@synnaxlabs/lyra/theme";
 import { color, type destructor, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
 import { synnax } from "@/synnax/aether";
-import { type telem } from "@/telem/aether";
+import type { telem } from "@/telem/aether";
 
 const CONTEXT_KEY = "pluto-vis-staleness";
 
@@ -21,21 +21,12 @@ const CONTEXT_KEY = "pluto-vis-staleness";
 export const DEFAULT_TIMEOUT = TimeSpan.seconds(5).nanoseconds;
 
 /**
- * configZ carries the staleness config every source-backed component adds to its own
- * state. Components that resolve the stale color on the worker add stalenessColor
- * themselves; DOM-rendered ones read it from their config instead.
+ * stateZ is the staleness config and reported staleness that every source-backed
+ * component adds to its state. The staleness crosses to the DOM on every transition.
  */
-export const configZ = z.object({
+export const stateZ = z.object({
   // A non-positive timeout would pin a source stale from its first sample onward.
   stalenessTimeout: z.number().positive().default(DEFAULT_TIMEOUT),
-});
-
-/**
- * stateZ adds the reported staleness, which crosses to the DOM on every transition.
- * Extend it only when the DOM half renders the stale state. A component that draws on
- * the worker extends configZ and keeps staleness in its internal state.
- */
-export const stateZ = configZ.extend({
   // stale reports that no sample has arrived within stalenessTimeout.
   stale: z.boolean().default(false),
 });
@@ -80,7 +71,7 @@ const setStale = ({ props }: Entry, stale: boolean): void => {
 };
 
 // TimeSpan.z reads a bare number as nanoseconds. Take the number branch first so a
-// plain number means milliseconds here, matching how the rest of pluto accepts a
+// plain number means milliseconds here, matching how the rest of Pluto accepts a
 // CrudeTimeSpan.
 const sweepIntervalZ = z.union([
   z.number().transform((ms) => TimeSpan.milliseconds(ms)),
@@ -106,7 +97,7 @@ const providerStateZ = z.object({
 export class Provider extends aether.Composite<typeof providerStateZ> {
   static readonly TYPE = "staleness.Provider";
   static readonly z = providerStateZ;
-  schema = Provider.z;
+  override schema = Provider.z;
 
   private readonly entries = new Set<Entry>();
   private interval?: ReturnType<typeof setInterval>;
@@ -115,7 +106,7 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
   // Ages samples with the measured clock skew removed.
   private now: () => TimeStamp = () => TimeStamp.now();
 
-  afterUpdate(ctx: aether.Context): void {
+  override afterUpdate(ctx: aether.Context): void {
     const connection = synnax.use(ctx)?.connection;
     this.now = () =>
       TimeStamp.now().sub(connection?.status.details.clockSkew ?? TimeSpan.ZERO);
@@ -123,7 +114,7 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
     ctx.set(CONTEXT_KEY, this, false);
   }
 
-  afterDelete(): void {
+  override afterDelete(): void {
     this.entries.clear();
     this.stop();
   }
@@ -202,7 +193,7 @@ const use = (ctx: aether.Context): Provider => ctx.get<Provider>(CONTEXT_KEY);
  * values rather than props captured on this call.
  * @throws {NotFoundError} if no {@link Provider} is mounted above the caller.
  */
-const useRegistration = (
+export const useRegistration = (
   ctx: aether.Context,
   prev: Registration | undefined,
   props: EntryProps,
@@ -221,14 +212,18 @@ interface StatefulLeaf<S extends z.infer<typeof stateZ>> {
 }
 
 /**
- * Registers a source that reports staleness through its aether state, where the DOM
+ * Registers a source that reports staleness through its Aether state, where the DOM
  * half reads it. See {@link useRegistration} for reuse semantics.
+ * @param onTransition - Runs after each transition. A component that draws itself must
+ * ask for a repaint here: with the source quiet, nothing else asks the canvas to
+ * redraw.
  */
 export const useStateRegistration = <S extends z.infer<typeof stateZ>>(
   ctx: aether.Context,
   prev: Registration | undefined,
   leaf: StatefulLeaf<S>,
   source: telem.Source<unknown>,
+  onTransition?: () => void,
 ): Registration =>
   useRegistration(
     ctx,
@@ -236,46 +231,13 @@ export const useStateRegistration = <S extends z.infer<typeof stateZ>>(
     {
       timeout: () => leaf.state.stalenessTimeout,
       stale: () => leaf.state.stale,
-      onChange: (stale) => leaf.setState((p) => ({ ...p, stale })),
-    },
-    source,
-  );
-
-/** The leaf surface {@link useInternalRegistration} drives. */
-interface InternalLeaf {
-  readonly state: z.infer<typeof configZ>;
-  readonly internal: { stale: boolean };
-}
-
-/**
- * Registers a source that keeps staleness in `internal.stale`, off the state that
- * crosses to the DOM. See {@link useRegistration} for reuse semantics.
- * @param onTransition - Runs after each transition. A component that draws itself must
- * ask for a repaint here: with the source quiet, nothing else asks the canvas to
- * redraw.
- */
-export const useInternalRegistration = (
-  ctx: aether.Context,
-  prev: Registration | undefined,
-  leaf: InternalLeaf,
-  source: telem.Source<unknown>,
-  onTransition: () => void,
-): Registration => {
-  leaf.internal.stale ??= false;
-  return useRegistration(
-    ctx,
-    prev,
-    {
-      timeout: () => leaf.state.stalenessTimeout,
-      stale: () => leaf.internal.stale,
       onChange: (stale) => {
-        leaf.internal.stale = stale;
-        onTransition();
+        leaf.setState((p) => ({ ...p, stale }));
+        onTransition?.();
       },
     },
     source,
   );
-};
 
 /**
  * Resolves the color that stale content renders in.

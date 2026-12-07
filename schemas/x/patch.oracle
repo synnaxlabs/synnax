@@ -52,7 +52,10 @@ Remove struct {
         @doc value "is the path to the list or object."
     }
     key    string   {
-        @doc value "is the key of the list entry or the name of the object field."
+        @doc value """
+            is the key of the list entry or the name of the object field. The key of a
+            string entry is the string.
+        """
     }
     guards Guard[] = [] {
         @doc value "are the variant guards for the path."
@@ -66,7 +69,10 @@ Insert struct {
         @doc value "is the path to the list."
     }
     value  any      {
-        @doc value        "is the new entry. It is an object with a string key."
+        @doc value        """
+            is the new entry: an object with a string key, or a string that is its own
+            key.
+        """
         @py optional
         @ts preserve_case
     }

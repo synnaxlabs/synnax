@@ -9,7 +9,7 @@
 
 import { color } from "@synnaxlabs/x";
 import { act, renderHook } from "@testing-library/react";
-import { type PropsWithChildren, type ReactElement } from "react";
+import type { PropsWithChildren, ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Theming } from "@/theming";
@@ -32,6 +32,13 @@ describe("Theming", () => {
     expect(result.current.theme.name).toBe("Synnax Dark");
     act(() => result.current.toggleTheme());
     expect(result.current.theme.name).toBe("Synnax Light");
+  });
+
+  it("should switch the theme at once where view transitions are missing", () => {
+    expect("startViewTransition" in document).toBe(false);
+    const { result } = renderTheming();
+    act(() => result.current.toggleTheme());
+    expect(document.documentElement.classList).toContain("lyra-theme-synnax-light");
   });
 
   it("should apply an override to both variants and keep their keys", () => {

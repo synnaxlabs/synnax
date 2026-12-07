@@ -9,16 +9,19 @@
 
 import "@/platform/task/views/Tree.css";
 
-import { type channel } from "@synnaxlabs/client";
+import type { channel } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
-import { type Component } from "@synnaxlabs/lyra/component";
+import type { Component } from "@synnaxlabs/lyra/component";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree } from "@synnaxlabs/lyra/tree";
 import { Channel } from "@synnaxlabs/pluto";
 import { type deep, primitive, type record } from "@synnaxlabs/x";
-import { type ReactElement, type ReactNode } from "react";
+import type { ReactElement, ReactNode, Ref } from "react";
 
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
@@ -37,16 +40,23 @@ export interface ChannelIconProps {
   channel: deep.Target<channel.Key>;
   /** Deploying the task skips the channel. */
   skipped: boolean;
+  /** Deploying the task replaces the channel with a new one. */
+  replaced?: boolean;
+  /** The stored channel that deploying keeps when the form has none, or 0. */
+  stored?: channel.Key;
 }
 
 /** Marks a tree item whose channel deploying creates, or whose channel is gone. */
 export const ChannelIcon = ({
   channel,
   skipped,
+  replaced = false,
+  stored = 0,
 }: ChannelIconProps): ReactElement | null => {
-  const key = Form.useFieldValue(channel);
+  const own = Form.useFieldValue(channel);
+  const key = primitive.isNonZero(own) ? own : stored;
   const result = Channel.useResultName(primitive.isNonZero(key) ? { key } : null);
-  if (!primitive.isNonZero(key))
+  if (replaced || !primitive.isNonZero(key))
     return skipped ? null : (
       <Message
         variant="info"
@@ -67,6 +77,20 @@ export const ChannelIcon = ({
     </Message>
   );
 };
+
+export interface TreeErrorProps {
+  message: string;
+  description: string;
+}
+
+/** Marks a tree item with an error, which its tooltip explains. */
+export const TreeError = ({ message, description }: TreeErrorProps): ReactElement => (
+  <Message variant="error" message={message} description={description}>
+    <Status.Indicator variant="error" role="img" aria-label={message}>
+      <Icon.Warning />
+    </Status.Indicator>
+  </Message>
+);
 
 export interface TreeGroupItemProps extends Tree.ItemRenderProps<string> {
   /** Names the group. */
@@ -98,7 +122,9 @@ export const TreeGroupItem = ({
       off && CSS.M("off"),
     )}
   >
-    {label}
+    <Flex.Box x align="center" gap="small" className={CSS.BE("group-item", "label")}>
+      {label}
+    </Flex.Box>
     {channel != null && <ChannelIcon channel={channel} skipped={off} />}
     {children}
   </Tree.Item>
@@ -115,6 +141,10 @@ export interface TreeFieldItemProps extends Tree.ItemRenderProps<string> {
   off: boolean;
   /** Deploying the task skips the channel. */
   skipped: boolean;
+  /** Deploying the task replaces the channel with a new one. */
+  replaced?: boolean;
+  /** The stored channel that deploying keeps when the form has none, or 0. */
+  stored?: channel.Key;
   /** Trails the label, such as an enabled checkbox. */
   children?: ReactNode;
 }
@@ -126,6 +156,8 @@ export const TreeFieldItem = ({
   channel,
   off,
   skipped,
+  replaced,
+  stored,
   children,
   ...props
 }: TreeFieldItemProps): ReactElement => (
@@ -139,12 +171,21 @@ export const TreeFieldItem = ({
     >
       {label === "" ? emptyLabel : label}
     </Text.Text>
-    {channel != null && <ChannelIcon channel={channel} skipped={skipped} />}
+    {channel != null && (
+      <ChannelIcon
+        channel={channel}
+        skipped={skipped}
+        replaced={replaced}
+        stored={stored}
+      />
+    )}
     {children}
   </Tree.Item>
 );
 
 export interface TreeListProps extends Tree.UseReturn<string> {
+  /** The tree, which takes focus for its items. */
+  ref?: Ref<HTMLDivElement>;
   onSelect: Tree.TreeProps<string, record.Keyed<string>>["onSelect"];
   /** The menu of a right click on the selected items. */
   menu: Component.RenderProp<Menu.ContextMenuMenuProps>;
@@ -153,6 +194,9 @@ export interface TreeListProps extends Tree.UseReturn<string> {
   /** Labels the add button under the tree: "Add endpoint". */
   addLabel: string;
   onAdd: () => void;
+  addDisabled?: boolean;
+  /** Set, turns off the add button and says why. */
+  addDisabledReason?: string;
   children: Component.RenderProp<Tree.ItemRenderProps<string>>;
 }
 
@@ -167,6 +211,8 @@ export const TreeList = ({
   emptyMessage,
   addLabel,
   onAdd,
+  addDisabled = false,
+  addDisabledReason,
   children,
   ...props
 }: TreeListProps): ReactElement => {
@@ -191,6 +237,8 @@ export const TreeList = ({
         <Button.CreateListItem
           size="small"
           onClick={onAdd}
+          disabled={addDisabled || addDisabledReason != null}
+          tooltip={addDisabledReason}
           className={CSS.BE("panes", "create")}
         >
           {addLabel}

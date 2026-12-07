@@ -11,25 +11,13 @@
 
 import reactRenderer from "@astrojs/react/server.js";
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
-import { type Element, type Properties, type Root } from "hast";
+import type { Element, Properties, Root } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { describe, expect, it } from "vitest";
 
 import DownloadButton from "@/components/desktop/DownloadButton.astro";
+import { elements, text } from "@/testutil/hast";
 import { type Release, Releases } from "@/util/releases";
-
-const elements = (node: Root | Element): Element[] =>
-  node.children.flatMap((child) =>
-    child.type === "element" ? [child, ...elements(child)] : [],
-  );
-
-const text = (node: Element): string =>
-  node.children
-    .map((child) =>
-      child.type === "text" ? child.value : child.type === "element" ? text(child) : "",
-    )
-    .join("")
-    .trim();
 
 const RELEASES: Release[] = [
   {

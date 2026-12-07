@@ -19,7 +19,7 @@ import { Tag } from "@synnaxlabs/lyra/tag";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Label, Status } from "@synnaxlabs/pluto";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { Button } from "@/platform/button";
 import { CSS } from "@/platform/css";
@@ -85,13 +85,7 @@ export const Item = (props: ItemProps): ReactElement | null => {
           </Tag.Tags>
         )}
         <Text.Text x>
-          <Telem.Text.TimeSpanSince
-            el="span"
-            level="p"
-            color="gray"
-            format="semantic"
-            variant="code"
-          >
+          <Telem.Text.TimeSpanSince el="span" level="p" color="gray" format="semantic">
             {time}
           </Telem.Text.TimeSpanSince>
           <Icon.Time color={9} />

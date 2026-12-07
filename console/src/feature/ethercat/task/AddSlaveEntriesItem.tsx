@@ -7,15 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type ethercat } from "@synnaxlabs/client";
+import type { ethercat } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { type deep, primitive } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import type { deep } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
-import { useResultSlave } from "@/feature/ethercat/device/queries";
-import { type SlaveDevice } from "@/feature/ethercat/device/types";
+import { useRetrieve } from "@/feature/ethercat/slave/queries";
 import {
   addressKey,
   type Channel,
@@ -24,7 +23,7 @@ import {
   type PDOType,
   usableEntries,
 } from "@/feature/ethercat/task/types";
-import { type Task } from "@/platform/task";
+import type { Task } from "@/platform/task";
 
 export interface AddSlaveEntriesItemProps<
   C extends Channel,
@@ -34,7 +33,7 @@ export interface AddSlaveEntriesItemProps<
   /** The entries to add: inputs for a read task, outputs for a write task. */
   pdoType: PDOType;
   /** Creates a channel bound to one entry of the slave. */
-  createChannel: (slave: SlaveDevice, entry: ethercat.PDOEntry) => C;
+  createChannel: (slave: ethercat.slave.Slave, entry: ethercat.PDOEntry) => C;
 }
 
 /**
@@ -49,17 +48,15 @@ export const AddSlaveEntriesItem = <C extends Channel>({
   pdoType,
   createChannel,
 }: AddSlaveEntriesItemProps<C>): ReactElement | null => {
-  const device = keys.length === 1 ? (channels[0]?.device ?? "") : "";
-  const { data: slave } = useResultSlave(
-    primitive.isZero(device) ? null : { key: device },
-  );
+  const device = keys.length === 1 ? channels[0]?.device : undefined;
+  const { data: slave } = useRetrieve(device == null ? null : { key: device });
   const all = Form.useFieldValue(path);
   const { push } = Form.useFieldListUtils(path);
   if (slave == null) return null;
   const used = new Set(
     all.flatMap((ch) => (ch.device === device && hasEntry(ch) ? [addressKey(ch)] : [])),
   );
-  const unused = usableEntries(slave.properties, pdoType).filter(
+  const unused = usableEntries(slave, pdoType).filter(
     (entry) => !used.has(addressKey(entry)),
   );
   if (unused.length === 0) return null;

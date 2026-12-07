@@ -31,7 +31,7 @@ export const formatValue = (value: unknown): string => {
   }
 };
 
-const QUOTE_REGEX = /["\t,\n]|^\s|\s$/;
+const QUOTE_REGEX = /["\t,\r\n]|^\s|\s$/;
 
 const maybeEscapeField = (field: string): string => {
   if (!QUOTE_REGEX.test(field)) return field;
@@ -93,7 +93,7 @@ export const parseBlock = (
     fields = [];
   };
   for (let i = 0; i < data.length; i++) {
-    const char = data[i];
+    const char = data.charAt(i);
     if (quoted && char === '"' && data[i + 1] === '"') {
       addQuoted('"');
       i++;

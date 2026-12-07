@@ -23,6 +23,9 @@ type throttle struct {
 	confluence.LinearTransform[Response, Response]
 	fr   frame.Frame
 	rate telem.Rate
+	// applied is the Applied of the responses that fr buffers, which all carry the same
+	// total.
+	applied int
 }
 
 func newThrottle(cfg Config) responseSegment {
@@ -57,7 +60,8 @@ func (t *throttle) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	}, o.Signal...)
 }
 
-// flush sends the buffered frame, if it holds any samples, and starts a new buffer.
+// flush sends the buffered frame, if it holds any samples, with the Applied of the
+// responses it buffers, and starts a new buffer.
 func (t *throttle) flush(sCtx signal.Context) error {
 	if t.fr.Len() == 0 {
 		return nil
@@ -65,7 +69,7 @@ func (t *throttle) flush(sCtx signal.Context) error {
 	if err := signal.SendUnderContext(
 		sCtx,
 		t.Out.Inlet(),
-		Response{Frame: t.fr},
+		Response{Frame: t.fr, Applied: t.applied},
 	); err != nil {
 		return err
 	}
@@ -73,15 +77,21 @@ func (t *throttle) flush(sCtx signal.Context) error {
 	return nil
 }
 
-// handle forwards acks and the first empty response, and buffers the frame of any
-// other response. It returns false when the inlet is closed.
+// handle forwards acks, missed markers, and the first empty response, and buffers the
+// frame of any other response. It flushes the buffer before an ack, a missed marker, or
+// a response whose Applied counts a key update that the buffer's does not, so a frame
+// from before the update never takes its Applied. It returns false when the inlet is
+// closed.
 func (t *throttle) handle(
 	sCtx signal.Context,
 	res Response,
 	ok bool,
 	first *bool,
 ) (bool, error) {
-	if ok && res.Ack {
+	if ok && (res.Ack || res.Missed) {
+		if err := t.flush(sCtx); err != nil {
+			return false, err
+		}
 		return true, signal.SendUnderContext(sCtx, t.Out.Inlet(), res)
 	}
 	if *first && res.Frame.Empty() {
@@ -92,6 +102,12 @@ func (t *throttle) handle(
 	}
 	if !ok {
 		return false, nil
+	}
+	if res.Applied > t.applied {
+		if err := t.flush(sCtx); err != nil {
+			return false, err
+		}
+		t.applied = res.Applied
 	}
 	t.fr = t.fr.Extend(res.Frame)
 	return true, nil

@@ -10,12 +10,37 @@
 #pragma once
 
 #include <filesystem>
+#include <utility>
 
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/fs/file.h"
 
 namespace driver::rack::state {
 /// @brief the state directory of the computer, which the Driver service reads.
 std::filesystem::path machine_dir();
+
+/// @brief the directory of the state file of the computer. On Linux, a subdirectory of
+/// machine_dir that the service user owns, so the service can replace the file.
+/// Elsewhere, machine_dir.
+std::filesystem::path machine_file_dir();
+
+/// @brief moves the state file at from to to, and creates the directory of to for the
+/// owner alone if it is missing. Does nothing when from does not exist. Keeps to and
+/// leaves from when both exist. The move is a rename, so it keeps the data, owner, and
+/// mode of the file, and an interrupted move leaves the file at one of the two paths.
+x::errors::Error
+migrate(const std::filesystem::path &from, const std::filesystem::path &to);
+
+/// @brief returns a hook that gives each file and directory that the Driver creates in
+/// dir to the owner of dir, so the service user can open what a run as root creates.
+/// The hook does nothing unless root is true. Does nothing on Windows.
+/// @returns the error of reading the owner of dir.
+std::pair<x::fs::OnCreate, x::errors::Error>
+owner_hook(const std::filesystem::path &dir, bool root);
+
+/// @brief owner_hook for the current process, which gives files away only as root.
+std::pair<x::fs::OnCreate, x::errors::Error>
+owner_hook(const std::filesystem::path &dir);
 
 /// @brief the state directory of the user, or of the user that ran sudo. Empty on
 /// Linux, where every process uses the directory of the computer.

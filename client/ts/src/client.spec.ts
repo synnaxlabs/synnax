@@ -8,13 +8,22 @@
 // included in the file licenses/APL.txt.
 
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer as createHTTPServer } from "node:http";
 import { createServer, type Server } from "node:https";
-import { type AddressInfo } from "node:net";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { trustCA } from "@synnaxlabs/freighter";
+import { type Middleware, trustCA } from "@synnaxlabs/freighter";
 import { TimeSpan, url } from "@synnaxlabs/x";
 import {
   afterAll,
@@ -30,8 +39,9 @@ import {
 import { WebSocketServer } from "ws";
 import { z } from "zod";
 
-import { type connection } from "@/connection";
+import type { connection } from "@/connection";
 import {
+  APIKeyUnavailableError,
   DisconnectedError,
   InvalidCredentialsError,
   Synnax,
@@ -42,6 +52,7 @@ import {
   createTestClient,
   createTestClientWithPolicy,
   TEST_CREDENTIALS,
+  testCoreAddress,
 } from "@/testutil";
 import { Transport } from "@/transport";
 
@@ -74,7 +85,6 @@ describe("constructor", () => {
     expect(client.params).toMatchObject({
       host: "core.env",
       port: 9091,
-      apiKey: "syk_env",
       secure: true,
     });
     await client.close();
@@ -85,7 +95,6 @@ describe("constructor", () => {
     expect(client.params).toMatchObject({
       host: "rig",
       port: 1,
-      apiKey: "syk_env",
       secure: true,
     });
     await client.close();
@@ -96,6 +105,8 @@ describe("constructor", () => {
     const home = mkdtempSync(join(tmpdir(), "synnax-home-"));
     vi.stubEnv("HOME", home);
     vi.stubEnv("USERPROFILE", home);
+    vi.stubEnv("LOCALAPPDATA", join(home, "AppData", "Local"));
+    vi.stubEnv("XDG_CONFIG_HOME", join(home, ".config"));
     try {
       expect(() => new Synnax()).toThrow(ValidationError);
       expect(() => new Synnax()).toThrow(/^give a host, or set SYNNAX_HOST$/);
@@ -104,6 +115,113 @@ describe("constructor", () => {
     }
   });
 });
+
+describe.skipIf(process.platform === "win32")("constructor with Synnax Desktop", () => {
+  let home: string;
+
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), "synnax-home-"));
+    vi.stubEnv("SYNNAX_HOST", "");
+    vi.stubEnv("SYNNAX_API_KEY", "");
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("XDG_CONFIG_HOME", join(home, ".config"));
+    mkdirSync(join(home, ".synnax"));
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true });
+  });
+
+  // Saves a desktop.json for the Core at the address, with a helper that runs script.
+  const writeDesktop = (
+    script: string | null,
+    { host, port }: { host: string; port: number } = { host: "127.0.0.1", port: 1 },
+  ): void => {
+    const helper = join(home, "synnax-desktop-key");
+    if (script != null) {
+      writeFileSync(helper, `#!/bin/sh\n${script}\n`);
+      chmodSync(helper, 0o755);
+    }
+    writeFileSync(
+      join(home, ".synnax", "desktop.json"),
+      JSON.stringify({ host, port, secure: false, api_key_helper: helper }),
+    );
+  };
+
+  const createClient = (): Synnax =>
+    new Synnax({ retry: FAST_RETRY, onRetry: () => {}, onInternalError: () => {} });
+
+  it("should run the key helper without blocking other tasks", async () => {
+    const started = join(home, "started");
+    writeDesktop(`touch ${started}\nsleep 1\necho syk_slow`);
+    const start = performance.now();
+    const client = createClient();
+    expect(performance.now() - start).toBeLessThan(500);
+    let ticks = 0;
+    const timer = setInterval(() => (ticks += 1), 10);
+    const request = client.channels.retrieve("ch").catch(() => {});
+    await expect.poll(() => existsSync(started)).toBe(true);
+    const before = ticks;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    clearInterval(timer);
+    expect(ticks).toBeGreaterThan(before);
+    await request;
+    await client.close();
+  });
+
+  it("should reject the first request with the error of the helper", async () => {
+    writeDesktop("echo 'no keychain' >&2\nexit 1", testCoreAddress());
+    const client = createClient();
+    await expect(client.channels.retrieve("ch")).rejects.toThrow(
+      new APIKeyUnavailableError("no keychain"),
+    );
+    await expect.poll(() => reasonOf(client.connection.status)).toEqual("auth");
+    await client.close();
+  });
+
+  it("should connect once the helper gives a key after it failed", async () => {
+    const owner = createTestClient();
+    const { token, key } = await owner.auth.apiKeys.create({ name: "desktop" });
+    const ready = join(home, "ready");
+    writeDesktop(`[ -f ${ready} ] || exit 1\necho ${token}`, testCoreAddress());
+    const client = createClient();
+    await expect(client.connect()).rejects.toThrow(APIKeyUnavailableError);
+    writeFileSync(ready, "");
+    await expect(client.connect()).resolves.toBeDefined();
+    await client.close();
+    await owner.auth.apiKeys.delete(key.key);
+  });
+
+  it("should tell the user to open Synnax Desktop when its helper is gone", async () => {
+    writeDesktop(null);
+    const client = createClient();
+    await expect(client.channels.retrieve("ch")).rejects.toThrow(
+      "Synnax Desktop is not running. Open it and try again.",
+    );
+    await client.close();
+  });
+
+  it("should stop the helper when the client closes", async () => {
+    const started = join(home, "started");
+    writeDesktop(`touch ${started}\nsleep 10\necho syk_slow`);
+    const client = createClient();
+    const request = client.channels.retrieve("ch").catch(() => {});
+    await expect.poll(() => existsSync(started)).toBe(true);
+    const start = performance.now();
+    await client.close();
+    await request;
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(client.auth.session).toBeUndefined();
+  });
+});
+
+const CODE = {
+  provider: "idp",
+  code: "code",
+  verifier: "verifier",
+  redirectUri: "http://127.0.0.1:4242/callback",
+};
 
 // Writes a test CA and a certificate for 127.0.0.1 that the CA signs.
 const createCertificates = (dir: string): void => {
@@ -136,6 +254,101 @@ describe("constructor with caCert", () => {
     expect(
       () => new Synnax({ host: "localhost", port: 9090, secure: false, caCert: PEM }),
     ).toThrow("caCert requires secure; leave secure out or set it to true");
+  });
+
+  it("should use TLS when nothing gives secure", async () => {
+    const client = new Synnax({ host: "localhost", port: 9090 });
+    expect(client.params.secure).toBe(true);
+    await client.close();
+  });
+
+  it("should not use TLS with secure false", async () => {
+    const client = new Synnax({ host: "localhost", port: 9090, secure: false });
+    expect(client.params.secure).toBe(false);
+    await client.close();
+  });
+
+  it("should name a Core that does not use TLS when secure is left out", async () => {
+    const server = createHTTPServer((_, res) => res.end());
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (address == null || typeof address === "string") throw new Error("no port");
+    const { port } = address;
+    const client = new Synnax({
+      host: "127.0.0.1",
+      port,
+      ...TEST_CREDENTIALS,
+      retry: FAST_RETRY,
+      onRetry: () => {},
+      onInternalError: () => {},
+    });
+    await expect(client.channels.retrieve(["ch"])).rejects.toThrow(
+      `The Core at 127.0.0.1:${port} does not use TLS. If it runs with --insecure, ` +
+        "set secure: false or SYNNAX_SECURE=false.",
+    );
+    await client.close();
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  it("should name an insecure Core when secure is left out", async () => {
+    const { host, port } = testCoreAddress();
+    const client = new Synnax({
+      host,
+      port,
+      ...TEST_CREDENTIALS,
+      retry: FAST_RETRY,
+      onRetry: () => {},
+      onInternalError: () => {},
+    });
+    await expect(client.channels.retrieve(["ch"])).rejects.toThrow(
+      `The Core at ${host}:${port} does not use TLS. If it runs with --insecure, ` +
+        "set secure: false or SYNNAX_SECURE=false.",
+    );
+    await client.close();
+  });
+
+  it("should reject an OpenID Connect code given with an API key", () => {
+    expect(
+      () => new Synnax({ host: "localhost", port: 9090, apiKey: "syk", oidc: CODE }),
+    ).toThrow(
+      "Give one of a username and password, an API key, or an OpenID Connect code",
+    );
+  });
+
+  it("should not fill SYNNAX_API_KEY in next to an OpenID Connect code", async () => {
+    vi.stubEnv("SYNNAX_API_KEY", "syk_env");
+    const logins: string[] = [];
+    const server = createHTTPServer((req, res) => {
+      let body = "";
+      req.on("data", (chunk: Buffer) => (body += chunk.toString()));
+      req.on("end", () => {
+        if (req.url === "/api/v1/auth/session/create") logins.push(body);
+        res.statusCode = 500;
+        res.end();
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (address == null || typeof address === "string") throw new Error("no port");
+    const client = new Synnax({
+      host: "127.0.0.1",
+      port: address.port,
+      secure: false,
+      oidc: CODE,
+      retry: FAST_RETRY,
+      onRetry: () => {},
+      onInternalError: () => {},
+    });
+    await client.channels.retrieve(["ch"]).catch(() => {});
+    await client.close();
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    expect(logins.length).toBeGreaterThan(0);
+    logins.forEach((login) => {
+      expect(login).toContain('"oidc"');
+      expect(login).not.toContain("syk_env");
+    });
   });
 
   it("should use TLS for a CA certificate with SYNNAX_SECURE false", async () => {
@@ -302,6 +515,25 @@ describe("connect", () => {
     await client.close();
   });
 
+  it("should recover from an auth failure by resuming another client's session", async () => {
+    const other = createTestClient();
+    await other.connect();
+    const token = other.auth.token;
+    if (token == null) throw new Error("not logged in");
+    const client = createTestClient({ password: "definitely-wrong" });
+    await expect(client.connect()).rejects.toThrow(InvalidCredentialsError);
+    expect(reasonOf(client.connection.status)).toEqual("auth");
+    client.resume(token);
+    const state = await client.connect();
+    expect(state.variant).toEqual("success");
+    expect(client.auth.token).toEqual(token);
+    expect(client.auth.session?.key).toEqual(other.auth.session?.key);
+    await client.close();
+    // a resumed session stays open for the client that opened it
+    expect((await other.connect()).variant).toEqual("success");
+    await other.close();
+  });
+
   it("should reject bad credentials without a change stream", async () => {
     const client = createTestClient({ password: "definitely-wrong", cache: false });
     await expect(client.connect()).rejects.toThrow(InvalidCredentialsError);
@@ -330,6 +562,16 @@ describe("connect", () => {
   });
 });
 
+describe("middleware", () => {
+  it("should run the middleware on each request", async () => {
+    const middleware = vi.fn<Middleware>(async (ctx, next) => await next(ctx));
+    const client = createTestClient({ middleware: [middleware] });
+    await client.channels.retrieve(["no-such-channel"]);
+    const targets = middleware.mock.calls.map(([ctx]) => ctx.target);
+    expect(targets.some((t) => t.endsWith("/channel/retrieve"))).toBe(true);
+  });
+});
+
 describe("denied change stream", () => {
   it("should connect with a warning when the user cannot stream changes", async () => {
     const root = createTestClient();
@@ -346,7 +588,7 @@ describe("denied change stream", () => {
     // the reads the user is allowed to make still work
     const created = await root.labels.create({
       name: "denied-stream",
-      color: "#000000",
+      color: { type: "fixed", value: "#000000" },
     });
     await expect(restricted.labels.retrieve(created.key)).resolves.toMatchObject({
       key: created.key,
@@ -385,6 +627,23 @@ describe("short circuit", () => {
   });
 });
 
+describe("logout", () => {
+  it.each([
+    ["a password", { username: "synnax", password: "secret" }],
+    ["an API key", { apiKey: "secret" }],
+    ["a token", { token: "secret" }],
+    ["an OpenID Connect code", { oidc: { ...CODE, code: "secret" } }],
+  ])("should keep no copy of %s on the client", async (_, given) => {
+    const client = new Synnax({ host: "localhost", port: 9090, ...given });
+    await client.auth.logOut();
+    const text = JSON.stringify(client.params, (_, v: unknown) =>
+      typeof v === "bigint" ? v.toString() : v,
+    );
+    expect(text).not.toContain("secret");
+    await client.close();
+  });
+});
+
 describe("close", () => {
   // The test harness closes every client again at file end, so a spy left
   // rejecting would fail the whole suite from afterAll.
@@ -395,11 +654,19 @@ describe("close", () => {
   it("should not wait past the deadline for a logout the Core never answers", async () => {
     const client = createTestClient();
     await client.connect();
-    vi.spyOn(client.auth, "logout").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(client.auth, "logOut").mockReturnValue(new Promise(() => {}));
     const start = performance.now();
     await client.close();
     expect(performance.now() - start).toBeLessThan(5000);
   }, 10_000);
+
+  it("should close the client at the end of an await using block", async () => {
+    const client = createTestClient();
+    {
+      await using _ = client;
+    }
+    expect(client.connection.status.variant).toEqual("disabled");
+  });
 
   it("should settle the connection status on disabled", async () => {
     const client = createTestClient();

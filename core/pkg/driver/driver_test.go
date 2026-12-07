@@ -150,6 +150,24 @@ func (r racingFS) Rename(oldPath, newPath string) error {
 	return fstestutil.ErrFault
 }
 
+var _ = Describe("AllIntegrations", func() {
+	It("Should hold every integration that a Driver build can run", func() {
+		Expect(driver.AllIntegrations).To(ConsistOf(
+			"arc",
+			"ethercat",
+			"file",
+			"http",
+			"labjack",
+			"modbus",
+			"ni",
+			"opc",
+			"serial",
+			"tcp",
+			"udp",
+		))
+	})
+})
+
 var _ = Describe("Open", func() {
 	Describe("contract", func() {
 		It("Should return a non-nil driver on success", func(ctx SpecContext) {
@@ -259,6 +277,27 @@ var _ = Describe("Open", func() {
 		)
 
 		It(
+			"Should log a temp file of a run that it cannot remove",
+			func(ctx SpecContext) {
+				Expect(os.Setenv("MOCK_REMOVE_CONFIG", "1")).To(Succeed())
+				defer func() { Expect(os.Unsetenv("MOCK_REMOVE_CONFIG")).To(Succeed()) }()
+				Expect(os.Setenv("MOCK_FAIL_START", "1")).To(Succeed())
+				defer func() { Expect(os.Unsetenv("MOCK_FAIL_START")).To(Succeed()) }()
+				logger, buffer := newTestLogger()
+				Expect(driver.Open(ctx, mockConfig(logger), driver.Config{
+					StartTimeout: 500 * time.Millisecond,
+					StopTimeout:  500 * time.Millisecond,
+				})).Error().To(MatchError(
+					"embedded Driver did not start: startup failure",
+				))
+				Eventually(buffer.String).Should(SatisfyAll(
+					ContainSubstring("failed to remove Driver file"),
+					ContainSubstring("config.json"),
+				))
+			},
+		)
+
+		It(
 			"Should report a timeout for a Driver that logs an error and does not exit",
 			func(ctx SpecContext) {
 				Expect(os.Setenv("MOCK_LOG_ERROR", "1")).To(Succeed())
@@ -305,6 +344,16 @@ var _ = Describe("Open", func() {
 				Expect(d).To(BeNil())
 			},
 		)
+
+		It("Should refuse a secrets folder that is not an absolute path", func(
+			ctx SpecContext,
+		) {
+			logger, _ := newTestLogger()
+			cfgs := []driver.Config{mockConfig(logger), {SecretsDir: "secrets"}}
+			Expect(driver.Open(ctx, cfgs...)).Error().To(MatchError(
+				ContainSubstring("secrets_dir: must be an absolute path"),
+			))
+		})
 
 		It("Should return a non-nil driver when disabled", func(ctx SpecContext) {
 			logger, _ := newTestLogger()
@@ -470,6 +519,32 @@ var _ = Describe("Open", func() {
 				"GRPC_DEFAULT_SSL_ROOTS_FILE_PATH=" + anchorFile,
 			))
 			Expect(d.Close()).To(Succeed())
+		})
+
+		It("Should give the Driver the secrets folder of its rack", func(
+			ctx SpecContext,
+		) {
+			logger, _ := newTestLogger()
+			dir := GinkgoT().TempDir()
+			secrets := GinkgoT().TempDir()
+			d := openMockDriver(ctx, logger, driver.Config{
+				ParentDirname: dir,
+				SecretsDir:    secrets,
+			})
+			cfg := readDriverConfig(dir)
+			Expect(d.Close()).To(Succeed())
+			Expect(cfg).To(HaveKeyWithValue("secrets_dir", secrets))
+		})
+
+		It("Should give the Driver no secrets folder when none is set", func(
+			ctx SpecContext,
+		) {
+			logger, _ := newTestLogger()
+			dir := GinkgoT().TempDir()
+			d := openMockDriver(ctx, logger, driver.Config{ParentDirname: dir})
+			cfg := readDriverConfig(dir)
+			Expect(d.Close()).To(Succeed())
+			Expect(cfg).ToNot(HaveKey("secrets_dir"))
 		})
 
 		It("Should give the Driver an API key for its rack", func(ctx SpecContext) {
@@ -704,15 +779,22 @@ func readSavedKey(keyDir string) string {
 	return string(MustSucceed(fs.ReadFile(os.DirFS(keyDir), "embedded-driver-key")))
 }
 
-// readDriverConnection returns the connection block of the config file the Driver was
-// started with. It must be called while the Driver is running, since the file is
-// removed once the process exits.
-func readDriverConnection(parentDirname string) map[string]any {
+// readDriverConfig returns the config file the Driver was started with. It must be
+// called while the Driver is running, since the file is removed once the process
+// exits.
+func readDriverConfig(parentDirname string) map[string]any {
 	GinkgoHelper()
 	b := MustSucceed(fs.ReadFile(os.DirFS(parentDirname), "driver/config.json"))
 	var cfg map[string]any
 	Expect(json.Unmarshal(b, &cfg)).To(Succeed())
-	conn, ok := cfg["connection"].(map[string]any)
+	return cfg
+}
+
+// readDriverConnection returns the connection block of the config file the Driver was
+// started with, under the same rule as readDriverConfig.
+func readDriverConnection(parentDirname string) map[string]any {
+	GinkgoHelper()
+	conn, ok := readDriverConfig(parentDirname)["connection"].(map[string]any)
 	Expect(ok).To(BeTrue())
 	return conn
 }
@@ -742,6 +824,7 @@ var _ = Describe("license", func() {
 			activate(ctx, svc)
 			d := openMockDriver(ctx, logger, driver.Config{License: svc})
 			activate(ctx, svc)
+			Eventually(countStarts(buffer)).Should(Equal(1))
 			Consistently(countStarts(buffer), 500*time.Millisecond).Should(Equal(1))
 			Expect(d.Close()).To(Succeed())
 		},

@@ -10,23 +10,46 @@
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { LinePlot, Viewport } from "@synnaxlabs/pluto";
 import { location } from "@synnaxlabs/x";
-import { memo, type ReactElement } from "react";
+import type { ReactElement } from "react";
 
+import { Hold } from "@/feature/lineplot/hold";
 import { CSS } from "@/platform/css";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
-export const HOLD_TRIGGER: Triggers.Trigger = ["H"];
+const BreaksToggle = (): ReactElement => {
+  const key = LinePlot.useKey();
+  const breaksHidden = Session.LinePlot.useSelectBreaksHidden();
+  const dispatch = Session.useDispatch();
+  const handleChange = (shown: boolean): void => {
+    dispatch(Session.LinePlot.setBreaksHidden({ key, hidden: !shown }));
+  };
+  return (
+    <Button.Toggle
+      value={!breaksHidden}
+      onChange={handleChange}
+      size="small"
+      tooltip={`${breaksHidden ? "Show" : "Hide"} breaks`}
+      tooltipLocation={location.BOTTOM_LEFT}
+    >
+      <Icon.SplitX />
+    </Button.Toggle>
+  );
+};
 
 export interface ControlsProps {
   hasAnnotations: boolean;
+  hasBreaks: boolean;
 }
 
-export const Controls = memo(({ hasAnnotations }: ControlsProps): ReactElement => {
+export const Controls = ({
+  hasAnnotations,
+  hasBreaks,
+}: ControlsProps): ReactElement => {
   const key = LinePlot.useKey();
   const { enableTooltip, clickMode, hold } = Session.LinePlot.useSelectControlState();
   const annotationsVisible = Session.LinePlot.useSelectAnnotationsVisible();
@@ -66,7 +89,7 @@ export const Controls = memo(({ hasAnnotations }: ControlsProps): ReactElement =
     dispatch(Session.LinePlot.setMeasureMode({ key, mode: "two" }));
   };
 
-  const triggers = Viewport.DEFAULT_TRIGGERS[mode];
+  const gestures = Viewport.DEFAULT_GESTURES[mode];
 
   return (
     <Vis.Controls>
@@ -74,7 +97,7 @@ export const Controls = memo(({ hasAnnotations }: ControlsProps): ReactElement =
         <Viewport.SelectMode
           value={mode}
           onChange={handleModeChange}
-          triggers={triggers}
+          gestures={gestures}
           tooltipLocation={location.BOTTOM_LEFT}
         />
         <Button.Button
@@ -83,7 +106,10 @@ export const Controls = memo(({ hasAnnotations }: ControlsProps): ReactElement =
           tooltip={
             <Text.Text level="small" color={11}>
               Reset zoom
-              <Triggers.Text trigger={triggers.modes.zoomReset[0]} el="span" />
+              <Shortcut.Text
+                binding={Viewport.bindingOf(gestures.zoomReset[0])}
+                el="span"
+              />
             </Text.Text>
           }
           size="small"
@@ -110,6 +136,7 @@ export const Controls = memo(({ hasAnnotations }: ControlsProps): ReactElement =
             <Icon.Range />
           </Button.Toggle>
         )}
+        {hasBreaks && <BreaksToggle />}
         <Button.Toggle
           value={clickMode != null}
           tooltip={`${clickMode != null ? "Close" : "Open"} measure tool`}
@@ -128,7 +155,7 @@ export const Controls = memo(({ hasAnnotations }: ControlsProps): ReactElement =
           tooltip={
             <Text.Text level="small" color={11}>
               {`${hold ? "Resume" : "Pause"} live plotting`}
-              <Triggers.Text trigger={HOLD_TRIGGER} level="small"></Triggers.Text>
+              <Shortcut.Text command={Hold.COMMAND} level="small" />
             </Text.Text>
           }
         >
@@ -140,7 +167,15 @@ export const Controls = memo(({ hasAnnotations }: ControlsProps): ReactElement =
           <Button.Toggle
             size="small"
             value={measureMode === "one"}
-            tooltip="Select first point"
+            tooltip={
+              <Shortcut.Text
+                command={LinePlot.Measure.FIRST_POINT_COMMAND}
+                level="small"
+                color={11}
+              >
+                Select first point
+              </Shortcut.Text>
+            }
             tooltipLocation={location.BOTTOM_LEFT}
             onChange={handleSelectFirstPoint}
           >
@@ -150,7 +185,15 @@ export const Controls = memo(({ hasAnnotations }: ControlsProps): ReactElement =
             size="small"
             tooltipLocation={location.BOTTOM_LEFT}
             value={measureMode === "two"}
-            tooltip="Select second point"
+            tooltip={
+              <Shortcut.Text
+                command={LinePlot.Measure.SECOND_POINT_COMMAND}
+                level="small"
+                color={11}
+              >
+                Select second point
+              </Shortcut.Text>
+            }
             onChange={handleSelectSecondPoint}
           >
             2
@@ -159,5 +202,5 @@ export const Controls = memo(({ hasAnnotations }: ControlsProps): ReactElement =
       )}
     </Vis.Controls>
   );
-});
+};
 Controls.displayName = "Controls";

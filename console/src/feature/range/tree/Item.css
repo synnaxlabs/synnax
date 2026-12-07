@@ -110,14 +110,12 @@
 .console-range-item__start {
     flex-shrink: 0;
     width: 19rem;
-    font-variant-numeric: tabular-nums;
 }
 
 .console-range-item__span {
     flex-shrink: 0;
     justify-content: flex-end;
     width: 11rem;
-    font-variant-numeric: tabular-nums;
     text-align: right;
 }
 
@@ -180,5 +178,28 @@
                 transparent calc(0.75rem + 0.5px) 1.5rem
             );
         }
+    }
+}
+
+/* A narrow palette list shortens the start of a range, then hides it. A result has no
+   star or indent, so the start stays longer than in the range list. On hover, a hidden
+   start shows in a tooltip. */
+@container palette-list (width < 60rem) {
+    .console-range-item__start {
+        width: 10rem;
+    }
+
+    .console-range-item__start-full {
+        display: none;
+    }
+
+    .console-range-item__start-compact {
+        display: inline;
+    }
+}
+
+@container palette-list (width < 45rem) {
+    .console-range-item__start {
+        display: none;
     }
 }

@@ -12,14 +12,15 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access } from "@synnaxlabs/pluto";
 
 import { Content } from "@/feature/range/toolbar/Content";
-import { type Nav } from "@/platform/nav";
+import type { Nav } from "@/platform/nav";
 
 export const TOOLBAR: Nav.Toolbar = {
   key: "range",
   icon: <Icon.Range />,
   content: <Content />,
   tooltip: "Ranges",
-  trigger: ["R"],
+  name: "ranges",
+  keys: ["R"],
   initialSize: 300,
   sizeBounds: { lower: 175, upper: 400 },
   useVisible: () => Access.useRetrieveGranted(ranger.TYPE_RESOURCE_ID),

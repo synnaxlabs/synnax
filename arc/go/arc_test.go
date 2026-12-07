@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/stl/channels"
 	"github.com/synnaxlabs/arc/symbol"
+	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -385,6 +386,52 @@ ox_pt_1 -> calc() -> ox_pt_doubled`,
 		Expect(node.Outputs[0].Type).To(Equal(types.I64()))
 		Expect(mod.WASM).ToNot(BeEmpty())
 	})
+
+	DescribeTable(
+		"Should call a built-in function when a channel has its name",
+		func(ctx SpecContext, source string) {
+			resolver := StaticResolver{
+				{
+					Name: "label",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.String()),
+					ID:   1,
+				},
+				{
+					Name: "count",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.I64()),
+					ID:   2,
+				},
+				{
+					Name: "cmd",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.U8()),
+					ID:   3,
+				},
+				{
+					Name: "len",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F32()),
+					ID:   4,
+				},
+				{
+					Name: "set_authority",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F32()),
+					ID:   5,
+				},
+			}
+			root := symbol.NewRoot(resolver, stl.NewSymbols())
+			MustSucceed(arc.CompileText(ctx, arc.Text{Raw: source}, root))
+		},
+		Entry("in a flow expression", `len(label) -> count`),
+		Entry(
+			"in a func body",
+			"func size() {s str} i64 { return len(s) }\nlabel -> size() -> count",
+		),
+		Entry("as a flow node", `cmd -> set_authority(value=200, channel=cmd)`),
+	)
 
 	It("Should compile a three stage sequence", func(ctx SpecContext) {
 		mod := compile(ctx, `
@@ -1111,6 +1158,96 @@ var _ = DescribeTable(
 		"import time\n\ntime.wait(duration=0ms) -> out",
 		"duration must be positive, got 0s",
 	),
+	Entry(
+		"zero interval rate",
+		"import time\n\ntime.interval(period=0hz) -> out",
+		"[E3005]: invalid argument value: period must be positive, got 0s",
+	),
+	Entry(
+		"negative interval rate",
+		"import time\n\ntime.interval(period=-5hz) -> out",
+		"period must be positive, got",
+	),
+	Entry(
+		"interval rate with a period that rounds to zero",
+		"import time\n\ntime.interval(period=3GHz) -> out",
+		"period must be positive, got 0s",
+	),
+)
+
+var _ = DescribeTable(
+	"a rate for a time span input",
+	func(ctx SpecContext, source string) {
+		root := symbol.NewRoot(nil, stl.NewSymbols())
+		root.Parent.AddChild(
+			&symbol.Symbol{
+				Name: "sensor",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.U8()),
+				ID:   1,
+			},
+			&symbol.Symbol{
+				Name: "out",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.U8()),
+				ID:   2,
+			},
+		)
+		Expect(arc.CompileText(ctx, arc.Text{Raw: source}, root)).
+			Error().ToNot(HaveOccurred())
+	},
+	Entry("an interval", "import time\n\ntime.interval(period=10hz) -> out"),
+	Entry("an interval via bare alias", `interval(period=10hz) -> out`),
+	Entry("an interval in kilohertz",
+		"import time\n\ntime.interval(period=1khz) -> out"),
+	Entry("an interval from a cast of a channel",
+		"import time\n\ntime.interval(period=i64 hz(sensor)) -> out"),
+	Entry(
+		"a wait from a cast",
+		"import time\n\ntime.wait(duration=i64 ns(10hz)) -> out",
+	),
+	Entry("a wait from a variable that is a time span",
+		"import time\n\nd i64 ns := 10hz\ntime.wait(duration=d) -> out"),
+	Entry("a stable window from a cast",
+		"import stable\n\nsensor -> stable.for(i64 ns(10hz)) -> out"),
+	Entry("a variable in a function",
+		"func f() i64 ns {\nd i64 ns := 10hz\nreturn d\n}"),
+)
+
+var _ = DescribeTable(
+	"a rate as an argument of a function that is not an interval",
+	func(ctx SpecContext, source, message string) {
+		root := symbol.NewRoot(nil, stl.NewSymbols())
+		root.Parent.AddChild(
+			&symbol.Symbol{
+				Name: "sensor",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.U8()),
+				ID:   1,
+			},
+			&symbol.Symbol{
+				Name: "out",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.U8()),
+				ID:   2,
+			},
+		)
+		Expect(arc.CompileText(ctx, arc.Text{Raw: source}, root)).Error().
+			To(MatchError(ContainSubstring("incompatible dimensions: " + message)))
+	},
+	Entry("a wait", "import time\n\ntime.wait(duration=10hz) -> out",
+		"cannot write hz to parameter 'duration' of 'time.wait' (ns)"),
+	Entry("a wait via bare alias", `wait(10hz) -> out`,
+		"cannot write hz to parameter 'duration' of 'wait' (ns)"),
+	Entry("a stable window", "import stable\n\nsensor -> stable.for(10hz) -> out",
+		"cannot write hz to parameter 'duration' of 'stable.for' (ns)"),
+	Entry("a window average",
+		"import math\n\nsensor -> math.avg(duration=10hz) -> out",
+		"cannot write hz to parameter 'duration' of 'math.avg' (ns)"),
+	Entry("a function",
+		"func hold(t i64 ns) i64 ns {\nreturn t\n}\n"+
+			"func f() i64 ns {\nreturn hold(10hz)\n}",
+		"cannot write hz to parameter 't' of 'hold' (ns)"),
 )
 
 // Boolean expression pipelines: an expression that yields bool (comparison or

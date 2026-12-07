@@ -119,7 +119,7 @@ describe("XY", () => {
     });
     it("should retrun true if the two points are within the given threshold", () => {
       const p = xy.construct([1, 1]);
-      expect(xy.equals(p, [1.1, 1.1], 0.15)).toBeTruthy();
+      expect(xy.equals(p, [1.1, 1.1], 0.15)).toBe(true);
     });
   });
   test("couple", () => {
@@ -167,6 +167,16 @@ describe("XY", () => {
         { x: -1, y: 1 },
         { x: -0, y: 1 },
       ]);
+    });
+
+    it("should return no miters for an empty path", () => {
+      expect(xy.calculateMiters([], 1)).toEqual([]);
+    });
+
+    it("should throw for a path with one point", () => {
+      expect(() => xy.calculateMiters([{ x: 0, y: 0 }], 1)).toThrow(
+        "at least two points",
+      );
     });
   });
 

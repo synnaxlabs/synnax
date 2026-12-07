@@ -11,8 +11,11 @@ package api
 
 import (
 	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/freighter/recovery"
 	"github.com/synnaxlabs/synnax/pkg/api/arc"
+	"github.com/synnaxlabs/synnax/pkg/api/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
@@ -25,10 +28,13 @@ import (
 func NewErrorCodec() *errors.Codec {
 	return errors.NewCodec(
 		freighter.ErrorProvider(),
+		recovery.ErrorProvider(),
 		query.ErrorProvider(),
+		oidc.ErrorProvider(),
 		validate.ErrorProvider(),
 		control.ErrorProvider(),
 		arc.ErrorProvider(),
+		impact.ErrorProvider(),
 		auth.ErrorProvider(),
 		license.ErrorProvider(),
 	)

@@ -13,7 +13,10 @@
       "lyra-icon",
       "lyra-select__dialog"
     ],
-    "console/src/feature/arc/editor/TaskControls.css": ["lyra-btn", "pluto-editor"],
+    "console/src/feature/arc/editor/controls/TaskControls.css": [
+      "lyra-btn",
+      "pluto-editor"
+    ],
     "console/src/feature/arc/editor/toolbar/graph/Toolbar.css": [
       "lyra-input",
       "lyra-list__item",
@@ -28,13 +31,12 @@
       "lyra-tabs__selector"
     ],
     "console/src/feature/lineplot/toolbar/Toolbar.css": ["lyra-list__item"],
-    "console/src/feature/log/toolbar/Toolbar.css": ["lyra-btn"],
     "console/src/feature/opcua/task/Task.css": ["lyra-header"],
     "console/src/feature/panel/Mosaic.css": [
       "lyra--center",
       "pluto-panel-mosaic--overlaid"
     ],
-    "console/src/feature/panel/MovePicker.css": ["lyra-modal__body"],
+    "console/src/feature/panel/movePicker/MovePicker.css": ["lyra-modal__body"],
     "console/src/feature/panel/Selector.css": ["lyra-btn"],
     "console/src/feature/project/Selector.css": [
       "lyra-avatar",
@@ -46,10 +48,6 @@
       "lyra-input",
       "lyra-list__item",
       "lyra-list__virtualizer"
-    ],
-    "console/src/feature/schematic/symbol/edit/Edit.css": [
-      "lyra-modal",
-      "lyra-modal__body"
     ],
     "console/src/feature/schematic/toolbar/Toolbar.css": [
       "lyra-icon",
@@ -116,7 +114,6 @@
     ],
     "console/src/platform/task/views/Panes.css": ["lyra-divider", "lyra-header"],
     "console/src/platform/task/views/Tree.css": [
-      "lyra--selected",
       "lyra-btn",
       "lyra-icon",
       "lyra-tree__item"
@@ -147,11 +144,6 @@
       "lyra-tabs__selector--scrollable",
       "lyra-tabs__tab"
     ],
-    "pluto/src/schematic/Tooltip.css": ["lyra-icon"],
-    "pluto/src/schematic/node/common/form/StateMapping.css": [
-      "lyra-btn",
-      "lyra-list__item"
-    ],
     "pluto/src/schematic/node/common/orientation/select.css": [
       "lyra-btn",
       "lyra-form-section__body",
@@ -175,19 +167,13 @@
     ],
     "pluto/src/schematic/node/general/select/select.css": [
       "lyra-btn",
-      "lyra-caret-animated",
       "lyra-dialog__frame",
       "lyra-dialog__trigger",
       "lyra-input"
     ],
     "pluto/src/schematic/node/general/stringDisplay/stringDisplay.css": ["lyra-text"],
-    "pluto/src/schematic/node/general/switch/switch.css": [
-      "lyra--disabled",
-      "lyra-btn",
-      "lyra-input__switch",
-      "lyra-input__switch-indicator"
-    ],
     "pluto/src/schematic/node/general/value/value.css": ["lyra-text"],
+    "pluto/src/schematic/tooltip/tooltip.css": ["lyra-icon"],
     "pluto/src/table/Table.css": ["lyra-text"],
     "pluto/src/table/cells/Cells.css": ["lyra-text--editable"],
     "pluto/src/telem/control/Legend.css": ["lyra-icon"],
@@ -257,7 +243,6 @@
       "lyra-text--p"
     ],
     "site/docs/src/styles/pluto.css": [
-      "lyra--visible",
       "lyra-caret",
       "lyra-dialog__bg",
       "lyra-dialog__dialog",

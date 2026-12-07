@@ -16,6 +16,7 @@
 #include <utility>
 
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
 namespace x::json {
@@ -31,6 +32,9 @@ class Number {
     /// @brief fraction is true when the text of a float had a fraction that f may round
     /// away.
     bool fraction = false;
+    /// @brief out_of_range is true when the text of a float is an integer that fits
+    /// neither an int64 nor a uint64, even if f rounds into one of them.
+    bool out_of_range = false;
     /// @brief text is the JSON text a float was parsed from, so errors show what f
     /// rounds.
     std::string text;
@@ -54,10 +58,21 @@ public:
     /// double.
     static std::pair<Number, errors::Error> parse(std::string_view text);
 
+    /// @brief parses text, the content of a JSON string, as C's strtod reads a whole
+    /// string: a decimal or 0x hex number, inf, infinity, nan, or nan(chars) in any
+    /// case, each with an optional sign. It also trims whitespace from each end. A hex
+    /// integer that 64 bits hold stays exact.
+    /// @returns VALIDATION when the trimmed text is none of these, or is past the range
+    /// of a double.
+    static std::pair<Number, errors::Error> parse_quoted(std::string_view text);
+
     /// @brief returns the number when it is an integer that an int64 holds.
     [[nodiscard]] std::optional<std::int64_t> to_int64() const;
     /// @brief returns the number when it is an integer that a uint64 holds.
     [[nodiscard]] std::optional<std::uint64_t> to_uint64() const;
+    /// @brief returns the number times factor, which is positive, truncated toward
+    /// zero, when an int64 holds the result.
+    [[nodiscard]] std::optional<std::int64_t> to_int64_times(std::int64_t factor) const;
     /// @brief returns the double nearest to the number.
     [[nodiscard]] double to_float64() const;
 
@@ -72,4 +87,19 @@ public:
     /// -Infinity.
     [[nodiscard]] std::string to_string() const;
 };
+
+/// @brief returns v as a Number, or nothing when v is not numeric.
+std::optional<Number> to_number(const telem::SampleValue &v);
+
+/// @brief parses text, which Number::parse accepts, as the nearest double. It keeps no
+/// copy of text, so it allocates only for text of 64 characters or more.
+/// @returns VALIDATION when text is not a decimal number, or is past the range of a
+/// double.
+std::pair<double, errors::Error> parse_float64(std::string_view text);
+
+/// @brief appends JSON text to out: v as a JSON number in the shortest form that reads
+/// back as v. It is plain decimal for 0 and when 1e-6 <= |v| < 1e21, and otherwise has
+/// an exponent with no padding, such as 1e-7 or 1e+21.
+/// @returns VALIDATION, appending nothing, when v is NaN or infinite.
+[[nodiscard]] errors::Error append_float(double v, std::string &out);
 }

@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, type log, type project } from "@synnaxlabs/client";
+import type { channel, log, project } from "@synnaxlabs/client";
 import { array, verbs } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
 import { Scope } from "@/log/scope";
 
 const RESOURCE_NAME = "log";
+const PLURAL_RESOURCE_NAME = "logs";
 
 export type UseDeleteParams = log.Key | log.Key[];
 
@@ -29,6 +30,21 @@ export const { use, useEnsure, useTombstone, createSelector } = Flux.createRetri
     client.logs.watch(query.key).onChange(handler),
   getCached: ({ client, query }) => client.logs.watch(query.key).getCached(),
   awaitCreation: true,
+});
+
+export type RetrieveMultipleQuery = {
+  keys: log.Key[];
+};
+
+export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRetrieve<
+  RetrieveMultipleQuery,
+  log.Log[]
+>({
+  name: PLURAL_RESOURCE_NAME,
+  retrieve: async ({ client, query: { keys } }) => await client.logs.retrieve(keys),
+  onChange: ({ client, query: { keys } }, handler) =>
+    client.logs.watch(keys).onChange(handler),
+  getCached: ({ client, query: { keys } }) => client.logs.watch(keys).getCached(),
 });
 
 export interface KeyParams {

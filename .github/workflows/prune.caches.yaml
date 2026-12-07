@@ -23,6 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: write
+    timeout-minutes: 10
     steps:
       # A Go key ends in the hash of its inputs and the ID of the run that saved it. A
       # CodeQL key ends in the commit, the run ID, and the attempt. The rest names what
@@ -33,7 +34,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           OLDER: |-
             map(select(.key | test(
-              "^(go-(lint|ginkgo|test)|codeql-overlay-base-database)-"
+              "^(go-(build|cross|fix|lint|ginkgo|test)|codeql-overlay-base-database)-"
             )))
             | group_by(.key | sub("-[0-9a-f]{40,64}-[0-9]+(-[0-9]+)?$"; ""))[]
             | sort_by(.createdAt)[:-1][]

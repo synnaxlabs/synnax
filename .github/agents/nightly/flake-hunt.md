@@ -2,15 +2,35 @@
 
 Find tests that failed and then passed on a retry, and fix the cause.
 
-1. List CI and nightly runs of the last 14 days that passed on a later attempt:
-   `gh run list --workflow ci.yaml --limit 500 --json databaseId,attempt,conclusion` and
-   the same for `nightly.yaml`. Keep the runs with `attempt > 1` and
-   `conclusion == "success"`.
-2. For each, read the failed jobs of attempt 1:
-   `gh api repos/{owner}/{repo}/actions/runs/<id>/attempts/1/jobs` and
-   `gh run view <id> --attempt 1 --log-failed`. Find the failed test names.
-3. Also look at `merge_group` runs that failed and then passed for the same pull request
-   with no new commit.
+1. List the CI runs of the last 14 days that passed on a later attempt. The API returns
+   at most 1,000 runs per query, so query one `$day` (`YYYY-MM-DD`) at a time. When
+   `total_count` is over 1,000, split the day into `created=<start>..<end>` ranges.
+
+   ```sh
+   R=repos/{owner}/{repo}/actions
+   gh api --paginate --jq '.workflow_runs[] | select(.run_attempt > 1) | .id' \
+     "$R/workflows/ci.yaml/runs?created=$day&status=success&per_page=100"
+   ```
+
+   For each run, read the failed jobs of attempt 1 other than the gates `OK` and
+   `Fail fast`. Skip the run when none failed:
+
+   ```sh
+   F='select(.conclusion == "failure" or .conclusion == "timed_out")'
+   gh api --paginate --jq ".jobs[] | $F | .name" \
+     "$R/runs/$id/attempts/1/jobs?per_page=100"
+   gh run view "$id" --attempt 1 --log-failed
+   ```
+
+2. List the merge queue runs of the last 7 days that ended `cancelled` or `failure`
+   (`&event=merge_group` in place of `&status=success`, selecting on `.conclusion`).
+   Keep a run only when it has a failed job other than the gates and the PR in its
+   `head_branch` (`pr-<number>-...`) later merged with no new commit after the run. An
+   entry that breaks a test fails it in every group behind it, so count the failures of
+   one test in runs whose times overlap as one failure.
+3. List the failed nightly runs of the last 14 days with
+   `gh run list --workflow nightly.yaml --status failure --created ">=<date>"` and read
+   each with `gh run view <id> --log-failed`.
 4. Rank the tests by failure count. A test that failed in two or more runs with no
    related change is a flake. Work from the top.
 
@@ -22,6 +42,11 @@ For each flake, find the race or timing fault and fix it. Usual causes in this r
   `Eventually`;
 - fixtures that share state or fixed ports across tests.
 
+Read the test and the code it runs for these faults before you try to reproduce. To
+reproduce, run the test in a loop under load, as in `ginkgo --repeat=50 --race`.
+
 Never fix a flake with a retry, a longer timeout, a sleep, a skip, or a weaker
-assertion. When you cannot prove the cause, do not open a PR; put the test, the runs,
-and the log lines in the report. One PR per flake.
+assertion. When the code shows the fault, fix it even when the loop does not fail. When
+you cannot find the fault, put the test, the runs, and the log lines in the report.
+Batch the flake fixes of one package in one PR ("Batches" above), and name each flake
+and its cause in the body.

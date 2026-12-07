@@ -14,7 +14,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Panel as PPanel, Synnax, View as PView } from "@synnaxlabs/pluto";
 import { strings } from "@synnaxlabs/x";
 import { plural } from "pluralize";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { Panel } from "@/platform/panel";
 
@@ -63,6 +63,7 @@ export const createTab = (explorers: Explorers): Panel.Tab => {
     return <Glyph {...props} />;
   };
   return {
+    title: "View",
     Content,
     Name,
     Icon: TabIcon,

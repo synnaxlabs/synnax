@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type icd, NotFoundError } from "@synnaxlabs/client";
+import { icd, mqtt, NotFoundError, task } from "@synnaxlabs/client";
 import {
   createTestClient,
   spyOnSend,
@@ -15,12 +15,11 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { id, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { type FC, type PropsWithChildren } from "react";
+import type { FC, PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { ICD } from "@/icd";
-import { renderHookSuspended } from "@/testutil/render";
-import { createAsyncSynnaxWrapper } from "@/testutil/Synnax";
+import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 
 const client = createTestClient();
 
@@ -44,6 +43,74 @@ describe("ICD queries", () => {
       });
       await waitFor(() => expect(result.current?.key).toEqual(ic.key));
       expect(result.current?.messages).toEqual(ic.messages);
+    });
+  });
+
+  describe("useMultiple", () => {
+    it("should retrieve the ICDs with the keys", async () => {
+      const [a, b] = await Promise.all([createICD(), createICD()]);
+      const { result } = await renderHookSuspended(
+        () => ICD.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() =>
+        expect(result.current?.map(({ key }) => key).sort()).toEqual(
+          [a.key, b.key].sort(),
+        ),
+      );
+    });
+
+    it("should update when one of the ICDs is renamed", async () => {
+      const [a, b] = await Promise.all([createICD(), createICD()]);
+      const { result } = await renderHookSuspended(
+        () => ICD.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current).toHaveLength(2));
+      const name = `renamed_${a.key}`;
+      await act(async () => {
+        await client.icds.rename(a.key, name);
+      });
+      await waitFor(() =>
+        expect(result.current).toContainEqual(
+          expect.objectContaining({ key: a.key, name }),
+        ),
+      );
+    });
+  });
+
+  describe("useResultList", () => {
+    beforeEach(async () => await waitForStreamLive(client.connection));
+
+    it("should list the matched ICDs and the tasks that come to use them", async () => {
+      const ic = await client.icds.create({
+        name: `icd-${id.create()}`,
+        messages: [{ name: "Setpoint", payload: { format: "json", fields: [] } }],
+      });
+      const { result } = renderHook(
+        () =>
+          ICD.useResultList({ where: { key: { in: [ic.key] } }, includeUses: true }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.data?.[0]?.uses).toEqual([]));
+      const rack = await client.racks.create({ name: `rack-${id.create()}` });
+      const t = await rack.createTask({
+        name: "Setpoints",
+        type: "kafka_write",
+        config: {
+          targets: [
+            {
+              key: "plant",
+              topic: "plant",
+              icd: ic.key,
+              message: { message: ic.messages[0].key },
+            },
+          ],
+        },
+      });
+      await waitFor(() =>
+        expect(result.current.data?.[0]?.uses).toEqual([task.resourceID(t.key)]),
+      );
     });
   });
 
@@ -115,6 +182,37 @@ describe("ICD queries", () => {
         NotFoundError,
       );
     });
+
+    it("should report an error when a task uses the ICD", async () => {
+      const message = icd.messageZ.parse({
+        key: uuid.create(),
+        name: "Command",
+        payload: { format: "json", fields: [] },
+      });
+      const ic = await client.icds.create({
+        name: `icd-${id.create()}`,
+        messages: [message],
+      });
+      const target = mqtt.plainWriteTargetZ.parse({
+        type: "plain",
+        icd: ic.key,
+        message: { message: message.key, bindings: [] },
+      });
+      const used = await client.tasks.create({
+        name: `task-${id.create()}`,
+        type: "mqtt_write",
+        config: mqtt.writeConfigZ.parse({ targets: [target] }),
+      });
+      const { result } = renderHook(() => ICD.useDelete(), { wrapper });
+      await act(async () => {
+        await result.current.updateAsync(ic.key);
+      });
+      expect(result.current.variant).toEqual("error");
+      expect(result.current.status.message).toEqual("Failed to delete ICD");
+      expect(result.current.status.description).toEqual(
+        `cannot delete icd ${ic.name} because task ${used.name} uses it`,
+      );
+    });
   });
 
   describe("useImport", () => {
@@ -131,6 +229,42 @@ describe("ICD queries", () => {
       });
       const retrieved = await client.icds.retrieve({ key: ic.key });
       expect(retrieved.messages.map((m) => m.name)).toEqual(["Engine"]);
+    });
+  });
+
+  describe("useImportNew", () => {
+    const importNew = async (name: string, csv: string) => {
+      const { result } = renderHook(() => ICD.useImportNew(), { wrapper });
+      await act(async () => {
+        await result.current.updateAsync({
+          name,
+          format: "csv",
+          data: new TextEncoder().encode(csv),
+        });
+      });
+      const named = (await client.icds.retrieve({})).filter((ic) => ic.name === name);
+      return { status: result.current.status, named };
+    };
+
+    it("should create an ICD with the given name from an import", async () => {
+      const name = `icd-${id.create()}`;
+      const { named } = await importNew(
+        name,
+        "message,field,start_bit,bit_length\nEngine,Rpm,0,16",
+      );
+      expect(named.map(({ messages }) => messages.map((m) => m.name))).toEqual([
+        ["Engine"],
+      ]);
+    });
+
+    it("should leave no ICD and show the error when the import fails", async () => {
+      const { status, named } = await importNew(`icd-${id.create()}`, "color\n");
+      expect(status.description).toEqual(
+        'row 1: unknown column "color": expected message, id, extended, length, ' +
+          "field, start_bit, bit_length, byte_order, kind, scale, offset, units, min, " +
+          "or max",
+      );
+      expect(named).toEqual([]);
     });
   });
 

@@ -35,7 +35,10 @@ const style = async (client: Synnax): Promise<void> => {
       (p) => p.name === name,
     );
     if (found == null) throw new Error(`no panel named "${name}"`);
-    const actions = [panel.setIcon({ icon }), panel.setColor({ color })];
+    const actions = [
+      panel.setIcon({ icon }),
+      panel.setColor({ color: { type: "fixed", value: color } }),
+    ];
     if (!(await client.panels.dispatch(found.key, actions)))
       throw new Error(`the ${name} panel is not cached`);
   }
@@ -52,7 +55,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   try {
     const { page } = session;
     await style(client);
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     const diagram = page.locator(".pluto-diagram:visible").first();
 
     await startColdflow(session, world, client);

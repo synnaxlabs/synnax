@@ -12,5 +12,6 @@ export * from "@/platform/range/FavoriteButton";
 export * from "@/platform/range/menu/ContextMenu";
 export * from "@/platform/range/stage";
 export * from "@/platform/range/useAddToNewPlot";
+export * from "@/platform/range/useAddToPlot";
 export * from "@/platform/range/useCreateModal";
 export * from "@/platform/range/useOpen";

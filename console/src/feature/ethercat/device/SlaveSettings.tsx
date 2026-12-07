@@ -7,12 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type ethercat } from "@synnaxlabs/client";
+import type { ethercat } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
-import { deep, strings } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import { strings } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
+import { path as PATH } from "@/feature/ethercat/device/form";
 import { SettingInput } from "@/feature/ethercat/device/SettingInput";
 import {
   type Field,
@@ -20,9 +21,6 @@ import {
   visibleFields,
 } from "@/feature/ethercat/device/settings";
 import { setUpBy } from "@/feature/ethercat/device/setup";
-import { type SlaveDevice } from "@/feature/ethercat/device/types";
-
-const PATH = deep.path<SlaveDevice>().properties;
 
 /**
  * @returns the parameters after the field takes the value, or loses it on null. A new

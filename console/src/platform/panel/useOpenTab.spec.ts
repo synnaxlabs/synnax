@@ -9,7 +9,7 @@
 
 import { panel, project, ranger, type Synnax as Client } from "@synnaxlabs/client";
 import {
-  type BuiltInRole,
+  type BuiltinRole,
   createTestClient,
   RoleClients,
 } from "@synnaxlabs/client/testutil";
@@ -67,6 +67,7 @@ const withIconTab =
         {
           value: {
             created: {
+              title: "Created",
               Content: () => null,
               Name: () => null,
               Icon: () => null,
@@ -627,17 +628,17 @@ describe("Panel.useCanOpenTab", () => {
     );
   };
 
-  it.each<BuiltInRole>(["Viewer", "Operator"])(
+  it.each<BuiltinRole>(["Viewer", "Operator"])(
     "should refuse both to a %s",
     async (role) => {
       const existing = await createServerPanel(client, viewLeaf(uuid.create(), "seed"));
       const { result } = await renderCan(await roles.get(role), existing.key);
-      await waitFor(() => expect(result.current.edit).toBe(false));
-      expect(result.current.open).toBe(false);
+      await waitFor(() => expect(result.current.open).toBe(false));
+      expect(result.current.edit).toBe(false);
     },
   );
 
-  it.each<BuiltInRole>(["Viewer", "Operator"])(
+  it.each<BuiltinRole>(["Viewer", "Operator"])(
     "should allow both on a draft of a %s",
     async (role) => {
       const as = await roles.get(role);

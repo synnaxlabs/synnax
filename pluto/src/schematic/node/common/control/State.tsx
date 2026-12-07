@@ -10,7 +10,7 @@
 import { type channel, schematic } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { control as xControl, direction, primitive } from "@synnaxlabs/x";
-import { type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { CSS } from "@/css";
 import { Grid } from "@/schematic/node/common/grid";
@@ -24,32 +24,40 @@ export const STATE_CLASS = CSS.B("control-state");
 
 export interface State {
   config: StateConfig;
-  channel: channel.Key;
+  /** channels are the channels that the chip acquires and the indicator reports. */
+  channels: channel.Key[];
   onChange?: (next: { control: StateConfig }) => void;
+  /**
+   * True when the Core deleted a channel of the symbol. The chip and the indicator
+   * hide.
+   */
+  deleted?: boolean;
   /** Shown after the chip and the indicator, even with no channel. */
   children?: ReactNode;
 }
 
 interface InternalProps extends Flex.BoxProps {
   config: StateConfig;
-  channel: channel.Key;
+  channels: channel.Key[];
+  deleted: boolean;
 }
 
 const Internal = ({
   config: { hidden, chipHidden, indicatorHidden, authority, orientation },
-  channel,
+  channels,
+  deleted,
   children,
   ...rest
 }: InternalProps) => {
-  const controlShown = !hidden && primitive.isNonZero(channel);
+  const controlShown = !hidden && !deleted && channels.length > 0;
   const chip = {
-    source: control.authoritySource({ channel }),
+    source: control.authoritySource({ channels }),
     sink: control.acquireChannelControl({
-      channel,
+      channels,
       authority: authority ?? xControl.ABSOLUTE_AUTHORITY,
     }),
   };
-  const indicator = { statusSource: control.authoritySource({ channel }) };
+  const indicator = { statusSource: control.authoritySource({ channels }) };
   return (
     <Flex.Box
       direction={direction.swap(orientation)}
@@ -66,10 +74,11 @@ const Internal = ({
 };
 
 export const State = Grid.createItem<State>(
-  ({ config, channel, onChange, children }) => {
-    // The chip and the indicator report control of the channel, so with no channel
-    // only the children show.
-    if (!primitive.isNonZero(channel) && children == null) return null;
+  ({ config, channels: all, onChange, deleted = false, children }) => {
+    // The chip and the indicator report control of the channels, so with none, or with
+    // a deleted one, only the children show.
+    const channels = all.filter(primitive.isNonZero);
+    if ((channels.length === 0 || deleted) && children == null) return null;
     return (
       <Grid.Item
         itemKey="control"
@@ -78,7 +87,7 @@ export const State = Grid.createItem<State>(
           onChange?.({ control: { ...config, orientation: loc } })
         }
       >
-        <Internal config={config} channel={channel}>
+        <Internal config={config} channels={channels} deleted={deleted}>
           {children}
         </Internal>
       </Grid.Item>

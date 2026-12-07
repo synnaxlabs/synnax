@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type UnaryClient } from "@synnaxlabs/freighter";
+import type { UnaryClient } from "@synnaxlabs/freighter";
 import { array, filter, zod } from "@synnaxlabs/x";
 import z from "zod";
 
 import { actions } from "@/actions";
-import { type batch } from "@/batch";
+import type { batch } from "@/batch";
 import { createOf, encode, reduceAll } from "@/color/actions";
 import {
   type Action,
@@ -96,6 +96,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(unary, "/color/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       encode,
@@ -152,8 +153,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
   }
 
   /**
-   * Applies actions to the cached named color and sends them to the Core. Returns
-   * false without side effects when the named color is not cached.
+   * Applies actions to the cached named color and sends them to the Core.
+   * @throws {NotCachedError} if the named color is not cached, before any change.
    * @throws {Error} if the named color cannot hold an action, before any send.
    * @throws {Error} if the send fails, after the cached named color drops the actions.
    */
@@ -161,21 +162,22 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
     return await this.dispatcher.dispatch(key, array.toArray(actions));
   }
 
-  /** Stages actions that commit atomically as one dispatch. */
+  /**
+   * Stages actions that commit atomically as one dispatch.
+   * @throws {NotCachedError} if the document is not cached.
+   */
   beginTransaction(key: Key): actions.Transaction<Action> {
     return this.dispatcher.transaction(key);
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.unary.send("/color/delete", { keys: keysArr }, deleteReqZ, emptyZ),
+      commit: async (keys) =>
+        await this.unary.send("/color/delete", { keys }, deleteReqZ, emptyZ),
     });
-    drop();
   }
 
   /** Builds a batch entry that deletes the named colors. */
@@ -221,13 +223,13 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
     return res.colors;
   }
 
-  private async execRetrieve(params: RetrieveRequest): Promise<Named[]> {
+  private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<Named>> {
     const res = await this.unary.send(
       "/color/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.colors;
+    return { records: res.colors, seq: res.seq };
   }
 }

@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v1 holds the version 1 format of Arc source text, which is the current
+// format. It stores the text as a replicated document and migrates version 0 text into
+// it.
 package v1
 
 import "github.com/synnaxlabs/x/crdt"

@@ -12,8 +12,8 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { color, TimeSpan } from "@synnaxlabs/x";
 
 import { Base, type HandleSpec } from "@/arc/graph/node/Base";
-import { type Config } from "@/arc/graph/node/stable/config";
-import { type types } from "@/arc/graph/node/types";
+import type { Config } from "@/arc/graph/node/stable/config";
+import type { types } from "@/arc/graph/node/types";
 
 export type SymbolProps = types.SymbolProps<Config>;
 
@@ -32,8 +32,6 @@ export const StableFor = ({ config: { duration } }: SymbolProps) => (
     sinks={SINKS}
     sources={SOURCES}
   >
-    <Text.Text level="h4" variant="code">
-      {new TimeSpan(duration).toString()}
-    </Text.Text>
+    <Text.Text level="h4">{new TimeSpan(duration).toString()}</Text.Text>
   </Base>
 );

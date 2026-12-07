@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type ni } from "@synnaxlabs/client";
+import type { ni } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Select } from "@synnaxlabs/lyra/select";
 import { deep } from "@synnaxlabs/x";
@@ -53,7 +53,7 @@ interface SelectAOChannelTypeFieldProps extends Pick<
    * The hardware of the channel's device. An unscaled switch to current takes its
    * widest current range.
    */
-  hardware?: ni.Hardware;
+  hardware?: ni.device.Hardware;
 }
 
 export const SelectAOChannelTypeField = ({
@@ -76,7 +76,7 @@ export const SelectAOChannelTypeField = ({
       const range = unscaled ? defaultAORange(value, hardware) : undefined;
       set(path, {
         ...merged,
-        ...(range != null && { minVal: range.lower, maxVal: range.upper }),
+        ...(range != null && { range }),
         type: next.type,
       } as AOChannel);
     }}

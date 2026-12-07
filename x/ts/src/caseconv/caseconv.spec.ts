@@ -35,7 +35,7 @@ describe("caseconv", () => {
       ];
       SPECS.forEach(([input, expected]) => {
         it(`should convert ${input} to ${expected}`, () => {
-          expect(caseconv.snakeToCamel(input)).toBe(expected);
+          expect(caseconv.snakeToCamelKey(input)).toBe(expected);
         });
       });
     });
@@ -88,12 +88,12 @@ describe("caseconv", () => {
       ];
       SPECS.forEach(([input, expected]) => {
         it(`should convert ${input} to ${expected}`, () => {
-          expect(caseconv.camelToSnake(input)).toBe(expected);
+          expect(caseconv.camelToSnakeKey(input)).toBe(expected);
         });
       });
       it("should invert snakeToCamel for single-letter segments", () => {
         for (const snake of ["set_x_channel", "foo_x_y", "set_x_y_channel"])
-          expect(caseconv.camelToSnake(caseconv.snakeToCamel(snake))).toBe(snake);
+          expect(caseconv.camelToSnakeKey(caseconv.snakeToCamelKey(snake))).toBe(snake);
       });
     });
     describe("objects", () => {
@@ -126,6 +126,22 @@ describe("caseconv", () => {
       });
     });
   });
+  describe("string values", () => {
+    it("Should leave a string value as it is", () => {
+      expect(caseconv.snakeToCamel("foo_bar")).toBe("foo_bar");
+      expect(caseconv.camelToSnake("fooBar")).toBe("fooBar");
+    });
+    it("Should leave the strings of an array as they are", () => {
+      expect(caseconv.snakeToCamel(["foo_bar", { baz_qux: "a_b" }])).toEqual([
+        "foo_bar",
+        { bazQux: "a_b" },
+      ]);
+      expect(caseconv.camelToSnake(["fooBar", ["bazQux"]])).toEqual([
+        "fooBar",
+        ["bazQux"],
+      ]);
+    });
+  });
   describe("preserveKeys", () => {
     const configZ = z.object({
       variant: z.string(),
@@ -145,9 +161,9 @@ describe("caseconv", () => {
       const result = caseconv.snakeToCamel(input, { schema }) as R;
       const configs = result.configs as Record<string, R>;
       expect(configs.node_a1).toBeDefined();
-      expect(configs.node_a1.backgroundColor).toBe("#fff");
-      expect(configs.node_a1.strokeWidth).toBe(2);
-      expect(configs.node_a1.background_color).toBeUndefined();
+      expect(configs.node_a1?.backgroundColor).toBe("#fff");
+      expect(configs.node_a1?.strokeWidth).toBe(2);
+      expect(configs.node_a1?.background_color).toBeUndefined();
     });
 
     it("should keep record keys but convert value keys on camelToSnake", () => {
@@ -163,9 +179,9 @@ describe("caseconv", () => {
       const configs = result.configs as Record<string, R>;
       expect(configs.nodeA1).toBeDefined();
       const value = configs.nodeA1;
-      expect(value.background_color).toBe("#fff");
-      expect(value.stroke_width).toBe(2);
-      expect(value.backgroundColor).toBeUndefined();
+      expect(value?.background_color).toBe("#fff");
+      expect(value?.stroke_width).toBe(2);
+      expect(value?.backgroundColor).toBeUndefined();
     });
 
     it("should convert nested arrays inside record values", () => {
@@ -184,7 +200,7 @@ describe("caseconv", () => {
       const result = caseconv.snakeToCamel(input, { schema }) as R;
       const configs = result.configs as Record<string, R>;
       expect(configs.edge_b2).toBeDefined();
-      expect(configs.edge_b2.textColor).toBe("#000");
+      expect(configs.edge_b2?.textColor).toBe("#000");
     });
   });
 
@@ -198,7 +214,7 @@ describe("caseconv", () => {
       const input = { configs: { node_a1: { stroke_width: 2 } } };
       const result = caseconv.snakeToCamel(input, { schema }) as R;
       const configs = result.configs as Record<string, R>;
-      expect(configs.node_a1.strokeWidth).toBe(2);
+      expect(configs.node_a1?.strokeWidth).toBe(2);
     });
 
     it("should resolve the value schema through pipes", () => {
@@ -210,7 +226,7 @@ describe("caseconv", () => {
       const input = { configs: { node_a1: { stroke_width: 2 } } };
       const result = caseconv.snakeToCamel(input, { schema }) as R;
       const configs = result.configs as Record<string, R>;
-      expect(configs.node_a1.strokeWidth).toBe(2);
+      expect(configs.node_a1?.strokeWidth).toBe(2);
     });
 
     it("should resolve the value schema through unions, skipping non-records", () => {
@@ -222,7 +238,7 @@ describe("caseconv", () => {
       const input = { configs: { node_a1: { stroke_width: 2 } } };
       const result = caseconv.snakeToCamel(input, { schema }) as R;
       const configs = result.configs as Record<string, R>;
-      expect(configs.node_a1.strokeWidth).toBe(2);
+      expect(configs.node_a1?.strokeWidth).toBe(2);
     });
 
     it("should preserve keys with primitive record values", () => {
@@ -241,7 +257,7 @@ describe("caseconv", () => {
       const input = { configs: { node_a1: { stroke_width: 2 } } };
       const result = caseconv.snakeToCamel(input, { schema }) as R;
       const configs = result.configs as Record<string, R>;
-      expect(configs.node_a1).toBeDefined();
+      expect(Object.keys(configs)).toEqual(["node_a1"]);
     });
   });
 
@@ -511,6 +527,20 @@ describe("caseconv", () => {
   });
 
   describe("preserveCase", () => {
+    it("should resolve a key two union options share to the earlier option", () => {
+      const schema = z.union([
+        z.object({ channels: caseconv.preserveCase(z.record(z.string(), z.number())) }),
+        z.object({
+          channels: z.record(z.string(), z.number()),
+          sample_rate: z.number(),
+        }),
+      ]);
+      const input = { channels: { my_channel: 1 }, sample_rate: 2 };
+      const result = caseconv.snakeToCamel(input, { schema }) as R;
+      expect(result.channels).toEqual({ my_channel: 1 });
+      expect(result.sampleRate).toBe(2);
+    });
+
     describe("with ZodRecord", () => {
       it("should preserve case for record keys marked with preserveCase", () => {
         const schema = z.object({
@@ -742,7 +772,7 @@ describe("caseconv", () => {
         type Schema = z.infer<typeof schema>;
         const v: Schema = { values: [{ data: { One: 1 } }] };
         const result = caseconv.snakeToCamel(v, { schema });
-        expect(result.values[0].data.One).toBe(1);
+        expect(result.values[0]?.data.One).toBe(1);
       });
 
       it("should resolve array element schema through wrapper schemas (default, optional, nullable)", () => {

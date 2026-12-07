@@ -18,7 +18,7 @@ import {
   TimeSpan,
   zod,
 } from "@synnaxlabs/x";
-import { type z } from "zod";
+import type { z } from "zod";
 
 import { aether } from "@/aether/aether";
 
@@ -136,7 +136,7 @@ export interface StageParams<
   /** Component type, matched against the worker-side registry. */
   type: string;
   /**
-   * Component path in the aether tree; its flattened form is the component's identity.
+   * Component path in the Aether tree; its flattened form is the component's identity.
    */
   path: readonly string[];
   /** Zod schema validating both `initialState` and worker-pushed state. */
@@ -198,7 +198,7 @@ export interface StoreConfig {
 }
 
 /**
- * Single source of truth for aether component state on the main thread. One store is
+ * Single source of truth for Aether component state on the main thread. One store is
  * owned per {@link Aether.Provider} and shared across all components in its tree.
  * Components stage on render, attach on commit, subscribe via `useSyncExternalStore`,
  * and detach on unmount; worker pushes land in the store and notify listeners outside
@@ -214,8 +214,8 @@ export class Store {
   /** Entries attached since the last flush, in attach order. */
   private queued: Entry[] = [];
   private readonly outbound: aether.Batcher<aether.MainMessage>;
-  /** Active worker comms. {@link NOOP_WORKER} when `workerEnabled: false` or between
-   * {@link dispose} and the next send (lazy re-attach). */
+  /** Active worker comms. {@link aether.NOOP_MAIN_COMMS} when `workerEnabled: false`
+   * or between {@link dispose} and the next send (lazy re-attach). */
   private worker: aether.MainComms = aether.NOOP_MAIN_COMMS;
   private invokeTracker = new InvokeTracker();
   /** Most recent worker-reported error. Buffered so it survives the gap between a

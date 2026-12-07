@@ -43,14 +43,14 @@ type IdentifierVariant = versions.IdentifierVariant
 type IdentifierType = versions.IdentifierType
 
 const (
-	// CanIdentifierType matches a CAN frame by arbitration identifier.
-	CanIdentifierType IdentifierType = versions.CanIdentifierType
+	// CANIdentifierType matches a CAN frame by arbitration identifier.
+	CANIdentifierType IdentifierType = versions.CANIdentifierType
 	// FieldIdentifierType matches a binary frame by the raw value of one of its fields.
 	FieldIdentifierType IdentifierType = versions.FieldIdentifierType
 )
 
-// CanIdentifier matches a CAN frame by arbitration identifier.
-type CanIdentifier = versions.CanIdentifier
+// CANIdentifier matches a CAN frame by arbitration identifier.
+type CANIdentifier = versions.CANIdentifier
 
 // FieldIdentifier matches a binary frame by the raw value of one of its fields.
 type FieldIdentifier = versions.FieldIdentifier
@@ -58,10 +58,39 @@ type FieldIdentifier = versions.FieldIdentifier
 // BaseField carries the parts every message field shares.
 type BaseField = versions.BaseField
 
-// BinaryField is a field read from a bit range of a binary payload.
+// BinaryField is a field read from a bit range of a binary payload. With no default, a
+// write needs a channel.
 type BinaryField = versions.BinaryField
 
-// TextField is a field read from a text line.
+// BinaryFieldVariant is implemented by every BinaryField variant.
+type BinaryFieldVariant = versions.BinaryFieldVariant
+
+// BinaryFieldType is the "kind" value that selects a variant of BinaryField.
+type BinaryFieldType = versions.BinaryFieldType
+
+const (
+	// FloatBinaryFieldType is a field whose raw bits are an IEEE 754 float of 32 or 64
+	// bits.
+	FloatBinaryFieldType BinaryFieldType = versions.FloatBinaryFieldType
+	// IntegerBinaryFieldType is a field whose raw bits are a two's complement integer.
+	IntegerBinaryFieldType BinaryFieldType = versions.IntegerBinaryFieldType
+	// UnsignedBinaryFieldType is a field whose raw bits are an unsigned integer.
+	UnsignedBinaryFieldType BinaryFieldType = versions.UnsignedBinaryFieldType
+)
+
+// FloatBinaryField is a field whose raw bits are an IEEE 754 float of 32 or 64 bits.
+type FloatBinaryField = versions.FloatBinaryField
+
+// IntegerBinaryField is a field whose raw bits are a two's complement integer.
+type IntegerBinaryField = versions.IntegerBinaryField
+
+// UnsignedBinaryField is a field whose raw bits are an unsigned integer.
+type UnsignedBinaryField = versions.UnsignedBinaryField
+
+// TextBaseField carries the parts every text field shares.
+type TextBaseField = versions.TextBaseField
+
+// TextField is a field read from a text line. With no default, a write needs a channel.
 type TextField = versions.TextField
 
 // TextFieldVariant is implemented by every TextField variant.
@@ -83,10 +112,55 @@ type DelimitedTextField = versions.DelimitedTextField
 // TaggedTextField is a field read from the text that follows a tag.
 type TaggedTextField = versions.TaggedTextField
 
+// TimestampDefault is the default of a timestamp field.
+type TimestampDefault = versions.TimestampDefault
+
+// TimestampDefaultVariant is implemented by every TimestampDefault variant.
+type TimestampDefaultVariant = versions.TimestampDefaultVariant
+
+// TimestampDefaultType is the "type" value that selects a variant of TimestampDefault.
+type TimestampDefaultType = versions.TimestampDefaultType
+
+const (
+	// ConstantTimestampDefaultType is one fixed timestamp.
+	ConstantTimestampDefaultType TimestampDefaultType = versions.ConstantTimestampDefaultType
+	// NowTimestampDefaultType is the time of each write. A read ignores it.
+	NowTimestampDefaultType TimestampDefaultType = versions.NowTimestampDefaultType
+)
+
+// ConstantTimestampDefault is one fixed timestamp.
+type ConstantTimestampDefault = versions.ConstantTimestampDefault
+
+// NowTimestampDefault is the time of each write. A read ignores it.
+type NowTimestampDefault = versions.NowTimestampDefault
+
+// UUIDDefault is the default of a UUID field.
+type UUIDDefault = versions.UUIDDefault
+
+// UUIDDefaultVariant is implemented by every UUIDDefault variant.
+type UUIDDefaultVariant = versions.UUIDDefaultVariant
+
+// UUIDDefaultType is the "type" value that selects a variant of UUIDDefault.
+type UUIDDefaultType = versions.UUIDDefaultType
+
+const (
+	// ConstantUUIDDefaultType is one fixed UUID.
+	ConstantUUIDDefaultType UUIDDefaultType = versions.ConstantUUIDDefaultType
+	// RandomUUIDDefaultType is a new random UUID for each write. A read ignores it.
+	RandomUUIDDefaultType UUIDDefaultType = versions.RandomUUIDDefaultType
+)
+
+// ConstantUUIDDefault is one fixed UUID.
+type ConstantUUIDDefault = versions.ConstantUUIDDefault
+
+// RandomUUIDDefault is a new random UUID for each write. A read ignores it.
+type RandomUUIDDefault = versions.RandomUUIDDefault
+
 // JSONBaseField carries the parts every JSON field shares.
 type JSONBaseField = versions.JSONBaseField
 
-// JSONField is a field read from a JSON document.
+// JSONField is a field read from a JSON document. With no default, or a now or random
+// default, a read needs its value. With no default, a write needs a channel.
 type JSONField = versions.JSONField
 
 // JSONFieldVariant is implemented by every JSONField variant.
@@ -113,8 +187,8 @@ type TimestampJSONField = versions.TimestampJSONField
 // JSONJSONField is any JSON value.
 type JSONJSONField = versions.JSONJSONField
 
-// UuidJSONField is a UUID held in a JSON string.
-type UuidJSONField = versions.UuidJSONField
+// UUIDJSONField is a UUID held in a JSON string.
+type UUIDJSONField = versions.UUIDJSONField
 
 // BytesJSONField is base64 text held in a JSON string.
 type BytesJSONField = versions.BytesJSONField
@@ -142,6 +216,9 @@ const (
 	StringJSONMatchType JSONMatchType = versions.StringJSONMatchType
 	// BooleanJSONMatchType matches an equal JSON boolean.
 	BooleanJSONMatchType JSONMatchType = versions.BooleanJSONMatchType
+	// PresentJSONMatchType matches a document that holds a value other than null at the
+	// pointer.
+	PresentJSONMatchType JSONMatchType = versions.PresentJSONMatchType
 )
 
 // FloatJSONMatch matches a JSON number equal to a float.
@@ -158,6 +235,10 @@ type StringJSONMatch = versions.StringJSONMatch
 
 // BooleanJSONMatch matches an equal JSON boolean.
 type BooleanJSONMatch = versions.BooleanJSONMatch
+
+// PresentJSONMatch matches a document that holds a value other than null at the
+// pointer.
+type PresentJSONMatch = versions.PresentJSONMatch
 
 // Payload is the layout of a message's payload.
 type Payload = versions.Payload
@@ -177,6 +258,80 @@ type JSONPayload = versions.JSONPayload
 // Message is the layout of one message a system sends or receives.
 type Message = versions.Message
 
+// ChecksumAlgorithm is a CRC that ends a sync frame.
+type ChecksumAlgorithm = versions.ChecksumAlgorithm
+
+const (
+	// ChecksumAlgorithmCrc16CcittFalse has polynomial 0x1021 and initial value 0xFFFF,
+	// with no reflection.
+	ChecksumAlgorithmCrc16CcittFalse ChecksumAlgorithm = versions.ChecksumAlgorithmCrc16CcittFalse
+	// ChecksumAlgorithmCrc16Modbus has polynomial 0x8005 and initial value 0xFFFF,
+	// reflected.
+	ChecksumAlgorithmCrc16Modbus ChecksumAlgorithm = versions.ChecksumAlgorithmCrc16Modbus
+	// ChecksumAlgorithmCrc32 is the CRC of Ethernet and zlib.
+	ChecksumAlgorithmCrc32 ChecksumAlgorithm = versions.ChecksumAlgorithmCrc32
+)
+
+// Checksum is the CRC that ends a sync frame and covers every byte before it.
+type Checksum = versions.Checksum
+
+// LengthSize is the number of bytes in the length field of a sync frame.
+type LengthSize = versions.LengthSize
+
+const (
+	// LengthSizeOne is a 1-byte length field.
+	LengthSizeOne LengthSize = versions.LengthSizeOne
+	// LengthSizeTwo is a 2-byte length field.
+	LengthSizeTwo LengthSize = versions.LengthSizeTwo
+	// LengthSizeFour is a 4-byte length field.
+	LengthSizeFour LengthSize = versions.LengthSizeFour
+)
+
+// Framing splits a byte stream into frames. The type field selects how.
+type Framing = versions.Framing
+
+// FramingVariant is implemented by every Framing variant.
+type FramingVariant = versions.FramingVariant
+
+// FramingType is the "type" value that selects a variant of Framing.
+type FramingType = versions.FramingType
+
+const (
+	// DelimitedFramingType ends each frame with a delimiter.
+	DelimitedFramingType FramingType = versions.DelimitedFramingType
+	// FixedFramingType splits the stream into frames of one length.
+	FixedFramingType FramingType = versions.FixedFramingType
+	// SyncFramingType starts each frame with a sync sequence and a length field. A
+	// frame that the task reads starts at the sync sequence and has no checksum, so the
+	// message layout of an ICD can hold the header fields.
+	SyncFramingType FramingType = versions.SyncFramingType
+	// CobsFramingType stuffs each frame with consistent overhead byte stuffing (COBS)
+	// and ends it with a zero byte.
+	CobsFramingType FramingType = versions.CobsFramingType
+	// SlipFramingType escapes each frame with the serial line internet protocol (SLIP,
+	// RFC 1055) and ends it with an END byte.
+	SlipFramingType FramingType = versions.SlipFramingType
+)
+
+// DelimitedFraming ends each frame with a delimiter.
+type DelimitedFraming = versions.DelimitedFraming
+
+// FixedFraming splits the stream into frames of one length.
+type FixedFraming = versions.FixedFraming
+
+// SyncFraming starts each frame with a sync sequence and a length field. A frame that
+// the task reads starts at the sync sequence and has no checksum, so the message layout
+// of an ICD can hold the header fields.
+type SyncFraming = versions.SyncFraming
+
+// CobsFraming stuffs each frame with consistent overhead byte stuffing (COBS) and ends
+// it with a zero byte.
+type CobsFraming = versions.CobsFraming
+
+// SlipFraming escapes each frame with the serial line internet protocol (SLIP, RFC
+// 1055) and ends it with an END byte.
+type SlipFraming = versions.SlipFraming
+
 // ICD is an interface control document: the messages a system sends and receives, and
 // how to parse each one.
 type ICD = versions.ICD
@@ -184,8 +339,102 @@ type ICD = versions.ICD
 // ReadBinding writes the value of one message field to a channel.
 type ReadBinding = versions.ReadBinding
 
-// ReadMessage reads the documents of one ICD message.
+// ReadMessage reads one message of an ICD.
 type ReadMessage = versions.ReadMessage
+
+// WriteValue is a fixed value that a write binding sends as its field. Its type is the
+// kind of the field.
+type WriteValue = versions.WriteValue
+
+// WriteValueVariant is implemented by every WriteValue variant.
+type WriteValueVariant = versions.WriteValueVariant
+
+// FloatWriteValue is a fixed float.
+type FloatWriteValue = versions.FloatWriteValue
+
+// IntegerWriteValue is a fixed signed integer.
+type IntegerWriteValue = versions.IntegerWriteValue
+
+// UnsignedWriteValue is a fixed unsigned integer.
+type UnsignedWriteValue = versions.UnsignedWriteValue
+
+// StringWriteValue is a fixed string.
+type StringWriteValue = versions.StringWriteValue
+
+// BooleanWriteValue is a fixed boolean.
+type BooleanWriteValue = versions.BooleanWriteValue
+
+// TimestampWriteValue is a fixed timestamp.
+type TimestampWriteValue = versions.TimestampWriteValue
+
+// JSONWriteValue is a fixed JSON value.
+type JSONWriteValue = versions.JSONWriteValue
+
+// UUIDWriteValue is a fixed UUID.
+type UUIDWriteValue = versions.UUIDWriteValue
+
+// BytesWriteValue is fixed bytes.
+type BytesWriteValue = versions.BytesWriteValue
+
+// WriteBaseBinding carries the parts every write binding shares.
+type WriteBaseBinding = versions.WriteBaseBinding
+
+// WriteBinding fills one message field with a command channel or a fixed value.
+type WriteBinding = versions.WriteBinding
+
+// WriteBindingVariant is implemented by every WriteBinding variant.
+type WriteBindingVariant = versions.WriteBindingVariant
+
+// WriteBindingType is the "type" value that selects a variant of WriteBinding.
+type WriteBindingType = versions.WriteBindingType
+
+const (
+	// ChannelWriteBindingType fills a field with the values of a command channel.
+	ChannelWriteBindingType WriteBindingType = versions.ChannelWriteBindingType
+	// ValueWriteBindingType fills a field with a fixed value.
+	ValueWriteBindingType WriteBindingType = versions.ValueWriteBindingType
+)
+
+// ChannelWriteBinding fills a field with the values of a command channel.
+type ChannelWriteBinding = versions.ChannelWriteBinding
+
+// ValueWriteBinding fills a field with a fixed value.
+type ValueWriteBinding = versions.ValueWriteBinding
+
+// WriteMessage sends one message of an ICD.
+type WriteMessage = versions.WriteMessage
+
+// BinaryBaseField carries the parts every binary field shares.
+type BinaryBaseField = versions.BinaryBaseField
+
+// RawValue is a raw value of an integer binary field. It matches a decoded value that
+// is the same number, whatever its variant.
+type RawValue = versions.RawValue
+
+// RawValueVariant is implemented by every RawValue variant.
+type RawValueVariant = versions.RawValueVariant
+
+// RawValueType is the "type" value that selects a variant of RawValue.
+type RawValueType = versions.RawValueType
+
+const (
+	// IntegerRawValueType is a signed integer.
+	IntegerRawValueType RawValueType = versions.IntegerRawValueType
+	// UnsignedRawValueType is an unsigned integer.
+	UnsignedRawValueType RawValueType = versions.UnsignedRawValueType
+)
+
+// IntegerRawValue is a signed integer.
+type IntegerRawValue = versions.IntegerRawValue
+
+// UnsignedRawValue is an unsigned integer.
+type UnsignedRawValue = versions.UnsignedRawValue
+
+// Word maps one device word to one entry of an enumeration.
+type Word = versions.Word
+
+// States links a field to an enumeration and spells its entries for a device.
+type States = versions.States
 
 // ImportFormat is the file format of an ICD that an import reads.
 type ImportFormat string

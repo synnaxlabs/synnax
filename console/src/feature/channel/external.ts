@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/feature/channel/commands";
+export * from "@/feature/channel/ContextMenu";
 export * from "@/feature/channel/link";
 export * from "@/feature/channel/notifications";
 export * from "@/feature/channel/search";

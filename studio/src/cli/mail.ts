@@ -73,7 +73,9 @@ interface Source {
 const stillSource = async ({ id, stills }: Entry): Promise<Source> => {
   if (stills == null) throw new Error(`${id} is a video. Give the time of a frame`);
   const regions = await readFile(path.resolve(ROOT, stills.regions), "utf8");
-  const { version, width, height } = stillZ.parse(JSON.parse(regions));
+  const { version, width, height, stills: names } = stillZ.parse(JSON.parse(regions));
+  if (names.window == null)
+    throw new Error(`${id} has no window still, and pnpm mail renders only that still`);
   const url = `${CDN}/${stillKey(id, `${version}/window-light.webp`)}`;
   return { url, width, height };
 };

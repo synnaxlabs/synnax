@@ -9,12 +9,12 @@
 
 // @vitest-environment jsdom
 
-import { ResizeObserver } from "@juggle/resize-observer";
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
-import { type Invited } from "@/server/invitation";
-import { SignUp } from "@/ui/auth/SignUp";
+import type { Invited } from "@/server/invitation";
+import { Auth } from "@/ui/auth";
+import { stubBackground } from "@/ui/testutil";
 
 const INVITED = {
   invitation: { email: "ada@acme.co" },
@@ -25,29 +25,12 @@ const email = (): HTMLInputElement =>
   screen.getByDisplayValue<HTMLInputElement>("ada@acme.co");
 
 describe("SignUp", () => {
-  // jsdom lacks the ResizeObserver, matchMedia, and canvas that Lyra's background uses.
-  beforeAll(() => {
-    vi.stubGlobal("ResizeObserver", ResizeObserver);
-    vi.stubGlobal("matchMedia", (media: string): MediaQueryList =>
-      Object.assign(new EventTarget(), {
-        media,
-        matches: false,
-        onchange: null,
-        addListener: () => {},
-        removeListener: () => {},
-      }),
-    );
-    HTMLCanvasElement.prototype.getContext = () => null;
-  });
-
-  afterAll(() => {
-    vi.unstubAllGlobals();
-  });
+  stubBackground();
 
   afterEach(cleanup);
 
   it("should keep an invited address fixed and visible to password managers", () => {
-    render(<SignUp target="/" invited={INVITED} />);
+    render(<Auth.SignUp target="/" invited={INVITED} />);
     const input = email();
     expect(input.readOnly).toBe(true);
     expect(input.disabled).toBe(false);
@@ -55,7 +38,7 @@ describe("SignUp", () => {
   });
 
   it("should tell the visitor that the account gets release notes", () => {
-    render(<SignUp target="/" invited={null} />);
+    render(<Auth.SignUp target="/" invited={null} />);
     expect(
       screen.getByText(
         "We email you our release notes. You can unsubscribe at any time.",

@@ -71,10 +71,6 @@ on:
         required: false
       POSTHOG_CLI_API_KEY:
         required: false
-      TAURI_KEY_PASSWORD:
-        required: false
-      TAURI_PRIVATE_KEY:
-        required: false
       TURBO_TOKEN:
         required: false
 
@@ -98,6 +94,7 @@ jobs:
       PRODUCT: ${{ inputs.desktop && 'desktop' || 'console' }}
       OS_NAME: ${{ startsWith(matrix.os, 'macos') && 'macos' || 'windows' }}
       EXECUTABLE: ${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
+      POSTHOG_CLI_VERSION: 0.18.9
       BINARY_DIR: console/src-tauri/target/release
       BUNDLE_DIR: console/src-tauri/target/release/bundle
       # The bundle stage has the compiled app, so it only bundles. tauri bundle takes no
@@ -118,9 +115,12 @@ jobs:
     defaults:
       run:
         shell: bash
+    timeout-minutes: 90
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Import Apple Developer Certificate
         if:
@@ -135,6 +135,7 @@ jobs:
 
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
         with:
           # Signed builds run on macos-latest and windows-latest, which start cold and
           # want the cache. An unsigned build takes macos-build-bot, which keeps a local
@@ -191,6 +192,8 @@ jobs:
         with:
           cache-workspaces: console/src-tauri -> target
           cache-shared-key: ${{ runner.os }}-${{ env.PRODUCT }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          rust-src-dir: console/src-tauri
           # A cache save deletes rustup from ~/.cargo/bin, which the build bots keep.
           cache-bin: false
 
@@ -239,11 +242,43 @@ jobs:
         if: inputs.stage != 'bundle'
         run: pnpm exec turbo build --filter "@synnaxlabs/console^..."
 
-      - name: Install PostHog CLI
-        if: inputs.stage != 'bundle' && steps.config.outputs.release == 'true'
-        run: npm install -g @posthog/cli@0.18.9
+      - name: Install PostHog CLI (macOS)
+        if:
+          inputs.stage != 'bundle' && steps.config.outputs.release == 'true' &&
+          startsWith(matrix.os, 'macos')
+        env:
+          ASSET: posthog-cli-aarch64-apple-darwin
+          SHA256: 831d3a8f16f95fc7cdbff7c9e83a32f012e8bd5af983646582f52e3ca4221d01
+        run: |
+          base=https://github.com/PostHog/posthog/releases/download
+          curl -fsSLo "$RUNNER_TEMP/$ASSET.tar.gz" \
+            "$base/posthog-cli/v$POSTHOG_CLI_VERSION/$ASSET.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/$ASSET.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/$ASSET.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$ASSET" >> "$GITHUB_PATH"
+
+      - name: Install PostHog CLI (Windows)
+        if:
+          inputs.stage != 'bundle' && steps.config.outputs.release == 'true' &&
+          startsWith(matrix.os, 'windows')
+        shell: powershell
+        env:
+          ASSET: posthog-cli-x86_64-pc-windows-msvc
+          SHA256: fec1624f8a8d232ae314a9391e266884e8cacb238719262e652696a1f96708b2
+        run: |
+          $base = "https://github.com/PostHog/posthog/releases/download"
+          $zip = "$env:RUNNER_TEMP\$env:ASSET.zip"
+          $url = "$base/posthog-cli/v$env:POSTHOG_CLI_VERSION/$env:ASSET.zip"
+          Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip
+          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $env:SHA256) {
+            throw "$zip does not match its checksum"
+          }
+          $dir = "$env:RUNNER_TEMP\posthog-cli"
+          Expand-Archive -Force $zip $dir
+          Add-Content $env:GITHUB_PATH $dir
 
       - name: Set up trusted-signing-cli
+        id: signer
         if:
           matrix.os == 'windows-latest' && inputs.sign_binaries && inputs.stage !=
           'compile'
@@ -287,6 +322,15 @@ jobs:
             chmod +x "$BINARY_DIR/synnax-desktop-key$EXECUTABLE"
           fi
 
+      # tauri build signs the updater bundles and fails with no key. The sign jobs of
+      # release.yaml sign them again with the real key, so the build never holds it.
+      - name: Make a throwaway updater key
+        if: inputs.sign_binaries && inputs.stage != 'compile'
+        working-directory: console
+        run:
+          pnpm exec tauri signer generate --ci --password "" --write-keys
+          "$RUNNER_TEMP/throwaway-updater.key"
+
       - name: Build app (signed)
         if: inputs.sign_binaries && inputs.stage != 'compile'
         env:
@@ -299,8 +343,10 @@ jobs:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
+          # Read by src-tauri/scripts/Sign.ps1.
+          SIGNER: ${{ steps.signer.outputs.path }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+          TAURI_SIGNING_PRIVATE_KEY: ${{ runner.temp }}/throwaway-updater.key
           POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
           POSTHOG_CLI_PROJECT_ID: "621680"
           # Only a release reports to analytics as production.
@@ -323,15 +369,11 @@ jobs:
           APP_VERSION: ${{ steps.config.outputs.app_version }}
         run: |
           # GitHub rewrites a space in a release asset name, so the staged names have
-          # none. The updater manifest points at these names.
+          # none. The updater manifest points at these names. The .sig files of the
+          # throwaway key stay out.
           NAME="${APP// /-}"
           mkdir -p bundles
-          stage() {
-            cp "$BUNDLE_DIR/$1" "bundles/$2"
-            if [ -f "$BUNDLE_DIR/$1.sig" ]; then
-              cp "$BUNDLE_DIR/$1.sig" "bundles/$2.sig"
-            fi
-          }
+          stage() { cp "$BUNDLE_DIR/$1" "bundles/$2"; }
           if [ "$OS_NAME" = "macos" ]; then
             stage "dmg/${APP}_${APP_VERSION}_aarch64.dmg" \
               "${NAME}_${APP_VERSION}_aarch64.dmg"

@@ -10,6 +10,8 @@
 import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import Schematic, Select, StateIndicator
+from framework.utils import create_indexed_channel, create_time_index
+from synnax import enumeration
 from x import random_name
 
 
@@ -21,6 +23,15 @@ class SelectStateIndicator(ConsoleCase):
     the State Indicator label update correctly.
     """
 
+    states: enumeration.Enumeration | None = None
+
+    def teardown(self) -> None:
+        # The Core refuses to delete an enumeration that a schematic uses, so the
+        # schematic goes first.
+        super().teardown()
+        if self.states is not None:
+            self.client.enumerations.delete([self.states.key])
+
     def run(self) -> None:
         console = self.console
         client = self.client
@@ -28,24 +39,19 @@ class SelectStateIndicator(ConsoleCase):
         INDEX_NAME = f"idx_channel_{random_name()}"
 
         self.log("Creating channels")
-        index_ch = client.channels.create(
-            name=INDEX_NAME,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
-        client.channels.create(
-            name=CHANNEL_NAME,
-            data_type=sy.DataType.FLOAT64,
-            is_index=False,
-            index=index_ch.key,
-            retrieve_if_name_exists=True,
+        index_ch = create_time_index(client, INDEX_NAME)
+        create_indexed_channel(
+            client, CHANNEL_NAME, data_type=sy.DataType.FLOAT64, index_key=index_ch.key
         )
 
-        options = [
-            sy.schematic.StateMapping(key="open", name="Open", value=1),
-            sy.schematic.StateMapping(key="closed", name="Closed", value=2),
-            sy.schematic.StateMapping(key="standby", name="Standby", value=3),
-        ]
+        self.states = client.enumerations.create(
+            name=f"state_{random_name()}",
+            entries=[
+                enumeration.Entry(key="open", name="Open", value=1),
+                enumeration.Entry(key="closed", name="Closed", value=2),
+                enumeration.Entry(key="standby", name="Standby", value=3),
+            ],
+        )
 
         self.log("Creating schematic")
         schematic = console.pages.create(Schematic, "select_state_indicator")
@@ -55,7 +61,7 @@ class SelectStateIndicator(ConsoleCase):
         select = Select(
             label="State Control",
             channel_name=CHANNEL_NAME,
-            options=options,
+            enumeration=self.states.name,
         )
         schematic.create_symbol(select)
         select.move(delta_x=-200, delta_y=0)
@@ -64,7 +70,7 @@ class SelectStateIndicator(ConsoleCase):
         indicator = StateIndicator(
             label="State Display",
             channel_name=CHANNEL_NAME,
-            options=options,
+            enumeration=self.states.name,
         )
         schematic.create_symbol(indicator)
         indicator.move(delta_x=200, delta_y=0)
@@ -79,32 +85,16 @@ class SelectStateIndicator(ConsoleCase):
         self.log("Sending 'Open' via Select")
         select.send("Open")
         self.wait_for_eq(CHANNEL_NAME, 1)
-        self._assert_indicator_label(indicator, "Open")
+        indicator.wait_for_label("Open")
 
         self.log("Sending 'Closed' via Select")
         select.send("Closed")
         self.wait_for_eq(CHANNEL_NAME, 2)
-        self._assert_indicator_label(indicator, "Closed")
+        indicator.wait_for_label("Closed")
 
         self.log("Sending 'Standby' via Select")
         select.send("Standby")
         self.wait_for_eq(CHANNEL_NAME, 3)
-        self._assert_indicator_label(indicator, "Standby")
+        indicator.wait_for_label("Standby")
 
         schematic.screenshot()
-
-    def _assert_indicator_label(
-        self,
-        indicator: StateIndicator,
-        expected: str,
-        timeout: float = 5.0,
-    ) -> None:
-        def shown() -> bool | None:
-            return True if indicator.get_label() == expected else None
-
-        sy.poll(shown, timeout=timeout, interval=0.25)
-        actual = indicator.get_label()
-        assert actual == expected, (
-            f"State Indicator label mismatch after {timeout}s: "
-            f"expected '{expected}', got '{actual}'"
-        )

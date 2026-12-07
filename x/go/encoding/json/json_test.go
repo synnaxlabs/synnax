@@ -21,6 +21,7 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/http"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -168,11 +169,9 @@ var _ = Describe("Codec", func() {
 		),
 	)
 	It("Should keep the semantic error in the chain", func() {
-		var semErr *jsonv2.SemanticError
-		Expect(errors.As(
+		semErr := MustBeOk(errors.AsType[*jsonv2.SemanticError](
 			json.Codec.Decode([]byte(`{"rack":"1"}`), &request{}),
-			&semErr,
-		)).To(BeTrue())
+		))
 		Expect(semErr.JSONPointer).To(Equal(jsontext.Pointer("/rack")))
 	})
 	It("Should name the kind of a top-level value of the wrong kind", func() {
@@ -220,6 +219,29 @@ var _ = Describe("Wire format", func() {
 		Expect(MustSucceed(json.Codec.Encode(shape{Empty: []int{}}))).
 			To(MatchJSON(`{"empty":[]}`))
 	})
+	It("Should encode bytes as standard, padded base64 and decode them back", func() {
+		type shape struct {
+			Data []byte `json:"data"`
+		}
+		data := []byte{0xfb, 0xff, 0x00, 0x61, 0x73, 0x6d, 0xff}
+		encoded := MustSucceed(json.Codec.Encode(shape{Data: data}))
+		Expect(encoded).To(MatchJSON(`{"data":"+/8AYXNt/w=="}`))
+		var decoded shape
+		Expect(json.Codec.Decode(encoded, &decoded)).To(Succeed())
+		Expect(decoded.Data).To(Equal(data))
+	})
+	DescribeTable("Should reject bytes that are not standard base64 text",
+		func(wire string) {
+			var decoded struct {
+				Data []byte `json:"data"`
+			}
+			Expect(json.Codec.Decode([]byte(`{"data":`+wire+`}`), &decoded)).
+				To(MatchError(ContainSubstring("failed to decode")))
+		},
+		Entry("unpadded", `"+/8AYXNt/w"`),
+		Entry("URL alphabet", `"-_8AYXNt_w=="`),
+		Entry("array", `[251, 255]`),
+	)
 	It("Should match object names case-sensitively", func() {
 		var d toEncode
 		Expect(json.Codec.Decode([]byte(`{"value":7}`), &d)).To(Succeed())
@@ -238,7 +260,10 @@ var _ = Describe("NewCodec", func() {
 		Expect(string(b)).To(Equal(`{"Value":1}`))
 	})
 	Describe("MatchCaseInsensitiveNames", func() {
-		loose := json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true))
+		var loose http.FileCodec
+		BeforeEach(func() {
+			loose = json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true))
+		})
 
 		It("Should match an object name differing only in case", func() {
 			var d toEncode
@@ -253,8 +278,14 @@ var _ = Describe("NewCodec", func() {
 	})
 
 	Describe("Deterministic", func() {
-		stable := json.NewCodec(jsonv2.Deterministic(true))
-		m := map[string]int{"z": 1, "a": 2, "m": 3, "b": 4, "q": 5}
+		var (
+			stable http.FileCodec
+			m      map[string]int
+		)
+		BeforeEach(func() {
+			stable = json.NewCodec(jsonv2.Deterministic(true))
+			m = map[string]int{"z": 1, "a": 2, "m": 3, "b": 4, "q": 5}
+		})
 
 		It("Should encode map members in sorted order", func() {
 			Expect(string(MustSucceed(stable.Encode(m)))).
@@ -297,7 +328,10 @@ var _ = Describe("NewCodec", func() {
 	})
 
 	Describe("WithIndent", func() {
-		pretty := json.NewCodec(jsontext.WithIndent("  "))
+		var pretty http.FileCodec
+		BeforeEach(func() {
+			pretty = json.NewCodec(jsontext.WithIndent("  "))
+		})
 		Describe("ContentType", func() {
 			It("Should report the JSON content type", func() {
 				Expect(pretty.ContentType()).To(Equal("application/json"))

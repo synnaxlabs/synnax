@@ -9,13 +9,15 @@
 
 import { lineplot, query } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { LinePlot as Base } from "@synnaxlabs/pluto";
+import { LinePlot as Base, Viewport } from "@synnaxlabs/pluto";
 
 import { Selectable } from "@/feature/lineplot/Selectable";
 import { Panel } from "@/platform/panel";
-import { type Selector } from "@/platform/selector";
+import type { Selector } from "@/platform/selector";
+import { Session } from "@/session";
 
 export * from "@/feature/lineplot/commands";
+export * from "@/feature/lineplot/ContextMenu";
 export * from "@/feature/lineplot/link";
 export * from "@/feature/lineplot/search";
 export * from "@/feature/lineplot/tree";
@@ -25,7 +27,8 @@ const TAB_TYPE = lineplot.TYPE_RESOURCE_ID.type;
 
 export const SELECTABLES: Selector.Selectable[] = [Selectable];
 
-const TAB: Panel.Tab = {
+const TAB = {
+  title: "Line plot",
   Content: Panel.lazyComponent(() => import("@/feature/lineplot/LinePlot"), "LinePlot"),
   Toolbar: Panel.lazyComponent(() => import("@/feature/lineplot/toolbar"), "Toolbar"),
   Icon: Icon.LinePlot,
@@ -48,8 +51,12 @@ const TAB: Panel.Tab = {
   },
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Guard: Panel.createGuard({ useTombstone: Base.useTombstone }),
-};
+  gestures: ({ state, key }) =>
+    Viewport.describeGestures(
+      Viewport.DEFAULT_GESTURES[Session.LinePlot.selectViewportMode({ state, key })],
+    ),
+} satisfies Panel.Tab;
 
-export const TABS: Panel.Tabs = {
+export const TABS = {
   [TAB_TYPE]: TAB,
-};
+} satisfies Panel.Tabs;

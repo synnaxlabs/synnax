@@ -16,7 +16,9 @@
 #include <memory>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "x/cpp/errors/errors.h"
@@ -70,6 +72,24 @@ T scale_input(const T v, const double up, const double down) {
     if (whole(up)) return v * static_cast<T>(up);
     if (whole(down)) return v / static_cast<T>(down);
     return static_cast<T>(static_cast<double>(v) * up);
+}
+
+/// @brief returns the period of the rate v, which an integer rounds, or 0 for 0.
+template<typename T>
+T period_input(const T v, const double factor) {
+    if (v == 0) return 0;
+    const double period = factor / static_cast<double>(v);
+    if constexpr (std::is_floating_point_v<T>) return static_cast<T>(period);
+    return static_cast<T>(std::nearbyint(period));
+}
+
+/// @brief converts v, the value of a variable, to the unit of the input that reads it.
+template<typename T>
+T convert_input(const T v, const types::Type &type) {
+    if (const double factor = types::input_period(type); factor != 0)
+        return period_input(v, factor);
+    const auto [up, down] = types::input_scale(type);
+    return scale_input(v, up, down);
 }
 
 class Node {
@@ -218,8 +238,8 @@ public:
     /// stamp, reusing its buffer. Nodes with no input time to copy use it.
     void stamp_cycle(x::telem::TimeStamp now, size_t output_idx) const;
 
-    /// Reads buffered data and time series from a channel. Returns (data, index_data,
-    /// ok). If the channel has an associated index, both data and time are returned.
+    /// Reads buffered data and time series from a channel. Returns (data, time, ok).
+    /// time holds the time series of each clock that the data series carry.
     [[nodiscard]] std::tuple<x::telem::MultiSeries, x::telem::MultiSeries, bool>
     read_series(types::ChannelKey key) const;
 
@@ -273,10 +293,8 @@ public:
         const auto [i, err] = this->resolve_input(name);
         if (err) return 0;
         const auto &p = this->params[i];
-        if (const auto s = this->ref_input(i); s != nullptr && !s->empty()) {
-            const auto [up, down] = types::input_scale(p.type);
-            return scale_input(s->at<T>(-1), up, down);
-        }
+        if (const auto s = this->ref_input(i); s != nullptr && !s->empty())
+            return convert_input(s->at<T>(-1), p.type);
         if (const auto v = types::to_sample_value(p.value, p.type))
             return x::telem::cast<T>(*v);
         return 0;
@@ -357,12 +375,28 @@ class State {
     /// @brief Buffered authority changes from set_authority nodes.
     std::vector<AuthorityChange> authority_changes;
 
-public:
-    explicit State(
-        const Config &cfg,
-        errors::Handler error_handler = errors::noop_handler
-    );
     State(
+        Config cfg,
+        std::vector<Value> values,
+        std::unordered_map<ir::Handle, size_t> value_index,
+        std::shared_ptr<stl::channels::State> channel,
+        std::shared_ptr<stl::strings::State> strings,
+        std::shared_ptr<stl::series::State> series,
+        std::shared_ptr<stl::stateful::Variables> vars,
+        errors::Handler error_handler
+    );
+
+public:
+    /// @brief opens the state of the program in cfg with new module state slices.
+    /// error_handler receives warnings, such as data drops.
+    /// @returns the state, or a VALIDATION error when a node output has a type that
+    /// holds no data type, such as the output of a flow over a bytes channel.
+    static std::pair<std::shared_ptr<State>, x::errors::Error>
+    open(const Config &cfg, errors::Handler error_handler = errors::noop_handler);
+    /// @brief opens the state of the program in cfg over the given module state slices.
+    /// @returns the state, or a VALIDATION error when a node output has a type that
+    /// holds no data type.
+    static std::pair<std::shared_ptr<State>, x::errors::Error> open(
         const Config &cfg,
         std::shared_ptr<stl::channels::State> channel,
         std::shared_ptr<stl::strings::State> strings,

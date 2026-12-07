@@ -13,10 +13,9 @@ import { z } from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
-import { noopColorSourceSpec } from "@/telem/aether/noop";
 import { theming } from "@/theming/aether";
-import { type Element } from "@/vis/diagram/aether/Diagram";
-import { type FillTextOptions } from "@/vis/draw2d/canvas";
+import type { diagram } from "@/vis/diagram/aether";
+import type { FillTextOptions } from "@/vis/draw2d";
 import { render } from "@/vis/render";
 import { staleness } from "@/vis/staleness/aether";
 
@@ -26,14 +25,18 @@ const FILL_TEXT_OPTIONS: FillTextOptions = { useAtlas: true };
 // a legible gray.
 const MIN_LEGIBLE_CONTRAST = 1.5;
 
-const valueState = staleness.configZ.extend({
+const NOOP_COLOR_SOURCE_TYPE = telem.noopColorSourceSpec.type;
+
+const valueState = staleness.stateZ.extend({
+  // stalenessColor is the text color while the value is stale. Absent, the text keeps
+  // its color.
+  stalenessColor: color.colorZ.optional(),
   box: box.box,
   telem: telem.stringSourceSpecZ.default(telem.noopStringSourceSpec),
   backgroundTelem: telem.colorSourceSpecZ.default(telem.noopColorSourceSpec),
   level: text.levelZ.default("p"),
   color: color.colorZ.optional(),
   precision: z.number().default(2),
-  stalenessColor: color.colorZ.optional(),
   minWidth: z.number().default(60),
   width: z.number().optional(),
   notation: notation.notationZ.default("standard"),
@@ -67,37 +70,34 @@ interface InternalState {
   textColor: color.Color;
   fontString: string;
   staleness: staleness.Registration;
-  // Staleness stays on the worker here, which draws the value itself.
-  stale: boolean;
 }
 
 export class Value
   extends aether.Leaf<typeof valueState, InternalState>
-  implements Element
+  implements diagram.Element
 {
   static readonly TYPE = "value";
   static readonly z = valueState;
-  schema = Value.z;
+  override schema = Value.z;
 
-  afterUpdate(ctx: aether.Context): void {
+  override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
     i.renderCtx = render.Context.use(ctx);
     i.theme = theming.use(ctx);
 
     i.telem = telem.useSource(ctx, this.state.telem, i.telem);
-    i.staleness = staleness.useInternalRegistration(
-      ctx,
-      i.staleness,
-      this,
-      i.telem,
-      () => this.requestRender(),
+    i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.telem, () =>
+      this.requestRender(),
     );
     i.stopListening?.();
     i.stopListening = i.telem.onChange(() => {
       i.staleness.received();
       this.requestRender();
     });
-    i.fontString = theme.fontString(i.theme, { level: this.state.level, code: true });
+    i.fontString = theme.fontString(i.theme, {
+      level: this.state.level,
+      variant: "numeric",
+    });
     i.backgroundTelem = telem.useSource(
       ctx,
       this.state.backgroundTelem,
@@ -109,7 +109,7 @@ export class Value
     this.requestRender();
   }
 
-  afterDelete(): void {
+  override afterDelete(): void {
     const { internal: i } = this;
     i.stopListening?.();
     i.stopListeningBackground?.();
@@ -151,8 +151,8 @@ export class Value
 
   private getTextColor(): color.Color {
     const { theme } = this.internal;
-    if (this.internal.stale)
-      return staleness.resolveColor(this.state.stalenessColor, theme);
+    const { stale, stalenessColor } = this.state;
+    if (stale && stalenessColor != null) return stalenessColor;
 
     // gray.l0 is the background the text renders on; gray.l11 is the
     // high-contrast end of the scale, legible against it in both themes.
@@ -200,7 +200,7 @@ export class Value
       ? canvas.scissor(b, xy.ZERO, this.state.borderRadius)
       : null;
     try {
-      if (this.state.backgroundTelem.type != noopColorSourceSpec.type) {
+      if (this.state.backgroundTelem.type != NOOP_COLOR_SOURCE_TYPE) {
         canvas.fillStyle = color.hex(backgroundTelem.value().data);
         const width = this.state.useWidthForBackground
           ? (this.state.width ?? this.state.minWidth)
@@ -215,8 +215,8 @@ export class Value
       const textColor = this.getTextColor();
       canvas.fillStyle = color.hex(textColor);
 
-      // If the value is negative, chop of the negative sign and draw it separately so
-      // that the first digit always stays in the same position, regardless of the sign.
+      // A negative sign draws apart from the digits, so the first digit stays in place
+      // for any sign.
       if (isNegative)
         canvas.fillText(
           "-",

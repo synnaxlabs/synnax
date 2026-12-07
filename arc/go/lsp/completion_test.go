@@ -10,10 +10,13 @@
 package lsp_test
 
 import (
+	"fmt"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/lsp"
 	. "github.com/synnaxlabs/arc/lsp/testutil"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
@@ -56,6 +59,25 @@ var _ = Describe("Completion", func() {
 	})
 
 	Describe("Context-Aware Completion", func() {
+		It(
+			"should offer only types that parse in a type annotation",
+			func(ctx SpecContext) {
+				OpenArcDocument(server, ctx, docURI, "func foo(x ")
+				completions := Completion(server, ctx, docURI, 0, 11)
+				Expect(
+					HasCompletion(completions.Items, "str"),
+				).To(BeTrue(), "should offer str")
+				for _, item := range completions.Items {
+					typ := item.Label
+					if typ == "chan" || typ == "series" {
+						typ += " f64"
+					}
+					_, diag := parser.Parse(fmt.Sprintf("func foo(x %s) {}", typ))
+					Expect(diag).ToNot(HaveOccurred(), "%q does not parse", item.Label)
+				}
+			},
+		)
+
 		It(
 			"should return empty completions in single-line comment",
 			func(ctx SpecContext) {
@@ -766,6 +788,28 @@ var _ = Describe("Completion", func() {
 			).To(BeFalse(), "Should NOT suggest 'timeout' not matching prefix 'th'")
 		})
 
+		It(
+			"should suggest the parameters of a built-in func that a channel shares a "+
+				"name with",
+			func(ctx SpecContext) {
+				server = MustSucceed(lsp.New(lsp.Config{
+					NewRoot: func() *symbol.Symbol {
+						return NewRoot(StaticResolver{{
+							Name: "stable_for",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F64()),
+							ID:   44,
+						}})
+					},
+				}))
+				server.SetClient(&MockClient{})
+				OpenArcDocument(server, ctx, docURI, "stable_for()")
+				completions := Completion(server, ctx, docURI, 0, 11)
+				Expect(completions).ToNot(BeNil())
+				Expect(HasCompletion(completions.Items, "duration")).To(BeTrue())
+			},
+		)
+
 		It("should show type details for input parameters", func(ctx SpecContext) {
 			content := "myTask()"
 			OpenArcDocument(server, ctx, docURI, content)
@@ -897,6 +941,53 @@ var _ = Describe("Completion", func() {
 			Expect(HasCompletion(completions.Items, "vent_vlv_cmd")).To(BeTrue())
 			Expect(HasCompletion(completions.Items, "press_vlv_cmd")).To(BeFalse())
 		})
+	})
+
+	It("should filter out an already-listed dashed channel", func(ctx SpecContext) {
+		channels := []symbol.Symbol{{
+			Name: "vent-1",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.U8()),
+			ID:   1,
+		}, {
+			Name: "press-1",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.U8()),
+			ID:   2,
+		}}
+		server = MustSucceed(lsp.New(lsp.Config{
+			NewRoot:          func() *symbol.Symbol { return NewRoot(nil, channels...) },
+			AllowDashedNames: true,
+		}))
+		server.SetClient(&MockClient{})
+		content := "authority (\n    200\n    vent-1 100\n    \n)"
+		OpenArcDocument(server, ctx, docURI, content)
+		completions := Completion(server, ctx, docURI, 3, 4)
+		Expect(HasCompletion(completions.Items, "vent-1")).To(BeFalse())
+		Expect(HasCompletion(completions.Items, "press-1")).To(BeTrue())
+	})
+
+	It("should complete a partly typed dashed name", func(ctx SpecContext) {
+		channels := []symbol.Symbol{{
+			Name: "ox-pt-1",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.F64()),
+			ID:   1,
+		}, {
+			Name: "pt-2",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.F64()),
+			ID:   2,
+		}}
+		server = MustSucceed(lsp.New(lsp.Config{
+			NewRoot:          func() *symbol.Symbol { return NewRoot(nil, channels...) },
+			AllowDashedNames: true,
+		}))
+		server.SetClient(&MockClient{})
+		OpenArcDocument(server, ctx, docURI, "func f() {\n    x := ox-p\n}")
+		completions := Completion(server, ctx, docURI, 1, 13)
+		Expect(HasCompletion(completions.Items, "ox-pt-1")).To(BeTrue())
+		Expect(HasCompletion(completions.Items, "pt-2")).To(BeFalse())
 	})
 
 	Describe("Loop Keyword Completion", func() {
@@ -1139,6 +1230,18 @@ var _ = Describe("Completion", func() {
 				"Internal symbol math.add should not appear in module-qualified completion")
 		})
 
+		It(
+			"Should replace a qualified prefix after a non-ASCII character",
+			func(ctx SpecContext) {
+				OpenArcDocument(server, ctx, docURI, `"°" + math.a`)
+				completions := Completion(server, ctx, docURI, 0, 12)
+				item := MustBeOk(FindCompletion(completions.Items, "avg"))
+				edit, ok := item.TextEdit.(*protocol.TextEdit)
+				Expect(ok).To(BeTrue())
+				Expect(edit.Range.Start).To(Equal(protocol.Position{Character: 6}))
+			},
+		)
+
 		DescribeTable(
 			"Should complete float checks and constants",
 			func(ctx SpecContext, content string, line, col int) {
@@ -1176,6 +1279,33 @@ var _ = Describe("Completion", func() {
 				2,
 				13,
 			),
+		)
+
+		DescribeTable(
+			"Should complete math.abs as a call",
+			func(ctx SpecContext, content string, line, col int) {
+				server = MustSucceed(
+					lsp.New(
+						lsp.Config{
+							NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
+						},
+					),
+				)
+				server.SetClient(&MockClient{})
+				OpenArcDocument(server, ctx, docURI, content)
+
+				completions := Completion(
+					server,
+					ctx,
+					docURI,
+					uint32(line),
+					uint32(col),
+				)
+				item := MustBeOk(FindCompletion(completions.Items, "abs"))
+				Expect(ItemTextEdit(item).NewText).To(Equal("math.abs($0)"))
+			},
+			Entry("in a flow", "math.", 0, 5),
+			Entry("in a func body", "func f() {\n    x := math.\n}", 1, 14),
 		)
 
 		It("Should return all members for bare 'math.' prefix", func(ctx SpecContext) {

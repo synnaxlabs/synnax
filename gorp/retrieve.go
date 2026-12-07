@@ -56,7 +56,7 @@ type Retrieve[K Key, E Entry[K]] struct {
 	// validators run after entries are collected; a non-nil return
 	// aborts Exec with that error.
 	validators []Validator[K, E]
-	// keyPrefix is the gorp key prefix for entry type E.
+	// keyPrefix is the Gorp key prefix for entry type E.
 	keyPrefix []byte
 	// missingKeysSkipped is true when Exec treats a key with no entry as a non-match.
 	missingKeysSkipped bool
@@ -101,8 +101,8 @@ func (r Retrieve[K, E]) HasPrefix() bool { return r.prefix != nil }
 // HasFilterKeys returns true if the resolved filter is bounded by a primary
 // key set — either set directly via Where(MatchKeys(...)) or carried by an
 // indexed filter (LookupIndex.Filter / SortedIndex.Filter) whose keys have
-// already been resolved. Note that for filters carrying a deferred resolver,
-// this returns false until resolveFilter has populated keys.
+// already been resolved. For filters carrying a deferred resolver, this returns false
+// until resolveFilter has populated keys.
 func (r Retrieve[K, E]) HasFilterKeys() bool { return r.filter.keys.Bounded() }
 
 // GetFilterKeys returns the resolved filter's primary key set, or nil if the
@@ -164,7 +164,6 @@ func (r Retrieve[K, E]) OrderBy(o OrderQuery[K, E]) Retrieve[K, E] {
 	return r
 }
 
-// hasOrderBy returns true if OrderBy was set on the query.
 func (r Retrieve[K, E]) hasOrderBy() bool { return r.orderBy != nil }
 
 // Validate attaches a batch validator that runs once on the final bound
@@ -189,16 +188,17 @@ func (r Retrieve[K, E]) runValidators(ctx Context, entries []E) error {
 	return nil
 }
 
-// Entries binds a slice that the Params will fill results into. Repeated calls to Entry
-// or Entries will override all previous calls to Entries or Entry.
+// Entries binds a slice that Exec fills with results. Repeated calls to Entry or
+// Entries will override all previous calls to Entries or Entry.
 func (r Retrieve[K, E]) Entries(entries *[]E) Retrieve[K, E] {
 	r.entries.bindMultiple(entries)
 	return r
 }
 
-// Entry binds the entry that the Params will fill results into. Repeated calls to Entry
-// or Entries will override all previous calls to Entries or Entry. If isMultiple
-// results are returned by the query, entry will be set to the last result.
+// Entry binds the entry that Exec fills with a result. Repeated calls to Entry or
+// Entries will override all previous calls to Entries or Entry. If the query matches
+// several entries, entry is set to the last one, or to the first one for a query with
+// OrderBy.
 func (r Retrieve[K, E]) Entry(entry *E) Retrieve[K, E] {
 	r.entries.bindSingle(entry)
 	return r
@@ -251,9 +251,13 @@ func (r Retrieve[K, E]) Exec(ctx context.Context, snap Snapshot) error {
 }
 
 // resolveFilter materializes the filter's deferred resolver against snap, merging
-// committed index state with any per-tx staged mutations. No-op when the filter has no
+// committed index state with any per-tx staged mutations. It fails with errTxEnded when
+// snap is a transaction that has ended, and does nothing more when the filter has no
 // resolver.
 func (r *Retrieve[K, E]) resolveFilter(ctx context.Context, snap Snapshot) error {
+	if err := checkOpen(snap); err != nil {
+		return err
+	}
 	if r.filter.resolve == nil {
 		return nil
 	}
@@ -290,7 +294,7 @@ func (r Retrieve[K, E]) Exists(ctx context.Context, snap Snapshot) (bool, error)
 		}
 		e := make([]E, 0, len(keys))
 		r.entries.bindMultiple(&e)
-		if _, err := r.execKeys(ctx, snap); errors.Skip(err, query.ErrNotFound) != nil {
+		if _, err := r.execKeys(ctx, snap); err != nil {
 			return false, err
 		}
 		if r.keysRequired() {
@@ -301,7 +305,7 @@ func (r Retrieve[K, E]) Exists(ctx context.Context, snap Snapshot) (bool, error)
 	e := make([]E, 0, 1)
 	r.entries.bindMultiple(&e)
 	r.limit = 1
-	if err := r.execFilter(ctx, snap); errors.Skip(err, query.ErrNotFound) != nil {
+	if err := r.execFilter(ctx, snap); err != nil {
 		return false, err
 	}
 	return len(e) > 0, nil
@@ -336,11 +340,7 @@ func (r Retrieve[K, E]) Count(
 	}
 	if r.HasFilterKeys() {
 		r.entries.bindMultiple(new(make([]E, 0, len(r.filter.keys.Keys()))))
-		if _, err := r.execKeys(
-			ctx,
-			snap,
-		); err != nil &&
-			!errors.Is(err, query.ErrNotFound) {
+		if _, err := r.execKeys(ctx, snap); err != nil {
 			return 0, err
 		}
 		return len(r.entries.All()), nil
@@ -371,7 +371,7 @@ func (r Retrieve[K, E]) countScan(
 	for iter.First(); iter.Valid(); iter.Next() {
 		rawKey := iter.Key()
 		rawValue := iter.Iterator.Value()
-		rawMatched, rErr := r.matchRaw(rawKey, rawValue)
+		rawMatched, rErr := r.filter.matchRaw(rawKey, rawValue)
 		if rErr != nil {
 			return 0, rErr
 		}
@@ -407,21 +407,21 @@ func (r Retrieve[K, E]) match(ctx Context, e *E, key, value []byte) (bool, error
 	if !r.filter.keys.Contains((*e).GorpKey()) {
 		return false, nil
 	}
-	return r.matchEval(ctx, e, key, value)
+	return r.filter.matchEval(ctx, e, key, value)
 }
 
 // matchEval is match for an entry that the filter's keys contain.
-func (r Retrieve[K, E]) matchEval(ctx Context, e *E, key, value []byte) (bool, error) {
-	if r.filter.eval == nil {
+func (f Filter[K, E]) matchEval(ctx Context, e *E, key, value []byte) (bool, error) {
+	if f.eval == nil {
 		return true, nil
 	}
-	return r.filter.eval(ctx, e, key, value)
+	return f.eval(ctx, e, key, value)
 }
 
 // read decodes the entry at k into e and reports whether k has an entry and whether it
-// matches the filter. k must be in the filter's keys. It decodes only an entry whose
-// key starts with prefix and that passes the raw filter.
-func (r Retrieve[K, E]) read(
+// passes the raw and eval filters. It does not check the filter's keys. It decodes only
+// an entry whose key starts with prefix and that passes the raw filter.
+func (f Filter[K, E]) read(
 	ctx Context,
 	reader Reader[K, E],
 	k K,
@@ -438,13 +438,13 @@ func (r Retrieve[K, E]) read(
 	}
 	match = reader.keyCodec.HasPrefix(k, prefix)
 	if match {
-		match, err = r.matchRaw(encoded, value)
+		match, err = f.matchRaw(encoded, value)
 	}
 	if match && err == nil {
 		err = reader.snap.Decode(value, e)
 	}
 	if match && err == nil {
-		match, err = r.matchEval(ctx, e, encoded, value)
+		match, err = f.matchEval(ctx, e, encoded, value)
 	}
 	if err = errors.Combine(err, closer.Close()); err != nil {
 		return false, false, err
@@ -454,11 +454,11 @@ func (r Retrieve[K, E]) read(
 
 // matchRaw runs the filter's raw-byte pre-screen against key/value.
 // Returns true (don't skip) when no raw filter is set.
-func (r Retrieve[K, E]) matchRaw(key, value []byte) (bool, error) {
-	if r.filter.raw == nil {
+func (f Filter[K, E]) matchRaw(key, value []byte) (bool, error) {
+	if f.raw == nil {
 		return true, nil
 	}
-	return r.filter.raw(key, value)
+	return f.raw(key, value)
 }
 
 // execKeys fetches and matches each candidate key in turn. Returns the
@@ -481,7 +481,7 @@ func (r *Retrieve[K, E]) execKeys(ctx context.Context, snap Snapshot) ([]K, erro
 	if r.limit > 0 {
 		capacity = min(capacity, r.limit)
 	}
-	// An index returns its keys in no fixed order, so a page follows storage order.
+	// An index need not return its keys in storage order, so a page sorts them into it.
 	if r.after != nil {
 		keys = storageOrder(keys, r.after)
 	} else if r.limit > 0 && !r.IsBareKeys() && !r.filter.keys.Ranked() {
@@ -493,7 +493,7 @@ func (r *Retrieve[K, E]) execKeys(ctx context.Context, snap Snapshot) ([]K, erro
 			break
 		}
 		e = zero
-		found, match, err := r.read(gorpCtx, reader, k, r.prefix, &e)
+		found, match, err := r.filter.read(gorpCtx, reader, k, r.prefix, &e)
 		if err != nil {
 			return nil, err
 		}
@@ -573,7 +573,7 @@ func (r *Retrieve[K, E]) execFilter(ctx context.Context, snap Snapshot) (err err
 	for iter.First(); iter.Valid(); iter.Next() {
 		rawKey := iter.Key()
 		rawValue := iter.Iterator.Value()
-		rawMatched, rErr := r.matchRaw(rawKey, rawValue)
+		rawMatched, rErr := r.filter.matchRaw(rawKey, rawValue)
 		if rErr != nil {
 			return rErr
 		}
@@ -638,7 +638,7 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 			continue
 		}
 		var e E
-		_, match, err := r.read(gorpCtx, reader, k, nil, &e)
+		_, match, err := r.filter.read(gorpCtx, reader, k, r.prefix, &e)
 		if err != nil {
 			return err
 		}

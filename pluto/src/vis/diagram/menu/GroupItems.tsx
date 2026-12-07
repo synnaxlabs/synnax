@@ -9,8 +9,9 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
+
+import { GROUP_COMMAND, UNGROUP_COMMAND } from "@/vis/diagram/Commands";
 
 /** Props for {@link GroupItems}. */
 export interface GroupItemsProps {
@@ -21,9 +22,9 @@ export interface GroupItemsProps {
 }
 
 /**
- * Renders the group and ungroup entries of a diagram context menu, wired to the
- * triggers from the diagram's useTriggers. An entry hides when it does not apply.
- * Render inside a {@link Menu}.
+ * Renders the group and ungroup entries of a diagram context menu, each showing the
+ * keys of its command. An entry hides when it does not apply. Render inside a
+ * {@link Menu}.
  */
 export const GroupItems = ({
   group,
@@ -33,17 +34,13 @@ export const GroupItems = ({
 }: GroupItemsProps): ReactElement => (
   <>
     {canGroup && (
-      <Menu.Item itemKey="group" onClick={group} triggerIndicator={Triggers.GROUP}>
+      <Menu.Item itemKey="group" onClick={group} shortcut={GROUP_COMMAND}>
         <Icon.Group />
         Group
       </Menu.Item>
     )}
     {canUngroup && (
-      <Menu.Item
-        itemKey="ungroup"
-        onClick={ungroup}
-        triggerIndicator={Triggers.UNGROUP}
-      >
+      <Menu.Item itemKey="ungroup" onClick={ungroup} shortcut={UNGROUP_COMMAND}>
         <Icon.Ungroup />
         Ungroup
       </Menu.Item>

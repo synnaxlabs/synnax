@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v3 holds the frozen version 3 format of the NI task configs. Migrations and
+// task imports read it to upgrade older configs.
 package v3
 
 import (
@@ -30,7 +32,7 @@ func MigrateScanConfig(ctx context.Context, old v2.ScanConfig) (ScanConfig, erro
 // ScanMigration lifts stored scan configs to v3.
 var ScanMigration = migrate.NewEntry("v61_drop_ignored_models", MigrateScanConfig)
 
-// maxLine is the highest line of a DAQmx digital port.
+// maxLine is the highest line of an NI-DAQmx digital port.
 const maxLine = 31
 
 // narrowPort clamps a port to uint32 and reports whether it changed.
@@ -239,7 +241,7 @@ func MigrateAnalogReadConfig(
 		if !ok {
 			continue
 		}
-		if c, ok := tc.Cjc.Variant.(v2.ChanCJC); ok && c.Port < 0 {
+		if c, ok := tc.CJC.Variant.(v2.ChanCJC); ok && c.Port < 0 {
 			n := as[AIThermocoupleChannel](cfg.Channels[i].Variant)
 			n.Disabled = true
 			cfg.Channels[i].Variant = n
@@ -379,8 +381,8 @@ var aiPairs = [...]func(
 	aiPair[v2.AIForceBridgePolynomialChannel, AIForceBridgePolynomialChannel],
 	aiPair[v2.AIFreqVoltageChannel, AIFreqVoltageChannel],
 	aiPair[v2.AIPressureBridgePolynomialChannel, AIPressureBridgePolynomialChannel],
-	aiPair[v2.AIThermistorIexChannel, AIThermistorIexChannel],
-	aiPair[v2.AIThermistorVexChannel, AIThermistorVexChannel],
+	aiPair[v2.AIThermistorIExChannel, AIThermistorIExChannel],
+	aiPair[v2.AIThermistorVExChannel, AIThermistorVExChannel],
 	aiPair[v2.AITorqueBridgePolynomialChannel, AITorqueBridgePolynomialChannel],
 	aiPair[v2.AIVoltageRMSChannel, AIVoltageRMSChannel],
 	aiPair[v2.AIVoltageWithExcitChannel, AIVoltageWithExcitChannel],
@@ -404,13 +406,13 @@ func logAIChannel(l changeLog, old v2.AIChannel, migrated AIChannel) {
 	if !ok {
 		return
 	}
-	oldCJC, ok := tc.Cjc.Variant.(v2.ChanCJC)
+	oldCJC, ok := tc.CJC.Variant.(v2.ChanCJC)
 	if !ok {
 		return
 	}
 	newTC := as[AIThermocoupleChannel](migrated.Variant)
-	newCJC := as[ChanCJC](newTC.Cjc.Variant)
-	logNumber(l, "Cjc.Port", oldCJC.Port, newCJC.Port)
+	newCJC := as[ChanCJC](newTC.CJC.Variant)
+	logNumber(l, "CJC.Port", oldCJC.Port, newCJC.Port)
 }
 
 func logAOChannel(l changeLog, old v2.AOChannel, migrated AOChannel) {

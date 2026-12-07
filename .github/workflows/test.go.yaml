@@ -38,6 +38,13 @@ on:
         required: false
         type: boolean
         default: false
+      install_pnpm:
+        description:
+          Whether to install the pnpm workspace dependencies on Ubuntu, for tests that
+          run the TypeScript tools of the repository (oracle)
+        required: false
+        type: boolean
+        default: false
       macos:
         description: Whether to test on macOS
         required: false
@@ -118,6 +125,7 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          persist-credentials: false
 
       - name: Check that the module has no OS-specific code
         if: ${{ !inputs.os_specific && matrix.goos == 'linux' && matrix.shard == 1 }}
@@ -149,25 +157,28 @@ jobs:
           df -h /
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: ${{ inputs.directory }}/go.mod
           cache: false
 
       # This workflow file salts the key, so a cache saved under an older layout of the
-      # job never restores into the new one.
+      # job never restores into the new one. Each shard keeps its own cache.
       - name: Key the Go caches
         id: key
         shell: bash
         env:
           DIRECTORY: ${{ inputs.directory }}
           GOOS: ${{ matrix.goos }}
+          SHARD:
+            ${{ inputs.shards > 1 && format('{0}-of-{1}-', matrix.shard, inputs.shards)
+            || '' }}
           SUM:
             ${{ hashFiles(format('{0}/go.sum', inputs.directory),
             '.github/workflows/test.go.yaml') }}
         run: |
-          echo "module=go-lint-$GOOS-$DIRECTORY-" >> "$GITHUB_OUTPUT"
-          echo "sum=go-lint-$GOOS-$DIRECTORY-$SUM-" >> "$GITHUB_OUTPUT"
+          echo "module=go-lint-$GOOS-$SHARD$DIRECTORY-" >> "$GITHUB_OUTPUT"
+          echo "sum=go-lint-$GOOS-$SHARD$DIRECTORY-$SUM-" >> "$GITHUB_OUTPUT"
 
       # A run reads the caches of its own branch and of main, never those of another
       # pull request, so only main saves them. A changed go.sum falls back to an older
@@ -184,6 +195,19 @@ jobs:
           restore-keys: |
             ${{ steps.key.outputs.sum }}
             ${{ steps.key.outputs.module }}
+
+      # Go and golangci-lint refresh the mtime of an entry they use only when that
+      # mtime is over an hour old, so the restored entries get one two hours old.
+      - name: Mark the start of the build
+        id: start
+        run: |
+          start=$(date +%s)
+          for dir in ~/.cache/go-build ~/.cache/golangci-lint; do
+            if [ -d "$dir" ]; then
+              find "$dir" -type f -exec touch -d '2 hours ago' {} +
+            fi
+          done
+          echo "seconds=$start" >> "$GITHUB_OUTPUT"
 
       - name: Download the Go modules
         env:
@@ -252,36 +276,153 @@ jobs:
           COMPLEXITY: funlen,gocognit,maintidx,nestif
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
-        # Each shard lints every nth package in path order.
+        # Each shard lints every nth package in path order. Linters that build SSA, such
+        # as unparam and gosec, sometimes panic on a nil type in go/ssa and pass on a
+        # rerun of the same commit, so a lint that panics there runs one more time.
         run: |
+          lint() {
+            local log status=0
+            log=$(mktemp)
+            ./custom-gcl run --path-mode=abs "$@" 2>&1 | tee "$log" || status=$?
+            if ((status != 0)) && grep -q 'nil pointer dereference' "$log" &&
+              grep -q 'golang.org/x/tools[^ ]*/go/ssa/' "$log"; then
+              echo "::warning::golangci-lint panicked in go/ssa. Linting again."
+              status=0
+              ./custom-gcl run --path-mode=abs "$@" || status=$?
+            fi
+            rm -f "$log"
+            return "$status"
+          }
           ./custom-gcl config verify
           packages=$(go list -f '.{{slice .ImportPath (len .Module.Path)}}' ./... |
             awk -v n="$SHARDS" -v s="$SHARD" 'NF && ++i % n == s % n')
           read -ra packages <<< "${packages//$'\n'/ }"
-          ./custom-gcl run --path-mode=abs --new-from-merge-base= \
-            --disable "$COMPLEXITY" "${packages[@]}"
-          ./custom-gcl run --path-mode=abs --enable-only "$COMPLEXITY" "${packages[@]}"
+          lint --new-from-merge-base= --disable "$COMPLEXITY" "${packages[@]}"
+          lint --enable-only "$COMPLEXITY" "${packages[@]}"
 
       # Each save holds every entry it restored, so stale builds pile up until their
-      # extraction fills the disk. Go and golangci-lint refresh an entry's mtime when
-      # they use it, so deleting the oldest files first keeps the ones this lint read.
-      # One cold lint fills about 11 GB.
+      # extraction fills the disk. An entry with an mtime from before the build did not
+      # serve this lint.
       - name: Trim the Go caches
-        if: ${{ success() && github.ref == 'refs/heads/main' && matrix.shard == 1 }}
+        if: success() && github.ref == 'refs/heads/main'
         env:
-          BUDGET: 14000000000
+          START: ${{ steps.start.outputs.seconds }}
         run: |
           du -sh ~/.cache/go-build ~/.cache/golangci-lint
-          find ~/.cache/go-build ~/.cache/golangci-lint -type f -printf '%T@ %s %p\n' |
-            sort -rn | awk -v budget="$BUDGET" '(total += $2) > budget { print $3 }' |
-            xargs -r rm -f
+          find ~/.cache/go-build ~/.cache/golangci-lint -type f \
+            -mmin "+$(( ($(date +%s) - START) / 60 + 1 ))" -delete
           du -sh ~/.cache/go-build ~/.cache/golangci-lint
 
       # A failed lint leaves a cache that pull requests would restore, so only a
-      # passing lint on main saves. The shards restore one cache, so only the first
-      # saves. It holds the shared packages, and a cache per shard is near full size.
+      # passing lint on main saves.
       - name: Save the Go caches
-        if: ${{ success() && github.ref == 'refs/heads/main' && matrix.shard == 1 }}
+        if: success() && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: *lint-cache
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  # go fix -diff prints the fixes that the modernizers suggest and fails if there are
+  # any. Build constraints hide files, so each GOOS checks its own. It keeps its own
+  # cache, because the lint trim deletes the entries that only go fix uses.
+  fix:
+    name: Go fix (${{ matrix.goos }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        goos:
+          ${{ fromJSON((inputs.windows || inputs.macos) && '["linux", "windows",
+          "darwin"]' || '["linux"]') }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ inputs.directory }}/go.mod
+          cache: false
+
+      # With no go fix cache yet, the cache of lint shard 1 holds most of the build.
+      - name: Key the Go caches
+        id: key
+        shell: bash
+        env:
+          DIRECTORY: ${{ inputs.directory }}
+          GOOS: ${{ matrix.goos }}
+          SHARD: ${{ inputs.shards > 1 && format('1-of-{0}-', inputs.shards) || '' }}
+          SUM:
+            ${{ hashFiles(format('{0}/go.sum', inputs.directory),
+            '.github/workflows/test.go.yaml') }}
+        run: |
+          {
+            echo "module=go-fix-$GOOS-$DIRECTORY-"
+            echo "sum=go-fix-$GOOS-$DIRECTORY-$SUM-"
+            echo "lint=go-lint-$GOOS-$SHARD$DIRECTORY-"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Restore the Go caches
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: *lint-cache
+          key: ${{ steps.key.outputs.sum }}${{ github.run_id }}
+          restore-keys: |
+            ${{ steps.key.outputs.sum }}
+            ${{ steps.key.outputs.module }}
+            ${{ steps.key.outputs.lint }}
+
+      - name: Mark the start of the build
+        id: start
+        run: |
+          start=$(date +%s)
+          if [ -d ~/.cache/go-build ]; then
+            find ~/.cache/go-build -type f -exec touch -d '2 hours ago' {} +
+          fi
+          echo "seconds=$start" >> "$GITHUB_OUTPUT"
+
+      - name: Download the Go modules
+        env:
+          DIRECTORY: ${{ inputs.directory }}
+        run: .github/scripts/go_mod_download.sh "$DIRECTORY"
+
+      - name: Verify the Go module cache
+        working-directory: ${{ inputs.directory }}
+        run: go mod verify
+
+      - name: Check that go fix has no fixes
+        working-directory: ${{ inputs.directory }}
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+        run: go fix -diff ./...
+
+      # The paths match the lint cache, so the restore can fall back to it. An entry
+      # with an mtime from before the build did not serve this run, and go fix uses no
+      # golangci-lint entry.
+      - name: Trim the Go caches
+        if: success() && github.ref == 'refs/heads/main'
+        env:
+          START: ${{ steps.start.outputs.seconds }}
+        run: |
+          mkdir -p ~/.cache/go-build ~/.cache/golangci-lint
+          du -sh ~/.cache/go-build
+          find ~/.cache/go-build ~/.cache/golangci-lint -type f \
+            -mmin "+$(( ($(date +%s) - START) / 60 + 1 ))" -delete
+          du -sh ~/.cache/go-build
+
+      - name: Save the Go caches
+        if: success() && github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: *lint-cache
@@ -316,6 +457,7 @@ jobs:
       SUITE:
         "{{if or .TestGoFiles .XTestGoFiles}}.{{slice .ImportPath (len
         .Module.Path)}}{{end}}"
+    timeout-minutes: 180
     steps:
       # The matrix holds four shards, so a larger count would skip suites.
       - name: Check the shard count
@@ -326,6 +468,8 @@ jobs:
 
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # Go keeps its caches and build scratch on the OS disk (C:), whose ~14GB of
       # free space a --race --cover build of a large module overflows. RUNNER_TEMP
@@ -352,7 +496,7 @@ jobs:
           df -h /
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: ${{ inputs.directory }}/go.mod
           cache: false
@@ -362,26 +506,32 @@ jobs:
       # only what a run used, and a Ginkgo run uses no test results, so a Ginkgo run
       # never saves under the go test key. On Ubuntu, a Ginkgo run of a warmed module
       # restores a go test cache before a Ginkgo one: go test compiles the same
-      # packages, and the warm run saves that cache on each merge.
+      # packages, and the warm run saves that cache on each merge. Each shard keeps its
+      # own go test cache, which holds only the builds and results of its suites.
       - name: Key the Go caches
         id: key
         shell: bash
         env:
+          CACHED: ${{ inputs.cached }}
           DIRECTORY: ${{ inputs.directory }}
-          KIND: ${{ inputs.cached && 'test' || 'ginkgo' }}
+          TEST: go-test-${{ runner.os }}-${{ matrix.shard }}-of-${{ inputs.shards }}
           WARMED: ${{ inputs.warmed && !inputs.cached && runner.os == 'Linux' }}
           SUM:
             ${{ hashFiles(format('{0}/go.sum', inputs.directory),
             '.github/workflows/test.go.yaml') }}
         run: |
+          module="go-ginkgo-$RUNNER_OS-$DIRECTORY-"
+          if [ "$CACHED" = true ]; then
+            module="$TEST-$DIRECTORY-"
+          fi
           {
             echo "build=$(go env GOCACHE)"
             echo "modules=$(go env GOMODCACHE)"
-            echo "module=go-$KIND-$RUNNER_OS-$DIRECTORY-"
-            echo "sum=go-$KIND-$RUNNER_OS-$DIRECTORY-$SUM-"
+            echo "module=$module"
+            echo "sum=$module$SUM-"
             if [ "$WARMED" = true ]; then
-              echo "test_module=go-test-$RUNNER_OS-$DIRECTORY-"
-              echo "test_sum=go-test-$RUNNER_OS-$DIRECTORY-$SUM-"
+              echo "test_module=$TEST-$DIRECTORY-"
+              echo "test_sum=$TEST-$DIRECTORY-$SUM-"
             fi
           } >> "$GITHUB_OUTPUT"
 
@@ -402,10 +552,21 @@ jobs:
             ${{ steps.key.outputs.sum }}
             ${{ steps.key.outputs.module }}
 
+      # Go refreshes the mtime of an entry it uses only when that mtime is over an hour
+      # old, so the restored entries get one two hours old. Go deletes entries unused
+      # for five days, so an older time would lose them.
       - name: Mark the start of the build
         id: start
         shell: bash
-        run: echo "seconds=$(date +%s)" >> "$GITHUB_OUTPUT"
+        env:
+          BUILD: ${{ steps.key.outputs.build }}
+        run: |
+          start=$(date +%s)
+          if [ -d "$BUILD" ]; then
+            find "$BUILD" -type f -exec perl -e \
+              '$t = time - 7200; utime $t, $t, @ARGV' {} +
+          fi
+          echo "seconds=$start" >> "$GITHUB_OUTPUT"
 
       - name: Download the Go modules
         shell: bash
@@ -418,15 +579,16 @@ jobs:
         working-directory: ${{ inputs.directory }}
         run: go mod verify
 
-      - name: Install stringer
-        if: matrix.codegen
-        run: go install golang.org/x/tools/cmd/stringer@v0.52.0
-
       - name: Install antlr4
         if: matrix.codegen && inputs.install_antlr4
         run: |
           scripts/install_antlr4.sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Set up pnpm and Node
+        if: inputs.install_pnpm && runner.os == 'Linux'
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
 
       - name: Verify `go generate` is up to date
         if: matrix.codegen
@@ -475,7 +637,8 @@ jobs:
         working-directory: ${{ inputs.directory }}
 
       # Each shard takes every nth suite in path order, which spreads the versions of
-      # one service across the shards.
+      # one service across the shards. On Linux and Windows, one link per CPU of a --race
+      # --cover Core suite runs the runner out of memory.
       - name: Test
         if: ${{ !inputs.cached }}
         timeout-minutes: 150
@@ -483,7 +646,8 @@ jobs:
         env:
           FLAGS:
             ${{ runner.os == 'macOS' && '--procs=2 --compilers=1' || '-p --cover
-            --coverprofile=cover.out --race' }} ${{ inputs.ginkgo_flags }}
+            --coverprofile=cover.out --race' }} ${{ runner.os != 'macOS' &&
+            '--compilers=2' || '' }} ${{ inputs.ginkgo_flags }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
         run: |
@@ -491,22 +655,21 @@ jobs:
             awk -v n="$SHARDS" -v s="$SHARD" 'NF && ++i % n == s % n')
           read -ra flags <<< "$FLAGS"
           read -ra suites <<< "${suites//$'\n'/ }"
-          go run github.com/onsi/ginkgo/v2/ginkgo "${flags[@]}" --randomize-suites \
+          go tool ginkgo "${flags[@]}" --randomize-suites \
             --fail-on-empty --keep-going --trace --timeout=2h --github-output \
             "${suites[@]}"
         working-directory: ${{ inputs.directory }}
 
       # Each save holds every entry it restored, so stale builds pile up until their
-      # extraction fills the disk. Go refreshes the mtime of an entry it uses, unless
-      # that mtime is less than an hour old, so an entry older than an hour before the
-      # build did not serve this run. A size budget below the size of one build deletes
-      # entries that the run used. A failed run used only a part of the cache, so only
-      # a run that passes trims and saves. A Ginkgo run that restored a go test cache
-      # saves nothing, because the warm run keeps that cache at the head of main.
+      # extraction fills the disk. An entry with an mtime from before the build did not
+      # serve this run. A size budget below the size of one build deletes entries that
+      # the run used. A failed run used only a part of the cache, so only a run that
+      # passes trims and saves. A Ginkgo run that restored a go test cache saves
+      # nothing, because the warm run keeps that cache at the head of main.
       - name: Trim the Go build cache
         if: >-
-          ${{ success() && github.ref == 'refs/heads/main' && matrix.shard == 1 &&
-          (inputs.cached || !startsWith(steps.cache.outputs.cache-matched-key,
+          ${{ success() && github.ref == 'refs/heads/main' && (inputs.cached ||
+          matrix.shard == 1 && !startsWith(steps.cache.outputs.cache-matched-key,
           'go-test-')) }}
         shell: bash
         env:
@@ -515,16 +678,16 @@ jobs:
         run: |
           cd "$BUILD"
           du -sh .
-          find . -type f -mmin "+$(( ($(date +%s) - START) / 60 + 61 ))" -delete
+          find . -type f -mmin "+$(( ($(date +%s) - START) / 60 + 1 ))" -delete
           du -sh .
 
-      # The shards restore the same cache and save under one key, so only the first
-      # saves. Its cache holds no test build of the other shards, by design: it holds
-      # most of the packages they import, and a cache for each shard is about 1.8 GB.
+      # The shards of a Ginkgo run restore the same cache and save under one key, so
+      # only the first saves. Its cache holds no test build of the other shards: it
+      # holds most of the packages they import.
       - name: Save the Go caches
         if: >-
-          ${{ success() && github.ref == 'refs/heads/main' && matrix.shard == 1 &&
-          (inputs.cached || !startsWith(steps.cache.outputs.cache-matched-key,
+          ${{ success() && github.ref == 'refs/heads/main' && (inputs.cached ||
+          matrix.shard == 1 && !startsWith(steps.cache.outputs.cache-matched-key,
           'go-test-')) }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
@@ -539,7 +702,7 @@ jobs:
         env:
           CURL_HOME: ${{ github.workspace }}/.github/codecov
         with:
-          fail_ci_if_error: true
+          fail_ci_if_error: ${{ github.event_name != 'merge_group' }}
           token: ${{ secrets.CODECOV_TOKEN }}
           flags: ${{ inputs.coverage_flag }}
           directory: ${{ inputs.directory }}

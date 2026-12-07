@@ -13,9 +13,6 @@
 #include <system_error>
 #include <utility>
 
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
 // clang-format off
 // aclapi.h and sddl.h must be included after windows.h.
 #include <windows.h>
@@ -33,6 +30,18 @@ namespace fs = std::filesystem;
 namespace driver::rack::state {
 fs::path machine_dir() {
     return "C:\\ProgramData\\synnax-driver";
+}
+
+fs::path machine_file_dir() {
+    return machine_dir();
+}
+
+std::pair<x::fs::OnCreate, x::errors::Error> owner_hook(const fs::path &, const bool) {
+    return {x::fs::no_create_hook, x::errors::NIL};
+}
+
+std::pair<x::fs::OnCreate, x::errors::Error> owner_hook(const fs::path &dir) {
+    return owner_hook(dir, false);
 }
 
 fs::path user_dir() {

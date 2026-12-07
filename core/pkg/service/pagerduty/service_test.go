@@ -82,6 +82,7 @@ var _ = Describe("Service", func() {
 		svc = MustOpen(pd.OpenService(ctx, pd.ServiceConfig{
 			DB:     db,
 			Secret: secrets,
+			Rack:   secrettestutil.CoreRack,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
@@ -95,7 +96,7 @@ var _ = Describe("Service", func() {
 			Base: secret.Base{Name: "Routing key"},
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return secrets.NewWriter(tx).Set(ctx, &s, []byte(plainKey))
+			return secrets.NewWriter(tx).Create(ctx, &s, []byte(plainKey))
 		})).To(Succeed())
 		return s.Base().Key
 	}
@@ -109,9 +110,16 @@ var _ = Describe("Service", func() {
 			Expect(pd.OpenService(ctx, cfg)).Error().
 				To(MatchError(ContainSubstring(field + ": must be non-nil")))
 		},
-			Entry("db", pd.ServiceConfig{Secret: &secret.Service{}}, "db"),
-			Entry("secret", pd.ServiceConfig{DB: &gorp.DB{}}, "secret"),
+			Entry("db", pd.ServiceConfig{Secret: &secret.Service{}, Rack: 1}, "db"),
+			Entry("secret", pd.ServiceConfig{DB: &gorp.DB{}, Rack: 1}, "secret"),
 		)
+
+		It("Should reject a config without the Core's rack", func(ctx SpecContext) {
+			Expect(pd.OpenService(ctx, pd.ServiceConfig{
+				DB:     &gorp.DB{},
+				Secret: &secret.Service{},
+			})).Error().To(MatchError(ContainSubstring("rack: must be non-zero")))
+		})
 
 		It("Should lift a stored v1 config and stage its plain routing key", func(
 			ctx SpecContext,
@@ -126,6 +134,7 @@ var _ = Describe("Service", func() {
 			svc := MustOpen(pd.OpenService(ctx, pd.ServiceConfig{
 				DB:     db,
 				Secret: secrettestutil.OpenService(ctx, db),
+				Rack:   secrettestutil.CoreRack,
 			}))
 			data := MustSucceed(svc.Alert.Read(ctx, db, old.Key))
 			Expect(data).ToNot(HaveKey("routing_key"))
@@ -148,7 +157,7 @@ var _ = Describe("Service", func() {
 				Base: secret.Base{Name: "Pump alerts routing key"},
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return secrets.NewWriter(tx).Set(ctx, &s, []byte(plainKey))
+				return secrets.NewWriter(tx).Create(ctx, &s, []byte(plainKey))
 			})).To(Succeed())
 			var cfg v2.TaskConfig
 			cfg.Key, cfg.RoutingKey = uuid.New(), new(s.Base().Key)
@@ -175,6 +184,7 @@ var _ = Describe("Service", func() {
 			svc := MustOpen(pd.OpenService(ctx, pd.ServiceConfig{
 				DB:     db,
 				Secret: secrets,
+				Rack:   secrettestutil.CoreRack,
 			}))
 			data := MustSucceed(svc.Alert.Read(ctx, db, cfg.Key))
 			Expect(routingKeyOf(data)).To(Equal(s.Base().Key))
@@ -256,7 +266,11 @@ var _ = Describe("Service", func() {
 	Describe("Normalize", func() {
 		DescribeTable("Should store the routing key of an old shape as a secret",
 			func(ctx SpecContext, version imex.Version, blob msgpack.EncodedJSON) {
-				normalized := MustSucceed(svc.Alert.Normalize(ctx, db, version, blob))
+				normalized := MustSucceed(
+					MustSucceed(
+						svc.Alert.Decode(ctx, version, blob),
+					).Normalize(ctx, db),
+				)
 				Expect(normalized).To(HaveKeyWithValue("plain_routing_key", plainKey))
 				Expect(normalized).ToNot(HaveKey("routing_key"))
 				key := MustSucceed(tasks.Create(ctx, svc.Alert, normalized))
@@ -313,21 +327,6 @@ var _ = Describe("Service", func() {
 			}))
 			Expect(svc.Alert.Delete(ctx, db, key)).To(Succeed())
 			Expect(deleteKey(ctx)).To(Succeed())
-		})
-
-		It("Should reject a routing key that names a file secret", func(
-			ctx SpecContext,
-		) {
-			s := secret.Secret{Variant: secret.FileSecret{
-				Base:     secret.Base{Name: "Routing key"},
-				FileName: "routing.key",
-			}}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return secrets.NewWriter(tx).Set(ctx, &s, nil)
-			})).To(Succeed())
-			Expect(tasks.Create(ctx, svc.Alert, msgpack.EncodedJSON{
-				"routing_key": s.Base().Key.String(),
-			})).Error().To(MatchError("routing_key: must be a stored secret, not a file"))
 		})
 
 		It("Should reject a routing key that does not exist", func(ctx SpecContext) {

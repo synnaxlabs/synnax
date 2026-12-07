@@ -7,21 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Color } from "@synnaxlabs/lyra/color";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Theming } from "@synnaxlabs/lyra/theming";
-import { type color, deep, TimeSpan } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import { deep, TimeSpan } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
-import { staleness } from "@/vis/staleness/aether";
-
-const path = deep.path<{ stalenessColor?: color.Color; stalenessTimeout?: number }>();
-
-export interface FieldsProps {
-  /** The unit of the stored timeout. Defaults to nanoseconds. */
-  unit?: TimeSpan;
-}
+const path = deep.path<{ stalenessTimeout?: number }>();
 
 // The Core stores the timeout as int64 nanoseconds, and a client holds it as a float64,
 // so the Core and the client bound it at 2^53 - 1 ns.
@@ -36,37 +27,23 @@ export const checkTimeout = (span: TimeSpan): string | null => {
 };
 
 /**
- * Fields edits the color a component takes on, and the delay before it does, once its
- * source stops sending. It renders as a pair of siblings, so the caller places it in a
- * row of its own choosing. An unchosen color is absent, so the swatch shows the theme
- * color it resolves to until a pick writes one. A number typed alone is seconds.
+ * Edits the delay after which a component reads stale once its source stops sending. A
+ * number typed alone is seconds.
  */
-export const Fields = ({ unit = TimeSpan.NANOSECOND }: FieldsProps): ReactElement => {
-  const theme = Theming.use();
-  return (
-    <>
-      <Color.Field
-        path={path.stalenessColor}
-        fallback={staleness.resolveColor(undefined, theme)}
+export const TimeoutField = (): ReactElement => (
+  <Form.Field<number | undefined>
+    path={path.stalenessTimeout}
+    label="Timeout"
+    padHelpText={false}
+  >
+    {({ value, onChange, ...p }) => (
+      <Input.TimeSpan
+        {...p}
+        inline
+        value={value}
+        onChange={onChange}
+        check={checkTimeout}
       />
-      <Form.Field<number | undefined>
-        path={path.stalenessTimeout}
-        label="Timeout"
-        padHelpText={false}
-      >
-        {({ value, onChange, ...p }) => (
-          <Input.TimeSpan
-            {...p}
-            {...INPUT_PROPS}
-            inline
-            value={value == null ? undefined : Number(unit.mult(value).valueOf())}
-            onChange={(ns) => onChange(ns / Number(unit.valueOf()))}
-            check={checkTimeout}
-          />
-        )}
-      </Form.Field>
-    </>
-  );
-};
-
-const INPUT_PROPS = { style: { maxWidth: "18rem" } } as const;
+    )}
+  </Form.Field>
+);

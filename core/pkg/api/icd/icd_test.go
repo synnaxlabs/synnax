@@ -10,22 +10,37 @@
 package icd_test
 
 import (
+	"bytes"
 	"os"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
 	apiicd "github.com/synnaxlabs/synnax/pkg/api/icd"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// displayLimit is the most bytes of a document that a sample shows.
+const displayLimit = 16 << 10
 
 var icdType = resource.ID{Type: resource.TypeICD}
 
@@ -70,6 +85,68 @@ var _ = Describe("ICD", func() {
 	})
 
 	Describe("Retrieve", func() {
+		It("Should order by name and resume past a cursor", func(ctx SpecContext) {
+			b := createICD(ctx, "b")
+			a := createICD(ctx, "a")
+			u := createUser(ctx)
+			grantOn(
+				ctx,
+				u.ResourceID(),
+				access.ActionRetrieve,
+				b.ResourceID(),
+				a.ResourceID(),
+			)
+			byName := func(descending bool, after *apiicd.Cursor) []icd.Key {
+				GinkgoHelper()
+				res := MustSucceed(retrieve(
+					AuthedCtx(ctx, u),
+					apiicd.RetrieveRequest{
+						Where: &icd.Where{
+							Key: &filter.Set[icd.Key]{In: []icd.Key{a.Key, b.Key}},
+						},
+						After: after,
+						Order: &apiicd.Order{
+							Field:      apiicd.OrderFieldName,
+							Descending: descending,
+						},
+					},
+				))
+				return lo.Map(res.ICDs, func(e icd.ICD, _ int) icd.Key { return e.Key })
+			}
+			Expect(byName(false, nil)).To(Equal([]icd.Key{a.Key, b.Key}))
+			Expect(byName(true, nil)).To(Equal([]icd.Key{b.Key, a.Key}))
+			pastA := &apiicd.Cursor{Key: a.Key, Name: &a.Name}
+			Expect(byName(false, pastA)).To(Equal([]icd.Key{b.Key}))
+			pastB := &apiicd.Cursor{Key: b.Key, Name: &b.Name}
+			Expect(byName(true, pastB)).To(Equal([]icd.Key{a.Key}))
+		})
+
+		DescribeTable("Should reject an ordered request",
+			func(ctx SpecContext, req apiicd.RetrieveRequest, message string) {
+				u := createUser(ctx)
+				Expect(retrieve(AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
+					BeAssignableToTypeOf(validate.PathError{}),
+					MatchError(message),
+				))
+			},
+			Entry(
+				"that resumes an order by name without a name",
+				apiicd.RetrieveRequest{
+					Order: &apiicd.Order{Field: apiicd.OrderFieldName},
+					After: &apiicd.Cursor{Key: uuid.New()},
+				},
+				"after.name: is required to resume an order by name: validation error",
+			),
+			Entry(
+				"that sorts a search",
+				apiicd.RetrieveRequest{
+					SearchTerm: "a",
+					Order:      &apiicd.Order{Field: apiicd.OrderFieldName},
+				},
+				"order: a search sorts by relevance: validation error",
+			),
+		)
+
 		It("Should retrieve ICDs by key when retrieve is granted", func(
 			ctx SpecContext,
 		) {
@@ -105,6 +182,113 @@ var _ = Describe("ICD", func() {
 				},
 			)).Error().To(MatchError(access.ErrDenied))
 		})
+
+		Describe("Uses", func() {
+			var (
+				u            user.User
+				ic           icd.ICD
+				saved, draft task.Task
+			)
+			createUsing := func(ctx SpecContext, r rack.Key) task.Task {
+				GinkgoHelper()
+				t := task.Task{
+					Type: kafka.WriteTaskType,
+					Rack: r,
+					Name: "Setpoints",
+					Config: msgpack.EncodedJSON{"targets": []any{
+						map[string]any{
+							"key":   "plant",
+							"topic": "plant",
+							"icd":   ic.Key.String(),
+							"message": map[string]any{
+								"message": ic.Messages[0].Key.String(),
+							},
+						},
+					}},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Task.NewWriter(tx).Create(ctx, &t)
+				})).To(Succeed())
+				return t
+			}
+			withUses := func(include bool) apiicd.RetrieveRequest {
+				return apiicd.RetrieveRequest{
+					Where: &icd.Where{
+						Key: &filter.Set[icd.Key]{In: []icd.Key{ic.Key}},
+					},
+					IncludeUses: include,
+				}
+			}
+			BeforeEach(func(ctx SpecContext) {
+				ic = icd.ICD{Name: "Plant", Messages: []icd.Message{{
+					Key:     uuid.New(),
+					Name:    "Setpoint",
+					Payload: icd.Payload{Variant: icd.JSONPayload{}},
+				}}}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.ICD.NewWriter(tx).Create(ctx, &ic)
+				})).To(Succeed())
+				saved = createUsing(ctx, svc.Rack.EmbeddedKey)
+				draft = createUsing(ctx, 0)
+				u = createUser(ctx)
+				grantOn(ctx, u.ResourceID(), access.ActionRetrieve, ic.ResourceID())
+			})
+
+			It("Should fill the uses with the tasks and drafts that use the ICD", func(
+				ctx SpecContext,
+			) {
+				grantOn(
+					ctx,
+					u.ResourceID(),
+					access.ActionRetrieve,
+					task.ResourceID(saved.Key),
+					task.ResourceID(draft.Key),
+				)
+				res := MustSucceed(retrieve(AuthedCtx(ctx, u), withUses(true)))
+				Expect(res.ICDs).To(HaveLen(1))
+				Expect(res.ICDs[0].Uses).To(ConsistOf(
+					task.ResourceID(saved.Key),
+					task.ResourceID(draft.Key),
+				))
+			})
+
+			It("Should leave out the tasks that the caller cannot read", func(
+				ctx SpecContext,
+			) {
+				grantOn(
+					ctx,
+					u.ResourceID(),
+					access.ActionRetrieve,
+					task.ResourceID(saved.Key),
+				)
+				res := MustSucceed(retrieve(AuthedCtx(ctx, u), withUses(true)))
+				Expect(res.ICDs).To(HaveLen(1))
+				Expect(res.ICDs[0].Uses).
+					To(Equal([]resource.ID{task.ResourceID(saved.Key)}))
+			})
+
+			It("Should give empty uses when the caller can read no task", func(
+				ctx SpecContext,
+			) {
+				res := MustSucceed(retrieve(AuthedCtx(ctx, u), withUses(true)))
+				Expect(res.ICDs).To(HaveLen(1))
+				Expect(res.ICDs[0].Uses).To(Equal([]resource.ID{}))
+			})
+
+			It("Should leave uses nil when the request does not ask for them", func(
+				ctx SpecContext,
+			) {
+				grantOn(
+					ctx,
+					u.ResourceID(),
+					access.ActionRetrieve,
+					task.ResourceID(saved.Key),
+				)
+				res := MustSucceed(retrieve(AuthedCtx(ctx, u), withUses(false)))
+				Expect(res.ICDs).To(HaveLen(1))
+				Expect(res.ICDs[0].Uses).To(BeNil())
+			})
+		})
 	})
 
 	Describe("Check", func() {
@@ -115,9 +299,11 @@ var _ = Describe("ICD", func() {
 				AuthedCtx(ctx, u),
 				apiicd.CheckRequest{ICD: icd.ICD{}},
 			))
-			Expect(res.Problems).To(Equal(validate.Problems{
-				{Path: "name", Message: "name is required"},
-			}))
+			Expect(res.Problems).To(Equal([]errors.Payload{{
+				Type: "sy.validation.path",
+				Data: `{"error":{"type":"sy.validation","data":"name is required"},` +
+					`"path":["name"]}`,
+			}}))
 		})
 
 		It("Should return no problems for a valid ICD", func(ctx SpecContext) {
@@ -136,9 +322,72 @@ var _ = Describe("ICD", func() {
 			grantOn(ctx, u.ResourceID(), access.ActionRetrieve, ic.ResourceID())
 			ic.Name = ""
 			res := MustSucceed(check(AuthedCtx(ctx, u), apiicd.CheckRequest{ICD: ic}))
-			Expect(res.Problems).To(Equal(validate.Problems{
-				{Path: "name", Message: "name is required"},
-			}))
+			Expect(res.Problems).To(HaveLen(1))
+			Expect(errors.NewCodec(validate.ErrorProvider()).Decode(res.Problems[0])).
+				To(MatchError("name: name is required"))
+		})
+
+		Describe("Entry values", func() {
+			var halved icd.ICD
+			BeforeEach(func(ctx SpecContext) {
+				valve := []enumeration.Enumeration{
+					{
+						Name: "Valve",
+						Entries: []enumeration.Entry{
+							{Key: "half", Value: 0.5, Name: "Half"},
+						},
+					},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Enumeration.NewWriter(tx).CreateMany(ctx, valve)
+				})).To(Succeed())
+				halved = icd.ICD{Name: "Bus", Messages: []icd.Message{{
+					Name: "Status",
+					Payload: icd.Payload{Variant: icd.JSONPayload{
+						Fields: []icd.JSONField{{Variant: icd.IntegerJSONField{
+							Name: "v", Scale: 1, Pointer: "/v", States: &icd.States{
+								Enumeration: valve[0].Key,
+								Words:       []icd.Word{{Text: "MID", Entry: "half"}},
+							},
+						}}},
+					}},
+				}}}
+			})
+
+			It("Should check the entry values of a field against its enumeration",
+				func(ctx SpecContext) {
+					u := createUser(ctx)
+					grantOn(ctx, u.ResourceID(), access.ActionRetrieve, icdType)
+					grantOn(
+						ctx,
+						u.ResourceID(),
+						access.ActionRetrieve,
+						resource.ID{Type: resource.TypeEnumeration},
+					)
+					res := MustSucceed(check(
+						AuthedCtx(ctx, u),
+						apiicd.CheckRequest{ICD: halved},
+					))
+					Expect(res.Problems).To(HaveLen(1))
+					Expect(errors.NewCodec(validate.ErrorProvider()).
+						Decode(res.Problems[0])).To(MatchError(
+						"messages.0.payload.fields.0.states.words.0.entry: entry " +
+							`"Half" value 0.5 is not a whole number`,
+					))
+				},
+			)
+
+			It("Should leave out an enumeration that the subject cannot retrieve",
+				func(ctx SpecContext) {
+					u := createUser(ctx)
+					grantOn(ctx, u.ResourceID(), access.ActionRetrieve, icdType)
+					res := MustSucceed(check(
+						AuthedCtx(ctx, u),
+						apiicd.CheckRequest{ICD: halved},
+					))
+					Expect(res.Problems).To(BeEmpty())
+				},
+			)
 		})
 
 		It("Should reject a check of an ICD it cannot retrieve", func(ctx SpecContext) {
@@ -157,6 +406,73 @@ var _ = Describe("ICD", func() {
 				apiicd.CheckRequest{ICD: icd.ICD{Name: "Bus"}},
 			)).Error().To(MatchError(access.ErrDenied))
 		})
+	})
+
+	Describe("Shapes", func() {
+		It("Should return the shapes of the JSON documents", func(ctx SpecContext) {
+			res := MustSucceed(shapes(ctx, apiicd.ShapesRequest{Documents: [][]byte{
+				[]byte(`{"pressure":1.5}`),
+				[]byte(`{"pressure":2.5}`),
+			}}))
+			Expect(res.Shapes).To(HaveLen(1))
+			Expect(res.Shapes[0].Fields).To(HaveLen(1))
+			Expect(res.Shapes[0].Fields[0].Pointer).To(Equal("/pressure"))
+			Expect(res.Shapes[0].Fields[0].Type).To(Equal(payload.JSONTypeNumber))
+		})
+
+		It("Should give a shape only for the JSON documents", func(ctx SpecContext) {
+			res := MustSucceed(shapes(ctx, apiicd.ShapesRequest{Documents: [][]byte{
+				[]byte("ok"),
+				[]byte(`{"v":1}`),
+			}}))
+			Expect(res.Samples).To(Equal([]apiicd.Sample{
+				{Format: payload.FormatText, Payload: "ok"},
+				{Format: payload.FormatJSON, Payload: `{"v":1}`},
+			}))
+			Expect(res.Shapes).To(HaveLen(1))
+			Expect(res.Shapes[0].Fields[0].Pointer).To(Equal("/v"))
+		})
+
+		It("Should return nothing for no documents", func(ctx SpecContext) {
+			res := MustSucceed(shapes(ctx, apiicd.ShapesRequest{}))
+			Expect(res.Samples).To(BeEmpty())
+			Expect(res.Shapes).To(BeEmpty())
+		})
+
+		DescribeTable(
+			"Should show a document as a person reads it",
+			func(ctx SpecContext, doc []byte, sample apiicd.Sample) {
+				res := MustSucceed(shapes(
+					ctx,
+					apiicd.ShapesRequest{Documents: [][]byte{doc}},
+				))
+				Expect(res.Samples).To(Equal([]apiicd.Sample{sample}))
+			},
+			Entry(
+				"JSON as text",
+				[]byte(`{"v":1}`),
+				apiicd.Sample{Format: payload.FormatJSON, Payload: `{"v":1}`},
+			),
+			Entry(
+				"text",
+				[]byte("ok"),
+				apiicd.Sample{Format: payload.FormatText, Payload: "ok"},
+			),
+			Entry(
+				"bytes that are not text as hex digits",
+				[]byte{0xff, 0x01},
+				apiicd.Sample{Format: payload.FormatBinary, Payload: "ff01"},
+			),
+			Entry(
+				"the start of a document over the limit",
+				bytes.Repeat([]byte("a"), displayLimit+1),
+				apiicd.Sample{
+					Format:    payload.FormatText,
+					Payload:   strings.Repeat("a", displayLimit),
+					Truncated: true,
+				},
+			),
+		)
 	})
 
 	Describe("Dispatch", func() {
@@ -211,7 +527,9 @@ var _ = Describe("ICD", func() {
 				},
 			))
 			Expect(res.ICD.Key).To(Equal(ic.Key))
-			Expect(res.ICD.Messages).ToNot(BeEmpty())
+			Expect(lo.Map(res.ICD.Messages, func(m icd.Message, _ int) string {
+				return m.Name
+			})).To(ConsistOf("Engine", "Battery", "Imu", "Position", "Bulk"))
 		})
 
 		It("Should stamp the dispatch key onto the create broadcast", func(
@@ -245,6 +563,67 @@ var _ = Describe("ICD", func() {
 			Expect(importFile(
 				AuthedCtx(ctx, createUser(ctx)),
 				apiicd.ImportRequest{Key: ic.Key, Format: icd.ImportFormatDBC},
+			)).Error().To(MatchError(access.ErrDenied))
+		})
+
+		It("Should import a file as a new ICD when create is granted", func(
+			ctx SpecContext,
+		) {
+			u := createUser(ctx)
+			grantOn(ctx, u.ResourceID(), access.ActionCreate, icdType)
+			key := uuid.New()
+			data := MustSucceed(os.ReadFile("../../service/icd/testdata/basic.dbc"))
+			res := MustSucceed(importFile(
+				AuthedCtx(ctx, u),
+				apiicd.ImportRequest{
+					Key:    key,
+					Name:   "Vehicle",
+					Format: icd.ImportFormatDBC,
+					Data:   data,
+				},
+			))
+			Expect(res.ICD.Key).To(Equal(key))
+			Expect(res.ICD.Name).To(Equal("Vehicle"))
+			Expect(lo.Map(res.ICD.Messages, func(m icd.Message, _ int) string {
+				return m.Name
+			})).To(ConsistOf("Engine", "Battery", "Imu", "Position", "Bulk"))
+			Expect(retrieveICD(ctx, key)).To(Equal(res.ICD))
+		})
+
+		It("Should leave no ICD when the file of a new ICD does not parse", func(
+			ctx SpecContext,
+		) {
+			u := createUser(ctx)
+			grantOn(ctx, u.ResourceID(), access.ActionCreate, icdType)
+			key := uuid.New()
+			Expect(importFile(
+				AuthedCtx(ctx, u),
+				apiicd.ImportRequest{
+					Key:    key,
+					Name:   "Broken",
+					Format: icd.ImportFormatCSV,
+					Data:   []byte("color\n"),
+				},
+			)).Error().To(MatchError(HavePrefix(`row 1: unknown column "color": `)))
+			var ic icd.ICD
+			Expect(svc.ICD.NewRetrieve().
+				Where(icd.MatchKeys(key)).
+				Entry(&ic).
+				Exec(ctx, db)).To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should reject an import as a new ICD when create is not granted", func(
+			ctx SpecContext,
+		) {
+			data := MustSucceed(os.ReadFile("../../service/icd/testdata/basic.dbc"))
+			Expect(importFile(
+				AuthedCtx(ctx, createUser(ctx)),
+				apiicd.ImportRequest{
+					Key:    uuid.New(),
+					Name:   "Locked",
+					Format: icd.ImportFormatDBC,
+					Data:   data,
+				},
 			)).Error().To(MatchError(access.ErrDenied))
 		})
 	})

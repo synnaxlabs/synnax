@@ -7,20 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Button } from "@synnaxlabs/lyra/button";
-import { Icon } from "@synnaxlabs/lyra/icon";
 import { type ReactElement, Suspense } from "react";
 
-import { type Project } from "@/feature/project";
+import { TABS } from "@/app/settings/tab";
+import { Core } from "@/feature/core";
+import type { Project } from "@/feature/project";
 import { Shell } from "@/feature/shell";
-import { Panel } from "@/platform/panel";
-import { Settings as PlatformSettings } from "@/platform/settings";
 import { Session } from "@/session";
 
-const Settings = Panel.lazyComponent(
-  () => import("@/app/settings/Settings"),
-  "Settings",
-);
+const { Content: Settings } = TABS.settings;
 
 /** Settings in place of the project splash, for a session with no project. */
 export const Splash = ({ onBack }: Project.SettingsProps): ReactElement => {
@@ -28,18 +23,11 @@ export const Splash = ({ onBack }: Project.SettingsProps): ReactElement => {
   return (
     <Shell.Page
       connection={Session.Runtime.CORE_EMBEDDED ? null : activeCore}
-      start={
-        <Button.Button variant="text" textColor={9} size="medium" onClick={onBack}>
-          <Icon.Arrow.Left />
-          Projects
-        </Button.Button>
-      }
+      connectionMenu={<Core.Menu />}
     >
-      <PlatformSettings.CardBackgroundContext value={0}>
-        <Suspense fallback={null}>
-          <Settings />
-        </Suspense>
-      </PlatformSettings.CardBackgroundContext>
+      <Suspense fallback={null}>
+        <Settings back={{ name: "Projects", onClick: onBack }} />
+      </Suspense>
     </Shell.Page>
   );
 };

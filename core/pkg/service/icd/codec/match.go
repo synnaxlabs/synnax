@@ -12,7 +12,6 @@ package codec
 import (
 	"encoding/json/jsontext"
 	"slices"
-	"strconv"
 
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/x/errors"
@@ -20,60 +19,37 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// router finds the message that a document belongs to. Every match rule tests the value
-// at one pointer, so one lookup on that value finds the message.
+// router finds the message that a document belongs to. Every value rule tests the value
+// at one pointer, so one lookup on that value finds its message. Each present rule
+// tests a pointer of its own.
 type router struct {
-	// ruled is true when a message has a match rule.
-	ruled    bool
-	pointer  xjson.Pointer
-	strings  map[string]int
-	booleans map[bool]int
-	integers map[integer]int
-	floats   map[float64]int
+	names []string
+	// ruled is true when a message has a value rule.
+	ruled   bool
+	pointer xjson.Pointer
+	claims  *icd.JSONClaims
+	present []presentRule
 	// fallback is the message with no match rule, or -1 when every message has one.
 	fallback int
 	// text is scratch space for the text of a string value.
 	text []byte
 }
 
-// integer is the value of an integer or unsigned match rule.
-type integer struct {
-	// bits holds the value in two's complement.
-	bits     uint64
-	negative bool
-}
-
-func signedInteger(v int64) integer { return integer{bits: uint64(v), negative: v < 0} }
-
-func (k integer) float() float64 {
-	if k.negative {
-		return float64(int64(k.bits))
-	}
-	return float64(k.bits)
-}
-
-func (k integer) String() string {
-	if k.negative {
-		return strconv.FormatInt(int64(k.bits), 10)
-	}
-	return strconv.FormatUint(k.bits, 10)
+type presentRule struct {
+	pointer xjson.Pointer
+	message int
 }
 
 func newRouter(messages []JSONMessage) (*router, error) {
 	r := &router{
-		strings:  make(map[string]int),
-		booleans: make(map[bool]int),
-		integers: make(map[integer]int),
-		floats:   make(map[float64]int),
+		names:    make([]string, len(messages)),
+		claims:   icd.NewJSONClaims(),
 		fallback: -1,
 	}
-	var (
-		// first is the first message with a match rule.
-		first = -1
-		// rounded holds an integer rule for each float that one rounds to.
-		rounded = make(map[float64]integer)
-	)
+	// first is the first message with a value rule.
+	first := -1
 	for i, m := range messages {
+		r.names[i] = m.Name
 		if m.Payload.Match == nil {
 			if r.fallback >= 0 {
 				return nil, errors.Wrapf(
@@ -91,6 +67,10 @@ func newRouter(messages []JSONMessage) (*router, error) {
 		if err != nil {
 			return nil, errors.Wrapf(err, "message %s: match", m.Name)
 		}
+		if _, ok := match.Variant.(icd.PresentJSONMatch); ok {
+			r.present = append(r.present, presentRule{pointer: pointer, message: i})
+			continue
+		}
 		if first < 0 {
 			first, r.pointer = i, pointer
 		} else if !slices.Equal(pointer, r.pointer) {
@@ -103,108 +83,102 @@ func newRouter(messages []JSONMessage) (*router, error) {
 				match.Base().Pointer,
 			)
 		}
-		taken, value, typed := r.claimMatch(match, i, rounded)
-		if !typed {
-			return nil, errors.Wrapf(
-				validate.ErrValidation, "message %s: match type is required", m.Name,
-			)
-		}
-		if taken >= 0 {
-			return nil, errors.Wrapf(
-				validate.ErrValidation,
-				"messages %s and %s match the same value %s",
-				messages[taken].Name,
-				m.Name,
-				value,
-			)
+		if err := r.claim(messages, i); err != nil {
+			return nil, err
 		}
 	}
 	r.ruled = first >= 0
+	if err := r.checkPresent(messages, first); err != nil {
+		return nil, err
+	}
 	return r, nil
 }
 
-// claimMatch maps the value of match to message. It returns the message that already
-// matches that value, or -1, and the value as text. typed is false when match has no
-// type. rounded holds an integer rule for each float that one rounds to.
-func (r *router) claimMatch(
-	match icd.JSONMatch,
-	message int,
-	rounded map[float64]integer,
-) (taken int, value string, typed bool) {
-	switch v := match.Variant.(type) {
-	case icd.StringJSONMatch:
-		return claim(r.strings, v.Value, message), strconv.Quote(v.Value), true
-	case icd.BooleanJSONMatch:
-		return claim(r.booleans, v.Value, message), strconv.FormatBool(v.Value), true
-	case icd.IntegerJSONMatch:
-		k := signedInteger(int64(v.Value))
-		return r.claimInteger(k, message, rounded), k.String(), true
-	case icd.UnsignedJSONMatch:
-		k := integer{bits: uint64(v.Value)}
-		return r.claimInteger(k, message, rounded), k.String(), true
-	case icd.FloatJSONMatch:
-		f := float64(v.Value)
-		taken = claim(r.floats, f, message)
-		if k, ok := rounded[f]; ok && taken < 0 {
-			return r.integers[k], k.String(), true
-		}
-		return taken, strconv.FormatFloat(f, 'g', -1, 64), true
+// claim routes the value that the match rule of message i meets to it. It returns an
+// error when the rule has no type or another message already claimed the value.
+func (r *router) claim(messages []JSONMessage, i int) error {
+	m := messages[i]
+	taken, value, typed := r.claims.Claim(*m.Payload.Match, i)
+	if !typed {
+		return errors.Wrapf(
+			validate.ErrValidation, "message %s: match type is required", m.Name,
+		)
 	}
-	return 0, "", false
+	if taken >= 0 {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"messages %s and %s match the same value %s",
+			messages[taken].Name,
+			m.Name,
+			value,
+		)
+	}
+	return nil
 }
 
-// claimInteger is claim for an integer rule, which also meets a float rule that it
-// rounds to.
-func (r *router) claimInteger(
-	k integer,
-	message int,
-	rounded map[float64]integer,
-) int {
-	taken := claim(r.integers, k, message)
-	if f, ok := r.floats[k.float()]; ok && taken < 0 {
-		taken = f
+// checkPresent returns an error when a present rule sits at or above the pointer of
+// another rule, since it meets every document that the other rule meets. first is the
+// first message with a value rule.
+func (r *router) checkPresent(messages []JSONMessage, first int) error {
+	for k, p := range r.present {
+		other, at := -1, xjson.Pointer(nil)
+		if r.ruled && r.pointer.HasPrefix(p.pointer) {
+			other, at = first, r.pointer
+		}
+		for j, q := range r.present {
+			if j != k && q.pointer.HasPrefix(p.pointer) {
+				other, at = q.message, q.pointer
+			}
+		}
+		if other >= 0 {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"messages %s and %s both match a value at %q",
+				messages[min(other, p.message)].Name,
+				messages[max(other, p.message)].Name,
+				at.String(),
+			)
+		}
 	}
-	if _, ok := rounded[k.float()]; !ok {
-		rounded[k.float()] = k
-	}
-	return taken
+	return nil
 }
 
-// claim maps key to message in m. It returns the message that already held key, or -1.
-func claim[K comparable](m map[K]int, key K, message int) int {
-	if held, ok := m[key]; ok {
-		return held
+// pointers returns the pointers that the rules test, in the order that find takes their
+// values.
+func (r *router) pointers() []xjson.Pointer {
+	var pointers []xjson.Pointer
+	if r.ruled {
+		pointers = append(pointers, r.pointer)
 	}
-	m[key] = message
-	return -1
+	for _, p := range r.present {
+		pointers = append(pointers, p.pointer)
+	}
+	return pointers
 }
 
-// find returns the message of a document whose value at the match pointer is value,
-// which is nil when there is none. ok is false when the document belongs to no message.
-func (r *router) find(value jsontext.Value) (message int, ok bool, err error) {
-	switch value.Kind() {
-	case '"':
-		if r.text, err = jsontext.AppendUnquote(r.text[:0], value); err != nil {
-			return 0, false, errors.Wrap(validate.ErrValidation, err.Error())
+// find returns the message of a document whose values at the pointers of the router are
+// values. A value is nil when the document holds none. ok is false when the document
+// belongs to no message. find returns an error when the document meets two rules.
+func (r *router) find(values []jsontext.Value) (message int, ok bool, err error) {
+	if r.ruled {
+		if message, ok, err = r.findValue(values[0]); err != nil {
+			return 0, false, err
 		}
-		message, ok = r.strings[string(r.text)]
-	case 't', 'f':
-		message, ok = r.booleans[value.Kind() == 't']
-	case '0':
-		// With no number rules, any number is no match, even one that does not parse.
-		if len(r.integers) == 0 && len(r.floats) == 0 {
-			break
+		values = values[1:]
+	}
+	for i, p := range r.present {
+		if values[i] == nil || values[i].Kind() == 'n' {
+			continue
 		}
-		n, err := xjson.ParseNumber(value)
-		if err != nil {
-			return 0, false, errors.Wrap(err, "match")
+		if ok {
+			return 0, false, errors.Wrapf(
+				validate.ErrValidation,
+				"document matches messages %s and %s",
+				r.names[min(message, p.message)],
+				r.names[max(message, p.message)],
+			)
 		}
-		if k, isInteger := integerOf(n); isInteger {
-			message, ok = r.integers[k]
-		}
-		if !ok {
-			message, ok = r.floats[n.Float64()]
-		}
+		message, ok = p.message, true
 	}
 	if !ok && r.fallback >= 0 {
 		return r.fallback, true, nil
@@ -212,12 +186,21 @@ func (r *router) find(value jsontext.Value) (message int, ok bool, err error) {
 	return message, ok, nil
 }
 
-// integerOf returns n as the value of an integer rule. ok is false when n is not an
-// integer that an int64 or a uint64 holds.
-func integerOf(n xjson.ParsedNumber) (integer, bool) {
-	if v, ok := n.Int64(); ok {
-		return signedInteger(v), true
+// findValue returns the message of the value rule that value meets. value is nil when
+// the document holds none.
+func (r *router) findValue(value jsontext.Value) (message int, ok bool, err error) {
+	switch value.Kind() {
+	case '"':
+		if r.text, err = jsontext.AppendUnquote(r.text[:0], value); err != nil {
+			return 0, false, errors.Wrap(validate.ErrValidation, err.Error())
+		}
+		message, ok = r.claims.Text(r.text)
+	case 't', 'f':
+		message, ok = r.claims.Boolean(value.Kind() == 't')
+	case '0':
+		if message, ok, err = r.claims.Number(value); err != nil {
+			return 0, false, errors.Wrap(err, "match")
+		}
 	}
-	v, ok := n.Uint64()
-	return integer{bits: v}, ok
+	return message, ok, nil
 }

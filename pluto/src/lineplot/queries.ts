@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type color, lineplot, NotFoundError, type project } from "@synnaxlabs/client";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { array, color as xcolor, DataType, type require, verbs } from "@synnaxlabs/x";
 
 import { Channel } from "@/channel";
@@ -16,6 +17,7 @@ import { Flux } from "@/flux";
 import { Scope } from "@/lineplot/scope";
 
 const RESOURCE_NAME = "line plot";
+const PLURAL_RESOURCE_NAME = "line plots";
 
 export type RetrieveQuery = lineplot.RetrieveSingleParams;
 
@@ -29,6 +31,22 @@ export const { use, useEnsure, useTombstone, createSelector } = Flux.createRetri
     client.lineplots.watch(query.key).onChange(handler),
   getCached: ({ client, query }) => client.lineplots.watch(query.key).getCached(),
   awaitCreation: true,
+});
+
+export type RetrieveMultipleQuery = {
+  keys: lineplot.Key[];
+};
+
+export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRetrieve<
+  RetrieveMultipleQuery,
+  lineplot.LinePlot[]
+>({
+  name: PLURAL_RESOURCE_NAME,
+  retrieve: async ({ client, query: { keys } }) =>
+    await client.lineplots.retrieve(keys),
+  onChange: ({ client, query: { keys } }, handler) =>
+    client.lineplots.watch(keys).onChange(handler),
+  getCached: ({ client, query: { keys } }) => client.lineplots.watch(keys).getCached(),
 });
 
 export interface KeyParams {
@@ -99,16 +117,6 @@ export interface ResolvedColor {
   autoColor: xcolor.Color;
 }
 
-interface Colors {
-  resolve: (ref: color.Ref) => xcolor.Color | undefined;
-  series: color.Key[];
-}
-
-const useColors = (): Colors => ({
-  resolve: Color.useResolve(),
-  series: Color.useSeries(),
-});
-
 // autoKeys returns the key of the series color that each element takes when it has no
 // stored color: the one that the fewest other elements use, with a tie going to the
 // first. Each element with no stored color counts as using the key it takes. The Core
@@ -135,35 +143,55 @@ const autoKeys = (
   });
 };
 
-// resolveColor resolves a line or rule color. Lines and rules both route through
-// it so the chart and the toolbar resolve an element to the same color.
-const resolveColor = (
-  stored: color.Ref | undefined,
-  auto: color.Key | undefined,
-  colors: Colors,
-): ResolvedColor => {
-  const autoColor =
-    (auto == null ? undefined : colors.resolve({ type: "named", key: auto })) ??
-    xcolor.TRANSPARENT;
-  const resolved = stored == null ? undefined : colors.resolve(stored);
-  return { color: resolved ?? autoColor, pickedColor: stored, autoColor };
+const seriesKeys = (series: color.Named[]): color.Key[] => series.map((c) => c.key);
+
+// useResolvedColors resolves line, range, and rule colors, so the chart and the toolbar
+// resolve an element to the same color. It re-renders only when a named color that it
+// reads changes.
+const useResolvedColors = (
+  stored: (color.Ref | undefined)[],
+  auto: (color.Key | undefined)[],
+  series: color.Named[],
+): ResolvedColor[] => {
+  const t = Theming.use();
+  const values = Color.useValues(stored);
+  return stored.map((pickedColor, i) => {
+    const named = series.find((c) => c.key === auto[i]);
+    const autoColor = named == null ? xcolor.TRANSPARENT : Theming.resolve(named, t);
+    return { color: values[i] ?? autoColor, pickedColor, autoColor };
+  });
 };
 
 const useStoredLines = createSelector(({ lines }) => lines);
 
 const useLinesBase = (params: KeyParams): DerivedLine[] => {
   const lines = useStoredLines(params);
-  const colors = useColors();
-  const auto = autoKeys(
-    lines.map((l) => l.color),
-    colors.series,
+  const stored = lines.map((l) => l.color);
+  const series = Color.useSeries();
+  const resolved = useResolvedColors(
+    stored,
+    autoKeys(stored, seriesKeys(series)),
+    series,
   );
   return lines.map(({ color, ...line }, i) => ({
     ...line,
-    ...resolveColor(color, auto[i], colors),
+    ...resolved[i],
     isDefaultLabel: line.label == null,
   }));
 };
+
+const useRangeColorsBase = (params: KeyParams): xcolor.Color[] => {
+  const stored = useRanges(params).map((r) => r.color);
+  const series = Color.useSeries();
+  const auto = autoKeys(stored, seriesKeys(series));
+  return useResolvedColors(stored, auto, series).map((r) => r.color);
+};
+
+/**
+ * @returns the color that a relative x axis draws each of the plot's ranges in, in the
+ * order of useRanges. A range with no stored color takes a series color.
+ */
+export const useRangeColors = Scope.bindHook(useRangeColorsBase);
 
 // useLines returns the plot's lines, each with its render color resolved for the
 // theme (a line with no stored color takes a series color). Lines are materialized
@@ -287,15 +315,16 @@ const useRawLine = createSelector<RawLine, LineParams & SeriesParams>(
 );
 
 const useLineBase = (params: LineParams): require.Require<DerivedLine, "label"> => {
-  const colors = useColors();
-  const raw = useRawLine({ ...params, series: colors.series });
+  const series = Color.useSeries();
+  const raw = useRawLine({ ...params, series: seriesKeys(series) });
+  const [resolved] = useResolvedColors([raw.line.color], [raw.auto], series);
   const { yChannel } = raw.line;
   const { data: chanName } = Channel.useResultName(
     yChannel > 0 ? { key: yChannel } : null,
   );
   return {
     ...raw.line,
-    ...resolveColor(raw.line.color, raw.auto, colors),
+    ...resolved,
     label: raw.line.label ?? chanName ?? "",
     isDefaultLabel: raw.line.label == null,
   };
@@ -314,15 +343,14 @@ const useRawRules = createSelector(({ rules }) => rules);
 
 const useRulesBase = (params: KeyParams): DerivedRule[] => {
   const rules = useRawRules(params);
-  const colors = useColors();
-  const auto = autoKeys(
-    rules.map((r) => r.color),
-    colors.series,
+  const stored = rules.map((r) => r.color);
+  const series = Color.useSeries();
+  const resolved = useResolvedColors(
+    stored,
+    autoKeys(stored, seriesKeys(series)),
+    series,
   );
-  return rules.map(({ color, ...rule }, i) => ({
-    ...rule,
-    ...resolveColor(color, auto[i], colors),
-  }));
+  return rules.map(({ color, ...rule }, i) => ({ ...rule, ...resolved[i] }));
 };
 
 // useRules returns the plot's rules, each with its render color resolved for the
@@ -353,9 +381,10 @@ const useRawRule = createSelector<RawRule, RuleParams & SeriesParams>(
 );
 
 const useRuleBase = (params: RuleParams): DerivedRule => {
-  const colors = useColors();
-  const raw = useRawRule({ ...params, series: colors.series });
-  return { ...raw.rule, ...resolveColor(raw.rule.color, raw.auto, colors) };
+  const series = Color.useSeries();
+  const raw = useRawRule({ ...params, series: seriesKeys(series) });
+  const [resolved] = useResolvedColors([raw.rule.color], [raw.auto], series);
+  return { ...raw.rule, ...resolved };
 };
 
 // useRule returns a single rule with its color resolved the same way as useRules. It

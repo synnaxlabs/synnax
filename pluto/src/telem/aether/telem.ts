@@ -23,9 +23,8 @@ import { z } from "zod";
 const transferrable = z.instanceof(ArrayBuffer);
 
 /**
- * Metadata about a telemetry source. This metadata can be thought of as a pointer
- * to the underlying telemetry source, and is intended for use as a main thread proxy
- * to the telemetry source on the worker thread.
+ * Describes a telemetry source or sink on the worker thread. The main thread holds it
+ * as a proxy for that telemetry.
  */
 export const specZ = z.object({
   type: z.string(),
@@ -44,11 +43,7 @@ export const sinkTransformerSpecZ = specZ.extend({
   variant: z.literal("sink-transformer"),
 });
 
-/**
- * Metadata about a telemetry source. This metadata can be thought of as a pointer
- * to the underlying telemetry source, and is intended for use as a main thread proxy
- * to the telemetry source on the worker thread.
- */
+/** See {@link specZ}. */
 export type Spec = z.infer<typeof specZ>;
 
 export type SourceSpec<V extends string> = z.infer<typeof sourceSpecZ> & {
@@ -78,6 +73,11 @@ export interface ValueProps {
   points?: number;
   /** True when every sample must fall inside the bounds of the returned series. */
   extremesKept?: boolean;
+  /**
+   * The span of x the caller draws. A source that reads by span fetches no tiles wholly
+   * outside it, but may return data that crosses its edges.
+   */
+  span?: bounds.Bounds;
 }
 
 export interface Telem {
@@ -124,6 +124,16 @@ const statusOf = (variant: status.Variant): status.Status => ({
 
 export const SUCCESS_STATUS: status.Status = statusOf("success");
 export const LOADING_STATUS: status.Status = statusOf("loading");
+
+/**
+ * The status of a source whose channel the Core does not hold, as after a delete. A
+ * transform passes it on, so a consumer compares a result's status to it.
+ */
+export const DELETED_STATUS: status.Status = {
+  ...statusOf("warning"),
+  key: "deleted",
+  message: "Deleted channel",
+};
 
 /** @returns a result that holds data with a success status. */
 export const success = <V>(data: V, time?: TimeStamp): Result<V> => ({
@@ -255,7 +265,7 @@ export abstract class UnarySourceTransformer<I, O, P extends z.ZodType>
     return { ...result, data: this.transform(result.data) };
   }
 
-  onChange(handler: () => void): destructor.Destructor {
+  override onChange(handler: () => void): destructor.Destructor {
     return this.source.onChange(() => {
       if (this.shouldNotify(this.source.value())) handler();
     });
@@ -301,7 +311,7 @@ export abstract class MultiSourceTransformer<I, O, P extends z.ZodType>
     return { data: this.transform(data), status: worst, time, appended };
   }
 
-  onChange(handler: () => void): destructor.Destructor {
+  override onChange(handler: () => void): destructor.Destructor {
     const destructors = Object.values(this.sources).map((source) =>
       source.onChange(() => {
         if (this.shouldNotify()) handler();

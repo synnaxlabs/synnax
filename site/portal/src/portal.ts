@@ -10,7 +10,7 @@
 import { KMSClient } from "@aws-sdk/client-kms";
 import { clerkClient } from "@clerk/astro/server";
 import { awsCredentialsProvider } from "@vercel/oidc-aws-credentials-provider";
-import { type APIContext } from "astro";
+import type { APIContext } from "astro";
 import {
   AWS_ROLE_ARN,
   CLERK_WEBHOOK_SIGNING_SECRET,
@@ -32,7 +32,7 @@ import {
   log as logAudience,
   resend as resendAudience,
 } from "@/server/audience";
-import { open as openStore, type Store } from "@/server/db/db";
+import { open as openStore, type Store } from "@/server/db";
 import { clerk, type Directory } from "@/server/directory";
 import { kms, type Signer } from "@/server/license/sign";
 import { log, type Mailer, resend } from "@/server/mail";

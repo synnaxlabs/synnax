@@ -22,7 +22,7 @@ from synnax.schematic.symbol.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 
@@ -33,16 +33,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     symbols: list[Symbol]
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class _DeleteGroupRequest(BaseModel):
@@ -94,6 +84,7 @@ class Client:
         not_: WhereInput = ...,
         where: Where | None = ...,
         search_term: str = ...,
+        include_uses: bool = ...,
         one: bool = ...,
     ) -> Symbol: ...
 
@@ -110,6 +101,7 @@ class Client:
         where: Where | None = ...,
         keys: list[Key] | None = ...,
         search_term: str = ...,
+        include_uses: bool = ...,
         one: Literal[True],
     ) -> Symbol: ...
 
@@ -126,6 +118,7 @@ class Client:
         where: Where | None = ...,
         keys: list[Key] | None = ...,
         search_term: str = ...,
+        include_uses: bool = ...,
         one: Literal[False] = ...,
     ) -> list[Symbol]: ...
 
@@ -135,6 +128,7 @@ class Client:
         keys: list[Key] | None = None,
         where: Where | None = None,
         search_term: str = "",
+        include_uses: bool = False,
         one: bool = False,
         **fields: Any,
     ) -> Symbol | list[Symbol]:
@@ -153,6 +147,9 @@ class Client:
         :param where: A filter tree that the symbols must also match.
         :param keys: Keeps symbols with one of these keys.
         :param search_term: A fuzzy search term matched against symbol names.
+        :param include_uses: Whether to fill each symbol's uses with the resource IDs of
+            the schematics that use it and that the caller can read. Symbols come back
+            with no uses when false.
         :param one: Returns one symbol for any filter.
         :returns: One symbol for a plain ``key`` or when ``one`` is set, otherwise a
             list of symbols. The list leaves out keys that do not exist.
@@ -165,6 +162,7 @@ class Client:
         req = RetrieveRequest(
             where=request_where(Where, filter.merge(where, flat), fields),
             search_term=search_term,
+            include_uses=include_uses,
         )
         res = self._client.send("/schematic/symbol/retrieve", req, RetrieveResponse)
         return sole("symbol", req, res.symbols) if single else res.symbols
@@ -176,7 +174,7 @@ class Client:
         :param name: The new name for the symbol.
         """
         action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = _DispatchRequest(key=key, actions=[action])
+        req = DispatchRequest[Key, actions_gen.Action](key=key, actions=[action])
         self._client.send("/schematic/symbol/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
@@ -185,7 +183,7 @@ class Client:
         :param keys: A single symbol key or a list of keys to delete.
         """
         self._client.send(
-            "/schematic/symbol/delete", _DeleteRequest(keys=normalize(keys)), Empty
+            "/schematic/symbol/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
 
     def delete_group(self, key: group.Key) -> None:

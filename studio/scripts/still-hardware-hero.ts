@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type panel, type Synnax } from "@synnaxlabs/client";
+import type { panel, Synnax } from "@synnaxlabs/client";
 import { uuid } from "@synnaxlabs/x";
 
 import { capture, fixtures } from "@/index";
@@ -82,7 +82,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       },
     });
 
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     await session.click(page.getByText("Hardware", { exact: true }).first());
     await session.waitFor(page.locator(".console-task-configure:visible").first());
     await capture.openToolbar(session, "device");

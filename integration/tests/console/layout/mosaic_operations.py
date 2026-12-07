@@ -47,7 +47,6 @@ class MosaicOperations(ConsoleCase):
         self.log("test_rename_tab: Creating and renaming a tab")
         console = self.console
 
-        # Create a page
         original_name = "Original Tab Name"
         console.pages.create_by_type("lineplot", original_name)
         self._cleanup_pages.append(original_name)
@@ -58,7 +57,6 @@ class MosaicOperations(ConsoleCase):
         self._cleanup_pages.remove(original_name)
         self._cleanup_pages.append(new_name)
 
-        # Verify the new name is visible
         new_tab = console.layout.get_tab(new_name)
         assert new_tab.is_visible(), f"Tab '{new_name}' should be visible after rename"
 

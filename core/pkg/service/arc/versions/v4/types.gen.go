@@ -89,6 +89,14 @@ type GraphSource struct {
 
 func (GraphSource) isSourceVariant() {}
 
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (g GraphSource) Validate() error {
+	v := validate.New("GraphSource")
+	v.Exec(func() error { return validate.PathedError(g.Graph.Validate(), "graph") })
+	return v.Error()
+}
+
 // Source is the source code of an Arc. The mode selects text or a graph.
 type Source struct {
 	Variant SourceVariant
@@ -181,6 +189,8 @@ func (u Source) Validate() error {
 	switch variant := u.Variant.(type) {
 	case TextSource:
 		v.Exec(variant.Validate)
+	case GraphSource:
+		v.Exec(variant.Validate)
 	}
 	return v.Error()
 }
@@ -206,7 +216,6 @@ func (b *Base) SetDefaults() {
 // schema constraints.
 func (b Base) Validate() error {
 	v := validate.New("Base")
-	v.NotEmptyString("name", b.Name)
 	v.Exec(func() error { return validate.PathedError(b.Source.Validate(), "source") })
 	return v.Error()
 }
@@ -261,14 +270,6 @@ type Calculation struct {
 	Program program.Program `json:"program" msgpack:"program"`
 }
 
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (c Calculation) Validate() error {
-	v := validate.New("Calculation")
-	v.Exec(func() error { return validate.PathedError(c.Program.Validate(), "program") })
-	return v.Error()
-}
-
 // ArcVariant is implemented by every Arc variant.
 type ArcVariant interface {
 	isArcVariant()
@@ -298,16 +299,8 @@ func (a *AutomationArc) SetDefaults() {
 func (a AutomationArc) Validate() error {
 	v := validate.New("AutomationArc")
 	v.Exec(a.Base.Validate)
-	if a.Program != nil {
-		v.Exec(func() error { return validate.PathedError(a.Program.Validate(), "program") })
-	}
 	for i := range a.Changes {
 		v.Exec(func() error { return validate.PathedError(a.Changes[i].Validate(), "changes", strconv.Itoa(i)) })
-	}
-	for i := range a.Calculations {
-		v.Exec(func() error {
-			return validate.PathedError(a.Calculations[i].Validate(), "calculations", strconv.Itoa(i))
-		})
 	}
 	return v.Error()
 }

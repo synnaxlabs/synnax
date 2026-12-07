@@ -11,30 +11,17 @@ import { channel, NotFoundError, type Synnax } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { deep, errors, id, primitive } from "@synnaxlabs/x";
-import { type FC } from "react";
+import type { FC } from "react";
 
-import { use } from "@/feature/labjack/device/queries";
-import { Select, useNoneSelected } from "@/feature/labjack/device/Select";
-import {
-  AO_PORT_TYPE,
-  type AOPort,
-  type Device,
-  DO_PORT_TYPE,
-  type DOPort,
-  MAKE,
-  type Model,
-  PORTS,
-  SCHEMAS,
-} from "@/feature/labjack/device/types";
+import { Device } from "@/feature/labjack/device";
 import { uniqueTerminalsZ } from "@/feature/labjack/task/checks";
 import {
   convertPortTypeToWriteChannelType,
   convertWriteChannelTypeToPortType,
 } from "@/feature/labjack/task/convertChannelTypeToPortType";
-import { getOpenPort } from "@/feature/labjack/task/getOpenPort";
+import { Port } from "@/feature/labjack/task/port";
 import { PortPicker } from "@/feature/labjack/task/PortPicker";
 import { PortsView } from "@/feature/labjack/task/PortsView";
 import { SelectWriteChannelType } from "@/feature/labjack/task/SelectWriteChannelType";
@@ -42,21 +29,19 @@ import {
   createWriteChannel,
   deployWriteConfigZ,
   WRITE_SCHEMAS,
-  WRITE_TYPE,
   type WriteChannel,
   type WriteChannelType,
   type WriteSchemas,
 } from "@/feature/labjack/task/types";
 import { useConfigure } from "@/feature/labjack/task/useConfigure";
 import { Device as PlatformDevice } from "@/platform/device";
-import { type Selector } from "@/platform/selector";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<WriteSchemas>>();
 
 const Properties = () => (
   <>
-    <Select />
+    <Device.Select />
     <Flex.Box x>
       <Task.Fields.StateUpdateRate />
     </Flex.Box>
@@ -79,7 +64,7 @@ const portOf = (c: WriteChannel): string =>
   `${convertWriteChannelTypeToPortType(c.type)}/${c.port}`;
 
 interface ChannelListItemProps extends Task.ChannelListItemProps {
-  device: Device;
+  device: Device.View;
 }
 
 const COLUMNS: List.Column[] = [
@@ -89,7 +74,7 @@ const COLUMNS: List.Column[] = [
 
 const ChannelListItem = ({ device, ...rest }: ChannelListItemProps) => {
   const { model } = device;
-  const identifier = channel.escapeInvalidName(device.properties.identifier);
+  const identifier = channel.escapeInvalidName(device.identifier);
   const entry = path.config.channels[rest.itemKey];
   const { get, set } = PForm.useContext();
   const item = PForm.useFieldValue(entry);
@@ -117,7 +102,8 @@ const ChannelListItem = ({ device, ...rest }: ChannelListItemProps) => {
               ({ key }) => key !== item.key,
             );
             const port = (
-              getOpenPort(others, model, [portType]) ?? PORTS[model][portType][0]
+              Port.getOpen(others, model, [portType]) ??
+              Device.PORTS[model][portType][0]
             ).key;
             set(entry, { ...item, type: value, port });
           }}
@@ -155,13 +141,8 @@ const ChannelListItem = ({ device, ...rest }: ChannelListItemProps) => {
 
 const selectWriteChannelType = Component.renderProp(SelectWriteChannelType);
 
-const createFirstChannel = (): WriteChannel => ({
-  ...createWriteChannel("digital"),
-  key: id.create(),
-});
-
 /** Creates a channel on the port, of the type the port takes. */
-const createChannelOn = (port: AOPort | DOPort): WriteChannel => ({
+const createChannelOn = (port: Device.AOPort | Device.DOPort): WriteChannel => ({
   ...createWriteChannel(convertPortTypeToWriteChannelType(port.type)),
   key: id.create(),
   port: port.key,
@@ -173,14 +154,17 @@ const createChannelOn = (port: AOPort | DOPort): WriteChannel => ({
  */
 const createNextChannel = (
   channels: WriteChannel[],
-  model: Model,
+  model: Device.Model,
   copy?: string,
 ): WriteChannel | null => {
   const template = Task.channelToCopy(channels, copy);
   const preferred =
-    template == null ? DO_PORT_TYPE : convertWriteChannelTypeToPortType(template.type);
-  const backup = preferred === DO_PORT_TYPE ? AO_PORT_TYPE : DO_PORT_TYPE;
-  const port = getOpenPort(channels, model, [preferred, backup]);
+    template == null
+      ? Device.DO_PORT_TYPE
+      : convertWriteChannelTypeToPortType(template.type);
+  const backup =
+    preferred === Device.DO_PORT_TYPE ? Device.AO_PORT_TYPE : Device.DO_PORT_TYPE;
+  const port = Port.getOpen(channels, model, [preferred, backup]);
   if (port == null) return null;
   if (template == null) return createChannelOn(port);
   return {
@@ -193,12 +177,13 @@ const createNextChannel = (
 };
 
 interface ChannelListProps {
-  device: Device;
+  device: Device.View;
 }
 
 const ChannelList = ({ device }: ChannelListProps) => {
   const { model } = device;
-  const identifier = channel.escapeInvalidName(device.properties.identifier);
+  const identifier = channel.escapeInvalidName(device.identifier);
+  const properties = Device.useProperties(device.key);
   PForm.useCheck(path.config, uniqueTerminalsZ(model));
   const createChannel = (channels: WriteChannel[], copy?: string) =>
     createNextChannel(channels, model, copy);
@@ -206,18 +191,22 @@ const ChannelList = ({ device }: ChannelListProps) => {
     <ChannelListItem key={key} {...p} device={device} />
   );
   const map = (p: Task.Views.PortsProps<WriteChannel>) => (
-    <PortsView<WriteChannel, AOPort | DOPort>
+    <PortsView<WriteChannel, Device.AOPort | Device.DOPort>
       {...p}
       model={model}
-      ports={[...PORTS[model][AO_PORT_TYPE], ...PORTS[model][DO_PORT_TYPE]]}
+      ports={[
+        ...Device.PORTS[model][Device.AO_PORT_TYPE],
+        ...Device.PORTS[model][Device.DO_PORT_TYPE],
+      ]}
       create={(_, port) => createChannelOn(port)}
       name={(c) => commandName(c, identifier)}
       compact
     />
   );
   const resolve = (c: WriteChannel) => {
+    if (properties == null) return null;
     const pair =
-      device.properties[convertWriteChannelTypeToPortType(c.type)].channels[c.port] ??
+      properties[convertWriteChannelTypeToPortType(c.type)].channels[c.port] ??
       PlatformDevice.ZERO_COMMAND_STATE_PAIR;
     return { cmdChannel: pair.command, stateChannel: pair.state };
   };
@@ -237,28 +226,18 @@ const ChannelList = ({ device }: ChannelListProps) => {
 };
 
 const Form: FC = PlatformDevice.wrapTaskForm({
-  use,
+  use: Device.useView,
   useConfigure,
-  useNoneSelected,
+  useNoneSelected: Device.useNoneSelected,
   Content: ChannelList,
 });
-
-const getInitialValues: Task.GetInitialValues<WriteSchemas> = ({
-  deviceKey,
-  config,
-}) => {
-  const cfg = WRITE_SCHEMAS.config.parse(config ?? {});
-  if (deviceKey != null) cfg.device = deviceKey;
-  if (config == null) cfg.channels = [createFirstChannel()];
-  return { name: "LabJack write task", type: WRITE_TYPE, config: cfg };
-};
 
 // Returns the index of a state channel the device maps that still exists, or 0 if there
 // is none. A client that maps channels without setting writeStateIndex, such as Python,
 // leaves the index only on the state channels.
 const retrieveMappedStateIndex = async (
   client: Synnax,
-  dev: Device,
+  dev: Device.Target,
 ): Promise<channel.Key> => {
   const pairs = [
     ...Object.values(dev.properties.AO.channels),
@@ -280,10 +259,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
 ) => {
-  const dev = await client.devices.retrieve({
-    key: config.device,
-    schemas: SCHEMAS,
-  });
+  const dev = await Device.retrieveTarget(client, config.device);
   const before = deep.copy(dev.properties);
   PlatformDevice.checkConfigured(dev);
   let modified = false;
@@ -308,8 +284,14 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
           isIndex: true,
         });
         dev.properties.writeStateIndex = stateIndex.key;
-        dev.properties.DO.channels = {};
-        dev.properties.AO.channels = {};
+        for (const pair of [
+          ...Object.values(dev.properties.DO.channels),
+          ...Object.values(dev.properties.AO.channels),
+        ])
+          pair.state = 0;
+        // A later refused write must not lose the index, or its name blocks the next
+        // one.
+        await Device.writeProperties(client, dev.key, before, dev.properties);
       }
     }
     const commandChannelsToCreate: WriteChannel[] = [];
@@ -339,12 +321,14 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
     }
     if (stateChannelsToCreate.length > 0) {
       modified = true;
-      const stateChannels = await client.channels.create(
+      const stateChannels = await Device.createChannels(
+        client,
         stateChannelsToCreate.map((c) => ({
           name: stateName(c, identifier),
           index: dev.properties.writeStateIndex,
           dataType: c.type === "analog" ? "float32" : "uint8",
         })),
+        dev.properties,
       );
       stateChannels.forEach((c, i) => {
         const statesToCreateC = stateChannelsToCreate[i];
@@ -370,19 +354,23 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
     }
     if (commandChannelsToCreate.length > 0) {
       modified = true;
-      const commandIndexes = await client.channels.create(
+      const commandIndexes = await Device.createChannels(
+        client,
         commandChannelsToCreate.map((c) => ({
           name: `${commandName(c, identifier)}_time`,
           dataType: "timestamp",
           isIndex: true,
         })),
+        dev.properties,
       );
-      const commandChannels = await client.channels.create(
+      const commandChannels = await Device.createChannels(
+        client,
         commandChannelsToCreate.map((c, i) => ({
           name: commandName(c, identifier),
           index: commandIndexes[i].key,
           dataType: c.type === "analog" ? "float32" : "uint8",
         })),
+        dev.properties,
       );
       commandChannels.forEach((c, i) => {
         const cmdToCreate = commandChannelsToCreate[i];
@@ -406,7 +394,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
       });
     }
   } finally {
-    if (modified) await PlatformDevice.setProperties(client, dev, before, SCHEMAS);
+    if (modified) await Device.writeProperties(client, dev.key, before, dev.properties);
   }
   config.channels = config.channels.map((c) => {
     const pair =
@@ -424,16 +412,3 @@ export const Write = Task.wrapForm({
   type: "labjack_write",
   onConfigure,
 });
-
-export const useCreateWrite = Task.createUseCreate({
-  getInitialValues,
-  deviceMake: MAKE,
-});
-
-export const WriteSelectable: Selector.Selectable = {
-  type: WRITE_TYPE,
-  title: "LabJack write task",
-  label: "Write",
-  icon: <Icon.Logo.LabJack />,
-  useOnSelect: useCreateWrite,
-};

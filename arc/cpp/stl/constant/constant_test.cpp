@@ -28,16 +28,18 @@ runtime::node::Context make_context() {
 
 struct TestSetup {
     ir::IR ir;
-    runtime::state::State state;
+    std::shared_ptr<runtime::state::State> state;
 
     TestSetup(const types::Kind kind, const x::json::json &value):
         ir(build_ir(kind, value)),
-        state(
-            runtime::state::Config{.ir = ir, .channels = {}},
-            runtime::errors::noop_handler
-        ) {}
+        state(ASSERT_NIL_P(
+            runtime::state::State::open(
+                runtime::state::Config{.ir = ir, .channels = {}},
+                runtime::errors::noop_handler
+            )
+        )) {}
 
-    runtime::state::Node make_node() { return ASSERT_NIL_P(state.node("const")); }
+    runtime::state::Node make_node() { return ASSERT_NIL_P(state->node("const")); }
 
 private:
     static ir::IR build_ir(const types::Kind kind, const x::json::json &value) {
@@ -97,6 +99,18 @@ TEST(ConstantModuleTest, ErrorsWhenValueMissing) {
         module.create(
             runtime::node::Config(setup.ir, setup.ir.nodes[0], setup.make_node())
         ),
+        x::errors::VALIDATION
+    );
+}
+
+/// @brief it should return VALIDATION when the output type has no data type.
+TEST(ConstantModuleTest, ErrorsWhenOutputHasNoDataType) {
+    TestSetup setup(types::Kind::F32, 42.5f);
+    auto ir_node = setup.ir.nodes[0];
+    ir_node.outputs[0].type.kind = types::Kind::Function;
+    Module module;
+    ASSERT_OCCURRED_AS_P(
+        module.create(runtime::node::Config(setup.ir, ir_node, setup.make_node())),
         x::errors::VALIDATION
     );
 }
@@ -339,19 +353,21 @@ TEST(ConstantTest, StampsEveryNextFromItsCycle) {
 /// the node, so a VarBound must stay put for the test's duration.
 class VarBound {
     ir::IR prog;
-    runtime::state::State state;
+    std::shared_ptr<runtime::state::State> state;
 
 public:
     std::unique_ptr<runtime::node::Node> node;
 
     VarBound(const types::Kind kind, x::json::json initial):
         prog(build_ir(kind, std::move(initial))),
-        state(
-            runtime::state::Config{.ir = prog, .channels = {}},
-            runtime::errors::noop_handler
-        ) {
+        state(ASSERT_NIL_P(
+            runtime::state::State::open(
+                runtime::state::Config{.ir = prog, .channels = {}},
+                runtime::errors::noop_handler
+            )
+        )) {
         Module module;
-        auto state_node = ASSERT_NIL_P(this->state.node("n"));
+        auto state_node = ASSERT_NIL_P(this->state->node("n"));
         this->node = ASSERT_NIL_P(module.create(
             runtime::node::Config(
                 this->prog,
@@ -365,7 +381,7 @@ public:
     VarBound &operator=(const VarBound &) = delete;
 
     runtime::state::Node handle(const std::string &key) {
-        return ASSERT_NIL_P(this->state.node(key));
+        return ASSERT_NIL_P(this->state->node(key));
     }
 
 private:

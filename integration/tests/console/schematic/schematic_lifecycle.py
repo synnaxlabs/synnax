@@ -15,7 +15,13 @@ from console.case import ConsoleCase
 from console.schematic import SCHEMATIC_VERSION, Button
 from console.schematic.off_page_reference import OffPageReference
 from console.schematic.schematic import Schematic
-from framework.utils import assert_envelope, assert_link_format
+from framework.utils import (
+    assert_envelope,
+    assert_link_format,
+    create_indexed_channel,
+    create_time_index,
+)
+from tests.console.open_page import assert_opened
 from x import random_name
 
 
@@ -41,7 +47,6 @@ class SchematicLifecycle(ConsoleCase):
     idx_name: str
     cmd_name: str
     ctx_schematic_name: str | None
-    ctx_schematic_copy_name: str | None
     main_schematic_name: str | None
     main_schematic_link: str
     off_page_schematic_names: list[str]
@@ -50,7 +55,6 @@ class SchematicLifecycle(ConsoleCase):
         super().setup()
         self.suffix = random_name()
         self.ctx_schematic_name = None
-        self.ctx_schematic_copy_name = None
         self.main_schematic_name = None
         self.off_page_schematic_names = []
 
@@ -63,7 +67,6 @@ class SchematicLifecycle(ConsoleCase):
     def teardown(self) -> None:
         for name in [
             self.ctx_schematic_name,
-            self.ctx_schematic_copy_name,
             self.main_schematic_name,
             *self.off_page_schematic_names,
         ]:
@@ -77,16 +80,12 @@ class SchematicLifecycle(ConsoleCase):
         self.idx_name = f"schematic_test_idx_{self.suffix}"
         self.cmd_name = f"schematic_test_cmd_{self.suffix}"
 
-        index_ch = self.client.channels.create(
-            name=self.idx_name,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
-        self.client.channels.create(
-            name=self.cmd_name,
+        index_ch = create_time_index(self.client, self.idx_name)
+        create_indexed_channel(
+            self.client,
+            self.cmd_name,
             data_type=sy.DataType.UINT8,
-            index=index_ch.key,
-            retrieve_if_name_exists=True,
+            index_key=index_ch.key,
         )
 
     def run(self) -> None:
@@ -201,19 +200,7 @@ class SchematicLifecycle(ConsoleCase):
 
         schematic = self.console.pages.open(Schematic, self.main_schematic_name)
 
-        assert schematic.is_pane_visible, (
-            f"Schematic '{self.main_schematic_name}' pane not visible after opening "
-            "from resources toolbar"
-        )
-
-        # Assert the link we used to open is the same link we get.
-        opened_link = schematic.copy_link()
-        assert opened_link == self.main_schematic_link, (
-            f"Opened schematic link should match: expected {self.main_schematic_link}, "
-            f"got {opened_link}"
-        )
-
-        schematic.close()
+        assert_opened(schematic, self.main_schematic_link)
 
     def test_drag_schematic_onto_mosaic(self) -> None:
         """Test dragging a schematic from the resources toolbar onto the mosaic."""
@@ -224,18 +211,7 @@ class SchematicLifecycle(ConsoleCase):
             Schematic, self.main_schematic_name
         )
 
-        assert schematic.is_pane_visible, (
-            f"Schematic '{self.main_schematic_name}' pane not visible after dragging "
-            "to mosaic"
-        )
-
-        opened_link = schematic.copy_link()
-        assert opened_link == self.main_schematic_link, (
-            f"Opened schematic link should match: expected {self.main_schematic_link}, "
-            f"got {opened_link}"
-        )
-
-        schematic.close()
+        assert_opened(schematic, self.main_schematic_link)
 
     def test_open_schematic_from_search(self) -> None:
         """Test opening a schematic by searching its name in the command palette."""
@@ -246,18 +222,7 @@ class SchematicLifecycle(ConsoleCase):
             Schematic, self.main_schematic_name
         )
 
-        assert schematic.is_pane_visible, (
-            f"Schematic '{self.main_schematic_name}' pane not visible after opening "
-            "from search"
-        )
-
-        opened_link = schematic.copy_link()
-        assert opened_link == self.main_schematic_link, (
-            f"Opened schematic link should match: expected {self.main_schematic_link}, "
-            f"got {opened_link}"
-        )
-
-        schematic.close()
+        assert_opened(schematic, self.main_schematic_link)
 
     def test_ctx_operations(self) -> None:
         """Test context menu operations using shared schematic."""
@@ -279,19 +244,8 @@ class SchematicLifecycle(ConsoleCase):
         )
         self.ctx_schematic_name = new_name
 
-        self.log("Testing duplicate schematic via context menu")
-        copy_name = f"Copied Schematic {self.suffix}"
-        self.console.pages.duplicate(self.ctx_schematic_name, copy_name)
-        assert self.console.pages.exists(copy_name), (
-            f"Copied schematic '{copy_name}' should exist"
-        )
-        assert self.console.pages.exists(self.ctx_schematic_name), (
-            f"Original schematic '{self.ctx_schematic_name}' should still exist"
-        )
-        self.ctx_schematic_copy_name = copy_name
-
     def test_multi_schematic_operations(self) -> None:
-        """Test multi-select operations: duplicate multiple, then delete multiple."""
+        """Test deleting multiple schematics through a multi-select."""
         self.log("Creating schematics for multi-select operations")
         schematic_names: list[str] = []
         for i in range(3):
@@ -301,18 +255,8 @@ class SchematicLifecycle(ConsoleCase):
             schematic_names.append(schematic.page_name)
             schematic.close()
 
-        self.log("Testing duplicate multiple schematics via context menu")
-        self.console.pages.duplicate_many(schematic_names)
-
-        copy_names = [f"{name} (copy)" for name in schematic_names]
-        for copy_name in copy_names:
-            assert self.console.pages.exists(copy_name), (
-                f"Copied schematic '{copy_name}' should exist"
-            )
-
         self.log("Testing delete multiple schematics via context menu")
-        all_names = schematic_names + copy_names
-        self.console.pages.delete_many(all_names)
+        self.console.pages.delete_many(schematic_names)
 
     def _dblclick_node(self, page: Page, label: str) -> None:
         """Double-click a react-flow node by label using mouse coordinates."""
@@ -402,8 +346,3 @@ class SchematicLifecycle(ConsoleCase):
         self.log("Testing delete schematic via context menu")
         self.console.pages.delete(self.ctx_schematic_name)
         self.ctx_schematic_name = None
-
-        self.log("Testing delete copied schematic via context menu")
-        if self.ctx_schematic_copy_name:
-            self.console.pages.delete(self.ctx_schematic_copy_name)
-            self.ctx_schematic_copy_name = None

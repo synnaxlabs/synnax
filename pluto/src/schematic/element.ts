@@ -8,11 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { type theme } from "@synnaxlabs/lyra/theme";
-import { type color } from "@synnaxlabs/x";
+import type { theme } from "@synnaxlabs/lyra/theme";
+import type { color } from "@synnaxlabs/x";
 
 import { Edge } from "@/schematic/edge";
 import { Node } from "@/schematic/node";
+import type { Properties } from "@/vis/properties";
 
 export const elementConfigZ = schematic.elementConfigZ;
 export type ElementConfig = schematic.ElementConfig;
@@ -33,7 +34,77 @@ export const colorFallback = (
   key: Node.ColorKey,
   variant: schematic.ElementConfigType,
   theme: theme.Theme,
+  series: color.Color[],
 ): color.Color =>
   (ELEMENT_REGISTRY[variant].colorFallbacks?.[key] ?? DEFAULT_COLOR_FALLBACKS[key])(
     theme,
+    series,
   );
+
+type FieldOf<C> = C extends unknown ? Exclude<keyof C, "variant"> : never;
+
+/** A top-level field of the config of some kind of element. */
+export type ConfigField = FieldOf<ElementConfig>;
+
+/** Every field that holds a color. */
+export const COLOR_FIELDS = [
+  "strokeColor",
+  "fillColor",
+  "textColor",
+  "levelColor",
+  "axisColor",
+  "color",
+] as const satisfies readonly ConfigField[];
+
+/**
+ * The fields that hold the color that tells what an element is, in order of preference:
+ * a symbol's color, then a stroke, then a fill, then a text color.
+ */
+export const MAIN_COLOR_FIELDS = [
+  "color",
+  "strokeColor",
+  "fillColor",
+  "textColor",
+] as const satisfies readonly (typeof COLOR_FIELDS)[number][];
+
+/** A field that can hold the main color of an element. */
+export type MainColorField = (typeof MAIN_COLOR_FIELDS)[number];
+
+/** The fields of one Properties tab. */
+export interface TabFields {
+  /** Fields that mean the same thing in every kind of element. */
+  shared: readonly ConfigField[];
+  /** Fields whose meaning depends on the kind of element. */
+  own: readonly ConfigField[];
+}
+
+/**
+ * The fields of the Properties tabs that edit an element's config. The Label tab edits
+ * the fields inside label, so it has none here. A tab's fields include the ones that
+ * only the form of one element shows, such as rollingAverage: a paste of a tab copies
+ * all of them, so that the target looks and reads as the source does.
+ */
+export const TAB_FIELDS = {
+  style: {
+    shared: [...COLOR_FIELDS, "strokeWidth"],
+    own: [
+      "scale",
+      "borderRadius",
+      "level",
+      "size",
+      "barWidth",
+      "caretHidden",
+      "caretSide",
+      "caretVisible",
+      "levelHidden",
+      "scaleHidden",
+      "scaleVisible",
+    ],
+  },
+  telemetry: {
+    shared: ["stalenessTimeout", "precision", "notation", "rollingAverage"],
+    own: [],
+  },
+  control: { shared: ["control"], own: [] },
+  label: { shared: [], own: [] },
+} as const satisfies Partial<Record<Properties.TabKey, TabFields>>;

@@ -7,21 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type ethercat } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { Icon } from "@synnaxlabs/lyra/icon";
 import { deep, primitive } from "@synnaxlabs/x";
-import { type FC } from "react";
+import type { FC } from "react";
 
+import { Device } from "@/feature/ethercat/device";
 import {
-  useResultSlave,
-  useSlavesByKeys,
-  useSlavesOnRack,
-} from "@/feature/ethercat/device/queries";
-import { needsSetup } from "@/feature/ethercat/device/SetupNote";
-import { SLAVE_SCHEMAS, type SlaveDevice } from "@/feature/ethercat/device/types";
+  diff,
+  useRetrieve,
+  useRetrieveByKeys,
+  useRetrieveOnRack,
+} from "@/feature/ethercat/slave/queries";
 import { AddSlaveEntriesItem } from "@/feature/ethercat/task/AddSlaveEntriesItem";
 import {
   WriteChannelDetails,
@@ -32,31 +30,28 @@ import { slavesZ } from "@/feature/ethercat/task/checks";
 import {
   bindOrphanedChannels,
   checkOrCreateIndex,
-  createSlaveChannels,
   findChannelsToCreate,
   retrieveByName,
   retrieveSlaves,
 } from "@/feature/ethercat/task/configure";
+import { createSlaveWriteChannel } from "@/feature/ethercat/task/create";
 import { PortLabel } from "@/feature/ethercat/task/PortLabel";
 import {
   bindWriteChannel,
-  createEntryWriteChannel,
   createWriteChannel,
   deployWriteConfigZ,
   entryAt,
+  entryDataType,
   type EntryWriteChannel,
   getEntryChannelName,
   hasEntry,
   mappedChannels,
   WRITE_SCHEMAS,
-  WRITE_TYPE,
   type WriteChannel,
   writeChannelNames,
   writeChannelOf,
   type WriteSchemas,
 } from "@/feature/ethercat/task/types";
-import { Device } from "@/platform/device";
-import { type Selector } from "@/platform/selector";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<WriteSchemas>>();
@@ -72,32 +67,31 @@ const Properties = () => (
   </Flex.Box>
 );
 
-const EXECUTION_RATE_INPUT_PROPS = { endContent: "Hz" } as const;
+const EXECUTION_RATE_INPUT_PROPS = { endContent: "Hz", unit: "Hz" } as const;
 
 const ChannelListItem = (props: Task.ChannelListItemProps) => {
   const { itemKey } = props;
   const entry = path.config.channels[itemKey];
   const ch = PForm.useFieldValue(entry);
-  const { data: slave } = useResultSlave(
-    primitive.isZero(ch.device) ? null : { key: ch.device },
-  );
+  const { data: slave } = useRetrieve(ch.device == null ? null : { key: ch.device });
   const names =
-    slave?.configured === true &&
+    slave != null &&
+    Device.isConfigured(slave) &&
     hasEntry(ch) &&
-    entryAt(slave.properties.pdos.outputs, ch) != null
+    entryAt(slave.pdos.outputs, ch) != null
       ? writeChannelNames(slave, ch)
       : undefined;
   return (
     <Task.Views.ListAndDetailsChannelItem
       {...props}
-      port={<PortLabel ch={ch} entries={slave?.properties.pdos.outputs ?? []} />}
+      port={<PortLabel ch={ch} entries={slave?.pdos.outputs ?? []} />}
       path={entry}
       channel={ch.cmdChannel}
       defaultName={names?.cmd}
       stateChannel={ch.stateChannel}
       stateDefaultName={names?.state}
       skipped={ch.disabled}
-      warned={!ch.disabled && slave != null && needsSetup(slave)}
+      warned={!ch.disabled && slave != null && Device.needsSetup(slave)}
       nameDirection="y"
       portMaxChars={20}
     />
@@ -109,9 +103,6 @@ const channelDetails = Component.renderProp(WriteChannelDetails);
 const detailsTitle = Component.renderProp(WriteDetailsTitle);
 
 const listItem = Component.renderProp(ChannelListItem);
-
-const createSlaveWriteChannel = ({ key }: SlaveDevice, entry: ethercat.PDOEntry) =>
-  createEntryWriteChannel(key, entry);
 
 const ContextMenuItems = (props: Task.ContextMenuItemProps<WriteChannel>) => (
   <>
@@ -128,8 +119,11 @@ const ContextMenuItems = (props: Task.ContextMenuItemProps<WriteChannel>) => (
 const contextMenuItems = Component.renderProp(ContextMenuItems);
 
 const Form: FC = () => {
-  const slaves = useSlavesByKeys(Task.useChannelDeviceKeys(path.config.channels));
-  const onRack = useSlavesOnRack(slaves?.[0]?.rack);
+  const slaveResult = useRetrieveByKeys(
+    Task.useChannelDeviceKeys(path.config.channels),
+  );
+  const slaves = slaveResult.data;
+  const onRack = useRetrieveOnRack(slaves?.[0]?.rack).data;
   PForm.useCheck(path.config, slavesZ("outputs", slaves ?? [], onRack ?? []));
   const resolve = (ch: WriteChannel) => {
     const slave = slaves?.find(({ key }) => key === ch.device);
@@ -155,34 +149,14 @@ const Form: FC = () => {
         pdoType="outputs"
         path={path.config.channels}
         slaves={slaves}
+        slavesFailed={slaveResult.variant === "error"}
       />
     </Flex.Box>
   );
 };
 
-const getInitialValues: Task.GetInitialValues<WriteSchemas> = async ({
-  client,
-  deviceKeys,
-  config,
-}) => {
-  const cfg = WRITE_SCHEMAS.config.parse(config ?? {});
-  if (config == null)
-    cfg.channels =
-      deviceKeys.length === 0
-        ? [createWriteChannel([])]
-        : await createSlaveChannels(
-            client,
-            deviceKeys,
-            "outputs",
-            createSlaveWriteChannel,
-            createWriteChannel([]),
-          );
-  return { name: "EtherCAT write task", type: WRITE_TYPE, config: cfg };
-};
-
 const WRITE_INDEX_OPTIONS = {
   indexProperty: "writeStateIndex" as const,
-  channelsProperty: "write" as const,
   nameSuffix: "_state_time" as const,
 };
 
@@ -198,8 +172,13 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
 
   for (const slave of slaves) {
     const channels = channelsBySlaveKey.get(slave.key) ?? [];
-    const before = deep.copy(slave.properties);
-    let modified = await checkOrCreateIndex(client, slave, WRITE_INDEX_OPTIONS);
+    const before = deep.copy(slave);
+    const { index: stateIndex, changed } = await checkOrCreateIndex(
+      client,
+      slave,
+      WRITE_INDEX_OPTIONS,
+    );
+    let modified = changed;
     // The command and state of a pair are checked apart: deleting one must recreate
     // only that one, leaving the other bound where the device already maps it.
     const cmdMissing = await findChannelsToCreate(client, channels, (ch) =>
@@ -209,7 +188,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
       writeChannelOf(slave, ch, "state"),
     );
     if (cmdMissing.length > 0 || stateMissing.length > 0) modified = true;
-    const { identifier, pdos } = slave.properties;
+    const { identifier, pdos } = slave;
     const cmdIndexName = (ch: EntryWriteChannel) =>
       primitive.isNonZero(ch.cmdChannelName)
         ? `${ch.cmdChannelName}_cmd_time`
@@ -234,7 +213,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
       client,
       channels: stateMissing,
       names: stateMissing.map((ch) => writeChannelNames(slave, ch).state),
-      index: () => slave.properties.writeStateIndex,
+      index: () => stateIndex,
       mapped: mappedChannels(slave),
       bind: (ch, key) => bindWriteChannel(slave, ch, "state", key),
     });
@@ -251,7 +230,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
       const cmdChannels = await client.channels.create(
         cmdToCreate.map((ch, i) => ({
           name: writeChannelNames(slave, ch).cmd,
-          dataType: ch.dataType,
+          dataType: entryDataType(ch),
           index: cmdIndexes[i].key,
         })),
       );
@@ -265,8 +244,8 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
       const stateChannels = await client.channels.create(
         stateToCreate.map((ch) => ({
           name: writeChannelNames(slave, ch).state,
-          dataType: ch.dataType,
-          index: slave.properties.writeStateIndex,
+          dataType: entryDataType(ch),
+          index: stateIndex,
         })),
       );
 
@@ -275,7 +254,11 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
       );
     }
 
-    if (modified) await Device.setProperties(client, slave, before, SLAVE_SCHEMAS);
+    if (modified)
+      await client.ethercat.slaves.dispatch(
+        slave.key,
+        diff(before, slave, ["writeStateIndex", "writeBindings"]),
+      );
 
     channels.forEach((ch) => {
       ch.cmdChannel = writeChannelOf(slave, ch, "command");
@@ -294,15 +277,3 @@ export const Write = Task.wrapForm({
   type: "ethercat_write",
   onConfigure,
 });
-
-export const useCreateWrite = Task.createUseCreate({
-  getInitialValues,
-});
-
-export const WriteSelectable: Selector.Selectable = {
-  type: WRITE_TYPE,
-  title: "EtherCAT write task",
-  label: "Write",
-  icon: <Icon.Logo.EtherCAT />,
-  useOnSelect: useCreateWrite,
-};

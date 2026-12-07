@@ -1,0 +1,359 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package ethercat
+
+import (
+	"cmp"
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"uuid"
+
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/gorp/migrate"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/patch"
+	"github.com/synnaxlabs/x/telem"
+	xuuid "github.com/synnaxlabs/x/uuid"
+	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+)
+
+// masterKeyNamespace is the UUIDv5 namespace of the key of each master that the move
+// creates. It must never change.
+var masterKeyNamespace = uuid.MustParse("908ac3f5-e55f-4871-b98a-f95ae5783451")
+
+// slaveIdentifier is a frozen copy of the pattern that the slave table accepts for an
+// identifier.
+var slaveIdentifier = regexp.MustCompile(`^$|^[A-Za-z][A-Za-z0-9_]{1,11}$`)
+
+// The PDO index ranges of input and output entries.
+const (
+	minInputPDO  = 0x1A00
+	maxInputPDO  = 0x1BFF
+	minOutputPDO = 0x1600
+	maxOutputPDO = 0x17FF
+)
+
+// legacyEntry is a frozen copy of a PDO entry that a 0.62 Core stores on a slave.
+type legacyEntry struct {
+	Name      string `json:"name"`
+	PDOName   string `json:"pdo_name"`
+	PDOIndex  uint16 `json:"pdo_index"`
+	Index     uint16 `json:"index"`
+	SubIndex  uint8  `json:"sub_index"`
+	BitLength uint8  `json:"bit_length"`
+	DataType  string `json:"data_type"`
+}
+
+// maxSerial is the largest serial number that the slave table holds.
+const maxSerial = 1<<53 - 1
+
+// legacySlave is a frozen copy of the properties of an EtherCAT slave in the legacy
+// device table, as a 0.59 to 0.62 Core stores it.
+type legacySlave struct {
+	Identifier  string  `json:"identifier"`
+	Serial      int64   `json:"serial"`
+	VendorID    uint32  `json:"vendor_id"`
+	ProductCode uint32  `json:"product_code"`
+	Revision    uint32  `json:"revision"`
+	Network     string  `json:"network"`
+	Position    float64 `json:"position"`
+	PDOs        struct {
+		Inputs  []legacyEntry `json:"inputs"`
+		Outputs []legacyEntry `json:"outputs"`
+	} `json:"pdos"`
+	Enabled           *bool               `json:"enabled"`
+	SwitchedAt        int64               `json:"switched_at"`
+	NetworkName       string              `json:"network_name"`
+	OpModes           []legacyOpMode      `json:"op_modes"`
+	OpMode            *legacyOpModeChoice `json:"op_mode"`
+	StartupParameters []jsontext.Value    `json:"startup_parameters"`
+	Settings          jsontext.Value      `json:"settings"`
+	ReadIndex         channel.Key         `json:"read_index"`
+	WriteStateIndex   channel.Key         `json:"write_state_index"`
+	Read              legacyChannels      `json:"read"`
+	Write             legacyChannels      `json:"write"`
+}
+
+// legacyRow is a legacy slave device with its decoded properties.
+type legacyRow struct {
+	device.Device
+	props legacySlave
+}
+
+type network struct {
+	rack rack.Key
+	name string
+}
+
+// legacyMigration moves each EtherCAT slave of the legacy device table into the slave
+// table, under device.TypedKey of its key. The slaves of each rack and network go under
+// one new master, in bus order. Each moved slave keeps its status. A slave whose
+// properties do not decode or that is invalid is quarantined, and so is each slave of
+// an invalid master. Every EtherCAT slave leaves the legacy table.
+func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
+	return migrate.New(
+		"v63_ethercat_typed_slaves",
+		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
+			var devices []device.Device
+			if err := cfg.Legacy.NewRetrieve().
+				Where(device.Match(func(
+					_ gorp.Context,
+					_ device.Retrieve,
+					d *device.Device,
+				) (bool, error) {
+					return strings.EqualFold(d.Make, "ethercat"), nil
+				})).
+				Entries(&devices).
+				Exec(ctx, tx); err != nil {
+				return err
+			}
+			m := move{cfg: cfg, svc: s, tx: tx, ins: ins}
+			networks := make(map[network][]legacyRow)
+			for _, d := range devices {
+				var r legacyRow
+				b, err := json.Marshal(d.Properties)
+				if err == nil {
+					err = json.Unmarshal(b, &r.props)
+				}
+				if err != nil {
+					reason := errors.Wrap(err, "properties do not decode").Error()
+					if err = m.quarantine(ctx, d, reason); err != nil {
+						return err
+					}
+					continue
+				}
+				r.Device = d
+				n := network{rack: d.Rack, name: r.props.Network}
+				networks[n] = append(networks[n], r)
+			}
+			for n, rows := range networks {
+				if err := m.network(ctx, n, rows); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	)
+}
+
+type move struct {
+	cfg ServiceConfig
+	svc *Service
+	tx  gorp.Tx
+	ins alamos.Instrumentation
+}
+
+// quarantine quarantines d and deletes it from the legacy table.
+func (m move) quarantine(ctx context.Context, d device.Device, reason string) error {
+	if err := device.Quarantine(ctx, m.tx, m.ins, d, reason); err != nil {
+		return err
+	}
+	return m.cfg.Legacy.NewWriter(m.tx).Delete(ctx, d.Key)
+}
+
+// network moves the slaves of the rack and network n under one master.
+func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
+	slices.SortFunc(rows, func(a, b legacyRow) int {
+		return cmp.Or(
+			cmp.Compare(a.props.Position, b.props.Position),
+			cmp.Compare(a.Key, b.Key),
+		)
+	})
+	mst := master.Master{
+		Key: xuuid.NewV5(
+			masterKeyNamespace,
+			strconv.FormatUint(uint64(n.rack), 10)+"/"+n.name,
+		),
+		Rack:      n.rack,
+		Name:      n.name,
+		Interface: n.name,
+	}
+	for _, r := range rows {
+		if r.props.NetworkName != "" {
+			mst.Name, mst.NetworkName = r.props.NetworkName, r.props.NetworkName
+			break
+		}
+	}
+	err := m.svc.Masters.NewWriter(m.tx).Create(ctx, &mst)
+	if err != nil {
+		if !errors.Is(err, validate.ErrValidation) {
+			return err
+		}
+		for _, r := range rows {
+			if err := m.quarantine(ctx, r.Device, err.Error()); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	keys := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		moved, err := m.slave(ctx, mst.Key, r)
+		if err != nil {
+			return err
+		}
+		if moved {
+			keys = append(keys, device.TypedKey(r.Key))
+		}
+	}
+	return m.svc.Masters.NewWriter(m.tx).Apply(
+		ctx,
+		mst.Key,
+		master.NewSetAction(master.SetPayload(patch.Set{
+			Path:  []string{"slaves"},
+			Value: keys,
+		})),
+	)
+}
+
+// slave moves r into the slave table under the master with key mst. It returns false
+// when it quarantines r.
+func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, error) {
+	p := r.props
+	next := slave.Slave{
+		Key:         device.TypedKey(r.Key),
+		Rack:        r.Rack,
+		Name:        r.Name,
+		VendorID:    p.VendorID,
+		ProductCode: p.ProductCode,
+		Revision:    p.Revision,
+		Master:      mst,
+		Identifier:  p.Identifier,
+		Disabled:    p.Enabled != nil && !*p.Enabled,
+	}
+	if p.Serial >= 0 && p.Serial <= maxSerial {
+		next.Serial = uint64(p.Serial)
+	} else {
+		m.warn(r.Device, "cleared a serial number that the slave table cannot hold")
+	}
+	if p.SwitchedAt != 0 {
+		next.SwitchedAt = new(telem.TimeStamp(p.SwitchedAt))
+	}
+	if !slaveIdentifier.MatchString(next.Identifier) {
+		next.Identifier = ""
+		m.warn(r.Device, "cleared the identifier of an EtherCAT slave")
+	}
+	m.entries(r, &next)
+	m.settings(r, &next)
+	m.configure(r, &next)
+	if err := m.svc.Slaves.NewWriter(m.tx).Create(ctx, &next); err != nil {
+		if !errors.Is(err, validate.ErrValidation) {
+			return false, err
+		}
+		return false, m.quarantine(ctx, r.Device, err.Error())
+	}
+	if r.Group != nil {
+		m.warn(r.Device, "an EtherCAT slave left its group because typed devices "+
+			"have no groups")
+	}
+	if err := device.CarryStatus[slave.StatusDetails](
+		ctx, m.tx, m.cfg.Status, r.Key, slave.ResourceID(next.Key),
+	); err != nil {
+		return false, err
+	}
+	if err := m.bind(ctx, r, next.Key); err != nil {
+		return false, err
+	}
+	return true, m.cfg.Legacy.NewWriter(m.tx).Delete(ctx, r.Key)
+}
+
+// entries sets the PDO entries of next from r. It drops, with a warning, an entry
+// whose PDO index is not in the range of its direction.
+func (m move) entries(r legacyRow, next *slave.Slave) {
+	p := r.props
+	for _, e := range p.PDOs.Inputs {
+		if e.PDOIndex < minInputPDO || e.PDOIndex > maxInputPDO {
+			m.warn(r.Device, "dropped an input entry of an EtherCAT slave", e)
+			continue
+		}
+		next.PDOs.Inputs = append(next.PDOs.Inputs, slave.InputEntry{
+			PDOEntry: e.entry(),
+			PDOIndex: e.PDOIndex,
+		})
+	}
+	for _, e := range p.PDOs.Outputs {
+		if e.PDOIndex < minOutputPDO || e.PDOIndex > maxOutputPDO {
+			m.warn(r.Device, "dropped an output entry of an EtherCAT slave", e)
+			continue
+		}
+		next.PDOs.Outputs = append(next.PDOs.Outputs, slave.OutputEntry{
+			PDOEntry: e.entry(),
+			PDOIndex: e.PDOIndex,
+		})
+	}
+}
+
+// settings sets the catalog settings of next from r. It drops, with a warning, settings
+// that do not decode or are invalid, as the next scan reads them again.
+func (m move) settings(r legacyRow, next *slave.Slave) {
+	raw := r.props.Settings
+	if len(raw) == 0 || raw.Kind() == 'n' {
+		return
+	}
+	var s slave.Settings
+	if err := json.Unmarshal(raw, &s); err != nil {
+		m.warn(r.Device, "dropped catalog settings that do not decode")
+		return
+	}
+	// The legacy scan wrote a zero cycle for a mode that sets none.
+	if s.Mode != nil && s.Mode.OpMode != nil {
+		op := s.Mode.OpMode
+		if op.Sync0Cycle != nil && *op.Sync0Cycle == 0 {
+			op.Sync0Cycle = nil
+		}
+		if op.Sync1Cycle != nil && *op.Sync1Cycle == 0 {
+			op.Sync1Cycle = nil
+		}
+	}
+	if err := s.Validate(); err != nil {
+		m.warn(r.Device, "dropped invalid catalog settings")
+		return
+	}
+	next.Settings = &s
+}
+
+func (e legacyEntry) entry() slave.PDOEntry {
+	out := slave.PDOEntry{
+		Name:      e.Name,
+		Index:     e.Index,
+		SubIndex:  e.SubIndex,
+		BitLength: e.BitLength,
+		DataType:  telem.DataType(e.DataType),
+	}
+	if e.PDOName != "" {
+		out.PDOName = new(e.PDOName)
+	}
+	return out
+}
+
+func (m move) warn(d device.Device, msg string, entries ...legacyEntry) {
+	fields := make([]zap.Field, 0, 2+2*len(entries))
+	fields = append(fields, zap.String("key", d.Key), zap.String("name", d.Name))
+	for _, e := range entries {
+		fields = append(
+			fields,
+			zap.String("entry", e.Name),
+			zap.Uint16("pdo", e.PDOIndex),
+		)
+	}
+	m.ins.L.Warn(msg, fields...)
+}

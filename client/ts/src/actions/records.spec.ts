@@ -11,11 +11,10 @@ import { id, type patch, type record } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { access } from "@/access";
 import { arc } from "@/arc";
-import type Synnax from "@/client";
 import { device } from "@/device";
 import { group } from "@/group";
+import type { Synnax } from "@/index";
 import { project } from "@/project";
 import { query } from "@/query";
 import { rack } from "@/rack";
@@ -116,8 +115,6 @@ const CASES: Case[] = [
     async (c) => {
       const role = await c.access.roles.create({ name: uniqueName("dispatch") });
       return await c.users.create({
-        username: id.create(),
-        password: "test",
         name: uniqueName("dispatch"),
         role: role.key,
       });
@@ -147,28 +144,6 @@ const CASES: Case[] = [
     "name: required",
   ),
   defineCase(
-    "policy",
-    (c) => c.access.policies,
-    access.policy.set,
-    async (c) => {
-      const role = await c.access.roles.create({ name: uniqueName("dispatch") });
-      return await c.access.policies.create({
-        name: uniqueName("dispatch"),
-        role: role.key,
-        objects: [],
-        actions: ["retrieve"],
-      });
-    },
-    "name: required",
-  ),
-  defineCase(
-    "role",
-    (c) => c.access.roles,
-    access.role.set,
-    async (c) => await c.access.roles.create({ name: uniqueName("dispatch") }),
-    "name: required",
-  ),
-  defineCase(
     "symbol",
     (c) => c.schematics.symbols,
     schematic.symbol.set,
@@ -179,7 +154,10 @@ const CASES: Case[] = [
       });
       return await c.schematics.symbols.create({
         name: uniqueName("dispatch"),
-        data: { svg: "<svg></svg>", states: [], handles: [], variant: "sensor" },
+        data: {
+          drawing: { type: "svg", markup: "<svg></svg>" },
+          handles: [],
+        },
         group: key,
       });
     },

@@ -27,6 +27,10 @@ export const TICK_TYPES = ["linear", "time"] as const;
 export const tickTypeZ = z.enum(TICK_TYPES);
 export type TickType = z.infer<typeof tickTypeZ>;
 
+export const TIME_MODES = ["absolute", "relative"] as const;
+export const timeModeZ = z.enum(TIME_MODES);
+export type TimeMode = z.infer<typeof timeModeZ>;
+
 export const Y_AXIS_KEYS = ["y1", "y2", "y3", "y4"] as const;
 export const yAxisKeyZ = z.enum(Y_AXIS_KEYS);
 export type YAxisKey = z.infer<typeof yAxisKeyZ>;
@@ -171,7 +175,7 @@ export interface Rule extends z.infer<typeof ruleZ> {}
 
 /** Order is a sort of line plots. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -192,11 +196,11 @@ export const axisZ = z.object({
   /** labelLevel is the typography level of the label. */
   labelLevel: text.levelZ.default("small"),
   /**
-   * bounds is the value-space window of the axis. When the matching entry in
-   * manual_bounds is false the field is overwritten locally on every render; otherwise
-   * it is the user-set fixed bound.
+   * bounds is the value-space window of the axis. Absent while both edges are auto. An
+   * edge whose matching entry in manual_bounds is false is overwritten locally on every
+   * render; a manual edge is the user-set bound.
    */
-  bounds: spatial.boundsZ().prefault({ lower: 0, upper: 0 }),
+  bounds: spatial.closedBoundsZ().optional(),
   /** manualBounds controls per-edge manual bound override. */
   manualBounds: manualBoundsZ.prefault({}),
   /** tickSpacing is the target pixel distance between adjacent tick marks. */
@@ -206,6 +210,8 @@ export const axisZ = z.object({
    * carry "time" when bound to a timestamp channel.
    */
   type: tickTypeZ.optional(),
+  /** timeMode selects where an x axis draws the ranges. Null is absolute. */
+  timeMode: timeModeZ.optional(),
 });
 export interface Axis extends z.infer<typeof axisZ> {}
 
@@ -277,7 +283,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the line plots that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the line plots. An absent order sorts them by key. */
+  /** order sorts the line plots. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the line plots strictly past this position in their order. */
   after: cursorZ.optional(),
@@ -295,7 +301,7 @@ export const linePlotZ = z.object({
   /** key is the unique identifier for this line plot. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the line plot. */
-  name: z.string().min(1, "name is required"),
+  name: z.string().min(1, "Name is required"),
   /** title is the plot title configuration. */
   title: titleZ.prefault({}),
   /** legend is the plot legend configuration. */
@@ -327,6 +333,11 @@ export interface New extends z.input<typeof linePlotZ> {}
 export const retrieveResponseZ = z.object({
   /** linePlots are the line plots the request selects. */
   linePlots: linePlotZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

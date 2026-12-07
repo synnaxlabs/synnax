@@ -20,10 +20,10 @@ export const viewport = { width: 1280, height: 800 };
 export default async (session: capture.CaptureSession): Promise<void> => {
   const client = fixtures.connect();
   try {
-    await client.auth.createKey({ name: "Sequence runner" });
-    await client.auth.createKey({ name: "Nightly report" });
+    await client.auth.apiKeys.create({ name: "Sequence runner" });
+    await client.auth.apiKeys.create({ name: "Nightly report" });
     const { page } = session;
-    await capture.login(session);
+    await capture.logIn(session);
     await capture.clearPanel(session);
     await capture.openSettings(session, "Users");
     const item = page.getByRole("option", { name: "synnax", exact: true });

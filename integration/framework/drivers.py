@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import json
 import shutil
 import subprocess
 import tempfile
@@ -29,9 +30,16 @@ class Process:
         log_path: Path,
         stop_timeout: float = _STOP_TIMEOUT,
     ) -> None:
-        """:param stop_timeout: Seconds stop waits for the Driver before it kills it."""
+        """Starts a Driver that runs its default integrations except NI.
+
+        :param stop_timeout: Seconds stop waits for the Driver before it kills it.
+        """
         self._stop_timeout = stop_timeout
         self._state = Path(tempfile.mkdtemp(prefix="synnax-driver-"))
+        secrets = self._state / "secrets"
+        secrets.mkdir()
+        config = self._state / "config.json"
+        config.write_text(json.dumps({"secrets_dir": str(secrets)}))
         log_path.parent.mkdir(parents=True, exist_ok=True)
         self._log = open(log_path, "wb")
         args = [str(binary), "start", "--standalone", "--disable-sig-stop"]
@@ -40,7 +48,10 @@ class Process:
         args += ["--username", connection.username]
         args += ["--password", connection.password]
         args += [f"--secure={str(connection.secure).lower()}"]
+        if connection.ca_cert is not None:
+            args += ["--ca-cert", connection.ca_cert]
         args += ["--state-file", str(self._state / "state.json")]
+        args += ["--config", str(config)]
         args += ["--disable-integrations", "ni"]
         # Unbuffered, so a write to a Driver that exited fails at once.
         self._popen = subprocess.Popen(

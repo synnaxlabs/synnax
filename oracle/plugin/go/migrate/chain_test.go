@@ -1818,6 +1818,135 @@ Node struct extends Base {
 			},
 			nil,
 		),
+		Entry("copies the kept fields of a parent the new version flattens",
+			"node",
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Base struct {
+	a string
+	b string
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+}
+`,
+			true,
+			[]string{"A: old.A", "Key: old.Key"},
+			[]string{"Base:", "old.Base", "B: old.B"},
+		),
+		Entry("copies the kept fields of an aliased struct that flattens a parent",
+			"wrapper",
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+
+	@go marshal
+}
+Wrapper = Node
+`,
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+	virtual bool
+
+	@go marshal
+}
+Wrapper = Node
+`,
+			`Base struct {
+	a string
+	b string
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+	virtual bool
+}
+Wrapper = Node
+`,
+			true,
+			[]string{"func autoMigrateWrapper", "A: old.A", "Key: old.Key"},
+			[]string{"old.Base", "B: old.B"},
+		),
+		Entry("requires a hand step for a parent the old version flattens",
+			"node",
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Base struct {
+	a string
+	b string
+}
+Node struct extends Base {
+	key uuid @key
+}
+`,
+			true,
+			[]string{"migrateNodeBase(ctx, old)", "Key: old.Key"},
+			[]string{"old.Base", "A: old.A"},
+		),
 		Entry("leaves a parent's default override to the parent's copy",
 			"reader",
 			`Base struct {
@@ -2026,6 +2155,136 @@ Controller struct {
 				"func autoMigrateRack",
 			},
 			nil,
+		),
+		Entry("emits nothing for an entry the incoming version aliases",
+			"ni",
+			`Channel struct {
+	port uint8
+
+	@go marshal
+}
+
+Read struct {
+	key uuid @key
+	channels Channel[]
+
+	@go marshal
+	@go migrate
+}
+
+Scan struct {
+	key uuid @key
+	models string[]
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Channel = v0.Channel
+
+Read = v0.Read
+
+Scan struct {
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Channel struct {
+	port uint8
+}
+
+Read struct {
+	key uuid @key
+	channels Channel[]
+}
+
+Scan struct {
+	key uuid @key
+}
+`,
+			true,
+			[]string{"func autoMigrateScan"},
+			[]string{"autoMigrateRead", "autoMigrateChannel"},
+		),
+		Entry("migrates a nested type whose own fields did not change",
+			"ni",
+			`Leaf struct {
+	value uint8
+
+	@go marshal
+}
+
+Inner struct {
+	leaf Leaf
+
+	@go marshal
+}
+
+Read struct {
+	key uuid @key
+	inner Inner
+
+	@go marshal
+	@go migrate
+}
+
+Scan struct {
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Leaf struct {
+	value uint8
+	unit string
+
+	@go marshal
+}
+
+Inner struct {
+	leaf Leaf
+
+	@go marshal
+}
+
+Read struct {
+	key uuid @key
+	inner Inner
+
+	@go marshal
+	@go migrate
+}
+
+Scan = v0.Scan
+`,
+			`Leaf struct {
+	value uint8
+	unit string
+}
+
+Inner struct {
+	leaf Leaf
+}
+
+Read struct {
+	key uuid @key
+	inner Inner
+}
+
+Scan struct {
+	key uuid @key
+}
+`,
+			true,
+			[]string{
+				"func autoMigrateRead",
+				"func autoMigrateInner",
+				"func autoMigrateLeaf",
+			},
+			[]string{"autoMigrateScan"},
 		),
 		Entry("substitutes defaulted type params before classification",
 			"status",
@@ -2465,8 +2724,9 @@ func migrateNodeFormat(_ context.Context, old v0.Format) (shared.Format, error) 
 		).To(ContainSubstring("mode, err := migrateNodeMode(ctx, old.Mode)"))
 	})
 
-	It("Should fail when a field of an inline variant moves to a new shape", func() {
-		const shape = `
+	It("Should name the hand-written step of an inline variant field after the variant",
+		func() {
+			const shape = `
 Shape union on type {
 	circle {
 		format Format
@@ -2475,9 +2735,9 @@ Shape union on type {
 	@go marshal
 }
 `
-		Expect(generateMove(
-			types,
-			types+shape+`
+			content := MustSucceed(generateMove(
+				types,
+				types+shape+`
 Node struct {
 	key uuid @key
 	shape Shape
@@ -2486,7 +2746,7 @@ Node struct {
 	@go migrate
 }
 `,
-			strings.Replace(shape, "format Format", "format shared.Format?", 1)+`
+				strings.Replace(shape, "format Format", "format shared.Format?", 1)+`
 Node struct {
 	key uuid @key
 	shape Shape
@@ -2495,14 +2755,17 @@ Node struct {
 	@go migrate
 }
 `,
-			strings.Replace(shape, "format Format", "format shared.Format?", 1)+`
+				strings.Replace(shape, "format Format", "format shared.Format?", 1)+`
 Node struct {
 	key uuid @key
 	shape Shape
 }
 `,
-		)).Error().To(MatchError(ContainSubstring("variant field format")))
-	})
+			))
+			Expect(content).To(ContainSubstring(
+				"format, err := migrateCircleShapeFormat(ctx, variant.Format)",
+			))
+		})
 })
 
 var _ = Describe("Plugin", func() {

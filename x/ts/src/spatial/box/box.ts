@@ -9,8 +9,8 @@
 
 import { z } from "zod";
 
-import { type bounds } from "@/spatial/bounds";
-import { type dimensions } from "@/spatial/dimensions";
+import type { bounds } from "@/spatial/bounds";
+import type { dimensions } from "@/spatial/dimensions";
 import { direction } from "@/spatial/direction";
 import { location } from "@/spatial/location";
 import { xy } from "@/spatial/xy";
@@ -40,8 +40,8 @@ export const ZERO: Box = Object.freeze({
 });
 
 /**
- * A box centered at (0,0) with a width and height of 1, and rooted in the
- * bottom left. Note that pixel space is typically rooted in the top left.
+ * A box centered at (0,0) with a width and height of 1, and rooted in the bottom left.
+ * Pixel space is typically rooted in the top left.
  */
 export const DECIMAL: Box = Object.freeze({
   one: xy.ZERO,

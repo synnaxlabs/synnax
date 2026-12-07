@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type ranger } from "@synnaxlabs/client";
+import type { ranger } from "@synnaxlabs/client";
 import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Store } from "@synnaxlabs/lyra/store";
@@ -161,9 +161,8 @@ export const moveToStage = (
   stage: ranger.Stage,
   at: TimeStamp = TimeStamp.now(),
 ): NumericTimeRange => {
-  // We subtract a millisecond here to avoid weird issues where you select "completed"
-  // but you actually get "in_progress" or "to_do" because of precision issues with
-  // numeric time ranges.
+  // Subtract a millisecond, or the precision of numeric time ranges can turn a
+  // "completed" stage into "in_progress" or "to_do".
   const now = at.sub(TimeSpan.MILLISECOND).nanoseconds;
   const tr = new TimeRange(value).makeValid().numeric;
   switch (stage) {

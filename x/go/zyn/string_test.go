@@ -10,6 +10,7 @@
 package zyn_test
 
 import (
+	"math"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -200,6 +201,21 @@ var _ = Describe("String", func() {
 				Expect(result).To(Equal("42.5"))
 			})
 
+			Specify("float32 value at its own precision", func() {
+				result := MustSucceed(zyn.String().Dump(float32(0.1)))
+				Expect(result).To(Equal("0.1"))
+			})
+
+			Specify("float value in exponent notation", func() {
+				result := MustSucceed(zyn.String().Dump(1e21))
+				Expect(result).To(Equal("1e+21"))
+			})
+
+			Specify("NaN value", func() {
+				result := MustSucceed(zyn.String().Dump(math.NaN()))
+				Expect(result).To(Equal("NaN"))
+			})
+
 			Specify("boolean value", func() {
 				result := MustSucceed(zyn.String().Dump(true))
 				Expect(result).To(Equal("true"))
@@ -277,9 +293,9 @@ var _ = Describe("String", func() {
 			})
 
 			Specify("complex type", func() {
-				type Complex struct{ x int }
+				type Complex struct{}
 				Expect(
-					zyn.String().Dump(Complex{42}),
+					zyn.String().Dump(Complex{}),
 				).Error().
 					To(MatchError(ContainSubstring("expected string or convertible to string")))
 			})

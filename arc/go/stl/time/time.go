@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package time defines the Arc time module: the interval, wait, and now nodes and the
+// format function.
 package time
 
 import (
@@ -88,6 +90,7 @@ var (
 // wait, now) whose Deprecated fields point at the canonical members.
 func NewSymbols() []*symbol.Symbol {
 	interval := triggerSymbol(intervalSymbolName, periodInputParam, intervalDoc)
+	interval.ReciprocalInput = periodInputParam
 	wait := triggerSymbol(waitSymbolName, durationInputParam, waitDoc)
 	now := &symbol.Symbol{
 		Name: nowSymbolName,
@@ -271,6 +274,14 @@ func formatTimeStamp(ts telem.TimeStamp, format string, loc *stdtime.Location) s
 	return strftime(ts, format, loc)
 }
 
+// ModuleName implements the node module lookup.
+func (*Host) ModuleName() string { return name }
+
+// BareNames returns the deprecated bare names that the Host still creates nodes for.
+func (*Host) BareNames() []string {
+	return []string{intervalSymbolName, waitSymbolName, nowSymbolName}
+}
+
 func (h *Host) Create(cfg node.Config) (node.Node, error) {
 	switch cfg.Node.Type {
 	case intervalSymbolName:
@@ -352,6 +363,14 @@ func (g *spanGuard) usable(ctx node.Context, span telem.TimeSpan, label string) 
 
 func (g *spanGuard) reset() { g.reported = false }
 
+// due returns start + span, or telem.TimeSpanMax when the sum overflows.
+func due(start, span telem.TimeSpan) telem.TimeSpan {
+	if start > 0 && span > telem.TimeSpanMax-start {
+		return telem.TimeSpanMax
+	}
+	return start + span
+}
+
 // interval is a node that fires repeatedly at a specified period.
 type interval struct {
 	*node.State
@@ -376,18 +395,19 @@ func (i *interval) Next(ctx node.Context) {
 		i.lastFired = ctx.Elapsed - period
 		i.started = true
 	}
+	deadline := due(i.lastFired, period)
 	// A timer never fires before its deadline. An early wake re-arms it.
-	if ctx.Reason != node.ReasonTimerTick || ctx.Elapsed-i.lastFired < period {
+	if ctx.Reason != node.ReasonTimerTick || ctx.Elapsed < deadline {
 		ctx.MarkSelfChanged()
-		ctx.SetDeadline(i.lastFired + period)
+		ctx.SetDeadline(deadline)
 		return
 	}
 	// Fires count from the schedule, so a late fire does not delay the fires after
 	// it. A fire more than one period late skips the fires it missed.
-	behind := ctx.Elapsed - i.lastFired
-	i.lastFired += behind - behind%period
+	late := ctx.Elapsed - deadline
+	i.lastFired = deadline + late - late%period
 	ctx.MarkSelfChanged()
-	ctx.SetDeadline(i.lastFired + period)
+	ctx.SetDeadline(due(i.lastFired, period))
 	output := i.Output(0)
 	outputTime := i.OutputTime(0)
 	*output = output.Resized(1)
@@ -430,7 +450,7 @@ func (w *wait) Next(ctx node.Context) {
 	if ctx.Reason != node.ReasonTimerTick ||
 		ctx.Elapsed-w.startTime < duration {
 		ctx.MarkSelfChanged()
-		ctx.SetDeadline(w.startTime + duration)
+		ctx.SetDeadline(due(w.startTime, duration))
 		return
 	}
 	w.fired = true

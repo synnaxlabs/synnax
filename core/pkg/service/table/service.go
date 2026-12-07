@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package table stores the tables that the Console displays, and lets clients create,
+// retrieve, and change them in the Core.
 package table
 
 import (
@@ -40,9 +42,9 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Signals is used to propagate changes to tables throughout the cluster. When nil,
-	// the service does not broadcast action sequences and gorp delete events are not
-	// published. Dispatch still applies actions to local state.
+	// Signals propagates table changes through the cluster. When nil, the service does
+	// not broadcast action sequences and Gorp delete events are not published. Dispatch
+	// still applies actions to local state.
 	//
 	// [OPTIONAL] - Defaults to nil, which disables signal broadcasting.
 	Signals *signals.Provider
@@ -97,11 +99,18 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Table]{
-		DB:              cfg.DB,
-		Name:            tableName,
-		Indexes:         s.indexes.all(),
-		References:      s.indexes.references(),
-		Migrations:      versions.Migrations,
+		DB:         cfg.DB,
+		Name:       tableName,
+		Indexes:    s.indexes.all(),
+		References: s.indexes.references(),
+		Migrations: versions.Migrations,
+		// A named color delete rewrites the table outside any table write, so the
+		// service sends the table as a create.
+		OnRewrite: func(_ context.Context, tx gorp.Tx, t Table) error {
+			s.state.Dispatcher().
+				Attach(tx, t.Key, NewCreateAction(CreatePayload{Table: t}))
+			return nil
+		},
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err

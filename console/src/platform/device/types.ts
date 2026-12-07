@@ -8,10 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { channel, type device, type rack, type task } from "@synnaxlabs/client";
+import { caseconv, type record } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import { type Tree } from "@/platform/tree";
-import { type Session } from "@/session";
+import type { Tree } from "@/platform/tree";
+import type { Session } from "@/session";
 
 /** Props of an action beside the status of a scan task that warns or fails. */
 export interface ScanActionProps {
@@ -78,6 +79,21 @@ export const identifierZ = z
     /^[a-zA-Z][a-zA-Z0-9_]*$/,
     "Identifier must start with a letter and contain only letters, numbers, and underscores",
   );
+
+/**
+ * @returns the properties of a configured device in the form that the Core stores them
+ * in: stored over zero, with identifier set.
+ */
+export const configuredProperties = (
+  stored: record.Unknown,
+  zero: record.Unknown,
+  { properties: schema }: Pick<device.DeviceSchemas, "properties">,
+  identifier: string,
+): record.Unknown => ({
+  ...caseconv.camelToSnake(zero, { schema }),
+  ...stored,
+  identifier,
+});
 
 /** @returns the prefix that the identifier of a device gives channel names, or null. */
 export const channelPrefix = ({

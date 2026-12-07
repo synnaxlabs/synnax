@@ -15,7 +15,7 @@ import {
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Panel as PlutoPanel, Table as PTable } from "@synnaxlabs/pluto";
-import { type aether } from "@synnaxlabs/pluto/ether";
+import type { aether } from "@synnaxlabs/pluto/ether";
 import { id } from "@synnaxlabs/x";
 import { act, render, within } from "@testing-library/react";
 import {
@@ -25,14 +25,27 @@ import {
   type ReactElement,
   Suspense,
 } from "react";
-import { type z } from "zod";
+import { beforeAll } from "vitest";
+import type { z } from "zod";
 
+import { Table } from "@/feature/table";
 import { Modals } from "@/platform/modals";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
 import { Session } from "@/session";
 import { type ConsolePreloadedState, createConsoleWrapper } from "@/testutil";
 
 export const client = createTestClient();
+
+const TAB = Table.TABS[clientTable.TYPE_RESOURCE_ID.type];
+
+/** The lazily loaded toolbar of a table tab. */
+export const TabToolbar = TAB.Toolbar;
+
+/** Loads the lazy tab content and toolbar before the specs of a file run. */
+export const preloadTab = (): void =>
+  beforeAll(async () => {
+    await Promise.all([TAB.Content.preload(), TAB.Toolbar.preload()]);
+  });
 
 let projectKey: string | undefined;
 export const project = async (): Promise<string> =>
@@ -58,15 +71,25 @@ export const createCellRow = (
 // createCellGrid builds a two-cell text table body: cells "a" and "b" in one row.
 export const createCellGrid = (): Pick<table.New, "rows" | "columns"> =>
   createCellRow({
-    a: { variant: "text", value: "Cell A", level: "h5", fillColor: "#ff0000ff" },
-    b: { variant: "text", value: "Cell B", level: "h5", fillColor: "#00ff00ff" },
+    a: {
+      variant: "text",
+      value: "Cell A",
+      level: "h5",
+      fillColor: { type: "fixed", value: "#ff0000ff" },
+    },
+    b: {
+      variant: "text",
+      value: "Cell B",
+      level: "h5",
+      fillColor: { type: "fixed", value: "#00ff00ff" },
+    },
   });
 
 /** @returns the config of the cell with the key, or undefined when no row holds it. */
 export const configOf = (t: table.Table, key: string): table.CellConfig | undefined =>
   t.rows.flatMap((r) => r.cells).find((c) => c.key === key)?.config;
 
-// loadTable primes key's flux cache through the production retrieve path. The
+// loadTable primes key's Flux cache through the production retrieve path. The
 // single-hook bootstrap keeps the suspending useEnsure from being followed by
 // other hooks, a shape that trips a React 19 concurrent-replay error.
 const loadTable = async (
@@ -112,7 +135,7 @@ export interface RenderTableOptions {
 
 // renderTable creates a table on the server, mounts Component inside the panel and tab
 // scopes of a seeded resource tab (the way the mosaic renders a tab) with the table
-// loaded into the flux cache and a live Modals.Stack, and returns the render result
+// loaded into the Flux cache and a live Modals.Stack, and returns the render result
 // plus the Redux store and table key.
 export const renderTable = async (
   Component: ComponentType,

@@ -19,6 +19,7 @@ import (
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"go.lsp.dev/protocol"
 )
 
@@ -90,8 +91,8 @@ func rangeOf(ctx antlr.ParserRuleContext) protocol.Range {
 	stop := ctx.GetStop()
 	// ANTLR lines are 1-indexed; store 0-indexed to match protocol.Position.
 	r := protocol.Range{Start: protocol.Position{
-		Line:      uint32(start.GetLine() - 1),
-		Character: uint32(start.GetColumn()),
+		Line:      xmath.MustNarrow[uint32](start.GetLine() - 1),
+		Character: xmath.MustNarrow[uint32](start.GetColumn()),
 	}}
 	if stop == nil {
 		stop = start
@@ -105,15 +106,15 @@ func rangeOf(ctx antlr.ParserRuleContext) protocol.Range {
 func tokenEnd(t antlr.Token) protocol.Position {
 	text := t.GetText()
 	end := protocol.Position{
-		Line:      uint32(t.GetLine() - 1),
-		Character: uint32(t.GetColumn()),
+		Line:      xmath.MustNarrow[uint32](t.GetLine() - 1),
+		Character: xmath.MustNarrow[uint32](t.GetColumn()),
 	}
 	if i := strings.LastIndexByte(text, '\n'); i >= 0 {
-		end.Line += uint32(strings.Count(text, "\n"))
+		end.Line += xmath.MustNarrow[uint32](strings.Count(text, "\n"))
 		end.Character = 0
 		text = text[i+1:]
 	}
-	end.Character += uint32(utf8.RuneCountInString(text))
+	end.Character += xmath.MustNarrow[uint32](utf8.RuneCountInString(text))
 	return end
 }
 
@@ -126,8 +127,7 @@ func Error(err error, ctx antlr.ParserRuleContext) Diagnostic {
 		Range:    rangeOf(ctx),
 		cause:    err,
 	}
-	var marked *kindError
-	if errors.As(err, &marked) {
+	if marked, ok := errors.AsType[*kindError](err); ok {
 		d.Code, d.Severity = marked.kind.Code, marked.kind.Severity
 		// The text of an error that wraps the marked error moves to the end.
 		own := marked.Error()

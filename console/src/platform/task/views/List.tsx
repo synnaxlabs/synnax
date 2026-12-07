@@ -9,13 +9,13 @@
 
 import "@/platform/task/views/List.css";
 
-import { type Component } from "@synnaxlabs/lyra/component";
-import { type List as PList } from "@synnaxlabs/lyra/list";
+import type { Component } from "@synnaxlabs/lyra/component";
+import type { List as PList } from "@synnaxlabs/lyra/list";
 import { useState } from "react";
 
 import { CSS } from "@/platform/css";
-import { HoverProvider } from "@/platform/task/port/Hovered";
-import { type Channel } from "@/platform/task/types";
+import { Port } from "@/platform/task/port";
+import type { Channel } from "@/platform/task/types";
 import {
   ChannelList,
   type ChannelListProps,
@@ -32,6 +32,7 @@ export interface ListProps<C extends Channel>
       | "contextMenuItems"
       | "path"
       | "resolve"
+      | "bindingsOptional"
       | "header"
       | "checkable"
       | "emptyContent"
@@ -95,5 +96,5 @@ export const List = <C extends Channel>({
       onSelect={setSelected}
     />
   );
-  return map == null ? list : <HoverProvider>{list}</HoverProvider>;
+  return map == null ? list : <Port.HoverProvider>{list}</Port.HoverProvider>;
 };

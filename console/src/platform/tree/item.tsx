@@ -9,18 +9,19 @@
 
 import "@/platform/tree/item.css";
 
-import { type resource, type Synnax } from "@synnaxlabs/client";
+import type { color, resource, Synnax } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as Base } from "@synnaxlabs/lyra/tree";
-import { type FC, type ReactElement, type ReactNode } from "react";
+import type { color as xcolor } from "@synnaxlabs/x";
+import type { FC, ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/platform/css";
-import { type Children } from "@/platform/tree/children";
+import type { Children } from "@/platform/tree/children";
 import { MatchGroup, useHighlight } from "@/platform/tree/search";
-import { type ContextMenu, type Resource } from "@/platform/tree/types";
+import type { ContextMenu, Resource } from "@/platform/tree/types";
 
 // ItemProps are the props the Tree passes to a resource type's Item. The Item owns its
 // own icon and double-click behavior, so neither is threaded through here.
@@ -82,11 +83,14 @@ export interface HaulPreviewProps {
   client: Synnax;
   /** How many resources the drag carries. */
   count: number;
+  /** Resolves a color reference to its value for the theme. */
+  resolveColor: (ref?: color.Ref) => xcolor.Color | undefined;
 }
 
 /**
  * Renders the drag preview of a resource. The preview renders outside every provider,
- * so it reads data from the client cache, never through hooks.
+ * so it reads data from the client cache and resolves colors with resolveColor, never
+ * through hooks.
  */
 export interface HaulPreview {
   (props: HaulPreviewProps): ReactNode;
@@ -109,14 +113,26 @@ export interface Item extends FC<ItemProps> {
   ContextMenu?: ContextMenu;
   /** A deep link opens a resource of this type. */
   linkable: boolean;
+  /** The name of the resource type, such as "Task", when the item gives one. */
+  typeName?: string;
+  /** Whether a double click on the item opens its resource. */
+  selectable: boolean;
   /** Returns the icon that the item shows for the resource. */
   icon: (resource: Resource) => Icon.ReactElement | undefined;
   /** Renders its children with the handler that a double click on the item runs. */
   OnSelect: FC<OnSelectProps>;
+  /** Whether the item renames its resource in place. */
+  renamable: boolean;
+  /** Renders its children with the handler that renames the resource in place. */
+  OnRename: FC<OnRenameProps>;
 }
 
 export interface OnSelectProps {
   children: (onSelect: (resource: Resource) => void) => ReactNode;
+}
+
+export interface OnRenameProps {
+  children: (onRename: (resource: Resource) => void) => ReactNode;
 }
 
 export interface Items extends Partial<Record<resource.Type, Item>> {}
@@ -151,6 +167,8 @@ const noop = (): void => {};
 export interface CreateItemParams {
   icon?: Icon.ReactElement | ((resource: Resource) => Icon.ReactElement);
   useOnSelect?: () => (resource: Resource) => void;
+  /** Returns the handler that renames in place. Cmd+E in the tree runs it. */
+  useRename?: () => (resource: Resource) => void;
   /** Lists the children of a node of this type. */
   children?: Children;
   /** Whether a node of this type expands. Defaults to whether it lists children. */
@@ -173,7 +191,8 @@ export interface CreateItemParams {
 
 export const createItem = ({
   icon,
-  useOnSelect = () => noop,
+  useOnSelect,
+  useRename,
   children,
   hasChildren = children != null,
   folder = false,
@@ -187,6 +206,8 @@ export const createItem = ({
   Content: ContentComp,
 }: CreateItemParams): Item => {
   const Row = ContentComp ?? DefaultRow;
+  const useSelect = useOnSelect ?? (() => noop);
+  const useOnRename = useRename ?? (() => noop);
   const resolveIcon = (resource: Resource): Icon.ReactElement | undefined =>
     Icon.resolve(typeof icon === "function" ? icon(resource) : icon);
   const facts = typeName == null ? [] : [typeName];
@@ -199,7 +220,7 @@ export const createItem = ({
     />
   );
   const Component = (props: ItemProps): ReactElement => {
-    const onSelect = useOnSelect();
+    const onSelect = useSelect();
     const handleDoubleClick = () => onSelect(props.resource);
     return (
       <Row
@@ -210,12 +231,18 @@ export const createItem = ({
     );
   };
   const OnSelect = ({ children }: OnSelectProps): ReactNode => {
-    const onSelect = useOnSelect();
+    const onSelect = useSelect();
     return children(onSelect);
+  };
+  const OnRename = ({ children }: OnRenameProps): ReactNode => {
+    const onRename = useOnRename();
+    return children(onRename);
   };
   const item = Component as Item;
   item.icon = resolveIcon;
   item.OnSelect = OnSelect;
+  item.OnRename = OnRename;
+  item.renamable = useRename != null;
   item.hasChildren = hasChildren;
   item.folder = folder;
   item.children = children;
@@ -225,6 +252,8 @@ export const createItem = ({
   item.haulPreview = haulPreview ?? defaultHaulPreview;
   item.ContextMenu = ContextMenu;
   item.linkable = linkable;
+  item.typeName = typeName;
+  item.selectable = useOnSelect != null;
   return item;
 };
 

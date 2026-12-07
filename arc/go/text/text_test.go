@@ -531,6 +531,85 @@ var _ = Describe("Text", func() {
 			Entry("typed milliseconds from seconds", `d i64 ms := 5s`, 5*telem.Second),
 			Entry("typed nanoseconds", `d i64 ns := 5s`, 5*telem.Second),
 			Entry("negated", `d := -5s`, -5*telem.Second),
+			Entry("a rate into a typed time span",
+				`d i64 ms := 10hz`, 100*telem.Millisecond),
+		)
+
+		DescribeTable("Should give the period of an interval the period of a rate",
+			func(ctx SpecContext, declaration, rate string, expected telem.TimeSpan) {
+				source := declaration + "\ncount_ch -> interval(period=" + rate +
+					") -> flag_ch"
+				inter, diagnostics := analyzeText(ctx, source)
+				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				period := MustBeOk(
+					findNodeByKey(inter.Nodes, "interval_0").Inputs.Get("period"),
+				)
+				Expect(period.Type).To(Equal(types.TimeSpan()))
+				Expect(period.Value).To(Equal(expected))
+			},
+			Entry("a literal in hertz", "", `10hz`, 100*telem.Millisecond),
+			Entry("a literal in kilohertz", "", `1khz`, telem.Millisecond),
+			Entry("a literal with a period that rounds",
+				"", `60hz`, telem.TimeSpan(16666667)),
+			Entry("a variable in hertz", `r := 10hz`, "r", 100*telem.Millisecond),
+			Entry("a variable in kilohertz", `r := 1khz`, "r", telem.Millisecond),
+			Entry("a variable with a period that rounds",
+				`r := 60hz`, "r", telem.TimeSpan(16666667)),
+			Entry("a typed variable", `r i64 khz := 2`, "r", 500*telem.Microsecond),
+		)
+
+		DescribeTable("Should reject a rate as an argument of another function",
+			func(ctx SpecContext, source, message string) {
+				_, diagnostics := analyzeText(ctx, source)
+				Expect(diagnostics.Ok()).To(BeFalse())
+				Expect(diagnostics.String()).To(ContainSubstring(message))
+			},
+			Entry("a literal for a wait",
+				"count_ch -> wait(duration=10hz) -> flag_ch",
+				"incompatible dimensions: cannot write hz to parameter 'duration' "+
+					"of 'wait' (ns)"),
+			Entry("a variable for a wait",
+				"r := 10hz\ncount_ch -> wait(duration=r) -> flag_ch",
+				"incompatible dimensions: cannot write hz to parameter 'duration' "+
+					"of 'wait' (ns)"),
+			Entry("a reassigned variable for a wait",
+				"sequence main {\nr := 10hz\nstage s1 {\nr = 20hz\n"+
+					"count_ch -> wait(duration=r) -> flag_ch\n}\n}",
+				"incompatible dimensions: cannot write hz to parameter 'duration' "+
+					"of 'wait' (ns)"),
+			Entry("a calculation for a wait",
+				"count_ch -> wait(duration=25hz+25hz) -> flag_ch",
+				"incompatible dimensions: cannot write hz to parameter 'duration' "+
+					"of 'wait' (ns)"),
+			Entry("a literal for a function in a flow",
+				"func hold(x i64 ns) i64 ns {\nreturn x\n}\n"+
+					"count_ch -> hold(x=10hz) -> count_ch",
+				"incompatible dimensions: cannot write hz to parameter 'x' of 'hold' "+
+					"(ns)"),
+			Entry("a variable for a function in a flow",
+				"r := 10hz\nfunc hold(x i64 ns) i64 ns {\nreturn x\n}\n"+
+					"count_ch -> hold(x=r) -> count_ch",
+				"incompatible dimensions: cannot write hz to parameter 'x' of 'hold' "+
+					"(ns)"),
+			Entry("a literal for a function in a function",
+				"func hold(x i64 ns) i64 ns {\nreturn x\n}\n"+
+					"func f() i64 ns {\nreturn hold(10hz)\n}",
+				"incompatible dimensions: cannot write hz to parameter 'x' of 'hold' "+
+					"(ns)"),
+		)
+
+		DescribeTable("Should take a rate that a cast converts as an argument",
+			func(ctx SpecContext, source string) {
+				_, diagnostics := analyzeText(ctx, source)
+				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			},
+			Entry("a literal for a wait",
+				"count_ch -> wait(duration=i64 ns(10hz)) -> flag_ch"),
+			Entry("a variable for a wait",
+				"r := 10hz\ncount_ch -> wait(duration=i64 ns(r)) -> flag_ch"),
+			Entry("a variable for a function in a function",
+				"func hold(x i64 ns) i64 ns {\nreturn x\n}\n"+
+					"func f(r i64 hz) i64 ns {\nreturn hold(i64 ns(r))\n}"),
 		)
 
 		DescribeTable(
@@ -678,6 +757,14 @@ var _ = Describe("Text", func() {
 			Entry("a calculation as an input",
 				"d := 90s\nfunc hold(x i64 min) i64 min {\nreturn x\n}\n"+
 					"count_ch -> hold(x=d * 2) -> count_ch", 1),
+			Entry("a rate with a period that rounds to 0 in a function",
+				"func f() i64 s {\ny i64 s := 10hz\nreturn y\n}", 1),
+			Entry("a rate with a period that rounds in a function",
+				"func f() i64 ms {\ny i64 ms := 60hz\nreturn y\n}", 0),
+			Entry("a rate variable in a function",
+				"func f(r i64 hz) i64 s {\nreturn r\n}", 0),
+			Entry("a rate with a period that rounds to 0 at the top level",
+				"d i64 s := 10hz", 1),
 			Entry("a smaller unit by a factor that is not whole",
 				"func f(x i64 psi) i64 Pa {\nreturn x\n}", 1),
 			Entry("a literal by a factor that is not whole",
@@ -706,6 +793,9 @@ var _ = Describe("Text", func() {
 				"func f() {\nd i64 min $= 90s\n}",
 				"func f() {\nd f64 min $= 90s\n}",
 				"func f() {\nd i64 s $= 90s\n}"),
+			Entry("a rate with a period that rounds to 0",
+				"func f() {\nd i64 s := 10hz\n}",
+				"func f() {\nd f64 s := 10hz\n}"),
 			Entry("a declaration of another integer type",
 				"func f() {\nd i32 min := 90s\n}",
 				"func f() {\nd f64 min := 90s\n}",
@@ -1147,6 +1237,17 @@ var _ = Describe("Text", func() {
 				"d := 5s\nfunc hold(x f64 ns) f64 {\nreturn x\n}\n"+
 					"count_ch -> hold(x=d) -> flag_ch",
 				"expected f64, got i64"),
+			Entry("a float rate for an integer time span",
+				"r := 0.5hz\ncount_ch -> interval(period=r) -> flag_ch",
+				"expected i64, got f64"),
+			Entry("a literal float rate for an integer time span",
+				"count_ch -> interval(period=0.5hz) -> flag_ch",
+				"float is not compatible with i64 ns"),
+			Entry("a time span for a rate",
+				"d := 5s\nfunc pace(x i64 hz) i64 hz {\nreturn x\n}\n"+
+					"count_ch -> pace(x=d) -> count_ch",
+				"incompatible dimensions: cannot write s to parameter 'x' of 'pace' "+
+					"(hz)"),
 		)
 
 		It("Should convert a reassigned variable on its way into a function", func(
@@ -1207,6 +1308,39 @@ var _ = Describe("Text", func() {
 			Expect(up).To(Equal(1e9))
 			Expect(down).To(Equal(1e-9))
 			Expect(duration.Value).To(Equal(5 * telem.Second))
+		})
+
+		It("Should stamp both units on a reassigned rate", func(ctx SpecContext) {
+			source := `
+			sequence main {
+			    r := 10hz
+			    stage s1 {
+			        r = 20hz
+			        count_ch -> interval(period=r) -> flag_ch
+			    }
+			}`
+			inter, diagnostics := analyzeText(ctx, source)
+			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			period := MustBeOk(
+				findNodeByKey(inter.Nodes, "interval_0").Inputs.Get("period"),
+			)
+			Expect(period.Type.Kind).To(Equal(types.KindVarRef))
+			Expect(period.Type.Unit.Name).To(Equal("ns"))
+			Expect(period.Type.Elem.Unit.Name).To(Equal("hz"))
+			Expect(types.InputPeriod(period.Type)).To(Equal(1e9))
+			Expect(period.Value).To(Equal(100 * telem.Millisecond))
+		})
+
+		It("Should give a computed rate the unit of the input", func(ctx SpecContext) {
+			source := `count_ch -> interval(period=25hz+25hz) -> flag_ch`
+			inter, diagnostics := analyzeText(ctx, source)
+			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			period := MustBeOk(
+				findNodeByKey(inter.Nodes, "interval_0").Inputs.Get("period"),
+			)
+			arg := findNodeByKey(inter.Nodes, period.Type.Name)
+			Expect(arg.Type).To(HavePrefix("expression_"))
+			Expect(arg.Outputs[0].Type).To(Equal(types.TimeSpan()))
 		})
 
 		It("Should sample a computed config input per fire", func(ctx SpecContext) {
@@ -3341,6 +3475,22 @@ var _ = Describe("Text", func() {
 		)
 
 		It(
+			"Should reject a qualified read whose head is a variable",
+			func(ctx SpecContext) {
+				source := `
+			func f() f64 {
+				a := 1.0
+				b := 2.0
+				return a.b
+			}`
+				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+				_, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
+				Expect(diagnostics.Ok()).To(BeFalse(), diagnostics.String())
+				Expect(diagnostics.String()).To(ContainSubstring("a.b does not exist"))
+			},
+		)
+
+		It(
 			"Should reject assigning a channel read/write to a stateful variable",
 			func(ctx SpecContext) {
 				source := `
@@ -3529,7 +3679,7 @@ var _ = Describe("Text", func() {
 					NewRoot(nil, varResolver...),
 				)
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				prog := MustSucceed(text.Compile(ctx, inter))
+				prog := MustSucceed(compiler.Compile(ctx, inter))
 				Expect(prog.WASM).ToNot(BeEmpty())
 			},
 		)
@@ -4098,6 +4248,41 @@ var _ = Describe("Text", func() {
 					Expect(readerNode.Inputs[0].Type).To(Equal(types.Chan(types.F64())))
 					Expect(readerNode.Inputs[0].Value).To(Equal(uint32(10042)))
 					Expect(readerNode.Channels.Read).To(HaveKey(uint32(10042)))
+				},
+			)
+
+			It(
+				"Should resolve a positional channel input to its channel key",
+				func(ctx SpecContext) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "temp_sensor",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F64()),
+							ID:   10042,
+						},
+					}
+					source := `
+				func reader(channel chan f64) f64 {
+				    return channel
+				}
+
+				func display() {value f64} {}
+
+				reader(temp_sensor) -> display()`
+					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+					inter, diagnostics := text.Analyze(
+						ctx,
+						parsedText,
+						NewRoot(nil, resolver...),
+					)
+					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+
+					readerNode := findNodeByKey(inter.Nodes, "reader_0")
+					Expect(readerNode.Inputs[0].Value).To(Equal(uint32(10042)))
+					Expect(readerNode.Channels.Read).To(Equal(
+						map[uint32]string{10042: "temp_sensor"},
+					))
 				},
 			)
 
@@ -8565,6 +8750,165 @@ time.wait(duration=500ms) -> output`
 				},
 			)
 
+			It(
+				"Should exit a top-level sequence from its last stage",
+				func(ctx SpecContext) {
+					source := `
+				sequence main {
+				    stage only {
+				        input > 10 => next
+				    }
+				}
+				input => main`
+					resolver := []symbol.Symbol{{
+						Name: "input",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F32()),
+						ID:   10093,
+					}}
+					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+					inter, diag := text.Analyze(
+						ctx,
+						parsedText,
+						NewRoot(nil, resolver...),
+					)
+					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					main := findTopLevelScope(inter, "main")
+					Expect(main.Transitions).To(HaveLen(1))
+					Expect(
+						main.Transitions[0].Target.Variant,
+					).To(Equal(ir.ExitTarget{}))
+				},
+			)
+
+			It(
+				"Should advance the parent from the last stage of a nested sequence",
+				func(ctx SpecContext) {
+					source := `
+				sequence main {
+				    sequence inner {
+				        stage only {
+				            input > 10 => next
+				        }
+				    }
+				    stage after {
+				        1 -> output
+				    }
+				}`
+					resolver := []symbol.Symbol{
+						{
+							Name: "input",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F32()),
+							ID:   10094,
+						},
+						{
+							Name: "output",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.U8()),
+							ID:   10095,
+						},
+					}
+					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+					inter, diag := text.Analyze(
+						ctx,
+						parsedText,
+						NewRoot(nil, resolver...),
+					)
+					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					main := findTopLevelScope(inter, "main")
+					Expect(main.Transitions).To(ContainElement(HaveField(
+						"Target.Variant", Equal(ir.StepTarget{Key: "after"}),
+					)))
+					inner := findMember(main, "inner").Scope
+					Expect(inner.Transitions).To(BeEmpty())
+				},
+			)
+
+			It(
+				"Should exit a sequence inside an inline stage body from its last stage",
+				func(ctx SpecContext) {
+					source := `
+				sequence main {
+				    stage first {
+				        flag -> stage {
+				            sequence inner {
+				                stage only {
+				                    flag => next
+				                }
+				            }
+				        }
+				    }
+				}`
+					resolver := []symbol.Symbol{{
+						Name: "flag",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.Bool()),
+						ID:   10097,
+					}}
+					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+					inter, diag := text.Analyze(
+						ctx,
+						parsedText,
+						NewRoot(nil, resolver...),
+					)
+					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					first := findMember(findTopLevelScope(inter, "main"), "first").Scope
+					var body *ir.Scope
+					for _, stratum := range first.Strata {
+						for _, m := range stratum {
+							if m.Scope != nil &&
+								strings.HasPrefix(m.Scope.Key, "__inline_") {
+								body = m.Scope
+							}
+						}
+					}
+					Expect(body).ToNot(BeNil())
+					inner := findMember(*body, "inner").Scope
+					Expect(inner.Transitions).To(HaveLen(1))
+					Expect(
+						inner.Transitions[0].Target.Variant,
+					).To(Equal(ir.ExitTarget{}))
+				},
+			)
+
+			It(
+				"Should exit a sequence declared inside a stage from its last stage",
+				func(ctx SpecContext) {
+					source := `
+				sequence main {
+				    stage outer {
+				        sequence inner {
+				            stage only {
+				                input > 10 => next
+				            }
+				        }
+				    }
+				}`
+					resolver := []symbol.Symbol{{
+						Name: "input",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F32()),
+						ID:   10096,
+					}}
+					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+					inter, diag := text.Analyze(
+						ctx,
+						parsedText,
+						NewRoot(nil, resolver...),
+					)
+					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					main := findTopLevelScope(inter, "main")
+					Expect(main.Transitions).To(BeEmpty())
+					outer := findMember(main, "outer").Scope
+					inner := findMember(*outer, "inner").Scope
+					Expect(inner.Transitions).To(HaveLen(1))
+					Expect(
+						inner.Transitions[0].Target.Variant,
+					).To(Equal(ir.ExitTarget{}))
+				},
+			)
+
 			DescribeTable(
 				"next keyword error cases",
 				func(ctx SpecContext, source string, chans []symbol.Symbol, expectedError string) {
@@ -8578,23 +8922,6 @@ time.wait(duration=500ms) -> output`
 					Expect(diag).To(MatchError(ContainSubstring(expectedError)))
 					Expect(diag.Ok()).To(BeFalse())
 				},
-				Entry("next in last stage",
-					`
-					sequence main {
-					    stage only {
-					        input > 10 => next
-					    }
-					}`,
-					[]symbol.Symbol{
-						{
-							Name: "input",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.F32()),
-							ID:   10081,
-						},
-					},
-					"no next stage",
-				),
 				Entry(
 					"next as the first node of a flow",
 					`
@@ -8809,6 +9136,178 @@ time.wait(duration=500ms) -> output`
 						},
 					},
 					"not valid inside an inline routing case body",
+				),
+			)
+		})
+
+		Context("Implicit Call Triggers", func() {
+			resolver := []symbol.Symbol{
+				{
+					Name: "start",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.U8()),
+					ID:   10160,
+				},
+				{
+					Name: "sensor",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F32()),
+					ID:   10161,
+				},
+				{
+					Name: "out",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F32()),
+					ID:   10162,
+				},
+			}
+			analyze := func(ctx SpecContext, fn, call string) ir.IR {
+				GinkgoHelper()
+				source := fn + `
+				sequence main {
+					stage run {
+						` + call + `
+					}
+				}
+				start => main`
+				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+				inter, diagnostics := text.Analyze(
+					ctx,
+					parsedText,
+					NewRoot(nil, resolver...),
+				)
+				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				return inter
+			}
+
+			DescribeTable(
+				"Should activate a head call on each channel it reads",
+				func(ctx SpecContext, fn, call string) {
+					inter := analyze(ctx, fn, call)
+					trigger := findNodeByKey(inter.Nodes, "on_sensor_0")
+					Expect(trigger.Channels.Read).To(Equal(
+						map[uint32]string{10161: "sensor"},
+					))
+					Expect(inter.Edges).To(ContainElement(ir.Edge{
+						Source: ir.Handle{
+							Node:  "on_sensor_0",
+							Param: ir.DefaultOutputParam,
+						},
+						Target: ir.Handle{Node: "check_0", Param: "$trigger"},
+						Kind:   ir.EdgeKindContinuous,
+					}))
+				},
+				Entry(
+					"in its body",
+					`func check() f32 { return sensor }`,
+					`check() -> out`,
+				),
+				Entry(
+					"in a function its body calls",
+					`func read() f32 { return sensor }
+				func check() f32 { return read() }`,
+					`check() -> out`,
+				),
+				Entry(
+					"through a named channel input",
+					`func check(x chan f32) f32 { return x }`,
+					`check(x=sensor) -> out`,
+				),
+				Entry(
+					"through a positional channel input",
+					`func check(gain f32, x chan f32) f32 { return x * gain }`,
+					`check(2.0, sensor) -> out`,
+				),
+				Entry(
+					"as a bare call",
+					`func check() { out = sensor }`,
+					`check()`,
+				),
+				Entry(
+					"without feeding its declared trigger",
+					`func check() {x f32 = 1.0} f32 { return x + sensor }`,
+					`check() -> out`,
+				),
+			)
+
+			DescribeTable(
+				"Should not feed a parameter named input",
+				func(ctx SpecContext, fn, call string) {
+					inter := analyze(ctx, fn, call)
+					Expect(inter.Edges).To(ContainElement(
+						HaveField("Target.Node", "check_0"),
+					))
+					Expect(inter.Edges).ToNot(ContainElement(HaveField(
+						"Target",
+						ir.Handle{Node: "check_0", Param: "input"},
+					)))
+				},
+				Entry(
+					"first of two, with no trigger",
+					`func check(input f32, b f32) f32 { return input + b + sensor }`,
+					`check(5.0, 6.0) -> out`,
+				),
+				Entry(
+					"middle of three, with no trigger",
+					`func check(a f32, input f32, b f32) f32 {
+					return a + input + b + sensor
+				}`,
+					`check(4.0, 5.0, 6.0) -> out`,
+				),
+				Entry(
+					"last of two, on a bare call",
+					`func check(a f32, input f32) { out = a + input + sensor }`,
+					`check(4.0, 5.0)`,
+				),
+				Entry(
+					"a channel between two literals, with no trigger",
+					`func check(a f32, input chan f32, b f32) f32 {
+					return a + input + b
+				}`,
+					`check(4.0, sensor, 6.0) -> out`,
+				),
+				Entry(
+					"a declared trigger with a default, with no trigger",
+					`func check(b f32) {input f32 = 5.0} f32 {
+					return input + b + sensor
+				}`,
+					`check(6.0) -> out`,
+				),
+				Entry(
+					"middle of three, with a -> trigger",
+					`func check(a f32, input f32, b f32) f32 { return a + input + b }`,
+					`sensor -> check(4.0, 5.0, 6.0) -> out`,
+				),
+				Entry(
+					"middle of three, with a => trigger",
+					`func check(a f32, input f32, b f32) f32 { return a + input + b }`,
+					`sensor => check(4.0, 5.0, 6.0) -> out`,
+				),
+				Entry(
+					"a channel after a literal, with a -> trigger",
+					`func check(a f32, input chan f32) f32 { return a + input }`,
+					`start -> check(4.0, sensor) -> out`,
+				),
+			)
+
+			DescribeTable(
+				"Should not activate a head call that reads no channel",
+				func(ctx SpecContext, fn, call string) {
+					inter := analyze(ctx, fn, call)
+					Expect(countNodesByType(inter.Nodes, "on")).To(Equal(1))
+					Expect(findNodeByType(inter.Nodes, "on").Channels.Read).To(Equal(
+						map[uint32]string{10160: "start"},
+					))
+				},
+				Entry(
+					"a channel input it only writes",
+					`func set(x chan f32) { x = 1.0 }`,
+					`set(out)`,
+				),
+				Entry(
+					"a built-in function with a channel input",
+					"import control\n",
+					`control.set_authority(value=220, channel=out)`,
 				),
 			)
 		})
@@ -10009,8 +10508,8 @@ time.wait(duration=500ms) -> output`
 			ir, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
 			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
 
-			module := MustSucceed(text.Compile(ctx, ir))
-			Expect(module.Output.WASM).ToNot(BeEmpty())
+			module := MustSucceed(compiler.Compile(ctx, ir))
+			Expect(module.WASM).ToNot(BeEmpty())
 		})
 
 		It(
@@ -10040,8 +10539,8 @@ time.wait(duration=500ms) -> output`
 					NewRoot(nil, resolver...),
 				)
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				module := MustSucceed(text.Compile(ctx, ir))
-				Expect(module.Output.WASM).ToNot(BeEmpty())
+				module := MustSucceed(compiler.Compile(ctx, ir))
+				Expect(module.WASM).ToNot(BeEmpty())
 			},
 		)
 
@@ -10107,8 +10606,8 @@ time.wait(duration=500ms) -> output`
 					NewRoot(nil, resolver...),
 				)
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				module := MustSucceed(text.Compile(ctx, ir))
-				Expect(module.Output.WASM).ToNot(BeEmpty())
+				module := MustSucceed(compiler.Compile(ctx, ir))
+				Expect(module.WASM).ToNot(BeEmpty())
 			},
 		)
 
@@ -10126,8 +10625,8 @@ time.wait(duration=500ms) -> output`
 				ir, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
 
-				module := MustSucceed(text.Compile(ctx, ir))
-				Expect(module.Output.WASM).ToNot(BeEmpty())
+				module := MustSucceed(compiler.Compile(ctx, ir))
+				Expect(module.WASM).ToNot(BeEmpty())
 			},
 		)
 
@@ -10191,8 +10690,8 @@ time.wait(duration=500ms) -> output`
 				Expect(ir.Nodes[1].Channels.Read).To(HaveLen(1))
 				Expect(ir.Nodes[1].Channels.Read).To(HaveKey(uint32(10025)))
 
-				module := MustSucceed(text.Compile(ctx, ir))
-				Expect(module.Output.WASM).ToNot(BeEmpty())
+				module := MustSucceed(compiler.Compile(ctx, ir))
+				Expect(module.WASM).ToNot(BeEmpty())
 			},
 		)
 
@@ -10248,8 +10747,8 @@ time.wait(duration=500ms) -> output`
 				Expect(writerNode.Channels.Write).To(HaveLen(1))
 				Expect(writerNode.Channels.Write).To(HaveKey(uint32(10200)))
 
-				module := MustSucceed(text.Compile(ctx, ir))
-				Expect(module.Output.WASM).ToNot(BeEmpty())
+				module := MustSucceed(compiler.Compile(ctx, ir))
+				Expect(module.WASM).ToNot(BeEmpty())
 			},
 		)
 
@@ -10303,8 +10802,8 @@ time.wait(duration=500ms) -> output`
 				Expect(writerNode.Channels.Write).To(HaveLen(1))
 				Expect(writerNode.Channels.Write).To(HaveKey(uint32(10210)))
 
-				module := MustSucceed(text.Compile(ctx, ir))
-				Expect(module.Output.WASM).ToNot(BeEmpty())
+				module := MustSucceed(compiler.Compile(ctx, ir))
+				Expect(module.WASM).ToNot(BeEmpty())
 			},
 		)
 	})
@@ -10349,6 +10848,50 @@ time.wait(duration=500ms) -> output`
 			},
 		)
 
+		DescribeTable(
+			"Should lower math.abs at the head of a flow as an expression node",
+			func(ctx SpecContext, source string, reads map[uint32]string) {
+				resolver := []symbol.Symbol{
+					{
+						Name: "ch_a",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F32()),
+						ID:   10050,
+					},
+					{
+						Name: "ch_b",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F32()),
+						ID:   10051,
+					},
+					{
+						Name: "sink",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F32()),
+						ID:   10052,
+					},
+				}
+				parsedText := MustSucceed(
+					text.Parse(text.Text{Raw: "import math\n" + source}),
+				)
+				inter, diagnostics := text.Analyze(
+					ctx,
+					parsedText,
+					NewRoot(nil, resolver...),
+				)
+				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				exprNode := findNodeByType(inter.Nodes, "expression_0")
+				Expect(exprNode.Outputs[0].Type).To(Equal(types.F32()))
+				Expect(exprNode.Channels.Read).To(Equal(reads))
+			},
+			Entry("a channel",
+				"math.abs(ch_a) -> sink",
+				map[uint32]string{10050: "ch_a"}),
+			Entry("a channel expression",
+				"math.abs(ch_a + ch_b) -> sink",
+				map[uint32]string{10050: "ch_a", 10051: "ch_b"}),
+		)
+
 		It(
 			"Should lower time.format with a nested call as an expression node",
 			func(ctx SpecContext) {
@@ -10381,8 +10924,8 @@ time.wait(duration=500ms) -> output`
 				Expect(exprNode.Outputs[0].Type).To(Equal(types.String()))
 				Expect(inter.Functions).To(HaveLen(1))
 				Expect(inter.Functions[0].Key).To(Equal("expression_0"))
-				module := MustSucceed(text.Compile(ctx, inter))
-				Expect(module.Output.WASM).ToNot(BeEmpty())
+				module := MustSucceed(compiler.Compile(ctx, inter))
+				Expect(module.WASM).ToNot(BeEmpty())
 			},
 		)
 
@@ -10416,8 +10959,8 @@ time.wait(duration=500ms) -> output`
 				exprNode := findNodeByType(inter.Nodes, "expression_0")
 				Expect(exprNode.Inputs).To(BeEmpty())
 				Expect(exprNode.Outputs[0].Type).To(Equal(types.String()))
-				module := MustSucceed(text.Compile(ctx, inter))
-				Expect(module.Output.WASM).ToNot(BeEmpty())
+				module := MustSucceed(compiler.Compile(ctx, inter))
+				Expect(module.WASM).ToNot(BeEmpty())
 			},
 		)
 

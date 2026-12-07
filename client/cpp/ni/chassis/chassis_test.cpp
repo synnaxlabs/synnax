@@ -7,36 +7,84 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <string>
+
 #include "gtest/gtest.h"
 
-#include "client/cpp/ni/chassis/json.gen.h"
-#include "client/cpp/ni/chassis/proto.gen.h"
+#include "client/cpp/synnax.h"
+#include "client/cpp/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 
 namespace synnax::ni::chassis {
-/// @brief it should keep the field group of an update through JSON.
-TEST(Update, RoundTripsGroup) {
-    ConfigurationUpdate configuration;
-    configuration.name = "PXIe-1071";
-    const auto j = to_json(Update(configuration));
-    ASSERT_EQ(j["group"], "configuration");
-    x::json::Parser parser(j);
-    const auto parsed = parse_update(parser);
-    ASSERT_TRUE(parser.ok());
-    ASSERT_EQ(std::get<ConfigurationUpdate>(parsed).name, "PXIe-1071");
-}
-
-/// @brief it should round trip a chassis through protobuf.
-TEST(Chassis, RoundTripsProto) {
-    const Chassis chassis{
-        .key = x::uuid::create(),
-        .rack = 65537,
+namespace {
+/// @brief creates a cDAQ-9189 chassis with the given serial on a new rack.
+Chassis create_chassis(const Synnax &client, const std::string &serial = "") {
+    auto r = rack::Rack{.name = "ni_chassis_rack"};
+    EXPECT_NIL(client.racks.create(r));
+    auto chassis = Chassis{
+        .rack = r.key,
         .name = "cDAQ-9189",
-        .resource_name = "{GUID}",
+        .serial = serial,
+        .resource_name = x::uuid::create().to_string(),
         .model = "cDAQ-9189",
     };
-    const auto pb = ASSERT_NIL_P(chassis.to_proto());
-    const auto parsed = ASSERT_NIL_P(Chassis::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), chassis.to_json());
+    EXPECT_NIL(client.ni.chassis.create(chassis));
+    return chassis;
+}
+}
+
+/// @brief it should create, rename, and delete a chassis.
+TEST(Client, CreatesUpdatesAndDeletes) {
+    const auto client = new_test_client();
+    const auto chassis = create_chassis(client);
+    ASSERT_NIL(client.ni.chassis.dispatch(
+        chassis.key,
+        {set(SetPayload{.path = {"name"}, .value = "Bench chassis"})}
+    ));
+    const auto got = ASSERT_NIL_P(client.ni.chassis.retrieve(chassis.key));
+    ASSERT_EQ(got.name, "Bench chassis");
+    ASSERT_EQ(got.resource_name, chassis.resource_name);
+    ASSERT_NIL(client.ni.chassis.del({chassis.key}));
+    ASSERT_OCCURRED_AS_P(client.ni.chassis.retrieve(chassis.key), x::errors::NOT_FOUND);
+}
+
+/// @brief it should retrieve chassis by a filter.
+TEST(Client, RetrievesByFilter) {
+    const auto client = new_test_client();
+    const auto serial = x::uuid::create().to_string();
+    const auto chassis = create_chassis(client, serial);
+    const auto list = ASSERT_NIL_P(client.ni.chassis.retrieve(Where{.serial = serial}));
+    ASSERT_EQ(list.size(), 1);
+    ASSERT_EQ(list[0].key, chassis.key);
+    const auto one = ASSERT_NIL_P(
+        client.ni.chassis.retrieve(Where{.serial = serial}, x::filter::one)
+    );
+    ASSERT_EQ(one.key, chassis.key);
+}
+
+/// @brief it should reject a retrieve of one chassis with a limit.
+TEST(Client, RejectsLimitOnRetrieveOne) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS_P(
+        client.ni.chassis.retrieve(
+            Where{.name = "cDAQ-9189"},
+            x::filter::one,
+            RetrieveOptions{.limit = 1}
+        ),
+        x::errors::VALIDATION
+    );
+}
+
+/// @brief it should apply the actions of a dispatch to a chassis.
+TEST(Client, DispatchesActions) {
+    const auto client = new_test_client();
+    const auto chassis = create_chassis(client);
+    ASSERT_NIL(client.ni.chassis.dispatch(
+        chassis.key,
+        {set(SetPayload{.path = {"name"}, .value = "Bench chassis"})}
+    ));
+    const auto got = ASSERT_NIL_P(client.ni.chassis.retrieve(chassis.key));
+    ASSERT_EQ(got.name, "Bench chassis");
+    ASSERT_EQ(got.model, "cDAQ-9189");
 }
 }

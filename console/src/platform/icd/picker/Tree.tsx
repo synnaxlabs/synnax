@@ -9,7 +9,7 @@
 
 import { Component } from "@synnaxlabs/lyra/component";
 import { context } from "@synnaxlabs/lyra/context";
-import { type CSS as PCSS } from "@synnaxlabs/lyra/css";
+import type { CSS as PCSS } from "@synnaxlabs/lyra/css";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -64,7 +64,7 @@ const Item = (props: Base.ItemRenderProps<string>): ReactElement | null => {
           aria-label={`Pick ${name}`}
         />
       )}
-      <Text.Text level="small" weight={500} color={10} variant="code" overflow="fade">
+      <Text.Text level="small" weight={500} color={10} overflow="fade">
         {name}
       </Text.Text>
       <Text.Text

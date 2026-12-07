@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 type customError struct{ msg string }
@@ -34,6 +35,26 @@ type parenError struct{ cause error }
 func (e *parenError) Error() string { return "outer (" + e.cause.Error() + ")" }
 
 func (e *parenError) Unwrap() error { return e.cause }
+
+// rewriteError wraps cause under a message of its own, and removes a reference from
+// that message itself.
+type rewriteError struct {
+	cause   error
+	msg     string
+	without string
+}
+
+func (e *rewriteError) Error() string { return e.msg }
+
+func (e *rewriteError) Unwrap() error { return e.cause }
+
+func (e *rewriteError) MessageWithout(error) string { return e.without }
+
+type causeError struct{ cause error }
+
+func (e *causeError) Error() string { return "cause: " + e.cause.Error() }
+
+func (e *causeError) Cause() error { return e.cause }
 
 type panicError struct{}
 
@@ -85,7 +106,10 @@ var _ = Describe("Is", func() {
 	})
 
 	Describe("Wrap", func() {
-		base := errors.New("base")
+		var base error
+		BeforeEach(func() {
+			base = errors.New("base")
+		})
 		It("Should wrap the given error with a sub message", func() {
 			wrapped := errors.Wrap(base, "wrapped")
 			Expect(errors.Is(wrapped, base)).To(BeTrue())
@@ -99,10 +123,32 @@ var _ = Describe("Is", func() {
 				Expect(wrapped).To(MatchError("wrapped cat: base"))
 			})
 		})
+
+		DescribeTable("Should keep only the cause of Wrapf for any verb",
+			func(verb string) {
+				wrapped := errors.Wrapf(errors.New("other"), "x: "+verb, base)
+				Expect(errors.Is(wrapped, base)).To(BeFalse())
+			},
+			Entry("%w", "%w"),
+			Entry("%v", "%v"),
+		)
 	})
 
+	DescribeTable("Newf should make only a %w argument the cause",
+		func(verb string, matches bool) {
+			base := errors.New("base")
+			Expect(errors.Is(errors.Newf("x: "+verb, base), base)).To(Equal(matches))
+		},
+		Entry("%w", "%w", true),
+		Entry("%v", "%v", false),
+		Entry("%s", "%s", false),
+	)
+
 	Describe("Mark", func() {
-		reference := errors.New("reference")
+		var reference error
+		BeforeEach(func() {
+			reference = errors.New("reference")
+		})
 		It("Should match the reference and keep the message of the error", func() {
 			cause := errors.New("cause")
 			marked := errors.Mark(errors.Wrap(cause, "context"), reference)
@@ -372,7 +418,10 @@ var _ = Describe("Is", func() {
 	})
 
 	Describe("MessageWithout", func() {
-		ref := errors.New("ref")
+		var ref error
+		BeforeEach(func() {
+			ref = errors.New("ref")
+		})
 
 		It("Should remove the reference and its separator from a wrap", func() {
 			Expect(
@@ -444,6 +493,30 @@ var _ = Describe("Is", func() {
 			Expect(errors.MessageWithout(nil, ref)).To(BeEmpty())
 		})
 
+		Describe("An error that removes the reference itself", func() {
+			rewrite := func() error {
+				return &rewriteError{
+					cause:   errors.Wrap(ref, "inner"),
+					msg:     "rewritten: ref",
+					without: "rewritten",
+				}
+			}
+
+			It("Should return the message that the error gives", func() {
+				Expect(errors.MessageWithout(rewrite(), ref)).To(Equal("rewritten"))
+			})
+
+			It("Should keep the wrapper above the error", func() {
+				err := errors.Wrap(rewrite(), "outer")
+				Expect(errors.MessageWithout(err, ref)).To(Equal("outer: rewritten"))
+			})
+
+			It("Should use the message that a member of a join gives", func() {
+				err := errors.Join(rewrite(), errors.Wrap(ref, "second"))
+				Expect(errors.MessageWithout(err, ref)).To(Equal("rewritten\nsecond"))
+			})
+		})
+
 		It("Should recover a panic in a member of a join that holds the reference",
 			func() {
 				err := errors.Join(panicWrapper{cause: ref}, errors.Wrap(ref, "second"))
@@ -502,6 +575,44 @@ var _ = Describe("Is", func() {
 			err := errors.New("test")
 			var errCustom customError
 			Expect(func() { errors.As(err, errCustom) }).To(Panic())
+		})
+	})
+
+	Describe("AsType", func() {
+		It("Should return the zero value and false for a non-matching type", func() {
+			target, ok := errors.AsType[*customError](errors.New("test"))
+			Expect(ok).To(BeFalse())
+			Expect(target).ToNot(HaveOccurred())
+		})
+
+		It("Should return a wrapped error of the matching type", func() {
+			original := &customError{msg: "test"}
+			target := MustBeOk(
+				errors.AsType[*customError](errors.Wrap(original, "wrapped")),
+			)
+			Expect(target).To(BeIdenticalTo(original))
+		})
+
+		It("Should find a member of a joined error", func() {
+			original := &customError{msg: "test"}
+			target := MustBeOk(errors.AsType[*customError](
+				errors.Join(errors.New("other"), original),
+			))
+			Expect(target).To(BeIdenticalTo(original))
+		})
+
+		It("Should follow a Cause chain", func() {
+			original := &customError{msg: "test"}
+			target := MustBeOk(
+				errors.AsType[*customError](&causeError{cause: original}),
+			)
+			Expect(target).To(BeIdenticalTo(original))
+		})
+
+		It("Should match an interface type", func() {
+			original := &customError{msg: "test"}
+			target := MustBeOk(errors.AsType[interface{ Error() string }](original))
+			Expect(target).To(BeIdenticalTo(original))
 		})
 	})
 })

@@ -9,31 +9,34 @@
 
 package kafka
 
-import (
-	"encoding/json/jsontext"
+import "github.com/synnaxlabs/x/telem"
 
-	xjson "github.com/synnaxlabs/x/json"
-	"github.com/synnaxlabs/x/telem"
-)
-
-// column accumulates one field's samples as series data, in arrival order. Its buffers
-// survive across polls.
+// column holds the samples of one channel in arrival order. Its buffers survive across
+// polls.
 type column struct {
 	dataType telem.DataType
-	decoder  *xjson.Decoder
 	// density is the size of a sample, zero when samples vary in size.
 	density int
-	data    []byte
+	// data holds the current poll's samples.
+	data []byte
 	// ends[i] is the end of sample i in data. It is only set when density is zero.
 	ends []int
 }
 
-func newColumn(dec *xjson.Decoder, dt telem.DataType) column {
-	c := column{dataType: dt, decoder: dec}
+func newColumn(dt telem.DataType) column {
+	c := column{dataType: dt}
 	if !dt.IsVariable() {
 		c.density = int(dt.Density())
 	}
 	return c
+}
+
+// append adds sample to the end of the column.
+func (c *column) append(sample []byte) {
+	c.data = append(c.data, sample...)
+	if c.density == 0 {
+		c.ends = append(c.ends, len(c.data))
+	}
 }
 
 func (c *column) sample(i int) []byte {
@@ -47,17 +50,10 @@ func (c *column) sample(i int) []byte {
 	return c.data[start:c.ends[i]]
 }
 
-func (c *column) truncate(n int) {
-	if c.density != 0 {
-		c.data = c.data[:n*c.density]
-		return
-	}
-	c.ends = c.ends[:n]
-	end := 0
-	if n > 0 {
-		end = c.ends[n-1]
-	}
-	c.data = c.data[:end]
+// reset empties the column and keeps its buffers.
+func (c *column) reset() {
+	c.data = c.data[:0]
+	c.ends = c.ends[:0]
 }
 
 func (c *column) size(rows []row) int {
@@ -69,18 +65,4 @@ func (c *column) size(rows []row) int {
 		n += len(c.sample(r.pos))
 	}
 	return n
-}
-
-// append converts raw into a sample and appends it. It returns an error wrapping
-// validate.ErrValidation when raw does not convert, and then appends nothing.
-func (c *column) append(raw jsontext.Value) error {
-	data, err := c.decoder.Append(c.data, raw)
-	if err != nil {
-		return err
-	}
-	c.data = data
-	if c.density == 0 {
-		c.ends = append(c.ends, len(c.data))
-	}
-	return nil
 }

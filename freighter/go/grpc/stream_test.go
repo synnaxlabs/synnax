@@ -48,6 +48,38 @@ func (s *streamServer) BindTo(reg grpc.ServiceRegistrar) {
 	v1.RegisterTestStreamServiceServer(reg, s)
 }
 
+func newStreamServer() *streamServer {
+	return &streamServer{
+		RequestTranslator:  requestBackwardTranslator{},
+		ResponseTranslator: responseForwardTranslator{},
+		ServiceDesc:        &v1.TestStreamService_ServiceDesc,
+		Errors:             errorCodec(),
+		Internal:           true,
+	}
+}
+
+func newStreamClient(pool *fgrpc.Pool) *fgrpc.StreamClient[
+	testutil.Request, *v1.Request,
+	testutil.Response, *v1.Response,
+] {
+	return &fgrpc.StreamClient[
+		testutil.Request, *v1.Request,
+		testutil.Response, *v1.Response,
+	]{
+		RequestTranslator:  requestTranslator{},
+		ResponseTranslator: responseTranslator{},
+		Pool:               pool,
+		ServiceDesc:        &v1.TestStreamService_ServiceDesc,
+		Errors:             errorCodec(),
+		ClientFunc: func(
+			ctx context.Context,
+			conn grpc.ClientConnInterface,
+		) (fgrpc.GRPCClientStream[*v1.Request, *v1.Response], error) {
+			return v1.NewTestStreamServiceClient(conn).Exec(ctx)
+		},
+	}
+}
+
 func startPair() (
 	freighter.StreamServer[testutil.Request, testutil.Response],
 	freighter.StreamClient[testutil.Request, testutil.Response],
@@ -59,32 +91,11 @@ func startPair() (
 		client freighter.StreamClient[testutil.Request, testutil.Response]
 	)
 	addr := StartServer(func(reg grpc.ServiceRegistrar, pool *fgrpc.Pool) {
-		sServer := &streamServer{
-			RequestTranslator:  requestBackwardTranslator{},
-			ResponseTranslator: responseForwardTranslator{},
-			ServiceDesc:        &v1.TestStreamService_ServiceDesc,
-			Errors:             errorCodec(),
-			Internal:           true,
-		}
+		sServer := newStreamServer()
 		sServer.BindTo(reg)
 		server = &sServer.StreamServerCore
 
-		client = &fgrpc.StreamClient[
-			testutil.Request, *v1.Request,
-			testutil.Response, *v1.Response,
-		]{
-			RequestTranslator:  requestTranslator{},
-			ResponseTranslator: responseTranslator{},
-			Pool:               pool,
-			ServiceDesc:        &v1.TestStreamService_ServiceDesc,
-			Errors:             errorCodec(),
-			ClientFunc: func(
-				ctx context.Context,
-				conn grpc.ClientConnInterface,
-			) (fgrpc.GRPCClientStream[*v1.Request, *v1.Response], error) {
-				return v1.NewTestStreamServiceClient(conn).Exec(ctx)
-			},
-		}
+		client = newStreamClient(pool)
 	})
 	return server, client, addr
 }
@@ -146,26 +157,7 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 			server, client, addr := startPair()
 			errEnded := errors.New("session ended")
 			endSession := make(chan struct{})
-			server.Use(freighter.MiddlewareFunc(func(
-				ctx freighter.Context,
-				next freighter.Next,
-			) (freighter.Context, error) {
-				dCtx, cancel := context.WithCancelCause(ctx.Context)
-				defer cancel(nil)
-				go func() {
-					select {
-					case <-endSession:
-						cancel(errEnded)
-					case <-dCtx.Done():
-					}
-				}()
-				ctx.Context = dCtx
-				oCtx, err := next(ctx)
-				if cause := context.Cause(dCtx); errors.Is(cause, errEnded) {
-					return oCtx, cause
-				}
-				return oCtx, err
-			}))
+			server.Use(testutil.CancelOnClose(endSession, errEnded))
 			handlerEntered := make(chan struct{})
 			received := make(chan error, 1)
 			server.BindHandler(func(
@@ -255,5 +247,42 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 			Error().
 			To(MatchError(ContainSubstring("rejected")))
 		Eventually(gleak.Goroutines).ShouldNot(gleak.HaveLeaked(before))
+	})
+
+	It("Should return context.DeadlineExceeded when the context times out", func(
+		ctx SpecContext,
+	) {
+		server, client, addr := startPair()
+		// The server shares the client's deadline, so a handler that returns on it can
+		// close the stream before the client sees the deadline.
+		release := make(chan struct{})
+		DeferCleanup(func() { close(release) })
+		server.BindHandler(func(
+			context.Context,
+			freighter.ServerStream[testutil.Request, testutil.Response],
+		) error {
+			<-release
+			return nil
+		})
+		timeoutCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+		defer cancel()
+		stream := MustSucceed(client.Stream(timeoutCtx, addr))
+		Expect(stream.Receive()).Error().To(MatchError(context.DeadlineExceeded))
+	})
+
+	It("Should return context.Canceled when cancelled before opening", func(
+		ctx SpecContext,
+	) {
+		server, client, addr := startPair()
+		server.BindHandler(func(
+			ctx context.Context,
+			_ freighter.ServerStream[testutil.Request, testutil.Response],
+		) error {
+			<-ctx.Done()
+			return nil
+		})
+		cancelCtx, cancel := context.WithCancel(ctx)
+		cancel()
+		Expect(client.Stream(cancelCtx, addr)).Error().To(MatchError(context.Canceled))
 	})
 })

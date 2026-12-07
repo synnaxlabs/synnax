@@ -9,14 +9,14 @@
 
 import "@/schematic/node/general/textBox/textBox.css";
 
-import { type schematic } from "@synnaxlabs/client";
+import type { schematic } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Form as Base } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { deep } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
 import { Form } from "@/schematic/node/common/form";
@@ -35,7 +35,7 @@ export const TextBoxForm = (): ReactElement => {
   const autoFitDisabled = Base.useField(path.autoFitDisabled);
   return (
     <Base.Sections x>
-      <Base.Section title="Text">
+      <Base.Section title="Content">
         <Base.TextField path={path.value} label="Text" padHelpText={false} />
         <Base.Field path={path.level} label="Size" padHelpText={false}>
           {({ value, onChange }) => (
@@ -74,8 +74,8 @@ export const TextBoxForm = (): ReactElement => {
             </Input.Numeric>
           )}
         </Base.Field>
+        <Orientation.Field path={path} hideOuter label="Orientation" />
       </Base.Section>
-      <Orientation.Section path={path} />
     </Base.Sections>
   );
 };

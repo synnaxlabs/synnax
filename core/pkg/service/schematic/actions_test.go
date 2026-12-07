@@ -19,7 +19,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
-	"github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/spatial"
@@ -34,7 +33,7 @@ func tankCfg(label, hex string) schematic.NodeConfig {
 	GinkgoHelper()
 	cfg := schematic.TankNodeConfig{Label: schematic.LabelConfig{Label: label}}
 	if hex != "" {
-		cfg.StrokeColor = new(MustSucceed(color.Parse(hex)))
+		cfg.StrokeColor = fixedColor(hex)
 	}
 	nc := schematic.NodeConfig{Variant: cfg}
 	nc = defaults.Fill(nc)
@@ -44,9 +43,13 @@ func tankCfg(label, hex string) schematic.NodeConfig {
 // pipeCfg constructs a pipe edge config. hex is optional.
 func pipeCfg(hex string) schematic.EdgeConfig {
 	GinkgoHelper()
-	cfg := schematic.SegmentedEdgeConfig{Segments: []schematic.Segment{}}
+	cfg := schematic.SegmentedEdgeConfig{
+		Segments: []schematic.Segment{},
+		Bends:    []spatial.XY{},
+		Label:    schematic.EdgeLabel{Positions: []schematic.EdgeLabelPosition{}},
+	}
 	if hex != "" {
-		cfg.StrokeColor = new(MustSucceed(color.Parse(hex)))
+		cfg.StrokeColor = fixedColor(hex)
 	}
 	return defaults.Fill(schematic.EdgeConfig{
 		Variant: schematic.PipeEdgeConfig{SegmentedEdgeConfig: cfg},
@@ -58,6 +61,8 @@ func electricCfg() schematic.EdgeConfig {
 	return defaults.Fill(schematic.EdgeConfig{Variant: schematic.ElectricEdgeConfig{
 		SegmentedEdgeConfig: schematic.SegmentedEdgeConfig{
 			Segments: []schematic.Segment{},
+			Bends:    []spatial.XY{},
+			Label:    schematic.EdgeLabel{Positions: []schematic.EdgeLabelPosition{}},
 		},
 	}})
 }
@@ -688,8 +693,9 @@ var _ = Describe("Payload decoding", func() {
 	}
 
 	It("Should fill the defaults a node config omits", func() {
-		cfg, ok := decodeConfig(`{"variant": "switch"}`).
-			Variant.(schematic.SwitchNodeConfig)
+		cfg, ok := decodeConfig(
+			`{"variant": "symbol", "spec": {"type": "builtin", "name": "switch"}}`,
+		).Variant.(schematic.SymbolNodeConfig)
 		Expect(ok).To(BeTrue())
 		Expect(cfg.Scale).To(BeEquivalentTo(1))
 		Expect(cfg.StalenessTimeout).To(Equal(5 * telem.Second))
@@ -707,9 +713,11 @@ var _ = Describe("Payload decoding", func() {
 	invalidTimeout := MatchError(ContainSubstring("staleness_timeout"))
 	DescribeTable("Should validate a span against its bounds",
 		func(field string, span int64, matcher OmegaMatcher) {
-			cfg := decodeConfig(
-				fmt.Sprintf(`{"variant": "valve", %q: %d}`, field, span),
-			)
+			cfg := decodeConfig(fmt.Sprintf(
+				`{"variant": "symbol", "spec": {"type": "builtin", "name": "valve"}, %q: %d}`,
+				field,
+				span,
+			))
 			Expect(cfg.Validate()).To(matcher)
 		},
 		Entry("staleness timeout at 0", "staleness_timeout", int64(0), invalidTimeout),
@@ -761,15 +769,22 @@ var _ = Describe("Payload decoding", func() {
 	)
 
 	DescribeTable("Should validate a scale above 0",
-		func(variant string, scale float64, matcher OmegaMatcher) {
-			cfg := decodeConfig(
-				fmt.Sprintf(`{"variant": %q, "scale": %g}`, variant, scale),
-			)
-			Expect(cfg.Validate()).To(matcher)
+		func(config string, matcher OmegaMatcher) {
+			Expect(decodeConfig(config).Validate()).To(matcher)
 		},
-		Entry("valve at 0", "valve", 0.0, MatchError(ContainSubstring("scale"))),
-		Entry("light below 0", "light", -1.0, MatchError(ContainSubstring("scale"))),
-		Entry("cylinder above 0", "cylinder", 0.5, Succeed()),
+		Entry(
+			"symbol at 0",
+			`{"variant": "symbol", "spec": {"type": "builtin", "name": "valve"}, `+
+				`"scale": 0}`,
+			MatchError(ContainSubstring("scale")),
+		),
+		Entry(
+			"symbol below 0",
+			`{"variant": "symbol", "spec": {"type": "builtin", "name": "light"}, `+
+				`"scale": -1}`,
+			MatchError(ContainSubstring("scale")),
+		),
+		Entry("cylinder above 0", `{"variant": "cylinder", "scale": 0.5}`, Succeed()),
 	)
 
 	DescribeTable("Should validate a tank staleness timeout against its bounds",
@@ -865,6 +880,15 @@ var _ = Describe("Payload decoding", func() {
 			MatchError(ContainSubstring(`NodeConfig: unknown variant ""`)),
 		))
 	})
+
+	It("Should reject a config naming a removed equipment variant", func() {
+		var a schematic.Action
+		Expect(json.Unmarshal([]byte(`{"type": "set_node", "set_node": {"node":
+			{"key": "n1", "config": {"variant": "valve"}}}}`), &a)).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(`NodeConfig: unknown variant "valve"`)),
+		))
+	})
 })
 
 var _ = Describe("Path actions", func() {
@@ -910,20 +934,24 @@ var _ = Describe("Path actions", func() {
 			Expect(tank(next).ScaleVisible).To(BeTrue())
 		})
 
-		It("Should set a color from its hex form", func() {
+		It("Should set a fixed color from its hex form", func() {
 			next := MustSucceed(schematic.Reduce(
 				state,
-				set([]string{"nodes", "n1", "config", "stroke_color"}, "#ff0000"),
+				set(
+					[]string{"nodes", "n1", "config", "stroke_color"},
+					map[string]any{"type": "fixed", "value": "#ff0000"},
+				),
 			))
-			Expect(
-				tank(next).StrokeColor,
-			).To(Equal(new(MustSucceed(color.Parse("#ff0000")))))
+			Expect(tank(next).StrokeColor).To(Equal(fixedColor("#ff0000")))
 		})
 
 		It("Should set a field of an edge config", func() {
 			next := MustSucceed(schematic.Reduce(
 				state,
-				set([]string{"edges", "e1", "config", "stroke_color"}, "#00ff00"),
+				set(
+					[]string{"edges", "e1", "config", "stroke_color"},
+					map[string]any{"type": "fixed", "value": "#00ff00"},
+				),
 			))
 			Expect(next.Edges).To(Equal([]schematic.Edge{
 				pipe("e1", "n1", "out", "n2", "in", "#00ff00"),
@@ -997,6 +1025,31 @@ var _ = Describe("Path actions", func() {
 			Expect(next.Nodes[0].Parent).To(BeNil())
 		})
 
+		It("Should lock a node", func() {
+			next := MustSucceed(schematic.Reduce(
+				state,
+				set([]string{"nodes", "n1", "locked"}, true),
+			))
+			Expect(next.Nodes[0].Locked).To(BeTrue())
+			Expect(next.Nodes[1].Locked).To(BeFalse())
+		})
+
+		It("Should set the level of a node", func() {
+			next := MustSucceed(schematic.Reduce(
+				state,
+				set([]string{"nodes", "n1", "z_index"}, -2),
+			))
+			Expect(next.Nodes[0].ZIndex).To(BeEquivalentTo(-2))
+		})
+
+		It("Should set the stacking rank of an edge", func() {
+			next := MustSucceed(schematic.Reduce(
+				state,
+				set([]string{"edges", "e1", "z_index"}, 3),
+			))
+			Expect(next.Edges[0].ZIndex).To(BeEquivalentTo(3))
+		})
+
 		It("Should reject a field the config does not declare", func() {
 			Expect(schematic.Reduce(
 				state,
@@ -1055,6 +1108,11 @@ var _ = Describe("Path actions", func() {
 			"a set of an edge's parent",
 			set([]string{"edges", "e1", "parent"}, "g1"),
 			"[edges, e1, parent]: the path names no editable field",
+		),
+		Entry(
+			"a set of an edge's lock",
+			set([]string{"edges", "e1", "locked"}, true),
+			"[edges, e1, locked]: the path names no editable field",
 		),
 		Entry(
 			"a remove of a node",
@@ -1216,8 +1274,9 @@ var _ = Describe("Path actions on defaulted fields", func() {
 			"Precision"),
 		Entry("a precision set to no value", "value", "precision", 5,
 			set([]string{"precision"}, nil), "Precision"),
-		Entry("a removed light threshold", "light", "threshold",
-			map[string]any{"lower": 1, "upper": 2}, remove("threshold"), "Threshold"),
+		Entry("a removed symbol color", "symbol", "color",
+			map[string]any{"type": "fixed", "value": "#ff0000"}, remove("color"),
+			"Color"),
 		Entry("a removed cylinder border radius", "cylinder", "border_radius", 4,
 			remove("border_radius"), "BorderRadius"),
 		Entry("a removed tank border radius", "tank", "border_radius", 4,

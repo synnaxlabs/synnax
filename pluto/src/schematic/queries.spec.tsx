@@ -15,7 +15,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { color, deep, uuid } from "@synnaxlabs/x";
 import { act, render, renderHook, waitFor, within } from "@testing-library/react";
-import { type FC, type PropsWithChildren, type ReactElement } from "react";
+import type { FC, PropsWithChildren, ReactElement } from "react";
 import {
   afterEach,
   assert,
@@ -26,13 +26,12 @@ import {
   it,
   vi,
 } from "vitest";
-import { type z } from "zod";
+import type { z } from "zod";
 
 import { Errors } from "@/errors";
 import { Flux } from "@/flux";
 import { Schematic } from "@/schematic";
-import { renderHookSuspended } from "@/testutil/render";
-import { createAsyncSynnaxWrapper } from "@/testutil/Synnax";
+import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 
 const path = deep.path<schematic.TankNodeConfig>();
 const display = deep.path<schematic.StringDisplayNodeConfig>();
@@ -573,6 +572,73 @@ describe("schematic queries", () => {
         }),
       );
     });
+
+    it("should keep a member that the batch holds in place when its group moves", async () => {
+      const schem = await createTestSchematic(proj.key);
+      await loadSchematic(Wrapper, schem.key);
+      const { result } = renderHook(
+        () => ({
+          nodes: Schematic.useAllNodes({ key: schem.key }),
+          dispatch: Schematic.useDispatch(),
+        }),
+        { wrapper: Wrapper },
+      );
+      const dispatch = async (...actions: schematic.Action[]): Promise<void> =>
+        await act(async () => {
+          await result.current.dispatch.dispatchAsync({ key: schem.key, actions });
+        });
+      const at = (key: string) => result.current.nodes.find((n) => n.key === key);
+      await dispatch(
+        schematic.setNode({
+          node: {
+            key: "g",
+            position: { x: -20, y: -40 },
+            zIndex: -1,
+            config: { variant: "group_box", name: "" },
+          },
+        }),
+        schematic.set({ path: ["nodes", "n1", "parent"], value: "g" }),
+        schematic.set({ path: ["nodes", "n2", "parent"], value: "g" }),
+      );
+      await waitFor(() => expect(at("n2")?.parent).toEqual("g"));
+      await dispatch(
+        schematic.setNodePosition({ key: "g", position: { x: 80, y: -40 } }),
+        schematic.setNodePosition({ key: "n1", position: { x: 0, y: 0 } }),
+      );
+      await waitFor(() => expect(at("n2")?.position).toEqual({ x: 110, y: 10 }));
+      expect(at("n1")?.position).toEqual({ x: 0, y: 0 });
+    });
+
+    it("should land a new symbol over the symbols of its kind and write only it", async () => {
+      const schem = await createTestSchematic(proj.key);
+      await loadSchematic(Wrapper, schem.key);
+      const { result } = renderHook(
+        () => ({
+          nodes: Schematic.useAllNodes({ key: schem.key }),
+          dispatch: Schematic.useDispatch(),
+        }),
+        { wrapper: Wrapper },
+      );
+      await act(async () => {
+        await result.current.dispatch.dispatchAsync({
+          key: schem.key,
+          actions: [
+            schematic.setNode({
+              node: {
+                key: "n3",
+                position: { x: 20, y: 20 },
+                zIndex: -40,
+                config: { variant: "tank" },
+              },
+            }),
+          ],
+        });
+      });
+      const z = (key: string) =>
+        result.current.nodes.find((n) => n.key === key)?.zIndex;
+      await waitFor(() => expect(z("n3")).toBeGreaterThan(0));
+      expect([z("n1"), z("n2")]).toEqual([0, 0]);
+    });
   });
 
   describe("useDispatch — edge stroke preprocess", () => {
@@ -580,13 +646,14 @@ describe("schematic queries", () => {
       key: "e2",
       source: { node: "n1", param: "out" },
       target: { node: "n2", param: "in" },
+      zIndex: 0,
       config,
     });
     const greenTank = schematic.setNode({
       node: {
         key: "n1",
         position: { x: 0, y: 0 },
-        config: { variant: "tank", strokeColor: "#00ff00" },
+        config: { variant: "tank", strokeColor: { type: "fixed", value: "#00ff00" } },
       },
     });
 
@@ -623,7 +690,7 @@ describe("schematic queries", () => {
       await waitFor(() =>
         expect(getEdgeCfg()).toMatchObject({
           variant: "pipe",
-          strokeColor: [0, 255, 0, 255],
+          strokeColor: { type: "fixed", value: [0, 255, 0, 255] },
         }),
       );
     });
@@ -631,12 +698,14 @@ describe("schematic queries", () => {
     it("keeps the stroke a new edge's config chose", async () => {
       await dispatch(greenTank);
       await dispatch(
-        schematic.addEdge({ edge: edge(pipe({ strokeColor: "#0000ff" })) }),
+        schematic.addEdge({
+          edge: edge(pipe({ strokeColor: { type: "fixed", value: "#0000ff" } })),
+        }),
       );
       await waitFor(() =>
         expect(getEdgeCfg()).toMatchObject({
           variant: "pipe",
-          strokeColor: [0, 0, 255, 255],
+          strokeColor: { type: "fixed", value: [0, 0, 255, 255] },
         }),
       );
     });
@@ -646,10 +715,25 @@ describe("schematic queries", () => {
       await waitFor(() => expect(getEdgeCfg()).toMatchObject({ variant: "pipe" }));
       expect(getEdgeCfg()).not.toHaveProperty("strokeColor");
     });
+
+    it("keeps an edge without a stroke when the batch adds it again", async () => {
+      await dispatch(schematic.addEdge({ edge: edge(pipe()) }));
+      await dispatch(greenTank);
+      const moved = { ...edge(pipe()), target: { node: "n2", param: "out" } };
+      await dispatch(
+        schematic.removeEdge({ key: moved.key }),
+        schematic.addEdge({ edge: moved }),
+      );
+      await waitFor(async () => {
+        const stored = await client.schematics.retrieve(schem.key);
+        expect(stored.edges.find((e) => e.key === moved.key)?.target.param).toBe("out");
+      });
+      expect(getEdgeCfg()).not.toHaveProperty("strokeColor");
+    });
   });
 
   describe("useDispatch — edge segment preprocess", () => {
-    const SEGMENTS: Schematic.Edge.Segmented.Segment[] = [
+    const SEGMENTS: Schematic.Edge.Segmented.connector.Segment[] = [
       { direction: "x", length: 50 },
       { direction: "y", length: 30 },
       { direction: "x", length: 50 },
@@ -657,11 +741,11 @@ describe("schematic queries", () => {
 
     interface EdgeCfg {
       variant?: string;
-      strokeColor?: string;
-      segments?: Schematic.Edge.Segmented.Segment[];
+      strokeColor?: schematic.PipeEdgeConfig["strokeColor"];
+      segments?: Schematic.Edge.Segmented.connector.Segment[];
     }
     const asEdgeCfg = (raw: unknown): EdgeCfg | undefined => raw as EdgeCfg | undefined;
-    const setSegments = (segments: Schematic.Edge.Segmented.Segment[]) =>
+    const setSegments = (segments: Schematic.Edge.Segmented.connector.Segment[]) =>
       schematic.set({ path: ["edges", "e1", "config", "segments"], value: segments });
 
     let schem: schematic.Schematic;
@@ -776,13 +860,16 @@ describe("schematic queries", () => {
       await dispatch(
         schematic.set({
           path: ["edges", "e1", "config"],
-          value: pipe({ strokeColor: "#ff00ff", segments: SEGMENTS }),
+          value: pipe({
+            strokeColor: { type: "fixed", value: "#ff00ff" },
+            segments: SEGMENTS,
+          }),
         }),
       );
       await waitFor(() =>
         expect(getEdgeCfg()).toMatchObject({
           variant: "pipe",
-          strokeColor: [255, 0, 255, 255],
+          strokeColor: { type: "fixed", value: [255, 0, 255, 255] },
           segments: SEGMENTS,
         }),
       );
@@ -793,7 +880,7 @@ describe("schematic queries", () => {
       await waitFor(() => {
         const cfg = getEdgeCfg();
         expect(cfg?.variant).toBe("pipe");
-        expect(cfg?.strokeColor).toEqual([255, 0, 255, 255]);
+        expect(cfg?.strokeColor).toEqual({ type: "fixed", value: [255, 0, 255, 255] });
         expect(cfg?.segments?.[0]).toEqual({ direction: "x", length: 30 });
       });
     });
@@ -846,7 +933,7 @@ describe("schematic queries", () => {
     });
 
     it("coalesces successive moves into a single undo step", async () => {
-      const longSegments: Schematic.Edge.Segmented.Segment[] = [
+      const longSegments: Schematic.Edge.Segmented.connector.Segment[] = [
         { direction: "x", length: 200 },
         { direction: "y", length: 30 },
         { direction: "x", length: 50 },
@@ -867,6 +954,22 @@ describe("schematic queries", () => {
       await waitFor(() => {
         expect(getNode("n1")?.position).toEqual({ x: 0, y: 0 });
         expect(getEdgeCfg()?.segments).toEqual(longSegments);
+      });
+    });
+
+    it("undoes a whole drag in one step when its last frame moves nothing", async () => {
+      await dispatch(setSegments(SEGMENTS));
+      await waitFor(() => expect(getEdgeCfg()?.segments).toEqual(SEGMENTS));
+      const to = schematic.setNodePosition({ key: "n1", position: { x: 20, y: 0 } });
+      await dispatch(to);
+      await dispatch(to);
+      await waitFor(() => expect(getNode("n1")?.position).toEqual({ x: 20, y: 0 }));
+
+      await undo();
+
+      await waitFor(() => {
+        expect(getNode("n1")?.position).toEqual({ x: 0, y: 0 });
+        expect(getEdgeCfg()?.segments).toEqual(SEGMENTS);
       });
     });
   });
@@ -1020,8 +1123,13 @@ describe("schematic queries", () => {
     it("should add and remove fields with a write of the whole config", async () => {
       const schem = await createTestSchematic(proj.key);
       const { result } = await renderForm(schem.key);
+      const tank = result.current.form.value();
+      if (tank.variant !== "tank") throw new Error("expected a tank");
       const strokeColor = color.construct("#ff0000");
-      const add = { ...result.current.form.value(), strokeColor };
+      const add = {
+        ...tank,
+        strokeColor: { type: "fixed" as const, value: strokeColor },
+      };
       act(() => result.current.form.set(element, add));
       await act(async () => expect(await result.current.flush()).toBe(true));
       expect(await fetchStoredConfig(schem.key, "n1")).toHaveProperty("strokeColor");
@@ -1066,8 +1174,8 @@ describe("schematic queries", () => {
         { wrapper: Wrapper },
       );
       act(() => result.current.form.set(element.variant, "electric"));
-      act(() => result.current.form.set(element.variant, "secondary"));
-      expect(result.current.form.get(element.variant).value).toBe("secondary");
+      act(() => result.current.form.set(element.variant, "hydraulic"));
+      expect(result.current.form.get(element.variant).value).toBe("hydraulic");
     });
 
     it("should send a change of an edge's variant to the Core", async () => {
@@ -1105,7 +1213,10 @@ describe("schematic queries", () => {
     });
 
     it("should send an edge edit as a path action into the edge's config", async () => {
-      const red: color.RGBA = [255, 0, 0, 1];
+      const red: schematic.PipeEdgeConfig["strokeColor"] = {
+        type: "fixed",
+        value: [255, 0, 0, 1],
+      };
       const schem = await createTestSchematic(proj.key);
       const { result } = await renderForm(schem.key, "e1");
       const send = spyOnSend(client);
@@ -1206,5 +1317,24 @@ describe("schematic queries", () => {
         scaleVisible: false,
       });
     });
+  });
+});
+
+describe("inheritedColor", () => {
+  it("should return the stroke color of a symbol", () => {
+    const tank = schematic.elementConfigZ.parse({
+      variant: "tank",
+      strokeColor: { type: "fixed", value: "#0000ff" },
+    });
+    expect(Schematic.inheritedColor(tank)).toEqual({
+      type: "fixed",
+      value: [0, 0, 255, 255],
+    });
+  });
+
+  it("should return undefined for a symbol with no stroke", () => {
+    const tank = schematic.elementConfigZ.parse({ variant: "tank" });
+    expect(Schematic.inheritedColor(tank)).toBeUndefined();
+    expect(Schematic.inheritedColor(undefined)).toBeUndefined();
   });
 });

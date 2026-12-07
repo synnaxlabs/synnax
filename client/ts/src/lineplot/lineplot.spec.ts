@@ -8,13 +8,18 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, id, uuid } from "@synnaxlabs/x";
-import { describe, expect, it, test, vi } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import { NotFoundError } from "@/index";
 import { lineplot } from "@/lineplot";
 import { project } from "@/project";
 import { query } from "@/query";
-import { createTestClient, expectDeleted, expectLive } from "@/testutil";
+import {
+  createTestClient,
+  expectDeleted,
+  expectLive,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -130,10 +135,11 @@ describe("LinePlot", () => {
       const proj = await client.projects.create({ name: "Line Plot" });
       const v = await client.lineplots.create({ project: proj.key, name: "Line Plot" });
       await client.projects.delete(proj.key);
-      await vi.waitFor(
-        async () =>
-          await expect(client.lineplots.retrieve(v.key)).rejects.toThrow(NotFoundError),
-      );
+      await expect
+        .poll(
+          async () => await client.lineplots.retrieve(v.key).catch((e: unknown) => e),
+        )
+        .toBeInstanceOf(NotFoundError);
     });
   });
 
@@ -263,5 +269,22 @@ describe("store", () => {
       lineplot.set({ path: ["name"], value: name }),
     ]);
     await expect.poll(() => cachedName(plot.key)).toBe(name);
+  });
+
+  describe("cache", () => {
+    it("should report a line plot that another client deletes", async () => {
+      const created = await client.lineplots.create({
+        project: (await client.projects.create({ name: "Line Plot" })).key,
+        name: "Line Plot",
+      });
+      const other = createTestClient();
+      await other.lineplots.retrieve(created.key);
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.lineplots.onDelete((key) => deleted.push(key));
+      await client.lineplots.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
+    });
   });
 });

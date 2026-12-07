@@ -462,6 +462,39 @@ Channel struct {
 		Expect(currency).To(BeTrue(), "expected a pin-currency finding")
 	})
 
+	It(
+		"Should fail a stored subset whose superset pin lags its current version",
+		func() {
+			write("schemas/x/versions/telem/v0.oracle", "Kind enum {\n\ta = \"a\"\n}\n")
+			write("schemas/x/versions/telem/v1.oracle", "Kind enum {\n\tb = \"b\"\n}\n")
+			write("schemas/x/telem.oracle", "Kind enum {\n\tb = \"b\"\n}\n")
+			write("schemas/synnax/versions/channel/v0.oracle", `
+import "schemas/x/versions/telem/v0"
+
+Kept enum of telem.Kind {
+	a
+}
+
+Channel struct {
+	key uuid @key
+	kind Kept
+
+	@go marshal
+}
+`)
+			report := run(analyzeLive(liveV0))
+			Expect(report.Status).To(Equal(check.StatusFail))
+			messages := make([]string, 0, len(report.Findings))
+			for _, f := range report.Findings {
+				messages = append(messages, f.Message)
+			}
+			Expect(messages).To(ContainElement(
+				"schemas/synnax/channel's current surface resolves telem at v0, but " +
+					"schemas/x/telem's current version is v1",
+			))
+		},
+	)
+
 	It("Should fail a stored same-named pin lagging its dependency's current version",
 		func() {
 			write("schemas/x/versions/channel/v0.oracle", "Code = int64\n")
@@ -727,6 +760,101 @@ Channel struct {
 			}
 		}
 		Expect(minimality).To(BeTrue(), "expected a minimality finding")
+	})
+
+	It("Should count a subset as changed when its superset changes", func() {
+		write("schemas/synnax/versions/channel/v0.oracle", `
+Base enum {
+	a = "a"
+	b = "b"
+}
+
+Kept enum of Base {
+	a
+}
+
+Channel struct {
+	key uuid @key
+	kind Kept
+
+	@go marshal
+}
+`)
+		write("schemas/synnax/versions/channel/v1.oracle", `
+Base enum {
+	a = "a"
+	b = "b"
+	c = "c"
+}
+
+Kept enum of Base {
+	a
+}
+
+Channel = v0.Channel
+`)
+		report := run(analyzeLive(`
+@go output "core/pkg/service/channel"
+
+Base enum {
+	a = "a"
+	b = "b"
+	c = "c"
+}
+
+Kept enum of Base {
+	a
+}
+
+Channel struct {
+	key uuid @key
+	kind Kept
+}
+`))
+		for _, f := range report.Findings {
+			Expect(f.FixHint).ToNot(Equal("use an alias: Kept = v0.Kept"))
+		}
+	})
+
+	It("Should pass a redeclaration that drops a field of its base", func() {
+		write("schemas/synnax/versions/channel/v0.oracle", `
+Base struct {
+	a int32
+	b int32
+}
+
+Channel struct extends Base {
+	key uuid @key
+
+	@go marshal
+}
+`)
+		write("schemas/synnax/versions/channel/v1.oracle", `
+Base = v0.Base
+
+Channel struct extends v0.Base {
+	-b
+	key uuid @key
+
+	@go marshal
+}
+`)
+		report := run(analyzeLive(`
+@go output "core/pkg/service/channel"
+
+Base struct {
+	a int32
+	b int32
+}
+
+Channel struct extends Base {
+	-b
+	key uuid @key
+}
+`))
+		for _, f := range report.Findings {
+			Expect(f.FixHint).ToNot(Equal("use an alias: Channel = v0.Channel"))
+		}
 	})
 
 	It("Should pass a redeclaration that references a type redeclared with it", func() {
@@ -1162,6 +1290,7 @@ Entry struct {
 	}
 	max_val float64 = 1 {` + entryRules + `
 	}
+	limit float64
 }
 
 Window union on variant {
@@ -1189,6 +1318,7 @@ Entry struct {
 	}
 	max_val float64 = 1 {` + entryRules + `
 	}
+	limit float64
 ` + entryGo + `
 }
 
@@ -1208,9 +1338,10 @@ Channel struct {
 `
 		}
 		const (
-			validate = "\n\t\t@validate max 17"
-			group    = "\n\t\t@default group \"range\""
-			fields   = "\t@go fields \"Size int\""
+			validate   = "\n\t\t@validate max 17"
+			group      = "\n\t\t@default group \"range\""
+			goValidate = "\n\t\t@go validate lt limit"
+			fields     = "\t@go fields \"Size int\""
 		)
 
 		DescribeTable("Should fail a live rule that the frozen definer lacks",
@@ -1231,6 +1362,8 @@ Channel struct {
 					"Entry.min_val does not match v0's"),
 			Entry("on a default group", group, "", "",
 				"the live @default on Entry.min_val"),
+			Entry("on a Go validate rule", goValidate, "", "",
+				"the live @go validate on Entry.min_val"),
 			Entry("on a Go method rule", "", "", fields,
 				"the live @go method rules on Entry"),
 			Entry("on an inline variant payload", "", validate, "",
@@ -1286,6 +1419,7 @@ Channel struct {
 			},
 			Entry("on a validate rule", "@validate required", "@validate"),
 			Entry("on a default", `@default group "naming"`, "@default"),
+			Entry("on a Go pattern", `@go validate pattern "^a"`, "@go validate"),
 		)
 
 		// channel v1 aliases v0's Entry, which pins label v0, which pins tone v0.
@@ -1388,6 +1522,7 @@ Tone struct {
 					"schemas/synnax/channel",
 				},
 				loader,
+				nil,
 			)
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 			chains := MustSucceed(versions.Discover(root))

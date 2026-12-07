@@ -10,13 +10,13 @@
 import { Arc } from "@/feature/arc";
 import { Channel } from "@/feature/channel";
 import { Device } from "@/feature/device";
-import { ICD } from "@/feature/icd";
 import { Panel } from "@/feature/panel";
 import { Project } from "@/feature/project";
 import { Range } from "@/feature/range";
 import { Status } from "@/feature/status";
 import { Task } from "@/feature/task";
-import { type Nav } from "@/platform/nav";
+import type { Command } from "@/platform/command";
+import { Nav } from "@/platform/nav";
 
 export const DEFAULT_SIZE = 200;
 
@@ -27,8 +27,10 @@ export const LEFT: Nav.Toolbar[] = [
   Device.TOOLBAR,
   Task.TOOLBAR,
   Arc.TOOLBAR,
-  ICD.TOOLBAR,
   Status.TOOLBAR,
 ];
 
 export const BOTTOM: Nav.Toolbar = Panel.TOOLBAR;
+
+/** The commands that toggle each toolbar. */
+export const COMMANDS: Command.Command[] = [...LEFT, BOTTOM].map(Nav.createCommand);

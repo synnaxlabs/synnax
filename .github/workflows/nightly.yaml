@@ -23,10 +23,13 @@ jobs:
   ci:
     name: CI
     # A called workflow gets no more than its caller grants. In CI, the fail-fast job
-    # asks for actions: write and the paths filter for pull-requests: read.
+    # asks for actions: write and checks: read, the shepherd job asks for issues: read,
+    # and the paths filter asks for pull-requests: read.
     permissions:
       actions: write
+      checks: read
       contents: write
+      issues: read
       packages: write
       pull-requests: read
     uses: ./.github/workflows/ci.yaml
@@ -49,8 +52,6 @@ jobs:
       PAGERDUTY_ROUTING_KEY: ${{ secrets.PAGERDUTY_ROUTING_KEY }}
       POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
-      TAURI_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-      TAURI_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   # Not in PR CI, so a date change never fails every open PR.
@@ -59,11 +60,13 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           sparse-checkout: scripts
+          persist-credentials: false
 
       - name: Check the oldest supported TypeScript
         run: scripts/check_declarations_ts.sh --window
@@ -108,11 +111,13 @@ jobs:
       contents: read
     outputs:
       prompt: ${{ steps.prompt.outputs.prompt }}
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           sparse-checkout: .github/agents
+          persist-credentials: false
 
       - name: Write the prompt
         id: prompt
@@ -151,6 +156,7 @@ jobs:
       CLAUDE_CODE_APP_PRIVATE_KEY: ${{ secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
       CODEX_APP_PRIVATE_KEY: ${{ secrets.CODEX_APP_PRIVATE_KEY }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
 
   triage-report:
     name: Post the triage
@@ -158,6 +164,7 @@ jobs:
     if: always() && needs.triage.result != 'skipped'
     runs-on: ubuntu-latest
     permissions: {}
+    timeout-minutes: 10
     steps:
       - name: Post the triage to Slack
         env:
@@ -176,3 +183,21 @@ jobs:
             curl --fail --silent --show-error \
               --header "Content-Type: application/json" \
               --data @- "$SLACK_WEBHOOK_URL"
+
+  relay-failure:
+    name: Relay the failure
+    needs:
+      - ci
+      - typescript-window
+      - latest-runtimes
+      - prune
+      - triage-prompt
+      - triage
+      - triage-report
+    if: always() && contains(needs.*.result, 'failure')
+    permissions:
+      actions: write
+    uses: ./.github/workflows/relay.failure.yaml
+    with:
+      requeue: true
+      report: true

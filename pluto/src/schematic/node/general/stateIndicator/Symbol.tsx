@@ -7,16 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type schematic } from "@synnaxlabs/client";
-import { Theming } from "@synnaxlabs/lyra/theming";
-import { type ReactElement } from "react";
+import type { schematic } from "@synnaxlabs/client";
+import type { ReactElement } from "react";
 
+import { Channel } from "@/channel";
+import { Color } from "@/color";
+import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
+import { Indicator } from "@/schematic/node/common/indicator";
 import { Label } from "@/schematic/node/common/label";
+import { Options } from "@/schematic/node/common/options";
 import { Telem } from "@/schematic/node/common/telem";
-import { StateIndicator } from "@/schematic/node/general/stateIndicator/Primitive";
-import { type NodeProps } from "@/schematic/node/spec";
-import { Staleness } from "@/vis/staleness";
+import { Primitive } from "@/schematic/node/general/stateIndicator/primitive";
+import type { NodeProps } from "@/schematic/node/spec";
 import { StateIndicator as BaseStateIndicator } from "@/vis/stateIndicator";
 
 export const Symbol = ({
@@ -26,16 +29,15 @@ export const Symbol = ({
   config: {
     label,
     channel,
-    options,
+    enumeration,
     strokeColor,
     inlineSize,
     size,
     stalenessTimeout,
-    stalenessColor,
   },
 }: NodeProps<schematic.StateIndicatorNodeConfig>): ReactElement => {
-  const theme = Theming.use();
-  const badged = Staleness.useBadged();
+  const resolve = Color.useResolve();
+  const options = Options.use(enumeration);
   const source = Telem.numberSource(channel);
   const { key: optKey, stale } = BaseStateIndicator.use({
     aetherKey: nodeKey,
@@ -43,6 +45,7 @@ export const Symbol = ({
     options,
     stalenessTimeout,
   });
+  const deleted = Channel.useDeleted(channel);
   return (
     <Grid.Grid
       allowRotate={false}
@@ -52,20 +55,14 @@ export const Symbol = ({
       onResize={({ width }) => onConfigChange({ inlineSize: width })}
     >
       <Label.Label config={label} onChange={onConfigChange} />
-      {stale && badged && (
-        <Grid.Item itemKey="stale" location="bottom">
-          <Staleness.Badge />
-        </Grid.Item>
-      )}
-      <StateIndicator
+      <Indicator.Slot stale={stale} />
+      {deleted && <Deleted.Item />}
+      <Primitive.StateIndicator
         matchedOptionKey={optKey}
         options={options}
-        strokeColor={strokeColor}
+        strokeColor={resolve(strokeColor)}
         inlineSize={inlineSize}
         size={size}
-        staleColor={
-          stale && !badged ? Staleness.resolveColor(stalenessColor, theme) : undefined
-        }
       />
     </Grid.Grid>
   );

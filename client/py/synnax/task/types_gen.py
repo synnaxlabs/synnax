@@ -11,14 +11,7 @@
 
 from __future__ import annotations
 
-from typing import (
-    Annotated,
-    Any,
-    Literal,
-    TypeAlias,
-    TypedDict,
-    override as _override,
-)
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
@@ -73,7 +66,7 @@ class Order(BaseModel):
     """Is a sort of tasks.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -144,6 +137,7 @@ class Where(BaseModel):
         rack: Selects by rack.
         internal: Selects by internal.
         arcs: Matches the tasks that run any of the Arcs with the given keys.
+        icds: Matches the tasks that use any of the ICDs with the given keys.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -157,8 +151,9 @@ class Where(BaseModel):
     rack: filter.Set[rack_.Key] | None = None
     internal: filter.Bool | None = None
     arcs: list[UUID] | None = None
+    icds: list[UUID] | None = None
 
-    @field_validator("arcs", mode="before")
+    @field_validator("arcs", "icds", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -178,6 +173,7 @@ WhereInput = TypedDict(
         "rack": filter.SetInput[rack_.Key],
         "internal": filter.BoolInput,
         "arcs": UUID | list[UUID],
+        "icds": UUID | list[UUID],
     },
     total=False,
 )
@@ -257,7 +253,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the tasks to retrieve. An absent where selects all of them.
         search_term: Keeps the tasks that match the term, closest match first.
-        order: Sorts the tasks. An absent order sorts them by key.
+        order: Sorts the tasks. An absent order returns them in no set order.
         after: Starts the tasks strictly past this position in their order.
         limit: Is the most tasks to return.
         include_status: Includes the status of each record.
@@ -327,9 +323,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         tasks: Are the tasks the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     tasks: list[Payload] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 class ReadConfig(PersistConfig):

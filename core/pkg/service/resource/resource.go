@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package resource identifies each Core record by type and key. Its Service searches
+// and retrieves records of every type.
 package resource
 
 import (
@@ -22,8 +24,8 @@ import (
 
 // ParseID parses the given key into an ID.
 func ParseID(key string) (ID, error) {
-	// We explicitly allow IDs that have multiple colons, i.e. "foo:bar:baz" will be
-	// parsed as ID{Type: "foo", Key: "bar:baz"}.
+	// The key keeps any later colons: "foo:bar:baz" parses as
+	// ID{Type: "foo", Key: "bar:baz"}.
 	split := strings.SplitN(key, ":", 2)
 	if len(split) != 2 {
 		return ID{}, errors.Wrapf(
@@ -68,7 +70,27 @@ func Dependents[K gorp.Key, E gorp.Entry[K]](
 	if err != nil {
 		return nil, err
 	}
-	return lo.Map(deps, func(d gorp.Target, _ int) ID {
-		return ID{Type: Type(d.Table), Key: d.Key}
+	return lo.Map(deps, func(d gorp.Dependent, _ int) ID {
+		return ID{Type: Type(d.Holder.Table), Key: d.Holder.Key}
+	}), nil
+}
+
+// Uses returns the ID of every record that holds a use reference to the entry of table
+// with key, as seen by snap. It blocks and fails as gorp.Table.Uses does.
+func Uses[K gorp.Key, E gorp.Entry[K]](
+	ctx context.Context,
+	snap gorp.Snapshot,
+	table *gorp.Table[K, E],
+	key K,
+) ([]ID, error) {
+	return targetIDs(table.Uses(ctx, snap, key))
+}
+
+func targetIDs(targets []gorp.Target, err error) ([]ID, error) {
+	if err != nil {
+		return nil, err
+	}
+	return lo.Map(targets, func(t gorp.Target, _ int) ID {
+		return ID{Type: Type(t.Table), Key: t.Key}
 	}), nil
 }

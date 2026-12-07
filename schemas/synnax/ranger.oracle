@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/color"
 import "schemas/synnax/label"
-import "schemas/x/color"
 import "schemas/x/filter"
 import "schemas/x/patch"
 import "schemas/x/telem"
@@ -29,12 +29,18 @@ Range struct {
         @key
     }
     name         string          {
-        @doc value           "is a human-readable name for the range."
+        @doc value    "is a human-readable name for the range."
         @filter
         @index sorted
         @patch
         @search
-        @validate min_length 1
+    }
+    has_children bool = false {
+        @doc value  """
+            is true when a range is nested in the range, derived on read and not
+            persisted.
+        """
+        @go marshal omit
     }
     time_range   telem.TimeRange {
         @doc value    """
@@ -44,15 +50,16 @@ Range struct {
         @patch
         @ts type      telem.TimeRangeBounded
     }
-    color        color.Color?    {
+    color        color.Ref?      {
         @doc value """
             is an optional display color for visual identification of the range in user
-            interfaces.
+            interfaces, a named color or a fixed color.
         """
         @patch
     }
     labels       label.Key[] = [] {
         @doc value     "are the keys of the labels attached to the range."
+        @patch
         @ref kind      use
         @ref on_delete detach
     }
@@ -65,13 +72,6 @@ Range struct {
         @ref acyclic
         @ref kind      place
         @ref on_delete cascade
-    }
-    has_children bool = false {
-        @doc value  """
-            is true when a range is nested in the range, derived on read and not
-            persisted.
-        """
-        @go marshal omit
     }
 
     action Create {
@@ -91,13 +91,12 @@ Range struct {
 
     action Move = patch.Move
 
-    @cpp includes    "client/cpp/ranger/kv/kv.h"
-    @cpp methods     "ranger::kv::Client kv"
     @cpp name        "Range"
     @doc value       """
         is a user-defined region of time in the Synnax cluster. Ranges act as a method
         for labeling and categorizing telemetry data within specific time periods.
     """
+    @go entry
     @go marshal
     @go migrate
     @pb
@@ -150,6 +149,7 @@ Where filter Range {
 Stage enum {
     to_do       = "to_do" {
         @doc value "is a range that has not started."
+        @go name   "ToDo"
     }
     in_progress = "in_progress" {
         @doc value "is a range that has started and not ended."
@@ -163,8 +163,21 @@ Stage enum {
 
 Ref union on variant {
     key {
-        key Key {
+        key   Key              {
             @doc value "is the key of a range saved in the Core."
+        }
+        t0    telem.TimeStamp? {
+            @doc value """
+                is the zero of the range on a relative time axis. Null is the range
+                start.
+            """
+        }
+        color color.Ref?       {
+            @doc value """
+                is the color that a relative time axis draws the range in. A line plot
+                write with no color gets the range's own color when it is clearly apart
+                from the other colors of the plot, else a series color.
+            """
         }
 
         @doc value "is a range saved in the Core."
@@ -172,6 +185,12 @@ Ref union on variant {
     window {
         window telem.Window {
             @doc value "is the window the reference resolves to."
+        }
+        color  color.Ref?   {
+            @doc value """
+                is the color that a relative time axis draws the window in. A line plot
+                write with no color gets a series color.
+            """
         }
 
         @doc value "is a window carried inline: rolling or fixed."

@@ -94,6 +94,26 @@ func assertNoLeakedGoroutines(snapshot []gleak.Goroutine) {
 		// whichever spec was running. An unclosed DB is still caught through its other
 		// long-lived goroutines (e.g. pebble's cleanupManager.mainLoop).
 		gleak.IgnoringCreator("github.com/cockroachdb/pebble/v2/record.NewLogWriter"),
+		// A large commit to a shared DB starts flushes, compactions, and table stats
+		// jobs that can outlast the spec. Each job ends by itself, and closing the DB
+		// waits for it.
+		gleak.IgnoringCreator(
+			"github.com/cockroachdb/pebble/v2.(*DB).maybeScheduleFlush",
+		),
+		gleak.IgnoringCreator(
+			"github.com/cockroachdb/pebble/v2.(*DB).runPickedCompaction",
+		),
+		gleak.IgnoringCreator(
+			"github.com/cockroachdb/pebble/v2.(*DB).tryScheduleDeleteOnlyCompaction",
+		),
+		gleak.IgnoringCreator(
+			"github.com/cockroachdb/pebble/v2.(*DB).maybeCollectTableStatsLocked",
+		),
+		gleak.IgnoringCreator("github.com/cockroachdb/pebble/v2.(*Iterator).Close"),
+		gleak.IgnoringCreator(
+			"github.com/cockroachdb/pebble/v2/sstable.newColumnarWriter",
+		),
+		gleak.IgnoringCreator("github.com/cockroachdb/pebble/v2/sstable.newWriteQueue"),
 	}
 	gomega.Eventually(gleak.Goroutines).ShouldNot(gleak.HaveLeaked(args...))
 }

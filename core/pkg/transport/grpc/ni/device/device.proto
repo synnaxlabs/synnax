@@ -25,8 +25,8 @@ service NIDeviceRetrieveService {
   rpc Exec(api.ni_device.pb.RetrieveRequest) returns (api.ni_device.pb.RetrieveResponse);
 }
 
-service NIDeviceUpdateService {
-  rpc Exec(UpdateRequest) returns (google.protobuf.Empty);
+service NIDeviceDispatchService {
+  rpc Exec(DispatchRequest) returns (google.protobuf.Empty);
 }
 
 service NIDeviceDeleteService {
@@ -41,10 +41,13 @@ message CreateResponse {
   repeated service.ni_device.pb.Device devices = 1;
 }
 
-// UpdateRequest writes one field group to the device with the given key.
-message UpdateRequest {
+// DispatchRequest applies actions to one device.
+message DispatchRequest {
   string key = 1;
-  service.ni_device.pb.Update update = 2;
+  string dispatch_key = 2;
+  // actions holds the JSON encoding of each action, in the shape the HTTP dispatch
+  // route takes, such as {"type": "set", "set": {...}}.
+  repeated bytes actions = 3;
 }
 
 message DeleteRequest {

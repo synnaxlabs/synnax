@@ -20,6 +20,8 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -47,7 +49,8 @@ var _ = Describe("Device", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB: db,
+			NameRules: channeltestutil.NameRules(),
+			DB:        db,
 		}))
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{
 			DB: db,
@@ -68,6 +71,12 @@ var _ = Describe("Device", func() {
 			DB:     db,
 			Status: stat,
 			Rack:   rackSvc,
+			Properties: map[string]func(msgpack.EncodedJSON) error{
+				checkedMake: device.CheckProperties[checkedProperties](),
+				unreservedMake: device.CheckProperties(
+					checkedProperties.CheckUnreserved,
+				),
+			},
 		}))
 		tx = DeferClose(db.OpenTx())
 		w = svc.NewWriter(tx)
@@ -220,7 +229,7 @@ var _ = Describe("Device", func() {
 				}
 				Expect(w.Create(ctx, &d)).To(Succeed())
 				Expect(d.Status).ToNot(BeNil())
-				Expect(d.Status.Variant).To(Equal(status.VariantWarning))
+				Expect(d.Status.Variant).To(Equal(status.VariantDisabled))
 				Expect(d.Status.Name).To(Equal("Populated Device"))
 				Expect(d.Parent).To(BeNil())
 			},
@@ -410,6 +419,101 @@ var _ = Describe("Device", func() {
 			},
 		)
 	})
+	Describe("Properties", func() {
+		newDevice := func(deviceMake string, props msgpack.EncodedJSON) device.Device {
+			return device.Device{
+				Key:        "checked",
+				Rack:       rackSvc.EmbeddedKey,
+				Location:   "checked",
+				Name:       "checked",
+				Make:       deviceMake,
+				Model:      "checked",
+				Properties: props,
+			}
+		}
+
+		It("Should create a device whose properties pass the check of its make", func(
+			ctx SpecContext,
+		) {
+			d := newDevice(checkedMake, msgpack.EncodedJSON{"port": 502})
+			Expect(w.Create(ctx, &d)).To(Succeed())
+		})
+
+		It("Should refuse a device whose properties fail the check of its make", func(
+			ctx SpecContext,
+		) {
+			d := newDevice(checkedMake, msgpack.EncodedJSON{"port": 0})
+			err := w.Create(ctx, &d)
+			Expect(err).To(MatchError(validate.ErrValidation))
+			Expect(err).To(MatchError(
+				ContainSubstring("properties.port: must be greater than 0"),
+			))
+		})
+
+		It("Should refuse a device whose properties do not decode", func(
+			ctx SpecContext,
+		) {
+			d := newDevice(checkedMake, msgpack.EncodedJSON{"port": "modbus"})
+			err := w.Create(ctx, &d)
+			Expect(err).To(MatchError(validate.ErrValidation))
+			Expect(err).To(MatchError(ContainSubstring("properties: ")))
+		})
+
+		It("Should create a device whose properties pass each check of its make", func(
+			ctx SpecContext,
+		) {
+			d := newDevice(unreservedMake, msgpack.EncodedJSON{"port": 5020})
+			Expect(w.Create(ctx, &d)).To(Succeed())
+		})
+
+		It(
+			"Should refuse a device whose properties fail a check after validation",
+			func(
+				ctx SpecContext,
+			) {
+				d := newDevice(unreservedMake, msgpack.EncodedJSON{"port": 502})
+				err := w.Create(ctx, &d)
+				Expect(err).To(MatchError(validate.ErrValidation))
+				Expect(err).To(MatchError(
+					ContainSubstring("properties.port: must not be reserved"),
+				))
+			},
+		)
+
+		It("Should not run the checks of a make when validation fails", func(
+			ctx SpecContext,
+		) {
+			d := newDevice(unreservedMake, msgpack.EncodedJSON{"port": 0})
+			err := w.Create(ctx, &d)
+			Expect(err).To(MatchError(
+				ContainSubstring("properties.port: must be greater than 0"),
+			))
+			Expect(err).ToNot(MatchError(ContainSubstring("must not be reserved")))
+		})
+
+		It("Should store any properties on a device of a make with no check", func(
+			ctx SpecContext,
+		) {
+			d := newDevice("unchecked", msgpack.EncodedJSON{"port": "modbus"})
+			Expect(w.Create(ctx, &d)).To(Succeed())
+		})
+
+		It("Should refuse an edit that breaks the properties of a device", func(
+			ctx SpecContext,
+		) {
+			d := newDevice(checkedMake, msgpack.EncodedJSON{"port": 502})
+			Expect(w.Create(ctx, &d)).To(Succeed())
+			err := w.Apply(ctx, d.Key, device.NewSetAction(device.SetPayload{
+				Path:  []string{"properties", "port"},
+				Value: 0,
+			}))
+			Expect(err).To(MatchError(validate.ErrValidation))
+			Expect(err).To(MatchError(
+				ContainSubstring("properties.port: must be greater than 0"),
+			))
+		})
+	})
+
 	Describe("CreateMany", func() {
 		It("Should create multiple devices", func(ctx SpecContext) {
 			devices := []device.Device{
@@ -786,7 +890,7 @@ var _ = Describe("Device", func() {
 			Expect(w.Create(ctx, &d1)).To(Succeed())
 			Expect(w.Create(ctx, &d2a)).To(Succeed())
 			Expect(w.Create(ctx, &d2b)).To(Succeed())
-			// Clear fields populated by Create that aren't stored in gorp.
+			// Clear fields populated by Create that aren't stored in Gorp.
 			d2a.Status, d2a.Parent = nil, nil
 			d2b.Status, d2b.Parent = nil, nil
 			// A stored device reads back with an allocated, empty Properties.
@@ -972,7 +1076,7 @@ var _ = Describe("Device", func() {
 				Entry(&s).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(s.Name).To(Equal("After"))
-			Expect(s.Variant).To(Equal(status.VariantWarning))
+			Expect(s.Variant).To(Equal(status.VariantDisabled))
 			Expect(s.Message).To(Equal("Device status unknown"))
 			Expect(s.Details.Rack).To(Equal(rackSvc.EmbeddedKey))
 		})
@@ -1152,6 +1256,7 @@ var _ = Describe("Device", func() {
 						racktestutil.CreateDriverRole(ctx, db, roleSvc),
 					),
 				}))
+				StartRun(rackSvc.Run)
 				svc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
 					DB:     db,
 					Status: stat,
@@ -1314,7 +1419,8 @@ var _ = Describe("Writer in concurrent transactions", func() {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
 			groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				DB: db,
+				NameRules: channeltestutil.NameRules(),
+				DB:        db,
 			}))
 			stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 				DB: db,
@@ -1458,7 +1564,7 @@ var _ = Describe("References", func() {
 	}
 
 	It("Should create a device whose reference names a target", func(ctx SpecContext) {
-		l := label.Label{Name: "Label"}
+		l := label.Label{Name: "Label", Color: labelColor}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return labels.NewWriter(tx).Create(ctx, &l)
 		})).To(Succeed())
@@ -1481,3 +1587,30 @@ var _ = Describe("References", func() {
 		)))
 	})
 })
+
+// checkedMake is the make whose devices the specs check with checkedProperties.
+const checkedMake = "checked"
+
+// checkedProperties is the properties of a device of checkedMake.
+type checkedProperties struct {
+	Port int `json:"port"`
+}
+
+func (p checkedProperties) Validate() error {
+	v := validate.New("properties")
+	v.GreaterThan("port", p.Port, 0)
+	return v.Error()
+}
+
+// unreservedMake is the make whose devices the specs check with checkedProperties and
+// then CheckUnreserved.
+const unreservedMake = "unreserved"
+
+// CheckUnreserved refuses a port below 1024.
+func (p checkedProperties) CheckUnreserved() error {
+	v := validate.New("properties")
+	v.Ternary("port", p.Port < 1024, "must not be reserved")
+	return v.Error()
+}
+
+var labelColor = servicecolor.Ref{Variant: servicecolor.FixedRef{}}

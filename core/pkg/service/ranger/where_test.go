@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
@@ -59,7 +60,7 @@ var _ = Describe("Where", func() {
 			lo.Values(v.Records),
 			func(r ranger.Range, _ int) []label.Key { return r.Labels },
 		)) {
-			l := label.Label{Key: k, Name: k.String()}
+			l := label.Label{Key: k, Name: k.String(), Color: labelColor}
 			Expect(labelSvc.NewWriter(tx).Create(ctx, &l)).To(Succeed())
 		}
 		for _, r := range v.Records {
@@ -270,7 +271,13 @@ var _ = Describe("Where", func() {
 				cfg := ranger.ServiceConfig{
 					DB: db,
 					Group: MustOpen(
-						group.OpenService(ctx, group.ServiceConfig{DB: db}),
+						group.OpenService(
+							ctx,
+							group.ServiceConfig{
+								DB:        db,
+								NameRules: channeltestutil.NameRules(),
+							},
+						),
 					),
 				}
 				written := MustSucceed(ranger.OpenService(ctx, cfg))

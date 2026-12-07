@@ -10,34 +10,27 @@
 package expression
 
 import (
-	"strings"
-
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/compiler/context"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 )
 
 func compileIdentifier[ASTNode antlr.ParserRuleContext](
 	ctx context.Context[ASTNode],
-	head, tail string,
+	n parser.Name,
 ) (types.Type, error) {
-	name := head
-	if tail != "" {
-		name = head + "." + tail
-	}
-	scope := liftedInput(ctx.Scope, name)
+	name := n.String()
+	scope := liftedInput(ctx.Scope, n)
 	if scope == nil {
 		var err error
-		if scope, err = ctx.Scope.ResolveMember(
-			ctx,
-			head,
-			tail,
-			symbol.IncludeInternal,
-		); err != nil {
+		scope, err = ctx.Scope.ResolveName(ctx, n, symbol.IncludeInternal)
+		if err != nil {
 			return types.Type{}, err
 		}
 	}
@@ -63,6 +56,8 @@ func compileIdentifier[ASTNode antlr.ParserRuleContext](
 	case symbol.KindFunction, symbol.KindBlock, symbol.KindOutput, symbol.KindSequence,
 		symbol.KindStage, symbol.KindLoop, symbol.KindModule, symbol.KindModuleAlias,
 		symbol.KindAmbient:
+	default:
+		panic("unknown symbol kind " + scope.Kind.String())
 	}
 	return types.Type{}, errors.Newf(
 		"unsupported symbol kind: %v for '%s'",
@@ -109,16 +104,16 @@ func compileChannelRead[ASTNode antlr.ParserRuleContext](
 }
 
 // liftedInput returns the input of the enclosing function that carries a read of the
-// module member name, nil for a bare name or a read that was not lifted.
-func liftedInput(scope *symbol.Symbol, name string) *symbol.Symbol {
-	if !strings.Contains(name, ".") {
+// module member n, nil for a bare name or a read that was not lifted.
+func liftedInput(scope *symbol.Symbol, n parser.Name) *symbol.Symbol {
+	if n.Tail == "" {
 		return nil
 	}
 	fn, err := scope.ClosestAncestorOfKind(symbol.KindFunction)
 	if err != nil {
 		return nil
 	}
-	if in := fn.FindChild(name); in != nil && in.Kind == symbol.KindInput {
+	if in := fn.FindChild(n.String()); in != nil && in.Kind == symbol.KindInput {
 		return in
 	}
 	return nil
@@ -135,7 +130,9 @@ func EmitChannelKey[ASTNode antlr.ParserRuleContext](
 		ctx.Writer.WriteLocalGet(sym.ID)
 		return
 	}
-	ctx.Writer.WriteI32Const(int32(channelKeyOf(sym)))
+	ctx.Writer.WriteI32Const(
+		xmath.Reinterpret[int32](xmath.MustNarrow[uint32](channelKeyOf(sym))),
+	)
 }
 
 // channelKeyOf returns the channel key sym refers to: its SourceID when sym is
@@ -176,18 +173,25 @@ func castAndEmitConst[ASTNode antlr.ParserRuleContext](
 		if b, ok := v.(bool); ok {
 			cast = b
 		}
-	case types.KindI8, types.KindI16, types.KindI32, types.KindU8, types.KindU16,
-		types.KindU32:
-		if n, ok := asInt64(v); ok {
-			cast = int32(n)
-		}
+	case types.KindI8:
+		cast = foldI32[int8](v)
+	case types.KindI16:
+		cast = foldI32[int16](v)
+	case types.KindI32:
+		cast = foldI32[int32](v)
+	case types.KindU8:
+		cast = foldI32[uint8](v)
+	case types.KindU16:
+		cast = foldI32[uint16](v)
+	case types.KindU32:
+		cast = foldI32[uint32](v)
 	case types.KindI64:
 		if n, ok := asInt64(v); ok {
 			cast = n
 		}
 	case types.KindU64:
 		if n, ok := asInt64(v); ok {
-			cast = uint64(n)
+			cast = xmath.Reinterpret[uint64](n)
 		}
 	case types.KindF32:
 		if f, ok := asFloat64(v); ok {
@@ -201,6 +205,8 @@ func castAndEmitConst[ASTNode antlr.ParserRuleContext](
 		types.KindNumericConstant, types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
 		types.KindStage, types.KindVarRef:
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
 	if cast == nil {
 		return types.Type{}, errors.Newf(
@@ -211,6 +217,20 @@ func castAndEmitConst[ASTNode antlr.ParserRuleContext](
 		return types.Type{}, err
 	}
 	return t, nil
+}
+
+// foldI32 returns v as the WASM i32 that holds an N, or nil if v is not an integer
+// that fits in N.
+func foldI32[N int8 | int16 | int32 | uint8 | uint16 | uint32](v any) any {
+	n, ok := asInt64(v)
+	if !ok {
+		return nil
+	}
+	d, err := xmath.Narrow[N](n)
+	if err != nil {
+		return nil
+	}
+	return xmath.Reinterpret[int32](d)
 }
 
 // asInt64 widens any integer value to int64.
@@ -233,7 +253,7 @@ func asInt64(v any) (int64, bool) {
 	case uint32:
 		return int64(n), true
 	case uint64:
-		return int64(n), true
+		return xmath.Reinterpret[int64](n), true
 	case telem.TimeSpan:
 		return int64(n), true
 	}
@@ -259,7 +279,7 @@ func emitStatefulLoad[ASTNode antlr.ParserRuleContext](
 	idx int,
 	t types.Type,
 ) {
-	ctx.Writer.WriteI32Const(int32(idx))
+	ctx.Writer.WriteI32Const(xmath.MustNarrow[int32](idx))
 	emitZeroValue(ctx, t)
 	if t.Kind == types.KindSeries {
 		ctx.Resolver.EmitStateLoadSeries(ctx.Writer, ctx.WriterID, *t.Elem)

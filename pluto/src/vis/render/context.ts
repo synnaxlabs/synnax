@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Instrumentation } from "@synnaxlabs/alamos";
+import type { Instrumentation } from "@synnaxlabs/alamos";
+import type { theme } from "@synnaxlabs/lyra/theme";
 import {
   box,
   color,
@@ -19,15 +20,15 @@ import {
   xy,
 } from "@synnaxlabs/x";
 
-import { type aether } from "@/aether/aether";
+import type { aether } from "@/aether/aether";
 import { alamos } from "@/alamos/aether";
 import { CSS } from "@/css";
 import { status } from "@/status/aether";
 import { text } from "@/text/aether";
-import { SugaredOffscreenCanvasRenderingContext2D } from "@/vis/draw2d/canvas";
+import { theming } from "@/theming/aether";
+import { applyOverScan, SugaredOffscreenCanvasRenderingContext2D } from "@/vis/draw2d";
 import { clear } from "@/vis/render/clear";
 import { Loop } from "@/vis/render/loop";
-import { applyOverScan } from "@/vis/render/util";
 
 export type Canvas2DVariant = "upper2d" | "lower2d";
 export type CanvasGLVariant = "gl";
@@ -85,11 +86,11 @@ interface Frames {
  * drawing to a region, and erasing portions of the canvas.
  */
 export class Context {
-  /* The canvas element used by WebGL. */
+  /** The canvas of the WebGL context. */
   readonly glCanvas: OffscreenCanvas;
-  /** The canvas element used by the 2D canvas. */
+  /** The canvas of the 2D context that sits above the WebGL canvas. */
   readonly upper2dCanvas: OffscreenCanvas;
-  /** The canvas element used by the 2D canvas. */
+  /** The canvas of the 2D context that sits below the WebGL canvas. */
   readonly lower2dCanvas: OffscreenCanvas;
   /** The WebGL rendering context.  */
   readonly gl: WebGL2RenderingContext;
@@ -101,7 +102,7 @@ export class Context {
   region: box.Box;
   /** The device pixel ratio of the canvas */
   dpr: number;
-  /** queue render transitions onto the stack */
+  /** Runs render requests on each animation frame. */
   readonly loop: Loop;
   /** See the @link{clear.Program} for why this is necessary. */
   private clearProgram?: clear.Program;
@@ -115,7 +116,10 @@ export class Context {
   private readonly restoreHandlers = new Set<() => void>();
   private readonly restore2DHandlers = new Set<() => void>();
   private readonly atlases = new text.AtlasRegistry();
+  private theme?: theme.Theme;
   private frames?: Frames;
+  // glScissors holds the box of each GL scissor in place, outermost first.
+  private readonly glScissors: box.Box[] = [];
 
   /**
    * Creates a render context and sets it on ctx.
@@ -226,6 +230,10 @@ export class Context {
   }
 
   update(ctx: aether.Context): void {
+    // A new theme can bring fonts that loaded after the atlases drew their glyphs.
+    const next = theming.use(ctx);
+    if (next !== this.theme) this.atlases.clear();
+    this.theme = next;
     ctx.set(Context.CONTEXT_KEY, this);
   }
 
@@ -321,8 +329,8 @@ export class Context {
   }
 
   /**
-   * Resizes the canvas to the given region and device pixel ratio. Ensuring
-   * that all drawing operations and viewports are scaled correctly.
+   * Resizes the canvases to the given region and device pixel ratio, so that drawing
+   * and viewports scale with them.
    */
   resize(region: box.Box, dpr: number): void {
     if (box.equals(this.region, region) && this.dpr === dpr) return;
@@ -437,12 +445,12 @@ export class Context {
    */
   scaleRegion(b: box.Box): scale.XY {
     return new scale.XY(
-      scale.Scale.scale<number>(0, 1)
+      scale.Transform.scale<number>(0, 1)
         .scale(box.width(b))
         .translate(box.left(b))
         .reBound(box.width(this.region))
         .scale(-1, 1),
-      scale.Scale.scale<number>(0, 1)
+      scale.Transform.scale<number>(0, 1)
         .scale(box.height(b))
         // Invert the scale since we read pixels from the top.
         .invert()
@@ -468,16 +476,36 @@ export class Context {
     return () => destructor.forEach((d) => d());
   }
 
+  // A GL scissor inside another draws only where both boxes overlap. Its cleanup puts
+  // back the box before it.
   private scissorGL(region: box.Box, overscan: xy.XY = xy.ZERO): destructor.Destructor {
+    const outer = this.glScissors.at(-1);
+    const b = applyOverScan(region, overscan);
+    const clipped = outer == null ? b : box.intersection(outer, b);
+    this.glScissors.push(clipped);
+    this.applyGLScissor(clipped);
+    return () => {
+      this.glScissors.pop();
+      const prev = this.glScissors.at(-1);
+      if (prev == null) this.gl.disable(this.gl.SCISSOR_TEST);
+      else this.applyGLScissor(prev);
+    };
+  }
+
+  // applyGLScissor rounds each edge to a device pixel, so two boxes that meet share an
+  // edge. GL truncates each argument, which leaves a gap between them.
+  private applyGLScissor(region: box.Box): void {
     this.gl.enable(this.gl.SCISSOR_TEST);
-    region = applyOverScan(region, overscan);
+    const px = (v: number): number => Math.round(v * this.dpr);
+    const height = box.height(this.region);
+    const left = px(box.left(region));
+    const bottom = px(height - box.bottom(region));
     this.gl.scissor(
-      box.left(region) * this.dpr,
-      (box.height(this.region) - box.bottom(region)) * this.dpr,
-      box.width(region) * this.dpr,
-      box.height(region) * this.dpr,
+      left,
+      bottom,
+      px(box.right(region)) - left,
+      px(height - box.top(region)) - bottom,
     );
-    return () => this.gl.disable(this.gl.SCISSOR_TEST);
   }
 
   erase(

@@ -15,12 +15,16 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
 	"github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/text"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -40,11 +44,33 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		return s.Nodes[i].Config
 	}
 
-	valveConfig := func(s versions.Schematic, node string) versions.ValveNodeConfig {
+	// valveConfig returns the symbol node that an imported valve node becomes.
+	valveConfig := func(s versions.Schematic, node string) versions.SymbolNodeConfig {
 		GinkgoHelper()
-		cfg, ok := nodeConfig(s, node).Variant.(versions.ValveNodeConfig)
+		cfg, ok := nodeConfig(s, node).Variant.(versions.SymbolNodeConfig)
 		Expect(ok).To(BeTrue())
+		Expect(cfg.Spec.Variant).To(Equal(symbol.BuiltinRef{Name: "valve"}))
 		return cfg
+	}
+
+	defaultValve := versions.SymbolNodeConfig{
+		Label: versions.LabelConfig{
+			Level:         "h5",
+			Orientation:   "top",
+			Direction:     "x",
+			MaxInlineSize: 150,
+			Align:         "center",
+		},
+		Orientation:      "left",
+		Scale:            1,
+		StalenessTimeout: 5 * telem.Second,
+		Spec:             symbol.Ref{Variant: symbol.BuiltinRef{Name: "valve"}},
+		States: []versions.StateBinding{{
+			Key:    "active",
+			Source: &versions.Source{Variant: versions.ChannelSource{}},
+		}},
+		Commands: []versions.CommandBinding{},
+		Control:  &versions.ControlStateConfig{Orientation: "bottom"},
 	}
 
 	gaugeConfig := func(s versions.Schematic, node string) versions.GaugeNodeConfig {
@@ -62,6 +88,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 				SegmentedEdgeConfig: versions.SegmentedEdgeConfig{
 					Segments:    []versions.Segment{},
 					StrokeWidth: 2,
+					Label:       versions.EdgeLabel{Level: text.LevelSmall},
 				},
 			},
 		}))
@@ -80,19 +107,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		expectNode(sch, "n1", spatial.XY{X: 1, Y: 2}, 4)
 		// The file's only edge has no config and connects to a node it lacks.
 		Expect(sch.Edges).To(BeEmpty())
-		Expect(valveConfig(sch, "n1")).To(Equal(versions.ValveNodeConfig{
-			Label: versions.LabelConfig{
-				Level:         "h5",
-				Orientation:   "top",
-				Direction:     "x",
-				MaxInlineSize: 150,
-				Align:         "center",
-			},
-			Orientation:      "left",
-			Scale:            1,
-			StalenessTimeout: 5 * telem.Second,
-			Control:          versions.ControlStateConfig{Orientation: "bottom"},
-		}))
+		Expect(valveConfig(sch, "n1")).To(Equal(defaultValve))
 	})
 
 	It("Should lift a v11 envelope, moving configs onto nodes and edges", func(
@@ -106,8 +121,50 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(sch.Edges).To(HaveLen(1))
 		pipe, ok := sch.Edges[0].Config.Variant.(versions.PipeEdgeConfig)
 		Expect(ok).To(BeTrue())
-		Expect(pipe.StrokeColor).
-			To(HaveValue(Equal(MustSucceed(color.Parse("#ff0000")))))
+		Expect(pipe.StrokeColor).To(HaveValue(Equal(servicecolor.Ref{
+			Variant: servicecolor.FixedRef{Value: MustSucceed(color.Parse("#ff0000"))},
+		})))
+	})
+
+	It("Should decode a v0.62 export with its colors as fixed colors", func(
+		ctx SpecContext,
+	) {
+		sch := decode(ctx, "testdata/import_v13.json")
+		fixed := func(r uint8) servicecolor.Ref {
+			return servicecolor.Ref{Variant: servicecolor.FixedRef{
+				Value: color.Color{R: r, G: 29, B: 29, A: 255},
+			}}
+		}
+		Expect(sch.Name).To(Equal("Test Schematic V13"))
+		Expect(sch.Nodes).To(HaveLen(2))
+		box, ok := sch.Nodes[0].Config.Variant.(versions.BoxNodeConfig)
+		Expect(ok).To(BeTrue())
+		Expect(box.StrokeColor).To(HaveValue(Equal(fixed(1))))
+		Expect(box.FillColor).To(BeNil())
+		value, ok := sch.Nodes[1].Config.Variant.(versions.ValueNodeConfig)
+		Expect(ok).To(BeTrue())
+		Expect(value.StrokeColor).To(HaveValue(Equal(fixed(2))))
+		Expect(value.TextColor).To(HaveValue(Equal(fixed(3))))
+		Expect(sch.Edges).To(HaveLen(1))
+		pipe, ok := sch.Edges[0].Config.Variant.(versions.PipeEdgeConfig)
+		Expect(ok).To(BeTrue())
+		Expect(pipe.StrokeColor).To(HaveValue(Equal(fixed(5))))
+	})
+
+	It("Should move the lock of a group box in a v0.62 export onto its node", func(
+		ctx SpecContext,
+	) {
+		sch := decode(ctx, "../testdata/released/v0.62.0/locked_groups.json")
+		Expect(sch.Nodes).To(HaveLen(5))
+		locked := set.New[string]()
+		for _, n := range sch.Nodes {
+			if n.Locked {
+				locked.Add(n.Key)
+			}
+		}
+		Expect(locked).To(Equal(set.New("locked")))
+		Expect(nodeConfig(sch, "locked").Variant).
+			To(Equal(versions.GroupBoxNodeConfig{}))
 	})
 
 	It("Should lift a v7 envelope, dropping measured", func(ctx SpecContext) {
@@ -115,19 +172,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		expectNode(sch, "n1", spatial.XY{X: 1, Y: 2}, 4)
 		// The file's only edge has no config and connects to a node it lacks.
 		Expect(sch.Edges).To(BeEmpty())
-		Expect(valveConfig(sch, "n1")).To(Equal(versions.ValveNodeConfig{
-			Label: versions.LabelConfig{
-				Level:         "h5",
-				Orientation:   "top",
-				Direction:     "x",
-				MaxInlineSize: 150,
-				Align:         "center",
-			},
-			Orientation:      "left",
-			Scale:            1,
-			StalenessTimeout: 5 * telem.Second,
-			Control:          versions.ControlStateConfig{Orientation: "bottom"},
-		}))
+		Expect(valveConfig(sch, "n1")).To(Equal(defaultValve))
 	})
 
 	DescribeTable("Should restate a legacy scale as a vertical bar without its gutter",
@@ -153,8 +198,9 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		sch := decode(ctx, "testdata/import_v3_state.json")
 		Expect(sch.Nodes[0].ZIndex).To(Equal(int16(3)))
 		Expect(sch.Edges).To(BeEmpty())
-		Expect(valveConfig(sch, "n1").StrokeColor).
-			To(HaveValue(Equal(MustSucceed(color.Parse("#ff0000")))))
+		Expect(valveConfig(sch, "n1").Color).To(HaveValue(Equal(servicecolor.Ref{
+			Variant: servicecolor.FixedRef{Value: MustSucceed(color.Parse("#ff0000"))},
+		})))
 	})
 
 	// The fixtures below are schematics a shipped Console exported.
@@ -220,9 +266,9 @@ var _ = Describe("DecodeImExEnvelope", func() {
 	) {
 		sch := decode(ctx, path)
 		Expect(gaugeConfig(sch, "g1").Bounds).
-			To(Equal(spatial.Bounds{Lower: -10, Upper: 0}))
+			To(Equal(spatial.Endpoints{Lower: -10, Upper: 0}))
 		Expect(gaugeConfig(sch, "g2").Bounds).
-			To(Equal(spatial.Bounds{Lower: 0, Upper: 100}))
+			To(Equal(spatial.Endpoints{Lower: 0, Upper: 100}))
 	},
 		Entry("current version", "testdata/import_v10_zeros.json"),
 		Entry("older version", "testdata/import_v8_zeros.json"),
@@ -236,7 +282,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 			Expect(valve.Scale).To(Equal(1.0))
 			Expect(valve.StalenessTimeout).To(Equal(5 * telem.Second))
 			Expect(gaugeConfig(sch, "g1").Bounds).
-				To(Equal(spatial.Bounds{Lower: -10, Upper: 0}))
+				To(Equal(spatial.Endpoints{Lower: -10, Upper: 0}))
 		},
 		Entry("current version", "testdata/import_v10_zero_scale.json"),
 		Entry("older version", "testdata/import_v8_zero_scale.json"),

@@ -9,15 +9,17 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import { ReadSelectable } from "@/feature/http/task/Read";
+import { ReadSelectable, WriteSelectable } from "@/feature/http/task/create";
 import { PREFIX, READ_SCHEMAS, READ_TYPE } from "@/feature/http/task/types";
-import { WriteSelectable } from "@/feature/http/task/Write";
 import { Task } from "@/platform/task";
 
 const readPlotChannels: Task.PlotChannels = (config) =>
-  Task.enabledChannels(
-    READ_SCHEMAS.config.parse(config).endpoints.flatMap(({ fields }) => fields),
-  );
+  READ_SCHEMAS.config
+    .parse(config)
+    .endpoints.filter(({ disabled }) => !disabled)
+    .flatMap(({ icd, messages }) =>
+      icd == null ? [] : Task.readChannels(icd, messages),
+    );
 
 export const INTEGRATION: Task.Integration = {
   prefix: PREFIX,

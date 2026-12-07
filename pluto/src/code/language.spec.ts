@@ -12,13 +12,15 @@ import { createRequire } from "node:module";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { BASE_THEMES, type Language, registerLanguage } from "@/code/language";
+import { Code } from "@/code";
 
-const { registerExtensionMock, registerFileURLMock, updateMock } = vi.hoisted(() => ({
-  registerExtensionMock: vi.fn(),
-  registerFileURLMock: vi.fn(),
-  updateMock: vi.fn(),
-}));
+const { registerExtensionMock, registerFileURLMock, updateMock, whenReadyMock } =
+  vi.hoisted(() => ({
+    registerExtensionMock: vi.fn(),
+    registerFileURLMock: vi.fn(),
+    updateMock: vi.fn(),
+    whenReadyMock: vi.fn(async () => {}),
+  }));
 vi.mock("@codingame/monaco-vscode-api/extensions", () => ({
   registerExtension: registerExtensionMock,
   ExtensionHostKind: { LocalProcess: 1 },
@@ -39,7 +41,7 @@ const readThemeManifest = (): ThemeManifest => {
   return JSON.parse(readFileSync(path, "utf-8")) as ThemeManifest;
 };
 
-const LANGUAGE: Language = {
+const LANGUAGE: Code.Language = {
   name: "arc",
   configuration: "{}",
   grammar: { scopeName: "source.arc", raw: "{}" },
@@ -55,7 +57,10 @@ const LANGUAGE: Language = {
 describe("language", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    registerExtensionMock.mockReturnValue({ registerFileUrl: registerFileURLMock });
+    registerExtensionMock.mockReturnValue({
+      registerFileUrl: registerFileURLMock,
+      whenReady: whenReadyMock,
+    });
   });
 
   describe("BASE_THEMES", () => {
@@ -65,27 +70,57 @@ describe("language", () => {
     // literally against the theme's settings id, so every language color was dropped.
     it("should name themes the installed VS Code theme extension contributes", () => {
       const ids = readThemeManifest().contributes.themes.map(({ id }) => id);
-      Object.values(BASE_THEMES).forEach((theme) => expect(ids).toContain(theme));
+      Object.values(Code.BASE_THEMES).forEach((theme) => expect(ids).toContain(theme));
     });
   });
 
   describe("registerLanguage", () => {
     it("should scope the token colors to the base themes the editor selects", async () => {
-      await registerLanguage(LANGUAGE);
+      await Code.registerLanguage(LANGUAGE);
       const scopes = updateMock.mock.calls.map(([, value]) => Object.keys(value));
       expect(scopes).toEqual([
-        [`[${BASE_THEMES.dark}]`, `[${BASE_THEMES.light}]`],
-        [`[${BASE_THEMES.dark}]`, `[${BASE_THEMES.light}]`],
+        [`[${Code.BASE_THEMES.dark}]`, `[${Code.BASE_THEMES.light}]`],
+        [`[${Code.BASE_THEMES.dark}]`, `[${Code.BASE_THEMES.light}]`],
       ]);
     });
 
     it("should register the grammar and configuration files", async () => {
-      await registerLanguage(LANGUAGE);
+      await Code.registerLanguage(LANGUAGE);
       const paths = registerFileURLMock.mock.calls.map(([path]) => path);
       expect(paths).toEqual([
         "./arc.tmLanguage.json",
         "./arc.language-configuration.json",
       ]);
+    });
+
+    it("should register a grammar that holds characters outside Latin-1", async () => {
+      const raw = JSON.stringify({ match: "[α-ω→≤]+" });
+      await Code.registerLanguage({
+        ...LANGUAGE,
+        grammar: { scopeName: "source.arc", raw },
+      });
+      const [, url] = registerFileURLMock.mock.calls[0] as [string, string];
+      const body = url.slice(url.indexOf(",") + 1);
+      expect(decodeURIComponent(body)).toBe(raw);
+    });
+
+    it("should resolve only once Monaco has added the language", async () => {
+      let ready = (): void => {};
+      whenReadyMock.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          ready = resolve;
+        }),
+      );
+      let registered = false;
+      const done = Code.registerLanguage(LANGUAGE).then(() => {
+        registered = true;
+      });
+      await vi.waitFor(() => expect(whenReadyMock).toHaveBeenCalled());
+      expect(registered).toBe(false);
+      expect(updateMock).not.toHaveBeenCalled();
+      ready();
+      await done;
+      expect(updateMock).toHaveBeenCalled();
     });
   });
 });

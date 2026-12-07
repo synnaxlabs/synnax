@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package log stores the logs that the Console displays, and lets clients create,
+// retrieve, and change them in the Core.
 package log
 
 import (
@@ -40,7 +42,7 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	DB *gorp.DB
 	// Signals is the optional cluster signals provider. When set, every successful
-	// Writer.Apply broadcasts a ScopedAction onto the sy_log_set channel, and
+	// Writer.Apply broadcasts an actions.Scoped onto the sy_log_set channel, and
 	// deletes flow through sy_log_delete.
 	//
 	// [OPTIONAL]
@@ -104,9 +106,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			slices.Clone(versions.Migrations),
 			gorp.DanglingMigration("v61_dangling_references"),
 		),
-		// A channel delete detaches the channel from the log, which no log write does,
-		// so the service sends the log as a create.
-		OnDetach: func(_ context.Context, tx gorp.Tx, l Log) error {
+		// A channel or named color delete, or a retarget, rewrites the log outside any
+		// log write, so the service sends it as a create.
+		OnRewrite: func(_ context.Context, tx gorp.Tx, l Log) error {
 			s.state.Dispatcher().
 				Attach(tx, l.Key, NewCreateAction(CreatePayload{Log: l}))
 			return nil

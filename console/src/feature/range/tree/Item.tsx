@@ -11,26 +11,20 @@ import "@/feature/range/tree/Item.css";
 
 import { type label, ranger } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
-import { Color } from "@synnaxlabs/lyra/color";
 import { context } from "@synnaxlabs/lyra/context";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
-import { type position } from "@synnaxlabs/lyra/position";
+import type { position } from "@synnaxlabs/lyra/position";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Tag } from "@synnaxlabs/lyra/tag";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Access, Label as PLabel, Ranger } from "@synnaxlabs/pluto";
+import { Access, Color, Label as PLabel, Ranger } from "@synnaxlabs/pluto";
 import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
-import {
-  type CSSProperties,
-  type MouseEvent,
-  type ReactElement,
-  type ReactNode,
-} from "react";
+import type { CSSProperties, MouseEvent, ReactElement, ReactNode } from "react";
 
 import { useNode } from "@/feature/range/tree/tree";
 import { CSS } from "@/platform/css";
@@ -248,7 +242,7 @@ const startShown = (when: HTMLElement): boolean => {
 };
 
 /** The start of a range and how long it ran, or how long it has run so far. */
-const When = ({ range }: { range: ranger.Range }): ReactElement => {
+export const When = ({ range }: { range: ranger.Range }): ReactElement => {
   const now = Ranger.useClock(range.timeRange);
   const { start, end } = range.timeRange.makeValid();
   const stage = Ranger.getStage(range.timeRange, now);
@@ -287,7 +281,12 @@ const When = ({ range }: { range: ranger.Range }): ReactElement => {
     );
   else
     span = (
-      <Text.Text level="small" color={8} className={CSS.BE("range-item", "span")}>
+      <Text.Text
+        level="small"
+        color={8}
+        variant="numeric"
+        className={CSS.BE("range-item", "span")}
+      >
         {start.span(end).toString("semantic")}
       </Text.Text>
     );
@@ -305,7 +304,12 @@ const When = ({ range }: { range: ranger.Range }): ReactElement => {
         className={CSS.BE("range-item", "when")}
       >
         {/* A range with no start keeps the empty column, so the columns line up. */}
-        <Text.Text level="small" color={9} className={CSS.BE("range-item", "start")}>
+        <Text.Text
+          level="small"
+          color={9}
+          variant="numeric"
+          className={CSS.BE("range-item", "start")}
+        >
           {hasStart && (
             <>
               <span className={CSS.BE("range-item", "start-full")}>{full}</span>

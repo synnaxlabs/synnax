@@ -11,7 +11,14 @@
 import { compare, filter } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import { type Cursor, type Device, keyZ, type Where } from "@/ni/device/types.gen";
+import {
+  type Cursor,
+  type Device,
+  keyZ,
+  type Order,
+  type OrderField,
+  type Where,
+} from "@/ni/device/types.gen";
 import { rack } from "@/rack";
 
 /**
@@ -25,12 +32,17 @@ export const matches = (record: Device, where?: Where): boolean => {
   if (where.key != null && !filter.matchesSet(where.key, record.key)) return false;
   if (where.name != null && !filter.matchesString(where.name, record.name))
     return false;
-  if (where.serial != null && !filter.matchesString(where.serial, record.serial))
+  if (
+    where.serial != null &&
+    (record.serial == null || !filter.matchesString(where.serial, record.serial))
+  )
     return false;
   if (
     where.resourceName != null &&
     !filter.matchesString(where.resourceName, record.resourceName)
   )
+    return false;
+  if (where.alias != null && !filter.matchesString(where.alias, record.alias))
     return false;
   if (where.model != null && !filter.matchesString(where.model, record.model))
     return false;
@@ -50,6 +62,7 @@ export const serverComputed = (where?: Where): boolean =>
     where.name?.regex != null ||
     where.serial?.regex != null ||
     where.resourceName?.regex != null ||
+    where.alias?.regex != null ||
     where.model?.regex != null);
 
 const inputs = {
@@ -61,6 +74,8 @@ const inputs = {
   serial: filter.stringInputZ.exactOptional(),
   /** resourceName selects by resource_name. */
   resourceName: filter.stringInputZ.exactOptional(),
+  /** alias selects by alias. */
+  alias: filter.stringInputZ.exactOptional(),
   /** model selects by model. */
   model: filter.stringInputZ.exactOptional(),
   /** rack selects by rack. */
@@ -110,22 +125,56 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
         "name",
         "serial",
         "resourceName",
+        "alias",
         "model",
         "rack",
       ]),
     );
 
-/** @returns the position of record in key order. */
-export const cursor = (record: Device): Cursor => ({ key: record.key });
+/** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
+export const LIST_FIELDS: readonly string[] = [
+  "key",
+  "rack",
+  "name",
+  "serial",
+  "resource_name",
+  "alias",
+  "model",
+  "chassis",
+];
 
 /**
- * Orders two positions by key, as the Core walks them.
+ * @returns the position of record in order, or in storage order when order is absent.
+ */
+export const cursor = (record: Device, order?: Order): Cursor => {
+  if (order == null) return { key: record.key };
+  switch (order.field) {
+    case "name":
+      return { key: record.key, name: record.name };
+  }
+};
+
+const compareValues = (field: OrderField, a: Cursor, b: Cursor): number => {
+  switch (field) {
+    case "name":
+      if (a.name == null || b.name == null) throw new Error("a cursor has no name");
+      return compare.text(a.name, b.name);
+  }
+};
+
+/**
+ * Orders two positions as the Core walks them: by the order's field, then in storage
+ * order, or in storage order alone when order is absent.
  *
  * @returns a negative number if a comes before b, a positive number if after, and 0 if
  * they are the same position.
+ * @throws {Error} if a or b holds no value for the order's field.
  */
-export const compareCursors = (a: Cursor, b: Cursor): number =>
-  compare.uuids(a.key, b.key);
+export const compareCursors = (a: Cursor, b: Cursor, order?: Order): number => {
+  if (order == null) return compare.uuids(a.key, b.key);
+  const c = compareValues(order.field, a, b) || compare.uuids(a.key, b.key);
+  return order.descending ? -c : c;
+};
 
 /**
  * shortcutZ reads a key, a name, or a list of either into a request whose where holds

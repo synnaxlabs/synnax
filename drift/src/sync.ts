@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Dispatch, type PayloadAction } from "@reduxjs/toolkit";
+import type { Dispatch, PayloadAction } from "@reduxjs/toolkit";
 import { dimensions, unique } from "@synnaxlabs/x";
 
 import { group, groupEnd, log } from "@/debug";
-import { type MainChecker, type Manager, type Properties } from "@/runtime";
+import type { MainChecker, Manager, Properties } from "@/runtime";
 import {
   closeWindow,
   type CloseWindowPayload,
@@ -270,9 +270,8 @@ const syncMain = async (
   if (isMain && removed.length > 0)
     for (const label of removed) {
       log(debug, "syncMain", "closing", label);
-      // Close all other windows. It's important to note that we aren't
-      // actually removing these windows from state. This is because we
-      // may persist old window state when we restart the main window.
+      // Close all other windows. This does not remove them from state, as old window
+      // state may persist when the main window restarts.
       if (label === MAIN_WINDOW)
         await Promise.all(
           Object.keys(next.windows)

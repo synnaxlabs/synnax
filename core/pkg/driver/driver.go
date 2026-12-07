@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package driver runs the embedded C++ Driver as a subprocess of the Core. It starts
+// the Driver, pipes its logs into the Core, and stops it when the Core shuts down.
 package driver
 
 import (
@@ -42,26 +44,27 @@ import (
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
 
-// trustAnchorFileName is the file in the Driver's working directory that holds the
+// trustAnchorFilename is the file in the Driver's working directory that holds the
 // certificates it verifies the Core against.
-const trustAnchorFileName = "trust-anchors.pem"
+const trustAnchorFilename = "trust-anchors.pem"
 
 // grpcRootsEnv is the gRPC environment variable that replaces the system trust store
 // with a PEM file.
 const grpcRootsEnv = "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH"
 
-// stateFileName is the file in the Driver's working directory that holds its persisted
+// stateFilename is the file in the Driver's working directory that holds its persisted
 // state. Without it, the Driver uses a machine-wide directory that the Core's user may
 // not be able to write and that other Drivers on the host share.
-const stateFileName = "state.json"
+const stateFilename = "state.json"
 
-const configFileName = "config.json"
+const configFilename = "config.json"
 
-const keyFileName = "embedded-driver-key"
+const keyFilename = "embedded-driver-key"
 
 const apiKeyName = "Embedded Driver"
 
@@ -124,6 +127,9 @@ type Config struct {
 	// RestartHealthyUptime is the minimum run time after which an exit is treated as a
 	// healthy run rather than a crash loop, resetting the restart counter.
 	RestartHealthyUptime time.Duration `json:"-"`
+	// PipeRestartInterval is how long the Core waits before it restarts a reader of the
+	// Driver's output that panicked. Core-side only, not forwarded to the Driver.
+	PipeRestartInterval time.Duration `json:"-"`
 	// TaskOpTimeout sets the duration before reporting stuck task operations.
 	TaskOpTimeout time.Duration `json:"task_op_timeout"`
 	// TaskPollInterval sets the interval between task timeout checks.
@@ -136,12 +142,15 @@ type Config struct {
 	KeyDirname string `json:"-"`
 	// RackKey is the key of the rack that the Driver logs in as.
 	RackKey rack.Key `json:"rack_key"`
+	// SecretsDir is the absolute path of the secrets folder of the rack, which the
+	// Driver reads file secrets from. Empty for none.
+	SecretsDir string `json:"secrets_dir"`
 	// TaskWorkerCount sets the number of worker threads for task operations.
 	TaskWorkerCount uint8 `json:"task_worker_count"`
 }
 
 func (c Config) format(apiKey string) map[string]any {
-	return map[string]any{
+	formatted := map[string]any{
 		"connection": map[string]any{
 			"host":    c.Address.Host(),
 			"port":    c.Address.Port(),
@@ -162,6 +171,10 @@ func (c Config) format(apiKey string) map[string]any {
 		"integrations": c.Integrations,
 		"debug":        *c.Debug,
 	}
+	if c.SecretsDir != "" {
+		formatted["secrets_dir"] = c.SecretsDir
+	}
+	return formatted
 }
 
 // ErrNotLoaded marks the error of a Driver that exited before any of its processes
@@ -170,15 +183,20 @@ func (c Config) format(apiKey string) map[string]any {
 var ErrNotLoaded = errors.New("embedded Driver did not load")
 
 var (
-	_               config.Config[Config] = Config{}
-	AllIntegrations                       = []string{
+	_ config.Config[Config] = Config{}
+	// AllIntegrations are the integrations that the embedded Driver runs by default.
+	AllIntegrations = []string{
 		"arc",
 		"ethercat",
+		"file",
 		"http",
 		"labjack",
 		"modbus",
 		"ni",
 		"opc",
+		"serial",
+		"tcp",
+		"udp",
 	}
 )
 
@@ -193,6 +211,7 @@ func defaultConfig() Config {
 		RestartBaseInterval:  2 * time.Second,
 		RestartMaxRetries:    100,
 		RestartHealthyUptime: time.Minute,
+		PipeRestartInterval:  time.Second,
 		TaskOpTimeout:        time.Second * 60,
 		TaskPollInterval:     time.Second * 1,
 		TaskShutdownTimeout:  time.Second * 30,
@@ -210,6 +229,7 @@ func (c Config) Override(other Config) Config {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.License = override.Nil(c.License, other.License)
 	c.KeyDirname = override.String(c.KeyDirname, other.KeyDirname)
+	c.SecretsDir = override.String(c.SecretsDir, other.SecretsDir)
 	c.Integrations = override.Slice(c.Integrations, other.Integrations)
 	c.Insecure = override.Nil(c.Insecure, other.Insecure)
 	c.TrustAnchorsPEM = override.Slice(c.TrustAnchorsPEM, other.TrustAnchorsPEM)
@@ -232,6 +252,9 @@ func (c Config) Override(other Config) Config {
 	c.RestartMaxRetries = override.Numeric(c.RestartMaxRetries, other.RestartMaxRetries)
 	c.RestartHealthyUptime = override.Numeric(
 		c.RestartHealthyUptime, other.RestartHealthyUptime,
+	)
+	c.PipeRestartInterval = override.Numeric(
+		c.PipeRestartInterval, other.PipeRestartInterval,
 	)
 	return c
 }
@@ -257,6 +280,12 @@ func (c Config) Validate() error {
 	v.NotEmptyString("binary_dirname", c.BinaryDirname)
 	v.NotNil("binary_fs", c.BinaryFS)
 	v.InBounds("task_worker_count", c.TaskWorkerCount, 1, 64)
+	v.Positive("pipe_restart_interval", c.PipeRestartInterval)
+	v.Ternary(
+		"secrets_dir",
+		c.SecretsDir != "" && !filepath.IsAbs(c.SecretsDir),
+		"must be an absolute path",
+	)
 	return v.Error()
 }
 
@@ -554,7 +583,7 @@ func (d *Driver) removeFiles(files []string) {
 	for _, f := range slices.Backward(files) {
 		if err := os.Remove(f); err != nil {
 			d.cfg.L.Error(
-				"failed to remove driver file",
+				"failed to remove Driver file",
 				zap.String("path", f),
 				zap.Error(err),
 			)
@@ -610,6 +639,7 @@ func (d *Driver) pipeOutput(
 			signal.WithKey(key),
 			signal.RecoverWithErrOnPanic(),
 			signal.WithRetryOnPanic(),
+			signal.WithBaseRetryInterval(d.cfg.PipeRestartInterval),
 		)
 	}
 	out.reads.Add(2)
@@ -710,6 +740,7 @@ func (d *Driver) resolveKey(ctx context.Context) (string, error) {
 			ctx,
 			d.cfg.RackKey.ResourceID(),
 			apiKeyName,
+			telem.TimeStampMax,
 		)
 		return err
 	}); err != nil {
@@ -756,7 +787,7 @@ func writeFileAtomic(path string, data []byte) error {
 
 func (d *Driver) workDir() string { return filepath.Join(d.cfg.ParentDirname, "driver") }
 
-func (d *Driver) keyPath() string { return filepath.Join(d.cfg.KeyDirname, keyFileName) }
+func (d *Driver) keyPath() string { return filepath.Join(d.cfg.KeyDirname, keyFilename) }
 
 // Close stops the Driver and waits for it to exit. It cancels the supervisor context,
 // which asks the subprocess to stop gracefully and escalates to a kill after
@@ -790,7 +821,7 @@ func (d *Driver) setupCmd(
 	}
 	var trustAnchorFile string
 	if len(d.cfg.TrustAnchorsPEM) > 0 && !*d.cfg.Insecure {
-		trustAnchorFile = filepath.Join(workDir, trustAnchorFileName)
+		trustAnchorFile = filepath.Join(workDir, trustAnchorFilename)
 		if err := os.WriteFile(
 			trustAnchorFile,
 			d.cfg.TrustAnchorsPEM,
@@ -804,7 +835,7 @@ func (d *Driver) setupCmd(
 	if err != nil {
 		return nil, tempFiles, err
 	}
-	cfgFile := filepath.Join(workDir, configFileName)
+	cfgFile := filepath.Join(workDir, configFilename)
 	if err = os.WriteFile(cfgFile, b, xfs.UserRW); err != nil {
 		return nil, tempFiles, err
 	}
@@ -820,7 +851,7 @@ func (d *Driver) setupCmd(
 	flags = append(
 		flags,
 		"--config", cfgFile,
-		"--state-file", filepath.Join(workDir, stateFileName),
+		"--state-file", filepath.Join(workDir, stateFilename),
 	)
 	cmd := exec.CommandContext(ctx, binary, flags...)
 	if trustAnchorFile != "" {

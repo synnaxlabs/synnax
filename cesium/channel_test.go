@@ -11,18 +11,25 @@ package cesium_test
 
 import (
 	"math"
-	"os"
-	"strconv"
+	"path"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
-	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Channel", Ordered, func() {
@@ -48,21 +55,19 @@ var _ = Describe("Channel", Ordered, func() {
 					},
 					Entry("ChannelKey has no datatype",
 						"data_type: required",
-						cesium.Channel{Name: "cat", Key: 9990, IsIndex: true},
-						cesium.Channel{Name: "dog", Key: 9991, Index: 9990},
+						cesium.Channel{Key: 9990, IsIndex: true},
+						cesium.Channel{Key: 9991, Index: 9990},
 					),
 					Entry(
 						"ChannelKey key already exists",
-						"cannot create channel [Isaac]<9992> because it already exists",
+						"channel <9992>: cannot create the channel because it already exists",
 						cesium.Channel{
-							Name:     "Bob",
 							Key:      9992,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						},
 						cesium.Channel{
 							Key:      9992,
-							Name:     "Isaac",
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						},
@@ -71,7 +76,6 @@ var _ = Describe("Channel", Ordered, func() {
 						"ChannelKey IsIndex - Non Int64 Series Variant",
 						"data_type: index channel must be of type timestamp",
 						cesium.Channel{
-							Name:     "Richard",
 							Key:      9993,
 							IsIndex:  true,
 							DataType: telem.Float32T,
@@ -81,13 +85,11 @@ var _ = Describe("Channel", Ordered, func() {
 						"ChannelKey IsIndex - LocalIndex non-zero",
 						"index: index channel cannot be indexed by another channel",
 						cesium.Channel{
-							Name:     "Feynman",
 							Key:      9995,
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
-							Name:     "Cavendish",
 							Key:      9996,
 							IsIndex:  true,
 							Index:    9995,
@@ -96,9 +98,8 @@ var _ = Describe("Channel", Ordered, func() {
 					),
 					Entry(
 						"ChannelKey has index - LocalIndex does not exist",
-						"index: index channel with key 9994 does not exist",
+						"index: channel <9994>: does not exist",
 						cesium.Channel{
-							Name:     "Laplatz",
 							Key:      9997,
 							Index:    9994,
 							DataType: telem.Float64T,
@@ -108,28 +109,24 @@ var _ = Describe("Channel", Ordered, func() {
 						"ChannelKey has no index",
 						"index: non-indexed channel must have an index",
 						cesium.Channel{
-							Name:     "Steinbeck",
 							Key:      9998,
 							DataType: telem.Float32T,
 						},
 					),
 					Entry(
 						"ChannelKey has index - provided index key is not an indexed channel",
-						"index: channel [Sarah]<9981> is not an index",
+						"index: channel <9981>: not an index",
 						cesium.Channel{
-							Name:     "Hemingway",
 							Key:      9980,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						},
 						cesium.Channel{
-							Name:     "Sarah",
 							Key:      9981,
 							DataType: telem.Float64T,
 							Index:    9980,
 						},
 						cesium.Channel{
-							Name:     "Kathy",
 							Key:      9982,
 							Index:    9981,
 							DataType: telem.Float32T,
@@ -159,7 +156,6 @@ var _ = Describe("Channel", Ordered, func() {
 						subDB := openDBOnFS(ctx, sub)
 						Expect(subDB.CreateChannel(ctx, cesium.Channel{
 							Key:      key,
-							Name:     "Lebron",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						})).To(Succeed())
@@ -180,13 +176,12 @@ var _ = Describe("Channel", Ordered, func() {
 					k1, k2, k3 = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
 					Expect(db.CreateChannel(ctx, []cesium.Channel{
 						{
-							Name:     "Christian",
 							Key:      k1,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						},
-						{Name: "Ben", Key: k2, DataType: telem.Uint32T, Index: k1},
-						{Name: "Bohmer", Key: k3, DataType: telem.Int8T, Index: k1},
+						{Key: k2, DataType: telem.Uint32T, Index: k1},
+						{Key: k3, DataType: telem.Int8T, Index: k1},
 					}...)).To(Succeed())
 				})
 				It("Should retrieve multiple channels", func(ctx SpecContext) {
@@ -215,51 +210,19 @@ var _ = Describe("Channel", Ordered, func() {
 							ctx,
 							cesium.Channel{
 								Key:      idx,
-								Name:     "var-lc-idx",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      data,
-								Name:     "var-lc-str",
 								Index:    idx,
 								DataType: telem.StringT,
 							},
 						)).To(Succeed())
 						ch := MustSucceed(db.RetrieveChannel(ctx, data))
 						Expect(ch.DataType).To(Equal(telem.StringT))
-						Expect(ch.Name).To(Equal("var-lc-str"))
 					},
 				)
-				It("Should rename a variable channel", func(ctx SpecContext) {
-					var (
-						idx  = GenerateChannelKey()
-						data = GenerateChannelKey()
-					)
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      idx,
-							Name:     "var-rn-idx",
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{
-							Key:      data,
-							Name:     "var-rn-str",
-							Index:    idx,
-							DataType: telem.StringT,
-						},
-					)).To(Succeed())
-					Expect(
-						db.RenameChannels(
-							ctx,
-							map[cesium.ChannelKey]string{data: "renamed"},
-						),
-					).To(Succeed())
-					ch := MustSucceed(db.RetrieveChannel(ctx, data))
-					Expect(ch.Name).To(Equal("renamed"))
-				})
 				It("Should delete a variable channel", func(ctx SpecContext) {
 					var (
 						idx  = GenerateChannelKey()
@@ -269,175 +232,397 @@ var _ = Describe("Channel", Ordered, func() {
 						ctx,
 						cesium.Channel{
 							Key:      idx,
-							Name:     "var-del-idx",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      data,
-							Name:     "var-del-str",
 							Index:    idx,
 							DataType: telem.StringT,
 						},
 					)).To(Succeed())
-					Expect(db.DeleteChannel(data)).To(Succeed())
+					Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 					Expect(
 						db.RetrieveChannel(ctx, data),
 					).Error().
 						To(MatchError(cesium.ErrChannelNotFound))
 				})
 			})
-
-			Describe("Rename", func() {
-				It(
-					"Should rename a channel into a different name while channel is being used",
-					func(ctx SpecContext) {
-						key := GenerateChannelKey()
-						Expect(
-							db.CreateChannel(
-								ctx,
-								cesium.Channel{
-									Key:      key,
-									Name:     "fermat",
-									DataType: telem.TimestampT,
-									IsIndex:  true,
-								},
-							),
-						).To(Succeed())
-						w := MustSucceed(
-							db.OpenWriter(
-								ctx,
-								cesium.WriterConfig{
-									Start:    0,
-									Channels: []cesium.ChannelKey{key},
-								},
-							),
-						)
-						series1 := telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14)
-						MustSucceed(
-							w.Write(
-								telem.MultiFrame(
-									[]cesium.ChannelKey{key},
-									[]telem.Series{series1},
-								),
-							),
-						)
-
-						Expect(
-							db.RenameChannels(
-								ctx,
-								map[cesium.ChannelKey]string{key: "laplace"},
-							),
-						).To(Succeed())
-						series2 := telem.NewSeriesSecondsTSV(20, 21, 22)
-						MustSucceed(
-							w.Write(
-								telem.MultiFrame(
-									[]cesium.ChannelKey{key},
-									[]telem.Series{series2},
-								),
-							),
-						)
-						Expect(w.Close()).To(Succeed())
-
-						ch := MustSucceed(db.RetrieveChannel(ctx, key))
-						Expect(ch.Name).To(Equal("laplace"))
-						f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
-						Expect(f.Count()).To(Equal(1))
-						Expect(
-							f.SeriesAt(0),
-						).To(telem.MatchWrittenSeries(telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 20, 21, 22)))
-
-						var (
-							subFS = MustSucceed(fs.Sub(strconv.Itoa(int(key))))
-							meta  = MustSucceed(subFS.Open("meta.json", os.O_RDONLY))
-							buf   = make([]byte, MustSucceed(meta.Stat()).Size())
-							newCh cesium.Channel
-						)
-
-						MustSucceed(meta.Read(buf))
-						Expect(meta.Close()).To(Succeed())
-
-						Expect(json.Codec.Decode(buf, &newCh)).To(Succeed())
-						Expect(newCh.Name).To(Equal("laplace"))
-					},
-				)
-				It("Should correctly rename multiple channels", func(ctx SpecContext) {
-					key1 := GenerateChannelKey()
-					key2 := GenerateChannelKey()
-					key3 := GenerateChannelKey()
-					key4 := GenerateChannelKey()
-					Expect(
-						db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      key1,
-								Name:     "fermat",
-								IsIndex:  true,
-								DataType: telem.TimestampT,
-							},
-						),
-					).To(Succeed())
-					Expect(
-						db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      key2,
-								Name:     "laplace",
-								Index:    key1,
-								DataType: telem.Float32T,
-							},
-						),
-					).To(Succeed())
-					Expect(
-						db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      key3,
-								Name:     "newton",
-								IsIndex:  true,
-								DataType: telem.TimestampT,
-							},
-						),
-					).To(Succeed())
-					Expect(
-						db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      key4,
-								Name:     "descartes",
-								Virtual:  true,
-								DataType: telem.StringT,
-							},
-						),
-					).To(Succeed())
-
-					Expect(db.RenameChannels(ctx, map[cesium.ChannelKey]string{
-						key1: "newton2",
-						key2: "fermat3",
-						key3: "laplace4",
-						key4: "descartes5",
-					})).To(Succeed())
-
-					ch := MustSucceed(db.RetrieveChannel(ctx, key1))
-					Expect(ch.Name).To(Equal("newton2"))
-					ch = MustSucceed(db.RetrieveChannel(ctx, key2))
-					Expect(ch.Name).To(Equal("fermat3"))
-					ch = MustSucceed(db.RetrieveChannel(ctx, key3))
-					Expect(ch.Name).To(Equal("laplace4"))
-					ch = MustSucceed(db.RetrieveChannel(ctx, key4))
-					Expect(ch.Name).To(Equal("descartes5"))
-				})
-				It("Should error if the channel is not found", func(ctx SpecContext) {
-					key := GenerateChannelKey()
-					Expect(
-						db.RenameChannels(
-							ctx,
-							map[cesium.ChannelKey]string{key: "new_name"},
-						),
-					).To(MatchError(cesium.ErrChannelNotFound))
-				})
-			})
 		})
 	}
+})
+
+var _ = Describe("Channel after a crash", func() {
+	index := cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT}
+	DescribeTable(
+		"Should keep each channel that CreateChannel created",
+		func(ctx SpecContext, crash fault.CrashConfig) {
+			disk := MustSucceed(fault.New(fault.Config{}))
+			db := mustOpenDBOnFS(ctx, disk)
+			Expect(db.CreateChannel(
+				ctx,
+				index,
+				cesium.Channel{Key: 2, Index: 1, DataType: telem.Float32T},
+				cesium.Channel{Key: 3, Index: 1, DataType: telem.Int64T},
+			)).To(Succeed())
+			created := MustSucceed(db.RetrieveChannels(ctx, 1, 2, 3))
+			recovered := mustOpenDBOnFS(ctx, MustSucceed(disk.Crash(crash)))
+			Expect(recovered.RetrieveChannels(ctx, 1, 2, 3)).To(Equal(created))
+		},
+		Entry(
+			"when the crash keeps no change that is not durable",
+			fault.CrashConfig{},
+		),
+		Entry(
+			"when the crash keeps each directory entry but no data that is not durable",
+			fault.CrashConfig{EntrySurvivalRate: 1},
+		),
+	)
+	It(
+		"Should make an index durable before a channel that names it",
+		func(ctx SpecContext) {
+			disk := MustSucceed(fault.New(fault.Config{}))
+			var (
+				armed atomic.Bool
+				// image is the disk after a crash at the first root sync of the create.
+				image *fault.FS
+			)
+			db := mustOpenDBOnFS(ctx, rootSyncFS{
+				FS:    disk,
+				syncs: &atomic.Int32{},
+				synced: func(dir string) {
+					if dir == "" && armed.Load() && image == nil {
+						image = MustSucceed(disk.Crash(fault.CrashConfig{}))
+					}
+				},
+			})
+			armed.Store(true)
+			Expect(db.CreateChannel(
+				ctx,
+				index,
+				cesium.Channel{Key: 2, Index: 1, DataType: telem.Float32T},
+			)).To(Succeed())
+			recovered := mustOpenDBOnFS(ctx, image)
+			Expect(recovered.RetrieveChannel(ctx, 1)).
+				To(Equal(MustSucceed(db.RetrieveChannel(ctx, 1))))
+			Expect(recovered.RetrieveChannel(ctx, 2)).Error().
+				To(MatchError(cesium.ErrChannelNotFound))
+		},
+	)
+	DescribeTable(
+		"Should write no channel that names an index whose write fails",
+		func(ctx SpecContext, failedSync int) {
+			disk := MustSucceed(fault.New(fault.Config{}))
+			var dataSynced atomic.Bool
+			db := mustOpenDBOnFS(ctx, rootSyncFS{
+				FS:    disk,
+				syncs: &atomic.Int32{},
+				synced: func(dir string) {
+					if dir == "2" {
+						dataSynced.Store(true)
+					}
+				},
+			})
+			Expect(disk.Arm(fault.Config{SyncErrorAt: uint64(failedSync)})).
+				To(Succeed())
+			Expect(db.CreateChannel(
+				ctx,
+				index,
+				cesium.Channel{Key: 2, Index: 1, DataType: telem.Float32T},
+			)).To(MatchError(syscall.EIO))
+			Expect(dataSynced.Load()).To(BeFalse())
+		},
+		Entry("at the sync of its metadata file", 1),
+		Entry("at the sync of the root after it", 3),
+	)
+	It("Should keep the channels created before one that fails", func(ctx SpecContext) {
+		disk := MustSucceed(fault.New(fault.Config{}))
+		db := mustOpenDBOnFS(ctx, disk)
+		Expect(db.CreateChannel(ctx, index, index)).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("already exists")),
+		))
+		created := MustSucceed(db.RetrieveChannel(ctx, 1))
+		recovered := mustOpenDBOnFS(ctx, MustSucceed(disk.Crash(fault.CrashConfig{})))
+		Expect(recovered.RetrieveChannel(ctx, 1)).To(Equal(created))
+	})
+	// indexChannels returns n index channels with the keys 1 to n.
+	indexChannels := func(n int) []cesium.Channel {
+		channels := make([]cesium.Channel, n)
+		for i := range channels {
+			channels[i] = cesium.Channel{
+				Key:      cesium.ChannelKey(i + 1),
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			}
+		}
+		return channels
+	}
+	It("Should keep each channel of a create of many channels", func(ctx SpecContext) {
+		disk := MustSucceed(fault.New(fault.Config{}))
+		db := mustOpenDBOnFS(ctx, disk)
+		channels := indexChannels(300)
+		Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
+		keys := lo.Map(channels, func(c cesium.Channel, _ int) cesium.ChannelKey {
+			return c.Key
+		})
+		created := MustSucceed(db.RetrieveChannels(ctx, keys...))
+		recovered := mustOpenDBOnFS(ctx, MustSucceed(disk.Crash(fault.CrashConfig{})))
+		Expect(recovered.RetrieveChannels(ctx, keys...)).To(Equal(created))
+	})
+	It(
+		"Should keep only the channels before the first whose write fails",
+		func(ctx SpecContext) {
+			disk := MustSucceed(fault.New(fault.Config{SyncErrorAt: 21}))
+			db := mustOpenDBOnFS(ctx, disk)
+			channels := indexChannels(20)
+			Expect(db.CreateChannel(ctx, channels...)).To(MatchError(syscall.EIO))
+			var created []cesium.Channel
+			for _, c := range channels {
+				if ch, err := db.RetrieveChannel(ctx, c.Key); err == nil {
+					created = append(created, ch)
+				}
+			}
+			Expect(len(created)).To(BeNumerically("<", len(channels)))
+			recovered := mustOpenDBOnFS(
+				ctx,
+				MustSucceed(disk.Crash(fault.CrashConfig{})),
+			)
+			for i, c := range channels {
+				if i < len(created) {
+					Expect(created[i].Key).To(Equal(c.Key))
+					Expect(recovered.RetrieveChannel(ctx, c.Key)).To(Equal(created[i]))
+					continue
+				}
+				Expect(recovered.RetrieveChannel(ctx, c.Key)).Error().
+					To(MatchError(cesium.ErrChannelNotFound))
+			}
+		},
+	)
+})
+
+// rootSyncFS counts the syncs of the root directory of the file system that it wraps.
+// It calls synced, when it is not nil, with the path of each directory that it syncs,
+// after the sync.
+type rootSyncFS struct {
+	fs.FS
+	dir    string
+	syncs  *atomic.Int32
+	synced func(dir string)
+}
+
+func (f rootSyncFS) Sub(name string) (fs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	f.FS, f.dir = sub, path.Join(f.dir, name)
+	return f, err
+}
+
+func (f rootSyncFS) SyncDir(name string) error {
+	dir := path.Join(f.dir, name)
+	if dir == "" {
+		f.syncs.Add(1)
+	}
+	err := f.FS.SyncDir(name)
+	if f.synced != nil {
+		f.synced(dir)
+	}
+	return err
+}
+
+var _ = Describe("Channel root sync", func() {
+	index := cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT}
+	DescribeTable(
+		"Should sync the root when CreateChannel creates a channel",
+		func(ctx SpecContext, result types.GomegaMatcher, syncs int, ch ...cesium.Channel) {
+			counted := &atomic.Int32{}
+			db := mustOpenDBOnFS(ctx, rootSyncFS{FS: fs.NewMem(), syncs: counted})
+			before := counted.Load()
+			Expect(db.CreateChannel(ctx, ch...)).To(result)
+			Expect(counted.Load() - before).To(BeEquivalentTo(syncs))
+		},
+		Entry("and not for no channels", Succeed(), 0),
+		Entry(
+			"and not for a first channel that fails",
+			MatchError(validate.ErrValidation),
+			0,
+			cesium.Channel{Key: 2, DataType: telem.Float32T},
+		),
+		Entry(
+			"once for channels that name no index of the call",
+			Succeed(),
+			1,
+			index,
+			cesium.Channel{Key: 2, IsIndex: true, DataType: telem.TimestampT},
+		),
+		Entry(
+			"twice for an index and a channel that names it",
+			Succeed(),
+			2,
+			index,
+			cesium.Channel{Key: 2, Index: 1, DataType: telem.Float32T},
+			cesium.Channel{Key: 3, Index: 1, DataType: telem.Int64T},
+		),
+		Entry(
+			"once for the channels before one that fails",
+			MatchError(validate.ErrValidation),
+			1,
+			index,
+			index,
+		),
+	)
+})
+
+// syncHold holds each file sync from its arm until its release.
+type syncHold struct {
+	armed   atomic.Bool
+	once    sync.Once
+	held    chan struct{}
+	release chan struct{}
+}
+
+func (h *syncHold) wait() {
+	if !h.armed.Load() {
+		return
+	}
+	h.once.Do(func() { close(h.held) })
+	<-h.release
+}
+
+// holdSyncFS holds the file syncs of the file system that it wraps with h, except the
+// syncs of the delete intents, so a Delete does not wait for the hold.
+type holdSyncFS struct {
+	fs.FS
+	h *syncHold
+}
+
+func (f holdSyncFS) Sub(name string) (fs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	return holdSyncFS{FS: sub, h: f.h}, err
+}
+
+func (f holdSyncFS) Open(name string, flag int) (fs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil {
+		return nil, err
+	}
+	if name == "delete-intents" {
+		return file, nil
+	}
+	return holdSyncFile{File: file, h: f.h}, nil
+}
+
+type holdSyncFile struct {
+	fs.File
+	h *syncHold
+}
+
+func (f holdSyncFile) Sync() error {
+	f.h.wait()
+	return f.File.Sync()
+}
+
+var _ = Describe("Channel create", func() {
+	It("Should open a created channel with no read of the metadata that it wrote",
+		func(ctx SpecContext) {
+			bad := &badMetaRead{dir: "1", bytes: []byte("{")}
+			db := mustOpenDBOnFS(ctx, bad.wrap(fs.NewMem()))
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+			)).To(Succeed())
+			Expect(bad.done.Load()).To(BeFalse())
+			Expect(db.RetrieveChannel(ctx, 1)).To(HaveField("IsIndex", BeTrue()))
+		})
+
+	It("Should serve other calls while it syncs its files", func(ctx SpecContext) {
+		h := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
+		disk := MustSucceed(fault.New(fault.Config{}))
+		db := mustOpenDBOnFS(ctx, holdSyncFS{FS: disk, h: h})
+		// Cleanups run last first, so a failed spec releases the hold before it closes
+		// db, which waits for the held create.
+		release := sync.OnceFunc(func() { close(h.release) })
+		DeferCleanup(release)
+		index := cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT}
+		data := cesium.Channel{Key: 2, Index: 1, DataType: telem.Float32T}
+		Expect(db.CreateChannel(ctx, index)).To(Succeed())
+		h.armed.Store(true)
+		created := make(chan error, 1)
+		go func() { created <- db.CreateChannel(ctx, data) }()
+		Eventually(h.held).Should(BeClosed())
+		retrieved := make(chan error, 1)
+		go func() {
+			_, err := db.RetrieveChannel(ctx, index.Key)
+			retrieved <- err
+		}()
+		Eventually(retrieved).Should(Receive(BeNil()))
+		Expect(db.RetrieveChannel(ctx, data.Key)).Error().
+			To(MatchError(cesium.ErrChannelNotFound))
+		again := make(chan error, 1)
+		go func() { again <- db.CreateChannel(ctx, data) }()
+		Eventually(again).Should(Receive(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("already exists")),
+		)))
+		release()
+		Eventually(created).Should(Receive(BeNil()))
+		Expect(db.RetrieveChannel(ctx, data.Key)).To(HaveField("Index", index.Key))
+	})
+	It("Should fail a create whose index goes while it syncs", func(ctx SpecContext) {
+		h := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
+		disk := MustSucceed(fault.New(fault.Config{}))
+		db := mustOpenDBOnFS(ctx, holdSyncFS{FS: disk, h: h})
+		// Cleanups run last first, so a failed spec releases the hold before it closes
+		// db, which waits for the held create.
+		release := sync.OnceFunc(func() { close(h.release) })
+		DeferCleanup(release)
+		index := cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT}
+		Expect(db.CreateChannel(ctx, index)).To(Succeed())
+		h.armed.Store(true)
+		created := make(chan error, 1)
+		go func() {
+			created <- db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: 2, Index: 1, DataType: telem.Float32T},
+			)
+		}()
+		Eventually(h.held).Should(BeClosed())
+		Expect(db.Delete([]cesium.ChannelKey{index.Key})).To(Succeed())
+		release()
+		Eventually(created).Should(Receive(SatisfyAll(
+			MatchError(query.ErrNotFound),
+			MatchError(ContainSubstring("does not exist")),
+		)))
+		Expect(disk.Exists("2")).To(BeFalse())
+		// An empty directory of the deleted index would stop this Open.
+		image := MustSucceed(disk.Crash(fault.CrashConfig{EntrySurvivalRate: 1}))
+		reopened := mustOpenDBOnFS(ctx, image)
+		Expect(reopened.RetrieveChannel(ctx, 2)).Error().
+			To(MatchError(cesium.ErrChannelNotFound))
+	})
+	It(
+		"Should make Close wait for a create that syncs its files",
+		func(ctx SpecContext) {
+			h := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
+			disk := MustSucceed(fault.New(fault.Config{}))
+			db := openDBOnFS(ctx, holdSyncFS{FS: disk, h: h})
+			release := sync.OnceFunc(func() { close(h.release) })
+			DeferCleanup(release)
+			h.armed.Store(true)
+			created := make(chan error, 1)
+			go func() {
+				created <- db.CreateChannel(
+					ctx,
+					cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+				)
+			}()
+			Eventually(h.held).Should(BeClosed())
+			closed := make(chan error, 1)
+			go func() { closed <- db.Close() }()
+			Consistently(closed, 100*time.Millisecond).ShouldNot(Receive())
+			release()
+			Eventually(created).Should(Receive(MatchError(cesium.ErrDBClosed)))
+			Eventually(closed).Should(Receive(BeNil()))
+			Expect(disk.Exists("1")).To(BeFalse())
+		},
+	)
 })

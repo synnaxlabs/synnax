@@ -29,7 +29,8 @@ Per-runner channels, written on change:
     <runner>_gh_state      bool on gh_state_time: the last gh_cmd sent
 
 Pool channels (pools.py), int32, written on change. <pool> is one of ubuntu_build,
-ubuntu_test, win_build, win_test, macos_build, and total. On runner_pool_time:
+ubuntu_cpp, ubuntu_test, win_build, win_test, macos_build, and total. On
+runner_pool_time:
 
     runner_<pool>_queued      jobs waiting
     runner_<pool>_busy        runners on a job
@@ -67,17 +68,18 @@ checked against GH_WEBHOOK_SECRET; steps are polled from five running runs per
 cycle, and the queue is rebuilt from the API every 5 minutes. Runner names and labels
 persist in registry.json so a removed runner keeps reporting.
 
-Scaler (scaler.py): starts stopped runners when jobs queue in their pool, drains
-runners idle past --idle-cooldown (1 min), and once a drained runner is offline,
-deletes its GitHub registration and stops its instance. An offline runner counts as
-idle when it is drained or its instance is up longer than --boot-grace (4 min).
---scale sets the start state (enabled); runner_scaler_cmd switches it at runtime,
-runner_scaler_enabled beats the state, runner_scaler_log carries its log.
+Scaler (scaler.py): starts stopped runners when jobs queue in their pool, deletes the
+GitHub registration of runners idle past --idle-cooldown (1 min) and drains them, and
+once a drained runner is offline, deletes its registration again and stops its instance.
+An offline runner counts as idle when it is drained or its instance is up longer than
+--boot-grace (4 min). --scale sets the start state (enabled); runner_scaler_cmd switches
+it at runtime, runner_scaler_enabled beats the state, runner_scaler_history stores its
+log on runner_scaler_history_time.
 
 Seats (seats.py): starts a stopped agent or review seat when a job that asks for its
 labels queues, or when such a job waits FULL_AFTER while every up seat is busy, on a
 login it picks (logins.py). The scaler switch holds these starts too, and they log to
-runner_scaler_log.
+runner_scaler_history.
 
 Gate (gate.py): fans global_gh_cmd out to every <runner>_gh_cmd, disconnecting the
 fleet from GitHub without stopping instances. --gh sets the start state (enabled);
@@ -499,7 +501,9 @@ def main() -> None:
         log=Log(client=client, channels=channels, channel=GATE_LOG),
         enabled=args.gh == "enabled",
     )
-    scaler_log = Log(client=client, channels=channels, channel=SCALER_LOG)
+    scaler_log = Log(
+        client=client, channels=channels, channel=SCALER_LOG, persisted=True
+    )
     scaler = Scaler(
         client=client,
         cooldown=args.idle_cooldown,

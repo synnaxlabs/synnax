@@ -23,10 +23,10 @@ import { Access, Label, Status } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
 
 import { Explorer } from "@/feature/status/explorer";
-import { contextMenu } from "@/feature/status/list/ContextMenu";
+import { List as StatusList } from "@/feature/status/list";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
-import { type Nav } from "@/platform/nav";
+import type { Nav } from "@/platform/nav";
 import { Status as PlatformStatus } from "@/platform/status";
 import { Toolbar } from "@/platform/toolbar";
 import { Session } from "@/session";
@@ -54,7 +54,7 @@ const List = (): ReactElement => {
       value={selected}
       onChange={setSelected}
     >
-      <Menu.ContextMenu menu={contextMenu} {...menuProps} />
+      <Menu.ContextMenu menu={StatusList.contextMenu} {...menuProps} />
       <BaseList.Scroll full="y" onContextMenu={menuProps.open}>
         <BaseList.Items<status.Key> emptyContent={<NoStatuses />}>
           {listItem}
@@ -86,12 +86,7 @@ const ListItem = (props: BaseList.ItemProps<status.Key>) => {
             allowDoubleClick={false}
           />
         </Flex.Box>
-        <Telem.Text.TimeSpanSince
-          level="small"
-          format="semantic"
-          variant="code"
-          color={9}
-        >
+        <Telem.Text.TimeSpanSince level="small" format="semantic" color={9}>
           {time}
         </Telem.Text.TimeSpanSince>
       </Flex.Box>
@@ -151,7 +146,8 @@ export const TOOLBAR: Nav.Toolbar = {
   icon: <Icon.Status />,
   content: <Content />,
   tooltip: "Statuses",
-  trigger: ["S"],
+  name: "statuses",
+  keys: ["S"],
   initialSize: 300,
   sizeBounds: { lower: 175, upper: 400 },
   useVisible: () => Access.useRetrieveGranted(status.TYPE_RESOURCE_ID),

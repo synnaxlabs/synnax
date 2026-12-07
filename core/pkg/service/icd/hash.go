@@ -1,0 +1,76 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package icd
+
+import (
+	"encoding/json/v2"
+
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
+	"github.com/synnaxlabs/x/content"
+)
+
+// HashMessage writes to h the payload of the message of ic with key, and the value of
+// the entry of each word of its fields from enumerations, so an edit to its format or
+// to a value changes the hash. When ic lacks the message, it writes only that the
+// message is absent. It returns the error of WordValues.
+func HashMessage(
+	h *content.Hash,
+	ic ICD,
+	key MessageKey,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+) error {
+	m, ok := ic.Message(key)
+	h.Bool(ok)
+	if !ok {
+		return nil
+	}
+	b, err := json.Marshal(m.Payload, json.Deterministic(true))
+	if err != nil {
+		return err
+	}
+	h.Bytes(b)
+	jp, ok := m.Payload.Variant.(JSONPayload)
+	if !ok {
+		return nil
+	}
+	for _, f := range jp.Fields {
+		st := StatesOf(f)
+		if st == nil {
+			continue
+		}
+		values, err := WordValues(*st, enumerations)
+		if err != nil {
+			return err
+		}
+		for _, v := range values {
+			h.Float(v)
+		}
+	}
+	return nil
+}
+
+// HashedTables returns the tables of the records that the hash of an ICD message
+// depends on: ICDs, and the enumerations that their fields link.
+func HashedTables() []string { return []string{tableName, "enumeration"} }
+
+// HashFraming writes to h the framing of ic, so an edit to how ic splits a byte stream
+// changes the hash.
+func HashFraming(h *content.Hash, ic ICD) error {
+	h.Bool(ic.Framing != nil)
+	if ic.Framing == nil {
+		return nil
+	}
+	b, err := json.Marshal(*ic.Framing, json.Deterministic(true))
+	if err != nil {
+		return err
+	}
+	h.Bytes(b)
+	return nil
+}

@@ -46,9 +46,8 @@ func NewRoot(resolver symbol.Resolver, extras ...symbol.Symbol) *symbol.Symbol {
 // which PathError has no Unwrap for, so MatchError(validate.ErrValidation) misses it.
 func BeAValidationPathError() types.GomegaMatcher {
 	return gomega.MatchError(func(err error) bool {
-		var pathErr validate.PathError
-		return errors.As(err, &pathErr) &&
-			errors.Is(pathErr.Err, validate.ErrValidation)
+		pathErr, ok := errors.AsType[validate.PathError](err)
+		return ok && errors.Is(pathErr.Err, validate.ErrValidation)
 	}, "be a validation path error")
 }
 
@@ -113,6 +112,21 @@ func (r StaticResolver) Resolve(
 		}
 	}
 	return nil, errors.Wrapf(query.ErrNotFound, "symbol %s not found", name)
+}
+
+// ResolveKey looks up the entry whose ID is key by scanning the slice. It returns
+// query.ErrNotFound (wrapped) when no entry has the key.
+func (r StaticResolver) ResolveKey(
+	_ context.Context,
+	key uint32,
+) (*symbol.Symbol, error) {
+	for i := range r {
+		if uint32(r[i].ID) == key {
+			sym := r[i]
+			return &sym, nil
+		}
+	}
+	return nil, errors.Wrapf(query.ErrNotFound, "symbol with key %d not found", key)
 }
 
 // Search returns entries whose name has the given prefix or is within a

@@ -15,7 +15,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Access, Ranger } from "@synnaxlabs/pluto";
-import { type ReactElement, type ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { ContextMenu as Base } from "@/platform/context-menu";
 import { Framer } from "@/platform/framer";
@@ -31,11 +31,16 @@ import { useCreateModal } from "@/platform/range/useCreateModal";
 import { useOpen } from "@/platform/range/useOpen";
 import { Session } from "@/session";
 
+/** An item of the range menu that a surface can replace with its own. */
+export type MenuItemKey = "open" | "plot";
+
 export interface ContextMenuProps {
   /** The keys of the ranges the menu acts on. */
   keys: ranger.Key[];
   /** Items the surface puts first, such as the action a click on the range does. */
   primaryMenuItems?: ReactNode;
+  /** Items the menu leaves out because the primary items of the surface do the same. */
+  replacedItems?: readonly MenuItemKey[];
   /** Edits the name of the range in place. Without it, Rename is absent. */
   onRename?: (range: ranger.Range) => void;
   /** Starts a child of the range in place. Without it, the create form opens. */
@@ -48,10 +53,13 @@ export interface ContextMenuProps {
   extraMenuItems?: ReactNode;
 }
 
+const NO_ITEMS: readonly MenuItemKey[] = [];
+
 /** The menu for ranges, wherever a range shows: lists, the overview, and plots. */
 export const ContextMenu = ({
   keys,
   primaryMenuItems,
+  replacedItems = NO_ITEMS,
   onRename,
   onStartChild,
   onNext,
@@ -92,10 +100,9 @@ export const ContextMenu = ({
     }, "Failed to delete range");
   const handleCSV = () => {
     if (onDownloadCSV != null) return onDownloadCSV(ranges);
-    if (single == null) return;
     openCSV({
-      timeRange: single.timeRange,
-      name: single.name,
+      timeRanges: ranges.map((r) => r.timeRange),
+      name: single?.name ?? `${ranges.length} ranges`,
       channels: [],
       icon: <Icon.Range />,
     });
@@ -110,7 +117,7 @@ export const ContextMenu = ({
   return (
     <Base.Menu>
       {primaryMenuItems}
-      {single != null && (
+      {single != null && !replacedItems.includes("open") && (
         <Menu.Item itemKey="open" onClick={() => open(single.key)}>
           <Icon.Details />
           Open
@@ -118,11 +125,19 @@ export const ContextMenu = ({
       )}
       {canPlot && (
         <>
-          <Menu.Item itemKey="plot" onClick={() => plot(keys)}>
-            <Icon.LinePlot />
-            Plot
-          </Menu.Item>
+          {!replacedItems.includes("plot") && (
+            <Menu.Item itemKey="plot" onClick={() => plot(keys)}>
+              <Icon.LinePlot />
+              Plot
+            </Menu.Item>
+          )}
           <AddToPlot ranges={ranges} />
+          {ranges.length > 1 && (
+            <Menu.Item itemKey="compare" onClick={() => plot(keys, "relative")}>
+              <Icon.Align.Left />
+              Compare
+            </Menu.Item>
+          )}
         </>
       )}
       <Menu.Divider />
@@ -185,12 +200,10 @@ export const ContextMenu = ({
       )}
       <Menu.Divider />
       <Copy ranges={ranges} />
-      {(single != null || onDownloadCSV != null) && (
-        <Menu.Item itemKey="csv" onClick={handleCSV}>
-          <Icon.CSV />
-          Download as CSV
-        </Menu.Item>
-      )}
+      <Menu.Item itemKey="csv" onClick={handleCSV}>
+        <Icon.CSV />
+        Download as CSV
+      </Menu.Item>
       {extraMenuItems}
       <Menu.Divider />
       {canDelete && <Base.DeleteItem onClick={handleDelete} />}

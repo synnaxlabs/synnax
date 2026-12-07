@@ -25,7 +25,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -33,6 +35,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -47,22 +50,24 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// stack is a rack service and the services it depends on. Closing it closes all of
-// them.
+// stack is a running rack service and the services it depends on. Closing it stops the
+// rack service and closes all of them.
 type stack struct {
-	xio.MultiCloser
+	closer     xio.MultiCloser
+	stop       func()
 	rack       *rack.Service
 	status     *status.Service
 	group      *group.Service
 	driverRole role.Key
 }
 
-// openStack opens a rack service and its dependencies on db, as a Core start does. It
-// fills every dependency in cfg, and creates a Driver role when cfg has none.
+// openStack opens and runs a rack service and its dependencies on db, as a Core start
+// does. It fills every dependency in cfg, and creates a Driver role when cfg has none.
 func openStack(ctx context.Context, db *gorp.DB, cfg rack.ServiceConfig) stack {
 	GinkgoHelper()
 	g := MustSucceed(group.OpenService(ctx, group.ServiceConfig{
-		DB: db,
+		NameRules: channeltestutil.NameRules(),
+		DB:        db,
 	}))
 	lbl := MustSucceed(label.OpenService(ctx, label.ServiceConfig{
 		DB: db,
@@ -81,12 +86,18 @@ func openStack(ctx context.Context, db *gorp.DB, cfg rack.ServiceConfig) stack {
 	}
 	svc := MustSucceed(rack.OpenService(ctx, cfg))
 	return stack{
-		MultiCloser: xio.MultiCloser{g, lbl, stat, roles, svc},
-		rack:        svc,
-		status:      stat,
-		group:       g,
-		driverRole:  cfg.DriverRole,
+		closer:     xio.MultiCloser{g, lbl, stat, roles, svc},
+		stop:       StartRun(svc.Run),
+		rack:       svc,
+		status:     stat,
+		group:      g,
+		driverRole: cfg.DriverRole,
 	}
+}
+
+func (s stack) Close() error {
+	s.stop()
+	return s.closer.Close()
 }
 
 // hasDriverRole reports whether the rack with key holds the stack's Driver role.
@@ -99,6 +110,32 @@ func hasDriverRole(ctx context.Context, s stack, key rack.Key) bool {
 		Exec(ctx, s.rack.DB)).To(Succeed())
 	return r.Role == s.driverRole
 }
+
+var _ = Describe("Run", func() {
+	var (
+		db *gorp.DB
+		s  stack
+	)
+	BeforeEach(func(ctx SpecContext) {
+		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		s = openStack(ctx, db, rack.ServiceConfig{})
+	})
+	It("Should return an error when called twice", func(ctx SpecContext) {
+		DeferClose(s)
+		Expect(s.rack.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+	})
+	It("Should not close while Run runs", func() {
+		DeferClose(s)
+		Expect(s.rack.Close()).
+			To(MatchError(ContainSubstring("close called while Run runs")))
+	})
+	It("Should return an error when called after Close", func(ctx SpecContext) {
+		Expect(s.Close()).To(Succeed())
+		Expect(s.rack.Run(ctx)).
+			To(MatchError(ContainSubstring("run called after close")))
+	})
+})
 
 var _ = Describe("Driver role", func() {
 	It("Should give a new rack the Driver role", func(ctx SpecContext) {
@@ -175,6 +212,39 @@ func retrieveStatusTx(
 	}
 	return s, nil
 }
+
+var _ = Describe("Dependents", func() {
+	It("Should return the status and the tasks of a rack", func(ctx SpecContext) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		s := DeferClose(openStack(ctx, db, rack.ServiceConfig{}))
+		MustOpen(task.OpenService(ctx, task.ServiceConfig{
+			DB:      db,
+			Rack:    s.rack,
+			Status:  s.status,
+			ImEx:    imex.NewService(),
+			Configs: MustSucceed(taskconfig.NewRegistry()),
+		}))
+		used := &rack.Rack{Name: "used"}
+		empty := &rack.Rack{Name: "empty"}
+		t := task.Task{Key: uuid.New(), Name: "uses"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := s.rack.NewWriter(tx)
+			if err := w.Create(ctx, used); err != nil {
+				return err
+			}
+			if err := w.Create(ctx, empty); err != nil {
+				return err
+			}
+			t.Rack = used.Key
+			return gorp.WrapWriter[task.Key, task.Task](tx).Set(ctx, t)
+		})).To(Succeed())
+		isStatus := HaveField("Type", resource.TypeStatus)
+		Expect(s.rack.Dependents(ctx, db, used.Key)).
+			To(ConsistOf(isStatus, task.ResourceID(t.Key)))
+		Expect(s.rack.Dependents(ctx, db, empty.Key)).To(ConsistOf(isStatus))
+	})
+})
 
 var _ = Describe("Rack", Ordered, func() {
 	var (

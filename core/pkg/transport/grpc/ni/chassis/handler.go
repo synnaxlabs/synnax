@@ -7,10 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package chassis serves the NI chassis API routes over gRPC. It translates requests
+// and responses between protobuf and API types.
 package chassis
 
 import (
 	"context"
+	"strconv"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -20,7 +23,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/ni/chassis/pb"
 	svcchassis "github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	chassispb "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/pb"
+	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -37,10 +42,10 @@ type (
 		chassis.RetrieveResponse,
 		*pb.RetrieveResponse,
 	]
-	updateServer = grpc.UnaryServer[
-		chassis.UpdateRequest,
-		*UpdateRequest,
-		struct{},
+	dispatchServer = grpc.UnaryServer[
+		chassis.DispatchRequest,
+		*DispatchRequest,
+		chassis.DispatchResponse,
 		*emptypb.Empty,
 	]
 	deleteServer = grpc.UnaryServer[
@@ -52,21 +57,16 @@ type (
 )
 
 type (
-	createRequestTranslator    struct{}
-	createResponseTranslator   struct{}
-	retrieveRequestTranslator  struct{}
-	retrieveResponseTranslator struct{}
-	updateRequestTranslator    struct{}
-	deleteRequestTranslator    struct{}
+	createRequestTranslator   struct{}
+	createResponseTranslator  struct{}
+	dispatchRequestTranslator struct{}
+	deleteRequestTranslator   struct{}
 )
 
 var (
-	_ grpc.BackwardTranslator[chassis.CreateRequest, *CreateRequest]         = createRequestTranslator{}
-	_ grpc.ForwardTranslator[chassis.CreateResponse, *CreateResponse]        = createResponseTranslator{}
-	_ grpc.BackwardTranslator[chassis.RetrieveRequest, *pb.RetrieveRequest]  = retrieveRequestTranslator{}
-	_ grpc.ForwardTranslator[chassis.RetrieveResponse, *pb.RetrieveResponse] = retrieveResponseTranslator{}
-	_ grpc.BackwardTranslator[chassis.UpdateRequest, *UpdateRequest]         = updateRequestTranslator{}
-	_ grpc.BackwardTranslator[chassis.DeleteRequest, *DeleteRequest]         = deleteRequestTranslator{}
+	_ grpc.BackwardTranslator[chassis.CreateRequest, *CreateRequest]  = createRequestTranslator{}
+	_ grpc.ForwardTranslator[chassis.CreateResponse, *CreateResponse] = createResponseTranslator{}
+	_ grpc.BackwardTranslator[chassis.DeleteRequest, *DeleteRequest]  = deleteRequestTranslator{}
 )
 
 func (createRequestTranslator) Backward(
@@ -91,35 +91,6 @@ func (createResponseTranslator) Forward(
 	return &CreateResponse{Chassis: list}, nil
 }
 
-func (retrieveRequestTranslator) Backward(
-	_ context.Context,
-	req *pb.RetrieveRequest,
-) (chassis.RetrieveRequest, error) {
-	return pb.RetrieveRequestFromPB(req)
-}
-
-func (retrieveResponseTranslator) Forward(
-	_ context.Context,
-	res chassis.RetrieveResponse,
-) (*pb.RetrieveResponse, error) {
-	return pb.RetrieveResponseToPB(res)
-}
-
-func (updateRequestTranslator) Backward(
-	_ context.Context,
-	req *UpdateRequest,
-) (chassis.UpdateRequest, error) {
-	key, err := uuid.Parse(req.Key)
-	if err != nil {
-		return chassis.UpdateRequest{}, err
-	}
-	update, err := chassispb.UpdateFromPB(req.Update)
-	if err != nil {
-		return chassis.UpdateRequest{}, err
-	}
-	return chassis.UpdateRequest{Key: key, Update: update}, nil
-}
-
 func (deleteRequestTranslator) Backward(
 	_ context.Context,
 	req *DeleteRequest,
@@ -133,6 +104,34 @@ func (deleteRequestTranslator) Backward(
 	return chassis.DeleteRequest{Keys: keys}, nil
 }
 
+func (dispatchRequestTranslator) Backward(
+	_ context.Context,
+	req *DispatchRequest,
+) (chassis.DispatchRequest, error) {
+	key, err := uuid.Parse(req.Key)
+	if err != nil {
+		return chassis.DispatchRequest{}, validate.PathedError(
+			errors.Wrap(validate.ErrValidation, err.Error()),
+			"key",
+		)
+	}
+	acts := make([]svcchassis.Action, len(req.Actions))
+	for i, b := range req.Actions {
+		if err := json.Codec.Decode(b, &acts[i]); err != nil {
+			return chassis.DispatchRequest{}, validate.PathedError(
+				errors.Wrap(validate.ErrValidation, err.Error()),
+				"actions",
+				strconv.Itoa(i),
+			)
+		}
+	}
+	return chassis.DispatchRequest{
+		Key:         key,
+		DispatchKey: req.DispatchKey,
+		Actions:     acts,
+	}, nil
+}
+
 // New binds the NI chassis routes to t and returns their gRPC transport.
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	create := &createServer{
@@ -143,19 +142,23 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	}
 	t.NIChassisCreate = create
 	retrieve := &retrieveServer{
-		RequestTranslator:  retrieveRequestTranslator{},
-		ResponseTranslator: retrieveResponseTranslator{},
-		ServiceDesc:        &NIChassisRetrieveService_ServiceDesc,
-		Errors:             errs,
+		RequestTranslator: grpc.BackwardFunc[chassis.RetrieveRequest, *pb.RetrieveRequest](
+			pb.RetrieveRequestFromPB,
+		),
+		ResponseTranslator: grpc.ForwardFunc[chassis.RetrieveResponse, *pb.RetrieveResponse](
+			pb.RetrieveResponseToPB,
+		),
+		ServiceDesc: &NIChassisRetrieveService_ServiceDesc,
+		Errors:      errs,
 	}
 	t.NIChassisRetrieve = retrieve
-	update := &updateServer{
-		RequestTranslator:  updateRequestTranslator{},
-		ResponseTranslator: grpc.EmptyTranslator{},
-		ServiceDesc:        &NIChassisUpdateService_ServiceDesc,
+	dispatch := &dispatchServer{
+		RequestTranslator:  dispatchRequestTranslator{},
+		ResponseTranslator: grpc.DropTranslator[chassis.DispatchResponse]{},
+		ServiceDesc:        &NIChassisDispatchService_ServiceDesc,
 		Errors:             errs,
 	}
-	t.NIChassisUpdate = update
+	t.NIChassisDispatch = dispatch
 	del := &deleteServer{
 		RequestTranslator:  deleteRequestTranslator{},
 		ResponseTranslator: grpc.EmptyTranslator{},
@@ -163,5 +166,5 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		Errors:             errs,
 	}
 	t.NIChassisDelete = del
-	return grpc.CompoundBindableTransport{create, retrieve, update, del}
+	return grpc.CompoundBindableTransport{create, retrieve, dispatch, del}
 }

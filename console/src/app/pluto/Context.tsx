@@ -8,12 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { type Alamos, Pluto } from "@synnaxlabs/pluto";
-import { memo } from "react";
 
-import { Triggers } from "@/app/triggers";
+import { Analytics } from "@/app/analytics";
+import { Command } from "@/app/command";
 import { Embedded } from "@/feature/embedded";
-import { FLAGS } from "@/flags";
 import { Core } from "@/platform/core";
+import { Runtime } from "@/platform/runtime";
 import { Session } from "@/session";
 
 export interface ContextProps extends Pick<
@@ -22,27 +22,30 @@ export interface ContextProps extends Pick<
 > {}
 
 const ALAMOS_PROPS: Alamos.ProviderProps = { level: "info" };
-const STALENESS_PROPS: Pluto.ProviderProps["staleness"] = { badged: FLAGS.staleBadges };
+const CODE_PROPS: Pluto.ProviderProps["code"] = { openLink: Runtime.openExternal };
 
 const useConnParams = DESKTOP ? Embedded.useConnParams : Core.useConnParams;
 
-export const Context = memo((props: ContextProps) => {
+export const Context = (props: ContextProps) => {
   const connParams = useConnParams();
   const themingProps = Session.Theme.useProviderProps();
   const haulProps = Session.Haul.useProviderProps();
   const colorProps = Session.Color.useProviderProps();
+  const reportStatus = Analytics.useStatusReporter();
+  const bindings = Command.useBindings();
   return (
     <Pluto.Provider
       workerEnabled
       connParams={connParams}
-      triggers={Triggers.PROVIDER_PROPS}
+      shortcut={{ bindings, preventDefaultOn: Command.PREVENT_DEFAULT_ON }}
       haul={haulProps}
       color={colorProps}
       alamos={ALAMOS_PROPS}
-      staleness={STALENESS_PROPS}
+      code={CODE_PROPS}
       theming={themingProps}
+      status={{ onAdd: reportStatus }}
       {...props}
     />
   );
-});
+};
 Context.displayName = "Pluto.Context";

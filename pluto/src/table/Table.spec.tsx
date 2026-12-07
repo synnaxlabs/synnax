@@ -9,19 +9,19 @@
 
 import { table } from "@synnaxlabs/client";
 import { createTestClient, spyOnSend } from "@synnaxlabs/client/testutil";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { type border, box, type scale, scheduler, xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
-import { type PropsWithChildren, type ReactElement } from "react";
+import type { PropsWithChildren, ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Errors } from "@/errors";
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
-import { INDICATOR_SIZE } from "@/table/Indicator";
-import { createAsyncSynnaxWrapper } from "@/testutil/Synnax";
+import { Indicator } from "@/table/indicator";
+import { createAsyncSynnaxWrapper } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 import { value } from "@/vis/value/aether";
 
@@ -32,14 +32,26 @@ const SURFACE_HEIGHT = 600;
 const COL_SIZE = 72;
 const ROW_SIZE = 36;
 // A value cell that draws its text in a fixed color.
-const VALUE_CONFIG = { variant: "value", level: "h5", textColor: "#000000" } as const;
+const VALUE_CONFIG = {
+  variant: "value",
+  level: "h5",
+  textColor: { type: "fixed", value: "#000000" },
+} as const;
 
 const expectedOffset = (contentWidth: number, contentHeight: number) => ({
-  x: Math.floor((SURFACE_WIDTH - contentWidth - INDICATOR_SIZE) / 2),
-  y: Math.floor((SURFACE_HEIGHT - contentHeight - INDICATOR_SIZE) / 2),
+  x: Math.floor((SURFACE_WIDTH - contentWidth - Indicator.SIZE) / 2),
+  y: Math.floor((SURFACE_HEIGHT - contentHeight - Indicator.SIZE) / 2),
 });
 
 const RECT = mockBoundingClientRect(0, 0, SURFACE_WIDTH, SURFACE_HEIGHT)();
+
+// A browser can omit a zero y from `translate()`, so specs compare offsets.
+const TRANSLATE = /translate\((-?[\d.]+)px(?:, (-?[\d.]+)px)?\)/;
+
+const offsetOf = (transform: string | undefined): xy.XY => {
+  const m = TRANSLATE.exec(transform ?? "");
+  return m == null ? xy.ZERO : { x: Number(m[1]), y: Number(m[2] ?? 0) };
+};
 
 const THEME = Theming.themeZ.parse(Theming.SYNNAX_THEMES.synnaxLight);
 const RADIUS = THEME.sizes.border.radius.small * THEME.sizes.base;
@@ -177,14 +189,11 @@ describe("Table", () => {
     rowSize: number = ROW_SIZE,
   ) =>
     await waitFor(() => {
-      const transform = xy.equals(offset, xy.ZERO)
-        ? ""
-        : `translate(${offset.x}px, ${offset.y}px)`;
-      expect(frame().style.transform).toEqual(transform);
+      expect(offsetOf(frame().style.transform)).toEqual(offset);
       pumpRender();
       const b = lastCellBox();
       expect(box.topLeft(b)).toEqual(
-        xy.translate(offset, { x: INDICATOR_SIZE, y: INDICATOR_SIZE }),
+        xy.translate(offset, { x: Indicator.SIZE, y: Indicator.SIZE }),
       );
       expect(box.dims(b)).toEqual({ width: COL_SIZE, height: rowSize });
     });
@@ -223,9 +232,7 @@ describe("Table", () => {
       await expectPlacement(frame, settled);
       fireEvent.pointerDown(frame());
       await resizeRow(200);
-      expect(frame().style.transform).toEqual(
-        `translate(${settled.x}px, ${settled.y}px)`,
-      );
+      expect(offsetOf(frame().style.transform)).toEqual(settled);
       // The cell grew but its origin must stay held with the frame.
       await expectPlacement(frame, settled, 200);
       fireEvent.pointerUp(window);
@@ -243,7 +250,7 @@ describe("Table", () => {
   });
 
   describe("scrolling", () => {
-    const ORIGIN: xy.XY = { x: INDICATOR_SIZE, y: INDICATOR_SIZE };
+    const ORIGIN: xy.XY = { x: Indicator.SIZE, y: Indicator.SIZE };
 
     const drawnAt = (): xy.XY => {
       const applied = recorder.upper2d.calls.findLast((c) => c.op === "applyScale");
@@ -277,16 +284,19 @@ describe("Table", () => {
     });
   });
 
-  describe("undo and redo triggers", () => {
-    // The shortcut used to be filtered by the table's own region, so it only fired
-    // while the pointer happened to sit over the table. Undo is a tab-wide action; the
-    // pointer is parked far outside the table here to hold that line.
+  describe("keys", () => {
+    const BINDINGS = { [Table.ERASE_COMMAND]: ["Delete", "Backspace"] };
+
+    // Undo is a tab-wide action, so it runs while the focus is outside the table.
     const pressUndo = (): void => {
-      fireEvent.mouseMove(window, { clientX: 5000, clientY: 5000 });
-      fireEvent.keyDown(window, { key: "Control", code: "ControlLeft" });
-      fireEvent.keyDown(window, { code: "KeyZ" });
-      fireEvent.keyUp(window, { code: "KeyZ" });
-      fireEvent.keyUp(window, { key: "Control", code: "ControlLeft" });
+      fireEvent.keyDown(document.body, { code: "KeyZ", key: "z", ctrlKey: true });
+    };
+
+    const pressDelete = (): void => {
+      fireEvent.keyDown(document.activeElement ?? document.body, {
+        code: "Delete",
+        key: "Delete",
+      });
     };
 
     const createTextTable = async (): Promise<table.Key> => {
@@ -344,16 +354,14 @@ describe("Table", () => {
       );
     });
 
-    it("should undo an edit while the pointer sits outside the table", async () => {
+    const renderEdited = async (editable: boolean) => {
       const textKey = await createTextTable();
-      // Without a Triggers.Provider the context's listen is a no-op, so every shortcut
-      // assertion below would pass no matter what the table binds.
       const c = render(
-        <Triggers.Provider>
+        <Shortcut.Provider bindings={BINDINGS} os="Linux">
           <Table.Suspended tableKey={textKey}>
-            <Table.Table editable visible />
+            <Table.Table editable={editable} visible />
           </Table.Suspended>
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
         { wrapper },
       );
       const { result } = renderHook(() => Table.useDispatch(), { wrapper });
@@ -369,36 +377,52 @@ describe("Table", () => {
         });
       });
       await waitFor(() => expect(c.getByText("after")).toBeTruthy());
+      return c;
+    };
+
+    it("should undo an edit while the focus sits outside the table", async () => {
+      const c = await renderEdited(true);
       act(pressUndo);
       await waitFor(() => expect(c.getByText("before")).toBeTruthy());
     });
 
     it("should withhold undo from a table that is not editable", async () => {
-      const textKey = await createTextTable();
-      const c = render(
-        <Triggers.Provider>
-          <Table.Suspended tableKey={textKey}>
-            <Table.Table visible />
-          </Table.Suspended>
-        </Triggers.Provider>,
-        { wrapper },
-      );
-      const { result } = renderHook(() => Table.useDispatch(), { wrapper });
-      await waitFor(() => expect(c.getByText("before")).toBeTruthy());
-      await act(async () => {
-        await result.current.dispatchAsync({
-          key: textKey,
-          actions: [
-            table.setCell({
-              cell: { key: "a", config: { variant: "text", value: "after" } },
-            }),
-          ],
-        });
-      });
-      await waitFor(() => expect(c.getByText("after")).toBeTruthy());
+      const c = await renderEdited(false);
       act(pressUndo);
       await act(async () => {});
       expect(c.getByText("after")).toBeTruthy();
+    });
+
+    const renderSelected = async () => {
+      const textKey = await createTextTable();
+      const c = render(
+        <Shortcut.Provider bindings={BINDINGS} os="Linux">
+          <button>Outside</button>
+          <Table.Suspended tableKey={textKey}>
+            <Table.Table editable visible selected={["a"]} />
+          </Table.Suspended>
+        </Shortcut.Provider>,
+        { wrapper },
+      );
+      await waitFor(() => expect(c.getByText("before")).toBeTruthy());
+      return c;
+    };
+
+    it("should erase the selected cells on Delete while the table has the focus", async () => {
+      const c = await renderSelected();
+      const tableEl = c.container.querySelector("table");
+      if (tableEl == null) throw new Error("no table rendered");
+      act(() => tableEl.focus());
+      act(pressDelete);
+      await waitFor(() => expect(c.queryByText("before")).toBeNull());
+    });
+
+    it("should leave the cells alone on Delete while the focus is elsewhere", async () => {
+      const c = await renderSelected();
+      act(() => c.getByText("Outside").focus());
+      act(pressDelete);
+      await act(async () => {});
+      expect(c.getByText("before")).toBeTruthy();
     });
   });
 
@@ -475,14 +499,10 @@ describe("Table", () => {
   });
 
   describe("moving rows and columns", () => {
-    const TRANSLATE = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/;
-
-    const translation = (el: HTMLElement | null): xy.XY => {
-      if (el == null) return xy.ZERO;
-      const m = TRANSLATE.exec(el.style.transform);
-      const own = m == null ? xy.ZERO : { x: Number(m[1]), y: Number(m[2]) };
-      return xy.translate(own, translation(el.parentElement));
-    };
+    const translation = (el: HTMLElement | null): xy.XY =>
+      el == null
+        ? xy.ZERO
+        : xy.translate(offsetOf(el.style.transform), translation(el.parentElement));
 
     // Every element measures at the surface's top left, moved by the translate
     // transforms on it and its ancestors, as a browser measures it.
@@ -500,8 +520,8 @@ describe("Table", () => {
     const POINTER = { pointerId: 1, button: 0, isPrimary: true };
     const at = ({ x, y }: xy.XY) => ({
       ...POINTER,
-      clientX: x + INDICATOR_SIZE,
-      clientY: y + INDICATOR_SIZE,
+      clientX: x + Indicator.SIZE,
+      clientY: y + Indicator.SIZE,
     });
 
     const press = (label: HTMLElement, to: xy.XY): void => {
@@ -629,14 +649,15 @@ describe("Table", () => {
       press(c.getByText("A"), { x: 200, y: 5 });
       await frame();
       expect(frameEl()?.classList).toContain("pluto-table-frame--moving");
-      expect(transformOf("[id='00']")).toEqual("translate(144px, 0px)");
-      expect(transformOf("[id='21']")).toEqual("translate(-72px, 0px)");
-      expect(transformOf("#resizer-x-c0")).toEqual("translate(144px, 0px)");
-      expect(transformOf("#resizer-x-c2")).toEqual("translate(-72px, 0px)");
+      expect(offsetOf(transformOf("[id='00']"))).toEqual({ x: 144, y: 0 });
+      expect(offsetOf(transformOf("[id='21']"))).toEqual({ x: -72, y: 0 });
+      expect(offsetOf(transformOf("#resizer-x-c0"))).toEqual({ x: 144, y: 0 });
+      expect(offsetOf(transformOf("#resizer-x-c2"))).toEqual({ x: -72, y: 0 });
       expect(transformOf("#resizer-y-r0")).toEqual("");
-      expect(transformOf(".pluto-table-frame__move-source")).toEqual(
-        "translate(144px, 0px)",
-      );
+      expect(offsetOf(transformOf(".pluto-table-frame__move-source"))).toEqual({
+        x: 144,
+        y: 0,
+      });
       release({ x: 200, y: 5 });
       expect(frameEl()?.classList).not.toContain("pluto-table-frame--moving");
       expect(transformOf("[id='00']")).toEqual("");
@@ -650,10 +671,10 @@ describe("Table", () => {
         c.container.querySelector<HTMLElement>("[id='00']")?.style.transform;
       press(c.getByText("A"), { x: 200, y: 5 });
       await frame();
-      expect(transform()).toEqual("translate(144px, 0px)");
+      expect(offsetOf(transform())).toEqual({ x: 144, y: 0 });
       fireEvent.pointerMove(window, at({ x: 201, y: 5 }));
       await frame();
-      expect(transform()).toEqual("translate(144px, 0px)");
+      expect(offsetOf(transform())).toEqual({ x: 144, y: 0 });
       release({ x: 201, y: 5 });
       await expectStored(tableKey, [
         ["01", "02", "00"],
@@ -701,9 +722,9 @@ describe("Table", () => {
         c.container.querySelector<HTMLElement>(selector)?.style.transform;
       press(c.getByText("1"), { x: 5, y: 30 });
       await frame();
-      expect(transform("[id='00']")).toEqual("translate(0px, 36px)");
-      expect(transform("[id='12']")).toEqual("translate(0px, 36px)");
-      expect(transform("[id='20']")).toEqual("translate(0px, -72px)");
+      expect(offsetOf(transform("[id='00']"))).toEqual({ x: 0, y: 36 });
+      expect(offsetOf(transform("[id='12']"))).toEqual({ x: 0, y: 36 });
+      expect(offsetOf(transform("[id='20']"))).toEqual({ x: 0, y: -72 });
       expect(
         c.container.querySelectorAll(".pluto-table-frame__move-source"),
       ).toHaveLength(2);
@@ -787,7 +808,7 @@ describe("Table", () => {
           .map((s) => box.topLeft(s.args[0] as box.Box).x)
           .sort((a, b) => a - b);
       };
-      const ALL = keys.map((_, i) => INDICATOR_SIZE + i * COL_SIZE);
+      const ALL = keys.map((_, i) => Indicator.SIZE + i * COL_SIZE);
       await waitFor(() => expect(drawn()).toEqual(ALL));
       // A lands past B, so A and B slide and C stays put.
       press(c.getByText("A"), { x: 100, y: 5 });

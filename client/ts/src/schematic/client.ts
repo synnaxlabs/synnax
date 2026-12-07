@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type FileTransport, type UnaryClient } from "@synnaxlabs/freighter";
+import type { FileTransport, UnaryClient } from "@synnaxlabs/freighter";
 import { array, type destructor, filter, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
@@ -23,7 +23,7 @@ import {
   scopedActionZ,
   set,
 } from "@/schematic/actions.gen";
-import { type ElementConfig } from "@/schematic/element";
+import type { ElementConfig } from "@/schematic/element";
 import { symbol } from "@/schematic/symbol";
 import {
   type Key,
@@ -44,13 +44,12 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/schematic/where.gen";
+import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_schematic_set";
 export const DELETE_CHANNEL_NAME = "sy_schematic_delete";
 
 const deleteReqZ = z.object({ keys: keyZ.array() });
-
-const copyReqZ = z.object({ key: keyZ, name: z.string() });
 
 const LINES: Lines = { ...group.MEMBER_LINES, ...project.MEMBER_LINES };
 
@@ -65,7 +64,6 @@ const retrieveMultiParamsZ = z.union([
 export type RetrieveParams = RetrieveSingleParams | RetrieveMultipleParams;
 export type RetrieveSingleParams = { key: Key };
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
-export type CopyParams = z.input<typeof copyReqZ>;
 
 const createReqZ = z.object({
   dispatchKey: z.string(),
@@ -73,7 +71,6 @@ const createReqZ = z.object({
 });
 const createResZ = z.object({ schematics: schematicZ.array() });
 
-const copyResZ = z.object({ schematic: schematicZ });
 const emptyResZ = z.object({});
 
 export interface ClientConfig {
@@ -117,6 +114,7 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       reduce: reduceAll,
       send: actions.sender(
         cfg.unary,
@@ -206,8 +204,9 @@ export class Client extends query.Retriever<
 
   /**
    * Applies actions to the cached document and sends them to the server, recording an
-   * undoable entry. Returns false without side effects when the document isn't cached.
-   * Rolls back the local apply and rethrows on send failure.
+   * undoable entry unless `opts.unrecorded` is true. Rolls back the local apply and
+   * rethrows on send failure.
+   * @throws {NotCachedError} if the document isn't cached, before any change.
    */
   async dispatch(
     key: Key,
@@ -251,53 +250,38 @@ export class Client extends query.Retriever<
     return this.dispatcher.onUndoStateChange(callback, key);
   }
 
-  /** Stages actions committed atomically as one undoable entry. */
+  /**
+   * Stages actions committed atomically as one undoable entry.
+   * @throws {NotCachedError} if the document is not cached.
+   */
   beginTransaction(key: Key, kind?: string): actions.Transaction<Action> {
     return this.dispatcher.transaction(key, kind);
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/schematic/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/schematic/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   /** Subscribes to every schematic delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
-  async copy(params: CopyParams): Promise<Schematic> {
-    const res = await this.cfg.unary.send(
-      "/schematic/copy",
-      params,
-      copyReqZ,
-      copyResZ,
-    );
-    this.store.set(res.schematic);
-    return res.schematic;
-  }
-
-  private async execRetrieve(params: RetrieveRequest): Promise<Schematic[]> {
+  private async execRetrieve(
+    params: RetrieveRequest,
+  ): Promise<query.Answer<Schematic>> {
     const res = await this.cfg.unary.send(
       "/schematic/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.schematics;
+    return { records: res.schematics, seq: res.seq };
   }
 }

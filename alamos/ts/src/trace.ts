@@ -8,14 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import {
-  type AttributeValue,
+  type AnyValue,
   context,
   propagation,
   type Span as OtelSpan,
   SpanStatusCode,
   type Tracer as OtelTracer,
 } from "@opentelemetry/api";
-import { type destructor } from "@synnaxlabs/x";
+import type { destructor } from "@synnaxlabs/x";
 
 import {
   type Environment,
@@ -60,8 +60,9 @@ export class Tracer {
    * Starts a new span in the debug environment. If a span already exists in the current
    * context, it will be used as the parent span.
    * @param f - The function to run under the span.
-   * @returns A span that tracks program execution. If the Tracer's environment rejects
-   * the 'debug' environment or the Tracer is noop, a NoopSpan is returned.
+   * @returns the result of f, or a function that ends the span when f is omitted. If
+   * the Tracer's environment rejects the span or the Tracer is noop, f runs under a
+   * NoopSpan.
    */
   debug<F extends SpanF>(key: string, f?: F): ReturnType<F> | destructor.Destructor {
     return this.trace(key, "debug", f);
@@ -74,8 +75,9 @@ export class Tracer {
    * Starts a new span in the bench environment. If a span already exists in the current
    * context, it will be used as the parent span.
    * @param f - The function to run under the span.
-   * @returns A span that tracks program execution. If the Tracer's environment rejects
-   * the 'bench' environment or the Tracer is noop, a NoopSpan is returned.
+   * @returns the result of f, or a function that ends the span when f is omitted. If
+   * the Tracer's environment rejects the span or the Tracer is noop, f runs under a
+   * NoopSpan.
    */
   bench<F extends SpanF>(key: string, f?: F): ReturnType<F> | destructor.Destructor {
     return this.trace(key, "bench", f);
@@ -88,8 +90,9 @@ export class Tracer {
    * Starts a new span in the prod environment. If a span already exists in the current
    * context, it will be used as the parent span.
    * @param f - The function to run under the span.
-   * @returns A span that tracks program execution. If the Tracer's environment rejects
-   * the 'prod' environment or the Tracer is noop, a NoopSpan is returned.
+   * @returns the result of f, or a function that ends the span when f is omitted. If
+   * the Tracer's environment rejects the span or the Tracer is noop, f runs under a
+   * NoopSpan.
    */
   prod<F extends SpanF>(key: string, f?: F): ReturnType<F> | destructor.Destructor {
     return this.trace(key, "prod", f);
@@ -108,8 +111,9 @@ export class Tracer {
    * the current context, it will be used as the parent span.
    * @param env - The environment to run the span under.
    * @param f - The function to run under the span.
-   * @returns A span that tracks program execution. If the Tracer's environment rejects
-   * the provided span or the Tracer is noop, a NoopSpan is returned.
+   * @returns the result of f, or a function that ends the span when f is omitted. If
+   * the Tracer's environment rejects the span or the Tracer is noop, f runs under a
+   * NoopSpan.
    */
   trace<F extends SpanF>(
     key: string,
@@ -162,10 +166,8 @@ export class Tracer {
 /** A span in a trace that can be used to track function execution */
 export interface Span {
   /**
-   * The key identifying the span. This is the name of the key passed into the tracing
-   * method combined with the path of the instrumentation that started the span. For
-   * example, take the instrumentation titled 'synnax' and call to trace with 'test. The
-   * span key would be 'synnax.test'.
+   * The key identifying the span: the key passed to the tracing method that started
+   * it.
    */
   key: string;
   /**
@@ -174,7 +176,7 @@ export interface Span {
    */
   recordError: (error?: Error | null) => void;
   /** Sets the given key-value pair as an attribute on the span. */
-  set: (key: string, value: AttributeValue) => void;
+  set: (key: string, value: AnyValue) => void;
 }
 
 export class _Span implements Span {
@@ -187,7 +189,7 @@ export class _Span implements Span {
     this.otel = span;
   }
 
-  set(key: string, value: AttributeValue): void {
+  set(key: string, value: AnyValue): void {
     this.otel.setAttribute(key, value);
   }
 

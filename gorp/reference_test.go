@@ -12,6 +12,7 @@ package gorp_test
 import (
 	"context"
 	"slices"
+	"strconv"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -33,6 +34,10 @@ import (
 type refRack struct{ Key uint32 }
 
 func (r refRack) GorpKey() uint32 { return r.Key }
+
+type refIssuer struct{ Key uint32 }
+
+func (r refIssuer) GorpKey() uint32 { return r.Key }
 
 type refLabel struct{ Key string }
 
@@ -75,6 +80,23 @@ type refGroup struct {
 }
 
 func (g refGroup) GorpKey() string { return g.Key }
+
+// refPair is keyed by the rack it references.
+type refPair struct {
+	Rack uint32
+	Name string
+}
+
+func (p refPair) GorpKey() string { return strconv.Itoa(int(p.Rack)) + "/" + p.Name }
+
+// refBadge holds a label through each of two references.
+type refBadge struct {
+	Key   string
+	Front string
+	Back  string
+}
+
+func (b refBadge) GorpKey() string { return b.Key }
 
 type refSwatch struct {
 	Key   string
@@ -131,6 +153,17 @@ func newDeviceRefs() deviceRefs {
 					}
 					return []string{d.Parent}
 				},
+				Retarget: func(
+					_ context.Context,
+					_ gorp.Tx,
+					d *refDevice,
+					to map[string]string,
+				) error {
+					if t, ok := to[d.Parent]; ok {
+						d.Parent = t
+					}
+					return nil
+				},
 			},
 		),
 		labels: gorp.NewKeyReference(
@@ -140,6 +173,17 @@ func newDeviceRefs() deviceRefs {
 				OnDelete: gorp.Detach,
 				Kind:     gorp.Use,
 				Targets:  func(d *refDevice) []string { return d.Labels },
+				// Only a device on rack 2 may hold the label "r2".
+				Check: func(_ context.Context, _ gorp.Tx, d *refDevice, l string) error {
+					if l == "r2" && d.Rack != 2 {
+						return errors.Wrapf(
+							validate.ErrValidation,
+							"%s needs rack 2",
+							l,
+						)
+					}
+					return nil
+				},
 				Detach: func(d *refDevice, l string) {
 					d.Labels = slices.DeleteFunc(
 						slices.Clone(d.Labels),
@@ -147,6 +191,20 @@ func newDeviceRefs() deviceRefs {
 							return v == l
 						},
 					)
+				},
+				Retarget: func(
+					_ context.Context,
+					_ gorp.Tx,
+					d *refDevice,
+					to map[string]string,
+				) error {
+					d.Labels = gorp.RetargetEach(
+						slices.Clone(d.Labels),
+						to,
+						func(v string) string { return v },
+						func(v *string, t string) { *v = t },
+					)
+					return nil
 				},
 			},
 		),
@@ -170,6 +228,20 @@ func newOwnerRef() *gorp.TargetReference[string, refStatus] {
 			}
 			return []gorp.Target{{Table: s.Owner.Table, Key: s.Owner.Key}}
 		},
+		Retarget: func(
+			_ context.Context,
+			_ gorp.Tx,
+			s *refStatus,
+			to map[gorp.Target]gorp.Target,
+		) error {
+			if s.Owner == nil {
+				return nil
+			}
+			if t, ok := to[gorp.Target{Table: s.Owner.Table, Key: s.Owner.Key}]; ok {
+				s.Owner = &refOwner{Table: t.Table, Key: t.Key}
+			}
+			return nil
+		},
 	})
 }
 
@@ -182,8 +254,8 @@ var _ = Describe("Reference", func() {
 		statuses  *gorp.Table[string, refStatus]
 		deviceRef deviceRefs
 		ownerRef  *gorp.TargetReference[string, refStatus]
-		// onDetach is the detach hook of the device table. Nil runs no hook.
-		onDetach func(ctx context.Context, tx gorp.Tx, d refDevice) error
+		// onRewrite is the rewrite hook of the device table. Nil runs no hook.
+		onRewrite func(ctx context.Context, tx gorp.Tx, d refDevice) error
 		// onTargetSet is the target hook of the device table. Nil runs no hook.
 		onTargetSet func(ctx context.Context, tx gorp.Tx, d refDevice) error
 		// watched names the tables whose writes onTargetSet watches.
@@ -203,7 +275,7 @@ var _ = Describe("Reference", func() {
 				Name: "label",
 			}))
 			deviceRef = newDeviceRefs()
-			onDetach = nil
+			onRewrite = nil
 			onTargetSet = nil
 			hooks := make(map[string]func(context.Context, gorp.Tx, refDevice) error)
 			for _, table := range watched {
@@ -219,11 +291,15 @@ var _ = Describe("Reference", func() {
 					DB:         db,
 					Name:       "device",
 					References: deviceRef.all(),
-					OnDetach: func(ctx context.Context, tx gorp.Tx, d refDevice) error {
-						if onDetach == nil {
+					OnRewrite: func(
+						ctx context.Context,
+						tx gorp.Tx,
+						d refDevice,
+					) error {
+						if onRewrite == nil {
 							return nil
 						}
-						return onDetach(ctx, tx, d)
+						return onRewrite(ctx, tx, d)
 					},
 					OnTargetSet: hooks,
 				}),
@@ -389,6 +465,73 @@ var _ = Describe("Reference", func() {
 			)))
 		})
 
+		Describe("Check", func() {
+			BeforeEach(func(ctx SpecContext) {
+				createRack(ctx, 1)
+				createRack(ctx, 2)
+				createLabels(ctx, "r2")
+			})
+
+			It("Should accept a target that the check allows", func(ctx SpecContext) {
+				Expect(
+					createDevice(
+						ctx,
+						refDevice{Key: "d1", Rack: 2, Labels: []string{"r2"}},
+					),
+				).
+					To(Succeed())
+			})
+
+			It("Should reject a create that the check refuses", func(ctx SpecContext) {
+				Expect(
+					createDevice(
+						ctx,
+						refDevice{Key: "d1", Rack: 1, Labels: []string{"r2"}},
+					),
+				).
+					To(SatisfyAll(
+						BeAssignableToTypeOf(validate.PathError{}),
+						MatchError("labels: r2 needs rack 2: validation error"),
+					))
+				Expect(deviceExists(ctx, "d1")).To(BeFalse())
+			})
+
+			It(
+				"Should check a target that an update keeps",
+				func(ctx SpecContext) {
+					Expect(createDevice(ctx, refDevice{
+						Key:    "d1",
+						Rack:   2,
+						Labels: []string{"r2"},
+					})).To(Succeed())
+					Expect(devices.NewUpdate().
+						Where(gorp.MatchKeys[string, refDevice]("d1")).
+						Change(func(_ gorp.Context, d refDevice) refDevice {
+							d.Rack = 1
+							return d
+						}).
+						Exec(ctx, db)).To(MatchError(
+						"labels: r2 needs rack 2: validation error",
+					))
+				},
+			)
+
+			It("Should roll back the transaction it fails", func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := racks.NewCreate().
+						Entry(&refRack{Key: 3}).
+						Exec(ctx, tx); err != nil {
+						return err
+					}
+					return devices.NewCreate().
+						Entry(&refDevice{Key: "d1", Rack: 3, Labels: []string{"r2"}}).
+						Exec(ctx, tx)
+				})).To(MatchError("labels: r2 needs rack 2: validation error"))
+				Expect(rackExists(ctx, 3)).To(BeFalse())
+				Expect(deviceExists(ctx, "d1")).To(BeFalse())
+			})
+		})
+
 		It(
 			"Should let many entries that hold no unique target exist",
 			func(ctx SpecContext) {
@@ -496,6 +639,43 @@ var _ = Describe("Reference", func() {
 			Expect(createDevice(ctx, refDevice{Key: "a", Rack: 8})).
 				To(MatchError(ContainSubstring("rack: rack 8 does not exist")))
 		})
+
+		DescribeTable("Should not check a target that a write keeps, at any position",
+			func(ctx SpecContext, labels []string) {
+				Expect(devices.NewUncheckedWriter(db).Set(ctx, refDevice{
+					Key:    "a",
+					Labels: []string{"gone", "l1"},
+				})).To(Succeed())
+				createLabels(ctx, "l1", "l2", "l3")
+				Expect(createDevice(ctx, refDevice{Key: "a", Labels: labels})).
+					To(Succeed())
+			},
+			Entry("at its position", []string{"gone", "l1", "l2"}),
+			Entry("at a moved position", []string{"l2", "gone", "l1"}),
+			Entry("two positions away", []string{"l2", "l3", "gone", "l1"}),
+		)
+
+		It("Should index the last of two target changes in one transaction",
+			func(ctx SpecContext) {
+				createRack(ctx, 1)
+				createRack(ctx, 2)
+				createRack(ctx, 3)
+				Expect(createDevice(ctx, refDevice{Key: "a", Rack: 1})).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					for _, rack := range []uint32{2, 3} {
+						d := refDevice{Key: "a", Rack: rack}
+						if err := devices.NewCreate().
+							Entry(&d).
+							Exec(ctx, tx); err != nil {
+							return err
+						}
+					}
+					return nil
+				})).To(Succeed())
+				Expect(deviceRef.rack.Get(ctx, db, 3)).To(ConsistOf("a"))
+				Expect(deviceRef.rack.Get(ctx, db, 2)).To(BeEmpty())
+			},
+		)
 	})
 
 	Describe("Get", func() {
@@ -720,8 +900,16 @@ var _ = Describe("Reference", func() {
 					Entry(&refStatus{Key: "s", Owner: &refOwner{Table: "rack", Key: "1"}}).
 					Exec(ctx, db)).To(Succeed())
 				Expect(racks.Dependents(ctx, db, 1)).To(ConsistOf(
-					gorp.Target{Table: "device", Key: "a"},
-					gorp.Target{Table: "status", Key: "s"},
+					gorp.Dependent{
+						Holder:    gorp.Target{Table: "device", Key: "a"},
+						Reference: "rack",
+						Kind:      gorp.Place,
+					},
+					gorp.Dependent{
+						Holder:    gorp.Target{Table: "status", Key: "s"},
+						Reference: "owner",
+						Kind:      gorp.Place,
+					},
 				))
 			},
 		)
@@ -736,12 +924,16 @@ var _ = Describe("Reference", func() {
 		) {
 			createRack(ctx, 1)
 			Expect(createDevice(ctx, refDevice{Key: "a", Rack: 1})).To(Succeed())
-			var deps []gorp.Target
+			var deps []gorp.Dependent
 			Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
 				deps, err = racks.Dependents(ctx, snap, 1)
 				return err
 			})).To(Succeed())
-			Expect(deps).To(Equal([]gorp.Target{{Table: "device", Key: "a"}}))
+			Expect(deps).To(Equal([]gorp.Dependent{{
+				Holder:    gorp.Target{Table: "device", Key: "a"},
+				Reference: "rack",
+				Kind:      gorp.Place,
+			}}))
 		})
 
 		It("Should see writes staged in the same transaction", func(ctx SpecContext) {
@@ -753,6 +945,174 @@ var _ = Describe("Reference", func() {
 				Exec(ctx, tx)).To(Succeed())
 			Expect(racks.Dependents(ctx, tx, 1)).To(BeEmpty())
 			Expect(racks.Dependents(ctx, db, 1)).To(HaveLen(1))
+		})
+
+		It("Should list the dependents of each key at its position", func(
+			ctx SpecContext,
+		) {
+			createRack(ctx, 1)
+			createRack(ctx, 2)
+			createRack(ctx, 3)
+			Expect(createDevice(ctx, refDevice{Key: "a", Rack: 1})).To(Succeed())
+			Expect(createDevice(ctx, refDevice{Key: "b", Rack: 2})).To(Succeed())
+			Expect(statuses.NewCreate().
+				Entry(&refStatus{Key: "s", Owner: &refOwner{Table: "rack", Key: "2"}}).
+				Exec(ctx, db)).To(Succeed())
+			deps := MustSucceed(racks.DependentsEach(ctx, db, []uint32{1, 2, 3}))
+			Expect(deps).To(HaveLen(3))
+			Expect(deps[0]).To(Equal([]gorp.Dependent{{
+				Holder:    gorp.Target{Table: "device", Key: "a"},
+				Reference: "rack",
+				Kind:      gorp.Place,
+			}}))
+			Expect(deps[1]).To(ConsistOf(
+				gorp.Dependent{
+					Holder:    gorp.Target{Table: "device", Key: "b"},
+					Reference: "rack",
+					Kind:      gorp.Place,
+				},
+				gorp.Dependent{
+					Holder:    gorp.Target{Table: "status", Key: "s"},
+					Reference: "owner",
+					Kind:      gorp.Place,
+				},
+			))
+			Expect(deps[2]).To(BeEmpty())
+		})
+
+		It("Should see writes staged in the same transaction for each key", func(
+			ctx SpecContext,
+		) {
+			createRack(ctx, 1)
+			createRack(ctx, 2)
+			Expect(createDevice(ctx, refDevice{Key: "a", Rack: 1})).To(Succeed())
+			tx := DeferClose(db.OpenTx())
+			Expect(devices.NewCreate().
+				Entry(&refDevice{Key: "a", Rack: 2}).
+				Exec(ctx, tx)).To(Succeed())
+			deps := MustSucceed(racks.DependentsEach(ctx, tx, []uint32{1, 2}))
+			Expect(deps[0]).To(BeEmpty())
+			Expect(deps[1]).To(HaveLen(1))
+		})
+	})
+
+	Describe("Uses", func() {
+		BeforeEach(func(ctx SpecContext) { open(ctx) })
+
+		It("Should list the entries that hold a target through a use reference", func(
+			ctx SpecContext,
+		) {
+			createRack(ctx, 1)
+			createLabels(ctx, "l1")
+			Expect(
+				createDevice(ctx, refDevice{Key: "a", Rack: 1, Labels: []string{"l1"}}),
+			).
+				To(Succeed())
+			Expect(labels.Uses(ctx, db, "l1")).
+				To(Equal([]gorp.Target{{Table: "device", Key: "a"}}))
+		})
+
+		It("Should leave out the entries that hold a target through a place reference",
+			func(ctx SpecContext) {
+				createRack(ctx, 1)
+				Expect(createDevice(ctx, refDevice{Key: "a", Rack: 1})).To(Succeed())
+				Expect(statuses.NewCreate().
+					Entry(&refStatus{Key: "s", Owner: &refOwner{Table: "rack", Key: "1"}}).
+					Exec(ctx, db)).To(Succeed())
+				Expect(racks.Uses(ctx, db, 1)).To(BeEmpty())
+			},
+		)
+	})
+
+	Describe("PlacedIn", func() {
+		BeforeEach(func(ctx SpecContext) { open(ctx) })
+
+		It("Should list the records placed in a target", func(ctx SpecContext) {
+			createRack(ctx, 1)
+			Expect(createDevice(ctx, refDevice{Key: "a", Rack: 1})).To(Succeed())
+			Expect(statuses.NewCreate().
+				Entry(&refStatus{Key: "s", Owner: &refOwner{Table: "rack", Key: "1"}}).
+				Exec(ctx, db)).To(Succeed())
+			Expect(gorp.PlacedIn(ctx, db, gorp.Target{Table: "rack", Key: "1"})).
+				To(ConsistOf(
+					gorp.Target{Table: "device", Key: "a"},
+					gorp.Target{Table: "status", Key: "s"},
+				))
+		})
+
+		It("Should leave out the records that only use a target", func(
+			ctx SpecContext,
+		) {
+			createRack(ctx, 1)
+			createLabels(ctx, "l1")
+			Expect(createDevice(ctx, refDevice{
+				Key:    "a",
+				Rack:   1,
+				Labels: []string{"l1"},
+			})).To(Succeed())
+			Expect(
+				gorp.PlacedIn(ctx, db, gorp.Target{Table: "label", Key: "l1"}),
+			).To(BeEmpty())
+		})
+	})
+
+	Describe("PlacedIn and LinksOf in a transaction", func() {
+		BeforeEach(func(ctx SpecContext) { open(ctx) })
+
+		It("Should see writes staged in the same transaction", func(ctx SpecContext) {
+			createRack(ctx, 1)
+			tx := DeferClose(db.OpenTx())
+			Expect(devices.NewCreate().
+				Entry(&refDevice{Key: "a", Rack: 1}).
+				Exec(ctx, tx)).To(Succeed())
+			rack := gorp.Target{Table: "rack", Key: "1"}
+			device := gorp.Target{Table: "device", Key: "a"}
+			Expect(gorp.PlacedIn(ctx, tx, rack)).To(Equal([]gorp.Target{device}))
+			Expect(gorp.LinksOf(ctx, tx, device)).To(Equal([]gorp.Link{
+				{Target: rack, Kind: gorp.Place},
+			}))
+			Expect(gorp.PlacedIn(ctx, db, rack)).To(BeEmpty())
+			Expect(gorp.LinksOf(ctx, db, device)).Error().
+				To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("LinksOf", func() {
+		BeforeEach(func(ctx SpecContext) { open(ctx) })
+
+		It("Should return the links that a stored record holds", func(ctx SpecContext) {
+			createRack(ctx, 1)
+			createLabels(ctx, "l1")
+			Expect(createDevice(ctx, refDevice{
+				Key:    "a",
+				Rack:   1,
+				Labels: []string{"l1"},
+			})).To(Succeed())
+			Expect(gorp.LinksOf(ctx, db, gorp.Target{Table: "device", Key: "a"})).
+				To(ConsistOf(
+					gorp.Link{
+						Target: gorp.Target{Table: "rack", Key: "1"},
+						Kind:   gorp.Place,
+					},
+					gorp.Link{
+						Target: gorp.Target{Table: "label", Key: "l1"},
+						Kind:   gorp.Use,
+					},
+				))
+		})
+
+		It("Should return a not found error for a missing record", func(
+			ctx SpecContext,
+		) {
+			Expect(gorp.LinksOf(ctx, db, gorp.Target{Table: "device", Key: "z"})).
+				Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should return an error for a table that is not open", func(
+			ctx SpecContext,
+		) {
+			Expect(gorp.LinksOf(ctx, db, gorp.Target{Table: "pump", Key: "a"})).
+				Error().To(MatchError(`[gorp] - no open table is named "pump"`))
 		})
 	})
 
@@ -772,9 +1132,9 @@ var _ = Describe("Reference", func() {
 					"cannot delete rack 1 because device d1 references it through rack: " +
 						"validation error",
 				))
-				var restrict gorp.RestrictError
-				Expect(errors.As(err, &restrict)).To(BeTrue())
-				Expect(restrict).To(Equal(gorp.RestrictError{
+				Expect(
+					MustBeOk(errors.AsType[gorp.RestrictError](err)),
+				).To(Equal(gorp.RestrictError{
 					Target:    gorp.NewTarget("rack", uint32(1)),
 					Holder:    gorp.NewTarget("device", "d1"),
 					Reference: "rack",
@@ -894,11 +1254,11 @@ var _ = Describe("Reference", func() {
 			},
 		)
 
-		Describe("OnDetach", func() {
+		Describe("OnRewrite", func() {
 			var detached []refDevice
 			BeforeEach(func(ctx SpecContext) {
 				detached = nil
-				onDetach = func(ctx context.Context, tx gorp.Tx, d refDevice) error {
+				onRewrite = func(ctx context.Context, tx gorp.Tx, d refDevice) error {
 					detached = append(detached, d)
 					return racks.NewCreate().Entry(&refRack{Key: 7}).Exec(ctx, tx)
 				}
@@ -934,7 +1294,7 @@ var _ = Describe("Reference", func() {
 
 			It("Should fail the delete when the hook fails", func(ctx SpecContext) {
 				hookErr := errors.New("hook failed")
-				onDetach = func(context.Context, gorp.Tx, refDevice) error {
+				onRewrite = func(context.Context, gorp.Tx, refDevice) error {
 					return hookErr
 				}
 				Expect(labels.NewDelete().
@@ -1094,6 +1454,607 @@ var _ = Describe("Reference", func() {
 		)
 	})
 
+	Describe("References", func() {
+		BeforeEach(func(ctx SpecContext) { open(ctx) })
+
+		It("Should list each reference that points at a table", func() {
+			Expect(db.References("rack")).To(ConsistOf(
+				gorp.ReferenceInfo{
+					ID:       gorp.ReferenceID{Table: "device", Name: "rack"},
+					OnDelete: gorp.Restrict,
+					Kind:     gorp.Place,
+				},
+				gorp.ReferenceInfo{
+					ID:        gorp.ReferenceID{Table: "status", Name: "owner"},
+					OnDelete:  gorp.Cascade,
+					Kind:      gorp.Place,
+					Retargets: true,
+				},
+			))
+		})
+
+		It("Should list no reference for a table that none points at", func() {
+			Expect(db.References("nothing")).To(BeEmpty())
+		})
+	})
+
+	Describe("Retarget", func() {
+		BeforeEach(func(ctx SpecContext) {
+			open(ctx)
+			createRack(ctx, 1)
+		})
+		retrieveDevice := func(ctx SpecContext, key string) refDevice {
+			GinkgoHelper()
+			var d refDevice
+			Expect(devices.NewRetrieve().
+				Where(gorp.MatchKeys[string, refDevice](key)).
+				Entry(&d).
+				Exec(ctx, db)).To(Succeed())
+			return d
+		}
+		createLabeled := func(ctx SpecContext, key string, held ...string) {
+			GinkgoHelper()
+			Expect(createDevice(ctx, refDevice{Key: key, Rack: 1, Labels: held})).
+				To(Succeed())
+		}
+		openBadges := func(
+			ctx SpecContext,
+			retarget func(context.Context, gorp.Tx, *refBadge, map[string]string) error,
+		) *gorp.Table[string, refBadge] {
+			GinkgoHelper()
+			return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, refBadge]{
+				DB:   db,
+				Name: "badge",
+				References: []gorp.Reference[string, refBadge]{
+					gorp.NewKeyReference(
+						gorp.KeyReferenceConfig[string, refBadge, string]{
+							Name:     "front",
+							Table:    "label",
+							OnDelete: gorp.Restrict,
+							Kind:     gorp.Use,
+							Targets: func(b *refBadge) []string {
+								return []string{b.Front}
+							},
+							Retarget: retarget,
+						},
+					),
+				},
+			}))
+		}
+		frontOf := func(
+			ctx SpecContext,
+			snap gorp.Snapshot,
+			badges *gorp.Table[string, refBadge],
+			key string,
+		) string {
+			GinkgoHelper()
+			var b refBadge
+			Expect(badges.NewRetrieve().
+				Where(gorp.MatchKeys[string, refBadge](key)).
+				Entry(&b).
+				Exec(ctx, snap)).To(Succeed())
+			return b.Front
+		}
+
+		It(
+			"Should move every holder from one target to another",
+			func(ctx SpecContext) {
+				createLabels(ctx, "l1", "l2", "l3")
+				createLabeled(ctx, "a", "l1", "l3")
+				createLabeled(ctx, "b", "l1")
+				Expect(labels.Retarget(ctx, db, map[string]string{"l1": "l2"})).
+					To(Succeed())
+				Expect(retrieveDevice(ctx, "a").Labels).To(Equal([]string{"l2", "l3"}))
+				Expect(retrieveDevice(ctx, "b").Labels).To(Equal([]string{"l2"}))
+				Expect(deviceRef.labels.Get(ctx, nil, "l1")).To(BeEmpty())
+				Expect(deviceRef.labels.Get(ctx, nil, "l2")).To(ConsistOf("a", "b"))
+			},
+		)
+
+		It("Should swap the holders of two targets in one retarget", func(
+			ctx SpecContext,
+		) {
+			createLabels(ctx, "l1", "l2")
+			createLabeled(ctx, "a", "l1")
+			createLabeled(ctx, "b", "l2")
+			createLabeled(ctx, "c", "l1", "l2")
+			Expect(labels.Retarget(ctx, db, map[string]string{"l1": "l2", "l2": "l1"})).
+				To(Succeed())
+			Expect(retrieveDevice(ctx, "a").Labels).To(Equal([]string{"l2"}))
+			Expect(retrieveDevice(ctx, "b").Labels).To(Equal([]string{"l1"}))
+			Expect(retrieveDevice(ctx, "c").Labels).To(Equal([]string{"l2", "l1"}))
+			Expect(deviceRef.labels.Get(ctx, nil, "l1")).To(ConsistOf("b", "c"))
+			Expect(deviceRef.labels.Get(ctx, nil, "l2")).To(ConsistOf("a", "c"))
+		})
+
+		It("Should swap the holders of two entries of a single target field", func(
+			ctx SpecContext,
+		) {
+			Expect(createDevice(ctx, refDevice{Key: "a", Rack: 1})).To(Succeed())
+			Expect(createDevice(ctx, refDevice{Key: "b", Rack: 1})).To(Succeed())
+			Expect(createDevice(ctx, refDevice{Key: "c", Rack: 1, Parent: "a"})).
+				To(Succeed())
+			Expect(createDevice(ctx, refDevice{Key: "d", Rack: 1, Parent: "b"})).
+				To(Succeed())
+			Expect(devices.Retarget(ctx, db, map[string]string{"a": "b", "b": "a"})).
+				To(Succeed())
+			Expect(retrieveDevice(ctx, "c").Parent).To(Equal("b"))
+			Expect(retrieveDevice(ctx, "d").Parent).To(Equal("a"))
+		})
+
+		It("Should succeed with no moves", func(ctx SpecContext) {
+			Expect(labels.Retarget(ctx, db, nil)).To(Succeed())
+		})
+
+		It("Should leave the old target in place for the caller to delete", func(
+			ctx SpecContext,
+		) {
+			createLabels(ctx, "l1", "l2")
+			createLabeled(ctx, "a", "l1")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				moves := map[string]string{"l1": "l2"}
+				if err := labels.Retarget(ctx, tx, moves); err != nil {
+					return err
+				}
+				return labels.NewDelete().
+					Where(gorp.MatchKeys[string, refLabel]("l1")).
+					Exec(ctx, tx)
+			})).To(Succeed())
+			Expect(retrieveDevice(ctx, "a").Labels).To(Equal([]string{"l2"}))
+		})
+
+		It("Should move the holders of a reference to several tables", func(
+			ctx SpecContext,
+		) {
+			Expect(createDevice(ctx, refDevice{Key: "a", Rack: 1})).To(Succeed())
+			Expect(createDevice(ctx, refDevice{Key: "b", Rack: 1})).To(Succeed())
+			owner := &refOwner{Table: "device", Key: "a"}
+			Expect(statuses.NewCreate().
+				Entry(&refStatus{Key: "s", Owner: owner}).
+				Exec(ctx, db)).To(Succeed())
+			Expect(devices.Retarget(ctx, db, map[string]string{"a": "b"})).To(Succeed())
+			var s refStatus
+			Expect(statuses.NewRetrieve().
+				Where(gorp.MatchKeys[string, refStatus]("s")).
+				Entry(&s).
+				Exec(ctx, db)).To(Succeed())
+			Expect(s.Owner).To(Equal(&refOwner{Table: "device", Key: "b"}))
+			Expect(ownerRef.Get(ctx, nil, gorp.Target{Table: "device", Key: "a"})).
+				To(BeEmpty())
+		})
+
+		It(
+			"Should mark each rewrite as derived and run the hook in its transaction",
+			func(ctx SpecContext) {
+				createLabels(ctx, "l1", "l2")
+				createLabeled(ctx, "a", "l1")
+				var (
+					commits   []gorp.Commit
+					rewritten []refDevice
+				)
+				DeferCleanup(
+					db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+						commits = append(commits, c)
+					}),
+				)
+				onRewrite = func(ctx context.Context, tx gorp.Tx, d refDevice) error {
+					rewritten = append(rewritten, d)
+					return racks.NewCreate().Entry(&refRack{Key: 7}).Exec(ctx, tx)
+				}
+				tx := DeferClose(db.OpenTx())
+				Expect(labels.Retarget(ctx, tx, map[string]string{"l1": "l2"})).
+					To(Succeed())
+				written := refDevice{Key: "a", Rack: 1, Labels: []string{"l2"}}
+				Expect(rewritten).To(Equal([]refDevice{written}))
+				Expect(rackExists(ctx, 7)).To(BeFalse())
+				Expect(tx.Commit(ctx)).To(Succeed())
+				Expect(rackExists(ctx, 7)).To(BeTrue())
+				Expect(commits).To(HaveLen(1))
+				Expect(slices.Collect(devices.Changes(commits[0]))).To(Equal(
+					[]gorp.EntryChange[string, refDevice]{{
+						Key:     "a",
+						Value:   written,
+						Kind:    gorp.ChangeUpdate,
+						Derived: true,
+					}},
+				))
+			},
+		)
+
+		It("Should fail the retarget when the hook fails", func(ctx SpecContext) {
+			createLabels(ctx, "l1", "l2")
+			createLabeled(ctx, "a", "l1")
+			hookErr := errors.New("hook failed")
+			onRewrite = func(context.Context, gorp.Tx, refDevice) error {
+				return hookErr
+			}
+			Expect(
+				labels.Retarget(ctx, db, map[string]string{"l1": "l2"}),
+			).To(MatchError(hookErr))
+			Expect(retrieveDevice(ctx, "a").Labels).To(Equal([]string{"l1"}))
+		})
+
+		It("Should run each Retarget in the transaction of the retarget", func(
+			ctx SpecContext,
+		) {
+			createLabels(ctx, "l1")
+			badges := openBadges(ctx, func(
+				ctx context.Context,
+				tx gorp.Tx,
+				b *refBadge,
+				to map[string]string,
+			) error {
+				t, ok := to[b.Front]
+				if !ok {
+					return nil
+				}
+				// Only the transaction of the retarget holds the target.
+				var l refLabel
+				if err := labels.NewRetrieve().
+					Where(gorp.MatchKeys[string, refLabel](t)).
+					Entry(&l).
+					Exec(ctx, tx); err != nil {
+					return err
+				}
+				b.Front = l.Key
+				return nil
+			})
+			Expect(badges.NewCreate().
+				Entry(&refBadge{Key: "a", Front: "l1"}).
+				Exec(ctx, db)).To(Succeed())
+			tx := db.OpenTx()
+			Expect(labels.NewCreate().Entry(&refLabel{Key: "l2"}).Exec(ctx, tx)).
+				To(Succeed())
+			Expect(labels.Retarget(ctx, tx, map[string]string{"l1": "l2"})).
+				To(Succeed())
+			Expect(frontOf(ctx, tx, badges, "a")).To(Equal("l2"))
+			Expect(tx.Close()).To(Succeed())
+			Expect(frontOf(ctx, db, badges, "a")).To(Equal("l1"))
+		})
+
+		It("Should fail the retarget with the error of a Retarget", func(
+			ctx SpecContext,
+		) {
+			createLabels(ctx, "l1", "l2")
+			retargetErr := errors.New("retarget failed")
+			badges := openBadges(ctx, func(
+				context.Context,
+				gorp.Tx,
+				*refBadge,
+				map[string]string,
+			) error {
+				return retargetErr
+			})
+			Expect(badges.NewCreate().
+				Entry(&refBadge{Key: "a", Front: "l1"}).
+				Exec(ctx, db)).To(Succeed())
+			Expect(labels.Retarget(ctx, db, map[string]string{"l1": "l2"})).
+				To(MatchError(retargetErr))
+			Expect(frontOf(ctx, db, badges, "a")).To(Equal("l1"))
+		})
+
+		It("Should succeed when no entry holds the target", func(
+			ctx SpecContext,
+		) {
+			createLabels(ctx, "l1", "l2")
+			Expect(
+				labels.Retarget(ctx, db, map[string]string{"l1": "l2"}),
+			).To(Succeed())
+		})
+
+		It("Should refuse to retarget an entry to itself", func(ctx SpecContext) {
+			createLabels(ctx, "l1")
+			Expect(labels.Retarget(ctx, db, map[string]string{"l1": "l1"})).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("cannot retarget label l1 to itself")),
+			))
+		})
+
+		DescribeTable("Should fail when an entry does not exist",
+			func(ctx SpecContext, from, to, missing string) {
+				createLabels(ctx, "l1")
+				Expect(labels.Retarget(ctx, db, map[string]string{from: to})).To(And(
+					MatchError(query.ErrNotFound),
+					MatchError(ContainSubstring("label "+missing+" does not exist")),
+				))
+			},
+			Entry("from", "l9", "l1", "l9"),
+			Entry("to", "l1", "l9", "l9"),
+		)
+
+		It(
+			"Should refuse a holder whose reference has no Retarget and change nothing",
+			func(ctx SpecContext) {
+				createRack(ctx, 2)
+				createLabels(ctx, "l1")
+				owner := &refOwner{Table: "rack", Key: "1"}
+				Expect(statuses.NewCreate().
+					Entry(&refStatus{Key: "s", Owner: owner}).
+					Exec(ctx, db)).To(Succeed())
+				Expect(createDevice(ctx, refDevice{Key: "a", Rack: 1})).To(Succeed())
+				Expect(racks.Retarget(ctx, db, map[uint32]uint32{1: 2})).To(And(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"cannot retarget rack 1 because device a references it "+
+							"through rack, which cannot retarget",
+					)),
+				))
+				Expect(ownerRef.Get(ctx, nil, gorp.Target{Table: "rack", Key: "1"})).
+					To(Equal([]string{"s"}))
+			},
+		)
+
+		It("Should move only the references that RetargetOnly accepts", func(
+			ctx SpecContext,
+		) {
+			createRack(ctx, 2)
+			owner := &refOwner{Table: "rack", Key: "1"}
+			Expect(statuses.NewCreate().
+				Entry(&refStatus{Key: "s", Owner: owner}).
+				Exec(ctx, db)).To(Succeed())
+			Expect(createDevice(ctx, refDevice{Key: "a", Rack: 1})).To(Succeed())
+			owners := gorp.ReferenceID{Table: "status", Name: "owner"}
+			Expect(racks.Retarget(
+				ctx,
+				db,
+				map[uint32]uint32{1: 2},
+				gorp.RetargetOnly(
+					func(id gorp.ReferenceID) bool { return id == owners },
+				),
+			)).To(Succeed())
+			Expect(ownerRef.Get(ctx, nil, gorp.Target{Table: "rack", Key: "2"})).
+				To(Equal([]string{"s"}))
+			Expect(retrieveDevice(ctx, "a").Rack).To(BeEquivalentTo(1))
+		})
+
+		It("Should leave the holders that RetargetKeep accepts with no Retarget", func(
+			ctx SpecContext,
+		) {
+			createRack(ctx, 2)
+			owner := &refOwner{Table: "rack", Key: "1"}
+			Expect(statuses.NewCreate().
+				Entry(&refStatus{Key: "s", Owner: owner}).
+				Exec(ctx, db)).To(Succeed())
+			Expect(createDevice(ctx, refDevice{Key: "a", Rack: 1})).To(Succeed())
+			device := gorp.Target{Table: "device", Key: "a"}
+			Expect(racks.Retarget(
+				ctx,
+				db,
+				map[uint32]uint32{1: 2},
+				gorp.RetargetKeep(func(h gorp.Target) bool { return h == device }),
+			)).To(Succeed())
+			Expect(ownerRef.Get(ctx, nil, gorp.Target{Table: "rack", Key: "2"})).
+				To(Equal([]string{"s"}))
+			Expect(retrieveDevice(ctx, "a").Rack).To(BeEquivalentTo(1))
+		})
+
+		It(
+			"Should move a holder that RetargetOnly accepts and RetargetKeep does not",
+			func(
+				ctx SpecContext,
+			) {
+				for _, k := range []uint32{2, 3, 4} {
+					createRack(ctx, k)
+				}
+				Expect(statuses.NewCreate().Entries(&[]refStatus{
+					{Key: "s1", Owner: &refOwner{Table: "rack", Key: "1"}},
+					{Key: "s2", Owner: &refOwner{Table: "rack", Key: "3"}},
+				}).Exec(ctx, db)).To(Succeed())
+				Expect(createDevice(ctx, refDevice{Key: "a", Rack: 1})).To(Succeed())
+				owners := gorp.ReferenceID{Table: "status", Name: "owner"}
+				kept := gorp.Target{Table: "status", Key: "s1"}
+				Expect(racks.Retarget(
+					ctx,
+					db,
+					map[uint32]uint32{1: 2, 3: 4},
+					gorp.RetargetOnly(
+						func(id gorp.ReferenceID) bool { return id == owners },
+					),
+					gorp.RetargetKeep(func(h gorp.Target) bool { return h == kept }),
+				)).To(Succeed())
+				Expect(ownerRef.Get(ctx, nil, gorp.Target{Table: "rack", Key: "1"})).
+					To(Equal([]string{"s1"}))
+				Expect(ownerRef.Get(ctx, nil, gorp.Target{Table: "rack", Key: "4"})).
+					To(Equal([]string{"s2"}))
+				Expect(retrieveDevice(ctx, "a").Rack).To(BeEquivalentTo(1))
+			},
+		)
+
+		DescribeTable("Should move the holders of a unique reference in one retarget",
+			func(ctx SpecContext, moves, owners map[string]string) {
+				for _, k := range []string{"a", "b", "c"} {
+					Expect(createDevice(ctx, refDevice{Key: k, Rack: 1})).To(Succeed())
+				}
+				Expect(statuses.NewCreate().Entries(&[]refStatus{
+					{Key: "s1", Owner: &refOwner{Table: "device", Key: "a"}},
+					{Key: "s2", Owner: &refOwner{Table: "device", Key: "b"}},
+				}).Exec(ctx, db)).To(Succeed())
+				Expect(devices.Retarget(ctx, db, moves)).To(Succeed())
+				for key, owner := range owners {
+					var s refStatus
+					Expect(statuses.NewRetrieve().
+						Where(gorp.MatchKeys[string, refStatus](key)).
+						Entry(&s).
+						Exec(ctx, db)).To(Succeed())
+					Expect(s.Owner).To(Equal(&refOwner{Table: "device", Key: owner}))
+				}
+			},
+			Entry(
+				"a swap",
+				map[string]string{"a": "b", "b": "a"},
+				map[string]string{"s1": "b", "s2": "a"},
+			),
+			Entry(
+				"a chain",
+				map[string]string{"a": "b", "b": "c"},
+				map[string]string{"s1": "b", "s2": "c"},
+			),
+		)
+
+		It("Should refuse a rewrite that breaks a unique reference", func(
+			ctx SpecContext,
+		) {
+			Expect(createDevice(ctx, refDevice{Key: "a", Rack: 1})).To(Succeed())
+			Expect(createDevice(ctx, refDevice{Key: "b", Rack: 1})).To(Succeed())
+			Expect(statuses.NewCreate().Entries(&[]refStatus{
+				{Key: "s1", Owner: &refOwner{Table: "device", Key: "a"}},
+				{Key: "s2", Owner: &refOwner{Table: "device", Key: "b"}},
+			}).Exec(ctx, db)).To(Succeed())
+			Expect(devices.Retarget(ctx, db, map[string]string{"a": "b"})).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"owner: status s2 already references device b",
+				)),
+			))
+		})
+
+		It("Should refuse a rewrite that changes the key of a holder", func(
+			ctx SpecContext,
+		) {
+			createRack(ctx, 2)
+			pairs := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, refPair]{
+				DB:   db,
+				Name: "pair",
+				References: []gorp.Reference[string, refPair]{
+					gorp.NewKeyReference(
+						gorp.KeyReferenceConfig[string, refPair, uint32]{
+							Name:     "rack",
+							Table:    "rack",
+							OnDelete: gorp.Cascade,
+							Kind:     gorp.Place,
+							Targets: func(p *refPair) []uint32 {
+								return []uint32{p.Rack}
+							},
+							Retarget: func(
+								_ context.Context,
+								_ gorp.Tx,
+								p *refPair,
+								to map[uint32]uint32,
+							) error {
+								if t, ok := to[p.Rack]; ok {
+									p.Rack = t
+								}
+								return nil
+							},
+						},
+					),
+				},
+			}))
+			Expect(pairs.NewCreate().
+				Entry(&refPair{Rack: 1, Name: "a"}).
+				Exec(ctx, db)).To(Succeed())
+			Expect(racks.Retarget(ctx, db, map[uint32]uint32{1: 2})).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"cannot retarget rack 1 because the key of pair 1/a holds it",
+				)),
+			))
+		})
+
+		It("Should rewrite a holder once when two references hold the target", func(
+			ctx SpecContext,
+		) {
+			open(ctx, gorp.WithMaxDeleteSize(1))
+			var rewritten []refBadge
+			badges := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, refBadge]{
+				DB:   db,
+				Name: "badge",
+				References: []gorp.Reference[string, refBadge]{
+					gorp.NewKeyReference(
+						gorp.KeyReferenceConfig[string, refBadge, string]{
+							Name:     "front",
+							Table:    "label",
+							OnDelete: gorp.Restrict,
+							Kind:     gorp.Use,
+							Targets: func(b *refBadge) []string {
+								return []string{b.Front}
+							},
+							Retarget: func(
+								_ context.Context,
+								_ gorp.Tx,
+								b *refBadge,
+								to map[string]string,
+							) error {
+								if t, ok := to[b.Front]; ok {
+									b.Front = t
+								}
+								return nil
+							},
+						},
+					),
+					gorp.NewKeyReference(
+						gorp.KeyReferenceConfig[string, refBadge, string]{
+							Name:     "back",
+							Table:    "label",
+							OnDelete: gorp.Restrict,
+							Kind:     gorp.Use,
+							Targets: func(b *refBadge) []string {
+								return []string{b.Back}
+							},
+							Retarget: func(
+								_ context.Context,
+								_ gorp.Tx,
+								b *refBadge,
+								to map[string]string,
+							) error {
+								if t, ok := to[b.Back]; ok {
+									b.Back = t
+								}
+								return nil
+							},
+						},
+					),
+				},
+				OnRewrite: func(_ context.Context, _ gorp.Tx, b refBadge) error {
+					rewritten = append(rewritten, b)
+					return nil
+				},
+			}))
+			createLabels(ctx, "l1", "l2")
+			Expect(badges.NewCreate().
+				Entry(&refBadge{Key: "a", Front: "l1", Back: "l1"}).
+				Exec(ctx, db)).To(Succeed())
+			Expect(
+				labels.Retarget(ctx, db, map[string]string{"l1": "l2"}),
+			).To(Succeed())
+			moved := refBadge{Key: "a", Front: "l2", Back: "l2"}
+			Expect(rewritten).To(Equal([]refBadge{moved}))
+			var b refBadge
+			Expect(badges.NewRetrieve().
+				Where(gorp.MatchKeys[string, refBadge]("a")).
+				Entry(&b).
+				Exec(ctx, db)).To(Succeed())
+			Expect(b).To(Equal(moved))
+		})
+
+		It("Should refuse a rewrite that forms a cycle", func(ctx SpecContext) {
+			Expect(createDevice(ctx, refDevice{Key: "a", Rack: 1})).To(Succeed())
+			Expect(createDevice(ctx, refDevice{Key: "b", Rack: 1, Parent: "a"})).
+				To(Succeed())
+			Expect(devices.Retarget(ctx, db, map[string]string{"a": "b"})).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("parent: device b would form a cycle")),
+			))
+			Expect(retrieveDevice(ctx, "b").Parent).To(Equal("a"))
+		})
+
+		It("Should refuse a retarget that rewrites more than the limit", func(
+			ctx SpecContext,
+		) {
+			open(ctx, gorp.WithMaxDeleteSize(1))
+			createRack(ctx, 1)
+			createLabels(ctx, "l1", "l2")
+			createLabeled(ctx, "a", "l1")
+			createLabeled(ctx, "b", "l1")
+			Expect(labels.Retarget(ctx, db, map[string]string{"l1": "l2"})).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"retargeting label l1 would change more than 1 entries",
+				)),
+			))
+		})
+	})
+
 	Describe("Populate", func() {
 		It(
 			"Should index entries written before the table opened",
@@ -1154,7 +2115,7 @@ var _ = Describe("Reference", func() {
 				kvs := DeferClose(memkv.New())
 				pre := gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec))
 				Expect(gorp.NewCreate[uint32, refRack]().
-					Entry(&refRack{Key: 1}).
+					Entries(&[]refRack{{Key: 1}, {Key: 2}}).
 					Exec(ctx, pre)).To(Succeed())
 				Expect(gorp.NewCreate[string, refDevice]().
 					Entry(&refDevice{Key: "d1", Rack: 1}).
@@ -1190,6 +2151,11 @@ var _ = Describe("Reference", func() {
 					Where(gorp.MatchKeys[uint32, refRack](1)).
 					Exec(ctx, db)).To(MatchError(gorp.ErrIndexInvalid))
 				Expect(rackExists(ctx, 1)).To(BeTrue())
+			})
+
+			It("Should fail a retarget of a target", func(ctx SpecContext) {
+				Expect(racks.Retarget(ctx, db, map[uint32]uint32{1: 2})).
+					To(MatchError(gorp.ErrIndexInvalid))
 			})
 
 			It("Should fall back to a scan in a filter", func(ctx SpecContext) {
@@ -1315,7 +2281,8 @@ var _ = Describe("Reference", func() {
 				Table:   "label",
 				Kind:    gorp.Use,
 				Targets: func(*refProject) []string { return nil },
-			}, "project.references.1.on_delete: must be Restrict, Cascade, Detach, or Inline"),
+			}, "project.references.1.on_delete: "+
+				"must be Restrict, Cascade, Detach, Inline, or Weak"),
 			Entry("with no kind", gorp.KeyReferenceConfig[string, refProject, string]{
 				Name:     "label",
 				Table:    "label",
@@ -1734,6 +2701,61 @@ var _ = Describe("DropDangling", func() {
 			Expect(d).To(Equal(refDevice{Key: "d"}))
 		})
 
+		It(
+			"Should ask an issued function in place of a weak target's table",
+			func(ctx SpecContext) {
+				// The table's own answer is the opposite of issued's, so the result
+				// shows which one the migration asked.
+				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, refIssuer]{
+					DB:     db,
+					Name:   "issuer",
+					Issued: func(k uint32) bool { return k == 1 },
+				}))
+				target := func(d *refDevice) []gorp.Target {
+					return []gorp.Target{gorp.NewTarget("issuer", d.Rack)}
+				}
+				weak := []gorp.Reference[string, refDevice]{
+					gorp.NewTargetReference(
+						gorp.TargetReferenceConfig[string, refDevice]{
+							Name:     "rack",
+							Tables:   []string{"issuer"},
+							OnDelete: gorp.Weak,
+							Kind:     gorp.Use,
+							Targets:  target,
+							Detach:   clearRack,
+						},
+					),
+				}
+				devices := open(ctx, weak)
+				w := gorp.WrapWriter[string, refDevice](db)
+				Expect(w.Set(ctx, refDevice{Key: "kept", Rack: 7})).To(Succeed())
+				Expect(w.Set(ctx, refDevice{Key: "cleared", Rack: 1})).To(Succeed())
+				var asked []gorp.Target
+				issued := func(t gorp.Target) (bool, error) {
+					asked = append(asked, t)
+					return t == gorp.NewTarget("issuer", uint32(7)), nil
+				}
+				Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+					DB:        db,
+					Namespace: "dangling",
+					Migrations: []gorp.Migration{
+						devices.IssuedDanglingMigration("drop", issued),
+					},
+				})).To(Succeed())
+				var entries []refDevice
+				Expect(devices.NewRetrieve().Entries(&entries).Exec(ctx, db)).
+					To(Succeed())
+				Expect(entries).To(ConsistOf(
+					refDevice{Key: "kept", Rack: 7},
+					refDevice{Key: "cleared"},
+				))
+				Expect(asked).To(ConsistOf(
+					gorp.NewTarget("issuer", uint32(7)),
+					gorp.NewTarget("issuer", uint32(1)),
+				))
+			},
+		)
+
 		It("Should fail outside the config of its table", func(ctx SpecContext) {
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:         db,
@@ -1826,7 +2848,7 @@ var _ = Describe("Inline reference", func() {
 					},
 				}),
 			},
-			OnDetach: func(_ context.Context, _ gorp.Tx, f refFill) error {
+			OnRewrite: func(_ context.Context, _ gorp.Tx, f refFill) error {
 				rewritten = append(rewritten, f)
 				return nil
 			},

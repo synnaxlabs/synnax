@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from synnax import color as color_
+from synnax import color as color_, resource
 from synnax.resource import ID
 from x import filter
 
@@ -51,7 +51,7 @@ class Order(BaseModel):
     """Is a sort of enumerations.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -116,11 +116,14 @@ class Enumeration(BaseModel):
         key: Is the key of the enumeration.
         name: Is the name of the enumeration.
         entries: Are the states of the enumeration.
+        uses: Are the resources that use the enumeration and that the caller can read,
+            filled only when a retrieve request asks for them.
     """
 
     key: Key = Field(default_factory=uuid4)
     name: str = Field(min_length=1)
     entries: list[Entry] = Field(default_factory=list)
+    uses: list[resource.ID] | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -134,9 +137,10 @@ class RetrieveRequest(BaseModel):
         where: Selects the enumerations to retrieve. An absent where selects all of
             them.
         search_term: Keeps the enumerations that match the term, closest match first.
-        order: Sorts the enumerations. An absent order sorts them by key.
+        order: Sorts the enumerations. An absent order returns them in no set order.
         after: Starts the enumerations strictly past this position in their order.
         limit: Is the most enumerations to return.
+        include_uses: Includes the uses of each record.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -146,6 +150,7 @@ class RetrieveRequest(BaseModel):
     order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
+    include_uses: bool = False
 
 
 class RetrieveResponse(BaseModel):
@@ -153,9 +158,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         enumerations: Are the enumerations the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     enumerations: list[Enumeration] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

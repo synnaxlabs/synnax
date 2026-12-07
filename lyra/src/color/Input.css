@@ -23,7 +23,13 @@
         flex-grow: 0;
     }
 
+    /* Each state takes the width of a "#" and the widest 8-digit hex, so fields line
+       up. */
+    & .lyra-color-hex-text {
+        width: calc(6.7em + 4rem);
+    }
+
     & input {
-        width: calc(9.5ch + 3rem);
+        min-width: 0;
     }
 }

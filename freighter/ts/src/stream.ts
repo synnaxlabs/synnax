@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type z } from "zod";
+import type { z } from "zod";
 
-import { type Transport } from "@/transport";
+import type { Transport } from "@/transport";
 
 /** Interface for an entity that receives a stream of responses. */
 export interface StreamReceiver<RS extends z.ZodType> {
@@ -51,8 +51,8 @@ export interface StreamSenderCloser<RQ extends z.ZodType> extends StreamSender<R
   /**
    * Lets the server know no more messages will be sent. If the client attempts to call
    * send() after calling closeSend(), a freighter.StreamClosed exception will be
-   * raised. close_send is idempotent. If the server has already closed the stream,
-   * close_send will do nothing. After calling close_send, the client is responsible for
+   * raised. closeSend is idempotent. If the server has already closed the stream,
+   * closeSend will do nothing. After calling closeSend, the client is responsible for
    * calling receive() to successfully receive the server's acknowledgment.
    */
   closeSend: () => void;

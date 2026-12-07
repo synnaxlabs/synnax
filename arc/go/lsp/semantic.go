@@ -85,13 +85,23 @@ func (s *Server) SemanticTokensFull(
 	if !ok {
 		return &protocol.SemanticTokens{Data: []uint32{}}, nil
 	}
-	tokens := extractSemanticTokens(ctx, doc.Content, doc.IR)
+	tokens := extractSemanticTokens(
+		ctx,
+		doc.tokens.of(doc.Content).tokens,
+		doc.IR,
+		s.parserConfig(),
+	)
 	return &protocol.SemanticTokens{Data: tokens}, nil
 }
 
-func extractSemanticTokens(ctx context.Context, content string, docIR ir.IR) []uint32 {
-	allTokens := tokenizeContent(content)
+func extractSemanticTokens(
+	ctx context.Context,
+	allTokens []antlr.Token,
+	docIR ir.IR,
+	cfg parser.Config,
+) []uint32 {
 	importIdents := importContextIdents(allTokens)
+	channels := pathChannelIdents(ctx, allTokens, importIdents, docIR)
 	var tokens []lsp.Token
 	// Track prev/next token types so classifyToken can handle qualified names (e.g.,
 	// control.set_authority).
@@ -101,10 +111,14 @@ func extractSemanticTokens(ctx context.Context, content string, docIR ir.IR) []u
 		}
 		if t.GetTokenType() == parser.ArcLexerSTR_LITERAL ||
 			t.GetTokenType() == parser.ArcLexerSTR_LITERAL_MULTI {
-			tokens = append(tokens, expandStringToken(ctx, t, docIR)...)
+			tokens = append(tokens, expandStringToken(ctx, t, docIR, cfg)...)
 			continue
 		}
 		if isRoutingKey(allTokens, i) {
+			continue
+		}
+		if channels.Contains(i) {
+			tokens = appendTokenPerLine(tokens, t, SemanticTokenTypeChannel)
 			continue
 		}
 		var prevType, nextType int
@@ -123,6 +137,7 @@ func extractSemanticTokens(ctx context.Context, content string, docIR ir.IR) []u
 			t,
 			prevType,
 			nextType,
+			calleeAt(allTokens, i),
 			importIdents.Contains(i),
 			docIR,
 			qualifier,
@@ -133,6 +148,33 @@ func extractSemanticTokens(ctx context.Context, content string, docIR ir.IR) []u
 		tokens = appendTokenPerLine(tokens, t, *tokenType)
 	}
 	return lsp.EncodeSemanticTokens(tokens)
+}
+
+// pathChannelIdents returns the index of each identifier of a dotted name in tokens
+// that names a channel.
+func pathChannelIdents(
+	ctx context.Context,
+	tokens []antlr.Token,
+	imports set.Set[int],
+	docIR ir.IR,
+) set.Set[int] {
+	if docIR.Symbols == nil {
+		return nil
+	}
+	var out set.Set[int]
+	for _, p := range barePaths(tokens, imports) {
+		first := tokens[p.idents[0]]
+		scope := symbol.ScopeAt(docIR.Symbols, first.GetLine(), first.GetColumn())
+		sym, err := scope.ResolveName(ctx, p.name, symbol.WithoutUsageTracking)
+		if err != nil || sym.Kind != symbol.KindChannel {
+			continue
+		}
+		if out == nil {
+			out = make(set.Set[int])
+		}
+		out.Add(p.idents...)
+	}
+	return out
 }
 
 // isRoutingKey reports whether the token at i is a TRUE or FALSE naming a
@@ -325,7 +367,7 @@ func classifyToken(
 	ctx context.Context,
 	t antlr.Token,
 	prevTokenType, nextTokenType int,
-	inImport bool,
+	callee, inImport bool,
 	docIR ir.IR,
 	qualifier string,
 ) *uint32 {
@@ -334,6 +376,7 @@ func classifyToken(
 		t,
 		prevTokenType,
 		nextTokenType,
+		callee,
 		inImport,
 		docIR,
 		t.GetLine(),
@@ -344,12 +387,13 @@ func classifyToken(
 
 // Variant with explicit (line1, col0) for tokens lexed out of a sub-string.
 // qualifier is the identifier preceding the DOT when t is a member access
-// (e.g. "time" in "time.now"); it is empty otherwise.
+// (e.g. "time" in "time.now"); it is empty otherwise. callee is true when a call
+// follows the name that t is a segment of.
 func classifyTokenAt(
 	ctx context.Context,
 	t antlr.Token,
 	prevTokenType, nextTokenType int,
-	inImport bool,
+	callee, inImport bool,
 	docIR ir.IR,
 	line1, col0 int,
 	qualifier string,
@@ -383,10 +427,7 @@ func classifyTokenAt(
 		if docIR.Symbols == nil || qualifier == "" {
 			return nil
 		}
-		scope := findScopeAtInternalPosition(
-			docIR.Symbols,
-			position{Line: line1, Col: col0},
-		)
+		scope := symbol.ScopeAt(docIR.Symbols, line1, col0)
 		mod, err := scope.Resolve(ctx, qualifier, symbol.WithoutUsageTracking)
 		if err != nil {
 			return nil
@@ -406,7 +447,14 @@ func classifyTokenAt(
 		return &tokenType
 	}
 	if antlrType == parser.ArcLexerIDENTIFIER && docIR.Symbols != nil {
-		return classifyIdentifierAt(ctx, t.GetText(), line1, col0, docIR.Symbols)
+		return classifyIdentifierAt(
+			ctx,
+			t.GetText(),
+			callee,
+			line1,
+			col0,
+			docIR.Symbols,
+		)
 	}
 	return mapLexerTokenType(antlrType)
 }
@@ -414,11 +462,14 @@ func classifyTokenAt(
 func classifyIdentifierAt(
 	ctx context.Context,
 	name string,
+	callee bool,
 	line1, col0 int,
 	rootScope *symbol.Symbol,
 ) *uint32 {
-	scope := findScopeAtInternalPosition(rootScope, position{Line: line1, Col: col0})
-	sym, err := scope.Resolve(ctx, name, symbol.WithoutUsageTracking)
+	scope := symbol.ScopeAt(rootScope, line1, col0)
+	sym, err := scope.ResolveName(
+		ctx, parser.Name{Head: name, Callee: callee}, symbol.WithoutUsageTracking,
+	)
 	if err != nil || sym == nil {
 		return nil
 	}
@@ -463,6 +514,8 @@ func mapSymbolKind(kind symbol.Kind) *uint32 {
 	case symbol.KindLoopVariable, symbol.KindModule, symbol.KindModuleAlias,
 		symbol.KindAmbient:
 		tokenType = SemanticTokenTypeVariable
+	default:
+		panic("unknown symbol kind " + kind.String())
 	}
 	return &tokenType
 }
@@ -515,30 +568,24 @@ func mapLexerTokenType(antlrType int) *uint32 {
 // STR_LITERAL_MULTI. Format strings (f/rf prefix) with placeholders have their
 // {...} segments expanded with classified inner expression tokens; everything
 // else collapses to a single string-colored token.
-func expandStringToken(ctx context.Context, t antlr.Token, docIR ir.IR) []lsp.Token {
+func expandStringToken(
+	ctx context.Context,
+	t antlr.Token,
+	docIR ir.IR,
+	cfg parser.Config,
+) []lsp.Token {
 	text := t.GetText()
-	body, flags, ok := literal.StripQuotes(text)
-	prefixLen := 0
-	for prefixLen < 2 && prefixLen < len(text) && (text[prefixLen] == 'r' || text[prefixLen] == 'f') {
-		prefixLen++
-	}
-	if !ok || !flags.Format {
+	prefixLen, segs, ok := fmtStrSegments(text)
+	if !ok {
 		return plainStringTokens(t, prefixLen)
 	}
-	segs, err := literal.FmtStrSplit(body, flags)
-	if err != nil || !literal.FmtStrHasPlaceholder(segs) {
-		return plainStringTokens(t, prefixLen)
-	}
-	const delimLen = 1
 	e := fmtStrEmitter{
 		ctx:     ctx,
 		docIR:   docIR,
+		cfg:     cfg,
 		text:    text,
-		bodyOff: prefixLen + delimLen,
-		at: textPositions(protocol.Position{
-			Line:      uint32(t.GetLine() - 1),
-			Character: uint32(t.GetColumn()),
-		}, text),
+		bodyOff: prefixLen + fmtStrDelimLen,
+		at:      tokenPositions(t),
 	}
 	e.emit(0, prefixLen, SemanticTokenTypeFunction)
 	e.emit(prefixLen, e.bodyOff, SemanticTokenTypeString)
@@ -558,8 +605,38 @@ func expandStringToken(ctx context.Context, t antlr.Token, docIR ir.IR) []lsp.To
 		e.emitInner(seg)
 		e.emit(textEnd+e.bodyOff, seg.End+e.bodyOff, semanticTokenTypeStringPlaceholder)
 	}
-	e.emit(len(text)-delimLen, len(text), SemanticTokenTypeString)
+	e.emit(len(text)-fmtStrDelimLen, len(text), SemanticTokenTypeString)
 	return e.tokens
+}
+
+// fmtStrDelimLen is the length of the quote that opens and closes a string token.
+const fmtStrDelimLen = 1
+
+// fmtStrSegments returns the length of the prefix letters of the string token text and
+// the segments of its body. It reports false for a string with no placeholder.
+func fmtStrSegments(text string) (int, []literal.FmtStrSegment, bool) {
+	body, flags, ok := literal.StripQuotes(text)
+	prefixLen := 0
+	for prefixLen < 2 && prefixLen < len(text) &&
+		(text[prefixLen] == 'r' || text[prefixLen] == 'f') {
+		prefixLen++
+	}
+	if !ok || !flags.Format {
+		return prefixLen, nil, false
+	}
+	segs, err := literal.FmtStrSplit(body, flags)
+	if err != nil || !literal.FmtStrHasPlaceholder(segs) {
+		return prefixLen, nil, false
+	}
+	return prefixLen, segs, true
+}
+
+// tokenPositions returns the position of each byte of the text of t, and of its end.
+func tokenPositions(t antlr.Token) []protocol.Position {
+	return textPositions(protocol.Position{
+		Line:      uint32(t.GetLine() - 1),
+		Character: uint32(t.GetColumn()),
+	}, t.GetText())
 }
 
 // plainStringTokens colors the prefix of t as a function and the rest as a string.
@@ -591,6 +668,7 @@ func plainStringTokens(t antlr.Token, prefixLen int) []lsp.Token {
 type fmtStrEmitter struct {
 	ctx     context.Context
 	docIR   ir.IR
+	cfg     parser.Config
 	text    string
 	at      []protocol.Position
 	bodyOff int
@@ -614,7 +692,7 @@ func (e *fmtStrEmitter) emit(a, b int, tt uint32) {
 // its escapes applied, as the compiler parses it, and Offsets maps each of its bytes
 // back to the source.
 func (e *fmtStrEmitter) emitInner(seg literal.FmtStrSegment) {
-	inner := tokenizeContent(seg.Text)
+	inner := tokenizeContent(seg.Text, e.cfg)
 	runeStart := make([]int, 0, len(seg.Text)+1)
 	for i := range seg.Text {
 		runeStart = append(runeStart, i)
@@ -642,6 +720,7 @@ func (e *fmtStrEmitter) emitInner(seg literal.FmtStrSegment) {
 			it,
 			prev,
 			next,
+			calleeAt(inner, i),
 			false,
 			e.docIR,
 			int(e.at[a].Line)+1,

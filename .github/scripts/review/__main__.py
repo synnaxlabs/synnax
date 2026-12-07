@@ -13,6 +13,7 @@
     python3 -m review post <review.json>
     python3 -m review carry
     python3 -m review dismiss
+    python3 -m review dismiss-title
     python3 -m review restore
     python3 -m review judge <judgments.json>
     python3 -m review rule <judgments.json>
@@ -22,20 +23,25 @@ BASE_SHA, CHECK_RUN, RUN_URL, and BOT, the slug of the GitHub App the review pos
 `run` also takes POLICY_DIR, a trusted checkout that holds `.sedosaur/`, and POLICY_SHA,
 the commit its policy comes from; HEAD_DIR, a checkout of the head; REPLAY, `true` for a
 review that posts nothing; and CLAUDE_CODE_OAUTH_TOKEN, the only secret that reaches
-Claude Code. A replay needs no CHECK_RUN.
+Claude Code. Only the `actions` MCP server of Claude Code gets GH_TOKEN, so for `run`
+and `judge` it must hold read scopes only. A replay needs no CHECK_RUN.
 
 `run` writes a record of the review: when it ran, the pull request, the commits, the
 policy commit, the usage, the review, and each pass before the join. `post` posts the
 review in a record. `carry` gives the head the newest review of the pull request when
 the diff did not change, completes CHECK_RUN with it, and prints `true` if it did. It
 also takes KEY, the external ID of the check run, `<pr>:<base ref>`. `dismiss` answers
-COMMENT, a reply on the thread of one of the bot's findings, or a comment that dismisses
-a finding outside the diff: an `@sedosaur dismiss` from someone with write access
-dismisses the finding, and scores the head 5/5 when no finding of its review is left.
-It also takes KEY, and prints `true` when a rebuttal on a thread waits for `judge`.
+COMMENT, a reply on the thread of one of the bot's findings, if given: an
+`@sedosaur dismiss` from someone with write access dismisses the finding, and scores the
+head 5/5 when no finding of its review is left. It also takes KEY, and prints `true`
+when a rebuttal on a thread waits for `judge`. `dismiss-title` records the dismissal of
+the finding that FINDING names, with REASON, for ACTOR, a person with write access, and
+leaves the score to `dismiss`. When their input is wrong, both tell the pull request and
+the step summary why, and exit 0.
 `restore` takes KEY, and puts the summary that the bot wrote last back in the pull
 request body when an edit dropped or changed it. It writes the body with WRITE_TOKEN,
-asks Claude Code nothing, and fails when the head has no successful review.
+asks Claude Code nothing, writes nothing while a review of the head is on the way, and
+fails when none is on the way or the review of the head failed.
 `judge` takes POLICY_DIR, HEAD_DIR, and CLAUDE_CODE_OAUTH_TOKEN as `run` does, judges
 each rebuttal with Claude Code, and writes the judgments. It fails after it writes them
 when one rebuttal could not be judged. `rule` posts them, and takes KEY.
@@ -63,24 +69,30 @@ from review import (
     Judgment,
     LoginRejected,
     PullRequest,
+    Refusal,
     Target,
     Unrestorable,
     UsageLimit,
+    actions,
     authority,
     carry,
     dismiss,
+    dismiss_by_title,
     dismissals,
     gh,
     judge,
     load,
     outside_findings,
     post,
+    refuse,
+    replies,
     restore,
     reviewed,
     rule,
     run,
     threads,
 )
+from review.dismiss import BOTH, NOT_ID
 
 _FILE = re.compile(r"diff --git a/.* b/(.*)")
 _INDEX = re.compile(r"(?m)^index .*\n")
@@ -89,7 +101,10 @@ _HUNK = re.compile(r"(?m)^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@")
 
 
 def claude(args: list[str], stdin: str, cwd: Path) -> Iterator[str]:
-    with tempfile.TemporaryDirectory() as home:
+    with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as tools:
+        mcp = Path(tools) / "mcp.json"
+        actions.config(mcp, os.environ)
+        args = [*args, "--mcp-config", str(mcp)]
         env = {
             "PATH": os.environ["PATH"],
             "HOME": home,
@@ -167,6 +182,7 @@ def review(target: Target, path: Path, *, replay: bool) -> None:
     # A replay of an old commit must not see the threads that came after it.
     found = [] if replay else threads(target, gh)
     held = set() if replay else outside_findings(target, gh)
+    can = authority(target, gh)
     pr = PullRequest(
         number=target.pr,
         title=meta["title"],
@@ -174,9 +190,8 @@ def review(target: Target, path: Path, *, replay: bool) -> None:
         head=head,
         diff=diff,
         open={(th.path, th.title) for th in found if not th.resolved} | held,
-        dismissed=[]
-        if replay
-        else dismissals(target, gh, found, authority(target, gh)),
+        dismissed=[] if replay else dismissals(target, gh, found, can),
+        replies=[] if replay else replies(target, gh, can),
         new=new,
         dropped=dropped,
         reviewed=since is not None or rewritten,
@@ -308,14 +323,7 @@ def _claude(target: Target, command: str, path: Path) -> None:
 
 def _writer(token: str) -> GH:
     def run(*args: str, stdin: str | None = None) -> str:
-        return subprocess.run(
-            ["gh", *args],
-            input=stdin,
-            stdout=subprocess.PIPE,
-            text=True,
-            check=True,
-            env=os.environ | {"GH_TOKEN": token},
-        ).stdout
+        return gh(*args, stdin=stdin, env=os.environ | {"GH_TOKEN": token})
 
     return run
 
@@ -326,6 +334,7 @@ def main(argv: list[str]) -> None:
         "post": 2,
         "carry": 1,
         "dismiss": 1,
+        "dismiss-title": 1,
         "restore": 1,
         "judge": 2,
         "rule": 2,
@@ -346,16 +355,38 @@ def main(argv: list[str]) -> None:
         print(str(carry(target, gh, key=env["KEY"])).lower())
         return
     if argv[0] == "dismiss":
-        waits = dismiss(target, gh, comment=int(env["COMMENT"]), key=env["KEY"])
+        raw = env.get("COMMENT", "")
+        try:
+            if raw and not raw.isdigit():
+                raise Refusal(NOT_ID.format(comment=raw))
+            comment = int(raw) if raw else None
+            waits = dismiss(target, gh, comment=comment, key=env["KEY"])
+        except Refusal as e:
+            refuse(target, gh, e, summary=Path(env["GITHUB_STEP_SUMMARY"]))
+            # A cancelled run leaves its reply to the sweep of the next run.
+            waits = dismiss(target, gh, comment=None, key=env["KEY"])
         print(str(waits).lower())
+        return
+    if argv[0] == "dismiss-title":
+        try:
+            if env.get("COMMENT"):
+                raise Refusal(BOTH)
+            dismiss_by_title(
+                target,
+                gh,
+                finding=env["FINDING"],
+                reason=env["REASON"],
+                actor=env["ACTOR"],
+            )
+        except Refusal as e:
+            refuse(target, gh, e, summary=Path(env["GITHUB_STEP_SUMMARY"]))
         return
     if argv[0] == "restore":
         writer = _writer(env["WRITE_TOKEN"])
         try:
-            done = restore(target, gh, key=env["KEY"], writer=writer)
+            print(restore(target, gh, key=env["KEY"], writer=writer).value)
         except Unrestorable as e:
             sys.exit(f"::error::{e}")
-        print("Restored the summary." if done else "The body holds the summary.")
         return
     path = Path(argv[1])
     if argv[0] in ("judge", "run"):

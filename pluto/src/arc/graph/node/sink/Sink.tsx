@@ -15,8 +15,8 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { color } from "@synnaxlabs/x";
 
 import { Base } from "@/arc/graph/node/Base";
-import { type Config } from "@/arc/graph/node/sink/config";
-import { type types } from "@/arc/graph/node/types";
+import type { Config } from "@/arc/graph/node/sink/config";
+import type { types } from "@/arc/graph/node/types";
 import { Channel } from "@/channel";
 import { CSS } from "@/css";
 
@@ -54,7 +54,6 @@ export const Symbol = ({ config: { channel, value } }: SymbolProps) => {
           color={10}
           className={CSS.BE("arc", "sink-label")}
           overflow="fade"
-          variant="code"
         >
           {value}
         </Text.Text>

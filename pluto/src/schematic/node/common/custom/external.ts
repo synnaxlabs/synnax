@@ -9,5 +9,17 @@
 
 export * from "@/schematic/node/common/custom/builtIn";
 export * from "@/schematic/node/common/custom/Drawing";
-export * from "@/schematic/node/common/custom/Overrides";
+export type { Reading } from "@/schematic/node/common/custom/motion";
+export { MotionProvider } from "@/schematic/node/common/custom/MotionProvider";
+export {
+  applies,
+  matched,
+  type Paint,
+  type StateValues,
+  UNNAMED_VALUES,
+  usePaints,
+  type UsePaintsParams,
+  useUnmatched,
+  type Value,
+} from "@/schematic/node/common/custom/paint";
 export * from "@/schematic/node/common/custom/render";

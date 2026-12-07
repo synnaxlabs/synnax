@@ -12,14 +12,13 @@
 package device
 
 import (
-	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/validate"
+	"regexp"
+	"strconv"
 )
 
 // Device is an NI module in a chassis, or a standalone USB or PCIe device.
@@ -27,9 +26,6 @@ type Device = versions.Device
 
 // Key uniquely identifies an NI device.
 type Key = versions.Key
-
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair = versions.CommandStatePair
 
 // AnalogInputPorts holds the channels that a device reads analog input into.
 type AnalogInputPorts = versions.AnalogInputPorts
@@ -52,6 +48,102 @@ type StatusDetails = versions.StatusDetails
 // Status is the operational status of a device.
 type Status = versions.Status
 
+// TerminalConfig selects the terminal configuration for an analog input channel.
+type TerminalConfig = versions.TerminalConfig
+
+const (
+	// TerminalConfigCfgDefault uses the default terminal configuration of the port.
+	TerminalConfigCfgDefault TerminalConfig = versions.TerminalConfigCfgDefault
+	// TerminalConfigRse is referenced single ended.
+	TerminalConfigRse TerminalConfig = versions.TerminalConfigRse
+	// TerminalConfigNrse is non-referenced single ended.
+	TerminalConfigNrse TerminalConfig = versions.TerminalConfigNrse
+	// TerminalConfigDiff is differential.
+	TerminalConfigDiff TerminalConfig = versions.TerminalConfigDiff
+	// TerminalConfigPseudoDiff is pseudo-differential.
+	TerminalConfigPseudoDiff TerminalConfig = versions.TerminalConfigPseudoDiff
+)
+
+// AIChannelType is the type of an analog input channel.
+type AIChannelType = versions.AIChannelType
+
+const (
+	AIChannelTypeAIVoltage                   AIChannelType = versions.AIChannelTypeAIVoltage
+	AIChannelTypeAIAccel                     AIChannelType = versions.AIChannelTypeAIAccel
+	AIChannelTypeAIBridge                    AIChannelType = versions.AIChannelTypeAIBridge
+	AIChannelTypeAICurrent                   AIChannelType = versions.AIChannelTypeAICurrent
+	AIChannelTypeAIForceBridgeTable          AIChannelType = versions.AIChannelTypeAIForceBridgeTable
+	AIChannelTypeAIForceBridgeTwoPointLin    AIChannelType = versions.AIChannelTypeAIForceBridgeTwoPointLin
+	AIChannelTypeAIForceIEPE                 AIChannelType = versions.AIChannelTypeAIForceIEPE
+	AIChannelTypeAIMicrophone                AIChannelType = versions.AIChannelTypeAIMicrophone
+	AIChannelTypeAIPressureBridgeTable       AIChannelType = versions.AIChannelTypeAIPressureBridgeTable
+	AIChannelTypeAIPressureBridgeTwoPointLin AIChannelType = versions.AIChannelTypeAIPressureBridgeTwoPointLin
+	AIChannelTypeAIResistance                AIChannelType = versions.AIChannelTypeAIResistance
+	AIChannelTypeAIRTD                       AIChannelType = versions.AIChannelTypeAIRTD
+	AIChannelTypeAIStrainGauge               AIChannelType = versions.AIChannelTypeAIStrainGauge
+	AIChannelTypeAITempBuiltin               AIChannelType = versions.AIChannelTypeAITempBuiltin
+	AIChannelTypeAIThermocouple              AIChannelType = versions.AIChannelTypeAIThermocouple
+	AIChannelTypeAITorqueBridgeTable         AIChannelType = versions.AIChannelTypeAITorqueBridgeTable
+	AIChannelTypeAITorqueBridgeTwoPointLin   AIChannelType = versions.AIChannelTypeAITorqueBridgeTwoPointLin
+	AIChannelTypeAIVelocityIEPE              AIChannelType = versions.AIChannelTypeAIVelocityIEPE
+	AIChannelTypeAIAccel4WireDCVoltage       AIChannelType = versions.AIChannelTypeAIAccel4WireDCVoltage
+	AIChannelTypeAIAccelCharge               AIChannelType = versions.AIChannelTypeAIAccelCharge
+	AIChannelTypeAICharge                    AIChannelType = versions.AIChannelTypeAICharge
+	AIChannelTypeAICurrentRMS                AIChannelType = versions.AIChannelTypeAICurrentRMS
+	AIChannelTypeAIForceBridgePolynomial     AIChannelType = versions.AIChannelTypeAIForceBridgePolynomial
+	AIChannelTypeAIFreqVoltage               AIChannelType = versions.AIChannelTypeAIFreqVoltage
+	AIChannelTypeAIPressureBridgePolynomial  AIChannelType = versions.AIChannelTypeAIPressureBridgePolynomial
+	AIChannelTypeAIThermistorIEx             AIChannelType = versions.AIChannelTypeAIThermistorIEx
+	AIChannelTypeAIThermistorVEx             AIChannelType = versions.AIChannelTypeAIThermistorVEx
+	AIChannelTypeAITorqueBridgePolynomial    AIChannelType = versions.AIChannelTypeAITorqueBridgePolynomial
+	AIChannelTypeAIVoltageRMS                AIChannelType = versions.AIChannelTypeAIVoltageRMS
+	AIChannelTypeAIVoltageWithExcit          AIChannelType = versions.AIChannelTypeAIVoltageWithExcit
+)
+
+// AOChannelType is the type of an analog output channel.
+type AOChannelType = versions.AOChannelType
+
+const (
+	AOChannelTypeAOCurrent AOChannelType = versions.AOChannelTypeAOCurrent
+	AOChannelTypeAOFuncGen AOChannelType = versions.AOChannelTypeAOFuncGen
+	AOChannelTypeAOVoltage AOChannelType = versions.AOChannelTypeAOVoltage
+)
+
+// CIChannelType is the type of a counter input channel.
+type CIChannelType = versions.CIChannelType
+
+const (
+	CIChannelTypeCIFrequency       CIChannelType = versions.CIChannelTypeCIFrequency
+	CIChannelTypeCIEdgeCount       CIChannelType = versions.CIChannelTypeCIEdgeCount
+	CIChannelTypeCIPeriod          CIChannelType = versions.CIChannelTypeCIPeriod
+	CIChannelTypeCIPulseWidth      CIChannelType = versions.CIChannelTypeCIPulseWidth
+	CIChannelTypeCISemiPeriod      CIChannelType = versions.CIChannelTypeCISemiPeriod
+	CIChannelTypeCITwoEdgeSep      CIChannelType = versions.CIChannelTypeCITwoEdgeSep
+	CIChannelTypeCIVelocityLinear  CIChannelType = versions.CIChannelTypeCIVelocityLinear
+	CIChannelTypeCIVelocityAngular CIChannelType = versions.CIChannelTypeCIVelocityAngular
+	CIChannelTypeCIPositionLinear  CIChannelType = versions.CIChannelTypeCIPositionLinear
+	CIChannelTypeCIPositionAngular CIChannelType = versions.CIChannelTypeCIPositionAngular
+	CIChannelTypeCIDutyCycle       CIChannelType = versions.CIChannelTypeCIDutyCycle
+)
+
+// AnalogInputPort is an analog input port of an NI device.
+type AnalogInputPort = versions.AnalogInputPort
+
+// AnalogOutputPort is an analog output port of an NI device.
+type AnalogOutputPort = versions.AnalogOutputPort
+
+// CounterPort is a counter of an NI device.
+type CounterPort = versions.CounterPort
+
+// DigitalPort is a digital port of an NI device.
+type DigitalPort = versions.DigitalPort
+
+// Hardware is what the Driver reads from DAQmx about the ports, rates, and ranges of an
+// NI device.
+type Hardware = versions.Hardware
+
+var validatePattern0 = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_]{1,11}$")
+
 // Where is a filter that selects NI devices.
 type Where struct {
 	// And matches when every child matches.
@@ -68,6 +160,8 @@ type Where struct {
 	Serial *filter.String `json:"serial,omitzero" msgpack:"serial,omitempty"`
 	// ResourceName selects by resource_name.
 	ResourceName *filter.String `json:"resource_name,omitzero" msgpack:"resource_name,omitempty"`
+	// Alias selects by alias.
+	Alias *filter.String `json:"alias,omitzero" msgpack:"alias,omitempty"`
 	// Model selects by model.
 	Model *filter.String `json:"model,omitzero" msgpack:"model,omitempty"`
 	// Rack selects by rack.
@@ -78,15 +172,19 @@ type Where struct {
 type Identity struct {
 	// Rack is the key of the rack the device is connected to.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
-	// Serial is the serial number of the device. Empty on simulated hardware.
-	Serial string `json:"serial" msgpack:"serial"`
+	// Serial is the serial number of the device. Absent on simulated hardware.
+	Serial *string `json:"serial,omitzero" msgpack:"serial,omitempty"`
 	// ResourceName is the NI-MAX resource name of the device, a GUID that survives
 	// renames.
 	ResourceName string `json:"resource_name" msgpack:"resource_name"`
+	// Alias is the NI-MAX alias of the device, such as cDAQ1Mod1.
+	Alias string `json:"alias" msgpack:"alias"`
 	// Model is the product name of the device.
 	Model string `json:"model" msgpack:"model"`
 	// Chassis is the chassis that holds the device. Absent for a standalone device.
 	Chassis *chassis.Key `json:"chassis,omitzero" msgpack:"chassis,omitempty"`
+	// Hardware is what the Driver read from DAQmx about the device.
+	Hardware *Hardware `json:"hardware,omitzero" msgpack:"hardware,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -94,8 +192,14 @@ type Identity struct {
 func (i Identity) Validate() error {
 	v := validate.New("Identity")
 	v.NonZero("rack", i.Rack)
+	if i.Serial != nil {
+		v.NotEmptyString("serial", *i.Serial)
+	}
 	v.NotEmptyString("resource_name", i.ResourceName)
 	v.NotEmptyString("model", i.Model)
+	if i.Hardware != nil {
+		v.Exec(func() error { return validate.PathedError(i.Hardware.Validate(), "hardware") })
+	}
 	return v.Error()
 }
 
@@ -103,9 +207,9 @@ func (i Identity) Validate() error {
 type Configuration struct {
 	// Name is a human-readable name for the device.
 	Name string `json:"name" msgpack:"name"`
-	// Identifier is the prefix of the device's channel names. The device is
-	// unconfigured while it is empty.
-	Identifier string `json:"identifier" msgpack:"identifier"`
+	// Identifier is the prefix of the device's channel names. Absent while the device
+	// is unconfigured.
+	Identifier *string `json:"identifier,omitzero" msgpack:"identifier,omitempty"`
 	// AnalogInput are the channels of the analog input ports.
 	AnalogInput AnalogInputPorts `json:"analog_input" msgpack:"analog_input"`
 	// AnalogOutput maps an analog output port number to its channels.
@@ -123,150 +227,13 @@ type Configuration struct {
 func (c Configuration) Validate() error {
 	v := validate.New("Configuration")
 	v.NotEmptyString("name", c.Name)
-	return v.Error()
-}
-
-// UpdateType is the "group" value that selects a variant of Update.
-type UpdateType string
-
-const (
-	// IdentityUpdateType writes the fields that the scanner owns.
-	IdentityUpdateType UpdateType = "identity"
-	// ConfigurationUpdateType replaces the fields that the user owns. A client sends
-	// the whole group, because a field it leaves out is cleared.
-	ConfigurationUpdateType UpdateType = "configuration"
-)
-
-// UpdateVariant is implemented by every Update variant.
-type UpdateVariant interface {
-	isUpdateVariant()
-}
-
-// IdentityUpdate writes the fields that the scanner owns.
-type IdentityUpdate struct {
-	Identity
-}
-
-func (IdentityUpdate) isUpdateVariant() {}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (i IdentityUpdate) Validate() error {
-	v := validate.New("IdentityUpdate")
-	v.Exec(i.Identity.Validate)
-	return v.Error()
-}
-
-// ConfigurationUpdate replaces the fields that the user owns. A client sends the whole
-// group, because a field it leaves out is cleared.
-type ConfigurationUpdate struct {
-	Configuration
-}
-
-func (ConfigurationUpdate) isUpdateVariant() {}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (c ConfigurationUpdate) Validate() error {
-	v := validate.New("ConfigurationUpdate")
-	v.Exec(c.Configuration.Validate)
-	return v.Error()
-}
-
-// Update is a write to one field group of a device.
-type Update struct {
-	Variant UpdateVariant
-}
-
-// MarshalJSONTo encodes the active variant with its "group" tag injected.
-func (u Update) MarshalJSONTo(enc *jsontext.Encoder) error {
-	switch v := u.Variant.(type) {
-	case nil:
-		return enc.WriteToken(jsontext.Null)
-	case IdentityUpdate:
-		return json.MarshalEncode(enc, struct {
-			Type UpdateType `json:"group"`
-			IdentityUpdate
-		}{Type: IdentityUpdateType, IdentityUpdate: v})
-	case ConfigurationUpdate:
-		return json.MarshalEncode(enc, struct {
-			Type UpdateType `json:"group"`
-			ConfigurationUpdate
-		}{Type: ConfigurationUpdateType, ConfigurationUpdate: v})
-	default:
-		return errors.Newf("Update: unknown variant %T", v)
+	if c.Identifier != nil {
+		v.Ternary("identifier", !validatePattern0.MatchString(string(*c.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
 	}
-}
-
-// UnmarshalJSONFrom decodes the variant selected by the "group" field.
-func (u *Update) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	data, err := dec.ReadValue()
-	if err != nil {
-		return err
-	}
-	if data.Kind() == 'n' {
-		u.Variant = nil
-		return nil
-	}
-	opts := dec.Options()
-	var disc struct {
-		Type UpdateType `json:"group"`
-	}
-	if err := json.Unmarshal(
-		data, &disc, opts, json.RejectUnknownMembers(false),
-	); err != nil {
-		return err
-	}
-	switch disc.Type {
-	case IdentityUpdateType:
-		var v struct {
-			Type UpdateType `json:"group"`
-			IdentityUpdate
-		}
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.IdentityUpdate
-	case ConfigurationUpdateType:
-		var v struct {
-			Type UpdateType `json:"group"`
-			ConfigurationUpdate
-		}
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.ConfigurationUpdate
-	default:
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"Update: unknown group %q",
-			disc.Type,
-		)
-	}
-	return nil
-}
-
-// Group returns the group of the active variant, or an empty group when there is none.
-func (u Update) Group() UpdateType {
-	switch u.Variant.(type) {
-	case IdentityUpdate:
-		return IdentityUpdateType
-	case ConfigurationUpdate:
-		return ConfigurationUpdateType
-	}
-	return ""
-}
-
-// Validate returns an error wrapping validate.ErrValidation if no variant is active or
-// the active variant violates its schema constraints.
-func (u Update) Validate() error {
-	v := validate.New("Update")
-	v.Ternary("group", u.Variant == nil, "required")
-	switch variant := u.Variant.(type) {
-	case IdentityUpdate:
-		v.Exec(variant.Validate)
-	case ConfigurationUpdate:
-		v.Exec(variant.Validate)
+	for key, value := range c.DigitalOutput {
+		v.Exec(func() error {
+			return validate.PathedError(value.Validate(), "digital_output", strconv.FormatUint(uint64(key), 10))
+		})
 	}
 	return v.Error()
 }

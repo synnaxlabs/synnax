@@ -31,6 +31,8 @@ cc_library(
         "//driver/http/errors",
         "//driver/http/processor",
         "//driver/http/types",
+        "//driver/icd",
+        "//driver/icd:retrieve",
         "//driver/pipeline",
         "//driver/task",
         "//x/cpp/json",
@@ -38,7 +40,6 @@ cc_library(
         "//x/cpp/loop",
         "//x/cpp/payload",
         "//x/cpp/strings",
-        "//x/cpp/uuid",
         "@abseil-cpp//absl/log",
         "@nlohmann_json//:json",
     ],
@@ -59,18 +60,34 @@ cc_test(
 )
 
 cc_test(
+    name = "scan_task_core_test",
+    srcs = ["scan_task_core_test.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        ":http",
+        "//client/cpp/testutil",
+        "//driver/http/testutil",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "write_task_test",
     srcs = ["write_task_test.cpp"],
     linkstatic = True,
     tags = ["requires-core"],
     deps = [
         ":http",
+        "//client/cpp/icd",
         "//client/cpp/testutil",
+        "//driver/errors",
         "//driver/http/testutil",
+        "//driver/icd",
         "//driver/pipeline/testutil",
         "//x/cpp/breaker",
         "//x/cpp/defer",
-        "//x/cpp/payload",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
         "@googletest//:gtest_main",
@@ -88,12 +105,14 @@ cc_test(
     tags = ["requires-core"],
     deps = [
         ":http",
+        "//client/cpp/icd",
         "//client/cpp/testutil",
+        "//driver/errors",
         "//driver/http/errors",
         "//driver/http/testutil",
         "//x/cpp/defer",
-        "//x/cpp/payload",
         "//x/cpp/testutil",
+        "//x/cpp/uuid",
         "@googletest//:gtest_main",
         "@nlohmann_json//:json",
     ],

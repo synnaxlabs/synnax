@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package enumeration exposes enumerations to clients of the Core API. An enumeration
+// maps values to the names and colors of states.
 package enumeration
 
 import (
@@ -61,15 +63,15 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 // CreateRequest holds the enumerations to create.
 type CreateRequest struct {
 	// Enumerations are the enumerations to create.
-	Enumerations []enumeration.Enumeration `json:"enumerations" msgpack:"enumerations"`
+	Enumerations []enumeration.Enumeration `json:"enumerations"`
 	// DispatchKey is stamped onto the create broadcasts so the sender skips its echo.
-	DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+	DispatchKey string `json:"dispatch_key"`
 }
 
 // CreateResponse holds the created enumerations.
 type CreateResponse struct {
 	// Enumerations are the created enumerations, each with its key.
-	Enumerations []enumeration.Enumeration `json:"enumerations" msgpack:"enumerations"`
+	Enumerations []enumeration.Enumeration `json:"enumerations"`
 }
 
 // Create creates the enumerations. It returns a validation error when an enumeration is
@@ -99,13 +101,14 @@ func (r RetrieveRequest) Named() []resource.ID {
 	return bind.Keys(r.Where.Key, enumeration.ResourceID)
 }
 
-// Retrieve returns the enumerations that req selects and that the subject can retrieve.
+// Retrieve returns the enumerations that req selects and that the subject can retrieve,
+// with their uses when the request asks for them.
 func (s *Service) Retrieve(
 	ctx context.Context,
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Enumerations))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -113,13 +116,39 @@ func (s *Service) Retrieve(
 	if err = q.Where(bind.Filter(snap, enumeration.Match)).Exec(ctx, snap); err != nil {
 		return RetrieveResponse{}, err
 	}
+	if req.IncludeUses {
+		if err = s.fillUses(ctx, snap, res.Enumerations); err != nil {
+			return RetrieveResponse{}, err
+		}
+	}
 	return res, nil
+}
+
+// fillUses sets the uses of each enumeration, leaving out the records that the subject
+// cannot retrieve. An enumeration with no readable uses gets empty uses, so the
+// response tells it apart from an enumeration whose uses were not asked for.
+func (s *Service) fillUses(
+	ctx context.Context,
+	snap bind.Snapshot,
+	enumerations []enumeration.Enumeration,
+) error {
+	for i := range enumerations {
+		uses, err := s.internal.Uses(ctx, snap, enumerations[i].Key)
+		if err != nil {
+			return err
+		}
+		enumerations[i].Uses = lo.Filter(
+			uses,
+			func(id resource.ID, _ int) bool { return snap.Allowed(id) },
+		)
+	}
+	return nil
 }
 
 // RetrieveBuiltinsResponse holds the built-in enumerations.
 type RetrieveBuiltinsResponse struct {
 	// Enumerations are the built-in enumerations with their shipped values.
-	Enumerations []enumeration.Enumeration `json:"enumerations" msgpack:"enumerations"`
+	Enumerations []enumeration.Enumeration `json:"enumerations"`
 }
 
 // RetrieveBuiltins returns the enumerations that the Core ships, with their shipped
@@ -131,45 +160,13 @@ func (s *Service) RetrieveBuiltins(
 	return RetrieveBuiltinsResponse{Enumerations: enumeration.Builtins()}, nil
 }
 
-// RetrieveDependentsRequest names the enumeration whose users to list.
-type RetrieveDependentsRequest struct {
-	// Key is the key of the enumeration.
-	Key enumeration.Key `json:"key" msgpack:"key"`
-}
-
-var _ bind.Named = RetrieveDependentsRequest{}
-
-// Named implements bind.Named. It returns the enumeration that the request names.
-func (r RetrieveDependentsRequest) Named() []resource.ID {
-	return []resource.ID{enumeration.ResourceID(r.Key)}
-}
-
-// RetrieveDependentsResponse holds the records that use an enumeration.
-type RetrieveDependentsResponse struct {
-	// Dependents are the IDs of the records that use the enumeration.
-	Dependents []resource.ID `json:"dependents" msgpack:"dependents"`
-}
-
-// RetrieveDependents returns the ID of each record that uses the enumeration and that
-// the subject can retrieve. Each record that uses the enumeration refuses its delete.
-func (s *Service) RetrieveDependents(
-	ctx context.Context,
-	snap bind.Snapshot,
-	req RetrieveDependentsRequest,
-) (RetrieveDependentsResponse, error) {
-	deps, err := s.internal.Dependents(ctx, snap, req.Key)
-	if err != nil {
-		return RetrieveDependentsResponse{}, err
-	}
-	return RetrieveDependentsResponse{Dependents: lo.Filter(
-		deps,
-		func(id resource.ID, _ int) bool { return snap.Allowed(id) },
-	)}, nil
-}
-
 // DispatchRequest carries an action sequence to apply to one enumeration. DispatchKey
 // is echoed on the broadcast so the sender recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[enumeration.Key, enumeration.Action]
+
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[enumeration.Action]
 
 // Dispatch applies the actions to the enumeration atomically. Subscribers to the
 // enumeration action signals receive them after the transaction commits.
@@ -177,16 +174,45 @@ func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
+) (DispatchResponse, error) {
+	return actions.NoneAdded[enumeration.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
+}
+
+// ReplaceRequest names the enumeration to replace and the one that replaces it.
+type ReplaceRequest struct {
+	// From is the key of the enumeration to delete.
+	From enumeration.Key `json:"from"`
+	// To is the key of the enumeration that each user of From moves to.
+	To enumeration.Key `json:"to"`
+}
+
+var _ bind.Copy = ReplaceRequest{}
+
+// Sources implements bind.Copy. The subject needs retrieve on To even when nothing uses
+// From.
+func (r ReplaceRequest) Sources() []resource.ID {
+	return []resource.ID{enumeration.ResourceID(r.To)}
+}
+
+// Replace moves each record that uses the enumeration From to the enumeration To, then
+// deletes From. It returns a validation error when From is built in or equals To, and a
+// not found error when From or To does not exist.
+func (s *Service) Replace(
+	ctx context.Context,
+	tx gorp.Tx,
+	req ReplaceRequest,
 ) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+	return struct{}{}, s.internal.NewWriter(tx).Replace(ctx, req.From, req.To)
 }
 
 // DeleteRequest selects the enumerations to delete.
 type DeleteRequest struct {
 	// Keys are the keys of the enumerations to delete.
-	Keys []enumeration.Key `json:"keys" msgpack:"keys"`
+	Keys []enumeration.Key `json:"keys"`
 }
 
 // Delete deletes the enumerations. A key that matches no enumeration is ignored. It

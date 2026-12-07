@@ -15,6 +15,7 @@ import {
   type Synnax as Client,
   UnexpectedError,
 } from "@synnaxlabs/client";
+import { useSyncExternalStoreWithSelector } from "@synnaxlabs/lyra/hooks";
 import {
   array,
   type destructor,
@@ -25,9 +26,8 @@ import {
   TimeSpan,
 } from "@synnaxlabs/x";
 import { use, useEffect, useRef, useSyncExternalStore } from "react";
-import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-selector";
 
-import { type flux } from "@/flux/aether";
+import type { flux } from "@/flux/aether";
 import { DeletedError, type Tombstone, tombstoneOf } from "@/flux/errors";
 import {
   errorResult,
@@ -37,26 +37,13 @@ import {
   type Result,
   successResult,
 } from "@/flux/result";
-import {
-  ensureFetch,
-  type EnsureFetchParams,
-  invalidate,
-  type LocalCache,
-  localFor,
-  promiseFor,
-  refresh,
-  type RetrieveParams,
-  type Settled,
-  subscribeReader,
-  useMemoQuery,
-  usePendingFetch,
-} from "@/flux/suspend";
+import { Suspend } from "@/flux/suspend";
 import { Synnax } from "@/synnax";
 
 // Bound at module scope: hooks bind `query` to the caller's params object.
 const { Deleted, isLive } = query;
 
-export { type RetrieveParams };
+export type RetrieveParams<Query extends query.Params> = Suspend.RetrieveParams<Query>;
 
 /**
  * Binds a query definition onto its domain client's read surface: fetch =
@@ -112,14 +99,14 @@ const answersEqual = <Data>(prev: Data, next: Data): boolean =>
  * and when a fetch answers, since a fetch can fill the cache with no change event.
  */
 const subscribeToCache = <Query extends query.Params, Data extends query.Data>(
-  locals: WeakMap<Client, LocalCache<Data>>,
+  locals: WeakMap<Client, Suspend.LocalCache<Data>>,
   client: Client,
   memoQuery: Query,
   onChange: CreateRetrieveParams<Query, Data>["onChange"],
   notify: () => void,
 ): destructor.Destructor => {
-  const local = localFor(locals, client);
-  const releaseReader = subscribeReader(local, query.hash(memoQuery), notify);
+  const local = Suspend.localFor(locals, client);
+  const releaseReader = Suspend.subscribeReader(local, query.hash(memoQuery), notify);
   const release = onChange?.({ client, query: memoQuery }, () => notify());
   return () => {
     releaseReader();
@@ -151,7 +138,7 @@ interface UseCachedSnapshotParams<
  * the earlier reference. Returns undefined when there is no client or query.
  */
 const useCachedSnapshot = <Query extends query.Params, Data extends query.Data>(
-  locals: WeakMap<Client, LocalCache<Data>>,
+  locals: WeakMap<Client, Suspend.LocalCache<Data>>,
   memoQuery: Query | null,
   client: Client | null,
   { onChange, getCached, equal = answersEqual }: UseCachedSnapshotParams<Query, Data>,
@@ -180,27 +167,27 @@ const useCachedSnapshot = <Query extends query.Params, Data extends query.Data>(
  * entry.
  */
 const useSettled = <Query extends query.Params, Data extends query.Data>(
-  locals: WeakMap<Client, LocalCache<Data>>,
+  locals: WeakMap<Client, Suspend.LocalCache<Data>>,
   client: Client | null,
   memoQuery: Query | null,
-): Settled<Data> | undefined => {
+): Suspend.Settled<Data> | undefined => {
   const hash = memoQuery == null ? null : query.hash(memoQuery);
   return useSyncExternalStore(
     (notify: () => void) => {
       if (client == null || hash == null) return NOOP_SUBSCRIBE();
-      return subscribeReader(localFor(locals, client), hash, notify);
+      return Suspend.subscribeReader(Suspend.localFor(locals, client), hash, notify);
     },
     () => {
       if (client == null || hash == null) return undefined;
-      return localFor(locals, client).settled.get(hash);
+      return Suspend.localFor(locals, client).settled.get(hash);
     },
   );
 };
 
 /// A Suspense-shaped retrieve hook that returns the data directly. The hook
 /// either returns the resolved value or suspends on the in-flight promise.
-/// Concurrent reads of the same query share one fetch via the domain client's
-/// query cache. Client-side listeners push new values into the cache, which
+/// Concurrent reads of the same query share one fetch through the in-flight map
+/// of Flux. Client-side listeners push new values into the cache, which
 /// notifies subscribed consumers without re-suspending.
 export interface Use<Query extends query.Params, Data extends state.State> {
   (query: Query): Data;
@@ -244,11 +231,11 @@ export interface UseRefresh<Query extends query.Params> {
   (): (query: Query) => void;
 }
 
-/// A hook reading a deletion as a value instead of throwing it: the corpse
-/// while the record is deleted, null while it is present, re-rendering when
-/// that flips. Reach for it only where rendering absence is the caller's job,
-/// so a restore heals the surface without an error boundary to reset. Every
-/// other read should suspend and throw.
+/// A hook reading a deletion as a value instead of throwing it: a Tombstone, which
+/// holds the deleted record's name, while the record is deleted, null while it is
+/// present, re-rendering when that flips. Reach for it only where rendering absence
+/// is the caller's job, so a restore heals the surface without an error boundary to
+/// reset. Every other read should suspend and throw.
 export interface UseTombstone<Query extends query.Params> {
   (query: Query): Tombstone | null;
 }
@@ -337,7 +324,7 @@ interface Context<
   Query extends query.Params,
   Data extends query.Data,
 > extends CreateRetrieveParams<Query, Data> {
-  locals: WeakMap<Client, LocalCache<Data>>;
+  locals: WeakMap<Client, Suspend.LocalCache<Data>>;
 }
 
 const NOOP_SUBSCRIBE = () => () => {};
@@ -349,7 +336,7 @@ const NOOP_SUBSCRIBE = () => () => {};
 const NOT_FOUND_WAIT = TimeSpan.seconds(5);
 
 const waitForCreation = async <Query extends query.Params, Data extends query.Data>(
-  params: RetrieveParams<Query>,
+  params: Suspend.RetrieveParams<Query>,
   {
     name,
     error,
@@ -392,7 +379,7 @@ const RETRY_BASE = TimeSpan.milliseconds(250);
  * the Core answers with something other than a dead connection.
  */
 const retryUnreachableFetch = <Query extends query.Params, Data extends query.Data>(
-  params: RetrieveParams<Query>,
+  params: Suspend.RetrieveParams<Query>,
   { name, retrieve }: Pick<CreateRetrieveParams<Query, Data>, "name" | "retrieve">,
 ): Promise<Data> => {
   const attempt = async (n: number): Promise<Data> => {
@@ -415,7 +402,7 @@ interface FetchParamsSource<
   CreateRetrieveParams<Query, Data>,
   "name" | "retrieve" | "onChange" | "getCached" | "awaitCreation" | "retryUnreachable"
 > {
-  local: LocalCache<Data>;
+  local: Suspend.LocalCache<Data>;
 }
 
 const fetchParamsFor = <Query extends query.Params, Data extends query.Data>({
@@ -426,7 +413,7 @@ const fetchParamsFor = <Query extends query.Params, Data extends query.Data>({
   awaitCreation = false,
   retryUnreachable = false,
   local,
-}: FetchParamsSource<Query, Data>): EnsureFetchParams<Query, Data> => ({
+}: FetchParamsSource<Query, Data>): Suspend.EnsureFetchParams<Query, Data> => ({
   name,
   retrieve,
   getCached,
@@ -448,6 +435,27 @@ const fetchParamsFor = <Query extends query.Params, Data extends query.Data>({
   },
 });
 
+/**
+ * @returns the answer the domain cache holds, then the settled one, or null when
+ * neither holds one.
+ * @throws {DeletedError} if the domain cache holds a tombstone.
+ * @throws the error the query settled to.
+ */
+const answerOf = <Data extends query.Data>(
+  name: string,
+  cached: query.Cached<Data> | undefined,
+  settled: Suspend.Settled<Data> | undefined,
+): { data: Data } | null => {
+  if (cached !== undefined) {
+    if (Deleted.matches<Data>(cached))
+      throw new DeletedError(`${strings.capitalize(name)} was deleted`, cached.corpse);
+    return { data: cached };
+  }
+  if (settled == null) return null;
+  if ("error" in settled) throw settled.error;
+  return settled;
+};
+
 const useSuspended = <Query extends query.Params, Data extends query.Data>(
   {
     locals,
@@ -462,7 +470,7 @@ const useSuspended = <Query extends query.Params, Data extends query.Data>(
   }: Context<Query, Data>,
   query: Query,
 ): Data => {
-  const memoQuery = useMemoQuery(query, normalizeQuery);
+  const memoQuery = Suspend.useMemoQuery(query, normalizeQuery);
   const client = Synnax.use();
 
   // Every hook runs before the disconnected throw. Gating them on the client
@@ -473,39 +481,33 @@ const useSuspended = <Query extends query.Params, Data extends query.Data>(
     getCached,
     equal,
   });
-  // A refresh replaces the settled answer of a mounted reader.
-  useSettled<Query, Data>(locals, client, memoQuery);
-  const pending = usePendingFetch<Query, Data>(memoQuery);
+  // A Suspend.refresh replaces the settled answer of a mounted reader.
+  const settled = useSettled<Query, Data>(locals, client, memoQuery);
+  const pending = Suspend.usePendingFetch<Query>(memoQuery);
 
   if (client == null)
     throw new DisconnectedError(`Cannot retrieve ${name}: no Core connected.`);
 
-  const local = localFor(locals, client);
   const params = { client, query: memoQuery };
-
-  // A replay resumes through the promise the suspended attempt holds. Serving it the
-  // answer the fetch just put in the cache would skip the `use` call React needs to
-  // find the end of the recorded hook list.
-  if (pending.promise == null && cached !== undefined) {
-    if (Deleted.matches<Data>(cached))
-      throw new DeletedError(`${strings.capitalize(name)} was deleted`, cached.corpse);
-    return use(pending.fulfill(cached));
+  const fetchParams = fetchParamsFor({
+    name,
+    retrieve,
+    onChange,
+    getCached,
+    awaitCreation,
+    retryUnreachable,
+    local: Suspend.localFor(locals, client),
+  });
+  // A change can land after a fetch ends and before React replays the hook, so the
+  // answer comes from the state after each `use`, never from the fetch.
+  const answered = cached !== undefined || settled != null;
+  let index = 0;
+  while (true) {
+    use(Suspend.signalFor(params, fetchParams, pending, index, answered));
+    const answer = answerOf(name, cached, settled);
+    if (answer != null) return answer.data;
+    index++;
   }
-  return use(
-    promiseFor(
-      params,
-      fetchParamsFor({
-        name,
-        retrieve,
-        onChange,
-        getCached,
-        awaitCreation,
-        retryUnreachable,
-        local,
-      }),
-      pending,
-    ),
-  );
 };
 
 const useEnsure = <Query extends query.Params, Data extends query.Data>(
@@ -521,54 +523,44 @@ const useEnsure = <Query extends query.Params, Data extends query.Data>(
   }: Context<Query, Data>,
   query: Query,
 ): void => {
-  const memoQuery = useMemoQuery(query, normalizeQuery);
+  const memoQuery = Suspend.useMemoQuery(query, normalizeQuery);
   const client = Synnax.use();
-  const pending = usePendingFetch<Query, Data>(memoQuery);
+  const pending = Suspend.usePendingFetch<Query>(memoQuery);
 
   if (client == null)
     throw new DisconnectedError(`Cannot retrieve ${name}: no Core connected.`);
 
-  const local = localFor(locals, client);
+  const local = Suspend.localFor(locals, client);
   const params = { client, query: memoQuery };
-
-  if (pending.promise == null) {
+  const fetchParams = fetchParamsFor({
+    name,
+    retrieve,
+    onChange,
+    getCached,
+    awaitCreation,
+    retryUnreachable,
+    local,
+  });
+  let index = 0;
+  while (true) {
     const cached = getCached?.(params);
-    if (cached !== undefined) {
-      if (Deleted.matches<Data>(cached))
-        throw new DeletedError(
-          `${strings.capitalize(name)} was deleted`,
-          cached.corpse,
-        );
-      use(pending.fulfill(cached));
-      return;
-    }
+    const settled = Suspend.settledFor(params, local);
+    const answered = cached !== undefined || settled != null;
+    use(Suspend.signalFor(params, fetchParams, pending, index, answered));
+    if (answerOf(name, cached, settled) != null) return;
+    index++;
   }
-  use(
-    promiseFor(
-      params,
-      fetchParamsFor({
-        name,
-        retrieve,
-        onChange,
-        getCached,
-        awaitCreation,
-        retryUnreachable,
-        local,
-      }),
-      pending,
-    ),
-  );
 };
 
 const useInvalidate = <Query extends query.Params, Data extends query.Data>(
-  locals: WeakMap<Client, LocalCache<Data>>,
+  locals: WeakMap<Client, Suspend.LocalCache<Data>>,
   normalizeQuery?: <Q extends Query>(query: Q) => Q,
 ): ((q: Query) => void) => {
   const client = Synnax.use();
   return (q: Query) => {
     if (client == null) return;
     const normalized = normalizeQuery?.(q) ?? q;
-    invalidate(localFor(locals, client), query.hash(normalized));
+    Suspend.invalidate(Suspend.localFor(locals, client), query.hash(normalized));
   };
 };
 
@@ -585,7 +577,7 @@ const useRefresh = <Query extends query.Params, Data extends query.Data>({
   const client = Synnax.use();
   return (q: Query) => {
     if (client == null) return;
-    refresh(
+    Suspend.refresh(
       { client, query: normalizeQuery?.(q) ?? q },
       fetchParamsFor({
         name,
@@ -594,7 +586,7 @@ const useRefresh = <Query extends query.Params, Data extends query.Data>({
         getCached,
         awaitCreation,
         retryUnreachable,
-        local: localFor(locals, client),
+        local: Suspend.localFor(locals, client),
       }),
     );
   };
@@ -604,7 +596,7 @@ const useTombstone = <Query extends query.Params, Data extends query.Data>(
   { locals, onChange, getCached, equal, normalizeQuery }: Context<Query, Data>,
   query: Query,
 ): Tombstone | null => {
-  const memoQuery = useMemoQuery(query, normalizeQuery);
+  const memoQuery = Suspend.useMemoQuery(query, normalizeQuery);
   const client = Synnax.use();
   const cached = useCachedSnapshot<Query, Data>(locals, memoQuery, client, {
     onChange,
@@ -632,7 +624,7 @@ const createSelector = <
   selectedEqual?: (a: Selected, b: Selected) => boolean,
 ): UseSelect<ExtendedQuery, Selected> => {
   const useSelect = (q: ExtendedQuery): Selected => {
-    const memoQuery = useMemoQuery<ExtendedQuery>(q, normalizeQuery);
+    const memoQuery = Suspend.useMemoQuery<ExtendedQuery>(q, normalizeQuery);
     const client = Synnax.use();
     const held = useRef<Held<Query, Data> | null>(null);
     const computed = useRef<(Held<Query, Data> & { out: Selected }) | null>(null);
@@ -671,7 +663,6 @@ const createSelector = <
     return useSyncExternalStoreWithSelector(
       subscribe,
       getSnapshot,
-      undefined,
       selector,
       selectedEqual,
     );
@@ -717,7 +708,7 @@ const createResultSelector = <
     return true;
   };
   const useResultSelect = (q: ExtendedQuery | null): Result<Selected> => {
-    const memoQuery = useMemoQuery<ExtendedQuery>(q, normalizeQuery);
+    const memoQuery = Suspend.useMemoQuery<ExtendedQuery>(q, normalizeQuery);
     const client = Synnax.use();
     const held = useRef<Held<Query, Data> | null>(null);
     const subscribe = (notify: () => void) => {
@@ -741,23 +732,29 @@ const createResultSelector = <
     const slice = useSyncExternalStoreWithSelector(
       subscribe,
       getSnapshot,
-      undefined,
       selector,
       sliceEqual,
     );
     const settled = useSettled<ExtendedQuery, Data>(locals, client, memoQuery);
+    // The query that this mount last fetched.
+    const fetched = useRef<{ client: Client; query: ExtendedQuery } | null>(null);
+    // A reconnect drops a settled failure, and the effect then fetches again.
+    const unsettled = settled === undefined;
     // A render React discards must not fetch, and nothing dedupes one once the
     // in-flight entry clears, so the cold path starts its fetch after commit.
-    // A settled failure does not block the fetch: each new mount gets one fresh
-    // attempt (deps hold within a mount, so a failure cannot loop).
+    // A settled failure blocks only a fetch of the mount that settled it, so each new
+    // mount gets one fresh attempt and a failure cannot loop.
     useEffect(() => {
       if (client == null || memoQuery == null || slice.kind !== "none") return;
-      const local = localFor(locals, client);
+      const local = Suspend.localFor(locals, client);
       const params = { client, query: memoQuery };
       const prior = local.settled.get(query.hash(memoQuery));
       if (prior != null && "data" in prior) return;
+      const last = fetched.current;
+      if (prior != null && last?.client === client && last.query === memoQuery) return;
+      fetched.current = { client, query: memoQuery };
       // A failure settles, and the settled subscription reports it.
-      ensureFetch(
+      Suspend.ensureFetch(
         params,
         fetchParamsFor({
           name,
@@ -769,7 +766,7 @@ const createResultSelector = <
           local,
         }),
       ).catch(() => {});
-    }, [client, memoQuery, slice]);
+    }, [client, memoQuery, slice, unsettled]);
     if (client == null) return nullClientResult<Selected>(`retrieve ${name}`);
     if (memoQuery == null) return noQueryResult<Selected>(`retrieve ${name}`);
     if (slice.kind === "live")

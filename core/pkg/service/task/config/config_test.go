@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config/legacy"
@@ -129,6 +130,58 @@ var _ = Describe("Service", func() {
 					},
 				)).Error().To(MatchError(ContainSubstring(
 					"hashed_tables: must be set exactly when hash_references is set",
+				)))
+			},
+		)
+
+		It(
+			"Should reject check references without the tables they read",
+			func(ctx SpecContext) {
+				Expect(config.OpenService(
+					ctx,
+					config.ServiceConfig[arctask.Config]{
+						DB:          db,
+						Type:        testType,
+						Ladder:      arcversions.ConfigLadder,
+						SetEntryKey: (*arctask.Config).SetKey,
+						PatchEntry:  (*arctask.Config).Patch,
+						HashEntry:   (*arctask.Config).HashContent,
+						CheckReferences: func(
+							context.Context,
+							gorp.Snapshot,
+							*arctask.Config,
+						) error {
+							return nil
+						},
+					},
+				)).Error().To(MatchError(ContainSubstring(
+					"check_references: requires hashed_tables",
+				)))
+			},
+		)
+
+		It(
+			"Should reject detach references without the tables they read",
+			func(ctx SpecContext) {
+				Expect(config.OpenService(
+					ctx,
+					config.ServiceConfig[arctask.Config]{
+						DB:          db,
+						Type:        testType,
+						Ladder:      arcversions.ConfigLadder,
+						SetEntryKey: (*arctask.Config).SetKey,
+						PatchEntry:  (*arctask.Config).Patch,
+						HashEntry:   (*arctask.Config).HashContent,
+						DetachReferences: func(
+							context.Context,
+							gorp.Snapshot,
+							*arctask.Config,
+						) (bool, error) {
+							return false, nil
+						},
+					},
+				)).Error().To(MatchError(ContainSubstring(
+					"detach_references: requires hashed_tables",
 				)))
 			},
 		)
@@ -421,6 +474,7 @@ var _ = Describe("Service", func() {
 					gorp.Snapshot,
 					string,
 					*arctask.Config,
+					*arctask.Config,
 				) (write, error)
 			)
 			// openResolving opens the store on a DB of its own, as two stores of one
@@ -467,7 +521,7 @@ var _ = Describe("Service", func() {
 					_ context.Context,
 					snap gorp.Snapshot,
 					_ string,
-					c *arctask.Config,
+					_, c *arctask.Config,
 				) (write, error) {
 					Expect(snap).ToNot(BeNil())
 					c.Performance = "low"
@@ -489,6 +543,7 @@ var _ = Describe("Service", func() {
 					gorp.Snapshot,
 					string,
 					*arctask.Config,
+					*arctask.Config,
 				) (write, error) {
 					return nil, errors.New("resolve failed")
 				})
@@ -505,7 +560,7 @@ var _ = Describe("Service", func() {
 					_ context.Context,
 					_ gorp.Snapshot,
 					name string,
-					_ *arctask.Config,
+					_, _ *arctask.Config,
 				) (write, error) {
 					names = append(names, name)
 					return nil, nil
@@ -514,6 +569,28 @@ var _ = Describe("Service", func() {
 				MustSucceed2(resolving.Edit(ctx, db, key, "Pump", nil))
 				Expect(names).To(Equal([]string{testType, "Pump"}))
 			})
+
+			It("Should give the hook the stored entry on an edit, and none on a create",
+				func(ctx SpecContext) {
+					var stored []*arctask.Config
+					resolving, tasks, db := openResolving(ctx, func(
+						_ context.Context,
+						_ gorp.Snapshot,
+						_ string,
+						s, _ *arctask.Config,
+					) (write, error) {
+						stored = append(stored, s)
+						return nil, nil
+					})
+					created := data()
+					key := MustSucceed(tasks.Create(ctx, resolving, created))
+					MustSucceed2(resolving.Edit(ctx, db, key, "", nil))
+					Expect(stored).To(HaveLen(2))
+					Expect(stored[0]).To(BeNil())
+					Expect(stored[1].GorpKey()).To(Equal(key))
+					Expect(stored[1].ArcKey.String()).To(Equal(created["arc_key"]))
+				},
+			)
 
 			It(
 				"Should run the hook's write on the record write, before the entry",
@@ -528,7 +605,7 @@ var _ = Describe("Service", func() {
 						_ context.Context,
 						_ gorp.Snapshot,
 						_ string,
-						c *arctask.Config,
+						_, c *arctask.Config,
 					) (write, error) {
 						key := c.GorpKey()
 						return func(ctx context.Context, tx gorp.Tx) error {
@@ -551,6 +628,7 @@ var _ = Describe("Service", func() {
 					context.Context,
 					gorp.Snapshot,
 					string,
+					*arctask.Config,
 					*arctask.Config,
 				) (write, error) {
 					return func(context.Context, gorp.Tx) error {
@@ -591,29 +669,6 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Copy", func() {
-		It("Should duplicate a record under a new key", func(ctx SpecContext) {
-			arcKey := uuid.New()
-			from := MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
-				"arc_key": arcKey.String(),
-			}))
-			to := createTask(ctx)
-			Expect(svc.Copy(ctx, db, from, to)).To(Succeed())
-			data := MustSucceed(svc.Read(ctx, db, to))
-			Expect(data["key"]).To(Equal(to.String()))
-			Expect(data["arc_key"]).To(Equal(arcKey.String()))
-			original := MustSucceed(svc.Read(ctx, db, from))
-			Expect(original["key"]).To(Equal(from.String()))
-		})
-
-		It("Should return not found when the source is missing", func(
-			ctx SpecContext,
-		) {
-			Expect(svc.Copy(ctx, db, uuid.New(), uuid.New())).
-				To(MatchError(query.ErrNotFound))
-		})
-	})
-
 	Describe("Normalize", func() {
 		var versioned *config.Service[arctask.Config]
 		BeforeEach(func(ctx SpecContext) {
@@ -640,9 +695,8 @@ var _ = Describe("Service", func() {
 
 		It("Should reject a version above the ladder's latest", func(ctx SpecContext) {
 			Expect(
-				versioned.Normalize(
+				versioned.Decode(
 					ctx,
-					db,
 					arcversions.Latest+1,
 					msgpack.EncodedJSON{},
 				),
@@ -659,10 +713,10 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			arcKey := uuid.New()
-			out := MustSucceed(versioned.Normalize(ctx, db,
+			out := MustSucceed(MustSucceed(versioned.Decode(ctx,
 				arcversions.Latest,
 				msgpack.EncodedJSON{"arc_key": arcKey.String(), "unknown": 1},
-			))
+			)).Normalize(ctx, db))
 			Expect(out).To(HaveKeyWithValue("arc_key", arcKey.String()))
 			Expect(out).ToNot(HaveKey("unknown"))
 		})
@@ -672,10 +726,12 @@ var _ = Describe("Service", func() {
 				"ladder's first version",
 			func(ctx SpecContext) {
 				arcKey := uuid.New()
-				out := MustSucceed(versioned.Normalize(ctx, db, 0, msgpack.EncodedJSON{
-					"module":     arcKey.String(),
-					"dataSaving": true,
-				}))
+				out := MustSucceed(
+					MustSucceed(versioned.Decode(ctx, 0, msgpack.EncodedJSON{
+						"module":     arcKey.String(),
+						"dataSaving": true,
+					})).Normalize(ctx, db),
+				)
 				Expect(out).To(HaveKeyWithValue("arc_key", arcKey.String()))
 				Expect(out).To(HaveKeyWithValue("data_saving_disabled", false))
 				Expect(out).ToNot(HaveKey("module"))
@@ -699,10 +755,10 @@ var _ = Describe("Service", func() {
 				},
 			))
 			arcKey := uuid.New()
-			out := MustSucceed(eraOnly.Normalize(ctx, db, 0, msgpack.EncodedJSON{
+			out := MustSucceed(MustSucceed(eraOnly.Decode(ctx, 0, msgpack.EncodedJSON{
 				"arcKey":     arcKey.String(),
 				"dataSaving": false,
-			}))
+			})).Normalize(ctx, db))
 			Expect(out).To(HaveKeyWithValue("arc_key", arcKey.String()))
 			Expect(out).To(HaveKeyWithValue("data_saving_disabled", true))
 		})
@@ -710,20 +766,20 @@ var _ = Describe("Service", func() {
 		It("Should apply the store's defaults to the normalized config", func(
 			ctx SpecContext,
 		) {
-			out := MustSucceed(svc.Normalize(ctx, db,
+			out := MustSucceed(MustSucceed(svc.Decode(ctx,
 				arcversions.Latest,
 				msgpack.EncodedJSON{"arc_key": uuid.New().String()},
-			))
+			)).Normalize(ctx, db))
 			Expect(out).To(HaveKeyWithValue("performance", "auto"))
 		})
 
 		It("Should keep an explicit zero at the latest version", func(
 			ctx SpecContext,
 		) {
-			out := MustSucceed(svc.Normalize(ctx, db,
+			out := MustSucceed(MustSucceed(svc.Decode(ctx,
 				arcversions.Latest,
 				msgpack.EncodedJSON{"arc_key": uuid.New().String(), "performance": ""},
-			))
+			)).Normalize(ctx, db))
 			Expect(out).To(HaveKeyWithValue("performance", ""))
 		})
 
@@ -744,18 +800,18 @@ var _ = Describe("Service", func() {
 					HashEntry:     (*arctask.Config).HashContent,
 				},
 			))
-			out := MustSucceed(latestLegacy.Normalize(ctx, db,
+			out := MustSucceed(MustSucceed(latestLegacy.Decode(ctx,
 				arcversions.Latest,
 				msgpack.EncodedJSON{"arc_key": uuid.New().String(), "performance": ""},
-			))
+			)).Normalize(ctx, db))
 			Expect(out).To(HaveKeyWithValue("performance", ""))
 		})
 
 		It("Should fill the defaults of a legacy config", func(ctx SpecContext) {
-			out := MustSucceed(versioned.Normalize(ctx, db, 0, msgpack.EncodedJSON{
+			out := MustSucceed(MustSucceed(versioned.Decode(ctx, 0, msgpack.EncodedJSON{
 				"module":      uuid.New().String(),
 				"performance": "",
-			}))
+			})).Normalize(ctx, db))
 			Expect(out).To(HaveKeyWithValue("performance", "auto"))
 		})
 
@@ -763,10 +819,10 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			arcKey := uuid.New()
-			out := MustSucceed(versioned.Normalize(ctx, db,
+			out := MustSucceed(MustSucceed(versioned.Decode(ctx,
 				arcversions.ConfigLadder.First-1,
 				msgpack.EncodedJSON{"module": arcKey.String()},
-			))
+			)).Normalize(ctx, db))
 			Expect(out).To(HaveKeyWithValue("arc_key", arcKey.String()))
 		})
 
@@ -774,9 +830,8 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			Expect(
-				versioned.Normalize(
+				versioned.Decode(
 					ctx,
-					db,
 					arcversions.Latest,
 					msgpack.EncodedJSON{"arc_key": 12},
 				),
@@ -833,12 +888,11 @@ var _ = Describe("Service", func() {
 					if err = tx.Set(ctx, key, []byte("low")); err != nil {
 						return err
 					}
-					out, err = reconciling.Normalize(
+					out, err = MustSucceed(reconciling.Decode(
 						ctx,
-						tx,
 						arcversions.Latest,
 						msgpack.EncodedJSON{"arc_key": uuid.New().String()},
-					)
+					)).Normalize(ctx, tx)
 					return err
 				})).To(Succeed())
 				Expect(out).To(HaveKeyWithValue("performance", "low"))
@@ -851,9 +905,9 @@ var _ = Describe("Service", func() {
 					Expect(c.Performance).To(Equal(arctask.PerformanceAuto))
 					c.Performance = arctask.PerformanceHigh
 				})
-				out := MustSucceed(reconciling.Normalize(ctx, reconDB, 0,
+				out := MustSucceed(MustSucceed(reconciling.Decode(ctx, 0,
 					msgpack.EncodedJSON{"arcKey": uuid.New().String()},
-				))
+				)).Normalize(ctx, reconDB))
 				Expect(out).To(HaveKeyWithValue("performance", "high"))
 			})
 
@@ -861,9 +915,9 @@ var _ = Describe("Service", func() {
 				reconcile = func(context.Context, gorp.Tx, *arctask.Config) error {
 					return errors.New("reconcile failed")
 				}
-				Expect(reconciling.Normalize(ctx, reconDB, arcversions.Latest,
+				Expect(MustSucceed(reconciling.Decode(ctx, arcversions.Latest,
 					msgpack.EncodedJSON{"arc_key": uuid.New().String()},
-				)).Error().To(MatchError("reconcile failed"))
+				)).Normalize(ctx, reconDB)).Error().To(MatchError("reconcile failed"))
 			})
 
 			It(
@@ -1114,12 +1168,11 @@ var _ = Describe("With a detach reference", func() {
 	Describe("Normalize", func() {
 		normalize := func(ctx SpecContext, arcKey uuid.UUID) msgpack.EncodedJSON {
 			GinkgoHelper()
-			return MustSucceed(openService(ctx).Normalize(
+			return MustSucceed(MustSucceed(openService(ctx).Decode(
 				ctx,
-				ldb,
 				arcversions.Latest,
 				msgpack.EncodedJSON{"arc_key": arcKey.String()},
-			))
+			)).Normalize(ctx, ldb))
 		}
 
 		It(
@@ -1137,7 +1190,7 @@ var _ = Describe("With a detach reference", func() {
 		})
 	})
 
-	Describe("OnDetach", func() {
+	Describe("OnRewrite", func() {
 		var (
 			svc   *config.Service[arctask.Config]
 			tasks *tasktestutil.Tasks
@@ -1177,7 +1230,7 @@ var _ = Describe("With a detach reference", func() {
 					detached []uuid.UUID
 					arcKeys  []any
 				)
-				svc.OnDetach(func(ctx context.Context, tx gorp.Tx, k uuid.UUID) error {
+				svc.OnRewrite(func(ctx context.Context, tx gorp.Tx, k uuid.UUID) error {
 					detached = append(detached, k)
 					arcKeys = append(
 						arcKeys,
@@ -1192,7 +1245,7 @@ var _ = Describe("With a detach reference", func() {
 		)
 
 		It("Should fail the delete when the hook fails", func(ctx SpecContext) {
-			svc.OnDetach(func(context.Context, gorp.Tx, uuid.UUID) error {
+			svc.OnRewrite(func(context.Context, gorp.Tx, uuid.UUID) error {
 				return errors.New("hook failed")
 			})
 			Expect(deleteTarget(ctx, ldb)).To(MatchError("hook failed"))
@@ -1256,6 +1309,45 @@ var _ = Describe("With a detach reference", func() {
 						h.String(used.Name)
 						return nil
 					},
+					CheckReferences: func(
+						ctx context.Context,
+						snap gorp.Snapshot,
+						c *arctask.Config,
+					) error {
+						var used target
+						if err := targets.NewRetrieve().
+							Where(gorp.MatchKeys[uuid.UUID, target](c.ArcKey)).
+							Entry(&used).
+							Exec(ctx, snap); err != nil {
+							return err
+						}
+						if used.Name == "broken" {
+							return errors.Wrap(
+								validate.ErrValidation,
+								"target is broken",
+							)
+						}
+						return nil
+					},
+					DetachReferences: func(
+						ctx context.Context,
+						snap gorp.Snapshot,
+						c *arctask.Config,
+					) (bool, error) {
+						var used target
+						if err := targets.NewRetrieve().
+							Where(gorp.MatchKeys[uuid.UUID, target](c.ArcKey)).
+							Entry(&used).
+							Exec(ctx, snap); err != nil {
+							return false, err
+						}
+						if used.Name != "detach" ||
+							c.Performance == arctask.PerformanceHigh {
+							return false, nil
+						}
+						c.Performance = arctask.PerformanceHigh
+						return true, nil
+					},
 				},
 			))
 			tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
@@ -1267,10 +1359,6 @@ var _ = Describe("With a detach reference", func() {
 			key = MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
 				"arc_key": t.Key.String(),
 			}))
-		})
-
-		It("Should report the tables it hashes", func() {
-			Expect(svc.HashedTables()).To(Equal([]string{targetTable}))
 		})
 
 		It("Should cover the content of a used record in the hash", func(
@@ -1313,6 +1401,118 @@ var _ = Describe("With a detach reference", func() {
 			Expect(targets.NewCreate().Entry(&t).Exec(ctx, ldb)).
 				To(MatchError("hook failed"))
 		})
+
+		Describe("Check", func() {
+			It("Should succeed when the record fits what it references", func(
+				ctx SpecContext,
+			) {
+				Expect(svc.Check(ctx, ldb, key)).To(Succeed())
+			})
+
+			It("Should return the error of the check references hook", func(
+				ctx SpecContext,
+			) {
+				svc.OnTargetSet(func(context.Context, gorp.Tx, uuid.UUID) error {
+					return nil
+				})
+				setTarget(ctx, "broken")
+				Expect(svc.Check(ctx, ldb, key)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("target is broken")),
+				))
+			})
+
+			It("Should return not found for a key with no record", func(
+				ctx SpecContext,
+			) {
+				Expect(svc.Check(ctx, ldb, uuid.New())).
+					To(MatchError(query.ErrNotFound))
+			})
+		})
+
+		Describe("Prepare and Edit", func() {
+			BeforeEach(func() {
+				svc.OnTargetSet(func(context.Context, gorp.Tx, uuid.UUID) error {
+					return nil
+				})
+			})
+
+			It("Should not run the detach hook when it prepares a new record", func(
+				ctx SpecContext,
+			) {
+				setTarget(ctx, "detach")
+				rec := MustSucceed(svc.Prepare(ctx, ldb, key, "", msgpack.EncodedJSON{
+					"arc_key": t.Key.String(),
+				}))
+				Expect(MustSucceed(rec.Data())).
+					To(HaveKeyWithValue("performance", "auto"))
+			})
+
+			It("Should store a created task with the parts that the hook would remove",
+				func(ctx SpecContext) {
+					setTarget(ctx, "detach")
+					created := MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
+						"arc_key": t.Key.String(),
+					}))
+					Expect(MustSucceed(svc.Read(ctx, ldb, created))).
+						To(HaveKeyWithValue("performance", "auto"))
+				},
+			)
+
+			DescribeTable("Should report a change when the detach hook removes a part",
+				func(ctx SpecContext, name string, changed bool, performance string) {
+					setTarget(ctx, name)
+					rec, edited := MustSucceed2(svc.Edit(ctx, ldb, key, "", nil))
+					Expect(edited).To(Equal(changed))
+					Expect(MustSucceed(rec.Data())).
+						To(HaveKeyWithValue("performance", performance))
+				},
+				Entry("for a target that the hook detaches", "detach", true, "high"),
+				Entry("for a target that the hook keeps", "b", false, "auto"),
+			)
+		})
+
+		Describe("Detach", func() {
+			// detach runs Detach on key in a transaction of its own.
+			detach := func(ctx context.Context, key uuid.UUID) (bool, error) {
+				var detached bool
+				err := ldb.WithTx(ctx, func(tx gorp.Tx) error {
+					var err error
+					detached, err = svc.Detach(ctx, tx, key)
+					return err
+				})
+				return detached, err
+			}
+			BeforeEach(func() {
+				svc.OnTargetSet(func(context.Context, gorp.Tx, uuid.UUID) error {
+					return nil
+				})
+			})
+
+			It("Should store the record without the parts that the hook removes",
+				func(ctx SpecContext) {
+					setTarget(ctx, "detach")
+					Expect(detach(ctx, key)).To(BeTrue())
+					Expect(MustSucceed(svc.Read(ctx, ldb, key))).
+						To(HaveKeyWithValue("performance", "high"))
+				},
+			)
+
+			It("Should leave a record that the hook does not change", func(
+				ctx SpecContext,
+			) {
+				Expect(detach(ctx, key)).To(BeFalse())
+				Expect(MustSucceed(svc.Read(ctx, ldb, key))).
+					To(HaveKeyWithValue("performance", "auto"))
+			})
+
+			It("Should return not found for a key with no record", func(
+				ctx SpecContext,
+			) {
+				Expect(detach(ctx, uuid.New())).Error().
+					To(MatchError(query.ErrNotFound))
+			})
+		})
 	})
 
 	Describe("OpenService", func() {
@@ -1337,16 +1537,37 @@ var _ = Describe("With a detach reference", func() {
 	})
 })
 
-var _ = Describe("TaskOf", func() {
+var _ = Describe("Holders", func() {
+	holders := config.NewHolders("arc_drift")
+
 	It("Should return the task whose config record a target names", func() {
 		key := uuid.New()
-		id := MustBeOk(config.TaskOf(gorp.NewTarget(config.TableName(testType), key)))
+		id := MustBeOk(holders.TaskOf(gorp.NewTarget(config.TableName(testType), key)))
 		Expect(id).To(Equal(task.ResourceID(key)))
 	})
 
-	It("Should return false for a table that stores no config records", func() {
-		_, ok := config.TaskOf(gorp.NewTarget("task", uuid.New()))
+	It("Should return the task whose record in a named table a target names", func() {
+		key := uuid.New()
+		Expect(MustBeOk(holders.TaskOf(gorp.NewTarget("arc_drift", key)))).
+			To(Equal(task.ResourceID(key)))
+	})
+
+	It("Should return false for a table whose records stand for no task", func() {
+		_, ok := holders.TaskOf(gorp.NewTarget("task", uuid.New()))
 		Expect(ok).To(BeFalse())
+	})
+
+	It("Should return the task of a config record as its record", func() {
+		key := uuid.New()
+		Expect(holders.RecordOf(gorp.NewTarget(config.TableName(testType), key))).
+			To(Equal(task.ResourceID(key)))
+	})
+
+	It("Should return any other holder as itself", func() {
+		key := uuid.New()
+		Expect(holders.RecordOf(gorp.NewTarget("schematic", key))).To(Equal(
+			resource.ID{Type: resource.TypeSchematic, Key: key.String()},
+		))
 	})
 })
 

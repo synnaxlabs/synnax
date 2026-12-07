@@ -11,7 +11,14 @@
 import { compare, filter } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import { type Cursor, type ICD, keyZ, type Where } from "@/icd/types.gen";
+import {
+  type Cursor,
+  type ICD,
+  keyZ,
+  type Order,
+  type OrderField,
+  type Where,
+} from "@/icd/types.gen";
 
 /**
  * @returns whether the record matches where. An absent where matches every record.
@@ -79,14 +86,35 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
 export const LIST_FIELDS: readonly string[] = ["key", "name"];
 
-/** @returns the position of record in key order. */
-export const cursor = (record: ICD): Cursor => ({ key: record.key });
+/**
+ * @returns the position of record in order, or in storage order when order is absent.
+ */
+export const cursor = (record: ICD, order?: Order): Cursor => {
+  if (order == null) return { key: record.key };
+  switch (order.field) {
+    case "name":
+      return { key: record.key, name: record.name };
+  }
+};
+
+const compareValues = (field: OrderField, a: Cursor, b: Cursor): number => {
+  switch (field) {
+    case "name":
+      if (a.name == null || b.name == null) throw new Error("a cursor has no name");
+      return compare.text(a.name, b.name);
+  }
+};
 
 /**
- * Orders two positions by key, as the Core walks them.
+ * Orders two positions as the Core walks them: by the order's field, then in storage
+ * order, or in storage order alone when order is absent.
  *
  * @returns a negative number if a comes before b, a positive number if after, and 0 if
  * they are the same position.
+ * @throws {Error} if a or b holds no value for the order's field.
  */
-export const compareCursors = (a: Cursor, b: Cursor): number =>
-  compare.uuids(a.key, b.key);
+export const compareCursors = (a: Cursor, b: Cursor, order?: Order): number => {
+  if (order == null) return compare.uuids(a.key, b.key);
+  const c = compareValues(order.field, a, b) || compare.uuids(a.key, b.key);
+  return order.descending ? -c : c;
+};

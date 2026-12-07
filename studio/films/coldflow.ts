@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Locator } from "playwright";
+import type { Locator } from "playwright";
 
 import { capture, film, fixtures } from "@/index";
-import { type Rect } from "@/timeline";
+import type { Rect } from "@/timeline";
 
 /**
  * An operator presses Start Sequence and the stand's Arc program runs an LOX
@@ -51,7 +51,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const world = await fixtures.testStand({ now: () => session.now() });
   try {
     const { page } = session;
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     // The hidden Automations panel stays mounted, so match visible nodes only.
     await session.click(page.getByText("Operations", { exact: true }).first());
     const diagram = page.locator(".pluto-diagram:visible").first();

@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-from synnax.certificate.types_gen import Certificate
+from synnax.certificate.types_gen import Certificate, Details
 from x import patch
 
 
@@ -25,6 +25,31 @@ class CreatePayload(BaseModel):
     """
 
     certificate: Certificate
+
+
+class ReplacePemPayload(BaseModel):
+    """Replaces the PEM of a stored certificate. The new leaf must match the saved
+    private key, if there is one. The Core broadcasts pem_changed in place of this
+    action.
+
+    Attributes:
+        pem: Is the new certificate chain as PEM, leaf first.
+    """
+
+    pem: str
+
+
+class PemChangedPayload(BaseModel):
+    """Reports that the PEM of a certificate changed. Emitted by the Core in place of
+    replace_pem; clients never dispatch it.
+
+    Attributes:
+        pem: Is the new certificate chain as PEM, leaf first.
+        details: Describes the new leaf.
+    """
+
+    pem: str
+    details: Details
 
 
 # Replaces the value at a path. It creates the absent objects on the path, and
@@ -49,6 +74,16 @@ class CreateAction(BaseModel):
     create: CreatePayload
 
 
+class ReplacePemAction(BaseModel):
+    type: Literal["replace_pem"] = "replace_pem"
+    replace_pem: ReplacePemPayload
+
+
+class PemChangedAction(BaseModel):
+    type: Literal["pem_changed"] = "pem_changed"
+    pem_changed: PemChangedPayload
+
+
 class SetAction(BaseModel):
     type: Literal["set"] = "set"
     set: SetPayload
@@ -71,13 +106,27 @@ class MoveAction(BaseModel):
 
 # Action is a discriminated union for all Certificate mutations.
 Action = Annotated[
-    CreateAction | SetAction | RemoveAction | InsertAction | MoveAction,
+    CreateAction
+    | ReplacePemAction
+    | PemChangedAction
+    | SetAction
+    | RemoveAction
+    | InsertAction
+    | MoveAction,
     Field(discriminator="type"),
 ]
 
 
 def create(payload: CreatePayload) -> CreateAction:
     return CreateAction(create=payload)
+
+
+def replace_pem(payload: ReplacePemPayload) -> ReplacePemAction:
+    return ReplacePemAction(replace_pem=payload)
+
+
+def pem_changed(payload: PemChangedPayload) -> PemChangedAction:
+    return PemChangedAction(pem_changed=payload)
 
 
 def set(payload: SetPayload) -> SetAction:

@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package resolution holds the resolved form of Oracle schemas: types, fields, domains,
+// and the table that looks up types by qualified name. The analyzer fills the table and
+// the plugins read it.
 package resolution
 
 import (
@@ -282,7 +285,7 @@ func (t *Table) collectDependencies(typ Type) []string {
 		for _, extendsRef := range form.Extends {
 			addDep(extendsRef)
 		}
-		for _, field := range form.Fields {
+		for _, field := range UnifiedFields(typ, t) {
 			addDep(field.Type)
 		}
 	case AliasForm:
@@ -324,6 +327,9 @@ func (t *Table) collectDependencies(typ Type) []string {
 	case EnumForm:
 		for _, extendsRef := range form.Extends {
 			addDep(extendsRef)
+		}
+		if form.Narrows() {
+			addDep(form.Superset)
 		}
 	}
 

@@ -9,20 +9,19 @@
 
 import "@/feature/sift/task/Stream.css";
 
-import { type channel, type Synnax as Client } from "@synnaxlabs/client";
+import type { channel, Synnax as Client } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { type Select } from "@synnaxlabs/lyra/select";
+import type { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, Status as PStatus } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
-import { type FC } from "react";
+import type { FC } from "react";
 
 import { Asset } from "@/feature/sift/asset";
-import { MAKE } from "@/feature/sift/device/types";
 import {
   deployStreamConfigZ,
   PROGRESS_KEY_PREFIX,
@@ -32,7 +31,6 @@ import {
 } from "@/feature/sift/task/types";
 import { CSS } from "@/platform/css";
 import { Label } from "@/platform/label";
-import { type Selector } from "@/platform/selector";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<StreamSchemas>>();
@@ -43,7 +41,7 @@ const Properties = () => (
 
 // Sift stores only persisted data channels. The Core sends each index on its own.
 const CHANNEL_QUERY: Channel.ListQuery = {
-  where: { virtual: false, isIndex: { eq: false }, internal: { eq: false } },
+  where: { virtual: false, isIndex: { eq: false }, builtin: { eq: false } },
 };
 
 // The query keeps calculated channels, which the Core does not store.
@@ -62,13 +60,7 @@ const Progress = () => {
       <Flex.Box x justify="between" align="start">
         <Status.Summary status={progress} center={false} />
         <Text.Text x>
-          <Telem.Text.TimeSpanSince
-            el="span"
-            level="p"
-            color="gray"
-            format="semantic"
-            variant="code"
-          >
+          <Telem.Text.TimeSpanSince el="span" level="p" color="gray" format="semantic">
             {progress.time}
           </Telem.Text.TimeSpanSince>
           <Icon.Time color={9} />
@@ -115,15 +107,6 @@ const Form: FC = () => (
   </PForm.Sections>
 );
 
-const getInitialValues: Task.GetInitialValues<StreamSchemas> = ({
-  deviceKey,
-  config,
-}) => {
-  const cfg = STREAM_SCHEMAS.config.parse(config ?? {});
-  if (deviceKey != null) cfg.device = deviceKey;
-  return { name: "Sift stream task", type: STREAM_TYPE, config: cfg };
-};
-
 const onConfigure: Task.OnConfigure<StreamSchemas["config"]> = async (
   client: Client,
   config,
@@ -140,16 +123,3 @@ export const Stream = Task.wrapForm({
   type: STREAM_TYPE,
   onConfigure,
 });
-
-export const useCreateStream = Task.createUseCreate({
-  getInitialValues,
-  deviceMake: MAKE,
-});
-
-export const StreamSelectable: Selector.Selectable = {
-  type: STREAM_TYPE,
-  title: "Sift stream task",
-  label: "Stream",
-  icon: <Icon.Logo.Sift />,
-  useOnSelect: useCreateStream,
-};

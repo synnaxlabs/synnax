@@ -8,12 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { type record, strings } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { Dialog as BaseDialog } from "@/dialog";
-import { type List } from "@/list";
+import type { List } from "@/list";
 import { Body, type BodyProps } from "@/select/Body";
-import { Dialog } from "@/select/Dialog";
+import { Dialog, type DialogProps } from "@/select/Dialog";
 import { Frame, type MultipleFrameProps } from "@/select/Frame";
 import { MultipleTrigger, type MultipleTriggerProps } from "@/select/MultipleTrigger";
 import { plural, usePlaceholder } from "@/select/placeholder";
@@ -33,6 +33,7 @@ export interface MultipleProps<
       MultipleTriggerProps<K, E>,
       "disabled" | "icon" | "haulType" | "createHaulItem"
     >,
+    Pick<DialogProps, "menu" | "hasMenu">,
     Pick<List.ItemsProps<K>, "children"> {
   /**
    * Singular name of the thing being selected. It is pluralized for the placeholder.
@@ -75,13 +76,15 @@ export const Multiple = <K extends record.Key, E extends record.Keyed<K> | undef
   triggerProps,
   virtual = true,
   dialogProps,
+  menu,
+  hasMenu,
   variant = "connected",
   preview,
   itemHeight,
   closeDialogOnSelect,
   autoSelectOnNone,
   initialHover,
-  enableTriggers,
+  keysActive,
   cursor,
   moveX,
   pinned,
@@ -106,7 +109,7 @@ export const Multiple = <K extends record.Key, E extends record.Keyed<K> | undef
         closeDialogOnSelect={closeDialogOnSelect}
         autoSelectOnNone={autoSelectOnNone}
         initialHover={initialHover}
-        enableTriggers={enableTriggers}
+        keysActive={keysActive}
         cursor={cursor}
         moveX={moveX}
         pinned={pinned}
@@ -126,7 +129,7 @@ export const Multiple = <K extends record.Key, E extends record.Keyed<K> | undef
         >
           {renderTag}
         </MultipleTrigger>
-        <Dialog {...dialogProps}>
+        <Dialog {...dialogProps} menu={menu} hasMenu={hasMenu}>
           <Body<K>
             onSearch={onSearch}
             emptyContent={emptyContent}

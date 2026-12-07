@@ -10,17 +10,20 @@
 package cesium
 
 import (
+	"cmp"
 	"context"
-	"math/rand/v2"
+	"path"
 	"slices"
 	"strconv"
 	"time"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
@@ -73,133 +76,151 @@ func dirNameToKey(name string) (ChannelKey, error) {
 	return ChannelKey(key), nil
 }
 
-// DeleteChannel deletes a channel by its key. It returns once the channel is detached
-// and removes its data in the background. Close waits for the removal to finish.
-//
-// This method returns an error if there are other channels depending on the current
-// channel, or if the current channel is being written to or read from.
-//
-// DeleteChannel is idempotent.
-func (db *DB) DeleteChannel(ch ChannelKey) error {
-	return db.DeleteChannels([]ChannelKey{ch})
-}
-
-// DeleteChannels deletes the channels with the given keys and skips keys with no
-// channel. It returns an error and deletes none of them if one is being written to or
-// read from, or is the index of a channel outside chs. A file system error stops it and
-// can leave some of them deleted. It deletes index channels last. It returns once the
-// channels are detached and removes their data in the background. Close waits for the
-// removal to finish.
-func (db *DB) DeleteChannels(chs []ChannelKey) error {
+// Delete deletes the channels with the given keys and skips keys with no channel. It
+// never refuses. It returns once the delete is durable, so a crash before the files go
+// leaves the next Open to remove them. When it cannot make the delete durable, Delete
+// returns the error before it drops a channel. Each later Delete then fails until the
+// next Open. A new writer or iterator on a deleted channel fails at once, and the files
+// of the channel go in the background once no writer, iterator, or hold is open on it,
+// in the call or at the close of the last one. The files of an index go only after the
+// files of each channel that it indexes. Delete also removes the directory that an
+// older Core wrote for a virtual channel with one of the keys, and the directory of a
+// key that Open skipped. Close waits for the removals. A removal that fails goes to the
+// error handler, and the next Open removes the files. On the pointer log layout, Delete
+// waits until Run or Close starts, and returns ErrDBClosed at a Close. The files go
+// while Run runs, with no wait for open iterators, and Close does not wait for them. A
+// removal waits for a read in progress, and an iterator open at the delete can fail its
+// next read with an error. On the pointer log layout, a Delete of a key whose removal
+// failed also tries the removal again.
+func (db *DB) Delete(keys []ChannelKey) error {
+	db.guard.check()
+	if db.engine != nil {
+		<-db.engine.ready
+	}
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	// Close waits for removals under db.mu, so the check must hold the lock.
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
-	// Index channels detach last, so that a failed detach never keeps a data channel
-	// whose index it deleted.
-	data, indexes := lo.FilterReject(lo.Uniq(chs), func(ch ChannelKey, _ int) bool {
-		uDB, ok := db.mu.dbs.unary[ch]
-		return !ok || !uDB.Channel().IsIndex
-	})
-	chs = slices.Concat(data, indexes)
-	deleting := set.New(chs...)
-	for i, ch := range chs {
-		if err := db.markClosed(ch, deleting); err != nil {
-			for _, marked := range chs[:i] {
-				db.unmarkClosed(marked)
-			}
-			return err
-		}
+	if db.engine != nil {
+		return db.deleteLog(keys)
 	}
-	dirs := make([]string, 0, len(chs))
-	defer func() { db.removeDirs(dirs...) }()
-	for i, ch := range chs {
-		dir, err := db.detach(ch)
-		if err != nil {
-			for _, marked := range chs[i+1:] {
-				db.unmarkClosed(marked)
-			}
-			return err
-		}
-		if dir != "" {
-			dirs = append(dirs, dir)
-		}
+	keys = lo.Filter(lo.Uniq(keys), func(key ChannelKey, _ int) bool {
+		_, ok := db.mu.dbs.unary[key]
+		return ok || db.mu.virtualDirs.Contains(key) || db.mu.skippedDirs.Contains(key)
+	})
+	if len(keys) == 0 {
+		return nil
+	}
+	if err := db.intents.add(keys); err != nil {
+		return err
+	}
+	for _, key := range keys {
+		db.drop(key)
 	}
 	return nil
 }
 
-// markClosed marks the DB of ch closed for a delete of the channels in deleting. It
-// returns an error if ch is being written to or read from, or is the index of a channel
-// outside deleting. The caller must hold db.mu.
-func (db *DB) markClosed(ch ChannelKey, deleting set.Set[ChannelKey]) error {
-	if vDB, ok := db.mu.dbs.virtual[ch]; ok {
-		return vDB.MarkClosed()
+// drop removes the channel key, which has a live intent, from db and drops its files.
+// The caller must hold db.mu.
+func (db *DB) drop(key ChannelKey) {
+	if db.mu.virtualDirs.Contains(key) || db.mu.skippedDirs.Contains(key) {
+		db.mu.virtualDirs.Remove(key)
+		db.mu.skippedDirs.Remove(key)
+		releaseIndex := db.mu.indexRetains[key]
+		delete(db.mu.indexRetains, key)
+		db.startRemoval(key, releaseIndex)
+		return
 	}
-	uDB, ok := db.mu.dbs.unary[ch]
-	if !ok {
-		return nil
+	u := db.mu.dbs.unary[key]
+	delete(db.mu.dbs.unary, key)
+	releaseIndex := db.mu.indexRetains[key]
+	delete(db.mu.indexRetains, key)
+	db.drops.Lock()
+	db.drops.pending.Add(&u)
+	db.drops.Unlock()
+	u.Drop(func() { db.free(&u, releaseIndex) })
+}
+
+// free starts the removal of the files of the dropped channel u. Once Close starts,
+// free removes nothing, and the next Open removes the files, unless a removal that
+// Close waits for frees u as its index.
+func (db *DB) free(u *unary.DB, releaseIndex func()) {
+	db.drops.Lock()
+	defer db.drops.Unlock()
+	db.drops.pending.Remove(u)
+	if db.closed.Load() && db.releasing.Load() == 0 {
+		if releaseIndex != nil {
+			db.drops.kept = append(db.drops.kept, releaseIndex)
+		}
+		return
 	}
-	if uDB.Channel().IsIndex {
-		for key, other := range db.mu.dbs.unary {
-			if other.Channel().Index == ch && !deleting.Contains(key) {
-				return errors.Newf(
-					"cannot delete channel %v because it indexes data in channel %v",
-					uDB.Channel(),
-					other.Channel(),
-				)
+	db.startRemoval(u.Channel().Key, releaseIndex)
+}
+
+// startRemoval removes the directory of key in the background, then clears the intent
+// of key and releases its retain on its index. A failed removal goes to the error
+// handler and keeps the retain until Close, so that the index stays for the next Open,
+// which loads both channels and removes the files.
+func (db *DB) startRemoval(key ChannelKey, releaseIndex func()) {
+	db.removals.Go(func() {
+		// The removal is durable only after the root syncs, so the clear waits for it.
+		err := removeChannelDir(db.fs, keyToDirName(key))
+		if err == nil {
+			err = db.fs.SyncDir("")
+		}
+		if err != nil {
+			db.errorHandler(channel.Wrap(key, errors.Mark(
+				errors.Wrap(err, "failed to remove the files of a deleted channel"),
+				ErrRemoveFailed,
+			)))
+			if releaseIndex != nil {
+				db.drops.Lock()
+				db.drops.kept = append(db.drops.kept, releaseIndex)
+				db.drops.Unlock()
 			}
+			return
+		}
+		if err := db.intents.clear(key); err != nil {
+			db.errorHandler(channel.Wrap(key, err))
+		}
+		if releaseIndex != nil {
+			// The free of the index runs in the release, and Close waits for this
+			// removal, so the index's removal can start after Close starts.
+			db.releasing.Add(1)
+			releaseIndex()
+			db.releasing.Add(-1)
+		}
+	})
+}
+
+// removeChannelDir removes the data files of the channel directory name in fs, then its
+// metadata, then the directory, so that a directory with no metadata holds no data.
+func removeChannelDir(fs xfs.FS, name string) error {
+	entries, err := fs.List(name)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if e.Name() == meta.File {
+			continue
+		}
+		if err = fs.Remove(path.Join(name, e.Name())); err != nil {
+			return err
 		}
 	}
-	return uDB.MarkClosed()
+	if err = fs.Remove(path.Join(name, meta.File)); err != nil {
+		return err
+	}
+	return fs.Remove(name)
 }
 
-// unmarkClosed opens the DB of ch that markClosed marked closed. The caller must hold
-// db.mu.
-func (db *DB) unmarkClosed(ch ChannelKey) {
-	if vDB, ok := db.mu.dbs.virtual[ch]; ok {
-		vDB.UnmarkClosed()
-	} else if uDB, ok := db.mu.dbs.unary[ch]; ok {
-		uDB.UnmarkClosed()
-	}
-}
-
-// detach releases the DB of ch that markClosed marked closed, removes it from db, and
-// renames its directory for removal. It returns the new name, or "" if ch does not
-// exist. The caller must hold db.mu.
-func (db *DB) detach(ch ChannelKey) (string, error) {
-	if uDB, ok := db.mu.dbs.unary[ch]; ok {
-		// The data of the channel is deleted anyway, so a close error loses nothing.
-		if err := uDB.Release(); err != nil {
-			db.L.Error(
-				"failed to release a deleted channel",
-				zap.Stringer("channel", uDB.Channel()),
-				zap.Error(err),
-			)
-		}
-		delete(db.mu.dbs.unary, ch)
-	} else if _, ok = db.mu.dbs.virtual[ch]; ok {
-		delete(db.mu.dbs.virtual, ch)
-	} else {
-		return "", nil
-	}
-	// The random suffix lets a channel be created and deleted again while an earlier
-	// removal runs.
-	name := keyToDirName(ch)
-	detached := name + deletedDirInfix + strconv.Itoa(rand.Int())
-	if err := db.fs.Rename(name, detached); err != nil {
-		return "", err
-	}
-	return detached, nil
-}
-
-// deletedDirInfix marks a channel directory that a delete detached and that waits for
-// removal.
+// deletedDirInfix marks a channel directory that a delete of an older Core renamed and
+// that waits for removal.
 const deletedDirInfix = "-DELETE-"
 
-// removeDirs removes the named detached channel directories in the background. A
-// failed removal logs the error, and the next Open retries it.
+// removeDirs removes the named directories in the background. A failed removal goes to
+// the error handler, and the next Open retries it.
 func (db *DB) removeDirs(names ...string) {
 	if len(names) == 0 {
 		return
@@ -207,11 +228,14 @@ func (db *DB) removeDirs(names ...string) {
 	db.removals.Go(func() {
 		for _, name := range names {
 			if err := db.fs.Remove(name); err != nil {
-				db.L.Error(
-					"failed to remove deleted channel data",
-					zap.String("dir", name),
-					zap.Error(err),
-				)
+				db.errorHandler(errors.Mark(
+					errors.Wrapf(
+						err,
+						"failed to remove the deleted channel directory %s",
+						name,
+					),
+					ErrRemoveFailed,
+				))
 			}
 		}
 	})
@@ -222,66 +246,211 @@ func (db *DB) removeDirs(names ...string) {
 // there are other channels depending on it in the time range. DeleteTimeRange is
 // idempotent, but when the channel does not exist, it returns ErrChannelNotFound. It
 // deletes nothing and returns ctx.Err() if ctx is already canceled.
+//
+// Writers that open on tr in a channel it deletes, or in a dependent of an index it
+// deletes, wait until it releases tr. So does CreateChannel of a new dependent. It
+// releases tr before it calls the history handlers, so a handler may call the DB.
 func (db *DB) DeleteTimeRange(
 	ctx context.Context,
 	chs []ChannelKey,
 	tr telem.TimeRange,
 ) error {
+	db.guard.check()
+	if db.engine != nil {
+		return errors.Wrap(
+			errors.ErrUnsupported,
+			"the pointer log does not delete a time range yet",
+		)
+	}
+	changes, err := db.deleteTimeRange(ctx, chs, tr)
+	for _, c := range changes {
+		db.historyChanges.Notify(ctx, c)
+	}
+	return err
+}
+
+// deleteTimeRange deletes as DeleteTimeRange does, and returns the history change of
+// each channel that it removed data from, also when it fails after a delete.
+func (db *DB) deleteTimeRange(
+	ctx context.Context,
+	chs []ChannelKey,
+	tr telem.TimeRange,
+) (changes []HistoryChange, err error) {
+	if err = ctx.Err(); err != nil {
+		return nil, err
+	}
+	targets, end, err := db.startTimeRangeDelete(chs)
+	if err != nil {
+		return nil, err
+	}
+	defer end()
+	dels, releases, err := openTimeRangeDeletes(ctx, targets, tr)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		for _, release := range releases {
+			release()
+		}
+	}()
+	for _, del := range dels {
+		trs, err := del.del(ctx)
+		for _, tr := range trs {
+			changes = append(changes, HistoryChange{Key: del.key, TimeRange: tr})
+		}
+		if err != nil {
+			return changes, err
+		}
+	}
+	return changes, nil
+}
+
+// openTimeRangeDeletes takes each target for a delete of tr, and returns the deletes
+// with their data channels first, since those resolve their offsets through the index.
+// It returns the release of each target it took. When it fails, it releases each
+// target it took and returns none.
+func openTimeRangeDeletes(
+	ctx context.Context,
+	targets []deleteTarget,
+	tr telem.TimeRange,
+) (dels []keyDelete, releases []func(), err error) {
+	var (
+		dataDels  = make([]keyDelete, 0, len(targets))
+		indexDels = make([]keyDelete, 0, len(targets))
+		held      = make([]func(), 0, len(targets))
+	)
+	defer func() {
+		if err != nil {
+			for _, release := range held {
+				release()
+			}
+		}
+	}()
+	// Take every channel before the first delete, so that a channel a writer claims
+	// refuses the call before it deletes anything. The key order keeps two deletes from
+	// waiting on each other.
+	for _, t := range targets {
+		if t.dependent {
+			hasData, release, err := t.db.OpenHold(ctx, tr)
+			if err != nil {
+				return nil, nil, err
+			}
+			held = append(held, release)
+			if hasData {
+				dependent := channel.Wrap(
+					t.db.Channel().Key,
+					errors.New("depends on the index"),
+				)
+				return nil, nil, channel.Wrap(t.index.Key, errors.Wrapf(
+					dependent,
+					"cannot delete the index on the time range %s",
+					tr,
+				))
+			}
+			continue
+		}
+		del, release, err := t.db.OpenDelete(tr)
+		if err != nil {
+			return nil, nil, err
+		}
+		held = append(held, release)
+		kd := keyDelete{key: t.db.Channel().Key, del: del}
+		if t.db.Channel().IsIndex {
+			indexDels = append(indexDels, kd)
+		} else {
+			dataDels = append(dataDels, kd)
+		}
+	}
+	return slices.Concat(dataDels, indexDels), held, nil
+}
+
+// keyDelete is the delete of one channel that DeleteTimeRange opened.
+type keyDelete struct {
+	key ChannelKey
+	del func(context.Context) ([]telem.TimeRange, error)
+}
+
+// deleteTarget is a channel that DeleteTimeRange takes before it deletes.
+type deleteTarget struct {
+	db unary.DB
+	// index is the channel that db depends on, set when dependent is true.
+	index channel.Channel
+	// dependent is true when DeleteTimeRange only holds db to keep data out of the
+	// time range of an index it deletes.
+	dependent bool
+}
+
+// indexDelete records the index channels that a DeleteTimeRange deletes from. done
+// closes when the delete returns.
+type indexDelete struct {
+	indexes set.Set[ChannelKey]
+	done    chan struct{}
+}
+
+// startTimeRangeDelete returns the unary channels in chs and the dependents of the
+// index channels in chs, sorted by key. It records the index channels until end runs,
+// so that CreateChannel waits to add a dependent of one of them.
+func (db *DB) startTimeRangeDelete(
+	chs []ChannelKey,
+) (targets []deleteTarget, end func(), err error) {
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
 	var (
-		indexChannels = make([]ChannelKey, 0, len(chs))
-		dataChannels  = make([]ChannelKey, 0, len(chs))
+		deleted = make(set.Set[ChannelKey], len(chs))
+		indexes = make(set.Set[ChannelKey])
 	)
-
-	for _, ch := range chs {
-		if uDB, ok := db.mu.dbs.unary[ch]; ok {
-			if uDB.Channel().IsIndex {
-				indexChannels = append(indexChannels, ch)
-			} else {
-				dataChannels = append(dataChannels, ch)
-			}
+	for _, ch := range lo.Uniq(chs) {
+		uDB, ok := db.mu.dbs.unary[ch]
+		if !ok {
+			return nil, nil, channel.Wrap(ch, channel.ErrNotFound)
+		}
+		deleted.Add(ch)
+		targets = append(targets, deleteTarget{db: uDB})
+		if uDB.Channel().IsIndex {
+			indexes.Add(ch)
+		}
+	}
+	for key, uDB := range db.mu.dbs.unary {
+		idx := uDB.Channel().Index
+		if key == idx || !indexes.Contains(idx) || deleted.Contains(key) {
 			continue
 		}
-		if _, ok := db.mu.dbs.virtual[ch]; ok {
-			continue
-		}
-		return channel.NewNotFoundError(ch)
+		idxDB := db.mu.dbs.unary[idx]
+		targets = append(targets, deleteTarget{
+			db:        uDB,
+			index:     idxDB.Channel(),
+			dependent: true,
+		})
 	}
+	slices.SortFunc(targets, func(a, b deleteTarget) int {
+		return cmp.Compare(a.db.Channel().Key, b.db.Channel().Key)
+	})
+	if len(indexes) == 0 {
+		return targets, func() {}, nil
+	}
+	del := &indexDelete{indexes: indexes, done: make(chan struct{})}
+	db.mu.indexDeletes = append(db.mu.indexDeletes, del)
+	return targets, func() {
+		db.mu.Lock()
+		defer db.mu.Unlock()
+		db.mu.indexDeletes = slices.DeleteFunc(
+			db.mu.indexDeletes,
+			func(d *indexDelete) bool { return d == del },
+		)
+		close(del.done)
+	}, nil
+}
 
-	for _, ch := range dataChannels {
-		if udb, ok := db.mu.dbs.unary[ch]; ok {
-			if err := udb.Delete(ctx, tr); err != nil {
-				return err
+// indexDeleteDone returns a channel that closes when a running DeleteTimeRange on the
+// index of a channel in chs returns, or nil if none runs. The caller must hold db.mu.
+func (db *DB) indexDeleteDone(chs []Channel) <-chan struct{} {
+	for _, del := range db.mu.indexDeletes {
+		for _, ch := range chs {
+			if !ch.IsIndex && del.indexes.Contains(ch.Index) {
+				return del.done
 			}
 		}
 	}
-
-	for _, ch := range indexChannels {
-		idxDB := db.mu.dbs.unary[ch]
-		for otherDBKey, otherDB := range db.mu.dbs.unary {
-			if otherDBKey == ch || otherDB.Channel().Index != ch {
-				continue
-			}
-			hasOverlap, err := otherDB.HasDataFor(ctx, tr)
-			if err != nil || hasOverlap {
-				return errors.Newf(
-					"cannot delete index channel %v "+
-						"with channel %v depending on it on the time range %s",
-					idxDB.Channel(),
-					otherDB.Channel(),
-					tr,
-				)
-			}
-		}
-		if err := idxDB.Delete(ctx, tr); err != nil {
-			return err
-		}
-	}
-
 	return nil
 }
 
@@ -328,6 +497,7 @@ func (db *DB) startGC(sCtx signal.Context, opts *options) {
 			return nil
 		},
 		signal.WithRetryOnPanic(10),
+		signal.WithBaseRetryInterval(opts.restartInterval),
 		signal.RecoverWithoutErrOnPanic(),
 		signal.WithKey("gc-ticker"),
 	)

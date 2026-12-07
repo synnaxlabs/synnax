@@ -9,9 +9,10 @@
 
 import { icd } from "@synnaxlabs/client";
 import { deep, verbs } from "@synnaxlabs/x";
-import { type z } from "zod";
+import type { z } from "zod";
 
 import { Flux } from "@/flux";
+import { flux } from "@/flux/aether";
 
 const RESOURCE_NAME = "ICD";
 const PLURAL_RESOURCE_NAME = "ICDs";
@@ -22,23 +23,42 @@ const IMPORT_VERBS: verbs.Verbs = {
   past: "imported",
 };
 
-export type RetrieveQuery = {
-  key: icd.Key;
-};
+export type RetrieveQuery = icd.RetrieveSingleParams;
 
 export const { use, useResult, useEnsure, useTombstone, createSelector } =
   Flux.createRetrieve<RetrieveQuery, icd.ICD>({
     name: RESOURCE_NAME,
-    retrieve: async ({ client, query }) => await client.icds.retrieve(query.key),
+    retrieve: async ({ client, query }) => await client.icds.retrieve(query),
     onChange: ({ client, query }, handler) =>
-      client.icds.watch(query.key).onChange(handler),
-    getCached: ({ client, query }) => client.icds.watch(query.key).getCached(),
+      client.icds.watch(query).onChange(handler),
+    getCached: ({ client, query }) => client.icds.watch(query).getCached(),
     awaitCreation: true,
   });
+
+export type RetrieveMultipleQuery = {
+  keys: icd.Key[];
+};
+
+export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRetrieve<
+  RetrieveMultipleQuery,
+  icd.ICD[]
+>({
+  name: PLURAL_RESOURCE_NAME,
+  retrieve: async ({ client, query: { keys } }) => await client.icds.retrieve(keys),
+  onChange: ({ client, query: { keys } }, handler) =>
+    client.icds.watch(keys).onChange(handler),
+  getCached: ({ client, query: { keys } }) => client.icds.watch(keys).getCached(),
+});
 
 export const useName = createSelector(({ name }) => name);
 
 export type ListQuery = icd.RetrieveMultipleParams;
+
+/** Every ICD that the query matches, kept live. */
+export const { useResult: useResultList } = Flux.createRetrieve<ListQuery, icd.ICD[]>({
+  name: PLURAL_RESOURCE_NAME,
+  ...flux.listReads(({ client, query }) => client.icds.watch(query)),
+});
 
 export const useList = (
   params: Omit<Flux.UseListParams<ListQuery, icd.ICD>, "itemQuery" | "name"> = {},
@@ -71,7 +91,7 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
 export type DeleteParams = icd.Key | icd.Key[];
 
 export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
-  name: PLURAL_RESOURCE_NAME,
+  name: RESOURCE_NAME,
   verbs: verbs.DELETE,
   update: async ({ client, data, onOptimisticComplete }) => {
     await client.icds.delete(data, {
@@ -94,18 +114,30 @@ export const { useUpdate: useImport } = Flux.createUpdate<ImportParams, icd.ICD>
     await client.icds.import(key, data, format),
 });
 
-export const formSchema = icd.icdZ.pick({ name: true, messages: true });
+export interface ImportNewParams extends Omit<ImportParams, "key"> {
+  name: string;
+}
+
+/** Creates an ICD named name from imported data. A failed import creates no ICD. */
+export const { useUpdate: useImportNew } = Flux.createUpdate<ImportNewParams, icd.ICD>({
+  name: RESOURCE_NAME,
+  verbs: IMPORT_VERBS,
+  update: async ({ client, data: { name, format, data } }) =>
+    await client.icds.import({ name }, data, format),
+});
+
+export const formSchema = icd.icdZ.pick({ name: true, messages: true, framing: true });
 
 export const formPath = deep.path<z.infer<typeof formSchema>>();
 
 /**
- * A form over the name and messages of a cached ICD. Each edit reaches the Core as a
- * path action. Problems do not stop an edit: {@link useCheck} shows them.
+ * A form over the name, messages, and framing of a cached ICD. Each edit reaches the
+ * Core as a path action. Problems do not stop an edit: {@link useCheck} shows them.
  */
 export const useForm = Flux.createDocumentForm<icd.Key, icd.ICD, typeof formSchema>({
   name: RESOURCE_NAME,
   schema: formSchema,
   domain: (client) => client.icds,
   useEnsure,
-  toValues: ({ name, messages }) => ({ name, messages }),
+  toValues: ({ name, messages, framing }) => ({ name, messages, framing }),
 });

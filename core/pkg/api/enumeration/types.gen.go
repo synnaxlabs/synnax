@@ -46,7 +46,7 @@ func (o OrderField) IsValid() bool {
 
 // Order is a sort of enumerations.
 type Order struct {
-	// Field is the field to sort by. Records with equal values sort by key.
+	// Field is the field to sort by. Records with equal values sort in storage order.
 	Field OrderField `json:"field" msgpack:"field"`
 	// Descending sorts from the greatest value to the least.
 	Descending bool `json:"descending" msgpack:"descending"`
@@ -66,12 +66,14 @@ type RetrieveRequest struct {
 	Where *serviceenumeration.Where `json:"where,omitzero" msgpack:"where,omitempty"`
 	// SearchTerm keeps the enumerations that match the term, closest match first.
 	SearchTerm string `json:"search_term" msgpack:"search_term"`
-	// Order sorts the enumerations. An absent order sorts them by key.
+	// Order sorts the enumerations. An absent order returns them in no set order.
 	Order *Order `json:"order,omitzero" msgpack:"order,omitempty"`
 	// After starts the enumerations strictly past this position in their order.
 	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
 	// Limit is the most enumerations to return.
 	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
+	// IncludeUses includes the uses of each record.
+	IncludeUses bool `json:"include_uses" msgpack:"include_uses"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -88,6 +90,9 @@ func (r RetrieveRequest) Validate() error {
 type RetrieveResponse struct {
 	// Enumerations are the enumerations the request selects.
 	Enumerations []serviceenumeration.Enumeration `json:"enumerations" msgpack:"enumerations"`
+	// Seq is the number of the last commit that the retrieve reads. The response holds
+	// each action batch with a seq at or below it.
+	Seq uint64 `json:"seq" msgpack:"seq"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

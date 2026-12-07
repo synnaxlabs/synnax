@@ -18,10 +18,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/filter"
 )
 
-// Named is a retrieve request that names records by key.
+// Named is a request that names records by key. Read and Write need retrieve on each.
 type Named interface {
 	// Named returns the records that the request names.
 	Named() []resource.ID
@@ -55,17 +56,45 @@ type Snapshot struct {
 	gorp.Snapshot
 	subject resource.ID
 	allowed func(resource.ID) bool
+	holders *taskconfig.Holders
 }
 
 // Allowed reports whether the subject of the request can retrieve the record with id.
 func (s Snapshot) Allowed(id resource.ID) bool { return s.allowed(id) }
 
+// Seq returns the number of the last commit that the snapshot reads. Each action batch
+// with a Seq at or below it is in what the snapshot reads, and no later one is.
+func (s Snapshot) Seq() uint64 { return gorp.SeqOf(s.Snapshot) }
+
+// Visible returns the records of ids that the subject of the request can retrieve. A
+// config record of a task appears as its task.
+func (s Snapshot) Visible(ids []resource.ID) []resource.ID {
+	return lo.FilterMap(ids, func(id resource.ID, _ int) (resource.ID, bool) {
+		if task, ok := s.holders.TaskOf(
+			gorp.Target{Table: string(id.Type), Key: id.Key},
+		); ok {
+			id = task
+		}
+		return id, s.allowed(id)
+	})
+}
+
 // Enforce returns an error that wraps access.ErrDenied and names the first of ids that
 // the subject of the request cannot retrieve.
 func (s Snapshot) Enforce(ids ...resource.ID) error {
+	return deny(s.subject, s.allowed, ids)
+}
+
+// deny returns an error that wraps access.ErrDenied and names the first of ids that
+// allowed refuses subject.
+func deny(
+	subject resource.ID,
+	allowed func(resource.ID) bool,
+	ids []resource.ID,
+) error {
 	for _, id := range ids {
-		if !s.allowed(id) {
-			return access.Denied(s.subject, access.ActionRetrieve, id)
+		if !allowed(id) {
+			return access.Denied(subject, access.ActionRetrieve, id)
 		}
 	}
 	return nil
@@ -103,7 +132,12 @@ func Read[RQ, RS freighter.Payload](
 			if err != nil {
 				return err
 			}
-			rs := Snapshot{Snapshot: snap, subject: subject, allowed: allowed}
+			rs := Snapshot{
+				Snapshot: snap,
+				subject:  subject,
+				allowed:  allowed,
+				holders:  s.cfg.Holders,
+			}
 			if n, ok := any(req).(Named); ok {
 				if err = rs.Enforce(n.Named()...); err != nil {
 					return err

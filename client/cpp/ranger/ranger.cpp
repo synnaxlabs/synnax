@@ -70,8 +70,6 @@ Client::retrieve(const Where &where, const RetrieveOptions &options) const {
     if (err) return {std::vector<Range>(), err};
     auto [decoded, proto_err] = RetrieveResponse::from_proto(res);
     if (proto_err) return {std::vector<Range>(), proto_err};
-    for (auto &rng: decoded.ranges)
-        rng.kv = this->kv.scope_to_range(rng.key);
     return {std::move(decoded.ranges), x::errors::NIL};
 }
 
@@ -108,7 +106,6 @@ x::errors::Error Client::create(std::vector<Range> &ranges) const {
         auto [rng, proto_err] = Range::from_proto(res.ranges(i));
         if (proto_err) return proto_err;
         ranges[i].key = rng.key;
-        ranges[i].kv = this->kv.scope_to_range(ranges[i].key);
     }
     return x::errors::NIL;
 }
@@ -124,7 +121,6 @@ x::errors::Error Client::create(Range &range) const {
     auto [rng, proto_err] = Range::from_proto(res.ranges(0));
     if (proto_err) return proto_err;
     range.key = rng.key;
-    range.kv = this->kv.scope_to_range(range.key);
     return x::errors::NIL;
 }
 

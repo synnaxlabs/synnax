@@ -1,0 +1,1194 @@
+---
+title: "ICD reference"
+description:
+  "ICD, message, and field properties for each message format, and the problems that a
+  check finds."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Field } from "@/components/field";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+This page lists the properties of an [ICD](/reference/hardware/icds), its messages, and
+their fields, for each message format. It also lists the problems that a check of an ICD
+finds.
+
+<Divider.Divider x />
+
+## Shared properties
+
+These properties are the same for each message format.
+
+### ICDs
+
+<Field.List>
+
+<Field.Item id="icd-name" label="Name" field="name" type="string" required>
+  The name of the ICD. A new ICD that the Console creates for a task has the name of the
+  task.
+</Field.Item>
+
+<Field.Item
+  id="icd-messages"
+  label="Messages"
+  field="messages"
+  type="list of messages"
+  default="[]"
+>
+  The messages that the ICD holds.
+</Field.Item>
+
+<Field.Item id="icd-framing" label="Framing" field="framing" type="framing">
+  How a stream of bytes splits into messages. Empty means that each message arrives
+  whole. See [framing](#framing).
+</Field.Item>
+
+</Field.List>
+
+### Messages
+
+<Field.List>
+
+<Field.Item id="message-name" label="Name" field="name" type="string" required>
+  The name of the message. It is unique in its ICD.
+</Field.Item>
+
+<Field.Item
+  label="Format"
+  field={{ py: "payload", ts: "payload.format" }}
+  type="string"
+  required
+>
+  The format of the payload: **JSON**, **Text**, or **Binary**. In Python, the class of
+  the payload sets the format: `JSONPayload`, `TextPayload`, or `BinaryPayload`. In
+  TypeScript, `format` is `"json"`, `"text"`, or `"binary"`.
+</Field.Item>
+
+<Field.Item
+  label="Cycle time"
+  field={{ py: "cycle_time", ts: "cycleTime" }}
+  type="duration"
+>
+  How often the device sends the message, as its protocol states. Empty means that the
+  protocol states none. When you pick the message for the target of a serial, TCP, or
+  UDP write task, the Console sets the period of the target to the cycle time. In the
+  Console, a number with no unit is in milliseconds.
+</Field.Item>
+
+</Field.List>
+
+### Fields
+
+<Field.List>
+
+<Field.Item id="field-name" label="Name" field="name" type="string" required>
+  The name of the field. It is unique in its message. The Console names a new channel
+  after it.
+</Field.Item>
+
+<Field.Item label="Scale" field="scale" type="number" default="1">
+  Multiplies the raw value. It cannot be 0. Only a number field can scale: a binary or
+  text field, or a JSON field of a number type. A scaled JSON field needs a float
+  channel.
+</Field.Item>
+
+<Field.Item label="Offset" field="offset" type="number" default="0">
+  Added to the value after the scale. Only a number field can have an offset, and a JSON
+  field with an offset needs a float channel.
+</Field.Item>
+
+<Field.Item label="Units" field="units" type="string" default='""'>
+  The engineering unit of the value, such as `°C`.
+</Field.Item>
+
+<Field.Item label="Min" field="min" type="number">
+  The smallest value, after the scale and offset, that a write task accepts. Empty
+  leaves the limit to the bits or the type of the field. Only a number field can have a
+  min. The grid of a binary or text message has a Min column, and a JSON field sets it
+  in its options.
+</Field.Item>
+
+<Field.Item label="Max" field="max" type="number">
+  The largest value, after the scale and offset, that a write task accepts. It cannot be
+  less than the min. Empty leaves the limit to the bits or the type of the field. Only a
+  number field can have a max. The grid of a binary or text message has a Max column,
+  and a JSON field sets it in its options.
+</Field.Item>
+
+</Field.List>
+
+<Divider.Divider x />
+
+## JSON messages
+
+A JSON message reads one JSON document. MQTT, Kafka, HTTP, serial, TCP, and UDP read and
+write tasks use JSON messages.
+
+### JSON message properties
+
+<Field.List>
+
+<Field.Item label="Match" field="match" type="match rule">
+  The rule that selects the documents of the message. **Any document** sets no rule. See
+  [match rules](#match-rules).
+</Field.Item>
+
+<Field.Item
+  id="json-message-fields"
+  label="Fields"
+  field="fields"
+  type="list of JSON fields"
+  default="[]"
+>
+  The values that the document carries.
+</Field.Item>
+
+</Field.List>
+
+### JSON field properties
+
+In the Console, the **Options** column of a field opens its **Optional**, **Default**,
+**Enumeration**, and **Enum mapping** settings.
+
+<Field.List>
+
+<Field.Item label="Pointer" field="pointer" type="string" default='""'>
+  The [JSON pointer](https://datatracker.ietf.org/doc/html/rfc6901) to the value, such
+  as `/motor/speed`. An empty pointer reads the whole document, such as a bare `42.7`.
+  When a field or a match rule has an empty pointer, a document that is not JSON, such
+  as `ON`, reads as a string. A bytes field needs a pointer. Two fields of a message
+  cannot read the same value, and one field cannot read a value inside the value of
+  another.
+</Field.Item>
+
+<Field.Item label="Type" field="type" type="string" required>
+  The type of the value. See [types](#types).
+</Field.Item>
+
+<Field.Item
+  label="Time format"
+  field={{ py: "time_format", ts: "timeFormat" }}
+  console="Type"
+  type="string"
+>
+  The encoding of a timestamp: `iso8601`, `unix_sec`, `unix_ms`, `unix_us`, or
+  `unix_ns`. The Console sets it with the type, such as **Timestamp (ms)**.
+</Field.Item>
+
+<Field.Item label="Default" field="default" console="Optional, Default">
+  The value that the task writes when the document has no value. See
+  [defaults](#defaults).
+</Field.Item>
+
+<Field.Item label="Enumeration" field="states" type="states">
+  Links a number or boolean field to an enumeration, and gives the word of the device
+  for each entry. See [words](#words).
+</Field.Item>
+
+<Field.Item
+  label="Enum mapping"
+  field={{ py: "enum_values", ts: "enumValues" }}
+  type="list of entries"
+  default="[]"
+>
+  Maps text labels in the document to the values of a string field. See [enum
+  values](#enum-values).
+</Field.Item>
+
+</Field.List>
+
+### Types
+
+| Type                                           | Python class         | New channel | Notes                                                               |
+| ---------------------------------------------- | -------------------- | ----------- | ------------------------------------------------------------------- |
+| Float                                          | `FloatJSONField`     | `float64`   | A number.                                                           |
+| Signed integer                                 | `IntegerJSONField`   | `int64`     | An integer.                                                         |
+| Unsigned integer                               | `UnsignedJSONField`  | `uint64`    | An integer of 0 or more.                                            |
+| Boolean                                        | `BooleanJSONField`   | `uint8`     | `true` or `false`, as 1 or 0. Not a number.                         |
+| String                                         | `StringJSONField`    | `string`    | A string. A number, Boolean, object, or array writes its JSON text. |
+| JSON                                           | `JSONJSONField`      | `json`      | Any JSON value.                                                     |
+| UUID                                           | `UUIDJSONField`      | `uuid`      | A UUID in a string.                                                 |
+| Bytes (base64)                                 | `BytesJSONField`     | `bytes`     | Base64 text in a string. Needs a pointer.                           |
+| Timestamp (ISO 8601), (s), (ms), (µs), or (ns) | `TimestampJSONField` | `timestamp` | ISO 8601 text, or Unix time in s, ms, µs, or ns.                    |
+
+In TypeScript, the `type` of a field is `"float"`, `"integer"`, `"unsigned"`,
+`"boolean"`, `"string"`, `"json"`, `"uuid"`, `"bytes"`, or `"timestamp"`.
+
+The **New channel** column gives the data type of a channel that the Console creates for
+the field. A float channel also reads signed integer, unsigned integer, and boolean
+fields. A signed integer channel also reads unsigned integer and boolean fields, and an
+unsigned integer channel also reads boolean fields. The **Data type** menu of a task
+lists only the data types that fit.
+
+### Match rules
+
+A topic can carry more than one kind of document. A match rule selects the documents of
+a message by the value at one pointer, or by a value that is present at a pointer.
+
+<Field.List>
+
+<Field.Item id="match-type" label="Type" field="type" console="Match" type="string">
+  The type of the value: **String**, **Signed integer**, **Unsigned integer**,
+  **Float**, **Boolean**, or **Present**. A **Present** rule matches each document that
+  holds a value other than null at the pointer. In Python, the class sets the type, such
+  as `StringJSONMatch`.
+</Field.Item>
+
+<Field.Item id="match-pointer" label="Pointer" field="pointer" type="string">
+  The JSON pointer to the value that the rule tests, such as `/type`.
+</Field.Item>
+
+<Field.Item id="match-value" label="Value" field="value" required>
+  The value that the document must hold at the pointer, such as `status`. A float value
+  must be finite. A **Present** rule has no value.
+</Field.Item>
+
+</Field.List>
+
+When a task reads more than one message from a topic:
+
+- **One pointer** -> every value rule tests the same pointer. A **Present** rule can
+  test a different pointer, but not a pointer at or above the pointer of another rule.
+- **One message for each value** -> two messages cannot match the same value.
+- **One message with no rule** -> at most one message has no rule. It reads each
+  document that matches no rule.
+- **No match** -> the task skips a document that matches no message.
+
+### Defaults
+
+Every JSON field can have a default. The task writes the default when the document has
+no value at the pointer of the field:
+
+- The document has no value at the pointer.
+- The value is `null`, and the channel is not a `json` channel.
+- The value is an empty string, and the channel is not a `string`, `bytes`, or `json`
+  channel.
+
+The scale and offset apply to a number default, except on a field with [words](#words).
+When a field that a task reads has no default, or a now or random default, the task
+skips each document that has no value for the field.
+
+A float default can be NaN, so that a read writes NaN for a missing value. A write of a
+JSON message cannot send a NaN default. A float default cannot be infinite.
+
+A JSON default is JSON text, and a bytes default is base64 text, such as `AQI=`. A
+timestamp default is now, the time of each write, or a constant time. In Python, the
+class is `NowTimestampDefault` or `ConstantTimestampDefault`. In TypeScript, `type` is
+`"now"` or `"constant"`. A UUID default is random, a new UUID for each message that a
+write sends, or a constant UUID. In Python, the class is `RandomUUIDDefault` or
+`ConstantUUIDDefault`. In TypeScript, `type` is `"random"` or `"constant"`.
+
+To set a default in the Console, open the **Options** of the field, select **Optional**,
+and set the **Default**. A timestamp default is **Now** or **Constant**, and a UUID
+default is **Random** or **Constant**. **Optional** starts the default at the zero of
+the type, such as 0, the Unix epoch, or the nil UUID. In the details of a write task, a
+timestamp starts at **Now** and a UUID at **Random**. The details of a read task offer
+only a constant default, because a read ignores a now or random default.
+
+### Words
+
+A float, signed integer, unsigned integer, or boolean field can link an
+[enumeration](/reference/visualize/schematics#enumerations). Its words are the text that
+the device uses for the entries, such as `OPEN` for an entry **Open** with the value 1.
+A string field uses [enum values](#enum-values) instead.
+
+`states` holds the link:
+
+- `enumeration` -> the key of the enumeration.
+- `words` -> a list of words. Each word has a `text`, the word that the device sends or
+  receives, and an `entry`, the key of an entry of the enumeration.
+
+In Python, the classes are `States` and `Word`. The text of each word must be unique in
+its field. More than one word can name one entry. A value has a word when a word names
+the entry with that value.
+
+- **Read** -> a string that is a word, such as `"OPEN"`, reads as the value of its
+  entry. The text must match exactly. A number field also reads a number, and a string
+  that holds a number, such as `"7"`. Any other string fails with
+  `unknown enum label "<text>"`. A boolean field reads only `true`, `false`, and its
+  words.
+- **Write** -> a value that has a word sends the first word of its entry, as a JSON
+  string. The task drops a command whose value has no word, and shows a warning that
+  names the value, such as `no word has the value 5`.
+- **Scale and offset** -> an entry value takes no scale or offset. A number in the
+  document still takes them.
+- **Default** -> the default is an entry value, with no scale or offset. A read writes
+  it to the channel, and a write sends its word. The default must have a word.
+
+A field with an enumeration and no words reads and writes as a field with no
+enumeration. You cannot delete an enumeration while a field links it. When you remove an
+entry from an enumeration, Synnax removes the words that name it.
+
+To link an enumeration in the Console, open the **Options** of the field and select an
+**Enumeration**. Then enter the word of the device for each entry. To remove the link,
+select **No enumeration**. When you select a different enumeration, each word moves to
+the entry with the same value, and the Console removes a word whose value no entry has.
+**Optional** starts the default at the first entry that has a word, and you select the
+**Default** by its word.
+
+### Enum values
+
+Enum values map text labels in the document to the values of a string field, such as
+`ON` to `on`. Only a string field can have enum values. A number or boolean field uses
+[words](#words) instead. When the document holds a label, the task writes its value.
+
+Each entry has a `label` and a `value`. Each label must be unique in its field, and it
+cannot be empty. To add an entry in the Console, open the **Options** of the field and
+click **Add mapping**.
+
+<Divider.Divider x />
+
+## Text messages
+
+A text message reads one line of text. MQTT, Kafka, and HTTP read tasks, and serial,
+TCP, and UDP read and write tasks, use text messages.
+
+### Text message properties
+
+<Field.List>
+
+<Field.Item label="Prefix" field="prefix" type="string" default='""'>
+  The text that a line starts with to belong to the message. An empty prefix matches
+  each line.
+</Field.Item>
+
+<Field.Item label="Delimiter" field="delimiter" type="string" default='","'>
+  The text that splits a line into items. It cannot be empty.
+</Field.Item>
+
+<Field.Item
+  id="text-message-fields"
+  label="Fields"
+  field="fields"
+  type="list of text fields"
+  default="[]"
+>
+  The values that the line carries.
+</Field.Item>
+
+</Field.List>
+
+### Text field properties
+
+A text field is delimited or tagged. The Console lists them in **Delimited fields** and
+**Tagged fields**. In Python, the class is `DelimitedTextField` or `TaggedTextField`. In
+TypeScript, `encoding` is `"delimited"` or `"tagged"`.
+
+<Field.List>
+
+<Field.Item label="Position" field="position" type="number" default="0">
+  For a delimited field: the index of the item, from 0, after the line is split on the
+  delimiter. In `oven,21.4`, position 1 is `21.4`.
+</Field.Item>
+
+<Field.Item label="Tag" field="tag" type="string" required>
+  For a tagged field: the text that comes just before the value, such as `T=` in
+  `T=21.4`.
+</Field.Item>
+
+<Field.Item id="text-default" label="Default" field="default">
+  The raw number, before scale and offset, for a read that finds no value or a write
+  with no channel for the field. With no default, a write needs a channel. In the
+  Console, a blank **Default** cell means no default.
+</Field.Item>
+
+</Field.List>
+
+<Divider.Divider x />
+
+## Binary messages
+
+A binary message reads the bytes of one frame, such as a CAN frame. MQTT, Kafka, and
+HTTP read tasks, and serial, TCP, and UDP read and write tasks, use binary messages.
+
+### Binary message properties
+
+<Field.List>
+
+<Field.Item label="Length" field="length" type="number">
+  The length of the payload in bytes. Empty means that the length can change. A CAN
+  frame carries at most 8 bytes, and a CAN FD frame at most 64.
+</Field.Item>
+
+<Field.Item label="Identifier" field="identifier" type="identifier">
+  Selects the frames that belong to the message: by **CAN** identifier, or by **Field
+  value**. **None** sets no identifier, and each frame belongs to the message.
+</Field.Item>
+
+<Field.Item
+  id="binary-message-fields"
+  label="Fields"
+  field="fields"
+  type="list of binary fields"
+  default="[]"
+>
+  The values that the frame carries.
+</Field.Item>
+
+</Field.List>
+
+A **CAN** identifier has these properties. In Python, the class is `CANIdentifier`.
+
+<Field.List>
+
+<Field.Item label="ID" field="id" type="number" default="0">
+  The CAN arbitration identifier. It is at most `0x7FF`, or `0x1FFFFFFF` for an extended
+  identifier.
+</Field.Item>
+
+<Field.Item label="Mask" field="mask" type="number">
+  A bit mask that applies to both identifiers before they are compared. Empty compares
+  them exactly.
+</Field.Item>
+
+<Field.Item label="Extended ID" field="extended" type="boolean" default="false">
+  `true` for a 29-bit extended identifier.
+</Field.Item>
+
+<Field.Item label="CAN FD" field="fd" type="boolean" default="false">
+  `true` when the message is sent as a CAN FD frame.
+</Field.Item>
+
+<Field.Item
+  label="Bitrate switch"
+  field={{ py: "bitrate_switched", ts: "bitrateSwitched" }}
+  type="boolean"
+  default="false"
+>
+  `true` when a CAN FD frame switches to the data bitrate. Only a CAN FD frame can
+  switch.
+</Field.Item>
+
+</Field.List>
+
+A **Field value** identifier has these properties. In Python, the class is
+`FieldIdentifier`.
+
+<Field.List>
+
+<Field.Item id="identifier-field" label="Field" field="field" type="field key" required>
+  The integer field of the message that holds the identifier.
+</Field.Item>
+
+<Field.Item id="identifier-value" label="Value" field="value" type="raw value" required>
+  The raw value that the field must hold: a signed or unsigned integer that fits the
+  field. It matches a decoded value that is the same number, whatever its kind. In
+  Python, the class is `IntegerRawValue` or `UnsignedRawValue`. In TypeScript, `type` is
+  `"integer"` or `"unsigned"`, and `value` is the number as text, such as `"4"`.
+</Field.Item>
+
+</Field.List>
+
+### Binary field properties
+
+A binary field is a float, signed integer, or unsigned integer field. In Python, the
+class is `FloatBinaryField`, `IntegerBinaryField`, or `UnsignedBinaryField`. In
+TypeScript, `kind` is `"float"`, `"integer"`, or `"unsigned"`.
+
+<Field.List>
+
+<Field.Item
+  label="Start bit"
+  field={{ py: "start_bit", ts: "startBit" }}
+  type="number"
+  default="0"
+>
+  The bit where the field starts, numbered as in a DBC file: the least significant bit
+  for a little endian field, and the most significant bit for a big endian field.
+</Field.Item>
+
+<Field.Item
+  label="Bit length"
+  field={{ py: "bit_length", ts: "bitLength" }}
+  type="number"
+  default="8"
+>
+  The number of bits in the field, from 1 to 64. A float field has 32 or 64 bits.
+</Field.Item>
+
+<Field.Item
+  label="Byte order"
+  field={{ py: "byte_order", ts: "byteOrder" }}
+  type="string"
+  default="little_endian"
+>
+  **Little endian** (`little_endian`) or **Big endian** (`big_endian`).
+</Field.Item>
+
+<Field.Item id="binary-type" label="Type" field="kind" type="string" required>
+  The type of the raw bits: **Unsigned integer** (`unsigned`), **Signed integer**
+  (`integer`), or **Float** (`float`).
+</Field.Item>
+
+<Field.Item id="binary-default" label="Default" field="default">
+  The raw value, before scale and offset, for a read that finds no value or a write with
+  no channel for the field. With no default, a write needs a channel. The value must fit
+  the bits of the field. In the Console, a blank **Default** cell means no default.
+</Field.Item>
+
+<Field.Item label="Multiplexor" field="multiplexor" type="field key">
+  The integer field that selects whether this field is in the frame. Empty means that
+  the field is always in the frame.
+</Field.Item>
+
+<Field.Item
+  label="Multiplex values"
+  field={{ py: "multiplex_values", ts: "multiplexValues" }}
+  type="list of numbers"
+  default="[]"
+>
+  The raw values of the multiplexor for which the field is in the frame. A field with a
+  multiplexor needs at least one value.
+</Field.Item>
+
+</Field.List>
+
+Two fields cannot use the same bits, unless their multiplex values keep them out of the
+same frame.
+
+<Divider.Divider x />
+
+## Framing
+
+A serial port or a TCP connection carries a stream of bytes with no marks between
+messages. The framing of an ICD says how the stream splits into frames. Each frame holds
+one message.
+
+- **Serial and TCP** -> a task needs an ICD with a framing. All ICDs of one read task
+  must have the same framing. Each target of a write task uses the framing of its ICD.
+- **UDP** -> with no framing, each datagram holds one message. With a framing, the task
+  splits each datagram into frames.
+- **MQTT, Kafka, and HTTP** -> the tasks ignore the framing.
+
+A read task finds the frames in the bytes that arrive. A write task puts each message in
+the framing before it sends it. A read task also sends each poll query in the framing.
+
+Set the framing in the **Framing** section at the top of the ICD editor. In code, set
+`framing` on the ICD.
+
+| Type            | Python class       | A frame is                                         | Use when                                             |
+| --------------- | ------------------ | -------------------------------------------------- | ---------------------------------------------------- |
+| Delimited       | `DelimitedFraming` | The bytes before a delimiter, such as `\n`         | The device sends lines of text.                      |
+| Fixed length    | `FixedFraming`     | A set number of bytes                              | Each message has the same length.                    |
+| Sync and length | `SyncFraming`      | A header with sync bytes and a length, then a body | The device sends binary packets with a header.       |
+| COBS            | `CobsFraming`      | COBS-encoded bytes that end with a zero byte       | The protocol uses consistent overhead byte stuffing. |
+| SLIP            | `SlipFraming`      | SLIP-escaped bytes that end with the byte `0xC0`   | The protocol uses SLIP (RFC 1055).                   |
+
+A frame is at most 65536 bytes. A read task drops a frame that breaks the framing, and
+shows the warning "Dropped invalid data".
+
+### Delimited
+
+<Field.List>
+
+<Field.Item label="Delimiter" field="delimiter" type="string" default='"\n"'>
+  The text that ends each frame. The frame does not include it. In the Console, write a
+  control character as an escape, such as `\n`, `\r\n`, or `\x1F`.
+</Field.Item>
+
+</Field.List>
+
+### Fixed length
+
+<Field.List>
+
+<Field.Item label="Length" field="length" type="number" default="1">
+  The number of bytes in each frame, from 1 to 65536. A binary message with a length
+  must have this length.
+</Field.Item>
+
+</Field.List>
+
+After 50 ms with no bytes, a read task drops a partial frame, so that the next frame
+starts in step.
+
+### Sync and length
+
+A sync frame starts with sync bytes and a length field, and can end with a checksum. A
+frame that a read task decodes starts at the first sync byte and has no checksum, so the
+start bits of a binary message count from the first sync byte. When a write task sends a
+message, it writes the sync bytes and the length into the first bytes of the message,
+and adds the checksum. Keep the fields of the message after the header.
+
+<Field.List>
+
+<Field.Item label="Sync bytes" field="sync" type="bytes" required>
+  The bytes that start each frame. In the Console, enter pairs of hex digits, such as
+  `AA 55`.
+</Field.Item>
+
+<Field.Item label="Length offset" field="length_offset" type="number" default="0">
+  The position of the length field from the start of the frame, in bytes. It must not
+  overlap the sync bytes. A new framing in the Console starts at `2`.
+</Field.Item>
+
+<Field.Item label="Length size" field="length_size" type="string" default='"one"'>
+  The size of the length field: **1 byte**, **2 bytes**, or **4 bytes** (`"one"`,
+  `"two"`, or `"four"`).
+</Field.Item>
+
+<Field.Item
+  label="Length byte order"
+  field="byte_order"
+  type="string"
+  default='"little_endian"'
+>
+  The byte order of the length field: `"little_endian"` or `"big_endian"`.
+</Field.Item>
+
+<Field.Item
+  label="Length adjustment"
+  field="length_adjustment"
+  type="number"
+  default="0"
+>
+  The number that the task adds to the length field to get the number of bytes after the
+  length field, checksum included. For example, use `2` when the length counts only the
+  body and a 2-byte checksum follows it.
+</Field.Item>
+
+<Field.Item label="Max length" field="max_length" type="number" default="65536">
+  The most bytes in a frame, sync bytes included and checksum excluded, from 1 to 65536.
+  A read task drops a frame whose length field is larger.
+</Field.Item>
+
+<Field.Item label="Checksum" field="checksum" type="checksum">
+  The CRC at the end of each frame, which covers each byte before it. Empty means that
+  frames have no checksum. The algorithm is **CRC-16/CCITT-FALSE**
+  (`"crc16_ccitt_false"`), **CRC-16/MODBUS** (`"crc16_modbus"`), or **CRC-32**
+  (`"crc32"`). **Checksum byte order** (`byte_order`) is `"little_endian"` by default. A
+  read task drops a frame with a bad checksum.
+</Field.Item>
+
+</Field.List>
+
+After 50 ms with no bytes, a read task drops a partial frame and looks for the next sync
+bytes.
+
+### COBS and SLIP
+
+COBS and SLIP have no properties. Each frame ends with a zero byte (COBS) or the END
+byte `0xC0` (SLIP). A read task drops an empty frame.
+
+<Divider.Divider x />
+
+## Problems
+
+A check of an ICD finds these problems. A problem under [Properties](#properties) breaks
+a rule of the ICD's schema, and Synnax does not save the ICD. The other problems do not
+stop a save. The ICD editor marks each problem on its property shortly after an edit. In
+code, `client.icds.check` returns the problems of an ICD.
+
+### Properties
+
+<Problem.List>
+
+<Problem.Item message={["name is required", "delimiter is required"]}>
+  <Problem.Cause>A required property is empty.</Problem.Cause>
+  <Problem.Fix>Give the property a value.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "bit length must be less than or equal to 64",
+    "bit length must be greater than or equal to 1",
+  ]}
+>
+  <Problem.Cause>A property is out of its range.</Problem.Cause>
+  <Problem.Fix>Change the value to one in the range.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={["byte order is not valid", "time format is not valid"]}>
+  <Problem.Cause>
+    A property holds a value that this page does not list for it. Only code can set such
+    a value.
+  </Problem.Cause>
+  <Problem.Fix>Set one of the values that this page lists.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"default is not valid"}>
+  <Problem.Cause>
+    The default of a number field is text that is not a number of the field's kind, such
+    as `-1` for an unsigned field or `1.5` for an integer field, or an integer default
+    that 64 bits cannot hold.
+  </Problem.Cause>
+  <Problem.Fix>Enter a number, or clear the default.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "scale must be finite",
+    "offset must be finite",
+    "min must be finite",
+    "max must be finite",
+  ]}
+>
+  <Problem.Cause>
+    The scale, offset, min, or max is not a finite number, such as infinity or NaN.
+  </Problem.Cause>
+  <Problem.Fix>Enter a finite number.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"text must be unique"}>
+  <Problem.Cause>Two [words](#words) of a field have the same text.</Problem.Cause>
+  <Problem.Fix>Change the text of one of the words, or remove it.</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+### Names and keys
+
+<Problem.List>
+
+<Problem.Item
+  message={['duplicate message name "<name>"', 'duplicate field name "<name>"']}
+>
+  <Problem.Cause>
+    Two messages of the ICD, or two fields of a message, have the same name.
+  </Problem.Cause>
+  <Problem.Fix>Rename one of them.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={["duplicate message key <key>", "duplicate field key <key>"]}>
+  <Problem.Cause>
+    Code gave two messages of the ICD, or two fields of a message, the same key.
+  </Problem.Cause>
+  <Problem.Fix>
+    Give each its own key. A new message or field with no key gets one when Synnax saves
+    it.
+  </Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+### Numbers
+
+<Problem.List>
+
+<Problem.Item
+  message={[
+    "only a number field can scale",
+    "only a number field can have an offset",
+    "only a number field can have a min",
+    "only a number field can have a max",
+  ]}
+>
+  <Problem.Cause>
+    A JSON field that does not hold a number has a scale other than 1, an offset other
+    than 0, a min, or a max.
+  </Problem.Cause>
+  <Problem.Fix>
+    Set the scale to 1 and the offset to 0, and clear the min and the max. Or change the
+    type.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"scale must be non-zero"}>
+  <Problem.Cause>
+    The scale of a number field is 0, so the field reads and writes each value as its
+    offset. Synnax saves the ICD, but a read or write task that binds the field does not
+    save or start.
+  </Problem.Cause>
+  <Problem.Fix>Enter a scale other than 0.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "default cannot be infinite",
+    "default <n> does not fit a 32-bit float",
+    "default <n> does not fit the field",
+  ]}
+>
+  <Problem.Cause>
+    A float default is infinite, or a binary default does not fit the bits of its field.
+  </Problem.Cause>
+  <Problem.Fix>Enter a value that the field can hold.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "default <n> is below the min <m>",
+    "default <n> is above the max <m>",
+    "default <n> decodes to <v>, which is below the min <m>",
+    "default <n> decodes to <v>, which is above the max <m>",
+  ]}
+>
+  <Problem.Cause>
+    A default, after the scale and offset, is outside the min and max of its field. The
+    default of a field with words takes no scale or offset.
+  </Problem.Cause>
+  <Problem.Fix>Change the value, the min, or the max.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"max must be greater than or equal to min"}>
+  <Problem.Cause>The max of a field is less than its min.</Problem.Cause>
+  <Problem.Fix>Change the min or the max.</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+### JSON
+
+<Problem.List>
+
+<Problem.Item message={'invalid JSON Pointer "<pointer>"'}>
+  <Problem.Cause>
+    The pointer of a field or a match rule is not a JSON pointer.
+  </Problem.Cause>
+  <Problem.Fix>Start the pointer with `/`, such as `/motor/speed`.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    'pointer "<pointer>" duplicates the pointer of field "<name>"',
+    'pointer "<pointer>" is inside the value of field "<name>"',
+    'pointer "<pointer>" holds the value of field "<name>"',
+  ]}
+>
+  <Problem.Cause>
+    Two fields read the same value, or one field reads a value inside the value of the
+    other.
+  </Problem.Cause>
+  <Problem.Fix>Change one pointer, or remove one of the fields.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={["enum label is required", 'duplicate enum label "<label>"']}>
+  <Problem.Cause>
+    An enum entry of a string field has no label, or two entries of the field have the
+    same label.
+  </Problem.Cause>
+  <Problem.Fix>
+    Give each entry a label that no other entry of the field uses.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"value must be finite"}>
+  <Problem.Cause>The value of a float match rule is not a finite number.</Problem.Cause>
+  <Problem.Fix>Enter a finite number.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={["default must be valid JSON", "default must be base64"]}>
+  <Problem.Cause>
+    The default of a JSON field is not valid JSON, or the default of a bytes field is
+    not base64 text.
+  </Problem.Cause>
+  <Problem.Fix>Enter valid JSON, or base64 text such as `AQI=`.</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+### Enumerations and words
+
+These problems come from the [words](#words) of a field. Synnax does not save an ICD
+with one of the first two, and a check does not find them. The others do not stop a
+save.
+
+<Problem.List>
+
+<Problem.Item message={"enumeration <key> does not exist"}>
+  <Problem.Cause>A field links an enumeration that does not exist.</Problem.Cause>
+  <Problem.Fix>Select an enumeration that exists, or remove the link.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={'enumeration "<name>" has no entry "<entry>"'}>
+  <Problem.Cause>
+    A word names an entry that its enumeration does not hold.
+  </Problem.Cause>
+  <Problem.Fix>Name an entry of the enumeration, or remove the word.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"word is required"}>
+  <Problem.Cause>A word has no text.</Problem.Cause>
+  <Problem.Fix>Enter the text, or remove the word.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    'entry "<name>" value <n> is not 0 or 1',
+    'entry "<name>" value <n> is not a whole number',
+    'entry "<name>" value <n> is negative',
+    'entry "<name>" value <n> is below the min <m>',
+    'entry "<name>" value <n> is above the max <m>',
+  ]}
+>
+  <Problem.Cause>
+    A word names an entry whose value the field cannot hold: a value other than 0 or 1
+    for a boolean field, a fraction for a signed or unsigned integer field, a negative
+    value for an unsigned integer field, or a value outside the min and max. An integer
+    field with a scale or an offset can hold a fraction or a negative value. The min and
+    max apply to the entry value with no scale or offset.
+  </Problem.Cause>
+  <Problem.Fix>
+    Change the value of the entry, the type of the field, or the min or the max. Or
+    remove the word.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"default <n> has no word"}>
+  <Problem.Cause>No word names the entry with the value of the default.</Problem.Cause>
+  <Problem.Fix>
+    Select a default that has a word, or add a word for its entry.
+  </Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+### Text
+
+<Problem.List>
+
+<Problem.Item message={"tag is required"}>
+  <Problem.Cause>A tagged field has no tag.</Problem.Cause>
+  <Problem.Fix>Enter the text that comes before the value, such as `T=`.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={'the tag contains the delimiter "<delimiter>"'}>
+  <Problem.Cause>
+    The tag of a tagged field holds the delimiter of its message. The Driver splits each
+    line on the delimiter, so no item of the line can start with the tag.
+  </Problem.Cause>
+  <Problem.Fix>
+    Remove the delimiter from the tag, or enter a different delimiter.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"the tag starts with whitespace"}>
+  <Problem.Cause>
+    The tag of a tagged field starts with a space, a tab, or a carriage return. The
+    Driver removes these from the start of each item, so no item can start with the tag.
+  </Problem.Cause>
+  <Problem.Fix>Remove the whitespace from the start of the tag.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={'the tag "<tag>" is also the tag of field <name>'}>
+  <Problem.Cause>
+    Two tagged fields of one message have the same tag. The Driver cannot tell which
+    field an item of the line belongs to.
+  </Problem.Cause>
+  <Problem.Fix>Enter a different tag for one of the two fields.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={'a value of field <name> after its tag "<tag>" reads as this tag'}
+>
+  <Problem.Cause>
+    The tag of the named field is the start of this tag, and the rest of this tag can
+    start a number, such as `T` and `T1`. The Driver gives each item to the longest tag
+    that starts it, so a value of the named field, such as `T1.5`, reads as a value of
+    this field.
+  </Problem.Cause>
+  <Problem.Fix>
+    Change one of the tags so that no number can follow the shorter tag inside the
+    longer tag, such as `T=` and `T1=`.
+  </Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+### Binary fields
+
+<Problem.List>
+
+<Problem.Item message={"a float field must be 32 or 64 bits"}>
+  <Problem.Cause>
+    A float field of a binary message has a different width.
+  </Problem.Cause>
+  <Problem.Fix>Give the float field 32 or 64 bits.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "field extends past the <n>-byte payload",
+    "field extends past the <n> bytes a CAN frame carries",
+  ]}
+>
+  <Problem.Cause>The bits of a field go past the end of the payload.</Problem.Cause>
+  <Problem.Fix>
+    Change the start bit or the bit length, or make the payload longer.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={'field overlaps the bits of field "<name>"'}>
+  <Problem.Cause>
+    Two fields use the same bits, and both can be in one frame.
+  </Problem.Cause>
+  <Problem.Fix>
+    Move one of the fields, or give the two fields multiplex values that keep them out
+    of the same frame.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "a field cannot multiplex itself",
+    "the multiplexor is not in this message",
+    "a multiplexor must be an integer field",
+    "multiplexors form a cycle",
+  ]}
+>
+  <Problem.Cause>
+    The multiplexor of a field is not an integer field of the message, or it leads back
+    to the field.
+  </Problem.Cause>
+  <Problem.Fix>Select a different integer field as the multiplexor.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "at least one value is required when the field has a multiplexor",
+    'value <n> does not fit the multiplexor "<name>"',
+  ]}
+>
+  <Problem.Cause>
+    A field with a multiplexor has no multiplex values, or a value is out of the range
+    of the multiplexor, such as a negative value for an unsigned field.
+  </Problem.Cause>
+  <Problem.Fix>Enter values that the multiplexor can hold.</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+### Identifiers
+
+<Problem.List>
+
+<Problem.Item message={"id 0x<id> exceeds the maximum 0x<max>"}>
+  <Problem.Cause>
+    The CAN identifier is larger than `0x7FF`, or `0x1FFFFFFF` for an extended
+    identifier.
+  </Problem.Cause>
+  <Problem.Fix>Enter a smaller identifier, or select **Extended ID**.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"only a CAN FD frame can switch bitrates"}>
+  <Problem.Cause>**Bitrate switch** is on, and **CAN FD** is off.</Problem.Cause>
+  <Problem.Fix>Turn on **CAN FD**, or turn off **Bitrate switch**.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"length <n> exceeds the <max> bytes a CAN frame carries"}>
+  <Problem.Cause>
+    The length is more than 8 bytes, or 64 bytes for a CAN FD frame.
+  </Problem.Cause>
+  <Problem.Fix>Enter a shorter length, or turn on **CAN FD**.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "the identifier field is not in this message",
+    "the identifier must be an integer field",
+    'value <n> does not fit the field "<name>"',
+  ]}
+>
+  <Problem.Cause>
+    The field of a **Field value** identifier is not an integer field of the message, or
+    the value is out of the range of the field, such as a negative value for an unsigned
+    field.
+  </Problem.Cause>
+  <Problem.Fix>
+    Select an integer field of the message, and a value that it can hold.
+  </Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+### Framing
+
+<Problem.List>
+
+<Problem.Item message={"the length field overlaps the sync sequence"}>
+  <Problem.Cause>
+    **Length offset** is less than the number of sync bytes.
+  </Problem.Cause>
+  <Problem.Fix>
+    Set **Length offset** to the end of the sync bytes or later.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={"the maximum length of <n> is less than the <m> bytes of the header"}
+>
+  <Problem.Cause>
+    **Max length** is less than **Length offset** plus **Length size**.
+  </Problem.Cause>
+  <Problem.Fix>Raise **Max length**.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "length <n> must equal the frame length <m>",
+    "length <n> exceeds the max frame length <m>",
+  ]}
+>
+  <Problem.Cause>
+    The length of a binary message does not fit the framing: it differs from a fixed
+    **Length**, or it is more than the **Max length** of a sync framing.
+  </Problem.Cause>
+  <Problem.Fix>Change the length of the message, or the framing.</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+### Match rules on a topic
+
+These errors come from the [match rules](#match-rules) of the messages that one topic
+reads. A task gives the first four when it deploys, and it does not start. It gives the
+last two while it runs, and it skips the document.
+
+<Problem.List>
+
+<Problem.Item message={"messages <a> and <b> both have no match rule"}>
+  <Problem.Cause>Two messages of the topic have no rule.</Problem.Cause>
+  <Problem.Fix>Give one of the messages a match rule.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={'messages <a> and <b> match at different pointers "<p>" and "<q>"'}
+>
+  <Problem.Cause>
+    The value rules of two messages test different pointers.
+  </Problem.Cause>
+  <Problem.Fix>
+    Give each value rule of the topic the same pointer, or change one rule to
+    **Present**.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"messages <a> and <b> match the same value <value>"}>
+  <Problem.Cause>The rules of two messages test for the same value.</Problem.Cause>
+  <Problem.Fix>Change the value of one rule.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={'messages <a> and <b> both match a value at "<p>"'}>
+  <Problem.Cause>
+    A **Present** rule tests a pointer at or above the pointer of another rule, so it
+    matches each document that the other rule matches.
+  </Problem.Cause>
+  <Problem.Fix>
+    Move the **Present** rule to a pointer that no other rule is below.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"document matches messages <a> and <b>"}>
+  <Problem.Cause>
+    A document holds a value at the pointer of a **Present** rule, and it also matches a
+    value rule or a second **Present** rule.
+  </Problem.Cause>
+  <Problem.Fix>
+    Change the rules so that each document can match only one message, such as by moving
+    the **Present** rule to a pointer that only its own documents hold.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"the payload matches no message"}>
+  <Problem.Cause>
+    A document arrived that matches no rule, and each message of the topic has a rule.
+  </Problem.Cause>
+  <Problem.Fix>
+    Add a message for the document, or remove the rule of one message so that it reads
+    the documents that match no rule.
+  </Problem.Fix>
+</Problem.Item>
+
+</Problem.List>

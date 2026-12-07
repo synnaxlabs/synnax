@@ -25,14 +25,35 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Flux } from "@/flux";
 import { Ranger } from "@/ranger";
-import { renderHookSuspended } from "@/testutil/render";
-import { createAsyncSynnaxWrapper } from "@/testutil/Synnax";
+import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 
 const path = Ranger.formPath;
 const created = Ranger.createFormPath;
 const pair = Ranger.kvPairFormPath;
 
 const client = createTestClient();
+
+const createRange = async (name: string): Promise<ranger.Range> =>
+  await client.ranges.create({
+    name,
+    timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+  });
+
+/** Creates a range with a child and a grandchild. */
+const createChain = async (timeRange: TimeRange, topName: string = "top") => {
+  const top = await client.ranges.create({ name: topName, timeRange });
+  const middle = await client.ranges.create({
+    name: "middle",
+    timeRange,
+    parent: top.key,
+  });
+  const bottom = await client.ranges.create({
+    name: "bottom",
+    timeRange,
+    parent: middle.key,
+  });
+  return { top, middle, bottom };
+};
 
 describe("queries", () => {
   let controller: AbortController;
@@ -55,7 +76,7 @@ describe("queries", () => {
     it("should list each range in the stage getStage gives it", async () => {
       const lbl = await client.labels.create({
         name: "stage",
-        color: color.construct("#000000"),
+        color: { type: "fixed", value: color.construct("#000000") },
       });
       const now = TimeStamp.now();
       const toDo = await createIn(lbl, now.add(TimeSpan.HOUR), now.add(TimeSpan.DAY));
@@ -85,16 +106,13 @@ describe("queries", () => {
 
   describe("useResultMetaData", () => {
     it("should follow a pair set on the range", async () => {
-      const rng = await client.ranges.create({
-        name: "metadata",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
-      });
+      const rng = await createRange("metadata");
       const { result } = renderHook(
         () => Ranger.useResultMetaData({ rangeKey: rng.key }),
         { wrapper },
       );
       await waitFor(() => expect(result.current.data).toEqual([]));
-      await client.ranges.getKV(rng.key).set("key", "value");
+      await client.ranges.getKV(rng.key).create("key", "value");
       await waitFor(() =>
         expect(result.current.data).toEqual([
           { key: "key", value: "value", range: rng.key },
@@ -106,17 +124,7 @@ describe("queries", () => {
   describe("useResultAncestors", () => {
     it("should map each range to its parent up to the top", async () => {
       const timeRange = TimeStamp.now().spanRange(TimeSpan.seconds(1));
-      const top = await client.ranges.create({ name: "top", timeRange });
-      const middle = await client.ranges.create({
-        name: "middle",
-        timeRange,
-        parent: top.key,
-      });
-      const bottom = await client.ranges.create({
-        name: "bottom",
-        timeRange,
-        parent: middle.key,
-      });
+      const { top, middle, bottom } = await createChain(timeRange);
       const { result } = renderHook(
         () => Ranger.useResultAncestors({ keys: [bottom.key] }),
         { wrapper },
@@ -132,17 +140,7 @@ describe("queries", () => {
 
     it("should follow a move of a range above to a parent it lacks", async () => {
       const timeRange = TimeStamp.now().spanRange(TimeSpan.seconds(1));
-      const first = await client.ranges.create({ name: "first", timeRange });
-      const middle = await client.ranges.create({
-        name: "middle",
-        timeRange,
-        parent: first.key,
-      });
-      const bottom = await client.ranges.create({
-        name: "bottom",
-        timeRange,
-        parent: middle.key,
-      });
+      const { top: first, middle, bottom } = await createChain(timeRange, "first");
       const second = await client.ranges.create({ name: "second", timeRange });
       const reader = createTestClient();
       const { result } = renderHook(
@@ -150,7 +148,6 @@ describe("queries", () => {
         { wrapper: await createAsyncSynnaxWrapper({ client: reader }) },
       );
       await waitFor(() => expect(result.current.data?.[middle.key]).toEqual(first.key));
-      await waitForStreamLive(reader.connection);
       await client.ranges.dispatch(
         middle.key,
         ranger.set({ path: ["parent"], value: second.key }),
@@ -168,17 +165,7 @@ describe("queries", () => {
   describe("useResultList", () => {
     it("should follow a move into the ranges nested in a range", async () => {
       const timeRange = TimeStamp.now().spanRange(TimeSpan.seconds(1));
-      const top = await client.ranges.create({ name: "top", timeRange });
-      const middle = await client.ranges.create({
-        name: "middle",
-        timeRange,
-        parent: top.key,
-      });
-      const bottom = await client.ranges.create({
-        name: "bottom",
-        timeRange,
-        parent: middle.key,
-      });
+      const { top, middle, bottom } = await createChain(timeRange);
       const moved = await client.ranges.create({ name: "moved", timeRange });
       const reader = createTestClient();
       const { result } = renderHook(
@@ -187,7 +174,6 @@ describe("queries", () => {
       );
       const keys = () => result.current.data?.map((r) => r.key).sort();
       await waitFor(() => expect(keys()).toEqual([middle.key, bottom.key].sort()));
-      await waitForStreamLive(reader.connection);
       await client.ranges.dispatch(
         moved.key,
         ranger.set({ path: ["parent"], value: bottom.key }),
@@ -200,10 +186,7 @@ describe("queries", () => {
 
   describe("useDelete", () => {
     it("should delete a range", async () => {
-      const rng = await client.ranges.create({
-        name: "delete_hook",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
-      });
+      const rng = await createRange("delete_hook");
       const { result } = renderHook(() => Ranger.useDelete(), { wrapper });
       await act(async () => {
         await result.current.updateAsync(rng.key);
@@ -212,10 +195,7 @@ describe("queries", () => {
     });
 
     it("should run afterOptimistic before the delete commits", async () => {
-      const rng = await client.ranges.create({
-        name: "delete_hook_optimistic",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
-      });
+      const rng = await createRange("delete_hook_optimistic");
       const order: string[] = [];
       const { result } = renderHook(
         () =>
@@ -295,28 +275,25 @@ describe("queries", () => {
 
   describe("useSetColor", () => {
     it("should set the color of a range", async () => {
-      const rng = await client.ranges.create({
-        name: "set_color_hook",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
-      });
+      const rng = await createRange("set_color_hook");
       const { result } = renderHook(() => Ranger.useSetColor(), { wrapper });
       await act(async () => {
         expect(
           await result.current.updateAsync({
             key: rng.key,
-            color: color.construct("#ff0000"),
+            color: { type: "fixed", value: color.construct("#ff0000") },
           }),
         ).toBe(true);
       });
       const { color: stored } = await client.ranges.retrieve(rng.key);
-      expect(stored == null ? undefined : color.hex(stored)).toEqual("#ff0000");
+      expect(stored).toEqual({ type: "fixed", value: color.construct("#ff0000") });
     });
 
     it("should clear the color of a range", async () => {
       const rng = await client.ranges.create({
         name: "clear_color_hook",
         timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
-        color: "#00ff00",
+        color: { type: "fixed", value: "#00ff00" },
       });
       const { result } = renderHook(() => Ranger.useSetColor(), { wrapper });
       await act(async () => {
@@ -355,11 +332,9 @@ describe("queries", () => {
   });
 
   describe("useUpdateKV", () => {
-    it("should set a pair on the range", async () => {
-      const rng = await client.ranges.create({
-        name: "set_kv_hook",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
-      });
+    it("should set the value of a pair on the range", async () => {
+      const rng = await createRange("set_kv_hook");
+      await rng.kv.create("foo", "old");
       const { result } = renderHook(() => Ranger.useUpdateKV(), { wrapper });
       await act(async () => {
         await result.current.updateAsync({
@@ -373,10 +348,8 @@ describe("queries", () => {
     });
 
     it("should run afterOptimistic before the set commits", async () => {
-      const rng = await client.ranges.create({
-        name: "set_kv_hook_optimistic",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
-      });
+      const rng = await createRange("set_kv_hook_optimistic");
+      await rng.kv.create("foo", "old");
       const order: string[] = [];
       const { result } = renderHook(
         () =>
@@ -404,11 +377,8 @@ describe("queries", () => {
 
   describe("useDeleteKV", () => {
     it("should delete a pair from the range", async () => {
-      const rng = await client.ranges.create({
-        name: "delete_kv_hook",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
-      });
-      await rng.kv.set("foo", "bar");
+      const rng = await createRange("delete_kv_hook");
+      await rng.kv.create("foo", "bar");
       const { result } = renderHook(() => Ranger.useDeleteKV(), { wrapper });
       await act(async () => {
         await result.current.updateAsync({ rangeKey: rng.key, key: "foo" });
@@ -417,11 +387,8 @@ describe("queries", () => {
     });
 
     it("should run afterOptimistic before the delete commits", async () => {
-      const rng = await client.ranges.create({
-        name: "delete_kv_hook_optimistic",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
-      });
-      await rng.kv.set("foo", "bar");
+      const rng = await createRange("delete_kv_hook_optimistic");
+      await rng.kv.create("foo", "bar");
       const order: string[] = [];
       const { result } = renderHook(
         () =>
@@ -453,14 +420,20 @@ describe("queries", () => {
       act(() => {
         result.current.form.set(created.name, "newFormRange");
         result.current.form.set(created.timeRange, timeRange.numeric);
-        result.current.form.set(created.color, color.construct("#FF0000"));
+        result.current.form.set(created.color, {
+          type: "fixed",
+          value: color.construct("#FF0000"),
+        });
         result.current.save({ signal: controller.signal });
       });
 
       await waitFor(() => {
         expect(result.current.form.value().name).toEqual("newFormRange");
         expect(result.current.form.value().timeRange).toEqual(timeRange.numeric);
-        expect(result.current.form.value().color).toEqual(color.construct("#FF0000"));
+        expect(result.current.form.value().color).toEqual({
+          type: "fixed",
+          value: color.construct("#FF0000"),
+        });
         expect(result.current.form.value().key).toBeDefined();
         expect(result.current.form.value().key).not.toEqual("");
       });
@@ -470,11 +443,11 @@ describe("queries", () => {
       const timeRange = TimeStamp.now().spanRange(TimeSpan.minutes(3));
       const label1 = await client.labels.create({
         name: "testLabel1",
-        color: "#00FF00",
+        color: { type: "fixed", value: "#00FF00" },
       });
       const label2 = await client.labels.create({
         name: "testLabel2",
-        color: "#0000FF",
+        color: { type: "fixed", value: "#0000FF" },
       });
 
       const { result } = renderHook(() => Ranger.useCreateForm({ query: null }), {
@@ -540,7 +513,7 @@ describe("queries", () => {
 
       const label = await client.labels.create({
         name: "complexLabel",
-        color: "#123456",
+        color: { type: "fixed", value: "#123456" },
       });
 
       const { result } = renderHook(() => Ranger.useCreateForm({ query: null }), {
@@ -554,7 +527,10 @@ describe("queries", () => {
         result.current.form.set(created.timeRange, complexTimeRange.numeric);
         result.current.form.set(created.parent, parentRange.key);
         result.current.form.set(created.labels, [label.key]);
-        result.current.form.set(created.color, color.construct("#654321"));
+        result.current.form.set(created.color, {
+          type: "fixed",
+          value: color.construct("#654321"),
+        });
         result.current.save({ signal: controller.signal });
       });
 
@@ -562,7 +538,10 @@ describe("queries", () => {
         expect(result.current.form.value().name).toEqual("complexRange");
         expect(result.current.form.value().parent).toEqual(parentRange.key);
         expect(result.current.form.value().labels).toContain(label.key);
-        expect(result.current.form.value().color).toEqual(color.construct("#654321"));
+        expect(result.current.form.value().color).toEqual({
+          type: "fixed",
+          value: color.construct("#654321"),
+        });
         expect(result.current.form.value().timeRange).toEqual(complexTimeRange.numeric);
         expect(result.current.form.value().key).toBeDefined();
       });
@@ -636,11 +615,8 @@ describe("queries", () => {
   });
 
   describe("useCreateKVPairForm", () => {
-    it("should set the pair on the range when it saves", async () => {
-      const rng = await client.ranges.create({
-        name: "kv_create",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
-      });
+    const renderCreateKVPairForm = async (name: string) => {
+      const rng = await createRange(name);
       const { result } = renderHook(
         () =>
           Ranger.useCreateKVPairForm({
@@ -649,53 +625,40 @@ describe("queries", () => {
           }),
         { wrapper },
       );
-      act(() => {
-        result.current.form.set(pair.key, "operator");
-        result.current.form.set(pair.value, "Ada");
-      });
+      const fill = (key: string, value: string): void =>
+        act(() => {
+          result.current.form.set(pair.key, key);
+          result.current.form.set(pair.value, value);
+        });
+      return { rng, result, fill };
+    };
+
+    it("should set the pair on the range when it saves", async () => {
+      const { rng, result, fill } = await renderCreateKVPairForm("kv_create");
+      fill("operator", "Ada");
       await act(async () => expect(await result.current.saveAsync()).toBe(true));
       expect(await rng.kv.get("operator")).toBe("Ada");
     });
 
+    it("should fail and keep the stored value for an existing key", async () => {
+      const { rng, result, fill } = await renderCreateKVPairForm("kv_existing");
+      await rng.kv.create("operator", "Ada");
+      fill("operator", "Grace");
+      await act(async () => expect(await result.current.saveAsync()).toBe(false));
+      expect(await rng.kv.get("operator")).toBe("Ada");
+    });
+
     it("should fail with Key is required for a blank key", async () => {
-      const rng = await client.ranges.create({
-        name: "kv_blank",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
-      });
-      const { result } = renderHook(
-        () =>
-          Ranger.useCreateKVPairForm({
-            query: null,
-            initialValues: { key: "", value: "", range: rng.key },
-          }),
-        { wrapper },
-      );
-      act(() => {
-        result.current.form.set(pair.key, "   ");
-        result.current.form.set(pair.value, "Ada");
-      });
+      const { rng, result, fill } = await renderCreateKVPairForm("kv_blank");
+      fill("   ", "Ada");
       await act(async () => expect(await result.current.saveAsync()).toBe(false));
       expect(result.current.form.get(pair.key).status.message).toBe("Key is required");
       expect(await rng.kv.list()).toEqual({});
     });
 
     it("should trim the key before it saves", async () => {
-      const rng = await client.ranges.create({
-        name: "kv_trim",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
-      });
-      const { result } = renderHook(
-        () =>
-          Ranger.useCreateKVPairForm({
-            query: null,
-            initialValues: { key: "", value: "", range: rng.key },
-          }),
-        { wrapper },
-      );
-      act(() => {
-        result.current.form.set(pair.key, "  operator  ");
-        result.current.form.set(pair.value, "Ada");
-      });
+      const { rng, result, fill } = await renderCreateKVPairForm("kv_trim");
+      fill("  operator  ", "Ada");
       await act(async () => expect(await result.current.saveAsync()).toBe(true));
       expect(await rng.kv.list()).toEqual({ operator: "Ada" });
     });
@@ -703,12 +666,9 @@ describe("queries", () => {
 
   describe("use cached fast-path", () => {
     it("resolves synchronously from the warm store without suspending", async () => {
-      const rng = await client.ranges.create({
-        name: "cached_fastpath",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
-      });
+      const rng = await createRange("cached_fastpath");
 
-      // Warm the flux store through the async retrieve path so the cache fast-path can
+      // Warm the Flux store through the async retrieve path so the cache fast-path can
       // resolve.
       const warm = await renderHookSuspended(() => Ranger.use({ key: rng.key }), {
         wrapper,
@@ -745,7 +705,6 @@ describe("useLabels", () => {
   let wrapper: React.FC<PropsWithChildren>;
   beforeEach(async () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
-    await waitForStreamLive(client.connection);
   });
 
   const keysOf = (labels: label.Label[] | undefined) =>
@@ -753,8 +712,8 @@ describe("useLabels", () => {
 
   it("should resolve the labels of a range and follow its label edits", async () => {
     const [first, second] = await client.labels.create([
-      { name: "first", color: "#FF0000" },
-      { name: "second", color: "#00FF00" },
+      { name: "first", color: { type: "fixed", value: "#FF0000" } },
+      { name: "second", color: { type: "fixed", value: "#00FF00" } },
     ]);
     const rng = await client.ranges.create({
       name: "labeled",
@@ -763,14 +722,17 @@ describe("useLabels", () => {
     });
     const { result } = renderHook(() => Ranger.useLabels(rng.key), { wrapper });
     await waitFor(() => expect(keysOf(result.current)).toEqual([first.key]));
-    await client.labels.label(rng.resourceID, [second.key]);
+    await client.ranges.editLabels(rng.key, { added: [second.key] });
     await waitFor(() =>
       expect(keysOf(result.current)).toEqual([first.key, second.key].toSorted()),
     );
   });
 
   it("should show the new name of a label the range holds", async () => {
-    const lbl = await client.labels.create({ name: "original", color: "#FF0000" });
+    const lbl = await client.labels.create({
+      name: "original",
+      color: { type: "fixed", value: "#FF0000" },
+    });
     const rng = await client.ranges.create({
       name: "labeled",
       timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
@@ -786,10 +748,7 @@ describe("useLabels", () => {
   });
 
   it("should answer a range with no labels with an empty list", async () => {
-    const rng = await client.ranges.create({
-      name: "unlabeled",
-      timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
-    });
+    const rng = await createRange("unlabeled");
     const { result } = renderHook(() => Ranger.useLabels(rng.key), { wrapper });
     await waitFor(() => expect(result.current).toEqual([]));
   });

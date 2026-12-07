@@ -12,6 +12,8 @@
 package task
 
 import (
+	"context"
+
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
@@ -50,6 +52,17 @@ func newIndexes() indexes {
 					return nil
 				}
 				return []rack.Key{e.Rack}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Task,
+				to map[rack.Key]rack.Key,
+			) error {
+				if t, ok := to[e.Rack]; ok {
+					e.Rack = t
+				}
+				return nil
 			},
 		}),
 		search: gorp.NewSearchIndex[Key, Task](
@@ -95,7 +108,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, Task] {
 		return r.indexes.name.Ordered(dir)

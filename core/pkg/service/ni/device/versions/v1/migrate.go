@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v1 holds the frozen version 1 format of a stored NI device. Migrations read
+// it to upgrade stored devices.
 package v1
 
 import (
@@ -21,8 +23,8 @@ import (
 	"go.uber.org/zap"
 )
 
-// Migration lifts stored NI devices from v0 to v1 and drops their DAQmx alias. A
-// simulated device moves its serial, which held its NI-MAX resource name, to its
+// Migration lifts stored NI devices from v0 to v1 and drops their NI-DAQmx alias. A
+// simulated device moves its serial, which held its NI MAX resource name, to its
 // resource name and gets an empty serial. A physical device keeps its serial and gets
 // an empty resource name until the scanner writes its identity. Until then, the device
 // fails validation, so a configuration update to it fails. Each port keeps its channels

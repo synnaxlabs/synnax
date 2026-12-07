@@ -16,10 +16,12 @@ import {
 } from "@synnaxlabs/x";
 import { type KeyboardEvent, useEffect, useRef } from "react";
 
+import { Cursor as BaseCursor } from "@/cursor";
 import { Dialog } from "@/dialog";
-import { useSyncedRef } from "@/hooks/ref";
+import { useSyncedRef } from "@/hooks";
 import { List } from "@/list";
-import { useRegistryContext } from "@/select/registry";
+import { openContextMenu } from "@/menu/keyboard";
+import { useRegistryContext, useSearching } from "@/select/registry";
 import {
   type Cursor,
   type SelectionOrder,
@@ -27,7 +29,6 @@ import {
   type UseCursorProps,
   type UseCursorReturn,
 } from "@/select/useCursor";
-import { Triggers } from "@/triggers";
 
 /** Extra information passed as a second argument to a selection's `onChange`. */
 export interface UseOnChangeExtra<K extends record.Key = record.Key> {
@@ -49,9 +50,15 @@ export interface UseSingleAllowNoneProps<K extends record.Key> {
   autoSelectOnNone?: boolean;
 }
 
-/** Props for {@link useSingle} when a selection is mandatory. */
+/**
+ * Props for {@link useSingle} when a selection is mandatory. A pick never clears it.
+ */
 export interface UseSingleRequiredProps<K extends record.Key> {
-  value: K;
+  /**
+   * The selected option. Absent shows no option as selected, such as for a field
+   * whose items hold different values, until the user picks one.
+   */
+  value?: K;
   onChange: (next: K, extra: UseOnChangeExtra<K>) => void;
   allowNone: false | undefined;
   closeDialogOnSelect?: boolean;
@@ -60,7 +67,7 @@ export interface UseSingleRequiredProps<K extends record.Key> {
 
 type CursorProps<K extends record.Key> = Pick<
   UseCursorProps<K>,
-  "initialHover" | "enableTriggers" | "moveX"
+  "initialHover" | "keysActive" | "moveX"
 > & { cursor?: Cursor };
 
 type UseSingleInternalProps<K extends record.Key> =
@@ -71,7 +78,10 @@ export type UseSingleProps<K extends record.Key> = optional.Optional<
   UseSingleInternalProps<K>,
   "allowNone"
 > &
-  CursorProps<K>;
+  CursorProps<K> & {
+    /** Called when the user picks the entry that is selected. */
+    onReselect?: (key: K) => void;
+  };
 
 /** Props for {@link useMultiple}. */
 export interface UseMultipleProps<K extends record.Key> extends CursorProps<K> {
@@ -115,14 +125,26 @@ export interface UseReturn<K extends record.Key> extends Omit<
   clear: () => void;
 }
 
-// The registry holds keys of every selection's type, so the order narrows them to K.
-const useOrder = <K extends record.Key>(): SelectionOrder<K> => {
+/**
+ * @returns a function that finds the element of an option, fixed or in the list, or
+ * undefined when the option is not rendered.
+ */
+export const useGetElement = (): ((key: record.Key) => HTMLElement | undefined) => {
+  const registry = useRegistryContext("Select.Frame");
+  const getRowElement = List.useGetElement();
+  return (key) =>
+    registry.hasItem(key)
+      ? (registry.getElement(key) ?? undefined)
+      : getRowElement(key);
+};
+
+/** Reads and acts on the options of the enclosing select by key. */
+export const useOrder = <K extends record.Key>(): SelectionOrder<K> => {
   const registry = useRegistryContext("Select.Frame");
   const { scrollToIndex, getData, subscribeData } = List.useUtilContext<K>();
-  const getRowElement = List.useGetElement();
+  const getElement = useGetElement();
+  // The registry holds keys of every selection's type, so the order narrows them to K.
   const getOrder = () => registry.getOrder(getData()) as K[];
-  const getElement = (key: K) =>
-    registry.hasItem(key) ? registry.getElement(key) : getRowElement(key);
   const scrollTo = (key: K, direction: location.Y) => {
     const element = registry.getElement(key);
     if (element != null) element.scrollIntoView({ block: "nearest" });
@@ -135,16 +157,7 @@ const useOrder = <K extends record.Key>(): SelectionOrder<K> => {
     );
   const contextMenu = (key: K) => {
     const element = getElement(key);
-    if (element == null) return;
-    const { left, bottom } = element.getBoundingClientRect();
-    element.dispatchEvent(
-      new MouseEvent("contextmenu", {
-        bubbles: true,
-        cancelable: true,
-        clientX: left,
-        clientY: bottom,
-      }),
-    );
+    if (element != null) openContextMenu(element);
   };
   return {
     getOrder,
@@ -163,6 +176,16 @@ const useOrder = <K extends record.Key>(): SelectionOrder<K> => {
   };
 };
 
+// The keys a cursor starts from. A search lists its matches in their own order, so a
+// hover then starts at the first match.
+const useCursorStart = <K extends record.Key>(
+  selected: K[],
+  cursor: Cursor | undefined,
+): K[] => {
+  const searching = useSearching();
+  return searching && cursor !== "selection" ? [] : selected;
+};
+
 /**
  * Drives a single-entry selection over the options of the enclosing frame, adding a
  * keyboard cursor and, when allowed, clear-on-reclick.
@@ -174,22 +197,24 @@ export const useSingle = <K extends record.Key>({
   closeDialogOnSelect = false,
   initialHover,
   cursor,
-  enableTriggers,
+  keysActive,
   moveX,
   autoSelectOnNone = false,
+  onReselect,
 }: UseSingleProps<K>): UseReturn<K> => {
   const valueRef = useSyncedRef(value);
   const { close } = Dialog.useContext();
   const order = useOrder<K>();
   const { getOrder, subscribe } = order;
   const setSelected = (keys: K[]): void => onChange(keys[0], { clicked: null });
+  const selected = useCursorStart(value == null ? [] : [value], cursor);
   const { setCursor, target, ...rest } = useCursor({
     order,
-    selected: value == null ? [] : [value],
+    selected,
     select: (key) => setSelected([key]),
     initialHover,
     cursor,
-    enableTriggers,
+    keysActive,
     moveX,
   });
   useEffect(() => {
@@ -208,6 +233,7 @@ export const useSingle = <K extends record.Key>({
   const handleSelect = (key: K): void => {
     setCursor(key);
     if (valueRef.current === key) {
+      onReselect?.(key);
       if (closeDialogOnSelect) close();
       else clear();
       return;
@@ -230,15 +256,14 @@ export const useMultiple = <K extends record.Key>({
   onChange,
   initialHover,
   cursor,
-  enableTriggers,
+  keysActive,
   moveX,
   allowNone = true,
   closeDialogOnSelect = false,
   autoSelectOnNone = false,
 }: UseMultipleProps<K>): UseReturn<K> => {
   const shiftValueRef = useRef<K | null>(null);
-  const shift = Triggers.useHeldRef({ triggers: [["Shift"]], loose: true });
-  const ctrl = Triggers.useHeldRef({ triggers: [["Control"]], loose: true });
+  const modifiers = BaseCursor.useModifiersRef();
   const { close } = Dialog.useContext();
   const valueRef = useSyncedRef(value);
   const order = useOrder<K>();
@@ -248,13 +273,14 @@ export const useMultiple = <K extends record.Key>({
     shiftValueRef.current = key;
     onChange([key], { clicked: null });
   };
+  const selected = useCursorStart(value, cursor);
   const { setCursor, target, ...rest } = useCursor({
     order,
-    selected: value,
+    selected,
     select,
     initialHover,
     cursor,
-    enableTriggers,
+    keysActive,
     moveX,
   });
   useEffect(() => {
@@ -272,12 +298,17 @@ export const useMultiple = <K extends record.Key>({
     const shiftValue = shiftValueRef.current;
     let nextSelected: K[];
     const value = array.toArray(valueRef.current).filter((v) => v != null);
+    const order = getOrder();
+    const { shiftKey, ctrlKey, metaKey } = modifiers.current;
     // If the control key is held, we can still allow multiple selection.
-    if (ctrl.current.held && replaceOnSingle)
+    if ((ctrlKey || metaKey) && replaceOnSingle)
       if (value.includes(key)) nextSelected = array.remove(value, key);
       else nextSelected = [...value, key];
-    else if (shift.current.held && shiftValue !== null) {
-      const order = getOrder();
+    else if (shiftKey && shiftValue !== null && !order.includes(shiftValue)) {
+      // The anchor left the order, so the click extends the selection by itself.
+      nextSelected = [...value, key];
+      shiftValueRef.current = key;
+    } else if (shiftKey && shiftValue !== null) {
       // We might select in reverse order, so we need to sort the indexes.
       const [start, end] = [order.indexOf(key), order.indexOf(shiftValue)].sort(
         (a, b) => a - b,
@@ -307,7 +338,9 @@ export const useMultiple = <K extends record.Key>({
     onChange(v, { clicked: key });
     if (closeDialogOnSelect) close();
   };
-  const clear = (): void => onChange([], { clicked: null });
+  const clear = (): void => {
+    if (allowNone) onChange([], { clicked: null });
+  };
   const setSelected = (keys: K[]): void => onChange(keys, { clicked: null });
   List.usePin(target);
   return { onSelect, setSelected, clear, ...rest };
@@ -315,7 +348,7 @@ export const useMultiple = <K extends record.Key>({
 
 /**
  * Stops Enter from clicking a focused trigger while its options are open, as
- * {@link useHover} gives that Enter to the hovered option.
+ * {@link useCursor} gives that Enter to the hovered option.
  */
 export const preventEnterWhileOpen = (e: KeyboardEvent, visible: boolean): void => {
   if (visible && e.key === "Enter") e.preventDefault();

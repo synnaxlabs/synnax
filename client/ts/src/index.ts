@@ -7,18 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { access } from "@/access";
+import type { arc } from "@/arc";
+import { channel } from "@/channel";
+import { framer } from "@/framer";
+
 export { access } from "@/access";
-export type { Policy } from "@/access/policy/types.gen";
-export type { Role } from "@/access/role/types.gen";
 export { actions } from "@/actions";
 export { arc } from "@/arc";
-export type { Param } from "@/arc/types/types.gen";
 export { auth } from "@/auth";
 export { batch } from "@/batch";
+export { bus } from "@/bus";
 export { certificate } from "@/certificate";
 export { channel } from "@/channel";
-export { Channel } from "@/channel/client";
-export { isCalculated } from "@/channel/payload";
 export {
   type ConnectOptions,
   type ConstructorParams,
@@ -33,6 +34,8 @@ export { device } from "@/device";
 export { enumeration } from "@/enumeration";
 export {
   AccessDeniedError,
+  AccountLinkedError,
+  APIKeyUnavailableError,
   AuthError,
   ContiguityError,
   ControlError,
@@ -49,8 +52,11 @@ export {
   MissingCredentialsError,
   MissingLicenseError,
   MultipleFoundError,
+  NotCachedError,
   NotFoundError,
   PathError,
+  PlanChangedError,
+  ProviderLinkedError,
   QueryError,
   RouteError,
   SessionEndedError,
@@ -61,11 +67,11 @@ export {
 } from "@/errors";
 export { ethercat } from "@/ethercat";
 export { framer } from "@/framer";
-export { Frame } from "@/framer/frame";
 export { group } from "@/group";
 export { http } from "@/http";
 export { icd } from "@/icd";
 export { imex } from "@/imex";
+export { impact } from "@/impact";
 export { kafka } from "@/kafka";
 export { label } from "@/label";
 export { labjack } from "@/labjack";
@@ -86,11 +92,14 @@ export { ranger } from "@/ranger";
 export { resource } from "@/resource";
 export { schematic } from "@/schematic";
 export { secret } from "@/secret";
+export { serial } from "@/serial";
 export { sift } from "@/sift";
-export { status } from "@/status";
-export type { StatusZodObject } from "@/status/types.gen";
+export { status, type StatusZodObject } from "@/status";
 export { table } from "@/table";
 export { task } from "@/task";
+export { tcp } from "@/tcp";
+export { tls } from "@/tls";
+export { udp } from "@/udp";
 export { user } from "@/user";
 export { view } from "@/view";
 export {
@@ -113,3 +122,12 @@ export {
   type TimeZone,
   type TypedArray,
 } from "@synnaxlabs/x";
+
+export type Policy = access.policy.Policy;
+export type Role = access.role.Role;
+export type Param = arc.types.Param;
+export const Channel = channel.Channel;
+export type Channel = channel.Channel;
+export const isCalculated = channel.isCalculated;
+export const Frame = framer.Frame;
+export type Frame = framer.Frame;

@@ -10,10 +10,10 @@
 import "@/arc/graph/node/Base.css";
 
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { type Icon } from "@synnaxlabs/lyra/icon";
+import type { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type location } from "@synnaxlabs/x";
-import { type CSSProperties, type FC } from "react";
+import type { location } from "@synnaxlabs/x";
+import type { CSSProperties, FC } from "react";
 
 import { Handle } from "@/arc/graph/handle";
 import { CSS } from "@/css";
@@ -43,7 +43,6 @@ export const TypeText = ({ type, icon, color, textColor }: TypeTextProps) => (
     weight={500}
     bordered
     overflow="nowrap"
-    variant="code"
     rounded="tiny"
     background={color}
     borderColor={textColor}

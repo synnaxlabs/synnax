@@ -7,12 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type schematic } from "@synnaxlabs/client";
+import type { schematic } from "@synnaxlabs/client";
 import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { color, type dimensions, location, type xy } from "@synnaxlabs/x";
-import { type FC, type ReactElement } from "react";
-import { describe, expect, it } from "vitest";
+import { color, type dimensions, location, TimeSpan, type xy } from "@synnaxlabs/x";
+import { ReactFlow } from "@xyflow/react";
+import type { FC, ReactElement } from "react";
+import { describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
@@ -20,33 +21,44 @@ import { CSS } from "@/css";
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Toggle } from "@/schematic/node/common/toggle";
+import { createSynnaxWrapper } from "@/testutil";
 
 const STROKE = color.construct("#cfd1d4");
 const FILL = color.construct("#ffffff");
 
-const SPEC: schematic.symbol.Spec = {
-  svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect class="main" width="10" height="10" stroke="red" fill="blue"/></svg>',
-  states: [
-    {
-      key: "base",
-      name: "Base",
-      regions: [
-        {
-          key: "main",
-          name: "Main",
-          selectors: [".main"],
-          strokeColor: STROKE,
-          fillColor: FILL,
-        },
-      ],
-    },
-  ],
-  variant: "static",
+const createSpec = (svg: string): schematic.symbol.Spec => ({
+  drawing: { type: "svg", markup: svg },
+  parts: [],
   handles: [],
+  states: [],
+  commands: [],
+  looks: [],
+  interactions: [],
   scale: 1,
   strokeScaled: false,
   previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
+});
+
+const SPEC: schematic.symbol.Spec = {
+  ...createSpec(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect class="main" width="10" height="10" stroke="red" fill="blue"/></svg>',
+  ),
+  parts: [{ key: "main", name: "Main", selectors: [".main"] }],
+  looks: [
+    {
+      key: "main",
+      part: "main",
+      stroke: { type: "color", value: { type: "fixed", value: STROKE } },
+      fill: { type: "color", value: { type: "fixed", value: FILL } },
+    },
+  ],
 };
+
+const Painted = (): ReactElement => (
+  <Custom.Drawing spec={SPEC} paints={Custom.usePaints(SPEC, 0)} />
+);
+
+const Wrapper = createSynnaxWrapper({ client: null });
 
 interface Paint {
   stroke: string;
@@ -55,11 +67,13 @@ interface Paint {
 
 const renderCustom = async (theme: Theming.ThemeSpec): Promise<Paint> => {
   const { container } = await render(
-    <Theming.Provider theme={theme}>
-      <Primitive.Div>
-        <Custom.Drawing spec={SPEC} />
-      </Primitive.Div>
-    </Theming.Provider>,
+    <Wrapper>
+      <Theming.Provider theme={theme}>
+        <Primitive.Div>
+          <Painted />
+        </Primitive.Div>
+      </Theming.Provider>
+    </Wrapper>,
   );
   const rect = container.querySelector("rect");
   if (rect == null) throw new Error("custom symbol not mounted");
@@ -79,22 +93,85 @@ const renderBuiltIn = async (theme: Theming.ThemeSpec): Promise<Element> => {
   return rect;
 };
 
-describe("Custom.Drawing theme band", () => {
+// srgb returns a CSS color as the 8-bit sRGB channels that a canvas draws, so that an
+// oklch() and an rgb() value compare.
+const srgb = (css: string): number[] => {
+  const ctx = new OffscreenCanvas(1, 1).getContext("2d");
+  if (ctx == null) throw new Error("no 2D canvas context");
+  ctx.fillStyle = css;
+  ctx.fillRect(0, 0, 1, 1);
+  return [...ctx.getImageData(0, 0, 1, 1).data];
+};
+
+describe("Custom theme band", () => {
   describe.each([
     ["light", Theming.SYNNAX_LIGHT],
     ["dark", Theming.SYNNAX_DARK],
   ])("%s theme", (_, theme) => {
-    it("should paint a region stroke the same as a built-in symbol stroke", async () => {
+    it("should draw a color stroke the same as a built-in symbol stroke", async () => {
       const builtIn = computed(await renderBuiltIn(theme), "stroke");
       const { stroke: custom } = await renderCustom(theme);
       expect(custom).not.toBe(resolve(color.hex(STROKE), "stroke"));
-      expect(custom).toBe(builtIn);
+      const want = srgb(builtIn);
+      // Pluto rounds the band to 8 bits. Chromium drops the hue of a near gray in the
+      // CSS band, which moves it up to 4 steps.
+      srgb(custom).forEach((c, i) =>
+        expect(Math.abs(c - want[i])).toBeLessThanOrEqual(4),
+      );
     });
 
-    it("should paint a region fill as stored", async () => {
+    it("should draw a color fill as stored", async () => {
       const { fill } = await renderCustom(theme);
       expect(fill).toBe(resolve(color.hex(FILL), "fill"));
     });
+  });
+});
+
+const ACTIVE_SPEC: schematic.symbol.Spec = {
+  ...createSpec(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path class="body" d="M0 0H10V10H0Z"/></svg>',
+  ),
+  states: [
+    {
+      type: "enumeration",
+      key: "active",
+      name: "Active",
+      match: { type: "exact" },
+      default: 0,
+    },
+  ],
+  looks: [
+    {
+      key: "fill",
+      when: { type: "equals", state: "active", values: [1] },
+      fill: { type: "color", value: { type: "fixed", value: FILL } },
+    },
+  ],
+};
+
+interface ActiveProps {
+  value: number;
+}
+
+const ActiveDrawing = ({ value }: ActiveProps): ReactElement => (
+  <Custom.Drawing spec={ACTIVE_SPEC} paints={Custom.usePaints(ACTIVE_SPEC, value)} />
+);
+
+const Active = (props: ActiveProps): ReactElement => (
+  <Wrapper>
+    <Primitive.Div>
+      <ActiveDrawing {...props} />
+    </Primitive.Div>
+  </Wrapper>
+);
+
+describe("Custom.Drawing state change", () => {
+  it("should clear the fill of an active look from a shape with no fill", async () => {
+    const { container, rerender } = await render(<Active value={1} />);
+    const body = container.querySelector(".body");
+    await expect.poll(() => body?.getAttribute("fill")).toBe(color.hex(FILL));
+    await rerender(<Active value={0} />);
+    await expect.poll(() => body?.hasAttribute("fill")).toBe(false);
   });
 });
 
@@ -107,10 +184,8 @@ const SHOWN = [".stroked", ".unset", ".loose"];
 // outside the drawn tree.
 const HIDDEN = [".unstroked", ".bare", ".template"];
 
-const COLORED_SPEC: schematic.symbol.Spec = {
-  ...SPEC,
-  svg:
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
+const COLORED_SPEC = createSpec(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
     '<rect class="stroked" width="10" height="10" stroke="red"/>' +
     '<rect class="unstroked" width="5" height="5" stroke="none" fill="blue"/>' +
     '<rect class="unset" width="4" height="4" stroke="red"/>' +
@@ -118,29 +193,13 @@ const COLORED_SPEC: schematic.symbol.Spec = {
     '<rect class="bare" width="2" height="2" fill="blue"/>' +
     '<defs><rect class="template" width="1" height="1" stroke="red"/></defs>' +
     "</svg>",
-  states: [
-    {
-      key: "base",
-      name: "Base",
-      regions: [
-        {
-          key: "stroked",
-          name: "Stroked",
-          selectors: [".stroked"],
-          strokeColor: STROKE,
-        },
-        {
-          key: "unstroked",
-          name: "Unstroked",
-          selectors: [".unstroked"],
-          strokeColor: color.TRANSPARENT,
-          fillColor: FILL,
-        },
-        { key: "unset", name: "Unset", selectors: [".unset"] },
-      ],
-    },
-  ],
-};
+);
+
+const COLORED_PAINTS: Custom.Paint[] = [
+  { selectors: [".stroked"], stroke: STROKE },
+  { selectors: [".unstroked"], stroke: color.TRANSPARENT, fill: FILL },
+  { selectors: [".unset"] },
+];
 
 const DISPLAY = "--pluto-symbol-display";
 
@@ -151,7 +210,11 @@ const ColoredDrawing = ({
 }): ReactElement => (
   <Theming.Provider theme={Theming.SYNNAX_DARK}>
     <Primitive.Div>
-      <Custom.Drawing spec={COLORED_SPEC} strokeColor={strokeColor} />
+      <Custom.Drawing
+        spec={COLORED_SPEC}
+        paints={COLORED_PAINTS}
+        strokeColor={strokeColor}
+      />
     </Primitive.Div>
   </Theming.Provider>
 );
@@ -223,25 +286,22 @@ describe("Custom.Drawing symbol color", () => {
   });
 });
 
-const ROOT_PAINT_SPEC: schematic.symbol.Spec = {
-  ...SPEC,
-  svg:
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" fill="red" stroke="blue">' +
+const ROOT_PAINT_SPEC = createSpec(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" fill="red" stroke="blue">' +
     '<rect class="bare" width="10" height="10"/></svg>',
-  states: [],
-};
+);
 
 const ROOT_PAINT_SYMBOLS: [string, ReactElement][] = [
   [
-    "static symbol",
-    <Primitive.Div key="static">
+    "symbol with no click",
+    <Primitive.Div key="unclickable">
       <Custom.Drawing spec={ROOT_PAINT_SPEC} />
     </Primitive.Div>,
   ],
   [
-    "enabled actuator",
-    <Toggle.Button key="actuator" enabled>
-      <Custom.Drawing spec={ROOT_PAINT_SPEC} enabled />
+    "symbol with a click",
+    <Toggle.Button key="clickable">
+      <Custom.Drawing spec={ROOT_PAINT_SPEC} />
     </Toggle.Button>,
   ],
 ];
@@ -263,6 +323,39 @@ describe("Custom.Drawing root paint", () => {
       expect(paint(shape)).toEqual(paint(svg));
     },
   );
+});
+
+const GROUP_SPEC = createSpec(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
+    '<g id="g">' +
+    '<rect class="inner" width="5" height="5" stroke="red" fill="blue"/></g>' +
+    '<rect class="leaf" x="5" width="5" height="5" stroke="red" fill="blue"/></svg>',
+);
+
+const GROUP_PAINTS: Custom.Paint[] = [
+  { selectors: ["#g"], stroke: STROKE, fill: FILL },
+  { selectors: [".leaf"], stroke: STROKE, fill: FILL },
+];
+
+describe("Custom.Drawing group paint", () => {
+  it("should paint each shape inside a group as it paints a shape", async () => {
+    const { container } = await render(
+      <Theming.Provider theme={Theming.SYNNAX_DARK}>
+        <Primitive.Div>
+          <Custom.Drawing spec={GROUP_SPEC} paints={GROUP_PAINTS} />
+        </Primitive.Div>
+      </Theming.Provider>,
+    );
+    const inner = container.querySelector(".inner");
+    const leaf = container.querySelector(".leaf");
+    if (inner == null || leaf == null) throw new Error("custom symbol not mounted");
+    const paint = (el: Element) => ({
+      fill: computed(el, "fill"),
+      stroke: computed(el, "stroke"),
+    });
+    expect(paint(inner).fill).toBe(resolve(color.hex(FILL), "fill"));
+    expect(paint(inner)).toEqual(paint(leaf));
+  });
 });
 
 const HOLD_DELAY = 10_000;
@@ -290,29 +383,16 @@ const renderHeld = async (symbol: ReactElement): Promise<Element> => {
 };
 
 // The selector matches any first rect, so it would reach a fill beside the shapes.
-const HOLD_SPEC: schematic.symbol.Spec = {
-  ...SPEC,
-  svg: HOLD_SVG,
-  states: [
-    {
-      key: "base",
-      name: "Base",
-      regions: [
-        {
-          key: "main",
-          name: "Main",
-          selectors: ["rect:nth-of-type(1)"],
-          strokeColor: STROKE,
-        },
-      ],
-    },
-  ],
-};
+const HOLD_SPEC = createSpec(HOLD_SVG);
+
+const HOLD_PAINTS: Custom.Paint[] = [
+  { selectors: ["rect:nth-of-type(1)"], stroke: STROKE },
+];
 
 const renderCustomHeld = async (): Promise<Element> =>
   await renderHeld(
     <Toggle.Button className={CSS.BM("symbol", "custom")} onClickDelay={HOLD_DELAY}>
-      <Custom.Drawing spec={HOLD_SPEC} strokeColor={STALE} />
+      <Custom.Drawing spec={HOLD_SPEC} paints={HOLD_PAINTS} strokeColor={STALE} />
     </Toggle.Button>,
   );
 
@@ -348,6 +428,116 @@ const findMaskSource = (fill: Element): Element | null => {
   return doc.getElementById(href?.slice(1) ?? "");
 };
 
+describe("Custom.Drawing part clicks", () => {
+  it("should take a click on a part with no fill after its markup changes", async () => {
+    // The part has no fill, so only its click mark lets a press inside it land.
+    const markup = (x: number) =>
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
+      `<rect class="main" x="${x}" width="5" height="5" /></svg>`;
+    const spec = {
+      ...createSpec(markup(0)),
+      parts: [{ key: "main", name: "Main", selectors: [".main"] }],
+    };
+    const clicks = { main: vi.fn() };
+    const Clickable = ({ s }: { s: schematic.symbol.Spec }): ReactElement => (
+      <Wrapper>
+        <Primitive.Div>
+          <Custom.Drawing spec={s} partClicks={clicks} />
+        </Primitive.Div>
+      </Wrapper>
+    );
+    const { container, rerender } = await render(<Clickable s={spec} />);
+    await rerender(
+      <Clickable s={{ ...spec, drawing: { type: "svg", markup: markup(5) } }} />,
+    );
+    const rect = container.querySelector("rect[x='5']");
+    if (rect == null) throw new Error("new markup not mounted");
+    await userEvent.click(rect);
+    expect(clicks.main).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [
+      "inside a closed shape",
+      '<path class="main" d="M0 0 H10 V10 Z" fill="none" />',
+      true,
+    ],
+    [
+      "no inside of an open shape",
+      '<path class="main" d="M0 0 H10 V10" fill="none" />',
+      false,
+    ],
+    [
+      "no inside of a polyline",
+      '<polyline class="main" points="0,0 10,0 10,10" fill="none" />',
+      false,
+    ],
+  ])(
+    "should tint %s of a part while the pointer is on it",
+    async (_, shape, filled) => {
+      const spec = {
+        ...createSpec(
+          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">${shape}</svg>`,
+        ),
+        parts: [{ key: "main", name: "Main", selectors: [".main"] }],
+      };
+      const { container } = await render(
+        <Theming.Provider theme={Theming.SYNNAX_DARK}>
+          <div className={CSS.BE("symbol", "container")}>
+            <Primitive.Div>
+              <Custom.Drawing spec={spec} partClicks={{ main: vi.fn() }} />
+            </Primitive.Div>
+          </div>
+        </Theming.Provider>,
+      );
+      const rect = container.querySelector(".main");
+      if (rect == null) throw new Error("drawing not mounted");
+      const rest = computed(rect, "stroke");
+      expect(computed(rect, "fill")).toBe("none");
+      await userEvent.hover(rect);
+      await expect.poll(() => computed(rect, "stroke")).not.toBe(rest);
+      expect(computed(rect, "fill") !== "none").toBe(filled);
+    },
+  );
+
+  it("should darken an open part more when its press is delayed", async () => {
+    const spec = {
+      ...createSpec(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
+          '<polyline class="main" points="0,0 10,0 10,10" fill="none" /></svg>',
+      ),
+      parts: [{ key: "main", name: "Main", selectors: [".main"] }],
+    };
+    // Specs run with transitions off, so a held part shows the end of its hold at once.
+    const pressedStroke = async (delay?: TimeSpan): Promise<string> => {
+      const { container, unmount } = await render(
+        <Theming.Provider theme={Theming.SYNNAX_DARK}>
+          <div className={CSS.BE("symbol", "container")}>
+            <Primitive.Div>
+              <Custom.Drawing
+                spec={spec}
+                partClicks={{ main: vi.fn() }}
+                onClickDelay={delay}
+              />
+            </Primitive.Div>
+          </div>
+        </Theming.Provider>,
+      );
+      const line = container.querySelector(".main");
+      if (line == null) throw new Error("drawing not mounted");
+      line.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+      await expect
+        .poll(() => line.classList.contains(CSS.BEM("symbol", "part", "pressed")))
+        .toBe(true);
+      const stroke = computed(line, "stroke");
+      line.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 }));
+      await unmount();
+      return stroke;
+    };
+    expect(await pressedStroke(TimeSpan.seconds(10))).not.toBe(await pressedStroke());
+  });
+});
+
 describe("Custom.Drawing hold fill", () => {
   it("should fill the drawing while held, as a built-in symbol does", async () => {
     const builtIn = readHoldFill(await renderHeld(BUILT_IN_HOLD));
@@ -357,7 +547,7 @@ describe("Custom.Drawing hold fill", () => {
     expect(source?.querySelector("rect[stroke=red]")).not.toBeNull();
   });
 
-  it("should not draw a box over a held custom actuator", async () => {
+  it("should not draw a box over a held custom symbol", async () => {
     const builtIn = await renderHeld(BUILT_IN_HOLD);
     const custom = await renderCustomHeld();
     expect(getComputedStyle(custom, "::after").content).toBe(
@@ -366,15 +556,15 @@ describe("Custom.Drawing hold fill", () => {
   });
 });
 
-const BUILT_IN_TOGGLE_SPEC = Custom.createBuiltIn({
-  variant: "actuator",
+const BUILT_IN_TOGGLE_SPEC = Custom.createBuiltin({
+  family: "valve",
   svg:
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
     '<rect class="shape" width="10" height="10"/></svg>',
   handles: [],
 });
 
-const JSX_TOGGLE_DRAWING = (
+const PLAIN_DRAWING = (
   <Primitive.SVG dimensions={{ width: 10, height: 10 }}>
     <rect className="shape" width="10" height="10" />
   </Primitive.SVG>
@@ -385,24 +575,19 @@ const press = async (button: Element): Promise<void> => {
   await expect.poll(() => button.classList.contains("pluto--pressed")).toBe(true);
 };
 
-const TOGGLE_STATES: [string, boolean, (button: Element) => Promise<void>][] = [
-  ["hovered", false, userEvent.hover],
-  ["hovered enabled", true, userEvent.hover],
-  ["pressed", false, press],
-  ["pressed enabled", true, press],
+const TOGGLE_STATES: [string, (button: Element) => Promise<void>][] = [
+  ["hovered", userEvent.hover],
+  ["pressed", press],
 ];
 
 const renderToggleShape = async (
   drawing: ReactElement,
-  enabled: boolean,
   interact: (button: Element) => Promise<void>,
 ): Promise<{ rest: Paint; changed: Paint }> => {
   const { container } = await render(
     <Theming.Provider theme={Theming.SYNNAX_DARK}>
       <div className={CSS.BE("symbol", "container")}>
-        <Toggle.Button enabled={enabled} onClickDelay={HOLD_DELAY}>
-          {drawing}
-        </Toggle.Button>
+        <Toggle.Button onClickDelay={HOLD_DELAY}>{drawing}</Toggle.Button>
       </div>
     </Theming.Provider>,
   );
@@ -422,16 +607,16 @@ const renderToggleShape = async (
 
 describe("Custom.Drawing built-in toggle", () => {
   it.each(TOGGLE_STATES)(
-    "should paint the shapes of a %s toggle as a JSX toggle",
-    async (_, enabled, interact) => {
-      const jsx = await renderToggleShape(JSX_TOGGLE_DRAWING, enabled, interact);
+    "should tint the shapes of a %s toggle as it tints a plain drawing",
+    async (_, interact) => {
+      const plain = await renderToggleShape(PLAIN_DRAWING, interact);
       const builtIn = await renderToggleShape(
-        <Custom.Drawing spec={BUILT_IN_TOGGLE_SPEC} builtIn enabled={enabled} />,
-        enabled,
+        <Custom.Drawing spec={BUILT_IN_TOGGLE_SPEC} builtIn />,
         interact,
       );
-      expect(jsx.changed.stroke).not.toBe(jsx.rest.stroke);
-      expect(builtIn).toEqual(jsx);
+      expect(plain.changed.stroke).not.toBe(plain.rest.stroke);
+      expect(builtIn.rest.fill).toBe("none");
+      expect(builtIn.changed).toEqual(plain.changed);
     },
   );
 });
@@ -450,11 +635,10 @@ const DRAWINGS: [string, string][] = [
   ],
 ];
 
-const createOrientedSpec = (drawing: string): schematic.symbol.Spec => ({
-  ...SPEC,
-  svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20">${drawing}</svg>`,
-  states: [],
-});
+const createOrientedSpec = (drawing: string): schematic.symbol.Spec =>
+  createSpec(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20">${drawing}</svg>`,
+  );
 
 // Where the marker's center lands as a fraction of the symbol's box, turned as a
 // built-in symbol turns.
@@ -471,18 +655,19 @@ interface ContainerProps {
 }
 
 const CONTAINERS: [string, FC<ContainerProps>][] = [
-  ["static", Primitive.Div],
-  ["actuator", Toggle.Button],
+  ["unclickable", Primitive.Div],
+  ["clickable", Toggle.Button],
 ];
 
 const renderMarkerCenter = async (
   spec: schematic.symbol.Spec,
   Container: FC<ContainerProps>,
   orientation: location.Outer,
+  mirrored = false,
 ): Promise<xy.XY> => {
   const { container } = await render(
     <Container orientation={orientation}>
-      <Custom.Drawing spec={spec} orientation={orientation} />
+      <Custom.Drawing spec={spec} orientation={orientation} mirrored={mirrored} />
     </Container>,
   );
   const svg = container.querySelector("svg");
@@ -500,6 +685,27 @@ const renderMarkerCenter = async (
   };
 };
 
+describe("Custom.Drawing inline styles", () => {
+  it("should move an inline opacity and dash offset onto attributes", async () => {
+    const spec = createSpec(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
+        '<g style="opacity:0.5"><path d="M0 5H10" ' +
+        'style="stroke-dashoffset:2;stroke-width:3"/></g></svg>',
+    );
+    const { container } = await render(
+      <Primitive.Div>
+        <Custom.Drawing spec={spec} />
+      </Primitive.Div>,
+    );
+    const group = container.querySelector("path")?.parentElement;
+    const path = container.querySelector("path");
+    expect(group?.getAttribute("opacity")).toBe("0.5");
+    expect(group?.style.getPropertyValue("opacity")).toBe("");
+    expect(path?.getAttribute("stroke-dashoffset")).toBe("2");
+    expect(path?.style.getPropertyValue("stroke-width")).toBe("3");
+  });
+});
+
 describe("Custom.Drawing orientation", () => {
   describe.each(DRAWINGS)("%s", (_, drawing) => {
     const spec = createOrientedSpec(drawing);
@@ -513,6 +719,124 @@ describe("Custom.Drawing orientation", () => {
         },
       );
     });
+  });
+});
+
+// Where the marker's center lands when the drawing flips across its vertical axis, then
+// turns.
+const MIRRORED_MARKER_CENTERS: Record<location.Outer, xy.XY> = {
+  left: { x: 0.875, y: 0.25 },
+  right: { x: 0.125, y: 0.75 },
+  top: { x: 0.25, y: 0.125 },
+  bottom: { x: 0.75, y: 0.875 },
+};
+
+describe("Custom.Drawing mirrored", () => {
+  const spec = createOrientedSpec(`${BODY}${MARKER}`);
+
+  it.each(location.OUTER_LOCATIONS)(
+    "should flip the drawing before it turns to %s",
+    async (orientation) => {
+      const center = await renderMarkerCenter(spec, Primitive.Div, orientation, true);
+      expect(center.x).toBeCloseTo(MIRRORED_MARKER_CENTERS[orientation].x, 3);
+      expect(center.y).toBeCloseTo(MIRRORED_MARKER_CENTERS[orientation].y, 3);
+    },
+  );
+
+  it("should keep the text of a flipped drawing readable", async () => {
+    const withText = createOrientedSpec(`${BODY}<text x="5" y="10">PT</text>`);
+    const { container } = await render(
+      <Primitive.Div>
+        <Custom.Drawing spec={withText} mirrored />
+      </Primitive.Div>,
+    );
+    const text = container.querySelector("text");
+    if (!(text instanceof SVGGraphicsElement)) throw new Error("text not mounted");
+    const matrix = text.getScreenCTM();
+    if (matrix == null) throw new Error("text has no screen matrix");
+    expect(matrix.a).toBeGreaterThan(0);
+  });
+
+  it("should keep the transform of a text in a flipped drawing", async () => {
+    const withText = createOrientedSpec(
+      `${BODY}<text transform="translate(5 10)">PT</text>`,
+    );
+    const renderText = async (mirrored: boolean) => {
+      const { container } = await render(
+        <Primitive.Div>
+          <Custom.Drawing spec={withText} mirrored={mirrored} />
+        </Primitive.Div>,
+      );
+      const svg = container.querySelector("svg");
+      const text = container.querySelector("text");
+      if (svg == null || !(text instanceof SVGGraphicsElement))
+        throw new Error("text not mounted");
+      // The center of the text as fractions of the symbol's box.
+      const center = (): xy.XY => {
+        const box = svg.getBoundingClientRect();
+        const { left, top, width, height } = text.getBoundingClientRect();
+        return {
+          x: (left + width / 2 - box.left) / box.width,
+          y: (top + height / 2 - box.top) / box.height,
+        };
+      };
+      return { text, center };
+    };
+    const plain = (await renderText(false)).center();
+    const { text, center } = await renderText(true);
+    expect(text.getAttribute("transform")).toBe("translate(5 10)");
+    expect(text.getScreenCTM()?.a).toBeGreaterThan(0);
+    // WebKit lays out the glyphs of a text a few pixels apart from one render to the
+    // next, so the centers match to a twentieth of the box.
+    expect(center().x).toBeCloseTo(1 - plain.x, 1);
+    expect(center().y).toBeCloseTo(plain.y, 1);
+    // Motion writes the transform of a text, and the text still moves.
+    text.setAttribute("transform", "translate(15 10)");
+    expect(center().x).toBeCloseTo(1 - plain.x - 0.25, 1);
+  });
+
+  it("should draw the text as before once the drawing turns back", async () => {
+    const withText = createOrientedSpec(`${BODY}<text x="5" y="10">PT</text>`);
+    const { container, rerender } = await render(
+      <Primitive.Div>
+        <Custom.Drawing spec={withText} mirrored />
+      </Primitive.Div>,
+    );
+    await rerender(
+      <Primitive.Div>
+        <Custom.Drawing spec={withText} />
+      </Primitive.Div>,
+    );
+    const text = container.querySelector("text");
+    if (!(text instanceof SVGGraphicsElement)) throw new Error("text not mounted");
+    expect(container.querySelector(`.${CSS.BE("symbol", "text")}`)).toBeNull();
+    expect(text.getScreenCTM()?.a).toBeGreaterThan(0);
+  });
+
+  it("should move a handle to the mirrored spot and turn it to face out", async () => {
+    const withHandle: schematic.symbol.Spec = {
+      ...spec,
+      handles: [{ key: "in", position: { x: 0.25, y: 0.5 }, orientation: "left" }],
+    };
+    // Handles draw only inside a React Flow node.
+    const MirroredNode = (): ReactElement => (
+      <Primitive.Div>
+        <Custom.Drawing spec={withHandle} mirrored />
+      </Primitive.Div>
+    );
+    const { container } = await render(
+      <div style={{ width: 400, height: 400 }}>
+        <ReactFlow
+          nodes={[{ id: "n", type: "mirrored", position: { x: 0, y: 0 }, data: {} }]}
+          nodeTypes={{ mirrored: MirroredNode }}
+        />
+      </div>,
+    );
+    const handle = await vi.waitUntil(() =>
+      container.querySelector<HTMLElement>(".react-flow__handle"),
+    );
+    expect(handle.style.left).toBe("75%");
+    expect(handle.getAttribute("data-handlepos")).toBe("right");
   });
 });
 

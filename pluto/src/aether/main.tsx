@@ -11,7 +11,6 @@ import { context } from "@synnaxlabs/lyra/context";
 import { useSyncedRef, useUniqueKey } from "@synnaxlabs/lyra/hooks";
 import { type CrudeTimeSpan, deep, type destructor, type record } from "@synnaxlabs/x";
 import {
-  memo,
   type PropsWithChildren,
   type ReactElement,
   useLayoutEffect,
@@ -19,14 +18,9 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { type z } from "zod";
+import type { z } from "zod";
 
-import {
-  type CallersFromSchema,
-  type EmptyMethodsSchema,
-  type MethodsSchema,
-} from "@/aether/aether/aether";
-import { type MainComms } from "@/aether/aether/message";
+import type { aether } from "@/aether/aether";
 import { type Handle, type RawSetArg, Store } from "@/aether/store";
 
 /** Value supplied by the Aether context to descendants of {@link Provider}. */
@@ -52,8 +46,8 @@ export interface ProviderProps extends PropsWithChildren {
    * no-op. */
   workerEnabled?: boolean;
   /** Pre-built comms (e.g. from {@link aether.createMockPair} in tests). Takes
-   * precedence over {@link workerURL} and {@link workerEnabled}. */
-  worker?: MainComms;
+   * precedence over {@link workerURL}. Ignored when {@link workerEnabled} is false. */
+  worker?: aether.MainComms;
   /** Default timeout for async method invocations. Defaults to 5s. */
   invokeTimeout?: CrudeTimeSpan;
 }
@@ -78,7 +72,7 @@ export const Provider = ({ children, ...config }: ProviderProps): ReactElement =
   if (error != null) throw error;
 
   // Spawn the worker on commit rather than in the Store constructor, which runs during
-  // render. A tree with no aether components still connects, so a worker that fails to
+  // render. A tree with no Aether components still connects, so a worker that fails to
   // load reports it without waiting for a first component.
   useLayoutEffect(() => store.connect(), [store]);
 
@@ -91,11 +85,11 @@ export const Provider = ({ children, ...config }: ProviderProps): ReactElement =
  * registry, and the subscribe / getSnapshot pair consumed by `useSyncExternalStore`. */
 export interface UseLifecycleReturn<
   StateSchema extends z.ZodType<record.Unknown, record.Unknown>,
-  Methods extends MethodsSchema = EmptyMethodsSchema,
+  Methods extends aether.MethodsSchema = aether.EmptyMethodsSchema,
 > {
   path: readonly string[];
   setState: (state: RawSetArg<StateSchema>, transfer?: Transferable[]) => void;
-  methods: CallersFromSchema<Methods>;
+  methods: aether.CallersFromSchema<Methods>;
   subscribe: (listener: () => void) => destructor.Destructor;
   getSnapshot: () => z.infer<StateSchema>;
 }
@@ -104,7 +98,7 @@ type StateHandler<T = unknown> = (state: T) => void;
 
 interface UseLifecycleProps<
   StateSchema extends z.ZodType,
-  Methods extends MethodsSchema = EmptyMethodsSchema,
+  Methods extends aether.MethodsSchema = aether.EmptyMethodsSchema,
 > {
   /** Component type, matched against the worker-side registry. */
   type: string;
@@ -131,7 +125,7 @@ interface UseLifecycleProps<
  * {@link useUnidirectional} instead. */
 export const useLifecycle = <
   StateSchema extends z.ZodType<record.Unknown, record.Unknown>,
-  Methods extends MethodsSchema = EmptyMethodsSchema,
+  Methods extends aether.MethodsSchema = aether.EmptyMethodsSchema,
 >({
   type,
   aetherKey,
@@ -184,14 +178,14 @@ export const useLifecycle = <
 
 /** Mixin for React props of components that participate in the Aether tree. */
 export interface ComponentProps {
-  /** Optional override for the component's aether key. Stable for the component's
+  /** Optional override for the component's Aether key. Stable for the component's
    * lifetime; usually omitted to auto-generate. */
   aetherKey?: string;
 }
 
 export interface UseProps<
   StateSchema extends z.ZodType,
-  Methods extends MethodsSchema = EmptyMethodsSchema,
+  Methods extends aether.MethodsSchema = aether.EmptyMethodsSchema,
 > extends Omit<UseLifecycleProps<StateSchema, Methods>, "onReceive"> {
   onAetherChange?: (state: z.infer<StateSchema>) => void;
 }
@@ -203,17 +197,17 @@ interface ComponentContext {
 /** Tuple returned by {@link use}: `[ctx, state, setState, methods]`. */
 export type UseReturn<
   StateSchema extends z.ZodType<record.Unknown, record.Unknown>,
-  Methods extends MethodsSchema = EmptyMethodsSchema,
+  Methods extends aether.MethodsSchema = aether.EmptyMethodsSchema,
 > = [
   ComponentContext,
   z.infer<StateSchema>,
   (state: RawSetArg<StateSchema>, transfer?: Transferable[]) => void,
-  CallersFromSchema<Methods>,
+  aether.CallersFromSchema<Methods>,
 ];
 
 export interface UseUnidirectionalProps<
   StateSchema extends z.ZodType,
-  Methods extends MethodsSchema = EmptyMethodsSchema,
+  Methods extends aether.MethodsSchema = aether.EmptyMethodsSchema,
 > extends Pick<
   UseLifecycleProps<StateSchema, Methods>,
   "schema" | "aetherKey" | "methods"
@@ -225,9 +219,9 @@ export interface UseUnidirectionalProps<
 }
 
 export interface UseUnidirectionalReturn<
-  Methods extends MethodsSchema = EmptyMethodsSchema,
+  Methods extends aether.MethodsSchema = aether.EmptyMethodsSchema,
 > extends ComponentContext {
-  methods: CallersFromSchema<Methods>;
+  methods: aether.CallersFromSchema<Methods>;
 }
 
 /** One-way binding for components whose state lives in React. Pushes `state` to the
@@ -235,7 +229,7 @@ export interface UseUnidirectionalReturn<
  * propagate back. Use {@link use} for bidirectional state. */
 export const useUnidirectional = <
   StateSchema extends z.ZodType<record.Unknown, record.Unknown>,
-  Methods extends MethodsSchema = EmptyMethodsSchema,
+  Methods extends aether.MethodsSchema = aether.EmptyMethodsSchema,
 >({
   state,
   ...rest
@@ -262,7 +256,7 @@ export const useUnidirectional = <
  * registry. */
 export const use = <
   StateSchema extends z.ZodType<record.Unknown, record.Unknown>,
-  Methods extends MethodsSchema = EmptyMethodsSchema,
+  Methods extends aether.MethodsSchema = aether.EmptyMethodsSchema,
 >(
   props: UseProps<StateSchema, Methods>,
 ): UseReturn<StateSchema, Methods> => {
@@ -278,11 +272,11 @@ export interface CompositeProps extends PropsWithChildren {
   path: readonly string[];
 }
 
-/** Pushes a new aether path into the context so descendants register as children of the
+/** Pushes a new Aether path into the context so descendants register as children of the
  * composite component identified by `path`. */
-export const Composite = memo(({ children, path }: CompositeProps): ReactElement => {
+export const Composite = ({ children, path }: CompositeProps): ReactElement => {
   const ctx = useContext();
   const value: ContextValue = { ...ctx, path };
   return <Context value={value}>{children}</Context>;
-});
+};
 Composite.displayName = "Aether.Composite";

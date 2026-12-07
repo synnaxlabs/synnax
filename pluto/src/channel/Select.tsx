@@ -9,19 +9,22 @@
 
 import "@/channel/Select.css";
 
-import { type channel, type Synnax as Client } from "@synnaxlabs/client";
+import type { channel, Synnax as Client } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
+import type { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
-import { type ReactElement, type ReactNode } from "react";
+import { Text } from "@synnaxlabs/lyra/text";
+import type { ReactElement, ReactNode } from "react";
 
+import { Folder } from "@/channel/Folder";
 import { getCachedIndex, HaulPreview } from "@/channel/HaulPreview";
-import { type ListQuery, useList } from "@/channel/queries";
+import { type ListQuery, useList, type UseListReturn } from "@/channel/queries";
 import { resolveIcon } from "@/channel/resolveIcon";
 import { HAUL_TYPE } from "@/channel/types";
 import { CSS } from "@/css";
-import { type Flux } from "@/flux";
+import type { Flux } from "@/flux";
 import { Synnax } from "@/synnax";
 
 const ListItem = ({
@@ -33,7 +36,10 @@ const ListItem = ({
   return (
     <Select.Item itemKey={itemKey} {...rest}>
       <Icon />
-      {item?.name}
+      <Text.Text el="span" overflow="fade" className={CSS.BE("channel", "name")}>
+        {item?.name}
+      </Text.Text>
+      {item != null && <Folder channel={item} />}
     </Select.Item>
   );
 };
@@ -58,6 +64,12 @@ const renderTriggerIcon = (entry: unknown): Icon.ReactElement | undefined => {
   return <Resolved />;
 };
 
+const renderTriggerFolder = (entry: unknown): ReactNode =>
+  isChannel(entry) ? <Folder channel={entry} /> : undefined;
+
+const withPaths = (query: ListQuery | null | undefined): ListQuery | null =>
+  query === null ? null : { ...query, includePath: true };
+
 const createHaulPreviewRenderer =
   (client: Client | null) =>
   (entry: unknown): ReactNode =>
@@ -71,12 +83,15 @@ const createHaulPreviewRenderer =
 const TRIGGER_CLASS = CSS.BE("channel", "trigger");
 
 // A caller's trigger props add to the defaults, so the trigger keeps its icon and mark.
+// A dropped channel that the cache cannot match stays droppable.
 const withDefaults = <P extends { className?: string }>(
   client: Client | null,
+  matches: UseListReturn["matches"],
   props?: P,
 ) => ({
   renderIcon: renderTriggerIcon,
   renderHaulPreview: createHaulPreviewRenderer(client),
+  canDropItem: ({ key }: Haul.Item) => matches(key as channel.Key) !== false,
   ...props,
   className: CSS.cls(TRIGGER_CLASS, props?.className),
 });
@@ -88,8 +103,8 @@ export const SelectMultiple = ({
   ...rest
 }: SelectMultipleProps): ReactElement => {
   const client = Synnax.use();
-  const { data, getItem, subscribe, status, more, search } = useList({
-    query,
+  const { data, getItem, subscribe, status, more, search, matches } = useList({
+    query: withPaths(query),
     filter,
   });
   return (
@@ -99,7 +114,7 @@ export const SelectMultiple = ({
       onSearch={search}
       status={status}
       icon={<Icon.Channel />}
-      triggerProps={withDefaults(client, triggerProps)}
+      triggerProps={withDefaults(client, matches, triggerProps)}
       {...rest}
       resourceName="channel"
       data={data}
@@ -126,8 +141,8 @@ export const SelectSingle = ({
   ...rest
 }: SelectSingleProps): ReactElement => {
   const client = Synnax.use();
-  const { data, getItem, subscribe, status, more, search } = useList({
-    query,
+  const { data, getItem, subscribe, status, more, search, matches } = useList({
+    query: withPaths(query),
     filter,
   });
   return (
@@ -137,7 +152,10 @@ export const SelectSingle = ({
       status={status}
       haulType={HAUL_TYPE}
       icon={<Icon.Channel />}
-      triggerProps={withDefaults(client, triggerProps)}
+      triggerProps={{
+        renderEndContent: renderTriggerFolder,
+        ...withDefaults(client, matches, triggerProps),
+      }}
       {...rest}
       data={data}
       getItem={getItem}

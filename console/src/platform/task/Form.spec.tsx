@@ -7,18 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, rack, type Synnax, task } from "@synnaxlabs/client";
+import { device, NotFoundError, rack, type Synnax, task } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
 } from "@synnaxlabs/client/testutil";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { type Status } from "@synnaxlabs/lyra/status";
-import { deep, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import type { Status } from "@synnaxlabs/lyra/status";
+import { deep, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { type FC } from "react";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  act,
+  fireEvent,
+  getConfig,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import type { FC } from "react";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 
 import { createTestSink } from "@/platform/analytics/testutil";
@@ -26,11 +33,13 @@ import { Task } from "@/platform/task";
 import {
   awaitCommand,
   clickDeploy,
+  clickRedeploy,
   commitFieldInput,
   createTaskStatus,
   renderTaskFormTab,
   reportTaskRunning,
 } from "@/platform/task/testutil";
+import { Session } from "@/session";
 import { findIconButton } from "@/testutil";
 
 const path = deep.path<Task.Values<typeof schemas>>();
@@ -54,6 +63,9 @@ const DeviceProbe: FC = () => (
   <div>{`device:${PForm.useFieldValue(path.config.device)}`}</div>
 );
 DeviceProbe.displayName = "DeviceProbe";
+
+const DeviceField: FC = () => <PForm.Field path={path.config.device} />;
+DeviceField.displayName = "DeviceField";
 
 interface MakeRendererParams {
   showControls?: boolean;
@@ -98,13 +110,31 @@ const findNameInput = (): HTMLInputElement => {
   return input;
 };
 
+// Unique keys, since the Core keeps the devices of an earlier run.
+const DEVICES = {
+  dev: uniqueName("dev"),
+  valid: uniqueName("valid"),
+  filled: uniqueName("filled"),
+  remote: uniqueName("remote"),
+};
+
+const DeviceStatusProbe: FC = () => {
+  const { status, onChange } = PForm.useField(path.config.device);
+  return (
+    <button
+      onClick={() => onChange(DEVICES.dev)}
+    >{`device-status:${status.message}`}</button>
+  );
+};
+DeviceStatusProbe.displayName = "DeviceStatusProbe";
+
 describe("wrapForm", () => {
   // The Core refuses a config that names a device it does not hold.
   beforeAll(async () => {
     const client = createTestClient();
     const rack = await client.racks.create({ name: uniqueName("rack") });
     await client.devices.create(
-      ["dev", "valid", "filled", "remote"].map((key) => ({
+      Object.values(DEVICES).map((key) => ({
         key,
         name: key,
         rack: rack.key,
@@ -163,7 +193,9 @@ describe("wrapForm", () => {
     });
     expect(screen.queryByText(/updating task|updated task/iu)).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Start" }).getAttribute("aria-disabled"),
+      screen
+        .getByRole("button", { name: "Deploy and start" })
+        .getAttribute("aria-disabled"),
     ).toBeNull();
   });
 
@@ -217,16 +249,6 @@ describe("wrapForm", () => {
   });
 
   describe("deploy validation gate", () => {
-    const DeviceStatusProbe: FC = () => {
-      const { status, onChange } = PForm.useField(path.config.device);
-      return (
-        <button
-          onClick={() => onChange("dev")}
-        >{`device-status:${status.message}`}</button>
-      );
-    };
-    DeviceStatusProbe.displayName = "DeviceStatusProbe";
-
     const requiredDeviceZ = schemas.config.extend({
       device: z.string().min(1, "Device is required"),
     });
@@ -291,8 +313,6 @@ describe("wrapForm", () => {
     });
 
     it("should leave an error to the field that shows it", async () => {
-      const DeviceField: FC = () => <PForm.Field path={path.config.device} />;
-      DeviceField.displayName = "DeviceField";
       const client = createTestClient();
       const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
       const statuses: Status.NotificationSpec[] = [];
@@ -330,7 +350,7 @@ describe("wrapForm", () => {
       const client = createTestClient();
       const draft = await client.tasks.create({
         ...INITIAL_VALUES,
-        config: { device: "dev", channels: [{ key: "ch1", disabled: false }] },
+        config: { device: DEVICES.dev, channels: [{ key: "ch1", disabled: false }] },
         rack: 0,
       });
       const Renderer = createRenderer({
@@ -489,7 +509,9 @@ describe("wrapForm", () => {
         return (
           <>
             <button onClick={() => set<unknown>(path.config.device, 5)}>invalid</button>
-            <button onClick={() => set(path.config.device, "valid")}>valid</button>
+            <button onClick={() => set(path.config.device, DEVICES.valid)}>
+              valid
+            </button>
           </>
         );
       };
@@ -513,7 +535,7 @@ describe("wrapForm", () => {
       await act(async () => fireEvent.click(screen.getByText("valid")));
       await clickDeploy(container);
       await waitFor(() => expect(onConfigure).toHaveBeenCalledOnce());
-      expect(onConfigure.mock.calls[0][1]).toMatchObject({ device: "valid" });
+      expect(onConfigure.mock.calls[0][1]).toMatchObject({ device: DEVICES.valid });
     });
 
     it("should keep a deploy error after an edit to another field", async () => {
@@ -691,7 +713,10 @@ describe("wrapForm", () => {
       const client = createTestClient();
       const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
       const Renderer = createRenderer({
-        onConfigure: async (_client, config) => [{ ...config, device: "filled" }, 0],
+        onConfigure: async (_client, config) => [
+          { ...config, device: DEVICES.filled },
+          0,
+        ],
       });
       const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
       try {
@@ -702,7 +727,7 @@ describe("wrapForm", () => {
         await clickDeploy(container);
         const cmd = await awaitCommand(streamer, draft.key);
         const updated = await createTestClient().tasks.retrieve({ key: draft.key });
-        expect(updated.config).toMatchObject({ device: "filled" });
+        expect(updated.config).toMatchObject({ device: DEVICES.filled });
         expect(cmd.configHash).toBe(updated.configHash);
       } finally {
         streamer.close();
@@ -714,16 +739,19 @@ describe("wrapForm", () => {
       const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
       const other = createTestClient();
       await other.tasks.retrieve({ key: draft.key });
+      // A wait in onConfigure can overlap the act of the deploy click and leave the act
+      // environment on, so the spec waits for the form outside onConfigure.
+      const shown = Promise.withResolvers<void>();
       const Renderer = createRenderer({
         Form: DeviceProbe,
         onConfigure: async (_client, config) => {
           expect(
             await other.tasks.dispatch(
               draft.key,
-              task.set({ path: ["config", "device"], value: "remote" }),
+              task.set({ path: ["config", "device"], value: DEVICES.remote }),
             ),
           ).toBe(true);
-          await screen.findByText("device:remote");
+          await shown.promise;
           return [config, 0];
         },
       });
@@ -734,9 +762,11 @@ describe("wrapForm", () => {
           taskKey: draft.key,
         });
         await clickDeploy(container);
+        await screen.findByText(`device:${DEVICES.remote}`);
+        shown.resolve();
         const cmd = await awaitCommand(streamer, draft.key);
         const updated = await createTestClient().tasks.retrieve({ key: draft.key });
-        expect(updated.config).toMatchObject({ device: "remote" });
+        expect(updated.config).toMatchObject({ device: DEVICES.remote });
         expect(cmd.configHash).toBe(updated.configHash);
       } finally {
         streamer.close();
@@ -788,7 +818,12 @@ describe("wrapForm", () => {
       expect(onConfigure).not.toHaveBeenCalled();
     });
 
-    it("should start again after a start that got no response", async () => {
+    it("should start again after a start that got no response", async ({ signal }) => {
+      // Vitest goes on to the next spec while a timed-out body keeps running, so the
+      // restore registers first and the body stops before it would fake the clock.
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const client = createTestClient();
       const running = await client.racks.create({ name: uniqueName("rack") });
       const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: running.key });
@@ -803,32 +838,43 @@ describe("wrapForm", () => {
           details: { running: true },
         });
       await beat();
+      // Cleanup runs even when the test times out, so a hung test leaves no fake
+      // clock or heartbeat behind for the tests after it.
       const heartbeat = setInterval(() => void beat(), 1000);
+      onTestFinished(() => clearInterval(heartbeat));
       const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
-      vi.useFakeTimers({
-        toFake: ["setTimeout", "clearTimeout"],
-        shouldAdvanceTime: true,
+      onTestFinished(() => streamer.close());
+      const { container } = await renderTaskFormTab(createRenderer(), {
+        client,
+        taskKey: draft.key,
       });
-      try {
-        const { container } = await renderTaskFormTab(createRenderer(), {
-          client,
-          taskKey: draft.key,
-        });
-        await clickDeploy(container);
-        await awaitCommand(streamer, draft.key);
-        await screen.findByText("Sending start command");
-        await act(
-          async () =>
-            await vi.advanceTimersByTimeAsync(TimeSpan.seconds(10).milliseconds),
-        );
-        await screen.findByText("No response to the start command");
-        await clickDeploy(container);
-        expect((await awaitCommand(streamer, draft.key)).type).toBe("start");
-      } finally {
-        vi.useRealTimers();
-        clearInterval(heartbeat);
-        streamer.close();
-      }
+      const start = await waitFor(() => {
+        const b = within(container).getByRole("button", { name: "Deploy and start" });
+        if (b.getAttribute("aria-disabled") === "true")
+          throw new Error("start button is disabled");
+        return b;
+      });
+      if (signal.aborted) return;
+      // The command wait starts on real timers, so it still times out by itself.
+      const sent = awaitCommand(streamer, draft.key);
+      // Only the start's reply timer runs on the fake clock. vi.waitFor moves the
+      // clock with each check, so no wait depends on how fast a busy runner ticks.
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      await act(async () => fireEvent.click(start));
+      await sent;
+      await vi.waitFor(() => screen.getByText("Sending start command"), {
+        timeout: getConfig().asyncUtilTimeout,
+      });
+      await act(
+        async () =>
+          await vi.advanceTimersByTimeAsync(TimeSpan.seconds(10).milliseconds),
+      );
+      await vi.waitFor(() => screen.getByText("No response to the start command"), {
+        timeout: getConfig().asyncUtilTimeout,
+      });
+      vi.useRealTimers();
+      await clickDeploy(container);
+      expect((await awaitCommand(streamer, draft.key)).type).toBe("start");
     });
 
     it("should start a task whose status fails its status data schema", async () => {
@@ -908,7 +954,7 @@ describe("wrapForm", () => {
         await screen.findByText("Configuring task");
         expect(
           within(container)
-            .getByRole("button", { name: "Start" })
+            .getByRole("button", { name: "Deploy and start" })
             .getAttribute("aria-disabled"),
         ).toBe("true");
         release();
@@ -917,6 +963,205 @@ describe("wrapForm", () => {
       } finally {
         streamer.close();
       }
+    });
+  });
+
+  describe("deploy failure", () => {
+    const failConfigure = async (): Promise<never> => {
+      throw new Error("The device has no port 7");
+    };
+    const failing = createRenderer({ onConfigure: failConfigure });
+
+    it("should show a failed start in the footer until the task status changes", async () => {
+      const client = createTestClient();
+      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const { container } = await renderTaskFormTab(failing, {
+        client,
+        taskKey: draft.key,
+      });
+      await clickDeploy(container);
+      await screen.findByText("Failed to start task");
+      expect(screen.getByText("The device has no port 7")).toBeTruthy();
+      await reportTaskRunning(client, draft);
+      await screen.findByText("Running smoothly");
+      expect(screen.queryByText("Failed to start task")).toBeNull();
+    });
+
+    it("should clear a failed start from the footer once the config it tried changes", async () => {
+      const client = createTestClient();
+      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const Renderer = createRenderer({
+        Form: DeviceStatusProbe,
+        onConfigure: failConfigure,
+      });
+      const { container } = await renderTaskFormTab(Renderer, {
+        client,
+        taskKey: draft.key,
+      });
+      await clickDeploy(container);
+      await screen.findByText("Failed to start task");
+      await act(async () => screen.getByText("device-status:").click());
+      await waitFor(async () => {
+        const updated = await client.tasks.retrieve({ key: draft.key });
+        expect(updated.configHash).not.toBe(draft.configHash);
+      });
+      await waitFor(() =>
+        expect(screen.queryByText("Failed to start task")).toBeNull(),
+      );
+    });
+
+    it("should keep a failed start in the footer through a rename", async () => {
+      const client = createTestClient();
+      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const { container } = await renderTaskFormTab(failing, {
+        client,
+        taskKey: draft.key,
+      });
+      await clickDeploy(container);
+      await screen.findByText("Failed to start task");
+      await act(async () => commitFieldInput(findNameInput(), "Renamed Test Task"));
+      await waitFor(async () => {
+        const updated = await client.tasks.retrieve({ key: draft.key });
+        expect(updated.name).toBe("Renamed Test Task");
+      });
+      // The form reads the Core's echo of the rename before the footer is checked.
+      await act(async () => await client.tasks.settled(draft.key));
+      expect(screen.getByText("Failed to start task")).toBeTruthy();
+    });
+
+    // The footer shows a failed start, so a toast would cover the footer that shows it.
+    it("should toast a failed start only while its task is not shown", async () => {
+      let attempts = 0;
+      const counted = createRenderer({
+        onConfigure: async () => {
+          attempts += 1;
+          throw new Error(`The device has no port ${attempts}`);
+        },
+      });
+      const client = createTestClient();
+      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const statuses: Status.NotificationSpec[] = [];
+      const { container, store, panelKey, tabKey } = await renderTaskFormTab(counted, {
+        client,
+        taskKey: draft.key,
+        onStatuses: (next) => {
+          statuses.length = 0;
+          statuses.push(...next);
+        },
+      });
+      act(() => {
+        store.dispatch(
+          Session.Panel.internalSelectTab({ key: panelKey, tabKey, otherTabKeys: [] }),
+        );
+      });
+      await clickDeploy(container);
+      await screen.findByText("The device has no port 1");
+      act(() => {
+        store.dispatch(Session.Panel.clearSelected({}));
+      });
+      await clickDeploy(container);
+      await waitFor(() =>
+        expect(statuses).toContainEqual(
+          expect.objectContaining({ description: "The device has no port 2" }),
+        ),
+      );
+      expect(statuses).not.toContainEqual(
+        expect.objectContaining({ description: "The device has no port 1" }),
+      );
+    });
+
+    it("should toast a failed start when the shown check fails", async () => {
+      const client = createTestClient();
+      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const statuses: Status.NotificationSpec[] = [];
+      const { container, store } = await renderTaskFormTab(failing, {
+        client,
+        taskKey: draft.key,
+        onStatuses: (next) => {
+          statuses.length = 0;
+          statuses.push(...next);
+        },
+      });
+      // The Core does not have this panel, so the check fails.
+      act(() => {
+        store.dispatch(Session.Panel.select({ key: uuid.create() }));
+      });
+      const printError = vi.spyOn(console, "error").mockImplementation(() => {});
+      await clickDeploy(container);
+      await waitFor(() =>
+        expect(statuses).toContainEqual(
+          expect.objectContaining({
+            message: "Failed to start task",
+            description: "The device has no port 7",
+          }),
+        ),
+      );
+      expect(printError).toHaveBeenCalledWith(
+        `failed to check if task ${draft.key} shows`,
+        expect.any(NotFoundError),
+      );
+      printError.mockRestore();
+    });
+
+    it("should say that a failed redeploy leaves the last deployed config running", async () => {
+      const client = createTestClient();
+      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      const statuses: Status.NotificationSpec[] = [];
+      await renderTaskFormTab(failing, {
+        client,
+        taskKey: draft.key,
+        onStatuses: (next) => {
+          statuses.length = 0;
+          statuses.push(...next);
+        },
+      });
+      await reportTaskRunning(client, draft, "stale");
+      await clickRedeploy();
+      await screen.findByText("Failed to deploy changes");
+      expect(
+        screen.getByText(
+          "The task still runs its last deployed config. The device has no port 7",
+        ),
+      ).toBeTruthy();
+      expect(statuses).toContainEqual(
+        expect.objectContaining({
+          name: "New Test Task",
+          message: "Failed to deploy changes",
+          description: "The device has no port 7",
+        }),
+      );
+    });
+
+    it("should clear a failed deploy from the footer on the next deploy", async () => {
+      const client = createTestClient();
+      const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
+      let offline = false;
+      const Renderer = createRenderer({
+        Form: DeviceField,
+        deployConfigZ: schemas.config.check(({ value, issues }) => {
+          if (!offline) return;
+          issues.push({
+            code: "custom",
+            message: "Device is offline",
+            path: ["device"],
+            input: value,
+          });
+        }),
+        onConfigure: async () => {
+          throw new Error("The device has no port 7");
+        },
+      });
+      const { container } = await renderTaskFormTab(Renderer, {
+        client,
+        taskKey: draft.key,
+      });
+      await clickDeploy(container);
+      await screen.findByText("Failed to start task");
+      offline = true;
+      await clickDeploy(container);
+      await screen.findByText("Device is offline");
+      await act(async () => {});
+      expect(screen.queryByText("Failed to start task")).toBeNull();
     });
   });
 });

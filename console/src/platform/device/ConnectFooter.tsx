@@ -12,18 +12,20 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
+import type { Rack } from "@/platform/rack";
 
 export interface ConnectFooterProps {
-  /** The result of {@link useBlockedReason}. A reason blocks Connect. */
-  reason: string | null;
+  /** The result of `Rack.useBlockedReason`. A reason blocks Connect. */
+  reason: Rack.BlockedReason | null;
   variant: status.Variant;
   message?: string;
   onConnect: () => void;
+  onCancel: () => void;
   onBack?: () => void;
 }
 
@@ -32,14 +34,16 @@ export const ConnectFooter = ({
   variant,
   message,
   onConnect,
+  onCancel,
   onBack,
 }: ConnectFooterProps): ReactElement => {
   const busy = variant === "loading";
   Modals.useBusy(busy);
   let summary: ReactElement | null = null;
-  if (reason != null) summary = <Status.Summary variant="warning" message={reason} />;
+  if (reason != null)
+    summary = <Status.Summary variant="warning" center={false} {...reason} />;
   else if (variant !== "success")
-    summary = <Status.Summary variant={variant} message={message} />;
+    summary = <Status.Summary variant={variant} message={message} center={false} />;
   return (
     <Modal.Footer>
       <Nav.Bar.Start gap="small">
@@ -51,13 +55,21 @@ export const ConnectFooter = ({
         )}
         {summary}
       </Nav.Bar.Start>
-      <Nav.Bar.End>
+      <Nav.Bar.End x align="center">
+        <Button.Button
+          variant="outlined"
+          onClick={onCancel}
+          disabled={busy}
+          shortcut={Shortcut.CANCEL_COMMAND}
+        >
+          Cancel
+        </Button.Button>
         <Button.Button
           status={status.keepVariants(variant, "loading")}
           onClick={onConnect}
           variant="filled"
-          trigger={Triggers.SAVE}
-          triggerIndicator
+          command={Shortcut.SUBMIT_COMMAND}
+          shortcut
           disabled={reason != null}
         >
           Connect

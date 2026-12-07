@@ -11,8 +11,11 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from itertools import pairwise
+from pathlib import Path
 from typing import Any
 
 from review import render
@@ -67,7 +70,7 @@ THREAD_NODES = (
 )
 
 
-COMMAND = re.compile(r"@sedosaur\s+dismiss\b", re.I)
+COMMAND = re.compile(r"@sedosaur\s+dismiss\b", re.IGNORECASE)
 """The reply on the thread of a finding that dismisses it."""
 WRITE = {"admin", "write"}
 """The repository permissions that can dismiss a finding. GitHub reports maintain as
@@ -76,24 +79,72 @@ AGENTS = frozenset({"synnax-claude-code", "synnax-codex"})
 """The logins of the agents whose rebuttals the bot judges."""
 DISMISSED = "Every finding of the review is dismissed or withdrawn."
 SETTLED = "The review of {head} finds this fixed: {reason}"
+DROPPED = "The pull request no longer holds this commit. Review its new head."
 ANSWER_START = "<!-- sedosaur_answer "
 ANSWER_END = " -->"
 # The REST fields of a comment, in the shape that GraphQL serves.
-_FIXED = re.compile(r"(?:\*agent reply\.\*\s*)?fixed (?:in|by)\b", re.I)
+_FIXED = re.compile(r"(?:\*agent reply\.\*\s*)?fixed (?:in|by)\b", re.IGNORECASE)
 _COMMENT = (
-    "{id, login: .user.login, author: {__typename: .user.type, login: .user.login}, "
-    "body}"
+    "{id, login: .user.login, author: {__typename: .user.type, login: (.user.login | "
+    'rtrimstr("[bot]"))}, body}'
 )
+_MENTION = re.compile(r"@sedosaur\b", re.IGNORECASE)
 
 _SUMMARY = re.compile(
-    f"{re.escape(render.SUMMARY_START)}.*?{re.escape(render.SUMMARY_END)}", re.S
+    f"{re.escape(render.SUMMARY_START)}.*?{re.escape(render.SUMMARY_END)}", re.DOTALL
 )
 
 
-def gh(*args: str, stdin: str | None = None) -> str:
-    return subprocess.run(
-        ["gh", *args], input=stdin, stdout=subprocess.PIPE, text=True, check=True
-    ).stdout
+_GH_API = Path(__file__).resolve().parents[1] / "gh_api.sh"
+_REPEATABLE = {"GET", "PATCH", "PUT"}
+_FIELDS = {"-f", "-F", "--field", "--raw-field", "--input"}
+
+
+def json_lines(out: str) -> list[Any]:
+    """Parses one JSON value per line of `gh --jq` output. It splits only on newlines,
+    since `str.splitlines` also splits on U+2028 and U+2029, which jq leaves raw inside
+    strings."""
+    return [json.loads(line) for line in out.split("\n") if line]
+
+
+def gh(*args: str, stdin: str | None = None, env: dict[str, str] | None = None) -> str:
+    """Runs `gh` with the given arguments and returns its stdout. A read, a GraphQL
+    query, a PATCH, or a PUT retries a transient failure as `gh_api.sh` does. Any other
+    call runs once: a failed call can still land, so a retry could post twice."""
+    if not _repeatable(args):
+        return _run(["gh", *args], stdin=stdin, env=env)
+    with tempfile.NamedTemporaryFile("w") as body:
+        body.write(stdin or "")
+        body.flush()
+        # Each attempt reads the body again, and stdin is empty after the first.
+        rest = [
+            body.name if (prev, a) == ("--input", "-") else a
+            for prev, a in pairwise(args)
+        ]
+        return _run([str(_GH_API), *rest], stdin=None, env=env)
+
+
+def _run(cmd: list[str], *, stdin: str | None, env: dict[str, str] | None) -> str:
+    try:
+        return subprocess.run(
+            cmd, input=stdin, stdout=subprocess.PIPE, text=True, check=True, env=env
+        ).stdout
+    except subprocess.CalledProcessError as e:
+        # gh prints the body of a failed call, which says why, to stdout.
+        print(e.stdout, file=sys.stderr)
+        raise
+
+
+def _repeatable(args: tuple[str, ...]) -> bool:
+    if args[:1] != ("api",):
+        return False
+    if "graphql" in args:
+        return any(a.startswith("query=query") for a in args)
+    method = next((b for a, b in pairwise(args) if a in ("-X", "--method")), None)
+    if method is None:
+        # gh sends a call with fields as a POST.
+        return not _FIELDS.intersection(args)
+    return method.upper() in _REPEATABLE
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -113,20 +164,28 @@ class Target:
 
 
 def post(rec: dict[str, Any], *, target: Target, gh: GH) -> None:
-    """Posts the review of a record, without the findings that someone with write
-    access dismissed or that the bot withdrew. A review with no finding left scores 5,
-    and so does the head when the rest are dismissed or withdrawn while the review
-    posts. Findings on lines of the diff become one review of inline threads, skipping
-    any finding an unresolved thread of the bot already holds. Such a thread gets the
-    finding's new heading when its severity changed, and keeps the rest of its comment.
-    The findings outside the diff go in one comment the bot edits on each review. The
-    check run takes its output before any other write. Then the summary in the pull
-    request body is replaced and the check run completes. Last, while the target is
-    still the head of the pull request, each open thread of the bot whose finding the
-    review marks fixed, and does not report, is resolved with the reason as a reply. A
-    failure there only warns.
+    """Posts the review of a record, without the findings that someone with write access
+    dismissed or that the bot withdrew. A review with no finding left scores 5, and so
+    does the head when the rest are dismissed or withdrawn while the review posts.
+    Findings on lines of the diff become one review of inline threads, and other
+    findings on a file of the diff become file threads, skipping any finding an
+    unresolved thread of the bot already holds. Such a thread gets the finding's new
+    heading when its severity changed, and keeps the rest of its comment. The findings
+    on other files go in one comment the bot edits on each review. The check run takes
+    its output before any other write. Then the summary in the pull request body is
+    replaced and the check run completes. Last, while the target is still the head of
+    the pull request, each open thread of the bot whose finding the review marks fixed,
+    and does not report, is resolved with the reason as a reply. A failure there only
+    warns. When a force push dropped the target from the pull request, GitHub takes no
+    thread on it, so the check run completes as neutral and nothing else is written.
     """
     t = target
+    if _dropped(t, gh):
+        print(f"::notice::A force push dropped {t.head}, so its review is not posted.")
+        output = {"title": "A force push dropped this commit", "summary": DROPPED}
+        done = {"status": "completed", "conclusion": "neutral", "output": output}
+        write(gh, "PATCH", f"repos/{t.repo}/check-runs/{t.check_run}", done)
+        return
     review = parse(rec["review"])
     found = threads(t, gh)
     can = authority(t, gh)
@@ -134,21 +193,25 @@ def post(rec: dict[str, Any], *, target: Target, gh: GH) -> None:
     reported = {(f.path, render.title(render.heading(f))) for f in review.findings}
     review = _drop(review, gone)
     run = f"repos/{t.repo}/check-runs/{t.check_run}"
+    output = render.check(review)
     # The summary links the check run, so its output lands first.
-    write(gh, "PATCH", run, {"output": render.check(review)})
+    write(gh, "PATCH", run, {"output": output})
     blob = f"https://github.com/{t.repo}/blob/{t.head}"
     diff = _diff_lines(t, gh)
-    inline = [f for f in review.findings if set(f.lines) <= diff.get(f.path, set())]
+    # GitHub threads only the files of the diff. A finding on another file goes in the
+    # outside comment, which takes no rebuttal.
+    threaded = [f for f in review.findings if f.path in diff]
     posted = {(th.path, th.title): th for th in found if not th.resolved}
-    fresh = [f for f in inline if (f.path, f.title) not in posted]
-    for f in inline:
+    fresh = [f for f in threaded if (f.path, f.title) not in posted]
+    inline = [f for f in fresh if set(f.lines) <= diff[f.path]]
+    for f in threaded:
         th = posted.get((f.path, f.title))
         if th is not None and th.heading != render.heading(f):
             body = render.heading(f) + th.body[len(th.heading) :]
             comment = f"repos/{t.repo}/pulls/comments/{th.comment}"
             write(gh, "PATCH", comment, {"body": body})
-    if fresh:
-        comments = [_anchor(f) | {"body": render.comment(f, blob=blob)} for f in fresh]
+    if inline:
+        comments = [_anchor(f) | {"body": render.comment(f, blob=blob)} for f in inline]
         payload = {
             "commit_id": t.head,
             "event": "COMMENT",
@@ -156,7 +219,15 @@ def post(rec: dict[str, Any], *, target: Target, gh: GH) -> None:
             "comments": comments,
         }
         write(gh, "POST", f"repos/{t.repo}/pulls/{t.pr}/reviews", payload)
-    outside = [f for f in review.findings if f not in inline]
+    for f in (f for f in fresh if f not in inline):
+        payload = {
+            "commit_id": t.head,
+            "path": f.path,
+            "subject_type": "file",
+            "body": render.comment(f, blob=blob, located=True),
+        }
+        write(gh, "POST", f"repos/{t.repo}/pulls/{t.pr}/comments", payload)
+    outside = [f for f in review.findings if f not in threaded]
     _upsert_outside(t, gh, render.outside(outside, blob=blob), created=bool(outside))
     message = gh("api", f"repos/{t.repo}/commits/{t.head}", "--jq", ".commit.message")
     body = gh("api", f"repos/{t.repo}/pulls/{t.pr}", "--jq", '.body // ""')
@@ -170,7 +241,10 @@ def post(rec: dict[str, Any], *, target: Target, gh: GH) -> None:
     )
     body = render.splice(body.removesuffix("\n"), block)
     write(gh, "PATCH", f"repos/{t.repo}/pulls/{t.pr}", {"body": body})
-    write(gh, "PATCH", run, {"status": "completed", "conclusion": "success"})
+    # A write without the output clears its text, which the skip, the carry, and a
+    # rescore read.
+    done = {"status": "completed", "conclusion": "success", "output": output}
+    write(gh, "PATCH", run, done)
     try:
         fixed = {
             (f.path, f.title): f.reason
@@ -182,6 +256,14 @@ def post(rec: dict[str, Any], *, target: Target, gh: GH) -> None:
         print(f"::warning::Could not resolve settled threads: {e}", file=sys.stderr)
     if review.findings:
         recheck(t, gh, can)
+
+
+def _dropped(t: Target, gh: GH) -> bool:
+    head = gh("api", f"repos/{t.repo}/pulls/{t.pr}", "--jq", ".head.sha").strip()
+    if head == t.head:
+        return False
+    compare = f"repos/{t.repo}/compare/{t.head}...{head}"
+    return gh("api", compare, "--jq", ".status").strip() not in ("ahead", "identical")
 
 
 def _drop(review: Review, gone: set[tuple[str, str]]) -> Review:
@@ -211,13 +293,16 @@ def write(gh: GH, method: str, path: str, payload: dict[str, Any]) -> None:
 
 
 def _diff_lines(t: Target, gh: GH) -> dict[str, set[int]]:
+    # GitHub checks a thread against the base branch as it is now. The base commit of
+    # the review lags it after a push to the base branch.
+    ref = gh("api", f"repos/{t.repo}/pulls/{t.pr}", "--jq", ".base.ref").strip()
     out = gh(
         "api",
-        f"repos/{t.repo}/compare/{t.base}...{t.head}",
+        f"repos/{t.repo}/compare/{ref}...{t.head}",
         "--jq",
         ".files[] | {filename, patch} | tojson",
     )
-    files = [json.loads(line) for line in out.splitlines() if line]
+    files = json_lines(out)
     return {f["filename"]: _commentable(f["patch"] or "") for f in files}
 
 
@@ -261,8 +346,7 @@ def threads(t: Target, gh: GH) -> list[Thread]:
         THREAD_NODES,
     )
     found: list[Thread] = []
-    for line in out.splitlines():
-        node = json.loads(line)
+    for node in json_lines(out):
         if not node["comments"]:
             continue
         first, *replies = node["comments"]
@@ -350,8 +434,8 @@ def dismissals(
     t: Target, gh: GH, found: list[Thread], can: Authority
 ) -> list[Dismissal]:
     """Returns each finding that someone with write access dismissed, on its thread in
-    the threads or with a comment on the pull request that the bot answered and bound
-    to a finding, and each finding that the bot withdrew and that still holds."""
+    the threads or by its title in a record of the bot, and each finding that the bot
+    withdrew and that still holds."""
     bound = [a for a in answers(t, comments(t, gh)) if "path" in a]
     return (
         dismissed(found, can)
@@ -364,9 +448,9 @@ def dismissals(
 
 
 def answers(t: Target, found: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Returns the record in each of the bot's answers to a dismissal comment, from the
-    comments on the pull request. A record holds the `comment` it answers and, when the
-    comment dismissed a finding, its `path`, `title`, and `reason`."""
+    """Returns the record in each of the bot's answers to a dismissal, from the comments
+    on the pull request. A record of a dismissal holds the `path`, `title`, and `reason`
+    of its finding."""
     return [
         _record(c["body"])
         for c in found
@@ -441,7 +525,7 @@ def blob(t: Target, gh: GH, commit: str, path: str) -> str | None:
 
 
 def answer(record: dict[str, Any], text: str) -> str:
-    """Renders an answer to a dismissal comment that holds a record `answers` reads."""
+    """Renders a comment of the bot that holds a record `answers` reads."""
     # A ">" in a title would end the HTML comment early.
     data = json.dumps(record).replace(">", "\\u003e")
     return f"{ANSWER_START}{data}{ANSWER_END}\n\n{text}"
@@ -490,7 +574,7 @@ def newest(t: Target, gh: GH, commit: str, key: str) -> dict[str, Any] | None:
         "--jq",
         ".check_runs[] | tojson",
     )
-    runs = [json.loads(line) for line in out.splitlines() if line]
+    runs = json_lines(out)
     ours = [r for r in runs if r["app"]["slug"] == t.bot and r["external_id"] == key]
     return max(ours, key=lambda r: r["started_at"], default=None)
 
@@ -532,8 +616,7 @@ def summaries(t: Target, gh: GH) -> list[str]:
         ".data.repository.pullRequest.userContentEdits.nodes[] | tojson",
     )
     blocks: list[str] = []
-    for line in out.splitlines():
-        e = json.loads(line)
+    for e in json_lines(out):
         block = _SUMMARY.search(e["diff"] or "")
         if (e["editor"] or {}).get("login") == t.bot and block is not None:
             blocks.append(block[0])
@@ -563,19 +646,17 @@ def comments(t: Target, gh: GH) -> list[dict[str, Any]]:
         "--jq",
         f".[] | {_COMMENT} | tojson",
     )
-    return [json.loads(s) for s in out.splitlines() if s]
+    return json_lines(out)
 
 
-def issue_comment(t: Target, gh: GH, id: int) -> dict[str, Any] | None:
-    """Returns a comment on the pull request in the shape that GraphQL serves, or None
-    when the comment is on another issue or pull request."""
-    out = gh(
-        "api",
-        f"repos/{t.repo}/issues/comments/{id}",
-        "--jq",
-        f'select(.issue_url | endswith("/issues/{t.pr}")) | {_COMMENT} | tojson',
-    )
-    return json.loads(out) if out.strip() else None
+def replies(t: Target, gh: GH, can: Authority) -> list[dict[str, Any]]:
+    """Returns each comment on the pull request that mentions the bot outside a quote,
+    from someone with write access or an agent, oldest first."""
+    return [
+        c
+        for c in comments(t, gh)
+        if _MENTION.search(_unquoted(c["body"])) and trusted(c, can)
+    ]
 
 
 def _outside(t: Target, gh: GH) -> dict[str, Any] | None:
@@ -609,7 +690,7 @@ def recheck(t: Target, gh: GH, can: Authority) -> None:
 
 def rescore(t: Target, gh: GH, found: list[Thread], key: str, can: Authority) -> bool:
     """Scores the head 5/5 in a new check run when every finding of its newest review is
-    dismissed by someone with write access, in the threads or in answered comments, or
+    dismissed by someone with write access, in the threads or in the bot's records, or
     withdrawn by the bot. Returns whether it did.
 
     :param key: The external ID of the review's check run, `<pr>:<base ref>`.

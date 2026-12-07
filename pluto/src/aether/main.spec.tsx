@@ -35,13 +35,13 @@ class ExampleLeaf extends aether.Leaf<typeof exampleProps> {
   updatef = vi.fn();
   deletef = vi.fn();
 
-  schema = exampleProps;
+  override schema = exampleProps;
 
-  afterUpdate(): void {
+  override afterUpdate(): void {
     this.updatef();
   }
 
-  afterDelete(): void {
+  override afterDelete(): void {
     this.deletef();
   }
 }
@@ -52,13 +52,13 @@ class ExampleComposite extends aether.Composite<typeof exampleProps, ExampleLeaf
 
   static readonly TYPE = "ExampleComposite";
 
-  schema = exampleProps;
+  override schema = exampleProps;
 
-  afterUpdate(): void {
+  override afterUpdate(): void {
     this.updatef();
   }
 
-  afterDelete(): void {
+  override afterDelete(): void {
     this.deletef();
   }
 }
@@ -81,8 +81,8 @@ class InvokeLeaf
   implements aether.HandlersFromSchema<typeof invokeMethodsSchema>
 {
   static readonly TYPE = "InvokeLeaf";
-  schema = exampleProps;
-  methods = invokeMethodsSchema;
+  override schema = exampleProps;
+  override methods = invokeMethodsSchema;
   fireAndForgetSpy = vi.fn();
   getValueSpy = vi.fn(() => 42);
   throwErrorSpy = vi.fn(() => {
@@ -114,8 +114,8 @@ class InvokeLeaf
       this.slowEchoResolvers.push(() => resolve(n));
     });
   }
-  afterUpdate(): void {}
-  afterDelete(): void {}
+  override afterUpdate(): void {}
+  override afterDelete(): void {}
 }
 
 const multiProps = z.object({
@@ -125,16 +125,16 @@ const multiProps = z.object({
 
 class MultiLeaf extends aether.Leaf<typeof multiProps> {
   static readonly TYPE = "MultiLeaf";
-  schema = multiProps;
-  afterUpdate(): void {}
-  afterDelete(): void {}
+  override schema = multiProps;
+  override afterUpdate(): void {}
+  override afterDelete(): void {}
 }
 
 class EchoOnUpdateLeaf extends aether.Leaf<typeof exampleProps> {
   static readonly TYPE = "EchoOnUpdateLeaf";
-  schema = exampleProps;
+  override schema = exampleProps;
   private echoed = false;
-  afterUpdate(): void {
+  override afterUpdate(): void {
     if (this.echoed) return;
     this.echoed = true;
     // Defer the push so it lands outside the synchronous mock-worker round- trip — the
@@ -143,16 +143,16 @@ class EchoOnUpdateLeaf extends aether.Leaf<typeof exampleProps> {
     // "outside the current render" which is what this fixture exists to exercise.
     queueMicrotask(() => this.setState({ x: this.state.x + 1 }));
   }
-  afterDelete(): void {}
+  override afterDelete(): void {}
 }
 
 class ErrorOnUpdateLeaf extends aether.Leaf<typeof exampleProps> {
   static readonly TYPE = "ErrorOnUpdateLeaf";
-  schema = exampleProps;
-  afterUpdate(): void {
+  override schema = exampleProps;
+  override afterUpdate(): void {
     throw new Error("ErrorOnUpdateLeaf afterUpdate failure");
   }
-  afterDelete(): void {}
+  override afterDelete(): void {}
 }
 
 const REGISTRY: aether.ComponentRegistry = {
@@ -223,34 +223,32 @@ class ErrorBoundary extends Component<
   PropsWithChildren<{ captured: CapturedError; fallback?: ReactNode }>,
   { hasError: boolean }
 > {
-  state = { hasError: false };
+  override state = { hasError: false };
   static getDerivedStateFromError() {
     return { hasError: true };
   }
-  componentDidCatch(error: Error): void {
+  override componentDidCatch(error: Error): void {
     this.props.captured.current = error;
   }
-  render(): ReactNode {
+  override render(): ReactNode {
     if (this.state.hasError) return this.props.fallback ?? null;
     return this.props.children;
   }
 }
 
+/** A leaf that only registers itself with the initial state `{ x: 0 }`. */
+const MinimalLeaf = (): null => {
+  Aether.use({ type: ExampleLeaf.TYPE, schema: exampleProps, initialState: { x: 0 } });
+  return null;
+};
+
 describe("Aether Main", () => {
   describe("leaf", () => {
     it("should set the initial state correctly", async () => {
       const [Provider, root] = await newProvider();
-      const ExampleLeafC = () => {
-        Aether.use({
-          type: ExampleLeaf.TYPE,
-          schema: exampleProps,
-          initialState: { x: 0 },
-        });
-        return null;
-      };
       render(
         <Provider>
-          <ExampleLeafC />
+          <MinimalLeaf />
         </Provider>,
       );
       await waitFor(() => expect(root.children.length).toBe(1));
@@ -285,17 +283,9 @@ describe("Aether Main", () => {
     });
     it("should trigger afterDelete on unmount", async () => {
       const [Provider, root] = await newProvider();
-      const ExampleLeafC = () => {
-        Aether.use({
-          type: ExampleLeaf.TYPE,
-          schema: exampleProps,
-          initialState: { x: 0 },
-        });
-        return null;
-      };
       const { unmount } = render(
         <Provider>
-          <ExampleLeafC />
+          <MinimalLeaf />
         </Provider>,
       );
       await waitFor(() => expect(root.children.length).toBe(1));
@@ -1810,20 +1800,12 @@ describe("Aether Main", () => {
         if (!resolved) throw gate;
         return null;
       };
-      const Leaf = () => {
-        Aether.use({
-          type: ExampleLeaf.TYPE,
-          schema: exampleProps,
-          initialState: { x: 0 },
-        });
-        return null;
-      };
       render(
         <Provider>
           <Suspense fallback={null}>
-            <Leaf />
-            <Leaf />
-            <Leaf />
+            <MinimalLeaf />
+            <MinimalLeaf />
+            <MinimalLeaf />
             <Suspender />
           </Suspense>
         </Provider>,
@@ -1867,21 +1849,13 @@ describe("Aether Main", () => {
         },
         handle: (handler) => mainSide.handle(handler),
       };
-      const Leaf = () => {
-        Aether.use({
-          type: ExampleLeaf.TYPE,
-          schema: exampleProps,
-          initialState: { x: 0 },
-        });
-        return null;
-      };
       render(
         <Aether.Provider worker={counted}>
-          <Leaf />
-          <Leaf />
-          <Leaf />
-          <Leaf />
-          <Leaf />
+          <MinimalLeaf />
+          <MinimalLeaf />
+          <MinimalLeaf />
+          <MinimalLeaf />
+          <MinimalLeaf />
         </Aether.Provider>,
       );
       await waitFor(() => expect(root.children.length).toBe(5));
@@ -1901,14 +1875,6 @@ describe("Aether Main", () => {
         },
         handle: (handler) => mainSide.handle(handler),
       };
-      const Leaf = () => {
-        Aether.use({
-          type: ExampleLeaf.TYPE,
-          schema: exampleProps,
-          initialState: { x: 0 },
-        });
-        return null;
-      };
       const Nested = () => {
         const [{ path }] = Aether.use({
           type: ExampleComposite.TYPE,
@@ -1917,7 +1883,7 @@ describe("Aether Main", () => {
         });
         return (
           <Aether.Composite path={path}>
-            <Leaf />
+            <MinimalLeaf />
           </Aether.Composite>
         );
       };

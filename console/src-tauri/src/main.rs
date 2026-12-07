@@ -15,6 +15,7 @@ mod install;
 mod keychain;
 #[cfg(target_os = "macos")]
 mod mouse;
+mod oidc;
 #[cfg(feature = "desktop")]
 mod supervisor;
 #[cfg(not(feature = "desktop"))]
@@ -22,6 +23,7 @@ mod updater;
 
 use tauri::Manager;
 
+use tauri_plugin_prevent_default::Flags;
 use tauri_plugin_prevent_default::KeyboardShortcut;
 use tauri_plugin_prevent_default::ModifierKey::MetaKey;
 
@@ -34,6 +36,7 @@ fn main() {
         unsafe { std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1") };
     }
     let prevent = tauri_plugin_prevent_default::Builder::new()
+        .with_flags(Flags::all().difference(Flags::FOCUS_MOVE))
         .shortcut(KeyboardShortcut::with_modifiers("W", &[MetaKey]))
         .build();
     let builder = tauri::Builder::default();
@@ -45,6 +48,8 @@ fn main() {
         #[cfg(target_os = "macos")]
         mouse::mouse_release,
         updater::updater_check,
+        oidc::oidc_listen,
+        oidc::oidc_wait,
     ]);
     #[cfg(feature = "desktop")]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -53,6 +58,8 @@ fn main() {
         keychain::keychain_delete,
         #[cfg(target_os = "macos")]
         mouse::mouse_release,
+        oidc::oidc_listen,
+        oidc::oidc_wait,
         supervisor::commands::supervisor_status,
         supervisor::commands::supervisor_history,
         supervisor::commands::supervisor_restart,
@@ -73,6 +80,8 @@ fn main() {
     #[cfg(target_os = "linux")]
     let builder = builder.plugin(desktop::webkit::init());
     builder
+        .manage(oidc::Loopback::default())
+        .manage(keychain::Lock::default())
         .plugin(prevent)
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             #[cfg(feature = "desktop")]

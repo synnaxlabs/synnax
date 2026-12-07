@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -38,7 +39,7 @@ var _ = Describe("SecretMigration", func() {
 		names map[uuid.UUID]string
 		// asked holds the keys of each lookup call.
 		asked  [][]uuid.UUID
-		lookup pd.TaskNames
+		lookup config.TaskNames
 	)
 	BeforeEach(func() {
 		db = DeferClose(gorp.Wrap(memkv.New()))
@@ -68,7 +69,11 @@ var _ = Describe("SecretMigration", func() {
 		GinkgoHelper()
 		MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		secrets = secrettestutil.OpenService(ctx, db)
-		svc = MustOpen(pd.OpenService(ctx, pd.ServiceConfig{DB: db, Secret: secrets}))
+		svc = MustOpen(pd.OpenService(ctx, pd.ServiceConfig{
+			DB:     db,
+			Secret: secrets,
+			Rack:   secrettestutil.CoreRack,
+		}))
 	}
 	run := func(ctx SpecContext) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {

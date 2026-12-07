@@ -9,6 +9,8 @@
 
 """Test user registration and management via Console UI."""
 
+from uuid import UUID
+
 from console.case import ConsoleCase
 from x import random_name
 
@@ -60,16 +62,16 @@ class UserRegister(ConsoleCase):
         permissions.
         """
         self.log("Logging in as changed user to verify permissions")
-        self.console.access.logout()
-        self.console.access.login(username=self.username, password=PASSWORD)
+        self.console.access.log_out()
+        self.console.access.log_in(username=self.username, password=PASSWORD)
 
         self.log("Testing: Engineer can create a project")
         self.console.layout.command_palette("Create project")
         self.console.layout.close_modal(self.console.layout.MODAL_SELECTOR)
 
         self.log("Logging back in as admin")
-        self.console.access.logout()
-        self.console.access.login(username="synnax", password="seldon")
+        self.console.access.log_out()
+        self.console.access.log_in(username="synnax", password="seldon")
 
     def test_rename_user(self) -> None:
         """Rename a user via the context menu on the Users page."""
@@ -88,17 +90,17 @@ class UserRegister(ConsoleCase):
         new_username = f"logintest_{random_name()}"
         self.log(f"Changing username: {self.username} -> {new_username}")
 
-        user = self.client.users.retrieve(username=self.username)
-        self.client.users.change_username(user.key, new_username)
+        [password] = self.client.auth.passwords.retrieve(usernames=[self.username])
+        self.client.users.change_username(UUID(password.subject.key), new_username)
         self.username = new_username
 
         self.log("Logging out and logging in with new username")
-        self.console.access.logout()
-        self.console.access.login(username=self.username, password=PASSWORD)
+        self.console.access.log_out()
+        self.console.access.log_in(username=self.username, password=PASSWORD)
 
         self.log("Login succeeded, logging back in as admin")
-        self.console.access.logout()
-        self.console.access.login(username="synnax", password="seldon")
+        self.console.access.log_out()
+        self.console.access.log_in(username="synnax", password="seldon")
 
     def test_delete_user(self) -> None:
         """Delete a user via the context menu on the Users page."""

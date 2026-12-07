@@ -15,7 +15,6 @@ import os
 import threading
 import weakref
 from collections.abc import Callable
-from importlib.metadata import version as _version
 from typing import Self, overload
 
 from urllib3.exceptions import MaxRetryError
@@ -34,15 +33,22 @@ from synnax import (
     control as control_,
     device,
     enumeration,
+    ethercat as ethercat_,
     exceptions,
     framer,
     group,
+    http as http_,
     icd,
     imex as imex_,
+    impact as impact_,
     label,
+    labjack as labjack_,
     license as license_,
     lineplot,
     log,
+    modbus as modbus_,
+    ni as ni_,
+    opcua as opcua_,
     panel,
     project,
     rack,
@@ -50,10 +56,14 @@ from synnax import (
     resource,
     schematic,
     secret,
+    serial as serial_,
+    sift as sift_,
     signals as signals_,
     status,
     table,
     task,
+    tcp as tcp_,
+    udp as udp_,
     user,
     view,
 )
@@ -62,6 +72,7 @@ from synnax.exceptions import ValidationError
 from synnax.options import Options
 from synnax.telem import CrudeTimeSpan, TimeSpan
 from synnax.transport import Transport
+from synnax.version import VERSION
 from x.exceptions import Registry
 from x.params import deprecate_positional
 
@@ -165,7 +176,8 @@ class Synnax(framer.Client):
         secure: bool | None = None,
         open_timeout: CrudeTimeSpan = TimeSpan.SECOND * 5,
         read_timeout: CrudeTimeSpan = TimeSpan.SECOND * 5,
-        keep_alive: CrudeTimeSpan = TimeSpan.SECOND * 30,
+        keep_alive: CrudeTimeSpan = TimeSpan.SECOND * 5,
+        keep_alive_timeout: CrudeTimeSpan | None = None,
         max_retries: int = 3,
         instrumentation: Instrumentation = NOOP,
         clock_skew_threshold: TimeSpan = TimeSpan.SECOND,
@@ -184,12 +196,19 @@ class Synnax(framer.Client):
         :param password: Password to authenticate with.
         :param secure: Whether to use TLS when connecting to the Core. None means True
             with a ca_cert, else the choice of the next source. The client verifies the
-            Core's certificate against ca_cert, or the system trust roots when ca_cert
-            is None.
+            Core's certificate against only ca_cert, or against the operating system
+            certificate store when ca_cert is None.
         :param open_timeout: The time to wait for a connection. A bare number is
             seconds.
         :param read_timeout: The time to wait for a response. A bare number is seconds.
-        :param keep_alive: The time between keep alive pings. A bare number is seconds.
+        :param keep_alive: The time between the keep-alives that the Core sends on each
+            stream. Zero asks for none, and a nonzero time must be at least one second.
+            A bare number is seconds.
+        :param keep_alive_timeout: The time after the Core sent its last keep-alive at
+            which a stream read raises Unreachable. None is three keep-alive intervals,
+            and zero sets no limit. A keep-alive waits behind the data sent before it,
+            so a slow link that carries large frames needs a longer timeout. A bare
+            number is seconds.
         :param clock_skew_threshold: The maximum allowable clock skew between this
             host and Synnax Core before a warning is issued. Defaults to 1 second.
         :param api_key: API key to authenticate with, in place of a username and
@@ -211,12 +230,14 @@ class Synnax(framer.Client):
             ca_cert=ca_cert,
             api_key=api_key,
         )
-        registry = exceptions.create_registry()
+        registry = exceptions.create_registry(impact_.EXCEPTION_PROVIDER)
+        self._registry = registry
         self._transport = _configure_transport(
             opts=opts,
             open_timeout=open_timeout,
             read_timeout=read_timeout,
             keep_alive=keep_alive,
+            keep_alive_timeout=keep_alive_timeout,
             max_retries=max_retries,
             instrumentation=instrumentation,
             registry=registry,
@@ -241,7 +262,7 @@ class Synnax(framer.Client):
         self._transport.use_async(self.auth.async_middleware())
         self.connectivity = connection.Checker(
             client=self._transport.unary,
-            client_version=_version("synnax"),
+            client_version=VERSION,
             clock_skew_threshold=clock_skew_threshold,
             embedded=embedded,
         )
@@ -285,7 +306,7 @@ class Synnax(framer.Client):
 
     @_Lazy
     def users(self) -> user.Client:
-        return user.Client(self._transport.unary)
+        return user.Client(self._transport.unary, self.auth)
 
     @_Lazy
     def ranges(self) -> ranger.Client:
@@ -324,6 +345,21 @@ class Synnax(framer.Client):
         return device.Client(client=self._transport.unary)
 
     @_Lazy
+    def ethercat(self) -> ethercat_.Client:
+        """The clients of the EtherCAT resources in the Core."""
+        return ethercat_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def http(self) -> http_.Client:
+        """The clients of the HTTP resources in the Core."""
+        return http_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def ni(self) -> ni_.Client:
+        """The clients of the NI resources in the Core."""
+        return ni_.Client(client=self._transport.unary)
+
+    @_Lazy
     def tasks(self) -> task.Client:
         return task.Client(
             client=self._transport.unary,
@@ -335,6 +371,10 @@ class Synnax(framer.Client):
     @_Lazy
     def resources(self) -> resource.Client:
         return resource.Client(self._transport.unary)
+
+    @_Lazy
+    def impact(self) -> impact_.Client:
+        return impact_.Client(self._transport.unary)
 
     @_Lazy
     def license(self) -> license_.Client:
@@ -377,8 +417,42 @@ class Synnax(framer.Client):
         return certificate.Client(client=self._transport.unary)
 
     @_Lazy
+    def labjack(self) -> labjack_.Client:
+        return labjack_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def modbus(self) -> modbus_.Client:
+        """The clients of the Modbus resources in the Core."""
+        return modbus_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def opcua(self) -> opcua_.Client:
+        """The clients of the OPC UA resources in the Core."""
+        return opcua_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def serial(self) -> serial_.Client:
+        """The clients of the serial resources in the Core."""
+        return serial_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def sift(self) -> sift_.Client:
+        """The clients of the Sift resources in the Core."""
+        return sift_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def tcp(self) -> tcp_.Client:
+        """The clients of the TCP resources in the Core."""
+        return tcp_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def udp(self) -> udp_.Client:
+        """The clients of the UDP resources in the Core."""
+        return udp_.Client(client=self._transport.unary)
+
+    @_Lazy
     def icds(self) -> icd.Client:
-        return icd.Client(client=self._transport.unary)
+        return icd.Client(client=self._transport.unary, registry=self._registry)
 
     @_Lazy
     def imex(self) -> imex_.Client:
@@ -421,7 +495,7 @@ class Synnax(framer.Client):
         # again and leave that session open.
         self._finalizer()
         try:
-            self.auth.logout()
+            self.auth.log_out()
         except (Unreachable, Timeout):
             pass
 
@@ -432,6 +506,7 @@ def _configure_transport(
     open_timeout: CrudeTimeSpan,
     read_timeout: CrudeTimeSpan,
     keep_alive: CrudeTimeSpan,
+    keep_alive_timeout: CrudeTimeSpan | None,
     max_retries: int,
     registry: Registry,
     instrumentation: Instrumentation = NOOP,
@@ -445,5 +520,6 @@ def _configure_transport(
         open_timeout=open_timeout,
         read_timeout=read_timeout,
         keep_alive=keep_alive,
+        keep_alive_timeout=keep_alive_timeout,
         max_retries=max_retries,
     )

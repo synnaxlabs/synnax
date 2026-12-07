@@ -9,7 +9,7 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import { type Group } from "@/schematic/node/group";
+import type { Group } from "@/schematic/node/group";
 
 export const GROUP: Group = {
   key: "safety",
@@ -18,11 +18,11 @@ export const GROUP: Group = {
   Icon: Icon.Safety,
   symbols: [
     "burst_disc",
-    "iso_burst_disc",
     "flame_arrestor",
     "flame_arrestor_detonation",
     "flame_arrestor_explosion",
     "flame_arrestor_fire_res",
     "flame_arrestor_fire_res_detonation",
+    "iso_burst_disc",
   ],
 };

@@ -8,12 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import { math } from "@/math";
-import { type numeric } from "@/numeric";
+import type { numeric } from "@/numeric";
 import { bounds } from "@/spatial/bounds";
 import { box } from "@/spatial/box";
-import { type dimensions } from "@/spatial/dimensions";
+import type { dimensions } from "@/spatial/dimensions";
 import { location } from "@/spatial/location";
+import type { LinearScale, MapScale } from "@/spatial/scale/types.gen";
 import { xy } from "@/spatial/xy";
+
+export * from "@/spatial/scale/types.gen";
 
 export interface XYTransformT {
   offset: xy.Crude;
@@ -93,10 +96,10 @@ const curriedClamp =
   };
 
 /**
- * Scale implements a chain of operations that can be used to transform numeric values.
+ * Transform implements a chain of operations that transform numeric values.
  * A scale can either operate on standard JS numbers or on BigInts, but not both.
  */
-export class Scale<T extends numeric.Value = number> {
+export class Transform<T extends numeric.Value = number> {
   private readonly ops: TypedOperation<T>[];
   private readonly reversed: boolean;
 
@@ -106,31 +109,42 @@ export class Scale<T extends numeric.Value = number> {
   }
 
   /** @returns a new scale whose first operation translates by value. */
-  static translate<T extends numeric.Value = number>(value: T): Scale<T> {
-    return new Scale<T>().translate(value);
+  static translate<T extends numeric.Value = number>(value: T): Transform<T> {
+    return new Transform<T>().translate(value);
   }
 
   /** @returns a new scale whose first operation multiplies by value. */
-  static magnify<T extends numeric.Value = number>(value: T): Scale<T> {
-    return new Scale<T>().magnify(value);
+  static magnify<T extends numeric.Value = number>(value: T): Transform<T> {
+    return new Transform<T>().magnify(value);
   }
 
   /**
    * @returns a new scale whose initial band is the given bounds. Call {@link scale}
    * again to map that band onto another. A lone upper implies a lower of 0.
    *
-   * @example Scale.scale<number>(1).scale(100).pos(1) // => 100
+   * @example Transform.scale<number>(1).scale(100).pos(1) // => 100
    */
-  static scale<T extends numeric.Value>(lowerOrUpper: T, upper?: T): Scale<T>;
+  static scale<T extends numeric.Value>(lowerOrUpper: T, upper?: T): Transform<T>;
 
-  static scale<T extends numeric.Value>(bound: bounds.Bounds<T>): Scale<T>;
+  static scale<T extends numeric.Value>(bound: bounds.Bounds<T>): Transform<T>;
 
-  static scale<T extends numeric.Value = number>(upperOrBound: T, upper?: T): Scale<T> {
-    return new Scale<T>().scale(upperOrBound, upper);
+  static scale<T extends numeric.Value = number>(
+    upperOrBound: T,
+    upper?: T,
+  ): Transform<T> {
+    return new Transform<T>().scale(upperOrBound, upper);
+  }
+
+  /** @returns a transform that applies a stored linear or map scale. */
+  static fromScale(s: LinearScale | MapScale): Transform {
+    if (s.type === "linear") return Transform.magnify(s.slope).translate(s.offset);
+    const { lower, upper } = s.scaled;
+    const t = Transform.scale<number>(s.preScaled);
+    return (lower > upper ? t.invert() : t).scale(lower, upper);
   }
 
   /** @returns a copy whose next operation translates by value. */
-  translate(value: T): Scale<T> {
+  translate(value: T): Transform<T> {
     const next = this.new();
     const f = typed<T>("translate", curriedTranslate(value));
     next.ops.push(f);
@@ -138,7 +152,7 @@ export class Scale<T extends numeric.Value = number> {
   }
 
   /** @returns a copy whose next operation multiplies by value. */
-  magnify(value: T): Scale<T> {
+  magnify(value: T): Transform<T> {
     const next = this.new();
     const f = typed<T>("magnify", curriedMagnify(value));
     next.ops.push(f);
@@ -148,13 +162,13 @@ export class Scale<T extends numeric.Value = number> {
    * @returns a copy whose next operation re-scales onto the given bounds. A lone upper
    * implies a lower of 0.
    *
-   * @example Scale.scale<number>(1).scale(100).pos(1) // => 100
+   * @example Transform.scale<number>(1).scale(100).pos(1) // => 100
    */
-  scale(lowerOrUpper: T, upper?: T): Scale<T>;
+  scale(lowerOrUpper: T, upper?: T): Transform<T>;
 
-  scale(bounds: bounds.Bounds<T>): Scale<T>;
+  scale(bounds: bounds.Bounds<T>): Transform<T>;
 
-  scale(upperOrBound: T | bounds.Bounds<T>, upper?: T): Scale<T> {
+  scale(upperOrBound: T | bounds.Bounds<T>, upper?: T): Transform<T> {
     const b = bounds.construct<T>(upperOrBound, upper);
     const next = this.new();
     const f = typed<T>("scale", curriedScale<T>(b));
@@ -166,13 +180,13 @@ export class Scale<T extends numeric.Value = number> {
    * @returns a copy that clamps every value to the given bounds. A lone upper implies a
    * lower of 0.
    *
-   * @example Scale.scale(0, 1).clamp(0, 0.5).pos(1) // => 0.5
+   * @example Transform.scale(0, 1).clamp(0, 0.5).pos(1) // => 0.5
    */
-  clamp(lowerOrUpper: T, upper?: T): Scale<T>;
+  clamp(lowerOrUpper: T, upper?: T): Transform<T>;
 
-  clamp(bounds: bounds.Bounds<T>): Scale<T>;
+  clamp(bounds: bounds.Bounds<T>): Transform<T>;
 
-  clamp(lowerOrBound: T | bounds.Bounds<T>, upper?: T): Scale<T> {
+  clamp(lowerOrBound: T | bounds.Bounds<T>, upper?: T): Transform<T> {
     const b = bounds.construct(lowerOrBound, upper);
     const next = this.new();
     const f = typed<T>("clamp", curriedClamp(b));
@@ -184,14 +198,14 @@ export class Scale<T extends numeric.Value = number> {
    * @returns a copy whose bounds are replaced, with no scaling applied to the values
    * passing through it.
    */
-  reBound(lower: T, upper?: T): Scale<T>;
+  reBound(lower: T, upper?: T): Transform<T>;
 
   /**
    * @returns a copy of he scale with a re-bounding operation applied. This operation
    */
-  reBound(bound: bounds.Bounds<T>): Scale<T>;
+  reBound(bound: bounds.Bounds<T>): Transform<T>;
 
-  reBound(lowerOrBound: T | bounds.Bounds<T>, upper?: T): Scale<T> {
+  reBound(lowerOrBound: T | bounds.Bounds<T>, upper?: T): Transform<T> {
     const b = bounds.construct(lowerOrBound, upper);
     const next = this.new();
     const f = typed<T>("re-bound", curriedReBound(b));
@@ -199,7 +213,7 @@ export class Scale<T extends numeric.Value = number> {
     return next;
   }
 
-  invert(): Scale<T> {
+  invert(): Transform<T> {
     const f = typed<T>("invert", curriedInvert());
     const next = this.new();
     next.ops.push(f);
@@ -214,8 +228,8 @@ export class Scale<T extends numeric.Value = number> {
     return this.exec("dimension", v);
   }
 
-  private new(): Scale<T> {
-    return new Scale<T>(this.ops.slice(), this.reversed);
+  private new(): Transform<T> {
+    return new Transform<T>(this.ops.slice(), this.reversed);
   }
 
   private exec(vt: ValueType, v: T): T {
@@ -226,12 +240,11 @@ export class Scale<T extends numeric.Value = number> {
     )[1];
   }
 
-  reverse(): Scale<T> {
+  reverse(): Transform<T> {
     const ops = this.ops.slice().reverse();
-    // Switch the order of the operations to place scale operation 'BEFORE' the
-    // subsequent non - scale operations for example, if we have a reversed [scale A,
-    // scale B, translate A, magnify, translate B, scale C] we want to reverse it to
-    // [scale C, scale B, translate B, magnify, translate A, scale A]
+    // Place each scale before the non-scale operations that follow it: a reversed
+    // [scale A, scale B, translate A, magnify, translate B, scale C] becomes
+    // [scale C, scale B, translate B, magnify, translate A, scale A].
     const swaps: Array<[number, number]> = [];
     ops.forEach((op, i) => {
       if (op.type === "scale" || swaps.some(([low, high]) => i >= low && i <= high))
@@ -241,28 +254,27 @@ export class Scale<T extends numeric.Value = number> {
       swaps.push([i, nextScale]);
     });
     swaps.forEach(([low, high]) => {
-      const s = ops.slice(low, high);
-      s.unshift(ops[high]);
+      const s = [...ops.slice(high, high + 1), ...ops.slice(low, high)];
       ops.splice(low, high - low + 1, ...s);
     });
-    return new Scale<T>(ops, !this.reversed);
+    return new Transform<T>(ops, !this.reversed);
   }
 
   get transform(): TransformT<T> {
     return { scale: this.dim(1 as T), offset: this.pos(0 as T) };
   }
 
-  static readonly IDENTITY = new Scale();
+  static readonly IDENTITY = new Transform();
 }
 
 export class XY {
-  readonly x: Scale<number>;
-  readonly y: Scale<number>;
+  readonly x: Transform<number>;
+  readonly y: Transform<number>;
   private readonly currRoot: location.Corner | null;
 
   constructor(
-    x: Scale<number> = Scale.IDENTITY,
-    y: Scale<number> = Scale.IDENTITY,
+    x: Transform<number> = Transform.IDENTITY,
+    y: Transform<number> = Transform.IDENTITY,
     root: location.Corner | null = null,
   ) {
     this.x = x;

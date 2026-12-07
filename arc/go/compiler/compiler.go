@@ -45,6 +45,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 // ScaleSyntheticPrefix marks a synthesized function that converts its input to the
@@ -67,9 +68,9 @@ type compiledFunction struct {
 // exports.
 //
 // Parameters:
-//   - ctx_: Go context for cancellation
+//   - ctx: Go context for cancellation
 //   - program: Arc IR containing functions, stages, symbol table, and type information
-//   - opts: Optional compiler configuration (e.g., DisableHostImport())
+//   - opts: Optional compiler configuration (e.g., WithConfig(cfg))
 //
 // Returns:
 //   - Output: Contains WASM bytecode and memory base addresses for multi-output stages
@@ -121,27 +122,31 @@ func Compile(ctx context.Context, program ir.IR, opts ...Option) (Output, error)
 	for _, t := range batchTargets {
 		compiled = append(compiled, compileBatchWrapper(compCtx, t))
 	}
-	indexFunctions := compileIndexFunctions(compCtx, len(compiled))
+	helpers := compileIndexFunctions(compCtx, len(compiled))
+	helpers = append(
+		helpers,
+		compileAbsFunctions(compCtx, len(compiled)+len(helpers))...,
+	)
 
 	resolver.FinalizeAndPatch(compCtx.Module)
 
 	return Output{
-		WASM:              generateModule(compCtx.Module, compiled, indexFunctions),
+		WASM:              generateModule(compCtx.Module, compiled, helpers),
 		OutputMemoryBases: mem.bases,
 	}, nil
 }
 
-// generateModule adds the compiled functions to m, exports each one but the index
-// functions, and returns the WASM bytes.
+// generateModule adds the compiled functions and the helpers to m, exports each
+// compiled function, and returns the WASM bytes.
 func generateModule(
 	m *wasm.Module,
-	compiled, indexFunctions []compiledFunction,
+	compiled, helpers []compiledFunction,
 ) []byte {
 	for _, cf := range compiled {
 		funcIdx := m.AddFunction(cf.typeIdx, cf.locals, cf.writer.Bytes())
 		m.AddExport(cf.scopeName, wasm.ExportKindFunc, funcIdx)
 	}
-	for _, cf := range indexFunctions {
+	for _, cf := range helpers {
 		m.AddFunction(cf.typeIdx, cf.locals, cf.writer.Bytes())
 	}
 	m.EnableMemory()
@@ -207,10 +212,18 @@ func outputMemorySize(fn ir.Function) (uint32, error) {
 				fn.Key, oParam.Name,
 			)
 		}
-		if oParam.Type.Kind == types.KindString {
+		switch {
+		case oParam.Type.Kind == types.KindString:
 			size += 4
-		} else {
-			size += uint32(oParam.Type.Density())
+		case oParam.Type.IsFixedWidth():
+			size += xmath.MustNarrow[uint32](oParam.Type.Density())
+		default:
+			return 0, errors.Newf(
+				"function %s has output %q of type %s, which a named output cannot hold",
+				fn.Key,
+				oParam.Name,
+				oParam.Type,
+			)
 		}
 	}
 	return size, nil
@@ -246,7 +259,7 @@ func compileItem(
 	ctx.Writer.WriteLoopBudget(ctx.LoopBudget)
 
 	if outputMemoryBase > 0 {
-		ctx.Writer.WriteI32Const(int32(outputMemoryBase))
+		ctx.Writer.WriteI32Const(xmath.Reinterpret[int32](outputMemoryBase))
 		ctx.Writer.WriteI64Const(0)
 		ctx.Writer.WriteMemoryOp(wasm.OpI64Store, 3, 0)
 	}
@@ -280,7 +293,7 @@ func compileBody(
 		}
 	case parser.IExpressionContext:
 		t, err := expression.Compile(ctx.Child(body))
-		if err == nil && types.UnitsConvertible(t.Unit, results.Unit) {
+		if err == nil && types.WriteConverts(t.Unit, results.Unit) {
 			err = expression.EmitCast(ctx, t, results)
 		}
 		if err != nil {
@@ -327,7 +340,7 @@ func compileScaleSynthetic(
 	if in.Kind == types.KindVarRef && in.Elem != nil {
 		in = *in.Elem
 	}
-	if !types.UnitsConvertible(in.Unit, out.Unit) {
+	if !types.WriteConverts(in.Unit, out.Unit) {
 		return compiledFunction{}, errors.Newf(
 			"unit conversion %s cannot convert %s to %s", fn.Key, in, out,
 		)
@@ -465,6 +478,8 @@ func collectLocals(scope *symbol.Symbol) []wasm.ValueType {
 		case symbol.KindChannel, symbol.KindFunction, symbol.KindInput,
 			symbol.KindSequence, symbol.KindStage, symbol.KindConstant,
 			symbol.KindModule, symbol.KindModuleAlias, symbol.KindAmbient:
+		default:
+			panic("unknown symbol kind " + child.Kind.String())
 		}
 	}
 	return locals

@@ -22,8 +22,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	calcgraph "github.com/synnaxlabs/synnax/pkg/service/channel/calculation/graph"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -40,6 +42,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -56,10 +59,14 @@ var (
 	framerSvc  *framer.Service
 	rangerSvc  *ranger.Service
 	labelSvc   *label.Service
+	siftSvc    *sift.Service
+	siftConfig sift.ServiceConfig
+	certSvc    *certificate.Service
 )
 
 func TestSift(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Sift Suite", SuiteConfig())
 }
 
@@ -67,7 +74,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+	groupSvc := MustOpen(
+		group.OpenService(
+			ctx,
+			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+		),
+	)
 	labelSvc = MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 	roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -79,25 +91,33 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		// No Driver reports for the rack, so a check would overwrite task statuses.
 		HealthCheckInterval: telem.Hour,
 	}))
-	secretSvc = secrettestutil.OpenService(ctx, db)
+	secretSvc = secrettestutil.OpenService(
+		ctx,
+		db,
+		secret.ServiceConfig{Rack: rackSvc.EmbeddedKey},
+	)
 	deviceSvc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 		DB:     db,
 		Status: statusSvc,
 		Rack:   rackSvc,
 		References: []gorp.Reference[device.Key, device.Device]{
-			sift.APIKeyReference(),
+			sift.APIKeyReference(secretSvc),
 		},
 	}))
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
+		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      db,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:      db,
 		Channel: channelSvc,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           db,
@@ -109,7 +129,21 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:    db,
 		Group: groupSvc,
 	}))
-	siftSvc := MustOpen(sift.OpenService(ctx, sift.ServiceConfig{DB: db}))
+	certSvc = MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
+		DB:      db,
+		Secret:  secretSvc,
+		Status:  statusSvc,
+		Rack:    rackSvc.EmbeddedKey,
+		HostKey: 1,
+	}))
+	siftConfig = sift.ServiceConfig{
+		DB:          db,
+		Status:      statusSvc,
+		Secret:      secretSvc,
+		Certificate: certSvc,
+		Rack:        rackSvc,
+	}
+	siftSvc = MustOpen(sift.OpenService(ctx, siftConfig))
 	taskSvc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
 		DB:      db,
 		Rack:    rackSvc,
@@ -127,6 +161,8 @@ func factoryConfig() sift.FactoryConfig {
 		Device:             deviceSvc,
 		Status:             statusSvc,
 		Secret:             secretSvc,
+		Environments:       siftSvc.Environments,
+		Certificate:        certSvc,
 		Ranger:             rangerSvc,
 		Channel:            channelSvc,
 		Framer:             framerSvc,
@@ -155,17 +191,33 @@ func createAPIKey(ctx context.Context, value string) secret.Key {
 		Base: secret.Base{Name: "sift-" + uuid.New().String()[:8]},
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return secretSvc.NewWriter(tx).Set(ctx, &s, []byte(value))
+		return secretSvc.NewWriter(tx).Create(ctx, &s, []byte(value))
 	})).To(Succeed())
 	return s.Base().Key
 }
 
-// grantToRack lets the embedded rack read the secret with key once.
-func grantToRack(ctx context.Context, key secret.Key) grant.Key {
+// grantConnectionTest lets the embedded rack test conn once on the task with taskKey,
+// reading the secrets with keys.
+func grantConnectionTest(
+	ctx context.Context,
+	taskKey task.Key,
+	conn sift.Properties,
+	keys ...secret.Key,
+) grant.Key {
 	GinkgoHelper()
+	cmd := task.Command{
+		Task: taskKey,
+		Type: "test_connection",
+		Key:  uuid.New().String(),
+		Args: toJSON(map[string]any{"connection": conn}),
+	}
 	var g grant.Key
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-		g, err = secretSvc.Grant(ctx, tx, rackSvc.EmbeddedKey.ResourceID(), key)
+		g, err = secretSvc.Grant(ctx, tx, grant.Grant{
+			Subject: rackSvc.EmbeddedKey.ResourceID(),
+			Secrets: keys,
+			Command: cmd,
+		})
 		return err
 	})).To(Succeed())
 	return g
@@ -284,8 +336,9 @@ func write(
 	GinkgoHelper()
 	keys := channel.Keys{idx.Key(), ch.Key()}
 	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-		Keys:  keys,
-		Start: stamps[0],
+		Keys:           keys,
+		Start:          stamps[0],
+		ControlSubject: testSubject,
 	}))
 	Expect(MustSucceed(w.Write(frame.NewMulti(
 		keys,
@@ -340,3 +393,5 @@ func uploadStatus(ctx context.Context, key status.Key) (sift.UploadStatus, error
 		Exec(ctx, db)
 	return s, err
 }
+
+var testSubject = control.Subject{Name: "test_writer"}

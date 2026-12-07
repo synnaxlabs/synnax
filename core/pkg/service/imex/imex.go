@@ -119,7 +119,7 @@ type Envelope struct {
 	// Service.Import routes through Match.
 	Type string
 	// Name is the resource's human-readable name. Encode requires it on export. On
-	// import it may be empty until Service.Import applies the opts.FileName fallback.
+	// import it may be empty until Service.Import applies the opts.Filename fallback.
 	Name string
 
 	codec encoding.Codec
@@ -154,8 +154,7 @@ var Codec = xjson.NewCodec(decodeOptions)
 func (e *Envelope) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	raw, err := dec.ReadValue()
 	if err != nil {
-		var syntactic *jsontext.SyntacticError
-		if errors.As(err, &syntactic) {
+		if _, ok := errors.AsType[*jsontext.SyntacticError](err); ok {
 			return errors.Wrapf(validate.ErrValidation, "invalid JSON: %s", err)
 		}
 		return err
@@ -234,16 +233,16 @@ type BodyExporter interface {
 	ExportBody() any
 }
 
-// Encode reduces data to a flat map and stamps it onto env as the body, merging in the
+// Encode reduces data to a flat map and stamps it onto e as the body, merging in the
 // Version, Type, and Name headers. data wins for `type` and `name`; both must end up
 // non-empty. A top-level `key` is always dropped — importers mint a fresh one. On any
-// error env is left untouched.
+// error e is left untouched.
 //
 // data may be a map[string]any, which is merged flat; any other value must be a struct.
 // A BodyExporter is reduced through ExportBody instead of directly. references names
 // the top-level fields that hold Gorp references. Encode leaves them out, since they
 // hold keys local to this Core.
-func (env *Envelope) Encode[T any](data T, references ...string) error {
+func (e *Envelope) Encode[T any](data T, references ...string) error {
 	value := any(data)
 	if b, ok := value.(BodyExporter); ok {
 		value = b.ExportBody()
@@ -264,7 +263,7 @@ func (env *Envelope) Encode[T any](data T, references ...string) error {
 	// Importers mint a fresh key, so a key on the wire is noise at best and a collision
 	// hazard at worst.
 	delete(body, "key")
-	typ := env.Type
+	typ := e.Type
 	if v, ok := body["type"]; ok {
 		s, ok := v.(string)
 		if !ok {
@@ -275,7 +274,7 @@ func (env *Envelope) Encode[T any](data T, references ...string) error {
 	if typ == "" {
 		return newFieldError("type", "type must be a non-empty string")
 	}
-	name := env.Name
+	name := e.Name
 	if v, ok := body["name"]; ok {
 		s, ok := v.(string)
 		if !ok {
@@ -286,12 +285,12 @@ func (env *Envelope) Encode[T any](data T, references ...string) error {
 	if name == "" {
 		return newFieldError("name", "name must be a non-empty string")
 	}
-	body["version"] = env.Version
+	body["version"] = e.Version
 	body["type"] = typ
 	body["name"] = name
-	env.Type = typ
-	env.Name = name
-	env.body = body
+	e.Type = typ
+	e.Name = name
+	e.body = body
 	return nil
 }
 
@@ -391,12 +390,12 @@ func flattenStruct(rv reflect.Value, m map[string]any) {
 // ImportOptions carries the per-request settings for an import that arrive out-of-band
 // from the envelope body: the source file's name, the parent resource, and the group.
 type ImportOptions struct {
-	// FileName is the name of the file the envelope was read from, possibly carrying
+	// Filename is the name of the file the envelope was read from, possibly carrying
 	// directory segments. When the envelope body has no `name` field, the file's base
 	// name — with any trailing extension stripped — becomes the envelope's name. A
 	// `name` in the body always wins. Service.Import applies the fallback before the
 	// envelope reaches an Importer, and a Write ignores the field.
-	FileName string
+	Filename string
 	// Parent is the resource to create the imported resource under, such as the project
 	// of a workspace item. The registry passes it through untouched; each Importer
 	// decides how the parent applies to its resource type, and whether it needs one.
@@ -404,6 +403,10 @@ type ImportOptions struct {
 	// Group is the group a groupable resource sits in, or nil for none. An importer
 	// ignores any group the envelope carries.
 	Group *group.Key
+	// Retrievable reports whether the importer can retrieve a stored record. An import
+	// reuses only such records. Nil means none: a bundle import leaves it nil, so its
+	// members reuse no stored record.
+	Retrievable func(resource.ID) bool
 }
 
 // Write persists a decoded envelope on tx, under opts.Parent and opts.Group when the

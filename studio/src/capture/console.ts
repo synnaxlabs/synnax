@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Locator, type Page } from "playwright";
+import type { Locator, Page } from "playwright";
 
 import { type CaptureSession, CREDENTIALS } from "@/capture/rig";
 
@@ -29,11 +29,11 @@ export const PARK = { x: 900, y: 24 };
 export const MODAL = ".lyra-dialog__dialog.lyra--modal";
 
 /**
- * login fills the Console login form, passes the projects screen (selecting or
+ * logIn fills the Console login form, passes the projects screen (selecting or
  * creating `project`), and waits for the workspace shell. Runs before recording
  * starts, so it fills fields directly instead of typing.
  */
-export const login = async (
+export const logIn = async (
   session: CaptureSession,
   project = PROJECT,
 ): Promise<void> => {
@@ -305,13 +305,6 @@ export const openPalette = async (session: CaptureSession): Promise<Locator> => 
   await session.hold(PALETTE_READ_MS);
   return dialog;
 };
-
-/**
- * field returns the input associated with a form label, for filling or
- * clicking. Matches the Console's label-above-input form layout.
- */
-export const field = (page: Page, label: string): Locator =>
-  page.getByText(label, { exact: true }).locator("..").locator("input").first();
 
 /**
  * pickChannel fills the search of the open channel dropdown with `channel` and clicks

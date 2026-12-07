@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { bounds, box, xy } from "@synnaxlabs/x";
-import { type RefObject } from "react";
+import type { RefObject } from "react";
 
 import { Cursor } from "@/cursor";
 import { useSyncedRef } from "@/hooks";
@@ -36,7 +36,7 @@ export const useNormalizedDrag = (
   Cursor.useVirtualDrag({
     ref,
     onStart: handlePoint,
-    onMove: (_: box.Box, __: unknown, e: PointerEvent) => handlePoint(xy.construct(e)),
+    onMove: (_: box.Box, e: PointerEvent) => handlePoint(xy.construct(e)),
   });
 };
 

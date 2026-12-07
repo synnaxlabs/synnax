@@ -9,7 +9,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { type Context } from "@/util/checks/check";
+import type { Context } from "@/util/checks/check";
 import { links } from "@/util/checks/links";
 
 // No page source exists for these routes, so failures carry the bare route.
@@ -71,6 +71,28 @@ describe("links", () => {
       const { failures, fetched } = await run(href, [`${BASE_URL}/spec/links/missing`]);
       expect(fetched).toContain(`${BASE_URL}/spec/links/missing`);
       expect(failures).toEqual([`${SOURCE} - dead internal link ${href} (HTTP 404)`]);
+    });
+  });
+
+  describe("malformed anchors", () => {
+    it("should report a percent sign that is not an escape", async () => {
+      const href = `${TARGET}#100%`;
+      const { failures } = await run(href);
+      expect(failures).toEqual([`${SOURCE} - malformed anchor ${href}`]);
+    });
+
+    it("should warn on a malformed anchor of an external link when not strict", async () => {
+      const href = "https://example.com/page#100%";
+      const { failures, warnings, fetched } = await run(href);
+      expect(failures).toEqual([]);
+      expect(warnings).toEqual([`${SOURCE} - malformed anchor ${href}`]);
+      expect(fetched).not.toContain(href);
+    });
+
+    it("should skip a malformed anchor on an ignored host", async () => {
+      const { failures, warnings } = await run("https://synnaxlabs.com/pricing#100%");
+      expect(failures).toEqual([]);
+      expect(warnings).toEqual([]);
     });
   });
 

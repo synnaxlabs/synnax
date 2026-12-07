@@ -7,14 +7,24 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color as xcolor, id, uuid } from "@synnaxlabs/x";
+import { color as xcolor, id, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { type color } from "@/color";
+import type { color } from "@/color";
 import { enumeration } from "@/enumeration";
-import { NotFoundError } from "@/errors";
+import { icd } from "@/icd";
+import { NotFoundError, PathError, ValidationError } from "@/index";
 import { query } from "@/query";
-import { createTestClient, expectDeleted, expectLive } from "@/testutil";
+import { schematic } from "@/schematic";
+import {
+  countRequests,
+  createTestClient,
+  expectDeleted,
+  expectLive,
+  RECONCILE_RETRY,
+  waitForCacheCurrent,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 const remote = createTestClient();
@@ -25,6 +35,49 @@ const createEnumeration = async (c = client): Promise<enumeration.Enumeration> =
     entries: [
       { key: "closed", value: 0, name: "Closed" },
       { key: "open", value: 1, name: "Open" },
+    ],
+  });
+
+const createSchematicUsing = async (
+  c: typeof client,
+  key: enumeration.Key,
+): Promise<schematic.Schematic> => {
+  const project = await c.projects.create({ name: id.create() });
+  return await c.schematics.create({
+    project: project.key,
+    name: id.create(),
+    nodes: [
+      {
+        key: "select",
+        position: { x: 0, y: 0 },
+        zIndex: 0,
+        config: schematic.nodeConfigZ.parse({ variant: "select", enumeration: key }),
+      },
+    ],
+  });
+};
+
+const createICDUsing = async (
+  c: typeof client,
+  key: enumeration.Key,
+): Promise<icd.ICD> =>
+  await c.icds.create({
+    name: id.create(),
+    messages: [
+      {
+        name: "Status",
+        payload: {
+          format: "json",
+          fields: [
+            {
+              type: "integer",
+              name: "valve",
+              pointer: "/valve",
+              states: { enumeration: key, words: [] },
+            },
+          ],
+        },
+      },
     ],
   });
 
@@ -105,16 +158,32 @@ describe("enumeration.Client", () => {
       expect(retrieved.map((e) => e.key)).toEqual([kept.key]);
     });
 
+    it.each([
+      ["without uses", false],
+      ["with uses", true],
+    ])(
+      "should hold the seq of the read for a where query %s",
+      async (_, includeUses) => {
+        const created = await createEnumeration();
+        const reader = createTestClient();
+        // A read that starts before the stream opens holds no seq.
+        await reader.connect();
+        await waitForCacheCurrent(reader);
+        const found = await reader.enumerations.retrieve({
+          where: { name: { eq: created.name } },
+          includeUses,
+        });
+        expect(found.map((e) => e.key)).toEqual([created.key]);
+        expect(reader.enumerations.store.seqOf(created.key)).toBeGreaterThan(0);
+      },
+    );
+
     it("should retrieve enumerations by search term", async () => {
       const prefix = `searchable-${id.create()}`;
       const names = [`${prefix}-1`, `${prefix}-2`];
       await client.enumerations.create(names.map((name) => ({ name })));
-      await expect
-        .poll(async () => {
-          const results = await client.enumerations.retrieve({ searchTerm: prefix });
-          return results.map((e) => e.name).sort();
-        })
-        .toEqual(names);
+      const results = await client.enumerations.retrieve({ searchTerm: prefix });
+      expect(results.map((e) => e.name).sort()).toEqual(names);
     });
   });
 
@@ -153,6 +222,71 @@ describe("enumeration.Client", () => {
     });
   });
 
+  describe("batch", () => {
+    it("should create an enumeration and an ICD in one transaction", async () => {
+      const name = `batched-${id.create()}`;
+      const create = client.enumerations.createRequest({
+        name,
+        entries: [{ key: "open", value: 1, name: "Open" }],
+      });
+      const [{ key }] = create.payload.enumerations;
+      const icdCreate = client.icds.createRequest({ name: "Valves", messages: [] });
+      const [{ key: icdKey }] = icdCreate.payload.icds;
+      await client.batch.send([create, icdCreate]);
+      for (const c of [client, createTestClient()]) {
+        expect((await c.enumerations.retrieve(key)).name).toEqual(name);
+        expect((await c.icds.retrieve(icdKey)).name).toEqual("Valves");
+      }
+    });
+
+    it("should create no enumeration when a later request fails", async () => {
+      const refused = await client.icds.create({ name: "Refused", messages: [] });
+      const create = client.enumerations.createRequest({ name: "Discarded" });
+      const [{ key }] = create.payload.enumerations;
+      const err = await client.batch
+        .send([
+          create,
+          client.icds.dispatchRequest(
+            refused.key,
+            icd.set({ path: ["key"], value: uuid.create() }),
+          ),
+        ])
+        .catch((e: unknown) => e);
+      // Go picks the verb of its JSON error at random, so only our prefix is pinned.
+      expect(err).toBeInstanceOf(PathError);
+      expect(err).toMatchObject({
+        path: ["requests", "1"],
+        error: expect.any(ValidationError),
+        message: expect.stringMatching(/^requests\.1: decoding document: /),
+      });
+      for (const c of [client, createTestClient()])
+        await expect(c.enumerations.retrieve(key)).rejects.toThrow(
+          new NotFoundError(`enumeration with key ${key} not found`),
+        );
+    });
+
+    it("should list an enumeration in a query for uses before its batch commits", async () => {
+      const list = client.enumerations.watch({ includeUses: true });
+      const off = list.onChange(() => {});
+      try {
+        await list.retrieve();
+        const create = client.enumerations.createRequest({
+          name: id.create(),
+          entries: [],
+        });
+        const [{ key }] = create.payload.enumerations;
+        await client.batch.send([create], {
+          onOptimistic: async () =>
+            await expect
+              .poll(() => list.getCached()?.records.find((e) => e.key === key)?.uses)
+              .toEqual([]),
+        });
+      } finally {
+        off();
+      }
+    });
+  });
+
   describe("delete", () => {
     it("should delete an enumeration by its key", async () => {
       const created = await createEnumeration();
@@ -178,6 +312,26 @@ describe("enumeration.Client", () => {
     });
   });
 
+  describe("replace", () => {
+    it("should delete the replaced enumeration and keep the other", async () => {
+      const [from, to] = await Promise.all([createEnumeration(), createEnumeration()]);
+      await client.enumerations.replace(from.key, to.key);
+      const other = createTestClient();
+      await expect(other.enumerations.retrieve(from.key)).rejects.toThrow(
+        NotFoundError,
+      );
+      expect((await other.enumerations.retrieve(to.key)).name).toEqual(to.name);
+    });
+
+    it("should refuse to replace a built-in enumeration", async () => {
+      const [valve] = await client.enumerations.retrieveBuiltins();
+      const to = await createEnumeration();
+      await expect(client.enumerations.replace(valve.key, to.key)).rejects.toThrow(
+        "cannot delete built-in enumeration Valve",
+      );
+    });
+  });
+
   describe("retrieveBuiltins", () => {
     it("should return the shipped values of the built-in enumerations", async () => {
       const builtins = await client.enumerations.retrieveBuiltins();
@@ -195,10 +349,141 @@ describe("enumeration.Client", () => {
     });
   });
 
-  describe("retrieveDependents", () => {
-    it("should return no records for an enumeration that nothing uses", async () => {
+  describe("uses", () => {
+    it("should retrieve empty uses for an enumeration that nothing uses", async () => {
       const created = await createEnumeration();
-      expect(await client.enumerations.retrieveDependents(created.key)).toEqual([]);
+      const q = { key: created.key, includeUses: true };
+      expect((await client.enumerations.retrieve(q)).uses).toEqual([]);
+      expect((await client.enumerations.retrieve(created.key)).uses).toBeUndefined();
+    });
+
+    it("should update the uses of an enumeration as a schematic uses it", async () => {
+      const c = createTestClient();
+      await waitForStreamLive(c.connection);
+      const created = await createEnumeration(c);
+      const q = { key: created.key, includeUses: true };
+      const off = c.enumerations.watch(q).onChange(() => {});
+      try {
+        expect((await c.enumerations.retrieve(q)).uses).toEqual([]);
+        const s = await createSchematicUsing(c, created.key);
+        await expect
+          .poll(() => expectLive(c.enumerations.watch(q).getCached()).uses)
+          .toEqual([schematic.resourceID(s.key)]);
+        await c.schematics.delete(s.key);
+        await expect
+          .poll(() => expectLive(c.enumerations.watch(q).getCached()).uses)
+          .toEqual([]);
+      } finally {
+        off();
+      }
+    });
+
+    it("should update the uses of an enumeration as an ICD links it", async () => {
+      const c = createTestClient();
+      await waitForStreamLive(c.connection);
+      const created = await createEnumeration(c);
+      const q = { key: created.key, includeUses: true };
+      const off = c.enumerations.watch(q).onChange(() => {});
+      try {
+        expect((await c.enumerations.retrieve(q)).uses).toEqual([]);
+        const ic = await createICDUsing(c, created.key);
+        await expect
+          .poll(() => expectLive(c.enumerations.watch(q).getCached()).uses)
+          .toEqual([icd.resourceID(ic.key)]);
+        await c.icds.delete(ic.key);
+        await expect
+          .poll(() => expectLive(c.enumerations.watch(q).getCached()).uses)
+          .toEqual([]);
+      } finally {
+        off();
+      }
+    });
+
+    it("should list an enumeration that a slow create adds to a query for uses", async () => {
+      const list = client.enumerations.watch({ includeUses: true });
+      const off = list.onChange(() => {});
+      try {
+        await list.retrieve();
+        const key = uuid.create();
+        await client.enumerations.create(
+          { key, name: id.create(), entries: [] },
+          // A commit slower than the list's refetch lets the refetch miss the key.
+          { onOptimistic: async () => await sleep.sleep(TimeSpan.milliseconds(300)) },
+        );
+        await expect
+          .poll(() => list.getCached()?.records.find((e) => e.key === key)?.uses)
+          .toEqual([]);
+      } finally {
+        off();
+      }
+    });
+
+    it(
+      "should fetch a list that reads uses again only for a foreign enumeration it matches",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const prefix = id.create();
+        const otherName = id.create();
+        const c = createTestClient();
+        await waitForStreamLive(c.connection);
+        const list = c.enumerations.watch({
+          name: { startsWith: prefix },
+          includeUses: true,
+        });
+        // Lists the foreign enumeration that the list with uses does not match.
+        const others = c.enumerations.watch({ name: { eq: otherName } });
+        const offs = [list.onChange(() => {}), others.onChange(() => {})];
+        try {
+          await list.retrieve();
+          await others.retrieve();
+          const count = await countRequests(c);
+          const other = await remote.enumerations.create({
+            name: otherName,
+            entries: [],
+          });
+          await expect
+            .poll(() => others.getCached()?.records.map(({ key }) => key))
+            .toEqual([other.key]);
+          // Past the debounce of a refetch that the enumeration could start.
+          await sleep.sleep(TimeSpan.milliseconds(250));
+          const listFetches = count
+            .to("/enumeration/retrieve")
+            .filter((req) => (req as { includeUses?: boolean }).includeUses === true);
+          expect(listFetches).toHaveLength(0);
+          const matched = await remote.enumerations.create({
+            name: `${prefix}-0`,
+            entries: [],
+          });
+          await expect
+            .poll(() =>
+              list.getCached()?.records.map(({ key, uses }) => ({ key, uses })),
+            )
+            .toEqual([{ key: matched.key, uses: [] }]);
+        } finally {
+          offs.forEach((off) => off());
+        }
+      },
+    );
+
+    it("should keep the uses of an enumeration when a create of its key fails", async () => {
+      const created = await createEnumeration();
+      const s = await createSchematicUsing(client, created.key);
+      const q = { key: created.key, includeUses: true };
+      const off = client.enumerations.watch(q).onChange(() => {});
+      try {
+        const uses = [schematic.resourceID(s.key)];
+        expect((await client.enumerations.retrieve(q)).uses).toEqual(uses);
+        await expect(
+          client.enumerations.create({
+            key: created.key,
+            name: id.create(),
+            entries: [],
+          }),
+        ).rejects.toThrow(created.key);
+        expect(expectLive(client.enumerations.watch(q).getCached()).uses).toEqual(uses);
+      } finally {
+        off();
+      }
     });
   });
 

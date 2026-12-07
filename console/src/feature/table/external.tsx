@@ -13,9 +13,10 @@ import { Table as Base } from "@synnaxlabs/pluto";
 
 import { Selectable } from "@/feature/table/Selectable";
 import { Panel } from "@/platform/panel";
-import { type Selector } from "@/platform/selector";
+import type { Selector } from "@/platform/selector";
 
 export * from "@/feature/table/commands";
+export * from "@/feature/table/ContextMenu";
 export * from "@/feature/table/link";
 export * from "@/feature/table/search";
 export * from "@/feature/table/tree";
@@ -25,7 +26,8 @@ const TAB_TYPE = table.TYPE_RESOURCE_ID.type;
 
 export const SELECTABLES: Selector.Selectable[] = [Selectable];
 
-const TAB: Panel.Tab = {
+const TAB = {
+  title: "Table",
   Content: Panel.lazyComponent(() => import("@/feature/table/Table"), "Table"),
   Toolbar: Panel.lazyComponent(() => import("@/feature/table/Toolbar"), "Toolbar"),
   Icon: Icon.Table,
@@ -46,8 +48,8 @@ const TAB: Panel.Tab = {
   },
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Guard: Panel.createGuard({ useTombstone: Base.useTombstone }),
-};
+} satisfies Panel.Tab;
 
-export const TABS: Panel.Tabs = {
+export const TABS = {
   [TAB_TYPE]: TAB,
-};
+} satisfies Panel.Tabs;

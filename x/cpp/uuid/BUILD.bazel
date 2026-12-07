@@ -18,7 +18,6 @@ cc_library(
     deps = [
         "//x/cpp/errors",
         "//x/cpp/json",
-        "@boost.uuid",
     ],
 )
 

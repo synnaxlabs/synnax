@@ -85,7 +85,10 @@ class TaskPage(ConsolePage):
 
     def add_channel_row(self) -> None:
         """Append a channel row from the button under the channel list."""
-        self._pane().get_by_role("button", name="Add channel", exact=True).click()
+        # The empty details pane shows an action of the same name.
+        self._channel_list().get_by_role(
+            "button", name="Add channel", exact=True
+        ).click()
 
     def next_channel_row(self) -> int:
         """Return the index of the channel row to fill in next. On a new task, this is
@@ -185,8 +188,12 @@ class TaskPage(ConsolePage):
         help_text.wait_for(state="visible", timeout=5000)
         return help_text.inner_text().strip()
 
+    def is_running(self) -> bool:
+        """Whether the task runs, as the stop button in the controls bar shows."""
+        return self._controls().locator("button:has(.lyra-icon--stop)").is_visible()
+
     def status(self) -> sy.Status:
-        """Return the variant and message in the task status box."""
+        """Return the variant, message, and description of the collapsed status box."""
         status_element = self._status_element()
         classes = (status_element.get_attribute("class") or "").split()
         variant = next(
@@ -198,11 +205,19 @@ class TaskPage(ConsolePage):
             None,
         )
         return sy.Status.model_validate(
-            {"variant": variant, "message": status_element.inner_text()}
+            {
+                "variant": variant,
+                "message": status_element.inner_text(),
+                "description": self._status_description(),
+            }
         )
 
     def _status_element(self) -> _StatusElement:
         return self._controls().locator(".console-task-status__message-text").first
+
+    def _status_description(self) -> str:
+        description = self._controls().locator(".console-task-status__summary")
+        return description.first.inner_text() if description.count() > 0 else ""
 
     def copy_link(self) -> str:
         """Copy link to the task via the utility button in the form header."""

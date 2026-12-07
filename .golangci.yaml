@@ -23,6 +23,7 @@ linters:
     - suiteconfig
     - errmatch
     - teardown
+    - wrapverb
   disable:
     # Deprecated: replaced by exhaustruct_v5, gomodguard_v2, and wsl_v5.
     - exhaustruct
@@ -45,7 +46,6 @@ linters:
     - gomoddirectives # Sibling replace directives link the modules.
     - goconst # Repeated literals in specs and codegen read better inline.
     - gosmopolitan # Specs check Unicode text on purpose.
-    - interfacebloat # Iterator and config interfaces are wide by design.
     - ireturn # Constructors return interfaces for runtime polymorphism.
     - lll # golines enforces 88 columns.
     - mnd # Literal numbers are clear in context.
@@ -67,6 +67,12 @@ linters:
     - fatcontext # SY-6109
     - noctx # SY-6109
   settings:
+    asasalint:
+      use-builtin-exclusions: false
+    bodyclose:
+      check-consumption: true
+    copyloopvar:
+      check-alias: true
     depguard:
       rules:
         errors:
@@ -82,14 +88,18 @@ linters:
               desc: use github.com/synnaxlabs/x/errors
     errcheck:
       check-blank: true
+    errchkjson:
+      report-no-exported: true
     exhaustive:
-      # Stdlib kind enums; each switch handles a subset on purpose.
+      # Kind and ASN.1 tag enums; each switch handles a subset on purpose.
       # golangci-lint v2 renamed ignore-enum-types to ignore-types
       # (pkg/config/linters_settings.go).
       ignore-types:
         - ^reflect\.Kind$
         - ^encoding/json/jsontext\.Kind$
+        - ^golang\.org/x/crypto/cryptobyte/asn1\.Tag$
     forbidigo:
+      analyze-types: true
       forbid:
         - pattern: ^fmt\.Errorf$
           msg: use errors.Newf or errors.Wrapf from github.com/synnaxlabs/x/errors
@@ -98,6 +108,7 @@ linters:
       force-expect-to: true
       validate-async-intervals: true
       force-tonot: true
+      force-succeed: true
     gocritic:
       disabled-checks:
         - unlambda # Entries build before BeforeEach, so method values bind too early.
@@ -118,6 +129,13 @@ linters:
         G301: "0755"
         G302: "0755"
         G306: "0755"
+    gochecksumtype:
+      default-signifies-exhaustive: false
+      include-shared-interfaces: true
+    ineffassign:
+      check-escaping-errors: true
+    interfacebloat:
+      max: 13
     misspell:
       # Specs use these typos on purpose.
       ignore-rules:
@@ -139,6 +157,23 @@ linters:
       disable:
         - shadow
         - fieldalignment
+      settings:
+        # vet infers printf wrappers that forward to a known printf function. These
+        # functions forward through code vet cannot follow.
+        printf:
+          funcs:
+            - github.com/synnaxlabs/x/errors.Newf
+            - github.com/synnaxlabs/x/errors.Wrapf
+            - (*github.com/synnaxlabs/alamos.Logger).Debugf
+            - (*github.com/synnaxlabs/alamos.Logger).Infof
+            - github.com/synnaxlabs/synnax/pkg/service/icd.rowErrorf
+            - github.com/synnaxlabs/oracle/plugin/go/filter.failf
+        unusedresult:
+          funcs:
+            - github.com/synnaxlabs/x/errors.New
+            - github.com/synnaxlabs/x/errors.Newf
+            - github.com/synnaxlabs/x/errors.Wrap
+            - github.com/synnaxlabs/x/errors.Wrapf
     revive:
       rules:
         - name: error-naming
@@ -150,6 +185,21 @@ linters:
             - []
             - []
             - - skip-package-name-checks: true
+    usetesting:
+      os-setenv: true
+      os-temp-dir: true
+    staticcheck:
+      # ST1000 (package comments) waits for its findings to be fixed.
+      checks: ["all", "-ST1000"]
+      dot-import-whitelist:
+        - github.com/onsi/ginkgo/v2
+        - github.com/onsi/gomega
+        - github.com/synnaxlabs/x/testutil
+    testpackage:
+      # Exempt no file and no package. "^$" matches no file name. An empty list would
+      # fall back to the default of main, so the list holds a name no package has.
+      skip-regexp: "^$"
+      allow-packages: [""]
     custom:
       must:
         type: "module"
@@ -182,6 +232,11 @@ linters:
           Forbids Close calls in AfterEach, JustAfterEach, AfterAll, AfterSuite, and
           SynchronizedAfterSuite. MustOpen or DeferClose registers the cleanup next to
           the open.
+      wrapverb:
+        type: "module"
+        description: >
+          Forbids formatting an error argument of errors.Newf with a verb other than %w.
+          Only %w makes the argument a cause that errors.Is and errors.As find.
   exclusions:
     rules:
       # golangci-lint loads a module plugin only through register.Plugin in init().

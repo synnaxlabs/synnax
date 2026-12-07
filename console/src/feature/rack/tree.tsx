@@ -9,17 +9,26 @@
 
 import "@/feature/rack/tree.css";
 
-import { arc, device, group, rack, type resource } from "@synnaxlabs/client";
+import {
+  arc,
+  device,
+  group,
+  rack,
+  type resource,
+  status,
+  task,
+} from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { Access, Rack } from "@synnaxlabs/pluto";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
-import { Arc } from "@/feature/arc";
 import { Device } from "@/feature/device";
+import { FLAGS } from "@/flags";
+import { Arc } from "@/platform/arc";
 import { ContextMenu } from "@/platform/context-menu";
 import { Credential } from "@/platform/credential";
 import { CSS } from "@/platform/css";
@@ -71,6 +80,13 @@ const useDelete = Tree.createUseDelete({
   convertKey: Number,
 });
 
+/** Creating an automation on a Driver creates an Arc, a task, and a status. */
+const BOUND_ARC_TYPES = [
+  arc.TYPE_RESOURCE_ID,
+  task.TYPE_RESOURCE_ID,
+  status.TYPE_RESOURCE_ID,
+];
+
 interface IntegrationItemsProps {
   rackKey: rack.Key;
 }
@@ -79,8 +95,16 @@ interface IntegrationItemsProps {
 const IntegrationItems = ({ rackKey }: IntegrationItemsProps): ReactElement => {
   Rack.useEnsure({ key: rackKey });
   const keys = Rack.useIntegrations({ key: rackKey });
+  const hasArcCreatePermission = Access.useCreateGranted(BOUND_ARC_TYPES);
+  const createArc = Arc.useCreate({ rack: rackKey });
   return (
     <>
+      {hasArcCreatePermission && keys.includes(Arc.INTEGRATION_KEY) && (
+        <Menu.Item itemKey="createArc" onClick={createArc}>
+          <CreateArcIcon />
+          Create Arc automation
+        </Menu.Item>
+      )}
       {Device.INTEGRATIONS.map(({ key, RackMenuItems }) =>
         RackMenuItems != null && keys.includes(key) ? (
           <RackMenuItems key={key} rackKey={rackKey} />
@@ -95,36 +119,30 @@ const retrieve: Tree.Retrieve = async (c, key) =>
 
 const TreeContextMenu: Tree.ContextMenu = (props) => {
   const {
-    selection,
-    state: { shape, getResource },
+    selection: { ids },
+    state,
   } = props;
-  const { ids, rootID, parentID } = selection;
   const resourceIDs = ids.map((id) => rack.resourceID(Number(id.key)));
   const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
-  const hasArcCreatePermission = Access.useCreateGranted(arc.TYPE_RESOURCE_ID);
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
   const hasDeviceCreatePermission = Access.useCreateGranted(device.TYPE_RESOURCE_ID);
   const handleDelete = useDelete(props);
-  const rename = useRename(props);
-  const groupFromSelection = Group.useCreateFromSelection();
-  const create = Arc.useCreate();
+  const resources = Tree.useResources(state, ids);
+  const first = resources[0];
+  const rename = useRename();
   const openConnectDevice = Device.useConnectModal();
   const openCredentials = Credential.useModal();
   const isSingle = ids.length === 1;
   const rackKey = Number(ids[0]?.key ?? 0);
-  const handleCreate = () => create();
   return (
     <ContextMenu.Menu>
-      {hasUpdatePermission && isSingle && <ContextMenu.RenameItem onClick={rename} />}
-      {hasUpdatePermission && (
-        <Group.ContextMenuItem
-          ids={ids}
-          rootID={rootID}
-          parentID={parentID}
-          shape={shape}
-          onClick={() => groupFromSelection(props)}
+      {hasUpdatePermission && isSingle && (
+        <ContextMenu.RenameItem
+          onClick={() => rename(first)}
+          shortcut={ContextMenu.RENAME_COMMAND}
         />
       )}
+      {hasUpdatePermission && <Group.CreateFromSelectionItem {...props} />}
       <Menu.Divider />
       {hasDeviceCreatePermission && isSingle && (
         <Menu.Item
@@ -137,19 +155,13 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
       )}
       {hasUpdatePermission && isSingle && (
         <>
-          {hasArcCreatePermission && (
-            <Menu.Item itemKey="createArc" onClick={handleCreate}>
-              <CreateArcIcon />
-              Create Arc automation
-            </Menu.Item>
-          )}
           <IntegrationItems rackKey={rackKey} />
           <Menu.Item
             itemKey="signIn"
             onClick={() =>
               openCredentials({
                 subject: resourceIDs[0],
-                title: ["Sign-in", getResource(ids[0]).name],
+                title: ["Sign-in", first.name],
               })
             }
           >
@@ -159,9 +171,9 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
         </>
       )}
       <Menu.Divider />
-      <Tree.CopyContextMenuItem {...props} />
+      <Tree.CopyContextMenuItem resources={resources} />
       {isSingle && (
-        <Tree.CopyPropertiesContextMenuItem {...props} retrieve={retrieve} />
+        <Tree.CopyJSONContextMenuItem resource={first} retrieve={retrieve} />
       )}
       <Menu.Divider />
       {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
@@ -183,6 +195,7 @@ export const GROUP_MEMBER: Group.Member = {
 const DROPPABLE_TYPES = new Set<resource.Type>(["group", "device"]);
 
 const TreeItem = Tree.createItem({
+  useRename,
   icon: <Icon.Rack />,
   typeName: "Driver",
   children: ({ client, id }) => [
@@ -192,6 +205,111 @@ const TreeItem = Tree.createItem({
       { where: { rack: { eq: Number(id.key) }, grouped: false, nested: false } },
       Tree.toResource("device"),
     ),
+    Tree.createSource(
+      client.ni.chassis,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("ni_chassis"),
+    ),
+    Tree.createSource(
+      client.ni.devices,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("ni_device"),
+    ),
+    ...(FLAGS.typedOPCUAServers
+      ? [
+          Tree.createSource(
+            client.opcua.servers,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("opcua_server"),
+          ),
+        ]
+      : []),
+    ...(FLAGS.typedMQTTBrokers
+      ? [
+          Tree.createSource(
+            client.mqtt.brokers,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("mqtt_broker"),
+          ),
+        ]
+      : []),
+    ...(FLAGS.typedKafkaClusters
+      ? [
+          Tree.createSource(
+            client.kafka.clusters,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("kafka_cluster"),
+          ),
+        ]
+      : []),
+    ...(FLAGS.typedSiftEnvironments
+      ? [
+          Tree.createSource(
+            client.sift.environments,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("sift_environment"),
+          ),
+        ]
+      : []),
+    ...(FLAGS.typedHTTPServers
+      ? [
+          Tree.createSource(
+            client.http.servers,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("http_server"),
+          ),
+        ]
+      : []),
+    Tree.createSource(
+      client.ethercat.masters,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("ethercat_master"),
+    ),
+    ...(FLAGS.typedLabJackDevices
+      ? [
+          Tree.createSource(
+            client.labjack.devices,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("labjack_device"),
+          ),
+        ]
+      : []),
+    ...(FLAGS.typedModbusServers
+      ? [
+          Tree.createSource(
+            client.modbus.servers,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("modbus_server"),
+          ),
+        ]
+      : []),
+    ...(FLAGS.typedTCPServers
+      ? [
+          Tree.createSource(
+            client.tcp.servers,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("tcp_server"),
+          ),
+        ]
+      : []),
+    ...(FLAGS.typedSerialPorts
+      ? [
+          Tree.createSource(
+            client.serial.ports,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("serial_port"),
+          ),
+        ]
+      : []),
+    ...(FLAGS.typedUDPSockets
+      ? [
+          Tree.createSource(
+            client.udp.sockets,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("udp_socket"),
+          ),
+        ]
+      : []),
   ],
   canDrop: (props) =>
     props.moved.every(({ id }) => DROPPABLE_TYPES.has(id.type)) &&

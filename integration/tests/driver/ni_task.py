@@ -9,7 +9,6 @@
 
 """NI-specific task test cases."""
 
-import ctypes
 import pathlib
 import platform
 from abc import abstractmethod
@@ -17,11 +16,12 @@ from collections.abc import Callable, Sequence
 
 import synnax as sy
 from framework import resources
+from tests.driver import ni_syscfg
 from tests.driver.task import (
+    ReadTask,
     ReadTaskCase,
-    ReadTaskT,
+    Task,
     TaskCase,
-    TaskT,
     WriteTaskCase,
 )
 
@@ -40,20 +40,9 @@ def _ensure_ni_max_config(log: Callable[[str], None]) -> None:
         log("ni_max_config.nce not found in fixtures, skipping config sync")
         return
 
-    import nisyscfg  # Windows-only; caller guards with platform check
-
     log("Importing NI MAX config ...")
-    with nisyscfg.Session() as session:
-        detailed_result = ctypes.POINTER(ctypes.c_char)()
-        status = session._library.ImportConfiguration(
-            session._session,
-            str(_NI_MAX_CONFIG).encode(),
-            b"",
-            nisyscfg.enums.ImportMode.MERGE_ITEMS,
-            ctypes.byref(detailed_result),
-        )
-    if status != 0:
-        raise RuntimeError(f"NISysCfgImportConfiguration failed with status {status}")
+    with ni_syscfg.Session() as session:
+        session.import_config(str(_NI_MAX_CONFIG))
     log("NI MAX config imported successfully")
 
 
@@ -61,20 +50,20 @@ def _ensure_ni_max_config(log: Callable[[str], None]) -> None:
 _PRESENT_TIMEOUT = 30 * sy.TimeSpan.SECOND
 
 
-def retrieve_present_device(client: sy.Synnax, location: str) -> sy.Device:
-    """Return the device at an NI MAX location that the Driver reports as present.
+def retrieve_present_device(client: sy.Synnax, alias: str) -> sy.ni.device.Device:
+    """Return the NI device with an NI MAX alias that the Driver reports as present.
 
-    The Driver keeps a device that it no longer sees, so after an NI MAX change a
-    location can hold a disconnected device next to the present one.
+    The Driver keeps a device that it no longer sees, so after an NI MAX change an
+    alias can name a disconnected device next to the present one.
 
-    :raises TimeoutError: If the location does not hold exactly one present device
-        within 30 seconds.
+    :raises TimeoutError: If the alias does not name exactly one present device within
+        30 seconds.
     """
     found = ""
 
-    def present() -> sy.Device | None:
+    def present() -> sy.ni.device.Device | None:
         nonlocal found
-        devices = client.devices.retrieve(location=location, include_status=True)
+        devices = client.ni.devices.retrieve(alias=alias, include_status=True)
         matches = [
             d for d in devices if d.status is not None and d.status.variant == "success"
         ]
@@ -83,13 +72,11 @@ def retrieve_present_device(client: sy.Synnax, location: str) -> sy.Device:
 
     device = sy.poll(present, timeout=_PRESENT_TIMEOUT, interval=0.5)
     if device is None:
-        raise TimeoutError(
-            f"Expected one present device at {location}, but found {found}"
-        )
+        raise TimeoutError(f"Expected one present device at {alias}, but found {found}")
     return device
 
 
-class _NITaskMixin(TaskCase[TaskT]):
+class _NITaskMixin[TaskT: Task](TaskCase[TaskT]):
     """Shared setup for all NI task tests.
 
     Skips on non-Windows platforms. The NI driver scanner discovers devices and
@@ -102,27 +89,18 @@ class _NITaskMixin(TaskCase[TaskT]):
     device_locations: list[str] = []
     # False for real devices, whose machine must keep its NI MAX configuration.
     simulated: bool = True
-    devices: dict[str, sy.Device]
+    devices: dict[str, sy.ni.device.Device]
 
     @classmethod
     def resources(cls) -> frozenset[str]:
         return super().resources() | {resources.NI}
 
-    @property
-    def _device_key(self) -> str:
-        """Return 'cross-device' for multi-device tasks, else the single device key."""
-        if len(self.device_locations) > 1:
-            return "cross-device"
-        key: str = self.devices[self.device_locations[0]].key
-        return key
-
     def setup(self) -> None:
         if platform.system().lower() != "windows":
-            self.skip("Windows DAQmx drivers required")
+            self.skip("Windows NI-DAQmx drivers required")
         if self.simulated:
             _ensure_ni_max_config(self.log)
-        # The NI scanner registers devices with location = NI MAX alias.
-        # Resolve all locations upfront so concrete tests can use
+        # Resolve every NI MAX alias upfront so concrete tests can use
         # devices[location] in create_channels without additional retrieves.
         self.devices = {
             loc: retrieve_present_device(self.client, loc)
@@ -130,13 +108,16 @@ class _NITaskMixin(TaskCase[TaskT]):
         }
         super().setup()
 
-    def retrieve_device(self) -> sy.Device:
-        # Every NI device of one model shares a name, so use the first location.
+    @property
+    def device(self) -> sy.ni.device.Device:
+        """Return the device at the first location, for a task with one device."""
         return self.devices[self.device_locations[0]]
 
 
-class _NIReadTaskBase(_NITaskMixin[ReadTaskT], ReadTaskCase[ReadTaskT]):
-    """Shared create() for all NI read task types.
+class _NIReadTaskBase[ReadTaskT: ReadTask](
+    _NITaskMixin[ReadTaskT], ReadTaskCase[ReadTaskT]
+):
+    """Shared create_task() for all NI read task types.
 
     Subclasses set ``_task_class`` to the concrete sy.ni task type and
     implement ``create_channels`` with the appropriate channel-type annotation.
@@ -147,29 +128,20 @@ class _NIReadTaskBase(_NITaskMixin[ReadTaskT], ReadTaskCase[ReadTaskT]):
     @staticmethod
     @abstractmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> Sequence[object]: ...
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> ReadTaskT:
-        channels = self.create_channels(self.client, self.devices)
+    def create_task(self) -> ReadTaskT:
         return self._task_class(
-            name=task_name,
-            device=self._device_key,
-            sample_rate=sample_rate,
-            stream_rate=stream_rate,
-            channels=channels,
+            name=self.task_name,
+            sample_rate=self.SAMPLE_RATE,
+            stream_rate=self.STREAM_RATE,
+            channels=self.create_channels(self.client, self.devices),
         )
 
 
-class _NIWriteTaskBase(_NITaskMixin[TaskT], WriteTaskCase[TaskT]):
-    """Shared create() for all NI write task types.
+class _NIWriteTaskBase[TaskT: Task](_NITaskMixin[TaskT], WriteTaskCase[TaskT]):
+    """Shared create_task() for all NI write task types.
 
     Subclasses set ``_task_class`` to the concrete sy.ni task type and
     implement ``create_channels`` with the appropriate channel-type annotation.
@@ -180,23 +152,14 @@ class _NIWriteTaskBase(_NITaskMixin[TaskT], WriteTaskCase[TaskT]):
     @staticmethod
     @abstractmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> Sequence[object]: ...
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> TaskT:
-        channels = self.create_channels(self.client, self.devices)
+    def create_task(self) -> TaskT:
         return self._task_class(
-            name=task_name,
-            device=self._device_key,
-            state_rate=sample_rate,
-            channels=channels,
+            name=self.task_name,
+            state_rate=self.SAMPLE_RATE,
+            channels=self.create_channels(self.client, self.devices),
         )
 
     @abstractmethod
@@ -211,7 +174,7 @@ class NIAnalogReadTaskCase(_NIReadTaskBase[sy.ni.AnalogReadTask]):
     @staticmethod
     @abstractmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> Sequence[sy.ni.AIChannel]: ...
 
     def _channel_keys(self, task: sy.ni.AnalogReadTask) -> list[int]:
@@ -226,7 +189,7 @@ class NIDigitalReadTaskCase(_NIReadTaskBase[sy.ni.DigitalReadTask]):
     @staticmethod
     @abstractmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> Sequence[sy.ni.DIChannel]: ...
 
     def _channel_keys(self, task: sy.ni.DigitalReadTask) -> list[int]:
@@ -241,7 +204,7 @@ class NICounterReadTaskCase(_NIReadTaskBase[sy.ni.CounterReadTask]):
     @staticmethod
     @abstractmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> Sequence[sy.ni.CIChannel]: ...
 
     def _channel_keys(self, task: sy.ni.CounterReadTask) -> list[int]:
@@ -256,7 +219,7 @@ class NIAnalogWriteTaskCase(_NIWriteTaskBase[sy.ni.AnalogWriteTask]):
     @staticmethod
     @abstractmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> Sequence[sy.ni.AOChannel]: ...
 
     def _channel_keys(self, task: sy.ni.AnalogWriteTask) -> list[int]:
@@ -282,7 +245,7 @@ class NIDigitalWriteTaskCase(_NIWriteTaskBase[sy.ni.DigitalWriteTask]):
     @staticmethod
     @abstractmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> Sequence[sy.ni.DOChannel]: ...
 
     def _channel_keys(self, task: sy.ni.DigitalWriteTask) -> list[int]:

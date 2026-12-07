@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { patch } from "@synnaxlabs/x";
-import { type Draft } from "immer";
+import type { Draft } from "immer";
 
 import { actions } from "@/actions";
 import {
@@ -23,10 +23,7 @@ const applyPath = (state: Draft<ICD>, action: patch.Action): HandlerResult =>
   actions.applyPath(state, action, icdZ);
 
 const handlers: Handlers = {
-  create: (state, { icd }) => {
-    Object.assign(state, icd);
-    return { inverse: [], targets: [icd.key] };
-  },
+  create: (state, { icd }) => actions.replace(state, icd),
   ...actions.createPathHandlers(applyPath),
 };
 

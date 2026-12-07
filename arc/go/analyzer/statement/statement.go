@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/flow"
 	atypes "github.com/synnaxlabs/arc/analyzer/types"
 	"github.com/synnaxlabs/arc/analyzer/units"
+	"github.com/synnaxlabs/arc/formatter"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
@@ -123,9 +124,7 @@ func inferVarKind(ctx context.Context[parser.IVariableDeclarationContext]) {
 			return
 		}
 		if bound, _ := rhsBindsChannel(ctx, expr); bound {
-			ctx.Diagnostics.Add(
-				codes.StatefulVariable.Atf(ctx.AST, statefulChannelInitMsg),
-			)
+			rejectStatefulChannelInit(ctx.Diagnostics, ctx.AST.StatefulVariable())
 			return
 		}
 		flow.AnalyzeSingleExpression(ctx.Child(expr))
@@ -141,8 +140,8 @@ func inferVarKind(ctx context.Context[parser.IVariableDeclarationContext]) {
 	}
 	// A lone name bound to a reactive variable is itself reactive; one bound to a
 	// value variable is a computed copy and registers below.
-	if head, tail := parser.ExpressionNameParts(expr); head != "" {
-		ref, rerr := ctx.Scope.ResolveMember(ctx, head, tail)
+	if n := parser.ExpressionName(expr); n.Head != "" {
+		ref, rerr := ctx.Scope.ResolveName(ctx, n)
 		if rerr != nil {
 			return
 		}
@@ -198,11 +197,11 @@ func rhsBindsChannel[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	expr parser.IExpressionContext,
 ) (bound, bare bool) {
-	head, tail := parser.ExpressionNameParts(expr)
-	if head == "" {
+	n := parser.ExpressionName(expr)
+	if n.Head == "" {
 		return false, false
 	}
-	ref, err := ctx.Scope.ResolveMember(ctx, head, tail)
+	ref, err := ctx.Scope.ResolveName(ctx, n)
 	if err != nil {
 		return false, true
 	}
@@ -221,11 +220,19 @@ func CheckStatefulInitializers[T antlr.ParserRuleContext](ctx context.Context[T]
 			continue
 		}
 		if decl, ok := expr.GetParent().(parser.IStatefulVariableContext); ok {
-			ctx.Diagnostics.Add(
-				codes.StatefulVariable.Atf(decl, statefulChannelInitMsg),
-			)
+			rejectStatefulChannelInit(ctx.Diagnostics, decl)
 		}
 	}
+}
+
+func rejectStatefulChannelInit(
+	d *diagnostics.Diagnostics,
+	decl parser.IStatefulVariableContext,
+) {
+	d.Add(codes.StatefulVariable.Atf(decl, statefulChannelInitMsg).WithEdits(
+		"Change to `:=`",
+		formatter.ReplaceToken(decl.STATE_DECLARE().GetSymbol(), ":="),
+	))
 }
 
 // PromoteChannelReadLocals retypes a computed `:=` local as reactive when its
@@ -264,8 +271,8 @@ func synthReadsChannel[T antlr.ParserRuleContext](
 		return true
 	}
 	for _, pe := range parser.CollectNamedPrimaries(expr, ctx.FmtStrings) {
-		head, tail := parser.PrimaryNameParts(pe)
-		if ref, err := synth.ResolveMember(ctx, head, tail); err == nil &&
+		n := parser.PrimaryName(pe)
+		if ref, err := synth.ResolveName(ctx, n); err == nil &&
 			ref.IsReactive() {
 			return true
 		}
@@ -279,8 +286,8 @@ func rhsReadsVariable[T antlr.ParserRuleContext](
 	expr parser.IExpressionContext,
 ) bool {
 	for _, pe := range parser.CollectNamedPrimaries(expr, ctx.FmtStrings) {
-		head, tail := parser.PrimaryNameParts(pe)
-		sym, err := ctx.Scope.ResolveMember(ctx, head, tail)
+		n := parser.PrimaryName(pe)
+		sym, err := ctx.Scope.ResolveName(ctx, n)
 		if err != nil {
 			continue
 		}
@@ -438,7 +445,7 @@ func castValue(cast parser.ITypeCastContext, t types.Type) any {
 	if err != nil {
 		return nil
 	}
-	if types.UnitsConvertible(castType.Unit, t.Unit) {
+	if types.WriteConverts(castType.Unit, t.Unit) {
 		parsed, err = literal.Convert(
 			telem.CastNumeric[float64](parsed.Value), castType.Unit, t,
 		)
@@ -521,11 +528,11 @@ func analyzeLocalVariable(ctx context.Context[parser.ILocalVariableContext]) {
 // getChannelSymbol checks if an expression is a simple identifier referencing
 // a global channel symbol (KindChannel). Returns the symbol if so, nil otherwise.
 func getChannelSymbol(ctx context.Context[parser.IExpressionContext]) *symbol.Symbol {
-	head, tail := parser.ExpressionNameParts(ctx.AST)
-	if head == "" {
+	n := parser.ExpressionName(ctx.AST)
+	if n.Head == "" {
 		return nil
 	}
-	sym, err := ctx.Scope.ResolveMember(ctx, head, tail)
+	sym, err := ctx.Scope.ResolveName(ctx, n)
 	if err != nil {
 		return nil
 	}
@@ -544,11 +551,11 @@ func getChannelSourceFromExpr[ASTNode antlr.ParserRuleContext](
 	ctx context.Context[ASTNode],
 	expr parser.IExpressionContext,
 ) *int {
-	head, tail := parser.ExpressionNameParts(expr)
-	if head == "" {
+	n := parser.ExpressionName(expr)
+	if n.Head == "" {
 		return nil
 	}
-	sym, err := ctx.Scope.ResolveMember(ctx, head, tail)
+	sym, err := ctx.Scope.ResolveName(ctx, n)
 	if err != nil {
 		return nil
 	}
@@ -567,7 +574,11 @@ func getChannelSourceFromExpr[ASTNode antlr.ParserRuleContext](
 func analyzeStatefulVariable(ctx context.Context[parser.IStatefulVariableContext]) {
 	if ctx.Scope == ctx.Scope.Root() {
 		ctx.Diagnostics.Add(codes.StatefulVariable.Atf(ctx.AST,
-			"stateful variables cannot be declared at the top level"))
+			"stateful variables cannot be declared at the top level",
+		).WithEdits(
+			"Change to `:=`",
+			formatter.ReplaceToken(ctx.AST.STATE_DECLARE().GetSymbol(), ":="),
+		))
 		return
 	}
 	name := ctx.AST.IDENTIFIER().GetText()
@@ -745,12 +756,15 @@ func analyzeForSingleIdent(
 		return
 	}
 
-	ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
-		ctx.AST,
-		"cannot iterate over %s; did you mean range(%s)?",
-		exprType,
-		parser.GetExpressionText(expr),
-	))
+	text := parser.GetExpressionText(expr)
+	d := codes.InvalidOperand.Atf(
+		ctx.AST, "cannot iterate over %s; did you mean range(%s)?", exprType, text,
+	)
+	if exprType.IsInteger() || isIntegerLiteral(exprType) {
+		call := "range(" + text + ")"
+		d = d.WithEdits("Change to `"+call+"`", formatter.Replace(expr, call))
+	}
+	ctx.Diagnostics.Add(d)
 }
 
 func analyzeForTwoIdent(
@@ -935,7 +949,7 @@ func analyzeBreakStatement(ctx context.Context[parser.IBreakStatementContext]) {
 		ctx.Diagnostics.Add(codes.BreakOutsideLoop.Atf(
 			ctx.AST,
 			"break can only be used inside a for loop",
-		))
+		).WithEdits("Remove break", formatter.RemoveStatement(ctx.AST)))
 	}
 }
 
@@ -945,8 +959,27 @@ func analyzeContinueStatement(ctx context.Context[parser.IContinueStatementConte
 		ctx.Diagnostics.Add(codes.BreakOutsideLoop.Atf(
 			ctx.AST,
 			"continue can only be used inside a for loop",
-		))
+		).WithEdits("Remove continue", formatter.RemoveStatement(ctx.AST)))
 	}
+}
+
+// typeSource returns the source text of t, with the default type for a literal. It
+// returns false for a type that has no source text.
+func typeSource(t types.Type) (string, bool) {
+	prefix := ""
+	if t.Kind == types.KindSeries && t.Elem != nil {
+		prefix, t = "series ", *t.Elem
+	}
+	unit := t.Unit
+	t = defaultLiteralType(t)
+	t.Unit = unit
+	if t.Kind == types.KindVariable || t.Unit != nil && t.Unit.Name == "" {
+		return "", false
+	}
+	if !t.IsNumeric() && t.Kind != types.KindBool && t.Kind != types.KindString {
+		return "", false
+	}
+	return prefix + t.String(), true
 }
 
 func analyzeReturnStatement(ctx context.Context[parser.IReturnStatementContext]) {
@@ -976,10 +1009,20 @@ func analyzeReturnStatement(ctx context.Context[parser.IReturnStatementContext])
 		// Check for void function first - this error applies even in type inference
 		// mode
 		if !expectedReturnType.IsValid() && !ctx.InTypeInferenceMode {
-			ctx.Diagnostics.Add(codes.ReturnValue.Atf(
+			d := codes.ReturnValue.Atf(
 				ctx.AST,
 				"cannot return a value from a function with no return type",
-			))
+			).WithEdits("Remove value", formatter.Replace(ctx.AST, "return"))
+			fn, ok := enclosingScope.AST.(parser.IFunctionDeclarationContext)
+			if ok && fn.OutputType() == nil {
+				if source, ok := typeSource(actualReturnType); ok {
+					d = d.WithEdits(
+						"Add return type `"+source+"`",
+						formatter.InsertBefore(fn.Block(), source+" "),
+					)
+				}
+			}
+			ctx.Diagnostics.Add(d)
 			return
 		}
 
@@ -1142,7 +1185,7 @@ func analyzeChannelAssignment(
 		isLiteral := isLiteralExpression(ctx.Child(expr))
 		if (isLiteral && !atypes.LiteralAssignmentCompatible(ctx.Constraints, chanValueType, exprType, ctx.AST)) ||
 			(!isLiteral && !assignable(chanValueType, exprType)) {
-			channelName := ctx.AST.IDENTIFIER().GetText()
+			channelName := parser.AssignmentName(ctx.AST).String()
 			ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
 				ctx.AST, "type mismatch: cannot write %s to channel '%s' (type %s)",
 				exprType,
@@ -1362,11 +1405,11 @@ func analyzeSeriesCompoundAssignment(
 		return
 	}
 
-	if exprType.Kind == types.KindVariable || elemType.Kind == types.KindVariable {
-		valueType := exprType
-		if exprType.Kind == types.KindSeries {
-			valueType = *exprType.Elem
-		}
+	valueType := exprType
+	if exprType.Kind == types.KindSeries {
+		valueType = *exprType.Elem
+	}
+	if valueType.Kind == types.KindVariable || elemType.Kind == types.KindVariable {
 		if err := atypes.Check(ctx.Constraints, elemType, valueType, ctx.AST,
 			"series compound assignment type compatibility"); err != nil {
 			ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
@@ -1537,10 +1580,18 @@ func checkUnits[ASTNode antlr.ParserRuleContext](
 }
 
 func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
-	name := ctx.AST.IDENTIFIER().GetText()
-	varScope, err := ctx.Resolve(name)
+	target := parser.AssignmentName(ctx.AST)
+	name := target.String()
+	varScope, err := ctx.ResolveName(target)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+		return
+	}
+
+	if target.Tail != "" && varScope.Kind != symbol.KindChannel {
+		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
+			ctx.AST, "cannot assign to module member '%s'", name,
+		))
 		return
 	}
 
@@ -1831,6 +1882,8 @@ func defaultLiteralType(t types.Type) types.Type {
 		types.KindF32, types.KindF64, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
 		types.KindVarRef, types.KindBool:
+	default:
+		panic("unknown type kind " + t.Constraint.Kind.String())
 	}
 	return t
 }
@@ -1957,6 +2010,8 @@ func getTypeBits(t types.Type) int {
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
 		types.KindBool:
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
 	return 0
 }
@@ -1982,6 +2037,8 @@ func resolveTypeVariableWithContext(
 		types.KindF32, types.KindF64, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
 		types.KindVarRef, types.KindBool:
+	default:
+		panic("unknown type kind " + tv.Constraint.Kind.String())
 	}
 	return tv
 }

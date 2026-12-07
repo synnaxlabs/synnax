@@ -11,7 +11,7 @@ import { TimeSpan } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { telemTest } from "@/telem/aether/testutil";
-import { renderAether } from "@/testutil/renderAether";
+import { renderAether } from "@/testutil/internal";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
 
 const OPTIONS = [
@@ -46,6 +46,13 @@ describe("stateIndicator/aether/StateIndicator", () => {
     it("should report a null key for an unmapped value", () => {
       const { h, source } = setup({ sourceValue: 1 });
       source.setValue(7);
+      expect(h.state.key).toBeNull();
+    });
+
+    // A source reads NaN when its channel is cleared or deleted.
+    it("should report a null key when the source goes empty", () => {
+      const { h, source } = setup({ sourceValue: 1 });
+      source.setValue(NaN);
       expect(h.state.key).toBeNull();
     });
   });

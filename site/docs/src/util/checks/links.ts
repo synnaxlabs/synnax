@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Check, type Context } from "@/util/checks/check";
+import type { Check, Context } from "@/util/checks/check";
 import { locate, locateSource, navRefs, type Ref } from "@/util/checks/crawl";
 import { attrValues, idValues } from "@/util/checks/html";
 import { normalizeRoute } from "@/util/route";
@@ -66,13 +66,19 @@ const checkRef = async (
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
   if (url.host === SELF_HOST)
     url = new URL(`${url.pathname}${url.search}${url.hash}`, INTERNAL);
-  if (url.host !== "internal.invalid") {
-    if (IGNORED_HOSTS.includes(url.host)) return null;
+  const external = url.host !== "internal.invalid";
+  if (external && IGNORED_HOSTS.includes(url.host)) return null;
+  let fragment: string;
+  try {
+    fragment = decodeURIComponent(url.hash).replace(/^#/, "");
+  } catch {
+    return { reason: `malformed anchor ${href}`, external };
+  }
+  if (external) {
     const reason = await ctx.fetchOk(externalURL(url));
     return reason == null ? null : { reason, external: true };
   }
   const route = normalizeRoute(url.pathname);
-  const fragment = decodeURIComponent(url.hash).replace(/^#/, "");
   if (!ctx.routes.has(route)) {
     const reason = await ctx.fetchOk(`${ctx.baseURL}${url.pathname}${url.search}`);
     if (reason == null) return null;
