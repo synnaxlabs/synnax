@@ -1337,6 +1337,26 @@ var _ = Describe("Calls while control moves", func() {
 		Expect(joined(d1, telem.Int64T)).To(MatchSeriesDataV[int64](10, 11))
 		Expect(joined(d2, telem.Int64T)).To(MatchSeriesDataV[int64](10, 11))
 	}
+	// expectPaired expects each stored sample of key at the index sample of the frame
+	// that wrote it. Each frame writes the seconds of its stamp to every channel.
+	expectPaired := func(ctx SpecContext, db *testDB, key cesium.ChannelKey) {
+		GinkgoHelper()
+		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx, key))
+		seconds := make(map[telem.Alignment]int64)
+		for _, s := range fr.Get(idx).Series {
+			for i, ts := range s.Unmarshal[telem.TimeStamp]() {
+				seconds[s.Alignment.AddSamples(uint32(i))] = int64(ts / telem.SecondTS)
+			}
+		}
+		var values, stamps []int64
+		for _, s := range fr.Get(key).Series {
+			for i, v := range s.Unmarshal[int64]() {
+				values = append(values, v)
+				stamps = append(stamps, seconds[s.Alignment.AddSamples(uint32(i))])
+			}
+		}
+		Expect(values).To(Equal(stamps))
+	}
 
 	DescribeTable(
 		"Should keep each channel of a write in progress when a handoff lands",
@@ -1399,6 +1419,61 @@ var _ = Describe("Calls while control moves", func() {
 			fs.free()
 			Eventually(committed).Should(Receive())
 			expectFirstTwo(ctx, db)
+			Expect(high.Close()).To(Succeed())
+			Expect(low.Close()).To(Succeed())
+		},
+	)
+
+	It(
+		"Should keep each sample of a write in progress at its index sample when the "+
+			"next holder writes during it",
+		func(ctx SpecContext) {
+			lowFS := newWriteHoldFS(dirOf(d1))
+			DeferCleanup(lowFS.free)
+			highFS := &writeHoldFS{
+				FS: lowFS,
+				hold: &hold{
+					entered: make(chan struct{}),
+					release: make(chan struct{}),
+				},
+				dirs: []string{dirOf(d2)},
+			}
+			DeferCleanup(highFS.free)
+			db := mustOpenDBOnFS(ctx, highFS)
+			low := openLow(ctx, db)
+			high := openWriter(ctx, db, "high", 1, idx, d1, d2)
+			MustSucceed(low.Write(ctx, frameAt(10)))
+			MustSucceed(low.Commit(ctx))
+			lowFS.armed.Store(true)
+			lowWritten := make(chan cesium.Frame, 1)
+			go func() {
+				defer GinkgoRecover()
+				lowWritten <- MustSucceed(low.Write(ctx, frameAt(11)))
+			}()
+			Eventually(lowFS.entered).Should(BeClosed())
+			handed := handOff(high, idx, d1, d2)
+			Eventually(handed).Should(BeClosed())
+			highFS.armed.Store(true)
+			highWritten := make(chan cesium.Frame, 1)
+			go func() {
+				defer GinkgoRecover()
+				highWritten <- MustSucceed(high.Write(ctx, telem.MultiFrame(
+					[]cesium.ChannelKey{idx, d2, d1},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(12),
+						telem.NewSeriesV[int64](12),
+						telem.NewSeriesV[int64](12),
+					},
+				)))
+			}()
+			Eventually(highFS.entered).Should(BeClosed())
+			highFS.free()
+			lowFS.free()
+			Eventually(lowWritten).Should(Receive())
+			Eventually(highWritten).Should(Receive())
+			MustSucceed(high.Commit(ctx))
+			expectPaired(ctx, db, d1)
+			expectPaired(ctx, db, d2)
 			Expect(high.Close()).To(Succeed())
 			Expect(low.Close()).To(Succeed())
 		},
