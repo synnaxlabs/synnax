@@ -133,7 +133,7 @@ var _ = Describe("NewBinder", func() {
 			[]access.Action{access.ActionCreate},
 			resource.ID{Type: resource.TypeLabel},
 		)
-		Expect(create(AuthedCtx(ctx, u), req)).Error().ToNot(HaveOccurred())
+		MustSucceed(create(AuthedCtx(ctx, u), req))
 		Expect(
 			svc.Label.NewRetrieve().Where(label.MatchKeys(l.Key)).Exists(ctx, node.DB),
 		).To(BeTrue())
